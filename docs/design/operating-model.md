@@ -1,7 +1,8 @@
 # Operating model: orchestrator, builders, reviewer
 
-**Status:** approved at gate P on 2026-12-02 (second pass, no blockers). This is revision 3, which folds in that
-pass's five should-fix items and notes; they are checked by the adoption package's own review. · **Requested by:**
+**Status:** approved at gate P on 2026-12-02 (second pass, no blockers). Revision 3 folded in that
+pass's five should-fix items and notes. Revision 4 records the owner's standing instruction on merging and one
+change to the fingerprint; both are checked in the adoption package's review. · **Requested by:**
 the project owner
 
 How work on CubeBI is carried out from now on. One orchestrating session plans and coordinates. All building is
@@ -15,8 +16,14 @@ done by sub-agents running Claude Opus. All plans and all code are reviewed by a
 | **Builder** (`opus-builder`) | Claude Opus | Implements one work package from an approved plan. Proves it. Updates the docs the change affects. Reports | Anything in "Builder limits" below |
 | **Reviewer** (`fable-reviewer`) | Claude Fable | Reviews plans before building and code before merging. Read-only. Returns ranked findings and a verdict | Edit anything. Receive the author's conclusions |
 
-The owner decides scope and priorities, answers open decisions, settles disputed findings, and says when to merge
-and tag.
+The owner decides scope and priorities, answers open decisions and settles disputed findings.
+
+**Standing instruction from the owner (2026-12-02):** the orchestrator commits, pushes, opens pull requests,
+merges them and tags phases without asking each time, once every gate that applies has passed: the review is
+approved, `./scripts/verify.sh` passes, the rehearsal passes where it is required, the secret check is clean and
+CI is green. Work still goes through pull requests; nothing is pushed straight to `main`. The orchestrator stops
+and asks the owner when blockers remain after two fix rounds, when it disputes a finding, when an open decision
+on the roadmap is needed, when the work is not on the roadmap, or when a step would delete data.
 
 ### What the orchestrator does itself
 
@@ -25,7 +32,8 @@ and tag.
 - **Record files:** filing a reviewer's report unchanged under `docs/history/reviews/`, and adding the review
   outcome to the package's entry in `docs/history/build-log.md`.
 - **Git and GitHub:** creating the branch, checkpoint commits, starting a merge from `main`, pushing, opening and
-  updating pull requests, watching CI and the docs deploy, and, when the owner has asked, merging and tagging.
+  updating pull requests, watching CI and the docs deploy, and merging and tagging under the standing instruction
+  above.
 - **Stack operations for the evidence check:** `docker compose up -d --build --wait`, restarting Cube after a
   model or `cube.js` change, `./scripts/verify.sh`, `./scripts/rehearse-rebuild.sh`.
 - **Guard scripts:** the fingerprint and secret checks described below.
@@ -93,7 +101,8 @@ describe weaknesses before they are fixed.
    to its earlier report plus the fix commits.
 9. **Integrate.** The orchestrator pushes, opens or updates the pull request with a "Review" section (gates,
    findings by severity, anything declined and why), files the review report, and completes the gate log.
-10. **After merge.** The orchestrator confirms the docs deploy succeeded and that the roadmap shows the task done.
+10. **Merge.** When every gate has passed and CI is green, the orchestrator merges the pull request.
+11. **After merge.** The orchestrator confirms the docs deploy succeeded and that the roadmap shows the task done.
 
 **Round limit and disputes.** A gate gets at most two fix rounds. If blockers remain after that, or the
 orchestrator believes a blocker is wrong or contradicts an owner decision, it stops and puts the question to the
@@ -141,9 +150,11 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   `git diff HEAD`, hashes of untracked files, the key names in `.env` with a hash per key (never a value), a
   listing of the git-ignored `docs/cloud-vs-core/source/` and `backups/`, the `cubebi-…` volumes with their
   creation times, the IDs and start times of the `cubebi-…` containers, and the IDs of every other container on
-  the host. After a reviewer, everything must be identical. After a builder, the refs and the stash must be
-  identical, `.env` may differ only in the keys the plan named, container and volume changes must match what the
-  plan allowed, and no other project's container may have been touched by it.
+  the host, with their names. After a reviewer, everything belonging to this project must be identical. After a
+  builder, the refs and the stash must be identical, `.env` may differ only in the keys the plan named, and
+  container and volume changes must match what the plan allowed. For both roles, a change in another project's
+  containers is a warning that lists the names, not a failure: other projects on this host start and stop their
+  own containers, so the orchestrator has to attribute the change before accepting the result.
 - **Secret check** (`scripts/check-secrets.sh`, run before every commit and push): compares staged files, the
   pull-request text and review records against the values of the secret keys in `.env` (names ending in
   `PASSWORD`, `SECRET`, `TOKEN` or `KEY`, at least 16 characters) and against common token shapes, without
@@ -186,6 +197,8 @@ their own plan.
    (builder, in the package); update the roadmap's status tables, record the review outcome and confirm the docs
    deploy after merge (orchestrator).
 9. A confirming pass, once required only for G1 and G3, now follows any gate whose first pass had blockers.
+10. The owner used to merge every pull request and say when to tag. Under the standing instruction the
+    orchestrator does both once the gates have passed.
 
 ## What has to change in the repository
 
@@ -205,7 +218,7 @@ the orchestrator takes this one fingerprint by hand.
 4. `CLAUDE.md`: replace the review-gates bullet; add the three roles, the builder limits, "start in the
    repository folder", and the two guard scripts.
 5. **New** `scripts/agent-fingerprint.sh` and `scripts/check-secrets.sh`, each with a self-test.
-6. **New** `docs/decisions/0017-orchestrator-builder-reviewer.md` recording all nine rule changes above; mark ADR
+6. **New** `docs/decisions/0017-orchestrator-builder-reviewer.md` recording all ten rule changes above; mark ADR
    0016 as amended by it; add it to `docs/decisions/index.md` and the `adrs` list in
    `docs/.vitepress/config.mts`.
 7. `docs/roadmap/index.md`: the "How to read this" line about tasks and pull requests, and the "Keeping this
