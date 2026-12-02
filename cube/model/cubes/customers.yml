@@ -1,0 +1,29 @@
+cubes:
+  - name: customers
+    public: false
+    sql_table: sales.customers
+    dimensions:
+      - name: id
+        sql: id
+        type: number
+        primary_key: true
+      - name: name
+        sql: name
+        type: string
+      - name: segment
+        sql: segment
+        type: string
+      - name: country
+        sql: country
+        type: string
+      - name: city
+        sql: city
+        type: string
+      - name: signup_date
+        title: Signup date
+        sql: signup_date
+        type: time
+    measures:
+      - name: count
+        title: Customers
+        type: count

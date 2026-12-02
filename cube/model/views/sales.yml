@@ -1,0 +1,15 @@
+views:
+  - name: sales
+    title: Sales
+    description: Revenue, units and margin at order-line grain, with product, channel and customer attributes.
+    cubes:
+      - join_path: line_items
+        includes: [ordered_at, revenue, units, cost, gross_profit, gross_margin, line_count, discount_rate]
+      - join_path: line_items.products
+        prefix: false
+        includes: [category, brand, {name: name, alias: product}]
+      - join_path: line_items.orders
+        includes: [channel, status]
+      - join_path: line_items.orders.customers
+        prefix: false
+        includes: [country, city, segment]

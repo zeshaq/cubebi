@@ -1,0 +1,44 @@
+import { useEffect, useState } from 'react';
+import { loadMeta } from '../api.js';
+
+function Members({ title, list }) {
+  return (
+    <>
+      <h3>{title}</h3>
+      <table className="data-table">
+        <thead><tr><th>Name</th><th>Member</th><th>Type</th><th>Description</th></tr></thead>
+        <tbody>
+          {list.map((m) => (
+            <tr key={m.name}>
+              <td>{m.shortTitle}</td>
+              <td><code>{m.name}</code></td>
+              <td>{m.aggType || m.type}{m.format ? ` · ${m.format}` : ''}</td>
+              <td className="muted">{m.description || ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+export default function Model() {
+  const [meta, setMeta] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => { loadMeta(true).then(setMeta).catch((e) => setError(e.message)); }, []);
+  return (
+    <div className="page">
+      <h1>Data model</h1>
+      <p className="muted">Views published by Cube. Edit the YAML in <code>cube/model/</code>; Cube reloads it automatically.</p>
+      {error && <p className="error">{error}</p>}
+      {meta?.map((v) => (
+        <section key={v.name} className="card">
+          <h2>{v.title} <code className="muted small">{v.name}</code></h2>
+          {v.description && <p className="muted">{v.description}</p>}
+          <Members title="Measures" list={v.measures} />
+          <Members title="Dimensions" list={v.dimensions} />
+        </section>
+      ))}
+    </div>
+  );
+}

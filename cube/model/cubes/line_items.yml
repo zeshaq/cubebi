@@ -1,0 +1,67 @@
+cubes:
+  - name: line_items
+    public: false
+    sql: >
+      SELECT oi.*, o.created_at AS ordered_at, p.unit_cost
+      FROM sales.order_items oi
+      JOIN sales.orders o ON o.id = oi.order_id
+      JOIN sales.products p ON p.id = oi.product_id
+    joins:
+      - name: orders
+        relationship: many_to_one
+        sql: "{CUBE}.order_id = {orders}.id"
+      - name: products
+        relationship: many_to_one
+        sql: "{CUBE}.product_id = {products}.id"
+    dimensions:
+      - name: id
+        sql: id
+        type: number
+        primary_key: true
+      - name: ordered_at
+        title: Order date
+        sql: ordered_at
+        type: time
+      - name: discount_rate
+        title: Discount rate
+        sql: "100.0 * {CUBE}.discount"
+        type: number
+        format: percent
+    measures:
+      - name: line_count
+        title: Line items
+        type: count
+      - name: units
+        title: Units sold
+        sql: quantity
+        type: sum
+      - name: revenue
+        title: Revenue
+        description: Net of line discounts
+        sql: "{CUBE}.quantity * {CUBE}.unit_price * (1 - {CUBE}.discount)"
+        type: sum
+        format: currency
+      - name: cost
+        title: Cost of goods
+        sql: "{CUBE}.quantity * {CUBE}.unit_cost"
+        type: sum
+        format: currency
+      - name: gross_profit
+        title: Gross profit
+        sql: "{revenue} - {cost}"
+        type: number
+        format: currency
+      - name: gross_margin
+        title: Gross margin
+        sql: "CASE WHEN {revenue} = 0 THEN NULL ELSE 100.0 * ({revenue} - {cost}) / {revenue} END"
+        type: number
+        format: percent
+    pre_aggregations:
+      - name: revenue_by_day
+        measures: [revenue, units, line_count, cost]
+        dimensions: [products.category, products.brand, orders.channel, orders.status, customers.country, customers.segment]
+        time_dimension: ordered_at
+        granularity: day
+        partition_granularity: month
+        refresh_key:
+          every: 1 hour

@@ -1,0 +1,111 @@
+# cubebi — self-contained BI stack on Cube.
+# Isolation: every resource is prefixed `cubebi-`, uses its own network
+# (10.246.10.0/24) and only publishes on 127.0.0.1:18450-18452.
+name: cubebi
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: cubebi-db
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: cubebi_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: postgres
+      CUBE_READER_PASSWORD: ${CUBE_READER_PASSWORD:?set in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set in .env}
+    volumes:
+      - cubebi-pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:18452:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cubebi_admin -d warehouse && pg_isready -h 127.0.0.1 -U cubebi_admin -d bi_app"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks: [cubebi-net]
+
+  cubestore:
+    image: cubejs/cubestore:v1.8.35
+    container_name: cubebi-cubestore
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      CUBESTORE_SERVER_NAME: cubestore:9999
+      CUBESTORE_DATA_DIR: /cube/data
+      CUBESTORE_TELEMETRY: "false"
+    volumes:
+      - cubebi-cubestore:/cube/data
+    networks: [cubebi-net]
+
+  cube:
+    image: cubejs/cube:v1.8.35
+    container_name: cubebi-cube
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      db: { condition: service_healthy }
+      cubestore: { condition: service_started }
+    environment:
+      CUBEJS_DEV_MODE: "false"
+      CUBEJS_API_SECRET: ${CUBEJS_API_SECRET:?set in .env}
+      CUBEJS_DB_TYPE: postgres
+      CUBEJS_DB_HOST: db
+      CUBEJS_DB_PORT: "5432"
+      CUBEJS_DB_NAME: warehouse
+      CUBEJS_DB_USER: cube_reader
+      CUBEJS_DB_PASS: ${CUBE_READER_PASSWORD}
+      CUBEJS_CUBESTORE_HOST: cubestore
+      CUBEJS_REFRESH_WORKER: "true"
+      CUBEJS_SCHEDULED_REFRESH_TIMEZONES: UTC
+      CUBEJS_TELEMETRY: "false"
+      CUBEJS_LOG_LEVEL: warn
+    volumes:
+      - ./cube:/cube/conf:ro
+    ports:
+      - "127.0.0.1:18451:4000"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:4000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    networks: [cubebi-net]
+
+  web:
+    build: ./web
+    image: cubebi-web:local
+    container_name: cubebi-web
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      db: { condition: service_healthy }
+      cube: { condition: service_started }
+    environment:
+      PORT: "8080"
+      CUBE_URL: http://cube:4000
+      CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
+      APP_DB_URL: postgres://bi_app:${APP_DB_PASSWORD}@db:5432/bi_app
+    ports:
+      - "127.0.0.1:18450:8080"
+    networks: [cubebi-net]
+
+networks:
+  cubebi-net:
+    name: cubebi-net
+    ipam:
+      config:
+        - subnet: 10.246.10.0/24
+
+volumes:
+  cubebi-pgdata:
+    name: cubebi-pgdata
+  cubebi-cubestore:
+    name: cubebi-cubestore

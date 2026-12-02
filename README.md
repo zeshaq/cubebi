@@ -1,0 +1,85 @@
+# CubeBI
+
+A self-contained BI tool on [Cube](https://cube.dev): a semantic layer over Postgres,
+pre-aggregations in Cube Store, and a web app for exploring data, saving charts and
+building dashboards.
+
+## Isolation on this server
+
+Everything is namespaced so it can't collide with other projects here:
+
+| Resource   | Value |
+|------------|-------|
+| Compose project | `cubebi` |
+| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-web` |
+| Network    | `cubebi-net` — 10.246.10.0/24 (pinned; 172.17–31.x are used by other stacks) |
+| Volumes    | `cubebi-pgdata`, `cubebi-cubestore` |
+| Image      | `cubebi-web:local` |
+| Ports (localhost only) | 18450 web app · 18451 Cube API · 18452 Postgres · 18453 Vite dev server |
+
+Its Postgres holds its own sample data; nothing points at datamesh, labfordata or datalab.
+
+## Run
+
+```sh
+cd ~/cubebi
+docker compose up -d --build
+./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
+```
+
+Open http://127.0.0.1:18450 (from another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`).
+
+Stop with `docker compose down`. **`docker compose down -v` deletes the data volumes** (sample
+warehouse, saved charts and dashboards) and re-seeds from scratch on next start.
+
+## Architecture
+
+```
+browser ──► cubebi-web (Node/Express, :18450)
+              ├─ static React app (Explore · Charts · Dashboards · Data model)
+              ├─ /api/*          charts & dashboards  ──► Postgres db "bi_app"
+              └─ /cubejs-api/v1/{load,meta,sql,dry-run}
+                   proxied with a server-signed JWT ──► cubebi-cube (:4000)
+                                                         ├─ Postgres db "warehouse" (read-only role)
+                                                         └─ cubebi-cubestore (pre-aggregations)
+```
+
+The Cube API secret stays on the server; the browser never sees it.
+
+## The semantic layer
+
+`cube/model/` is the single place where business logic lives:
+
+- `cubes/` — tables, joins, measures (e.g. `revenue`, `gross_margin`) and dimensions. Marked
+  `public: false`.
+- `views/` — the curated surface the app shows (`sales`, `orders_overview`).
+- `line_items.revenue_by_day` — a rollup built in Cube Store and refreshed hourly. Queries that
+  match it show a ⚡ badge in Explore.
+
+Cube runs in production mode and hot-reloads model files. If a change doesn't appear, run
+`docker compose restart cube`. To use your own data, add a database to `db/` or point
+`CUBEJS_DB_*` at it, then write cubes and views for it.
+
+## Develop the front end
+
+```sh
+cd web && npm install && npm run dev   # http://127.0.0.1:18453, proxies to the running stack
+docker compose up -d --build web       # ship it
+```
+
+## Calling Cube directly
+
+Port 18451 is Cube's REST API. It needs a JWT signed with `CUBEJS_API_SECRET` from `.env`
+(HS256). Pass the token in the `Authorization` header to `/cubejs-api/v1/load`.
+
+## Not included yet
+
+No login: the app is bound to localhost and trusts anyone who can reach it. Before exposing it,
+add auth in front (e.g. an OIDC proxy) and pass user claims into the Cube JWT for row-level
+security.
+
+## Planning docs
+
+`docs/cloud-vs-core/README.md` cross-references every Cube Cloud feature against Cube Core v1.8.35. It covers what
+Core already provides, what has to be built, effort estimates and a phased build plan. Per-feature detail is in
+`docs/cloud-vs-core/findings/`.

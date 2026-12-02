@@ -1,0 +1,11 @@
+views:
+  - name: orders_overview
+    title: Orders
+    description: Order counts, return rate and buying customers at order grain.
+    cubes:
+      - join_path: orders
+        prefix: false
+        includes: [created_at, status, channel, count, completed_count, returned_count, return_rate, customers_count]
+      - join_path: orders.customers
+        prefix: false
+        includes: [country, city, segment]

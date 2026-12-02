@@ -1,0 +1,46 @@
+cubes:
+  - name: orders
+    public: false
+    sql_table: sales.orders
+    joins:
+      - name: customers
+        relationship: many_to_one
+        sql: "{CUBE}.customer_id = {customers}.id"
+    dimensions:
+      - name: id
+        sql: id
+        type: number
+        primary_key: true
+      - name: status
+        sql: status
+        type: string
+      - name: channel
+        sql: channel
+        type: string
+      - name: created_at
+        title: Order date
+        sql: created_at
+        type: time
+    measures:
+      - name: count
+        title: Orders
+        type: count
+      - name: completed_count
+        title: Completed orders
+        type: count
+        filters:
+          - sql: "{CUBE}.status = 'completed'"
+      - name: returned_count
+        title: Returned orders
+        type: count
+        filters:
+          - sql: "{CUBE}.status = 'returned'"
+      - name: return_rate
+        title: Return rate
+        sql: "100.0 * {returned_count} / NULLIF({count}, 0)"
+        type: number
+        format: percent
+      - name: customers_count
+        title: Buying customers
+        sql: customer_id
+        type: count_distinct

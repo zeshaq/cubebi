@@ -1,0 +1,28 @@
+cubes:
+  - name: products
+    public: false
+    sql_table: sales.products
+    dimensions:
+      - name: id
+        sql: id
+        type: number
+        primary_key: true
+      - name: name
+        title: Product
+        sql: name
+        type: string
+      - name: category
+        sql: category
+        type: string
+      - name: brand
+        sql: brand
+        type: string
+      - name: list_price
+        title: List price
+        sql: list_price
+        type: number
+        format: currency
+    measures:
+      - name: count
+        title: Products
+        type: count
