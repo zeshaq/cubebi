@@ -114,5 +114,7 @@ per-user OAuth to data sources. See the [backlog](backlog).
 ## Change log
 
 - 2026-12-02: Page created.
-- 2026-12-02: Added task 5.2.5 (readiness after a fresh start), found by the rebuild rehearsal: for about ten
+- 2026-12-02: Added task 5.2.5 (readiness after a fresh start) with the owner's agreement: when asked how to
+  proceed after the rehearsal failed, the owner chose the option that included adding this task. Found by the
+  rebuild rehearsal: for about ten
   seconds after first start, queries were answered from a pre-aggregation with only some partitions built.

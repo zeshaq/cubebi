@@ -540,4 +540,17 @@ Recorded by the orchestrator.
   existed, so earlier rehearsals had passed by timing; this one ran while another project's test run kept the host
   busy (load average 16). Fix round 3 makes the check wait for the complete build. The product-side fix (do not
   report ready until the first build is complete) is roadmap task 5.2.5.
+- **Final scoped pass after fix rounds 2 and 3: approved, no blockers (2026-12-03).** Report:
+  `docs/history/reviews/2026-12-03-g1-adoption-pass-3-scoped.md`. Approved head `8e0d384`. The pass was interrupted
+  by a usage limit and resumed; a fingerprint taken before, during the pause and after showed no change to the
+  repository. The rehearsal passed twice on `8e0d384` (39 of 39, waited 24 seconds each time).
+- **Three should-fix items from that pass are open, deferred because this gate had used its fix rounds.** They are
+  for the first pull request of the next session, not declined: (S2) `verify.sh` no longer sends a query with a
+  time dimension, so a model change that stops date-grouped queries matching the rollup would not be caught; (S3)
+  the docs say partial totals happen only after the very first start, but they also happen whenever the Cube Store
+  volume is recreated; and the duration figures for that window differ between pages. The owner is told in the
+  session report.
+- **Merge conditions for pull request #3.** The approval covers the merged code (commits after `8e0d384` change
+  planning and record files only); `verify.sh` and the rehearsal pass; the secret check is clean over the whole
+  range; every fingerprint comparison held except the one the owner accepted; CI is the docs deploy.
 

@@ -134,5 +134,5 @@ including the mistakes, is in the [build log](/history/build-log).
 - 2026-12-02: Gate G3 confirming pass (combined with the G1 review of the operating-model adoption): all ten
   Phase 0 findings confirmed closed, so task 0.8.3 is done and the phase status no longer carries a pending pass.
   Added task 0.8.4 for the one new problem the pass found (N1, request ids in the query log), fixed in pull request #3
-(pull requests #1 and #2 were merged before it, on the owner's word; see the build log)
-  pull request. Added the branch-protection gap to the known gaps.
+  (pull requests #1 and #2 were merged before it, on the owner's word; see the build log). Added the
+  branch-protection gap to the known gaps.
