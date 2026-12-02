@@ -1,6 +1,6 @@
 # Phase 1: Identity and the content model
 
-**Milestone M1: Secure multi-user BI · Status: Not started · Rough effort: 5–7 weeks**
+**Milestone M1: Secure multi-user BI · Status: In progress (started 2026-12-03, epic 1.1) · Rough effort: 5–7 weeks**
 
 People sign in. What they can open is governed by folders and sharing; what data they see is governed by their
 groups and attributes, enforced by Cube on every query. This phase blocks all later ones.
