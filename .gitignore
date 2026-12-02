@@ -1,6 +1,9 @@
 .env
+.env.*
+!.env.example
 node_modules/
 web/client/dist/
 docs/cloud-vs-core/source/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+backups/

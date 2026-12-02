@@ -28,5 +28,6 @@ hit it show a ⚡ badge.
 
 ## Changing the model
 
-Edit the YAML and Cube recompiles it. If a change doesn't appear, run `docker compose restart cube`. Write a
-`description` on views and members: the app shows it, and future AI features will depend on it.
+Edit the YAML, then run `docker compose restart cube cube-refresh`. Cube runs in production mode and does not
+watch model files: it compiles the model when it starts. (File watching exists only in development mode, which
+disables authentication and is never used here.) Write a `description` on views and members: the app shows it, and future AI features will depend on it.

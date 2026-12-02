@@ -9,6 +9,9 @@ hero:
       text: Get started
       link: /guide/getting-started
     - theme: alt
+      text: Roadmap
+      link: /roadmap/
+    - theme: alt
       text: Cloud vs Core research
       link: /cloud-vs-core/
 features:

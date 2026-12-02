@@ -1,0 +1,107 @@
+# Phase 1: Identity and the content model
+
+**Milestone M1: Secure multi-user BI · Status: Not started · Rough effort: 5–7 weeks**
+
+People sign in. What they can open is governed by folders and sharing; what data they see is governed by their
+groups and attributes, enforced by Cube on every query. This phase blocks all later ones.
+
+**Depends on:** Phase 0. **Research:** [06 Admin](/cloud-vs-core/findings/06-admin-ai-ops),
+[02 Content](/cloud-vs-core/findings/02-explore-analyze), [03 Data modeling](/cloud-vs-core/findings/03-data-modeling)
+(access policies).
+
+## Epics and tasks
+
+### 1.1 Engineering baseline
+
+Before adding identity, give the codebase the structure it needs to grow safely.
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 1.1.1 | Decide O1 and O2 (platform split, TypeScript) and record the ADRs | S | | ☐ |
+| 1.1.2 | Versioned SQL migrations for `bi_app` (replace the startup `migrate()` and `db/init/sql/app.sql`), run by a one-shot container | M | 1.1.1 | ☐ |
+| 1.1.3 | Test harness: unit tests, API tests against the Compose stack, and a CI workflow that builds images, starts the stack and runs `scripts/verify.sh` | M | 1.1.1 | ☐ |
+| 1.1.4 | Create `platform/` (control-plane service) from `web/server`; `web/` keeps the React client. Lint, format and type-check in CI | M | 1.1.1 | ☐ |
+| 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak; TLS with a local CA; security headers. Add the proxy's public host name to `CUBEBI_ALLOWED_HOSTS`, or the web app refuses its requests with 403 | M | 1.1.4 | ☐ |
+
+### 1.2 Keycloak
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 1.2.1 | Add `cubebi-keycloak` (pinned image, own `keycloak` database in `cubebi-db`, localhost port 18456) | M | 1.1.5 | ☐ |
+| 1.2.2 | Realm `cubebi` as a file in git (`keycloak/realm.json`), imported on first start: the platform client, roles, token mappers for groups and attributes | M | 1.2.1 | ☐ |
+| 1.2.3 | Demo users, groups and attributes for the sample data (for example `country`, `finance`), created by a seed script | S | 1.2.2 | ☐ |
+| 1.2.4 | Password policy, brute-force protection, optional MFA; runbook for LDAP/AD federation | S | 1.2.2 | ☐ |
+
+### 1.3 Sign-in and sessions
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 1.3.1 | OIDC authorization-code flow with PKCE in the platform; callback, logout, token refresh | M | 1.2.2 | ☐ |
+| 1.3.2 | Server-side sessions in Postgres; HTTP-only, SameSite cookies; CSRF protection on state-changing requests | M | 1.3.1 | ☐ |
+| 1.3.3 | Every platform route requires a session; the UI redirects to sign-in and shows the user menu | S | 1.3.2 | ☐ |
+| 1.3.4 | Session expiry, idle timeout and "sign out everywhere" | S | 1.3.2 | ☐ |
+
+### 1.4 Per-user data security
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 1.4.1 | Mint a short-lived Cube JWT per user: `sub`, `cubeCloud.groups`, `cubeCloud.userAttributes`. Remove the shared service token from the proxy | M | 1.3.2 | ☐ |
+| 1.4.2 | Access policies on the sample model: a row filter by user attribute and a masked member for non-finance groups | M | 1.4.1 | ☐ |
+| 1.4.3 | Per-user SQL API: `checkSqlAuth` validates personal access tokens against the platform; remove the shared user | M | 1.4.1 | ☐ |
+| 1.4.4 | Personal access tokens: create, list, revoke; hashed at rest | S | 1.4.3 | ☐ |
+| 1.4.5 | API scopes per role with `contextToApiScopes` (who may use `meta`, `data`, `sql`, `jobs`) | S | 1.4.1, 1.5.1 | ☐ |
+| 1.4.6 | "View as user" for admins (security-context testing), audited | M | 1.4.1, 1.7.1 | ☐ |
+| 1.4.7 | Authorisation test matrix: users × queries across REST, cubesql and the SQL API, run in CI | M | 1.4.2, 1.4.3 | ☐ |
+
+### 1.5 Roles and administration
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 1.5.1 | Built-in roles (Admin, Developer, Explorer, Viewer) and a permission matrix in code, enforced by middleware | M | 1.3.2 | ☐ |
+| 1.5.2 | Decide O3. Admin area: users, groups and attributes (read-only lists, with links to Keycloak for changes) | M | 1.5.1 | ☐ |
+| 1.5.3 | Runbook: adding users, groups and attributes; mapping them to access policies | S | 1.5.2 | ☐ |
+
+### 1.6 Content model
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 1.6.1 | **Reports** become the central object: migrate `charts` to `reports` (query as JSON or Semantic SQL, visual config, owner, timestamps, version counter); dashboards reference reports | M | 1.1.2 | ☐ |
+| 1.6.2 | Folders: tree, create, rename, move, delete (decide and record the delete rule); a home page that lists them | M | 1.6.1 | ☐ |
+| 1.6.3 | Content permissions: view / edit / full access, granted to users or groups, inherited from folders (closest folder wins), capped by role | L | 1.6.2, 1.5.1 | ☐ |
+| 1.6.4 | Share dialog; "shared with me"; clear 403 pages | M | 1.6.3 | ☐ |
+| 1.6.5 | Tests proving content access never widens data access (a shared dashboard still shows only the viewer's rows) | S | 1.6.3, 1.4.7 | ☐ |
+
+### 1.7 Audit
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes, permission changes, admin actions, token creation | M | 1.3.2 | ☐ |
+| 1.7.2 | Admin page to search the audit log; the query log shows real user names | S | 1.7.1 | ☐ |
+
+### 1.8 Documentation and close-out
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 1.8.1 | Update architecture, getting started, configuration reference and the rebuild runbook (Keycloak, proxy, new env keys, new ports) | S | all | ☐ |
+| 1.8.2 | Extend `scripts/verify.sh`: unauthenticated requests rejected; a restricted demo user sees only their rows | S | 1.4.7 | ☐ |
+| 1.8.3 | Build-log entry and ADRs for the phase; tick this page | S | all | ☐ |
+
+## Exit criteria
+
+1. Nothing in the UI or API is reachable without signing in, apart from health checks.
+2. A demo user limited to one country sees only that country's rows in Explore, on dashboards, through `cubesql`
+   and through the SQL API. The test matrix in CI proves it.
+3. A member masked for a group never appears unmasked for that group through any API.
+4. Sharing a dashboard with a user gives them the dashboard, not more data.
+5. Sign-ins, permission changes and admin actions appear in the audit log.
+6. A fresh clone plus the rebuild runbook reproduces all of the above, and `scripts/verify.sh` passes.
+
+## Out of scope for this phase
+
+SCIM provisioning, custom roles, a full in-app user administration, SAML set-up guides for specific identity
+providers. See the [backlog](backlog).
+
+## Change log
+
+- 2026-12-02: Page created.
+- 2026-12-02: 1.1.5 now notes the web app's `Host` allow-list (`CUBEBI_ALLOWED_HOSTS`), added after the Phase 0 G3 review.

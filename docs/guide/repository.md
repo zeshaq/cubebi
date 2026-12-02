@@ -6,8 +6,13 @@ CubeBI is a monorepo. Each top-level folder is one deployable part or one area o
 cube/            Cube Core config (cube.js) and semantic model (model/cubes, model/views)
 db/init/         Postgres first-run scripts: roles, databases, sample warehouse, app schema
 web/             BI web app: Express server + React client, built into the cubebi-web image
-scripts/         Operational scripts (e.g. seed-demo.sh)
-docs/            This documentation site (VitePress), deployed to Cloudflare Pages
+scripts/         init-env, seed-demo, verify, rehearse-rebuild, fetch-cube-docs,
+                 agent-fingerprint and check-secrets (the orchestrator's guards)
+docs/            This documentation site (VitePress), deployed to Cloudflare Pages:
+                 guide, design, roadmap, decisions, history, runbooks, reference, research;
+                 plans/ and history/reviews/ are kept in git but not published
+CLAUDE.md        Rules for AI coding agents working in this repository
+.claude/agents/  Sub-agent definitions: opus-builder (builds) and fable-reviewer (reviews)
 docker-compose.yml
 ```
 
@@ -20,3 +25,4 @@ docker-compose.yml
   on `127.0.0.1`; the network stays on `10.246.10.0/24`.
 - **Secrets** live only in `.env`, which is git-ignored. Add new keys to `.env.example`, without values.
 - **Docs** go in `docs/`. A push to `main` that changes `docs/` redeploys the site automatically.
+- **Process:** see [How we work](/guide/workflow).

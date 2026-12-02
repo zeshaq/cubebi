@@ -1,15 +1,17 @@
-FROM node:22-alpine AS build
+# Base image pinned by digest (Node 22.23.5); update together with docs/reference/versions.md.
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS build
 WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+COPY package.json package-lock.json ./
+# npm ci only: it fails if package-lock.json is missing or out of step, so builds stay pinned.
+RUN npm ci --no-audit --no-fund
 COPY client ./client
 RUN npm run build
 
-FROM node:22-alpine
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
 ENV NODE_ENV=production
 WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN (npm ci --omit=dev --no-audit --no-fund || npm install --omit=dev --no-audit --no-fund) && npm cache clean --force
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY server ./server
 COPY --from=build /app/client/dist ./client/dist
 USER node

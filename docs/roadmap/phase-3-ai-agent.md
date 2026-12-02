@@ -1,0 +1,121 @@
+# Phase 3: AI agent
+
+**Milestone M3: Ask your data · Status: Not started · Rough effort: 5–7 weeks**
+
+A chat analyst that answers questions with governed numbers and charts, and an agent panel on every dashboard.
+The agent loop runs on our host; only model calls go to the Claude API. The product must keep working with AI
+switched off. Design: [Platform design › AI](/design/platform#ai-design), [ADR 0011](/decisions/0011-claude-api-self-hosted-agent).
+
+**Depends on:** Phase 1 (per-user tokens, reports). Epic 3.9 also needs Phase 2. **Research:**
+[02 Analytics Chat](/cloud-vs-core/findings/02-explore-analyze), [06 Agent configuration](/cloud-vs-core/findings/06-admin-ai-ops),
+[07 Chat API](/cloud-vs-core/findings/07-embedding-cloud-apis).
+
+## Epics and tasks
+
+### 3.1 Agent service
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.1.1 | `agent/` service (`cubebi-agent`) using the Anthropic TypeScript SDK and the Messages API; `ANTHROPIC_API_KEY` in `.env`; `AI_ENABLED` switch honoured by UI and API | M | 1.1.4 | ☐ |
+| 3.1.2 | Decide O8. Only `cubebi-agent` may reach the internet, and only `api.anthropic.com`; `scripts/verify.sh` checks that no other container can | M | 3.1.1 | ☐ |
+| 3.1.3 | Record every model call: user, thread, model, tokens in and out, cache hits, cost, duration, stop reason | S | 3.1.1, 1.7.1 | ☐ |
+| 3.1.4 | Model settings in one place: `claude-opus-5-5`, adaptive thinking, effort per route, streaming, refusal fallback; handle every stop reason | S | 3.1.1 | ☐ |
+
+### 3.2 Tools
+
+Every tool runs with the signed-in user's Cube token. Tool inputs are validated against strict schemas.
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.2.1 | `list_views`: views, members, descriptions and `meta.ai_context` from `/v1/meta`, shaped for the model | S | 3.1.1, 1.4.1 | ☐ |
+| 3.2.2 | `query`: Semantic SQL through `/v1/cubesql`; row cap; errors returned to the model so it can correct itself; cancellable | M | 3.2.1 | ☐ |
+| 3.2.3 | `to_chart`: convert the SQL to a builder query (`/v1/convert-query`) and pick a chart type | S | 3.2.2 | ☐ |
+| 3.2.4 | `save_report` and `get_report`, respecting folder permissions | S | 3.2.3, 1.6.3 | ☐ |
+| 3.2.5 | Tests: the agent cannot obtain a row or member the user cannot (reuse the Phase 1 matrix) | M | 3.2.2, 1.4.7 | ☐ |
+
+### 3.3 Chat backend
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.3.1 | Threads and messages in Postgres, including tool calls and results; list and delete own chats | M | 3.1.1 | ☐ |
+| 3.3.2 | Streaming endpoint (newline-delimited JSON in the shape of Cube's Chat API); abort; one run at a time per thread, later messages queued | M | 3.3.1 | ☐ |
+| 3.3.3 | Long conversations: compaction, and a context meter in the UI | S | 3.3.2 | ☐ |
+| 3.3.4 | Prompt caching: stable tool list, system prompt and model catalogue as the cached prefix; verify cache hits in the usage records | S | 3.3.2, 3.1.3 | ☐ |
+
+### 3.4 Chat UI
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.4.1 | Chat page and side panel: streaming text, progress of tool calls, result cards with table and chart | L | 3.3.2 | ☐ |
+| 3.4.2 | From a result: open in Explore, save as report, add to dashboard | S | 3.4.1, 3.2.4 | ☐ |
+| 3.4.3 | Suggested questions per view; thumbs up/down with a reason, stored for the eval set | S | 3.4.1 | ☐ |
+| 3.4.4 | Show the SQL and the generated SQL behind every answer | S | 3.4.1 | ☐ |
+
+### 3.5 Grounding: agent configuration as code
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.5.1 | `agents/` folder: `config.yml`, `rules/`, `certified_queries/`, `skills/`, following Cube Cloud's layout; loader with validation errors that name the file | M | 3.1.1 | ☐ |
+| 3.5.2 | Rules: `always` and `agent_requested`, with conditions on groups and user attributes (prompt selection only, never security) | S | 3.5.1 | ☐ |
+| 3.5.3 | Certified queries: trusted SQL examples retrieved for the model; each one dry-run against the model in CI; "certify this answer" from chat | M | 3.5.1 | ☐ |
+| 3.5.4 | Skills: named workflows available from a slash menu | S | 3.5.1 | ☐ |
+| 3.5.5 | Descriptions and `ai_context` written for every view and member of the sample model | S | | ☐ |
+
+### 3.6 Evals
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.6.1 | Eval set for the sample model: questions with expected SQL or expected results, including questions that must be refused or answered "not available" | M | 3.2.2 | ☐ |
+| 3.6.2 | Runner with two graders (exact result match, and a Claude judge), following Cube's documented method; cost shown before a run | M | 3.6.1 | ☐ |
+| 3.6.3 | First baseline; decide O5 (the pass bar); report stored in git | S | 3.6.2 | ☐ |
+| 3.6.4 | A manually triggered CI job that runs the evals; prompt or model changes must not lower the score | S | 3.6.3 | ☐ |
+
+### 3.7 Cost and limits
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.7.1 | Per-user and global spend limits; a clear message when a limit is reached | S | 3.1.3 | ☐ |
+| 3.7.2 | Usage view for admins (tokens, cost, cache hit rate per user and per day) | S | 3.1.3 | ☐ |
+| 3.7.3 | Measure a cheaper model for small tasks (titles, suggested questions); decide with the eval and cost numbers | S | 3.6.3 | ☐ |
+
+### 3.8 Safety and governance
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.8.1 | Treat query results and model descriptions as untrusted input to the model; tests with hostile text in the data | M | 3.2.2 | ☐ |
+| 3.8.2 | Document exactly what leaves the host; an admin setting for the row cap; a banner that says when AI is on | S | 3.2.2 | ☐ |
+| 3.8.3 | Chat retention setting and a delete-all-my-chats action | S | 3.3.1 | ☐ |
+
+### 3.9 Dashboard Agent
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.9.1 | Agent panel on a dashboard that knows the dashboard's tiles and current control values | M | 3.4.1, 2.3.4 | ☐ |
+| 3.9.2 | Tools to set filters, time grain and cross-filters for the viewer's session only (never saved) | M | 3.9.1, 2.4.1 | ☐ |
+| 3.9.3 | Summarise a dashboard; explain a tile; "why did this change?" over a longer range than the tile shows | M | 3.9.1 | ☐ |
+
+### 3.10 Documentation and close-out
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 3.10.1 | User guide for chat; admin guide for `agents/` configuration, limits and the off switch; architecture update | M | all | ☐ |
+| 3.10.2 | `scripts/verify.sh`: AI-off mode works; with AI on, a canned question returns a governed answer | S | all | ☐ |
+| 3.10.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
+
+## Exit criteria
+
+1. The eval score meets the bar agreed in 3.6.3, and the report is in git.
+2. For a restricted demo user, no question can produce data outside their access. Tests prove it.
+3. With `AI_ENABLED=false`, every non-AI feature works and no container makes an outbound connection.
+4. With AI on, only `cubebi-agent` connects out, and only to the Claude API.
+5. Every answer shows the query behind it, and every model call is in the usage records.
+
+## Out of scope for this phase
+
+Memories (they need an embedding model), multiple agents and spaces, other model providers, an MCP server,
+outbound MCP connectors, voice input, file attachments, the workbook authoring agent, AI-written model changes.
+See the [backlog](backlog).
+
+## Change log
+
+- 2026-12-02: Page created.

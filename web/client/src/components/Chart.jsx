@@ -15,6 +15,8 @@ export const VIZ_TYPES = [
 ];
 
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+// Tooltip formatters return HTML strings, so every value that comes from data must be escaped.
+const esc = (v) => echarts.format.encodeHTML(String(v ?? ''));
 
 /** Work out the pivot shape and labels for a query + result set. */
 export function describe(resultSet, query) {
@@ -89,7 +91,7 @@ function buildOption(resultSet, query, type, pal) {
       legend: { ...base.legend, show: true, type: 'scroll', orient: 'vertical', right: 0, top: 'middle' },
       tooltip: {
         ...tooltipBase, trigger: 'item',
-        formatter: (p) => `${p.marker}${p.name}<br/><b>${formatNumber(p.value, s.meta)}</b> · ${((p.value / total) * 100).toFixed(1)}%`,
+        formatter: (p) => `${p.marker}${esc(p.name)}<br/><b>${esc(formatNumber(p.value, s.meta))}</b> · ${((p.value / total) * 100).toFixed(1)}%`,
       },
       series: [{
         type: 'pie', radius: ['52%', '78%'], center: ['38%', '52%'], data,
@@ -152,10 +154,10 @@ function buildOption(resultSet, query, type, pal) {
       axisPointer: isBar ? { type: 'shadow', shadowStyle: { color: 'rgba(127,127,127,0.08)' } } : { type: 'line', lineStyle: { color: pal.axis } },
       formatter: (ps) => {
         const list = Array.isArray(ps) ? ps : [ps];
-        const head = `<div style="margin-bottom:4px;color:${pal.ink2}">${list[0]?.axisValueLabel ?? ''}</div>`;
+        const head = `<div style="margin-bottom:4px;color:${pal.ink2}">${esc(list[0]?.axisValueLabel)}</div>`;
         return head + list.map((p) => {
           const s = series[p.seriesIndex];
-          return `<div style="display:flex;gap:12px;justify-content:space-between"><span>${p.marker}${p.seriesName}</span><b>${formatNumber(p.value, s?.meta)}</b></div>`;
+          return `<div style="display:flex;gap:12px;justify-content:space-between"><span>${p.marker}${esc(p.seriesName)}</span><b>${esc(formatNumber(p.value, s?.meta))}</b></div>`;
         }).join('');
       },
     },

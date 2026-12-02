@@ -102,7 +102,7 @@ customer's host. The only outbound connection is the optional Claude API used by
 
 | Phase | Scope | Done when |
 |---|---|---|
-| **0 Foundations** ✅ done | Separate refresh worker; telemetry off everywhere; SQL API (`18454`) with one shared user (per-user `checkSqlAuth` moves to Phase 1); `contextToGroups`; proxy the unused Core endpoints (`cubesql`, `convert-query`, `sql-filters`, `running-query`); query log from Cube events | Stack runs with no outbound traffic; SQL API works and rejects bad credentials; every query lands in `query_log` |
+| **0 Foundations** ✅ done | Separate refresh worker; telemetry off everywhere; SQL API (`18454`) with one shared user (per-user `checkSqlAuth` moves to Phase 1); `contextToGroups`; proxy the unused Core endpoints (`cubesql`, `convert-query`, `sql-filters`, `running-query`); query log from Cube events | Telemetry off and no outbound connection observed (enforced by network policy from task 3.1.2); SQL API works and rejects bad credentials; every query lands in `query_log` |
 | **1 Platform + Keycloak** | Login, users/groups/attributes, per-user JWTs and per-user SQL API auth, reports, folders, permissions, audit | A user in group X sees only X's rows in every surface |
 | **2 Dashboards v2** | Cloud dashboard format, grid builder, controls + URL state, cross-filtering, drill-through, versions | A dashboard round-trips as a file in Git |
 | **3 Agent** | Chat with the tools above, `agents/` config, evals; then the Dashboard Agent | Eval pass rate meets the agreed bar; works with AI off |

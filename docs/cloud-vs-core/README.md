@@ -242,6 +242,9 @@ CMK and Cloud limits are things you get from your own infrastructure. Worth taki
 
 ## 5. Recommended build order for cubebi
 
+> **Superseded.** This was the first sketch of a plan. The [roadmap](/roadmap/) is now the plan of record; it
+> uses different phase numbers.
+
 Ordered by dependency: each phase unlocks the next. cubebi today has a query builder, 8 chart types, saved charts
 and simple dashboards.
 

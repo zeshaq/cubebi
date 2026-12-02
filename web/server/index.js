@@ -5,13 +5,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { timingSafeEqual } from 'node:crypto';
 
-const { PORT = 8080, CUBE_URL = 'http://cube:4000', CUBEJS_API_SECRET, APP_DB_URL, CUBEBI_INTERNAL_TOKEN } = process.env;
+const {
+  PORT = 8080, CUBE_URL = 'http://cube:4000', CUBEJS_API_SECRET, APP_DB_URL, CUBEBI_INTERNAL_TOKEN,
+  CUBEBI_ALLOWED_HOSTS = '',
+} = process.env;
 if (!CUBEJS_API_SECRET || !APP_DB_URL) {
   console.error('CUBEJS_API_SECRET and APP_DB_URL are required');
   process.exit(1);
 }
 
 const pool = new pg.Pool({ connectionString: APP_DB_URL, max: 10 });
+// Without a listener, an error on an idle connection (e.g. a database restart) crashes the process.
+pool.on('error', (e) => console.error('Idle database connection error:', e.message));
 
 // Idempotent schema changes applied at startup (fresh installs get the base tables from db/init).
 async function migrate() {
@@ -37,7 +42,27 @@ async function migrate() {
 }
 const app = express();
 app.disable('x-powered-by');
+
+// Only answer requests addressed to a name we expect. Binding to localhost does not stop a web
+// page from reaching this server through the user's browser by pointing its own domain at
+// 127.0.0.1 (DNS rebinding); such a request carries the attacker's host name, so refuse it.
+// `web` is this service's name inside the Compose network (used by Cube's logger hook).
+const ALLOWED_HOSTS = new Set([
+  'localhost', '127.0.0.1', '[::1]', 'web',
+  ...CUBEBI_ALLOWED_HOSTS.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
+]);
+app.use((req, res, next) => {
+  const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+  if (!ALLOWED_HOSTS.has(host)) return res.status(403).json({ error: 'Host not allowed' });
+  return next();
+});
+
 app.use(express.json({ limit: '1mb' }));
+// Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.
+app.use((req, _res, next) => {
+  if (req.body === undefined || req.body === null) req.body = {};
+  next();
+});
 
 // ---- Cube proxy: the browser never sees the API secret ------------------------
 let cached = { token: null, exp: 0 };
@@ -57,33 +82,43 @@ const CUBE_PATHS = new Set([
 async function forwardToCube(req, res, path) {
   const qs = new URL(req.originalUrl, 'http://x').search;
   try {
+    const headers = { Authorization: cubeToken(), 'Content-Type': 'application/json' };
+    // Pass a caller-supplied request id through, so one id follows a request into Cube and the query log.
+    const requestId = req.get('x-request-id');
+    if (requestId && /^[\w-]{1,64}$/.test(requestId)) headers['x-request-id'] = requestId;
     const upstream = await fetch(`${CUBE_URL}/cubejs-api/v1/${path}${qs}`, {
       method: req.method,
-      headers: { Authorization: cubeToken(), 'Content-Type': 'application/json' },
+      headers,
       body: ['POST', 'PUT'].includes(req.method) ? JSON.stringify(req.body) : undefined,
     });
     const type = upstream.headers.get('content-type') || 'application/json';
     res.status(upstream.status).type(type).send(await upstream.text());
   } catch (e) {
-    res.status(502).json({ error: `Cube unreachable: ${e.message}` });
+    console.error(`Cube request failed (${req.method} ${path}):`, e.message);
+    res.status(502).json({ error: 'Cube is unreachable' });
   }
 }
+// Cancel a long-running query (e.g. when a user leaves a dashboard). Registered BEFORE the
+// general route below: that pattern also matches this path and would answer 404 first.
+app.delete('/cubejs-api/v1/running-query/:id', (req, res) => {
+  if (!/^[\w-]{1,200}$/.test(req.params.id)) return res.status(400).json({ error: 'bad id' });
+  return forwardToCube(req, res, `running-query/${req.params.id}`);
+});
 app.all(['/cubejs-api/v1/:a', '/cubejs-api/v1/:a/:b'], (req, res) => {
   const path = [req.params.a, req.params.b].filter(Boolean).join('/');
   if (!CUBE_PATHS.has(path)) return res.status(404).json({ error: 'Not found' });
   return forwardToCube(req, res, path);
 });
-// Cancel a long-running query (e.g. when a user leaves a dashboard).
-app.delete('/cubejs-api/v1/running-query/:id', (req, res) => {
-  if (!/^[\w-]{1,200}$/.test(req.params.id)) return res.status(400).json({ error: 'bad id' });
-  return forwardToCube(req, res, `running-query/${req.params.id}`);
-});
 
 // ---- Small helpers ----------------------------------------------------------------
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((e) => {
-    if (!e.status) console.error(e);
-    res.status(e.status || 500).json({ error: e.message });
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    // Postgres: foreign-key violation means the referenced chart or dashboard does not exist.
+    if (e.code === '23503') return res.status(404).json({ error: 'Referenced item not found' });
+    console.error(e);
+    // Do not send internal error text (constraint names, SQL) to the client.
+    return res.status(500).json({ error: 'Internal error' });
   });
 const id = (v) => {
   const n = Number(v);
@@ -208,7 +243,11 @@ app.delete('/api/dashboards/:id/items/:itemId', wrap(async (req, res) => {
 
 app.put('/api/dashboards/:id/order', wrap(async (req, res) => {
   const did = id(req.params.id);
-  const ids = (req.body.itemIds ?? []).map(id);
+  const raw = req.body.itemIds;
+  if (!Array.isArray(raw) || raw.length > 1000) {
+    throw Object.assign(new Error('itemIds must be an array of at most 1000 ids'), { status: 400 });
+  }
+  const ids = raw.map(id);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -285,9 +324,22 @@ app.use(express.static(dist, {
   setHeaders: (res, file) => res.setHeader('Cache-Control', file.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable'),
 }));
 
+let server;
 migrate()
-  .then(() => app.listen(PORT, () => console.log(`cubebi-web listening on ${PORT}`)))
+  .then(() => {
+    server = app.listen(PORT, () => console.log(`cubebi-web listening on ${PORT}`));
+  })
   .catch((e) => {
     console.error('Migration failed', e);
     process.exit(1);
   });
+
+// Node runs as PID 1 in the container and ignores SIGTERM unless handled; without this,
+// `docker stop` waits ten seconds and then kills the process mid-request.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    setTimeout(() => process.exit(0), 5000).unref();
+    if (!server) process.exit(0);
+    server.close(() => pool.end().finally(() => process.exit(0)));
+  });
+}

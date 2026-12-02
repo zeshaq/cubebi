@@ -1,0 +1,374 @@
+# Build log
+
+A chronological record of how CubeBI was built: what was done, in what order, what went wrong and how it was
+fixed. It exists so the work can be repeated or understood later without the original conversation.
+
+**Rules:** newest entry at the bottom. One entry per merged pull request or working session. Record problems and
+their fixes, not only successes. Link the commit or pull request.
+
+---
+
+## 2026-12-02 · Session 1 · Phase 0, from an empty folder to foundations
+
+Built with Claude Code on the shared lab server (Ubuntu 24.04, Docker 29.3.1, Compose 5.1.1, 112 cores, 1 TB RAM,
+one RTX 4000 Ada). All of Phase 0 was done in this one session.
+
+### 1. Host survey and isolation
+
+**Request:** "make a BI tool with cube.dev, isolated from the other projects on this server".
+
+- Listed running containers, Docker networks and listening ports before creating anything.
+- Found three existing Cube containers from other projects (`labfordata-cube`, `datalab-cube`,
+  `datalab-cubestore`), every `172.17–31.x.x/16` subnet in use, and many occupied ports.
+- Reserved the `cubebi-` prefix, the subnet `10.246.10.0/24` and localhost ports from 18450
+  ([ADR 0002](/decisions/0002-isolation-on-shared-host)).
+- Reused images already cached on the host where versions suited: `cubejs/cube:v1.8.35`, `postgres:16-alpine`,
+  `node:22-alpine`. Pulled `cubejs/cubestore:v1.8.35` to match Cube.
+
+### 2. Database and sample data
+
+- One Postgres with two databases and three roles ([ADR 0003](/decisions/0003-one-postgres-two-databases)).
+- Sample retail data is generated in SQL with `setseed(0.42)`: 6,000 customers, 240 products, about 71,000 orders
+  and 179,000 order lines over two years, with growth, weekend and year-end seasonality.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Order lines could match zero or several products | `random()` in a `WHERE` clause is evaluated once per candidate row | Pick the product ID in the select list, then join |
+| Seed failed: `function round(double precision, integer) does not exist` | Postgres only rounds `numeric` to a precision | Cast to `numeric` before rounding |
+| Database reported healthy while still seeding | The health check used the Unix socket, which the temporary init server also answers | Health check uses `-h 127.0.0.1`; the init server does not listen on TCP |
+
+The half-initialised volume from the failed seed was deleted and recreated. It was `cubebi-pgdata`, created minutes
+earlier by this stack.
+
+### 3. Semantic model
+
+- Four cubes, two public views, one pre-aggregation ([ADR 0006](/decisions/0006-views-as-public-surface)).
+- Tested by signing a JWT by hand and calling Cube's REST API directly, before any UI existed.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Compile error: `Member 'line_items.cost' references foreign cubes` | A measure's SQL referenced the `products` table directly | Bring `unit_cost` into the `line_items` base SQL with a join |
+| Discount rate would display as 0.1% | The percent format expects 0–100 | Store `100 * discount` |
+
+Confirmed that a test query was answered from `line_items_revenue_by_day` in Cube Store by reading
+`usedPreAggregations` in the response.
+
+### 4. Web server and front end
+
+- Server: Express proxy that signs Cube tokens, plus a REST API for charts and dashboards
+  ([ADR 0004](/decisions/0004-server-side-cube-proxy), [ADR 0005](/decisions/0005-web-stack)).
+- Before writing chart code, a real Cube response was fed to `ResultSet.chartPivot()` and `tableColumns()` in
+  Node to learn the exact key names (for example `sales.ordered_at.quarter`) and how series are split.
+- The chart palette was run through a colour-blindness and contrast validator for light and dark surfaces. It
+  passed; a light-mode contrast warning is the reason every chart has a table view.
+- `scripts/seed-demo.sh` creates seven charts and the "Sales overview" dashboard through the API. Every seeded
+  query was then run through the proxy to confirm it returned rows.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| "Quarterly revenue" showed only five quarters | Cube reads `last 2 years` as the previous two calendar years | Use `last 24 months` |
+| The same series had different colours in different charts | Colours followed result order | Assign colours by sorted series name |
+| A bar label was clipped at the chart edge | No room reserved for value labels on horizontal bars | Wider right margin |
+| Time controls were centred in the sidebar | A CSS selector for checkbox rows also matched field labels | More specific selector |
+| Screenshots did not change after a rebuild | `index.html` was served with a one-hour cache | `index.html` is `no-cache`; hashed assets are immutable |
+
+The last four were found by taking headless-Chrome screenshots of the running app in light and dark mode, not by
+tests. That is worth repeating for every UI change.
+
+### 5. Research: Cube Cloud versus Cube Core
+
+**Request:** go through the whole Cube Cloud documentation and cross-reference it with Core, to plan our own
+versions of the features.
+
+- Cube's docs site publishes machine-readable indexes (`/llms.txt`). All 337 pages and four OpenAPI specs were
+  downloaded as markdown.
+- Eight research agents each took a slice, working from one shared brief and checking availability against the
+  Core code inside the running container. Method and brief: [research method](/cloud-vs-core/method/).
+- The lead session re-verified the key claims against the code before writing the summary.
+- Result: 290 features; 71 in Core, 66 partly in Core, 153 Cloud-only
+  ([overview](/cloud-vs-core/), [ADR 0015](/decisions/0015-research-method-and-cube-docs)).
+
+A mistake to remember: the custom dashboard UI was built before checking that Cube Cloud already ships
+dashboards. The owner noticed from the Cube docs. The decision to keep building our own was then made explicitly
+([ADR 0001](/decisions/0001-cube-core-as-engine)).
+
+### 6. Repository and docs site
+
+- Created the private repository `zeshaq/cubebi` and pushed over SSH. Before the first commit, staged files were
+  checked for `.env`, build output and every secret value.
+- VitePress site in `docs/`, deployed to Cloudflare Pages by GitHub Actions
+  ([ADR 0008](/decisions/0008-docs-site-and-deploys)).
+- The all-permissions Cloudflare token was used once to create the Pages project and a token limited to Pages.
+  Only the limited token went into GitHub secrets. Neither was printed.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Build failed: `spawn git ENOENT` | "Last updated" needs git, missing in the Alpine build container | Local builds mount the repo and install git; CI already has it |
+| Build failed on <code v-pre>{{userId}}</code> in a findings page | VitePress treats double braces as Vue expressions | Research pages are wrapped in `v-pre` by a small markdown plugin |
+| Build failed: "Element is missing end tag" | Placeholders such as `<name>` in prose were parsed as HTML | The same plugin renders raw HTML in research pages as text |
+
+### 7. Platform design
+
+**Decisions from the owner:** Docker Compose, one organisation, Keycloak, Claude API
+([platform design](/design/platform); ADRs [0009](/decisions/0009-compose-single-host-single-org),
+[0010](/decisions/0010-keycloak-identity), [0011](/decisions/0011-claude-api-self-hosted-agent)).
+
+The host's GPU (20 GB) was checked first, because it limits what a local model could do. With the Claude API
+chosen, "offline" was redefined as self-hosted with one permitted outbound connection.
+
+### 8. Core foundations (pull request #1)
+
+- Split the refresh worker into its own container; enabled the SQL API
+  ([ADR 0013](/decisions/0013-refresh-worker-and-sql-api)).
+- Query log ([ADR 0012](/decisions/0012-query-log-via-logger-hook)). To design it, a temporary logger printed
+  every Cube event for two real queries. That showed which events carry the SQL (`Load Request SQL`), the outcome
+  (`Load Request Success`, `UserError`, `Orchestrator error`, `Internal Server Error`) and the request ID that
+  joins them.
+- Added the Core endpoints later phases need to the proxy allow-list.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| `convert-query` returned "Unexpected output parameter value" | The endpoint requires `"output": "rest"` as well as `"input": "sql"` | Send both (found by reading the gateway code) |
+| Shared Cube settings were duplicated between the two containers | A YAML anchor on one service's `environment` cannot be partially overridden cleanly | Top-level `x-cube-env` anchor merged into both |
+
+Checked with real traffic: a success and a failure both logged; the internal endpoint refused missing and wrong
+tokens; the SQL API answered through `psql` and refused a wrong password; no container had a connection outside
+the project network.
+
+### 9. Records and reproducibility (pull request #2)
+
+**Request:** a full roadmap, everything in git, documented well enough to rebuild exactly.
+
+- **Sample data made reproducible.** The seed now takes an anchor date. A throwaway Postgres container with no
+  network and in-memory storage was seeded twice with `SEED_ANCHOR_DATE=2026-12-02`; both runs matched the live
+  database exactly, including an MD5 over every order row.
+- **Backup and restore tested** in the same throwaway container: `pg_dump -Fc` of `bi_app`, `pg_restore` with
+  `--no-owner --role=bi_app`. Row counts matched, tables were owned by `bi_app`, sequences continued correctly.
+- **Images pinned by digest** ([ADR 0014](/decisions/0014-reproducible-builds)).
+- **`scripts/verify.sh`** turns the manual checks into 31 automated ones.
+- **`scripts/rehearse-rebuild.sh`** exports the committed files to a temporary folder, renames every resource
+  (`cubebi-rb-*`, subnet `10.246.11.0/24`, ports 1855x), builds, seeds, verifies and removes it. It passed in 46
+  seconds with the identical dataset, and found two problems first (table below).
+- **`scripts/fetch-cube-docs.sh`** recreates the research source. A re-download the same day listed the same 338
+  pages; 123 differed only in screenshot file names, which shows the snapshot cannot be reproduced byte for byte.
+
+| Problem found by the rehearsal | Cause | Fix |
+|---|---|---|
+| Compose refused to validate | The rehearsal validated the file before `.env` existed | Generate `.env` first |
+| On a fresh install, queries failed with "No pre-aggregation partitions were built yet" | Since the refresh worker was split out, the API container no longer builds rollups on demand; the worker needs about 15 seconds after first start. The live stack hid this because its rollups already existed | The verify script waits for the first build; documented in the runbook and `CLAUDE.md` |
+
+The second row matters beyond the script: it confirmed that the separate refresh worker really does build
+pre-aggregations from nothing, which had not been tested when it was introduced.
+
+**Security bug found by the new verify script.** The first run reported that Cube answered a request with no
+token with a 500 where a refusal was expected. Investigation showed that a custom `checkAuth` in `cube/cube.js`,
+present since the first commit, had replaced Cube's JWT verification and only checked that a token existed.
+**Cube's API port (`127.0.0.1:18451`) accepted any `Authorization` value and returned data.** Exposure was limited
+to processes on the host. The hook was removed, so Cube verifies signatures again, and three negative tests were
+added to the verify script. The fix was also added to pull request #1.
+
+Two bugs in the verify script itself were fixed on the way: IPv4-mapped IPv6 addresses were parsed wrongly, and
+an earlier hand-run version of the outbound-connection check would have reported "none" if it could not read a
+container's connection table. The script now fails in that case.
+
+### Lessons from session 1
+
+1. **Check what already exists before building**, including in the product you are building on.
+2. **Test the refusal, not only the success.** Auth worked for valid tokens the whole time; nobody had tried an
+   invalid one.
+3. **Read the library or run it on real data before coding against it** (result-set pivoting, Cube events,
+   `convert-query`).
+4. **Look at the running thing.** Screenshots caught four UI bugs that no check would have.
+5. **Turn every manual check into a script the same day.** The script found a bug the manual checks had missed.
+6. **A check that cannot read its input must fail**, not pass.
+7. **Rehearse the rebuild on a clean copy.** The live stack carries state that hides first-start problems.
+
+## 2026-12-02 · Session 1, continued · First independent review (gate G3)
+
+Before tagging `phase-0`, the whole phase went through the new phase gate G3
+([How we work](/guide/workflow#independent-review-gates), [ADR 0016](/decisions/0016-independent-review-gates)).
+The review ran on Claude Fable 5.2 as a separate, read-only sub-session. It was given the scope and the task IDs,
+not the working session's own summary. It read 37 source files in full, ran `./scripts/verify.sh` (31 of 31
+passed) and a set of read-only probes, and left the repository unchanged (`git status` identical before and
+after). Its verdict was **changes required**: 3 blockers, 7 should-fix findings and a list of notes. The report
+is filed unchanged apart from layout in the repository at `docs/history/reviews/2026-12-02-g3-phase-0.md`.
+
+All ten findings were fixed in pull request #2 (roadmap epic 0.8). **A confirming second pass by the reviewer is
+still to come** (task 0.8.3); until it approves, the phase is not tagged.
+
+### Findings and fixes
+
+| ID | What was wrong | Fix | How it was verified |
+|---|---|---|---|
+| B1 | `verify.sh` passed the SQL API password to `docker exec` as a command-line argument, readable by any user on the host through `/proc`; the database init script passed two passwords as `psql -v` arguments | `verify.sh` gives `docker exec -e PGPASSWORD` the name only, with the value in the client's environment. The init script reads the passwords inside `psql` with `\getenv` | A throwaway Postgres container initialised with the new script created both roles, and `cube_reader` could log in with its password |
+| B2 | The query-cancel route `DELETE /cubejs-api/v1/running-query/:id` could never be reached: the general proxy route was registered first and answered 404 | The cancel route is registered before the general one | Two new `verify.sh` checks: 200 for a well-formed id, 400 for a malformed one |
+| B3 | Failed requests were missing from the query log: Cube's `User Error`, `Cube SQL Error` and `Forbidden` events were not treated as final. One request could also produce two rows | `cube/cube.js` treats those events as final too and keeps one pending record per request id (an error wins over an earlier success). A batch that cannot be delivered produces a warning in the container log, at most once a minute. The proxy passes a caller-supplied `x-request-id` (pattern `^[\w-]{1,64}$`) to Cube | Three new `verify.sh` checks: a failing REST query, a failing SQL statement and a request Cube reports twice are each recorded exactly once, as an error |
+| S1 | Chart tooltip formatters inserted data values into the page as HTML: a dimension value containing a tag with an event handler would run script on hover | Both formatters in `Chart.jsx` escape data values with `echarts.format.encodeHTML` | The function was shown, in Node, to escape a string containing an `img` tag with `onerror`. Not demonstrated in a browser with hostile data |
+| S2 | A failed or interrupted first start left a half-built database that reported healthy: `pg_isready` succeeds whatever the schema holds, and Postgres skips init once the data folder exists. A bad `SEED_ANCHOR_DATE` was not caught | The init script validates `SEED_ANCHOR_DATE` (format, then a cast to a real date) before creating anything, and its last statement creates the marker table `cubebi_init_complete` (`completed_at`, `seed_anchor`) in the `postgres` database. The health check is `pg_isready` over TCP and a select from the marker. `init-env.sh` rejects a badly formatted date | In a throwaway container with a real volume and the date `2026-12-32`: the container restarted and skipped init; the old check exited 0 and the new one exited 1. With a good date the new check passed and the marker held the anchor. The live install, created before the marker existed, got it once by hand (command in the [rebuild runbook](/runbooks/rebuild#troubleshooting)) |
+| S3 | The fingerprint check could not fail, so the rehearsal would pass even if the dataset no longer reproduced | `verify.sh` honours `CUBEBI_EXPECT_REFERENCE=1`, which turns a mismatch into a failure; the rehearsal sets it when it seeds with the reference anchor | A full rehearsal with the reference anchor passed 38 of 38, including "sample warehouse is identical to the reference dataset". To show the check can fail, a copy seeded with anchor `2026-12-01` (`KEEP=1`) passed its own rehearsal, which reported the mismatch as information; `verify.sh` with `CUBEBI_EXPECT_REFERENCE=1` against that copy then failed exactly that check (1 of 38 failed, exit 1) |
+| S4 | The rehearsal's cleanup (`docker compose down -v`) could hit a project other than the temporary copy: after a failed export, Compose would search parent folders for a compose file, and an incomplete rename would have reused the real project name | Every Compose call names the project and file explicitly. The script stops unless the rename is complete (the `name:` line, no leftover real names, no real subnet or ports), and cleanup runs Compose only after a complete rename | The first rehearsal after the fixes stopped at the new `name:` guard (see below). After the rename fix, a full rehearsal created only `cubebi-rb-*` resources and removed all of them (containers, volumes, network, image and folder), and the five real containers kept their creation times. A mistyped ref (`no-such-ref`) exited 2 at the export, ran no Compose command and left no temporary folder |
+| S5 | Rejected tokens were written in full to the Cube container log | The logger strips `token` as well as `securityContext` | A new `verify.sh` check, and reading the log: auth-failure lines exist and none has a `token` key |
+| S6 | The web app answered any `Host` header, so a web page could reach it through the operator's browser by pointing its own domain at 127.0.0.1 (DNS rebinding) and read data same-origin | `web/server/index.js` refuses (403) a Host name other than `localhost`, `127.0.0.1`, `[::1]`, `web`, or a name in `CUBEBI_ALLOWED_HOSTS` (comma-separated, from the environment; now wired through `docker-compose.yml`, `.env.example` and `init-env.sh`) | A new `verify.sh` check (403 for a foreign Host) |
+| S7 | `fetch-cube-docs.sh` pasted each URL from a remote index into shell code, so a crafted index line could execute commands; `..` could write outside the target folder; failed downloads still ended with exit 0 | URLs must match `^https://docs\.cube\.dev/[A-Za-z0-9._/-]+\.md$` and contain no `..`; each is passed to the shell as an argument; failed downloads are listed and make the script exit non-zero | The filter was tested offline with hostile lines: only the plain URL was accepted and nothing was executed. The full download was not re-run |
+
+The first rehearsal after these fixes did not get past step 2: the new rename guard refused to continue because the
+compose file declared `name: cubebi-rb-rb` instead of `name: cubebi-rb`. The bug was as old as the script. Its `sed`
+renamed the `name: cubebi` line first and then applied the prefix rule (`cubebi-` to `cubebi-rb-`) to the same line
+again. It had never mattered: every container, volume and network has an explicit name, so the earlier script ran
+its copy as Compose project `cubebi-rb-rb` without harm, and since the review fixes every call passes
+`-p cubebi-rb`, which overrides the file's `name:`. The prefix rule now runs first and the project line second; the
+guards are unchanged, and the rehearsal passes. In the same round, the proxy's 502 answer when Cube cannot be
+reached became a fixed `Cube is unreachable`, with the underlying error written to the container log only.
+
+`./scripts/verify.sh` went from 31 to 38 checks. After the fixes, and again after the documentation changes
+(which rebuilt `cubebi-web`), all 38 passed on the live stack.
+
+### Notes fixed
+
+- `web/Dockerfile` runs `npm ci` only; the fallback to `npm install` could have built unpinned versions.
+- The server: `req.body` defaults to an empty object (Express 5 leaves it undefined); a foreign-key violation
+  returns 404; 500 responses no longer include internal error text; `itemIds` must be an array of at most 1000;
+  a `SIGTERM`/`SIGINT` handler closes the server (a `docker stop` of the web container now takes about 0.3 s
+  instead of waiting to be killed); an error listener on the database pool.
+- `theme.js` no longer cites a palette validator script that is not in the repository.
+- The "wrong password" check now asserts the refusal message instead of passing on any `psql` failure.
+- `.gitignore` also ignores `.env.*`, except `.env.example`.
+- **Hot-reload claims corrected.** Cube watches model files only in development mode or with
+  `CUBEJS_FAST_RELOAD_ENABLED`, and neither is set. The Data model page, the README, the getting-started guide,
+  the semantic-model guide and the rebuild runbook said Cube reloads models by itself; they now say to run
+  `docker compose restart cube cube-refresh` after every model change.
+- Records: the architecture page and README now list `query_log` and all proxied endpoints, and the Phase 0 exit
+  criteria say what their evidence shows.
+
+### Notes carried forward
+
+| Note | Goes to |
+|---|---|
+| Outbound traffic is observed (telemetry off, a snapshot of connections), not enforced | 3.1.2 |
+| `contextToGroups` has no check, because no access policy exists yet | 1.4.2, 1.8.2 |
+| The palette validator is not in the repository | 2.6.7 (new) |
+| The reviewer did not view the UI or review `styles.css` | First G1 or G2 review of a UI change in Phase 1 |
+| The reviewer did not re-run backup and restore | 6.2.2 |
+| The CI workflow was not exercised | The docs deploy when PR #2 is merged; code CI in 1.1.3 |
+
+### Lessons from the review
+
+1. **A check that cannot fail is not a check.** The fingerprint check printed PASS on a mismatch, and the exit
+   criterion that named it as evidence was weaker than it read.
+2. **Test the failure paths of logging,** not only the success path. The query log looked complete because only
+   successful queries had been checked.
+3. **Passwords never go in command-line arguments,** including `docker exec -e NAME=value` and `psql -v`. On a
+   shared host every user can read them.
+4. **Health checks must test the thing that matters.** `pg_isready` said nothing about whether the schema
+   existed.
+5. **Route order is behaviour.** A route that was "added" was never reached, and no check covered it.
+6. **A second reader finds what the author cannot.** All ten findings were in code that had passed every check
+   the author had written.
+
+## 2026-12-02 · Operating model adopted
+
+The owner asked for a new way of working: the main session acts as **orchestrator**, all work is done by
+sub-agents running **Claude Opus**, and plans and code are reviewed by a sub-agent running **Claude Fable**. The
+orchestrator wrote the plan, the [operating model](/design/operating-model), and put it through the new plan gate
+P twice:
+
+- **First pass: changes required**, 4 blockers and 7 should-fix findings. Uncommitted work could not be reviewed
+  as a stable, named thing; the builder limits left out destructive actions; no role was allowed to make
+  follow-up edits; and the old rules would have stayed in force beside the new ones.
+- **Revision 2** answered them. **Second pass: approved**, no blockers and 5 should-fix items, which revision 3
+  folds in.
+
+Both reports are filed by the orchestrator in the repository at
+`docs/history/reviews/2026-12-02-p-operating-model-pass-1.md` and
+`docs/history/reviews/2026-12-02-p-operating-model-pass-2.md`. Adopting the model was itself a work package
+(task 0.7.12), built by an Opus sub-agent from the approved plan; its G1 review is at the security tier, because it
+changes the rules every later session follows.
+
+### What was built
+
+| Item | What changed |
+|---|---|
+| Builder definition | New `.claude/agents/opus-builder.md`: Claude Opus, the builder limits, the working method (plan, build, rebuild only the affected containers, `verify.sh`, refusal-case checks, docs, roadmap tick, build-log entry) and a fixed report shape that names the model, the evidence with exit codes, what is unfinished and the final `git status` |
+| Reviewer definition | `.claude/agents/fable-reviewer.md`: gates P, G1 (light, standard, security), G2, G3, G4; works from a commit range and lists added files with `git diff --name-status`; a plan-review method and output format; a scoped confirming pass; creates no files anywhere; no secret values in its output |
+| Rules | [How we work](/guide/workflow) rewritten: roles, the orchestrator's own edits, builder limits, the loop for one work package, the gate and tier tables, how a review runs, the guards, the definition of done and finishing a phase. `CLAUDE.md`, the roadmap overview and the configuration reference follow it |
+| Decision | [ADR 0017](/decisions/0017-orchestrator-builder-reviewer) records the nine rule changes; ADR 0016's status says it is amended |
+| Guard scripts | `scripts/agent-fingerprint.sh` (capture and compare a fingerprint of the repository and the stack, with rules per role) and `scripts/check-secrets.sh` (staged changes and named files against the `.env` secret values and common token shapes). Both print key or pattern names only, never a value, and both have a `--self-test` that works in a throwaway repository with a fake env file |
+| Docs site | `plans/**` and `history/reviews/**` are no longer published; the sidebar link to the G3 report and the raw-rendering rule for reports are gone; links to filed reports are repository paths; the operating model is in the Design sidebar |
+| Plans | `docs/plans/README.md`: the plan template and the gate-log format, with an example |
+
+### Problems and fixes
+
+- **A self-test assertion passed for the wrong reason.** The secret check's self-test generates a random fake
+  secret and then confirms that the script's output does not contain it. The first version did that with
+  `grep -qF "$value"`. One generated value began with `-`, so `grep` read it as an option, failed with an error,
+  and the "not found" branch counted that as a pass. The assertions now use shell pattern matching, which has no
+  options to misread. The same lesson as the fingerprint check in the G3 review: a check that cannot read its
+  input must fail.
+- **Diff parsing.** An added line whose text begins with `++` appears in a diff as `+++…`, the same as a file
+  header. The secret check now treats `+++` as a header only between `diff --git` and the first hunk.
+- **Taking a fingerprint must not change what it measures.** The capture runs `git status` with
+  `--no-optional-locks`, so it does not rewrite the index while it reads it.
+
+### First uses of the model in this session
+
+The first uses of the model in this session exposed two things, and the rules now cover both:
+
+- **A builder's throwaway test container left an anonymous Docker volume behind.** The builder limits now say
+  that a throwaway `cubebi-…` container is removed together with its volumes (`docker rm -fv`), and the
+  fingerprint records the names of every other volume on the host, so a new anonymous volume shows up after a
+  sub-agent.
+- **A plan review ran while a builder was writing to the working tree.** For code reviews this is now forbidden:
+  only committed work is reviewed, and nothing writes to the tree or the stack while a review runs.
+
+### How it was verified
+
+- `./scripts/agent-fingerprint.sh --self-test`: exit 0. Identical captures pass for a reviewer; an edited
+  tracked file fails for a reviewer and passes for a builder; a new commit fails for a builder; a changed env key
+  fails for a builder unless named in `--allow-env`; the captures and the comparison output contain no env value.
+- `./scripts/check-secrets.sh --self-test`: exit 0. A clean staged file passes (short values and keys without a
+  secret suffix are ignored); a staged env value, a GitHub token shape, a staged `.env` and a JWT in a named file
+  are hits, reported by file, line and name without the value.
+- Two fingerprints of the real repository and stack, taken one after the other, compared as a reviewer: identical,
+  exit 0. Their `.env` section holds only key names and 64-character hashes, and none of the `.env` values occurs
+  in either file (checked by a script that printed only counts).
+- `./scripts/check-secrets.sh` with nothing staged: exit 0.
+- `bash -n` on both scripts. `shellcheck` is not installed on the host, so it was not run.
+- The docs site builds with no dead links; the built site has no `plans` or `history/reviews` pages and has the
+  operating-model page.
+- `./scripts/verify.sh`: 38 of 38. No container was rebuilt or restarted by this package.
+
+### Revision 4: merging, and other projects' containers
+
+Two changes after adoption, recorded as revision 4 of the [operating model](/design/operating-model):
+
+- **The owner's standing instruction on merging (2026-12-02).** The orchestrator now commits, pushes, opens pull
+  requests, merges them and tags phases without asking each time, once every gate that applies has passed: the
+  review is approved, `./scripts/verify.sh` passes, the rehearsal passes where it is required, the secret check is
+  clean and CI is green. Work still goes through pull requests; nothing is pushed straight to `main`. The
+  orchestrator stops and asks the owner when blockers remain after two fix rounds, when it disputes a finding,
+  when an open decision on the roadmap is needed, when the work is not on the roadmap, or when a step would
+  delete data. Builders and the reviewer still never commit, push, merge or tag. [How we work](/guide/workflow)
+  (roles, the loop's new "Merge" step, finishing a phase), `CLAUDE.md` and
+  [ADR 0017](/decisions/0017-orchestrator-builder-reviewer), which now records ten rule changes, say the same.
+- **Another project's containers moved during a build.** While a builder worked here, the number of containers on
+  the host that are not `cubebi-…` went from 193 to 177 and then to 185, with no sub-agent running at the time.
+  The orchestrator attributed it before accepting anything: every container that appeared or disappeared belonged
+  to one other project's test run and was minutes old, and this project's five containers and two volumes were
+  unchanged. Under the old rule a reviewer's comparison would have failed on such a change, although the
+  reviewer had nothing to do with it. `scripts/agent-fingerprint.sh` now treats other projects' containers and
+  volumes that appeared, disappeared or were renamed as a warning for both roles: each is printed with its name
+  (and, for a container, a short ID), a closing warning lists the names, and the exit status is not affected.
+  Everything that belongs to this project (refs, stash, working tree, `.env`, `cubebi-…` containers and volumes,
+  the git-ignored folders) keeps its rules. The capture already recorded other containers by ID with their name
+  and other volumes by name; it reads nothing else about them (no environment, no labels).
+
+How revision 4 was verified:
+
+- `./scripts/agent-fingerprint.sh --self-test`: exit 0, 18 assertions. New cases feed the comparison hand-made
+  capture files, so no Docker is involved: a changed set of other projects' containers and volumes gives a
+  warning naming them and exit 0 for a reviewer and for a builder, with no line marked as a failure; a recreated
+  `cubebi-…` container beside the same change still fails for a reviewer and is listed under CHECK for a builder.
+- `./scripts/check-secrets.sh --self-test`: exit 0. `bash -n` on the fingerprint script.
+- Two real captures taken 20 seconds apart, compared as a reviewer and as a builder: identical, exit 0 for both
+  (no other project's container changed in that window, so no warning was printed).
+- The docs site builds; `./scripts/verify.sh`: 38 of 38. No container was rebuilt or restarted.

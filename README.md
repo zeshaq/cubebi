@@ -23,8 +23,10 @@ Its Postgres holds its own sample data; nothing points at datamesh, labfordata o
 
 ```sh
 cd ~/cubebi
-docker compose up -d --build
+./scripts/init-env.sh           # first time only: writes .env
+docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
+./scripts/verify.sh             # 38 checks of the whole stack
 ```
 
 Open http://127.0.0.1:18450 (from another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`).
@@ -37,14 +39,17 @@ warehouse, saved charts and dashboards) and re-seeds from scratch on next start.
 ```
 browser ──► cubebi-web (Node/Express, :18450)
               ├─ static React app (Explore · Charts · Dashboards · Data model)
-              ├─ /api/*          charts & dashboards  ──► Postgres db "bi_app"
-              └─ /cubejs-api/v1/{load,meta,sql,dry-run}
+              ├─ /api/*          charts, dashboards, query log ──► Postgres db "bi_app"
+              └─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,cubesql/params,
+                                 convert-query,sql-filters,running-query/:id}
                    proxied with a server-signed JWT ──► cubebi-cube (:4000)
                                                          ├─ Postgres db "warehouse" (read-only role)
                                                          └─ cubebi-cubestore (pre-aggregations)
 ```
 
-The Cube API secret stays on the server; the browser never sees it.
+The Cube API secret stays on the server; the browser never sees it. Endpoints not in that list return 404, and
+the server refuses (403) requests whose `Host` header is not `localhost`, `127.0.0.1`, `[::1]`, `web` or a name
+in `CUBEBI_ALLOWED_HOSTS`, so a web page cannot reach it by pointing its own domain at 127.0.0.1.
 
 ## The semantic layer
 
@@ -56,8 +61,8 @@ The Cube API secret stays on the server; the browser never sees it.
 - `line_items.revenue_by_day` — a rollup built in Cube Store and refreshed hourly. Queries that
   match it show a ⚡ badge in Explore.
 
-Cube runs in production mode and hot-reloads model files. If a change doesn't appear, run
-`docker compose restart cube`. To use your own data, add a database to `db/` or point
+Cube runs in production mode and does not watch model files. After any change to `cube/model/` or
+`cube/cube.js`, run `docker compose restart cube cube-refresh`. To use your own data, add a database to `db/` or point
 `CUBEJS_DB_*` at it, then write cubes and views for it.
 
 ## Develop the front end
@@ -74,11 +79,21 @@ Port 18451 is Cube's REST API. It needs a JWT signed with `CUBEJS_API_SECRET` fr
 
 ## Not included yet
 
-No login: the app is bound to localhost and trusts anyone who can reach it. Before exposing it,
+No login: the app is bound to localhost and trusts anyone who can reach it (it does check the `Host`
+header, see above; a reverse proxy's host name must be added to `CUBEBI_ALLOWED_HOSTS`). Before exposing it,
 add auth in front (e.g. an OIDC proxy) and pass user claims into the Cube JWT for row-level
 security.
 
-## Planning docs
+## Project records
+
+- **Roadmap:** `docs/roadmap/` (milestones, phases, tasks, open decisions)
+- **Decisions:** `docs/decisions/` (why it is built this way)
+- **Build log:** `docs/history/build-log.md` (how it was built, including what went wrong)
+- **Runbooks:** `docs/runbooks/` (rebuild from scratch, backup and restore)
+- **Reference:** `docs/reference/` (exact versions, every setting, port and endpoint)
+- **Working rules:** `docs/guide/workflow.md`, and `CLAUDE.md` for AI agents
+
+## Research
 
 `docs/cloud-vs-core/README.md` cross-references every Cube Cloud feature against Cube Core v1.8.35. It covers what
 Core already provides, what has to be built, effort estimates and a phased build plan. Per-feature detail is in

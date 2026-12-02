@@ -11,20 +11,53 @@ const findings = [
   ['08-core-apis-integrations', '08 · Core APIs & integrations'],
 ]
 
+const phases = [
+  ['phase-0-foundations', 'Phase 0 · Foundations ✅'],
+  ['phase-1-identity-content', 'Phase 1 · Identity and content'],
+  ['phase-2-dashboards', 'Phase 2 · Dashboards'],
+  ['phase-3-ai-agent', 'Phase 3 · AI agent'],
+  ['phase-4-scheduling-alerts', 'Phase 4 · Scheduling and alerts'],
+  ['phase-5-ops-modeling-lakes', 'Phase 5 · Ops, modeling, data lakes'],
+  ['phase-6-hardening-packaging', 'Phase 6 · Hardening and packaging'],
+]
+
+const adrs = [
+  ['0001-cube-core-as-engine', '0001 Cube Core as the engine'],
+  ['0002-isolation-on-shared-host', '0002 Isolation on the shared host'],
+  ['0003-one-postgres-two-databases', '0003 One Postgres, two databases'],
+  ['0004-server-side-cube-proxy', '0004 Server-side Cube proxy'],
+  ['0005-web-stack', '0005 Web stack'],
+  ['0006-views-as-public-surface', '0006 Views as the public surface'],
+  ['0007-monorepo-layout', '0007 Monorepo layout'],
+  ['0008-docs-site-and-deploys', '0008 Docs site and deploys'],
+  ['0009-compose-single-host-single-org', '0009 Compose, one host, one org'],
+  ['0010-keycloak-identity', '0010 Keycloak for identity'],
+  ['0011-claude-api-self-hosted-agent', '0011 Claude API, self-hosted agent'],
+  ['0012-query-log-via-logger-hook', '0012 Query log via logger hook'],
+  ['0013-refresh-worker-and-sql-api', '0013 Refresh worker and SQL API'],
+  ['0014-reproducible-builds', '0014 Reproducible builds'],
+  ['0015-research-method-and-cube-docs', '0015 Research method and Cube docs'],
+  ['0016-independent-review-gates', '0016 Independent review gates'],
+  ['0017-orchestrator-builder-reviewer', '0017 Orchestrator, builders, reviewer'],
+]
+
 export default defineConfig({
   title: 'CubeBI',
   description: 'Self-hosted BI platform on Cube Core',
   lang: 'en-US',
   cleanUrls: true,
   lastUpdated: true,
-  // Local copy of Cube's docs: reference only, never published.
-  srcExclude: ['cloud-vs-core/source/**', 'README.md'],
+  // Local copy of Cube's docs: reference only, never published. Plans and filed review reports stay in git but
+  // are not published: they can describe weaknesses before they are fixed (docs/design/operating-model.md).
+  srcExclude: ['cloud-vs-core/source/**', 'README.md', 'plans/**', 'history/reviews/**'],
   rewrites: { 'cloud-vs-core/README.md': 'cloud-vs-core/index.md' },
   markdown: {
-    // Research pages quote templates like {{userId}}: render them as plain text, not Vue.
+    // Research pages quote templates like {{userId}}, code and placeholders: render them as plain text, not Vue.
     config(md) {
+      const rawPrefixes = ['cloud-vs-core/']
       md.core.ruler.push('raw_research_pages', (state) => {
-        if (!String(state.env?.relativePath ?? '').startsWith('cloud-vs-core/')) return
+        const page = String(state.env?.relativePath ?? '')
+        if (!rawPrefixes.some((p) => page.startsWith(p))) return
         // Placeholders such as <name> are prose, not HTML: show them as text.
         for (const t of state.tokens) {
           if (t.type === 'html_block') t.type = 'text'
@@ -42,7 +75,17 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: 'Guide', link: '/guide/getting-started' },
+      { text: 'Roadmap', link: '/roadmap/' },
       { text: 'Design', link: '/design/platform' },
+      {
+        text: 'Records',
+        items: [
+          { text: 'Decisions', link: '/decisions/' },
+          { text: 'Build log', link: '/history/build-log' },
+          { text: 'Runbooks', link: '/runbooks/rebuild' },
+          { text: 'Reference', link: '/reference/versions' },
+        ],
+      },
       { text: 'Cloud vs Core', link: '/cloud-vs-core/' },
       { text: 'GitHub', link: 'https://github.com/zeshaq/cubebi' },
     ],
@@ -54,16 +97,58 @@ export default defineConfig({
           { text: 'Architecture', link: '/guide/architecture' },
           { text: 'Semantic model', link: '/guide/semantic-model' },
           { text: 'Repository layout', link: '/guide/repository' },
+          { text: 'How we work', link: '/guide/workflow' },
+        ],
+      },
+      {
+        text: 'Roadmap',
+        items: [
+          { text: 'Overview and milestones', link: '/roadmap/' },
+          ...phases.map(([f, t]) => ({ text: t, link: `/roadmap/${f}` })),
+          { text: 'Post-1.0 backlog', link: '/roadmap/backlog' },
         ],
       },
       {
         text: 'Design',
-        items: [{ text: 'Platform design (accepted)', link: '/design/platform' }],
+        items: [
+          { text: 'Platform design (accepted)', link: '/design/platform' },
+          { text: 'Operating model (accepted)', link: '/design/operating-model' },
+        ],
+      },
+      {
+        text: 'Decisions',
+        collapsed: true,
+        items: [
+          { text: 'All decision records', link: '/decisions/' },
+          ...adrs.map(([f, t]) => ({ text: t, link: `/decisions/${f}` })),
+        ],
+      },
+      {
+        text: 'History',
+        items: [
+          { text: 'Build log', link: '/history/build-log' },
+        ],
+      },
+      {
+        text: 'Runbooks',
+        items: [
+          { text: 'Rebuild from scratch', link: '/runbooks/rebuild' },
+          { text: 'Backup and restore', link: '/runbooks/backup-restore' },
+        ],
+      },
+      {
+        text: 'Reference',
+        items: [
+          { text: 'Bill of materials', link: '/reference/versions' },
+          { text: 'Configuration', link: '/reference/configuration' },
+        ],
       },
       {
         text: 'Research: Cloud vs Core',
         items: [
-          { text: 'Overview & build plan', link: '/cloud-vs-core/' },
+          { text: 'Overview', link: '/cloud-vs-core/' },
+          { text: 'How the research was done', link: '/cloud-vs-core/method/' },
+          { text: 'The agent brief', link: '/cloud-vs-core/method/agent-brief' },
           ...findings.map(([f, t]) => ({ text: t, link: `/cloud-vs-core/findings/${f}` })),
         ],
       },

@@ -16,7 +16,7 @@ browser ──► cubebi-web  (Node/Express, :18450)
 
 | Service | Image | Role |
 |---|---|---|
-| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`. |
+| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, and the `query_log`. |
 | `cubebi-cube` | `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles `cube/model/`, plans SQL, serves REST and the SQL API. Does not build pre-aggregations. |
 | `cubebi-cube-refresh` | `cubejs/cube:v1.8.35` | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | Stores and serves pre-aggregation rollups. |
@@ -26,18 +26,23 @@ browser ──► cubebi-web  (Node/Express, :18450)
 
 1. The browser builds a Cube query: measures, dimensions, time dimension, filters.
 2. `cubebi-web` forwards it to Cube with a JWT it signs itself. The API secret never reaches the browser, and the
-   proxy only allows an explicit list of Core endpoints.
+   proxy only allows an explicit list of Core endpoints. Before that, the server refuses (403) any request whose
+   `Host` header is not a name it expects, which blocks DNS-rebinding pages
+   ([configuration](/reference/configuration#host-check)). A valid caller-supplied `x-request-id` header is passed
+   on to Cube.
 3. Cube compiles the query against the model. It answers from a Cube Store rollup when one matches, and otherwise
    generates SQL for Postgres.
 4. The web app renders the result with ECharts. Every chart also has a table view.
-5. Cube's `logger` hook sends the request's outcome (SQL, timing, pre-aggregation use, errors) to `query_log`.
-   It records only the user's `sub`, never other token claims.
+5. Cube's `logger` hook sends the request's outcome (SQL, timing, pre-aggregation use, errors) to `query_log`:
+   one row per request, for failed REST and SQL requests as well as successful ones. It records only the user's
+   `sub`, never other token claims, and keeps tokens and claims out of the container log.
 
 ## Web app
 
 - **Server** (`web/server/index.js`): Express 5, `pg`, `jsonwebtoken`. Provides the REST API for charts and
   dashboards, the Cube proxy, and static hosting. `index.html` is never cached; hashed assets are cached
-  permanently.
+  permanently. A `Host` allow-list applies to every request. Unexpected errors return a generic 500. It shuts down
+  cleanly on `SIGTERM`.
 - **Client** (`web/client/src`): React 19 with Vite, and `@cubejs-client/core`, which retries Cube's
   "Continue wait" responses for you. Pages use hash routing.
 - **Charts:** a palette checked for colour-blindness and contrast, in light and dark modes. Each series keeps the
