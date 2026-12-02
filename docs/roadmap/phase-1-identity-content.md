@@ -22,6 +22,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.3 | Test harness: unit tests, API tests against the Compose stack, and a CI workflow that builds images, starts the stack and runs `scripts/verify.sh` | M | 1.1.1 | ☐ |
 | 1.1.4 | Create `platform/` (control-plane service) from `web/server`; `web/` keeps the React client. Lint, format and type-check in CI | M | 1.1.1 | ☐ |
 | 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak; TLS with a local CA; security headers. Add the proxy's public host name to `CUBEBI_ALLOWED_HOSTS`, or the web app refuses its requests with 403 | M | 1.1.4 | ☐ |
+| 1.1.6 | Close the items deferred from the Phase 0 review: a `verify.sh` check with a time dimension, accurate wording on when partial totals occur, and no docs deploy on tag pushes | S | | ☐ |
 
 ### 1.2 Keycloak
 
@@ -105,3 +106,6 @@ providers. See the [backlog](backlog).
 
 - 2026-12-02: Page created.
 - 2026-12-02: 1.1.5 now notes the web app's `Host` allow-list (`CUBEBI_ALLOWED_HOSTS`), added after the Phase 0 G3 review.
+- 2026-12-03: Added task 1.1.6 with the owner's agreement: the session report of 2026-12-03 said Phase 1 would
+  start with these deferred items, and the owner replied "start phase 1". Decisions O1 and O2 are made (the
+  defaults: a separate platform service, TypeScript for new code), on the same exchange.
