@@ -8,7 +8,8 @@
 Today one Node process, `web/server/index.js` in the `cubebi-web` container, does three jobs: it serves the API
 for charts, dashboards and the query log, it proxies the allowed Cube endpoints with a token it signs itself
 ([ADR 0004](/decisions/0004-server-side-cube-proxy)), and it serves the built React client. It is about 350 lines
-of plain JavaScript and the only process that holds the Cube signing secret and the database credentials.
+of plain JavaScript and the only one of our own processes that holds the Cube signing secret and the `bi_app`
+credentials.
 
 Phase 1 adds identity, sessions, permissions and content (folders, sharing, audit) to that server side. The
 [platform design](/design/platform) already has a control-plane service, `cubebi-platform`, behind a reverse
@@ -18,8 +19,8 @@ grow it in place (decision O1). The owner chose the split on 2026-12-03, the roa
 ## Decision
 
 - **`platform/`** holds the control-plane API, written in TypeScript ([ADR 0019](/decisions/0019-typescript-for-new-code)).
-  It runs as `cubebi-platform`. Everything that holds a secret or talks to Cube or the platform database lives
-  here: the API, the Cube proxy with its endpoint allow-list, the host guard and the internal query-log endpoint
+  It runs as `cubebi-platform`. Of today's server code, everything that holds a secret or talks to Cube or the
+  platform database lives here: the API, the Cube proxy with its endpoint allow-list, the host guard and the internal query-log endpoint
   that Cube's logger posts to.
 - **`web/`** holds only the React client: its source, its build and its development server. It has no server
   code.
@@ -41,8 +42,9 @@ grow it in place (decision O1). The owner chose the split on 2026-12-03, the roa
 - The client still never talks to Cube directly: the proxy forwards Cube requests to the platform, which keeps
   the allow-list and signs the token. ADR 0004 stays in force.
 - One more container and image to pin, build, verify and upgrade, and one more hop on every request.
-- A rename that every script and page must follow: `docker-compose.yml`, `scripts/verify.sh`, the runbooks, the
-  reference pages and `CLAUDE.md` name `cubebi-web` today, and Cube's logger posts to it by its service name. An
+- A rename that every script and page must follow: `docker-compose.yml`, `scripts/verify.sh`, the reference and
+  guide pages and `README.md` name the `cubebi-web` container today, the runbooks name the `web` service and
+  `CLAUDE.md` the `web/` folder, and Cube's logger posts to it by its service name. An
   existing install needs `--remove-orphans` once, because the old container holds the published port.
 - Until the proxy exists, the platform service also serves the client, so the split is only complete when task
   1.1.5 is done.

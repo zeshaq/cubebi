@@ -18,8 +18,11 @@ TypeScript for new code, with existing files converted as they are touched.
   ([ADR 0018](/decisions/0018-platform-service)), which is rewritten from `web/server/index.js` in TypeScript
   (task 1.1.4), and applies to every later service (agent, worker and the others).
 - **The existing client stays JavaScript** and is converted file by file when a file is next changed
-  substantially. New client files are TypeScript; the client gets its own type-check when the first one is
-  added. Converting the client is not part of epic 1.1.
+  substantially. New source modules of the client (files under `web/client/src/` that the build compiles) are
+  TypeScript; the client gets its own type-check when the first one is added. Converting the client is not part
+  of epic 1.1.
+- **Static scripts that are served as they are stay JavaScript,** such as the theme script (`theme-init.js`,
+  task 1.1.5), which the browser loads as a blocking classic script before the client starts.
 - **Scripts stay Bash.**
 - **`cube/cube.js` stays JavaScript,** because Cube loads it directly and has no compile step for it.
 - **The API tests stay plain JavaScript** (`tests/api/`, task 1.1.3), run by Node's built-in test runner with no

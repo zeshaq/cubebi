@@ -656,3 +656,8 @@ them down. Documentation only; no container changed.
 
 - The docs site builds with the CI command in `CLAUDE.md`; the built decision index links to both records and both
   pages exist. `./scripts/check-secrets.sh` exits 0.
+- Gate G1 (light) asked for two corrections: ADR 0019's "new client files are TypeScript" did not allow package
+  6's `theme-init.js`, and ADR 0018 overstated which processes hold secrets and where `cubebi-web` is named.
+- Both were made in a fix round: ADR 0019 limits the rule to `web/client/src/` and keeps static scripts served as
+  they are in JavaScript; ADR 0018 says "the only one of our own processes" and "Of today's server code", and
+  names accurately where the container, the `web` service and the `web/` folder appear.
