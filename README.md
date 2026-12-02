@@ -11,11 +11,11 @@ Everything is namespaced so it can't collide with other projects here:
 | Resource   | Value |
 |------------|-------|
 | Compose project | `cubebi` |
-| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-web` |
+| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-cube-refresh`, `cubebi-web` |
 | Network    | `cubebi-net` — 10.246.10.0/24 (pinned; 172.17–31.x are used by other stacks) |
 | Volumes    | `cubebi-pgdata`, `cubebi-cubestore` |
 | Image      | `cubebi-web:local` |
-| Ports (localhost only) | 18450 web app · 18451 Cube API · 18452 Postgres · 18453 Vite dev server |
+| Ports (localhost only) | 18450 web app · 18451 Cube API · 18452 Postgres · 18453 Vite dev server · 18454 Cube SQL API · 18455 docs dev server |
 
 Its Postgres holds its own sample data; nothing points at datamesh, labfordata or datalab.
 

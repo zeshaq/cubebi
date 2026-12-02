@@ -27,12 +27,13 @@ On first start Postgres seeds a sample retail warehouse: two years of orders, ab
 | Resource | Value |
 |---|---|
 | Compose project | `cubebi` |
-| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-web` |
+| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube` (API), `cubebi-cube-refresh` (pre-aggregation builds), `cubebi-web` |
 | Network | `cubebi-net`, pinned to `10.246.10.0/24` |
 | Volumes | `cubebi-pgdata`, `cubebi-cubestore` |
 | Web app | `127.0.0.1:18450` |
 | Cube REST API | `127.0.0.1:18451` (needs a JWT signed with `CUBEJS_API_SECRET`) |
 | Postgres | `127.0.0.1:18452` |
+| Cube SQL API (Postgres protocol) | `127.0.0.1:18454`, user `cubebi`, password `CUBEJS_SQL_PASSWORD` from `.env` |
 | Web dev server / docs dev server | `18453` / `18455` |
 
 ## Everyday commands
@@ -56,7 +57,23 @@ cd web && npm install && npm run dev     # UI on :18453, proxies to the running 
 cd docs && npm install && npm run dev    # this docs site on :18455
 ```
 
+## Querying with SQL
+
+Any Postgres client or BI tool can query the semantic layer through the SQL API:
+
+```sh
+PGPASSWORD=<CUBEJS_SQL_PASSWORD> psql -h 127.0.0.1 -p 18454 -U cubebi -d db \
+  -c "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1 ORDER BY 2 DESC"
+```
+
+## Query log
+
+Every query (REST, SQL API and the web app) is recorded in the `query_log` table of the `bi_app` database: status,
+API, duration, whether a pre-aggregation served it, the generated SQL and any error. Recent entries are at
+`GET /api/query-log?limit=100&status=error`.
+
 ## Limitations today
 
-There is no login. The app is bound to localhost and trusts anyone who can reach it. Identity is Phase 1 of the
+There is no login. The app is bound to localhost and trusts anyone who can reach it. The SQL API uses one shared
+user. Identity is Phase 1 of the
 [build plan](/cloud-vs-core/#_5-recommended-build-order-for-cubebi).

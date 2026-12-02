@@ -3,14 +3,38 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { timingSafeEqual } from 'node:crypto';
 
-const { PORT = 8080, CUBE_URL = 'http://cube:4000', CUBEJS_API_SECRET, APP_DB_URL } = process.env;
+const { PORT = 8080, CUBE_URL = 'http://cube:4000', CUBEJS_API_SECRET, APP_DB_URL, CUBEBI_INTERNAL_TOKEN } = process.env;
 if (!CUBEJS_API_SECRET || !APP_DB_URL) {
   console.error('CUBEJS_API_SECRET and APP_DB_URL are required');
   process.exit(1);
 }
 
 const pool = new pg.Pool({ connectionString: APP_DB_URL, max: 10 });
+
+// Idempotent schema changes applied at startup (fresh installs get the base tables from db/init).
+async function migrate() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS query_log (
+      id                    bigserial PRIMARY KEY,
+      at                    timestamptz NOT NULL DEFAULT now(),
+      request_id            text,
+      status                text NOT NULL,
+      event                 text NOT NULL,
+      api_type              text,
+      user_sub              text,
+      query                 jsonb,
+      sql                   text,
+      duration_ms           integer,
+      used_pre_aggregations boolean NOT NULL DEFAULT false,
+      db_type               text,
+      error                 text
+    );
+    CREATE INDEX IF NOT EXISTS query_log_at_idx ON query_log (at DESC);
+    CREATE INDEX IF NOT EXISTS query_log_status_idx ON query_log (status, at DESC);
+  `);
+}
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
@@ -25,20 +49,34 @@ function cubeToken() {
   return cached.token;
 }
 
-const CUBE_PATHS = new Set(['load', 'meta', 'sql', 'dry-run']);
-app.all('/cubejs-api/v1/:endpoint', async (req, res) => {
-  if (!CUBE_PATHS.has(req.params.endpoint)) return res.status(404).json({ error: 'Not found' });
+// Core endpoints the app may call. Anything else under /cubejs-api is refused.
+const CUBE_PATHS = new Set([
+  'load', 'meta', 'sql', 'dry-run',
+  'cubesql', 'cubesql/params', 'convert-query', 'sql-filters',
+]);
+async function forwardToCube(req, res, path) {
   const qs = new URL(req.originalUrl, 'http://x').search;
   try {
-    const upstream = await fetch(`${CUBE_URL}/cubejs-api/v1/${req.params.endpoint}${qs}`, {
+    const upstream = await fetch(`${CUBE_URL}/cubejs-api/v1/${path}${qs}`, {
       method: req.method,
       headers: { Authorization: cubeToken(), 'Content-Type': 'application/json' },
-      body: req.method === 'POST' ? JSON.stringify(req.body) : undefined,
+      body: ['POST', 'PUT'].includes(req.method) ? JSON.stringify(req.body) : undefined,
     });
-    res.status(upstream.status).type('application/json').send(await upstream.text());
+    const type = upstream.headers.get('content-type') || 'application/json';
+    res.status(upstream.status).type(type).send(await upstream.text());
   } catch (e) {
     res.status(502).json({ error: `Cube unreachable: ${e.message}` });
   }
+}
+app.all(['/cubejs-api/v1/:a', '/cubejs-api/v1/:a/:b'], (req, res) => {
+  const path = [req.params.a, req.params.b].filter(Boolean).join('/');
+  if (!CUBE_PATHS.has(path)) return res.status(404).json({ error: 'Not found' });
+  return forwardToCube(req, res, path);
+});
+// Cancel a long-running query (e.g. when a user leaves a dashboard).
+app.delete('/cubejs-api/v1/running-query/:id', (req, res) => {
+  if (!/^[\w-]{1,200}$/.test(req.params.id)) return res.status(400).json({ error: 'bad id' });
+  return forwardToCube(req, res, `running-query/${req.params.id}`);
 });
 
 // ---- Small helpers ----------------------------------------------------------------
@@ -192,6 +230,51 @@ app.get('/api/health', wrap(async (_req, res) => {
   res.json({ ok: true });
 }));
 
+// ---- Query log ------------------------------------------------------------------------
+function internalAuthorized(req) {
+  const given = Buffer.from(String(req.get('X-Cubebi-Internal') || ''));
+  const expected = Buffer.from(String(CUBEBI_INTERNAL_TOKEN || ''));
+  return expected.length > 0 && given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+// Receives batches from the logger hook in cube/cube.js.
+app.post('/internal/query-log', wrap(async (req, res) => {
+  if (!internalAuthorized(req)) return res.status(403).json({ error: 'Forbidden' });
+  const records = Array.isArray(req.body?.records) ? req.body.records.slice(0, 500) : [];
+  if (records.length) {
+    const cols = ['at', 'request_id', 'status', 'event', 'api_type', 'user_sub', 'query', 'sql',
+      'duration_ms', 'used_pre_aggregations', 'db_type', 'error'];
+    const values = [];
+    const rows = records.map((r, i) => {
+      values.push(
+        r.at || new Date().toISOString(), r.request_id ?? null, r.status === 'success' ? 'success' : 'error',
+        String(r.event || 'unknown').slice(0, 100), r.api_type ?? null, r.user_sub ?? null,
+        r.query == null ? null : JSON.stringify(r.query), r.sql ?? null,
+        Number.isFinite(r.duration_ms) ? r.duration_ms : null, Boolean(r.used_pre_aggregations),
+        r.db_type ?? null, r.error ?? null,
+      );
+      return `(${cols.map((_, j) => `$${i * cols.length + j + 1}`).join(',')})`;
+    });
+    await pool.query(`INSERT INTO query_log (${cols.join(',')}) VALUES ${rows.join(',')}`, values);
+  }
+  res.status(204).end();
+}));
+
+app.get('/api/query-log', wrap(async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 1000);
+  const params = [limit];
+  let where = '';
+  if (req.query.status === 'success' || req.query.status === 'error') {
+    params.push(req.query.status);
+    where = 'WHERE status = $2';
+  }
+  const { rows } = await pool.query(
+    `SELECT id, at, request_id, status, event, api_type, user_sub, query, sql, duration_ms,
+            used_pre_aggregations, db_type, error
+     FROM query_log ${where} ORDER BY at DESC LIMIT $1`, params);
+  res.json(rows);
+}));
+
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, _req, res, _next) => res.status(err.status || 400).json({ error: err.message }));
 
@@ -202,4 +285,9 @@ app.use(express.static(dist, {
   setHeaders: (res, file) => res.setHeader('Cache-Control', file.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable'),
 }));
 
-app.listen(PORT, () => console.log(`cubebi-web listening on ${PORT}`));
+migrate()
+  .then(() => app.listen(PORT, () => console.log(`cubebi-web listening on ${PORT}`)))
+  .catch((e) => {
+    console.error('Migration failed', e);
+    process.exit(1);
+  });
