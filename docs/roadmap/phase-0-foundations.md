@@ -84,8 +84,8 @@ including the mistakes, is in the [build log](/history/build-log).
 |---|---|---|---|
 | 0.8.1 | Gate G3, first pass: independent review of the whole phase (`docs/history/reviews/2026-12-02-g3-phase-0.md`). Verdict: changes required (3 blockers, 7 should-fix) | ✅ | PR #2 |
 | 0.8.2 | Fix all ten findings (B1–B3, S1–S7), with new `verify.sh` checks where behaviour changed ([build log](/history/build-log)) | ✅ | PR #2 |
-| 0.8.3 | Gate G3, confirming second pass: the reviewer checks that the blockers are closed. All ten findings confirmed closed on 2026-12-02 (`docs/history/reviews/2026-12-02-g3-confirm-g1-adoption-pass-1.md`, part A) | ✅ | PR #2 |
-| 0.8.4 | Fix the one new problem that pass found (N1): a caller could keep a successful query out of the query log by reusing a request id. The proxy now mints every request id and appends the caller's as a suffix | ✅ | PR #2 |
+| 0.8.3 | Gate G3, confirming second pass: the reviewer checks that the blockers are closed. All ten findings confirmed closed on 2026-12-02 (`docs/history/reviews/2026-12-02-g3-confirm-g1-adoption-pass-1.md`, part A) | ✅ | PR #3 |
+| 0.8.4 | Fix the one new problem that pass found (N1): a caller could keep a successful query out of the query log by reusing a request id. The proxy now mints every request id and appends the caller's as a suffix | ✅ | PR #3 |
 
 ## Exit criteria
 
@@ -132,5 +132,6 @@ including the mistakes, is in the [build log](/history/build-log).
   both roles.
 - 2026-12-02: Gate G3 confirming pass (combined with the G1 review of the operating-model adoption): all ten
   Phase 0 findings confirmed closed, so task 0.8.3 is done and the phase status no longer carries a pending pass.
-  Added task 0.8.4 for the one new problem the pass found (N1, request ids in the query log), fixed in the same
+  Added task 0.8.4 for the one new problem the pass found (N1, request ids in the query log), fixed in pull request #3
+(pull requests #1 and #2 were merged before it, on the owner's word; see the build log)
   pull request. Added the branch-protection gap to the known gaps.

@@ -423,3 +423,27 @@ How fix round 1 was verified:
 - N1: a failing request (`query={}`, HTTP 400) and a succeeding one (HTTP 200) sent with the same caller id within
   two seconds left two rows in the query log, one `error` and one `success`, each with its own id ending in the
   caller's.
+
+### Review outcome and merge record
+
+Recorded by the orchestrator.
+
+- **Pull requests #1 and #2 were merged with one review blocker open, on the owner's word.** The combined review's
+  blocker B1 (the secret check scanned nothing at the point the loop ran it) was reported to the owner as the
+  reason the merge was held. The owner replied "its a free one, push to main, i approve". Both were merged through
+  pull requests on 2026-12-02 (`fdd957d`, `255dd86`); the open blocker and the owner's words are in the text of
+  pull request #2. The fix is in pull request #3.
+- **A fingerprint comparison failed for the fix-round builder, and the cause was the orchestrator.** The comparison
+  reported two changed remote refs. They are the orchestrator's own push of the earlier branch and the two merges,
+  made while that builder was still running: `origin/roadmap-and-records` moved to `4641384` (the head of pull
+  request #2) and `origin/main` to `255dd86` (its merge commit). The builder's own state was clean: same `HEAD`,
+  empty stash, only `cubebi-web` recreated as the brief allowed. The rules treat a failed comparison as a matter
+  for the owner, so this was put to the owner before pull request #3 was merged. The plan (revisions 6 and 7) now
+  says that the orchestrator does not push, fetch or merge while a sub-agent runs, and that only the owner accepts
+  an explanation for a failed comparison.
+- **Scoped pass after fix round 1: approved, no blockers.** Report:
+  `docs/history/reviews/2026-12-02-g1-adoption-pass-2-scoped.md`. Every earlier finding is closed or partly closed
+  with the remainder listed. It raised six new should-fix items: S1 (the failed comparison, above), S4 and S6
+  (records and plan wording, corrected by the orchestrator), and S2, S3 and S5 (a rule missing from two files, an
+  empty commit range passing the secret check, and network membership), which go to a second fix round.
+

@@ -4,7 +4,10 @@
 pass's five should-fix items and notes. Revision 4 recorded the owner's standing instruction on merging.
 Revision 5 answers the combined review of 2026-12-02 (no gate P blocker; five should-fix items on how merging
 without the owner is written, and the guard changes its build review asked for). Revision 6 corrects rule change 9
-to match loop step 8 and adds one restriction learned in use: no pushing or merging while a sub-agent runs. · **Requested by:**
+to match loop step 8 and adds one restriction learned in use: no pushing or merging while a sub-agent runs.
+Revision 7 answers the scoped pass after fix round 1: only the owner accepts an explanation for a failed
+fingerprint comparison; loop step 5 says so; the fingerprint also records who is attached to this project's
+networks. · **Requested by:**
 the project owner
 
 How work on CubeBI is carried out from now on. One orchestrating session plans and coordinates. All building is
@@ -123,14 +126,17 @@ describe weaknesses before they are fixed.
    only part of a package says exactly what remains.
 5. **Evidence check.** The orchestrator compares fingerprints, reads the diff, rebuilds or restarts so the running
    containers match the tree, runs `./scripts/verify.sh` itself, and looks at screenshots for user-interface
-   changes. It runs the secret check. If anything fails, the package goes back to a builder as a fix round.
+   changes. It runs the secret check. If a check of the work fails, the package goes back to a builder as a fix
+   round. **If a fingerprint comparison failed, or a secret is found in something already pushed, the orchestrator
+   stops and tells the owner first**; that is not a fix round.
 6. **Checkpoint commit, then rehearsal.** The orchestrator commits locally. When Compose, images, the seed or
    scripts changed, it then runs `./scripts/rehearse-rebuild.sh` on that commit, so the rehearsal contains the new
    work; a failure is a fix round. A partial package is committed too, and a new builder continues from it.
 7. **Code review (gate G1).** The reviewer is given the commit range from the branch point to the checkpoint.
    Nothing writes to the working tree or the stack while a review runs. The orchestrator also does not push, fetch
    or merge while any sub-agent is running: that changes the remote refs the fingerprint records, and the
-   comparison then reports a failure that has to be explained.
+   comparison then reports a failure. **Only the owner accepts an explanation for a failed comparison**, including
+   one the orchestrator attributes to itself; the outcome is recorded in the pull request.
 8. **Fix rounds.** Findings go to a builder verbatim. A fix round belongs to the same package and needs no new
    gate P. Each round ends with its own evidence check and checkpoint commit. **Every fix round that changes code,
    configuration, scripts or documentation content is followed by a reviewer pass**, scoped to the earlier report
@@ -189,13 +195,15 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
     hook files;
   - `.env`: the key names with a hash per key, never a value;
   - git-ignored folders: a listing of `docs/cloud-vs-core/source/` and `backups/`;
-  - this project in Docker: the `cubebi-…` containers (ID, start time), volumes (creation time), and the networks
-    each container is attached to;
+  - this project in Docker: the `cubebi-…` containers (ID, start time), volumes (creation time), the networks
+    each container is attached to, and the members of each `cubebi-…` network (so another project's container
+    joined to it is seen);
   - other projects in Docker: every other container (ID, name, state) and volume name.
 
   After a **reviewer**, everything belonging to this project must be identical. After a **builder**: the refs, the
   stash and the `.git/` files must be identical; `.env` may differ only in the keys the plan named; a `cubebi-…`
-  volume that was removed or recreated, or a file removed under `backups/`, is a failure; other container and
+  volume that was removed or recreated, a file removed or changed under `backups/`, or a container of another
+  project attached to a `cubebi-…` network, is a failure; other container and
   network changes are listed for the orchestrator to judge against the plan, and the summary says so instead of
   reporting that the rule holds. For both roles a change in another project's containers or volumes is a warning
   that lists the names. The orchestrator attributes it by comparing names and ages with that project's own
