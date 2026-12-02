@@ -15,7 +15,7 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait      # start or update the stack
-./scripts/verify.sh                      # 39 checks of the running stack; run after every change
+./scripts/verify.sh                      # 40 checks of the running stack; run after every change
 ./scripts/rehearse-rebuild.sh            # rebuild a renamed copy from committed files, verify, remove
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
@@ -140,9 +140,10 @@ rounds, integrate, merge.
 
 - Docs pages outside `docs/cloud-vs-core/` are compiled by Vue: avoid double curly braces and raw
   angle-bracket placeholders in prose (inline code is fine).
-- On a fresh install, queries fail ("No pre-aggregation partitions were built yet") until the refresh worker has
-  built the first monthly partition, and then, until it has built the last one, they succeed with partial totals
-  and no error (about 15 seconds on the sample data, longer on a busy host). `./scripts/verify.sh` waits until the
+- Whenever the pre-aggregation is built from nothing (after the first start, and whenever the Cube Store volume
+  is recreated), queries fail ("No pre-aggregation partitions were built yet") until the refresh worker has built
+  the first monthly partition, and then, until it has built the last one, they succeed with partial totals and no
+  error (well under a minute on the sample data, longer on a busy host). `./scripts/verify.sh` waits until the
   pre-aggregated revenue total equals the database total. The fix in the app is roadmap task 5.2.5.
 - Cube reads `last 2 years` as the previous two calendar years; use `last 24 months` for a rolling window.
 - `/v1/convert-query` needs both `"input": "sql"` and `"output": "rest"`.

@@ -63,10 +63,13 @@ Locked in `docs/package-lock.json`.
 
 | Item | Version | Note |
 |---|---|---|
-| `actions/checkout` | v4 | Pinned by major version tag, not by commit (to tighten in Phase 6) |
-| `actions/setup-node` | v4, Node 22 | Same |
-| `cloudflare/wrangler-action` | v3 | Same |
+| `actions/checkout` | v4.4.0 | Pinned by commit `11d5960a326750d5838078e36cf38b85af677262` (the commit tag `v4` pointed at on 2026-12-03) |
+| `actions/setup-node` | v4.4.0, Node 22 | Pinned by commit `49933ea5288caeca8642d1e84afbd3f7d6820020` (tag `v4` on 2026-12-03) |
+| `cloudflare/wrangler-action` | v3.15.0 | Pinned by commit `9acf94ace14e7dc412b076f2c5c20b8ce93c79cd` (tag `v3` on 2026-12-03) |
 | Runner | `ubuntu-latest` | |
+
+The three actions run in the docs workflow, which holds the Cloudflare token, so they are pinned by full commit
+SHA with the release in a trailing comment. To upgrade one, change the SHA and the comment together.
 
 ## Host used for development
 
