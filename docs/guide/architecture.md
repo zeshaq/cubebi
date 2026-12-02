@@ -4,10 +4,12 @@
 browser ──► cubebi-web  (Node/Express, :18450)
               ├─ React app: Explore · Charts · Dashboards · Data model
               ├─ /api/*                        charts & dashboards ──► Postgres db "bi_app"
-              └─ /cubejs-api/v1/{load,meta,sql,dry-run}
-                   proxied with a server-signed JWT ──► cubebi-cube (Cube Core, :4000)
-                                                          ├─ Postgres db "warehouse" (read-only role)
-                                                          └─ cubebi-cubestore (pre-aggregations)
+              ├─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,convert-query,sql-filters,running-query}
+              │    proxied with a server-signed JWT ──► cubebi-cube (Cube Core API, :4000; SQL API :15432)
+              │                                          ├─ Postgres db "warehouse" (read-only role)
+              │                                          └─ cubebi-cubestore (pre-aggregations)
+              └─ /internal/query-log ◄── logger hook in cube/cube.js (batched, shared-token auth)
+                                         cubebi-cube-refresh builds pre-aggregations on a schedule
 ```
 
 ## Components
@@ -15,7 +17,8 @@ browser ──► cubebi-web  (Node/Express, :18450)
 | Service | Image | Role |
 |---|---|---|
 | `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`. |
-| `cubebi-cube` | `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles `cube/model/`, plans SQL, serves REST, runs the refresh worker. |
+| `cubebi-cube` | `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles `cube/model/`, plans SQL, serves REST and the SQL API. Does not build pre-aggregations. |
+| `cubebi-cube-refresh` | `cubejs/cube:v1.8.35` | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | Stores and serves pre-aggregation rollups. |
 | `cubebi-web` | built from `web/` | Express server plus the React app. |
 
@@ -23,10 +26,12 @@ browser ──► cubebi-web  (Node/Express, :18450)
 
 1. The browser builds a Cube query: measures, dimensions, time dimension, filters.
 2. `cubebi-web` forwards it to Cube with a JWT it signs itself. The API secret never reaches the browser, and the
-   proxy only allows `load`, `meta`, `sql` and `dry-run`.
+   proxy only allows an explicit list of Core endpoints.
 3. Cube compiles the query against the model. It answers from a Cube Store rollup when one matches, and otherwise
    generates SQL for Postgres.
 4. The web app renders the result with ECharts. Every chart also has a table view.
+5. Cube's `logger` hook sends the request's outcome (SQL, timing, pre-aggregation use, errors) to `query_log`.
+   It records only the user's `sub`, never other token claims.
 
 ## Web app
 
