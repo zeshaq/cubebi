@@ -554,3 +554,58 @@ Recorded by the orchestrator.
   planning and record files only); `verify.sh` and the rehearsal pass; the secret check is clean over the whole
   range; every fingerprint comparison held except the one the owner accepted; CI is the docs deploy.
 
+
+## 2026-12-03 · Phase 1, epic 1.1, package 1: Phase 0 follow-ups
+
+Task 1.1.6, from the plan `docs/plans/1.1-engineering-baseline.md` (package 1), built by an Opus builder on branch
+`p1-1.1-a-followups`. It closes the three should-fix items the last Phase 0 review deferred
+(`docs/history/reviews/2026-12-03-g1-adoption-pass-3-scoped.md`: S2, S3 and the note on duration figures) and stops
+tag pushes deploying a docs preview. No container changed.
+
+### What was done
+
+| Item | What changed |
+|---|---|
+| Date-grouped query (S2) | `scripts/verify.sh` has a 40th check: revenue grouped by month with no date range, so the answer does not depend on today's date. It must be served from `line_items_revenue_by_day`, and its rows must add up to the database total to the cent. The rows are summed with Python's `Decimal`, never as floats; the exact sum is rounded to the cent and must equal the database total. No rows, an unreadable value or an unreadable total is a failure |
+| A real bound on the wait | The wait for the first pre-aggregation build now stops on elapsed time (bash `SECONDS` against 300) instead of counting 100 rounds, and each request in it has `curl --max-time 30`. No request starts once 300 seconds have passed and none runs longer than 30, so the wait ends within 300 seconds plus one request |
+| When partial totals occur (S3) | Getting started, the rebuild runbook (section 4 and two troubleshooting rows) and `CLAUDE.md` now say the window opens whenever the pre-aggregation is built from nothing: after the first start, and whenever the Cube Store volume is recreated |
+| One duration figure | "Well under a minute on the sample data" everywhere outside the records; the "about 15 seconds" and "within about a minute" wordings are gone |
+| Docs deploy trigger | `.github/workflows/deploy-docs.yml`: `on.push` has `branches: ['**']` beside the existing `paths` filter, so a tag push no longer matches (pushing `phase-0` had deployed a preview named after the tag) |
+| Action pins | The workflow's three actions are pinned by full commit SHA with the release in a comment: `actions/checkout` v4.4.0, `actions/setup-node` v4.4.0, `cloudflare/wrangler-action` v3.15.0, each the commit its major tag (`v4`, `v4`, `v3`) pointed at on 2026-12-03. The [bill of materials](/reference/versions) lists the SHAs |
+| Check count | 39 becomes 40 in `CLAUDE.md`, `README.md`, Getting started and the rebuild runbook |
+| Workflow | Merge condition 5 in [How we work](/guide/workflow) says the orchestrator waits up to ten minutes for a push-triggered run before starting one by hand |
+
+### Problems and fixes
+
+- **"Pushes stopped triggering the deploy" (reported 2026-12-03) was a delivery delay at GitHub, not a broken
+  trigger.** The run history shows both runs for each commit. For `df8725c` (committed 19:05:20 UTC on 2026-12-02)
+  the orchestrator started a run by hand at 19:06:51 and the push-triggered run followed at 19:14:09. For the merge
+  of pull request #3, `34af56b` (made 19:08:11), the run by hand started at 19:09:09 and the push-triggered run at
+  19:13:49. The push events arrived late: about five and a half minutes for the merge, and seven to nine minutes
+  for `df8725c` (it was pushed between its commit and the run by hand). Nothing in the workflow was wrong.
+  The run history also shows `push phase-0 34af56b` at 19:17:05: the tag push that deployed a preview, which the
+  branch filter now prevents.
+- **The first draft of the bounded wait could overrun by one sleep.** Checking the limit only after the 3-second
+  sleep meant a request could end just under the limit and still be followed by a sleep. The loop now skips the
+  sleep once the limit is reached and checks again after it, so nothing but the last request runs past 300
+  seconds.
+- **A one-cent difference must fail.** The existing `same_cents` helper accepts a difference of up to 0.01, so a
+  new helper (`monthly_sum`) compares the exact sum, rounded to the cent, for equality with the database total.
+
+### How it was verified
+
+- `bash -n scripts/verify.sh`: exit 0. `./scripts/verify.sh` on the live stack: 40 of 40, exit 0; the new check
+  reads "revenue by month (no date range) is pre-aggregated and sums to the database total (29432231.1700 in 25
+  rows)".
+- The comparison, cut out of the script unchanged and run in memory on made-up rows: rows summing to 600.60 fail
+  against 600.61 and 600.59 and pass against 600.60. 25 values with four decimals each whose exact sum is
+  23665452.1150 pass against 23665452.12; added as floats, the same values give 23665452.11499999836…, which rounds
+  to 23665452.11. No rows, a `null` value, `NaN`, an error answer and an empty total all fail.
+- The wait loop, cut out of a scratch copy of the script with the limit shortened to 10 seconds and pointed at local
+  ports in the 1855x range, never at the stack: a closed port ends the loop at once (the check then fails); a stub
+  that answers "Continue wait" to every request ends it after 10 seconds; a stub that accepts the connection and
+  never answers is cut off by `--max-time` after 30 seconds.
+- The workflow file loads as YAML; `on.push` has both `branches` and `paths`; each `uses:` is a 40-character SHA
+  with a version comment. That the branch push still starts the workflow is seen when this branch is pushed. That a
+  tag push no longer deploys is reasoned from the trigger syntax, not tested (the plan's risk note).
+- The docs site builds with the CI command in `CLAUDE.md`; `./scripts/check-secrets.sh` exits 0.

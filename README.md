@@ -26,7 +26,7 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 39 checks of the whole stack
+./scripts/verify.sh             # 40 checks of the whole stack
 ```
 
 Open http://127.0.0.1:18450 (from another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`).
@@ -100,4 +100,5 @@ Core already provides, what has to be built, effort estimates and a phased build
 `docs/cloud-vs-core/findings/`.
 
 Docs site: https://cubebi.pages.dev. It is built from `docs/` with VitePress and redeployed by
-`.github/workflows/deploy-docs.yml` on every push to `main`; other branches get preview URLs.
+`.github/workflows/deploy-docs.yml` on every push to `main`; other branches get preview URLs, and pushing a tag
+deploys nothing.

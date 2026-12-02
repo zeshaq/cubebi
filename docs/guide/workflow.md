@@ -37,7 +37,9 @@ The orchestrator merges only when **all** of these hold:
 3. The secret check is clean over the whole range being pushed (`./scripts/check-secrets.sh --range`), and it
    actually loaded the secret values.
 4. Every fingerprint comparison for the package held.
-5. CI is green. (Today CI is the docs deploy only; code CI arrives with task 1.1.3.)
+5. CI is green. (Today CI is the docs deploy only; code CI arrives with task 1.1.3.) GitHub can start a
+   push-triggered run several minutes late (five and a half to nine minutes on 2026-12-03), so the orchestrator
+   waits up to ten minutes for it before starting one by hand (`workflow_dispatch`).
 
 The orchestrator **stops and asks the owner** when:
 

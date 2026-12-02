@@ -22,7 +22,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.3 | Test harness: unit tests, API tests against the Compose stack, and a CI workflow that builds images, starts the stack and runs `scripts/verify.sh` | M | 1.1.1 | ☐ |
 | 1.1.4 | Create `platform/` (control-plane service) from `web/server`; `web/` keeps the React client. Lint, format and type-check in CI | M | 1.1.1 | ☐ |
 | 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak, on plain HTTP on localhost; security headers. HTTPS, a public host name and `Strict-Transport-Security` are part of task 6.1.5 | M | 1.1.4 | ☐ |
-| 1.1.6 | Close the items deferred from the Phase 0 review: a `verify.sh` check with a time dimension, accurate wording on when partial totals occur, and no docs deploy on tag pushes | S | | ☐ |
+| 1.1.6 | Close the items deferred from the Phase 0 review: a `verify.sh` check with a time dimension, accurate wording on when partial totals occur, and no docs deploy on tag pushes | S | | ✅ |
 
 ### 1.2 Keycloak
 

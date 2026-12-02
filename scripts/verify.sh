@@ -5,8 +5,9 @@
 #
 # Exits non-zero if any check fails. Needs: bash, curl, docker, python3.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are
-# written to the query log and the Cube container log. On a fresh install it first waits (up to 5 minutes)
-# until the refresh worker has finished building the pre-aggregation, so that partial answers are not checked.
+# written to the query log and the Cube container log. On a fresh install it first waits (up to 5 minutes, plus
+# the last request of at most 30 seconds) until the refresh worker has finished building the pre-aggregation, so
+# that partial answers are not checked.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -51,6 +52,8 @@ before=$(last_log_id)
 # last one exists, it answers from the partitions built so far, with no error, so totals are too low. Wait (up
 # to 5 minutes) until the revenue total Cube serves from the pre-aggregation equals the total computed directly
 # from the database, then check it. The product-side fix is roadmap task 5.2.5.
+# The bound is real: no request starts once 300 seconds have passed (bash SECONDS, whole seconds), and each
+# request is cut off after 30, so the wait ends within 300 seconds plus one request.
 db_total=$(docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc \
   "select round(sum(quantity*unit_price*(1-discount)),2) from sales.order_items" 2>/dev/null)
 # same_cents A B: exit 0 if the two amounts agree to the cent (within 0.01), 1 if they differ, 2 if unreadable.
@@ -65,9 +68,11 @@ sys.exit(0 if abs(a - b) <= Decimal('0.01') else 1)" "$1" "$2" 2>/dev/null; }
 used_preaggs() { python3 -c "import json,sys; print(','.join(json.load(sys.stdin).get('usedPreAggregations', {}).keys()))" 2>/dev/null; }
 PREAGG="prod_pre_aggregations.line_items_revenue_by_day"
 TQ='{"measures":["sales.revenue"]}'
-total_result=""; cube_total=""; waited=0
-for _ in $(seq 1 100); do
-  total_result=$(curl -s -G "$V/load" --data-urlencode "query=$TQ")
+WAIT_LIMIT=300
+total_result=""; cube_total=""; waiting=no; wait_start=$SECONDS
+wait_over() { [ $((SECONDS - wait_start)) -ge "$WAIT_LIMIT" ]; }
+while :; do
+  total_result=$(curl -s --max-time 30 -G "$V/load" --data-urlencode "query=$TQ")
   cube_total=$(echo "$total_result" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)['data']
@@ -80,10 +85,12 @@ print(d[0].get('sales.revenue') or 0 if d else 0)" 2>/dev/null)
   else
     break
   fi
-  [ "$waited" -eq 0 ] && info "waiting for the refresh worker to finish building the pre-aggregation..."
-  waited=$((waited + 3)); sleep 3
+  [ "$waiting" = no ] && info "waiting for the refresh worker to finish building the pre-aggregation..."
+  waiting=yes
+  wait_over || sleep 3
+  if wait_over; then info "stopped waiting after $((SECONDS - wait_start))s (limit ${WAIT_LIMIT}s)"; break; fi
 done
-[ "$waited" -gt 0 ] && info "waited ${waited}s"
+[ "$waiting" = yes ] && info "waited $((SECONDS - wait_start))s"
 T="pre-aggregated revenue total equals the database total"
 total_preagg=$(echo "$total_result" | used_preaggs)
 if [ -z "$db_total" ]; then
@@ -96,6 +103,42 @@ elif same_cents "$cube_total" "$db_total"; then
   ok "$T ($db_total)"
 else
   bad "$T" "Cube $cube_total, database $db_total"
+fi
+
+# Grouped by month with no date range, so it covers date-grouped queries (every dated chart) without depending on
+# today's date. The rows must come from the day rollup and add up to the database total to the cent.
+# monthly_sum TOTAL < answer: prints the exact sum of the rows' revenue (decimal arithmetic, never floats) and
+# exits 0 if, rounded to the cent, it equals TOTAL, 1 if it differs, 2 if the answer or TOTAL is unreadable or
+# has no rows.
+monthly_sum() { python3 -c "
+import json, sys
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+try:
+    total = Decimal(sys.argv[1])
+    rows = json.load(sys.stdin)['data']
+    values = [Decimal(str(r['sales.revenue'])) for r in rows]
+except Exception:
+    sys.exit(2)
+if not rows or not total.is_finite() or not all(v.is_finite() for v in values):
+    sys.exit(2)
+s = sum(values, Decimal(0))
+print(f'{s} in {len(values)} rows')
+sys.exit(0 if s.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) == total else 1)" "$1" 2>/dev/null; }
+MQ='{"measures":["sales.revenue"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month"}]}'
+M="revenue by month (no date range) is pre-aggregated and sums to the database total"
+month_result=$(curl -s --max-time 30 -G "$V/load" --data-urlencode "query=$MQ")
+month_preagg=$(echo "$month_result" | used_preaggs)
+month_sum=$(echo "$month_result" | monthly_sum "$db_total"); month_rc=$?
+if [ -z "$db_total" ]; then
+  bad "$M" "the database total could not be read"
+elif [ "$month_preagg" != "$PREAGG" ]; then
+  bad "$M" "expected the query to be served from '$PREAGG', got '$month_preagg'"
+elif [ "$month_rc" -eq 0 ]; then
+  ok "$M ($month_sum)"
+elif [ "$month_rc" -eq 1 ]; then
+  bad "$M" "rows sum to $month_sum, database $db_total"
+else
+  bad "$M" "$(echo "$month_result" | head -c 200)"
 fi
 
 # Grouped by category over the whole dataset, so the answer does not depend on today's date: 8 categories.
