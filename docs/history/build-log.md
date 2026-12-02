@@ -336,3 +336,39 @@ The first uses of the model in this session exposed two things, and the rules no
 - The docs site builds with no dead links; the built site has no `plans` or `history/reviews` pages and has the
   operating-model page.
 - `./scripts/verify.sh`: 38 of 38. No container was rebuilt or restarted by this package.
+
+### Revision 4: merging, and other projects' containers
+
+Two changes after adoption, recorded as revision 4 of the [operating model](/design/operating-model):
+
+- **The owner's standing instruction on merging (2026-12-02).** The orchestrator now commits, pushes, opens pull
+  requests, merges them and tags phases without asking each time, once every gate that applies has passed: the
+  review is approved, `./scripts/verify.sh` passes, the rehearsal passes where it is required, the secret check is
+  clean and CI is green. Work still goes through pull requests; nothing is pushed straight to `main`. The
+  orchestrator stops and asks the owner when blockers remain after two fix rounds, when it disputes a finding,
+  when an open decision on the roadmap is needed, when the work is not on the roadmap, or when a step would
+  delete data. Builders and the reviewer still never commit, push, merge or tag. [How we work](/guide/workflow)
+  (roles, the loop's new "Merge" step, finishing a phase), `CLAUDE.md` and
+  [ADR 0017](/decisions/0017-orchestrator-builder-reviewer), which now records ten rule changes, say the same.
+- **Another project's containers moved during a build.** While a builder worked here, the number of containers on
+  the host that are not `cubebi-…` went from 193 to 177 and then to 185, with no sub-agent running at the time.
+  The orchestrator attributed it before accepting anything: every container that appeared or disappeared belonged
+  to one other project's test run and was minutes old, and this project's five containers and two volumes were
+  unchanged. Under the old rule a reviewer's comparison would have failed on such a change, although the
+  reviewer had nothing to do with it. `scripts/agent-fingerprint.sh` now treats other projects' containers and
+  volumes that appeared, disappeared or were renamed as a warning for both roles: each is printed with its name
+  (and, for a container, a short ID), a closing warning lists the names, and the exit status is not affected.
+  Everything that belongs to this project (refs, stash, working tree, `.env`, `cubebi-…` containers and volumes,
+  the git-ignored folders) keeps its rules. The capture already recorded other containers by ID with their name
+  and other volumes by name; it reads nothing else about them (no environment, no labels).
+
+How revision 4 was verified:
+
+- `./scripts/agent-fingerprint.sh --self-test`: exit 0, 18 assertions. New cases feed the comparison hand-made
+  capture files, so no Docker is involved: a changed set of other projects' containers and volumes gives a
+  warning naming them and exit 0 for a reviewer and for a builder, with no line marked as a failure; a recreated
+  `cubebi-…` container beside the same change still fails for a reviewer and is listed under CHECK for a builder.
+- `./scripts/check-secrets.sh --self-test`: exit 0. `bash -n` on the fingerprint script.
+- Two real captures taken 20 seconds apart, compared as a reviewer and as a builder: identical, exit 0 for both
+  (no other project's container changed in that window, so no warning was printed).
+- The docs site builds; `./scripts/verify.sh`: 38 of 38. No container was rebuilt or restarted.

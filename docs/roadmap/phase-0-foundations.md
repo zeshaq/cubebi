@@ -124,3 +124,7 @@ including the mistakes, is in the [build log](/history/build-log).
   (orchestrator, Opus builders, Fable reviewer, gate P and tiered G1; [ADR 0017](/decisions/0017-orchestrator-builder-reviewer)),
   with the builder definition and the two guard scripts. Links to filed review reports became repository paths,
   because those reports are no longer published.
+- 2026-12-02: Operating model revision 4, within task 0.7.12: the owner's standing instruction lets the
+  orchestrator merge pull requests and tag phases once every gate has passed (ADR 0017, rule change 10), and the
+  fingerprint now treats other projects' containers and volumes that changed as a warning with their names, for
+  both roles.

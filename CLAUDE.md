@@ -37,10 +37,10 @@ docker run --rm -v "$PWD":/repo -w /repo/docs node:22-alpine sh -c \
 
 Work runs in three roles ([operating model](docs/design/operating-model.md), ADR 0017):
 
-- **Orchestrator** (the main session): plans, briefs, gates, evidence checks, git and GitHub, and records. It
-  edits only planning files (`docs/roadmap/`, `docs/plans/`, `docs/design/operating-model.md`) and records
-  (filed review reports in `docs/history/reviews/`, the review outcome in the build log). Everything else,
-  including a one-line fix, goes to a builder.
+- **Orchestrator** (the main session): plans, briefs, gates, evidence checks, git and GitHub (including merging
+  and tagging, see below), and records. It edits only planning files (`docs/roadmap/`, `docs/plans/`,
+  `docs/design/operating-model.md`) and records (filed review reports in `docs/history/reviews/`, the review
+  outcome in the build log). Everything else, including a one-line fix, goes to a builder.
 - **Builder** (`.claude/agents/opus-builder.md`, Claude Opus): implements one work package from an approved plan
   in the working tree, proves it, updates the docs, reports. Never commits.
 - **Reviewer** (`.claude/agents/fable-reviewer.md`, Claude Fable): reviews plans and committed code. Read-only.
@@ -80,7 +80,7 @@ New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integra
 
 Every change follows the loop in `docs/guide/workflow.md`: plan in `docs/plans/` (template in
 `docs/plans/README.md`), gate P, clean start and fingerprint, build, evidence check, checkpoint commit, G1, fix
-rounds, integrate.
+rounds, integrate, merge.
 
 - Prove it: `./scripts/verify.sh`, plus a new check for new behaviour. Test the refusal case, not only success.
 - For UI changes, look at the running app (headless Chrome screenshots, light and dark).
@@ -97,14 +97,20 @@ rounds, integrate.
   confirming pass follows a security-tier G1 and any gate whose first pass had blockers. Record the review in the
   pull request, the plan's gate log and `docs/history/reviews/`.
 - **Guards:** take `./scripts/agent-fingerprint.sh capture` before and after every sub-agent and `compare` with
-  its role; run `./scripts/check-secrets.sh` before every commit and push. Reject a reviewer report that does not
-  name Fable or a builder report that does not name Opus.
+  its role (other projects' containers and volumes that changed are a warning with their names, to attribute
+  before accepting, not a failure); run `./scripts/check-secrets.sh` before every commit and push. Reject a
+  reviewer report that does not name Fable or a builder report that does not name Opus.
 - Start Claude Code from this repository's folder, so this file and `.claude/agents/` are loaded. Only if a named
   agent is not available, start a general-purpose agent with the model set explicitly (`fable` or `opus`), tell
   it to follow the definition file, and say in the record that the fallback (which loses the tool restriction)
   was used.
 - Branch names have no slashes (they become docs preview subdomains). Push over SSH.
-- Do not merge pull requests or tag phases unless asked.
+- **Merging and tagging (owner's standing instruction, 2026-12-02):** the orchestrator commits, pushes, opens pull
+  requests, merges them and tags phases without asking each time, once every gate that applies has passed
+  (review approved, `./scripts/verify.sh`, rehearsal where required, secret check, CI green). Always through a
+  pull request, never a push straight to `main`. Stop and ask the owner when blockers remain after two fix rounds,
+  when disputing a finding, when an open roadmap decision is needed, when the work is not on the roadmap, or when a
+  step would delete data. Builders and the reviewer never commit, push, merge or tag.
 
 ## Things that are easy to get wrong
 

@@ -20,10 +20,10 @@ plan review (gate P) twice before it was adopted.
 
 ## Decision
 
-Three roles: the **orchestrator** (the main session) plans, briefs, runs the gates, checks evidence, commits and
-keeps the records; **builders** (`.claude/agents/opus-builder.md`, Claude Opus) implement one work package each in
-the working tree and never commit; the **reviewer** (`.claude/agents/fable-reviewer.md`, Claude Fable) reviews
-plans and committed code and is read-only. The rules in [How we work](/guide/workflow) change as follows:
+Three roles: the **orchestrator** (the main session) plans, briefs, runs the gates, checks evidence, commits,
+merges and tags, and keeps the records; **builders** (`.claude/agents/opus-builder.md`, Claude Opus) implement
+one work package each in the working tree and never commit; the **reviewer** (`.claude/agents/fable-reviewer.md`,
+Claude Fable) reviews plans and committed code and is read-only. The rules in [How we work](/guide/workflow) change as follows:
 
 1. **G1 applies to every pull request, in tiers.** It used to apply only to security-sensitive changes. The tiers
    are light (documentation only or trivial), standard (everything else) and security (sign-in, tokens, secrets,
@@ -47,16 +47,30 @@ plans and committed code and is read-only. The rules in [How we work](/guide/wor
    review outcome and confirming the docs deploy after merge go to the orchestrator.
 9. **A confirming pass follows any gate whose first pass had blockers**, scoped to those blockers and the fix
    commits, as well as every security-tier G1. It used to be required only for G1 and G3.
+10. **The orchestrator merges and tags under a standing instruction from the owner** (2026-12-02). The owner used
+    to merge every pull request and say when to tag a phase. Now the orchestrator commits, pushes, opens pull
+    requests, merges them and tags phases without asking each time, once every gate that applies has passed: the
+    review is approved, `./scripts/verify.sh` passes, the rehearsal passes where it is required, the secret check
+    is clean and CI is green. Work still goes through pull requests; nothing is pushed straight to `main`. The
+    orchestrator stops and asks the owner when blockers remain after two fix rounds, when it disputes a finding,
+    when an open decision on the roadmap is needed, when the work is not on the roadmap, or when a step would
+    delete data. Builders and the reviewer still never commit, push, merge or tag.
 
 The orchestrator checks rather than trusts. It takes a fingerprint of the repository and the stack before and
 after every sub-agent (`scripts/agent-fingerprint.sh`), runs a secret check before every commit and push
-(`scripts/check-secrets.sh`), and accepts a report only if it names the right model. Plans live in `docs/plans/`;
+(`scripts/check-secrets.sh`), and accepts a report only if it names the right model. The fingerprint fails a
+sub-agent for changes to this project that its role does not allow; changes to other projects' containers and
+volumes, which those projects make on their own, are a warning that lists the names, for the orchestrator to
+attribute. Plans live in `docs/plans/`;
 plans and filed review reports stay in git but are not published on the docs site.
 
 ## Consequences
 
 - Every pull request is reviewed, which costs Fable tokens and time; the tiers keep documentation-only changes
   cheap.
+- The owner no longer sees each pull request before it is merged. The gates, the evidence check and the stop
+  conditions of the standing instruction carry that responsibility, so a gate that is skipped or passed too
+  easily now reaches `main` without a human look.
 - Most tokens are spent on Opus. Every hand-off loses context, so the plan and the evidence check carry the
   quality; a weak brief produces weak work.
 - Only one builder runs at a time, because there is one working tree, one running stack and one set of ports.

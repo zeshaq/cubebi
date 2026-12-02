@@ -80,7 +80,7 @@ environment variables. Both read `.env` but never print or store a value.
 | Script | Option | Default | Meaning |
 |---|---|---|---|
 | `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file |
-| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference; exit 1 if the role's rule is broken |
+| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference; exit 1 if the role's rule is broken. Other projects' containers and volumes that changed are a warning with their names, never exit 1 |
 | | `--allow-env KEY1,KEY2` | none | With `--role builder`: `.env` keys the plan allows to change |
 | | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | What to fingerprint |
 | | `--no-docker` | Docker included | Leave out containers and volumes (both captures must match) |

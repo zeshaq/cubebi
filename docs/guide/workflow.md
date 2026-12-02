@@ -20,7 +20,14 @@ If a change makes one of these pages wrong, the same pull request fixes the page
 
 Work is split between three roles ([operating model](/design/operating-model),
 [ADR 0017](/decisions/0017-orchestrator-builder-reviewer)). The owner decides scope and priorities, answers open
-decisions, settles disputed review findings, and says when to merge and tag.
+decisions and settles disputed review findings.
+
+**Standing instruction from the owner (2026-12-02).** The orchestrator commits, pushes, opens pull requests, merges
+them and tags phases without asking each time, once every gate that applies has passed: the review is approved,
+`./scripts/verify.sh` passes, the rehearsal passes where it is required, the secret check is clean and CI is green.
+Work still goes through pull requests; nothing is pushed straight to `main`. The orchestrator stops and asks the
+owner when blockers remain after two fix rounds, when it disputes a finding, when an open decision on the roadmap
+is needed, when the work is not on the roadmap, or when a step would delete data.
 
 | Role | Runs on | Does | Does not |
 |---|---|---|---|
@@ -35,7 +42,7 @@ decisions, settles disputed review findings, and says when to merge and tag.
 - **Records:** filing a reviewer's report unchanged under `docs/history/reviews/`, and adding the review outcome
   to the package's entry in the [build log](/history/build-log).
 - **Git and GitHub:** the branch, checkpoint commits, starting a merge from `main`, pushing, opening and updating
-  pull requests, watching CI and the docs deploy, and, when the owner has asked, merging and tagging.
+  pull requests, watching CI and the docs deploy, and merging and tagging under the standing instruction above.
 - **Stack operations for the evidence check:** `docker compose up -d --build --wait`, restarting Cube after a model
   or `cube.js` change, `./scripts/verify.sh`, `./scripts/rehearse-rebuild.sh`.
 - **The guards** below.
@@ -96,8 +103,9 @@ fixed.
 9. **Integrate.** The orchestrator pushes, opens or updates the pull request (what changed, how it was verified,
    known gaps, and a "Review" section), files the review report, completes the gate log, and updates the
    roadmap's status tables. Changes under `docs/` get a preview site per branch.
-10. **After merge** (the owner says when to merge), the orchestrator confirms the docs deploy succeeded and that
-    the roadmap shows the task done.
+10. **Merge.** When every gate that applies has passed and CI is green, the orchestrator merges the pull request
+    under the standing instruction above. If one of its stop conditions holds, it asks the owner first.
+11. **After merge**, the orchestrator confirms the docs deploy succeeded and that the roadmap shows the task done.
 
 **Round limit and disputes.** A gate gets at most two fix rounds. If blockers remain after that, or the
 orchestrator believes a blocker is wrong or contradicts an owner decision, it stops and puts the question to the
@@ -127,7 +135,7 @@ Fable whatever model the orchestrator uses ([ADR 0016](/decisions/0016-independe
 | Gate | When it is required | What is reviewed |
 |---|---|---|
 | **P Plan** | Once per epic, before any builder starts on it. A security-sensitive or size-L package inside the epic gets its own plan section reviewed in the same pass. Again, scoped to the change, when an approved plan's approach, scope, acceptance checks or tier changes | The plan file, at a commit |
-| **G1 Pull request** | Before every pull request is handed to the owner, at the tier the plan names | The commit range from the branch point |
+| **G1 Pull request** | Before every pull request is merged, at the tier the plan names | The commit range from the branch point |
 | **G2 Epic** | When an epic spanned more than one pull request. It takes the place of G1 for the epic's last pull request | The epic's commit range |
 | **G3 Phase** | Before tagging `phase-N`. It takes the place of G2 for the phase's last epic | The phase's commit range, the exit criteria and their evidence, and whether the docs still tell the truth |
 | **G4 On request** | When the owner asks, or when the orchestrator is stuck or unsure | Whatever is named |
@@ -174,12 +182,14 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   `compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]`). It records HEAD, every ref, the
   stash, the working tree (status, a hash of the diff, hashes of untracked files), the key names in `.env` with a
   hash per key (never a value), the git-ignored research snapshot and `backups/`, the `cubebi-…` volumes and
-  containers with creation and start times, and the IDs of other projects' containers and volumes. After a
-  reviewer, everything must be identical. After a builder, the refs and the stash must be identical, `.env` may
-  differ only in the keys the plan named, container and volume changes must match what the plan allowed, and no
-  other project's container may have been touched by it. The script fails the first three itself, lists the
-  rest for the orchestrator to judge, and warns about other projects' changes, which can also happen on their
-  own.
+  containers with creation and start times, and other projects' containers (ID and name) and volumes (name), with
+  no environment or labels. After a reviewer, everything belonging to this project must be identical. After a
+  builder, the refs and the stash must be identical, `.env` may differ only in the keys the plan named, and
+  container and volume changes must match what the plan allowed. The script fails what breaks these rules and
+  lists the `cubebi-…` container, volume and ignored-folder changes for the orchestrator to judge against the
+  plan. For both roles, other projects' containers and volumes that appeared, disappeared or were renamed are a
+  warning that lists their names, not a failure: other projects on this host start and stop their own
+  containers, so the orchestrator attributes the change before accepting the result.
 - **Secret check** (`./scripts/check-secrets.sh`, before every commit and push): scans the staged changes, and the
   pull-request text and review records given as file arguments, for the values of the secret keys in `.env`
   (names ending in `PASSWORD`, `SECRET`, `TOKEN` or `KEY`, at least 16 characters) and for common token shapes.
@@ -213,7 +223,7 @@ A work package is done when all of these are true:
 3. `./scripts/rehearse-rebuild.sh` passes on `main`.
 4. The phase review (gate G3, which takes the place of G2 for the phase's last epic) is approved, including its
    confirming pass if the first pass had blockers.
-5. When the owner asks, the orchestrator tags `main`:
+5. The orchestrator tags `main` under the standing instruction, without asking again:
    `git tag -a phase-N -m "Phase N complete" && git push origin phase-N`.
 6. The orchestrator updates the status table in the roadmap, and a builder adds a closing build-log entry with
    lessons learned.

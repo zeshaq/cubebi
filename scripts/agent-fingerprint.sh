@@ -13,20 +13,23 @@
 # git status --porcelain -uall, a SHA-256 of git diff HEAD, a SHA-256 of each untracked file, the key names in
 # the env file with a SHA-256 per key (never a value), a listing of the git-ignored docs/cloud-vs-core/source/
 # and backups/, the cubebi-... volumes with their creation times, the cubebi-... containers with their IDs and
-# start times, and the IDs of every other container and the names of every other volume on the host.
+# start times, every other container on the host by ID with its name, and the names of every other volume.
+# For other projects only names and IDs are read: no environment, no labels, no inspect.
 #
 # compare prints each difference in plain words, then a verdict. Rules:
-#   reviewer  everything must be identical.
+#   reviewer  everything belonging to this project must be identical.
 #   builder   HEAD, refs and stash must be identical; env keys may change only if named in --allow-env.
 #             Working-tree changes are the builder's work and are listed. Changes to cubebi-... containers and
 #             volumes and to the ignored folders are listed under CHECK for the orchestrator to judge against
-#             the plan. Changes to other projects' containers or volumes are a WARN (they can restart on their
-#             own), not a failure.
+#             the plan.
+#   both      Other projects' containers and volumes that appeared, disappeared or were renamed are a WARN
+#             that lists their names, never a failure: other projects on this host start and stop their own
+#             containers, so the orchestrator attributes the change before accepting the result.
 # Exit codes: 0 the rule holds, 1 the rule is broken, 2 usage error.
 # Needs: bash, git, python3, sha256sum, docker (unless --no-docker). Reads only; writes only the capture file.
 set -euo pipefail
 
-usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 env_file=""
@@ -136,9 +139,26 @@ compare() {
   done
   local allowed=",${allow_env// /},"
   local fails=0 warns=0 checks=0 works=0 total=0 kind section key old new level text base
+  local -a other_names=()
   # kind <TAB> section <TAB> key <TAB> before <TAB> after, for every record that differs.
   while IFS=$'\t' read -r kind section key old new; do
     total=$((total + 1))
+    # Other projects' containers (key: ID, value: name) and volumes (key: name): a warning with the names, for
+    # both roles. They are not this project's, and other projects change them on their own.
+    case "$section" in
+      other-container | other-volume)
+        local what="container"; [ "$section" = other-volume ] && what="volume"
+        local nm="$key" idtxt=""
+        if [ "$section" = other-container ]; then nm="${new:-$old}"; idtxt=" (id ${key:0:12})"; fi
+        case "$kind" in
+          added) text="another project's $what appeared: $nm$idtxt"; other_names+=("+$what $nm") ;;
+          removed) text="another project's $what disappeared: $nm$idtxt"; other_names+=("-$what $nm") ;;
+          *) text="another project's $what renamed: $old -> $new$idtxt"; other_names+=("~$what $old -> $new") ;;
+        esac
+        warns=$((warns + 1))
+        printf '  %-5s %s\n' WARN "$text"
+        continue ;;
+    esac
     case "$kind" in
       added) text="new: $key${new:+ ($new)}" ;;
       removed) text="gone: $key${old:+ (was $old)}" ;;
@@ -158,11 +178,9 @@ compare() {
       ignored) level=CHECK; text="git-ignored file $text" ;;
       volume) level=CHECK; text="cubebi volume $text" ;;
       container) level=CHECK; text="cubebi container $text" ;;
-      other-container) level=WARN; text="another project's container $text" ;;
-      other-volume) level=WARN; text="another project's volume $text" ;;
       *) level=FAIL; text="unknown record '$section' $text" ;;
     esac
-    # For a reviewer, any difference at all breaks the rule.
+    # For a reviewer, any difference in this project's records breaks the rule.
     [ "$role" = reviewer ] && level=FAIL
     case "$level" in
       FAIL) fails=$((fails + 1)) ;; WARN) warns=$((warns + 1)) ;; CHECK) checks=$((checks + 1)) ;; WORK) works=$((works + 1)) ;;
@@ -178,6 +196,17 @@ compare() {
   ' "$before" "$after" | LC_ALL=C sort -t$'\t' -k2,2 -k3,3)
 
   if [ "$total" -eq 0 ]; then echo "  The two fingerprints are identical."; fi
+  if [ "${#other_names[@]}" -gt 0 ]; then
+    local n plus=() minus=() renamed=()
+    for n in "${other_names[@]}"; do
+      case "$n" in +*) plus+=("${n:1}") ;; -*) minus+=("${n:1}") ;; *) renamed+=("${n:1}") ;; esac
+    done
+    echo "WARNING: other projects' containers or volumes changed between the captures (not a failure; attribute"
+    echo "         them before accepting the result):"
+    [ "${#plus[@]}" -eq 0 ] || echo "         appeared: $(printf '%s, ' "${plus[@]}" | sed 's/, $//')"
+    [ "${#minus[@]}" -eq 0 ] || echo "         disappeared: $(printf '%s, ' "${minus[@]}" | sed 's/, $//')"
+    [ "${#renamed[@]}" -eq 0 ] || echo "         renamed: $(printf '%s, ' "${renamed[@]}" | sed 's/, $//')"
+  fi
   echo "Summary for role $role: $fails failure(s), $warns warning(s), $checks item(s) to check against the plan, $works working-tree change(s)."
   if [ "$fails" -gt 0 ]; then echo "RULE BROKEN: the $role changed something it must not."; return 1; fi
   echo "Rule holds for the $role."
@@ -249,6 +278,40 @@ self_test() {
   echo "Case 6: the same env change, allowed"
   cmp e.txt f.txt builder --allow-env FAKE_PORT,FAKE_DB_PASSWORD
   expect "a changed env key passes for a builder when allowed" 0 "$rc"
+
+  # Cases 7 to 9 feed the comparison hand-made capture files, so they need no docker. Both start from the
+  # first capture (nothing changed since), marked as taken with docker on, plus container and volume records.
+  local dock other1 other2
+  dock="$(sed $'s/^meta\tdocker\toff$/meta\tdocker\ton/' "$tmp/a.txt")"
+  other1=$'other-container\t1111111111111111aaaa\tother-app-db-1\nother-container\t2222222222222222bbbb\tother-app-web-1\nother-volume\tother-app_data\t\ncontainer\tcubebi-postgres\tid 3333333333333333cccc, started 2026-12-01T10:00:00Z\nvolume\tcubebi-pgdata\tcreated 2026-12-01T09:00:00Z'
+  other2=$'other-container\t2222222222222222bbbb\tother-app-web-1\nother-container\t4444444444444444dddd\tother-test-runner-7\nother-volume\tother-test_cache\t\ncontainer\tcubebi-postgres\tid 3333333333333333cccc, started 2026-12-01T10:00:00Z\nvolume\tcubebi-pgdata\tcreated 2026-12-01T09:00:00Z'
+  printf '%s\n%s\n' "$dock" "$other1" >"$tmp/g.txt"
+  printf '%s\n%s\n' "$dock" "$other2" >"$tmp/h.txt"
+  printf '%s\n%s\n' "$dock" "${other2/3333333333333333cccc, started 2026-12-01T10:00:00Z/5555555555555555eeee, started 2026-12-02T11:00:00Z}" >"$tmp/i.txt"
+
+  echo "Case 7: other projects' containers and volumes changed, role reviewer"
+  cmp g.txt h.txt reviewer
+  expect "a changed set of other projects' containers is only a warning for a reviewer" 0 "$rc"
+  case "$out" in *"appeared: container other-test-runner-7"*"disappeared: container other-app-db-1"*) rc=0 ;; *) rc=1 ;; esac
+  expect "the warning names the containers that appeared and disappeared" 0 "$rc"
+  case "$out" in *"volume other-test_cache"*"volume other-app_data"*) rc=0 ;; *) rc=1 ;; esac
+  expect "the warning names the other projects' volumes" 0 "$rc"
+  case "$out" in *"FAIL"*) rc=1 ;; *) rc=0 ;; esac
+  expect "no line is marked FAIL" 0 "$rc"
+
+  echo "Case 8: the same change, role builder"
+  cmp g.txt h.txt builder
+  expect "a changed set of other projects' containers is only a warning for a builder" 0 "$rc"
+  case "$out" in *"WARNING: other projects'"*"other-test-runner-7"*) rc=0 ;; *) rc=1 ;; esac
+  expect "the builder comparison prints the warning with the names" 0 "$rc"
+
+  echo "Case 9: a cubebi container recreated beside the same other-project change"
+  cmp g.txt i.txt reviewer
+  expect "a changed cubebi container still fails for a reviewer" 1 "$rc"
+  cmp g.txt i.txt builder
+  expect "a changed cubebi container is listed to check, not failed, for a builder" 0 "$rc"
+  case "$out" in *"CHECK cubebi container changed: cubebi-postgres"*) rc=0 ;; *) rc=1 ;; esac
+  expect "the builder comparison lists the cubebi container under CHECK" 0 "$rc"
 
   if [ "$failures" -eq 0 ]; then echo "Self-test passed."; return 0; fi
   echo "Self-test FAILED: $failures case(s)."; return 1
