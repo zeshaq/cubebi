@@ -16,7 +16,11 @@ which is not a stable thing to review and cannot be named in a record. And nothi
 actually done: its instructions were the only control.
 
 The full model, with its loop, limits and guards, is the [operating model](/design/operating-model). It passed
-plan review (gate P) twice before it was adopted.
+plan review (gate P) twice before it was adopted. Revision 4 added the owner's standing instruction on merging;
+revision 5 tightened how merging without the owner works and the guards, after the combined review of
+2026-12-02. Revisions 6 and 7 added, after use: no push, fetch or merge while a sub-agent runs; only the owner
+accepts an explanation for a failed fingerprint comparison; and the fingerprint records who is attached to this
+project's networks.
 
 ## Decision
 
@@ -37,7 +41,8 @@ Claude Fable) reviews plans and committed code and is read-only. The rules in [H
    packages reviewed as their own plan sections, and again (scoped) when an approved plan's approach, scope,
    acceptance checks or tier change.
 6. **The reviewer is given a commit range, or for gate P a plan path at a commit.** Reviews of uncommitted work
-   stop, and nothing writes to the working tree or the stack while a review runs.
+   stop, and nothing writes to the working tree or the stack while a review runs. The orchestrator does not push,
+   fetch or merge while any sub-agent is running, because that changes the remote refs the fingerprint records.
 7. **The "working session" is split into orchestrator and builder.** The orchestrator edits only planning files
    and records; everything else, including a one-line fix, goes to a builder. Review findings go to a builder
    verbatim as a fix round, at most two rounds per gate before the owner decides.
@@ -45,23 +50,54 @@ Claude Fable) reviews plans and committed code and is read-only. The rules in [H
    the orchestrator; ticking the task on its phase page, writing the build-log entry, writing the ADR and
    updating the docs go to the builder, in the package; updating the roadmap's status tables, recording the
    review outcome and confirming the docs deploy after merge go to the orchestrator.
-9. **A confirming pass follows any gate whose first pass had blockers**, scoped to those blockers and the fix
-   commits, as well as every security-tier G1. It used to be required only for G1 and G3.
+9. **A scoped reviewer pass follows every fix round** that changes code, configuration, scripts or documentation
+   content, at every tier and whether or not the first pass had blockers. It is scoped to the earlier report and
+   the fix commits, and may object to a "should fix" that was declined. A confirming pass used to be required only
+   for G1 and G3. A review whose fingerprint comparison failed is discarded and run again.
+
+   In the evidence check, a failed check of the work goes back to a builder as a fix round. A failed fingerprint
+   comparison, or a secret found in something already pushed, is not a fix round: the orchestrator stops and tells
+   the owner first. **Only the owner accepts an explanation for a failed comparison**, including one the
+   orchestrator attributes to itself, and the outcome is recorded in the pull request.
 10. **The orchestrator merges and tags under a standing instruction from the owner** (2026-12-02). The owner used
     to merge every pull request and say when to tag a phase. Now the orchestrator commits, pushes, opens pull
-    requests, merges them and tags phases without asking each time, once every gate that applies has passed: the
-    review is approved, `./scripts/verify.sh` passes, the rehearsal passes where it is required, the secret check
-    is clean and CI is green. Work still goes through pull requests; nothing is pushed straight to `main`. The
-    orchestrator stops and asks the owner when blockers remain after two fix rounds, when it disputes a finding,
-    when an open decision on the roadmap is needed, when the work is not on the roadmap, or when a step would
-    delete data. Builders and the reviewer still never commit, push, merge or tag.
+    requests, merges them and tags phases without asking each time, always through a pull request and never by a
+    push straight to `main`. It merges only when all five conditions hold:
+    1. the approval covers what is merged: the pull request's head is the head of a commit range a reviewer
+       approved, and commits after it touch planning and record files only, checked with
+       `git diff --name-only <approved head>..HEAD`;
+    2. `./scripts/verify.sh` passes on containers that match that head, and the rehearsal where it is required;
+    3. the secret check is clean over the whole range being pushed, and it loaded the secret values;
+    4. every fingerprint comparison for the package held;
+    5. CI is green.
+
+    It stops and asks the owner when blockers remain after two fix rounds; when it believes a blocker is wrong, or
+    wants to decline a "should fix" at the security tier, at G3 or about data access; when an open roadmap
+    decision is needed or the work is not on the roadmap (a task is added only on the owner's word); when a
+    command or a change about to be merged would remove or overwrite data in the live volumes, in `backups/` or in
+    history on the remote; when a sub-agent broke a limit or a secret reached a pushed commit, a pull request or
+    the docs site; when another project's container or volume disappeared and cannot be attributed; and when a
+    change would remove or weaken the instruction, its conditions, the hard rules, the builder or reviewer limits,
+    or what the guard scripts fail on. A change that only adds a restriction to these rules or guards goes through
+    the security tier and is reported to the owner afterwards. A pull request that targets another unmerged branch
+    is merged only after its base is in `main` and it has been retargeted to `main`. Builders and the reviewer
+    still never commit, push, merge or tag.
+11. **Two conditions are instructions, not technical locks, until the owner turns on branch protection.** "Never
+    push straight to `main`" and "CI is green" rest on the orchestrator today, and CI is the docs deploy only until
+    task 1.1.3. Branch protection for `main` and the `phase-*` tags would make them technical; that is a setting
+    for the owner.
 
 The orchestrator checks rather than trusts. It takes a fingerprint of the repository and the stack before and
-after every sub-agent (`scripts/agent-fingerprint.sh`), runs a secret check before every commit and push
-(`scripts/check-secrets.sh`), and accepts a report only if it names the right model. The fingerprint fails a
-sub-agent for changes to this project that its role does not allow; changes to other projects' containers and
-volumes, which those projects make on their own, are a warning that lists the names, for the orchestrator to
-attribute. Plans live in `docs/plans/`;
+after every sub-agent (`scripts/agent-fingerprint.sh`, written to the session's scratch folder), runs the secret
+check (`scripts/check-secrets.sh`) right before every commit, over everything the commit could contain, and with
+`--range` before every push, over the commits and their messages, and accepts a report only if it names the right
+model; the gate log records the agent type and model it started. The fingerprint fails a sub-agent for changes to
+this project that its role does not allow, including the `.git/` configuration and hooks; for both roles a
+container of another project attached to a `cubebi-…` network (the capture records each network's members); and
+for a builder a removed or recreated `cubebi-…` volume or a file removed or changed under `backups/`. Changes to
+other projects' containers, volumes and networks, which those projects make on their own, are a warning that lists
+the names, for the orchestrator to attribute. The secret check fails when it could not load any secret value, or
+when `--range` selects no commits, so a pass always means something was compared. Plans live in `docs/plans/`;
 plans and filed review reports stay in git but are not published on the docs site.
 
 ## Consequences

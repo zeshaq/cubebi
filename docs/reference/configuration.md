@@ -79,18 +79,27 @@ environment variables. Both read `.env` but never print or store a value.
 
 | Script | Option | Default | Meaning |
 |---|---|---|---|
-| `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file |
-| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference; exit 1 if the role's rule is broken. Other projects' containers and volumes that changed are a warning with their names, never exit 1 |
+| `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file. The file must be outside the work tree (the session's scratch folder); a path inside it is refused with exit 2. The file is written only when the capture is complete, and ends with an end marker. Besides git, `.env` key hashes and the ignored folders, it records the `cubebi-…` containers, volumes and networks, the names of the containers attached to each `cubebi-…` network, and the names and states of other projects' containers. Capture format `v3` |
+| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. For a reviewer, any change to this project fails. For both roles, a change to HEAD, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a `cubebi-…` volume removed or recreated, or a file removed or changed under `backups/`, fails; other changes that need judgement end in "NOT DECIDED: … N item(s) need the orchestrator's judgement" (exit 0). Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
 | | `--allow-env KEY1,KEY2` | none | With `--role builder`: `.env` keys the plan allows to change |
 | | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | What to fingerprint |
-| | `--no-docker` | Docker included | Leave out containers and volumes (both captures must match) |
-| `check-secrets.sh` | `[files...]` | staged changes only | Also scan whole files, such as pull-request text or review records |
-| | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | Where to read staged changes and secret values |
+| | `--no-docker` | Docker included | Leave out containers, volumes and networks (both captures must match; the verdict then says Docker was not compared) |
+| `check-secrets.sh` | *(no mode option)* | | Before a commit: the added lines of the changes against `HEAD` (staged and unstaged) and every untracked file that is not git-ignored, in full |
+| | `--range <base>..<head>` | | Before a push: the added lines of every commit in the range (against its first parent) and every commit message, instead of the working tree. A range that selects no commits (base and head swapped, `HEAD..HEAD`) is exit 2 unless files are named |
+| | `[files...]` | none | Also scan whole files, such as pull-request text or review records, in either mode |
+| | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | Where to read changes and secret values |
+| | `--allow-no-env` | off | Check token shapes only when the env file is missing or yields no secret value. Without it, that is exit 2 |
 | both | `--self-test` | | Prove the script on a throwaway repository and a fake env file |
 
-`check-secrets.sh` treats as secret the `.env` keys whose names end in `PASSWORD`, `SECRET`, `TOKEN` or `KEY` and
-whose values are at least 16 characters long, and also looks for JWTs, Anthropic and GitHub tokens and PEM
-private-key headers. Exit codes for both scripts: 0 pass, 1 rule broken or secret found, 2 usage error.
+`check-secrets.sh` treats every `.env` key as secret except the non-secret keys `SEED_ANCHOR_DATE` and
+`CUBEBI_ALLOWED_HOSTS`. It removes an inline comment (` # …`) after an unquoted value and the quotes around a quoted
+value, reads a quoted value that spans lines line by line, and also matches the password inside a URL value
+(`scheme://user:password@host`). Values shorter than 8 characters are skipped, because they would match ordinary
+text. It prints how many secret values it loaded, the names of the keys it skipped (non-secret, or empty or too
+short), and how many lines and files it scanned. It also looks for JWTs, Anthropic and GitHub tokens and PEM
+private-key headers, and for an `.env` file among the paths a commit would contain. Exit codes for both scripts:
+0 pass, 1 rule broken or secret found, 2 usage or runtime error (for `check-secrets.sh` also: no secret value could
+be loaded).
 
 ## Web app HTTP API
 
@@ -134,8 +143,10 @@ Under `/cubejs-api/v1/`, with a server-signed token. Anything not listed returns
 
 - `DELETE running-query/:id` cancels a running query. The id must match `^[\w-]{1,200}$`, otherwise the proxy
   answers 400 without calling Cube.
-- A caller may send an `x-request-id` header. If it matches `^[\w-]{1,64}$`, the proxy passes it to Cube, so the
-  same id appears in the query log; otherwise it is dropped and Cube assigns its own.
+- The proxy gives every request its own id (a random UUID) in the `x-request-id` header it sends to Cube, so two
+  requests never share a query-log row. If the caller sends an `x-request-id` that matches `^[\w-]{1,64}$`, it is
+  appended as a suffix (`<uuid>-<caller id>`, and Cube may add `-span-1` for SQL requests), so the caller can find
+  its request in the query log by that suffix; an invalid one is ignored.
 - If Cube cannot be reached, the proxy answers `502 {"error":"Cube is unreachable"}`; the underlying error goes to
   the container log only, never to the client.
 

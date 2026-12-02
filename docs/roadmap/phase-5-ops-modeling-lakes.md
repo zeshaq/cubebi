@@ -29,6 +29,7 @@ a review and a safe path to production. **5C** connects lakehouse data sources.
 | 5.2.2 | Console: pre-aggregations, partitions, last build, size, preview; build and cancel | M | 5.2.1 | ☐ |
 | 5.2.3 | Build history and failures from the refresh worker's events | S | 5.1.1 | ☐ |
 | 5.2.4 | "Why wasn't a pre-aggregation used?" helper for a query | M | 5.2.2 | ☐ |
+| 5.2.5 | Readiness after a fresh start: the app does not report ready, and tells the user why, until every pre-aggregation partition has been built. Today queries return partial totals with no error for a short time while the first build runs | M | 5.2.1 | ☐ |
 
 ### 5.3 Health
 
@@ -113,3 +114,7 @@ per-user OAuth to data sources. See the [backlog](backlog).
 ## Change log
 
 - 2026-12-02: Page created.
+- 2026-12-02: Added task 5.2.5 (readiness after a fresh start) with the owner's agreement: when asked how to
+  proceed after the rehearsal failed, the owner chose the option that included adding this task. Found by the
+  rebuild rehearsal: for about ten
+  seconds after first start, queries were answered from a pre-aggregation with only some partitions built.

@@ -372,3 +372,185 @@ How revision 4 was verified:
 - Two real captures taken 20 seconds apart, compared as a reviewer and as a builder: identical, exit 0 for both
   (no other project's container changed in that window, so no warning was printed).
 - The docs site builds; `./scripts/verify.sh`: 38 of 38. No container was rebuilt or restarted.
+
+### Combined review, first pass, and fix round 1
+
+One reviewer pass on Claude Fable 5.2 covered three gates at once: the confirming pass of the Phase 0 review
+(gate G3), the security-tier G1 review of this adoption, and a scoped gate P on plan revisions 3 and 4. The report
+is filed at `docs/history/reviews/2026-12-02-g3-confirm-g1-adoption-pass-1.md`. Verdict: changes required.
+
+- **Part A (G3 confirming pass):** all ten Phase 0 findings confirmed closed. One new should-fix, **N1**: the
+  proxy had started passing a caller's `x-request-id` through to Cube, and the query log keeps one record per id
+  with "error wins", so a failing and a succeeding request sent with the same id within the 2-second batch window
+  left only the error in the log.
+- **Part B (G1, security tier):** one blocker and five should-fix items. The blocker: the secret check scanned
+  only the staged changes, so at the point the loop ran it (before the orchestrator stages anything) it scanned
+  nothing, and it exited 0 when there was no env file at all. The should-fix items: a builder that removed or
+  recreated a live volume still got "Rule holds"; the fingerprint did not see `.git/config`, hooks or
+  `.git/info/exclude`; the workflow still said off-roadmap work is "added first"; another project's stopped or
+  restarted container and network changes left no trace; and secret keys were recognised only by four name endings.
+- **Part C (gate P, scoped):** no blocker and five should-fix items, about how merging without the owner is
+  written. They are answered in revision 5 of the [operating model](/design/operating-model).
+
+What fix round 1 changed:
+
+| Item | What changed |
+|---|---|
+| Secret check (B1, S5) | `scripts/check-secrets.sh` now scans, by default, everything the next commit could contain: the changes against `HEAD`, staged and unstaged, and every untracked file that is not git-ignored, in full. `--range <base>..<head>` scans the added lines and the message of every commit, for use before a push. A missing env file, or one that yields no secret value, is exit 2 unless `--allow-no-env` is given. Every `.env` key is secret except `SEED_ANCHOR_DATE` and `CUBEBI_ALLOWED_HOSTS`; values shorter than 8 characters are skipped and named; inline comments and quotes are removed, a quoted value spanning lines is matched line by line, and the password inside a URL value is matched on its own. It prints how many values it loaded and how many lines and files it scanned. An unexpected error is exit 2, never a pass or a hit |
+| Fingerprint (S1, S2, S4, notes) | `scripts/agent-fingerprint.sh` (capture format v2) records hashes of `.git/config`, `.git/info/exclude` and every non-sample hook (a change fails both roles); the state and attached networks of each `cubebi-…` container and the `cubebi-…` networks; other projects' containers with their state, and other networks by name. For a builder, a `cubebi-…` volume removed or recreated, or a file removed or changed under `backups/`, fails; other `cubebi-…` changes end in "N item(s) need the orchestrator's judgement" instead of "Rule holds". A capture path inside the work tree is refused; a capture is written only when complete and ends with a marker, and `compare` rejects one without it; a failing `git diff HEAD` stops the capture; `--no-docker` makes the verdict say Docker was not compared; continuation lines of a multi-line `.env` value are no longer read as keys |
+| Request ids (N1) | `web/server/index.js` mints every request id (a UUID) and appends a valid caller id as a suffix. `scripts/verify.sh` finds its three failure rows by that suffix. The logger in `cube/cube.js` is unchanged |
+| Rules (S3, revision 5) | [How we work](/guide/workflow), `CLAUDE.md`, [ADR 0017](/decisions/0017-orchestrator-builder-reviewer) (now eleven rule changes), both agent definitions, `docs/plans/README.md` and the configuration reference carry revision 5: the five merge conditions, the full list of stop conditions, a scoped reviewer pass after every fix round, a review with a failed fingerprint discarded and re-run, captures in the session scratch folder, the secret check before a commit and with `--range` before a push, and retargeting a stacked pull request to `main` before merging. Off-roadmap work now means asking the owner. The builder may not run `git config` or `git remote` or write under `.git/`, and its definition disallows the `Agent` and `Task` tools. The reviewer may use `docker inspect` only with `-f` and named fields, and `curl` only for requests that change no saved content |
+
+How fix round 1 was verified:
+
+- `./scripts/check-secrets.sh --self-test`: exit 0, 41 assertions, including an unstaged edit, an untracked file,
+  an ignored file (not scanned), a missing env file and one with no secret value (exit 2), `--allow-no-env`, a key
+  without a secret suffix, inline comments, quotes and a multi-line value, and `--range` with a secret in a commit
+  message and in a committed file.
+- `./scripts/agent-fingerprint.sh --self-test`: exit 0, 43 assertions, including a changed `.git/config`, a new
+  hook, a changed `.git/info/exclude`, a removed backup, a removed and a recreated `cubebi-…` volume for a builder,
+  another project's container that stopped (a warning), a capture path inside the tree (refused), a truncated
+  capture (rejected) and an unreadable `git diff HEAD` (an error, no file left). No real Docker call is made.
+- Both self-tests also passed with `GIT_DIR` and `GIT_INDEX_FILE` exported to a decoy repository, which stayed
+  unchanged.
+- On the real repository: the default secret check loaded 6 secret values and passed; an untracked probe file
+  holding a made-up JWT-shaped string was a hit naming the file and the pattern, without printing the string;
+  `--env-file /nonexistent` exited 2; `--range 71f68b4..HEAD` scanned 8 commits and their messages and passed.
+- Two real fingerprints compared as reviewer and as builder: identical, exit 0; a capture path inside the
+  repository was refused; neither capture contains a `.env` value (checked by a script that printed counts only).
+- `docker compose up -d --build --wait` recreated only `cubebi-web` (a fingerprint before and after showed no
+  other `cubebi-…` change). `./scripts/verify.sh`: 38 of 38.
+- N1: a failing request (`query={}`, HTTP 400) and a succeeding one (HTTP 200) sent with the same caller id within
+  two seconds left two rows in the query log, one `error` and one `success`, each with its own id ending in the
+  caller's.
+
+### Fix round 2
+
+The scoped pass after fix round 1 approved it with no blocker and raised six "should fix" items. The orchestrator
+dealt with S1, S4 and S6 in its own files. This round fixed the other three and two of the notes:
+
+- **S3:** `check-secrets.sh --range` passed on a range that selected no commits (base and head swapped, or
+  `HEAD..HEAD`), so a push check could compare nothing and still pass.
+- **S5:** another project's container joined to `cubebi-net` left both fingerprints identical, although it could
+  then reach the database, Cube and the internal query-log endpoint.
+- **S2:** "no push, fetch or merge while a sub-agent runs" (plan revision 6) was in the plan only. Revision 7 also
+  had to be carried into the rules: only the owner accepts an explanation for a failed fingerprint comparison,
+  and in the evidence check a failed comparison or a secret in something already pushed means stopping for the
+  owner, not a fix round.
+- **Notes:** `compare` printed "new: …" lines without their detail and printed a change from an empty value the
+  wrong way round (a tab separator let `read` collapse the empty "before" field); and `compare` given the same file
+  twice passed as identical.
+
+| Item | What changed |
+|---|---|
+| S3 | `--range` exits 2 with "range … selects no commits, so nothing was compared" when the range is empty and no file is named. With named files it says so and scans the files |
+| S5 | `agent-fingerprint.sh` (capture format v3) records the members of each `cubebi-…` network by container name, with `docker network inspect -f` on this project's networks only. A container that is not a `cubebi-…` container joining a `cubebi-…` network fails both roles; other membership changes follow the rules for `cubebi-…` containers (a failure for a reviewer, listed to check for a builder). `compare` rejects a v2 capture and names both versions |
+| Notes | `compare` separates its internal fields with the unit separator (0x1f) instead of a tab, so empty fields keep their place; an empty value prints as "(empty)". No pass or fail decision changed. `compare` refuses (exit 2) two paths that are the same file, including through a symbolic link |
+| S2, revision 7 | [How we work](/guide/workflow), `CLAUDE.md` and [ADR 0017](/decisions/0017-orchestrator-builder-reviewer): no push, fetch or merge while any sub-agent runs; only the owner accepts an explanation for a failed comparison, recorded in the pull request; the evidence check's split between a fix round and stopping for the owner. `CLAUDE.md` and ADR 0017 now also say that a change that only adds a restriction goes through the security tier and is reported to the owner afterwards (earlier finding C-S2). The fingerprint description in the workflow and the [configuration reference](/reference/configuration) names the network members, a file removed or changed under `backups/`, and a foreign container in a `cubebi-…` network |
+
+How fix round 2 was verified:
+
+- `./scripts/check-secrets.sh --self-test`: exit 0, 46 assertions (41 before), adding an empty range and a reversed
+  range (both exit 2, saying the range selects no commits) and an empty range with a named file (still scanned).
+- `./scripts/agent-fingerprint.sh --self-test`: exit 0, 57 assertions (43 before), adding a foreign container in a
+  `cubebi-…` network (a failure for a reviewer and for a builder), a `cubebi-…` container joining one (listed to
+  check), the detail on a "new" line, a change from an empty value, the same file twice and through a symbolic
+  link (exit 2) and a v2 capture (exit 2). No real Docker call is made.
+- On the real repository: `--range HEAD..HEAD` and `--range HEAD..origin/main` exit 2; `--range origin/main..HEAD`
+  scanned 3 commits and their messages and passed. Two real fingerprints compared as reviewer and as builder:
+  identical, exit 0; a capture compared with itself: exit 2. The capture lists the five `cubebi-…` containers as
+  the members of `cubebi-net`.
+- `./scripts/verify.sh`: 38 of 38. The docs site builds without errors. No container was rebuilt.
+
+### Fix round 3
+
+The rehearsal on `db22f61` failed "REST query returns data" although that commit changed nothing in the stack
+(cause below, in the last item of "Review outcome and merge record"). The check was wrong in two ways:
+
+- **It stopped waiting too early.** `scripts/verify.sh` waited only while Cube answered "Continue wait" or "No
+  pre-aggregation partitions were built yet". The refresh worker builds `line_items.revenue_by_day` one monthly
+  partition at a time, and as soon as the first one exists Cube answers from the partitions built so far, with no
+  error. The script then checked whatever partial answer it got, so it passed or failed by timing.
+- **It depended on today's date.** The query used `last 6 months`; with the reference anchor `2026-12-02` the data
+  ends on that date, so the same check would return no rows when run some months later.
+
+What changed in `scripts/verify.sh`:
+
+- Before the semantic-layer checks it reads the revenue total directly from the database (the expression the
+  fingerprint already uses) and waits, up to the same 5 minutes, while Cube's answer to `{"measures":["sales.revenue"]}`
+  is "Continue wait", "No pre-aggregation partitions were built yet", or a total served from the pre-aggregation that
+  differs from the database total by more than one cent. It still prints one "waiting…" line and one "waited Ns" line.
+- New permanent check **"pre-aggregated revenue total equals the database total"**: passes when the two totals agree
+  within one cent and the query was served from `line_items_revenue_by_day`; otherwise it fails and shows both
+  numbers (or Cube's answer, if there was no total). 39 checks in all.
+- "REST query returns data" now groups by category with no date range and must return exactly 8 rows, one per
+  category, so a partial answer fails and the result does not depend on the date. "query is served from the Cube
+  Store pre-aggregation" still checks that query.
+- Docs: the [rebuild runbook](/runbooks/rebuild) (section 4 and a new troubleshooting row), [Getting
+  started](/guide/getting-started) and `CLAUDE.md` say that queries can return partial totals with no error until
+  the first build completes, that the verify script waits for it, and that the fix in the app is roadmap task
+  5.2.5. The check count reads 39 in `CLAUDE.md`, `README.md`, Getting started and the runbook.
+
+How fix round 3 was verified:
+
+- `bash -n scripts/verify.sh`: exit 0. On the live stack: 39 of 39, no wait needed.
+- A rehearsal copy of `a3abc79` (`KEEP=1`), checked with the working-tree script copied into the copy's folder (so
+  it read the copy's `.env`). Run as soon as the copy's containers were healthy: "waiting…", "waited 24s", then 39
+  of 39. Run again after the rehearsal finished: 39 of 39. (The rehearsal's own run of the old script passed too,
+  by timing.)
+- The wait itself, twice: in the copy, `cube` and `cube-refresh` stopped, the Cube Store container and its volume
+  removed, everything started again and the script run at once. Both runs printed "waiting…", "waited 36s" and
+  passed 39 of 39. During the second, a sampler querying the total every second saw the error for about 27
+  seconds, then eleven partial totals in eleven seconds, from 2,331,648.9965 up to 28,232,290.6135, all with no
+  error, and then 29,432,231.17; the script's wait covered that whole window.
+- The copy was removed with the command the rehearsal printed; no `cubebi-rb…` container, volume, network or image
+  was left, and the five real containers kept their start times.
+
+### Review outcome and merge record
+
+Recorded by the orchestrator.
+
+- **Pull requests #1 and #2 were merged with one review blocker open, on the owner's word.** The combined review's
+  blocker B1 (the secret check scanned nothing at the point the loop ran it) was reported to the owner as the
+  reason the merge was held. The owner replied "its a free one, push to main, i approve". Both were merged through
+  pull requests on 2026-12-02 (`fdd957d`, `255dd86`); the open blocker and the owner's words are in the text of
+  pull request #2. The fix is in pull request #3.
+- **A fingerprint comparison failed for the fix-round builder, and the cause was the orchestrator.** The comparison
+  reported two changed remote refs. They are the orchestrator's own push of the earlier branch and the two merges,
+  made while that builder was still running: `origin/roadmap-and-records` moved to `4641384` (the head of pull
+  request #2) and `origin/main` to `255dd86` (its merge commit). The builder's own state was clean: same `HEAD`,
+  empty stash, only `cubebi-web` recreated as the brief allowed. The rules treat a failed comparison as a matter
+  for the owner, so this was put to the owner before pull request #3 was merged. The plan (revisions 6 and 7) now
+  says that the orchestrator does not push, fetch or merge while a sub-agent runs, and that only the owner accepts
+  an explanation for a failed comparison.
+- **Scoped pass after fix round 1: approved, no blockers.** Report:
+  `docs/history/reviews/2026-12-02-g1-adoption-pass-2-scoped.md`. Every earlier finding is closed or partly closed
+  with the remainder listed. It raised six new should-fix items: S1 (the failed comparison, above), S4 and S6
+  (records and plan wording, corrected by the orchestrator), and S2, S3 and S5 (a rule missing from two files, an
+  empty commit range passing the secret check, and network membership), which go to a second fix round.
+- **The owner's decisions on pull request #3 (2026-12-02).** Asked directly, the owner (1) accepted the explanation
+  for the failed fingerprint comparison above, and (2) allowed a third fix round for this gate, one more than the
+  rules allow without the owner.
+- **Why a third round was needed: the rehearsal failed, and it had found a real problem.** On head `db22f61` the
+  rehearsal failed its "REST query returns data" check, although that commit changed no part of the stack. Watching
+  a fresh copy start showed the cause: the refresh worker builds the pre-aggregation one monthly partition at a
+  time, and for about ten seconds Cube answers from the partitions that exist so far. The same query returned 0
+  rows, then 40, then 48; the total revenue read 146,872, then 9.2M, 15.3M, 21.8M, 27.4M and finally the correct
+  29,432,231.17. No error is returned during that window. `scripts/verify.sh` only waited until the first partition
+  existed, so earlier rehearsals had passed by timing; this one ran while another project's test run kept the host
+  busy (load average 16). Fix round 3 makes the check wait for the complete build. The product-side fix (do not
+  report ready until the first build is complete) is roadmap task 5.2.5.
+- **Final scoped pass after fix rounds 2 and 3: approved, no blockers (2026-12-03).** Report:
+  `docs/history/reviews/2026-12-03-g1-adoption-pass-3-scoped.md`. Approved head `8e0d384`. The pass was interrupted
+  by a usage limit and resumed; a fingerprint taken before, during the pause and after showed no change to the
+  repository. The rehearsal passed twice on `8e0d384` (39 of 39, waited 24 seconds each time).
+- **Three should-fix items from that pass are open, deferred because this gate had used its fix rounds.** They are
+  for the first pull request of the next session, not declined: (S2) `verify.sh` no longer sends a query with a
+  time dimension, so a model change that stops date-grouped queries matching the rollup would not be caught; (S3)
+  the docs say partial totals happen only after the very first start, but they also happen whenever the Cube Store
+  volume is recreated; and the duration figures for that window differ between pages. The owner is told in the
+  session report.
+- **Merge conditions for pull request #3.** The approval covers the merged code (commits after `8e0d384` change
+  planning and record files only); `verify.sh` and the rehearsal pass; the secret check is clean over the whole
+  range; every fingerprint comparison held except the one the owner accepted; CI is the docs deploy.
+

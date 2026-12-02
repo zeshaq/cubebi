@@ -3,7 +3,8 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
-**Last updated:** 2026-12-02 · **Current position:** Phase 0 complete (the G3 review's confirming pass is pending), Phase 1 not started.
+**Last updated:** 2026-12-02 · **Current position:** Phase 0 complete and merged to `main`; its review (gate G3) confirmed all findings closed.
+Phase 1 not started.
 
 ## How to read this
 

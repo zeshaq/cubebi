@@ -15,8 +15,15 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 38 checks of the whole stack; should end with "All 38 checks passed."
+./scripts/verify.sh             # 39 checks of the whole stack; should end with "All 39 checks passed."
 ```
+
+For a short time after the very first start, queries can return **partial totals with no error**. The refresh
+worker builds the pre-aggregation one month at a time, and until it has built the last month Cube answers from the
+months built so far. On the sample data this takes about 15 seconds, longer on a busy host. `./scripts/verify.sh`
+waits for the first build to finish and then checks that the pre-aggregated revenue total equals the total computed
+directly from the database. A fix in the app (not reporting ready until the first build is complete) is roadmap
+task 5.2.5.
 
 Open <http://127.0.0.1:18450>. To reach it from another machine, use an SSH tunnel:
 `ssh -L 18450:127.0.0.1:18450 <host>`.
