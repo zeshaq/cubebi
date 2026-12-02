@@ -76,12 +76,13 @@ including the mistakes, is in the [build log](/history/build-log).
 | 0.7.9 | `scripts/fetch-cube-docs.sh` to recreate the research source snapshot | ✅ | PR #2 |
 | 0.7.10 | `CLAUDE.md` and [How we work](/guide/workflow) | ✅ | PR #2 |
 | 0.7.11 | Independent review gates G1–G4 and the reviewer definition in `.claude/agents/` ([ADR 0016](/decisions/0016-independent-review-gates)) | ✅ | PR #2 |
+| 0.7.12 | Operating model: orchestrator, Opus builders, Fable reviewer; builder definition and guard scripts ([operating model](/design/operating-model), [ADR 0017](/decisions/0017-orchestrator-builder-reviewer)) | ✅ | PR #2 |
 
 ### 0.8 Phase review
 
 | ID | Task | Status | Where |
 |---|---|---|---|
-| 0.8.1 | Gate G3, first pass: [independent review of the whole phase](/history/reviews/2026-12-02-g3-phase-0). Verdict: changes required (3 blockers, 7 should-fix) | ✅ | PR #2 |
+| 0.8.1 | Gate G3, first pass: independent review of the whole phase (`docs/history/reviews/2026-12-02-g3-phase-0.md`). Verdict: changes required (3 blockers, 7 should-fix) | ✅ | PR #2 |
 | 0.8.2 | Fix all ten findings (B1–B3, S1–S7), with new `verify.sh` checks where behaviour changed ([build log](/history/build-log)) | ✅ | PR #2 |
 | 0.8.3 | Gate G3, confirming second pass: the reviewer checks that the blockers are closed | ☐ | |
 
@@ -112,10 +113,14 @@ including the mistakes, is in the [build log](/history/build-log).
 | The palette validator used for 0.3.3 is not in the repository, so the palette cannot be re-checked from it | 2.6.7 |
 | The G3 review did not look at the running UI or review `styles.css` | First G1 or G2 review of a UI change in Phase 1 (epic 1.3) |
 | The G3 review did not re-run backup and restore | 6.2.2 |
-| The G3 review did not exercise the docs CI workflow or the GitHub and Cloudflare settings | The docs deploy when PR #2 is merged (step 7 of the [task loop](/guide/workflow#the-loop-for-every-task)); code CI arrives with 1.1.3 |
+| The G3 review did not exercise the docs CI workflow or the GitHub and Cloudflare settings | The docs deploy when PR #2 is merged (step 10 of the [loop for one work package](/guide/workflow#the-loop-for-one-work-package)); code CI arrives with 1.1.3 |
 
 ## Change log
 
 - 2026-12-02: Gate G3 first pass returned "changes required". Added task 0.7.11 and epic 0.8; reworded the
   outbound-traffic and query-log exit criteria to match their evidence; added the review's unfixed notes to the
   known gaps.
+- 2026-12-02: Added task 0.7.12. The project adopted the [operating model](/design/operating-model)
+  (orchestrator, Opus builders, Fable reviewer, gate P and tiered G1; [ADR 0017](/decisions/0017-orchestrator-builder-reviewer)),
+  with the builder definition and the two guard scripts. Links to filed review reports became repository paths,
+  because those reports are no longer published.

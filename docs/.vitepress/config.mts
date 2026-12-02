@@ -38,6 +38,7 @@ const adrs = [
   ['0014-reproducible-builds', '0014 Reproducible builds'],
   ['0015-research-method-and-cube-docs', '0015 Research method and Cube docs'],
   ['0016-independent-review-gates', '0016 Independent review gates'],
+  ['0017-orchestrator-builder-reviewer', '0017 Orchestrator, builders, reviewer'],
 ]
 
 export default defineConfig({
@@ -46,14 +47,14 @@ export default defineConfig({
   lang: 'en-US',
   cleanUrls: true,
   lastUpdated: true,
-  // Local copy of Cube's docs: reference only, never published.
-  srcExclude: ['cloud-vs-core/source/**', 'README.md'],
+  // Local copy of Cube's docs: reference only, never published. Plans and filed review reports stay in git but
+  // are not published: they can describe weaknesses before they are fixed (docs/design/operating-model.md).
+  srcExclude: ['cloud-vs-core/source/**', 'README.md', 'plans/**', 'history/reviews/**'],
   rewrites: { 'cloud-vs-core/README.md': 'cloud-vs-core/index.md' },
   markdown: {
-    // Research pages and filed review reports quote templates like {{userId}}, code and placeholders:
-    // render them as plain text, not Vue.
+    // Research pages quote templates like {{userId}}, code and placeholders: render them as plain text, not Vue.
     config(md) {
-      const rawPrefixes = ['cloud-vs-core/', 'history/reviews/']
+      const rawPrefixes = ['cloud-vs-core/']
       md.core.ruler.push('raw_research_pages', (state) => {
         const page = String(state.env?.relativePath ?? '')
         if (!rawPrefixes.some((p) => page.startsWith(p))) return
@@ -109,7 +110,10 @@ export default defineConfig({
       },
       {
         text: 'Design',
-        items: [{ text: 'Platform design (accepted)', link: '/design/platform' }],
+        items: [
+          { text: 'Platform design (accepted)', link: '/design/platform' },
+          { text: 'Operating model (accepted)', link: '/design/operating-model' },
+        ],
       },
       {
         text: 'Decisions',
@@ -123,7 +127,6 @@ export default defineConfig({
         text: 'History',
         items: [
           { text: 'Build log', link: '/history/build-log' },
-          { text: 'Reviews', link: '/history/reviews/2026-12-02-g3-phase-0' },
         ],
       },
       {

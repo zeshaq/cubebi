@@ -35,7 +35,7 @@ correctness had only been checked by hand.
 
 ## Amendment (2026-12-02)
 
-After the Phase 0 review (gate G3, findings S2 and S3 and notes; [report](/history/reviews/2026-12-02-g3-phase-0)):
+After the Phase 0 review (gate G3, findings S2 and S3 and notes; report: `docs/history/reviews/2026-12-02-g3-phase-0.md`):
 
 - `scripts/verify.sh` now has **38 checks**.
 - **The fingerprint is enforced in the rehearsal.** Before, a fingerprint mismatch only printed a note, so the

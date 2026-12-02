@@ -30,7 +30,7 @@ verifies the signature with its built-in check.
 
 ## Amendment (2026-12-02)
 
-After the Phase 0 review (gate G3, findings S6 and B3; [report](/history/reviews/2026-12-02-g3-phase-0)):
+After the Phase 0 review (gate G3, findings S6 and B3; report: `docs/history/reviews/2026-12-02-g3-phase-0.md`):
 
 - **Host allow-list.** Binding to `127.0.0.1` does not stop a web page from reaching the proxy through the
   user's browser: it can point its own domain at `127.0.0.1` (DNS rebinding) and then read responses as a

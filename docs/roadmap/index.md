@@ -8,7 +8,9 @@ It follows the [platform design](/design/platform) and draws on the [Cloud vs Co
 ## How to read this
 
 - A **milestone** is an outcome a user can see. Each milestone is delivered by one **phase**.
-- A phase is split into **epics** (a coherent piece of work) and **tasks** (one pull request each, as a rule).
+- A phase is split into **epics** (a coherent piece of work) and **tasks**. Each task is built as one **work
+  package** and delivered as one pull request, as a rule; a plan may combine tasks of the same epic that cannot
+  be proven separately, and says so. Plans live in `docs/plans/` in the repository and are not published here.
 - Task IDs are `phase.epic.task`, for example `1.4.2`. They never change once published; retired tasks are struck
   out, not renumbered.
 - **Size** is effort for one engineer: **S** up to 2 days · **M** up to a week · **L** up to 2 weeks.
@@ -93,10 +95,13 @@ Each of these changes scope. They are recorded as ADRs when made (see [decisions
 
 ## Keeping this roadmap honest
 
-- The roadmap lives in git next to the code. **The pull request that finishes a task ticks it here.**
+- The roadmap lives in git next to the code. **The pull request that finishes a task ticks it on its phase
+  page** (the builder does this in the package); the orchestrator keeps the status tables on this page current.
 - Status values: Not started · In progress · ✅ Complete · Dropped (with the reason).
 - When scope changes, edit the phase page and add a line to its change log at the bottom.
-- Work passes [independent review gates](/guide/workflow#independent-review-gates): security-sensitive changes,
-  the end of each epic, and the end of each phase are reviewed by a separate session on Claude Fable.
+- Work passes [independent review gates](/guide/workflow#independent-review-gates), run by a separate reviewer on
+  Claude Fable: every epic's plan before building (gate P), every pull request at a tier set by its plan (G1),
+  epics that spanned several pull requests (G2), and every phase before it is tagged (G3)
+  ([ADR 0017](/decisions/0017-orchestrator-builder-reviewer)).
 - Each merged pull request adds an entry to the [build log](/history/build-log), and each significant choice gets
   an [ADR](/decisions/). The rules are in [How we work](/guide/workflow).

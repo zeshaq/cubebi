@@ -21,7 +21,8 @@ one's status is updated to say so.
 | [0013](0013-refresh-worker-and-sql-api) | Separate refresh worker; SQL API with a shared user for now | Accepted | 2026-12-02 |
 | [0014](0014-reproducible-builds) | Reproducible builds: pinned images, anchored data, a verify script | Accepted | 2026-12-02 |
 | [0015](0015-research-method-and-cube-docs) | How the Cloud-vs-Core research was done, and how Cube's docs are handled | Accepted | 2026-12-02 |
-| [0016](0016-independent-review-gates) | Independent review by the most capable model at fixed gates | Accepted | 2026-12-02 |
+| [0016](0016-independent-review-gates) | Independent review by the most capable model at fixed gates | Accepted, amended by 0017 | 2026-12-02 |
+| [0017](0017-orchestrator-builder-reviewer) | Orchestrator, Opus builders and a Fable reviewer | Accepted | 2026-12-02 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

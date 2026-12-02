@@ -1,6 +1,6 @@
 # ADR 0016: Independent review by the most capable model at fixed gates
 
-**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 1
+**Status:** Accepted, amended by [ADR 0017](/decisions/0017-orchestrator-builder-reviewer) · **Date:** 2026-12-02 · **Applies from:** Phase 1
 
 ## Context
 

@@ -1,0 +1,97 @@
+# Plans
+
+A plan says what a work package will build and how it will be proven, before any builder starts. The
+orchestrator writes it; the reviewer checks it at gate P; builders build from it. The rules are in
+`docs/design/operating-model.md` and `docs/guide/workflow.md`.
+
+- **One file per epic:** `docs/plans/<epic-id>-<short-name>.md`, for example `docs/plans/1.2-keycloak.md`, on the
+  work branch. Each work package of the epic gets its own section.
+- **Kept in git, not published.** This folder is excluded from the docs site (`srcExclude` in
+  `docs/.vitepress/config.mts`), because a plan can describe a weakness before it is fixed. Refer to a plan by its
+  repository path, never by a site link.
+- **Changes after approval.** Status updates and gate-log rows need no review. A change to a package's approach,
+  scope, acceptance checks or review tier goes back through gate P, scoped to the change.
+
+## Template
+
+Copy everything between the lines into the new file and fill in every field. Write "None" rather than leaving
+a field out.
+
+---
+
+```markdown
+# Plan: <epic-id> <epic name>
+
+**Status:** draft | approved at gate P on <date> | done · **Branch:** <branch> · **Roadmap:** <phase page>
+
+## Package <n>: <short name>
+
+- **Goal and task IDs:** what the package delivers, in one or two sentences; the roadmap task IDs it closes. If
+  it combines tasks, say why they cannot be proven separately.
+- **Owner decisions it depends on:** the decision IDs (O1, O2 … or ADR numbers) and confirmation that each is
+  made. A package whose decisions are open does not start.
+- **Approach:** how it will be built, step by step, with the reasons for any real choice (and whether that
+  choice needs an ADR).
+- **Files expected to change:** paths, including docs, `scripts/verify.sh`, `.env.example`,
+  `docs/reference/configuration.md`.
+- **`.env` keys added or changed:** key names only, never values; "None" if none. These are the keys the builder
+  may change and the orchestrator passes to `agent-fingerprint.sh compare --allow-env`.
+- **Containers and volumes:** which `cubebi-…` services are rebuilt or restarted, and any throwaway container.
+- **Acceptance checks:** what proves it, including the refusal cases (wrong token, missing token, other user, bad
+  input). Name the new `verify.sh` checks.
+- **Risks:** what could go wrong, and how the plan guards against it.
+- **Out of scope:** what this package deliberately does not do, and where it goes instead.
+- **Review tier:** light | standard | security, with the reason.
+
+## Gate log
+
+| Date | Gate | Pass | Verdict | Commit range or plan commit | Findings (B / S / N) | Report |
+|---|---|---|---|---|---|---|
+```
+
+---
+
+## Gate log format
+
+One row per gate pass, added by the orchestrator when the pass returns:
+
+- **Date** of the pass.
+- **Gate:** P, G1 (with tier), G2, G3 or G4.
+- **Pass:** 1 for the first pass, 2 and on for a pass after a fix round, "confirm" for a confirming pass.
+- **Verdict:** approve or changes required.
+- **Commit range** reviewed (`<base>..<head>`, short hashes), or for gate P the commit the plan was read at.
+- **Findings:** blockers / should fix / notes.
+- **Report:** the repository path of the filed report under `docs/history/reviews/`.
+
+## Example
+
+A filled-in package section and gate log, for illustration only:
+
+```markdown
+## Package 1: query-log retention
+
+- **Goal and task IDs:** delete query-log rows older than a set number of days, so the table stops growing
+  without limit. Closes 5.1.5 (retention part only).
+- **Owner decisions it depends on:** None.
+- **Approach:** a daily delete in the web server, limited to rows older than `QUERY_LOG_RETENTION_DAYS`
+  (default 90), in batches of 10 000. No ADR: this follows ADR 0012.
+- **Files expected to change:** `web/server/index.js`, `docker-compose.yml`, `.env.example`,
+  `scripts/init-env.sh`, `scripts/verify.sh`, `docs/reference/configuration.md`,
+  `docs/roadmap/phase-5-ops-modeling-lakes.md`, `docs/history/build-log.md`.
+- **`.env` keys added or changed:** `QUERY_LOG_RETENTION_DAYS` (new).
+- **Containers and volumes:** rebuild `cubebi-web`. No throwaway container.
+- **Acceptance checks:** a new `verify.sh` check inserts a row dated 400 days ago and confirms it is gone after a
+  run; a row from today stays. Refusal: a non-numeric or negative setting stops the server at start with a clear
+  message.
+- **Risks:** a wrong comparison deletes recent rows. Guarded by the check that today's row stays.
+- **Out of scope:** redacting stored SQL (the other half of 5.1.5).
+- **Review tier:** standard (no authentication, secrets or ports involved).
+
+## Gate log
+
+| Date | Gate | Pass | Verdict | Commit range or plan commit | Findings (B / S / N) | Report |
+|---|---|---|---|---|---|---|
+| 2027-03-01 | P | 1 | changes required | plan at `a1b2c3d` | 1 / 2 / 3 | `docs/history/reviews/2027-03-01-p-5.1-pass-1.md` |
+| 2027-03-01 | P | 2 | approve | plan at `d4e5f6a` | 0 / 0 / 1 | `docs/history/reviews/2027-03-01-p-5.1-pass-2.md` |
+| 2027-03-02 | G1 standard | 1 | approve | `e7f8a9b..0c1d2e3` | 0 / 1 / 2 | `docs/history/reviews/2027-03-02-g1-5.1.5.md` |
+```

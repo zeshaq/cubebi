@@ -191,7 +191,7 @@ The review ran on Claude Fable 5.2 as a separate, read-only sub-session. It was 
 not the working session's own summary. It read 37 source files in full, ran `./scripts/verify.sh` (31 of 31
 passed) and a set of read-only probes, and left the repository unchanged (`git status` identical before and
 after). Its verdict was **changes required**: 3 blockers, 7 should-fix findings and a list of notes. The report
-is filed unchanged apart from layout: [G3 review, first pass](/history/reviews/2026-12-02-g3-phase-0).
+is filed unchanged apart from layout in the repository at `docs/history/reviews/2026-12-02-g3-phase-0.md`.
 
 All ten findings were fixed in pull request #2 (roadmap epic 0.8). **A confirming second pass by the reviewer is
 still to come** (task 0.8.3); until it approves, the phase is not tagged.
@@ -264,3 +264,75 @@ reached became a fixed `Cube is unreachable`, with the underlying error written 
 5. **Route order is behaviour.** A route that was "added" was never reached, and no check covered it.
 6. **A second reader finds what the author cannot.** All ten findings were in code that had passed every check
    the author had written.
+
+## 2026-12-02 · Operating model adopted
+
+The owner asked for a new way of working: the main session acts as **orchestrator**, all work is done by
+sub-agents running **Claude Opus**, and plans and code are reviewed by a sub-agent running **Claude Fable**. The
+orchestrator wrote the plan, the [operating model](/design/operating-model), and put it through the new plan gate
+P twice:
+
+- **First pass: changes required**, 4 blockers and 7 should-fix findings. Uncommitted work could not be reviewed
+  as a stable, named thing; the builder limits left out destructive actions; no role was allowed to make
+  follow-up edits; and the old rules would have stayed in force beside the new ones.
+- **Revision 2** answered them. **Second pass: approved**, no blockers and 5 should-fix items, which revision 3
+  folds in.
+
+Both reports are filed by the orchestrator in the repository at
+`docs/history/reviews/2026-12-02-p-operating-model-pass-1.md` and
+`docs/history/reviews/2026-12-02-p-operating-model-pass-2.md`. Adopting the model was itself a work package
+(task 0.7.12), built by an Opus sub-agent from the approved plan; its G1 review is at the security tier, because it
+changes the rules every later session follows.
+
+### What was built
+
+| Item | What changed |
+|---|---|
+| Builder definition | New `.claude/agents/opus-builder.md`: Claude Opus, the builder limits, the working method (plan, build, rebuild only the affected containers, `verify.sh`, refusal-case checks, docs, roadmap tick, build-log entry) and a fixed report shape that names the model, the evidence with exit codes, what is unfinished and the final `git status` |
+| Reviewer definition | `.claude/agents/fable-reviewer.md`: gates P, G1 (light, standard, security), G2, G3, G4; works from a commit range and lists added files with `git diff --name-status`; a plan-review method and output format; a scoped confirming pass; creates no files anywhere; no secret values in its output |
+| Rules | [How we work](/guide/workflow) rewritten: roles, the orchestrator's own edits, builder limits, the loop for one work package, the gate and tier tables, how a review runs, the guards, the definition of done and finishing a phase. `CLAUDE.md`, the roadmap overview and the configuration reference follow it |
+| Decision | [ADR 0017](/decisions/0017-orchestrator-builder-reviewer) records the nine rule changes; ADR 0016's status says it is amended |
+| Guard scripts | `scripts/agent-fingerprint.sh` (capture and compare a fingerprint of the repository and the stack, with rules per role) and `scripts/check-secrets.sh` (staged changes and named files against the `.env` secret values and common token shapes). Both print key or pattern names only, never a value, and both have a `--self-test` that works in a throwaway repository with a fake env file |
+| Docs site | `plans/**` and `history/reviews/**` are no longer published; the sidebar link to the G3 report and the raw-rendering rule for reports are gone; links to filed reports are repository paths; the operating model is in the Design sidebar |
+| Plans | `docs/plans/README.md`: the plan template and the gate-log format, with an example |
+
+### Problems and fixes
+
+- **A self-test assertion passed for the wrong reason.** The secret check's self-test generates a random fake
+  secret and then confirms that the script's output does not contain it. The first version did that with
+  `grep -qF "$value"`. One generated value began with `-`, so `grep` read it as an option, failed with an error,
+  and the "not found" branch counted that as a pass. The assertions now use shell pattern matching, which has no
+  options to misread. The same lesson as the fingerprint check in the G3 review: a check that cannot read its
+  input must fail.
+- **Diff parsing.** An added line whose text begins with `++` appears in a diff as `+++…`, the same as a file
+  header. The secret check now treats `+++` as a header only between `diff --git` and the first hunk.
+- **Taking a fingerprint must not change what it measures.** The capture runs `git status` with
+  `--no-optional-locks`, so it does not rewrite the index while it reads it.
+
+### First uses of the model in this session
+
+The first uses of the model in this session exposed two things, and the rules now cover both:
+
+- **A builder's throwaway test container left an anonymous Docker volume behind.** The builder limits now say
+  that a throwaway `cubebi-…` container is removed together with its volumes (`docker rm -fv`), and the
+  fingerprint records the names of every other volume on the host, so a new anonymous volume shows up after a
+  sub-agent.
+- **A plan review ran while a builder was writing to the working tree.** For code reviews this is now forbidden:
+  only committed work is reviewed, and nothing writes to the tree or the stack while a review runs.
+
+### How it was verified
+
+- `./scripts/agent-fingerprint.sh --self-test`: exit 0. Identical captures pass for a reviewer; an edited
+  tracked file fails for a reviewer and passes for a builder; a new commit fails for a builder; a changed env key
+  fails for a builder unless named in `--allow-env`; the captures and the comparison output contain no env value.
+- `./scripts/check-secrets.sh --self-test`: exit 0. A clean staged file passes (short values and keys without a
+  secret suffix are ignored); a staged env value, a GitHub token shape, a staged `.env` and a JWT in a named file
+  are hits, reported by file, line and name without the value.
+- Two fingerprints of the real repository and stack, taken one after the other, compared as a reviewer: identical,
+  exit 0. Their `.env` section holds only key names and 64-character hashes, and none of the `.env` values occurs
+  in either file (checked by a script that printed only counts).
+- `./scripts/check-secrets.sh` with nothing staged: exit 0.
+- `bash -n` on both scripts. `shellcheck` is not installed on the host, so it was not run.
+- The docs site builds with no dead links; the built site has no `plans` or `history/reviews` pages and has the
+  operating-model page.
+- `./scripts/verify.sh`: 38 of 38. No container was rebuilt or restarted by this package.

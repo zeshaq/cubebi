@@ -32,7 +32,7 @@ per request to `cubebi-web`, in batches, authenticated with a shared internal to
 
 ## Amendment (2026-12-02)
 
-The Phase 0 review (gate G3, finding B3; [report](/history/reviews/2026-12-02-g3-phase-0)) showed that failed
+The Phase 0 review (gate G3, finding B3; report: `docs/history/reviews/2026-12-02-g3-phase-0.md`) showed that failed
 requests were missing from the log, and that one request could produce two rows. The decision stands; these
 details change:
 

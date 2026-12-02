@@ -70,6 +70,27 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running) |
+| `TMPDIR` | `/tmp` | `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test` (where the throwaway repository is made; removed afterwards) |
+
+### Guard script options
+
+The two guard scripts used by the orchestrator ([How we work](/guide/workflow#guards)) take options rather than
+environment variables. Both read `.env` but never print or store a value.
+
+| Script | Option | Default | Meaning |
+|---|---|---|---|
+| `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file |
+| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference; exit 1 if the role's rule is broken |
+| | `--allow-env KEY1,KEY2` | none | With `--role builder`: `.env` keys the plan allows to change |
+| | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | What to fingerprint |
+| | `--no-docker` | Docker included | Leave out containers and volumes (both captures must match) |
+| `check-secrets.sh` | `[files...]` | staged changes only | Also scan whole files, such as pull-request text or review records |
+| | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | Where to read staged changes and secret values |
+| both | `--self-test` | | Prove the script on a throwaway repository and a fake env file |
+
+`check-secrets.sh` treats as secret the `.env` keys whose names end in `PASSWORD`, `SECRET`, `TOKEN` or `KEY` and
+whose values are at least 16 characters long, and also looks for JWTs, Anthropic and GitHub tokens and PEM
+private-key headers. Exit codes for both scripts: 0 pass, 1 rule broken or secret found, 2 usage error.
 
 ## Web app HTTP API
 
