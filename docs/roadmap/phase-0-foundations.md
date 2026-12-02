@@ -108,6 +108,7 @@ including the mistakes, is in the [build log](/history/build-log).
 | The SQL API has one shared user | 1.4.3 |
 | Query-log entries from the SQL API never show pre-aggregation use (Cube omits the field) | 5.1.1 |
 | The query log grows without limit and stores generated SQL unredacted | 5.1.5 |
+| On a fresh install, queries return partial totals with no error while the first pre-aggregation build runs (about ten seconds on the sample data). `scripts/verify.sh` waits for the build to complete; the app itself does not yet | 5.2.5 |
 | Server and client are plain JavaScript | 1.1.4 |
 | Outbound traffic is observed, not enforced: `cubebi-net` is an ordinary bridge network | 3.1.2 |
 | `contextToGroups` (0.6.3) has no check, because no access policy exists yet | 1.4.2, 1.8.2 |

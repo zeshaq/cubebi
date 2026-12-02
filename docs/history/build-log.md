@@ -484,4 +484,16 @@ Recorded by the orchestrator.
   with the remainder listed. It raised six new should-fix items: S1 (the failed comparison, above), S4 and S6
   (records and plan wording, corrected by the orchestrator), and S2, S3 and S5 (a rule missing from two files, an
   empty commit range passing the secret check, and network membership), which go to a second fix round.
+- **The owner's decisions on pull request #3 (2026-12-02).** Asked directly, the owner (1) accepted the explanation
+  for the failed fingerprint comparison above, and (2) allowed a third fix round for this gate, one more than the
+  rules allow without the owner.
+- **Why a third round was needed: the rehearsal failed, and it had found a real problem.** On head `db22f61` the
+  rehearsal failed its "REST query returns data" check, although that commit changed no part of the stack. Watching
+  a fresh copy start showed the cause: the refresh worker builds the pre-aggregation one monthly partition at a
+  time, and for about ten seconds Cube answers from the partitions that exist so far. The same query returned 0
+  rows, then 40, then 48; the total revenue read 146,872, then 9.2M, 15.3M, 21.8M, 27.4M and finally the correct
+  29,432,231.17. No error is returned during that window. `scripts/verify.sh` only waited until the first partition
+  existed, so earlier rehearsals had passed by timing; this one ran while another project's test run kept the host
+  busy (load average 16). Fix round 3 makes the check wait for the complete build. The product-side fix (do not
+  report ready until the first build is complete) is roadmap task 5.2.5.
 
