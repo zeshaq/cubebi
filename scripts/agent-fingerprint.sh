@@ -19,25 +19,28 @@
 #            lines of a quoted value that spans lines belong to that key;
 #   ignored  a listing of the git-ignored docs/cloud-vs-core/source/ and backups/;
 #   docker   the cubebi-... containers (ID, start time, state, attached networks), volumes (creation time) and
-#            networks (ID); every other container by ID with its name and state, and the names of every other
-#            volume and network. For other projects nothing else is read: no environment, no labels, no inspect.
+#            networks (ID, and the names of the containers attached to each); every other container by ID with its
+#            name and state, and the names of every other volume and network. For other projects nothing else is
+#            read: no environment, no labels, no inspect (a cubebi-... network's member list names them only).
 #
 # compare prints each difference in plain words, then a verdict. Rules:
-#   both      HEAD, refs, stash and the .git/ files (config, info/exclude, hooks) must be identical.
+#   both      HEAD, refs, stash and the .git/ files (config, info/exclude, hooks) must be identical. A container
+#             that is not a cubebi-... container and joined a cubebi-... network is a failure.
 #             Other projects' containers, volumes and networks that appeared, disappeared, were renamed or changed
 #             state are a WARN that lists their names, never a failure: other projects on this host start and stop
 #             their own containers, so the orchestrator attributes the change before accepting the result.
 #   reviewer  everything belonging to this project must be identical.
 #   builder   env keys may change only if named in --allow-env. Working-tree changes are the builder's work and
 #             are listed. A cubebi-... volume removed or recreated, or a file removed or changed under backups/,
-#             is a failure. Other cubebi-... container and network changes and other ignored-folder changes are
-#             listed under CHECK; when there are any, the verdict says how many need the orchestrator's judgement
-#             against the plan instead of saying that the rule holds.
+#             is a failure. Other cubebi-... container, network and network-member changes and other ignored-folder
+#             changes are listed under CHECK; when there are any, the verdict says how many need the orchestrator's
+#             judgement against the plan instead of saying that the rule holds.
+# compare refuses (exit 2) two paths that are the same file, and a capture of another format version.
 # Exit codes: 0 no rule broken (read the verdict line), 1 the rule is broken, 2 usage or capture error.
 # Needs: bash, git, python3, sha256sum, realpath, docker (unless --no-docker). Writes only the capture file.
 set -euo pipefail
 
-usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 env_file=""
@@ -60,7 +63,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$env_file" ] || env_file="$repo/.env"
 
-FORMAT=v2
+FORMAT=v3
 END_MARKER=$'end\tcapture\tcomplete'
 # One record per line: section <TAB> key <TAB> value. Lines starting with # are comments and are not compared.
 rec() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
@@ -176,7 +179,18 @@ PY
     done
     docker network ls --no-trunc --format '{{.Name}}	{{.ID}}' | LC_ALL=C sort | while IFS=$'\t' read -r n id; do
       case "$n" in
-        cubebi-*) rec network "$n" "id $id" ;;
+        cubebi-*)
+          rec network "$n" "id $id"
+          # Who is attached to this project's network, by container name only (one record per member).
+          local members m
+          if members="$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$n" 2>/dev/null)"; then
+            # shellcheck disable=SC2086 # split on spaces: container names hold none
+            for m in $(printf '%s\n' $members | LC_ALL=C sort -u); do
+              rec network-member "$n $m" "attached"
+            done
+          else
+            rec network-member "$n" "(gone)"
+          fi ;;
         *) rec other-network "$n" "" ;;
       esac
     done
@@ -224,18 +238,28 @@ capture() {
 compare() {
   local before="$1" after="$2"
   case "$role" in reviewer | builder) ;; *) die "--role reviewer|builder is required" ;; esac
-  local f
+  local f fmt
   for f in "$before" "$after"; do
     [ -f "$f" ] || die "no such file: $f"
+  done
+  if [ "$before" -ef "$after" ]; then
+    die "$before and $after are the same file: compare needs two captures, one taken before the sub-agent and one" \
+      "after it. Comparing a capture with itself proves nothing."
+  fi
+  for f in "$before" "$after"; do
     grep -q $'^meta\tformat\t' "$f" || die "$f is not a fingerprint"
-    grep -q $'^meta\tformat\t'"$FORMAT"'$' "$f" || die "$f is a fingerprint of another format; take both captures again"
+    fmt="$(grep -m1 $'^meta\tformat\t' "$f" | cut -f3)"
+    [ "$fmt" = "$FORMAT" ] || die "$f is a fingerprint of format $fmt, but this script reads $FORMAT (the capture" \
+      "format changed); take both captures again with this script"
     [ "$(tail -n 1 "$f")" = "$END_MARKER" ] || die "$f is incomplete (no end marker): the capture stopped before it finished"
   done
   local allowed=",${allow_env// /},"
   local fails=0 warns=0 checks=0 works=0 total=0 kind section key old new level text base
   local -a other_names=()
-  # kind <TAB> section <TAB> key <TAB> before <TAB> after, for every record that differs.
-  while IFS=$'\t' read -r kind section key old new; do
+  # kind, section, key, before, after for every record that differs, separated by the unit separator (0x1f): a
+  # tab is whitespace to read, so an empty "before" field would collapse and shift "after" into its place.
+  local US=$'\x1f'
+  while IFS="$US" read -r kind section key old new; do
     total=$((total + 1))
     # Other projects' containers (key: ID, value: name and state), volumes and networks (key: name): a warning
     # with the names, for both roles. They are not this project's, and other projects change them on their own.
@@ -263,7 +287,7 @@ compare() {
     case "$kind" in
       added) text="new: $key${new:+ ($new)}" ;;
       removed) text="gone: $key${old:+ (was $old)}" ;;
-      *) text="changed: $key (was $old, now $new)" ;;
+      *) text="changed: $key (was ${old:-(empty)}, now ${new:-(empty)})" ;;
     esac
     case "$section" in
       meta) level=FAIL; text="the captures were taken differently: $key (was '$old', now '$new')" ;;
@@ -288,6 +312,13 @@ compare() {
       container) level=CHECK; text="cubebi container $text" ;;
       container-net) level=CHECK; text="cubebi container networks $text" ;;
       network) level=CHECK; text="cubebi network $text" ;;
+      network-member)
+        local member="${key#* }"
+        if [ "$kind" = added ] && [ "$member" != "$key" ] && [[ "$member" != cubebi-* ]]; then
+          level=FAIL; text="a container of another project joined the cubebi network ${key%% *}: $member"
+        else
+          level=CHECK; text="cubebi network member $text"
+        fi ;;
       *) level=FAIL; text="unknown record '$section' $text" ;;
     esac
     # For a reviewer, any difference in this project's records breaks the rule.
@@ -296,14 +327,14 @@ compare() {
       FAIL) fails=$((fails + 1)) ;; CHECK) checks=$((checks + 1)) ;; WORK) works=$((works + 1)) ;;
     esac
     printf '  %-5s %s\n' "$level" "$text"
-  done < <(awk -F'\t' -v OFS='\t' '
+  done < <(awk -F'\t' -v OFS="$US" '
     /^#/ { next }
     NR == FNR { a[$1 FS $2] = $3; next }
     { k = $1 FS $2; seen[k] = 1
       if (!(k in a)) print "added", $1, $2, "", $3
       else if (a[k] != $3) print "changed", $1, $2, a[k], $3 }
     END { for (k in a) if (!(k in seen)) { split(k, p, FS); print "removed", p[1], p[2], a[k], "" } }
-  ' "$before" "$after" | LC_ALL=C sort -t$'\t' -k2,2 -k3,3)
+  ' "$before" "$after" | LC_ALL=C sort -t"$US" -k2,2 -k3,3)
 
   if [ "$total" -eq 0 ]; then echo "  The two fingerprints are identical."; fi
   if [ "${#other_names[@]}" -gt 0 ]; then
@@ -449,10 +480,11 @@ self_test() {
   expect "a removed backup fails for a builder" 1 "$rc"
   cmp k1.txt k0.txt builder
   expect "a new backup is only listed for a builder" 0 "$rc"
+  expect "a 'new' line shows the new record's detail" 0 "$(has 'CHECK git-ignored file new: backups/2026-12-01.sql (5 bytes, modified')"
 
   # From here on the comparison is fed hand-made capture files, so no docker is called.
   local cubebi other1 other2
-  cubebi=$'container\tcubebi-postgres\tid 3333333333333333cccc, started 2026-12-01T10:00:00Z, state running\ncontainer-net\tcubebi-postgres\tcubebi-net\nnetwork\tcubebi-net\tid 9999\nvolume\tcubebi-pgdata\tcreated 2026-12-01T09:00:00Z'
+  cubebi=$'container\tcubebi-postgres\tid 3333333333333333cccc, started 2026-12-01T10:00:00Z, state running\ncontainer-net\tcubebi-postgres\tcubebi-net\nnetwork\tcubebi-net\tid 9999\nnetwork-member\tcubebi-net cubebi-postgres\tattached\nvolume\tcubebi-pgdata\tcreated 2026-12-01T09:00:00Z'
   other1=$'other-container\t1111111111111111aaaa\tother-app-db-1 running\nother-container\t2222222222222222bbbb\tother-app-web-1 running\nother-volume\tother-app_data\t\nother-network\tother-app_default\t'
   other2=$'other-container\t2222222222222222bbbb\tother-app-web-1 running\nother-container\t4444444444444444dddd\tother-test-runner-7 running\nother-volume\tother-test_cache\t\nother-network\tother-app_default\t'
   mk a.txt m1.txt "$other1"$'\n'"$cubebi"
@@ -500,7 +532,39 @@ self_test() {
   cmp m1.txt m7.txt builder
   expect "a cubebi container joined to another network is listed to check" 0 "$(has 'CHECK cubebi container networks changed: cubebi-postgres')"
 
-  echo "Case 15: a capture path inside the work tree"
+  echo "Case 15: another project's container joined a cubebi network"
+  mk a.txt m8.txt "$other1"$'\n'"$cubebi"$'\n'$'network-member\tcubebi-net other-app-web-1\tattached'
+  cmp m1.txt m8.txt reviewer
+  expect "a foreign container in a cubebi network fails for a reviewer" 1 "$rc"
+  expect "the failure names the network and the container" 0 "$(has 'FAIL  a container of another project joined the cubebi network cubebi-net: other-app-web-1')"
+  cmp m1.txt m8.txt builder
+  expect "a foreign container in a cubebi network fails for a builder" 1 "$rc"
+  expect "the builder failure names the network and the container" 0 "$(has 'FAIL  a container of another project joined the cubebi network cubebi-net: other-app-web-1')"
+  mk a.txt m9.txt "$other1"$'\n'"$cubebi"$'\n'$'network-member\tcubebi-net cubebi-cube\tattached'
+  cmp m1.txt m9.txt builder
+  expect "a cubebi container joining a cubebi network is listed to check for a builder" 0 "$rc"
+  expect "the new member is listed under CHECK with its detail" 0 "$(has 'CHECK cubebi network member new: cubebi-net cubebi-cube (attached)')"
+  cmp m1.txt m9.txt reviewer
+  expect "any membership change fails for a reviewer" 1 "$rc"
+
+  echo "Case 16: a change from an empty value is printed the right way round"
+  mk a.txt e0.txt "$other1"$'\n'"${cubebi/container-net$'\t'cubebi-postgres$'\t'cubebi-net/container-net$'\t'cubebi-postgres$'\t'}"
+  cmp e0.txt m1.txt builder
+  expect "the change shows the empty before value and the new value" 0 "$(has 'changed: cubebi-postgres (was (empty), now cubebi-net)')"
+
+  echo "Case 17: compare refuses the same file twice, and a capture of another format"
+  cmp a.txt a.txt reviewer
+  expect "the same file twice is refused" 2 "$rc"
+  expect "the refusal says why" 0 "$(has 'are the same file')"
+  ln -s a.txt "$tmp/a-link.txt"
+  cmp a.txt a-link.txt reviewer
+  expect "the same file through a symbolic link is refused too" 2 "$rc"
+  sed $'s/^meta\tformat\t.*/meta\tformat\tv2/' "$tmp/b.txt" >"$tmp/old-format.txt"
+  cmp old-format.txt a.txt reviewer
+  expect "a capture of another format version is refused" 2 "$rc"
+  expect "the refusal names both versions" 0 "$(has "format v2, but this script reads $FORMAT")"
+
+  echo "Case 18: a capture path inside the work tree"
   if out="$("${base[@]}" capture "$tmp/repo/notes/capture.txt" 2>&1)"; then rc=0; else rc=$?; fi
   printf '%s\n' "$out" | sed 's/^/        /'
   expect "a capture inside the work tree is refused" 2 "$rc"
@@ -508,13 +572,13 @@ self_test() {
   if [ -e "$tmp/repo/notes" ]; then rc=1; else rc=0; fi
   expect "nothing was written inside the work tree" 0 "$rc"
 
-  echo "Case 16: a truncated capture"
+  echo "Case 19: a truncated capture"
   head -n 5 "$tmp/b.txt" >"$tmp/t.txt"
   cmp a.txt t.txt reviewer
   expect "a capture without the end marker is rejected" 2 "$rc"
   expect "the error says the capture is incomplete" 0 "$(has 'is incomplete')"
 
-  echo "Case 17: git diff HEAD cannot be read"
+  echo "Case 20: git diff HEAD cannot be read"
   printf 'three\n' >>"$tmp/repo/tracked.txt"
   local blob
   blob="$(g rev-parse HEAD:tracked.txt)"

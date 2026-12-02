@@ -424,6 +424,44 @@ How fix round 1 was verified:
   two seconds left two rows in the query log, one `error` and one `success`, each with its own id ending in the
   caller's.
 
+### Fix round 2
+
+The scoped pass after fix round 1 approved it with no blocker and raised six "should fix" items. The orchestrator
+dealt with S1, S4 and S6 in its own files. This round fixed the other three and two of the notes:
+
+- **S3:** `check-secrets.sh --range` passed on a range that selected no commits (base and head swapped, or
+  `HEAD..HEAD`), so a push check could compare nothing and still pass.
+- **S5:** another project's container joined to `cubebi-net` left both fingerprints identical, although it could
+  then reach the database, Cube and the internal query-log endpoint.
+- **S2:** "no push, fetch or merge while a sub-agent runs" (plan revision 6) was in the plan only. Revision 7 also
+  had to be carried into the rules: only the owner accepts an explanation for a failed fingerprint comparison,
+  and in the evidence check a failed comparison or a secret in something already pushed means stopping for the
+  owner, not a fix round.
+- **Notes:** `compare` printed "new: …" lines without their detail and printed a change from an empty value the
+  wrong way round (a tab separator let `read` collapse the empty "before" field); and `compare` given the same file
+  twice passed as identical.
+
+| Item | What changed |
+|---|---|
+| S3 | `--range` exits 2 with "range … selects no commits, so nothing was compared" when the range is empty and no file is named. With named files it says so and scans the files |
+| S5 | `agent-fingerprint.sh` (capture format v3) records the members of each `cubebi-…` network by container name, with `docker network inspect -f` on this project's networks only. A container that is not a `cubebi-…` container joining a `cubebi-…` network fails both roles; other membership changes follow the rules for `cubebi-…` containers (a failure for a reviewer, listed to check for a builder). `compare` rejects a v2 capture and names both versions |
+| Notes | `compare` separates its internal fields with the unit separator (0x1f) instead of a tab, so empty fields keep their place; an empty value prints as "(empty)". No pass or fail decision changed. `compare` refuses (exit 2) two paths that are the same file, including through a symbolic link |
+| S2, revision 7 | [How we work](/guide/workflow), `CLAUDE.md` and [ADR 0017](/decisions/0017-orchestrator-builder-reviewer): no push, fetch or merge while any sub-agent runs; only the owner accepts an explanation for a failed comparison, recorded in the pull request; the evidence check's split between a fix round and stopping for the owner. `CLAUDE.md` and ADR 0017 now also say that a change that only adds a restriction goes through the security tier and is reported to the owner afterwards (earlier finding C-S2). The fingerprint description in the workflow and the [configuration reference](/reference/configuration) names the network members, a file removed or changed under `backups/`, and a foreign container in a `cubebi-…` network |
+
+How fix round 2 was verified:
+
+- `./scripts/check-secrets.sh --self-test`: exit 0, 46 assertions (41 before), adding an empty range and a reversed
+  range (both exit 2, saying the range selects no commits) and an empty range with a named file (still scanned).
+- `./scripts/agent-fingerprint.sh --self-test`: exit 0, 57 assertions (43 before), adding a foreign container in a
+  `cubebi-…` network (a failure for a reviewer and for a builder), a `cubebi-…` container joining one (listed to
+  check), the detail on a "new" line, a change from an empty value, the same file twice and through a symbolic
+  link (exit 2) and a v2 capture (exit 2). No real Docker call is made.
+- On the real repository: `--range HEAD..HEAD` and `--range HEAD..origin/main` exit 2; `--range origin/main..HEAD`
+  scanned 3 commits and their messages and passed. Two real fingerprints compared as reviewer and as builder:
+  identical, exit 0; a capture compared with itself: exit 2. The capture lists the five `cubebi-…` containers as
+  the members of `cubebi-net`.
+- `./scripts/verify.sh`: 38 of 38. The docs site builds without errors. No container was rebuilt.
+
 ### Review outcome and merge record
 
 Recorded by the orchestrator.

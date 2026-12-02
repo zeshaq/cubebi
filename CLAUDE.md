@@ -94,19 +94,24 @@ rounds, integrate, merge.
   **G2** in place of G1 for the last pull request of an epic that spanned several; **G3** before tagging a phase;
   **G4** on request. Start the `fable-reviewer` agent with the gate, the tier, the commit range (for gate P, the
   plan path at a commit) and the task IDs, but not your own summary. Only committed work is reviewed, and nothing
-  writes to the tree or the stack while a review runs. Findings go verbatim to a builder as a fix round (at most
-  two per gate, then the owner decides); every blocker is fixed and every "should fix" fixed or answered. **Every
-  fix round that changes code, configuration, scripts or documentation content is followed by a scoped reviewer
-  pass**, at every tier. A review whose fingerprint comparison failed is discarded and run again. Record the
-  review in the pull request, the plan's gate log (with the approved head commit and the agent type and model you
-  started) and `docs/history/reviews/`.
+  writes to the tree or the stack while a review runs. **Do not push, fetch or merge while any sub-agent is
+  running** (builder or reviewer): it changes the remote refs the fingerprint records. Findings go verbatim to a
+  builder as a fix round (at most two per gate, then the owner decides); every blocker is fixed and every "should
+  fix" fixed or answered. **Every fix round that changes code, configuration, scripts or documentation content is
+  followed by a scoped reviewer pass**, at every tier. A review whose fingerprint comparison failed is discarded
+  and run again. Record the review in the pull request, the plan's gate log (with the approved head commit and the
+  agent type and model you started) and `docs/history/reviews/`.
 - **Guards:** take `./scripts/agent-fingerprint.sh capture` into the session's scratch folder (never inside the
-  work tree) before and after every sub-agent and `compare` with its role. Other projects' containers, volumes and
-  networks that changed are a warning with their names, to attribute by names and ages before accepting; what
-  cannot be attributed goes to the owner. Run `./scripts/check-secrets.sh` (default mode) right before every
-  commit and `./scripts/check-secrets.sh --range <base>..HEAD` before every push; it fails if it could not load
-  the `.env` secret values. Reject a reviewer report that does not name Fable or a builder report that does not
-  name Opus.
+  work tree) before and after every sub-agent and `compare` with its role. In the evidence check, a failed check
+  of the work is a fix round; a failed fingerprint comparison, or a secret found in something already pushed,
+  means stop and tell the owner first. **Only the owner accepts an explanation for a failed comparison**,
+  including one you attribute to yourself; the outcome is recorded in the pull request. Other projects'
+  containers, volumes and networks that changed are a warning with their names, to attribute by names and ages
+  before accepting; what cannot be attributed goes to the owner. Another project's container attached to a
+  `cubebi-…` network is a failure for both roles. Run `./scripts/check-secrets.sh` (default mode) right before
+  every commit and `./scripts/check-secrets.sh --range <base>..HEAD` before every push; it fails if it could not
+  load the `.env` secret values or the range selects no commits. Reject a reviewer report that does not name Fable
+  or a builder report that does not name Opus.
 - Start Claude Code from this repository's folder, so this file and `.claude/agents/` are loaded. Only if a named
   agent is not available, start a general-purpose agent with the model set explicitly (`fable` or `opus`), tell
   it to follow the definition file, and say in the record that the fallback (which loses the tool restriction)
@@ -122,13 +127,14 @@ rounds, integrate, merge.
   green. A pull request that targets another unmerged branch is merged only after its base is in `main` and it is
   retargeted to `main`. **Stop and ask the owner** when: blockers remain after two fix rounds; you believe a
   blocker is wrong, or want to decline a "should fix" at the security tier, at G3 or about data access; an open
-  roadmap decision is needed or the work is not on the roadmap (add a task only on the owner's word); a command
-  or a change to be merged would remove or overwrite data in the live volumes, `backups/` or remote history
+  roadmap decision is needed or the work is not on the roadmap (add a task only on the owner's word); a command or
+  a change to be merged would remove or overwrite data in the live volumes, `backups/` or remote history
   (force-push, deleting a branch or tag); a sub-agent broke a limit (a fingerprint comparison failed) or a secret
   reached a pushed commit, a pull request or the docs site; another project's container or volume disappeared and
   cannot be attributed; a change would remove or weaken this instruction, its conditions, the hard rules, the
-  builder or reviewer limits, or what the guard scripts fail on. Builders and the reviewer never commit, push,
-  merge or tag.
+  builder or reviewer limits, or what the guard scripts fail on (that needs the owner's explicit agreement). A
+  change that only adds a restriction to these rules or guards goes through the security tier and is reported to
+  the owner afterwards. Builders and the reviewer never commit, push, merge or tag.
 
 ## Things that are easy to get wrong
 

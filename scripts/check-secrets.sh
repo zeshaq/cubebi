@@ -13,7 +13,8 @@
 #   default   the added lines of git diff --cached and git diff HEAD (staged and unstaged changes against HEAD),
 #             and every untracked file that is not git-ignored, in full.
 #   --range   the added lines of every commit in <base>..<head> (each against its first parent) and every
-#             commit message. The working tree is not scanned in this mode.
+#             commit message. The working tree is not scanned in this mode. A range that selects no commits
+#             (base and head swapped, HEAD..HEAD) is an error (exit 2) unless files are named.
 #   files     named files are scanned in full in either mode.
 # What is looked for:
 #   - the values of the keys in the env file. Every key is secret except the non-secret keys SEED_ANCHOR_DATE
@@ -32,7 +33,7 @@
 # (missing env file, or no usable value) without --allow-no-env. Needs: bash, git, python3.
 set -euo pipefail
 
-usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 env_file=""
@@ -232,6 +233,13 @@ def main():
         if ".." not in range_spec or "..." in range_spec:
             raise Fatal(f"--range must look like <base>..<head>, got {range_spec}")
         commits = [c for c in git("rev-list", "--reverse", range_spec, "--").split("\n") if c]
+        if not commits:
+            # A range that selects nothing (base and head swapped, base..base, or a remote branch that already
+            # holds head) would otherwise "pass" without comparing anything.
+            if not files:
+                raise Fatal(f"range {range_spec} selects no commits, so nothing was compared. Check the order "
+                            "(<base>..<head>, base first) and that the base does not already contain the head.")
+            print(f"check-secrets: range {range_spec} selects no commits; scanning the named files only")
         for c in commits:
             short_id = c[:9]
             parents = git("rev-list", "--parents", "-n", "1", c).split()[1:]
@@ -447,6 +455,14 @@ run_self_test() {
   expect "the hit names the commit and the file" 0 "$(has "HIT  $(g rev-parse --short=9 HEAD):r2.txt:1  value of FAKE_SIGNING")"
   run "${st[@]}" --range "no-such-ref..HEAD"
   expect "a range that cannot be resolved is an error" 2 "$rc"
+  run "${st[@]}" --range "HEAD..HEAD"
+  expect "an empty range (HEAD..HEAD) is an error, not a pass" 2 "$rc"
+  expect "the error says the range selects no commits" 0 "$(has 'selects no commits')"
+  run "${st[@]}" --range "HEAD..$base_commit"
+  expect "a reversed range (head..base) is an error, not a pass" 2 "$rc"
+  expect "the reversed range error says the range selects no commits" 0 "$(has 'selects no commits')"
+  run "${st[@]}" --range "HEAD..HEAD" "$tmp/pr-body.md"
+  expect "an empty range with a named file still scans the file (JWT hit)" 1 "$rc"
 
   echo "Case 12: nothing changed"
   run "${st[@]}"

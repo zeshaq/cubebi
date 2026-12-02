@@ -49,7 +49,9 @@ The orchestrator **stops and asks the owner** when:
 - a command, or a change about to be merged, would remove or overwrite data in the live volumes, in `backups/`,
   or in history on the remote (a force-push, deleting a branch or a tag);
 - a sub-agent broke a limit (a fingerprint comparison failed), or a secret reached a pushed commit, a pull request
-  or the docs site. The owner is told at once, because a secret then needs rotating;
+  or the docs site. The owner is told at once, because a secret then needs rotating. **Only the owner accepts an
+  explanation for a failed fingerprint comparison**, including one the orchestrator attributes to itself; the
+  outcome is recorded in the pull request;
 - another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
   project's own activity;
 - a change would **remove or weaken** this instruction, its conditions, the hard rules in `CLAUDE.md`, the builder
@@ -124,15 +126,20 @@ fixed.
    - reports. A builder that finishes only part of a package says exactly what remains.
 5. **Evidence check.** The orchestrator compares fingerprints, reads the diff, rebuilds or restarts so the running
    containers match the tree, runs `./scripts/verify.sh` itself, and looks at screenshots for UI changes. If a
-   fingerprint comparison failed, it stops and tells the owner (see the stop conditions). Otherwise anything that
-   fails goes back to a builder as a fix round.
+   check of the work fails, the package goes back to a builder as a fix round. **If a fingerprint comparison
+   failed, or a secret is found in something already pushed, the orchestrator stops and tells the owner first**
+   (see the stop conditions); that is not a fix round.
 6. **Checkpoint commit, then rehearsal.** Right before committing, the orchestrator runs the secret check in its
    default mode (`./scripts/check-secrets.sh`), which scans everything the commit could contain: the changes
    against `HEAD`, staged or not, and untracked files that are not ignored. Then it commits locally. When Compose, images, the seed or
    scripts changed, it then runs `./scripts/rehearse-rebuild.sh` on that commit; a failure is a fix round. A
    partial package is committed too, and a new builder continues from it.
-7. **Code review (gate G1).** The reviewer is given the commit range from the branch point to the checkpoint.
-   Nothing writes to the working tree or the stack while a review runs.
+7. **Code review (gate G1).** The reviewer is given the commit range from the branch point to the
+   checkpoint. Nothing writes to the working tree or the stack while a review runs. The orchestrator also
+   does not push, fetch or merge while any sub-agent is running (builder or reviewer): that changes the
+   remote refs the fingerprint records, and the comparison then reports a failure. Only the owner accepts an
+   explanation for a failed comparison, including one the orchestrator attributes to itself; the outcome is
+   recorded in the pull request.
 8. **Fix rounds.** Findings go to a builder verbatim. A fix round belongs to the same package and needs no new
    gate P. Each round ends with its own evidence check and checkpoint commit. **Every fix round that changes code,
    configuration, scripts or documentation content is followed by a reviewer pass**, scoped to the earlier report
@@ -203,7 +210,8 @@ discarded and run again (and the owner is told, as for any broken limit).
    work only.
 2. The reviewer is **read-only**. It reads the changed and added files in full, checks claims against the code,
    may run `./scripts/verify.sh`, and reports findings. It never edits, creates files, commits or pushes. Nothing
-   else writes to the working tree or the stack while it runs.
+   else writes to the working tree or the stack while it runs, and the orchestrator does not push, fetch or merge
+   until it has finished.
 3. Each finding has a severity (**blocker**, **should fix**, **note**), a place, a concrete failure scenario and a
    suggested fix. The review ends with a verdict: **approve** or **changes required**.
 4. The orchestrator sends the findings verbatim to a builder as a fix round. Every blocker is fixed; each "should
@@ -230,29 +238,35 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   - `.env`: the key names with a hash per key, never a value;
   - the git-ignored research snapshot and `backups/`;
   - this project in Docker: the `cubebi-…` containers (ID, start time, state, attached networks), volumes
-    (creation time) and networks;
+    (creation time) and networks, with the names of the containers attached to each `cubebi-…` network, so
+    another project's container joined to it is seen;
   - other projects in Docker: every other container (ID, name, state) and the names of other volumes and
     networks, with no environment or labels.
 
   After a **reviewer**, everything belonging to this project must be identical. After a **builder**: the refs, the
   stash and the `.git/` files must be identical; `.env` may differ only in the keys the plan named; a `cubebi-…`
-  volume that was removed or recreated, or a file removed or changed under `backups/`, is a failure; other
-  `cubebi-…` container and network changes are listed for the orchestrator to judge against the plan, and the
-  verdict then says how many items need its judgement instead of saying that the rule holds. For both roles,
-  other projects' containers, volumes and networks that appeared, disappeared, were renamed or changed state are
-  a warning that lists their names, not a failure. The orchestrator attributes them by comparing names and ages
-  with that project's own activity; what it cannot attribute goes to the owner. A capture taken with
-  `--no-docker` makes the verdict say that Docker was not compared; a capture that stopped half-way (no end
-  marker) is rejected.
+  volume that was removed or recreated, or a file removed **or changed** under `backups/`, is a failure; other
+  `cubebi-…` container, network and network-member changes are listed for the orchestrator to judge against the
+  plan, and the verdict then says how many items need its judgement instead of saying that the rule holds. For
+  both roles, a container that is not a `cubebi-…` container and joined a `cubebi-…` network is a failure. The
+  refs include the remote-tracking refs, so a push, fetch or merge by the orchestrator during the run also shows
+  as a failure. For both roles, other projects' containers, volumes and networks that appeared, disappeared, were
+  renamed or changed state are a warning that lists their names, not a failure. The orchestrator attributes them
+  by comparing names and ages with that project's own activity; what it cannot attribute goes to the owner. A
+  capture taken with `--no-docker` makes the verdict say that Docker was not compared; a capture that stopped
+  half-way (no end marker) is rejected, and so are the same file given twice and a capture of another format
+  version.
 - **Secret check** (`./scripts/check-secrets.sh`). In its default mode, right before every commit, it scans
   everything the next commit could contain: the changes against `HEAD` (staged and unstaged) and every untracked
   file that is not git-ignored, in full. Before every push it runs with `--range <base>..<head>` and scans the
-  added lines and the message of every commit in the range. Pull-request text and review records are given as
-  file arguments in either mode. It treats every key in `.env` as secret except a short list of non-secret keys
-  (`SEED_ANCHOR_DATE`, `CUBEBI_ALLOWED_HOSTS`), skips values shorter than 8 characters, and also looks for common
-  token shapes. It prints how many secret values it loaded, the names of the keys it skipped, how much it
-  scanned, and on a hit the file, line and key or pattern name, never a value. It **fails (exit 2) if the env
-  file is missing or yields no secret value**, so a pass always means something was compared.
+  added lines and the message of every commit in the range; a range that selects no commits (base and head
+  swapped, or a base that already contains the head) is an error (exit 2), not a pass. Pull-request text and
+  review records are given as file arguments in either mode. It treats every key in `.env` as secret except a
+  short list of non-secret keys (`SEED_ANCHOR_DATE`, `CUBEBI_ALLOWED_HOSTS`), skips values shorter than 8
+  characters, and also looks for common token shapes. It prints how many secret values it loaded, the names of the
+  keys it skipped, how much it scanned, and on a hit the file, line and key or pattern name, never a value. It
+  **fails (exit 2) if the env file is missing or yields no secret value**, so a pass always means something was
+  compared.
 - **Model check:** every sub-agent report names the model it ran on. A reviewer report that does not say Fable, or
   a builder report that does not say Opus, is not accepted. The orchestrator also records, in the gate log, the
   agent type and model it started.
