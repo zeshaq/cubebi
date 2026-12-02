@@ -83,3 +83,6 @@ security.
 `docs/cloud-vs-core/README.md` cross-references every Cube Cloud feature against Cube Core v1.8.35. It covers what
 Core already provides, what has to be built, effort estimates and a phased build plan. Per-feature detail is in
 `docs/cloud-vs-core/findings/`.
+
+Docs site: https://cubebi.pages.dev. It is built from `docs/` with VitePress and redeployed by
+`.github/workflows/deploy-docs.yml` on every push to `main`; other branches get preview URLs.

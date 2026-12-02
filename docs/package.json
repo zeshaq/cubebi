@@ -1,0 +1,13 @@
+{
+  "name": "cubebi-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev --port 18455",
+    "build": "vitepress build",
+    "preview": "vitepress preview --port 18455"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4"
+  }
+}
