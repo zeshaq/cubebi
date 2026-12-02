@@ -45,12 +45,16 @@ last_log_id() { curl -s "$B/api/query-log?limit=1" | python3 -c "import json,sys
 before=$(last_log_id)
 
 Q='{"measures":["sales.revenue"],"dimensions":["sales.category"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month","dateRange":"last 6 months"}]}'
-result=""
-for _ in $(seq 1 40); do
+# On a fresh install the refresh worker needs a little time to build the first pre-aggregation
+# partitions; until then the API answers "No pre-aggregation partitions were built yet". Wait up to 5 minutes.
+result=""; waited=0
+for _ in $(seq 1 100); do
   result=$(curl -s -G "$V/load" --data-urlencode "query=$Q")
-  echo "$result" | grep -q '"Continue wait"' || break
-  sleep 3
+  echo "$result" | grep -qE '"Continue wait"|No pre-aggregation partitions were built yet' || break
+  [ "$waited" -eq 0 ] && info "waiting for the refresh worker to build pre-aggregations..."
+  waited=$((waited + 3)); sleep 3
 done
+[ "$waited" -gt 0 ] && info "waited ${waited}s"
 rows=$(echo "$result" | python3 -c "import json,sys; print(len(json.load(sys.stdin).get('data', [])))" 2>/dev/null || echo 0)
 if [ "$rows" -gt 0 ]; then ok "REST query returns data ($rows rows)"; else bad "REST query returns data" "$(echo "$result" | head -c 200)"; fi
 preagg=$(echo "$result" | python3 -c "import json,sys; print(','.join(json.load(sys.stdin).get('usedPreAggregations', {}).keys()))" 2>/dev/null)
