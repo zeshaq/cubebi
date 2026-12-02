@@ -28,8 +28,8 @@ browser ──► cubebi-web  (Node/Express, :18450)
 2. `cubebi-web` forwards it to Cube with a JWT it signs itself. The API secret never reaches the browser, and the
    proxy only allows an explicit list of Core endpoints. Before that, the server refuses (403) any request whose
    `Host` header is not a name it expects, which blocks DNS-rebinding pages
-   ([configuration](/reference/configuration#host-check)). A valid caller-supplied `x-request-id` header is passed
-   on to Cube.
+   ([configuration](/reference/configuration#host-check)). The proxy gives each request its own id and appends a
+   valid caller-supplied `x-request-id` to it, so the query log keeps one row per request.
 3. Cube compiles the query against the model. It answers from a Cube Store rollup when one matches, and otherwise
    generates SQL for Postgres.
 4. The web app renders the result with ECharts. Every chart also has a table view.

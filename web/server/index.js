@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 
 const {
   PORT = 8080, CUBE_URL = 'http://cube:4000', CUBEJS_API_SECRET, APP_DB_URL, CUBEBI_INTERNAL_TOKEN,
@@ -83,9 +83,12 @@ async function forwardToCube(req, res, path) {
   const qs = new URL(req.originalUrl, 'http://x').search;
   try {
     const headers = { Authorization: cubeToken(), 'Content-Type': 'application/json' };
-    // Pass a caller-supplied request id through, so one id follows a request into Cube and the query log.
-    const requestId = req.get('x-request-id');
-    if (requestId && /^[\w-]{1,64}$/.test(requestId)) headers['x-request-id'] = requestId;
+    // The proxy mints every request id itself, so two requests can never share one: the query log keeps
+    // one record per id (cube/cube.js). A valid caller-supplied x-request-id is appended as a suffix, so a
+    // caller can still find its request in the query log.
+    const callerId = req.get('x-request-id');
+    headers['x-request-id'] = callerId && /^[\w-]{1,64}$/.test(callerId)
+      ? `${randomUUID()}-${callerId}` : randomUUID();
     const upstream = await fetch(`${CUBE_URL}/cubejs-api/v1/${path}${qs}`, {
       method: req.method,
       headers,

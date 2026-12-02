@@ -372,3 +372,54 @@ How revision 4 was verified:
 - Two real captures taken 20 seconds apart, compared as a reviewer and as a builder: identical, exit 0 for both
   (no other project's container changed in that window, so no warning was printed).
 - The docs site builds; `./scripts/verify.sh`: 38 of 38. No container was rebuilt or restarted.
+
+### Combined review, first pass, and fix round 1
+
+One reviewer pass on Claude Fable 5.2 covered three gates at once: the confirming pass of the Phase 0 review
+(gate G3), the security-tier G1 review of this adoption, and a scoped gate P on plan revisions 3 and 4. The report
+is filed at `docs/history/reviews/2026-12-02-g3-confirm-g1-adoption-pass-1.md`. Verdict: changes required.
+
+- **Part A (G3 confirming pass):** all ten Phase 0 findings confirmed closed. One new should-fix, **N1**: the
+  proxy had started passing a caller's `x-request-id` through to Cube, and the query log keeps one record per id
+  with "error wins", so a failing and a succeeding request sent with the same id within the 2-second batch window
+  left only the error in the log.
+- **Part B (G1, security tier):** one blocker and five should-fix items. The blocker: the secret check scanned
+  only the staged changes, so at the point the loop ran it (before the orchestrator stages anything) it scanned
+  nothing, and it exited 0 when there was no env file at all. The should-fix items: a builder that removed or
+  recreated a live volume still got "Rule holds"; the fingerprint did not see `.git/config`, hooks or
+  `.git/info/exclude`; the workflow still said off-roadmap work is "added first"; another project's stopped or
+  restarted container and network changes left no trace; and secret keys were recognised only by four name endings.
+- **Part C (gate P, scoped):** no blocker and five should-fix items, about how merging without the owner is
+  written. They are answered in revision 5 of the [operating model](/design/operating-model).
+
+What fix round 1 changed:
+
+| Item | What changed |
+|---|---|
+| Secret check (B1, S5) | `scripts/check-secrets.sh` now scans, by default, everything the next commit could contain: the changes against `HEAD`, staged and unstaged, and every untracked file that is not git-ignored, in full. `--range <base>..<head>` scans the added lines and the message of every commit, for use before a push. A missing env file, or one that yields no secret value, is exit 2 unless `--allow-no-env` is given. Every `.env` key is secret except `SEED_ANCHOR_DATE` and `CUBEBI_ALLOWED_HOSTS`; values shorter than 8 characters are skipped and named; inline comments and quotes are removed, a quoted value spanning lines is matched line by line, and the password inside a URL value is matched on its own. It prints how many values it loaded and how many lines and files it scanned. An unexpected error is exit 2, never a pass or a hit |
+| Fingerprint (S1, S2, S4, notes) | `scripts/agent-fingerprint.sh` (capture format v2) records hashes of `.git/config`, `.git/info/exclude` and every non-sample hook (a change fails both roles); the state and attached networks of each `cubebi-…` container and the `cubebi-…` networks; other projects' containers with their state, and other networks by name. For a builder, a `cubebi-…` volume removed or recreated, or a file removed or changed under `backups/`, fails; other `cubebi-…` changes end in "N item(s) need the orchestrator's judgement" instead of "Rule holds". A capture path inside the work tree is refused; a capture is written only when complete and ends with a marker, and `compare` rejects one without it; a failing `git diff HEAD` stops the capture; `--no-docker` makes the verdict say Docker was not compared; continuation lines of a multi-line `.env` value are no longer read as keys |
+| Request ids (N1) | `web/server/index.js` mints every request id (a UUID) and appends a valid caller id as a suffix. `scripts/verify.sh` finds its three failure rows by that suffix. The logger in `cube/cube.js` is unchanged |
+| Rules (S3, revision 5) | [How we work](/guide/workflow), `CLAUDE.md`, [ADR 0017](/decisions/0017-orchestrator-builder-reviewer) (now eleven rule changes), both agent definitions, `docs/plans/README.md` and the configuration reference carry revision 5: the five merge conditions, the full list of stop conditions, a scoped reviewer pass after every fix round, a review with a failed fingerprint discarded and re-run, captures in the session scratch folder, the secret check before a commit and with `--range` before a push, and retargeting a stacked pull request to `main` before merging. Off-roadmap work now means asking the owner. The builder may not run `git config` or `git remote` or write under `.git/`, and its definition disallows the `Agent` and `Task` tools. The reviewer may use `docker inspect` only with `-f` and named fields, and `curl` only for requests that change no saved content |
+
+How fix round 1 was verified:
+
+- `./scripts/check-secrets.sh --self-test`: exit 0, 41 assertions, including an unstaged edit, an untracked file,
+  an ignored file (not scanned), a missing env file and one with no secret value (exit 2), `--allow-no-env`, a key
+  without a secret suffix, inline comments, quotes and a multi-line value, and `--range` with a secret in a commit
+  message and in a committed file.
+- `./scripts/agent-fingerprint.sh --self-test`: exit 0, 43 assertions, including a changed `.git/config`, a new
+  hook, a changed `.git/info/exclude`, a removed backup, a removed and a recreated `cubebi-…` volume for a builder,
+  another project's container that stopped (a warning), a capture path inside the tree (refused), a truncated
+  capture (rejected) and an unreadable `git diff HEAD` (an error, no file left). No real Docker call is made.
+- Both self-tests also passed with `GIT_DIR` and `GIT_INDEX_FILE` exported to a decoy repository, which stayed
+  unchanged.
+- On the real repository: the default secret check loaded 6 secret values and passed; an untracked probe file
+  holding a made-up JWT-shaped string was a hit naming the file and the pattern, without printing the string;
+  `--env-file /nonexistent` exited 2; `--range 71f68b4..HEAD` scanned 8 commits and their messages and passed.
+- Two real fingerprints compared as reviewer and as builder: identical, exit 0; a capture path inside the
+  repository was refused; neither capture contains a `.env` value (checked by a script that printed counts only).
+- `docker compose up -d --build --wait` recreated only `cubebi-web` (a fingerprint before and after showed no
+  other `cubebi-…` change). `./scripts/verify.sh`: 38 of 38.
+- N1: a failing request (`query={}`, HTTP 400) and a succeeding one (HTTP 200) sent with the same caller id within
+  two seconds left two rows in the query log, one `error` and one `success`, each with its own id ending in the
+  caller's.

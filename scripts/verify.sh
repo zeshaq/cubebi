@@ -113,15 +113,17 @@ for _ in $(seq 1 10); do
 done
 check "queries made by this script were recorded" "$logged" yes
 
-# Failures must be recorded too, one row per request. Each request carries its own request id.
+# Failures must be recorded too, one row per request. The proxy mints each request id and appends the caller's id
+# as a suffix (Cube may add "-span-N" after it), so rows are found by that suffix.
 RID="verify-$(date +%s)-$$"
 curl -s -o /dev/null -H "x-request-id: $RID-rest" -G "$V/load" --data-urlencode 'query={}'
 curl -s -o /dev/null -H "x-request-id: $RID-sql" -X POST "$V/cubesql" -H 'Content-Type: application/json' \
   -d '{"query":"SELECT no_such_column FROM sales"}'
 curl -s -o /dev/null -H "x-request-id: $RID-hidden" -G "$V/load" --data-urlencode 'query={"measures":["orders.count"]}'
 rows_for() { curl -s "$B/api/query-log?limit=200" | python3 -c "
-import json, sys
-rows = [r for r in json.load(sys.stdin) if (r.get('request_id') or '').startswith('$RID-$1')]
+import json, re, sys
+suffix = re.compile(r'-' + re.escape('$RID-$1') + r'(-span-[0-9]+)?$')
+rows = [r for r in json.load(sys.stdin) if suffix.search(r.get('request_id') or '')]
 print(str(len(rows)) + ':' + ','.join(sorted(set(r['status'] for r in rows))))" 2>/dev/null; }
 for _ in $(seq 1 10); do
   [ "$(rows_for rest)" != "0:" ] && [ "$(rows_for sql)" != "0:" ] && [ "$(rows_for hidden)" != "0:" ] && break

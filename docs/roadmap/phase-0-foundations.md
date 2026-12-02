@@ -1,6 +1,6 @@
 # Phase 0: Foundations
 
-**Milestone M0 · Status: ✅ Complete (2026-12-02), with the G3 review's confirming pass pending (task 0.8.3)**
+**Milestone M0 · Status: ✅ Complete (2026-12-02)**
 
 A working single-user BI tool on Cube Core, kept apart from everything else on the host, with the repository,
 docs site, research and plan that the rest of the project builds on. The story of how each piece was built,
@@ -84,7 +84,8 @@ including the mistakes, is in the [build log](/history/build-log).
 |---|---|---|---|
 | 0.8.1 | Gate G3, first pass: independent review of the whole phase (`docs/history/reviews/2026-12-02-g3-phase-0.md`). Verdict: changes required (3 blockers, 7 should-fix) | ✅ | PR #2 |
 | 0.8.2 | Fix all ten findings (B1–B3, S1–S7), with new `verify.sh` checks where behaviour changed ([build log](/history/build-log)) | ✅ | PR #2 |
-| 0.8.3 | Gate G3, confirming second pass: the reviewer checks that the blockers are closed | ☐ | |
+| 0.8.3 | Gate G3, confirming second pass: the reviewer checks that the blockers are closed. All ten findings confirmed closed on 2026-12-02 (`docs/history/reviews/2026-12-02-g3-confirm-g1-adoption-pass-1.md`, part A) | ✅ | PR #2 |
+| 0.8.4 | Fix the one new problem that pass found (N1): a caller could keep a successful query out of the query log by reusing a request id. The proxy now mints every request id and appends the caller's as a suffix | ✅ | PR #2 |
 
 ## Exit criteria
 
@@ -113,6 +114,7 @@ including the mistakes, is in the [build log](/history/build-log).
 | The palette validator used for 0.3.3 is not in the repository, so the palette cannot be re-checked from it | 2.6.7 |
 | The G3 review did not look at the running UI or review `styles.css` | First G1 or G2 review of a UI change in Phase 1 (epic 1.3) |
 | The G3 review did not re-run backup and restore | 6.2.2 |
+| "Never push straight to `main`" and "CI is green" (merge conditions under the owner's standing instruction) are not enforced technically until branch protection for `main` and the `phase-*` tags is turned on, a setting for the owner. CI is the docs deploy only until code CI arrives | Owner (branch protection); 1.1.3 (code CI) |
 | The G3 review did not exercise the docs CI workflow or the GitHub and Cloudflare settings | The docs deploy when PR #2 is merged (step 10 of the [loop for one work package](/guide/workflow#the-loop-for-one-work-package)); code CI arrives with 1.1.3 |
 
 ## Change log
@@ -128,3 +130,7 @@ including the mistakes, is in the [build log](/history/build-log).
   orchestrator merge pull requests and tag phases once every gate has passed (ADR 0017, rule change 10), and the
   fingerprint now treats other projects' containers and volumes that changed as a warning with their names, for
   both roles.
+- 2026-12-02: Gate G3 confirming pass (combined with the G1 review of the operating-model adoption): all ten
+  Phase 0 findings confirmed closed, so task 0.8.3 is done and the phase status no longer carries a pending pass.
+  Added task 0.8.4 for the one new problem the pass found (N1, request ids in the query log), fixed in the same
+  pull request. Added the branch-protection gap to the known gaps.

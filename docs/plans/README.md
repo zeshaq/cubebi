@@ -45,8 +45,8 @@ a field out.
 
 ## Gate log
 
-| Date | Gate | Pass | Verdict | Commit range or plan commit | Findings (B / S / N) | Report |
-|---|---|---|---|---|---|---|
+| Date | Gate | Pass | Verdict | Commit range or plan commit | Approved head | Reviewer started as | Findings (B / S / N) | Report |
+|---|---|---|---|---|---|---|---|---|
 ```
 
 ---
@@ -57,9 +57,15 @@ One row per gate pass, added by the orchestrator when the pass returns:
 
 - **Date** of the pass.
 - **Gate:** P, G1 (with tier), G2, G3 or G4.
-- **Pass:** 1 for the first pass, 2 and on for a pass after a fix round, "confirm" for a confirming pass.
+- **Pass:** 1 for the first pass, 2 and on for the scoped pass after each fix round.
 - **Verdict:** approve or changes required.
 - **Commit range** reviewed (`<base>..<head>`, short hashes), or for gate P the commit the plan was read at.
+- **Approved head:** on an approving pass, the head commit the approval covers (for gate P, the plan commit);
+  "-" otherwise. A fix round after an approval needs its own scoped pass, whose approved head then counts. Before
+  merging, `git diff --name-only <approved head>..HEAD` must list planning and record files only.
+- **Reviewer started as:** the agent type and model the orchestrator actually started, for example
+  `fable-reviewer` (Fable), or `general-purpose` with model `fable` when the fallback was used. The report's own
+  model line is checked against it.
 - **Findings:** blockers / should fix / notes.
 - **Report:** the repository path of the filed report under `docs/history/reviews/`.
 
@@ -89,9 +95,10 @@ A filled-in package section and gate log, for illustration only:
 
 ## Gate log
 
-| Date | Gate | Pass | Verdict | Commit range or plan commit | Findings (B / S / N) | Report |
-|---|---|---|---|---|---|---|
-| 2027-03-01 | P | 1 | changes required | plan at `a1b2c3d` | 1 / 2 / 3 | `docs/history/reviews/2027-03-01-p-5.1-pass-1.md` |
-| 2027-03-01 | P | 2 | approve | plan at `d4e5f6a` | 0 / 0 / 1 | `docs/history/reviews/2027-03-01-p-5.1-pass-2.md` |
-| 2027-03-02 | G1 standard | 1 | approve | `e7f8a9b..0c1d2e3` | 0 / 1 / 2 | `docs/history/reviews/2027-03-02-g1-5.1.5.md` |
+| Date | Gate | Pass | Verdict | Commit range or plan commit | Approved head | Reviewer started as | Findings (B / S / N) | Report |
+|---|---|---|---|---|---|---|---|---|
+| 2027-03-01 | P | 1 | changes required | plan at `a1b2c3d` | - | `fable-reviewer` (Fable) | 1 / 2 / 3 | `docs/history/reviews/2027-03-01-p-5.1-pass-1.md` |
+| 2027-03-01 | P | 2 | approve | plan at `d4e5f6a` | `d4e5f6a` | `fable-reviewer` (Fable) | 0 / 0 / 1 | `docs/history/reviews/2027-03-01-p-5.1-pass-2.md` |
+| 2027-03-02 | G1 standard | 1 | approve | `e7f8a9b..0c1d2e3` | `0c1d2e3` | `fable-reviewer` (Fable) | 0 / 1 / 2 | `docs/history/reviews/2027-03-02-g1-5.1.5.md` |
+| 2027-03-02 | G1 standard | 2 | approve | `0c1d2e3..4f5a6b7` | `4f5a6b7` | `fable-reviewer` (Fable) | 0 / 0 / 0 | `docs/history/reviews/2027-03-02-g1-5.1.5-pass-2.md` |
 ```

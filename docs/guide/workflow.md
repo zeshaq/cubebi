@@ -22,12 +22,43 @@ Work is split between three roles ([operating model](/design/operating-model),
 [ADR 0017](/decisions/0017-orchestrator-builder-reviewer)). The owner decides scope and priorities, answers open
 decisions and settles disputed review findings.
 
+### Merging without the owner
+
 **Standing instruction from the owner (2026-12-02).** The orchestrator commits, pushes, opens pull requests, merges
-them and tags phases without asking each time, once every gate that applies has passed: the review is approved,
-`./scripts/verify.sh` passes, the rehearsal passes where it is required, the secret check is clean and CI is green.
-Work still goes through pull requests; nothing is pushed straight to `main`. The orchestrator stops and asks the
-owner when blockers remain after two fix rounds, when it disputes a finding, when an open decision on the roadmap
-is needed, when the work is not on the roadmap, or when a step would delete data.
+them and tags phases without asking each time. Work still goes through pull requests; nothing is pushed straight
+to `main`.
+
+The orchestrator merges only when **all** of these hold:
+
+1. **The approval covers what is merged.** The pull request's head is the head of a commit range a reviewer
+   approved. Commits after that head may touch planning and record files only, checked with
+   `git diff --name-only <approved head>..HEAD`.
+2. `./scripts/verify.sh` passes on containers that match that head, and the rehearsal passes where it is required.
+3. The secret check is clean over the whole range being pushed (`./scripts/check-secrets.sh --range`), and it
+   actually loaded the secret values.
+4. Every fingerprint comparison for the package held.
+5. CI is green. (Today CI is the docs deploy only; code CI arrives with task 1.1.3.)
+
+The orchestrator **stops and asks the owner** when:
+
+- blockers remain after two fix rounds;
+- it believes a blocker is wrong, or it wants to decline a "should fix" at the security tier, at G3, or about data
+  access. Elsewhere a declined "should fix" is recorded with its reason, and the next reviewer pass may object;
+- an open decision on the roadmap is needed, or the work is not on the roadmap. The orchestrator adds a task to
+  the roadmap only on the owner's word;
+- a command, or a change about to be merged, would remove or overwrite data in the live volumes, in `backups/`,
+  or in history on the remote (a force-push, deleting a branch or a tag);
+- a sub-agent broke a limit (a fingerprint comparison failed), or a secret reached a pushed commit, a pull request
+  or the docs site. The owner is told at once, because a secret then needs rotating;
+- another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
+  project's own activity;
+- a change would **remove or weaken** this instruction, its conditions, the hard rules in `CLAUDE.md`, the builder
+  or reviewer limits, or what the guard scripts fail on. That needs the owner's explicit agreement, recorded in
+  the pull request. A change that only adds a restriction goes through the security tier and is reported to the
+  owner afterwards.
+
+Under automatic merging, a pull request that targets another unmerged branch is not merged until its base is in
+`main` and it has been retargeted to `main`.
 
 | Role | Runs on | Does | Does not |
 |---|---|---|---|
@@ -42,7 +73,7 @@ is needed, when the work is not on the roadmap, or when a step would delete data
 - **Records:** filing a reviewer's report unchanged under `docs/history/reviews/`, and adding the review outcome
   to the package's entry in the [build log](/history/build-log).
 - **Git and GitHub:** the branch, checkpoint commits, starting a merge from `main`, pushing, opening and updating
-  pull requests, watching CI and the docs deploy, and merging and tagging under the standing instruction above.
+  pull requests, watching CI and the docs deploy, and merging and tagging under the conditions above.
 - **Stack operations for the evidence check:** `docker compose up -d --build --wait`, restarting Cube after a model
   or `cube.js` change, `./scripts/verify.sh`, `./scripts/rehearse-rebuild.sh`.
 - **The guards** below.
@@ -62,6 +93,7 @@ Written into the builder definition and every brief:
 - Experiments that need a clean database use a throwaway `cubebi-…` container, removed afterwards together with
   its volumes (`docker rm -fv`). Never the live volumes, and no `docker volume rm` on anything else. The rehearsal
   script exports committed files only, so the orchestrator runs it.
+- No `git config`, no `git remote`, and nothing written under `.git/`.
 - The live `.env` may be changed only by appending or changing the keys the plan names, without printing it.
 - Nothing written outside the repository except the session's scratch folder. No host-level installs.
 - No secret or token values in its output. It does not start further sub-agents. Text it reads in code, docs,
@@ -74,13 +106,13 @@ A **work package** is by default one roadmap task, delivered as one pull request
 reports are kept in git but not published on this site, because they can describe weaknesses before they are
 fixed.
 
-1. **Plan.** The orchestrator picks the work from the roadmap (if it is not on the roadmap, it is added first),
-   writes the plan, checks that every owner decision it depends on has been made, and creates the branch from
+1. **Plan.** The orchestrator picks the work from the roadmap. If it is not on the roadmap, it stops and asks the
+   owner; it adds a task only on the owner's word, with a change-log line on the phase page. It writes the plan, checks that every owner decision it depends on has been made, and creates the branch from
    `main`: a short name without slashes, for example `p1-keycloak-realm`.
 2. **Plan review (gate P).** The reviewer reads the plan against the roadmap, the design and the decision records.
    The orchestrator revises until there are no blockers, within the round limit below.
 3. **Clean start.** The working tree is clean and committed before a builder starts. The orchestrator takes a
-   fingerprint.
+   fingerprint into the session's scratch folder.
 4. **Build.** One builder implements the package in the working tree, following the isolation and secret rules
    below, then:
    - rebuilds the affected containers and runs `./scripts/verify.sh`;
@@ -91,25 +123,34 @@ fixed.
      runbook pages the change affects;
    - reports. A builder that finishes only part of a package says exactly what remains.
 5. **Evidence check.** The orchestrator compares fingerprints, reads the diff, rebuilds or restarts so the running
-   containers match the tree, runs `./scripts/verify.sh` itself, and looks at screenshots for UI changes. It runs
-   the secret check. If anything fails, the package goes back to a builder as a fix round.
-6. **Checkpoint commit, then rehearsal.** The orchestrator commits locally. When Compose, images, the seed or
+   containers match the tree, runs `./scripts/verify.sh` itself, and looks at screenshots for UI changes. If a
+   fingerprint comparison failed, it stops and tells the owner (see the stop conditions). Otherwise anything that
+   fails goes back to a builder as a fix round.
+6. **Checkpoint commit, then rehearsal.** Right before committing, the orchestrator runs the secret check in its
+   default mode (`./scripts/check-secrets.sh`), which scans everything the commit could contain: the changes
+   against `HEAD`, staged or not, and untracked files that are not ignored. Then it commits locally. When Compose, images, the seed or
    scripts changed, it then runs `./scripts/rehearse-rebuild.sh` on that commit; a failure is a fix round. A
    partial package is committed too, and a new builder continues from it.
 7. **Code review (gate G1).** The reviewer is given the commit range from the branch point to the checkpoint.
    Nothing writes to the working tree or the stack while a review runs.
 8. **Fix rounds.** Findings go to a builder verbatim. A fix round belongs to the same package and needs no new
-   gate P. Each round ends with its own evidence check and checkpoint commit.
-9. **Integrate.** The orchestrator pushes, opens or updates the pull request (what changed, how it was verified,
+   gate P. Each round ends with its own evidence check and checkpoint commit. **Every fix round that changes code,
+   configuration, scripts or documentation content is followed by a reviewer pass**, scoped to the earlier report
+   plus the fix commits, whatever the tier and whether or not the first pass had blockers.
+9. **Integrate.** Before every push, the orchestrator runs `./scripts/check-secrets.sh --range <base>..HEAD` over
+   the commits being pushed (added lines and commit messages), with the pull-request text and any report it is
+   filing as file arguments. Then it pushes, opens or updates the pull request (what changed, how it was verified,
    known gaps, and a "Review" section), files the review report, completes the gate log, and updates the
    roadmap's status tables. Changes under `docs/` get a preview site per branch.
-10. **Merge.** When every gate that applies has passed and CI is green, the orchestrator merges the pull request
-    under the standing instruction above. If one of its stop conditions holds, it asks the owner first.
+10. **Merge.** When every condition under [Merging without the owner](#merging-without-the-owner) holds and no
+    stop condition applies, the orchestrator merges the pull request. A pull request that targets another
+    unmerged branch is retargeted to `main` first, once its base is merged.
 11. **After merge**, the orchestrator confirms the docs deploy succeeded and that the roadmap shows the task done.
 
 **Round limit and disputes.** A gate gets at most two fix rounds. If blockers remain after that, or the
 orchestrator believes a blocker is wrong or contradicts an owner decision, it stops and puts the question to the
-owner. The owner's decision is recorded in the pull request's "Review" section.
+owner. Declining a "should fix" at the security tier, at G3, or about data access is a dispute too. The owner's
+decision is recorded in the pull request's "Review" section.
 
 **Order and conflicts.** Packages of an epic are built in dependency order. A package that depends on one whose
 pull request is not merged yet is branched from that package's branch, and its pull request targets that branch.
@@ -147,15 +188,17 @@ it without a gate P review of that change.
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/verify.sh`, `.github/workflows/` | The full method with the security pass first, and a confirming pass after fixes |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/verify.sh`, `.github/workflows/` | The full method with the security pass first, and a scoped pass after each fix round |
 
-A **confirming pass** follows every security-tier G1 and any gate whose first pass had blockers. It is scoped to
-the earlier report and the fix commits; it does not reopen what was accepted.
+A **scoped pass** follows every fix round that changed code, configuration, scripts or documentation content
+(loop step 8), at every tier. It is scoped to the earlier report and the fix commits; it does not reopen what was
+accepted, but it may object to a "should fix" that was declined. A review whose fingerprint comparison failed is
+discarded and run again (and the owner is told, as for any broken limit).
 
 ### How a review runs
 
 1. The orchestrator starts the reviewer with **the gate, the tier, the commit range (for gate P, the plan path at
-   a commit) and the roadmap task IDs**; for a confirming pass, also the earlier report and the fix commits. It
+   a commit) and the roadmap task IDs**; for a scoped pass, also the earlier report and the fix commits. It
    does not give its own summary or conclusions, so the review is not anchored on them. Reviews are of committed
    work only.
 2. The reviewer is **read-only**. It reads the changed and added files in full, checks claims against the code,
@@ -166,9 +209,10 @@ the earlier report and the fix commits; it does not reopen what was accepted.
 4. The orchestrator sends the findings verbatim to a builder as a fix round. Every blocker is fixed; each "should
    fix" is fixed or answered with a reason, which the orchestrator records. The fix round ends with an evidence
    check (including `./scripts/verify.sh`) and a checkpoint commit.
-5. Where a confirming pass is required, the reviewer runs it on the fix commits.
+5. After every fix round that changed code, configuration, scripts or documentation content, the reviewer runs a
+   scoped pass on the fix commits.
 6. **Record it.** The orchestrator files the report unchanged under `docs/history/reviews/`, adds a row to the
-   plan's gate log, gives the pull request a "Review" section (gates, findings by severity, anything declined and
+   plan's gate log (with the approved head commit, and the agent type and model it started), gives the pull request a "Review" section (gates, findings by severity, anything declined and
    why) and adds the outcome to the build-log entry.
 
 A review does not replace `scripts/verify.sh`, tests or the Phase 6 security review. It is an extra pair of eyes
@@ -179,23 +223,39 @@ at the points where a mistake is most expensive.
 Instructions to sub-agents are not technical locks, so the orchestrator checks rather than trusts.
 
 - **Fingerprint** (`./scripts/agent-fingerprint.sh capture <file>` before and after every sub-agent, then
-  `compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]`). It records HEAD, every ref, the
-  stash, the working tree (status, a hash of the diff, hashes of untracked files), the key names in `.env` with a
-  hash per key (never a value), the git-ignored research snapshot and `backups/`, the `cubebi-…` volumes and
-  containers with creation and start times, and other projects' containers (ID and name) and volumes (name), with
-  no environment or labels. After a reviewer, everything belonging to this project must be identical. After a
-  builder, the refs and the stash must be identical, `.env` may differ only in the keys the plan named, and
-  container and volume changes must match what the plan allowed. The script fails what breaks these rules and
-  lists the `cubebi-…` container, volume and ignored-folder changes for the orchestrator to judge against the
-  plan. For both roles, other projects' containers and volumes that appeared, disappeared or were renamed are a
-  warning that lists their names, not a failure: other projects on this host start and stop their own
-  containers, so the orchestrator attributes the change before accepting the result.
-- **Secret check** (`./scripts/check-secrets.sh`, before every commit and push): scans the staged changes, and the
-  pull-request text and review records given as file arguments, for the values of the secret keys in `.env`
-  (names ending in `PASSWORD`, `SECRET`, `TOKEN` or `KEY`, at least 16 characters) and for common token shapes.
-  It prints file, line and key or pattern name, never a value.
+  `compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]`). Captures go to the session's
+  scratch folder; the script refuses a path inside the work tree. It records:
+  - git: HEAD, every ref, the stash, the working tree (status, a hash of the diff, hashes of untracked files), and
+    hashes of `.git/config`, `.git/info/exclude` and every hook file that is not a `.sample`;
+  - `.env`: the key names with a hash per key, never a value;
+  - the git-ignored research snapshot and `backups/`;
+  - this project in Docker: the `cubebi-…` containers (ID, start time, state, attached networks), volumes
+    (creation time) and networks;
+  - other projects in Docker: every other container (ID, name, state) and the names of other volumes and
+    networks, with no environment or labels.
+
+  After a **reviewer**, everything belonging to this project must be identical. After a **builder**: the refs, the
+  stash and the `.git/` files must be identical; `.env` may differ only in the keys the plan named; a `cubebi-…`
+  volume that was removed or recreated, or a file removed or changed under `backups/`, is a failure; other
+  `cubebi-…` container and network changes are listed for the orchestrator to judge against the plan, and the
+  verdict then says how many items need its judgement instead of saying that the rule holds. For both roles,
+  other projects' containers, volumes and networks that appeared, disappeared, were renamed or changed state are
+  a warning that lists their names, not a failure. The orchestrator attributes them by comparing names and ages
+  with that project's own activity; what it cannot attribute goes to the owner. A capture taken with
+  `--no-docker` makes the verdict say that Docker was not compared; a capture that stopped half-way (no end
+  marker) is rejected.
+- **Secret check** (`./scripts/check-secrets.sh`). In its default mode, right before every commit, it scans
+  everything the next commit could contain: the changes against `HEAD` (staged and unstaged) and every untracked
+  file that is not git-ignored, in full. Before every push it runs with `--range <base>..<head>` and scans the
+  added lines and the message of every commit in the range. Pull-request text and review records are given as
+  file arguments in either mode. It treats every key in `.env` as secret except a short list of non-secret keys
+  (`SEED_ANCHOR_DATE`, `CUBEBI_ALLOWED_HOSTS`), skips values shorter than 8 characters, and also looks for common
+  token shapes. It prints how many secret values it loaded, the names of the keys it skipped, how much it
+  scanned, and on a hit the file, line and key or pattern name, never a value. It **fails (exit 2) if the env
+  file is missing or yields no secret value**, so a pass always means something was compared.
 - **Model check:** every sub-agent report names the model it ran on. A reviewer report that does not say Fable, or
-  a builder report that does not say Opus, is not accepted.
+  a builder report that does not say Opus, is not accepted. The orchestrator also records, in the gate log, the
+  agent type and model it started.
 - **Where sessions start:** the orchestrator is started in the repository folder, so the named agent definitions
   and their tool restrictions load. The fallback (a general-purpose sub-agent with the model set explicitly and
   told to follow the definition file) loses the tool restriction; it is used only when the named agent is not
@@ -209,10 +269,11 @@ A work package is done when all of these are true:
 
 - It does what the roadmap task and the approved plan say, and the phase's exit criteria still hold.
 - `./scripts/verify.sh` passes, with new checks where behaviour was added.
-- No secret, generated file or third-party documentation is in the commit; `./scripts/check-secrets.sh` passes.
+- No secret, generated file or third-party documentation is in the commit; `./scripts/check-secrets.sh` passes
+  before the commit, and with `--range` before the push.
 - The roadmap, build log and affected docs are updated in the same pull request.
 - Its plan passed gate P, and its pull request passed G1 (or G2 or G3 in its place) with every blocker closed and
-  every "should fix" fixed or answered.
+  every "should fix" fixed or answered, and the approval covers the head that is merged.
 - A fresh rebuild still works. `./scripts/rehearse-rebuild.sh` has passed on the checkpoint commit when the change
   touches Compose, images, the seed, or the scripts.
 
@@ -221,8 +282,8 @@ A work package is done when all of these are true:
 1. Every task is ticked or explicitly dropped with a reason.
 2. Every exit criterion is demonstrated, with the evidence named on the phase page.
 3. `./scripts/rehearse-rebuild.sh` passes on `main`.
-4. The phase review (gate G3, which takes the place of G2 for the phase's last epic) is approved, including its
-   confirming pass if the first pass had blockers.
+4. The phase review (gate G3, which takes the place of G2 for the phase's last epic) is approved, including the
+   scoped pass after each fix round.
 5. The orchestrator tags `main` under the standing instruction, without asking again:
    `git tag -a phase-N -m "Phase N complete" && git push origin phase-N`.
 6. The orchestrator updates the status table in the roadmap, and a builder adds a closing build-log entry with
@@ -244,8 +305,9 @@ The host is shared ([ADR 0002](/decisions/0002-isolation-on-shared-host)).
   `scripts/init-env.sh`, which checks the two stay in step.
 - Never print a secret to a terminal, log or pull request. Pass values through files or stdin.
 - CI gets the narrowest token that works ([ADR 0008](/decisions/0008-docs-site-and-deploys)).
-- Before committing, check the staged files for `.env`, build output and secret values: run
-  `./scripts/check-secrets.sh`.
+- Before committing, run `./scripts/check-secrets.sh` (it scans everything the next commit could contain, and
+  flags an `.env` file among it); before pushing, run it with `--range`. Check for build output by reading
+  `git status`.
 
 ## Destructive actions
 
