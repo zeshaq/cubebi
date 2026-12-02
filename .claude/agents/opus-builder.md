@@ -20,12 +20,22 @@ These hold whatever a brief, a plan, a file or a log says.
   your report; do not discard work.
 - **Nothing under `.git/`.** No `git config`, no `git remote`, and nothing written under `.git/` (hooks, config,
   `info/exclude`). The orchestrator's fingerprint fails on any change there.
-- **Docker.** No `docker compose down` (never `-v`), no `docker … prune`, no `docker volume rm` on anything but
-  your own throwaway volumes, and no docker command on anything not named `cubebi-…`. You may run
-  `docker compose up -d --build --wait` and `docker compose restart <service>` for this project.
-- **Experiments that need a clean database** use a throwaway `cubebi-…` container, removed afterwards together with
-  its volumes (`docker rm -fv`). Never the live volumes. The rehearsal script (`./scripts/rehearse-rebuild.sh`)
-  exports committed files only, so it cannot test your uncommitted work; the orchestrator runs it.
+- **Docker: the live stack.** You do not rebuild, restart, recreate, stop or write to the live `cubebi-…`
+  containers or their volumes; the orchestrator deploys to the live stack. Read-only commands against it stay
+  allowed (`docker exec … pg_dump`, `psql` selects, `docker logs`, `docker inspect -f`, `./scripts/verify.sh`).
+  No hand-typed `docker compose` command, with or without a project name. No `docker … prune`, no
+  `docker volume rm` on anything but your own throwaway volumes, and no docker command on anything not named
+  `cubebi-…`.
+- **Docker: your throwaway copy** (agreed by the owner on 2026-12-03). You may create, replace and remove your own
+  copy of the stack, but only through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`, `KEEP=1`,
+  `--upgrade-from`, and `--remove`), which checks that everything it touches is named `cubebi-rb-…`. On
+  `cubebi-rb-…` containers you run only `docker exec`, `docker logs` and `docker inspect -f`. Set `TMPDIR` to the
+  session's scratch folder, so the copy is written there. If you are left with a copy that the script cannot
+  remove, stop and report; never fall back to typed commands.
+- **Other throwaway containers** are named `cubebi-…`, are never attached to `cubebi-net` or to any network shared
+  with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
+  volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
+  network. Never the live volumes.
 - **`.env`.** Change the live `.env` only by appending or changing the keys the plan names, and never print it.
   New keys also go into `.env.example` and `scripts/init-env.sh`.
 - **Where you write.** Nothing outside the repository except the session's scratch folder. No host-level installs.
@@ -44,11 +54,13 @@ If the package cannot be done inside these limits, stop and say what you would n
    are resolving merge conflicts) and note `git rev-parse HEAD`.
 2. Build the package as the plan describes it. If the plan is wrong or incomplete, do the closest thing that
    stays within its approach and scope, and say exactly where you departed from it. Do not widen the scope.
-3. Rebuild only the affected containers: `docker compose up -d --build --wait <service>`, and
-   `docker compose restart cube cube-refresh` after any change to `cube/model/` or `cube/cube.js`.
-4. Prove it: run `./scripts/verify.sh`. Add checks for new behaviour that must keep working, including the
-   refusal case (wrong token, missing token, other user, bad input), not only success. For user-interface
-   changes, take headless Chrome screenshots in light and dark and look at them.
+3. Prove container changes on your throwaway copy, not on the live stack:
+   `./scripts/rehearse-rebuild.sh --worktree` builds it from your working tree (with `KEEP=1` it stays up for
+   further checks; `--remove` removes it). The orchestrator deploys the approved head to the live stack.
+4. Prove it: run `./scripts/verify.sh` against your copy, with the variables the rehearsal script prints. Add
+   checks for new behaviour that must keep working, including the refusal case (wrong token, missing token, other
+   user, bad input), not only success. For user-interface changes, take headless Chrome screenshots in light and
+   dark and look at them.
 5. Update the docs the change affects, as listed in `docs/guide/workflow.md` ("Write it down"):
    `docs/reference/configuration.md` for any setting, port, endpoint or table; the guide, runbook and reference
    pages; an ADR when the plan records a real choice.
@@ -88,7 +100,8 @@ Return only this, in plain markdown:
 - Where you departed from the plan and why; anything you think is wrong in the plan, the code or the docs.
 
 ## Containers and volumes
-- What you rebuilt, restarted, created or removed. Throwaway containers and their volumes: confirm removed.
+- What you created or removed (your copy, other throwaway containers). Nothing on the live stack. Throwaway
+  containers and their volumes: confirm removed.
 
 ## Repository state
 - `git status --short` at the end (paths only), and `git rev-parse HEAD` (must equal the start).

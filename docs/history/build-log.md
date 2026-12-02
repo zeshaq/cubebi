@@ -675,3 +675,29 @@ Recorded by the orchestrator.
   "Additions for the briefs" section; the plan's approach is no longer being revised.
 - Every fingerprint comparison held, for both builders and both reviewers. No container changed in this package.
 
+
+## 2026-12-03 · Phase 1, epic 1.1, package 3: a working-tree copy, API tests and CI
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 3. Branch `p1-1.1-c-tests-ci`.
+
+### Step 0: the limit text
+
+- **What changed.** The builder definition (`.claude/agents/opus-builder.md`), `CLAUDE.md` and the guide's
+  builder limits (`docs/guide/workflow.md`) now say that a builder no longer rebuilds or restarts the live stack at
+  all: no hand-typed `docker compose` command, read-only commands against the live containers only, and the
+  orchestrator deploys. A builder proves container work on its own throwaway copy, created, replaced and removed
+  only through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`, `KEEP=1`, `--upgrade-from`,
+  `--remove`), with `TMPDIR` in the session's scratch folder and only `docker exec`, `docker logs` and
+  `docker inspect -f` on `cubebi-rb-…` containers. Method step 3 and the report template follow. The reviewer
+  definition (`.claude/agents/fable-reviewer.md`) and the guide's review section gain read-only access to a copy
+  the orchestrator keeps running for a review: `curl` on the `1855x` ports, read-only `docker exec`, `docker logs`
+  and `docker inspect -f` on `cubebi-rb-…` containers, and `./scripts/verify.sh` against the copy; never the
+  rehearsal script, `test-api.sh`, `docker stop` or `docker start`. Both changes were agreed by the owner on
+  2026-12-03 (plan rules 1 and 7). The guide's sentence that the rehearsal script exports committed files only
+  now says the `--worktree`, `--remove` and `--upgrade-from` modes arrive in this package.
+- **Why it comes first.** A builder loads its definition when it starts, and its limits hold whatever a brief or
+  plan says. The builder who writes the rest of this package (the `--worktree` script, the API tests, CI) must
+  start under the new limits, so the text is changed and committed before that builder starts.
+- **How it was verified.** Only text changed; no container was started apart from the docs build. The docs site
+  builds with the CI command in `CLAUDE.md`, `./scripts/check-secrets.sh` exits 0, and no line in the builder
+  definition still names `docker compose up` or `docker compose restart`.

@@ -92,11 +92,24 @@ Written into the builder definition and every brief:
 
 - No `git commit`, `push`, `merge`, `tag`, `stash`, `reset`, `clean`, `checkout`/`restore` of files, or branch
   switching. A builder that wants to abandon an attempt says so in its report; it does not discard work.
-- No `docker compose down`, never `-v`, no `docker … prune`, no docker command on anything not named `cubebi-…`.
-  It may run `docker compose up -d --build --wait` and `docker compose restart <service>` for this project.
-- Experiments that need a clean database use a throwaway `cubebi-…` container, removed afterwards together with
-  its volumes (`docker rm -fv`). Never the live volumes, and no `docker volume rm` on anything else. The rehearsal
-  script exports committed files only, so the orchestrator runs it.
+- **The live stack.** It does not rebuild, restart, recreate, stop or write to the live `cubebi-…` containers or
+  their volumes; the orchestrator deploys to the live stack. Read-only commands against it stay allowed
+  (`docker exec … pg_dump`, `psql` selects, `docker logs`, `docker inspect -f`, `./scripts/verify.sh`). No
+  hand-typed `docker compose` command, with or without a project name. No `docker … prune`, no `docker volume rm`
+  on anything but its own throwaway volumes, and no docker command on anything not named `cubebi-…`.
+- **Its throwaway copy** (agreed by the owner on 2026-12-03). It may create, replace and remove its own copy of the
+  stack, but only through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`, `KEEP=1`,
+  `--upgrade-from`, and `--remove`), which checks that everything it touches is named `cubebi-rb-…`. On
+  `cubebi-rb-…` containers it runs only `docker exec`, `docker logs` and `docker inspect -f`. It sets `TMPDIR` to
+  the session's scratch folder, so the copy is written there. A builder left with a copy that the script cannot
+  remove stops and reports; it never falls back to typed commands. It proves container changes on this copy
+  (`--worktree` builds it from the working tree) and runs `./scripts/verify.sh` against it with the variables the
+  script prints. The `--worktree`, `--remove` and `--upgrade-from` modes arrive with package 3 of epic 1.1; until
+  then the script exports committed files only, so it cannot test uncommitted work.
+- **Other throwaway containers** are named `cubebi-…`, are never attached to `cubebi-net` or to any network shared
+  with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
+  volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
+  network. Never the live volumes.
 - No `git config`, no `git remote`, and nothing written under `.git/`.
 - The live `.env` may be changed only by appending or changing the keys the plan names, without printing it.
 - Nothing written outside the repository except the session's scratch folder. No host-level installs.
@@ -213,7 +226,13 @@ discarded and run again (and the owner is told, as for any broken limit).
 2. The reviewer is **read-only**. It reads the changed and added files in full, checks claims against the code,
    may run `./scripts/verify.sh`, and reports findings. It never edits, creates files, commits or pushes. Nothing
    else writes to the working tree or the stack while it runs, and the orchestrator does not push, fetch or merge
-   until it has finished.
+   until it has finished. **The throwaway copy** (agreed by the owner on 2026-12-03): when the orchestrator keeps
+   a copy of the head running for the review and says so in the brief, the reviewer may also send `curl` requests
+   to `127.0.0.1:1855x` under the same read-only conditions as `1845x`, run read-only `docker exec` and
+   `docker logs` on `cubebi-rb-…` containers and `docker inspect` on them only with `-f` and named fields, and run
+   `./scripts/verify.sh` against the copy with the variables the orchestrator gives it. It never runs
+   `./scripts/rehearse-rebuild.sh` in any mode, `./scripts/test-api.sh`, or `docker stop` or `docker start`, and
+   never changes the copy.
 3. Each finding has a severity (**blocker**, **should fix**, **note**), a place, a concrete failure scenario and a
    suggested fix. The review ends with a verdict: **approve** or **changes required**.
 4. The orchestrator sends the findings verbatim to a builder as a fix round. Every blocker is fixed; each "should
