@@ -73,10 +73,10 @@ function logger(msg, params = {}) {
 }
 
 module.exports = {
-  // Requests with no security context are refused.
-  checkAuth: (req, auth) => {
-    if (!auth) throw new Error('Authorization required');
-  },
+  // No custom checkAuth on purpose. Defining one REPLACES Cube's built-in JWT verification
+  // (it does not add to it), so a hook that only checks "is a token present" accepts any
+  // token. The built-in check verifies the signature against CUBEJS_API_SECRET and puts
+  // the token's claims in the security context. scripts/verify.sh tests this.
 
   // Access policies with `group:` match against these. Groups arrive in the JWT as
   // cubeCloud.groups (minted by the platform). Without this hook only `group: "*"` matches.
