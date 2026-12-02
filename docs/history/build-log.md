@@ -661,3 +661,17 @@ them down. Documentation only; no container changed.
 - Both were made in a fix round: ADR 0019 limits the rule to `web/client/src/` and keeps static scripts served as
   they are in JavaScript; ADR 0018 says "the only one of our own processes" and "Of today's server code", and
   names accurately where the container, the `web` service and the `web/` folder appear.
+
+### Review outcome and merge record (package 2)
+
+Recorded by the orchestrator.
+
+- Gate G1 at the light tier: approved, with two should-fix wording points in the new decision records
+  (`docs/history/reviews/2026-12-03-g1-1.1.1-and-p-1.1-rev4.md`, part A). A builder corrected them, and a scoped
+  pass confirmed both closed with no new problem
+  (`docs/history/reviews/2026-12-03-g1-1.1.1-pass-2-and-p-1.1-rev5.md`, part A). Approved head `c28f578`.
+- The same two passes approved revisions 4 and 5 of the epic's plan. The owner agreed on 2026-12-03 that a
+  reviewer may send read-only requests to the throwaway copy. Three last points are carried in the plan's
+  "Additions for the briefs" section; the plan's approach is no longer being revised.
+- Every fingerprint comparison held, for both builders and both reviewers. No container changed in this package.
+
