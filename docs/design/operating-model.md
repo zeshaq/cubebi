@@ -1,7 +1,8 @@
 # Operating model: orchestrator, builders, reviewer
 
-**Status:** proposed, revision 2 (after plan review, first pass) · **Date:** 2026-12-02 · **Requested by:** the
-project owner
+**Status:** approved at gate P on 2026-12-02 (second pass, no blockers). This is revision 3, which folds in that
+pass's five should-fix items and notes; they are checked by the adoption package's own review. · **Requested by:**
+the project owner
 
 How work on CubeBI is carried out from now on. One orchestrating session plans and coordinates. All building is
 done by sub-agents running Claude Opus. All plans and all code are reviewed by a sub-agent running Claude Fable.
@@ -19,18 +20,21 @@ and tag.
 
 ### What the orchestrator does itself
 
-- **Planning files:** `docs/roadmap/` (scope, status, ticks), `docs/plans/` (plans and their gate logs), and this
-  page.
+- **Planning files:** `docs/roadmap/` (scope and status tables), `docs/plans/` (plans and their gate logs), and
+  this page.
 - **Record files:** filing a reviewer's report unchanged under `docs/history/reviews/`, and adding the review
   outcome to the package's entry in `docs/history/build-log.md`.
-- **Git and GitHub:** creating the branch, checkpoint commits, pushing, opening and updating pull requests,
-  watching CI and the docs deploy, and, when the owner has asked, merging and tagging.
+- **Git and GitHub:** creating the branch, checkpoint commits, starting a merge from `main`, pushing, opening and
+  updating pull requests, watching CI and the docs deploy, and, when the owner has asked, merging and tagging.
 - **Stack operations for the evidence check:** `docker compose up -d --build --wait`, restarting Cube after a
   model or `cube.js` change, `./scripts/verify.sh`, `./scripts/rehearse-rebuild.sh`.
 - **Guard scripts:** the fingerprint and secret checks described below.
 
-Everything else, including a one-line fix, goes to a builder. Edits to planning and record files made after a
-review do not need a new review, because they change no product code, configuration or documentation content.
+Everything else, including a one-line fix, goes to a builder.
+
+Status updates, gate-log rows and filed reports do not need a new review. **A change to the approach, scope,
+acceptance checks or review tier of an approved plan, or to this page, goes back through gate P**, scoped to the
+change. The reviewer may raise a tier; nobody lowers one without that review.
 
 ### Builder limits
 
@@ -40,8 +44,10 @@ Written into the builder definition and every brief:
   switching. A builder that wants to abandon an attempt says so in its report; it does not discard work.
 - No `docker compose down`, never `-v`, no `docker … prune`, no docker command on anything not named `cubebi-…`.
   It may run `docker compose up -d --build --wait` and `docker compose restart <service>` for this project.
-- Experiments that need a clean database use `./scripts/rehearse-rebuild.sh` or a throwaway `cubebi-…` container
-  that it removes afterwards. Never the live volumes.
+- Experiments that need a clean database use a throwaway `cubebi-…` container, removed afterwards together with
+  its volumes (`docker rm -fv`). Never the live volumes, and no `docker volume rm` on anything else. The rehearsal
+  script exports committed files only, so it cannot test a builder's uncommitted work; the orchestrator runs it.
+- The live `.env` may be changed only by appending or changing the keys the plan names, without printing it.
 - Nothing written outside the repository except the session's scratch folder. No host-level installs.
 - No secret or token values in its output. Refer to secrets by key name.
 - It does not start further sub-agents.
@@ -52,11 +58,13 @@ Written into the builder definition and every brief:
 - **Work package:** by default one roadmap task, delivered as one pull request. The plan may combine tasks of the
   same epic when they cannot be proven separately, and must say so.
 - **Plan:** a file `docs/plans/<epic-id>-<short-name>.md` on the work branch. It holds, for each package: goal and
-  task IDs, the owner decisions it depends on (and that they are made), approach, files expected to change,
-  acceptance checks including refusal cases, risks, what is out of scope, and the review tier. It ends with a
+  task IDs, the owner decisions it depends on (and that they are made), approach, files expected to change, any
+  `.env` keys it adds or changes, acceptance checks including refusal cases, risks, what is out of scope, and the
+  review tier. It ends with a
   **gate log**: one row per gate with date, verdict and commit range.
 - **Brief:** what a sub-agent is given. For a builder it is the approved plan plus the builder limits and the
-  report shape. For a reviewer it is the gate, the commit range or plan path, and the task IDs.
+  report shape. For a reviewer it is the gate, the commit range (or, for gate P, the plan path at a commit), and
+  the task IDs.
 
 Plans and filed review reports are kept in git but are **not published** on the public docs site, because they can
 describe weaknesses before they are fixed.
@@ -73,11 +81,11 @@ describe weaknesses before they are fixed.
    `./scripts/verify.sh`, adds checks for new behaviour, updates the docs, and reports. A builder that finishes
    only part of a package says exactly what remains.
 5. **Evidence check.** The orchestrator compares fingerprints, reads the diff, rebuilds or restarts so the running
-   containers match the tree, runs `./scripts/verify.sh` itself, runs the rehearsal when Compose, images, the seed
-   or scripts changed, and looks at screenshots for user-interface changes. It runs the secret check. If anything
-   fails, the package goes back to a builder as a fix round.
-6. **Checkpoint commit.** The orchestrator commits locally. A partial package is committed too, and a new builder
-   continues from it.
+   containers match the tree, runs `./scripts/verify.sh` itself, and looks at screenshots for user-interface
+   changes. It runs the secret check. If anything fails, the package goes back to a builder as a fix round.
+6. **Checkpoint commit, then rehearsal.** The orchestrator commits locally. When Compose, images, the seed or
+   scripts changed, it then runs `./scripts/rehearse-rebuild.sh` on that commit, so the rehearsal contains the new
+   work; a failure is a fix round. A partial package is committed too, and a new builder continues from it.
 7. **Code review (gate G1).** The reviewer is given the commit range from the branch point to the checkpoint.
    Nothing writes to the working tree or the stack while a review runs.
 8. **Fix rounds.** Findings go to a builder verbatim. A fix round belongs to the same package and needs no new
@@ -90,6 +98,12 @@ describe weaknesses before they are fixed.
 **Round limit and disputes.** A gate gets at most two fix rounds. If blockers remain after that, or the
 orchestrator believes a blocker is wrong or contradicts an owner decision, it stops and puts the question to the
 owner. The owner's decision is recorded in the pull request's "Review" section.
+
+**Order and conflicts.** Packages of an epic are built in dependency order. A package that depends on one whose
+pull request is not merged yet is branched from that package's branch, and its pull request targets that branch.
+When `main` has moved and a branch conflicts, the orchestrator starts the merge, a builder resolves the conflicts
+in the working tree (the one case where a builder starts on a tree that is not clean), and the orchestrator
+commits. That counts as a change after G1.
 
 **Changes after G1.** A change made after review (for example after a CI failure or an owner comment) is reviewed
 again if it touches code, configuration, scripts or documentation content. Planning and record edits are not.
@@ -113,21 +127,26 @@ G1 has three tiers. The orchestrator proposes the tier in the plan; the reviewer
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools | The full method with the security pass first, and a confirming pass after fixes |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/verify.sh`, `.github/workflows/` | The full method with the security pass first, and a confirming pass after fixes |
 
-A confirming pass is also run for any G1 whose first pass had blockers, scoped to those blockers.
+A confirming pass is also run for any gate whose first pass had blockers, scoped to those blockers and the fix
+commits.
 
 ## Guards
 
 Instructions to sub-agents are not technical locks, so the orchestrator checks rather than trusts:
 
 - **Fingerprint** (`scripts/agent-fingerprint.sh`, taken by the orchestrator before and after every sub-agent):
-  `HEAD`, the branch list, the stash list, remote refs, `git status --porcelain -uall`, a hash of `git diff HEAD`,
-  hashes of untracked files, a hash of `.env` (hash only), and the IDs and start times of the `cubebi-…`
-  containers. After a reviewer, everything must be identical. After a builder, `HEAD`, branches, stash, remote
-  refs and the `.env` hash must be identical, and container changes must match what the plan allowed.
+  `HEAD`, a hash of every ref (branches, tags, remotes), the stash list, `git status --porcelain -uall`, a hash of
+  `git diff HEAD`, hashes of untracked files, the key names in `.env` with a hash per key (never a value), a
+  listing of the git-ignored `docs/cloud-vs-core/source/` and `backups/`, the `cubebi-…` volumes with their
+  creation times, the IDs and start times of the `cubebi-…` containers, and the IDs of every other container on
+  the host. After a reviewer, everything must be identical. After a builder, the refs and the stash must be
+  identical, `.env` may differ only in the keys the plan named, container and volume changes must match what the
+  plan allowed, and no other project's container may have been touched by it.
 - **Secret check** (`scripts/check-secrets.sh`, run before every commit and push): compares staged files, the
-  pull-request text and review records against the values in `.env` and against common token shapes, without
+  pull-request text and review records against the values of the secret keys in `.env` (names ending in
+  `PASSWORD`, `SECRET`, `TOKEN` or `KEY`, at least 16 characters) and against common token shapes, without
   printing any value.
 - **Model check:** every sub-agent report names the model it ran on. A reviewer report that does not say Fable, or
   a builder report that does not say Opus, is not accepted.
@@ -162,15 +181,18 @@ their own plan.
 5. A new gate P reviews plans.
 6. The reviewer is given a commit range or a plan path. Reviews of uncommitted work stop.
 7. The "working session" in the old text is split into orchestrator and builder.
-8. Steps of the old loop that stay, and who does them: pick from the roadmap and branch from `main`
-   (orchestrator); tick the task, write the build-log entry, write the ADR, update the docs (builder, in the
-   package); record the review outcome and confirm the docs deploy after merge (orchestrator).
+8. Steps of the old loop that stay, and who does them: pick from the roadmap and create the branch
+   (orchestrator); tick the task on its phase page, write the build-log entry, write the ADR, update the docs
+   (builder, in the package); update the roadmap's status tables, record the review outcome and confirm the docs
+   deploy after merge (orchestrator).
+9. A confirming pass, once required only for G1 and G3, now follows any gate whose first pass had blockers.
 
 ## What has to change in the repository
 
 Adopting this is itself a work package. It is built by an Opus sub-agent briefed by the orchestrator (the builder
 definition does not exist until this package creates it) and gets a G1 at the security tier, because it changes
-the rules every later session follows.
+the rules every later session follows. Because the guard scripts do not exist until this package creates them,
+the orchestrator takes this one fingerprint by hand.
 
 1. **New** `.claude/agents/opus-builder.md`: model `opus`, the builder limits above, the report shape (including
    the model it ran on and what it could not finish).
@@ -183,12 +205,14 @@ the rules every later session follows.
 4. `CLAUDE.md`: replace the review-gates bullet; add the three roles, the builder limits, "start in the
    repository folder", and the two guard scripts.
 5. **New** `scripts/agent-fingerprint.sh` and `scripts/check-secrets.sh`, each with a self-test.
-6. **New** `docs/decisions/0017-orchestrator-builder-reviewer.md` recording all eight rule changes above; mark ADR
+6. **New** `docs/decisions/0017-orchestrator-builder-reviewer.md` recording all nine rule changes above; mark ADR
    0016 as amended by it; add it to `docs/decisions/index.md` and the `adrs` list in
    `docs/.vitepress/config.mts`.
 7. `docs/roadmap/index.md`: the "How to read this" line about tasks and pull requests, and the "Keeping this
    roadmap honest" lines about review.
 8. `docs/.vitepress/config.mts`: exclude `plans/**` and `history/reviews/**` from the published site; add this
    page to the Design sidebar; remove any sidebar link to a review report.
-9. `docs/history/build-log.md`: refer to filed review reports by repository path, not by a site link.
+9. Refer to filed review reports by repository path, not by a site link, everywhere they are linked (the site
+   build fails on dead links): `docs/history/build-log.md`, the amendments in ADRs 0004, 0012 and 0014, and task
+   0.8.1 on `docs/roadmap/phase-0-foundations.md`.
 10. **New** `docs/plans/README.md`: the plan template and the gate-log format.
