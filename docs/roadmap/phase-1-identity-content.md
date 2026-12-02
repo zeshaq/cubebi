@@ -21,7 +21,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.2 | Versioned SQL migrations for `bi_app` (replace the startup `migrate()` and `db/init/sql/app.sql`), run by a one-shot container | M | 1.1.1 | ☐ |
 | 1.1.3 | Test harness: unit tests, API tests against the Compose stack, and a CI workflow that builds images, starts the stack and runs `scripts/verify.sh` | M | 1.1.1 | ☐ |
 | 1.1.4 | Create `platform/` (control-plane service) from `web/server`; `web/` keeps the React client. Lint, format and type-check in CI | M | 1.1.1 | ☐ |
-| 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak; TLS with a local CA; security headers. Add the proxy's public host name to `CUBEBI_ALLOWED_HOSTS`, or the web app refuses its requests with 403 | M | 1.1.4 | ☐ |
+| 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak, on plain HTTP on localhost; security headers. HTTPS, a public host name and `Strict-Transport-Security` are part of task 6.1.5 | M | 1.1.4 | ☐ |
 | 1.1.6 | Close the items deferred from the Phase 0 review: a `verify.sh` check with a time dimension, accurate wording on when partial totals occur, and no docs deploy on tag pushes | S | | ☐ |
 
 ### 1.2 Keycloak
@@ -109,3 +109,6 @@ providers. See the [backlog](backlog).
 - 2026-12-03: Added task 1.1.6 with the owner's agreement: the session report of 2026-12-03 said Phase 1 would
   start with these deferred items, and the owner replied "start phase 1". Decisions O1 and O2 are made (the
   defaults: a separate platform service, TypeScript for new code), on the same exchange.
+- 2026-12-03: Task 1.1.5 amended by the owner's decision: the proxy serves plain HTTP on localhost for now, and
+  HTTPS with a public host name moves to task 6.1.5. Reason, raised at gate P: a local certificate authority would
+  have to be trusted in the owner's browser, and its key would sit in a Docker volume on a shared host.

@@ -18,7 +18,7 @@ touches the same area.
 | 6.1.2 | Authorisation review of every platform endpoint against the permission matrix; fix gaps; add tests | M | 6.1.1 | ☐ |
 | 6.1.3 | Dependency and image scanning in CI (npm audit, Trivy); a policy for when a finding blocks a merge | S | 1.1.3 | ☐ |
 | 6.1.4 | Container hardening: non-root users, read-only root filesystems, dropped capabilities, `no-new-privileges`, memory and CPU limits | M | | ☐ |
-| 6.1.5 | Web hardening: Content-Security-Policy, security headers, rate limits on sign-in and APIs, request size limits | M | 1.1.5 | ☐ |
+| 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5 | M | 1.1.5 | ☐ |
 | 6.1.6 | Secrets: rotation runbook for every key in `.env`; no secret in logs (checked by a test) | S | | ☐ |
 | 6.1.7 | Independent security review of the finished code; no open high-severity findings at release | M | 6.1.2 | ☐ |
 
@@ -77,3 +77,5 @@ touches the same area.
 ## Change log
 
 - 2026-12-02: Page created.
+- 2026-12-03: Task 6.1.5 takes over HTTPS, the public host name and `Strict-Transport-Security` from task 1.1.5,
+  by the owner's decision (see the phase 1 change log).
