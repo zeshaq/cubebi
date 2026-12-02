@@ -81,6 +81,7 @@ Each of these changes scope. They are recorded as ADRs when made (see [decisions
 | O6 | Job queue library for the worker (pg-boss, graphile-worker, or our own table)? | 4.1 | pg-boss |
 | O7 | Languages and right-to-left support in the UI for 1.0? | 2.2 | English only; strings kept extractable |
 | O8 | How strictly to control the AI's outbound connection (plain allow-list, or an egress proxy)? | 3.1 | Egress proxy container that only permits `api.anthropic.com` |
+| O9 | Where does the HTTPS certificate come from on an install with no internet access: supplied by the customer, or issued by a public authority (which needs outbound traffic)? | 6.1.5 | Supplied by the customer |
 
 ## Risks
 
