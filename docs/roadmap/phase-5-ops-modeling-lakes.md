@@ -1,0 +1,115 @@
+# Phase 5: Operations, model workflow and data lakes
+
+**Milestone M5: Operable and extensible · Status: Not started · Rough effort: 6–9 weeks**
+
+Three independent tracks. **5A** lets an operator see what is slow and why. **5B** gives model changes a branch,
+a review and a safe path to production. **5C** connects lakehouse data sources.
+
+**Depends on:** 5A needs only Phase 0. 5B and 5C need Phase 1. **Research:**
+[06 Monitoring](/cloud-vs-core/findings/06-admin-ai-ops), [04 Pre-aggregations](/cloud-vs-core/findings/04-preaggs-recipes),
+[03 Model tooling](/cloud-vs-core/findings/03-data-modeling), [05 Data sources](/cloud-vs-core/findings/05-connect-deploy).
+
+## Track 5A: Operations console (2–3 weeks)
+
+### 5.1 Query history and performance
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.1.1 | Enrich the query log: queue wait time, cache hit, pre-aggregation used (including for SQL API queries, by joining Cube's lower-level events) | M | | ☐ |
+| 5.1.2 | Query history page: filter by user, status, API, duration, time; detail view with the query, generated SQL and error | M | 5.1.1 | ☐ |
+| 5.1.3 | Performance page: p50/p95 duration, slowest queries, share served from pre-aggregations, errors over time | M | 5.1.1 | ☐ |
+| 5.1.4 | Usage analytics as cubes over our own tables (query log, audit log, AI usage), shown in a built-in dashboard | M | 5.1.1 | ☐ |
+| 5.1.5 | Retention and redaction: configurable retention, partitioned table, filter values stripped from stored SQL | M | 5.1.1 | ☐ |
+
+### 5.2 Pre-aggregation console
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.2.1 | Enable Core's system endpoints (`CUBEJS_PLAYGROUND_AUTH_SECRET`) behind the platform only; add a `verify.sh` check that they are not reachable directly | S | | ☐ |
+| 5.2.2 | Console: pre-aggregations, partitions, last build, size, preview; build and cancel | M | 5.2.1 | ☐ |
+| 5.2.3 | Build history and failures from the refresh worker's events | S | 5.1.1 | ☐ |
+| 5.2.4 | "Why wasn't a pre-aggregation used?" helper for a query | M | 5.2.2 | ☐ |
+
+### 5.3 Health
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.3.1 | Status page for every service (`/readyz`, `/livez`, database, Cube Store, queue depth) | S | | ☐ |
+| 5.3.2 | Operator alerts on service health through the Phase 4 channels | S | 5.3.1, 4.3.1 | ☐ |
+
+## Track 5B: Model workflow (2–3 weeks)
+
+### 5.4 Model in its own repository with branches
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.4.1 | `cubebi-gitea` with the model and `agents/` folder as a repository; the platform reads from it | M | 1.2.1 | ☐ |
+| 5.4.2 | `repositoryFactory` and `schemaVersion` so Cube serves the production branch, and a chosen branch for a developer's session (`contextToAppId`), without restarts | L | 5.4.1, 1.4.1 | ☐ |
+| 5.4.3 | Separate pre-aggregation schema per branch so development builds never overwrite production | S | 5.4.2 | ☐ |
+
+### 5.5 Editing and review
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.5.1 | In-app model editor: file tree, YAML editor, compile and show errors, try a query on the branch | L | 5.4.2 | ☐ |
+| 5.5.2 | Commit, open a merge request, merge to production; who changed what in the audit log | M | 5.5.1 | ☐ |
+| 5.5.3 | Model checks on every merge request: compile, certified queries still run, evals (manual) | M | 5.5.2, 3.5.3 | ☐ |
+| 5.5.4 | Content validator: list reports, dashboards, alerts and certified queries that a change would break | M | 5.5.2 | ☐ |
+| 5.5.5 | Catalogue and lineage page from `/v1/meta?extended`: members, their SQL, joins, where they are used | M | | ☐ |
+
+## Track 5C: Data-lake integrations (2–3 weeks for the first engine)
+
+Each integration lives in `integrations/<name>/` with its own README, Compose overlay and tests, and follows the
+isolation rules: its own `cubebi-` containers, no dependence on other stacks on the host.
+
+### 5.6 Foundations for more than one source
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.6.1 | Decide O4 (first engines) and record the ADR | S | | ☐ |
+| 5.6.2 | Multiple data sources in Cube (`CUBEJS_DATASOURCES`, per-source settings, `data_source` on cubes); the sample warehouse stays the default | M | | ☐ |
+| 5.6.3 | Connection settings stored encrypted in the platform, with a test-connection action and a `driverFactory` that reads them | M | 5.6.2, 1.5.1 | ☐ |
+
+### 5.7 First lakehouse
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.7.1 | Isolated test lakehouse in the stack: `cubebi-minio` plus sample Iceberg or Parquet tables generated from the sample warehouse | M | 5.6.1 | ☐ |
+| 5.7.2 | Query engine for it (default: `cubebi-trino` with an Iceberg catalogue) and the Cube driver configuration | M | 5.7.1, 5.6.2 | ☐ |
+| 5.7.3 | Cubes and a view over the lake tables; the same dashboards work against it | M | 5.7.2 | ☐ |
+| 5.7.4 | Pre-aggregations for lake sources: partitioned rollups, export bucket where the engine supports it, `rollup_join` across the lake and Postgres | M | 5.7.3 | ☐ |
+| 5.7.5 | Guide: connecting your own lakehouse (network, credentials, catalogue, performance) | S | 5.7.4 | ☐ |
+
+### 5.8 Further engines (each optional)
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.8.1 | DuckDB over Parquet/Iceberg on object storage (no separate engine to run) | M | 5.6.2 | ☐ |
+| 5.8.2 | JDBC-based sources: a `-jdk` Cube image variant, pinned, for Databricks and others | M | 5.6.2 | ☐ |
+| 5.8.3 | dbt: custom Cube image with `cube_dbt`; generate cubes from a dbt manifest | M | 5.6.2 | ☐ |
+
+### 5.9 Documentation and close-out
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.9.1 | Operator guide (console, retention, health); modeler guide (branches, review); integration guides | M | all | ☐ |
+| 5.9.2 | `scripts/verify.sh` extended per track; build-log entry and ADRs; tick this page | S | all | ☐ |
+
+## Exit criteria
+
+1. **5A:** from the console alone, an operator can find the slowest query of the day, see its SQL and whether a
+   pre-aggregation served it, and rebuild a pre-aggregation partition.
+2. **5B:** a model change goes branch → checks → review → production without restarting Cube, and the validator
+   lists the content it would break before it merges.
+3. **5C:** a view backed by the lakehouse answers through the same APIs and dashboards, is accelerated by a
+   pre-aggregation, and obeys the same access policies.
+4. The query log keeps no more than the configured retention and stores no filter values.
+
+## Out of scope for this phase
+
+A visual (diagram) modeler, an access-policy viewer, syncs to Snowflake Semantic Views or Databricks Metric Views,
+per-user OAuth to data sources. See the [backlog](backlog).
+
+## Change log
+
+- 2026-12-02: Page created.

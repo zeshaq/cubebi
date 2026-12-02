@@ -1,0 +1,100 @@
+# Roadmap
+
+The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
+It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
+
+**Last updated:** 2026-12-02 · **Current position:** Phase 0 complete, Phase 1 not started.
+
+## How to read this
+
+- A **milestone** is an outcome a user can see. Each milestone is delivered by one **phase**.
+- A phase is split into **epics** (a coherent piece of work) and **tasks** (one pull request each, as a rule).
+- Task IDs are `phase.epic.task`, for example `1.4.2`. They never change once published; retired tasks are struck
+  out, not renumbered.
+- **Size** is effort for one engineer: **S** up to 2 days · **M** up to a week · **L** up to 2 weeks.
+- Each phase page ends with **exit criteria**. A phase is done only when all of them are demonstrated and
+  `scripts/verify.sh` covers the new behaviour.
+
+## Milestones
+
+| | Milestone | What the user gets | Phase | Rough effort | Status |
+|---|---|---|---|---|---|
+| M0 | **Foundations** | A working single-user BI tool on Cube Core, a repo, a docs site, and a researched plan | [Phase 0](phase-0-foundations) | done | ✅ Complete |
+| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | Not started |
+| M2 | **Dashboards people want to use** | A real dashboard builder: controls, cross-filtering, drill-through, richer charts and tables, dashboards as files | [Phase 2](phase-2-dashboards) | 6–9 weeks | Not started |
+| M3 | **Ask your data** | A governed AI analyst that answers questions with charts, plus an agent on every dashboard | [Phase 3](phase-3-ai-agent) | 5–7 weeks | Not started |
+| M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | Not started |
+| M5 | **Operable and extensible** | Query history and performance views, a pre-aggregation console, a reviewed model workflow, data-lake sources | [Phase 5](phase-5-ops-modeling-lakes) | 6–9 weeks | Not started |
+| M6 | **Version 1.0** | Hardened, backed up, upgradable, and installable from an offline bundle | [Phase 6](phase-6-hardening-packaging) | 3–5 weeks | Not started |
+
+**Total remaining: roughly 29–43 engineer-weeks (7–10 months for one engineer).** These are planning estimates,
+not commitments. They assume the scope on the phase pages and no rework from open decisions. Re-estimate each
+phase when it starts.
+
+Everything deliberately left out of 1.0 is listed in the [post-1.0 backlog](backlog).
+
+## Order of work
+
+```
+ Phase 0 ──► Phase 1 ──┬──► Phase 2 ──┬──► Phase 4 ──┐
+ (done)      identity  │    dashboards │   scheduling │
+                       │               │              ├──► Phase 6 ──► 1.0
+                       ├──► Phase 3 ───┘              │    hardening
+                       │    AI agent                  │
+                       └──► Phase 5 ──────────────────┘
+                            5A ops console can start right after Phase 0
+```
+
+- **Phase 1 blocks everything.** Per-user identity is what makes sharing, the agent, deliveries and alerts safe.
+- **Phases 2 and 3 can run in parallel** after Phase 1. The Dashboard Agent (epic 3.9) needs Phase 2's dashboard
+  state.
+- **Phase 4** needs reports and dashboards (Phases 1–2). Its scheduled agent tasks (epic 4.7) need Phase 3.
+- **Phase 5** is three independent tracks. 5A (ops console) only needs Phase 0's query log. 5B (model workflow)
+  and 5C (data lakes) need Phase 1.
+- **Phase 6** comes last, but its security tasks (dependency scanning, headers, container hardening) should be
+  pulled forward whenever a phase touches them.
+
+## Recommended sequence for one engineer
+
+1. Phase 1 (everything).
+2. Phase 2 epics 2.1–2.5 (schema, builder, controls, cross-filtering, drill). This is the visible core.
+3. Phase 3 epics 3.1–3.6 (agent MVP with evals).
+4. Phase 2 remainder, then Phase 3 epic 3.9 (Dashboard Agent).
+5. Phase 4.
+6. Phase 5A, then 5C (your data-lake work), then 5B.
+7. Phase 6.
+
+## Decisions needed before a phase starts
+
+Each of these changes scope. They are recorded as ADRs when made (see [decisions](/decisions/)).
+
+| # | Decision | Needed by | Default if not decided |
+|---|---|---|---|
+| O1 | Split `web/server` into a separate `platform/` service now, or grow it in place? | 1.1 | Split now (matches the design) |
+| O2 | Adopt TypeScript for server and client? | 1.1 | Yes, for new code; convert existing files as they are touched |
+| O3 | User administration: build our own screens, or link to the Keycloak console for 1.0? | 1.5 | Link to Keycloak; read-only lists in the app |
+| O4 | Which lakehouse engines first (Trino/Iceberg, DuckDB over Parquet, Databricks, Snowflake…)? | 5C | Trino + Iceberg on MinIO, in an isolated `cubebi-` test lakehouse |
+| O5 | Pass bar for the AI evals (for example 85% exact or judged-correct)? | 3.6 | Set after the first baseline run |
+| O6 | Job queue library for the worker (pg-boss, graphile-worker, or our own table)? | 4.1 | pg-boss |
+| O7 | Languages and right-to-left support in the UI for 1.0? | 2.2 | English only; strings kept extractable |
+| O8 | How strictly to control the AI's outbound connection (plain allow-list, or an egress proxy)? | 3.1 | Egress proxy container that only permits `api.anthropic.com` |
+
+## Risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| We rely on Core behaviour Cube does not document (`/v1/meta?extended`, `/cubejs-system` endpoints, the `cubeCloud` claim rewrite) | A Cube upgrade could silently break a feature | Cube is pinned by digest. Each such dependency gets a check in `scripts/verify.sh`. Upgrades follow the runbook: bump, verify, then merge |
+| Scope: 153 Cloud-only features exist | The project never finishes | 1.0 scope is fixed on these pages; everything else is in the backlog with a reason |
+| AI answer quality | Users stop trusting the agent | Evals gate every prompt or model change (epic 3.6); certified queries; the agent can only query governed views |
+| One host, one Compose project | No high availability; capacity limits | Accepted for 1.0 (ADR 0009). Load test and sizing guide in Phase 6 |
+| Data leaves the host through the Claude API | Compliance concern for some customers | Row caps, audit of every call, a single off switch, an egress allow-list (epics 3.1, 3.8) |
+| Security regressions like the `checkAuth` bug fixed on 2026-12-02 | Data exposure | Negative tests in `scripts/verify.sh` (wrong and missing tokens), authorisation test matrix in Phase 1, security review in Phase 6 |
+| PDF/PNG rendering does not match the screen | Deliveries look wrong | Render the same React components through print routes; visual checks in CI (epic 4.2) |
+
+## Keeping this roadmap honest
+
+- The roadmap lives in git next to the code. **The pull request that finishes a task ticks it here.**
+- Status values: Not started · In progress · ✅ Complete · Dropped (with the reason).
+- When scope changes, edit the phase page and add a line to its change log at the bottom.
+- Each merged pull request adds an entry to the [build log](/history/build-log), and each significant choice gets
+  an [ADR](/decisions/). The rules are in [How we work](/guide/workflow).

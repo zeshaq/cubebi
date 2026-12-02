@@ -23,8 +23,10 @@ Its Postgres holds its own sample data; nothing points at datamesh, labfordata o
 
 ```sh
 cd ~/cubebi
-docker compose up -d --build
+./scripts/init-env.sh           # first time only: writes .env
+docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
+./scripts/verify.sh             # checks the whole stack
 ```
 
 Open http://127.0.0.1:18450 (from another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`).
@@ -78,7 +80,16 @@ No login: the app is bound to localhost and trusts anyone who can reach it. Befo
 add auth in front (e.g. an OIDC proxy) and pass user claims into the Cube JWT for row-level
 security.
 
-## Planning docs
+## Project records
+
+- **Roadmap:** `docs/roadmap/` (milestones, phases, tasks, open decisions)
+- **Decisions:** `docs/decisions/` (why it is built this way)
+- **Build log:** `docs/history/build-log.md` (how it was built, including what went wrong)
+- **Runbooks:** `docs/runbooks/` (rebuild from scratch, backup and restore)
+- **Reference:** `docs/reference/` (exact versions, every setting, port and endpoint)
+- **Working rules:** `docs/guide/workflow.md`, and `CLAUDE.md` for AI agents
+
+## Research
 
 `docs/cloud-vs-core/README.md` cross-references every Cube Cloud feature against Cube Core v1.8.35. It covers what
 Core already provides, what has to be built, effort estimates and a phased build plan. Per-feature detail is in

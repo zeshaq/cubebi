@@ -1,0 +1,125 @@
+# Phase 2: Dashboards and exploration
+
+**Milestone M2: Dashboards people want to use · Status: Not started · Rough effort: 6–9 weeks**
+
+Today's dashboards are a list of half- or full-width tiles with one date override. This phase turns them into a
+real builder with controls, cross-filtering and drill-through, improves charts and tables, and makes a dashboard
+a file that can live in git.
+
+**Depends on:** Phase 1 (reports, permissions). **Research:** [01 Charts and dashboards](/cloud-vs-core/findings/01-charts-dashboards),
+[02 Exploration](/cloud-vs-core/findings/02-explore-analyze).
+
+## Epics and tasks
+
+### 2.1 Dashboard format
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.1.1 | Define our dashboard schema, following Cube Cloud's published shape (widgets with x/y/w/h, widget types, filter, cross-filter, time-grain and field-switcher definitions). JSON Schema plus a validator | M | 1.6.1 | ☐ |
+| 2.1.2 | Store dashboards in the new format; migrate existing ones | S | 2.1.1 | ☐ |
+| 2.1.3 | Draft and published versions with revision history and restore | M | 2.1.2 | ☐ |
+
+### 2.2 Builder
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.2.1 | Grid canvas with drag and resize; separate view and edit modes; responsive layout for narrow screens | L | 2.1.2 | ☐ |
+| 2.2.2 | Widget types: chart (a report), text (Markdown), and layout groups (stack, grid) | M | 2.2.1 | ☐ |
+| 2.2.3 | Tabs as a layout widget | M | 2.2.2 | ☐ |
+| 2.2.4 | Decide O7. Keep all UI strings extractable; dashboard-level time zone | S | | ☐ |
+
+### 2.3 Controls
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.3.1 | Filter control: operators by member type, relative and absolute dates, searchable value lists with paging | L | 2.2.2 | ☐ |
+| 2.3.2 | Mapping controls to widgets: which tiles a control applies to; tiles that cannot take a filter are flagged (checked with `/v1/dry-run`). Tiles built on Semantic SQL use `/v1/sql-filters` | M | 2.3.1 | ☐ |
+| 2.3.3 | Time-granularity switcher and field switcher (swap a measure or dimension across tiles) | M | 2.3.2 | ☐ |
+| 2.3.4 | URL state: every control value is encoded in the URL, so a link reproduces the view | M | 2.3.1 | ☐ |
+| 2.3.5 | Defaults, including defaults taken from a user attribute; clear and reset | S | 2.3.4, 1.4.1 | ☐ |
+| 2.3.6 | Presets (named combinations of control values), shared and per user | M | 2.3.4 | ☐ |
+
+### 2.4 Cross-filtering
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.4.1 | Click a mark to filter the other tiles; shown as removable chips; stored in the URL | M | 2.3.2, 2.3.4 | ☐ |
+| 2.4.2 | Per-dashboard switch and per-tile opt-out | S | 2.4.1 | ☐ |
+| 2.4.3 | Highlight mode (dim the rest; two queries per chart) | M | 2.4.1 | ☐ |
+
+### 2.5 Drill
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.5.1 | Drill-down on a value using `drill_members`, and time drill-down through granularities | M | 2.2.2 | ☐ |
+| 2.5.2 | Drill-through: dimension `links` with a `dashboard:` target in the model, dashboard slugs, and a landing dashboard that applies the passed filters | M | 2.3.4 | ☐ |
+| 2.5.3 | Value menu on a mark or cell (filter, exclude, drill, copy, open link) | S | 2.5.1, 2.4.1 | ☐ |
+
+### 2.6 Charts and tables
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.6.1 | New chart types: scatter, combo (bars plus line on one axis scale), funnel, heatmap, KPI with period comparison | M | | ☐ |
+| 2.6.2 | Chart options: series order and names, axis formats and ranges, stacking (normal, 100%), reference lines, data labels | M | | ☐ |
+| 2.6.3 | Formats from the model (`format`, currency) used everywhere in place of the hard-coded USD formatter | S | | ☐ |
+| 2.6.4 | Tables: column order, width and freeze; pivot; totals and subtotals; pagination | L | | ☐ |
+| 2.6.5 | Tables: conditional formatting, in-cell bars, links and images from the model | M | 2.6.4 | ☐ |
+| 2.6.6 | A chart-type recommendation when a query changes | S | | ☐ |
+
+### 2.7 Explore upgrades
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.7.1 | Top N with an "Other" bucket; fill missing dates; totals row | M | | ☐ |
+| 2.7.2 | Period-over-period comparison (`compareDateRange`) | S | | ☐ |
+| 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ☐ |
+| 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ☐ |
+| 2.7.5 | Calculated fields in a report (ad-hoc expressions over existing members) | M | 2.7.3 | ☐ |
+| 2.7.6 | Freshness indicator (`lastRefreshTime`), cancel a running query, CSV download | S | | ☐ |
+
+### 2.8 Workbooks
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.8.1 | Workbook: a named container with report tabs, living in a folder with permissions | M | 1.6.3 | ☐ |
+| 2.8.2 | Duplicate a workbook or report; "add to dashboard" from a workbook | S | 2.8.1 | ☐ |
+
+### 2.9 Dashboards as code
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.9.1 | Export and import a dashboard, with its reports, as one file | M | 2.1.1 | ☐ |
+| 2.9.2 | `apply` endpoint and a small CLI to push files from a repo; a `content/` folder in this repo with the demo dashboard; validation in CI | M | 2.9.1 | ☐ |
+
+### 2.10 Live and presentation
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.10.1 | Auto-refresh interval per dashboard; "last updated" per tile | S | 2.2.1 | ☐ |
+| 2.10.2 | Presentation (full-screen) mode | S | 2.2.1 | ☐ |
+
+### 2.11 Documentation and close-out
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.11.1 | User guide: building a dashboard, controls, cross-filtering, drill-through; reference for the dashboard file format | M | all | ☐ |
+| 2.11.2 | UI test of the demo dashboard in CI (load, apply a control, cross-filter, drill through); keyboard and screen-reader pass | M | all | ☐ |
+| 2.11.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
+
+## Exit criteria
+
+1. The demo dashboard is rebuilt in the new builder with at least one filter control, a time-grain switcher,
+   cross-filtering and a drill-through to a detail dashboard.
+2. Copying the URL reproduces the exact view, including control values and cross-filters.
+3. A dashboard exported to a file, deleted, and re-applied from the file is identical.
+4. All of it respects Phase 1: a restricted user sees restricted data in every tile and every control's value list.
+5. Every chart keeps a table view and passes the palette validator in light and dark.
+
+## Out of scope for this phase
+
+Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Phase 3), PNG/PDF downloads
+(Phase 4), comments and reviews. See the [backlog](backlog).
+
+## Change log
+
+- 2026-12-02: Page created.

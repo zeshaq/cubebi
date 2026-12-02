@@ -1,0 +1,98 @@
+# Phase 4: Scheduling, deliveries and alerts
+
+**Milestone M4: BI that comes to you · Status: Not started · Rough effort: 4–6 weeks**
+
+Dashboards arrive by email or chat on a schedule, alerts fire when a number crosses a line or looks unusual, and
+anything on screen can be downloaded as an image or PDF.
+
+**Depends on:** Phases 1 and 2. Epic 4.7 also needs Phase 3. **Research:**
+[02 Deliveries, alerts, scheduled tasks](/cloud-vs-core/findings/02-explore-analyze),
+[07 Platform API](/cloud-vs-core/findings/07-embedding-cloud-apis).
+
+## Epics and tasks
+
+### 4.1 Worker
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 4.1.1 | Decide O6. `worker/` service (`cubebi-worker`) with a Postgres-backed job queue: retries with back-off, timeouts, concurrency limits | M | 1.1.4 | ☐ |
+| 4.1.2 | Schedules: cron expression plus time zone, next-run preview, pause and resume, missed-run policy after downtime | M | 4.1.1 | ☐ |
+| 4.1.3 | Run history with status, duration and error; admin page; failed-run notification to the owner | M | 4.1.2 | ☐ |
+| 4.1.4 | Every job runs as its owner: the worker asks the platform for the owner's Cube token; a disabled owner stops the job | M | 4.1.1, 1.4.1 | ☐ |
+
+### 4.2 Renderer
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 4.2.1 | `cubebi-renderer`: headless Chromium (Playwright) with fonts baked in; no outbound network | M | | ☐ |
+| 4.2.2 | Print routes in the web app that render a dashboard or report with the same components, sized for paper | M | 2.2.1 | ☐ |
+| 4.2.3 | Short-lived, single-purpose render tokens bound to an owner and a dashboard | S | 4.1.4 | ☐ |
+| 4.2.4 | Download buttons: PNG and PDF for a tile and a whole dashboard; a permission that controls who may download | S | 4.2.2, 1.5.1 | ☐ |
+| 4.2.5 | Visual checks in CI: rendered demo dashboard compared with a stored reference | S | 4.2.2 | ☐ |
+
+### 4.3 Channels
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 4.3.1 | Email over SMTP; `cubebi-mailpit` as the development mail catcher; HTML template with inline images | M | 4.1.1 | ☐ |
+| 4.3.2 | Webhook channel (works with Teams, Mattermost and Slack-style incoming webhooks); file-drop channel to a mounted folder | M | 4.1.1 | ☐ |
+| 4.3.3 | Channel settings in the admin area; test-send | S | 4.3.1 | ☐ |
+
+### 4.4 Dashboard deliveries
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 4.4.1 | A delivery: dashboard, saved control values, schedule, recipients, format (PDF, PNG, CSV per tile, or link only) | M | 4.1.2, 4.2.2, 4.3.1 | ☐ |
+| 4.4.2 | "Send now"; recipients limited to people who can view the dashboard, unless an admin allows external addresses | S | 4.4.1, 1.6.3 | ☐ |
+| 4.4.3 | Scheduled refresh without sending (keeps caches and pre-aggregations warm before the working day) using Cube's Orchestration API with the `jobs` scope, server-side only | S | 4.1.2 | ☐ |
+
+### 4.5 Alerts
+
+Alert behaviour follows the rules documented for Cube Cloud, because the details decide whether alerts are
+trusted or ignored.
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 4.5.1 | An alert on a report's measure: above/below a threshold, change versus the previous period, or "is unusual" | M | 4.1.2 | ☐ |
+| 4.5.2 | Evaluation rules: use the last complete period; fire only when the condition starts to hold, not on every check while it holds, and not when it stops | M | 4.5.1 | ☐ |
+| 4.5.3 | "Is unusual": outside median ± 3 × MAD, needing at least 8 earlier values; reports without a time dimension keep their last 30 checks as history | M | 4.5.2 | ☐ |
+| 4.5.4 | Alert state and history per alert; "check now"; the message says what crossed, by how much, with a link | S | 4.5.2, 4.3.1 | ☐ |
+| 4.5.5 | Tests with synthetic series: fires once on entry, stays quiet while true, re-arms after recovery | S | 4.5.2 | ☐ |
+
+### 4.6 Inbox
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 4.6.1 | In-app notifications: alert fired, delivery failed, something shared with you; unread count; mark as read | M | 1.6.4 | ☐ |
+
+### 4.7 Scheduled agent tasks
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 4.7.1 | A scheduled prompt whose answer is delivered to a channel or the inbox, run as its owner, within spend limits | M | 3.3.2, 4.1.4 | ☐ |
+| 4.7.2 | Conditional tasks: run the prompt only when an alert-style condition holds | S | 4.7.1, 4.5.2 | ☐ |
+| 4.7.3 | Optional AI summary at the top of a dashboard delivery | S | 4.4.1, 3.9.3 | ☐ |
+
+### 4.8 Documentation and close-out
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 4.8.1 | User guide for deliveries and alerts; admin guide for channels and the worker; architecture update | M | all | ☐ |
+| 4.8.2 | `scripts/verify.sh`: a delivery to the mail catcher arrives with a PDF; a synthetic alert fires exactly once | S | all | ☐ |
+| 4.8.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
+
+## Exit criteria
+
+1. A scheduled delivery of the demo dashboard arrives as a PDF that matches the on-screen dashboard.
+2. An alert fires exactly once when its condition starts to hold, and again only after it has recovered.
+3. Deliveries and alerts owned by a restricted user contain only that user's data; disabling the user stops them.
+4. A failed job is visible in the run history and the owner is told.
+5. The renderer and worker make no outbound connections other than to configured channels.
+
+## Out of scope for this phase
+
+Deliveries to Google Sheets, a native Slack app, per-recipient data ("bursting"), SMS. See the [backlog](backlog).
+
+## Change log
+
+- 2026-12-02: Page created.

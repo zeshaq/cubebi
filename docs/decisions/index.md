@@ -1,0 +1,33 @@
+# Decision records
+
+Each significant choice is written down once, at the time it is made, with its reasons and the alternatives that
+were rejected. Records are never rewritten. If a decision changes, a new record supersedes the old one and the old
+one's status is updated to say so.
+
+| # | Decision | Status | Date |
+|---|---|---|---|
+| [0001](0001-cube-core-as-engine) | Cube Core, unmodified, as the engine | Accepted | 2026-12-02 |
+| [0002](0002-isolation-on-shared-host) | Isolation on the shared host | Accepted | 2026-12-02 |
+| [0003](0003-one-postgres-two-databases) | One Postgres server, separate databases and roles | Accepted | 2026-12-02 |
+| [0004](0004-server-side-cube-proxy) | The browser reaches Cube only through our server | Accepted | 2026-12-02 |
+| [0005](0005-web-stack) | Web stack: React, Vite, Express, ECharts | Accepted | 2026-12-02 |
+| [0006](0006-views-as-public-surface) | Views are the public surface of the model | Accepted | 2026-12-02 |
+| [0007](0007-monorepo-layout) | One repository, one top-level folder per area | Accepted | 2026-12-02 |
+| [0008](0008-docs-site-and-deploys) | Docs site on Cloudflare Pages, deployed by GitHub Actions | Accepted | 2026-12-02 |
+| [0009](0009-compose-single-host-single-org) | Docker Compose on one host, one organisation per install | Accepted | 2026-12-02 |
+| [0010](0010-keycloak-identity) | Keycloak for identity | Accepted | 2026-12-02 |
+| [0011](0011-claude-api-self-hosted-agent) | AI through the Claude API, with the agent loop on our host | Accepted | 2026-12-02 |
+| [0012](0012-query-log-via-logger-hook) | Query log through Cube's logger hook | Accepted | 2026-12-02 |
+| [0013](0013-refresh-worker-and-sql-api) | Separate refresh worker; SQL API with a shared user for now | Accepted | 2026-12-02 |
+| [0014](0014-reproducible-builds) | Reproducible builds: pinned images, anchored data, a verify script | Accepted | 2026-12-02 |
+| [0015](0015-research-method-and-cube-docs) | How the Cloud-vs-Core research was done, and how Cube's docs are handled | Accepted | 2026-12-02 |
+
+Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
+
+## Writing a new record
+
+1. Copy the most recent file to the next number: `NNNN-short-title.md`.
+2. Fill in **Context** (what forced a choice), **Decision** (what we do, in the present tense), **Consequences**
+   (good and bad) and **Alternatives considered** (and why not).
+3. Add it to the table above and to the sidebar in `docs/.vitepress/config.mts`.
+4. Merge it in the same pull request as the change it explains.

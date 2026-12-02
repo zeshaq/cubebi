@@ -1,0 +1,184 @@
+# Build log
+
+A chronological record of how CubeBI was built: what was done, in what order, what went wrong and how it was
+fixed. It exists so the work can be repeated or understood later without the original conversation.
+
+**Rules:** newest entry at the bottom. One entry per merged pull request or working session. Record problems and
+their fixes, not only successes. Link the commit or pull request.
+
+---
+
+## 2026-12-02 · Session 1 · Phase 0, from an empty folder to foundations
+
+Built with Claude Code on the shared lab server (Ubuntu 24.04, Docker 29.3.1, Compose 5.1.1, 112 cores, 1 TB RAM,
+one RTX 4000 Ada). All of Phase 0 was done in this one session.
+
+### 1. Host survey and isolation
+
+**Request:** "make a BI tool with cube.dev, isolated from the other projects on this server".
+
+- Listed running containers, Docker networks and listening ports before creating anything.
+- Found three existing Cube containers from other projects (`labfordata-cube`, `datalab-cube`,
+  `datalab-cubestore`), every `172.17–31.x.x/16` subnet in use, and many occupied ports.
+- Reserved the `cubebi-` prefix, the subnet `10.246.10.0/24` and localhost ports from 18450
+  ([ADR 0002](/decisions/0002-isolation-on-shared-host)).
+- Reused images already cached on the host where versions suited: `cubejs/cube:v1.8.35`, `postgres:16-alpine`,
+  `node:22-alpine`. Pulled `cubejs/cubestore:v1.8.35` to match Cube.
+
+### 2. Database and sample data
+
+- One Postgres with two databases and three roles ([ADR 0003](/decisions/0003-one-postgres-two-databases)).
+- Sample retail data is generated in SQL with `setseed(0.42)`: 6,000 customers, 240 products, about 71,000 orders
+  and 179,000 order lines over two years, with growth, weekend and year-end seasonality.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Order lines could match zero or several products | `random()` in a `WHERE` clause is evaluated once per candidate row | Pick the product ID in the select list, then join |
+| Seed failed: `function round(double precision, integer) does not exist` | Postgres only rounds `numeric` to a precision | Cast to `numeric` before rounding |
+| Database reported healthy while still seeding | The health check used the Unix socket, which the temporary init server also answers | Health check uses `-h 127.0.0.1`; the init server does not listen on TCP |
+
+The half-initialised volume from the failed seed was deleted and recreated. It was `cubebi-pgdata`, created minutes
+earlier by this stack.
+
+### 3. Semantic model
+
+- Four cubes, two public views, one pre-aggregation ([ADR 0006](/decisions/0006-views-as-public-surface)).
+- Tested by signing a JWT by hand and calling Cube's REST API directly, before any UI existed.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Compile error: `Member 'line_items.cost' references foreign cubes` | A measure's SQL referenced the `products` table directly | Bring `unit_cost` into the `line_items` base SQL with a join |
+| Discount rate would display as 0.1% | The percent format expects 0–100 | Store `100 * discount` |
+
+Confirmed that a test query was answered from `line_items_revenue_by_day` in Cube Store by reading
+`usedPreAggregations` in the response.
+
+### 4. Web server and front end
+
+- Server: Express proxy that signs Cube tokens, plus a REST API for charts and dashboards
+  ([ADR 0004](/decisions/0004-server-side-cube-proxy), [ADR 0005](/decisions/0005-web-stack)).
+- Before writing chart code, a real Cube response was fed to `ResultSet.chartPivot()` and `tableColumns()` in
+  Node to learn the exact key names (for example `sales.ordered_at.quarter`) and how series are split.
+- The chart palette was run through a colour-blindness and contrast validator for light and dark surfaces. It
+  passed; a light-mode contrast warning is the reason every chart has a table view.
+- `scripts/seed-demo.sh` creates seven charts and the "Sales overview" dashboard through the API. Every seeded
+  query was then run through the proxy to confirm it returned rows.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| "Quarterly revenue" showed only five quarters | Cube reads `last 2 years` as the previous two calendar years | Use `last 24 months` |
+| The same series had different colours in different charts | Colours followed result order | Assign colours by sorted series name |
+| A bar label was clipped at the chart edge | No room reserved for value labels on horizontal bars | Wider right margin |
+| Time controls were centred in the sidebar | A CSS selector for checkbox rows also matched field labels | More specific selector |
+| Screenshots did not change after a rebuild | `index.html` was served with a one-hour cache | `index.html` is `no-cache`; hashed assets are immutable |
+
+The last four were found by taking headless-Chrome screenshots of the running app in light and dark mode, not by
+tests. That is worth repeating for every UI change.
+
+### 5. Research: Cube Cloud versus Cube Core
+
+**Request:** go through the whole Cube Cloud documentation and cross-reference it with Core, to plan our own
+versions of the features.
+
+- Cube's docs site publishes machine-readable indexes (`/llms.txt`). All 337 pages and four OpenAPI specs were
+  downloaded as markdown.
+- Eight research agents each took a slice, working from one shared brief and checking availability against the
+  Core code inside the running container. Method and brief: [research method](/cloud-vs-core/method/).
+- The lead session re-verified the key claims against the code before writing the summary.
+- Result: 290 features; 71 in Core, 66 partly in Core, 153 Cloud-only
+  ([overview](/cloud-vs-core/), [ADR 0015](/decisions/0015-research-method-and-cube-docs)).
+
+A mistake to remember: the custom dashboard UI was built before checking that Cube Cloud already ships
+dashboards. The owner noticed from the Cube docs. The decision to keep building our own was then made explicitly
+([ADR 0001](/decisions/0001-cube-core-as-engine)).
+
+### 6. Repository and docs site
+
+- Created the private repository `zeshaq/cubebi` and pushed over SSH. Before the first commit, staged files were
+  checked for `.env`, build output and every secret value.
+- VitePress site in `docs/`, deployed to Cloudflare Pages by GitHub Actions
+  ([ADR 0008](/decisions/0008-docs-site-and-deploys)).
+- The all-permissions Cloudflare token was used once to create the Pages project and a token limited to Pages.
+  Only the limited token went into GitHub secrets. Neither was printed.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Build failed: `spawn git ENOENT` | "Last updated" needs git, missing in the Alpine build container | Local builds mount the repo and install git; CI already has it |
+| Build failed on <code v-pre>{{userId}}</code> in a findings page | VitePress treats double braces as Vue expressions | Research pages are wrapped in `v-pre` by a small markdown plugin |
+| Build failed: "Element is missing end tag" | Placeholders such as `<name>` in prose were parsed as HTML | The same plugin renders raw HTML in research pages as text |
+
+### 7. Platform design
+
+**Decisions from the owner:** Docker Compose, one organisation, Keycloak, Claude API
+([platform design](/design/platform); ADRs [0009](/decisions/0009-compose-single-host-single-org),
+[0010](/decisions/0010-keycloak-identity), [0011](/decisions/0011-claude-api-self-hosted-agent)).
+
+The host's GPU (20 GB) was checked first, because it limits what a local model could do. With the Claude API
+chosen, "offline" was redefined as self-hosted with one permitted outbound connection.
+
+### 8. Core foundations (pull request #1)
+
+- Split the refresh worker into its own container; enabled the SQL API
+  ([ADR 0013](/decisions/0013-refresh-worker-and-sql-api)).
+- Query log ([ADR 0012](/decisions/0012-query-log-via-logger-hook)). To design it, a temporary logger printed
+  every Cube event for two real queries. That showed which events carry the SQL (`Load Request SQL`), the outcome
+  (`Load Request Success`, `UserError`, `Orchestrator error`, `Internal Server Error`) and the request ID that
+  joins them.
+- Added the Core endpoints later phases need to the proxy allow-list.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| `convert-query` returned "Unexpected output parameter value" | The endpoint requires `"output": "rest"` as well as `"input": "sql"` | Send both (found by reading the gateway code) |
+| Shared Cube settings were duplicated between the two containers | A YAML anchor on one service's `environment` cannot be partially overridden cleanly | Top-level `x-cube-env` anchor merged into both |
+
+Checked with real traffic: a success and a failure both logged; the internal endpoint refused missing and wrong
+tokens; the SQL API answered through `psql` and refused a wrong password; no container had a connection outside
+the project network.
+
+### 9. Records and reproducibility (pull request #2)
+
+**Request:** a full roadmap, everything in git, documented well enough to rebuild exactly.
+
+- **Sample data made reproducible.** The seed now takes an anchor date. A throwaway Postgres container with no
+  network and in-memory storage was seeded twice with `SEED_ANCHOR_DATE=2026-12-02`; both runs matched the live
+  database exactly, including an MD5 over every order row.
+- **Backup and restore tested** in the same throwaway container: `pg_dump -Fc` of `bi_app`, `pg_restore` with
+  `--no-owner --role=bi_app`. Row counts matched, tables were owned by `bi_app`, sequences continued correctly.
+- **Images pinned by digest** ([ADR 0014](/decisions/0014-reproducible-builds)).
+- **`scripts/verify.sh`** turns the manual checks into 31 automated ones.
+- **`scripts/rehearse-rebuild.sh`** exports the committed files to a temporary folder, renames every resource
+  (`cubebi-rb-*`, subnet `10.246.11.0/24`, ports 1855x), builds, seeds, verifies and removes it. It passed in 46
+  seconds with the identical dataset, and found two problems first (table below).
+- **`scripts/fetch-cube-docs.sh`** recreates the research source. A re-download the same day listed the same 338
+  pages; 123 differed only in screenshot file names, which shows the snapshot cannot be reproduced byte for byte.
+
+| Problem found by the rehearsal | Cause | Fix |
+|---|---|---|
+| Compose refused to validate | The rehearsal validated the file before `.env` existed | Generate `.env` first |
+| On a fresh install, queries failed with "No pre-aggregation partitions were built yet" | Since the refresh worker was split out, the API container no longer builds rollups on demand; the worker needs about 15 seconds after first start. The live stack hid this because its rollups already existed | The verify script waits for the first build; documented in the runbook and `CLAUDE.md` |
+
+The second row matters beyond the script: it confirmed that the separate refresh worker really does build
+pre-aggregations from nothing, which had not been tested when it was introduced.
+
+**Security bug found by the new verify script.** The first run reported that Cube answered a request with no
+token with a 500 where a refusal was expected. Investigation showed that a custom `checkAuth` in `cube/cube.js`,
+present since the first commit, had replaced Cube's JWT verification and only checked that a token existed.
+**Cube's API port (`127.0.0.1:18451`) accepted any `Authorization` value and returned data.** Exposure was limited
+to processes on the host. The hook was removed, so Cube verifies signatures again, and three negative tests were
+added to the verify script. The fix was also added to pull request #1.
+
+Two bugs in the verify script itself were fixed on the way: IPv4-mapped IPv6 addresses were parsed wrongly, and
+an earlier hand-run version of the outbound-connection check would have reported "none" if it could not read a
+container's connection table. The script now fails in that case.
+
+### Lessons from session 1
+
+1. **Check what already exists before building**, including in the product you are building on.
+2. **Test the refusal, not only the success.** Auth worked for valid tokens the whole time; nobody had tried an
+   invalid one.
+3. **Read the library or run it on real data before coding against it** (result-set pivoting, Cube events,
+   `convert-query`).
+4. **Look at the running thing.** Screenshots caught four UI bugs that no check would have.
+5. **Turn every manual check into a script the same day.** The script found a bug the manual checks had missed.
+6. **A check that cannot read its input must fail**, not pass.
+7. **Rehearse the rebuild on a clean copy.** The live stack carries state that hides first-start problems.

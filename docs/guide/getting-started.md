@@ -12,15 +12,17 @@ other stacks.
 
 ```sh
 git clone git@github.com:zeshaq/cubebi.git && cd cubebi
-cp .env.example .env            # then fill each value, e.g. with: openssl rand -hex 24
-docker compose up -d --build
+./scripts/init-env.sh           # writes .env with new random secrets
+docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
+./scripts/verify.sh             # checks the whole stack; should end with "All checks passed"
 ```
 
 Open <http://127.0.0.1:18450>. To reach it from another machine, use an SSH tunnel:
 `ssh -L 18450:127.0.0.1:18450 <host>`.
 
 On first start Postgres seeds a sample retail warehouse: two years of orders, about 71k orders and 179k line items.
+For the full procedure, including an exact copy of the original data, see the [rebuild runbook](/runbooks/rebuild).
 
 ## Ports and resources
 
