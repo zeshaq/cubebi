@@ -628,3 +628,50 @@ Recorded by the orchestrator.
   the commit was still local; it was amended with the real changes. The orchestrator's edit scripts now stop on
   the first error, so a failed edit cannot be followed by a commit.
 
+
+## 2026-12-03 · Phase 1, epic 1.1, package 2: decision records for O1 and O2
+
+Task 1.1.1, from the plan `docs/plans/1.1-engineering-baseline.md` (package 2), built by an Opus builder on branch
+`p1-1.1-b-adrs`. The owner made decisions O1 and O2 on 2026-12-03 (the roadmap's defaults); this package writes
+them down. Documentation only; no container changed.
+
+### What was done
+
+| Item | What changed |
+|---|---|
+| [ADR 0018](/decisions/0018-platform-service) | A separate platform service: `platform/` holds the control-plane API in TypeScript, `web/` only the React client, and `cubebi-proxy` gives both one origin and serves the client's files. `cubebi-web` becomes `cubebi-platform` plus `cubebi-proxy`, in the plan's order (task 1.1.4, then 1.1.5). Alternatives: grow `web/server` in place; a framework that serves both |
+| [ADR 0019](/decisions/0019-typescript-for-new-code) | TypeScript for new code: new server code is TypeScript with `strict`; the client stays JavaScript and is converted file by file when a file is next changed substantially; scripts stay Bash; `cube/cube.js` and the API tests stay JavaScript. Alternatives: JSDoc types; convert everything now |
+| [ADR 0005](/decisions/0005-web-stack) | An appended amendment pointing to ADRs 0018 and 0019, and its status (on the page and in the index) says it is amended by them, as ADR 0016's does for 0017 |
+| Index and sidebar | Both records added to the [decision index](/decisions/) and the sidebar list in `docs/.vitepress/config.mts` |
+
+### Problems and fixes
+
+- **Keeping the records within what the epic delivers.** The ADRs were written from packages 4 to 6 of the plan.
+  Two points needed care: the API tests of task 1.1.3 are plain JavaScript and must stay unchanged through the
+  rewrite, so ADR 0019 says types are shared with the platform's unit tests, not with the API tests; and the proxy's
+  own settings (plain HTTP on localhost until task 6.1.5) belong to the record written with the proxy, so ADR 0018
+  does not repeat or anticipate them.
+
+### How it was verified
+
+- The docs site builds with the CI command in `CLAUDE.md`; the built decision index links to both records and both
+  pages exist. `./scripts/check-secrets.sh` exits 0.
+- Gate G1 (light) asked for two corrections: ADR 0019's "new client files are TypeScript" did not allow package
+  6's `theme-init.js`, and ADR 0018 overstated which processes hold secrets and where `cubebi-web` is named.
+- Both were made in a fix round: ADR 0019 limits the rule to `web/client/src/` and keeps static scripts served as
+  they are in JavaScript; ADR 0018 says "the only one of our own processes" and "Of today's server code", and
+  names accurately where the container, the `web` service and the `web/` folder appear.
+
+### Review outcome and merge record (package 2)
+
+Recorded by the orchestrator.
+
+- Gate G1 at the light tier: approved, with two should-fix wording points in the new decision records
+  (`docs/history/reviews/2026-12-03-g1-1.1.1-and-p-1.1-rev4.md`, part A). A builder corrected them, and a scoped
+  pass confirmed both closed with no new problem
+  (`docs/history/reviews/2026-12-03-g1-1.1.1-pass-2-and-p-1.1-rev5.md`, part A). Approved head `c28f578`.
+- The same two passes approved revisions 4 and 5 of the epic's plan. The owner agreed on 2026-12-03 that a
+  reviewer may send read-only requests to the throwaway copy. Three last points are carried in the plan's
+  "Additions for the briefs" section; the plan's approach is no longer being revised.
+- Every fingerprint comparison held, for both builders and both reviewers. No container changed in this package.
+

@@ -10,7 +10,7 @@ one's status is updated to say so.
 | [0002](0002-isolation-on-shared-host) | Isolation on the shared host | Accepted | 2026-12-02 |
 | [0003](0003-one-postgres-two-databases) | One Postgres server, separate databases and roles | Accepted | 2026-12-02 |
 | [0004](0004-server-side-cube-proxy) | The browser reaches Cube only through our server | Accepted | 2026-12-02 |
-| [0005](0005-web-stack) | Web stack: React, Vite, Express, ECharts | Accepted | 2026-12-02 |
+| [0005](0005-web-stack) | Web stack: React, Vite, Express, ECharts | Accepted, amended by 0018 and 0019 | 2026-12-02 |
 | [0006](0006-views-as-public-surface) | Views are the public surface of the model | Accepted | 2026-12-02 |
 | [0007](0007-monorepo-layout) | One repository, one top-level folder per area | Accepted | 2026-12-02 |
 | [0008](0008-docs-site-and-deploys) | Docs site on Cloudflare Pages, deployed by GitHub Actions | Accepted | 2026-12-02 |
@@ -23,6 +23,8 @@ one's status is updated to say so.
 | [0015](0015-research-method-and-cube-docs) | How the Cloud-vs-Core research was done, and how Cube's docs are handled | Accepted | 2026-12-02 |
 | [0016](0016-independent-review-gates) | Independent review by the most capable model at fixed gates | Accepted, amended by 0017 | 2026-12-02 |
 | [0017](0017-orchestrator-builder-reviewer) | Orchestrator, Opus builders and a Fable reviewer | Accepted | 2026-12-02 |
+| [0018](0018-platform-service) | A separate platform service | Accepted | 2026-12-03 |
+| [0019](0019-typescript-for-new-code) | TypeScript for new code | Accepted | 2026-12-03 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

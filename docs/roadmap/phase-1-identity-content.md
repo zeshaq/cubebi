@@ -1,6 +1,6 @@
 # Phase 1: Identity and the content model
 
-**Milestone M1: Secure multi-user BI · Status: Not started · Rough effort: 5–7 weeks**
+**Milestone M1: Secure multi-user BI · Status: In progress (started 2026-12-03, epic 1.1) · Rough effort: 5–7 weeks**
 
 People sign in. What they can open is governed by folders and sharing; what data they see is governed by their
 groups and attributes, enforced by Cube on every query. This phase blocks all later ones.
@@ -17,7 +17,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.1.1 | Decide O1 and O2 (platform split, TypeScript) and record the ADRs | S | | ☐ |
+| 1.1.1 | Decide O1 and O2 (platform split, TypeScript) and record the ADRs | S | | ✅ |
 | 1.1.2 | Versioned SQL migrations for `bi_app` (replace the startup `migrate()` and `db/init/sql/app.sql`), run by a one-shot container | M | 1.1.1 | ☐ |
 | 1.1.3 | Test harness: unit tests, API tests against the Compose stack, and a CI workflow that builds images, starts the stack and runs `scripts/verify.sh` | M | 1.1.1 | ☐ |
 | 1.1.4 | Create `platform/` (control-plane service) from `web/server`; `web/` keeps the React client. Lint, format and type-check in CI | M | 1.1.1 | ☐ |

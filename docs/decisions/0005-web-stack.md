@@ -1,6 +1,6 @@
 # ADR 0005: Web stack: React, Vite, Express, ECharts
 
-**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 0
+**Status:** Accepted, amended by [ADR 0018](/decisions/0018-platform-service) and [ADR 0019](/decisions/0019-typescript-for-new-code) · **Date:** 2026-12-02 · **Applies from:** Phase 0
 
 ## Context
 
@@ -31,3 +31,7 @@ small.
 
 - **Next.js or another full framework:** more than a localhost tool needed.
 - **Recharts / Chart.js:** fewer chart types and less control over marks than ECharts.
+
+## Amendment (2026-12-03)
+
+Decisions O1 and O2 are made: the server moves to a separate TypeScript platform service behind a reverse proxy, and new code is TypeScript ([ADR 0018](/decisions/0018-platform-service), [ADR 0019](/decisions/0019-typescript-for-new-code)).
