@@ -5,7 +5,8 @@
 #
 # Exits non-zero if any check fails. Needs: bash, curl, docker, python3.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are
-# written to the query log and the Cube container log.
+# written to the query log and the Cube container log. On a fresh install it first waits (up to 5 minutes)
+# until the refresh worker has finished building the pre-aggregation, so that partial answers are not checked.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -45,21 +46,65 @@ check "model exposes exactly the two public views" "$views" "orders_overview,sal
 last_log_id() { curl -s "$B/api/query-log?limit=1" | python3 -c "import json,sys; r=json.load(sys.stdin); print(r[0]['id'] if r else 0)" 2>/dev/null || echo 0; }
 before=$(last_log_id)
 
-Q='{"measures":["sales.revenue"],"dimensions":["sales.category"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month","dateRange":"last 6 months"}]}'
-# On a fresh install the refresh worker needs a little time to build the first pre-aggregation
-# partitions; until then the API answers "No pre-aggregation partitions were built yet". Wait up to 5 minutes.
-result=""; waited=0
+# On a fresh install the refresh worker builds the pre-aggregation one monthly partition at a time. Until the
+# first partition exists the API answers "No pre-aggregation partitions were built yet"; after that, until the
+# last one exists, it answers from the partitions built so far, with no error, so totals are too low. Wait (up
+# to 5 minutes) until the revenue total Cube serves from the pre-aggregation equals the total computed directly
+# from the database, then check it. The product-side fix is roadmap task 5.2.5.
+db_total=$(docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc \
+  "select round(sum(quantity*unit_price*(1-discount)),2) from sales.order_items" 2>/dev/null)
+# same_cents A B: exit 0 if the two amounts agree to the cent (within 0.01), 1 if they differ, 2 if unreadable.
+same_cents() { python3 -c "
+import sys
+from decimal import Decimal, InvalidOperation
+try:
+    a, b = Decimal(sys.argv[1]), Decimal(sys.argv[2])
+except (InvalidOperation, IndexError):
+    sys.exit(2)
+sys.exit(0 if abs(a - b) <= Decimal('0.01') else 1)" "$1" "$2" 2>/dev/null; }
+used_preaggs() { python3 -c "import json,sys; print(','.join(json.load(sys.stdin).get('usedPreAggregations', {}).keys()))" 2>/dev/null; }
+PREAGG="prod_pre_aggregations.line_items_revenue_by_day"
+TQ='{"measures":["sales.revenue"]}'
+total_result=""; cube_total=""; waited=0
 for _ in $(seq 1 100); do
-  result=$(curl -s -G "$V/load" --data-urlencode "query=$Q")
-  echo "$result" | grep -qE '"Continue wait"|No pre-aggregation partitions were built yet' || break
-  [ "$waited" -eq 0 ] && info "waiting for the refresh worker to build pre-aggregations..."
+  total_result=$(curl -s -G "$V/load" --data-urlencode "query=$TQ")
+  cube_total=$(echo "$total_result" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)['data']
+print(d[0].get('sales.revenue') or 0 if d else 0)" 2>/dev/null)
+  if echo "$total_result" | grep -qE '"Continue wait"|No pre-aggregation partitions were built yet'; then
+    :   # no partition yet, or the query is still running
+  elif [ -n "$cube_total" ] && [ "$(echo "$total_result" | used_preaggs)" = "$PREAGG" ] &&
+    { same_cents "$cube_total" "$db_total"; [ $? -eq 1 ]; }; then
+    :   # served from a partly built pre-aggregation
+  else
+    break
+  fi
+  [ "$waited" -eq 0 ] && info "waiting for the refresh worker to finish building the pre-aggregation..."
   waited=$((waited + 3)); sleep 3
 done
 [ "$waited" -gt 0 ] && info "waited ${waited}s"
+T="pre-aggregated revenue total equals the database total"
+total_preagg=$(echo "$total_result" | used_preaggs)
+if [ -z "$db_total" ]; then
+  bad "$T" "the database total could not be read"
+elif [ -z "$cube_total" ]; then
+  bad "$T" "$(echo "$total_result" | head -c 200)"
+elif [ "$total_preagg" != "$PREAGG" ]; then
+  bad "$T" "expected the query to be served from '$PREAGG', got '$total_preagg'"
+elif same_cents "$cube_total" "$db_total"; then
+  ok "$T ($db_total)"
+else
+  bad "$T" "Cube $cube_total, database $db_total"
+fi
+
+# Grouped by category over the whole dataset, so the answer does not depend on today's date: 8 categories.
+Q='{"measures":["sales.revenue"],"dimensions":["sales.category"]}'
+result=$(curl -s -G "$V/load" --data-urlencode "query=$Q")
 rows=$(echo "$result" | python3 -c "import json,sys; print(len(json.load(sys.stdin).get('data', [])))" 2>/dev/null || echo 0)
-if [ "$rows" -gt 0 ]; then ok "REST query returns data ($rows rows)"; else bad "REST query returns data" "$(echo "$result" | head -c 200)"; fi
-preagg=$(echo "$result" | python3 -c "import json,sys; print(','.join(json.load(sys.stdin).get('usedPreAggregations', {}).keys()))" 2>/dev/null)
-check "query is served from the Cube Store pre-aggregation" "$preagg" "prod_pre_aggregations.line_items_revenue_by_day"
+if [ "$rows" = 8 ]; then ok "REST query returns data (8 rows, one per category)"
+else bad "REST query returns data (8 rows, one per category)" "got $rows rows: $(echo "$result" | head -c 200)"; fi
+check "query is served from the Cube Store pre-aggregation" "$(echo "$result" | used_preaggs)" "$PREAGG"
 
 sql_rows=$(curl -s -X POST "$V/cubesql" -H 'Content-Type: application/json' \
   -d '{"query":"SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1"}' | grep -c '"data"')

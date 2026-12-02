@@ -462,6 +462,50 @@ How fix round 2 was verified:
   the members of `cubebi-net`.
 - `./scripts/verify.sh`: 38 of 38. The docs site builds without errors. No container was rebuilt.
 
+### Fix round 3
+
+The rehearsal on `db22f61` failed "REST query returns data" although that commit changed nothing in the stack
+(cause below, in the last item of "Review outcome and merge record"). The check was wrong in two ways:
+
+- **It stopped waiting too early.** `scripts/verify.sh` waited only while Cube answered "Continue wait" or "No
+  pre-aggregation partitions were built yet". The refresh worker builds `line_items.revenue_by_day` one monthly
+  partition at a time, and as soon as the first one exists Cube answers from the partitions built so far, with no
+  error. The script then checked whatever partial answer it got, so it passed or failed by timing.
+- **It depended on today's date.** The query used `last 6 months`; with the reference anchor `2026-12-02` the data
+  ends on that date, so the same check would return no rows when run some months later.
+
+What changed in `scripts/verify.sh`:
+
+- Before the semantic-layer checks it reads the revenue total directly from the database (the expression the
+  fingerprint already uses) and waits, up to the same 5 minutes, while Cube's answer to `{"measures":["sales.revenue"]}`
+  is "Continue wait", "No pre-aggregation partitions were built yet", or a total served from the pre-aggregation that
+  differs from the database total by more than one cent. It still prints one "waiting…" line and one "waited Ns" line.
+- New permanent check **"pre-aggregated revenue total equals the database total"**: passes when the two totals agree
+  within one cent and the query was served from `line_items_revenue_by_day`; otherwise it fails and shows both
+  numbers (or Cube's answer, if there was no total). 39 checks in all.
+- "REST query returns data" now groups by category with no date range and must return exactly 8 rows, one per
+  category, so a partial answer fails and the result does not depend on the date. "query is served from the Cube
+  Store pre-aggregation" still checks that query.
+- Docs: the [rebuild runbook](/runbooks/rebuild) (section 4 and a new troubleshooting row), [Getting
+  started](/guide/getting-started) and `CLAUDE.md` say that queries can return partial totals with no error until
+  the first build completes, that the verify script waits for it, and that the fix in the app is roadmap task
+  5.2.5. The check count reads 39 in `CLAUDE.md`, `README.md`, Getting started and the runbook.
+
+How fix round 3 was verified:
+
+- `bash -n scripts/verify.sh`: exit 0. On the live stack: 39 of 39, no wait needed.
+- A rehearsal copy of `a3abc79` (`KEEP=1`), checked with the working-tree script copied into the copy's folder (so
+  it read the copy's `.env`). Run as soon as the copy's containers were healthy: "waiting…", "waited 24s", then 39
+  of 39. Run again after the rehearsal finished: 39 of 39. (The rehearsal's own run of the old script passed too,
+  by timing.)
+- The wait itself, twice: in the copy, `cube` and `cube-refresh` stopped, the Cube Store container and its volume
+  removed, everything started again and the script run at once. Both runs printed "waiting…", "waited 36s" and
+  passed 39 of 39. During the second, a sampler querying the total every second saw the error for about 27
+  seconds, then eleven partial totals in eleven seconds, from 2,331,648.9965 up to 28,232,290.6135, all with no
+  error, and then 29,432,231.17; the script's wait covered that whole window.
+- The copy was removed with the command the rehearsal printed; no `cubebi-rb…` container, volume, network or image
+  was left, and the five real containers kept their start times.
+
 ### Review outcome and merge record
 
 Recorded by the orchestrator.
