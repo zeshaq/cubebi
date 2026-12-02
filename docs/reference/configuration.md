@@ -15,9 +15,11 @@ Created by `scripts/init-env.sh`; documented in `.env.example`; never committed.
 | `CUBEJS_API_SECRET` | Cube, `cubebi-web` | Signs and verifies the JWTs the web app sends to Cube. At least 32 characters |
 | `CUBEBI_INTERNAL_TOKEN` | Cube, `cubebi-web` | Shared secret for the query-log receiver |
 | `CUBEJS_SQL_PASSWORD` | Cube | Password of the SQL API user `cubebi` |
-| `SEED_ANCHOR_DATE` | `cubebi-db`, first start only | Last day of the sample data, `YYYY-MM-DD`. Empty means today |
+| `SEED_ANCHOR_DATE` | `cubebi-db`, first start only | Last day of the sample data, `YYYY-MM-DD`. Empty means today. `init-env.sh` rejects another format; the first-start script also rejects a date that does not exist, before creating anything |
+| `CUBEBI_ALLOWED_HOSTS` | `cubebi-web` | Not a secret. Extra host names the web app answers to, comma-separated, without ports (for example the public name of a reverse proxy). Empty by default; see [Host check](#host-check) |
 
 Changing a database password in `.env` after the first start does not change it in Postgres; alter the role too.
+The first-start script reads the passwords inside `psql` (`\getenv`), so they never appear on a command line.
 
 ## Settings fixed in `docker-compose.yml`
 
@@ -31,6 +33,16 @@ Changing a database password in `.env` after the first start does not change it 
 | `CUBEJS_SCHEDULED_REFRESH_TIMEZONES` | `UTC` | Time zone for pre-aggregation partitions |
 | `CUBEJS_LOG_LEVEL` | `warn` | Container logs show warnings and errors; the query log is separate |
 | `CUBEBI_QUERY_LOG_URL` | `http://web:8080/internal/query-log` (API container only) | Where the logger hook sends records |
+
+No service sets `CUBEJS_FAST_RELOAD_ENABLED`, so Cube does not watch the model files. After a change to
+`cube/model/` or `cube/cube.js`, run `docker compose restart cube cube-refresh`.
+
+### Health checks
+
+| Service | Healthy when |
+|---|---|
+| `cubebi-db` | `pg_isready` succeeds over TCP **and** the table `cubebi_init_complete` in the `postgres` database has a row. The first-start script creates that table (columns `completed_at`, `seed_anchor`) as its last step, so a failed or interrupted first start stays unhealthy |
+| `cubebi-cube` | `GET /readyz` on port 4000 answers 2xx |
 
 ## Ports
 
@@ -56,11 +68,28 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBE_URL` | `http://127.0.0.1:18451` | `verify.sh` |
 | `CUBEBI_PREFIX` | `cubebi` | `verify.sh` (container name prefix) |
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
+| `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running) |
 
 ## Web app HTTP API
 
 Served by `cubebi-web`. No authentication yet (Phase 1).
+
+### Host check
+
+Every request, to any path, must carry a `Host` header whose name (port ignored, case-insensitive) is
+`localhost`, `127.0.0.1`, `[::1]`, `web` (the service name inside `cubebi-net`, used by Cube's logger hook), or a
+name listed in `CUBEBI_ALLOWED_HOSTS`. Anything else gets `403 {"error":"Host not allowed"}`. Binding to
+localhost alone does not stop a web page from reaching the app through the user's browser by pointing its own
+domain at `127.0.0.1` (DNS rebinding); such requests carry the foreign name. A reverse proxy in front of the app
+must either pass the original `Host` and have that name listed, or send one of the names above.
+
+### Errors
+
+Errors are JSON `{"error": "..."}`. A request that references a chart or dashboard that does not exist (a
+foreign-key violation) returns 404. Unexpected failures return `500 {"error":"Internal error"}`; the details go
+to the container log only, never to the client.
+
 
 | Method and path | Purpose |
 |---|---|
@@ -71,7 +100,7 @@ Served by `cubebi-web`. No authentication yet (Phase 1).
 | `GET, PUT, DELETE /api/dashboards/:id` | Read with tiles, update name/description/date range, delete |
 | `POST /api/dashboards/:id/items` | Add a chart as a tile (`chart_id`, `width` 1 or 2) |
 | `PUT, DELETE /api/dashboards/:id/items/:itemId` | Change width, remove |
-| `PUT /api/dashboards/:id/order` | Reorder tiles (`itemIds`) |
+| `PUT /api/dashboards/:id/order` | Reorder tiles (`itemIds`: an array of at most 1000 ids; anything else returns 400) |
 | `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000 |
 | `POST /internal/query-log` | Receiver for Cube's logger hook; needs the `X-Cubebi-Internal` header |
 
@@ -82,12 +111,20 @@ Under `/cubejs-api/v1/`, with a server-signed token. Anything not listed returns
 `load` · `meta` · `sql` · `dry-run` · `cubesql` · `cubesql/params` · `convert-query` · `sql-filters` ·
 `DELETE running-query/:id`
 
+- `DELETE running-query/:id` cancels a running query. The id must match `^[\w-]{1,200}$`, otherwise the proxy
+  answers 400 without calling Cube.
+- A caller may send an `x-request-id` header. If it matches `^[\w-]{1,64}$`, the proxy passes it to Cube, so the
+  same id appears in the query log; otherwise it is dropped and Cube assigns its own.
+
 ## Databases
 
 | Database | Role | Tables |
 |---|---|---|
 | `warehouse` | `cube_reader` (read-only) | Schema `sales`: `customers`, `products`, `orders`, `order_items` |
 | `bi_app` | `bi_app` (owner) | `charts`, `dashboards`, `dashboard_items`, `query_log` |
+
+The `postgres` database also holds `cubebi_init_complete` (one row: `completed_at`, `seed_anchor`), written as
+the last step of the first start and read by the health check.
 
 `charts`, `dashboards` and `dashboard_items` are created by `db/init/sql/app.sql` on first start. `query_log` is
 created by the web server at startup. Versioned migrations replace both in Phase 1 (task 1.1.2).
@@ -97,5 +134,16 @@ created by the web server at startup. Versioned migrations replace both in Phase
 | Hook | What it does |
 |---|---|
 | `contextToGroups` | Returns `securityContext.cubeCloud.groups`, so `group:` access policies can match |
-| `logger` | Builds one query-log record per request and posts it to the web app in batches |
+| `logger` | Builds one query-log record per request and posts it to the web app in batches (details below). Also writes warnings and errors to the container log, without `securityContext` or `token` |
 | *(no `checkAuth`)* | Deliberately absent: a custom one replaces Cube's JWT verification ([ADR 0004](/decisions/0004-server-side-cube-proxy)) |
+
+### Query-log events
+
+The hook keeps the generated SQL from `Load Request SQL` and writes a record when a request reaches a final event:
+`Load Request Success`, or one of the error events `UserError`, `User Error`, `Cube SQL Error`,
+`Orchestrator error`, `Internal Server Error` and `Forbidden` (event names as emitted by Cube 1.8.35; they are not
+a documented contract, and `scripts/verify.sh` checks that failing REST and SQL requests are recorded). Records are
+keyed by request id, so a request yields one row; if Cube reports a success and then an error for the same
+request, the error is kept. Batches go out every 2 seconds or at 50 records. If the receiver cannot be reached or
+answers with a non-2xx status, the batch is dropped and the hook writes `Query log records dropped` to the
+`cubebi-cube` container log (at most once a minute).

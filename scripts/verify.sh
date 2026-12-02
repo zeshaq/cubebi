@@ -4,7 +4,8 @@
 #   ./scripts/verify.sh
 #
 # Exits non-zero if any check fails. Needs: bash, curl, docker, python3.
-# It only reads, apart from two harmless queries that are written to the query log.
+# It only reads, apart from a handful of test queries (some deliberately failing) that are
+# written to the query log and the Cube container log.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -83,17 +84,26 @@ print(head + '.' + base64.urlsafe_b64encode(sig).rstrip(b'=').decode())")
 check "Cube refuses a request without a token" "$(code "$CUBE/meta")" 403
 check "Cube refuses a token that is not a JWT" "$(code -H 'Authorization: not-a-real-token' "$CUBE/meta")" 403
 check "Cube refuses a JWT signed with the wrong secret" "$(code -H "Authorization: $forged" "$CUBE/meta")" 403
+sleep 1
+leaked=$(docker logs "$P-cube" --since 60s 2>&1 | grep -cF "$forged")
+check "a rejected token is not written to the Cube container log" "$leaked" 0
+# A web page can aim its own domain at 127.0.0.1 (DNS rebinding); such requests carry a foreign Host header.
+check "web app refuses a request with a foreign Host header" "$(code -H 'Host: attacker.example:18450' "$B/api/query-log")" 403
+check "query-cancel route reaches Cube" "$(code -X DELETE "$V/running-query/verify-no-such-query")" 200
+check "query-cancel route rejects a malformed id" "$(code -X DELETE "$V/running-query/bad.id")" 400
 
 echo "SQL API (Postgres protocol)"
 SQLPW=$(env_value CUBEJS_SQL_PASSWORD)
-channels=$(docker exec -e PGPASSWORD="$SQLPW" "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc \
+# The password is handed to docker through the environment (-e NAME with no value), never as an
+# argument: command lines are readable by every user on the host.
+channels=$(PGPASSWORD="$SQLPW" docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc \
   "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1" 2>/dev/null | wc -l)
 check "SQL API answers a semantic query (4 channels)" "$channels" 4
-if docker exec -e PGPASSWORD=wrong-password "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc "SELECT 1" >/dev/null 2>&1; then
-  bad "SQL API rejects a wrong password"
-else
-  ok "SQL API rejects a wrong password"
-fi
+refusal=$(PGPASSWORD=wrong-password docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc "SELECT 1" 2>&1)
+case "$refusal" in
+  *"password authentication failed"*) ok "SQL API rejects a wrong password" ;;
+  *) bad "SQL API rejects a wrong password" "$(echo "$refusal" | head -1)" ;;
+esac
 
 echo "Query log"
 logged=no
@@ -102,6 +112,25 @@ for _ in $(seq 1 10); do
   sleep 1
 done
 check "queries made by this script were recorded" "$logged" yes
+
+# Failures must be recorded too, one row per request. Each request carries its own request id.
+RID="verify-$(date +%s)-$$"
+curl -s -o /dev/null -H "x-request-id: $RID-rest" -G "$V/load" --data-urlencode 'query={}'
+curl -s -o /dev/null -H "x-request-id: $RID-sql" -X POST "$V/cubesql" -H 'Content-Type: application/json' \
+  -d '{"query":"SELECT no_such_column FROM sales"}'
+curl -s -o /dev/null -H "x-request-id: $RID-hidden" -G "$V/load" --data-urlencode 'query={"measures":["orders.count"]}'
+rows_for() { curl -s "$B/api/query-log?limit=200" | python3 -c "
+import json, sys
+rows = [r for r in json.load(sys.stdin) if (r.get('request_id') or '').startswith('$RID-$1')]
+print(str(len(rows)) + ':' + ','.join(sorted(set(r['status'] for r in rows))))" 2>/dev/null; }
+for _ in $(seq 1 10); do
+  [ "$(rows_for rest)" != "0:" ] && [ "$(rows_for sql)" != "0:" ] && [ "$(rows_for hidden)" != "0:" ] && break
+  sleep 1
+done
+sleep 3   # let a late second event for the same request arrive, if there is one
+check "a failing REST query is recorded once, as an error" "$(rows_for rest)" "1:error"
+check "a failing SQL statement is recorded once, as an error" "$(rows_for sql)" "1:error"
+check "a request Cube reports twice is recorded once, as an error" "$(rows_for hidden)" "1:error"
 
 echo "Isolation"
 for c in "$P-cube" "$P-cube-refresh"; do
@@ -142,6 +171,10 @@ if [ -z "$fp" ]; then
   bad "sample warehouse is readable"
 elif [ "$fp" = "$REFERENCE_FP" ]; then
   ok "sample warehouse is identical to the reference dataset (anchor 2026-12-02)"
+elif [ "${CUBEBI_EXPECT_REFERENCE:-0}" = 1 ]; then
+  # Set by the rehearsal, which seeds with the reference anchor: a mismatch there means the
+  # dataset no longer reproduces (for example after a Postgres image change or a seed edit).
+  bad "sample warehouse is identical to the reference dataset (anchor 2026-12-02)" "got $fp"
 else
   ok "sample warehouse is readable"
   info "fingerprint $fp"

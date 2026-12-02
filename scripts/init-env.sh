@@ -12,6 +12,10 @@ if [ -e .env ]; then
   echo ".env already exists; not overwriting it. Remove it first if you really want new secrets." >&2
   exit 1
 fi
+if [ -n "${SEED_ANCHOR_DATE:-}" ] && ! printf '%s' "$SEED_ANCHOR_DATE" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+  echo "SEED_ANCHOR_DATE must look like YYYY-MM-DD (for example 2026-12-02); got: $SEED_ANCHOR_DATE" >&2
+  exit 1
+fi
 rand() { openssl rand -hex "$1"; }
 
 umask 077
@@ -24,6 +28,7 @@ CUBEJS_API_SECRET=$(rand 48)
 CUBEBI_INTERNAL_TOKEN=$(rand 32)
 CUBEJS_SQL_PASSWORD=$(rand 24)
 SEED_ANCHOR_DATE=${SEED_ANCHOR_DATE:-}
+CUBEBI_ALLOWED_HOSTS=
 ENV
 
 # Guard against drift: every key documented in .env.example must have been written.

@@ -20,19 +20,26 @@ for section in documentation admin api; do
   curl -fsSL -o "$OUT/$section.txt" "$BASE/_llms/$section.txt"
 done
 
-# Every .md page listed in the indexes, plus one page the indexes omit.
+# Every .md page listed in the indexes, plus one page the indexes omit. The index is remote
+# text, so only plain documentation URLs are accepted: no shell metacharacters, no "..".
 {
-  cat "$OUT/llms.txt" "$OUT/documentation.txt" "$OUT/admin.txt" | grep -oE "$BASE/[^) ]+\.md"
+  cat "$OUT/llms.txt" "$OUT/documentation.txt" "$OUT/admin.txt" | grep -oE "$BASE/[^) ]+\.md" || true
   echo "$BASE/recipes/data-modeling/designing-metrics.md"
-} | sort -u > "$OUT/urls.txt"
+} | sort -u > "$OUT/urls.all.txt"
+grep -E '^https://docs\.cube\.dev/[A-Za-z0-9._/-]+\.md$' "$OUT/urls.all.txt" | grep -vF '..' > "$OUT/urls.txt" || true
+skipped=$(( $(wc -l < "$OUT/urls.all.txt") - $(wc -l < "$OUT/urls.txt") ))
+[ "$skipped" -gt 0 ] && echo "Skipped $skipped index entries that are not plain documentation URLs." >&2
+rm -f "$OUT/urls.all.txt"
 
 echo "Fetching $(wc -l < "$OUT/urls.txt") pages..."
 export OUT BASE
-xargs -P 8 -I{} sh -c '
-  url="{}"; path="$OUT/pages/${url#"$BASE"/}"
+: > "$OUT/failed.txt"
+# Each URL is passed to the shell as an argument ($1), never pasted into the script text.
+xargs -P 8 -n 1 sh -c '
+  url=$1; path="$OUT/pages/${url#"$BASE"/}"
   mkdir -p "$(dirname "$path")"
-  curl -fsSL --max-time 30 --retry 2 -o "$path" "$url" || echo "FAILED $url" >&2
-' < "$OUT/urls.txt"
+  curl -fsSL --max-time 30 --retry 2 -o "$path" "$url" || echo "$url" >> "$OUT/failed.txt"
+' _ < "$OUT/urls.txt"
 
 echo "Fetching OpenAPI specs..."
 for spec in core-data chat api scim; do
@@ -40,3 +47,8 @@ for spec in core-data chat api scim; do
 done
 
 echo "Done: $(find "$OUT/pages" -name '*.md' | wc -l) pages, $(ls "$OUT/specs" | wc -l) specs in $OUT ($(date -u +%F))."
+if [ -s "$OUT/failed.txt" ]; then
+  echo "$(wc -l < "$OUT/failed.txt") page(s) failed to download; listed in $OUT/failed.txt. Run again to retry." >&2
+  exit 1
+fi
+rm -f "$OUT/failed.txt"

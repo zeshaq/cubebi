@@ -21,7 +21,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.2 | Versioned SQL migrations for `bi_app` (replace the startup `migrate()` and `db/init/sql/app.sql`), run by a one-shot container | M | 1.1.1 | ☐ |
 | 1.1.3 | Test harness: unit tests, API tests against the Compose stack, and a CI workflow that builds images, starts the stack and runs `scripts/verify.sh` | M | 1.1.1 | ☐ |
 | 1.1.4 | Create `platform/` (control-plane service) from `web/server`; `web/` keeps the React client. Lint, format and type-check in CI | M | 1.1.1 | ☐ |
-| 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak; TLS with a local CA; security headers | M | 1.1.4 | ☐ |
+| 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak; TLS with a local CA; security headers. Add the proxy's public host name to `CUBEBI_ALLOWED_HOSTS`, or the web app refuses its requests with 403 | M | 1.1.4 | ☐ |
 
 ### 1.2 Keycloak
 
@@ -104,3 +104,4 @@ providers. See the [backlog](backlog).
 ## Change log
 
 - 2026-12-02: Page created.
+- 2026-12-02: 1.1.5 now notes the web app's `Host` allow-list (`CUBEBI_ALLOWED_HOSTS`), added after the Phase 0 G3 review.

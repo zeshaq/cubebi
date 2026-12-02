@@ -65,6 +65,7 @@ a file that can live in git.
 | 2.6.4 | Tables: column order, width and freeze; pivot; totals and subtotals; pagination | L | | ☐ |
 | 2.6.5 | Tables: conditional formatting, in-cell bars, links and images from the model | M | 2.6.4 | ☐ |
 | 2.6.6 | A chart-type recommendation when a query changes | S | | ☐ |
+| 2.6.7 | Bring a palette validator (colour-blind separation, contrast on both surfaces) into the repository and run it in CI, so the palette in `web/client/src/theme.js` can be re-checked | S | | ☐ |
 
 ### 2.7 Explore upgrades
 
@@ -123,3 +124,4 @@ Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Pha
 ## Change log
 
 - 2026-12-02: Page created.
+- 2026-12-02: Added 2.6.7 (palette validator in the repository), from the Phase 0 G3 review.

@@ -3,7 +3,7 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
-**Last updated:** 2026-12-02 · **Current position:** Phase 0 complete, Phase 1 not started.
+**Last updated:** 2026-12-02 · **Current position:** Phase 0 complete (the G3 review's confirming pass is pending), Phase 1 not started.
 
 ## How to read this
 
@@ -96,5 +96,7 @@ Each of these changes scope. They are recorded as ADRs when made (see [decisions
 - The roadmap lives in git next to the code. **The pull request that finishes a task ticks it here.**
 - Status values: Not started · In progress · ✅ Complete · Dropped (with the reason).
 - When scope changes, edit the phase page and add a line to its change log at the bottom.
+- Work passes [independent review gates](/guide/workflow#independent-review-gates): security-sensitive changes,
+  the end of each epic, and the end of each phase are reviewed by a separate session on Claude Fable.
 - Each merged pull request adds an entry to the [build log](/history/build-log), and each significant choice gets
   an [ADR](/decisions/). The rules are in [How we work](/guide/workflow).

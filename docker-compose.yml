@@ -44,7 +44,9 @@ services:
     ports:
       - "127.0.0.1:18452:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cubebi_admin -d warehouse && pg_isready -h 127.0.0.1 -U cubebi_admin -d bi_app"]
+      # Healthy = the real server answers on TCP (the first-start init server does not) AND the
+      # init script reached its last statement. pg_isready alone says nothing about the schema.
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U cubebi_admin -d postgres && psql -U cubebi_admin -d postgres -Atc 'SELECT 1 FROM cubebi_init_complete LIMIT 1' | grep -q 1"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -126,6 +128,7 @@ services:
       CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
       APP_DB_URL: postgres://bi_app:${APP_DB_PASSWORD}@db:5432/bi_app
       CUBEBI_INTERNAL_TOKEN: ${CUBEBI_INTERNAL_TOKEN:?set in .env}
+      CUBEBI_ALLOWED_HOSTS: ${CUBEBI_ALLOWED_HOSTS:-}
     ports:
       - "127.0.0.1:18450:8080"
     networks: [cubebi-net]

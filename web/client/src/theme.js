@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 
-// Validated reference palette (scripts/validate_palette.js: all checks pass,
-// light mode contrast WARN relieved by the always-available table view).
+// Categorical palette, validated on 2026-12-02 for colour-blind separation and contrast against
+// both surfaces. The validator was an external tool (the data-visualisation skill bundled with
+// Claude Code); it is not in this repository. It passed in light and dark; a light-mode contrast
+// warning on four hues is the reason every chart also offers a table view. Re-validate before
+// changing any colour.
 export const PALETTE = {
   light: {
     series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],

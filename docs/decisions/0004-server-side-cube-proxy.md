@@ -27,3 +27,20 @@ verifies the signature with its built-in check.
 - **Issuing tokens to the browser from a `/token` endpoint:** common in Cube examples; still exposes the full
   Cube API surface to the browser.
 - **A generic HTTP proxy library:** rejected in favour of a small `fetch`-based forwarder that is easy to audit.
+
+## Amendment (2026-12-02)
+
+After the Phase 0 review (gate G3, findings S6 and B3; [report](/history/reviews/2026-12-02-g3-phase-0)):
+
+- **Host allow-list.** Binding to `127.0.0.1` does not stop a web page from reaching the proxy through the
+  user's browser: it can point its own domain at `127.0.0.1` (DNS rebinding) and then read responses as a
+  same-origin page. `cubebi-web` now refuses with 403 any request whose `Host` name is not `localhost`,
+  `127.0.0.1`, `[::1]`, `web` (the service name inside `cubebi-net`) or a name listed in `CUBEBI_ALLOWED_HOSTS`.
+  A reverse proxy added later (task 1.1.5) must have its public name listed. `scripts/verify.sh` checks the
+  refusal.
+- **Request-id pass-through.** The proxy forwards a caller-supplied `x-request-id` header to Cube when it matches
+  `^[\w-]{1,64}$`, and drops it otherwise. One id then follows a request from the caller into Cube and the query
+  log, which is how `scripts/verify.sh` finds the rows for its own test requests.
+- The cancel route `DELETE /cubejs-api/v1/running-query/:id` was unreachable, because the general route was
+  registered first and answered 404. It is now registered first, and `scripts/verify.sh` checks both a
+  well-formed id (200) and a malformed one (400).

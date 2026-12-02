@@ -15,7 +15,7 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # checks the whole stack; should end with "All checks passed"
+./scripts/verify.sh             # 38 checks of the whole stack; should end with "All 38 checks passed."
 ```
 
 Open <http://127.0.0.1:18450>. To reach it from another machine, use an SSH tunnel:
@@ -44,7 +44,7 @@ For the full procedure, including an exact copy of the original data, see the [r
 docker compose ps                     # status
 docker compose logs -f cube           # Cube logs
 docker compose up -d --build web      # rebuild and redeploy the web app
-docker compose restart cube           # pick up model changes if hot reload missed them
+docker compose restart cube cube-refresh   # apply model changes (Cube does not reload them by itself)
 docker compose down                   # stop (data is kept)
 ```
 
@@ -71,11 +71,15 @@ PGPASSWORD=<CUBEJS_SQL_PASSWORD> psql -h 127.0.0.1 -p 18454 -U cubebi -d db \
 ## Query log
 
 Every query (REST, SQL API and the web app) is recorded in the `query_log` table of the `bi_app` database: status,
-API, duration, whether a pre-aggregation served it, the generated SQL and any error. Recent entries are at
+API, duration, whether a pre-aggregation served it, the generated SQL and any error. Failed requests are recorded
+too, one row per request. Recent entries are at
 `GET /api/query-log?limit=100&status=error`.
 
 ## Limitations today
 
-There is no login. The app is bound to localhost and trusts anyone who can reach it. The SQL API uses one shared
+There is no login. The app is bound to localhost and trusts anyone who can reach it. It answers only requests
+addressed to `localhost`, `127.0.0.1`, `[::1]` or a name listed in `CUBEBI_ALLOWED_HOSTS` in `.env`, which stops
+other web pages from reaching it through your browser. If you put a reverse proxy in front, add its host name to
+that list. The SQL API uses one shared
 user. Identity is Phase 1 of the
 [build plan](/cloud-vs-core/#_5-recommended-build-order-for-cubebi).

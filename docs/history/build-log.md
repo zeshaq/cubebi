@@ -182,3 +182,76 @@ container's connection table. The script now fails in that case.
 5. **Turn every manual check into a script the same day.** The script found a bug the manual checks had missed.
 6. **A check that cannot read its input must fail**, not pass.
 7. **Rehearse the rebuild on a clean copy.** The live stack carries state that hides first-start problems.
+
+## 2026-12-02 · Session 1, continued · First independent review (gate G3)
+
+Before tagging `phase-0`, the whole phase went through the new phase gate G3
+([How we work](/guide/workflow#independent-review-gates), [ADR 0016](/decisions/0016-independent-review-gates)).
+The review ran on Claude Fable 5.2 as a separate, read-only sub-session. It was given the scope and the task IDs,
+not the working session's own summary. It read 37 source files in full, ran `./scripts/verify.sh` (31 of 31
+passed) and a set of read-only probes, and left the repository unchanged (`git status` identical before and
+after). Its verdict was **changes required**: 3 blockers, 7 should-fix findings and a list of notes. The report
+is filed unchanged apart from layout: [G3 review, first pass](/history/reviews/2026-12-02-g3-phase-0).
+
+All ten findings were fixed in pull request #2 (roadmap epic 0.8). **A confirming second pass by the reviewer is
+still to come** (task 0.8.3); until it approves, the phase is not tagged.
+
+### Findings and fixes
+
+| ID | What was wrong | Fix | How it was verified |
+|---|---|---|---|
+| B1 | `verify.sh` passed the SQL API password to `docker exec` as a command-line argument, readable by any user on the host through `/proc`; the database init script passed two passwords as `psql -v` arguments | `verify.sh` gives `docker exec -e PGPASSWORD` the name only, with the value in the client's environment. The init script reads the passwords inside `psql` with `\getenv` | A throwaway Postgres container initialised with the new script created both roles, and `cube_reader` could log in with its password |
+| B2 | The query-cancel route `DELETE /cubejs-api/v1/running-query/:id` could never be reached: the general proxy route was registered first and answered 404 | The cancel route is registered before the general one | Two new `verify.sh` checks: 200 for a well-formed id, 400 for a malformed one |
+| B3 | Failed requests were missing from the query log: Cube's `User Error`, `Cube SQL Error` and `Forbidden` events were not treated as final. One request could also produce two rows | `cube/cube.js` treats those events as final too and keeps one pending record per request id (an error wins over an earlier success). A batch that cannot be delivered produces a warning in the container log, at most once a minute. The proxy passes a caller-supplied `x-request-id` (pattern `^[\w-]{1,64}$`) to Cube | Three new `verify.sh` checks: a failing REST query, a failing SQL statement and a request Cube reports twice are each recorded exactly once, as an error |
+| S1 | Chart tooltip formatters inserted data values into the page as HTML: a dimension value containing a tag with an event handler would run script on hover | Both formatters in `Chart.jsx` escape data values with `echarts.format.encodeHTML` | The function was shown, in Node, to escape a string containing an `img` tag with `onerror`. Not demonstrated in a browser with hostile data |
+| S2 | A failed or interrupted first start left a half-built database that reported healthy: `pg_isready` succeeds whatever the schema holds, and Postgres skips init once the data folder exists. A bad `SEED_ANCHOR_DATE` was not caught | The init script validates `SEED_ANCHOR_DATE` (format, then a cast to a real date) before creating anything, and its last statement creates the marker table `cubebi_init_complete` (`completed_at`, `seed_anchor`) in the `postgres` database. The health check is `pg_isready` over TCP and a select from the marker. `init-env.sh` rejects a badly formatted date | In a throwaway container with a real volume and the date `2026-12-32`: the container restarted and skipped init; the old check exited 0 and the new one exited 1. With a good date the new check passed and the marker held the anchor. The live install, created before the marker existed, got it once by hand (command in the [rebuild runbook](/runbooks/rebuild#troubleshooting)) |
+| S3 | The fingerprint check could not fail, so the rehearsal would pass even if the dataset no longer reproduced | `verify.sh` honours `CUBEBI_EXPECT_REFERENCE=1`, which turns a mismatch into a failure; the rehearsal sets it when it seeds with the reference anchor | Not yet exercised by a rehearsal run; one follows the commit |
+| S4 | The rehearsal's cleanup (`docker compose down -v`) could hit a project other than the temporary copy: after a failed export, Compose would search parent folders for a compose file, and an incomplete rename would have reused the real project name | Every Compose call names the project and file explicitly. The script stops unless the rename is complete (the `name:` line, no leftover real names, no real subnet or ports), and cleanup runs Compose only after a complete rename | Not yet exercised |
+| S5 | Rejected tokens were written in full to the Cube container log | The logger strips `token` as well as `securityContext` | A new `verify.sh` check, and reading the log: auth-failure lines exist and none has a `token` key |
+| S6 | The web app answered any `Host` header, so a web page could reach it through the operator's browser by pointing its own domain at 127.0.0.1 (DNS rebinding) and read data same-origin | `web/server/index.js` refuses (403) a Host name other than `localhost`, `127.0.0.1`, `[::1]`, `web`, or a name in `CUBEBI_ALLOWED_HOSTS` (comma-separated, from the environment; now wired through `docker-compose.yml`, `.env.example` and `init-env.sh`) | A new `verify.sh` check (403 for a foreign Host) |
+| S7 | `fetch-cube-docs.sh` pasted each URL from a remote index into shell code, so a crafted index line could execute commands; `..` could write outside the target folder; failed downloads still ended with exit 0 | URLs must match `^https://docs\.cube\.dev/[A-Za-z0-9._/-]+\.md$` and contain no `..`; each is passed to the shell as an argument; failed downloads are listed and make the script exit non-zero | The filter was tested offline with hostile lines: only the plain URL was accepted and nothing was executed. The full download was not re-run |
+
+`./scripts/verify.sh` went from 31 to 38 checks. After the fixes, and again after the documentation changes
+(which rebuilt `cubebi-web`), all 38 passed on the live stack.
+
+### Notes fixed
+
+- `web/Dockerfile` runs `npm ci` only; the fallback to `npm install` could have built unpinned versions.
+- The server: `req.body` defaults to an empty object (Express 5 leaves it undefined); a foreign-key violation
+  returns 404; 500 responses no longer include internal error text; `itemIds` must be an array of at most 1000;
+  a `SIGTERM`/`SIGINT` handler closes the server (a `docker stop` of the web container now takes about 0.3 s
+  instead of waiting to be killed); an error listener on the database pool.
+- `theme.js` no longer cites a palette validator script that is not in the repository.
+- The "wrong password" check now asserts the refusal message instead of passing on any `psql` failure.
+- `.gitignore` also ignores `.env.*`, except `.env.example`.
+- **Hot-reload claims corrected.** Cube watches model files only in development mode or with
+  `CUBEJS_FAST_RELOAD_ENABLED`, and neither is set. The Data model page, the README, the getting-started guide,
+  the semantic-model guide and the rebuild runbook said Cube reloads models by itself; they now say to run
+  `docker compose restart cube cube-refresh` after every model change.
+- Records: the architecture page and README now list `query_log` and all proxied endpoints, and the Phase 0 exit
+  criteria say what their evidence shows.
+
+### Notes carried forward
+
+| Note | Goes to |
+|---|---|
+| Outbound traffic is observed (telemetry off, a snapshot of connections), not enforced | 3.1.2 |
+| `contextToGroups` has no check, because no access policy exists yet | 1.4.2, 1.8.2 |
+| The palette validator is not in the repository | 2.6.7 (new) |
+| The reviewer did not view the UI or review `styles.css` | First G1 or G2 review of a UI change in Phase 1 |
+| The reviewer did not re-run backup and restore | 6.2.2 |
+| The CI workflow was not exercised | The docs deploy when PR #2 is merged; code CI in 1.1.3 |
+
+### Lessons from the review
+
+1. **A check that cannot fail is not a check.** The fingerprint check printed PASS on a mismatch, and the exit
+   criterion that named it as evidence was weaker than it read.
+2. **Test the failure paths of logging,** not only the success path. The query log looked complete because only
+   successful queries had been checked.
+3. **Passwords never go in command-line arguments,** including `docker exec -e NAME=value` and `psql -v`. On a
+   shared host every user can read them.
+4. **Health checks must test the thing that matters.** `pg_isready` said nothing about whether the schema
+   existed.
+5. **Route order is behaviour.** A route that was "added" was never reached, and no check covered it.
+6. **A second reader finds what the author cannot.** All ten findings were in code that had passed every check
+   the author had written.

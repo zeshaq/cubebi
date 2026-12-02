@@ -15,7 +15,7 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait      # start or update the stack
-./scripts/verify.sh                      # 31+ checks of the running stack; run after every change
+./scripts/verify.sh                      # 38 checks of the running stack; run after every change
 ./scripts/rehearse-rebuild.sh            # rebuild a renamed copy from committed files, verify, remove
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
@@ -60,6 +60,12 @@ New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integra
 - In the same pull request: tick the roadmap task, add a build-log entry (including problems and fixes), add an
   ADR for real choices, and update affected docs (`docs/reference/configuration.md` for any setting, port,
   endpoint or table).
+- **Review gates** (`docs/guide/workflow.md`): before merging a security-sensitive change (G1), at the end of an
+  epic (G2) and before tagging a phase (G3), start the `fable-reviewer` agent with the gate, the diff range and
+  the task IDs, but not your own summary. Fix every blocker, answer every "should fix", and record the review in
+  the pull request. If that agent type is not available, start a general-purpose agent with `model: fable` and
+  tell it to follow `.claude/agents/fable-reviewer.md`.
+- Start Claude Code from this repository's folder, so this file and `.claude/agents/` are loaded.
 - Branch names have no slashes (they become docs preview subdomains). Push over SSH.
 - Do not merge pull requests or tag phases unless asked.
 
@@ -73,3 +79,5 @@ New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integra
 - `/v1/convert-query` needs both `"input": "sql"` and `"output": "rest"`.
 - A member in a cube cannot reference another cube's table directly; join it into the cube's base SQL.
 - Views are the public surface; cubes are `public: false`.
+- Cube does not reload model files by itself (no dev mode, no fast reload): after any change to `cube/model/` or
+  `cube/cube.js`, run `docker compose restart cube cube-refresh`.

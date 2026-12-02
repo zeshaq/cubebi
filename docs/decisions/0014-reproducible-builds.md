@@ -32,3 +32,19 @@ correctness had only been checked by hand.
 - **Tags only:** simpler to read, but `postgres:16-alpine` and `node:22-alpine` move with every patch release.
 - **Committing a database dump of the sample data:** exact, but large and opaque compared with a seeded
   generator.
+
+## Amendment (2026-12-02)
+
+After the Phase 0 review (gate G3, findings S2 and S3 and notes; [report](/history/reviews/2026-12-02-g3-phase-0)):
+
+- `scripts/verify.sh` now has **38 checks**.
+- **The fingerprint is enforced in the rehearsal.** Before, a fingerprint mismatch only printed a note, so the
+  check could not fail. With `CUBEBI_EXPECT_REFERENCE=1` a mismatch is a failure, and
+  `scripts/rehearse-rebuild.sh` sets it whenever it seeds with the reference anchor `2026-12-02`.
+- **`npm ci` without fallback.** `web/Dockerfile` used to fall back to `npm install` if `npm ci` failed, which
+  would have built a drifted lockfile with unpinned versions. It now runs `npm ci` only, so the build fails
+  instead.
+- **Init-complete marker.** The database's first-start script ends by creating `cubebi_init_complete` (the time
+  and the seed anchor) in the `postgres` database, and the health check requires it. A first start that failed
+  or was interrupted no longer reports healthy with a partial dataset. `SEED_ANCHOR_DATE` is validated (format,
+  then a real date) before anything is created.

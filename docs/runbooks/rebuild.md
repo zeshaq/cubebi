@@ -67,7 +67,10 @@ file. Which choice to make:
   so it will look emptier the further today is from that date.
 - **No anchor** gives fresh data ending today with the same shape, which is better for a demo.
 
-The anchor only matters on the first start of an empty database volume.
+The anchor only matters on the first start of an empty database volume. It must be a real date written as
+`YYYY-MM-DD`: `init-env.sh` rejects any other format, and the database's first-start script checks it again
+(format, then that it is a real calendar date) before it creates anything. A value such as `02-12-2026` would
+otherwise be read as 12 February and seed a different dataset.
 
 ## 3. Start
 
@@ -78,11 +81,16 @@ docker compose up -d --build --wait
 This builds the web image, starts Postgres (which creates the roles and databases and seeds the warehouse), Cube
 Store, the Cube API, the refresh worker and the web app. Expect one to three minutes on first run.
 
+The last step of the database's first-start script creates a marker table, `cubebi_init_complete`, in the
+`postgres` database. The database counts as healthy only when Postgres answers over TCP **and** that marker
+exists, so a first start that failed or was interrupted part-way leaves `cubebi-db` unhealthy and `--wait` fails,
+instead of reporting a half-built database as ready.
+
 ## 4. Seed the demo and verify
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 31 checks; exits non-zero on any failure
+./scripts/verify.sh         # 38 checks; exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to build pre-aggregations.
@@ -174,13 +182,20 @@ It exports the committed files to a temporary folder, renames every resource to 
 `10.246.11.0/24` and ports 1855x, builds and seeds it, runs the verify script, then removes it all. The real stack
 is not touched. Run it before tagging a phase and after upgrading any pinned image.
 
+Safeguards, added after the Phase 0 review: every Compose command names the copy's project and compose file
+explicitly; the script stops before starting anything unless the rename is complete (the `name:` line, no real
+container or volume names, no real subnet or ports left), and its cleanup runs Compose only after a complete
+rename. With the reference anchor `2026-12-02` (the default) it sets `CUBEBI_EXPECT_REFERENCE=1`, so a dataset
+that no longer matches the reference fingerprint fails the rehearsal.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | `required variable … is missing a value` | No `.env` | Run `scripts/init-env.sh` |
-| Database never becomes healthy on first start | The seed failed | `docker logs cubebi-db`; fix, then `docker compose down -v` to start clean (**this deletes data**) |
+| `cubebi-db` never becomes healthy (`up --wait` fails) | The first-start script failed or was interrupted (bad `SEED_ANCHOR_DATE`, full disk, a stop or reboot during the seed), so the `cubebi_init_complete` marker was never written. Postgres skips its init scripts once the data folder exists, so a restart does not repair it | Read `docker logs cubebi-db` to find the cause and correct it. Then start from an empty volume: `docker compose down -v` (**this deletes the data volumes**; on a new install there is nothing to lose) and `docker compose up -d --build --wait` |
+| `cubebi-db` is unhealthy on an install created before 2026-12-02 | Those installs were initialised before the marker existed | Once only: `docker exec cubebi-db psql -U cubebi_admin -d postgres -c "CREATE TABLE IF NOT EXISTS cubebi_init_complete (completed_at timestamptz NOT NULL DEFAULT now(), seed_anchor date NOT NULL); INSERT INTO cubebi_init_complete (seed_anchor) SELECT '2026-12-02' WHERE NOT EXISTS (SELECT 1 FROM cubebi_init_complete);"`. Use your own anchor date if you seeded with a different one |
 | Queries fail with "No pre-aggregation partitions were built yet" | First start; the refresh worker is still building | Wait a minute; check `docker logs cubebi-cube-refresh` |
-| The fingerprint check says "differs from the reference dataset" | Seeded without the anchor, or a different Postgres image | Expected without the anchor. For an exact copy, set it and start from an empty volume |
+| The fingerprint check says "differs from the reference dataset" | Seeded without the anchor, or a different Postgres image | Expected without the anchor (the check still passes and prints the fingerprint). For an exact copy, set it and start from an empty volume. With `CUBEBI_EXPECT_REFERENCE=1`, as the rehearsal sets it, a mismatch is a failure |
 | The web app shows an old version after a rebuild | Browser cache of an older build | Hard-refresh. `index.html` is served with `no-cache` since Phase 0 |
-| A changed model does not show up | Hot reload missed it | `docker compose restart cube cube-refresh` |
+| A changed model does not show up | Cube does not watch model files in production mode; it compiles the model at start | `docker compose restart cube cube-refresh` after every change to `cube/model/` or `cube/cube.js` |

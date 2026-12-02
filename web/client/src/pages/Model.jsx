@@ -29,7 +29,7 @@ export default function Model() {
   return (
     <div className="page">
       <h1>Data model</h1>
-      <p className="muted">Views published by Cube. Edit the YAML in <code>cube/model/</code>; Cube reloads it automatically.</p>
+      <p className="muted">Views published by Cube. Edit the YAML in <code>cube/model/</code>, then run <code>docker compose restart cube cube-refresh</code>; Cube does not reload model files on its own.</p>
       {error && <p className="error">{error}</p>}
       {meta?.map((v) => (
         <section key={v.name} className="card">

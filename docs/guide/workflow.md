@@ -35,6 +35,37 @@ If a change makes one of these pages wrong, the same pull request fixes the page
    a preview site per branch.
 7. **Merge**, then confirm the docs deploy succeeded.
 
+## Independent review gates
+
+Day-to-day work can run on a faster, cheaper model. At fixed points, a separate reviewer session on the most
+capable model (Claude Fable) reads the work cold. The reviewer is defined in `.claude/agents/fable-reviewer.md`,
+so it runs on Fable whatever model the main session uses
+([ADR 0016](/decisions/0016-independent-review-gates)).
+
+| Gate | When it is required | What is reviewed |
+|---|---|---|
+| **G1 Security-sensitive change** | Before merging any pull request that touches sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, or the AI agent's tools | That pull request's diff |
+| **G2 Epic complete** | When the last task of a roadmap epic is done. Skip for epics that changed only documentation | Everything the epic changed |
+| **G3 Phase complete** | Before tagging `phase-N` | The whole phase diff, the exit criteria and their evidence, and whether the docs still tell the truth |
+| **G4 On request** | When the owner asks, or when the working session is stuck or unsure | Whatever is named |
+
+How a review runs:
+
+1. The working session starts the reviewer and gives it **the diff range and the roadmap task IDs**. It does not
+   give its own summary or conclusions, so the review is not anchored on them.
+2. The reviewer is **read-only**. It reads the changed files in full, checks claims against the code, may run
+   `./scripts/verify.sh`, and reports findings. It never edits, commits or pushes.
+3. Each finding has a severity (**blocker**, **should fix**, **note**), a file and line, a concrete failure
+   scenario and a suggested fix. The review ends with a verdict: **approve** or **changes required**.
+4. The working session fixes every blocker, and either fixes or answers each "should fix" with a reason. It
+   re-runs `./scripts/verify.sh`.
+5. For G1 and G3, the reviewer is run once more to confirm the blockers are closed.
+6. **Record it.** The pull request description gets a "Review" section: the gate, the number of findings by
+   severity, and anything declined with the reason. The build-log entry mentions it.
+
+A review does not replace `scripts/verify.sh`, tests or the Phase 6 security review. It is an extra pair of eyes
+at the points where a mistake is most expensive.
+
 ## Definition of done
 
 A task is done when all of these are true:
@@ -43,6 +74,7 @@ A task is done when all of these are true:
 - `./scripts/verify.sh` passes, with new checks where behaviour was added.
 - No secret, generated file or third-party documentation is in the commit.
 - The roadmap, build log and affected docs are updated in the same pull request.
+- The review gates that apply (G1, G2) have run, and their blockers are closed.
 - A fresh rebuild still works. Run `./scripts/rehearse-rebuild.sh` when the change touches Compose, images, the
   seed, or the scripts.
 
@@ -51,8 +83,9 @@ A task is done when all of these are true:
 1. Every task is ticked or explicitly dropped with a reason.
 2. Every exit criterion is demonstrated, with the evidence named on the phase page.
 3. `./scripts/rehearse-rebuild.sh` passes on `main`.
-4. Tag `main`: `git tag -a phase-N -m "Phase N complete" && git push origin phase-N`.
-5. Update the status table in the roadmap and add a closing build-log entry with lessons learned.
+4. The phase review (gate G3) is approved.
+5. Tag `main`: `git tag -a phase-N -m "Phase N complete" && git push origin phase-N`.
+6. Update the status table in the roadmap and add a closing build-log entry with lessons learned.
 
 ## Isolation rules
 
