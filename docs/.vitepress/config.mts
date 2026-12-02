@@ -39,6 +39,8 @@ const adrs = [
   ['0015-research-method-and-cube-docs', '0015 Research method and Cube docs'],
   ['0016-independent-review-gates', '0016 Independent review gates'],
   ['0017-orchestrator-builder-reviewer', '0017 Orchestrator, builders, reviewer'],
+  ['0018-platform-service', '0018 Separate platform service'],
+  ['0019-typescript-for-new-code', '0019 TypeScript for new code'],
 ]
 
 export default defineConfig({
