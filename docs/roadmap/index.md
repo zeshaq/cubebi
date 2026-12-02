@@ -3,7 +3,7 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
-**Last updated:** 2026-12-02 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 started on 2026-12-03 with epic 1.1
+**Last updated:** 2026-12-03 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 started on 2026-12-03 with epic 1.1
 (plan: `docs/plans/1.1-engineering-baseline.md`).
 
 ## How to read this
@@ -81,7 +81,7 @@ Each of these changes scope. They are recorded as ADRs when made (see [decisions
 | O6 | Job queue library for the worker (pg-boss, graphile-worker, or our own table)? | 4.1 | pg-boss |
 | O7 | Languages and right-to-left support in the UI for 1.0? | 2.2 | English only; strings kept extractable |
 | O8 | How strictly to control the AI's outbound connection (plain allow-list, or an egress proxy)? | 3.1 | Egress proxy container that only permits `api.anthropic.com` |
-| O9 | Where does the HTTPS certificate come from on an install with no internet access: supplied by the customer, or issued by a public authority (which needs outbound traffic)? | 6.1.5 | Supplied by the customer |
+| O9 | Where does the HTTPS certificate come from on an install with no internet access: supplied by the customer, or issued by a public authority (which needs outbound traffic)? | 6.1.5 | Supplied by the customer, including one issued by the customer's own authority |
 
 ## Risks
 

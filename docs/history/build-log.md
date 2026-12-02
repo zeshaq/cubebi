@@ -609,3 +609,22 @@ tag pushes deploying a docs preview. No container changed.
   with a version comment. That the branch push still starts the workflow is seen when this branch is pushed. That a
   tag push no longer deploys is reasoned from the trigger syntax, not tested (the plan's risk note).
 - The docs site builds with the CI command in `CLAUDE.md`; `./scripts/check-secrets.sh` exits 0.
+
+### Review outcome and merge record (package 1)
+
+Recorded by the orchestrator.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only: **approved** with no blockers and no should-fix
+  items (`docs/history/reviews/2026-12-03-g1-1.1.6-and-p-1.1-rev3.md`, part A). Approved head `cf95ee8`. The
+  fingerprint comparison after the reviewer held.
+- The rehearsal passed on `cf95ee8` after the review: 40 of 40, waited 25 seconds for the first build, reference
+  dataset reproduced, nothing left behind.
+- The same reviewer pass approved revision 3 of the epic's plan in a scoped gate P and raised five should-fix
+  items, folded into revision 4. One of them changed the deploy rule in the stricter direction: an approved head
+  is deployed to the live stack and verified there before it is merged, not after.
+- An orchestrator slip, caught before anything was pushed: the first attempt at the revision 4 edit failed
+  half-way (one piece of text did not match), and the commit that followed held only the filed report under a
+  message describing changes that were not in it. The push failed at the same moment on a connection error, so
+  the commit was still local; it was amended with the real changes. The orchestrator's edit scripts now stop on
+  the first error, so a failed edit cannot be followed by a commit.
+
