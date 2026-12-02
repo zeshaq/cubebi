@@ -14,8 +14,11 @@ GRANT CONNECT ON DATABASE warehouse TO cube_reader;
 GRANT CONNECT, TEMP ON DATABASE bi_app TO bi_app;
 SQL
 
+# Last day of the sample data. Set SEED_ANCHOR_DATE (YYYY-MM-DD) to reproduce a dataset exactly.
+ANCHOR="${SEED_ANCHOR_DATE:-$(date -u +%F)}"
+echo "Seeding sample warehouse with anchor date $ANCHOR"
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname warehouse \
-  -f /docker-entrypoint-initdb.d/sql/warehouse.sql
+  -v anchor="$ANCHOR" -f /docker-entrypoint-initdb.d/sql/warehouse.sql
 
 psql -v ON_ERROR_STOP=1 --username bi_app --dbname bi_app \
   -f /docker-entrypoint-initdb.d/sql/app.sql

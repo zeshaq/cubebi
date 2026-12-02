@@ -1,6 +1,8 @@
 # cubebi — self-contained BI stack on Cube.
 # Isolation: every resource is prefixed `cubebi-`, uses its own network
 # (10.246.10.0/24) and only publishes on 127.0.0.1:18450-18454.
+# Images are pinned by digest so a rebuild gets byte-identical software.
+# To upgrade one: change tag and digest together and record it in docs/reference/versions.md.
 name: cubebi
 
 x-logging: &logging
@@ -24,7 +26,7 @@ x-cube-env: &cube-env
 
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     container_name: cubebi-db
     restart: unless-stopped
     logging: *logging
@@ -34,6 +36,8 @@ services:
       POSTGRES_DB: postgres
       CUBE_READER_PASSWORD: ${CUBE_READER_PASSWORD:?set in .env}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set in .env}
+      # First start only: last day of the sample data (empty = today). See docs/runbooks/rebuild.md.
+      SEED_ANCHOR_DATE: ${SEED_ANCHOR_DATE:-}
     volumes:
       - cubebi-pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
@@ -48,7 +52,7 @@ services:
     networks: [cubebi-net]
 
   cubestore:
-    image: cubejs/cubestore:v1.8.35
+    image: cubejs/cubestore:v1.8.35@sha256:d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9
     container_name: cubebi-cubestore
     restart: unless-stopped
     logging: *logging
@@ -61,7 +65,7 @@ services:
     networks: [cubebi-net]
 
   cube:
-    image: cubejs/cube:v1.8.35
+    image: cubejs/cube:v1.8.35@sha256:00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f
     container_name: cubebi-cube
     restart: unless-stopped
     logging: *logging
@@ -93,7 +97,7 @@ services:
     networks: [cubebi-net]
 
   cube-refresh:
-    image: cubejs/cube:v1.8.35
+    image: cubejs/cube:v1.8.35@sha256:00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f
     container_name: cubebi-cube-refresh
     restart: unless-stopped
     logging: *logging

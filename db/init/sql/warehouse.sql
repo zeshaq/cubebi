@@ -1,4 +1,6 @@
--- Sample retail warehouse: deterministic, ~2 years of orders ending today.
+-- Sample retail warehouse: ~2 years of orders ending on the anchor date.
+-- The psql variable `anchor` is passed by 01-roles-and-dbs.sh (SEED_ANCHOR_DATE, default: today).
+-- With a fixed anchor and the pinned Postgres image the data is identical on every rebuild.
 SELECT setseed(0.42);
 
 CREATE SCHEMA sales;
@@ -72,7 +74,7 @@ SELECT g,
               'Smith','Brown','Weber','Martin','Rossi','Garcia','Ibrahim','Yousef','Karim','Said'])[1+floor(random()*20)::int],
        CASE WHEN r < 0.62 THEN 'Consumer' WHEN r < 0.88 THEN 'Small Business' ELSE 'Enterprise' END,
        gp.country, gp.city,
-       (current_date - 760) + floor(random()*730)::int
+       (:'anchor'::date - 760) + floor(random()*730)::int
 FROM (SELECT g, random() AS r, random()*100 AS pick FROM generate_series(1, 6000) g) c
 JOIN geo_pick gp ON c.pick >= gp.lo AND c.pick < gp.hi;
 
@@ -99,10 +101,10 @@ SELECT row_number() OVER (ORDER BY ts),
 FROM (
   SELECT d + make_interval(secs => floor(random()*86400)::int) AS ts,
          random() AS s, random() AS ch, 1 + floor(random()*6000)::int AS cid
-  FROM generate_series(current_date - 729, current_date, interval '1 day') d,
+  FROM generate_series(:'anchor'::date - 729, :'anchor'::date, interval '1 day') d,
        LATERAL generate_series(1,
          greatest(1, round(
-           60 * (1 + 0.8 * (d::date - (current_date - 729)) / 729.0)            -- growth
+           60 * (1 + 0.8 * (d::date - (:'anchor'::date - 729)) / 729.0)            -- growth
               * (CASE WHEN extract(isodow FROM d) IN (5,6) THEN 1.25 ELSE 1 END) -- weekend
               * (CASE WHEN extract(month FROM d) IN (11,12) THEN 1.5 ELSE 1 END) -- year-end
               * (0.85 + random()*0.3))::int)) k
