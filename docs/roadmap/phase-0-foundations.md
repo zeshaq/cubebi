@@ -94,7 +94,7 @@ including the mistakes, is in the [build log](/history/build-log).
 | The SQL API works and rejects bad credentials | `scripts/verify.sh`, SQL API section |
 | Every query lands in the query log, once | `scripts/verify.sh`, Query log section: a successful query, plus a failing REST query, a failing SQL statement and a request Cube reports twice, each recorded exactly once as an error |
 | A rebuild reproduces the original dataset exactly | Fingerprint check in `scripts/verify.sh`, which fails on a mismatch when the rehearsal seeds with the reference anchor (`CUBEBI_EXPECT_REFERENCE=1`); method in the [rebuild runbook](/runbooks/rebuild) |
-| The repository alone rebuilds a working stack | `scripts/rehearse-rebuild.sh` passed on 2026-12-02, before the G3 fixes. A run on the commit with the fixes is still to come |
+| The repository alone rebuilds a working stack | `scripts/rehearse-rebuild.sh` passed on 2026-12-02 after the G3 review fixes (38 of 38 checks, dataset identical to the reference), and removed its copy completely |
 
 ## Known gaps carried into later phases
 

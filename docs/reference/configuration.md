@@ -115,6 +115,8 @@ Under `/cubejs-api/v1/`, with a server-signed token. Anything not listed returns
   answers 400 without calling Cube.
 - A caller may send an `x-request-id` header. If it matches `^[\w-]{1,64}$`, the proxy passes it to Cube, so the
   same id appears in the query log; otherwise it is dropped and Cube assigns its own.
+- If Cube cannot be reached, the proxy answers `502 {"error":"Cube is unreachable"}`; the underlying error goes to
+  the container log only, never to the client.
 
 ## Databases
 

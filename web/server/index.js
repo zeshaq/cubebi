@@ -94,7 +94,8 @@ async function forwardToCube(req, res, path) {
     const type = upstream.headers.get('content-type') || 'application/json';
     res.status(upstream.status).type(type).send(await upstream.text());
   } catch (e) {
-    res.status(502).json({ error: `Cube unreachable: ${e.message}` });
+    console.error(`Cube request failed (${req.method} ${path}):`, e.message);
+    res.status(502).json({ error: 'Cube is unreachable' });
   }
 }
 // Cancel a long-running query (e.g. when a user leaves a dashboard). Registered BEFORE the

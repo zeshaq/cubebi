@@ -51,9 +51,11 @@ git -C "$ROOT" archive "$REF" | tar -x -C "$WORK"
 cd "$WORK"
 
 echo "== 2. Rename resources so the copy cannot collide with the real stack"
+# Order matters: sed applies the expressions in turn to each line, so renaming the project line first
+# would let the prefix rule rename it again (name: cubebi-rb-rb). Prefix first, then the project line.
 sed -i -E \
-  -e "s/^name: cubebi\$/name: $PROJECT/" \
   -e "s/cubebi-/$PROJECT-/g" \
+  -e "s/^name: cubebi\$/name: $PROJECT/" \
   -e 's/10\.246\.10\./10.246.11./g' \
   -e 's/127\.0\.0\.1:1845/127.0.0.1:1855/g' \
   docker-compose.yml
