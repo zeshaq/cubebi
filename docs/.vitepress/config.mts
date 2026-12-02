@@ -42,6 +42,7 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: 'Guide', link: '/guide/getting-started' },
+      { text: 'Design', link: '/design/platform' },
       { text: 'Cloud vs Core', link: '/cloud-vs-core/' },
       { text: 'GitHub', link: 'https://github.com/zeshaq/cubebi' },
     ],
@@ -54,6 +55,10 @@ export default defineConfig({
           { text: 'Semantic model', link: '/guide/semantic-model' },
           { text: 'Repository layout', link: '/guide/repository' },
         ],
+      },
+      {
+        text: 'Design',
+        items: [{ text: 'Platform design (accepted)', link: '/design/platform' }],
       },
       {
         text: 'Research: Cloud vs Core',
