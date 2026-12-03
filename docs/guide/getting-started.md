@@ -15,7 +15,7 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 69 checks of the whole stack; should end with "All 69 checks passed."
+./scripts/verify.sh             # 74 checks of the whole stack; should end with "All 74 checks passed."
 ```
 
 For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no
@@ -52,7 +52,7 @@ For the full procedure, including an exact copy of the original data, see the [r
 docker compose ps                     # status
 docker compose logs -f cube           # Cube logs
 docker compose up -d --build platform proxy   # rebuild and redeploy the platform service and the client (in the proxy)
-docker compose restart cube cube-refresh   # apply model changes (Cube does not reload them by itself)
+docker compose up -d --build cube cube-refresh   # apply model changes (built into Cube's image; ADR 0024)
 docker compose down                   # stop (data is kept)
 ```
 

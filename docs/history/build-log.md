@@ -1847,3 +1847,102 @@ Recorded by the orchestrator. The merge record follows after the live deploy.
 - Rehearsals on the approved head passed: fresh install (71 of 71 checks, 48 of 48 API tests, 148 of 148 restore
   checks), the upgrade from `main` over existing data, and the way back to `main`.
 
+
+## 2026-12-03 · Phase 1, epic 1.2, package 0: Cube's configuration in an image
+
+Plan: `docs/plans/1.2-keycloak.md`, package 0 (task 1.2.5), with the four should-fix items gate G2 of epic 1.1
+carried here and the package 0 items of "Additions for the briefs", including the owner's answer on G2-S3 ("Script
+writes nothing"). Branch `p1-1.2-0-cube-image`. Decision record:
+[ADR 0024](/decisions/0024-cube-configuration-in-an-image).
+
+**What was done**
+
+- **The Cube image.** `cube/Dockerfile` (`FROM` the pinned `cubejs/cube:v1.8.35` digest, `COPY cube.js` and `model`
+  into `/cube/conf`) and `cube/.dockerignore` as an allow-list (`*`, `!cube.js`, `!model/`). In `docker-compose.yml`
+  the `cube` service builds `cubebi-cube:local`, `cube-refresh` runs it with `pull_policy: never`, and the bind mount
+  of `./cube` is gone from both. `cube/cube.js` and `cube/model/` are unchanged. The base image's `/cube/conf` is
+  empty, so the image holds exactly `cube.js` and the six model files.
+- **`verify.sh`, "Deployed configuration"** (five new checks, also alone with `--deploy-only`): no container of the
+  stack (the listed ones, `<prefix>-migrate` and every container labelled with `<prefix>-db`'s Compose project) has a
+  bind mount other than `<prefix>-db`'s `<its folder>/db/init`; both Cube containers run `<prefix>-cube:local`; every
+  container started from a `cubebi-…:local` image runs the id its tag names now; and for each Cube container the file
+  list and SHA-256 of `cube.js` and `model/**` equal the tree's, both ways (changed, missing from the container, only
+  in the container). That last one fails under `CUBEBI_EXPECT_TREE=1` and is an information line otherwise; an
+  unreadable list always fails. Counts: 74 on the live stack, 76 on a copy or in CI.
+- **G2-S2:** the four checks that send the stack's internal token through the proxy now send anything only when
+  `CUBEBI_URL` is `http://` to `127.0.0.1` or `localhost` and its port is exactly the single binding
+  `docker port <prefix>-proxy 8080/tcp` prints; otherwise all four fail, the token is not even read, and nothing is
+  sent.
+- **G2-S3, "Script writes nothing":** `verify.sh` creates no file or folder anywhere. The token is read into a shell
+  variable and reaches curl on a pipe from `printf` (`-H @-`); response headers and the page body are kept in shell
+  variables (`curl -D -`, `-o /dev/null`); the in-network Node script and the two Python helpers are shell variables
+  handed over on stdin or with `-c`, not here-documents. The self-test writes nothing either: its env-file cases use
+  made-up paths under a folder that does not exist (`realpath -m` resolves them without the disk) and, for the link
+  case, `/proc/<pid>/exe`; stubs report on file descriptor 3 instead of into files. The reviewer definition is not
+  changed.
+- **G2 note:** `header_problems` reads stdin and fails when it gets no status line or when its parser fails (it
+  printed nothing before, so the check passed).
+- **The rehearsal** (`scripts/rehearse-rebuild.sh`): the rename also rewrites `localhost:1845x`; the text guard
+  refuses `localhost:1845x`; the resolved-configuration guard refuses an environment value that names a `1845x`
+  address (a host or bracketed IPv6 address and a port 18450 to 18459, not part of a longer word or number), naming
+  the service and key and never the value. Its `verify.sh` runs with `CUBEBI_EXPECT_TREE=1`. A new last step,
+  `refusal_cases`, runs on the copy: it changes the tree's `cube.js`, adds a model file and moves one away (the tree
+  check must report all three, failing with `CUBEBI_EXPECT_TREE=1` and as information lines without it), then rebuilds
+  Cube's image without deploying it (the image-id check must fail for both Cube containers), then gives the deployed
+  image its name back, removes the rebuilt one, restores the tree and requires all five checks to pass. Nothing is
+  recreated; the two extra image names (`cubebi-rb-cube:deployed`, `:refusal`) are also removed by the cleanup and
+  `--remove` if a run stops half-way.
+- **The restore runbook's image check** (a marked block, so reviewed as code) covers every built image:
+  `cubebi-platform:local` (`cubebi-migrate`, `cubebi-platform`), `cubebi-proxy:local` and `cubebi-cube:local`
+  (`cubebi-cube`, `cubebi-cube-refresh`). `test-restore-runbook.sh` allows those read-only inspects and its self-test
+  runs the block against a stand-in `docker` for thirteen wrong states and the right one.
+- **CI:** `CUBEBI_EXPECT_TREE=1` on the verify step.
+- **G2-S1 and G2-S4 and the notes:** loop step 10 in the workflow guide and `CLAUDE.md` no longer have a separate
+  Cube restart (`up -d --build` rebuilds the image and recreates both containers; `verify.sh` with
+  `CUBEBI_EXPECT_TREE=1` proves it); the stop condition reads "a sub-agent broke a limit, however it came to light";
+  `docs/guide/architecture.md` says the platform gives each request its id; `docs/design/platform.md` no longer
+  calls the proxy the only published port; ADRs 0004 and 0012 have a status note naming ADRs 0018 and 0021; the
+  configuration reference names the Cube token subject `cubebi-web`. The guides, README and rebuild runbook say
+  `docker compose up -d --build` where they said `restart cube cube-refresh`.
+
+**Problems and fixes**
+
+- **The rehearsal's resolved-configuration guard could not fail, since package 5 of epic 1.1 (`f54ca30`).** Its
+  Python program was a single-quoted shell string, and a comment added then ("the copy's own image … the live
+  stack's") held two apostrophes. The program was cut short before its `if bad: … sys.exit(1)`, and the rest became
+  stray arguments, so every configuration passed: fed `{"name":"cubebi","services":{"db":{"container_name":"cubebi-db"}}}`,
+  `HEAD`'s `check_resolved` exits 0. The textual guard (which refuses every real name, subnet and port) still held.
+  The program is now a variable without apostrophes (a comment says why), and the self-test feeds it refused
+  configurations (the live project, a bind mount from the repository, text that is not JSON, the `1845x` values).
+- The first refusal run left the folder holding the saved `cube.js` (restored by `cp`, so `rmdir` failed; the folder
+  lies in the copy's folder and went with it). It is restored by `mv` now.
+- Nothing else; the live stack was only read.
+
+**How it was verified**
+
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: `verify.sh` 76 of 76, API tests 48 of 48, restore runbook test
+  148 checks, 0 failed, refusal cases 0 failed (the outputs above: 2 of 5 failing for the changed tree, 3 of 5 after the
+  undeployed rebuild, 5 of 5 after putting back). On the kept copy both Cube containers had no mount at all
+  (`docker inspect -f` of their mounts printed an empty list), ran `cubebi-rb-cube:local`, and `/cube/conf` held only
+  `cube.js` and `model/`, the seven files with the tree's SHA-256.
+- `verify.sh` writes nothing: run against the kept copy (76 of 76) and with `--self-test` with `TMPDIR` set to an
+  empty scratch folder; the folder was still empty afterwards and `/tmp` had no new entry.
+- The mount check against `main`: `KEEP=1 ./scripts/rehearse-rebuild.sh main` passed with `main`'s own checks (71 of
+  71); this tree's `verify.sh` against that copy failed 2 of 76: the mount check (`cubebi-rb-cube` and
+  `cubebi-rb-cube-refresh` mount the copy's `cube/` at `/cube/conf`) and the image-name check.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (kept for inspection, then removed with `--remove`):
+  content hash unchanged, the target's `verify.sh` 76 of 76, API tests 48 of 48, restore 148, refusal cases 0
+  failed. Both Cube containers were recreated, `cubebi-rb-cubestore` and its volume were not (started and created at
+  the first start, 45 seconds before the upgrade). Cube Store's `system.tables` still listed the four monthly
+  partitions built before the upgrade, under the same names, beside the 21 the refresh worker finished afterwards:
+  the pre-aggregation was carried over, not rebuilt from nothing. (`verify.sh` waited 121 s, because the first build
+  of the fresh copy had not finished when the upgrade began.)
+- The live stack (read-only), this tree's `verify.sh`: 72 of 74; the two failures are the mount check and the
+  image-name check, which the deploy of this package removes.
+- Self-tests: `verify.sh` 82, `rehearse-rebuild.sh` 75, `test-restore-runbook.sh` 138, `agent-fingerprint.sh` 153,
+  `check-secrets.sh` 46. `bash -n` on the three changed scripts; the workflow parses and its 17 run blocks pass
+  `bash -n`. Docs build as in `CLAUDE.md`: no error. `cube/cube.js` and `cube/model/` unchanged; the baseline
+  migration's SHA-256 unchanged.
+- Not run: CI (not pushed), the hook and platform unit tests (no code they cover changed), `test-migrations.sh`.
+- The live stack was only read: container start times and restart counts, volume creation times, content hash and
+  `schema_migrations` identical at the start and the end.

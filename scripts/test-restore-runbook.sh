@@ -29,7 +29,8 @@
 #     an arithmetic or process substitution, a here-document whose delimiter is not quoted, a quote or command
 #     inside ${…}, and a block bash -n does not parse. (2) Every docker command is one of `docker exec [-i]
 #     <prefix>-db`, `docker compose stop platform`, `docker compose up -d --wait`, `docker image inspect -f
-#     '{{.Id}}' <prefix>-platform:local` and `docker container inspect -f '{{.Image}}' <prefix>-migrate|platform`.
+#     '{{.Id}}' <prefix>-platform|proxy|cube:local` and `docker container inspect -f '{{.Image}}'
+#     <prefix>-migrate|platform|proxy|cube|cube-refresh` (all read-only).
 #
 # The blocks are the fenced sh blocks whose first line is "# runbook-block: <name>" (backup, counts, restore,
 # drop-saved, put-back, drop-older). Each runs as `bash -c <block>` in the folder with a clean environment (HOME,
@@ -415,9 +416,9 @@ for name, text in blocks.items():
             continue
         if re.match(r" compose (stop platform|up -d --wait)(\s|$)", rest):
             continue
-        if re.match(r" image inspect -f \x27\{\{\.Id\}\}\x27 " + p + r"-platform:local(\s|\)|$)", rest):
+        if re.match(r" image inspect -f \x27\{\{\.Id\}\}\x27 " + p + r"-(platform|proxy|cube):local(\s|\)|$)", rest):
             continue
-        if re.match(r" container inspect -f \x27\{\{\.Image\}\}\x27 " + p + r"-(migrate|platform)(\s|\)|$)", rest):
+        if re.match(r" container inspect -f \x27\{\{\.Image\}\}\x27 " + p + r"-(migrate|platform|proxy|cube|cube-refresh)(\s|\)|$)", rest):
             continue
         bad.append("%s: docker command not allowed: docker %s" % (name, rest.strip()[:60]))
     blocks[name] = text
@@ -579,8 +580,13 @@ case "$*" in
   "exec -i cubebi-selftest-db pg_restore --list") cat >/dev/null; exit 0 ;;
   "exec cubebi-selftest-db psql "*) exit 0 ;;
   "image inspect -f {{.Id}} cubebi-selftest-platform:local") [ -n "$STUB_IMAGE" ] || exit 1; echo "$STUB_IMAGE" ;;
+  "image inspect -f {{.Id}} cubebi-selftest-proxy:local") [ -n "$STUB_PROXY_IMAGE" ] || exit 1; echo "$STUB_PROXY_IMAGE" ;;
+  "image inspect -f {{.Id}} cubebi-selftest-cube:local") [ -n "$STUB_CUBE_IMAGE" ] || exit 1; echo "$STUB_CUBE_IMAGE" ;;
   "container inspect -f {{.Image}} cubebi-selftest-migrate") [ -n "$STUB_MIGRATE" ] || exit 1; echo "$STUB_MIGRATE" ;;
   "container inspect -f {{.Image}} cubebi-selftest-platform") [ -n "$STUB_PLATFORM" ] || exit 1; echo "$STUB_PLATFORM" ;;
+  "container inspect -f {{.Image}} cubebi-selftest-proxy") [ -n "$STUB_PROXY" ] || exit 1; echo "$STUB_PROXY" ;;
+  "container inspect -f {{.Image}} cubebi-selftest-cube") [ -n "$STUB_CUBE" ] || exit 1; echo "$STUB_CUBE" ;;
+  "container inspect -f {{.Image}} cubebi-selftest-cube-refresh") [ -n "$STUB_REFRESH" ] || exit 1; echo "$STUB_REFRESH" ;;
   *) exit 99 ;;
 esac
 STUB
@@ -594,29 +600,39 @@ STUB
   local resolved_docker
   resolved_docker="$(env -i PATH="$tmp/stub:$PATH" bash --noprofile --norc -c 'command -v docker')"
   expect "the stand-in is the docker the block runs" "$tmp/stub/docker" "$resolved_docker"
-  # stub_restore <image> <migrate's image> <platform's image>: runs the block; sets rc, out and calls.
+  # stub_restore <platform image> <proxy image> <cube image> <migrate runs> <platform runs> <proxy runs> <cube runs>
+  # <cube-refresh runs>: runs the block (an empty value: that image or container does not exist); sets rc, out, calls.
   stub_restore() {
     rm -f "$tmp/calls"; rc=0
     if [ "$resolved_docker" != "$tmp/stub/docker" ]; then rc=97; out=""; calls=""; return; fi
     out="$(cd "$tmp/folder" && env -i HOME="$HOME" PATH="$tmp/stub:$PATH" LANG=C.UTF-8 STUB_CALLS="$tmp/calls" \
-      STUB_IMAGE="$1" STUB_MIGRATE="$2" STUB_PLATFORM="$3" DUMP=x.dump bash --noprofile --norc -c "$restore_text" 2>&1)" || rc=$?
+      STUB_IMAGE="$1" STUB_PROXY_IMAGE="$2" STUB_CUBE_IMAGE="$3" STUB_MIGRATE="$4" STUB_PLATFORM="$5" STUB_PROXY="$6" \
+      STUB_CUBE="$7" STUB_REFRESH="$8" DUMP=x.dump bash --noprofile --norc -c "$restore_text" 2>&1)" || rc=$?
     calls="$(cat "$tmp/calls" 2>/dev/null || true)"
   }
-  local entry label i1 i2 i3
-  for entry in "the image does not exist,,," "cubebi-migrate does not exist,sha256:a,,sha256:a" \
-    "cubebi-migrate runs another image,sha256:a,sha256:b,sha256:a" "cubebi-platform runs another image,sha256:a,sha256:a,sha256:b" \
-    "cubebi-platform does not exist,sha256:a,sha256:a,"; do
-    IFS=, read -r label i1 i2 i3 <<<"$entry"
-    stub_restore "$i1" "$i2" "$i3"
+  # Images: platform a, proxy p, cube c. Each entry: what is wrong, then the eight values of stub_restore.
+  local entry label v
+  for entry in "the platform image does not exist,,p,c,a,a,p,c,c" "the proxy image does not exist,a,,c,a,a,p,c,c" \
+    "the Cube image does not exist,a,p,,a,a,p,c,c" "cubebi-migrate does not exist,a,p,c,,a,p,c,c" \
+    "cubebi-migrate runs another image,a,p,c,b,a,p,c,c" "cubebi-platform runs another image,a,p,c,a,b,p,c,c" \
+    "cubebi-platform does not exist,a,p,c,a,,p,c,c" "cubebi-proxy runs another image,a,p,c,a,a,b,c,c" \
+    "cubebi-proxy does not exist,a,p,c,a,a,,c,c" "cubebi-cube runs an image rebuilt since (not deployed),a,p,c,a,a,p,b,c" \
+    "cubebi-cube-refresh runs another image,a,p,c,a,a,p,c,b" "cubebi-cube-refresh does not exist,a,p,c,a,a,p,c," \
+    "cubebi-cube runs the platform image,a,p,c,a,a,p,a,c"; do
+    label="${entry%%,*}"
+    IFS=, read -r -a v <<<"${entry#*,},"
+    stub_restore "${v[@]:0:8}"
     expect "restore, $label: the block stops (exit 1)" 1 "$rc"
-    expect "  ... saying the stack does not run this folder's image" yes \
-      "$(case "$out" in *"do not both run the image"*"Nothing was changed."*) echo yes ;; *) echo no ;; esac)"
+    expect "  ... saying the stack does not run this folder's images" yes \
+      "$(case "$out" in *"do not all run the images"*"Nothing was changed."*) echo yes ;; *) echo no ;; esac)"
     expect "  ... before any call that changes something (no compose, no psql with a schema name)" no \
       "$(printf '%s\n' "$calls" | grep -qE '^compose |-v saved=|pg_restore -U' && echo yes || echo no)"
   done
-  stub_restore sha256:a sha256:a sha256:a
-  expect "restore, the stack runs the image: the check lets it through to 'docker compose stop platform'" yes \
+  stub_restore a p c a a p c c
+  expect "restore, the stack runs the images: the check lets it through to 'docker compose stop platform'" yes \
     "$(printf '%s\n' "$calls" | tail -n 1 | grep -qx 'compose stop platform' && echo yes || echo no)"
+  expect "  ... after asking about all three images and all five containers" "3 5" \
+    "$(printf '%s\n' "$calls" | grep -c '^image inspect') $(printf '%s\n' "$calls" | grep -c '^container inspect')"
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }

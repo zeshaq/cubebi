@@ -88,7 +88,8 @@ Each block that changes something is a subshell with `set -euo pipefail`: it sto
 by itself.
 
 The restore and put-back blocks end with `docker compose up -d --wait`, which applies this folder's
-`docker-compose.yml` to every service and starts the image `cubebi-platform:local` as it is (it builds nothing). So
+`docker-compose.yml` to every service and starts the images `cubebi-platform:local`, `cubebi-proxy:local` and
+`cubebi-cube:local` as they are (it builds nothing). So
 **the folder must be at the commit the stack runs** before you use either block. Otherwise `up` brings up something
 else: for example a migration container that the running image cannot start, which leaves the app down until the
 right commit is checked out. To find that commit:
@@ -111,9 +112,11 @@ right commit is checked out. To find that commit:
   Check out the commit the stack ran before and run its `docker compose up -d --build --wait` first: it builds that
   commit's image again (and fails when the database is already at a newer version, which the restore then corrects).
 
-The restore block checks, before it changes anything, that the image `cubebi-platform:local` exists and that
-`cubebi-migrate` and `cubebi-platform` both run it, and stops with a message otherwise. It cannot see which commit the
-image was built from; the steps above are for that.
+The restore block checks, before it changes anything, that every image the stack builds exists
+(`cubebi-platform:local`, `cubebi-proxy:local`, `cubebi-cube:local`) and that each container started from one runs
+the image that name has now (`cubebi-migrate` and `cubebi-platform` the platform image, `cubebi-proxy` the proxy's,
+`cubebi-cube` and `cubebi-cube-refresh` Cube's), and stops with a message otherwise. It cannot see which commit the
+images were built from; the steps above are for that.
 
 ### The procedure
 
@@ -165,12 +168,20 @@ look at the saved charts and dashboards, so these counts, and the app itself, ar
     exit 1
   fi
   image="$(docker image inspect -f '{{.Id}}' cubebi-platform:local 2>/dev/null)" || image=none
-  migrate_image="$(docker container inspect -f '{{.Image}}' cubebi-migrate 2>/dev/null)" || migrate_image=none
-  platform_image="$(docker container inspect -f '{{.Image}}' cubebi-platform 2>/dev/null)" || platform_image=none
-  if [ "$image" = none ] || [ "$migrate_image" != "$image" ] || [ "$platform_image" != "$image" ]; then
-    echo "cubebi-migrate and cubebi-platform do not both run the image cubebi-platform:local (or one of the three" \
-      "does not exist), so the start at the end of this block would not bring back the stack that runs now. Use" \
-      "the folder and the commit the stack was deployed from (see Before you start). Nothing was changed." >&2
+  proxy_image="$(docker image inspect -f '{{.Id}}' cubebi-proxy:local 2>/dev/null)" || proxy_image=none
+  cube_image="$(docker image inspect -f '{{.Id}}' cubebi-cube:local 2>/dev/null)" || cube_image=none
+  migrate_runs="$(docker container inspect -f '{{.Image}}' cubebi-migrate 2>/dev/null)" || migrate_runs=none
+  platform_runs="$(docker container inspect -f '{{.Image}}' cubebi-platform 2>/dev/null)" || platform_runs=none
+  proxy_runs="$(docker container inspect -f '{{.Image}}' cubebi-proxy 2>/dev/null)" || proxy_runs=none
+  cube_runs="$(docker container inspect -f '{{.Image}}' cubebi-cube 2>/dev/null)" || cube_runs=none
+  refresh_runs="$(docker container inspect -f '{{.Image}}' cubebi-cube-refresh 2>/dev/null)" || refresh_runs=none
+  if [ "$image" = none ] || [ "$proxy_image" = none ] || [ "$cube_image" = none ] ||
+    [ "$migrate_runs" != "$image" ] || [ "$platform_runs" != "$image" ] || [ "$proxy_runs" != "$proxy_image" ] ||
+    [ "$cube_runs" != "$cube_image" ] || [ "$refresh_runs" != "$cube_image" ]; then
+    echo "The containers do not all run the images cubebi-platform:local, cubebi-proxy:local and cubebi-cube:local" \
+      "as they are now (or one of them does not exist), so the start at the end of this block would not bring back" \
+      "the stack that runs now. Use the folder and the commit the stack was deployed from (see Before you start)." \
+      "Nothing was changed." >&2
     exit 1
   fi
   saved="restore_saved_$(date -u +%Y%m%d_%H%M%S)"
@@ -193,8 +204,8 @@ SQL
 
 - It stops before changing anything when `DUMP` is unset or names a file that cannot be read, when `pg_restore`
   cannot read the dump's table of contents, when a set-aside schema from an earlier restore still exists (the message
-  says which block to use), or when `cubebi-migrate` and `cubebi-platform` do not both run the image
-  `cubebi-platform:local` (see [Before you start](#before-you-start-the-folder-and-the-commit-the-stack-runs)).
+  says which block to use), or when a container does not run the image its `cubebi-…:local` name has now, or one of
+  those images does not exist (see [Before you start](#before-you-start-the-folder-and-the-commit-the-stack-runs)).
 - The rename and the new `public` are one transaction: either the current content is set aside and an empty `public`
   exists, or nothing changed. The new `public` is exactly as a new database has it (owned by `pg_database_owner`,
   which in `bi_app` is its owner `bi_app`, with `USAGE` for everyone), so `bi_app` can create tables in it.
@@ -204,7 +215,7 @@ SQL
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
   CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (69 checks), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (74 checks, 76 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://localhost:18450`) and at the counts (step 3).

@@ -79,8 +79,14 @@ reads nothing else (`loadMigrateConfig` in `platform/src/config.ts`):
 | `CUBEJS_LOG_LEVEL` | `warn` | Container logs show warnings and errors; the query log is separate |
 | `CUBEBI_QUERY_LOG_URL` | `http://platform:8080/internal/query-log` (API container only) | Where the logger hook sends records |
 
-No service sets `CUBEJS_FAST_RELOAD_ENABLED`, so Cube does not watch the model files. After a change to
-`cube/model/` or `cube/cube.js`, run `docker compose restart cube cube-refresh`.
+No service sets `CUBEJS_FAST_RELOAD_ENABLED`, so Cube does not watch the model files. Both Cube services run the
+image `cubebi-cube:local`, built from `cube/Dockerfile` (`FROM` the pinned `cubejs/cube` image) with `cube/cube.js` and
+`cube/model/` copied into `/cube/conf`; its build context is `cube/`, filtered by `cube/.dockerignore`, an allow-list
+that admits only `cube.js` and `model/` ([ADR 0024](/decisions/0024-cube-configuration-in-an-image)). No Cube
+container mounts the working tree; the only bind mount of the repository is `db/init/` into `cubebi-db`. After a
+change to `cube/model/` or `cube/cube.js`, `docker compose up -d --build` rebuilds the image and recreates both
+containers (on this host the orchestrator deploys, loop step 10); `./scripts/verify.sh` with `CUBEBI_EXPECT_TREE=1`
+then checks that they run exactly the tree's files.
 
 ### Health checks
 
@@ -119,12 +125,13 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password is read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the two SQL API checks fail, the file is not read and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run |
 | `CUBEBI_EXPECT_HOSTS` | `0` | `verify.sh`. `1` says the proxy must have a `CUBEBI_ALLOWED_HOSTS` list: an empty or unreadable one fails the two checks of listed names instead of skipping them. A prefix other than `cubebi` (a copy) implies it. The rehearsal and CI set it, and write the two made-up names `alpha.rehearsal.example,beta.rehearsal.example` into the `.env` they generate |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
+| `CUBEBI_EXPECT_TREE` | `0` | `verify.sh`. `1` turns a difference between the files of `cube.js` and `cube/model/` inside `<prefix>-cube` and `<prefix>-cube-refresh` and those of the tree `verify.sh` runs from (file list and SHA-256, both ways) into a failure; otherwise it is an information line (a branch's `verify.sh` run against a stack that runs another commit). The rehearsal, CI and the orchestrator's deploy (loop step 10) set it. The other deployed-configuration checks (no bind mount except `db/init`; both Cube containers run `<prefix>-cube:local`; every container started from a `cubebi-…:local` image runs the id its tag names now) fail whatever it says |
 | `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh` and `test-restore-runbook.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write (the restore test removes and restores the saved content); CI sets it for the runner's own throwaway stack |
 | `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,damaged,earlier,refused,undo,older,two` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook) |
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
 | `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the five variables above for it, `CUBEBI_PREFIX` to `CUBEBI_ENV_FILE`; `rehearse-rebuild.sh --remove` removes it) |
-| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged and newer dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards) |
+| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged and newer dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards). `verify.sh` uses none: it creates no file or folder anywhere, also with `--self-test` |
 
 ### Guard script options
 
@@ -189,8 +196,10 @@ assignments to lower-case names); so `cd`, `pushd`, `eval`, `source`, `exec`, `e
 are a shell's name or an option that changes folder (`-C`, `--chdir`, `--workdir` and the like) anywhere in a block, a
 backquote, an arithmetic or process substitution, a here-document whose delimiter is not quoted, and a block `bash -n`
 does not parse. The docker commands may only be `docker exec [-i] <prefix>-db`, `docker compose stop platform`,
-`docker compose up -d --wait`, and the read-only `docker image inspect` of `<prefix>-platform:local` and
-`docker container inspect` of `<prefix>-migrate` and `<prefix>-platform` that the restore block's image check uses.
+`docker compose up -d --wait`, and the read-only `docker image inspect` of `<prefix>-platform:local`,
+`<prefix>-proxy:local` and `<prefix>-cube:local` and `docker container inspect` of `<prefix>-migrate`,
+`<prefix>-platform`, `<prefix>-proxy`, `<prefix>-cube` and `<prefix>-cube-refresh` that the restore block's image
+check uses (every container started from a `cubebi-…:local` image must run the id that name has now).
 
 Blocks are found by their first line, `# runbook-block: backup|counts|restore|drop-saved|put-back|drop-older`. Cases
 (`CUBEBI_RESTORE_CASES`): `success` (back up, a backup never overwrites a file, change the content, back up, restore
@@ -261,7 +270,9 @@ dashboard that does not exist answers 404.
 
 ### Cube endpoints forwarded by the proxy
 
-Under `/cubejs-api/v1/`, with a server-signed token. Anything not listed returns 404.
+Under `/cubejs-api/v1/`, with a server-signed token: an HS256 JWT signed with `CUBEJS_API_SECRET`, subject (`sub`)
+`cubebi-web` (the name the service had before task 1.1.4, kept so that `query_log.user_sub` stays alike for old and
+new rows), valid for one hour and renewed when less than five minutes remain. Anything not listed returns 404.
 
 `load` · `meta` · `sql` · `dry-run` · `cubesql` · `cubesql/params` · `convert-query` · `sql-filters` ·
 `DELETE running-query/:id`

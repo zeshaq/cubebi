@@ -56,7 +56,8 @@ The orchestrator **stops and asks the owner** when:
   the roadmap only on the owner's word;
 - a command, or a change about to be merged, would remove or overwrite data in the live volumes, in `backups/`,
   or in history on the remote (a force-push, deleting a branch or a tag);
-- a sub-agent broke a limit (a fingerprint comparison failed), or a secret reached a pushed commit, a pull request
+- a sub-agent broke a limit, however it came to light (a failed fingerprint comparison, the sub-agent's own
+  report, or the orchestrator's own reading), or a secret reached a pushed commit, a pull request
   or the docs site. The owner is told at once, because a secret then needs rotating;
 - another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
   project's own activity;
@@ -79,8 +80,8 @@ Under automatic merging, a pull request that targets another unmerged branch is 
   above.
 - **Stack operations:** `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh` in every mode for the evidence
   check; and, as the only role that changes the live stack, the backup and the deploy of an approved head
-  (`docker compose up -d --build --wait --remove-orphans`, restarting Cube after a model or `cube.js` change), in
-  the order of loop step 10.
+  (`docker compose up -d --build --wait --remove-orphans`; a change to Cube's model or `cube.js` goes live through
+  the same command, which rebuilds Cube's image, ADR 0024), in the order of loop step 10.
 - **Guard scripts:** the fingerprint and secret checks described below.
 
 Everything else, including a one-line fix, goes to a builder.
@@ -185,7 +186,8 @@ describe weaknesses before they are fixed.
     `./scripts/init-env.sh --add-missing` on the live `.env` first (it appends only the missing keys and prints
     their names, never a value; from epic 1.2, package 1); back up `bi_app` (a new file, never overwriting, checked
     with `pg_restore --list`) and take the content hash; deploy the approved head with
-    `docker compose up -d --build --wait --remove-orphans`; run `./scripts/verify.sh` and take the content hash
+    `docker compose up -d --build --wait --remove-orphans`; run `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` (which
+    fails if a running container does not hold the deployed tree's configuration) and take the content hash
     again; the two hashes must be equal. If the deploy or the verification fails, the orchestrator checks out `main`, runs the same command,
     runs `main`'s `./scripts/verify.sh` and the content hash, records the roll-back in the pull request and treats
     the failure as a fix round; if the roll-back itself fails, it stops and tells the owner. Then, when every

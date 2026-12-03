@@ -1,6 +1,10 @@
 # ADR 0012: Query log through Cube's logger hook
 
-**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 0
+**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 0 · **Note (2026-12-03):** the decision
+stands, but `cubebi-web` no longer exists. Since [ADR 0018](/decisions/0018-platform-service) the receiver of the
+records is `cubebi-platform` (`/internal/query-log`, inside the network only), and since
+[ADR 0021](/decisions/0021-caddy-single-entry) `cubebi-proxy` answers `/internal/…` with 404, so the receiver cannot be
+reached through the published address.
 
 ## Context
 

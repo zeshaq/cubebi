@@ -120,6 +120,14 @@ This step orphans nothing: every container of the old install is still a service
 volume is created or touched. The app is unreachable for the seconds between the platform's recreation and the
 proxy's start.
 
+**Upgrading an existing install** from before task 1.2.5 (Cube's configuration in an image, ADR 0024): the same
+`docker compose up -d --build --wait --remove-orphans`. It builds `cubebi-cube:local` from `cube/` and recreates
+`cubebi-cube` and `cubebi-cube-refresh` from it, without the bind mount of `./cube`. Cube Store keeps its volume, so
+the pre-aggregations are not rebuilt from nothing. Queries fail for the seconds Cube takes to start again. From then
+on a change to `cube/cube.js` or `cube/model/` reaches Cube only through `up -d --build`; editing the files in the
+checkout changes nothing that runs, and `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` says when the running files and
+the checkout differ.
+
 The last step of the database's first-start script creates a marker table, `cubebi_init_complete`, in the
 `postgres` database. The database counts as healthy only when Postgres answers over TCP **and** that marker
 exists, so a first start that failed or was interrupted part-way leaves `cubebi-db` unhealthy and `--wait` fails,
@@ -129,7 +137,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 69 checks (71 on a copy or in CI); exits non-zero on any failure
+./scripts/verify.sh         # 74 checks (76 on a copy or in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -234,12 +242,18 @@ KEEP=1 ./scripts/rehearse-rebuild.sh              # leave the copy running (any 
 ```
 
 It exports the tree to a new folder `cubebi-rehearsal-XXXXXX` under `$TMPDIR` (default `/tmp`), renames every
-resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x, generates new secrets, builds and seeds it,
+resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x (`127.0.0.1:1845x` and `localhost:1845x`
+become `1855x`), generates new secrets, builds and seeds it,
 runs the tree's own verify script against it and then the tree's own API tests (`scripts/test-api.sh`, when the
 tree has it; an older commit without it is verified only) and the tree's own restore runbook test
 (`scripts/test-restore-runbook.sh`, when the tree has it, from the copy's folder: it runs the
-[backup and restore](/runbooks/backup-restore) blocks as written against the copy), then removes it all: containers, volumes, network,
-built image and folder. After every start it checks the one-shot `cubebi-rb-migrate`, when the tree has one: it
+[backup and restore](/runbooks/backup-restore) blocks as written against the copy), then the refusal cases of
+`verify.sh`'s deployed-configuration checks (when the tree has them): it changes the copy's `cube.js`, adds a model
+file and moves one away, and `verify.sh --deploy-only` must report all three as files the running Cube does not hold
+(a failure with `CUBEBI_EXPECT_TREE=1`, information lines without it); it then rebuilds Cube's image from that tree
+without deploying it, and the image-id check must fail for both Cube containers. It puts the image's name and the
+tree back and checks that all five deployed-configuration checks pass again; nothing is recreated. Then it removes
+it all: containers, volumes, network, built images and folder. After every start it checks the one-shot `cubebi-rb-migrate`, when the tree has one: it
 must have exited with code 0, and a platform container started by that start must have started after the
 migrations finished; otherwise the run fails. The real stack is not touched. Run it before tagging a phase and after upgrading any
 pinned image.
@@ -295,7 +309,9 @@ Every tree, including the target tree of `--upgrade-from`, passes two guards bef
 a read-only `config` uses its file: the rename must be complete in the text (the `name:` line, no real container or
 volume names, no real subnet or ports left), and in the configuration Compose resolves from it (project, container,
 volume, network and built-image names start with `cubebi-rb-`, published ports are `127.0.0.1:1855x`, the subnet is
-`10.246.11.0/24`, bind mounts lie inside the copy's folder, nothing is external). A tree that fails stops the script
+`10.246.11.0/24`, bind mounts lie inside the copy's folder, nothing is external, and no environment value names a
+`1845x` address, a host and port such as `localhost:18450`; the refusal names the service and the key, never the
+value, which may be a secret). A tree that fails stops the script
 before anything starts. A failed `docker compose up` fails the script in every mode. A folder is deleted only if
 it is named `cubebi-rehearsal-XXXXXX`, is neither the repository, nor one of its parents, nor inside it, and (when
 the run did not create it) holds a renamed compose file. With the reference anchor `2026-12-02` (the default) it
@@ -319,4 +335,4 @@ makes a folder.
 | The browser shows `{"error":"Host not allowed"}` | The address bar holds a name that is not `localhost`, `127.0.0.1`, `[::1]` or listed in `CUBEBI_ALLOWED_HOSTS` | Use `http://127.0.0.1:18450`, or add the name to `CUBEBI_ALLOWED_HOSTS` and run `docker compose up -d --wait` (both the proxy and the platform read it) |
 | The app loads, but every API call answers `{"error":"Bad Gateway"}` (502) | `cubebi-platform` is stopped or restarting; the proxy cannot reach it | `docker compose ps -a` and `docker logs cubebi-platform`; `docker compose up -d --wait` |
 | `cubebi-platform` exits at once with `Configuration error: … is required but not set` or `… is malformed` | A variable it needs is missing from `.env`, or `APP_DB_URL` is not a valid `postgres://` URL | Read `docker logs cubebi-platform`: the message names the variable, never its value. Fix `.env` (keys in `.env.example`) and run `docker compose up -d --wait` |
-| A changed model does not show up | Cube does not watch model files in production mode; it compiles the model at start | `docker compose restart cube cube-refresh` after every change to `cube/model/` or `cube/cube.js` |
+| A changed model does not show up | The model and `cube.js` are built into the image `cubebi-cube:local` (ADR 0024); Cube compiles them at start and never reads the checkout | `docker compose up -d --build --wait` after every change to `cube/model/` or `cube/cube.js`: it rebuilds the image and recreates both Cube containers. `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` then checks that they run the checkout's files |

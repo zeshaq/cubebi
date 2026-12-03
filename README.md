@@ -26,7 +26,7 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 69 checks of the whole stack (71 on a copy or in CI)
+./scripts/verify.sh             # 74 checks of the whole stack (76 on a copy or in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run
@@ -69,8 +69,8 @@ It serves plain HTTP: do not expose it beyond localhost before HTTPS (task 6.1.5
 - `line_items.revenue_by_day` — a rollup built in Cube Store and refreshed hourly. Queries that
   match it show a ⚡ badge in Explore.
 
-Cube runs in production mode and does not watch model files. After any change to `cube/model/` or
-`cube/cube.js`, run `docker compose restart cube cube-refresh`. To use your own data, add a database to `db/` or point
+Cube runs in production mode and does not watch model files, and its model is built into its image. After any
+change to `cube/model/` or `cube/cube.js`, run `docker compose up -d --build`. To use your own data, add a database to `db/` or point
 `CUBEJS_DB_*` at it, then write cubes and views for it.
 
 ## Develop

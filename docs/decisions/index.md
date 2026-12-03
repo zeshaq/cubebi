@@ -27,6 +27,7 @@ one's status is updated to say so.
 | [0019](0019-typescript-for-new-code) | TypeScript for new code | Accepted | 2026-12-03 |
 | [0020](0020-versioned-migrations) | Versioned migrations with our own runner | Accepted | 2026-12-03 |
 | [0021](0021-caddy-single-entry) | Caddy as the single entry, on plain HTTP on localhost | Accepted | 2026-12-03 |
+| [0024](0024-cube-configuration-in-an-image) | Cube's configuration and model built into an image | Accepted | 2026-12-03 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 
