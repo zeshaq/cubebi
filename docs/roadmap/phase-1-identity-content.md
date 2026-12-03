@@ -32,6 +32,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.2.2 | Realm `cubebi` as numbered, idempotent scripts in git, applied by a one-shot container on every deploy and checked against the live realm: the platform client, roles, the user profile, token mappers for groups and attributes | M | 1.2.1 | ☐ |
 | 1.2.3 | Demo users, groups and attributes for the sample data (for example `country`, `finance`), created by a seed script | S | 1.2.2 | ☐ |
 | 1.2.4 | Password policy, brute-force protection, optional MFA; runbook for LDAP/AD federation | S | 1.2.2 | ☐ |
+| 1.2.5 | The live Cube runs its configuration and model from an image built at deploy time, not from the working tree (`cube/` is no longer mounted); built before 1.2.1 | S | 1.1.5 | ☐ |
 
 ### 1.3 Sign-in and sessions
 
@@ -119,4 +120,8 @@ providers. See the [backlog](backlog).
   on (not from task 6.2.1), because it will hold users and credentials; and the realm is kept as versioned scripts
   applied on every deploy, because a realm file is imported only on the first start and later edits would never
   reach an install. Task 1.2.1 grows from M to L. Plan: `docs/plans/1.2-keycloak.md`.
+- 2026-12-03: Task 1.2.5 added on the owner's word ("yes", answering whether to add it). The live `cubebi-cube` and
+  `cubebi-cube-refresh` mounted `./cube` from the repository folder, so a checked-out branch or a half-finished edit
+  would go live the next time Cube restarted, without review or deploy. Built first in epic 1.2 (package 0 of
+  `docs/plans/1.2-keycloak.md`).
 
