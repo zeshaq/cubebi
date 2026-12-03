@@ -1,94 +1,556 @@
 #!/usr/bin/env bash
-# Proves that the repository alone can rebuild the stack, without touching the running one.
+# Builds a renamed copy of the stack, seeds and verifies it, then removes it, without touching the running stack.
 #
-#   ./scripts/rehearse-rebuild.sh [git-ref]      # default: HEAD
+#   ./scripts/rehearse-rebuild.sh [git-ref]              # the committed files of a commit (default: HEAD)
+#   ./scripts/rehearse-rebuild.sh --worktree             # the working tree, uncommitted work included
+#   ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [git-ref | --worktree]
+#                                                        # start <ref>, then bring the target (default: HEAD, or
+#                                                        # the working tree) up over the same containers and volumes
+#   ./scripts/rehearse-rebuild.sh --remove               # remove a copy left running by KEEP=1
+#   ./scripts/rehearse-rebuild.sh --self-test            # the guards and the file list, on made-up files; no Docker
 #
-# What it does:
-#   1. Exports the committed files of <git-ref> into a temporary folder (so nothing untracked can help).
-#   2. Renames every resource from cubebi-* to cubebi-rb-*, moves it to subnet 10.246.11.0/24 and
-#      ports 1855x, so it cannot collide with the real stack.
-#   3. Generates new secrets, builds, starts, seeds the reference dataset and the demo dashboard.
-#   4. Runs scripts/verify.sh against the copy.
-#   5. Removes the copy: containers, volumes, network, image and folder.
+# What a run does:
+#   1. Exports the tree into a new folder named cubebi-rehearsal-XXXXXX under $TMPDIR (default /tmp). A commit is
+#      exported with git archive. --worktree copies exactly the tracked files plus the untracked files that are not
+#      git-ignored, minus tracked files deleted in the working tree, so .env, backups/, node_modules and the docs
+#      snapshot never enter the copy. --worktree refuses to run when TMPDIR is unset.
+#   2. Renames every resource from cubebi-* to cubebi-rb-*, moves it to subnet 10.246.11.0/24 and ports 1855x.
+#      Guards: the rename must be complete in the text of the compose file, and then in the configuration Compose
+#      resolves from it (project, container, volume, network and built-image names, published ports, subnet, bind
+#      mounts inside the copy's folder, nothing external). Every tree passes them before any Compose command other
+#      than that read-only check uses its file, including the target tree of --upgrade-from; a tree that fails
+#      stops the script before anything starts.
+#   3. Generates new secrets (--upgrade-from carries the first tree's .env into the target tree), replaces a copy
+#      left running by an earlier KEEP=1, builds and starts. A failed `docker compose up` fails the script.
+#   4. Seeds the demo dashboard and runs the tree's own scripts/verify.sh against the copy. --upgrade-from takes a
+#      hash of the saved content (charts, dashboards, dashboard_items) after seeding and again after the upgrade,
+#      fails if they differ or the content is empty, and runs the target tree's verify.sh.
+#   5. Removes the copy: containers, volumes, network, built image and folders.
 #
-# Exit status is that of the verify script. Set KEEP=1 to leave the copy running for inspection.
-# Needs: bash, git, docker with compose, curl, python3, openssl. Takes a few minutes.
+# Every Compose command goes through one function with the fixed project name cubebi-rb and the copy's own compose
+# file, which repeats the folder and rename checks each time. --remove deletes only folders that match the
+# cubebi-rehearsal-XXXXXX pattern, lie outside the repository and hold a renamed compose file.
+#
+# Exit status: 0 when the copy passed; non-zero otherwise. KEEP=1 leaves the copy running and prints the
+# variables that point verify.sh at it, and `./scripts/rehearse-rebuild.sh --remove` as the way to remove it.
+# Needs: bash, git, tar, docker with compose, curl, python3, openssl, ss. Takes a few minutes.
 set -euo pipefail
 
-REF="${1:-HEAD}"
-ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-WORK="$(mktemp -d -t cubebi-rehearsal-XXXXXX)"
 PROJECT="cubebi-rb"
+COPY_PORTS="18550 18551 18552 18554"
+COPY_SUBNET="10.246.11.0/24"
+DIR_PREFIX="cubebi-rehearsal-"
+DIR_RE='^cubebi-rehearsal-[A-Za-z0-9]{6}$'
+ROOT="$(realpath "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)")"
+KEEP="${KEEP:-0}"
+ANCHOR="${SEED_ANCHOR_DATE:-2026-12-02}"
 
-for port in 18550 18551 18552 18554; do
-  if ss -tlnH 2>/dev/null | grep -q ":$port "; then echo "Port $port is in use; cannot rehearse." >&2; exit 1; fi
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+die() { printf 'rehearse-rebuild: %s\n' "$*" >&2; exit 1; }
+
+mode=run; worktree=0; ref=""; from=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --worktree) worktree=1 ;;
+    --remove) [ "$mode" = run ] || usage; mode=remove ;;
+    --upgrade-from) { [ "$mode" = run ] && [ $# -ge 2 ]; } || usage; mode=upgrade; from="$2"; shift ;;
+    --self-test) [ "$mode" = run ] || usage; mode=self-test ;;
+    -h | --help) usage ;;
+    -*) echo "rehearse-rebuild: unknown option $1" >&2; usage ;;
+    *) [ -z "$ref" ] || usage; ref="$1" ;;
+  esac
+  shift
 done
+case "$mode" in remove | self-test) { [ "$worktree" = 0 ] && [ -z "$ref" ]; } || usage ;; esac
+{ [ "$worktree" = 1 ] && [ -n "$ref" ]; } && usage
+if [ "$worktree" = 1 ]; then
+  [ -n "${TMPDIR:-}" ] || die "--worktree needs TMPDIR set to the session's scratch folder (the copy is written there); TMPDIR is unset."
+  [ -d "$TMPDIR" ] || die "TMPDIR ($TMPDIR) is not a directory."
+fi
+TMP_BASE="$(realpath "${TMPDIR:-/tmp}")"
 
-# Every compose call names the project and the file explicitly. Compose otherwise searches parent
-# folders for a compose file and derives the project from it, and this script ends with `down -v`.
-compose() { docker compose -p "$PROJECT" -f "$WORK/docker-compose.yml" --project-directory "$WORK" "$@"; }
-RENAMED=0
+# ---------------------------------------------------------------------------------------------------------------
+# Folders and guards
+
+# dir_shape_ok <dir>: the folder test used before every Compose command and every deletion. Prints why and returns
+# 1 unless <dir> is an existing directory (not a symbolic link) named cubebi-rehearsal-XXXXXX that is neither the
+# repository, nor one of its parents, nor inside it.
+dir_shape_ok() {
+  local d="$1" real base
+  [ -n "$d" ] || { echo "empty folder name"; return 1; }
+  [ ! -L "$d" ] || { echo "$d is a symbolic link"; return 1; }
+  real="$(realpath -e -- "$d" 2>/dev/null)" || { echo "$d does not exist"; return 1; }
+  [ -d "$real" ] || { echo "$real is not a directory"; return 1; }
+  base="$(basename -- "$real")"
+  [[ "$base" =~ $DIR_RE ]] || { echo "$real does not match ${DIR_PREFIX}XXXXXX"; return 1; }
+  case "$ROOT/" in "$real"/*) echo "$real is the repository or one of its parents"; return 1 ;; esac
+  case "$real/" in "$ROOT"/*) echo "$real is inside the repository"; return 1 ;; esac
+  return 0
+}
+
+# rename_tree <tree>: rewrites the tree's compose file for the copy. Order matters: sed applies the expressions in
+# turn to each line, so renaming the project line first would let the prefix rule rename it again (cubebi-rb-rb).
+rename_tree() {
+  sed -i -E \
+    -e "s/cubebi-/$PROJECT-/g" \
+    -e "s/^name: cubebi\$/name: $PROJECT/" \
+    -e 's/10\.246\.10\./10.246.11./g' \
+    -e 's/127\.0\.0\.1:1845/127.0.0.1:1855/g' \
+    "$1/docker-compose.yml"
+}
+
+# check_text <compose file>: the textual guards. Prints why and returns 1 if the file could still name the real
+# stack: a copy that kept a real name would recreate the real containers, and its cleanup would delete real volumes.
+check_text() {
+  local f="$1" leftover
+  { [ -f "$f" ] && [ ! -L "$f" ]; } || { echo "no compose file at $f"; return 1; }
+  grep -qx "name: $PROJECT" "$f" || { echo "the compose file does not declare 'name: $PROJECT'"; return 1; }
+  [ "$(grep -cE '^name:' "$f")" = 1 ] || { echo "the compose file declares more than one project name"; return 1; }
+  leftover="$(grep -oE 'cubebi-[a-z0-9-]*' "$f" | grep -vE "^$PROJECT(-|\$)" | sort -u | tr '\n' ' ' || true)"
+  [ -z "$leftover" ] || { echo "real resource names remain in the compose file: $leftover"; return 1; }
+  if grep -qE '10\.246\.10\.|127\.0\.0\.1:1845' "$f"; then echo "the real subnet or ports remain in the compose file"; return 1; fi
+  return 0
+}
+
+# check_resolved <tree>: the guard on what Compose will actually use. Compose resolves the file with the tree's
+# .env (read-only `config`), and every name, port, subnet and mount is checked. Prints why and returns 1 on failure.
+check_resolved() {
+  local tree="$1" json
+  json="$(compose "$tree" config --format json 2>/dev/null)" || { echo "Compose could not resolve the compose file"; return 1; }
+  printf '%s' "$json" | python3 -c '
+import json, os, re, sys
+tree, project, subnet = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3]
+pre = project + "-"
+cfg = json.load(sys.stdin)
+bad = []
+def inside(p):
+    r = os.path.realpath(p) if p else ""
+    return r == tree or r.startswith(tree + os.sep)
+if cfg.get("name") != project:
+    bad.append("project name %r" % cfg.get("name"))
+services = cfg.get("services") or {}
+if not services:
+    bad.append("no services")
+for name, s in services.items():
+    cn = s.get("container_name") or ""
+    if not cn.startswith(pre):
+        bad.append("service %s: container name %r" % (name, cn))
+    if s.get("build") is not None and not str(s.get("image") or "").startswith(pre):
+        bad.append("service %s: built image %r" % (name, s.get("image")))
+    for key in ("network_mode", "pid", "ipc"):
+        v = str(s.get(key) or "")
+        if v == "host" or v.startswith("container:"):
+            bad.append("service %s: %s %s" % (name, key, v))
+    if s.get("volumes_from"):
+        bad.append("service %s: volumes_from" % name)
+    for p in s.get("ports") or []:
+        if p.get("host_ip") != "127.0.0.1" or not re.fullmatch(r"1855[0-9]", str(p.get("published") or "")):
+            bad.append("service %s: published port %s:%s" % (name, p.get("host_ip"), p.get("published")))
+    for v in s.get("volumes") or []:
+        t = v.get("type")
+        if t == "bind" and not inside(v.get("source")):
+            bad.append("service %s: bind mount from outside the copy: %s" % (name, v.get("source")))
+        elif t not in ("bind", "volume", "tmpfs"):
+            bad.append("service %s: mount of type %s" % (name, t))
+    for e in s.get("env_file") or []:
+        path = e.get("path") if isinstance(e, dict) else e
+        if not inside(path):
+            bad.append("service %s: env_file outside the copy: %s" % (name, path))
+for kind in ("volumes", "networks"):
+    for key, v in (cfg.get(kind) or {}).items():
+        v = v or {}
+        if v.get("external"):
+            bad.append("%s %s is external" % (kind, key))
+        if not str(v.get("name") or "").startswith(pre):
+            bad.append("%s %s: name %r" % (kind, key, v.get("name")))
+        for c in ((v.get("ipam") or {}).get("config") or []):
+            if c.get("subnet") != subnet:
+                bad.append("network %s: subnet %s" % (key, c.get("subnet")))
+for kind in ("secrets", "configs"):
+    for key, v in (cfg.get(kind) or {}).items():
+        if (v or {}).get("file") and not inside(v["file"]):
+            bad.append("%s %s: file outside the copy" % (kind, key))
+if bad:
+    print("; ".join(bad)); sys.exit(1)
+' "$tree" "$PROJECT" "$COPY_SUBNET"
+}
+
+GUARDED=()   # trees that passed every guard; only these may be started, stopped or removed
+OWN_DIRS=()  # folders this run created
+is_guarded() { local t; for t in "${GUARDED[@]}"; do if [ "$t" = "$1" ]; then return 0; fi; done; return 1; }
+
+# compose <tree> <arguments...>: the only place that runs docker compose. Fixed project name, the tree's own
+# compose file and folder. It repeats the folder test and the textual guards on every call; any command other than
+# `config` also needs the tree to have passed every guard. Returns 97 (and runs nothing) when a check fails.
+compose() {
+  local tree="$1" why; shift
+  if ! why="$(dir_shape_ok "$tree")" || ! why="$(check_text "$tree/docker-compose.yml")"; then
+    echo "rehearse-rebuild: refusing to run Compose on $tree: $why" >&2; return 97
+  fi
+  if [ "${1:-}" != config ] && ! is_guarded "$tree"; then
+    echo "rehearse-rebuild: refusing to run Compose on $tree: it has not passed every guard" >&2; return 97
+  fi
+  docker compose -p "$PROJECT" -f "$tree/docker-compose.yml" --project-directory "$tree" "$@"
+}
+
+# new_tree: creates a fresh folder for a tree and sets NEW_TREE to its real path.
+new_tree() {
+  local d why
+  d="$(realpath "$(mktemp -d "$TMP_BASE/${DIR_PREFIX}XXXXXX")")"
+  OWN_DIRS+=("$d")
+  why="$(dir_shape_ok "$d")" || die "the new folder fails the folder test: $why"
+  NEW_TREE="$d"
+}
+
+# worktree_list <repo>: NUL-separated paths of the tracked files plus the untracked files that are not ignored,
+# minus tracked files deleted in the working tree.
+worktree_list() {
+  local repo="$1" f
+  declare -A gone=()
+  while IFS= read -r -d '' f; do gone["$f"]=1; done < <(git -C "$repo" ls-files -z --deleted)
+  while IFS= read -r -d '' f; do
+    if [ -z "${gone[$f]:-}" ]; then printf '%s\0' "$f"; fi
+  done < <(git -C "$repo" ls-files -z --cached --others --exclude-standard | sort -zu)
+}
+
+export_commit() { git -C "$ROOT" archive "$1" | tar -x -C "$2"; }
+export_worktree() { worktree_list "$ROOT" | tar -C "$ROOT" --null --no-recursion -T - -cf - | tar -x -C "$1"; }
+
+# prepare_tree <tree> <new | path of an .env to carry over>: rename, guards, secrets. Dies (before anything is
+# started) if a guard fails.
+prepare_tree() {
+  local tree="$1" envsrc="$2" why
+  rename_tree "$tree"
+  why="$(check_text "$tree/docker-compose.yml")" || die "Rename failed in $tree: $why. Nothing was started."
+  if [ -e "$tree/.env" ] || [ -L "$tree/.env" ]; then
+    die "$tree holds a .env from its source; a .env never enters the copy. Nothing was started."
+  fi
+  if [ "$envsrc" = new ]; then
+    (cd "$tree" && SEED_ANCHOR_DATE="$ANCHOR" ./scripts/init-env.sh)
+  else
+    (umask 077 && cp -- "$envsrc" "$tree/.env")
+    echo "Carried the first tree's .env into $tree."
+  fi
+  why="$(check_resolved "$tree")" || die "Rename failed in $tree (resolved configuration): $why. Nothing was started."
+  GUARDED+=("$tree")
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# The copy in Docker
+
+# copy_resources: every Docker object of the copy, as "kind name" lines: by Compose project label or by name prefix.
+copy_resources() {
+  {
+    docker ps -a --format 'container {{.Names}} {{.Label "com.docker.compose.project"}}'
+    docker volume ls --format 'volume {{.Name}} {{.Label "com.docker.compose.project"}}'
+    docker network ls --format 'network {{.Name}} {{.Label "com.docker.compose.project"}}'
+    docker images --format 'image {{.Repository}}:{{.Tag}} -'
+  } | awk -v p="$PROJECT" '$3 == p || index($2, p "-") == 1 { print $1, $2 }' | LC_ALL=C sort -u
+}
+# copy_dirs: the folders the copy's containers were started from (Compose's working_dir label).
+copy_dirs() {
+  docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' | grep -v '^$' | LC_ALL=C sort -u || true
+}
+# stray_dirs: folders under TMP_BASE, other than this run's own, that match the pattern and hold a renamed compose
+# file: the folders of an earlier copy.
+stray_dirs() {
+  local d r t mine
+  for d in "$TMP_BASE/$DIR_PREFIX"*; do
+    [ -d "$d" ] || continue
+    { dir_shape_ok "$d" >/dev/null && check_text "$d/docker-compose.yml" >/dev/null; } || continue
+    r="$(realpath -e -- "$d")"; mine=0
+    for t in "${OWN_DIRS[@]}"; do if [ "$t" = "$r" ]; then mine=1; fi; done
+    [ "$mine" = 1 ] || printf '%s\n' "$r"
+  done
+  return 0
+}
+
+# remove_dir <dir> <own | found>: deletes a folder of the copy. Every folder must pass the folder test; a folder this
+# run did not create must also hold a renamed compose file. Prints why and returns 1 otherwise.
+remove_dir() {
+  local d="$1" why t own=0
+  why="$(dir_shape_ok "$d")" || { echo "Not deleting $d: $why" >&2; return 1; }
+  if [ "$2" = own ]; then for t in "${OWN_DIRS[@]}"; do if [ "$t" = "$d" ]; then own=1; fi; done; fi
+  if [ "$own" = 0 ]; then
+    why="$(check_text "$d/docker-compose.yml")" || { echo "Not deleting $d: $why" >&2; return 1; }
+  fi
+  rm -rf -- "$(realpath -e -- "$d")"
+}
+
+# remove_copy: removes a copy left by an earlier run (containers, volumes, network, built image, folders), with the
+# same guards as the cleanup. Prints what it did; returns 1 if anything of the copy is left.
+remove_copy() {
+  local res d why out rc fallback="" dirs=() strays=()
+  res="$(copy_resources)"
+  mapfile -t strays < <(stray_dirs)
+  if [ -z "$res" ] && [ "${#strays[@]}" -eq 0 ]; then
+    echo "No rehearsal copy found (no $PROJECT-… container, volume, network or image, and no copy folder under $TMP_BASE): nothing removed."
+    return 0
+  fi
+  if [ -n "$res" ]; then
+    echo "Removing the rehearsal copy: $(printf '%s\n' "$res" | paste -sd, - | sed 's/,/, /g')"
+    mapfile -t dirs < <(copy_dirs)
+    for d in "${dirs[@]}"; do
+      if ! why="$(dir_shape_ok "$d")" || ! why="$(check_text "$d/docker-compose.yml")" || ! why="$(check_resolved "$d")"; then
+        echo "rehearse-rebuild: the copy was started from $d, which fails the guards ($why). Nothing removed." >&2
+        return 1
+      fi
+      GUARDED+=("$d")
+    done
+    if [ "${#dirs[@]}" -eq 0 ]; then
+      # Volumes, a network or an image without containers: a fresh export of HEAD declares the same names.
+      new_tree; fallback="$NEW_TREE"
+      echo "No container of the copy names its folder; using a fresh renamed export of HEAD to remove it."
+      export_commit HEAD "$fallback"
+      prepare_tree "$fallback" new >/dev/null
+      dirs=("$fallback")
+    fi
+    for d in "${dirs[@]}"; do
+      rc=0; out="$(compose "$d" down -v --rmi local --remove-orphans 2>&1)" || rc=$?
+      if [ "$rc" -ne 0 ]; then echo "docker compose down for $d failed (exit $rc):" >&2; printf '%s\n' "$out" | tail -n 15 >&2; fi
+    done
+  fi
+  for d in "${dirs[@]}" "${strays[@]}"; do
+    [ -e "$d" ] || continue
+    if [ "$d" = "$fallback" ]; then remove_dir "$d" own || true; else remove_dir "$d" found || true; fi
+  done
+  res="$(copy_resources)"
+  if [ -n "$res" ]; then
+    echo "rehearse-rebuild: could not remove all of the copy; left: $(printf '%s\n' "$res" | paste -sd' ' -)" >&2
+    return 1
+  fi
+  echo "The rehearsal copy is removed."
+}
+
+# start_tree <tree> [extra up options]: builds and starts the tree, failing on Compose's exit status.
+STARTED=0
+start_tree() {
+  local tree="$1" st; shift
+  STARTED=1
+  set +e
+  compose "$tree" up -d --build --wait --wait-timeout 600 "$@" 2>&1 | tee "$tree/.rehearsal-up.log" |
+    grep --line-buffered -E "Built|Started|Recreated|Healthy|Removed|rror"
+  st=("${PIPESTATUS[@]}")
+  set -e
+  if [ "${st[0]}" -ne 0 ]; then
+    echo "docker compose up failed (exit ${st[0]}). Its last lines:" >&2
+    tail -n 25 "$tree/.rehearsal-up.log" >&2
+    die "the copy did not start."
+  fi
+}
+
+# content_hash: SHA-256 of the copy's saved content (rule 5 of the 1.1 plan): the ordered rows of charts,
+# dashboards and dashboard_items, read through docker exec. Only the hash is printed; exit 2 if the content is empty.
+content_hash() {
+  local out n
+  out="$(docker exec "$PROJECT-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At \
+    -c "select (select count(*) from charts) + (select count(*) from dashboards) + (select count(*) from dashboard_items)" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from charts t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" 2>/dev/null)" || return 1
+  n="${out%%$'\n'*}"
+  { [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ]; } || return 2
+  printf '%s' "${out#*$'\n'}" | sha256sum | cut -c1-64
+}
+
+COPY_VARS="CUBEBI_PREFIX=$PROJECT CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 CUBEBI_SUBNET=$COPY_SUBNET"
 
 cleanup() {
-  if [ "$RENAMED" != 1 ]; then
-    # Nothing was started under the rehearsal name, so there is nothing of ours to remove.
-    rm -rf "$WORK"
-    return
+  local rc=$? t d i in_use
+  trap - EXIT
+  if [ "$STARTED" = 1 ] && [ "$KEEP" = 1 ]; then
+    in_use="$(copy_dirs)"
+    for d in "${OWN_DIRS[@]}"; do
+      if [ -e "$d" ] && ! printf '%s\n' "$in_use" | grep -qxF -- "$d"; then remove_dir "$d" own || true; fi
+    done
+    echo
+    echo "KEEP=1: the copy is left running. Folder: $(printf '%s\n' "$in_use" | paste -sd' ' -)"
+    echo "Point verify.sh at it with these four variables:"
+    echo "  $COPY_VARS"
+    echo "for example from the copy's folder, whose verify.sh reads the copy's .env:"
+    echo "  (cd $(printf '%s\n' "$in_use" | tail -n 1) && $COPY_VARS ./scripts/verify.sh)"
+    echo "Remove it with: ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it)"
+    exit "$rc"
   fi
-  if [ "${KEEP:-0}" = 1 ]; then
-    echo "KEEP=1: leaving the rehearsal stack running. Folder: $WORK"
-    echo "Remove later with: docker compose -p $PROJECT -f $WORK/docker-compose.yml down -v --rmi local && rm -rf $WORK"
-    return
+  if [ "$STARTED" = 1 ]; then
+    echo "Removing the rehearsal copy..."
+    for ((i = ${#GUARDED[@]} - 1; i >= 0; i--)); do
+      t="${GUARDED[$i]}"
+      if [ -e "$t" ]; then compose "$t" down -v --rmi local --remove-orphans >/dev/null 2>&1 || true; fi
+    done
   fi
-  echo "Removing the rehearsal stack..."
-  compose down -v --rmi local --remove-orphans > /dev/null 2>&1 || true
-  rm -rf "$WORK"
+  for d in "${OWN_DIRS[@]}"; do
+    [ -e "$d" ] || continue
+    remove_dir "$d" own || true
+  done
+  if [ "$STARTED" = 1 ] && [ -n "$(copy_resources)" ]; then
+    echo "rehearse-rebuild: parts of the copy are left: $(copy_resources | paste -sd' ' -). Run ./scripts/rehearse-rebuild.sh --remove." >&2
+    [ "$rc" -ne 0 ] || rc=1
+  fi
+  exit "$rc"
 }
+
+check_ports() {
+  local port
+  for port in $COPY_PORTS; do
+    if ss -tlnH 2>/dev/null | grep -q ":$port "; then die "port $port is in use; cannot rehearse."; fi
+  done
+}
+
+resolve_commit() { git -C "$ROOT" rev-parse --verify -q "$1^{commit}" || die "not a commit: $1"; }
+
+verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy
+  local expect=0
+  [ "$ANCHOR" = "2026-12-02" ] && expect=1
+  (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
+    CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_EXPECT_REFERENCE="$expect" ./scripts/verify.sh)
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Self-test: the folder test, the textual guards and the file list, on made-up folders and a throwaway repository.
+# It runs no Docker command and never calls the script itself.
+self_test() {
+  unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
+  local passes=0 failures=0 rc out
+  tmp="$(realpath "$(mktemp -d "$TMP_BASE/cubebi-rehearsal-selftest.XXXXXX")")"
+  trap 'rm -rf -- "$tmp"' EXIT
+  expect() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; passes=$((passes + 1));
+             else printf '  FAIL  %s (wanted %s, got %s)\n' "$1" "$2" "$3"; failures=$((failures + 1)); fi; }
+  run() { if out="$("$@" 2>&1)"; then rc=0; else rc=1; fi; }
+
+  echo "Textual guards"
+  cp "$ROOT/docker-compose.yml" "$tmp/real.yml"
+  run check_text "$tmp/real.yml"; expect "the real compose file is refused" 1 "$rc"
+  mkdir "$tmp/t"; cp "$ROOT/docker-compose.yml" "$tmp/t/docker-compose.yml"; rename_tree "$tmp/t"
+  run check_text "$tmp/t/docker-compose.yml"; expect "the renamed compose file passes" 0 "$rc"
+  sed 's/^name: cubebi-rb$/name: "cubebi"/' "$tmp/t/docker-compose.yml" >"$tmp/quoted.yml"
+  run check_text "$tmp/quoted.yml"; expect "a project name the rename missed (quoted) is refused" 1 "$rc"
+  { cat "$tmp/t/docker-compose.yml"; printf 'name: cubebi\n'; } >"$tmp/second.yml"
+  run check_text "$tmp/second.yml"; expect "a second, real project name is refused" 1 "$rc"
+  { cat "$tmp/t/docker-compose.yml"; printf '  extra:\n    name: cubebi-pgdata\n'; } >"$tmp/vol.yml"
+  run check_text "$tmp/vol.yml"; expect "a real volume name left in the file is refused" 1 "$rc"
+  sed 's/10\.246\.11\./10.246.10./' "$tmp/t/docker-compose.yml" >"$tmp/subnet.yml"
+  run check_text "$tmp/subnet.yml"; expect "the real subnet left in the file is refused" 1 "$rc"
+  sed 's/127\.0\.0\.1:18550/127.0.0.1:18450/' "$tmp/t/docker-compose.yml" >"$tmp/port.yml"
+  run check_text "$tmp/port.yml"; expect "a real port left in the file is refused" 1 "$rc"
+  run check_text "$tmp/missing.yml"; expect "a missing compose file is refused" 1 "$rc"
+
+  echo "Folder test and deletion"
+  run dir_shape_ok "$ROOT"; expect "the repository is refused" 1 "$rc"
+  run dir_shape_ok "$(dirname "$ROOT")"; expect "the repository's parent is refused" 1 "$rc"
+  run dir_shape_ok /; expect "/ is refused" 1 "$rc"
+  run dir_shape_ok "$tmp/${DIR_PREFIX}nothere"; expect "a folder that does not exist is refused" 1 "$rc"
+  mkdir "$tmp/${DIR_PREFIX}short"; run dir_shape_ok "$tmp/${DIR_PREFIX}short"
+  expect "a folder whose name does not match the pattern is refused" 1 "$rc"
+  mkdir "$tmp/${DIR_PREFIX}Ab12Cd"; ln -s "$tmp/${DIR_PREFIX}Ab12Cd" "$tmp/${DIR_PREFIX}Link01"
+  run dir_shape_ok "$tmp/${DIR_PREFIX}Link01"; expect "a symbolic link to a matching folder is refused" 1 "$rc"
+  run dir_shape_ok "$tmp/${DIR_PREFIX}Ab12Cd"; expect "a matching folder passes the folder test" 0 "$rc"
+  run remove_dir "$tmp/${DIR_PREFIX}Ab12Cd" found
+  expect "a found matching folder without a compose file is not deleted" 1 "$rc"
+  [ -d "$tmp/${DIR_PREFIX}Ab12Cd" ] && rc=0 || rc=1; expect "  ... and still exists" 0 "$rc"
+  cp "$ROOT/docker-compose.yml" "$tmp/${DIR_PREFIX}Ab12Cd/docker-compose.yml"
+  run remove_dir "$tmp/${DIR_PREFIX}Ab12Cd" found
+  expect "a found matching folder with a compose file that was not renamed is not deleted" 1 "$rc"
+  [ -d "$tmp/${DIR_PREFIX}Ab12Cd" ] && rc=0 || rc=1; expect "  ... and still exists" 0 "$rc"
+  mkdir "$tmp/wrong-name"; cp "$tmp/t/docker-compose.yml" "$tmp/wrong-name/"
+  run remove_dir "$tmp/wrong-name" found; expect "a folder with a renamed compose file but another name is not deleted" 1 "$rc"
+  [ -d "$tmp/wrong-name" ] && rc=0 || rc=1; expect "  ... and still exists" 0 "$rc"
+  run remove_dir "$ROOT" own; expect "the repository is never deleted, even as 'own'" 1 "$rc"
+  run remove_dir "$tmp/${DIR_PREFIX}short" own; expect "'own' still needs the pattern" 1 "$rc"
+  cp "$tmp/t/docker-compose.yml" "$tmp/${DIR_PREFIX}Ab12Cd/docker-compose.yml"
+  run remove_dir "$tmp/${DIR_PREFIX}Ab12Cd" found
+  expect "a found matching folder with a renamed compose file is deleted" 0 "$rc"
+  [ -e "$tmp/${DIR_PREFIX}Ab12Cd" ] && rc=1 || rc=0; expect "  ... and is gone" 0 "$rc"
+  [ -d "$tmp/t" ] && [ -d "$ROOT/.git" ] && rc=0 || rc=1; expect "nothing else was deleted" 0 "$rc"
+
+  echo "Working-tree file list"
+  local g=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$tmp/repo" -c user.name=self-test
+    -c user.email=self-test@example.invalid)
+  mkdir "$tmp/repo"; "${g[@]}" init -q -b main
+  printf '.env\nbackups/\nnode_modules/\nignored.txt\n' >"$tmp/repo/.gitignore"
+  printf 'one\n' >"$tmp/repo/tracked.txt"; printf 'two\n' >"$tmp/repo/to-delete.txt"
+  mkdir -p "$tmp/repo/sub dir"; printf 'three\n' >"$tmp/repo/sub dir/spaced name.txt"
+  "${g[@]}" add -A; "${g[@]}" commit -q -m init
+  printf 'marker\n' >>"$tmp/repo/tracked.txt"; rm "$tmp/repo/to-delete.txt"
+  printf 'new\n' >"$tmp/repo/untracked.txt"; printf 'x\n' >"$tmp/repo/ignored.txt"; printf 'S=1\n' >"$tmp/repo/.env"
+  mkdir -p "$tmp/repo/backups" "$tmp/repo/node_modules/m"; printf 'd\n' >"$tmp/repo/backups/b.dump"
+  printf 'm\n' >"$tmp/repo/node_modules/m/i.js"
+  out="$(worktree_list "$tmp/repo" | tr '\0' '\n' | LC_ALL=C sort | paste -sd'|' -)"
+  expect "the list is exactly the tracked and untracked, not ignored, not deleted files" \
+    ".gitignore|sub dir/spaced name.txt|tracked.txt|untracked.txt" "$out"
+  mkdir "$tmp/copy"; (cd "$tmp/repo" && worktree_list "$tmp/repo" | tar --null --no-recursion -T - -cf - | tar -x -C "$tmp/copy")
+  grep -q marker "$tmp/copy/tracked.txt" && rc=0 || rc=1; expect "the copy holds the uncommitted change" 0 "$rc"
+  { [ -e "$tmp/copy/.env" ] || [ -e "$tmp/copy/backups" ] || [ -e "$tmp/copy/node_modules" ] ||
+    [ -e "$tmp/copy/to-delete.txt" ] || [ -e "$tmp/copy/ignored.txt" ]; } && rc=1 || rc=0
+  expect "the copy holds no .env, backups/, node_modules, deleted or ignored file" 0 "$rc"
+
+  echo "Self-test: $passes assertion(s) passed, $failures failed."
+  [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }
+  echo "Self-test FAILED."; return 1
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+
+if [ "$mode" = self-test ]; then self_test; exit $?; fi
+
 trap cleanup EXIT
 
-echo "== 1. Export $(git -C "$ROOT" rev-parse --short "$REF") to $WORK"
-git -C "$ROOT" archive "$REF" | tar -x -C "$WORK"
-cd "$WORK"
-
-echo "== 2. Rename resources so the copy cannot collide with the real stack"
-# Order matters: sed applies the expressions in turn to each line, so renaming the project line first
-# would let the prefix rule rename it again (name: cubebi-rb-rb). Prefix first, then the project line.
-sed -i -E \
-  -e "s/cubebi-/$PROJECT-/g" \
-  -e "s/^name: cubebi\$/name: $PROJECT/" \
-  -e 's/10\.246\.10\./10.246.11./g' \
-  -e 's/127\.0\.0\.1:1845/127.0.0.1:1855/g' \
-  docker-compose.yml
-
-# Refuse to continue unless the rename is complete: a copy that still used the real names would
-# recreate the real stack's containers, and the cleanup would then delete the real volumes.
-if ! grep -qx "name: $PROJECT" docker-compose.yml; then
-  echo "Rename failed: the compose file does not declare 'name: $PROJECT'." >&2; exit 1
+if [ "$mode" = remove ]; then
+  remove_copy
+  exit $?
 fi
-leftover=$(grep -oE 'cubebi-[a-z]+' docker-compose.yml | grep -vx "$PROJECT" | sort -u | tr '\n' ' ' || true)
-if [ -n "$leftover" ]; then
-  echo "Rename failed: real resource names remain in the compose file: $leftover" >&2; exit 1
-fi
-if grep -qE '10\.246\.10\.|127\.0\.0\.1:1845' docker-compose.yml; then
-  echo "Rename failed: the real subnet or ports remain in the compose file." >&2; exit 1
-fi
-RENAMED=1
 
-echo "== 3. Generate secrets, build, start"
-ANCHOR="${SEED_ANCHOR_DATE:-2026-12-02}"
-SEED_ANCHOR_DATE="$ANCHOR" ./scripts/init-env.sh
-compose config -q
-compose up -d --build --wait --wait-timeout 600 2>&1 | grep -E "Built|Started|Healthy|rror" || true
+if [ "$mode" = run ]; then
+  A_SRC="working tree"
+  if [ "$worktree" = 0 ]; then A_COMMIT="$(resolve_commit "${ref:-HEAD}")"; A_SRC="commit ${A_COMMIT:0:7}"; fi
+  new_tree; A="$NEW_TREE"
+  echo "== 1. Export the $A_SRC to $A"
+  if [ "$worktree" = 1 ]; then export_worktree "$A"; else export_commit "$A_COMMIT" "$A"; fi
+  echo "== 2. Rename resources and check the rename"
+  prepare_tree "$A" new
+else
+  A_COMMIT="$(resolve_commit "$from")"
+  B_SRC="working tree"
+  if [ "$worktree" = 0 ]; then B_COMMIT="$(resolve_commit "${ref:-HEAD}")"; B_SRC="commit ${B_COMMIT:0:7}"; fi
+  new_tree; A="$NEW_TREE"; new_tree; B="$NEW_TREE"
+  echo "== 1. Export commit ${A_COMMIT:0:7} to $A and the target ($B_SRC) to $B"
+  export_commit "$A_COMMIT" "$A"
+  if [ "$worktree" = 1 ]; then export_worktree "$B"; else export_commit "$B_COMMIT" "$B"; fi
+  echo "== 2. Rename resources in both trees and check the rename"
+  prepare_tree "$A" new
+  prepare_tree "$B" "$A/.env"
+fi
 
+if [ -n "$(copy_resources)" ] || [ -n "$(stray_dirs)" ]; then
+  echo "== Replace the copy left by an earlier run"
+  remove_copy || die "the earlier copy could not be removed."
+fi
+check_ports
+
+echo "== 3. Build and start ($([ "$mode" = upgrade ] && echo "commit ${A_COMMIT:0:7}" || echo "$A_SRC"))"
+start_tree "$A"
 echo "== 4. Seed the demo dashboard"
-CUBEBI_URL=http://127.0.0.1:18550 ./scripts/seed-demo.sh
+(cd "$A" && CUBEBI_URL=http://127.0.0.1:18550 ./scripts/seed-demo.sh)
 
-echo "== 5. Verify"
-# With the reference anchor, the dataset must match the reference fingerprint, or the rehearsal fails.
-expect=0; [ "$ANCHOR" = "2026-12-02" ] && expect=1
 status=0
-CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
-  CUBEBI_SUBNET=10.246.11.0/24 CUBEBI_EXPECT_REFERENCE="$expect" ./scripts/verify.sh || status=$?
+if [ "$mode" = upgrade ]; then
+  rc=0; h1="$(content_hash)" || rc=$?
+  [ "$rc" -eq 0 ] || die "the content hash after seeding could not be taken (exit $rc; 2 means the content is empty)."
+  echo "Content hash after seeding: $h1"
+  echo "== 5. Upgrade: bring the target ($B_SRC) up over the same containers and volumes"
+  start_tree "$B" --remove-orphans
+  rc=0; h2="$(content_hash)" || rc=$?
+  [ "$rc" -eq 0 ] || die "the content hash after the upgrade could not be taken (exit $rc; 2 means the content is empty)."
+  echo "Content hash after the upgrade: $h2"
+  if [ "$h1" != "$h2" ]; then die "the saved content changed in the upgrade."; fi
+  echo "The saved content is unchanged by the upgrade."
+  echo "== 6. Verify with the target tree's own verify.sh"
+  verify_tree "$B" || status=$?
+else
+  echo "== 5. Verify"
+  verify_tree "$A" || status=$?
+fi
 
-if [ "$status" -eq 0 ]; then echo "REHEARSAL PASSED: this commit rebuilds from scratch."; else echo "REHEARSAL FAILED."; fi
+if [ "$status" -eq 0 ]; then echo "REHEARSAL PASSED."; else echo "REHEARSAL FAILED."; fi
 exit "$status"

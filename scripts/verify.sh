@@ -2,12 +2,14 @@
 # Smoke test for a running cubebi stack. Run after every install, rebuild or upgrade:
 #
 #   ./scripts/verify.sh
+#   ./scripts/verify.sh --self-test   # the retry on "Continue wait", against canned answers; no stack needed
 #
 # Exits non-zero if any check fails. Needs: bash, curl, docker, python3.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are
-# written to the query log and the Cube container log. On a fresh install it first waits (up to 5 minutes, plus
-# the last request of at most 30 seconds) until the refresh worker has finished building the pre-aggregation, so
-# that partial answers are not checked.
+# written to the query log and the Cube container log. When the pre-aggregation is built from nothing (after the
+# first start, or after the Cube Store volume was recreated) it first waits (up to 5 minutes, plus the last request
+# of at most 30 seconds) until the refresh worker has finished building it, so that partial answers are not
+# checked. Every request has a time limit of 30 seconds.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -26,36 +28,9 @@ ok()   { pass=$((pass + 1)); printf '  \033[32mPASS\033[0m  %s\n' "$1"; }
 bad()  { fail=$((fail + 1)); printf '  \033[31mFAIL\033[0m  %s\n' "$1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
 info() { printf '  ....  %s\n' "$1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
-code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+code() { curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$@"; }
 env_value() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2-; }
 
-echo "Containers"
-for c in $CONTAINERS; do
-  state=$(docker inspect -f '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$c" 2>/dev/null || echo missing)
-  case "$state" in running | running/healthy) ok "$c is $state" ;; *) bad "$c is $state" ;; esac
-done
-
-echo "Web app and API"
-check "web app health endpoint" "$(curl -s "$B/api/health")" '{"ok":true}'
-check "web app serves the UI" "$(code "$B/")" 200
-check "saved charts API responds" "$(code "$B/api/charts")" 200
-
-echo "Semantic layer"
-views=$(curl -s "$V/meta" | python3 -c "import json,sys; print(','.join(sorted(c['name'] for c in json.load(sys.stdin)['cubes'])))" 2>/dev/null)
-check "model exposes exactly the two public views" "$views" "orders_overview,sales"
-
-last_log_id() { curl -s "$B/api/query-log?limit=1" | python3 -c "import json,sys; r=json.load(sys.stdin); print(r[0]['id'] if r else 0)" 2>/dev/null || echo 0; }
-before=$(last_log_id)
-
-# On a fresh install the refresh worker builds the pre-aggregation one monthly partition at a time. Until the
-# first partition exists the API answers "No pre-aggregation partitions were built yet"; after that, until the
-# last one exists, it answers from the partitions built so far, with no error, so totals are too low. Wait (up
-# to 5 minutes) until the revenue total Cube serves from the pre-aggregation equals the total computed directly
-# from the database, then check it. The product-side fix is roadmap task 5.2.5.
-# The bound is real: no request starts once 300 seconds have passed (bash SECONDS, whole seconds), and each
-# request is cut off after 30, so the wait ends within 300 seconds plus one request.
-db_total=$(docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc \
-  "select round(sum(quantity*unit_price*(1-discount)),2) from sales.order_items" 2>/dev/null)
 # same_cents A B: exit 0 if the two amounts agree to the cent (within 0.01), 1 if they differ, 2 if unreadable.
 same_cents() { python3 -c "
 import sys
@@ -67,6 +42,181 @@ except (InvalidOperation, IndexError):
 sys.exit(0 if abs(a - b) <= Decimal('0.01') else 1)" "$1" "$2" 2>/dev/null; }
 used_preaggs() { python3 -c "import json,sys; print(','.join(json.load(sys.stdin).get('usedPreAggregations', {}).keys()))" 2>/dev/null; }
 PREAGG="prod_pre_aggregations.line_items_revenue_by_day"
+# monthly_sum TOTAL < answer: prints the exact sum of the rows' revenue (decimal arithmetic, never floats) and
+# exits 0 if, rounded to the cent, it equals TOTAL, 1 if it differs, 2 if the answer or TOTAL is unreadable or
+# has no rows.
+monthly_sum() { python3 -c "
+import json, sys
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+try:
+    total = Decimal(sys.argv[1])
+    rows = json.load(sys.stdin)['data']
+    values = [Decimal(str(r['sales.revenue'])) for r in rows]
+except Exception:
+    sys.exit(2)
+if not rows or not total.is_finite() or not all(v.is_finite() for v in values):
+    sys.exit(2)
+s = sum(values, Decimal(0))
+print(f'{s} in {len(values)} rows')
+sys.exit(0 if s.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) == total else 1)" "$1" 2>/dev/null; }
+
+# Cube answers "Continue wait" while a query is still running; on a busy host that can outlast one request. The two
+# checked pre-aggregation queries below therefore retry, every RETRY_PAUSE seconds, while the answer is "Continue
+# wait". The bound is real: no request starts once RETRY_LIMIT seconds have passed (bash SECONDS), and each request
+# is cut off after 30, so load_retry ends within RETRY_LIMIT + 30 seconds. An answer that is still "Continue wait"
+# then fails its checks, saying so. load_retry sets LOAD_ANSWER and LOAD_TRIES, and fetch_load sets FETCHED: both run
+# in this shell, not in $(...), so the self-test's stub can count requests and move the clock.
+RETRY_LIMIT=30
+RETRY_PAUSE=2
+fetch_load() { FETCHED=$(curl -s --max-time 30 -G "$V/load" --data-urlencode "query=$1"); }
+is_continue_wait() { case "$1" in *'"Continue wait"'*) return 0 ;; esac; return 1; }
+load_retry() {
+  local start=$SECONDS
+  LOAD_ANSWER=""; LOAD_TRIES=0
+  while :; do
+    fetch_load "$1"; LOAD_ANSWER=$FETCHED; LOAD_TRIES=$((LOAD_TRIES + 1))
+    is_continue_wait "$LOAD_ANSWER" || return 0
+    [ $((SECONDS - start)) -ge "$RETRY_LIMIT" ] && return 0
+    sleep "$RETRY_PAUSE"
+    [ $((SECONDS - start)) -ge "$RETRY_LIMIT" ] && return 0
+  done
+}
+STILL_WAITING="Cube still answered \"Continue wait\" when the retry stopped (limit ${RETRY_LIMIT}s)"
+
+# Grouped by month with no date range, so it covers date-grouped queries (every dated chart) without depending on
+# today's date. The rows must come from the day rollup and add up to the database total to the cent.
+MQ='{"measures":["sales.revenue"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month"}]}'
+M="revenue by month (no date range) is pre-aggregated and sums to the database total"
+check_month() { # check_month <answer> <database total>: one check
+  local answer="$1" total="$2" month_preagg month_sum month_rc
+  month_preagg=$(echo "$answer" | used_preaggs)
+  month_sum=$(echo "$answer" | monthly_sum "$total"); month_rc=$?
+  if [ -z "$total" ]; then
+    bad "$M" "the database total could not be read"
+  elif is_continue_wait "$answer"; then
+    bad "$M" "$STILL_WAITING"
+  elif [ "$month_preagg" != "$PREAGG" ]; then
+    bad "$M" "expected the query to be served from '$PREAGG', got '$month_preagg'"
+  elif [ "$month_rc" -eq 0 ]; then
+    ok "$M ($month_sum)"
+  elif [ "$month_rc" -eq 1 ]; then
+    bad "$M" "rows sum to $month_sum, database $total"
+  else
+    bad "$M" "$(echo "$answer" | head -c 200)"
+  fi
+}
+
+# Grouped by category over the whole dataset, so the answer does not depend on today's date: 8 categories.
+Q='{"measures":["sales.revenue"],"dimensions":["sales.category"]}'
+C1="REST query returns data (8 rows, one per category)"
+C2="query is served from the Cube Store pre-aggregation"
+check_category() { # check_category <answer>: two checks
+  local answer="$1" rows
+  if is_continue_wait "$answer"; then
+    bad "$C1" "$STILL_WAITING"; bad "$C2" "$STILL_WAITING"; return
+  fi
+  rows=$(echo "$answer" | python3 -c "import json,sys; print(len(json.load(sys.stdin).get('data', [])))" 2>/dev/null || echo 0)
+  if [ "$rows" = 8 ]; then ok "$C1"
+  else bad "$C1" "got $rows rows: $(echo "$answer" | head -c 200)"; fi
+  check "$C2" "$(echo "$answer" | used_preaggs)" "$PREAGG"
+}
+
+# --self-test: drives load_retry and the two checks above with a stubbed fetch_load (canned answers) and, except in
+# the last case, a simulated clock (sleep and each request move SECONDS forward instead of waiting). No stack needed.
+self_test() {
+  local st_pass=0 st_fail=0 elapsed t0 w0 good_month good_cat cw='{"error":"Continue wait"}'
+  expect() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; st_pass=$((st_pass + 1));
+             else printf '  FAIL  %s (wanted %s, got %s)\n' "$1" "$2" "$3"; st_fail=$((st_fail + 1)); fi; }
+  STUB_WAITS=0; STUB_ANSWER=""; STUB_SECS=0; STUB_CALLS=0
+  fetch_load() {
+    STUB_CALLS=$((STUB_CALLS + 1)); SECONDS=$((SECONDS + STUB_SECS))
+    if [ "$STUB_CALLS" -le "$STUB_WAITS" ]; then FETCHED=$cw; else FETCHED=$STUB_ANSWER; fi
+  }
+  fake_sleep() { SECONDS=$((SECONDS + ${1%.*})); }
+  # run_case <waits> <answer> <seconds per request> <check...>: runs load_retry, then the check on its answer, with
+  # this script's pass/fail counters reset; sets elapsed, and prints the check's own lines indented.
+  run_case() {
+    STUB_WAITS="$1"; STUB_ANSWER="$2"; STUB_SECS="$3"; STUB_CALLS=0; shift 3
+    pass=0; fail=0; t0=$SECONDS
+    load_retry "$MQ"; elapsed=$((SECONDS - t0))
+    "$@" "$LOAD_ANSWER" "${TOTAL:-}" | sed 's/^/      /'
+    "$@" "$LOAD_ANSWER" "${TOTAL:-}" >/dev/null   # again in this shell, for the counters
+  }
+  good_month='{"data":[{"sales.revenue":"10.005"},{"sales.revenue":"20"}],"usedPreAggregations":{"prod_pre_aggregations.line_items_revenue_by_day":{}}}'
+  good_cat='{"data":[{"a":1},{"a":2},{"a":3},{"a":4},{"a":5},{"a":6},{"a":7},{"a":8}],"usedPreAggregations":{"prod_pre_aggregations.line_items_revenue_by_day":{}}}'
+  TOTAL=30.01
+
+  sleep() { fake_sleep "$@"; }
+  echo "Case 1: Cube always answers \"Continue wait\" (simulated clock, requests of 1 s)"
+  run_case 1000000 "" 1 check_month
+  expect "the month check fails" "0/1" "$pass/$fail"
+  expect "the retry stopped within RETRY_LIMIT + 30 s ($elapsed s)" yes "$([ "$elapsed" -le $((RETRY_LIMIT + 30)) ] && echo yes || echo no)"
+  expect "it retried more than once ($STUB_CALLS requests)" yes "$([ "$STUB_CALLS" -gt 1 ] && echo yes || echo no)"
+  expect "the failure says it was still \"Continue wait\"" yes \
+    "$(check_month "$LOAD_ANSWER" "$TOTAL" | grep -qF 'still answered "Continue wait"' && echo yes || echo no)"
+  echo "Case 2: the same, each request taking 29 s (the worst case under the 30 s cut-off)"
+  run_case 1000000 "" 29 check_month
+  expect "the month check fails" "0/1" "$pass/$fail"
+  expect "the retry stopped within RETRY_LIMIT + 30 s ($elapsed s)" yes "$([ "$elapsed" -le $((RETRY_LIMIT + 30)) ] && echo yes || echo no)"
+  echo "Case 3: the category query, always \"Continue wait\""
+  run_case 1000000 "" 1 check_category
+  expect "both category checks fail" "0/2" "$pass/$fail"
+  echo "Case 4: \"Continue wait\" twice, then the right answer"
+  run_case 2 "$good_month" 1 check_month
+  expect "the month check passes after the retry" "1/0" "$pass/$fail"
+  expect "three requests were sent" 3 "$STUB_CALLS"
+  run_case 2 "$good_cat" 1 check_category
+  expect "both category checks pass after the retry" "2/0" "$pass/$fail"
+  echo "Case 5: no check is loosened"
+  TOTAL=30.02; run_case 2 "$good_month" 1 check_month; TOTAL=30.01
+  expect "rows one cent off the database total still fail" "0/1" "$pass/$fail"
+  run_case 0 "${good_cat/line_items_revenue_by_day/other_rollup}" 1 check_category
+  expect "an answer from another rollup still fails" "1/1" "$pass/$fail"
+  run_case 0 '{"error":"No pre-aggregation partitions were built yet"}' 1 check_month
+  expect "an error answer is not retried and fails" "0/1" "$pass/$fail"
+  expect "  ... after one request" 1 "$STUB_CALLS"
+  unset -f sleep
+  echo "Case 6: always \"Continue wait\", real clock and real sleep (takes about ${RETRY_LIMIT} s)"
+  w0=$(date +%s)
+  run_case 1000000 "" 0 check_month
+  elapsed=$(( $(date +%s) - w0 ))
+  expect "the month check fails" "0/1" "$pass/$fail"
+  expect "it stopped within RETRY_LIMIT + 30 s of wall time ($elapsed s, $STUB_CALLS requests)" yes \
+    "$([ "$elapsed" -le $((RETRY_LIMIT + 30)) ] && echo yes || echo no)"
+
+  echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
+  [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
+  echo "Self-test FAILED."; return 1
+}
+if [ "${1:-}" = --self-test ]; then self_test; exit $?; fi
+
+echo "Containers"
+for c in $CONTAINERS; do
+  state=$(docker inspect -f '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$c" 2>/dev/null || echo missing)
+  case "$state" in running | running/healthy) ok "$c is $state" ;; *) bad "$c is $state" ;; esac
+done
+
+echo "Web app and API"
+check "web app health endpoint" "$(curl -s --max-time 30 "$B/api/health")" '{"ok":true}'
+check "web app serves the UI" "$(code "$B/")" 200
+check "saved charts API responds" "$(code "$B/api/charts")" 200
+
+echo "Semantic layer"
+views=$(curl -s --max-time 30 "$V/meta" | python3 -c "import json,sys; print(','.join(sorted(c['name'] for c in json.load(sys.stdin)['cubes'])))" 2>/dev/null)
+check "model exposes exactly the two public views" "$views" "orders_overview,sales"
+
+last_log_id() { curl -s --max-time 30 "$B/api/query-log?limit=1" | python3 -c "import json,sys; r=json.load(sys.stdin); print(r[0]['id'] if r else 0)" 2>/dev/null || echo 0; }
+before=$(last_log_id)
+
+# When the pre-aggregation is built from nothing (after the first start, or after the Cube Store volume was
+# recreated) the refresh worker builds it one monthly partition at a time. Until the first partition exists the
+# API answers "No pre-aggregation partitions were built yet"; after that, until the last one exists, it answers
+# from the partitions built so far, with no error, so totals are too low. Wait (up to 5 minutes) until the revenue total Cube serves from the pre-aggregation equals the total computed directly
+# from the database, then check it. The product-side fix is roadmap task 5.2.5.
+# The bound is real: no request starts once 300 seconds have passed (bash SECONDS, whole seconds), and each
+# request is cut off after 30, so the wait ends within 300 seconds plus one request.
+db_total=$(docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc \
+  "select round(sum(quantity*unit_price*(1-discount)),2) from sales.order_items" 2>/dev/null)
 TQ='{"measures":["sales.revenue"]}'
 WAIT_LIMIT=300
 total_result=""; cube_total=""; waiting=no; wait_start=$SECONDS
@@ -105,54 +255,14 @@ else
   bad "$T" "Cube $cube_total, database $db_total"
 fi
 
-# Grouped by month with no date range, so it covers date-grouped queries (every dated chart) without depending on
-# today's date. The rows must come from the day rollup and add up to the database total to the cent.
-# monthly_sum TOTAL < answer: prints the exact sum of the rows' revenue (decimal arithmetic, never floats) and
-# exits 0 if, rounded to the cent, it equals TOTAL, 1 if it differs, 2 if the answer or TOTAL is unreadable or
-# has no rows.
-monthly_sum() { python3 -c "
-import json, sys
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-try:
-    total = Decimal(sys.argv[1])
-    rows = json.load(sys.stdin)['data']
-    values = [Decimal(str(r['sales.revenue'])) for r in rows]
-except Exception:
-    sys.exit(2)
-if not rows or not total.is_finite() or not all(v.is_finite() for v in values):
-    sys.exit(2)
-s = sum(values, Decimal(0))
-print(f'{s} in {len(values)} rows')
-sys.exit(0 if s.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) == total else 1)" "$1" 2>/dev/null; }
-MQ='{"measures":["sales.revenue"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month"}]}'
-M="revenue by month (no date range) is pre-aggregated and sums to the database total"
-month_result=$(curl -s --max-time 30 -G "$V/load" --data-urlencode "query=$MQ")
-month_preagg=$(echo "$month_result" | used_preaggs)
-month_sum=$(echo "$month_result" | monthly_sum "$db_total"); month_rc=$?
-if [ -z "$db_total" ]; then
-  bad "$M" "the database total could not be read"
-elif [ "$month_preagg" != "$PREAGG" ]; then
-  bad "$M" "expected the query to be served from '$PREAGG', got '$month_preagg'"
-elif [ "$month_rc" -eq 0 ]; then
-  ok "$M ($month_sum)"
-elif [ "$month_rc" -eq 1 ]; then
-  bad "$M" "rows sum to $month_sum, database $db_total"
-else
-  bad "$M" "$(echo "$month_result" | head -c 200)"
-fi
+# The month and category queries (check_month and check_category above), each retried on "Continue wait".
+load_retry "$MQ"; check_month "$LOAD_ANSWER" "$db_total"
+load_retry "$Q"; check_category "$LOAD_ANSWER"
 
-# Grouped by category over the whole dataset, so the answer does not depend on today's date: 8 categories.
-Q='{"measures":["sales.revenue"],"dimensions":["sales.category"]}'
-result=$(curl -s -G "$V/load" --data-urlencode "query=$Q")
-rows=$(echo "$result" | python3 -c "import json,sys; print(len(json.load(sys.stdin).get('data', [])))" 2>/dev/null || echo 0)
-if [ "$rows" = 8 ]; then ok "REST query returns data (8 rows, one per category)"
-else bad "REST query returns data (8 rows, one per category)" "got $rows rows: $(echo "$result" | head -c 200)"; fi
-check "query is served from the Cube Store pre-aggregation" "$(echo "$result" | used_preaggs)" "$PREAGG"
-
-sql_rows=$(curl -s -X POST "$V/cubesql" -H 'Content-Type: application/json' \
+sql_rows=$(curl -s --max-time 30 -X POST "$V/cubesql" -H 'Content-Type: application/json' \
   -d '{"query":"SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1"}' | grep -c '"data"')
 if [ "$sql_rows" -gt 0 ]; then ok "Semantic SQL over HTTP (cubesql) returns data"; else bad "Semantic SQL over HTTP (cubesql) returns data"; fi
-convert=$(curl -s -X POST "$V/convert-query" -H 'Content-Type: application/json' \
+convert=$(curl -s --max-time 30 -X POST "$V/convert-query" -H 'Content-Type: application/json' \
   -d '{"input":"sql","output":"rest","query":"SELECT category, MEASURE(revenue) FROM sales GROUP BY 1"}' |
   python3 -c "import json,sys; print(json.load(sys.stdin).get('status'))" 2>/dev/null)
 check "SQL converts to a REST query (convert-query)" "$convert" "ok"
@@ -204,11 +314,11 @@ check "queries made by this script were recorded" "$logged" yes
 # Failures must be recorded too, one row per request. The proxy mints each request id and appends the caller's id
 # as a suffix (Cube may add "-span-N" after it), so rows are found by that suffix.
 RID="verify-$(date +%s)-$$"
-curl -s -o /dev/null -H "x-request-id: $RID-rest" -G "$V/load" --data-urlencode 'query={}'
-curl -s -o /dev/null -H "x-request-id: $RID-sql" -X POST "$V/cubesql" -H 'Content-Type: application/json' \
+curl -s --max-time 30 -o /dev/null -H "x-request-id: $RID-rest" -G "$V/load" --data-urlencode 'query={}'
+curl -s --max-time 30 -o /dev/null -H "x-request-id: $RID-sql" -X POST "$V/cubesql" -H 'Content-Type: application/json' \
   -d '{"query":"SELECT no_such_column FROM sales"}'
-curl -s -o /dev/null -H "x-request-id: $RID-hidden" -G "$V/load" --data-urlencode 'query={"measures":["orders.count"]}'
-rows_for() { curl -s "$B/api/query-log?limit=200" | python3 -c "
+curl -s --max-time 30 -o /dev/null -H "x-request-id: $RID-hidden" -G "$V/load" --data-urlencode 'query={"measures":["orders.count"]}'
+rows_for() { curl -s --max-time 30 "$B/api/query-log?limit=200" | python3 -c "
 import json, re, sys
 suffix = re.compile(r'-' + re.escape('$RID-$1') + r'(-span-[0-9]+)?$')
 rows = [r for r in json.load(sys.stdin) if suffix.search(r.get('request_id') or '')]

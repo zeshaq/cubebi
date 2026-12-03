@@ -701,3 +701,61 @@ Plan: `docs/plans/1.1-engineering-baseline.md`, package 3. Branch `p1-1.1-c-test
 - **How it was verified.** Only text changed; no container was started apart from the docs build. The docs site
   builds with the CI command in `CLAUDE.md`, `./scripts/check-secrets.sh` exits 0, and no line in the builder
   definition still names `docker compose up` or `docker compose restart`.
+
+### Run A: the copy modes, the fingerprint guard, verify.sh
+
+Steps 1, 1a and 1b of the plan. Steps 2 to 5 (API tests, `scripts/test-api.sh`, the CI workflow) follow in the next
+builder run.
+
+**What was done**
+
+- **`scripts/rehearse-rebuild.sh`** gains `--worktree`, `--upgrade-from <ref> [ref | --worktree]`, `--remove` and
+  a `--self-test`. The `--worktree` file list comes from git: tracked files plus untracked files that are not
+  ignored, minus tracked files deleted in the working tree; it refuses to run without `TMPDIR`. Every tree,
+  including the target tree of `--upgrade-from`, now passes two guards before any Compose command other than a
+  read-only `config` uses its file: the existing textual rename check, and a new check of the configuration Compose
+  resolves (names, published ports, subnet, bind mounts inside the copy's folder, nothing external). All Compose
+  calls go through one function with the fixed project name `cubebi-rb`, which repeats the folder test and the
+  textual check on every call. `docker compose up`'s exit status now fails the script in every mode. A new run
+  replaces a kept copy; `--remove` finds a kept copy by Compose's project label and the folder its containers name,
+  and deletes only folders named `cubebi-rehearsal-XXXXXX`, outside the repository, holding a renamed compose file.
+  `--upgrade-from` carries the first tree's `.env` into the target, hashes `charts`, `dashboards` and
+  `dashboard_items` after seeding and after the upgrade (fails on a difference or empty content) and runs the
+  target tree's own `verify.sh`. `KEEP=1` prints the four variables and `./scripts/rehearse-rebuild.sh --remove`.
+- **`scripts/agent-fingerprint.sh`** (capture format `v4`) records the live container names from
+  `docker-compose.yml`. For a builder, a live container named in the "before" capture's list that appeared,
+  changed, was recreated, stopped or removed, or whose networks changed, is now a failure; `cubebi-rb-…` and other
+  unlisted `cubebi-…` containers stay under CHECK. An empty or unreadable list in the "before" capture fails both
+  roles when Docker is compared. Only restrictions were added: no earlier failure stops failing, and the 57 earlier
+  self-test assertions are unchanged (79 now).
+- **`scripts/verify.sh`**: the month and category queries retry every 2 s while Cube answers "Continue wait",
+  starting no request after 30 s, so they end within 60 s; a query still waiting fails its checks and says so.
+  Every `curl` has `--max-time 30`. Comments say "built from nothing". A `--self-test` drives the real check
+  functions with a stubbed fetch, mostly on a simulated clock. Still 40 checks.
+
+**Problems and fixes**
+
+- The first `verify.sh` self-test passed its "Continue wait" bound without retrying at all: the stubbed fetch ran
+  inside `$(...)`, so its request counter and simulated clock were lost. `fetch_load` now sets a variable in the
+  calling shell; the self-test checks that requests were actually repeated.
+- The first draft of the stray-folder search in `rehearse-rebuild.sh` would have matched the run's own new trees
+  (they hold a renamed compose file), so replacing a kept copy would have deleted them. It now excludes the run's
+  own folders. Found on reading the change before its first Docker run.
+- Keeping the existing fingerprint assertion "a changed cubebi container is listed to check" needed a compose file
+  in the self-test's throwaway repository; its container `cubebi-postgres` is not in that file's list, so the case
+  still means "an unlisted cubebi container".
+- In an upgrade the copy's `db`, `cube`, `cube-refresh` and `web` containers are recreated (their bind mounts move
+  to the target's folder), so the unchanged content hash is measured across a recreated database container.
+
+**How it was verified**
+
+- `--worktree` with a marker line in `docs/guide/repository.md`, an untracked file, a tracked review report moved
+  out and an ignored `.env.p3-marker`: the kept copy held the first two and not the others, no repository `.env`,
+  no `backups/`, no `node_modules`; 40 of 40.
+- Refusals: a quoted `name: "cubebi"` stopped both `--worktree` and `--upgrade-from HEAD --worktree` (the target)
+  before anything started; a port without `127.0.0.1` was stopped by the resolved-configuration guard; a failing
+  `RUN` in `web/Dockerfile` made the run exit 1 with nothing left; `--worktree` without `TMPDIR` refused;
+  `--remove` with no copy changed nothing. The folder test is covered by `--self-test` (29 assertions).
+- `--upgrade-from HEAD --worktree` replaced a kept copy, kept the content hash, and passed 40 of 40.
+- Default mode with `KEEP=1`, then `--remove`: 40 of 40, then nothing `cubebi-rb-…` left.
+- The live containers' start times and the live volumes' creation times were identical before and after.

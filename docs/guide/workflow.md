@@ -104,8 +104,7 @@ Written into the builder definition and every brief:
   the session's scratch folder, so the copy is written there. A builder left with a copy that the script cannot
   remove stops and reports; it never falls back to typed commands. It proves container changes on this copy
   (`--worktree` builds it from the working tree) and runs `./scripts/verify.sh` against it with the variables the
-  script prints. The `--worktree`, `--remove` and `--upgrade-from` modes arrive with package 3 of epic 1.1; until
-  then the script exports committed files only, so it cannot test uncommitted work.
+  script prints.
 - **Other throwaway containers** are named `cubebi-…`, are never attached to `cubebi-net` or to any network shared
   with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
@@ -132,7 +131,8 @@ fixed.
    fingerprint into the session's scratch folder.
 4. **Build.** One builder implements the package in the working tree, following the isolation and secret rules
    below, then:
-   - rebuilds the affected containers and runs `./scripts/verify.sh`;
+   - proves container changes on its own throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`) and runs
+     `./scripts/verify.sh` against that copy; it does not touch the live stack;
    - adds a check to it for any new behaviour that must keep working, with the refusal case as well as success;
    - for UI changes, looks at the running app (screenshots in light and dark);
    - **writes it down:** ticks the task on its phase page, adds the build-log entry (what was done, problems and
@@ -261,15 +261,20 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   - this project in Docker: the `cubebi-…` containers (ID, start time, state, attached networks), volumes
     (creation time) and networks, with the names of the containers attached to each `cubebi-…` network, so
     another project's container joined to it is seen;
+  - the live containers: a list of names read from `docker-compose.yml` at that moment (each `container_name`);
   - other projects in Docker: every other container (ID, name, state) and the names of other volumes and
     networks, with no environment or labels.
 
   After a **reviewer**, everything belonging to this project must be identical. After a **builder**: the refs, the
   stash and the `.git/` files must be identical; `.env` may differ only in the keys the plan named; a `cubebi-…`
-  volume that was removed or recreated, or a file removed **or changed** under `backups/`, is a failure; other
-  `cubebi-…` container, network and network-member changes are listed for the orchestrator to judge against the
-  plan, and the verdict then says how many items need its judgement instead of saying that the rule holds. For
-  both roles, a container that is not a `cubebi-…` container and joined a `cubebi-…` network is a failure. The
+  volume that was removed or recreated, a file removed **or changed** under `backups/`, and a live container (one
+  named in the list of the "before" capture, so a service renamed during the run still counts) that appeared,
+  changed, was recreated, stopped or removed, or whose networks changed, is a failure; other `cubebi-…` container
+  changes (the `cubebi-rb-…` copy, throwaway containers), network and network-member changes are listed for the
+  orchestrator to judge against the plan, and the verdict then says how many items need its judgement instead of
+  saying that the rule holds. For both roles, a container that is not a `cubebi-…` container and joined a
+  `cubebi-…` network is a failure, and so is an empty or unreadable list of live containers in the "before"
+  capture when Docker is compared. The
   refs include the remote-tracking refs, so a push, fetch or merge by the orchestrator during the run also shows
   as a failure. For both roles, other projects' containers, volumes and networks that appeared, disappeared, were
   renamed or changed state are a warning that lists their names, not a failure. The orchestrator attributes them

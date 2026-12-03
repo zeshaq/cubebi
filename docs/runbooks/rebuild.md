@@ -184,19 +184,50 @@ the Pages project.
 ## 7. Rehearse without risk
 
 ```sh
-./scripts/rehearse-rebuild.sh            # the current commit
-./scripts/rehearse-rebuild.sh phase-0    # any tag, branch or commit
+./scripts/rehearse-rebuild.sh                     # the current commit
+./scripts/rehearse-rebuild.sh phase-0             # any tag, branch or commit
+TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --worktree   # the working tree, uncommitted work included
+./scripts/rehearse-rebuild.sh --upgrade-from main           # start main, then upgrade the copy to HEAD
+./scripts/rehearse-rebuild.sh --upgrade-from HEAD --worktree   # ... or from HEAD to the working tree
+KEEP=1 ./scripts/rehearse-rebuild.sh              # leave the copy running (any mode)
+./scripts/rehearse-rebuild.sh --remove            # remove a copy left running
+./scripts/rehearse-rebuild.sh --self-test         # the guards and the file list on made-up files; no Docker
 ```
 
-It exports the committed files to a temporary folder, renames every resource to `cubebi-rb-*` on subnet
-`10.246.11.0/24` and ports 1855x, builds and seeds it, runs the verify script, then removes it all. The real stack
-is not touched. Run it before tagging a phase and after upgrading any pinned image.
+It exports the tree to a new folder `cubebi-rehearsal-XXXXXX` under `$TMPDIR` (default `/tmp`), renames every
+resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x, generates new secrets, builds and seeds it,
+runs the tree's own verify script against it, then removes it all: containers, volumes, network, built image and
+folder. The real stack is not touched. Run it before tagging a phase and after upgrading any pinned image.
 
-Safeguards, added after the Phase 0 review: every Compose command names the copy's project and compose file
-explicitly; the script stops before starting anything unless the rename is complete (the `name:` line, no real
-container or volume names, no real subnet or ports left), and its cleanup runs Compose only after a complete
-rename. With the reference anchor `2026-12-02` (the default) it sets `CUBEBI_EXPECT_REFERENCE=1`, so a dataset
-that no longer matches the reference fingerprint fails the rehearsal.
+The modes:
+
+- **A commit** (the default, `HEAD`) is exported with `git archive`, so nothing untracked can help.
+- **`--worktree`** copies exactly the tracked files plus the untracked files that are not git-ignored, minus
+  tracked files deleted in the working tree. So `.env`, `backups/`, `node_modules` and the docs snapshot never enter
+  the copy. It refuses to run when `TMPDIR` is unset, so a builder's copy is written to its scratch folder.
+- **`--upgrade-from <ref>`** starts the copy from `<ref>` and seeds it, takes a hash of the saved content (the
+  ordered rows of `charts`, `dashboards` and `dashboard_items`; only the hash is printed), then brings the target
+  (a commit, `HEAD` by default, or the working tree with `--worktree`) up over the same containers and volumes with
+  `--remove-orphans`. The target tree gets the first tree's `.env`. It fails if the hash changed or the content is
+  empty, and then runs the **target tree's own** `verify.sh`, so a roll-back rehearsal checks old code with old
+  checks.
+- **`KEEP=1`** leaves the copy running and prints the four variables that point `verify.sh` at it
+  (`CUBEBI_PREFIX`, `CUBEBI_URL`, `CUBE_URL`, `CUBEBI_SUBNET`). Run the copy's own `scripts/verify.sh` from the
+  folder it prints: `verify.sh` reads the SQL API password from the `.env` next to it, which in the repository is
+  the live one. Remove the copy with `./scripts/rehearse-rebuild.sh --remove`; a new run also replaces it.
+- **`--remove`** removes a kept copy with the same guards. With no copy present it changes nothing and says so.
+
+Safeguards: every Compose command goes through one function with the fixed project name `cubebi-rb` and the
+copy's own compose file and folder, and that function repeats the folder test and the rename check on every call.
+Every tree, including the target tree of `--upgrade-from`, passes two guards before any Compose command other than
+a read-only `config` uses its file: the rename must be complete in the text (the `name:` line, no real container or
+volume names, no real subnet or ports left), and in the configuration Compose resolves from it (project, container,
+volume, network and built-image names start with `cubebi-rb-`, published ports are `127.0.0.1:1855x`, the subnet is
+`10.246.11.0/24`, bind mounts lie inside the copy's folder, nothing is external). A tree that fails stops the script
+before anything starts. A failed `docker compose up` fails the script in every mode. A folder is deleted only if
+it is named `cubebi-rehearsal-XXXXXX`, is neither the repository, nor one of its parents, nor inside it, and (when
+the run did not create it) holds a renamed compose file. With the reference anchor `2026-12-02` (the default) it
+sets `CUBEBI_EXPECT_REFERENCE=1`, so a dataset that no longer matches the reference fingerprint fails the rehearsal.
 
 ## Troubleshooting
 

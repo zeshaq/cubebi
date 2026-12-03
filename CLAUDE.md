@@ -16,7 +16,10 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 ```sh
 docker compose up -d --build --wait      # start or update the stack
 ./scripts/verify.sh                      # 40 checks of the running stack; run after every change
-./scripts/rehearse-rebuild.sh            # rebuild a renamed copy from committed files, verify, remove
+./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
+./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)
+./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy, compare content
+KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/rehearse-rebuild.sh --remove removes it
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/agent-fingerprint.sh capture <file>   # repo and stack fingerprint (file in the session scratch folder)
