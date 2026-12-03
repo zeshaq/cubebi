@@ -79,8 +79,19 @@ docker compose up -d --build --wait
 ```
 
 This builds the platform image (`cubebi-platform:local`, which also holds the built client), starts Postgres
-(which creates the roles and databases and seeds the warehouse), Cube Store, the Cube API, the refresh worker and
-the platform service. Expect one to three minutes on first run.
+(which creates the roles and databases and seeds the warehouse), Cube Store, the Cube API and the refresh worker,
+then runs `cubebi-migrate` once, which creates the tables of `bi_app` from `platform/migrations/` and exits, and
+then starts the platform service. Expect one to three minutes on first run. `cubebi-migrate` stays in state
+"exited" (`docker compose ps -a` lists it; `docker logs cubebi-migrate` shows what it applied); that is normal, and
+`--wait` accepts it only with exit status 0.
+
+**Upgrading an existing install** from before task 1.1.2 (versioned migrations): the same
+`docker compose up -d --build --wait --remove-orphans` as any upgrade. Take a backup first
+([Backup and restore](/runbooks/backup-restore)). The new `cubebi-migrate` finds the existing tables, applies the
+baseline `0001`, which only says `IF NOT EXISTS` and so changes no table or row, and records it in a new table,
+`schema_migrations`; then the platform is recreated. `./scripts/verify.sh` then checks that `cubebi-migrate`
+exited with code 0 and that `schema_migrations` is at `0001`. Code from before task 1.1.2 ignores that table, so
+going back to an older commit needs no restore as long as no migration after `0001` was applied.
 
 **Upgrading an existing install** from before task 1.1.4, when the app ran in a container named `cubebi-web`: use
 `docker compose up -d --build --wait --remove-orphans`. The service is now `platform`, and without
@@ -95,7 +106,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 40 checks; exits non-zero on any failure
+./scripts/verify.sh         # 42 checks; exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -203,7 +214,9 @@ It exports the tree to a new folder `cubebi-rehearsal-XXXXXX` under `$TMPDIR` (d
 resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x, generates new secrets, builds and seeds it,
 runs the tree's own verify script against it and then the tree's own API tests (`scripts/test-api.sh`, when the
 tree has it; an older commit without it is verified only), then removes it all: containers, volumes, network,
-built image and folder. The real stack is not touched. Run it before tagging a phase and after upgrading any
+built image and folder. After every start it checks the one-shot `cubebi-rb-migrate`, when the tree has one: it
+must have exited with code 0, and a platform container started by that start must have started after the
+migrations finished; otherwise the run fails. The real stack is not touched. Run it before tagging a phase and after upgrading any
 pinned image.
 
 The modes:

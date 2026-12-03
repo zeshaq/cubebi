@@ -14,6 +14,8 @@ Pinned by digest in `docker-compose.yml` and `platform/Dockerfile`.
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | `sha256:d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9` |
 | `cubebi-platform` (build and runtime base) | `node:22-alpine` (Node 22.23.5) | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
 | `cubebi-apitest` (the API tests, `scripts/test-api.sh`) | `node:22-alpine` (Node 22.23.5), the same image | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
+| `cubebi-migrate` (the migrations of `bi_app`) | `cubebi-platform:local`, the platform image | built on the host, as above |
+| `cubebi-migtest-…` (`scripts/test-migrations.sh`) | `postgres:16-alpine` as `cubebi-db` (read from `docker-compose.yml`), and the platform image built as `cubebi-migtest-platform:local` | as above |
 
 `cubebi-platform:local` is built on the host from `platform/Dockerfile`, with the repository root as its build
 context (filtered by the root `.dockerignore`, an allow-list that admits only `platform/` and `web/`); it is not
@@ -94,7 +96,7 @@ Locked in `docs/package-lock.json`.
 | `cloudflare/wrangler-action` | v3.15.0 | Pinned by commit `9acf94ace14e7dc412b076f2c5c20b8ce93c79cd` (tag `v3` on 2026-12-03) |
 | Runner | `ubuntu-latest` | Docker and Compose come with the runner image; `ci.yml` prints their versions, which may differ from the host's |
 | Node for the API tests in CI | `node:22-alpine` by digest | The same pinned image as on the host (`scripts/test-api.sh`); no `setup-node` step |
-| Node for the static checks in CI | 22.23.5 through `actions/setup-node` | The platform image's Node version; the job runs `npm ci` and the four static commands in `platform/` |
+| Node for the static checks in CI | 22.23.5 through `actions/setup-node` | The platform image's Node version; the job runs `npm ci` and the four static commands in `platform/`, and `node --test` over `tests/cube/` |
 
 The three actions run in the docs workflow, which holds the Cloudflare token, so they are pinned by full commit
 SHA with the release in a trailing comment. To upgrade one, change the SHA and the comment together. The CI

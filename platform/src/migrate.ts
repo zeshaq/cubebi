@@ -1,0 +1,296 @@
+// The migration runner of the bi_app database (task 1.1.2, ADR 0020). Run once per deploy by the one-shot
+// cubebi-migrate container (`node dist/migrate.js`), before the platform service starts.
+//
+// On one connection it takes a session-level advisory lock, creates schema_migrations if it is missing, checks
+// what the database already holds against the files, and applies each pending file in its own transaction
+// together with its schema_migrations row. It refuses, with exit status 1 and nothing changed, when an applied
+// file's checksum no longer matches, when the database holds a version this code does not know, or when a file
+// that was never applied is older than the newest applied version. It reads APP_DB_URL only, and never prints it.
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import pg from 'pg';
+import { ConfigError, loadMigrateConfig } from './config.js';
+
+/** The migration files: platform/migrations, which the image holds as /app/migrations (beside dist/). */
+export const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
+
+/**
+ * Key of the advisory lock that serialises runners: the ASCII bytes of "cubebi" read as one number
+ * (0x637562656269). Session-level, so it is held across the per-file transactions and released when the
+ * connection ends, also if the runner dies.
+ */
+export const LOCK_KEY = '109355813134953';
+
+/** A file name: four digits, an underscore, lower-case letters, digits and underscores, `.sql`. */
+const FILE_RE = /^(\d{4})_([a-z0-9][a-z0-9_]*)\.sql$/;
+
+const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS public.schema_migrations (
+  version    text        PRIMARY KEY CHECK (version ~ '^[0-9]{4}$'),
+  name       text        NOT NULL,
+  checksum   text        NOT NULL,
+  applied_at timestamptz NOT NULL DEFAULT now()
+)`;
+
+export interface MigrationFile {
+  /** Four digits, for example 0001. */
+  version: string;
+  /** The rest of the file name without `.sql`, for example baseline. */
+  name: string;
+  /** The SQL text (the file's bytes, which must be valid UTF-8). */
+  sql: string;
+  /** SHA-256 of the file's bytes, in hex. */
+  checksum: string;
+}
+
+export interface AppliedRow {
+  version: string;
+  name: string;
+  checksum: string;
+}
+
+/** A reason not to run: the database or the files are not what this code expects. Nothing has been changed. */
+export class MigrationRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MigrationRefusal';
+  }
+}
+
+/** A migration file that failed while it was applied. Its transaction was rolled back. */
+export class MigrationFailure extends Error {
+  constructor(
+    readonly file: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'MigrationFailure';
+  }
+}
+
+/** SHA-256 over the file's bytes, so a change of line endings or encoding is a change of checksum. */
+export function checksum(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** `<version>_<name>.sql`, the name a migration is known by in messages. */
+export function fileName(m: { version: string; name: string }): string {
+  return `${m.version}_${m.name}.sql`;
+}
+
+/**
+ * Reads the migration files of a folder, ordered by version. Refuses anything in the folder that is not a regular
+ * file named like 0001_baseline.sql, a version 0000, two files with the same version, a file that is not valid
+ * UTF-8, and an empty folder.
+ */
+export function readMigrations(dir: string): MigrationFile[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    throw new MigrationRefusal(`the migrations folder ${dir} cannot be read`);
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const files: MigrationFile[] = [];
+  for (const entry of entries) {
+    const m = FILE_RE.exec(entry.name);
+    if (!m || !entry.isFile()) {
+      throw new MigrationRefusal(
+        `${entry.name} in the migrations folder is not a migration file (a regular file named like 0001_baseline.sql)`,
+      );
+    }
+    const [, version = '', name = ''] = m;
+    if (version === '0000') throw new MigrationRefusal(`${entry.name}: versions start at 0001`);
+    const bytes = readFileSync(path.join(dir, entry.name));
+    let sql: string;
+    try {
+      sql = decoder.decode(bytes);
+    } catch {
+      throw new MigrationRefusal(`${entry.name} is not valid UTF-8`);
+    }
+    files.push({ version, name, sql, checksum: checksum(bytes) });
+  }
+  files.sort((a, b) => a.version.localeCompare(b.version));
+  for (let i = 1; i < files.length; i++) {
+    const [a, b] = [files[i - 1], files[i]];
+    if (a && b && a.version === b.version) {
+      throw new MigrationRefusal(`two migration files have version ${a.version}: ${fileName(a)} and ${fileName(b)}`);
+    }
+  }
+  if (files.length === 0) throw new MigrationRefusal(`the migrations folder ${dir} holds no migration file`);
+  return files;
+}
+
+export interface Plan {
+  /** The files to apply, in order. */
+  pending: MigrationFile[];
+  /** The newest version the database holds, or null if it holds none. */
+  current: string | null;
+}
+
+/**
+ * Compares what the database holds with the files. Refuses (MigrationRefusal) when an applied file was changed
+ * or renamed, when the database holds a version no file has (it was migrated by newer code), or when a pending
+ * file is older than the newest applied version.
+ */
+export function plan(files: MigrationFile[], applied: AppliedRow[]): Plan {
+  const byVersion = new Map(files.map((f) => [f.version, f]));
+  let current: string | null = null;
+  for (const row of applied) {
+    const file = byVersion.get(row.version);
+    if (!file) {
+      throw new MigrationRefusal(
+        `the database holds migration ${fileName(row)}, which this version of CubeBI does not know: it was ` +
+          'migrated by newer code. Run that version, or restore a backup taken before it (docs/runbooks/backup-restore.md)',
+      );
+    }
+    if (file.name !== row.name || file.checksum !== row.checksum) {
+      throw new MigrationRefusal(
+        `migration ${fileName(row)} was changed after it was applied (recorded ${fileName(row)} with sha256 ` +
+          `${row.checksum.slice(0, 12)}…, file ${fileName(file)} has ${file.checksum.slice(0, 12)}…). An applied ` +
+          'file is never edited: restore it, and put the change in a new migration',
+      );
+    }
+    if (current === null || row.version > current) current = row.version;
+  }
+  const done = new Set(applied.map((r) => r.version));
+  const pending = files.filter((f) => !done.has(f.version));
+  const late = pending.find((f) => current !== null && f.version < current);
+  if (late) {
+    throw new MigrationRefusal(
+      `migration ${fileName(late)} was never applied, but the database is already at ${current ?? ''}: a new ` +
+        'migration needs a number higher than every applied one',
+    );
+  }
+  return { pending, current };
+}
+
+/** The part of a client the runner uses (pg.Client in the container, a fake in the unit tests). */
+export interface Queryable {
+  query(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
+}
+
+export type Log = (line: string) => void;
+
+/**
+ * Applies the pending files on one connection, under the advisory lock. Returns the version the database is at
+ * afterwards. Throws MigrationRefusal before anything is applied, or MigrationFailure after rolling back the file
+ * that failed (files applied before it stay applied, each with its row).
+ */
+export async function migrate(client: Queryable, files: MigrationFile[], log: Log): Promise<string> {
+  await client.query('SELECT pg_advisory_lock($1::bigint)', [LOCK_KEY]);
+  try {
+    await client.query(CREATE_TABLE);
+    const { rows } = await client.query(
+      'SELECT version, name, checksum FROM public.schema_migrations ORDER BY version',
+    );
+    const { pending, current } = plan(files, rows as AppliedRow[]);
+    if (pending.length === 0) {
+      log(`bi_app is at version ${current ?? '(none)'}; nothing to apply.`);
+      return current ?? '';
+    }
+    log(`bi_app is at version ${current ?? '(none)'}; applying ${pending.map(fileName).join(', ')}.`);
+    for (const m of pending) {
+      await client.query('BEGIN');
+      try {
+        const before = await client.query('SELECT txid_current()::text AS x');
+        await client.query(m.sql);
+        // A file that ends the transaction itself (COMMIT, ROLLBACK) would leave its row outside it.
+        const after = await client.query('SELECT txid_current()::text AS x');
+        if (JSON.stringify(before.rows) !== JSON.stringify(after.rows)) {
+          throw new Error(
+            'the file ended the transaction itself; a migration file must not contain COMMIT or ROLLBACK',
+          );
+        }
+        await client.query('INSERT INTO public.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)', [
+          m.version,
+          m.name,
+          m.checksum,
+        ]);
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw new MigrationFailure(fileName(m), errorText(e));
+      }
+      log(`applied ${fileName(m)} (sha256 ${m.checksum.slice(0, 12)}…).`);
+    }
+    const last = pending[pending.length - 1];
+    log(`bi_app is at version ${last?.version ?? ''}.`);
+    return last?.version ?? '';
+  } finally {
+    await client.query('SELECT pg_advisory_unlock($1::bigint)', [LOCK_KEY]).catch(() => undefined);
+  }
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Removes the connection URL, and its password in plain and decoded form, from a message. */
+export function redact(message: string, url: string): string {
+  const secrets = [url];
+  try {
+    const password = new URL(url).password;
+    if (password) secrets.push(password, decodeURIComponent(password));
+  } catch {
+    // An unparsable URL is still removed whole.
+  }
+  let out = message;
+  for (const s of secrets.filter((x) => x.length > 0).sort((a, b) => b.length - a.length)) {
+    out = out.split(s).join('[hidden]');
+  }
+  return out;
+}
+
+/** The container's entry point. Returns the exit status. */
+export async function main(env: NodeJS.ProcessEnv = process.env, dir = MIGRATIONS_DIR): Promise<number> {
+  const log: Log = (line) => console.log(`migrate: ${line}`);
+  let url: string;
+  try {
+    url = loadMigrateConfig(env).appDbUrl;
+  } catch (e) {
+    console.error(
+      e instanceof ConfigError ? `migrate: Configuration error: ${e.message}` : 'migrate: Configuration error',
+    );
+    return 1;
+  }
+  let files: MigrationFile[];
+  try {
+    files = readMigrations(dir);
+  } catch (e) {
+    console.error(`migrate: refused: ${errorText(e)}. Nothing was changed.`);
+    return 1;
+  }
+  log(`${files.length} migration file(s), newest ${files[files.length - 1]?.version ?? ''}.`);
+  const client = new pg.Client({ connectionString: url });
+  client.on('error', (e) => console.error(`migrate: connection error: ${redact(e.message, url)}`));
+  try {
+    await client.connect();
+  } catch (e) {
+    console.error(`migrate: could not connect to the database: ${redact(errorText(e), url)}. Nothing was changed.`);
+    return 1;
+  }
+  try {
+    await migrate(client, files, log);
+    return 0;
+  } catch (e) {
+    if (e instanceof MigrationRefusal) {
+      console.error(`migrate: refused: ${redact(e.message, url)}. Nothing was changed.`);
+    } else if (e instanceof MigrationFailure) {
+      console.error(
+        `migrate: ${e.file} failed and was rolled back, so none of it is applied: ${redact(e.message, url)}`,
+      );
+    } else {
+      console.error(`migrate: failed: ${redact(errorText(e), url)}`);
+    }
+    return 1;
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+const entry = process.argv[1];
+if (entry && import.meta.url === pathToFileURL(path.resolve(entry)).href) {
+  void main().then((code) => process.exit(code));
+}

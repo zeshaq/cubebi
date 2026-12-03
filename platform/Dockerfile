@@ -1,4 +1,4 @@
-# The platform service. Build context: the repository root (docker-compose.yml), filtered by the root .dockerignore,
+# The platform service, and the migration runner of bi_app (`node dist/migrate.js`). Build context: the repository root (docker-compose.yml), filtered by the root .dockerignore,
 # which admits only platform/ and web/. Until the proxy of task 1.1.5 exists, this image also builds and serves the
 # React client from web/.
 # Base image pinned by digest (Node 22.23.5); update together with docs/reference/versions.md and
@@ -24,6 +24,8 @@ COPY platform/package.json platform/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /src/platform/dist ./dist
 COPY --from=build /src/web/client/dist ./client/dist
+# The migrations of bi_app, read by dist/migrate.js (the one-shot cubebi-migrate container, ADR 0020).
+COPY platform/migrations ./migrations
 # The image's own non-root user (uid 1000); the files above stay owned by root and read-only to it.
 USER node
 EXPOSE 8080

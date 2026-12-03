@@ -41,6 +41,7 @@ const adrs = [
   ['0017-orchestrator-builder-reviewer', '0017 Orchestrator, builders, reviewer'],
   ['0018-platform-service', '0018 Separate platform service'],
   ['0019-typescript-for-new-code', '0019 TypeScript for new code'],
+  ['0020-versioned-migrations', '0020 Versioned migrations'],
 ]
 
 export default defineConfig({

@@ -4,14 +4,16 @@ CubeBI is a monorepo. Each top-level folder is one deployable part or one area o
 
 ```
 cube/            Cube Core config (cube.js) and semantic model (model/cubes, model/views)
-db/init/         Postgres first-run scripts: roles, databases, sample warehouse, app schema
+db/init/         Postgres first-run scripts: roles, databases, sample warehouse (bi_app is left empty)
 platform/        Platform service (TypeScript): the API, the Cube proxy and the query-log receiver; its image,
-                 cubebi-platform, also builds and serves the client until the proxy (task 1.1.5) exists
+                 cubebi-platform, also builds and serves the client until the proxy (task 1.1.5) exists.
+                 migrations/ holds the schema of bi_app, applied by the one-shot cubebi-migrate (ADR 0020)
 web/             React client (Vite); no server code
-scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, fetch-cube-docs,
+scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, test-migrations, fetch-cube-docs,
                  agent-fingerprint and check-secrets (the orchestrator's guards)
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
-.github/         workflows: ci.yml (build, start, verify, API tests; platform static checks) and deploy-docs.yml
+tests/cube/      Tests of the query-log hook in cube/cube.js (node --test, no dependencies)
+.github/         workflows: ci.yml (build, start, verify, API and migration tests; static checks) and deploy-docs.yml
 docs/            This documentation site (VitePress), deployed to Cloudflare Pages:
                  guide, design, roadmap, decisions, history, runbooks, reference, research;
                  plans/ and history/reviews/ are kept in git but not published

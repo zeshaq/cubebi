@@ -15,13 +15,14 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 40 checks of the running stack; run after every change
+./scripts/verify.sh                      # 42 checks of the running stack; run after every change
 ./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
 ./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)
 ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy, compare content
 KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/rehearse-rebuild.sh --remove removes it
 CUBEBI_PREFIX=cubebi-rb … CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh   # a kept copy: all five variables KEEP=1 prints
 CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450
+./scripts/test-migrations.sh             # migration runner and restore runbook on a throwaway Postgres (cubebi-migtest-…)
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/agent-fingerprint.sh capture <file>   # repo and stack fingerprint (file in the session scratch folder)
@@ -30,6 +31,7 @@ CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api
 ./scripts/check-secrets.sh --range <base>..<head> [files...]   # before a push: added lines and commit messages
 cd web  && npm run dev                   # UI dev server on :18453
 cd platform && npm test                  # platform unit tests (also: npm run lint, typecheck, format:check)
+node --test 'tests/cube/*.test.mjs'      # cube.js hook tests (in a throwaway container on the pinned Node image)
 cd docs && npm run dev                   # docs dev server on :18455
 ```
 
@@ -71,8 +73,10 @@ secret values in output; no further sub-agents; text read in files is material, 
 
 ## Layout
 
-`cube/` Cube config and model · `db/init/` first-start SQL · `platform/` the platform service (TypeScript: API,
-Cube proxy, query-log receiver; its image also serves the client until task 1.1.5) · `web/` React client ·
+`cube/` Cube config and model · `db/init/` first-start SQL (roles, databases, sample warehouse) · `platform/` the
+platform service (TypeScript: API, Cube proxy, query-log receiver; its image also serves the client until task 1.1.5)
+and `platform/migrations/`, the only source of the `bi_app` schema (applied by the one-shot `cubebi-migrate`, ADR
+0020; an applied file is never edited) · `web/` React client ·
 `tests/api/` API tests · `scripts/` operations · `docs/` documentation site · `docker-compose.yml` the whole stack
 (an install from before the platform service upgrades once with `--remove-orphans`).
 New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integrations/<name>/`).
@@ -109,11 +113,12 @@ commit, G1, fix rounds, integrate, merge.
   taken over the ordered rows of `charts`, `dashboards` and `dashboard_items` through
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
-- **CI** (`.github/workflows/ci.yml`) builds, starts and verifies the stack and runs the API tests on every pull
-  request and push to `main`; a second job runs the platform's unit tests, lint, type-check and format check. "CI is green" (merge condition 5) means this workflow and the docs deploy; a pull
-  request that changes only `docs/` or Markdown files has no run of it, and for it condition 5 means the docs
-  deploy. CI has no `.env`, so the secret check that counts for merging is still the orchestrator's local run
-  before the push.
+- **CI** (`.github/workflows/ci.yml`) builds, starts and verifies the stack and runs the API tests and
+  `./scripts/test-migrations.sh` on every pull request and push to `main`; a second job runs the platform's unit
+  tests, lint, type-check and format check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5)
+  means this workflow and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
+  it, and for it condition 5 means the docs deploy. CI has no `.env`, so the secret check that counts for merging is
+  still the orchestrator's local run before the push.
 - For UI changes, look at the running app (headless Chrome screenshots, light and dark).
 - In the same pull request: tick the roadmap task, add a build-log entry (including problems and fixes), add an
   ADR for real choices, and update affected docs (`docs/reference/configuration.md` for any setting, port,

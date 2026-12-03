@@ -36,6 +36,15 @@ the variable and never prints its value (`Configuration error: APP_DB_URL is mal
 | `PORT` | `8080` | A port number from 1 to 65535 |
 | `CUBE_URL` | `http://cube:4000` | An `http://` or `https://` URL |
 
+### Environment of `cubebi-migrate`
+
+The one-shot container that applies the migrations of `bi_app` ([Migrations](#migrations)) gets one variable and
+reads nothing else (`loadMigrateConfig` in `platform/src/config.ts`):
+
+| Variable | Default | Checked at start |
+|---|---|---|
+| `APP_DB_URL` | none | Required: a `postgres://` or `postgresql://` URL with a host and a database name. The same value as the platform's, built from `APP_DB_PASSWORD`; the runner connects as the role it names (`bi_app`) |
+
 ## Settings fixed in `docker-compose.yml`
 
 | Setting | Value | Why |
@@ -59,6 +68,7 @@ No service sets `CUBEJS_FAST_RELOAD_ENABLED`, so Cube does not watch the model f
 | `cubebi-db` | `pg_isready` succeeds over TCP **and** the table `cubebi_init_complete` in the `postgres` database has a row. The first-start script creates that table (columns `completed_at`, `seed_anchor`) as its last step, so a failed or interrupted first start stays unhealthy |
 | `cubebi-cube` | `GET /readyz` on port 4000 answers 2xx |
 | `cubebi-platform` | `wget -qO- http://127.0.0.1:8080/api/health` succeeds (the endpoint runs `SELECT 1` on `bi_app`), every 15 seconds with a 5-second time limit (the image's `HEALTHCHECK`) |
+| `cubebi-migrate` | No health check (the image's is turned off for it). It runs once and must exit with status 0; `cubebi-platform` starts only then (`depends_on` with `service_completed_successfully`), and `docker compose up --wait` fails if it exits with any other status |
 
 ## Ports
 
@@ -90,7 +100,7 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
 | `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the five variables above for it, `CUBEBI_PREFIX` to `CUBEBI_ENV_FILE`; `rehearse-rebuild.sh --remove` removes it) |
-| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards) |
+| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files and the runbook's backup; removed afterwards) |
 
 ### Guard script options
 
@@ -100,7 +110,7 @@ environment variables. Both read `.env` but never print or store a value.
 | Script | Option | Default | Meaning |
 |---|---|---|---|
 | `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file. The file must be outside the work tree (the session's scratch folder); a path inside it is refused with exit 2. The file is written only when the capture is complete, and ends with an end marker. Besides git, `.env` key hashes and the ignored folders, it records the `cubebi-…` containers, volumes and networks, the names of the containers attached to each `cubebi-…` network, and the names and states of other projects' containers, and the names of the live containers: those read from `docker-compose.yml` joined with every existing container whose Compose project label is `cubebi`, with a `live-unreadable` record for each service line or `container_name` value the parser cannot read, and a `live-label` record marking each name that comes from the label. Capture format `v6` (a capture of another version, `v5` included, is refused) |
-| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. For a reviewer, any change to this project fails. For both roles, a change to HEAD, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a `cubebi-…` volume removed or recreated, a file removed or changed under `backups/`, or a live container (named in the "before" capture's list) that appeared, changed, was recreated, stopped or removed, fails, and so does a container of Compose project `cubebi` that appeared or disappeared between the captures (a new or gone `live-label` record), even one the "before" list did not name; for both roles, so does an empty or unreadable list of live containers in the "before" capture when Docker is compared, and a `live-unreadable` record in the "before" capture; other changes that need judgement end in "NOT DECIDED: … N item(s) need the orchestrator's judgement" (exit 0). Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
+| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. For a reviewer, any change to this project fails. For both roles, a change to HEAD, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a `cubebi-…` volume removed or recreated, a file removed or changed under `backups/`, or a live container (named in the "before" capture's list) that appeared, changed, was recreated, stopped or removed, fails, and so does a container of Compose project `cubebi` that appeared or disappeared between the captures (a new or gone `live-label` record), even one the "before" list did not name; for both roles, so does an empty or unreadable list of live containers in the "before" capture when Docker is compared, and a `live-unreadable` record in the "before" capture; other changes that need judgement end in "NOT DECIDED: … N item(s) need the orchestrator's judgement" (exit 0). For both roles, the one-shot container `cubebi-migrate` found in the "after" capture in any state other than `exited` fails (that it is not running is never a difference; a builder that changed, recreated or removed it fails like for any live container). Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
 | | `--allow-env KEY1,KEY2` | none | With `--role builder`: `.env` keys the plan allows to change |
 | | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | What to fingerprint |
 | | `--no-docker` | Docker included | Leave out containers, volumes and networks (both captures must match; the verdict then says Docker was not compared) |
@@ -201,13 +211,48 @@ Under `/cubejs-api/v1/`, with a server-signed token. Anything not listed returns
 | Database | Role | Tables |
 |---|---|---|
 | `warehouse` | `cube_reader` (read-only) | Schema `sales`: `customers`, `products`, `orders`, `order_items` |
-| `bi_app` | `bi_app` (owner) | `charts`, `dashboards`, `dashboard_items`, `query_log` |
+| `bi_app` | `bi_app` (owner) | `charts`, `dashboards`, `dashboard_items`, `query_log`, `schema_migrations` |
 
 The `postgres` database also holds `cubebi_init_complete` (one row: `completed_at`, `seed_anchor`), written as
 the last step of the first start and read by the health check.
 
-`charts`, `dashboards` and `dashboard_items` are created by `db/init/sql/app.sql` on first start. `query_log` is
-created by the platform service at startup. Versioned migrations replace both in Phase 1 (task 1.1.2).
+The first-start script creates the roles and the databases and seeds `warehouse`; it leaves `bi_app` empty, owned by
+`bi_app`. Every table in `bi_app` is created by the migrations below.
+
+### Migrations
+
+The schema of `bi_app` is created and changed only by numbered SQL files in `platform/migrations/`
+([ADR 0020](/decisions/0020-versioned-migrations)), copied into the platform image as `/app/migrations`.
+
+| Item | Value |
+|---|---|
+| Files | `NNNN_name.sql`: four digits, an underscore, lower-case letters, digits and underscores. `0001_baseline.sql` is the schema as it stood before migrations (every statement `IF NOT EXISTS`). An applied file is never edited; how to add one is in [How we work](/guide/workflow#adding-a-migration) |
+| Runner | `platform/src/migrate.ts`, run as `node dist/migrate.js` in the one-shot container `cubebi-migrate` (service `migrate`, the platform image, `restart: "no"`), after `cubebi-db` is healthy and before `cubebi-platform` starts. It runs again at every `docker compose up`; with nothing pending it changes nothing |
+| Lock | Session-level advisory lock `pg_advisory_lock(109355813134953)` (`cubebi` in ASCII, `0x637562656269`), held for the whole run, so two runners never apply the same file |
+| Transactions | One per file, together with its `schema_migrations` row. A failing file is rolled back and the runner exits 1 |
+| Refusals (exit 1, nothing changed) | An applied file whose checksum or name changed; a version in the database that no file has (newer code migrated it); a file never applied that is numbered below the newest applied one; anything in the folder that is not a migration file; two files with one version; a file that is not valid UTF-8 |
+| Output | One line per step on the container log (`docker logs cubebi-migrate`), never the URL or the password |
+
+The table `schema_migrations` in `bi_app`, created by the runner and owned by `bi_app`:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `version` | `text`, primary key, four digits | The file's number, for example `0001` |
+| `name` | `text` | The rest of the file name, for example `baseline` |
+| `checksum` | `text` | SHA-256 of the file's bytes (not of its text, so a change of line endings counts) |
+| `applied_at` | `timestamptz`, default `now()` | When it was applied |
+
+`./scripts/verify.sh` checks that `cubebi-migrate` exited with code 0 and that the highest `version` in
+`schema_migrations` equals the highest file in `/app/migrations` of `cubebi-platform`.
+
+`./scripts/test-migrations.sh` (run in CI) builds the platform image as `cubebi-migtest-platform:local`, starts a
+throwaway Postgres `cubebi-migtest-db` from `db/init` on its own internal network `cubebi-migtest-net`, with made-up
+passwords, and checks: a fresh `bi_app` gets every table, owned by `bi_app`; a file with invalid SQL leaves no
+trace; an edited applied file and an unknown higher version are refused with nothing changed; two runners started
+together apply each file once; and the backup and restore commands of the
+[runbook](/runbooks/backup-restore), run as written, restore a dump taken at `0001` into a database at `0002` and
+end at `0002` with the dump's rows and every table owned by `bi_app`. It refuses to start (exit 2) if any
+`cubebi-migtest…` object exists, and removes everything it made. Exit 0 when every check passed, 1 otherwise.
 
 ## Cube configuration hooks in `cube/cube.js`
 

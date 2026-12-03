@@ -47,6 +47,10 @@
 #             Other cubebi-... container (the cubebi-rb-... copy, throwaway containers), network and network-member
 #             changes and other ignored-folder changes are listed under CHECK; when there are any, the verdict says
 #             how many need the orchestrator's judgement against the plan instead of saying that the rule holds.
+#   both      a one-shot container of the live stack (cubebi-migrate, which applies the migrations at every deploy
+#             and then stays exited) found in the "after" capture in any state other than "exited" is a failure.
+#             That it is not running is never a difference; like every live container, a builder that changed,
+#             recreated or removed it fails by the rule above.
 #   both      when Docker is compared, an empty or unreadable live list in the "before" capture is a failure, and so
 #             is any live-unreadable record in the "before" capture (whether or not Docker is compared); a
 #             live-unreadable record that appears in the "after" capture is listed under CHECK for a builder.
@@ -79,6 +83,8 @@ done
 [ -n "$env_file" ] || env_file="$repo/.env"
 
 FORMAT=v6
+# Containers of the live stack that run once and then stay in state "exited" by design (docker-compose.yml).
+ONE_SHOT="cubebi-migrate"
 END_MARKER=$'end\tcapture\tcomplete'
 # One record per line: section <TAB> key <TAB> value. Lines starting with # are comments and are not compared.
 rec() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
@@ -489,6 +495,17 @@ compare() {
       else if (a[k] != $3) print "changed", $1, $2, a[k], $3 }
     END { for (k in a) if (!(k in seen)) { split(k, p, FS); print "removed", p[1], p[2], a[k], "" } }
   ' "$before" "$after" | LC_ALL=C sort -t"$US" -k2,2 -k3,3)
+
+  # A live one-shot container must be in state "exited" in the after capture (its container record ends with
+  # "state <state>"); a running, created or restarting one fails for both roles.
+  local one one_state
+  for one in $ONE_SHOT; do
+    one_state="$(awk -F'\t' -v n="$one" '$1 == "container" && $2 == n { sub(/.*, state /, "", $3); print $3 }' "$after")"
+    if [ -n "$one_state" ] && [ "$one_state" != exited ]; then
+      fails=$((fails + 1))
+      printf '  %-5s %s\n' FAIL "the one-shot container $one is in state '$one_state'; it must be 'exited' (it runs at a deploy and then stays exited)"
+    fi
+  done
 
   if [ "$total" -eq 0 ] && [ "$fails" -eq 0 ]; then echo "  The two fingerprints are identical."; fi
   if [ "${#other_names[@]}" -gt 0 ]; then
@@ -918,7 +935,50 @@ self_test() {
   expect "a capture of the previous format v5 is refused" 2 "$rc"
   expect "  ... naming both versions" 0 "$(has "format v5, but this script reads v6")"
 
-  echo "Case 27: git diff HEAD cannot be read"
+  echo "Case 27: the one-shot container cubebi-migrate, expected in state exited"
+  local mig1 mig2
+  mig1=$'live\tcubebi-migrate\tlisted\ncontainer\tcubebi-migrate\tid 7878787878787878abab, started 2026-12-03T10:00:00Z, state exited\ncontainer-net\tcubebi-migrate\tcubebi-net'
+  mig2="${mig1/7878787878787878abab, started 2026-12-03T10:00:00Z/9090909090909090cdcd, started 2026-12-03T11:00:00Z}"
+  mk a.txt o1.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"$mig1"
+  mk a.txt o2.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"$mig1"
+  cmp o1.txt o2.txt builder
+  expect "an exited one-shot container, unchanged, passes for a builder" 0 "$rc"
+  expect "  ... with 'Rule holds'" 0 "$(has 'Rule holds for the builder')"
+  cmp o1.txt o2.txt reviewer
+  expect "  ... and for a reviewer" 0 "$rc"
+  mk a.txt o3.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"$mig2"
+  cmp o1.txt o3.txt builder
+  expect "the one-shot container run again (recreated, exited again) fails for a builder" 1 "$rc"
+  expect "  ... and the failure names it as a live container" 0 "$(has 'FAIL  cubebi container changed: cubebi-migrate')"
+  mk a.txt o4.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"${mig1%%$'\n'container*}"
+  cmp o1.txt o4.txt builder
+  expect "the one-shot container removed fails for a builder" 1 "$rc"
+  mk a.txt o5.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"${mig1/state exited/state running}"
+  cmp o1.txt o5.txt builder
+  expect "the one-shot container started again (running) fails for a builder" 1 "$rc"
+  expect "  ... saying it must be exited" 0 "$(has "FAIL  the one-shot container cubebi-migrate is in state 'running'; it must be 'exited'")"
+  mk a.txt o6.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"${mig1/state exited/state running}"
+  cmp o5.txt o6.txt builder
+  expect "a one-shot container running in both captures fails too (not only a change)" 1 "$rc"
+  cmp o5.txt o6.txt reviewer
+  expect "  ... for a reviewer as well" 1 "$rc"
+  mk a.txt o7.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"
+  mk a.txt o8.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"
+  cmp o7.txt o8.txt builder
+  expect "no one-shot container in either capture (a stack before migrations) passes" 0 "$rc"
+  mk a.txt o9.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"$mig1"$'\n'$'container\tcubebi-rb-migrate\tid 5151515151515151abab, started 2026-12-03T12:00:00Z, state exited'
+  cmp o1.txt o9.txt builder
+  expect "the copy's exited cubebi-rb-migrate does not fail a builder" 0 "$rc"
+  expect "  ... it is listed under CHECK" 0 "$(has 'CHECK cubebi container new: cubebi-rb-migrate')"
+  cp "$tmp/repo/docker-compose.yml" "$tmp/compose.keep"
+  cp "$(dirname "$0")/../docker-compose.yml" "$tmp/repo/docker-compose.yml"
+  cap rc0.txt
+  cp "$tmp/compose.keep" "$tmp/repo/docker-compose.yml"
+  if grep -qx $'live\tcubebi-migrate\tlisted' "$tmp/rc0.txt" && grep -qx $'live\tcubebi-platform\tlisted' "$tmp/rc0.txt" &&
+    [ "$(grep -c $'^live\t' "$tmp/rc0.txt")" = 6 ] && ! grep -q $'^live-unreadable\t' "$tmp/rc0.txt"; then rc=0; else rc=1; fi
+  expect "the repository's compose file gives six live names, cubebi-migrate among them, none unreadable" 0 "$rc"
+
+  echo "Case 28: git diff HEAD cannot be read"
   printf 'three\n' >>"$tmp/repo/tracked.txt"
   local blob
   blob="$(g rev-parse HEAD:tracked.txt)"

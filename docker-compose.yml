@@ -113,6 +113,24 @@ services:
       - ./cube:/cube/conf:ro
     networks: [cubebi-net]
 
+  # One-shot: applies the migrations of bi_app (platform/migrations) with the platform image, as bi_app, then exits.
+  # The platform starts only after it has exited with status 0. It gets APP_DB_URL and nothing else. On every
+  # `docker compose up` it runs again; with nothing pending it changes nothing (ADR 0020).
+  migrate:
+    image: cubebi-platform:local   # built by the platform service below; never pulled from a registry
+    pull_policy: never
+    container_name: cubebi-migrate
+    command: ["node", "dist/migrate.js"]
+    restart: "no"
+    logging: *logging
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      APP_DB_URL: postgres://bi_app:${APP_DB_PASSWORD:?set in .env}@db:5432/bi_app
+    healthcheck:
+      disable: true   # the image's health check is the platform's HTTP endpoint, which this container never serves
+    networks: [cubebi-net]
+
   # The platform service (platform/, TypeScript): the API, the Cube proxy and, until task 1.1.5, the client's files.
   # Built from the repository root, filtered by the root .dockerignore (an allow-list). An install that still runs
   # the container of the former `web` service needs `--remove-orphans` once, because that container holds port 18450.
@@ -126,6 +144,7 @@ services:
     logging: *logging
     depends_on:
       db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       cube: { condition: service_started }
     environment:
       PORT: "8080"

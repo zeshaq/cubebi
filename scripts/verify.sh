@@ -2,7 +2,7 @@
 # Smoke test for a running cubebi stack. Run after every install, rebuild or upgrade:
 #
 #   ./scripts/verify.sh
-#   ./scripts/verify.sh --self-test   # the retry on "Continue wait" and the env-file rule; no stack needed
+#   ./scripts/verify.sh --self-test   # the retry on "Continue wait", the env-file rule and the migrate checks; no stack
 #
 # Exits non-zero if any check fails. Needs: bash, curl, docker, python3.
 #
@@ -29,7 +29,11 @@ P="${CUBEBI_PREFIX:-cubebi}"
 B="${CUBEBI_URL:-http://127.0.0.1:18450}"
 V="$B/cubejs-api/v1"
 SUBNET="${CUBEBI_SUBNET:-10.246.10.0/24}"
+# The long-running containers. Every check that runs `docker exec` in a container loops over this list.
 CONTAINERS="$P-db $P-cubestore $P-cube $P-cube-refresh $P-platform"
+# The one-shot container that applies the migrations of bi_app before the platform starts (ADR 0020). It is
+# checked apart: it must have exited with code 0, and nothing is run inside it.
+MIGRATE="$P-migrate"
 # Fingerprint of the sample warehouse seeded with SEED_ANCHOR_DATE=2026-12-02 on the pinned Postgres image:
 # customers/products/orders/order_items/revenue/md5(all orders).
 REFERENCE_FP="6000/240/71480/179308/29432231.17/47b02cc75b56ce712340532b3e8ae846"
@@ -187,6 +191,28 @@ check_category() { # check_category <answer>: two checks
   check "$C2" "$(echo "$answer" | used_preaggs)" "$PREAGG"
 }
 
+# check_migrate <state>: one check. <state> is "<status> <exit code>" of the one-shot container from docker inspect
+# (or "missing"); it passes only for "exited 0".
+MG="$MIGRATE exited with code 0"
+check_migrate() {
+  case "$1" in
+    "exited 0") ok "$MG" ;;
+    exited\ *) bad "$MG" "it exited with code ${1#exited }; see docker logs $MIGRATE" ;;
+    *) bad "$MG" "its state is ${1:-unknown}" ;;
+  esac
+}
+# newest_migration: reads file names on stdin (one per line) and prints the highest four-digit version among those
+# named like 0001_name.sql, or nothing.
+newest_migration() { grep -E '^[0-9]{4}_[a-z0-9][a-z0-9_]*\.sql$' | LC_ALL=C sort | tail -n 1 | cut -c1-4; }
+# check_schema_version <newest file in the image> <newest version in schema_migrations>: one check.
+SV="bi_app is at the newest migration in the platform image"
+check_schema_version() {
+  if [ -z "$1" ]; then bad "$SV" "no migration file could be read in $P-platform:/app/migrations"
+  elif [ -z "$2" ]; then bad "$SV" "schema_migrations in bi_app could not be read or is empty"
+  elif [ "$1" = "$2" ]; then ok "$SV ($2)"
+  else bad "$SV" "the image's newest file is $1, schema_migrations is at $2"; fi
+}
+
 # --self-test: drives load_retry and the two checks above with a stubbed fetch_load (canned answers) and, except in
 # the last case, a simulated clock (sleep and each request move SECONDS forward instead of waiting). No stack needed.
 self_test() {
@@ -301,6 +327,28 @@ self_test() {
   expect "the prefix cubebi is unchanged: its env file is used wherever it is" "2/0 1 2" "$pass/$fail $reads $calls"
   rm -rf -- "$tmp"
 
+  # Case 8: the one-shot migrate container and the schema version, on canned values (no stack needed).
+  echo "Case 8: the migrate container's state and the schema version (canned values)"
+  local state
+  for state in "exited 0" "exited 1" "running 0" "created 0" "missing" ""; do
+    pass=0; fail=0; check_migrate "$state" >/dev/null
+    if [ "$state" = "exited 0" ]; then expect "migrate state '$state' passes" "1/0" "$pass/$fail"
+    else expect "migrate state '${state:-(empty)}' fails" "0/1" "$pass/$fail"; fi
+  done
+  expect "the newest migration is the highest version, other names ignored" 0010 \
+    "$(printf '0002_b.sql\n0010_j.sql\n0009_i.sql\n9999_x.txt\nREADME.md\n0011_Bad.sql\n' | newest_migration)"
+  expect "no migration file gives nothing" "" "$(printf 'README.md\n' | newest_migration)"
+  pass=0; fail=0; check_schema_version 0001 0001 >/dev/null
+  expect "equal versions pass" "1/0" "$pass/$fail"
+  pass=0; fail=0; check_schema_version 0002 0001 >/dev/null
+  expect "a database behind the image fails" "0/1" "$pass/$fail"
+  pass=0; fail=0; check_schema_version 0001 0002 >/dev/null
+  expect "a database ahead of the image fails" "0/1" "$pass/$fail"
+  pass=0; fail=0; check_schema_version "" 0001 >/dev/null
+  expect "an unreadable image fails" "0/1" "$pass/$fail"
+  pass=0; fail=0; check_schema_version 0001 "" >/dev/null
+  expect "an unreadable or empty schema_migrations fails" "0/1" "$pass/$fail"
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -312,6 +360,12 @@ for c in $CONTAINERS; do
   state=$(docker inspect -f '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$c" 2>/dev/null || echo missing)
   case "$state" in running | running/healthy) ok "$c is $state" ;; *) bad "$c is $state" ;; esac
 done
+check_migrate "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$MIGRATE" 2>/dev/null || echo missing)"
+
+echo "Schema of bi_app"
+newest_file=$(docker exec "$P-platform" ls -1 /app/migrations 2>/dev/null | newest_migration)
+db_version=$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select max(version) from schema_migrations" 2>/dev/null)
+check_schema_version "$newest_file" "$db_version"
 
 echo "Platform service and API"
 check "platform health endpoint" "$(curl -s --max-time 30 "$B/api/health")" '{"ok":true}'

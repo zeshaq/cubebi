@@ -50,7 +50,8 @@ the docs deploy. A pull request that changes only files under `docs/` or Markdow
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
 secret check that counts for condition 3 is still the orchestrator's local run before the push. Since package 4,
 `ci.yml` has two jobs, and both must pass: `stack` (the above) and `static` (the platform service's unit tests,
-lint, type-check and format check).
+lint, type-check and format check). Since package 5, `stack` also runs `./scripts/test-migrations.sh`, and
+`static` runs the hook tests in `tests/cube/`.
 
 The orchestrator **stops and asks the owner** when:
 
@@ -321,7 +322,9 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   orchestrator to judge against the plan, and the verdict then says how many items need its judgement instead of
   saying that the rule holds. For both roles, a container that is not a `cubebi-…` container and joined a
   `cubebi-…` network is a failure, and so is an empty or unreadable list of live containers in the "before"
-  capture when Docker is compared, and an unreadable line of the compose file in the "before" capture. The
+  capture when Docker is compared, and an unreadable line of the compose file in the "before" capture. The live
+  one-shot container `cubebi-migrate` is expected in state "exited": that it is not running is no difference,
+  but in any other state in the "after" capture it fails for both roles. The
   refs include the remote-tracking refs, so a push, fetch or merge by the orchestrator during the run also shows
   as a failure. For both roles, other projects' containers, volumes and networks that appeared, disappeared, were
   renamed or changed state are a warning that lists their names, not a failure. The orchestrator attributes them
@@ -349,6 +352,28 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   available, and the report says so.
 
 Both scripts have a `--self-test` that works in a throwaway repository with a fake env file.
+
+## Adding a migration
+
+The schema of `bi_app` changes only through a new file in `platform/migrations/`
+([ADR 0020](/decisions/0020-versioned-migrations), [reference](/reference/configuration#migrations)):
+
+1. Name it with the next number: `NNNN_what_it_does.sql` (four digits, lower-case letters, digits and underscores),
+   one higher than the highest file there. Never reuse a number, and never number a file below one that has been
+   applied anywhere; the runner refuses both.
+2. Write plain SQL, schema-qualified (`public.`), with no `BEGIN`, `COMMIT` or `ROLLBACK`: the runner wraps the file
+   and its `schema_migrations` row in one transaction. Statements that cannot run in a transaction (such as
+   `CREATE INDEX CONCURRENTLY`) do not belong in a migration file.
+3. Write it so that it works on the owner's data: test it on a throwaway database loaded from a dump of `bi_app`,
+   taken read-only and kept in the session's scratch folder, never in the repository or `backups/` (rule 3 of the
+   1.1 plan). Compare `pg_dump --schema-only` before and after, and the content hash, as package 5 did.
+4. Prove it on a copy (`./scripts/rehearse-rebuild.sh --worktree`, then `--upgrade-from main`); `verify.sh` checks
+   that the database reached the new number. Add tests for the behaviour that depends on it.
+5. **Never edit a file once it has been applied anywhere**, and that includes a live deploy attempt that was rolled
+   back: from the moment a deploy has reached `cubebi-migrate`, the file is frozen, and a correction is a new
+   migration. The runner refuses an applied file whose bytes changed (even only its line endings).
+6. There are no down-migrations. The way back is the backup taken before the deploy (loop step 10) and the restore
+   in [Backup and restore](/runbooks/backup-restore), which runs the migrations of the code being restored to.
 
 ## Definition of done
 

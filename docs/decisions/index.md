@@ -25,6 +25,7 @@ one's status is updated to say so.
 | [0017](0017-orchestrator-builder-reviewer) | Orchestrator, Opus builders and a Fable reviewer | Accepted | 2026-12-02 |
 | [0018](0018-platform-service) | A separate platform service | Accepted | 2026-12-03 |
 | [0019](0019-typescript-for-new-code) | TypeScript for new code | Accepted | 2026-12-03 |
+| [0020](0020-versioned-migrations) | Versioned migrations with our own runner | Accepted | 2026-12-03 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

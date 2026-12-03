@@ -1,7 +1,8 @@
-name: CI (build, start, verify, API tests; platform static checks)
+name: CI (build, start, verify, API and migration tests; platform static checks)
 
 # Every pull request, and every push to main, is built, started and verified on the runner's own throwaway stack.
-# A second, fast job runs the platform service's static checks (unit tests, lint, type-check, format check).
+# A second, fast job runs the platform service's static checks (unit tests, lint, type-check, format check) and the
+# hook tests of tests/cube/.
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/).
 # It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
 # Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
@@ -63,6 +64,11 @@ jobs:
       - name: Format check (npm run format:check)
         run: npm run format:check
 
+      # The query-log hook of cube/cube.js, loaded as Cube loads it, with Node's built-in test runner (no install).
+      - name: Hook tests (node --test tests/cube)
+        working-directory: .
+        run: node --test 'tests/cube/*.test.mjs'
+
   stack:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -118,6 +124,8 @@ jobs:
       - name: Create .env (secrets generated in this run only)
         run: SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
 
+      # Includes the one-shot cubebi-migrate, which applies the migrations of bi_app and exits before the platform
+      # starts; --wait accepts its exit with status 0 and fails on any other.
       - name: Build and start the stack
         run: docker compose up -d --build --wait
 
@@ -130,6 +138,11 @@ jobs:
       # The runner's stack is its own throwaway, so the live-address allow-list is opened for it.
       - name: API tests (test-api.sh)
         run: CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-api.sh
+
+      # The migration runner's refusal cases and the backup and restore runbook, on a throwaway Postgres of its own
+      # (cubebi-migtest-..., made-up passwords, an internal network); it removes everything it made.
+      - name: Migration tests (test-migrations.sh)
+        run: ./scripts/test-migrations.sh
 
       - name: Self-tests of the guard and stack scripts
         run: |

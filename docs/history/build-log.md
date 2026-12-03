@@ -1275,3 +1275,111 @@ Recorded by the orchestrator. The merge record follows after the live deploy.
 - Every fingerprint comparison held (four builder runs, three reviews). Rehearsals on the checkpoint commits
   passed: fresh install, the upgrade from `main` over existing data, and the way back to `main`.
 
+
+## 2026-12-03 · Phase 1, epic 1.1, package 5: versioned migrations
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 5 (task 1.1.2), with the plan's "Additions for the briefs"
+for package 5. Branch `p1-1.1-e-migrations`. Built on the throwaway copy and `cubebi-migtest-…` containers only;
+the live `bi_app` was read (`pg_dump`, selects) and never written. The live database gets `schema_migrations` at the
+orchestrator's deploy.
+
+**What was done**
+
+- **Baseline** `platform/migrations/0001_baseline.sql`: `charts`, `dashboards`, `dashboard_items` (with the
+  unnamed tile index under its real name, `dashboard_items_dashboard_id_position_idx`) and `query_log` with its two
+  indexes, every statement `IF NOT EXISTS` and schema-qualified. Checked against the live schema read-only, not only
+  against the old code: columns, types, defaults, the width check, both foreign keys with `ON DELETE CASCADE`, the
+  four sequences (`integer` for the `serial` columns, `bigint` for `query_log`) and their ownership, the seven index
+  and key names.
+- **Runner** `platform/src/migrate.ts` (`node dist/migrate.js`), no new dependency: one `pg` connection; a
+  session-level advisory lock `pg_advisory_lock(109355813134953)` (`cubebi` in ASCII); `schema_migrations (version,
+  name, checksum, applied_at)` created if missing; checksums are SHA-256 over the file's bytes; each pending file in
+  its own transaction with its row. It refuses (exit 1, nothing changed) an applied file whose checksum or name
+  changed, a version in the database that no file has, a never-applied file numbered below the newest applied one,
+  any folder entry that is not `NNNN_name.sql`, a duplicate version and a file that is not UTF-8. A file that ends
+  the transaction itself (`COMMIT`) is detected by comparing `txid_current()` before and after it, and fails. Its
+  configuration is `loadMigrateConfig` in `config.ts`, which reads `APP_DB_URL` only; every message passes through
+  `redact`, which removes the URL and its password. 30 new unit tests (210 in all).
+- **Platform:** `server.ts` no longer migrates at start and listens at once; `db.ts` keeps only the pool. The
+  image copies `platform/migrations` to `/app/migrations`.
+- **Compose:** service `migrate` (container `cubebi-migrate`, the platform image with `pull_policy: never`,
+  `restart: "no"`, the image's health check off, only `APP_DB_URL`, after `db` is healthy); `platform` depends on
+  it with `service_completed_successfully`.
+- **First start:** `db/init/01-roles-and-dbs.sh` no longer runs `app.sql`, which is deleted; `bi_app` is left
+  empty and owned by `bi_app`; the init-complete marker is still the last step.
+- **`scripts/verify.sh`:** 42 checks (was 40). `cubebi-migrate` is checked apart from the five long-running
+  containers ("exited with code 0"); the loops that `docker exec` into containers still run over those five only.
+  New check: the highest `version` in `schema_migrations` equals the highest file in `/app/migrations` of
+  `cubebi-platform`. Self-test case 8 (13 assertions; 38 in all, the 25 earlier unchanged).
+- **`scripts/rehearse-rebuild.sh`:** after every start, a one-shot `cubebi-rb-migrate` (when the tree has one)
+  must have exited 0, and a platform container started by that `up` must have started after the migrations
+  finished; the resolved-configuration guard also refuses a live `cubebi-…` image on a service that does not build
+  it (the migrate service). Self-test: one textual case (42 assertions, 39 before).
+- **`scripts/agent-fingerprint.sh`:** `cubebi-migrate` is a live container (it is named in the compose file, so it
+  is in the live list; a builder that changes, recreates or removes it fails as for any live container). New
+  failure for both roles: the one-shot container in the "after" capture in a state other than `exited`. No change
+  to the capture format (still `v6`). Self-test case 27, 14 assertions (135 in all, the 121 earlier unchanged).
+- **`scripts/test-migrations.sh`** (new, run in CI after the API tests): builds `cubebi-migtest-platform:local`,
+  starts `cubebi-migtest-db` from `db/init` on an internal network with made-up passwords, and runs six cases:
+  a fresh `bi_app`; invalid SQL; an applied file edited (line endings only) with a file pending; an unknown higher
+  version; two runners at once; and the runbook's backup and restore blocks, extracted from the page and run as
+  written through a wrapper that points `cubebi-db` at the test container and refuses any other container.
+- **CI:** the `static` job runs `node --test 'tests/cube/*.test.mjs'` (S6 of package 4's review); the `stack` job
+  runs `./scripts/test-migrations.sh`.
+- **Docs:** ADR 0020 (index and sidebar); the backup runbook's backup command (a unique UTC-and-commit name,
+  `noclobber`, `pg_dump`'s exit status, `pg_restore --list`) and its new restore (empty `public`, restore as
+  `bi_app` in one transaction, run the migrations), and the pointer to the partial-totals window; the rebuild
+  runbook's first start, the upgrade note for an existing install and the 42 checks; "Adding a migration" in How
+  we work; the configuration reference (`cubebi-migrate`, its environment and health, `schema_migrations`, the
+  runner, the test script, the fingerprint rule); architecture, repository layout, versions, getting started,
+  README and `CLAUDE.md` (the count, `test-migrations.sh`, the hook tests, the layout line).
+
+**Problems and fixes**
+
+- The first fresh rehearsal printed `Image cubebi-rb-platform:local Error pull access denied`: Compose 5.1.1
+  tried to pull the image for `migrate` from Docker Hub before building it for `platform` (the `up` still
+  succeeded). `pull_policy: never` on the migrate service removed the attempt; the image is always built by the
+  platform service in the same `up`.
+- `docker compose up -d --build --wait` on this host's Compose (v5.1.1, Engine 29.3.1) accepts the one-shot
+  container: it waits for `cubebi-rb-migrate` to exit, reports it as `Exited`, and returns 0. The alternative in
+  the plan's risk section (waiting on the platform only) was not needed. CI's Compose has not run it yet.
+- The restore could not stay `pg_restore --clean`: that leaves newer tables in place. Emptying the schema as the
+  superuser and recreating it `AUTHORIZATION pg_database_owner` with `USAGE` for `PUBLIC` gives back exactly the
+  schema of a new database, on which `bi_app` (the database owner) can create; the test checks the ACL.
+
+**How it was verified**
+
+- Static, in a throwaway container on the pinned Node image: `npm test` 210 passed (8 files; 180 before),
+  `npm run lint`, `npm run typecheck`, `npm run format:check`, all exit 0. `node --test 'tests/cube/*.test.mjs'`:
+  6 of 6.
+- Fresh install, `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed. `cubebi-rb-migrate` exited 0 and its
+  log shows `bi_app is at version (none); applying 0001_baseline.sql`; the five tables belong to `bi_app`;
+  `schema_migrations` holds `0001 baseline`; the platform started 0.4 s after the migration finished; `verify.sh`
+  42 of 42 (also run again from the repository with the five variables); API tests 47 of 47, content hash
+  unchanged. `pg_dump --schema-only` of the fresh `bi_app` equals the live schema apart from `schema_migrations`.
+- The live schema on a throwaway database: `cubebi-migtest-live-db` started with `db/init` as it is at `4bf8e83`
+  (so `app.sql` made three tables), then the live `bi_app` piped straight from `pg_dump -Fc` into the old
+  runbook's `pg_restore --clean --if-exists --no-owner --role=bi_app` (so every table, `query_log` included,
+  comes from the dump; nothing was written to disk). Its schema equalled the live one exactly. The runner, as
+  `bi_app`, applied `0001`; `diff` of `pg_dump --schema-only` before and after shows only the new
+  `schema_migrations` table and its primary key; the content hash was the same before and after (and equal to the
+  live one).
+- Upgrade, `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: passed. Content hash unchanged,
+  `schema_migrations` at `0001`, the platform started after the migration finished, `verify.sh` 42 of 42, API
+  tests 47 of 47; the upgraded schema equals the fresh-install schema exactly.
+- `./scripts/test-migrations.sh`: 38 checks passed, everything it made removed. Cases: fresh `bi_app` (tables
+  owned by `bi_app`, checksum of the bytes, the live index names, a second run changes nothing); invalid SQL (exit
+  1, no table, no row, schema unchanged); edited applied file (refused, nothing changed, `0003` not applied);
+  unknown higher version (refused, nothing changed); two runners at once (both exit 0, each file once, one waited
+  and found nothing to apply); the runbook (backup written under a UTC-and-commit name, a second backup with the
+  same name refused and the first unchanged; restore of a `0001` dump into a database at `0002` ends at `0002`
+  with the dump's content hash, the newer table recreated empty, every table and sequence owned by `bi_app`, the
+  `public` schema owned by `pg_database_owner` with its default privileges, the sequences continuing).
+- Self-tests: `agent-fingerprint.sh` 135, `check-secrets.sh` 46, `rehearse-rebuild.sh` 42, `verify.sh` 38, all
+  passed. `bash -n` on every script; the workflow parses as YAML and its 16 `run` blocks pass `bash -n`. The docs
+  build with no error.
+- `./scripts/verify.sh` against the live stack (still on `main`): 40 of 42, the two new checks failing as they
+  should on a stack without `cubebi-migrate` and `schema_migrations`. The live containers' start times, the two
+  volumes' creation times, the live content hash and the list of tables in `bi_app` were the same at the end as at
+  the start; the live `bi_app` has no `schema_migrations`.
+- Not run: the way back (`--upgrade-from <head>` to `main`), which needs a commit; CI.
