@@ -28,8 +28,8 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.2.1 | Add `cubebi-keycloak` (pinned image, own `keycloak` database in `cubebi-db`, localhost port 18456) | M | 1.1.5 | ☐ |
-| 1.2.2 | Realm `cubebi` as a file in git (`keycloak/realm.json`), imported on first start: the platform client, roles, token mappers for groups and attributes | M | 1.2.1 | ☐ |
+| 1.2.1 | Add `cubebi-keycloak` (pinned image, own `keycloak` database in `cubebi-db`, no published port): sign-in pages through `cubebi-proxy` at `/auth` on 18450, the admin console only on a second proxy listener on `127.0.0.1:18456`; the `keycloak` database backed up and restored like `bi_app` | L | 1.1.5 | ☐ |
+| 1.2.2 | Realm `cubebi` as numbered, idempotent scripts in git, applied by a one-shot container on every deploy and checked against the live realm: the platform client, roles, the user profile, token mappers for groups and attributes | M | 1.2.1 | ☐ |
 | 1.2.3 | Demo users, groups and attributes for the sample data (for example `country`, `finance`), created by a seed script | S | 1.2.2 | ☐ |
 | 1.2.4 | Password policy, brute-force protection, optional MFA; runbook for LDAP/AD federation | S | 1.2.2 | ☐ |
 
@@ -112,3 +112,11 @@ providers. See the [backlog](backlog).
 - 2026-12-03: Task 1.1.5 amended by the owner's decision: the proxy serves plain HTTP on localhost for now, and
   HTTPS with a public host name moves to task 6.1.5. Reason, raised at gate P: a local certificate authority would
   have to be trusted in the owner's browser, and its key would sit in a Docker volume on a shared host.
+- 2026-12-03: Tasks 1.2.1 and 1.2.2 amended by the owner's decisions, asked after the research for the epic's plan
+  showed that "localhost port 18456" and ADR 0021 (the proxy as the single entry) could not both stand: Keycloak
+  publishes no port; its sign-in pages go through the proxy at `/auth` and its admin console only through a second
+  proxy listener on `127.0.0.1:18456` with the same host check; the `keycloak` database is backed up from this epic
+  on (not from task 6.2.1), because it will hold users and credentials; and the realm is kept as versioned scripts
+  applied on every deploy, because a realm file is imported only on the first start and later edits would never
+  reach an install. Task 1.2.1 grows from M to L. Plan: `docs/plans/1.2-keycloak.md`.
+
