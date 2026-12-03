@@ -42,6 +42,7 @@ const adrs = [
   ['0018-platform-service', '0018 Separate platform service'],
   ['0019-typescript-for-new-code', '0019 TypeScript for new code'],
   ['0020-versioned-migrations', '0020 Versioned migrations'],
+  ['0021-caddy-single-entry', '0021 Caddy as the single entry'],
 ]
 
 export default defineConfig({

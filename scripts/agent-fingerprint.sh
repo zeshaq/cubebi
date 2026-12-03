@@ -1010,8 +1010,9 @@ self_test() {
   cap rc0.txt
   cp "$tmp/compose.keep" "$tmp/repo/docker-compose.yml"
   if grep -qx $'live\tcubebi-migrate\tlisted' "$tmp/rc0.txt" && grep -qx $'live\tcubebi-platform\tlisted' "$tmp/rc0.txt" &&
-    [ "$(grep -c $'^live\t' "$tmp/rc0.txt")" = 6 ] && ! grep -q $'^live-unreadable\t' "$tmp/rc0.txt"; then rc=0; else rc=1; fi
-  expect "the repository's compose file gives six live names, cubebi-migrate among them, none unreadable" 0 "$rc"
+    grep -qx $'live\tcubebi-proxy\tlisted' "$tmp/rc0.txt" &&
+    [ "$(grep -c $'^live\t' "$tmp/rc0.txt")" = 7 ] && ! grep -q $'^live-unreadable\t' "$tmp/rc0.txt"; then rc=0; else rc=1; fi
+  expect "the repository's compose file gives seven live names, cubebi-migrate and cubebi-proxy among them, none unreadable" 0 "$rc"
 
   echo "Case 28: a staged change (git add, git rm), role builder"
   g reset -q

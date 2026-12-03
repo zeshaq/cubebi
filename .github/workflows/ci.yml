@@ -130,11 +130,17 @@ jobs:
           if [ -e .env ]; then echo ".env exists before the secret check; stopping." >&2; exit 2; fi
           ./scripts/check-secrets.sh --allow-no-env --range "$base..$head"
 
-      - name: Create .env (secrets generated in this run only)
-        run: SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
+      # Two made-up host names in CUBEBI_ALLOWED_HOSTS (as the rehearsal writes them), so that verify.sh's checks of
+      # listed names run; with CUBEBI_EXPECT_HOSTS=1 below, an empty list fails them instead of skipping them.
+      - name: Create .env (secrets generated in this run only; two made-up host names)
+        run: |
+          SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=' .env
+          sed -i 's/^CUBEBI_ALLOWED_HOSTS=$/CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example/' .env
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example' .env
 
       # Includes the one-shot cubebi-migrate, which applies the migrations of bi_app and exits before the platform
-      # starts; --wait accepts its exit with status 0 and fails on any other.
+      # starts; --wait accepts its exit with status 0 and fails on any other. cubebi-proxy publishes 127.0.0.1:18450.
       - name: Build and start the stack
         run: docker compose up -d --build --wait
 
@@ -142,7 +148,7 @@ jobs:
         run: ./scripts/seed-demo.sh
 
       - name: Verify (verify.sh)
-        run: CUBEBI_EXPECT_REFERENCE=1 ./scripts/verify.sh
+        run: CUBEBI_EXPECT_REFERENCE=1 CUBEBI_EXPECT_HOSTS=1 ./scripts/verify.sh
 
       # The runner's stack is its own throwaway, so the live-address allow-list is opened for it.
       - name: API tests (test-api.sh)

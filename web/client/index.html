@@ -4,10 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CubeBI</title>
-    <script>
-      // Apply a saved theme before first paint.
-      try { const t = localStorage.getItem('cubebi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
-    </script>
+    <!-- Applies a saved theme before first paint: a blocking classic script, kept in a file for the CSP (ADR 0021). -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

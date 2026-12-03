@@ -1,9 +1,7 @@
-// The Express application: the API for charts, dashboards and the query log, the Cube proxy, and (until the proxy
-// of task 1.1.5 takes them over) the built client's files. The order of the middleware and routes is part of the
-// behaviour: the host guard first, the query-cancel route before the general Cube route, the /api 404 and the
-// error handler before the static files.
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// The Express application: the API for charts, dashboards and the query log, and the Cube proxy. The client's files
+// are served by cubebi-proxy (ADR 0021), which forwards only /api and /cubejs-api here; /internal/query-log is reached
+// inside the network only. The order of the middleware and routes is part of the behaviour: the host guard first,
+// the query-cancel route before the general Cube route, then the 404s and the error handler.
 import express, { type Express } from 'express';
 import type pg from 'pg';
 import type { Config } from './config.js';
@@ -14,14 +12,12 @@ import { registerCharts } from './routes/charts.js';
 import { registerDashboards } from './routes/dashboards.js';
 import { registerQueryLog } from './routes/queryLog.js';
 
-/** The built client: client/dist beside this service's dist/ folder (/app/client/dist in the image). */
-const CLIENT_DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'client', 'dist');
-
-export function createApp(config: Config, pool: pg.Pool, clientDist: string = CLIENT_DIST): Express {
+export function createApp(config: Config, pool: pg.Pool): Express {
   const app = express();
   app.disable('x-powered-by');
 
-  // The host guard comes first, so it covers every path, the client's files included.
+  // The host guard comes first, so it covers every path. The proxy checks the Host header too and passes it on
+  // unchanged; this guard stays for requests from inside the network.
   app.use(hostGuard(allowedHosts(config.extraAllowedHosts)));
 
   app.use(express.json({ limit: '1mb' }));
@@ -50,16 +46,9 @@ export function createApp(config: Config, pool: pg.Pool, clientDist: string = CL
   });
   app.use(finalErrorHandler);
 
-  // The static client. index.html is never cached, so a new build is picked up at once; the hashed assets are.
-  app.use(
-    express.static(clientDist, {
-      index: 'index.html',
-      setHeaders: (res, file) =>
-        res.setHeader(
-          'Cache-Control',
-          file.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable',
-        ),
-    }),
-  );
+  // Every other path: this service serves no files.
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'Not found' });
+  });
   return app;
 }

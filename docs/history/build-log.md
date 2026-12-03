@@ -1690,3 +1690,129 @@ Should-fix item S5 and the first two notes of package 4's last scoped pass
 - Not verified: a SQL API request over 8 KB on a copy (the summary of `{"sql": …}` is covered by the hook tests only).
 - The live stack was only read: container start times and restart counts, volume creation times, content hash and
   `schema_migrations` identical at the start and the end.
+
+### Run C: the proxy
+
+Task 1.1.5 as amended: steps 1 to 8 of package 6, with the package 6 items of "Additions for the briefs" that were
+still open (the proxy must not forward `/internal/…`; `docs/design/platform.md` brought up to date; an empty
+`CUBEBI_ALLOWED_HOSTS` fails on a copy and in CI). Decision record: [ADR 0021](/decisions/0021-caddy-single-entry).
+
+**What was done**
+
+- **`proxy/`** (new): `Dockerfile` (first stage builds the client from `web/` on the pinned Node image; second stage
+  `caddy:2.11.9-alpine`, pinned by digest, with the `Caddyfile`, `entrypoint.sh` and the built files only),
+  `Caddyfile` and `entrypoint.sh`. Global options `admin off`, `auto_https off`, `persist_config off`; plain HTTP on
+  port 8080. Handlers in order: a `Host` not allowed answers `403 {"error":"Host not allowed"}` on every path;
+  `/internal` and below answers `404 {"error":"Not found"}` and is never forwarded; `/api/…` and `/cubejs-api/…` go to
+  `platform:8080` with the `Host` header unchanged; everything else is the file server on `/srv` (`index.html` and
+  `theme-init.js` `no-cache`, `/assets/…` immutable, an unknown path the file server's 404). The four headers are set
+  deferred, so the proxy's value replaces one the platform sends (Express's own 404 page sends a CSP and `nosniff`),
+  and `handle_errors` sets them again on the proxy's own errors (404, 502), with `Cache-Control: no-cache` so a missing
+  asset is never cached as immutable. `entrypoint.sh` turns the comma-separated `CUBEBI_ALLOWED_HOSTS` into the host
+  matcher's list and refuses to start on an entry that is not a plain host name, because the list is placed into the
+  Caddyfile as text (a `*` would be a wildcard, a `}` would end a block).
+- **The container:** user `nobody` (65534), which the official image allows with no added capability (the binary
+  carries `cap_net_bind_service` as permitted only, and port 8080 needs none); `/data` and `/config` are `tmpfs`
+  owned by 65534 (mode 0700), so no volume; health check `curl` on `/`; `depends_on` a healthy platform; its only
+  setting is `CUBEBI_ALLOWED_HOSTS`, no secret.
+- **Platform:** the image no longer builds or holds the client (`platform/Dockerfile`); `platform/src/app.ts` (the
+  plan named `server.ts`, but the static serving was in `app.ts`) drops `express.static` and answers any other path
+  `404 {"error":"Not found"}`. The host guard stays. `docker-compose.yml`: the platform publishes nothing,
+  `cubebi-proxy` publishes `127.0.0.1:18450`. `.dockerignore` admits `proxy/`.
+- **Client:** the theme script moved from `index.html` into `web/client/public/theme-init.js`, loaded as a blocking
+  classic `<script src>` in `<head>` (Vite copies `public/` unhashed).
+- **`scripts/verify.sh`:** 69 checks on the live stack, 71 on a copy or in CI (was 42). New: the proxy holds the
+  published address and the platform publishes no port; `/internal/query-log`, `/INTERNAL/query-log` and
+  `//internal/query-log` are 404 through the proxy with the stack's own token and without one, and so are 18 other
+  spellings; from inside the network (`cubebi-cube`, Node's `http`, the token read from the container's environment
+  by a script on stdin) the platform refuses no token, a wrong token of the same length and one of another length,
+  and its own guard refuses a foreign `Host`; host cases (a foreign name on `/` and on `/api/health`,
+  `localhost.attacker.example`, no `Host` (HTTP/1.0, 403) and an empty one (400), `platform`, 13 other service names,
+  IP literals and spellings, the loopback names in any case and with a port); the four headers exact on `/`, and
+  exact and once each on an asset, `/api/health`, a 404, a 403 and `/internal`; `index.html` has no inline script and
+  loads `theme-init.js`; `index.html` `no-cache`, a hashed asset immutable, `theme-init.js` `no-cache`; an unknown path
+  404; the proxy's container state and its connections. The two checks of listed names (each name in any case and with
+  a port is accepted; near misses with a suffix, a prefix or a trailing dot are refused) read the list from
+  `cubebi-proxy`; they are skipped on a stack whose list is empty unless `CUBEBI_EXPECT_HOSTS=1` or the prefix is a
+  copy's, where an empty list fails them. The token for the "valid token" requests is written inside
+  `<prefix>-platform` into a private temporary file that curl reads with `-H @file`. Self-test: 49 (was 38).
+- **`scripts/rehearse-rebuild.sh`:** writes `alpha.rehearsal.example,beta.rehearsal.example` into
+  `CUBEBI_ALLOWED_HOSTS` of every new copy's `.env` and runs `verify.sh` with `CUBEBI_EXPECT_HOSTS=1`; self-test 48
+  (was 42): the copy's port is the proxy's, the platform has none, and the names are written only into an empty key.
+  `.github/workflows/ci.yml` writes the same two names and sets `CUBEBI_EXPECT_HOSTS=1`.
+  `scripts/agent-fingerprint.sh`'s self-test expects seven live names from the compose file, `cubebi-proxy` among
+  them. `scripts/test-api.sh` and `scripts/test-restore-runbook.sh` needed no change: neither names the service that
+  publishes the port.
+- **API tests:** in `tests/api/query-log.test.mjs` only, the three `POST /internal/query-log` tests now expect 404 and
+  `{"error":"Not found"}` (new lines 29, 35 and 44 for the titles, 31–32, 40–41 and 47 for status and body, lines 1–2 the
+  comment at the top). No other file of `tests/api/` changed.
+- **Docs:** ADR 0021 (index and sidebar); `docs/design/platform.md` (diagram and table with `cubebi-proxy` in place
+  of `cubebi-web`, "TLS from task 6.1.5", a line to ADRs 0018 and 0021); configuration (the proxy's section, the
+  port, the health check, the host check, `CUBEBI_EXPECT_HOSTS`, `/internal/query-log` inside the network only);
+  versions (the Caddy image and digest); architecture, getting started, repository layout, the rebuild runbook (the
+  upgrade note and four troubleshooting rows), the check count in the restore runbook's prose (no marked block
+  changed), `README.md`, `CLAUDE.md`, `.env.example` (the comment on `CUBEBI_ALLOWED_HOSTS`). Task 1.1.5 ticked.
+
+**What Caddy normalises** (measured on a throwaway Caddy with an echo backend on its own network, then on the copy)
+
+- Paths: the path matcher compares the path decoded (`%69`, `%2F`, `%2e` undone), cleaned (`.` and `..` resolved,
+  repeated slashes merged) and without regard to case; `;x` and a trailing dot are not removed. The request is
+  forwarded with the path exactly as sent. So `/api/..;/internal/query-log`, `/api/..%5Cinternal/query-log` and
+  `/internal/query-log/../../api/health` matched `/api/*` and reached the echo backend unchanged. Express matches the
+  raw path, so none of them would have reached the internal handler, but the `@internal` matcher now also catches a
+  decoded, uncleaned path with a segment named `internal`, and all three are 404 from the proxy.
+- Hosts: the host matcher drops the port and ignores case; a trailing dot is not removed (`localhost.` is refused).
+  It strips brackets from the request's IPv6 host, so `[::1]` in the matcher never matched; the matcher lists `::1`,
+  which also accepts the loopback spellings `::1` and `[::1` (harmless: no page can make a browser send them for
+  another site). With two `Host` headers Go keeps the first. In HTTP/1.1 Go answers a missing `Host` itself (400,
+  without the four headers) and Caddy refuses an empty one (400, with them); HTTP/1.0 without `Host` gets the 403.
+
+**Problems and fixes**
+
+- The `tmpfs` folders were root-owned (mode 0755), and Caddy as `nobody` could not write its instance id: mounted
+  with `uid=65534,gid=65534,mode=0700`.
+- The `[::1]` and the forwarded `..;` paths above.
+- The first headless run measured nothing on the charts: the client draws with ECharts' SVG renderer, not canvas,
+  and the probe that records the theme at the first `<body>` observed `document.documentElement` before it existed.
+- `agent-fingerprint.sh --self-test` failed one case that counts the live names in the compose file (six); it now
+  expects seven.
+- Once, early on, a read-only `docker compose config --quiet` was typed by hand against the repository's compose file
+  to check its syntax: against the letter of the builder limit (no hand-typed `docker compose`), though it starts,
+  changes and prints nothing. It is reported to the orchestrator.
+
+**How it was verified**
+
+- Platform static commands in a throwaway container on the pinned Node image: 217 unit tests, lint, type-check and
+  format check pass. Hook tests (`node --test 'tests/cube/*.test.mjs'`, no network): 13 of 13.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: `verify.sh` 71 of 71, API tests 48 of 48, restore runbook test
+  148 checks, 0 failed. On the kept copy: `docker port cubebi-rb-platform` prints nothing, `cubebi-rb-proxy` publishes
+  `127.0.0.1:18550`; the proxy runs as `65534:65534`, no mounts, `tmpfs` on `/data` and `/config`, healthy, no added
+  capability; the proxy image (listed in a throwaway container with no network) holds no `.env`, `backups/`, `.git`,
+  `node_modules`, dump or lock file, only the Caddyfile, the entry script and `/srv` (`index.html`, `theme-init.js`,
+  two hashed assets); the platform image has no `client/` folder.
+- By hand on the copy: 28 spellings of `/internal/…` 404 with and without a made-up token; 33 `Host` values on `/`
+  and `/api/health` (loopback names, the two listed names in any case and with a port 200; foreign names, near
+  misses, `localhost.`, `platform`, `proxy`, `cube`, `db`, `cubebi-rb-platform`, other IPv4 and IPv6 literals and
+  `2130706433` 403); no `Host` in HTTP/1.0 403, in HTTP/1.1 400, an empty one 400; the four headers once each with the
+  exact values on `/`, `/index.html`, both assets, `theme-init.js`, `/api/health`, an `/api` 404, an unknown path, a
+  missing asset, a 403 and `/internal`; `index.html` and `theme-init.js` `no-cache`, the assets immutable, a missing
+  asset `no-cache`.
+- Headless Chrome (150, throwaway profile) over the DevTools protocol against the copy: Dashboards, the "Sales
+  overview" dashboard, Explore with the saved line chart "Revenue by channel", Charts and Data model, each in light
+  and dark (10 screenshots). The theme on `<html>` was already the chosen one when `<body>` was first parsed, on every
+  page; the dashboard drew 5 SVG charts and a tooltip appeared ("Jul 2026, Marketplace $206,719, …"). Captured per
+  page: console messages, exceptions, `Log.entryAdded`, `Audits.issueAdded` and `securitypolicyviolation` events:
+  no CSP violation, no console error and no exception on any page (only Chrome's form-field hints for inputs without
+  `id` or `name`). The same capture on `index.html` with an inline script injected by request interception (the
+  proxy's headers kept): the script did not run, and all three channels reported the `script-src` violation.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: `main`'s copy published 18550 on the platform; the
+  upgrade recreated the platform without a port and then started `cubebi-rb-proxy` on 18550, with no port conflict
+  and nothing orphaned or removed; content hash unchanged, `schema_migrations` at `0001`; the target's `verify.sh` 71
+  of 71, API tests 48 of 48, restore runbook test 148, 0 failed. The copy was removed by the script.
+- Self-tests: `verify.sh` 49, `rehearse-rebuild.sh` 48, `agent-fingerprint.sh` 153, `check-secrets.sh` 46,
+  `test-restore-runbook.sh` 113. `./scripts/test-migrations.sh`: 37 checks. The workflow parses as YAML and its 17
+  run blocks pass `bash -n`. Docs build as in `CLAUDE.md`: no error.
+- Not verified: the HTTP/1.1 request without `Host` gets Go's own 400 without the four headers (not changeable in
+  Caddy's configuration); the deploy to the live stack and CI are the orchestrator's.
+- The live stack was only read: container start times and restart counts, volume creation times, content hash and
+  `schema_migrations` identical at the start and the end.

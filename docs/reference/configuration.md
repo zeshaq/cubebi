@@ -16,7 +16,7 @@ Created by `scripts/init-env.sh`; documented in `.env.example`; never committed.
 | `CUBEBI_INTERNAL_TOKEN` | Cube, `cubebi-platform` | Shared secret for the query-log receiver |
 | `CUBEJS_SQL_PASSWORD` | Cube | Password of the SQL API user `cubebi` |
 | `SEED_ANCHOR_DATE` | `cubebi-db`, first start only | Last day of the sample data, `YYYY-MM-DD`. Empty means today. `init-env.sh` rejects another format; the first-start script also rejects a date that does not exist, before creating anything |
-| `CUBEBI_ALLOWED_HOSTS` | `cubebi-platform` | Not a secret. Extra host names the platform service answers to, comma-separated, without ports (for example the public name of a reverse proxy). Empty by default; see [Host check](#host-check) |
+| `CUBEBI_ALLOWED_HOSTS` | `cubebi-proxy`, `cubebi-platform` | Not a secret. Extra host names the app answers to, comma-separated, without ports (for example a name that points at `127.0.0.1`). Plain host names only: the proxy refuses to start on an entry with a port, a wildcard or any character other than letters, digits, dots and hyphens. Empty by default; see [Host check](#host-check) |
 
 Changing a database password in `.env` after the first start does not change it in Postgres; alter the role too.
 The first-start script reads the passwords inside `psql` (`\getenv`), so they never appear on a command line.
@@ -35,6 +35,27 @@ the variable and never prints its value (`Configuration error: APP_DB_URL is mal
 | `CUBEBI_ALLOWED_HOSTS` | empty | Comma-separated host names, trimmed and lower-cased |
 | `PORT` | `8080` | A port number from 1 to 65535 |
 | `CUBE_URL` | `http://cube:4000` | An `http://` or `https://` URL |
+
+### `cubebi-proxy`
+
+The single entry ([ADR 0021](/decisions/0021-caddy-single-entry)): Caddy, built from `proxy/` (`proxy/Dockerfile`,
+`proxy/Caddyfile`, `proxy/entrypoint.sh`), on plain HTTP on the container's port 8080, published as
+`127.0.0.1:18450`. No volume and no secret.
+
+| Variable | Default | Checked at start |
+|---|---|---|
+| `CUBEBI_ALLOWED_HOSTS` | empty | `entrypoint.sh` splits it at commas, trims and lower-cases each entry and drops empty ones, and refuses to start (exit 1, the entry named on the log) on one that is not a plain host name. The list becomes `CUBEBI_PROXY_HOSTS`, which the Caddyfile's host matcher reads |
+
+| What | Setting |
+|---|---|
+| Caddy global options | `admin off`, `auto_https off`, `persist_config off`: no admin endpoint, no certificates and no call to a certificate authority, no configuration written to disk |
+| User | `nobody` (65534), the official image's own; port 8080 needs no capability |
+| Data and config folders | `/data` and `/config` are `tmpfs` (owned by 65534, mode 0700); Caddy writes only its instance id and lock files there |
+| Routes, in order | (1) a `Host` name not allowed: `403 {"error":"Host not allowed"}` on every path; (2) `/internal`, `/internal/…` (cleaned path), or any decoded path with a segment named `internal`: `404 {"error":"Not found"}`, never forwarded; (3) `/api/…` and `/cubejs-api/…`: forwarded to `platform:8080` with the `Host` header unchanged; (4) everything else: the client's files from `/srv`. An unknown path is the file server's `404 {"error":"Not Found"}`; there is no fallback to `index.html`. If the platform cannot be reached: `502 {"error":"Bad Gateway"}` |
+| Path matching | Caddy compares the path decoded (`%xx` undone), cleaned (dot segments resolved, repeated slashes merged) and without regard to case, and forwards the path as the client sent it |
+| Host matching | The `Host` header without its port, without regard to case: `localhost`, `127.0.0.1`, `[::1]` and the listed names. Caddy also takes the loopback spellings `::1` and `[::1` without brackets or with one. A request with no `Host` (HTTP/1.0) gets 403; in HTTP/1.1 a missing `Host` is refused by the Go HTTP server (400, without the headers below) and an empty one by Caddy (400) |
+| Response headers | On every response the proxy sends, the platform's included (the proxy's value replaces one the platform sent): `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`. Caddy also sends `Server: Caddy` |
+| Caching | `index.html` (also as `/`) and `theme-init.js`: `Cache-Control: no-cache`; `/assets/…` (Vite's hashed files): `public, max-age=31536000, immutable`; errors: `no-cache` |
 
 ### Environment of `cubebi-migrate`
 
@@ -67,6 +88,7 @@ No service sets `CUBEJS_FAST_RELOAD_ENABLED`, so Cube does not watch the model f
 |---|---|
 | `cubebi-db` | `pg_isready` succeeds over TCP **and** the table `cubebi_init_complete` in the `postgres` database has a row. The first-start script creates that table (columns `completed_at`, `seed_anchor`) as its last step, so a failed or interrupted first start stays unhealthy |
 | `cubebi-cube` | `GET /readyz` on port 4000 answers 2xx |
+| `cubebi-proxy` | `curl -fsS -o /dev/null http://127.0.0.1:8080/` succeeds (the client's `index.html`), every 15 seconds with a 5-second time limit (the image's `HEALTHCHECK`). It starts once `cubebi-platform` is healthy |
 | `cubebi-platform` | `wget -qO- http://127.0.0.1:8080/api/health` succeeds (the endpoint runs `SELECT 1` on `bi_app`), every 15 seconds with a 5-second time limit (the image's `HEALTHCHECK`) |
 | `cubebi-migrate` | No health check (the image's is turned off for it). It runs once and must exit with status 0; `cubebi-platform` starts only then (`depends_on` with `service_completed_successfully`), and `docker compose up --wait` fails if it exits with any other status |
 
@@ -76,7 +98,7 @@ All published on `127.0.0.1` only.
 
 | Port | Service | Protocol |
 |---|---|---|
-| 18450 | `cubebi-platform` | HTTP: UI and API |
+| 18450 | `cubebi-proxy` | HTTP: UI, and the API forwarded to `cubebi-platform` (port 8080 inside `cubebi-net`, not published) |
 | 18451 | `cubebi-cube` | HTTP: Cube REST API (JWT required) |
 | 18452 | `cubebi-db` | Postgres |
 | 18453 | web dev server (`npm run dev` in `web/`) | HTTP |
@@ -95,6 +117,7 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_PREFIX` | `cubebi` | `verify.sh` (container name prefix). `test-api.sh` and `test-restore-runbook.sh` derive the prefix from `CUBEBI_URL` and refuse a `CUBEBI_PREFIX` that disagrees |
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
 | `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password is read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the two SQL API checks fail, the file is not read and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run |
+| `CUBEBI_EXPECT_HOSTS` | `0` | `verify.sh`. `1` says the proxy must have a `CUBEBI_ALLOWED_HOSTS` list: an empty or unreadable one fails the two checks of listed names instead of skipping them. A prefix other than `cubebi` (a copy) implies it. The rehearsal and CI set it, and write the two made-up names `alpha.rehearsal.example,beta.rehearsal.example` into the `.env` they generate |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh` and `test-restore-runbook.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write (the restore test removes and restores the saved content); CI sets it for the runner's own throwaway stack |
 | `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,damaged,earlier,refused,undo,older,two` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook) |
@@ -194,16 +217,18 @@ the read-only calls and fails every other one.
 
 ## Web app HTTP API
 
-Served by `cubebi-platform` (the platform service, `platform/`). No authentication yet (Phase 1).
+Served by `cubebi-platform` (the platform service, `platform/`), reached through `cubebi-proxy` at
+`http://127.0.0.1:18450`, which forwards `/api/…` and `/cubejs-api/…` only. No authentication yet (Phase 1).
 
 ### Host check
 
 Every request, to any path, must carry a `Host` header whose name (port ignored, case-insensitive) is
-`localhost`, `127.0.0.1`, `[::1]`, `platform` (the service name inside `cubebi-net`, used by Cube's logger hook), or a
-name listed in `CUBEBI_ALLOWED_HOSTS`. Anything else gets `403 {"error":"Host not allowed"}`. Binding to
+`localhost`, `127.0.0.1`, `[::1]` or a name listed in `CUBEBI_ALLOWED_HOSTS`. Anything else gets
+`403 {"error":"Host not allowed"}`, first from `cubebi-proxy`, which checks every path, the client's files included,
+and passes the `Host` header on unchanged. The platform keeps its own check, which also accepts `platform` (its
+service name inside `cubebi-net`, used by Cube's logger hook); through the proxy that name is refused. Binding to
 localhost alone does not stop a web page from reaching the app through the user's browser by pointing its own
-domain at `127.0.0.1` (DNS rebinding); such requests carry the foreign name. A reverse proxy in front of the app
-must either pass the original `Host` and have that name listed, or send one of the names above.
+domain at `127.0.0.1` (DNS rebinding); such requests carry the foreign name.
 
 ### Errors
 
@@ -232,7 +257,7 @@ dashboard that does not exist answers 404.
 | `PUT, DELETE /api/dashboards/:id/items/:itemId` | Change width, remove |
 | `PUT /api/dashboards/:id/order` | Reorder tiles (`itemIds`: an array of at most 1000 ids; anything else returns 400) |
 | `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000 |
-| `POST /internal/query-log` | Receiver for Cube's logger hook; needs the `X-Cubebi-Internal` header; a record whose values cannot be built, or that Postgres refuses, is skipped ([details](#query-log-events)) |
+| `POST /internal/query-log` | Receiver for Cube's logger hook, at `http://platform:8080` inside `cubebi-net` only (the proxy answers 404 and never forwards it); needs the `X-Cubebi-Internal` header (403 without it or with a wrong one); a record whose values cannot be built, or that Postgres refuses, is skipped ([details](#query-log-events)) |
 
 ### Cube endpoints forwarded by the proxy
 

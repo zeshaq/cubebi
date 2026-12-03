@@ -1,0 +1,26 @@
+# cubebi-proxy (ADR 0021): Caddy serving the built React client and forwarding /api and /cubejs-api to the platform.
+# Build context: the repository root (docker-compose.yml), filtered by the root .dockerignore, which admits only
+# platform/, web/ and proxy/ (never .env, backups/, .git or installed packages).
+# Base images pinned by digest; update together with docs/reference/versions.md (the Node image also with
+# platform/Dockerfile and scripts/test-api.sh).
+
+# Stage 1: build the client from web/ on the pinned Node image. npm ci fails if package-lock.json is out of step.
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS client
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/client ./client
+RUN npm run build
+
+# Stage 2: the official Caddy image (2.11.9, Alpine), with the configuration and the built files only.
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+COPY proxy/Caddyfile /etc/caddy/Caddyfile
+COPY proxy/entrypoint.sh /usr/local/share/cubebi/entrypoint.sh
+COPY --from=client /src/web/client/dist /srv
+# Not root: the image's nobody user (65534). Port 8080 needs no capability, and the files above stay owned by root
+# and read-only to it. Caddy's data and config folders are tmpfs mounts owned by this user (docker-compose.yml).
+USER 65534:65534
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s CMD curl -fsS -o /dev/null http://127.0.0.1:8080/ || exit 1
+ENTRYPOINT ["/bin/sh", "/usr/local/share/cubebi/entrypoint.sh"]
+CMD []

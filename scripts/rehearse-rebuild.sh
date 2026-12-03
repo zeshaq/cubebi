@@ -20,7 +20,9 @@
 #      mounts inside the copy's folder, nothing external). Every tree passes them before any Compose command other
 #      than that read-only check uses its file, including the target tree of --upgrade-from; a tree that fails
 #      stops the script before anything starts.
-#   3. Generates new secrets (--upgrade-from carries the first tree's .env into the target tree), replaces a copy
+#   3. Generates new secrets, and writes two made-up host names into CUBEBI_ALLOWED_HOSTS of the copy's .env, so that
+#      verify.sh's checks of listed names always run on a copy (--upgrade-from carries the first tree's .env into the
+#      target tree). Replaces a copy
 #      left running by an earlier KEEP=1, builds and starts. A failed `docker compose up` fails the script, and so
 #      does a one-shot cubebi-rb-migrate (the migrations of bi_app) that did not exit with code 0, or a platform
 #      container started by that `up` before the migrations finished. A tree without a migrate service skips this.
@@ -57,6 +59,9 @@ DIR_RE='^cubebi-rehearsal-[A-Za-z0-9]{6}$'
 ROOT="$(realpath "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)")"
 KEEP="${KEEP:-0}"
 ANCHOR="${SEED_ANCHOR_DATE:-2026-12-02}"
+# Two made-up names for CUBEBI_ALLOWED_HOSTS in every new copy's .env (CI writes the same two). verify.sh checks
+# that each is accepted and that near misses are refused; with CUBEBI_EXPECT_HOSTS=1 an empty list fails there.
+COPY_ALLOWED_HOSTS="alpha.rehearsal.example,beta.rehearsal.example"
 
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die() { printf 'rehearse-rebuild: %s\n' "$*" >&2; exit 1; }
@@ -245,8 +250,16 @@ worktree_list() {
 export_commit() { git -C "$ROOT" archive "$1" | tar -x -C "$2"; }
 export_worktree() { worktree_list "$ROOT" | tar -C "$ROOT" --null --no-recursion -T - -cf - | tar -x -C "$1"; }
 
-# prepare_tree <tree> <new | path of an .env to carry over>: rename, guards, secrets. Dies (before anything is
-# started) if a guard fails.
+# set_copy_hosts <env file>: sets CUBEBI_ALLOWED_HOSTS to COPY_ALLOWED_HOSTS in a freshly generated .env (the key
+# init-env.sh writes empty). Returns 1, changing nothing, unless the file has exactly one empty CUBEBI_ALLOWED_HOSTS=.
+set_copy_hosts() {
+  local f="$1"
+  [ "$(grep -c '^CUBEBI_ALLOWED_HOSTS=' "$f")" = 1 ] && grep -qx 'CUBEBI_ALLOWED_HOSTS=' "$f" || return 1
+  sed -i "s/^CUBEBI_ALLOWED_HOSTS=\$/CUBEBI_ALLOWED_HOSTS=$COPY_ALLOWED_HOSTS/" "$f"
+}
+
+# prepare_tree <tree> <new | path of an .env to carry over>: rename, guards, secrets (and, for a new .env, the two
+# made-up host names). Dies (before anything is started) if a guard fails.
 prepare_tree() {
   local tree="$1" envsrc="$2" why
   rename_tree "$tree"
@@ -256,6 +269,8 @@ prepare_tree() {
   fi
   if [ "$envsrc" = new ]; then
     (cd "$tree" && SEED_ANCHOR_DATE="$ANCHOR" ./scripts/init-env.sh)
+    set_copy_hosts "$tree/.env" || die "$tree/.env has no empty CUBEBI_ALLOWED_HOSTS= line to fill. Nothing was started."
+    echo "Wrote the made-up host names $COPY_ALLOWED_HOSTS into CUBEBI_ALLOWED_HOSTS of $tree/.env."
   else
     (umask 077 && cp -- "$envsrc" "$tree/.env")
     echo "Carried the first tree's .env into $tree."
@@ -510,11 +525,12 @@ check_ports() {
 
 resolve_commit() { git -C "$ROOT" rev-parse --verify -q "$1^{commit}" || die "not a commit: $1"; }
 
-verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy
-  local expect=0
+verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy (CUBEBI_EXPECT_HOSTS=1: the list
+  local expect=0  # of made-up host names must reach the proxy; an older tree's verify.sh ignores the variable)
   [ "$ANCHOR" = "2026-12-02" ] && expect=1
   (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
-    CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_ENV_FILE="$1/.env" CUBEBI_EXPECT_REFERENCE="$expect" ./scripts/verify.sh)
+    CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_ENV_FILE="$1/.env" CUBEBI_EXPECT_REFERENCE="$expect" CUBEBI_EXPECT_HOSTS=1 \
+    ./scripts/verify.sh)
 }
 
 api_test_tree() { # api_test_tree <tree>: the tree's own test-api.sh against the copy, if the tree has one
@@ -570,6 +586,23 @@ self_test() {
   grep -q 'image: cubebi-platform:local' "$tmp/oneshot.yml" && rc=0 || rc=1
   expect "  ... (made-up file: the migrate service given the live image)" 0 "$rc"
   run check_text "$tmp/oneshot.yml"; expect "the live platform image left on the one-shot service is refused" 1 "$rc"
+  # The published address is the proxy's, renamed to the copy's port; the platform publishes nothing.
+  out="$(awk '/^  [a-z-]+:$/ { svc = $1 } /^ +- "127\.0\.0\.1:1855[0-9]:/ { print svc, $2 }' "$tmp/t/docker-compose.yml" | paste -sd' ' -)"
+  expect "the copy's 18550 is published by the proxy, and the platform publishes no port" \
+    'proxy: "127.0.0.1:18550:8080"' "$(printf '%s\n' "$out" | grep -oE 'proxy: "127\.0\.0\.1:18550:8080"' || true)"
+  expect "  ... (no port line under the platform service)" "" \
+    "$(awk '/^  [a-z-]+:$/ { svc = $1 } svc == "platform:" && /^ +- "127\.0\.0\.1:/ { print }' "$tmp/t/docker-compose.yml")"
+
+  echo "The made-up host names of a new copy's .env"
+  printf 'A=1\nCUBEBI_ALLOWED_HOSTS=\nB=2\n' >"$tmp/hosts.env"
+  run set_copy_hosts "$tmp/hosts.env"; expect "an empty CUBEBI_ALLOWED_HOSTS= is filled" 0 "$rc"
+  expect "  ... with the two names, the other lines unchanged" "A=1|CUBEBI_ALLOWED_HOSTS=$COPY_ALLOWED_HOSTS|B=2" \
+    "$(paste -sd'|' "$tmp/hosts.env")"
+  printf 'CUBEBI_ALLOWED_HOSTS=bi.example.org\n' >"$tmp/hosts2.env"
+  run set_copy_hosts "$tmp/hosts2.env"; expect "a list that is not empty is refused, unchanged" "1 CUBEBI_ALLOWED_HOSTS=bi.example.org" \
+    "$rc $(cat "$tmp/hosts2.env")"
+  printf 'A=1\n' >"$tmp/hosts3.env"
+  run set_copy_hosts "$tmp/hosts3.env"; expect "a file without the key is refused" 1 "$rc"
 
   echo "Folder test and deletion"
   run dir_shape_ok "$ROOT"; expect "the repository is refused" 1 "$rc"
