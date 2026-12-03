@@ -870,3 +870,28 @@ A full `./scripts/rehearse-rebuild.sh --worktree` passed 40 of 40 and 39 of 39 A
 The four self-tests pass (fingerprint 110, secret check 46, rehearsal 39, `verify.sh` 16 assertions), and so do the
 docs build and `check-secrets.sh`. Throughout, the five live containers' start times, the two live volumes'
 creation times and the live content hash were identical before and after.
+
+### Review outcome and merge record (package 3)
+
+Recorded by the orchestrator.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, working under the reviewer definition as it is on
+  `main` (this package changes that definition): **approved**, no blockers, six should-fix items
+  (`docs/history/reviews/2026-12-03-g1-1.1.3-package-3.md`). All six were fixed in fix round 1, with four of the
+  notes. The scoped pass approved with nothing further (`…-package-3-pass-2.md`). Approved head `1d61c36`.
+- The most serious finding: `verify.sh` run from the repository against a copy would have sent the live SQL API
+  password to the copy. It now reads only the env file it is given, and against a copy without one it sends
+  nothing.
+- The build was interrupted once by a usage limit in the middle of run A; the same builder was resumed and
+  finished. A copy it had left running was removed by the script, not by hand.
+- Every fingerprint comparison held (three builder runs, one fix round, two reviews). Two comparisons were made
+  with the guard as it was before the run, because the run changed the guard's capture format. Each comparison
+  warned about containers and anonymous volumes of another project on this host (`datamesh-…`), which was being
+  restarted during the day; none was attributable to this project's sub-agents, whose scripts hold no prune or
+  volume-removal command, and the owner was told.
+- The live stack was not touched by any builder: the container start times, the volume creation times and the
+  hash of the saved content were the same before the package and after it.
+- Merge condition 5's note was corrected in the operating model and the guide: CI now also means `ci.yml`. This
+  adds a requirement and removes none; the owner was told.
+- Rehearsals passed on every checkpoint commit, the last with 40 of 40 checks and 39 of 39 API tests.
+
