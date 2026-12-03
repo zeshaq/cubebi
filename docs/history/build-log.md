@@ -1946,3 +1946,29 @@ writes nothing"). Branch `p1-1.2-0-cube-image`. Decision record:
 - Not run: CI (not pushed), the hook and platform unit tests (no code they cover changed), `test-migrations.sh`.
 - The live stack was only read: container start times and restart counts, volume creation times, content hash and
   `schema_migrations` identical at the start and the end.
+
+### Review outcome and merge record (package 0)
+
+Recorded by the orchestrator (on Claude Opus 5.5).
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, with a kept copy of the head to probe:
+  **approved**, no blockers, five should-fix (`docs/history/reviews/2026-12-04-g1-1.2.5-package-0.md`). Approved
+  head `393ee82`. On the copy both Cube containers have no mount and hold exactly the tree's files; `verify.sh`
+  passed 76 of 76 there and 72 of 74 on the live stack before the deploy (the mount check and the image name, as
+  expected).
+- S3 and S4 are records, done before the merge: this entry, and the operating model's stop condition now ends with
+  the same words as `CLAUDE.md` and the workflow guide ("a reviewer's finding or anything else"). S1 (the token
+  sent only to `127.0.0.1`), S2 (the tree check fails on what it cannot parse) and S5 (the app's Model page still
+  says to restart Cube) are carried to package 1 in the plan's additions.
+- **A builder limit was broken in this package:** the builder wrote one rehearsal log to `/home/system/run2-main.log`,
+  outside the repository and the scratch folder, then moved and removed it, and reported it itself. The log held
+  rehearsal output, which prints no secret value; the fingerprint held. Under the stop condition this package
+  adopts, the orchestrator asked the owner before the merge; **the owner accepted it on 2026-12-03 ("Accept, carry
+  on")**. Recorded in the pull request too.
+- The builder found that a quoting error (an apostrophe in a single-quoted program) had silently disabled the
+  rehearsal's resolved-configuration guard since commit `f54ca30` (epic 1.1, package 5): every rehearsal and
+  `--remove` since then ran on the textual guard alone. The reviewer confirmed it and that it is fixed; the three
+  other single-quoted programs in the scripts hold no apostrophe.
+- Rehearsals on the approved head passed: the upgrade from `main` (Cube Store and its pre-aggregations kept), the
+  way back to `main`, and a fresh install; the rehearsal's own refusal cases failed as they must.
+

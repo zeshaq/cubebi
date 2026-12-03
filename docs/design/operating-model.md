@@ -57,7 +57,7 @@ The orchestrator **stops and asks the owner** when:
 - a command, or a change about to be merged, would remove or overwrite data in the live volumes, in `backups/`,
   or in history on the remote (a force-push, deleting a branch or a tag);
 - a sub-agent broke a limit, however it came to light (a failed fingerprint comparison, the sub-agent's own
-  report, or the orchestrator's own reading), or a secret reached a pushed commit, a pull request
+  report, a reviewer's finding or anything else), or a secret reached a pushed commit, a pull request
   or the docs site. The owner is told at once, because a secret then needs rotating;
 - another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
   project's own activity;
