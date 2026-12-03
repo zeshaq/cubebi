@@ -1,6 +1,7 @@
-// Behaviour decided when the server became the platform service (package 4 of the 1.1 plan): a null or wrongly
-// typed name, query or viz is refused with 400 (it used to answer 500); reordering the tiles of a dashboard that
-// does not exist answers 404 (it used to answer 204); deleting a chart or dashboard that does not exist still
+// Behaviour decided when the server became the platform service (package 4 of the 1.1 plan): a null name, query or
+// viz (or an empty viz) is refused with 400 (it used to answer 500); a name that is not a string is refused with 400
+// (the old server stored its text form and answered 201, or 200 for a PUT); reordering the tiles of a dashboard
+// that does not exist answers 404 (it used to answer 204); deleting a chart or dashboard that does not exist still
 // answers 204.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

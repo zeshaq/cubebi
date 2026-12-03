@@ -981,8 +981,11 @@ tests and static checks in CI (tasks 1.1.4 and the unit-test part of 1.1.3). The
   token check); `app.ts` (the middleware and route order) and `server.ts` (the entry point, the start-up order and
   the SIGTERM handler). The old server was read line by line and ported route by route, in the same order.
 - **Three behaviours changed, as the brief decided**, each pinned by the new API test file
-  `tests/api/platform-rules.test.mjs`: a `null`, missing or non-string `name` of a chart or dashboard, and a `null`
-  `query` or `viz` (also an empty-string `viz`) answer 400, not 500; reordering the tiles of a dashboard that does
+  `tests/api/platform-rules.test.mjs`: a `null` `name` of a chart or dashboard, and a `null` `query` or `viz` (also
+  an empty-string `viz`) answer 400, not 500; a `name` that is not a string (a number, boolean, array or object)
+  answers 400, where the old server stored its text form and answered 201 (200 for a `PUT`), because `pg` turns
+  such a value into text and `name` is a `text` column (corrected in fix round 1; a missing `name` answered 400
+  before and still does); reordering the tiles of a dashboard that does
   not exist answers 404 (the dashboard is read with `FOR SHARE` inside the reorder's transaction); deleting a chart
   or dashboard that does not exist still answers 204. The existing files in `tests/api/` are byte-identical.
 - **Unit tests** (Vitest, `platform/test/`, 151 tests in 7 files): the configuration checks and their refusals
@@ -1030,7 +1033,10 @@ tests and static checks in CI (tasks 1.1.4 and the unit-test part of 1.1.3). The
   answer a generic 500 (a Postgres error), not 400. A dashboard's `description` or `date_range` of another type
   is stored as its text form.
 - One bad record in a query-log batch (not an object, an unreadable `at`, a fractional `duration_ms`) fails the
-  whole batch with 500, so Cube's hook drops it.
+  whole batch with 500, so Cube's hook drops it. Not only Cube can cause this: any caller can, with a query whose
+  member name holds a NUL escape (Cube answers it 400 and logs the query, which `jsonb` refuses), and so keep
+  every request of the same two-second window out of the query log (finding S1 of the G1 review). Fixed in fix
+  round 1 below for every record Postgres refuses; a record that is not an object still fails its batch.
 - The last error handler answers a body-parser error with its own status and message (a malformed JSON body
   echoes part of the caller's own body). It runs before the internal token check, so a malformed body sent to
   `/internal/query-log` answers 400, not 403.
@@ -1076,3 +1082,59 @@ tests and static checks in CI (tasks 1.1.4 and the unit-test part of 1.1.3). The
 - The workflow parses as YAML and its 14 run blocks pass `bash -n`. The four script self-tests pass
   (`agent-fingerprint.sh` 121, `check-secrets.sh` 46, `rehearse-rebuild.sh` 39, `verify.sh` 25).
 - The live containers' start times and the live volumes' creation times were the same before and after the run.
+
+### Fix round 1
+
+The G1 review (security tier, `docs/history/reviews/2026-12-03-g1-1.1.4-package-4.md`) approved the package with
+two should-fix findings. Both are fixed.
+
+**S1. One refused record made a whole query-log batch disappear, and any caller could cause it.** A `load` request
+whose member name holds a NUL escape is answered 400 by Cube, and its logged query holds `\u0000`, which `jsonb`
+refuses; the multi-row insert failed, the receiver answered 500 and Cube dropped every record of that two-second
+window.
+
+- `platform/src/routes/queryLog.ts`: the batch is still stored with one multi-row insert. When Postgres refuses it
+  because of a record's values (SQLSTATE class 22, data exception, or 23, constraint violation), the records are
+  inserted one by one and each refused one is skipped. The receiver answers 204 and writes one line
+  `Query log records skipped` with the numbers skipped and stored and the SQLSTATE codes, never a record's content.
+  Any other database error (no connection, a missing table) is not retried and answers 500 as before. The token
+  check, the 500-record limit, the mapping of a record (`recordValues`) and the 500 for a record that is not an
+  object are unchanged; stored text is not stripped or rewritten.
+- **A batch in which every record is refused answers 204.** The batch was delivered and handled; only the content
+  of its records was refused, and sending it again would not help (the hook does not retry). An error answer would
+  let any caller make Cube write its `Query log records dropped` warning, which is limited to one a minute and so
+  could hide a real outage of the receiver in the same minute. The platform's own log line records the refusal.
+- New pure functions with unit tests in `platform/test/queryLog.test.ts` (20 new, 171 in all):
+  `insertStatement`, `refusedRecordCode` (which codes count as a refused record, and which do not) and
+  `storeRecords` with a fake query function (a good batch is one statement, a refused record is skipped and the
+  others stored one by one, every record refused, an error that is not about a record is thrown with no retry,
+  also when it comes during the retry).
+- New API test `tests/api/query-log-refused-record.test.mjs`: three `load` requests at once, the middle one with
+  the NUL escape; it waits up to 20 seconds for Cube's flush and requires the two others in `GET /api/query-log`
+  and the refused one absent. It can pass wrongly only if a flush happens to fall between the three requests.
+- The fourth bullet under "Kept although it looks wrong" now says that a caller could trigger it and that it is
+  fixed; `docs/reference/configuration.md` describes the receiver's behaviour under "Query-log events".
+
+**S2. The record said three refusals "used to answer 500"; for a non-string name the old server answered 201.**
+Wording only: the run B bullet above, the header comment of `tests/api/platform-rules.test.mjs` and "Request
+bodies" in `docs/reference/configuration.md` now say that a `null` name, query or viz answered 500 and a name that
+is not a string was stored as text and answered 201. The sentence in `configuration.md` about a chart's `query`
+now says what the service does, as measured on the copy: an object, number or boolean is stored; a string that
+holds JSON text is stored as the value it holds (`"5"` becomes `5`); an array or a string that is not JSON text
+answers 500 (the same for `viz`).
+
+**How it was verified**
+
+- Static, in a throwaway container on the pinned Node image: `npm test` 171 passed (7 files), `npm run lint`,
+  `npm run typecheck`, `npm run format:check`, all exit 0.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed; `verify.sh` 40 of 40, API tests 44 of 44, content
+  hash unchanged.
+- By hand on that copy: three requests at once, the middle one with the NUL escape. The two others are in the query
+  log; `cubebi-rb-cube` logged no `Query log records dropped`; `cubebi-rb-platform` logged only
+  `{"message":"Query log records skipped","skipped":1,"stored":2,"codes":["22P05"]}`.
+- The new test fails on the code before the fix: on a copy built from `4c9ec0d` (`KEEP=1`, its own 43 tests
+  passed), the working tree's tests through `CUBEBI_TESTS_DIR` gave 43 passed and 1 failed ("the request before
+  the refused one is in the query log"), with `Query log records dropped, count 3, receiver answered HTTP 500` in
+  the copy's Cube log.
+- The seven older files in `tests/api/` are identical to `d212114`. The four script self-tests pass, the docs
+  build with no error, and the live containers' start times and volumes' creation times did not change.

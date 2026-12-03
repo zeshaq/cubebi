@@ -157,9 +157,12 @@ Errors are JSON `{"error": "..."}`. A request that references a chart or dashboa
 foreign-key violation) returns 404. Unexpected failures return `500 {"error":"Internal error"}`; the details go
 to the container log only, never to the client.
 
-Request bodies: a chart needs a `name` (a non-empty string) and a `query` (any JSON value but `null` or an empty
-string); its `viz` may be left out (it defaults to a table) but not sent as `null` or an empty string. A dashboard
-needs a `name` (a non-empty string). A missing, `null` or wrongly typed value answers 400. Deleting a chart,
+Request bodies: a chart needs a `name` (a non-empty string) and a `query`; its `viz` may be left out (it defaults to
+a table). A missing `name` or `query`, a `name` that is not a string, and a `query` or `viz` sent as `null` or an
+empty string answer 400. A `query` or `viz` should be a JSON object. As before the platform service, other values
+are passed to Postgres as they are: a number or a boolean is stored as that value, a string that holds JSON text is
+stored as the value it holds (`"5"` becomes `5`), and an array or a string that is not JSON text answers a generic
+500. A dashboard needs a `name` (a non-empty string); a missing, `null` or non-string `name` answers 400. Deleting a chart,
 dashboard or tile that does not exist answers 204, the same as deleting one that does. Reordering the tiles of a
 dashboard that does not exist answers 404.
 
@@ -175,7 +178,7 @@ dashboard that does not exist answers 404.
 | `PUT, DELETE /api/dashboards/:id/items/:itemId` | Change width, remove |
 | `PUT /api/dashboards/:id/order` | Reorder tiles (`itemIds`: an array of at most 1000 ids; anything else returns 400) |
 | `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000 |
-| `POST /internal/query-log` | Receiver for Cube's logger hook; needs the `X-Cubebi-Internal` header |
+| `POST /internal/query-log` | Receiver for Cube's logger hook; needs the `X-Cubebi-Internal` header; a record Postgres refuses is skipped ([details](#query-log-events)) |
 
 ### Cube endpoints forwarded by the proxy
 
@@ -224,3 +227,11 @@ keyed by request id, so a request yields one row; if Cube reports a success and 
 request, the error is kept. Batches go out every 2 seconds or at 50 records. If the receiver cannot be reached or
 answers with a non-2xx status, the batch is dropped and the hook writes `Query log records dropped` to the
 `cubebi-cube` container log (at most once a minute).
+
+The receiver (`POST /internal/query-log`, at most 500 records a batch) stores a batch with one insert. If Postgres
+refuses a record because of its values (SQLSTATE class 22 or 23; for example a query whose member name holds a NUL
+escape, which `jsonb` cannot store, and which any caller can send), it inserts the records one by one and skips
+each refused one, so the rest of the batch is stored. It then answers 204, also when every record was refused, and
+writes one line `Query log records skipped` with the counts and the SQLSTATE codes to the `cubebi-platform` log,
+never a record's content. The batch is answered 500, and so dropped by the hook, only when the database fails for
+another reason (for example no connection) or a record is not a JSON object.
