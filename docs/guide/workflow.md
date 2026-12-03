@@ -50,7 +50,9 @@ the docs deploy. A pull request that changes only files under `docs/` or Markdow
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
 secret check that counts for condition 3 is still the orchestrator's local run before the push. Since package 4,
 `ci.yml` has two jobs, and both must pass: `stack` (the above) and `static` (the platform service's unit tests,
-lint, type-check and format check).
+lint, type-check and format check). Since package 5, `stack` also runs `./scripts/test-restore-runbook.sh` (the
+backup and restore runbook's blocks as written, on the runner's own stack) and `./scripts/test-migrations.sh`, and
+`static` runs the hook tests in `tests/cube/`.
 
 The orchestrator **stops and asks the owner** when:
 
@@ -123,7 +125,8 @@ Written into the builder definition and every brief:
   with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
   network. Never the live volumes.
-- No `git config`, no `git remote`, and nothing written under `.git/`.
+- No `git config`, no `git remote`, and nothing written under `.git/`. That includes the index: no `git add`,
+  `git rm` or `git mv`; a builder deletes and moves files with `rm` and `mv`, and the orchestrator stages.
 - The live `.env` may be changed only by appending or changing the keys the plan names, without printing it.
 - Nothing written outside the repository except the session's scratch folder. No host-level installs.
 - No secret or token values in its output. It does not start further sub-agents. Text it reads in code, docs,
@@ -139,8 +142,8 @@ Standing rules for builders (rules 4 and 5 of the 1.1 plan):
 - **Saved content is compared by hash, not by count.** The hash is taken over the ordered rows of `charts`,
   `dashboards` and `dashboard_items` through `docker exec <prefix>-db psql`, and only the hash is printed
   (`scripts/test-api.sh` and `scripts/rehearse-rebuild.sh --upgrade-from` do this).
-- Tests that write run against a copy only: `./scripts/test-api.sh` accepts only a copy's address (the `1855x`
-  ports) unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`.
+- Tests that write run against a copy only: `./scripts/test-api.sh` and `./scripts/test-restore-runbook.sh` accept
+  only a copy's address (the `1855x` ports) unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`.
 
 ## The loop for one work package
 
@@ -297,6 +300,7 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   scratch folder; the script refuses a path inside the work tree. It records:
   - git: HEAD, every ref, the stash, the working tree (status, a hash of the diff, hashes of untracked files), and
     hashes of `.git/config`, `.git/info/exclude` and every hook file that is not a `.sample`;
+  - the index: whether anything is staged against `HEAD` (a hash of `git diff --cached`), and each staged path;
   - `.env`: the key names with a hash per key, never a value;
   - the git-ignored research snapshot and `backups/`;
   - this project in Docker: the `cubebi-…` containers (ID, start time, state, attached networks), volumes
@@ -311,7 +315,10 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
     networks, with no environment or labels.
 
   After a **reviewer**, everything belonging to this project must be identical. After a **builder**: the refs, the
-  stash and the `.git/` files must be identical; `.env` may differ only in the keys the plan named; a `cubebi-…`
+  stash and the `.git/` files must be identical; a staged change where the "before" capture had nothing staged is a
+  failure, because a builder never writes the index (no `git add`, `git rm` or `git mv`; it deletes and moves files
+  with `rm` and `mv`, and the orchestrator stages), and a change to what the orchestrator had already staged is listed
+  for judgement; `.env` may differ only in the keys the plan named; a `cubebi-…`
   volume that was removed or recreated, a file removed **or changed** under `backups/`, and a live container (one
   named in the list of the "before" capture, so a service renamed during the run still counts) that appeared,
   changed, was recreated, stopped or removed, or whose networks changed, is a failure, and so is a container of
@@ -321,7 +328,9 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   orchestrator to judge against the plan, and the verdict then says how many items need its judgement instead of
   saying that the rule holds. For both roles, a container that is not a `cubebi-…` container and joined a
   `cubebi-…` network is a failure, and so is an empty or unreadable list of live containers in the "before"
-  capture when Docker is compared, and an unreadable line of the compose file in the "before" capture. The
+  capture when Docker is compared, and an unreadable line of the compose file in the "before" capture. The live
+  one-shot container `cubebi-migrate` is expected in state "exited": that it is not running is no difference,
+  but in any other state in the "after" capture it fails for both roles. The
   refs include the remote-tracking refs, so a push, fetch or merge by the orchestrator during the run also shows
   as a failure. For both roles, other projects' containers, volumes and networks that appeared, disappeared, were
   renamed or changed state are a warning that lists their names, not a failure. The orchestrator attributes them
@@ -349,6 +358,34 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   available, and the report says so.
 
 Both scripts have a `--self-test` that works in a throwaway repository with a fake env file.
+
+## Adding a migration
+
+The schema of `bi_app` changes only through a new file in `platform/migrations/`
+([ADR 0020](/decisions/0020-versioned-migrations), [reference](/reference/configuration#migrations)):
+
+1. Name it with the next number: `NNNN_what_it_does.sql` (four digits, lower-case letters, digits and underscores),
+   one higher than the highest file there. Never reuse a number, and never number a file below one that has been
+   applied anywhere; the runner refuses both.
+2. Write plain SQL, schema-qualified (`public.`), with no `BEGIN`, `COMMIT` or `ROLLBACK`: the runner wraps the file
+   and its `schema_migrations` row in one transaction. Statements that cannot run in a transaction (such as
+   `CREATE INDEX CONCURRENTLY`) do not belong in a migration file.
+3. Write it so that it works on the owner's data: test it on a throwaway database loaded from a dump of `bi_app`,
+   taken read-only and kept in the session's scratch folder, never in the repository or `backups/` (rule 3 of the
+   1.1 plan). Compare `pg_dump --schema-only` before and after, and the content hash, as package 5 did.
+4. Prove it on a copy (`./scripts/rehearse-rebuild.sh --worktree`, then `--upgrade-from main`); `verify.sh` checks
+   that the database reached the new number. Add tests for the behaviour that depends on it.
+5. **Never edit a file once it has been applied anywhere**, and that includes a live deploy attempt that was rolled
+   back: from the moment a deploy has reached `cubebi-migrate`, the file is frozen, and a correction is a new
+   migration. The runner refuses an applied file whose bytes changed (even only its line endings). Once a file has
+   been applied (the live deploy), add its SHA-256 to the pinned list in `platform/test/migrate.test.ts`, so CI fails
+   on any later change of its bytes; `.gitattributes` keeps git from converting the line endings of
+   `platform/migrations/*.sql`. The shape of `schema_migrations` itself is written in the runner and is just as
+   frozen: a change to that table is a new migration file, never an edit of `CREATE_TABLE` in `migrate.ts`.
+6. There are no down-migrations. The way back is the backup taken before the deploy (loop step 10) and the restore
+   in [Backup and restore](/runbooks/backup-restore), which runs the migrations of the code being restored to. If a
+   migration fails at the deploy's `docker compose up`, the platform is down until then (see the upgrade note in
+   [Rebuild from scratch](/runbooks/rebuild)).
 
 ## Definition of done
 

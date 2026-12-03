@@ -23,7 +23,7 @@ It follows the [platform design](/design/platform) and draws on the [Cloud vs Co
 | | Milestone | What the user gets | Phase | Rough effort | Status |
 |---|---|---|---|---|---|
 | M0 | **Foundations** | A working single-user BI tool on Cube Core, a repo, a docs site, and a researched plan | [Phase 0](phase-0-foundations) | done | ✅ Complete |
-| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | Not started |
+| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epic 1.1) |
 | M2 | **Dashboards people want to use** | A real dashboard builder: controls, cross-filtering, drill-through, richer charts and tables, dashboards as files | [Phase 2](phase-2-dashboards) | 6–9 weeks | Not started |
 | M3 | **Ask your data** | A governed AI analyst that answers questions with charts, plus an agent on every dashboard | [Phase 3](phase-3-ai-agent) | 5–7 weeks | Not started |
 | M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | Not started |

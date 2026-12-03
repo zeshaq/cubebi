@@ -32,8 +32,8 @@ echo "Seeding sample warehouse with anchor date $ANCHOR"
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname warehouse \
   -v anchor="$ANCHOR" -f /docker-entrypoint-initdb.d/sql/warehouse.sql
 
-psql -v ON_ERROR_STOP=1 --username bi_app --dbname bi_app \
-  -f /docker-entrypoint-initdb.d/sql/app.sql
+# The bi_app database is left empty here, owned by bi_app. Its tables are created by the migrations in
+# platform/migrations, which the one-shot cubebi-migrate container applies as bi_app before the platform starts.
 
 # Last step: the marker the container health check looks for. If anything above failed or was
 # interrupted, the marker is missing and the database stays "unhealthy" instead of looking fine

@@ -21,13 +21,18 @@
 #      than that read-only check uses its file, including the target tree of --upgrade-from; a tree that fails
 #      stops the script before anything starts.
 #   3. Generates new secrets (--upgrade-from carries the first tree's .env into the target tree), replaces a copy
-#      left running by an earlier KEEP=1, builds and starts. A failed `docker compose up` fails the script.
+#      left running by an earlier KEEP=1, builds and starts. A failed `docker compose up` fails the script, and so
+#      does a one-shot cubebi-rb-migrate (the migrations of bi_app) that did not exit with code 0, or a platform
+#      container started by that `up` before the migrations finished. A tree without a migrate service skips this.
 #   4. Seeds the demo dashboard and runs the tree's own scripts/verify.sh against the copy (with CUBEBI_ENV_FILE
 #      naming the copy's own .env), then the tree's own
-#      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only.
+#      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only. Then
+#      the tree's own scripts/test-restore-runbook.sh when the tree has one, from the copy's folder: it runs the
+#      backup and restore runbook's blocks as written against the copy (it stops and starts the copy's platform,
+#      and restores the copy's content).
 #      --upgrade-from takes a hash of the saved content (charts, dashboards, dashboard_items) after seeding and
-#      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh
-#      and test-api.sh.
+#      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh,
+#      test-api.sh and test-restore-runbook.sh.
 #   5. Removes the copy: containers, volumes, network, built image and folders.
 #
 # Every Compose command goes through one function with the fixed project name cubebi-rb and the copy's own compose
@@ -145,6 +150,11 @@ for name, s in services.items():
         bad.append("service %s: container name %r" % (name, cn))
     if s.get("build") is not None and not str(s.get("image") or "").startswith(pre):
         bad.append("service %s: built image %r" % (name, s.get("image")))
+    # An image of this project (a cubebi-... name) used by a service that does not build it, such as the one-shot
+    # migrate service: it must be the copy's own image too, never the live stack's.
+    img = str(s.get("image") or "")
+    if img.startswith("cubebi-") and not img.startswith(pre):
+        bad.append("service %s: image %r of the live stack" % (name, img))
     for key in ("network_mode", "pid", "ipc"):
         v = str(s.get(key) or "")
         if v == "host" or v.startswith("container:"):
@@ -367,14 +377,16 @@ remove_copy() {
   echo "The rehearsal copy is removed."
 }
 
-# start_tree <tree> [extra up options]: builds and starts the tree, failing on Compose's exit status.
+# start_tree <tree> [extra up options]: builds and starts the tree, failing on Compose's exit status, then checks the
+# one-shot migrate container (check_one_shot) when the tree has one.
 STARTED=0
 start_tree() {
-  local tree="$1" st; shift
+  local tree="$1" st t0 why; shift
   STARTED=1
+  t0="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   set +e
   compose "$tree" up -d --build --wait --wait-timeout 600 "$@" 2>&1 | tee "$tree/.rehearsal-up.log" |
-    grep --line-buffered -E "Built|Started|Recreated|Healthy|Removed|rror"
+    grep --line-buffered -E "Built|Started|Recreated|Healthy|Exited|Removed|rror"
   st=("${PIPESTATUS[@]}")
   set -e
   if [ "${st[0]}" -ne 0 ]; then
@@ -382,6 +394,39 @@ start_tree() {
     tail -n 25 "$tree/.rehearsal-up.log" >&2
     die "the copy did not start."
   fi
+  why="$(check_one_shot "$t0")" || { printf '%s\n' "$why" >&2; die "the migrations of the copy did not run as required."; }
+  [ -z "$why" ] || printf '%s\n' "$why"
+}
+
+# check_one_shot <time the up began>: the one-shot container $PROJECT-migrate (the migrations of bi_app), when the
+# copy has one (an older commit has none). It must have exited with code 0, and if $PROJECT-platform was started
+# during this up, it must have started after the migrations finished. Prints what it found; returns 1 otherwise.
+check_one_shot() {
+  local m="$PROJECT-migrate" p="$PROJECT-platform" state times
+  state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$m" 2>/dev/null)" || {
+    echo "No $m container (this tree has no migrate service)."; return 0; }
+  if [ "$state" != "exited 0" ]; then
+    echo "$m is '$state', expected 'exited 0'. Its last lines:"; docker logs --tail 15 "$m" 2>&1; return 1
+  fi
+  times="$(docker inspect -f '{{.State.FinishedAt}}' "$m") $(docker inspect -f '{{.State.StartedAt}}' "$p" 2>/dev/null)"
+  python3 - "$1" $times <<'PY'
+import re, sys
+from datetime import datetime
+def t(s):  # RFC 3339 with up to nine fractional digits, in UTC
+    m = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z", s)
+    if not m:
+        raise SystemExit("unreadable time %r" % s)
+    return datetime.fromisoformat(m.group(1)).timestamp() + float("0." + (m.group(2) or "0"))
+if len(sys.argv) != 4:
+    print("the start time of the platform container could not be read"); sys.exit(1)
+began, done, platform = (t(x) for x in sys.argv[1:])
+if platform < began:
+    print("migrate exited 0 (finished %s); the platform container kept running from before this start." % sys.argv[2])
+elif platform >= done:
+    print("migrate exited 0 (finished %s); the platform started after it (%s)." % (sys.argv[2], sys.argv[3]))
+else:
+    print("the platform started at %s, before the migrations finished at %s" % (sys.argv[3], sys.argv[2])); sys.exit(1)
+PY
 }
 
 # content_hash: SHA-256 of the copy's saved content (rule 5 of the 1.1 plan): the ordered rows of charts,
@@ -429,6 +474,10 @@ cleanup() {
     fi
     echo "Run the API tests against it (they create and delete apitest- objects on the copy only):"
     echo "  CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh"
+    if [ -n "$keep_dir" ] && [ -f "$keep_dir/scripts/test-restore-runbook.sh" ]; then
+      echo "Run the restore runbook test against it (from the copy's folder; it stops and starts the copy's platform):"
+      echo "  (cd $keep_dir && CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)"
+    fi
     echo "Remove it with: ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it)"
     exit "$rc"
   fi
@@ -477,6 +526,15 @@ api_test_tree() { # api_test_tree <tree>: the tree's own test-api.sh against the
     CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh)
 }
 
+restore_test_tree() { # restore_test_tree <tree>: the tree's own test-restore-runbook.sh against the copy, if it has one
+  if [ ! -f "$1/scripts/test-restore-runbook.sh" ]; then
+    echo "This tree has no scripts/test-restore-runbook.sh (an older commit); the restore runbook test is skipped."
+    return 0
+  fi
+  (cd "$1" && env -u CUBEBI_TESTS_ALLOW_LIVE CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 \
+    ./scripts/test-restore-runbook.sh)
+}
+
 # ---------------------------------------------------------------------------------------------------------------
 # Self-test: the folder test, the textual guards and the file list, on made-up folders and a throwaway repository.
 # It runs no Docker command and never calls the script itself.
@@ -505,6 +563,13 @@ self_test() {
   sed 's/127\.0\.0\.1:18550/127.0.0.1:18450/' "$tmp/t/docker-compose.yml" >"$tmp/port.yml"
   run check_text "$tmp/port.yml"; expect "a real port left in the file is refused" 1 "$rc"
   run check_text "$tmp/missing.yml"; expect "a missing compose file is refused" 1 "$rc"
+  grep -q '^  migrate:$' "$tmp/t/docker-compose.yml" && rc=0 || rc=1
+  expect "the compose file has the one-shot migrate service" 0 "$rc"
+  awk '/^  migrate:$/ { m = 1 } /^  platform:$/ { m = 0 } m && /image: cubebi-rb-platform:local/ { sub(/cubebi-rb-platform/, "cubebi-platform") } { print }' \
+    "$tmp/t/docker-compose.yml" >"$tmp/oneshot.yml"
+  grep -q 'image: cubebi-platform:local' "$tmp/oneshot.yml" && rc=0 || rc=1
+  expect "  ... (made-up file: the migrate service given the live image)" 0 "$rc"
+  run check_text "$tmp/oneshot.yml"; expect "the live platform image left on the one-shot service is refused" 1 "$rc"
 
   echo "Folder test and deletion"
   run dir_shape_ok "$ROOT"; expect "the repository is refused" 1 "$rc"
@@ -636,11 +701,15 @@ if [ "$mode" = upgrade ]; then
   verify_tree "$B" || status=$?
   echo "== 7. API tests with the target tree's own test-api.sh"
   api_test_tree "$B" || status=$?
+  echo "== 8. Restore runbook test with the target tree's own test-restore-runbook.sh"
+  restore_test_tree "$B" || status=$?
 else
   echo "== 5. Verify"
   verify_tree "$A" || status=$?
   echo "== 6. API tests"
   api_test_tree "$A" || status=$?
+  echo "== 7. Restore runbook test"
+  restore_test_tree "$A" || status=$?
 fi
 
 if [ "$status" -eq 0 ]; then echo "REHEARSAL PASSED."; else echo "REHEARSAL FAILED."; fi

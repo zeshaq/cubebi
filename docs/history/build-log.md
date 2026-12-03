@@ -1275,3 +1275,247 @@ Recorded by the orchestrator. The merge record follows after the live deploy.
 - Every fingerprint comparison held (four builder runs, three reviews). Rehearsals on the checkpoint commits
   passed: fresh install, the upgrade from `main` over existing data, and the way back to `main`.
 
+
+## 2026-12-03 · Phase 1, epic 1.1, package 5: versioned migrations
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 5 (task 1.1.2), with the plan's "Additions for the briefs"
+for package 5. Branch `p1-1.1-e-migrations`. Built on the throwaway copy and `cubebi-migtest-…` containers only;
+the live `bi_app` was read (`pg_dump`, selects) and never written. The live database gets `schema_migrations` at the
+orchestrator's deploy.
+
+**What was done**
+
+- **Baseline** `platform/migrations/0001_baseline.sql`: `charts`, `dashboards`, `dashboard_items` (with the
+  unnamed tile index under its real name, `dashboard_items_dashboard_id_position_idx`) and `query_log` with its two
+  indexes, every statement `IF NOT EXISTS` and schema-qualified. Checked against the live schema read-only, not only
+  against the old code: columns, types, defaults, the width check, both foreign keys with `ON DELETE CASCADE`, the
+  four sequences (`integer` for the `serial` columns, `bigint` for `query_log`) and their ownership, the seven index
+  and key names.
+- **Runner** `platform/src/migrate.ts` (`node dist/migrate.js`), no new dependency: one `pg` connection; a
+  session-level advisory lock `pg_advisory_lock(109355813134953)` (`cubebi` in ASCII); `schema_migrations (version,
+  name, checksum, applied_at)` created if missing; checksums are SHA-256 over the file's bytes; each pending file in
+  its own transaction with its row. It refuses (exit 1, nothing changed) an applied file whose checksum or name
+  changed, a version in the database that no file has, a never-applied file numbered below the newest applied one,
+  any folder entry that is not `NNNN_name.sql`, a duplicate version and a file that is not UTF-8. A file that ends
+  the transaction itself (`COMMIT`) is detected by comparing `txid_current()` before and after it, and fails. Its
+  configuration is `loadMigrateConfig` in `config.ts`, which reads `APP_DB_URL` only; every message passes through
+  `redact`, which removes the URL and its password. 30 new unit tests (210 in all).
+- **Platform:** `server.ts` no longer migrates at start and listens at once; `db.ts` keeps only the pool. The
+  image copies `platform/migrations` to `/app/migrations`.
+- **Compose:** service `migrate` (container `cubebi-migrate`, the platform image with `pull_policy: never`,
+  `restart: "no"`, the image's health check off, only `APP_DB_URL`, after `db` is healthy); `platform` depends on
+  it with `service_completed_successfully`.
+- **First start:** `db/init/01-roles-and-dbs.sh` no longer runs `app.sql`, which is deleted; `bi_app` is left
+  empty and owned by `bi_app`; the init-complete marker is still the last step.
+- **`scripts/verify.sh`:** 42 checks (was 40). `cubebi-migrate` is checked apart from the five long-running
+  containers ("exited with code 0"); the loops that `docker exec` into containers still run over those five only.
+  New check: the highest `version` in `schema_migrations` equals the highest file in `/app/migrations` of
+  `cubebi-platform`. Self-test case 8 (13 assertions; 38 in all, the 25 earlier unchanged).
+- **`scripts/rehearse-rebuild.sh`:** after every start, a one-shot `cubebi-rb-migrate` (when the tree has one)
+  must have exited 0, and a platform container started by that `up` must have started after the migrations
+  finished; the resolved-configuration guard also refuses a live `cubebi-…` image on a service that does not build
+  it (the migrate service). Self-test: one textual case (42 assertions, 39 before).
+- **`scripts/agent-fingerprint.sh`:** `cubebi-migrate` is a live container (it is named in the compose file, so it
+  is in the live list; a builder that changes, recreates or removes it fails as for any live container). New
+  failure for both roles: the one-shot container in the "after" capture in a state other than `exited`. No change
+  to the capture format (still `v6`). Self-test case 27, 14 assertions (135 in all, the 121 earlier unchanged).
+- **`scripts/test-migrations.sh`** (new, run in CI after the API tests): builds `cubebi-migtest-platform:local`,
+  starts `cubebi-migtest-db` from `db/init` on an internal network with made-up passwords, and runs six cases:
+  a fresh `bi_app`; invalid SQL; an applied file edited (line endings only) with a file pending; an unknown higher
+  version; two runners at once; and the runbook's backup and restore blocks, extracted from the page and run as
+  written through a wrapper that points `cubebi-db` at the test container and refuses any other container.
+- **CI:** the `static` job runs `node --test 'tests/cube/*.test.mjs'` (S6 of package 4's review); the `stack` job
+  runs `./scripts/test-migrations.sh`.
+- **Docs:** ADR 0020 (index and sidebar); the backup runbook's backup command (a unique UTC-and-commit name,
+  `noclobber`, `pg_dump`'s exit status, `pg_restore --list`) and its new restore (empty `public`, restore as
+  `bi_app` in one transaction, run the migrations), and the pointer to the partial-totals window; the rebuild
+  runbook's first start, the upgrade note for an existing install and the 42 checks; "Adding a migration" in How
+  we work; the configuration reference (`cubebi-migrate`, its environment and health, `schema_migrations`, the
+  runner, the test script, the fingerprint rule); architecture, repository layout, versions, getting started,
+  README and `CLAUDE.md` (the count, `test-migrations.sh`, the hook tests, the layout line).
+
+**Problems and fixes**
+
+- The first fresh rehearsal printed `Image cubebi-rb-platform:local Error pull access denied`: Compose 5.1.1
+  tried to pull the image for `migrate` from Docker Hub before building it for `platform` (the `up` still
+  succeeded). `pull_policy: never` on the migrate service removed the attempt; the image is always built by the
+  platform service in the same `up`.
+- `docker compose up -d --build --wait` on this host's Compose (v5.1.1, Engine 29.3.1) accepts the one-shot
+  container: it waits for `cubebi-rb-migrate` to exit, reports it as `Exited`, and returns 0. The alternative in
+  the plan's risk section (waiting on the platform only) was not needed. CI's Compose has not run it yet.
+- The restore could not stay `pg_restore --clean`: that leaves newer tables in place. Emptying the schema as the
+  superuser and recreating it `AUTHORIZATION pg_database_owner` with `USAGE` for `PUBLIC` gives back exactly the
+  schema of a new database, on which `bi_app` (the database owner) can create; the test checks the ACL.
+
+**How it was verified**
+
+- Static, in a throwaway container on the pinned Node image: `npm test` 210 passed (8 files; 180 before),
+  `npm run lint`, `npm run typecheck`, `npm run format:check`, all exit 0. `node --test 'tests/cube/*.test.mjs'`:
+  6 of 6.
+- Fresh install, `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed. `cubebi-rb-migrate` exited 0 and its
+  log shows `bi_app is at version (none); applying 0001_baseline.sql`; the five tables belong to `bi_app`;
+  `schema_migrations` holds `0001 baseline`; the platform started 0.4 s after the migration finished; `verify.sh`
+  42 of 42 (also run again from the repository with the five variables); API tests 47 of 47, content hash
+  unchanged. `pg_dump --schema-only` of the fresh `bi_app` equals the live schema apart from `schema_migrations`.
+- The live schema on a throwaway database: `cubebi-migtest-live-db` started with `db/init` as it is at `4bf8e83`
+  (so `app.sql` made three tables), then the live `bi_app` piped straight from `pg_dump -Fc` into the old
+  runbook's `pg_restore --clean --if-exists --no-owner --role=bi_app` (so every table, `query_log` included,
+  comes from the dump; nothing was written to disk). Its schema equalled the live one exactly. The runner, as
+  `bi_app`, applied `0001`; `diff` of `pg_dump --schema-only` before and after shows only the new
+  `schema_migrations` table and its primary key; the content hash was the same before and after (and equal to the
+  live one).
+- Upgrade, `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: passed. Content hash unchanged,
+  `schema_migrations` at `0001`, the platform started after the migration finished, `verify.sh` 42 of 42, API
+  tests 47 of 47; the upgraded schema equals the fresh-install schema exactly.
+- `./scripts/test-migrations.sh`: 38 checks passed, everything it made removed. Cases: fresh `bi_app` (tables
+  owned by `bi_app`, checksum of the bytes, the live index names, a second run changes nothing); invalid SQL (exit
+  1, no table, no row, schema unchanged); edited applied file (refused, nothing changed, `0003` not applied);
+  unknown higher version (refused, nothing changed); two runners at once (both exit 0, each file once, one waited
+  and found nothing to apply); the runbook (backup written under a UTC-and-commit name, a second backup with the
+  same name refused and the first unchanged; restore of a `0001` dump into a database at `0002` ends at `0002`
+  with the dump's content hash, the newer table recreated empty, every table and sequence owned by `bi_app`, the
+  `public` schema owned by `pg_database_owner` with its default privileges, the sequences continuing).
+- Self-tests: `agent-fingerprint.sh` 135, `check-secrets.sh` 46, `rehearse-rebuild.sh` 42, `verify.sh` 38, all
+  passed. `bash -n` on every script; the workflow parses as YAML and its 16 `run` blocks pass `bash -n`. The docs
+  build with no error.
+- `./scripts/verify.sh` against the live stack (still on `main`): 40 of 42, the two new checks failing as they
+  should on a stack without `cubebi-migrate` and `schema_migrations`. The live containers' start times, the two
+  volumes' creation times, the live content hash and the list of tables in `bi_app` were the same at the end as at
+  the start; the live `bi_app` has no `schema_migrations`.
+- Not run: the way back (`--upgrade-from <head>` to `main`), which needs a commit; CI.
+
+### Fix round 1
+
+The G1 review (security tier, `docs/history/reviews/2026-12-03-g1-1.1.2-package-5.md`) found one blocker and three
+items to fix. `platform/migrations/0001_baseline.sql` is unchanged by this round (SHA-256 `333b695f…f5d6`).
+
+**B1. The restore runbook removed the content before it knew the restore would succeed.** The restore block was a
+plain list of commands: pasted into a shell, a failure (no `DUMP`, a dump whose data is damaged, migrations that
+refuse) went on to `DROP SCHEMA public CASCADE`, an empty app and a started platform. The test hid it by adding
+`set -euo pipefail` before the block.
+
+- `docs/runbooks/backup-restore.md` rewritten. Every block that must stop on the first failure is a subshell with
+  `set -euo pipefail` and stops by itself; the restore block starts with `: "${DUMP:?…}"`. The procedure takes a
+  backup first, then the restore block checks the dump's table of contents and refuses while an earlier set-aside
+  schema exists, stops the platform, and **renames `public` aside** to `restore_saved_<UTC date>_<UTC time>` (lower
+  case, so it needs no quoting) and creates a new `public` as a new database has it, in one transaction; then
+  `pg_restore` as `bi_app` in one transaction, then `docker compose up -d --wait` (the deploy path, so the platform
+  cannot start when the migrations refuse), then `verify.sh`. Dropping the set-aside schema is a separate block run
+  after looking at the app; a "put it back" block works from every point the restore can stop at (nothing moved:
+  it only brings the stack up; content set aside: it drops `public` and renames the set-aside schema back, in one
+  transaction, then `up -d --wait` and `verify.sh`). A read-only "counts" block shows the charts, dashboards and
+  tiles of `public` and the set-aside schema, because `verify.sh` does not look at saved content; the page says so,
+  and that `pg_restore --list` reads the table of contents only. A table lists each failure point and the state it
+  leaves. The backup wording now says the stamp is the commit checked out in the folder (not necessarily the one the
+  stack runs), and a folder without git gives `nogit` (the rehearsal's copy is such a folder).
+- **`scripts/test-restore-runbook.sh`** (new): extracts the five blocks marked by their first line
+  (`# runbook-block: backup|counts|restore|drop-saved|put-back`) and runs each as `bash -c <block>` in the stack's
+  folder, with a clean environment and nothing added. For a copy the only changes are `cubebi-db` → `cubebi-rb-db`
+  and the copy's five variables for `verify.sh`. Before any Docker command it checks `CUBEBI_URL` with
+  `test-api.sh`'s allow-list (the stack on 18450 only with `CUBEBI_TESTS_ALLOW_LIVE=1`), that the folder's compose
+  file names the same stack, and that every docker command in the blocks is `docker exec [-i] <prefix>-db`,
+  `docker compose stop platform` or `docker compose up -d --wait`; then `docker compose config` must resolve to that
+  project. Six cases, each checking the content hash and `schema_migrations`: success (with "a backup never
+  overwrites a file", moved here from `test-migrations.sh`), a second cycle, `DUMP` unset, an unreadable file, a dump
+  cut short (table of contents reads, data does not) and a dump from a newer version (the migrations refuse; the
+  platform is not started). `--self-test`: 59 assertions, among them every live spelling refused before a stub
+  `docker` is called.
+- `scripts/rehearse-rebuild.sh` runs the tree's own `test-restore-runbook.sh` from the copy's folder after the API
+  tests (both modes, when the tree has it); the `KEEP=1` hint names it. CI's `stack` job runs it against its own
+  stack with `CUBEBI_TESTS_ALLOW_LIVE=1`, unchanged, and its self-test.
+- `scripts/test-migrations.sh`: case F (the runbook with a `set -e` prelude and wrappers) is removed; nothing in it
+  claims to run the runbook any more.
+
+**S1. A file that contains `COMMIT`.** `migrate.ts` now has `MigrationEndedTransaction`. A file is reported as having
+ended the transaction itself when the transaction id changed across it, or, when it failed, when the session was
+outside any transaction (a probe succeeds) or the runner's transaction shows as committed (`txid_status`) after the
+rollback. The message says the file was **not** rolled back as a whole, that what ran up to a `COMMIT` is committed
+and what ran after it may be, that no row was written, and that `bi_app` must be checked by hand. ADR 0020 decision
+4 corrected. New case G in `test-migrations.sh` on Postgres: `CREATE; COMMIT; CREATE` leaves both tables and no row;
+`CREATE; COMMIT; SELECT 1 / 0` leaves the first table and no row; both messages checked. A first attempt used a
+syntax error after the `COMMIT`: Postgres parses the whole file first, so nothing ran and the runner was right to say
+"rolled back"; the case now uses a run-time error.
+
+**S2. The bytes of an applied migration are pinned.** A unit test pins the SHA-256 of every applied file (today
+`0001_baseline.sql`); `.gitattributes` sets `platform/migrations/*.sql -text`. Neither changes the file. "Adding a
+migration" in How we work says to add a file's hash once it is applied.
+
+**S3. The record of the index write.** The first run of this package deleted `db/init/sql/app.sql` with `git rm`,
+which staged the deletion. That is a write under `.git/` (the index), which the builder limits exclude. The builder
+reported it in its report; the fingerprint could not see it, because a capture recorded `git status` lines (a
+changed status line is expected work for a builder), the diff against `HEAD` and `.git/config`, `info/exclude` and
+hooks, but not the index, so "fingerprint held" was true only of what it could see. The gap is closed:
+`scripts/agent-fingerprint.sh` records the index (format `v7`: `index staged (none)` or a hash of
+`git diff --cached`, and one record per staged path), and for a builder a staged change where the "before" capture
+had none is a failure (a change to what was already staged is listed for judgement). Every earlier assertion is
+kept (the old case 28 is now 29); new self-test case 28 (11 assertions) and a `v6` refusal (147 in all, 135
+before). The builder definition's "Nothing under `.git/`" bullet, the builder limits in `CLAUDE.md` and `docs/guide/workflow.md`, and the Guards sections there now say that
+the index is included: no `git add`, `git rm` or `git mv`. This round wrote nothing to the index.
+
+**From the notes.** `node dist/migrate-main.js` is the container's entry file and always calls `main()` (the
+library `migrate.ts` no longer runs anything when imported; Compose, the Dockerfile comments and the tests follow);
+a unit test imports it with `main` mocked and checks it is called and its status used. Case E now has a third
+session hold the advisory lock until `pg_locks` shows both runners waiting, so they overlap by construction and the
+overlap is asserted. `CLAUDE.md` lists `TMPDIR` for `test-migrations.sh` and the new script. The upgrade note in the
+rebuild runbook says that a migration failing at `docker compose up` leaves the platform down until the way back
+(read from how Compose orders an `up`; the rehearsal checks only that a failed `cubebi-migrate` keeps the platform
+from being started), and ADR 0020 says that the shape of `schema_migrations` in the runner is as frozen as an
+applied migration.
+
+**Beyond the findings.** CI's workflow name; the docs pages that name the scripts (repository layout,
+architecture, configuration reference, rebuild runbook's rehearsal paragraph, rules for tests); the ADR's line count
+of the runner (about 350 lines now).
+
+**How it was verified (fix round 1)**
+
+- `platform/migrations/0001_baseline.sql`: SHA-256 `333b695f…f5d6`, unchanged; `git diff --stat 10f982f --
+  platform/migrations` empty.
+- Static, in a throwaway container on the pinned Node image: `npm test` 214 passed (9 files; 210 before),
+  `npm run lint`, `npm run typecheck`, `npm run format:check`, all exit 0.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed. `verify.sh` 42 of 42, API tests passed (content hash
+  unchanged), `test-restore-runbook.sh` 78 of 78 checks over the six cases (about two and a half minutes). Each
+  restore and put-back ran `docker compose up -d --wait` and `verify.sh` (42 of 42) inside the block; in the
+  "refused" case Compose printed `service "migrate" didn't complete successfully: exit 1` and the platform stayed
+  stopped.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (the final working tree): passed. Content hash
+  unchanged by the upgrade, `verify.sh` 42 of 42, API tests passed, `test-restore-runbook.sh` 78 of 78 on the
+  upgraded copy.
+- The old restore block, for comparison: the restore block of the runbook at `10f982f`, put under the new marker
+  (its two last Compose lines, `run --rm --no-deps migrate` and `start platform`, replaced by the
+  `docker compose up -d --wait` the guard allows, which has the same effect), run by the same test in two
+  rehearsals of the working tree with `CUBEBI_RESTORE_CASES=unset` and `=damaged`. In both, the old block **exited
+  0** and the content hash afterwards was that of an empty app; the put-back block found no set-aside schema, so the
+  content stayed lost (4 and 5 failed checks). The runbook was restored afterwards (same SHA-256 as before).
+- `test-restore-runbook.sh` refuses the live stack: with a stub `docker` on `PATH` and `bash -x`, `CUBEBI_URL` set
+  to `http://127.0.0.1:18450`, `http://localhost:18450/`, `http://[::1]:18450`, `HTTP://127.0.0.1:18450`,
+  `http://127.0.0.1:18450/api` or unset: exit 2, no `docker` in the trace, the stub never called. Its
+  `--self-test` checks 14 spellings the same way.
+- `TMPDIR=<scratch> ./scripts/test-migrations.sh`: 33 checks passed (A 7, B 5, C 3, D 3, E 6, G 8, and the
+  first-start check), everything it made removed.
+- Self-tests: `agent-fingerprint.sh` 147, `check-secrets.sh` 46, `rehearse-rebuild.sh` 42, `verify.sh` 38,
+  `test-restore-runbook.sh` 59, all passed. `bash -n` on every changed script; the workflow parses and its 17 `run`
+  blocks pass `bash -n`. The docs build with no error.
+
+### Review outcome (package 5)
+
+Recorded by the orchestrator. The merge record follows after the live deploy.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, with a kept copy of the head to probe. First pass:
+  **changes required**, one blocker: the first version of the new restore runbook emptied the database before it
+  knew the restore would succeed, and its test had added stop-on-error that the runbook's own commands did not
+  have (`docs/history/reviews/2026-12-03-g1-1.1.2-package-5.md`). Nothing had been pushed or deployed. The same
+  pass cleared the baseline migration: the live catalog and a fresh install's are identical apart from
+  `schema_migrations`.
+- Fix round 1 rewrote the restore so that the current content is set aside and never dropped before the operator
+  says so, and added a test that runs the runbook's blocks exactly as written against a real stack. The scoped
+  pass **approved** (`…-package-5-pass-2.md`). Approved head `618bf98`. `0001_baseline.sql` did not change
+  (SHA-256 `333b695f…f5d6`).
+- Four should-fix items of the scoped pass (S4 to S7: the drop and put-back blocks' own checks, CI for a change to
+  the runbook alone, three untested stop points, and the test's guard on what a block may run) are carried to
+  package 6, as its first run; the reviewer said none has to be fixed before the live deploy. They are in the
+  plan's "Additions for the briefs".
+- A builder limit was crossed once, in the first run: `git rm` wrote git's index. The builder reported it; the
+  fingerprint could not see it then and fails on it now (capture format v7). The owner was told.
+- Every fingerprint comparison held (two builder runs, two reviews). Rehearsals on the approved head passed: fresh
+  install, the upgrade from `main` over existing data, and the way back to `main`, each with the restore test.
+

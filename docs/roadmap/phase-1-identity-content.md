@@ -18,7 +18,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 1.1.1 | Decide O1 and O2 (platform split, TypeScript) and record the ADRs | S | | ✅ |
-| 1.1.2 | Versioned SQL migrations for `bi_app` (replace the startup `migrate()` and `db/init/sql/app.sql`), run by a one-shot container | M | 1.1.1 | ☐ |
+| 1.1.2 | Versioned SQL migrations for `bi_app` (replace the startup `migrate()` and `db/init/sql/app.sql`), run by a one-shot container | M | 1.1.1 | ✅ |
 | 1.1.3 | Test harness: unit tests, API tests against the Compose stack, and a CI workflow that builds images, starts the stack and runs `scripts/verify.sh` | M | 1.1.1 | ✅ |
 | 1.1.4 | Create `platform/` (control-plane service) from `web/server`; `web/` keeps the React client. Lint, format and type-check in CI | M | 1.1.1 | ✅ |
 | 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak, on plain HTTP on localhost; security headers. HTTPS, a public host name and `Strict-Transport-Security` are part of task 6.1.5 | M | 1.1.4 | ☐ |

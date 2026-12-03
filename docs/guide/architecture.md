@@ -16,11 +16,12 @@ browser ──► cubebi-platform  (Node/Express, TypeScript, :18450)
 
 | Service | Image | Role |
 |---|---|---|
-| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, and the `query_log`. |
+| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, and the `query_log`; its schema comes only from the migrations (`schema_migrations` records which are applied). |
 | `cubebi-cube` | `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles `cube/model/`, plans SQL, serves REST and the SQL API. Does not build pre-aggregations. |
 | `cubebi-cube-refresh` | `cubejs/cube:v1.8.35` | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | Stores and serves pre-aggregation rollups. |
 | `cubebi-platform` | built from `platform/` (and the client from `web/`) | The platform service: the API, the Cube proxy, the query-log receiver, and the built React app until the proxy of task 1.1.5 serves it. |
+| `cubebi-migrate` | the platform image | One-shot: applies the migrations of `bi_app` (`platform/migrations/`) as `bi_app`, then exits; `cubebi-platform` starts only after it exited with status 0 ([ADR 0020](/decisions/0020-versioned-migrations)). |
 
 ## Request flow
 
@@ -46,7 +47,9 @@ browser ──► cubebi-platform  (Node/Express, TypeScript, :18450)
   request. Unexpected errors return a generic 500. It checks its environment variables at start and stops with a
   message that names a missing or malformed one, without its value. It shuts down cleanly on `SIGTERM`. Split by
   concern: `config.ts`, `db.ts`, `hostGuard.ts`, `cubeProxy.ts`, `errors.ts`, `validate.ts`, `app.ts` (the order
-  of the middleware and routes), `routes/` and `server.ts` (the entry point). Unit tests (Vitest) in
+  of the middleware and routes), `routes/` and `server.ts` (the entry point). `migrate.ts` is the migration runner
+  of `bi_app` and `migrate-main.ts` its entry file, run by the one-shot `cubebi-migrate` before the service starts; the service itself never changes
+  the schema. Unit tests (Vitest) in
   `platform/test/`; `npm test`, `npm run lint`, `npm run typecheck` and `npm run format:check` run in CI.
 - **Client** (`web/client/src`): React 19 with Vite, and `@cubejs-client/core`, which retries Cube's
   "Continue wait" responses for you. Pages use hash routing.

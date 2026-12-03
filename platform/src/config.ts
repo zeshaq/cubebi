@@ -87,6 +87,20 @@ export function loadConfig(env: Env): Config {
   };
 }
 
+/** The configuration of the migration runner (src/migrate.ts): APP_DB_URL and nothing else. */
+export interface MigrateConfig {
+  /** Connection URL of the bi_app database; the runner connects as the role it names. */
+  appDbUrl: string;
+}
+
+/**
+ * Reads the runner's configuration. It reads APP_DB_URL only, so the cubebi-migrate container needs no other
+ * variable and no other secret. Throws ConfigError, which never holds the value.
+ */
+export function loadMigrateConfig(env: Env): MigrateConfig {
+  return { appDbUrl: checkDbUrl('APP_DB_URL', required(env, 'APP_DB_URL')) };
+}
+
 /** CUBEBI_ALLOWED_HOSTS: comma-separated, trimmed, lower-cased, empty entries dropped. */
 export function parseHostList(raw: string): string[] {
   return raw
