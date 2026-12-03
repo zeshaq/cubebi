@@ -147,8 +147,9 @@ jobs:
       - name: Seed the demo dashboard
         run: ./scripts/seed-demo.sh
 
+      # CUBEBI_EXPECT_TREE=1: Cube must run exactly this checkout's cube.js and model (built into cubebi-cube:local).
       - name: Verify (verify.sh)
-        run: CUBEBI_EXPECT_REFERENCE=1 CUBEBI_EXPECT_HOSTS=1 ./scripts/verify.sh
+        run: CUBEBI_EXPECT_REFERENCE=1 CUBEBI_EXPECT_HOSTS=1 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh
 
       # The runner's stack is its own throwaway, so the live-address allow-list is opened for it.
       - name: API tests (test-api.sh)

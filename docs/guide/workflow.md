@@ -69,8 +69,8 @@ The orchestrator **stops and asks the owner** when:
   the roadmap only on the owner's word;
 - a command, or a change about to be merged, would remove or overwrite data in the live volumes, in `backups/`,
   or in history on the remote (a force-push, deleting a branch or a tag);
-- a sub-agent broke a limit (a fingerprint comparison failed), or a secret reached a pushed commit, a pull request
-  or the docs site. The owner is told at once, because a secret then needs rotating. **Only the owner accepts an
+- a sub-agent broke a limit, however it came to light (a failed fingerprint comparison, the sub-agent's own report,
+  a reviewer's finding or anything else), or a secret reached a pushed commit, a pull request or the docs site. The owner is told at once, because a secret then needs rotating. **Only the owner accepts an
   explanation for a failed fingerprint comparison**, including one the orchestrator attributes to itself; the
   outcome is recorded in the pull request;
 - another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
@@ -99,8 +99,9 @@ Under automatic merging, a pull request that targets another unmerged branch is 
   pull requests, watching CI and the docs deploy, and merging and tagging under the conditions above.
 - **Stack operations:** `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh` in every mode for the evidence
   check (and `./scripts/test-api.sh` against a copy); and, as the only role that changes the live stack, the
-  backup and the deploy of an approved head (`docker compose up -d --build --wait --remove-orphans`, restarting
-  Cube after a model or `cube.js` change), in the order of loop step 10.
+  backup and the deploy of an approved head (`docker compose up -d --build --wait --remove-orphans`, which also
+  rebuilds Cube's image and recreates both Cube containers after a model or `cube.js` change), in the order of loop
+  step 10.
 - **The guards** below.
 
 Everything else, including a one-line fix, goes to a builder. Status updates, gate-log rows and filed reports
@@ -207,8 +208,12 @@ fixed.
     is the last step before the merge, after the review is approved, CI is green on the approved head, the secret
     check is clean and every fingerprint comparison held: back up `bi_app` (a new file, never overwriting, checked
     with `pg_restore --list`) and take the content hash; deploy the approved head with
-    `docker compose up -d --build --wait --remove-orphans`; run `./scripts/verify.sh` and take the content hash
-    again; the two hashes must be equal. If the deploy or the verification fails, the orchestrator checks out
+    `docker compose up -d --build --wait --remove-orphans`; run `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` and take
+    the content hash again; the two hashes must be equal. No separate restart of Cube is needed: its configuration
+    and model are built into the image `cubebi-cube:local` (ADR 0024), so `up --build` rebuilds it and recreates both
+    Cube containers whenever `cube/` changed, and `verify.sh` with `CUBEBI_EXPECT_TREE=1` fails unless the running
+    Cube holds exactly the files of the deployed tree and every container runs the image its tag names. If the
+    deploy or the verification fails, the orchestrator checks out
     `main`, runs the same command, runs `main`'s `./scripts/verify.sh` and the content hash, records the
     roll-back in the pull request and treats the failure as a fix round; if the roll-back itself fails, it stops
     and tells the owner. Then, when every condition under [Merging without the owner](#merging-without-the-owner)
@@ -274,7 +279,9 @@ discarded and run again (and the owner is told, as for any broken limit).
    does not give its own summary or conclusions, so the review is not anchored on them. Reviews are of committed
    work only.
 2. The reviewer is **read-only**. It reads the changed and added files in full, checks claims against the code,
-   may run `./scripts/verify.sh`, and reports findings. It never edits, creates files, commits or pushes. Nothing
+   may run `./scripts/verify.sh` (it creates no file or folder anywhere, and changes nothing on the stack apart
+   from a handful of test queries recorded in the query log; its POSTs to `/internal/query-log` are refused and
+   store nothing), and reports findings. It never edits, creates files, commits or pushes. Nothing
    else writes to the working tree or the stack while it runs, and the orchestrator does not push, fetch or merge
    until it has finished. **The throwaway copy** (agreed by the owner on 2026-12-03): when the orchestrator keeps
    a copy of the head running for the review and says so in the brief, the reviewer may also send `curl` requests

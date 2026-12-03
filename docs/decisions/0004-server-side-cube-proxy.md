@@ -1,6 +1,10 @@
 # ADR 0004: The browser reaches Cube only through our server
 
-**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 0
+**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 0 · **Note (2026-12-03):** the decision
+stands, but `cubebi-web` no longer exists. Since [ADR 0018](/decisions/0018-platform-service) the Cube proxy, the
+JWT signing and the host check described below are `cubebi-platform`'s, and since
+[ADR 0021](/decisions/0021-caddy-single-entry) browsers reach it through `cubebi-proxy` (which checks the host name
+again). The tokens it signs still carry the subject `cubebi-web`.
 
 ## Context
 

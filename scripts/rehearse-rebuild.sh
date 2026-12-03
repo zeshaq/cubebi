@@ -14,10 +14,11 @@
 #      exported with git archive. --worktree copies exactly the tracked files plus the untracked files that are not
 #      git-ignored, minus tracked files deleted in the working tree, so .env, backups/, node_modules and the docs
 #      snapshot never enter the copy. --worktree refuses to run when TMPDIR is unset.
-#   2. Renames every resource from cubebi-* to cubebi-rb-*, moves it to subnet 10.246.11.0/24 and ports 1855x.
-#      Guards: the rename must be complete in the text of the compose file, and then in the configuration Compose
-#      resolves from it (project, container, volume, network and built-image names, published ports, subnet, bind
-#      mounts inside the copy's folder, nothing external). Every tree passes them before any Compose command other
+#   2. Renames every resource from cubebi-* to cubebi-rb-*, moves it to subnet 10.246.11.0/24 and ports 1855x
+#      (127.0.0.1:1845x and localhost:1845x become 1855x). Guards: the rename must be complete in the text of the
+#      compose file, and then in the configuration Compose resolves from it (project, container, volume, network and
+#      built-image names, published ports, subnet, bind mounts inside the copy's folder, nothing external, and no
+#      environment value naming a 1845x address: the refusal names the service and key, never the value). Every tree passes them before any Compose command other
 #      than that read-only check uses its file, including the target tree of --upgrade-from; a tree that fails
 #      stops the script before anything starts.
 #   3. Generates new secrets, and writes two made-up host names into CUBEBI_ALLOWED_HOSTS of the copy's .env, so that
@@ -31,7 +32,10 @@
 #      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only. Then
 #      the tree's own scripts/test-restore-runbook.sh when the tree has one, from the copy's folder: it runs the
 #      backup and restore runbook's blocks as written against the copy (it stops and starts the copy's platform,
-#      and restores the copy's content).
+#      and restores the copy's content). verify.sh runs with CUBEBI_EXPECT_TREE=1, so Cube must run the tree's files.
+#      Then the refusal cases of verify.sh's deployed-configuration checks (refusal_cases below): a changed cube.js and
+#      model do not reach the running Cube and the tree check says so; an image rebuilt but not deployed fails the
+#      image-id check. The tree and the image's name are put back afterwards; nothing is recreated.
 #      --upgrade-from takes a hash of the saved content (charts, dashboards, dashboard_items) after seeding and
 #      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh,
 #      test-api.sh and test-restore-runbook.sh.
@@ -106,7 +110,8 @@ dir_shape_ok() {
   return 0
 }
 
-# rename_tree <tree>: rewrites the tree's compose file for the copy. Order matters: sed applies the expressions in
+# rename_tree <tree>: rewrites the tree's compose file for the copy (names, subnet, and the 1845x addresses written as
+# 127.0.0.1 or localhost, rule 3 of the 1.2 plan). Order matters: sed applies the expressions in
 # turn to each line, so renaming the project line first would let the prefix rule rename it again (cubebi-rb-rb).
 rename_tree() {
   sed -i -E \
@@ -114,6 +119,7 @@ rename_tree() {
     -e "s/^name: cubebi\$/name: $PROJECT/" \
     -e 's/10\.246\.10\./10.246.11./g' \
     -e 's/127\.0\.0\.1:1845/127.0.0.1:1855/g' \
+    -e 's/localhost:1845/localhost:1855/g' \
     "$1/docker-compose.yml"
 }
 
@@ -126,19 +132,19 @@ check_text() {
   [ "$(grep -cE '^name:' "$f")" = 1 ] || { echo "the compose file declares more than one project name"; return 1; }
   leftover="$(grep -oE 'cubebi-[a-z0-9-]*' "$f" | grep -vE "^$PROJECT(-|\$)" | sort -u | tr '\n' ' ' || true)"
   [ -z "$leftover" ] || { echo "real resource names remain in the compose file: $leftover"; return 1; }
-  if grep -qE '10\.246\.10\.|127\.0\.0\.1:1845' "$f"; then echo "the real subnet or ports remain in the compose file"; return 1; fi
+  if grep -qE '10\.246\.10\.|127\.0\.0\.1:1845|localhost:1845' "$f"; then echo "the real subnet or ports remain in the compose file"; return 1; fi
   return 0
 }
 
-# check_resolved <tree>: the guard on what Compose will actually use. Compose resolves the file with the tree's
-# .env (read-only `config`), and every name, port, subnet and mount is checked. Prints why and returns 1 on failure.
-check_resolved() {
-  local tree="$1" json
-  json="$(compose "$tree" config --format json 2>/dev/null)" || { echo "Compose could not resolve the compose file"; return 1; }
-  printf '%s' "$json" | python3 -c '
+# resolved_problems <tree>: the checks of check_resolved on the JSON of `docker compose config` read on stdin (the
+# self-test feeds it made-up JSON). Prints why and returns 1 on failure.
+RESOLVED_PY='
 import json, os, re, sys
 tree, project, subnet = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3]
 pre = project + "-"
+# A host (a name, an IPv4 address or a bracketed IPv6 address) followed by a port of the live range 18450-18459, not
+# part of a longer word or number; digits that merely contain 1845 (a hex secret) do not match.
+LIVE_ADDRESS = re.compile(r"(?<![A-Za-z0-9.-])(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):1845[0-9](?![0-9])")
 cfg = json.load(sys.stdin)
 bad = []
 def inside(p):
@@ -156,7 +162,9 @@ for name, s in services.items():
     if s.get("build") is not None and not str(s.get("image") or "").startswith(pre):
         bad.append("service %s: built image %r" % (name, s.get("image")))
     # An image of this project (a cubebi-... name) used by a service that does not build it, such as the one-shot
-    # migrate service: it must be the copy's own image too, never the live stack's.
+    # migrate service: it must be an image of the copy too, never one of the live stack. (No apostrophe may appear
+    # in RESOLVED_PY: it is a single-quoted shell string. One here once cut the program short, so this guard could
+    # not fail; the self-test now feeds it refused configurations.)
     img = str(s.get("image") or "")
     if img.startswith("cubebi-") and not img.startswith(pre):
         bad.append("service %s: image %r of the live stack" % (name, img))
@@ -179,6 +187,14 @@ for name, s in services.items():
         path = e.get("path") if isinstance(e, dict) else e
         if not inside(path):
             bad.append("service %s: env_file outside the copy: %s" % (name, path))
+    # Rule 3 of the 1.2 plan: no environment value may name an address (a host and port) in the 1845x range of the
+    # live stack. The message names the service and the key, never the value, which may be a secret.
+    env = s.get("environment") or {}
+    if isinstance(env, list):
+        env = dict((e.split("=", 1) + [""])[:2] for e in env)
+    for key, value in env.items():
+        if value is not None and LIVE_ADDRESS.search(str(value)):
+            bad.append("service %s: environment %s names a 1845x address of the live stack" % (name, key))
 for kind in ("volumes", "networks"):
     for key, v in (cfg.get(kind) or {}).items():
         v = v or {}
@@ -195,7 +211,16 @@ for kind in ("secrets", "configs"):
             bad.append("%s %s: file outside the copy" % (kind, key))
 if bad:
     print("; ".join(bad)); sys.exit(1)
-' "$tree" "$PROJECT" "$COPY_SUBNET"
+'
+resolved_problems() { python3 -c "$RESOLVED_PY" "$1" "$PROJECT" "$COPY_SUBNET"; }
+
+# check_resolved <tree>: the guard on what Compose will actually use. Compose resolves the file with the tree's
+# .env (read-only `config`), and every name, port, subnet, mount and environment value is checked. Prints why and
+# returns 1 on failure.
+check_resolved() {
+  local tree="$1" json
+  json="$(compose "$tree" config --format json 2>/dev/null)" || { echo "Compose could not resolve the compose file"; return 1; }
+  printf '%s' "$json" | resolved_problems "$tree"
 }
 
 GUARDED=()   # trees that passed every guard; only these may be started, stopped or removed
@@ -377,6 +402,7 @@ remove_copy() {
         DOWN_FAILED+=("$d")
       fi
     done
+    remove_refusal_tags
     # A failed `down` matters only while parts of the copy remain.
     if [ -z "$(copy_resources)" ]; then DOWN_FAILED=(); fi
   fi
@@ -502,6 +528,7 @@ cleanup() {
       t="${GUARDED[$i]}"
       if [ -e "$t" ]; then compose "$t" down -v --rmi local --remove-orphans >/dev/null 2>&1 || DOWN_FAILED+=("$t"); fi
     done
+    remove_refusal_tags
     # A failed `down` matters only while parts of the copy remain; then its folder is kept for --remove.
     if [ -z "$(copy_resources)" ]; then DOWN_FAILED=(); fi
   fi
@@ -530,7 +557,86 @@ verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy 
   [ "$ANCHOR" = "2026-12-02" ] && expect=1
   (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
     CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_ENV_FILE="$1/.env" CUBEBI_EXPECT_REFERENCE="$expect" CUBEBI_EXPECT_HOSTS=1 \
-    ./scripts/verify.sh)
+    CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh)
+}
+
+# deploy_only <tree> <CUBEBI_EXPECT_TREE>: the tree's verify.sh --deploy-only (the five deployed-configuration checks)
+# against the copy, its output without colours; returns its exit status.
+deploy_only() {
+  (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
+    CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_ENV_FILE="$1/.env" CUBEBI_EXPECT_TREE="$2" ./scripts/verify.sh --deploy-only) 2>&1 |
+    sed 's/\x1b\[[0-9;]*m//g'
+  return "${PIPESTATUS[0]}"
+}
+
+# The two extra names the refusal cases give the copy's Cube image for a moment: :deployed holds the image the
+# containers run while :local names a rebuilt one, and :refusal the rebuilt one while the first is named :local again.
+# remove_refusal_tags removes them if a run stopped half-way (the cleanup and --remove call it after `down`).
+REFUSAL_TAGS="$PROJECT-cube:deployed $PROJECT-cube:refusal"
+remove_refusal_tags() {
+  local t
+  for t in $REFUSAL_TAGS; do
+    if docker image inspect "$t" >/dev/null 2>&1; then docker image rm "$t" >/dev/null 2>&1 || true; fi
+  done
+}
+
+# refusal_cases <tree>: the refusal cases of verify.sh's deployed-configuration checks (task 1.2.5), on the running
+# copy, never by hand: (1) a change to the tree's cube.js, a new model file and a removed one do not reach the running
+# Cube, and the tree check reports all three (a failure with CUBEBI_EXPECT_TREE=1, information lines without it);
+# (2) Cube's image rebuilt from that tree but not deployed fails the image-id check for both Cube containers. Then the
+# first image gets its name back, the extra names are removed, the tree is put back and all five checks pass again.
+# Nothing is recreated. Skipped for an older tree without these checks.
+refusal_cases() {
+  local t="$1" out rc failures=0 victim extra="model/views/rehearsal_refusal_case.yml" save old new
+  r_expect() { if [ "$2" = "$3" ]; then echo "  PASS  $1"; else echo "  FAIL  $1 (wanted $2, got $3)"; failures=$((failures + 1)); fi; }
+  has() { case "$out" in *"$1"*) echo yes ;; *) echo no ;; esac; }
+  passes() { printf '%s\n' "$out" | grep -c '^  PASS' || true; }
+  if [ ! -f "$t/cube/Dockerfile" ] || ! grep -q -- '--deploy-only' "$t/scripts/verify.sh"; then
+    echo "This tree has no deployed-configuration checks (an older commit); the refusal cases are skipped."
+    return 0
+  fi
+  victim="$(cd "$t/cube" && find model -type f -name '*.yml' | LC_ALL=C sort | head -n 1)"
+  [ -n "$victim" ] && [ ! -e "$t/cube/$extra" ] || { echo "rehearse-rebuild: no model file to move, or $extra exists" >&2; return 1; }
+  save="$t/.rehearsal-refusal"   # in the copy's folder, outside cube/, so never in an image
+  mkdir "$save"
+  cp -p "$t/cube/cube.js" "$save/cube.js"; mv "$t/cube/$victim" "$save/victim"
+  printf '// rehearsal refusal case: a change that was not deployed\n' >>"$t/cube/cube.js"
+  printf '# rehearsal refusal case: a model file the running Cube does not have\n' >"$t/cube/$extra"
+
+  echo "-- The copy's tree changed (cube.js changed, $extra added, $victim removed), nothing deployed"
+  rc=0; out="$(deploy_only "$t" 1)" || rc=$?; printf '%s\n' "$out" | sed 's/^/    /'
+  r_expect "with CUBEBI_EXPECT_TREE=1, verify.sh --deploy-only fails" 1 "$rc"
+  r_expect "  ... the tree check fails for both Cube containers" 2 \
+    "$(printf '%s\n' "$out" | grep -c '^  FAIL  .* runs cube.js and the model files of this tree' || true)"
+  r_expect "  ... naming the changed cube.js" yes "$(has 'cube.js differs (SHA-256)')"
+  r_expect "  ... the new model file the running Cube lacks" yes "$(has "$extra is missing from the container")"
+  r_expect "  ... and the model file the tree lost" yes "$(has "$victim is in the container but not in the tree")"
+  r_expect "  ... while the mount, image-name and image-id checks pass" 3 "$(passes)"
+  rc=0; out="$(deploy_only "$t" 0)" || rc=$?; printf '%s\n' "$out" | sed 's/^/    /'
+  r_expect "without CUBEBI_EXPECT_TREE it passes, with an information line for each Cube container" "0 2" \
+    "$rc $(printf '%s\n' "$out" | grep -c "does not run this tree's cube.js and model" || true)"
+
+  echo "-- Cube's image rebuilt from the changed tree, not deployed"
+  docker tag "$PROJECT-cube:local" "$PROJECT-cube:deployed"
+  rc=0; out="$(compose "$t" build cube 2>&1)" || rc=$?
+  [ "$rc" -eq 0 ] || { printf '%s\n' "$out" | tail -n 15 >&2; echo "rehearse-rebuild: the build of $PROJECT-cube failed" >&2; }
+  old="$(docker image inspect -f '{{.Id}}' "$PROJECT-cube:deployed")"; new="$(docker image inspect -f '{{.Id}}' "$PROJECT-cube:local")"
+  r_expect "the build gave $PROJECT-cube:local a new image id" yes "$([ "$rc" -eq 0 ] && [ "$old" != "$new" ] && echo yes || echo no)"
+  docker tag "$PROJECT-cube:local" "$PROJECT-cube:refusal"
+  rc=0; out="$(deploy_only "$t" 1)" || rc=$?; printf '%s\n' "$out" | sed 's/^/    /'
+  r_expect "verify.sh --deploy-only fails" 1 "$rc"
+  r_expect "  ... the image-id check names $PROJECT-cube and $PROJECT-cube-refresh" "yes yes" \
+    "$(has "$PROJECT-cube runs ") $(has "$PROJECT-cube-refresh runs ")"
+
+  echo "-- Put back: the deployed image named $PROJECT-cube:local again, the rebuilt one removed, the tree restored"
+  docker tag "$PROJECT-cube:deployed" "$PROJECT-cube:local"
+  remove_refusal_tags
+  mv "$save/cube.js" "$t/cube/cube.js"; mv "$save/victim" "$t/cube/$victim"; rm -f -- "$t/cube/$extra"; rmdir "$save"
+  rc=0; out="$(deploy_only "$t" 1)" || rc=$?; printf '%s\n' "$out" | sed 's/^/    /'
+  r_expect "all five deployed-configuration checks pass again" "0 5" "$rc $(passes)"
+  r_expect "no extra name of the image is left" "" "$(for x in $REFUSAL_TAGS; do docker image inspect "$x" >/dev/null 2>&1 && echo "$x"; done)"
+  echo "Refusal cases: $failures failed."
+  [ "$failures" -eq 0 ]
 }
 
 api_test_tree() { # api_test_tree <tree>: the tree's own test-api.sh against the copy, if the tree has one
@@ -592,6 +698,47 @@ self_test() {
     'proxy: "127.0.0.1:18550:8080"' "$(printf '%s\n' "$out" | grep -oE 'proxy: "127\.0\.0\.1:18550:8080"' || true)"
   expect "  ... (no port line under the platform service)" "" \
     "$(awk '/^  [a-z-]+:$/ { svc = $1 } svc == "platform:" && /^ +- "127\.0\.0\.1:/ { print }' "$tmp/t/docker-compose.yml")"
+
+  echo "Rule 3 of the 1.2 plan: 1845x addresses written as localhost, and environment values naming one"
+  printf 'name: cubebi\nservices:\n  x:\n    container_name: cubebi-x\n    environment:\n      A: http://localhost:18450/auth\n      B: http://127.0.0.1:18456/auth/admin/\n' \
+    >"$tmp/env.yml"
+  run check_text "$tmp/env.yml"; expect "a compose file naming localhost:18450 is refused before the rename" 1 "$rc"
+  mkdir "$tmp/e"; cp "$tmp/env.yml" "$tmp/e/docker-compose.yml"; rename_tree "$tmp/e"
+  expect "the rename rewrites localhost:1845x and 127.0.0.1:1845x to 1855x" "http://localhost:18550/auth|http://127.0.0.1:18556/auth/admin/" \
+    "$(sed -n 's/^      [AB]: //p' "$tmp/e/docker-compose.yml" | paste -sd'|' -)"
+  run check_text "$tmp/e/docker-compose.yml"; expect "  ... and the renamed file passes" 0 "$rc"
+  # resolved_json <environment as a JSON object>: a made-up resolved configuration that passes every other guard.
+  resolved_json() {
+    printf '{"name":"%s","services":{"keycloak":{"container_name":"%s-keycloak","environment":%s}},"networks":{"net":{"name":"%s-net","ipam":{"config":[{"subnet":"%s"}]}}}}' \
+      "$PROJECT" "$PROJECT" "$1" "$PROJECT" "$COPY_SUBNET"
+  }
+  local value
+  run resolved_problems "$tmp" < <(resolved_json '{"KC_URL":"http://localhost:18550/auth","N":null}')
+  expect "a resolved configuration with the copy's own addresses passes" 0 "$rc"
+  # The guard as a whole can fail (before package 0 of epic 1.2 a quote in its program meant it never did).
+  run resolved_problems "$tmp" < <(printf '{"name":"cubebi","services":{"db":{"container_name":"cubebi-db"}}}')
+  expect "a resolved configuration of the live project is refused" "1 yes" \
+    "$rc $(case "$out" in *"project name 'cubebi'"*"container name 'cubebi-db'"*) echo yes ;; *) echo no ;; esac)"
+  run resolved_problems "$tmp" < <(resolved_json '{}' | sed "s|\"environment\":{}|\"volumes\":[{\"type\":\"bind\",\"source\":\"$ROOT/cube\",\"target\":\"/cube/conf\"}]|")
+  expect "a bind mount from outside the copy (the repository) is refused" "1 yes" \
+    "$rc $(case "$out" in *"bind mount from outside the copy"*) echo yes ;; *) echo no ;; esac)"
+  run resolved_problems "$tmp" < <(printf 'not json')
+  expect "output that is not JSON is refused" 1 "$rc"
+  for value in "http://localhost:18450/auth" "http://127.0.0.1:18456/auth/admin/" "http://[::1]:18451" \
+    "postgres://u@db.example:18452/x" "localhost:18459"; do
+    run resolved_problems "$tmp" < <(resolved_json "{\"KC_HOSTNAME\":\"$value\"}")
+    expect "an environment value naming the live address $value is refused" 1 "$rc"
+    expect "  ... the refusal names the service and the key" yes \
+      "$(case "$out" in *"service keycloak: environment KC_HOSTNAME names a 1845x address"*) echo yes ;; *) echo no ;; esac)"
+    expect "  ... and never the value" no "$(case "$out" in *"$value"*|*":184"*) echo yes ;; *) echo no ;; esac)"
+  done
+  for value in "a1845b018450c9f" "18450" "x-18450" "deadbeef18451845"; do
+    run resolved_problems "$tmp" < <(resolved_json "{\"SECRET\":\"$value\"}")
+    expect "a value that merely contains 1845 ($value) is not an address and passes" 0 "$rc"
+  done
+  run resolved_problems "$tmp" < <(printf '{"name":"%s","services":{"k":{"container_name":"%s-k","environment":["A=1","B=http://localhost:18450"]}}}' "$PROJECT" "$PROJECT")
+  expect "the list form of environment is checked too" "1 yes" \
+    "$rc $(case "$out" in *"environment B names"*) echo yes ;; *) echo no ;; esac)"
 
   echo "The made-up host names of a new copy's .env"
   printf 'A=1\nCUBEBI_ALLOWED_HOSTS=\nB=2\n' >"$tmp/hosts.env"
@@ -736,6 +883,8 @@ if [ "$mode" = upgrade ]; then
   api_test_tree "$B" || status=$?
   echo "== 8. Restore runbook test with the target tree's own test-restore-runbook.sh"
   restore_test_tree "$B" || status=$?
+  echo "== 9. Refusal cases of the deployed-configuration checks (target tree)"
+  refusal_cases "$B" || status=$?
 else
   echo "== 5. Verify"
   verify_tree "$A" || status=$?
@@ -743,6 +892,8 @@ else
   api_test_tree "$A" || status=$?
   echo "== 7. Restore runbook test"
   restore_test_tree "$A" || status=$?
+  echo "== 8. Refusal cases of the deployed-configuration checks"
+  refusal_cases "$A" || status=$?
 fi
 
 if [ "$status" -eq 0 ]; then echo "REHEARSAL PASSED."; else echo "REHEARSAL FAILED."; fi

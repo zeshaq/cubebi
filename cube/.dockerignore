@@ -1,0 +1,5 @@
+# Build context of cube/Dockerfile (ADR 0024), written as an allow-list: everything is left out, then only Cube's
+# configuration file and the data model are admitted. Later lines win.
+*
+!cube.js
+!model/

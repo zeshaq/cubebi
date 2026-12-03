@@ -19,8 +19,8 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
 | Service | Image | Role |
 |---|---|---|
 | `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, and the `query_log`; its schema comes only from the migrations (`schema_migrations` records which are applied). |
-| `cubebi-cube` | `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles `cube/model/`, plans SQL, serves REST and the SQL API. Does not build pre-aggregations. |
-| `cubebi-cube-refresh` | `cubejs/cube:v1.8.35` | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
+| `cubebi-cube` | `cubebi-cube:local`, built from `cube/` on `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles the model built into its image (`cube/cube.js` and `cube/model/`, [ADR 0024](/decisions/0024-cube-configuration-in-an-image)), plans SQL, serves REST and the SQL API. Does not build pre-aggregations. |
+| `cubebi-cube-refresh` | `cubebi-cube:local`, the same image | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | Stores and serves pre-aggregation rollups. |
 | `cubebi-proxy` | built from `proxy/` on `caddy:2.11.9-alpine` (and the client from `web/`) | The single entry ([ADR 0021](/decisions/0021-caddy-single-entry)): serves the built React app, forwards `/api` and `/cubejs-api` to the platform, answers `/internal/…` with 404, refuses unknown `Host` names on every path and sets the four security headers. Plain HTTP on localhost until task 6.1.5. |
 | `cubebi-platform` | built from `platform/` | The platform service: the API, the Cube proxy and the query-log receiver. It publishes no port. |
@@ -32,8 +32,9 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
 2. `cubebi-proxy` passes it to `cubebi-platform`, which forwards it to Cube with a JWT it signs itself. The API
    secret never reaches the browser, and the platform only allows an explicit list of Core endpoints. Before that,
    the proxy (and again the platform) refuses (403) any request whose `Host` header is not a name it expects, which
-   blocks DNS-rebinding pages ([configuration](/reference/configuration#host-check)). The proxy gives each request its own id and appends a
-   valid caller-supplied `x-request-id` to it, so the query log keeps one row per request.
+   blocks DNS-rebinding pages ([configuration](/reference/configuration#host-check)). The platform (not the proxy) gives each request it
+   forwards to Cube its own id and appends a valid caller-supplied `x-request-id` to it, so the query log keeps one
+   row per request.
 3. Cube compiles the query against the model. It answers from a Cube Store rollup when one matches, and otherwise
    generates SQL for Postgres.
 4. The React app renders the result with ECharts. Every chart also has a table view.

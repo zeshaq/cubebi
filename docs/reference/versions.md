@@ -5,12 +5,12 @@ request as any version change.
 
 ## Container images
 
-Pinned by digest in `docker-compose.yml`, `platform/Dockerfile` and `proxy/Dockerfile`.
+Pinned by digest in `docker-compose.yml`, `cube/Dockerfile`, `platform/Dockerfile` and `proxy/Dockerfile`.
 
 | Used for | Image and tag | Digest |
 |---|---|---|
 | `cubebi-db` | `postgres:16-alpine` (PostgreSQL 16.16) | `sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d` |
-| `cubebi-cube`, `cubebi-cube-refresh` | `cubejs/cube:v1.8.35` (bundles Node 24.22) | `sha256:00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f` |
+| `cubebi-cube`, `cubebi-cube-refresh` (base of `cubebi-cube:local`, in `cube/Dockerfile`) | `cubejs/cube:v1.8.35` (bundles Node 24.22) | `sha256:00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f` |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | `sha256:d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9` |
 | `cubebi-platform` (build and runtime base) | `node:22-alpine` (Node 22.23.5) | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
 | `cubebi-proxy` (runtime base, task 1.1.5) | `caddy:2.11.9-alpine` (Caddy 2.11.9) | `sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0` |
@@ -21,7 +21,10 @@ Pinned by digest in `docker-compose.yml`, `platform/Dockerfile` and `proxy/Docke
 
 `cubebi-platform:local` and `cubebi-proxy:local` are built on the host from `platform/Dockerfile` and
 `proxy/Dockerfile`, with the repository root as their build context (filtered by the root `.dockerignore`, an
-allow-list that admits only `platform/`, `web/` and `proxy/`); they are not pulled from a registry. The Caddy digest
+allow-list that admits only `platform/`, `web/` and `proxy/`); they are not pulled from a registry.
+`cubebi-cube:local` is built on the host from `cube/Dockerfile`, with `cube/` as its build context (filtered by
+`cube/.dockerignore`, an allow-list that admits only `cube.js` and `model/`): the pinned Cube image, unmodified, with
+the configuration and the model copied into `/cube/conf` ([ADR 0024](/decisions/0024-cube-configuration-in-an-image)). The Caddy digest
 is that of the multi-platform image `caddy:2-alpine` as pulled on 2026-12-03 (Caddy 2.11.9). The API tests' image is
 pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the platform service's base image, so upgrading Node changes
 `platform/Dockerfile`, `proxy/Dockerfile`, `scripts/test-api.sh` and the `node-version` of the static-checks job in
@@ -36,7 +39,8 @@ pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the platform service's bas
    docker image inspect <image>:<tag> --format '{{json .RepoDigests}}'
    ```
 
-2. Change tag and digest together in `docker-compose.yml` (for Node, in `platform/Dockerfile`, `proxy/Dockerfile`,
+2. Change tag and digest together in `docker-compose.yml` (for Cube, in `cube/Dockerfile`, and Cube Store, which
+   stays on the same version, in `docker-compose.yml`; for Node, in `platform/Dockerfile`, `proxy/Dockerfile`,
    `scripts/test-api.sh` and the `node-version` in `.github/workflows/ci.yml`; for Caddy, in `proxy/Dockerfile`).
 3. `docker compose up -d --build`, then `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh`.
 4. Update the table above and add a build-log entry.
