@@ -1816,3 +1816,34 @@ still open (the proxy must not forward `/internal/…`; `docs/design/platform.md
   Caddy's configuration); the deploy to the live stack and CI are the orchestrator's.
 - The live stack was only read: container start times and restart counts, volume creation times, content hash and
   `schema_migrations` identical at the start and the end.
+
+### Review outcome (package 6, and gate G2 over epic 1.1)
+
+Recorded by the orchestrator. The merge record follows after the live deploy.
+
+- Package 6 was built in three runs (the restore-runbook items carried from package 5's review, the logger-hook items
+  carried from package 4's review, then the proxy). The evidence checks, commits and rehearsals of all three runs were
+  done with the orchestrator on Claude Opus 5.5, while the reviewer's model had reached its usage limit; the review
+  waited for it.
+- Gate G2 at security depth over the whole epic (`phase-0..f1ab453`), reading package 6 in full, on Claude Fable 5.2,
+  read-only, with a kept copy of the head to probe: **approved**, no blockers
+  (`docs/history/reviews/2026-12-03-g2-epic-1.1.md`). Approved head `f1ab453`. About 190 requests of its own against
+  the copy found no way to `/internal` and no foreign host let through; no merge condition, stop condition, hard
+  rule or limit was weakened anywhere in the epic; every item carried from earlier reviews is closed.
+- Its four should-fix items:
+  - S1: the deploy does not recreate the Cube containers (their service did not change), so the new logger hook is
+    loaded only after a restart, and no check could tell. Done at this deploy: `docker compose restart cube
+    cube-refresh` after the `up`, before `verify.sh`, with the new start times in the pull request. The step and a
+    check go to package 0 of epic 1.2, which removes the cause (Cube's configuration in an image).
+  - S2 (`verify.sh` sends the internal token to whatever address it is given) and S3 (`verify.sh` now writes
+    temporary files, which the reviewer's limit does not describe; changing that wording needs the owner): carried
+    to package 0 of epic 1.2.
+  - S4: a builder's self-reported limit breach (one hand-typed, read-only `docker compose config` in run C) was
+    recorded only in a commit message. The owner was told in the session on 2026-12-03 before the merge and said to
+    proceed; recorded in the pull request. Making the stop condition's wording unambiguous is carried to package 0.
+- A fingerprint comparison warned about a container and anonymous volumes of another project on this host
+  (`digidoc-trial-m05`, a one-off `docker compose run` of a Java image, and `datamesh-…`); attributed to those
+  projects, not to the reviewers.
+- Rehearsals on the approved head passed: fresh install (71 of 71 checks, 48 of 48 API tests, 148 of 148 restore
+  checks), the upgrade from `main` over existing data, and the way back to `main`.
+
