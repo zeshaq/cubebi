@@ -5,6 +5,12 @@
 #   ./scripts/verify.sh --self-test   # the retry on "Continue wait", against canned answers; no stack needed
 #
 # Exits non-zero if any check fails. Needs: bash, curl, docker, python3.
+#
+# Variables (defaults describe the live stack): CUBEBI_PREFIX (container prefix, cubebi), CUBEBI_URL, CUBE_URL,
+# CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the SQL API password is read from) and CUBEBI_EXPECT_REFERENCE. Without
+# CUBEBI_ENV_FILE the password comes from the .env beside this script's tree, but only for the prefix cubebi: for
+# any other prefix (a copy) the two SQL API checks fail without sending a password, so a live secret is never sent
+# to a copy. `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all five variables for its copy.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are
 # written to the query log and the Cube container log. When the pre-aggregation is built from nothing (after the
 # first start, or after the Cube Store volume was recreated) it first waits (up to 5 minutes, plus the last request
@@ -12,6 +18,9 @@
 # checked. Every request has a time limit of 30 seconds.
 set -uo pipefail
 
+# CUBEBI_ENV_FILE is resolved where the caller stands, before the change of directory below.
+ENV_FILE="${CUBEBI_ENV_FILE:-}"
+[ -z "$ENV_FILE" ] || ENV_FILE="$(realpath -m -- "$ENV_FILE")"
 cd "$(dirname "$0")/.."
 # Defaults describe the standard install. scripts/rehearse-rebuild.sh overrides them for its temporary copy.
 P="${CUBEBI_PREFIX:-cubebi}"
@@ -29,7 +38,10 @@ bad()  { fail=$((fail + 1)); printf '  \033[31mFAIL\033[0m  %s\n' "$1"; [ -n "${
 info() { printf '  ....  %s\n' "$1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
 code() { curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$@"; }
-env_value() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2-; }
+# The env file for the SQL API password: CUBEBI_ENV_FILE if set; otherwise .env in this tree, for the live prefix
+# cubebi only. For another prefix with no CUBEBI_ENV_FILE there is none, and nothing is read.
+if [ -z "$ENV_FILE" ] && [ "$P" = cubebi ]; then ENV_FILE="$PWD/.env"; fi
+env_value() { [ -n "$ENV_FILE" ] || return 0; grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2-; }
 
 # same_cents A B: exit 0 if the two amounts agree to the cent (within 0.01), 1 if they differ, 2 if unreadable.
 same_cents() { python3 -c "
@@ -291,17 +303,31 @@ check "query-cancel route reaches Cube" "$(code -X DELETE "$V/running-query/veri
 check "query-cancel route rejects a malformed id" "$(code -X DELETE "$V/running-query/bad.id")" 400
 
 echo "SQL API (Postgres protocol)"
-SQLPW=$(env_value CUBEJS_SQL_PASSWORD)
-# The password is handed to docker through the environment (-e NAME with no value), never as an
-# argument: command lines are readable by every user on the host.
-channels=$(PGPASSWORD="$SQLPW" docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc \
-  "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1" 2>/dev/null | wc -l)
-check "SQL API answers a semantic query (4 channels)" "$channels" 4
-refusal=$(PGPASSWORD=wrong-password docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc "SELECT 1" 2>&1)
-case "$refusal" in
-  *"password authentication failed"*) ok "SQL API rejects a wrong password" ;;
-  *) bad "SQL API rejects a wrong password" "$(echo "$refusal" | head -1)" ;;
-esac
+S1="SQL API answers a semantic query (4 channels)"
+S2="SQL API rejects a wrong password"
+if [ -z "$ENV_FILE" ]; then
+  # A copy (prefix other than cubebi) with no env file named: the .env here may be the live one, so no password
+  # is read or sent, and both checks fail.
+  why="no env file for prefix $P: set CUBEBI_ENV_FILE to the copy's own .env (KEEP=1 prints it); no password was sent"
+  bad "$S1" "$why"; bad "$S2" "$why"
+else
+  SQLPW=$(env_value CUBEJS_SQL_PASSWORD)
+  if [ -z "$SQLPW" ]; then
+    bad "$S1" "no CUBEJS_SQL_PASSWORD in $ENV_FILE; nothing was sent"
+  else
+    # The password is handed to docker through the environment (-e NAME with no value), never as an
+    # argument: command lines are readable by every user on the host.
+    channels=$(PGPASSWORD="$SQLPW" docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc \
+      "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1" 2>/dev/null | wc -l)
+    check "$S1" "$channels" 4
+  fi
+  unset SQLPW
+  refusal=$(PGPASSWORD=wrong-password docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc "SELECT 1" 2>&1)
+  case "$refusal" in
+    *"password authentication failed"*) ok "$S2" ;;
+    *) bad "$S2" "$(echo "$refusal" | head -1)" ;;
+  esac
+fi
 
 echo "Query log"
 logged=no

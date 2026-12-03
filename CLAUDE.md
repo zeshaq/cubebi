@@ -14,12 +14,13 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 ## Commands
 
 ```sh
-docker compose up -d --build --wait      # start or update the stack
+docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
 ./scripts/verify.sh                      # 40 checks of the running stack; run after every change
 ./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
 ./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)
 ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy, compare content
 KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/rehearse-rebuild.sh --remove removes it
+CUBEBI_PREFIX=cubebi-rb … CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh   # a kept copy: all five variables KEEP=1 prints
 CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
@@ -93,8 +94,9 @@ New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integra
 ## Every change
 
 Every change follows the loop in `docs/guide/workflow.md`: plan in `docs/plans/` (template in
-`docs/plans/README.md`), gate P, clean start and fingerprint, build, evidence check, checkpoint commit, G1, fix
-rounds, integrate, merge.
+`docs/plans/README.md`), gate P, clean start (the orchestrator confirms that no throwaway copy exists, since a
+builder's first run would replace a copy kept for a review) and fingerprint, build, evidence check, checkpoint
+commit, G1, fix rounds, integrate, merge.
 
 - Prove it: `./scripts/verify.sh`, plus a new check for new behaviour (in `verify.sh` or `tests/api/`). Test the
   refusal case, not only success.
@@ -173,5 +175,8 @@ rounds, integrate, merge.
 - `/v1/convert-query` needs both `"input": "sql"` and `"output": "rest"`.
 - A member in a cube cannot reference another cube's table directly; join it into the cube's base SQL.
 - Views are the public surface; cubes are `public: false`.
-- Cube does not reload model files by itself (no dev mode, no fast reload): after any change to `cube/model/` or
-  `cube/cube.js`, run `docker compose restart cube cube-refresh`.
+- Cube does not reload model files by itself (no dev mode, no fast reload). After a change to `cube/model/` or
+  `cube/cube.js`, the orchestrator's deploy restarts Cube on the live stack:
+  `docker compose restart cube cube-refresh`, after the `up -d --build --wait --remove-orphans` of loop step 10. A
+  builder never runs either command; it picks up a model change with a new copy
+  (`./scripts/rehearse-rebuild.sh --worktree`).

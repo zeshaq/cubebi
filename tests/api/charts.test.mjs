@@ -48,10 +48,13 @@ test('DELETE /api/charts/:id deletes a chart', async (t) => {
   assert.equal((await api('GET', `/api/charts/${c.id}`)).status, 404);
 });
 
-test('a chart without a name or a query is refused with 400', async () => {
+test('a chart without a name or a query is refused with 400', async (t) => {
+  const o = objects(t);
+  // Every body that can carry a name carries an apitest- name; the others are about the missing name itself.
   for (const body of [{ query: QUERY }, { name: '', query: QUERY }, { name: uniqueName('noquery') },
     { name: uniqueName('emptyquery'), query: '' }, {}]) {
     const res = await api('POST', '/api/charts', body);
+    o.adoptChart(res); // if the server wrongly created it, it is still deleted after the test
     assert.equal(res.status, 400, JSON.stringify(body));
     assert.match(res.body.error, /is required$/);
   }

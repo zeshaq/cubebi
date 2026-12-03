@@ -37,9 +37,12 @@ The orchestrator merges only when **all** of these hold:
 3. The secret check is clean over the whole range being pushed (`./scripts/check-secrets.sh --range`), and it
    actually loaded the secret values.
 4. Every fingerprint comparison for the package held.
-5. CI is green. (Today CI is the docs deploy only; code CI arrives with task 1.1.3.) GitHub can start a
-   push-triggered run several minutes late (five and a half to nine minutes on 2026-12-03), so the orchestrator
-   waits up to ten minutes for it before starting one by hand (`workflow_dispatch`).
+5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
+   builds, starts and verifies the stack and runs the API tests. A pull request that changes only `docs/` or
+   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. A run that has not
+   started or not finished is not green.) GitHub can start a push-triggered run several minutes late (five and a
+   half to nine minutes on 2026-12-03), so the orchestrator waits up to ten minutes for it before starting one by
+   hand (`workflow_dispatch`).
 
 **What "CI is green" means** (since package 3 of epic 1.1). Two workflows count: `.github/workflows/ci.yml`, which
 builds, starts and verifies the stack and runs the API tests on every pull request and every push to `main`, and
@@ -111,8 +114,9 @@ Written into the builder definition and every brief:
   `cubebi-rb-…` containers it runs only `docker exec`, `docker logs` and `docker inspect -f`. It sets `TMPDIR` to
   the session's scratch folder, so the copy is written there. A builder left with a copy that the script cannot
   remove stops and reports; it never falls back to typed commands. It proves container changes on this copy
-  (`--worktree` builds it from the working tree) and runs `./scripts/verify.sh` against it with the variables the
-  script prints.
+  (`--worktree` builds it from the working tree) and runs `./scripts/verify.sh` against it with all the variables
+  the script prints (the fifth, `CUBEBI_ENV_FILE`, names the copy's own `.env`; without it the SQL API checks fail
+  and no password is sent, so a live secret never reaches a copy).
 - **Other throwaway containers** are named `cubebi-…`, are never attached to `cubebi-net` or to any network shared
   with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
@@ -148,12 +152,14 @@ fixed.
    `main`: a short name without slashes, for example `p1-keycloak-realm`.
 2. **Plan review (gate P).** The reviewer reads the plan against the roadmap, the design and the decision records.
    The orchestrator revises until there are no blockers, within the round limit below.
-3. **Clean start.** The working tree is clean and committed before a builder starts. The orchestrator takes a
-   fingerprint into the session's scratch folder.
+3. **Clean start.** The working tree is clean and committed before a builder starts, and the orchestrator
+   confirms that no throwaway copy exists (a builder's first run would replace a copy kept for a review). The
+   orchestrator takes a fingerprint into the session's scratch folder.
 4. **Build.** One builder implements the package in the working tree, following the isolation and secret rules
    below, then:
    - proves container changes on its own throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`) and runs
-     `./scripts/verify.sh` against that copy; it does not touch the live stack;
+     `./scripts/verify.sh` against that copy with all the variables the script prints; it does not touch the live
+     stack;
    - adds a check to it for any new behaviour that must keep working, with the refusal case as well as success;
    - for UI changes, looks at the running app (screenshots in light and dark);
    - **writes it down:** ticks the task on its phase page, adds the build-log entry (what was done, problems and
@@ -293,7 +299,11 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   - this project in Docker: the `cubebi-…` containers (ID, start time, state, attached networks), volumes
     (creation time) and networks, with the names of the containers attached to each `cubebi-…` network, so
     another project's container joined to it is seen;
-  - the live containers: a list of names read from `docker-compose.yml` at that moment (each `container_name`);
+  - the live containers: the names read from `docker-compose.yml` at that moment (each `container_name`), joined
+    with every existing container whose Compose project label is `cubebi` (the live stack runs `main` until the
+    deploy, so the branch's file can name a container that is not the running one). A service line or a
+    `container_name` value the parser cannot read (an anchor, quotes, flow style, a variable, a merge key) is
+    recorded as unreadable;
   - other projects in Docker: every other container (ID, name, state) and the names of other volumes and
     networks, with no environment or labels.
 
@@ -306,7 +316,7 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   orchestrator to judge against the plan, and the verdict then says how many items need its judgement instead of
   saying that the rule holds. For both roles, a container that is not a `cubebi-…` container and joined a
   `cubebi-…` network is a failure, and so is an empty or unreadable list of live containers in the "before"
-  capture when Docker is compared. The
+  capture when Docker is compared, and an unreadable line of the compose file in the "before" capture. The
   refs include the remote-tracking refs, so a push, fetch or merge by the orchestrator during the run also shows
   as a failure. For both roles, other projects' containers, volumes and networks that appeared, disappeared, were
   renamed or changed state are a warning that lists their names, not a failure. The orchestrator attributes them

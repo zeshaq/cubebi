@@ -2,6 +2,7 @@ name: CI (build, start, verify, API tests)
 
 # Every pull request, and every push to main, is built, started and verified on the runner's own throwaway stack.
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/).
+# It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
 # Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
 on:
   pull_request:
@@ -14,6 +15,12 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**.md'
+  workflow_dispatch:
+
+# One run per ref: a newer run for the same pull request or branch cancels the one it supersedes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -36,7 +43,8 @@ jobs:
           python3 --version
 
       # Before any .env exists, so the check can only look for token shapes, and says so. The range comes from the
-      # event through environment variables; nothing from the event is written into the script text.
+      # event through environment variables; nothing from the event is written into the script text. A run started
+      # by hand checks the merge base with origin/main to the head, or the head's first parent on main itself.
       - name: Secret check over the event's commits
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -44,12 +52,23 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           PUSH_AFTER_SHA: ${{ github.event.after }}
+          RUN_REF: ${{ github.ref }}
+          RUN_SHA: ${{ github.sha }}
         run: |
-          if [ "$EVENT_NAME" = pull_request ]; then
-            base="$PR_BASE_SHA"; head="$PR_HEAD_SHA"
-          else
-            base="$PUSH_BEFORE_SHA"; head="$PUSH_AFTER_SHA"
-          fi
+          case "$EVENT_NAME" in
+            pull_request) base="$PR_BASE_SHA"; head="$PR_HEAD_SHA" ;;
+            push) base="$PUSH_BEFORE_SHA"; head="$PUSH_AFTER_SHA" ;;
+            workflow_dispatch)
+              head="$RUN_SHA"; base=""
+              if [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [ "$(git rev-parse -q --verify HEAD)" = "$head" ]; then
+                if [ "$RUN_REF" = refs/heads/main ]; then
+                  base="$(git rev-parse -q --verify "$head^1" || true)"
+                else
+                  base="$(git merge-base refs/remotes/origin/main "$head" || true)"
+                fi
+              fi ;;
+            *) echo "Unexpected event '$EVENT_NAME'." >&2; exit 2 ;;
+          esac
           for sha in "$base" "$head"; do
             if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || [[ "$sha" =~ ^0+$ ]]; then
               echo "No usable commit range from the $EVENT_NAME event (got '$sha')." >&2

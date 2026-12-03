@@ -65,12 +65,15 @@ test('DELETE /api/dashboards/:id deletes a dashboard and its tiles, not its char
 });
 
 test('a dashboard without a name is refused with 400', async (t) => {
+  const o = objects(t);
+  // None of these bodies can carry an apitest- name: each is about the missing name.
   for (const body of [{}, { name: '' }, { description: 'no name' }]) {
     const res = await api('POST', '/api/dashboards', body);
+    o.adoptDashboard(res); // if the server wrongly created it, it is still deleted after the test
     assert.equal(res.status, 400, JSON.stringify(body));
     assert.deepEqual(res.body, { error: 'name is required' });
   }
-  const d = await objects(t).dashboard();
+  const d = await o.dashboard();
   assert.equal((await api('PUT', `/api/dashboards/${d.id}`, { description: 'x' })).status, 400);
 });
 

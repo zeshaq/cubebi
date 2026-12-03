@@ -213,13 +213,19 @@ The modes:
   `--remove-orphans`. The target tree gets the first tree's `.env`. It fails if the hash changed or the content is
   empty, and then runs the **target tree's own** `verify.sh` and, if the target has one, its own `test-api.sh`, so
   a roll-back rehearsal checks old code with old checks.
-- **`KEEP=1`** leaves the copy running and prints the four variables that point `verify.sh` at it
-  (`CUBEBI_PREFIX`, `CUBEBI_URL`, `CUBE_URL`, `CUBEBI_SUBNET`). Run the copy's own `scripts/verify.sh` from the
-  folder it prints: `verify.sh` reads the SQL API password from the `.env` next to it, which in the repository is
-  the live one. Run the API tests against it from the repository with
+- **`KEEP=1`** leaves the copy running and prints the five variables that point `verify.sh` at it
+  (`CUBEBI_PREFIX`, `CUBEBI_URL`, `CUBE_URL`, `CUBEBI_SUBNET`, and `CUBEBI_ENV_FILE`, the copy's own `.env`), with
+  the folder of the tree the copy runs (the target tree after `--upgrade-from`). Run `verify.sh` with all five,
+  from the repository or from that folder. Without `CUBEBI_ENV_FILE`, `verify.sh` reads the SQL API password only
+  for the live prefix `cubebi`; for a copy its two SQL API checks fail and no password is sent, so the live
+  password never reaches a copy. Run the API tests against it from the repository with
   `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` (they create and delete `apitest-` objects on the copy
   only). Remove the copy with `./scripts/rehearse-rebuild.sh --remove`; a new run also replaces it.
 - **`--remove`** removes a kept copy with the same guards. With no copy present it changes nothing and says so.
+  If the folder the copy was started from is gone (a reboot cleared the scratch folder, while the containers came
+  back), it removes the copy through a fresh renamed export of `HEAD`, since Compose finds the containers by their
+  project label. A folder whose `docker compose down` failed is kept while parts of the copy remain, so that
+  `--remove` can use it again.
 
 Safeguards: every Compose command goes through one function with the fixed project name `cubebi-rb` and the
 copy's own compose file and folder, and that function repeats the folder test and the rename check on every call.
@@ -232,6 +238,8 @@ before anything starts. A failed `docker compose up` fails the script in every m
 it is named `cubebi-rehearsal-XXXXXX`, is neither the repository, nor one of its parents, nor inside it, and (when
 the run did not create it) holds a renamed compose file. With the reference anchor `2026-12-02` (the default) it
 sets `CUBEBI_EXPECT_REFERENCE=1`, so a dataset that no longer matches the reference fingerprint fails the rehearsal.
+`TMPDIR` must be neither the repository, nor one of its parents, nor inside it; the script checks that before it
+makes a folder.
 
 ## Troubleshooting
 

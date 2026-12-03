@@ -22,7 +22,8 @@
 #      stops the script before anything starts.
 #   3. Generates new secrets (--upgrade-from carries the first tree's .env into the target tree), replaces a copy
 #      left running by an earlier KEEP=1, builds and starts. A failed `docker compose up` fails the script.
-#   4. Seeds the demo dashboard and runs the tree's own scripts/verify.sh against the copy, then the tree's own
+#   4. Seeds the demo dashboard and runs the tree's own scripts/verify.sh against the copy (with CUBEBI_ENV_FILE
+#      naming the copy's own .env), then the tree's own
 #      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only.
 #      --upgrade-from takes a hash of the saved content (charts, dashboards, dashboard_items) after seeding and
 #      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh
@@ -31,11 +32,15 @@
 #
 # Every Compose command goes through one function with the fixed project name cubebi-rb and the copy's own compose
 # file, which repeats the folder and rename checks each time. --remove deletes only folders that match the
-# cubebi-rehearsal-XXXXXX pattern, lie outside the repository and hold a renamed compose file.
+# cubebi-rehearsal-XXXXXX pattern, lie outside the repository and hold a renamed compose file. When the folder a
+# kept copy was started from no longer exists (a reboot cleared it), --remove uses a fresh renamed export of HEAD,
+# as it does when no container names a folder. A folder whose `docker compose down` failed is kept while parts of
+# the copy remain, so --remove can use it again. TMPDIR must be neither the repository, nor one of its parents,
+# nor inside it; that is checked before any folder is made.
 #
-# Exit status: 0 when the copy passed; non-zero otherwise. KEEP=1 leaves the copy running and prints the
-# variables that point verify.sh and test-api.sh at it, and `./scripts/rehearse-rebuild.sh --remove` as the way to
-# remove it.
+# Exit status: 0 when the copy passed; non-zero otherwise. KEEP=1 leaves the copy running and prints the five
+# variables that point verify.sh at it (the fifth, CUBEBI_ENV_FILE, names the copy's own .env, so no live secret is
+# sent to the copy), the test-api.sh command, and `./scripts/rehearse-rebuild.sh --remove` as the way to remove it.
 # Needs: bash, git, tar, docker with compose, curl, python3, openssl, ss. Takes a few minutes.
 set -euo pipefail
 
@@ -196,9 +201,20 @@ compose() {
   docker compose -p "$PROJECT" -f "$tree/docker-compose.yml" --project-directory "$tree" "$@"
 }
 
+# tmp_base_ok <dir>: the folder copy folders are made in must be neither the repository, nor one of its parents,
+# nor inside it. Prints why and returns 1 otherwise. new_tree checks it before mktemp, so a refused TMPDIR leaves
+# no empty folder behind.
+tmp_base_ok() {
+  local b="${1%/}/"
+  case "$ROOT/" in "$b"*) echo "TMPDIR ($1) is the repository or one of its parents"; return 1 ;; esac
+  case "$b" in "$ROOT"/*) echo "TMPDIR ($1) is inside the repository"; return 1 ;; esac
+  return 0
+}
+
 # new_tree: creates a fresh folder for a tree and sets NEW_TREE to its real path.
 new_tree() {
   local d why
+  why="$(tmp_base_ok "$TMP_BASE")" || die "$why; set TMPDIR to the session's scratch folder. No folder was made."
   d="$(realpath "$(mktemp -d "$TMP_BASE/${DIR_PREFIX}XXXXXX")")"
   OWN_DIRS+=("$d")
   why="$(dir_shape_ok "$d")" || die "the new folder fails the folder test: $why"
@@ -281,10 +297,21 @@ remove_dir() {
   rm -rf -- "$(realpath -e -- "$d")"
 }
 
+DOWN_FAILED=()  # folders whose `docker compose down` failed while parts of the copy remain
+# remove_tree_dir <dir> <own | found>: remove_dir, except that a folder whose `down` failed is kept, so that
+# `--remove` can run Compose from it again.
+remove_tree_dir() {
+  local t
+  for t in "${DOWN_FAILED[@]}"; do
+    if [ "$t" = "$1" ]; then echo "Keeping $1: docker compose down failed there, and --remove needs it." >&2; return 1; fi
+  done
+  remove_dir "$1" "$2"
+}
+
 # remove_copy: removes a copy left by an earlier run (containers, volumes, network, built image, folders), with the
 # same guards as the cleanup. Prints what it did; returns 1 if anything of the copy is left.
 remove_copy() {
-  local res d why out rc fallback="" dirs=() strays=()
+  local res d why out rc fallback="" dirs=() strays=() found=() gone=()
   res="$(copy_resources)"
   mapfile -t strays < <(stray_dirs)
   if [ -z "$res" ] && [ "${#strays[@]}" -eq 0 ]; then
@@ -293,30 +320,44 @@ remove_copy() {
   fi
   if [ -n "$res" ]; then
     echo "Removing the rehearsal copy: $(printf '%s\n' "$res" | paste -sd, - | sed 's/,/, /g')"
-    mapfile -t dirs < <(copy_dirs)
-    for d in "${dirs[@]}"; do
+    mapfile -t found < <(copy_dirs)
+    for d in "${found[@]}"; do
+      # A folder that no longer exists (nothing at that path, not even a link) is handled by the fresh export
+      # below; anything that exists must pass every guard.
+      if [ ! -e "$d" ] && [ ! -L "$d" ]; then gone+=("$d"); continue; fi
       if ! why="$(dir_shape_ok "$d")" || ! why="$(check_text "$d/docker-compose.yml")" || ! why="$(check_resolved "$d")"; then
         echo "rehearse-rebuild: the copy was started from $d, which fails the guards ($why). Nothing removed." >&2
         return 1
       fi
-      GUARDED+=("$d")
+      GUARDED+=("$d"); dirs+=("$d")
     done
-    if [ "${#dirs[@]}" -eq 0 ]; then
-      # Volumes, a network or an image without containers: a fresh export of HEAD declares the same names.
+    if [ "${#dirs[@]}" -eq 0 ] || [ "${#gone[@]}" -gt 0 ]; then
+      # Volumes, a network or an image without containers, or containers whose folder is gone: a fresh export of
+      # HEAD declares the same names, and Compose finds the containers by the project label.
+      if [ "${#gone[@]}" -gt 0 ]; then
+        echo "The folder the copy was started from no longer exists: $(printf '%s ' "${gone[@]}")"
+      else
+        echo "No container of the copy names its folder."
+      fi
       new_tree; fallback="$NEW_TREE"
-      echo "No container of the copy names its folder; using a fresh renamed export of HEAD to remove it."
+      echo "Using a fresh renamed export of HEAD to remove the copy."
       export_commit HEAD "$fallback"
       prepare_tree "$fallback" new >/dev/null
-      dirs=("$fallback")
+      dirs+=("$fallback")
     fi
     for d in "${dirs[@]}"; do
       rc=0; out="$(compose "$d" down -v --rmi local --remove-orphans 2>&1)" || rc=$?
-      if [ "$rc" -ne 0 ]; then echo "docker compose down for $d failed (exit $rc):" >&2; printf '%s\n' "$out" | tail -n 15 >&2; fi
+      if [ "$rc" -ne 0 ]; then
+        echo "docker compose down for $d failed (exit $rc):" >&2; printf '%s\n' "$out" | tail -n 15 >&2
+        DOWN_FAILED+=("$d")
+      fi
     done
+    # A failed `down` matters only while parts of the copy remain.
+    if [ -z "$(copy_resources)" ]; then DOWN_FAILED=(); fi
   fi
   for d in "${dirs[@]}" "${strays[@]}"; do
     [ -e "$d" ] || continue
-    if [ "$d" = "$fallback" ]; then remove_dir "$d" own || true; else remove_dir "$d" found || true; fi
+    if [ "$d" = "$fallback" ]; then remove_tree_dir "$d" own || true; else remove_tree_dir "$d" found || true; fi
   done
   res="$(copy_resources)"
   if [ -n "$res" ]; then
@@ -360,19 +401,32 @@ content_hash() {
 COPY_VARS="CUBEBI_PREFIX=$PROJECT CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 CUBEBI_SUBNET=$COPY_SUBNET"
 
 cleanup() {
-  local rc=$? t d i in_use
+  local rc=$? t d i in_use keep_dir="" vars
   trap - EXIT
   if [ "$STARTED" = 1 ] && [ "$KEEP" = 1 ]; then
     in_use="$(copy_dirs)"
     for d in "${OWN_DIRS[@]}"; do
       if [ -e "$d" ] && ! printf '%s\n' "$in_use" | grep -qxF -- "$d"; then remove_dir "$d" own || true; fi
     done
+    # The hint names the last folder this run made that the copy uses: the target tree after --upgrade-from (its
+    # cubestore container keeps the first tree's folder), the only tree otherwise.
+    for ((i = ${#OWN_DIRS[@]} - 1; i >= 0; i--)); do
+      if printf '%s\n' "$in_use" | grep -qxF -- "${OWN_DIRS[$i]}"; then keep_dir="${OWN_DIRS[$i]}"; break; fi
+    done
     echo
-    echo "KEEP=1: the copy is left running. Folder: $(printf '%s\n' "$in_use" | paste -sd' ' -)"
-    echo "Point verify.sh at it with these four variables:"
-    echo "  $COPY_VARS"
-    echo "for example from the copy's folder, whose verify.sh reads the copy's .env:"
-    echo "  (cd $(printf '%s\n' "$in_use" | tail -n 1) && $COPY_VARS ./scripts/verify.sh)"
+    echo "KEEP=1: the copy is left running. Folder(s) in use: $(printf '%s\n' "$in_use" | paste -sd' ' -)"
+    if [ -n "$keep_dir" ]; then
+      vars="$COPY_VARS CUBEBI_ENV_FILE=$keep_dir/.env"
+      echo "Point verify.sh at it with these five variables (CUBEBI_ENV_FILE names the copy's own .env, so no live"
+      echo "secret is sent to the copy):"
+      echo "  $vars"
+      echo "for example from the repository:"
+      echo "  $vars ./scripts/verify.sh"
+      echo "or with the copy's own verify.sh (the target tree's after --upgrade-from):"
+      echo "  (cd $keep_dir && $vars ./scripts/verify.sh)"
+    else
+      echo "No folder this run made is in use by the copy, so no env file can be named for verify.sh."
+    fi
     echo "Run the API tests against it (they create and delete apitest- objects on the copy only):"
     echo "  CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh"
     echo "Remove it with: ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it)"
@@ -382,12 +436,14 @@ cleanup() {
     echo "Removing the rehearsal copy..."
     for ((i = ${#GUARDED[@]} - 1; i >= 0; i--)); do
       t="${GUARDED[$i]}"
-      if [ -e "$t" ]; then compose "$t" down -v --rmi local --remove-orphans >/dev/null 2>&1 || true; fi
+      if [ -e "$t" ]; then compose "$t" down -v --rmi local --remove-orphans >/dev/null 2>&1 || DOWN_FAILED+=("$t"); fi
     done
+    # A failed `down` matters only while parts of the copy remain; then its folder is kept for --remove.
+    if [ -z "$(copy_resources)" ]; then DOWN_FAILED=(); fi
   fi
   for d in "${OWN_DIRS[@]}"; do
     [ -e "$d" ] || continue
-    remove_dir "$d" own || true
+    remove_tree_dir "$d" own || true
   done
   if [ "$STARTED" = 1 ] && [ -n "$(copy_resources)" ]; then
     echo "rehearse-rebuild: parts of the copy are left: $(copy_resources | paste -sd' ' -). Run ./scripts/rehearse-rebuild.sh --remove." >&2
@@ -409,7 +465,7 @@ verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy
   local expect=0
   [ "$ANCHOR" = "2026-12-02" ] && expect=1
   (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
-    CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_EXPECT_REFERENCE="$expect" ./scripts/verify.sh)
+    CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_ENV_FILE="$1/.env" CUBEBI_EXPECT_REFERENCE="$expect" ./scripts/verify.sh)
 }
 
 api_test_tree() { # api_test_tree <tree>: the tree's own test-api.sh against the copy, if the tree has one
@@ -477,6 +533,23 @@ self_test() {
   expect "a found matching folder with a renamed compose file is deleted" 0 "$rc"
   [ -e "$tmp/${DIR_PREFIX}Ab12Cd" ] && rc=1 || rc=0; expect "  ... and is gone" 0 "$rc"
   [ -d "$tmp/t" ] && [ -d "$ROOT/.git" ] && rc=0 || rc=1; expect "nothing else was deleted" 0 "$rc"
+
+  echo "A failed docker compose down, and where folders are made"
+  mkdir "$tmp/${DIR_PREFIX}Df12Gh"; cp "$tmp/t/docker-compose.yml" "$tmp/${DIR_PREFIX}Df12Gh/docker-compose.yml"
+  DOWN_FAILED=("$tmp/${DIR_PREFIX}Df12Gh")
+  run remove_tree_dir "$tmp/${DIR_PREFIX}Df12Gh" found
+  expect "a folder whose down failed is not deleted" 1 "$rc"
+  [ -f "$tmp/${DIR_PREFIX}Df12Gh/docker-compose.yml" ] && rc=0 || rc=1; expect "  ... and still holds its compose file" 0 "$rc"
+  DOWN_FAILED=()
+  run remove_tree_dir "$tmp/${DIR_PREFIX}Df12Gh" found
+  expect "the same folder is deleted once no down failed there" 0 "$rc"
+  [ -e "$tmp/${DIR_PREFIX}Df12Gh" ] && rc=1 || rc=0; expect "  ... and is gone" 0 "$rc"
+  run tmp_base_ok "$ROOT"; expect "TMPDIR = the repository is refused" 1 "$rc"
+  run tmp_base_ok "$ROOT/docs"; expect "TMPDIR inside the repository is refused" 1 "$rc"
+  run tmp_base_ok "$(dirname "$ROOT")"; expect "TMPDIR = a parent of the repository is refused" 1 "$rc"
+  run tmp_base_ok /; expect "TMPDIR = / is refused" 1 "$rc"
+  run tmp_base_ok "$ROOT-sibling"; expect "a sibling folder whose name starts with the repository's passes" 0 "$rc"
+  run tmp_base_ok "$tmp"; expect "a scratch folder outside the repository passes" 0 "$rc"
 
   echo "Working-tree file list"
   local g=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$tmp/repo" -c user.name=self-test

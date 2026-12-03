@@ -57,10 +57,16 @@ If the package cannot be done inside these limits, stop and say what you would n
 3. Prove container changes on your throwaway copy, not on the live stack:
    `./scripts/rehearse-rebuild.sh --worktree` builds it from your working tree (with `KEEP=1` it stays up for
    further checks; `--remove` removes it). The orchestrator deploys the approved head to the live stack.
-4. Prove it: run `./scripts/verify.sh` against your copy, with the variables the rehearsal script prints. Add
-   checks for new behaviour that must keep working, including the refusal case (wrong token, missing token, other
-   user, bad input), not only success. For user-interface changes, take headless Chrome screenshots in light and
-   dark and look at them.
+4. Prove it: run `./scripts/verify.sh` against your copy, with all the variables the rehearsal script prints (the
+   last, `CUBEBI_ENV_FILE`, names the copy's own `.env`; without it the SQL API checks fail and no password is
+   sent). Add checks for new behaviour that must keep working, including the refusal case (wrong token, missing
+   token, other user, bad input), not only success. For user-interface changes, take headless Chrome screenshots
+   in light and dark and look at them. Two standing rules for tests (rules 4 and 5 of the 1.1 plan):
+   - **Tests never use a literal id.** A "missing" object is one the test created and then deleted itself (serial
+     ids are not reused). Every object a test creates is named `apitest-…` and deleted again, also when the test
+     fails, including an object a refusal case created because the server wrongly accepted it.
+   - **Saved content is compared by hash, not by count.** The hash is taken over the ordered rows of `charts`,
+     `dashboards` and `dashboard_items` through `docker exec <prefix>-db psql`, and only the hash is printed.
 5. Update the docs the change affects, as listed in `docs/guide/workflow.md` ("Write it down"):
    `docs/reference/configuration.md` for any setting, port, endpoint or table; the guide, runbook and reference
    pages; an ADR when the plan records a real choice.

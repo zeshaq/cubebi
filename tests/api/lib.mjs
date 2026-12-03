@@ -72,7 +72,9 @@ export const fakeToken = (length) =>
   ('x' + randomBytes(length).toString('base64url')).slice(0, length);
 
 // objects(t): creates test objects and deletes them when the test ends, passed or failed (t.after). Dashboards go
-// first (their tiles go with them), then charts.
+// first (their tiles go with them), then charts. adoptChart(res) and adoptDashboard(res) register an object that a
+// refusal test's POST created although it should not have (the server answered 2xx with an id), so it is deleted
+// too; call them before asserting on the answer.
 export function objects(t) {
   const charts = [];
   const dashboards = [];
@@ -80,7 +82,12 @@ export function objects(t) {
     for (const id of dashboards) await api('DELETE', `/api/dashboards/${id}`).catch(() => {});
     for (const id of charts) await api('DELETE', `/api/charts/${id}`).catch(() => {});
   });
+  const adopt = (list, res) => {
+    if (res && res.status >= 200 && res.status < 300 && res.body && Number.isInteger(res.body.id)) list.push(res.body.id);
+  };
   return {
+    adoptChart(res) { adopt(charts, res); },
+    adoptDashboard(res) { adopt(dashboards, res); },
     async chart(fields = {}) {
       const res = await api('POST', '/api/charts', { name: uniqueName('chart'), query: QUERY, ...fields });
       if (res.status !== 201) throw new Error(`creating a chart answered ${res.status}: ${JSON.stringify(res.body)}`);
