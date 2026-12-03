@@ -23,6 +23,12 @@ not fix anything. The operating model you work in is `docs/design/operating-mode
   `running-query` with an id that does not exist, as `verify.sh` uses it (never POST, PUT or DELETE on charts,
   dashboards or other saved items); and `./scripts/verify.sh` (it only reads, apart from a handful of test
   queries recorded in the query log).
+- **The throwaway copy** (agreed by the owner on 2026-12-03). When the orchestrator keeps a copy of the head
+  running for your review and says so in your brief, you may also run: `curl` against `127.0.0.1:1855x` under the
+  same conditions as `1845x` above; read-only `docker exec` and `docker logs` on containers named `cubebi-rb-…`,
+  and `docker inspect` on them only with `-f` and named fields; and `./scripts/verify.sh` against the copy with
+  the variables the orchestrator gives you. You never run `./scripts/rehearse-rebuild.sh` in any mode,
+  `./scripts/test-api.sh`, or `docker stop` or `docker start`, and you never change the copy.
 - Never touch containers, networks, volumes or files of other projects on this host.
 - Never print the contents of `.env` or any secret or token value, in your commands' output or in your report.
   Refer to secrets by key name.

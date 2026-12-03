@@ -675,3 +675,223 @@ Recorded by the orchestrator.
   "Additions for the briefs" section; the plan's approach is no longer being revised.
 - Every fingerprint comparison held, for both builders and both reviewers. No container changed in this package.
 
+
+## 2026-12-03 · Phase 1, epic 1.1, package 3: a working-tree copy, API tests and CI
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 3. Branch `p1-1.1-c-tests-ci`.
+
+### Step 0: the limit text
+
+- **What changed.** The builder definition (`.claude/agents/opus-builder.md`), `CLAUDE.md` and the guide's
+  builder limits (`docs/guide/workflow.md`) now say that a builder no longer rebuilds or restarts the live stack at
+  all: no hand-typed `docker compose` command, read-only commands against the live containers only, and the
+  orchestrator deploys. A builder proves container work on its own throwaway copy, created, replaced and removed
+  only through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`, `KEEP=1`, `--upgrade-from`,
+  `--remove`), with `TMPDIR` in the session's scratch folder and only `docker exec`, `docker logs` and
+  `docker inspect -f` on `cubebi-rb-…` containers. Method step 3 and the report template follow. The reviewer
+  definition (`.claude/agents/fable-reviewer.md`) and the guide's review section gain read-only access to a copy
+  the orchestrator keeps running for a review: `curl` on the `1855x` ports, read-only `docker exec`, `docker logs`
+  and `docker inspect -f` on `cubebi-rb-…` containers, and `./scripts/verify.sh` against the copy; never the
+  rehearsal script, `test-api.sh`, `docker stop` or `docker start`. Both changes were agreed by the owner on
+  2026-12-03 (plan rules 1 and 7). The guide's sentence that the rehearsal script exports committed files only
+  now says the `--worktree`, `--remove` and `--upgrade-from` modes arrive in this package.
+- **Why it comes first.** A builder loads its definition when it starts, and its limits hold whatever a brief or
+  plan says. The builder who writes the rest of this package (the `--worktree` script, the API tests, CI) must
+  start under the new limits, so the text is changed and committed before that builder starts.
+- **How it was verified.** Only text changed; no container was started apart from the docs build. The docs site
+  builds with the CI command in `CLAUDE.md`, `./scripts/check-secrets.sh` exits 0, and no line in the builder
+  definition still names `docker compose up` or `docker compose restart`.
+
+### Run A: the copy modes, the fingerprint guard, verify.sh
+
+Steps 1, 1a and 1b of the plan. Steps 2 to 5 (API tests, `scripts/test-api.sh`, the CI workflow) follow in the next
+builder run.
+
+**What was done**
+
+- **`scripts/rehearse-rebuild.sh`** gains `--worktree`, `--upgrade-from <ref> [ref | --worktree]`, `--remove` and
+  a `--self-test`. The `--worktree` file list comes from git: tracked files plus untracked files that are not
+  ignored, minus tracked files deleted in the working tree; it refuses to run without `TMPDIR`. Every tree,
+  including the target tree of `--upgrade-from`, now passes two guards before any Compose command other than a
+  read-only `config` uses its file: the existing textual rename check, and a new check of the configuration Compose
+  resolves (names, published ports, subnet, bind mounts inside the copy's folder, nothing external). All Compose
+  calls go through one function with the fixed project name `cubebi-rb`, which repeats the folder test and the
+  textual check on every call. `docker compose up`'s exit status now fails the script in every mode. A new run
+  replaces a kept copy; `--remove` finds a kept copy by Compose's project label and the folder its containers name,
+  and deletes only folders named `cubebi-rehearsal-XXXXXX`, outside the repository, holding a renamed compose file.
+  `--upgrade-from` carries the first tree's `.env` into the target, hashes `charts`, `dashboards` and
+  `dashboard_items` after seeding and after the upgrade (fails on a difference or empty content) and runs the
+  target tree's own `verify.sh`. `KEEP=1` prints the four variables and `./scripts/rehearse-rebuild.sh --remove`.
+- **`scripts/agent-fingerprint.sh`** (capture format `v4`) records the live container names from
+  `docker-compose.yml`. For a builder, a live container named in the "before" capture's list that appeared,
+  changed, was recreated, stopped or removed, or whose networks changed, is now a failure; `cubebi-rb-…` and other
+  unlisted `cubebi-…` containers stay under CHECK. An empty or unreadable list in the "before" capture fails both
+  roles when Docker is compared. Only restrictions were added: no earlier failure stops failing, and the 57 earlier
+  self-test assertions are unchanged (79 now).
+- **`scripts/verify.sh`**: the month and category queries retry every 2 s while Cube answers "Continue wait",
+  starting no request after 30 s, so they end within 60 s; a query still waiting fails its checks and says so.
+  Every `curl` has `--max-time 30`. Comments say "built from nothing". A `--self-test` drives the real check
+  functions with a stubbed fetch, mostly on a simulated clock. Still 40 checks.
+
+**Problems and fixes**
+
+- The first `verify.sh` self-test passed its "Continue wait" bound without retrying at all: the stubbed fetch ran
+  inside `$(...)`, so its request counter and simulated clock were lost. `fetch_load` now sets a variable in the
+  calling shell; the self-test checks that requests were actually repeated.
+- The first draft of the stray-folder search in `rehearse-rebuild.sh` would have matched the run's own new trees
+  (they hold a renamed compose file), so replacing a kept copy would have deleted them. It now excludes the run's
+  own folders. Found on reading the change before its first Docker run.
+- Keeping the existing fingerprint assertion "a changed cubebi container is listed to check" needed a compose file
+  in the self-test's throwaway repository; its container `cubebi-postgres` is not in that file's list, so the case
+  still means "an unlisted cubebi container".
+- In an upgrade the copy's `db`, `cube`, `cube-refresh` and `web` containers are recreated (their bind mounts move
+  to the target's folder), so the unchanged content hash is measured across a recreated database container.
+
+**How it was verified**
+
+- `--worktree` with a marker line in `docs/guide/repository.md`, an untracked file, a tracked review report moved
+  out and an ignored `.env.p3-marker`: the kept copy held the first two and not the others, no repository `.env`,
+  no `backups/`, no `node_modules`; 40 of 40.
+- Refusals: a quoted `name: "cubebi"` stopped both `--worktree` and `--upgrade-from HEAD --worktree` (the target)
+  before anything started; a port without `127.0.0.1` was stopped by the resolved-configuration guard; a failing
+  `RUN` in `web/Dockerfile` made the run exit 1 with nothing left; `--worktree` without `TMPDIR` refused;
+  `--remove` with no copy changed nothing. The folder test is covered by `--self-test` (29 assertions).
+- `--upgrade-from HEAD --worktree` replaced a kept copy, kept the content hash, and passed 40 of 40.
+- Default mode with `KEEP=1`, then `--remove`: 40 of 40, then nothing `cubebi-rb-…` left.
+- The live containers' start times and the live volumes' creation times were identical before and after.
+
+### Run B: API tests and CI
+
+Steps 2 to 5 of the plan. Roadmap task 1.1.3 is not ticked here: the plan ticks it in package 4, with the unit tests.
+
+**What was done**
+
+- **`tests/api/`**: 39 tests in six `*.test.mjs` files and a shared `lib.mjs`, on Node's built-in test runner with
+  `fetch` and no dependencies. They cover every route in the configuration reference's endpoint table (health,
+  charts and dashboards create, list, read, update and delete, tiles add, width, reorder and remove, the query
+  log) and two forwarded Cube endpoints (`meta`, `dry-run`), and the refusals: missing fields and bad ids (400), a
+  tile on a missing dashboard or for a missing chart (404), a non-array, oversized or bad-id `itemIds` (400), a
+  foreign `Host` header on five paths (403, sent with `node:http`, because `fetch` decides the `Host` itself), the
+  internal endpoint with no token, a wrong token of the same length and wrong tokens of other lengths (403), unlisted
+  Cube endpoints (404), malformed query-cancel ids (400), an unknown `/api` path (404) and malformed JSON (400).
+  Every object is named `apitest-…` and deleted in `t.after`, so also when a test fails; every "missing" object is
+  one the test created and deleted (rule 4). `lib.mjs` repeats the address allow-list, so `node --test` run by
+  hand cannot reach the live stack either.
+- **`scripts/test-api.sh`**: the allow-list first, using bash only (`127.0.0.1` or `localhost` on `1855x`, container
+  prefix `cubebi-rb`; the same on `18450`, prefix `cubebi`, only with `CUBEBI_TESTS_ALLOW_LIVE=1`; everything else
+  exit 2). Then, through `docker exec <prefix>-db psql`, no `apitest-` object may exist and the content hash is
+  taken (rule 5); the tests run in `cubebi-apitest` (`--rm`, host network, read-only root and tests, user `node`)
+  from the web app's pinned `node:22-alpine` image; the hash and the `apitest-` count are taken again. The length
+  of the internal token comes from `<prefix>-web`; the value never leaves the container. `CUBEBI_TESTS_DIR` points
+  it at a scratch copy of the tests.
+- **`scripts/rehearse-rebuild.sh`** runs the tree's own `test-api.sh` after `verify.sh` (with `--upgrade-from`, the
+  target tree's), and skips it with a message when the tree has none, so an older commit still rehearses.
+  `KEEP=1` prints the `test-api.sh` command.
+- **`.github/workflows/ci.yml`**: `pull_request` and pushes to `main`, skipped when only `docs/**` or `**.md`
+  changed; `permissions: contents: read`; `actions/checkout` at the docs workflow's pin with `fetch-depth: 0` and
+  `persist-credentials: false`; no secrets; `timeout-minutes: 20`. Steps: tool versions (Docker, Compose),
+  `check-secrets.sh --allow-no-env --range` before any `.env` exists, with the range read from environment variables
+  set from the event and checked to be two 40-digit commit ids; `init-env.sh` with the reference anchor; `up`;
+  seed; `verify.sh` with `CUBEBI_EXPECT_REFERENCE=1`; `test-api.sh` with `CUBEBI_TESTS_ALLOW_LIVE=1`; the four
+  self-tests; on failure `docker compose ps -a` and the last 80 log lines of each container.
+- **Docs**: `CLAUDE.md` and the workflow guide say what "CI is green" means now and carry rules 4 and 5 as standing
+  rules for tests; the guide's loop steps 5 and 10 follow the operating model (evidence check on a copy; deploy
+  and verify on the live stack before the merge). Configuration reference (test variables, the API-test script),
+  versions (the Node image, the checkout pin in both workflows), repository layout (`tests/api/`, `.github/`) and
+  the rebuild runbook (the API tests in the rehearsal).
+
+**Problems and fixes**
+
+- `test-api.sh` must also run from a rehearsal folder, which has no `.git`, so it finds its tree from its own path
+  (as `verify.sh` does), not with `git rev-parse`.
+- The first draft resolved `CUBEBI_TESTS_DIR` after changing directory, so a relative path meant the wrong folder;
+  it is now resolved where the caller stands. Found on reading, before the first run.
+- Seen in the server and left as it is (tests check what it does, the refusals listed above): a chart or dashboard
+  whose `name` (or a chart whose `query` or `viz`) is JSON `null` passes the "is required" check and answers 500
+  instead of 400; deleting a chart or dashboard that does not exist answers 204; a reorder on a dashboard that does
+  not exist answers 204 and changes nothing. No test pins these.
+
+**How it was verified**
+
+- A kept `--worktree` copy: the rehearsal's own run ended with 40 of 40 and 39 of 39 API tests; `test-api.sh` from
+  the repository against it passed again with the content hash identical before and after and no `apitest-` object
+  left.
+- Refusals, run with `docker`, `curl` and `node` replaced by stubs that record any call: `http://127.0.0.1:18450`,
+  `http://localhost:18450`, the default (no `CUBEBI_URL`), `[::1]` on both ports, user-info tricks, upper case, a
+  trailing dot, `127.1`, `0.0.0.0`, `https`, a path, a six-digit port, an embedded newline, `ALLOW_LIVE=yes` and a
+  mismatched `CUBEBI_PREFIX` all exited 2 with no stub called; a control run with a copy address did call the stub.
+  A `bash -x` trace shows the refusal comes before any command other than variable assignments and tests.
+- A scratch copy of the tests with one assertion broken made `test-api.sh` exit 1, and one broken after creating
+  objects left no `apitest-` object. A planted `apitest-` chart on the copy made it refuse (exit 1) without running.
+- The workflow parses as YAML and each `run` block passes `bash -n`; the range step refuses a non-commit value, an
+  empty one and the all-zero one. The workflow itself has not run yet: the orchestrator records the first run.
+- A full `--worktree` rehearsal: 40 of 40, the API tests passing, nothing left behind. `--upgrade-from HEAD` (a
+  target commit without `test-api.sh`): content hash unchanged, 40 of 40, the API tests skipped with a message. The four self-tests, the
+  docs build and `check-secrets.sh` passed. The live containers' start times, the live volumes' creation times and
+  the live content hash were identical before and after.
+
+### Fix round 1
+
+Gate G1 (security tier) approved the package with six "should fix" findings (report:
+`docs/history/reviews/2026-12-03-g1-1.1.3-package-3.md`). All six are fixed, and four of the report's notes.
+
+| Finding | What changed | How it was proved |
+|---|---|---|
+| S1: `verify.sh` from the repository sent the live SQL API password to a copy | `verify.sh` reads the password from `CUBEBI_ENV_FILE`; without it, only the live prefix `cubebi` uses the `.env` beside the script, and for any other prefix the two SQL API checks fail without reading or sending a password (still 40 checks). `KEEP=1` prints `CUBEBI_ENV_FILE` (the copy's own `.env`) as a fifth variable, and the rehearsal sets it for its own run. The guide, the runbook, the configuration reference, `CLAUDE.md` and method step 4 of the builder definition say "all the variables the script prints" | Against a kept copy, the repository's `verify.sh` with the four old variables failed its two SQL API checks (38 of 40); a `bash -x` trace held no `env_value` call, no `CUBEJS_SQL_PASSWORD` read, no `PGPASSWORD` and no `psql -h cube`, and `check-secrets.sh` found none of the live `.env` values in it (its only hits were the shape of `verify.sh`'s own forged JWT). With all five variables: 40 of 40. `./scripts/verify.sh` on the live stack with no variables: 40 of 40 |
+| S2: a copy whose folder is gone could not be removed | `--remove` (and the replacement of a kept copy) handles a folder that no longer exists through the fresh-export fallback; anything at that path still has to pass every guard. A folder whose `docker compose down` failed is no longer deleted while parts of the copy remain, so `--remove` can use it again | A kept upgrade copy had both its folders deleted from the scratch folder; `--remove` said so, used a fresh export of `HEAD` and removed every `cubebi-rb-…` container, volume, network and image (exit 0). Two new self-test assertions show a folder whose `down` failed is kept and is deleted once no `down` failed |
+| S3: the live list could miss a live container | The capture's live list is now the union of the compose file's names and every existing container whose Compose project label is `cubebi` (a filter on the daemon side, so other projects' labels are not read). A service line, a top-level `services` key or a `container_name` value the parser cannot read (anchor, quoted key, flow style, a variable, a merge key, a tab, no project name) is a `live-unreadable` record, and one in the "before" capture fails both roles; one that appears only in the "after" capture is under CHECK for a builder. A `container_name` deeper in a service (under `environment:`) no longer replaces the service's name. A missing compose file stays a failure even when labelled containers fill the list. Capture format `v5` | Fingerprint self-test: 79 assertions before, 110 after, every earlier assertion unchanged; the new ones run the capture with a stubbed `docker` (union, a recreated labelled container that the file does not name fails, a failing label query stops the capture) and eight unreadable inputs, including the review's three. A capture of the real repository lists the five live containers |
+| S4: `CLAUDE.md` told every agent to run deploy commands | The command list shows `docker compose up -d --build --wait --remove-orphans` as the orchestrator's deploy (loop step 10); the model-reload note says the orchestrator's deploy restarts Cube and a builder picks up a model change with a new `--worktree` copy | Read |
+| S5: the standing pages disagreed | Merge condition 5's parenthesis in the guide now has the operating model's text word for word (checked by script). Loop step 3 in the guide and the loop summary in `CLAUDE.md` say the orchestrator confirms that no throwaway copy exists before a builder starts. The guide's Guards section describes the new live list | Read |
+| S6: a wrongly accepted refusal case left its object behind | `objects(t)` gains `adoptChart(res)` and `adoptDashboard(res)`; the two refusal loops register any object the server created (2xx with an id) before asserting, so `t.after` deletes it. Every body that can carry a name already has an `apitest-` name | A scratch copy of the tests with `{ name: '' }` turned into an accepted, non-`apitest` name: `test-api.sh` exited 1 (`actual: 201, expected: 400`), the content hash was identical before and after, and no such chart was left on the copy. The same change on the committed test files left the chart behind and changed the hash |
+
+From the notes:
+
+- **`TMPDIR` inside the repository** is now refused before `mktemp`, as are the repository itself and its parents,
+  so no empty folder is left in the work tree. `TMPDIR` set to `docs/`, to the repository and to its parent: each
+  refused with exit 1, nothing made, `git status` unchanged; six new self-test assertions (rehearsal self-test:
+  29 before, 39 after).
+- **The hint after `KEEP=1 --upgrade-from`** names the last folder this run made that the copy uses (the target
+  tree), not the one that sorts last. Proved with `KEEP=1 --upgrade-from HEAD --worktree`: the target folder sorted
+  first and the hint named it.
+- **Rules 4 and 5** are now in the builder definition's method (step 4), not in its limits.
+- **`ci.yml`** gains `workflow_dispatch` and a `concurrency` group per ref that cancels a superseded run. A run
+  started by hand checks the secrets from the merge base with `origin/main` to the head, or from the head's first
+  parent when the run is on `main`; the head must be the checked-out commit, and both ends pass the same 40-digit
+  test. The workflow parses as YAML and every `run` block passes `bash -n`. The range step, extracted and run in a
+  throwaway repository with made-up variables, chose the right range for `pull_request`, `push` and
+  `workflow_dispatch` on a branch and on `main`, and exited 2 for empty, all-zero, non-commit and injected values
+  (no injected command ran); an injected `github.ref` is only compared, and the real secret check then refused the
+  empty range.
+
+Beyond the findings: `verify.sh` also fails the SQL API check without sending anything when the named env file has
+no `CUBEJS_SQL_PASSWORD`; `ci.yml` refuses an event it does not know instead of treating it as a push.
+
+A full `./scripts/rehearse-rebuild.sh --worktree` passed 40 of 40 and 39 of 39 API tests and left nothing behind.
+The four self-tests pass (fingerprint 110, secret check 46, rehearsal 39, `verify.sh` 16 assertions), and so do the
+docs build and `check-secrets.sh`. Throughout, the five live containers' start times, the two live volumes'
+creation times and the live content hash were identical before and after.
+
+### Review outcome and merge record (package 3)
+
+Recorded by the orchestrator.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, working under the reviewer definition as it is on
+  `main` (this package changes that definition): **approved**, no blockers, six should-fix items
+  (`docs/history/reviews/2026-12-03-g1-1.1.3-package-3.md`). All six were fixed in fix round 1, with four of the
+  notes. The scoped pass approved with nothing further (`…-package-3-pass-2.md`). Approved head `1d61c36`.
+- The most serious finding: `verify.sh` run from the repository against a copy would have sent the live SQL API
+  password to the copy. It now reads only the env file it is given, and against a copy without one it sends
+  nothing.
+- The build was interrupted once by a usage limit in the middle of run A; the same builder was resumed and
+  finished. A copy it had left running was removed by the script, not by hand.
+- Every fingerprint comparison held (three builder runs, one fix round, two reviews). Two comparisons were made
+  with the guard as it was before the run, because the run changed the guard's capture format. Each comparison
+  warned about containers and anonymous volumes of another project on this host (`datamesh-…`), which was being
+  restarted during the day; none was attributable to this project's sub-agents, whose scripts hold no prune or
+  volume-removal command, and the owner was told.
+- The live stack was not touched by any builder: the container start times, the volume creation times and the
+  hash of the saved content were the same before the package and after it.
+- Merge condition 5's note was corrected in the operating model and the guide: CI now also means `ci.yml`. This
+  adds a requirement and removes none; the owner was told.
+- Rehearsals passed on every checkpoint commit, the last with 40 of 40 checks and 39 of 39 API tests.
+

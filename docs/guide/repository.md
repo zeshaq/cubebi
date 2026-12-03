@@ -6,8 +6,10 @@ CubeBI is a monorepo. Each top-level folder is one deployable part or one area o
 cube/            Cube Core config (cube.js) and semantic model (model/cubes, model/views)
 db/init/         Postgres first-run scripts: roles, databases, sample warehouse, app schema
 web/             BI web app: Express server + React client, built into the cubebi-web image
-scripts/         init-env, seed-demo, verify, rehearse-rebuild, fetch-cube-docs,
+scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, fetch-cube-docs,
                  agent-fingerprint and check-secrets (the orchestrator's guards)
+tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
+.github/         workflows: ci.yml (build, start, verify, API tests) and deploy-docs.yml
 docs/            This documentation site (VitePress), deployed to Cloudflare Pages:
                  guide, design, roadmap, decisions, history, runbooks, reference, research;
                  plans/ and history/reviews/ are kept in git but not published

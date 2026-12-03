@@ -64,13 +64,17 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 
 | Variable | Default | Used by |
 |---|---|---|
-| `CUBEBI_URL` | `http://127.0.0.1:18450` | `verify.sh`, `seed-demo.sh` |
+| `CUBEBI_URL` | `http://127.0.0.1:18450` | `verify.sh`, `seed-demo.sh`, `test-api.sh` (which accepts only a copy's address unless `CUBEBI_TESTS_ALLOW_LIVE=1`; see [API tests](#api-tests)) |
 | `CUBE_URL` | `http://127.0.0.1:18451` | `verify.sh` |
-| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` (container name prefix) |
+| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` (container name prefix). `test-api.sh` derives the prefix from `CUBEBI_URL` and refuses a `CUBEBI_PREFIX` that disagrees |
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
+| `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password is read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, the two SQL API checks fail and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
-| `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running) |
-| `TMPDIR` | `/tmp` | `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test` (where the throwaway repository is made; removed afterwards) |
+| `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write; CI sets it for the runner's own throwaway stack |
+| `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
+| `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-web` and passes only the length, never the value |
+| `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the five variables above for it, `CUBEBI_PREFIX` to `CUBEBI_ENV_FILE`; `rehearse-rebuild.sh --remove` removes it) |
+| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards) |
 
 ### Guard script options
 
@@ -79,8 +83,8 @@ environment variables. Both read `.env` but never print or store a value.
 
 | Script | Option | Default | Meaning |
 |---|---|---|---|
-| `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file. The file must be outside the work tree (the session's scratch folder); a path inside it is refused with exit 2. The file is written only when the capture is complete, and ends with an end marker. Besides git, `.env` key hashes and the ignored folders, it records the `cubebi-…` containers, volumes and networks, the names of the containers attached to each `cubebi-…` network, and the names and states of other projects' containers. Capture format `v3` |
-| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. For a reviewer, any change to this project fails. For both roles, a change to HEAD, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a `cubebi-…` volume removed or recreated, or a file removed or changed under `backups/`, fails; other changes that need judgement end in "NOT DECIDED: … N item(s) need the orchestrator's judgement" (exit 0). Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
+| `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file. The file must be outside the work tree (the session's scratch folder); a path inside it is refused with exit 2. The file is written only when the capture is complete, and ends with an end marker. Besides git, `.env` key hashes and the ignored folders, it records the `cubebi-…` containers, volumes and networks, the names of the containers attached to each `cubebi-…` network, and the names and states of other projects' containers, and the names of the live containers: those read from `docker-compose.yml` joined with every existing container whose Compose project label is `cubebi`, with a `live-unreadable` record for each service line or `container_name` value the parser cannot read. Capture format `v5` |
+| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. For a reviewer, any change to this project fails. For both roles, a change to HEAD, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a `cubebi-…` volume removed or recreated, a file removed or changed under `backups/`, or a live container (named in the "before" capture's list) that appeared, changed, was recreated, stopped or removed, fails; for both roles, so does an empty or unreadable list of live containers in the "before" capture when Docker is compared, and a `live-unreadable` record in the "before" capture; other changes that need judgement end in "NOT DECIDED: … N item(s) need the orchestrator's judgement" (exit 0). Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
 | | `--allow-env KEY1,KEY2` | none | With `--role builder`: `.env` keys the plan allows to change |
 | | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | What to fingerprint |
 | | `--no-docker` | Docker included | Leave out containers, volumes and networks (both captures must match; the verdict then says Docker was not compared) |
@@ -100,6 +104,23 @@ short), and how many lines and files it scanned. It also looks for JWTs, Anthrop
 private-key headers, and for an `.env` file among the paths a commit would contain. Exit codes for both scripts:
 0 pass, 1 rule broken or secret found, 2 usage or runtime error (for `check-secrets.sh` also: no secret value could
 be loaded).
+
+### API tests
+
+`./scripts/test-api.sh` runs `tests/api/*.test.mjs` (Node's built-in test runner, no dependencies) in a throwaway
+container `cubebi-apitest` (`--rm`, host network, tests mounted read-only) from the pinned `node:22-alpine` image
+([versions](/reference/versions)). The tests create their own charts, dashboards and tiles, named `apitest-…`, and
+delete them again, also when a test fails; a "missing" object is always one the test created and deleted itself.
+
+Before anything else it checks `CUBEBI_URL` against an allow-list: `http://127.0.0.1:1855x` or
+`http://localhost:1855x` (a copy made by `rehearse-rebuild.sh`, container prefix `cubebi-rb`), and only with
+`CUBEBI_TESTS_ALLOW_LIVE=1` also `http://127.0.0.1:18450` or `http://localhost:18450` (container prefix `cubebi`).
+Every other spelling is refused (exit 2) before any request is sent or any Docker command runs. Then, through
+`docker exec <prefix>-db psql`, it refuses to run if an `apitest-` chart or dashboard already exists, and takes a
+SHA-256 of the ordered rows of `charts`, `dashboards` and `dashboard_items` (only the hash is printed). After the
+tests it takes the hash again. Exit 0 when every test passed, the hash is unchanged and no `apitest-` object is
+left; 1 otherwise; 2 when refused or the stack cannot be read. The rehearsal runs it after `verify.sh`, and so does
+CI.
 
 ## Web app HTTP API
 

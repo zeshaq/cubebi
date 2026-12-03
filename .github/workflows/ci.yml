@@ -1,0 +1,112 @@
+name: CI (build, start, verify, API tests)
+
+# Every pull request, and every push to main, is built, started and verified on the runner's own throwaway stack.
+# A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/).
+# It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
+# Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
+on:
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+
+# One run per ref: a newer run for the same pull request or branch cancels the one it supersedes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          fetch-depth: 0              # full history: the secret check reads the event's commit range
+          persist-credentials: false  # leave no token in .git/config for the steps below
+
+      - name: Tool versions
+        run: |
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker compose version
+          git --version
+          python3 --version
+
+      # Before any .env exists, so the check can only look for token shapes, and says so. The range comes from the
+      # event through environment variables; nothing from the event is written into the script text. A run started
+      # by hand checks the merge base with origin/main to the head, or the head's first parent on main itself.
+      - name: Secret check over the event's commits
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.event.after }}
+          RUN_REF: ${{ github.ref }}
+          RUN_SHA: ${{ github.sha }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request) base="$PR_BASE_SHA"; head="$PR_HEAD_SHA" ;;
+            push) base="$PUSH_BEFORE_SHA"; head="$PUSH_AFTER_SHA" ;;
+            workflow_dispatch)
+              head="$RUN_SHA"; base=""
+              if [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [ "$(git rev-parse -q --verify HEAD)" = "$head" ]; then
+                if [ "$RUN_REF" = refs/heads/main ]; then
+                  base="$(git rev-parse -q --verify "$head^1" || true)"
+                else
+                  base="$(git merge-base refs/remotes/origin/main "$head" || true)"
+                fi
+              fi ;;
+            *) echo "Unexpected event '$EVENT_NAME'." >&2; exit 2 ;;
+          esac
+          for sha in "$base" "$head"; do
+            if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || [[ "$sha" =~ ^0+$ ]]; then
+              echo "No usable commit range from the $EVENT_NAME event (got '$sha')." >&2
+              exit 2
+            fi
+          done
+          if [ -e .env ]; then echo ".env exists before the secret check; stopping." >&2; exit 2; fi
+          ./scripts/check-secrets.sh --allow-no-env --range "$base..$head"
+
+      - name: Create .env (secrets generated in this run only)
+        run: SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
+
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait
+
+      - name: Seed the demo dashboard
+        run: ./scripts/seed-demo.sh
+
+      - name: Verify (verify.sh)
+        run: CUBEBI_EXPECT_REFERENCE=1 ./scripts/verify.sh
+
+      # The runner's stack is its own throwaway, so the live-address allow-list is opened for it.
+      - name: API tests (test-api.sh)
+        run: CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-api.sh
+
+      - name: Self-tests of the guard and stack scripts
+        run: |
+          ./scripts/agent-fingerprint.sh --self-test
+          ./scripts/check-secrets.sh --self-test
+          ./scripts/rehearse-rebuild.sh --self-test
+          ./scripts/verify.sh --self-test
+
+      - name: On failure, show the containers and their last log lines
+        if: failure()
+        run: |
+          docker compose ps -a || true
+          for c in $(docker compose ps -a --format '{{.Name}}' 2>/dev/null); do
+            echo "::group::$c (last 80 lines)"
+            docker logs --tail 80 "$c" 2>&1 || true
+            echo "::endgroup::"
+          done
