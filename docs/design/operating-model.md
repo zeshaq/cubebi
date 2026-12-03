@@ -109,7 +109,9 @@ Written into the builder definition and every brief:
   with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
   network. Never the live volumes.
-- No `git config`, no `git remote`, and nothing written under `.git/`.
+- No `git config`, no `git remote`, and nothing written under `.git/`. That includes the index: no `git add`,
+  `git rm` or `git mv`; a builder deletes and moves files with `rm` and `mv`, and the orchestrator stages. The
+  fingerprint fails a builder comparison on a staged change.
 - The live `.env` may be changed only by appending or changing the keys the plan names, without printing it.
 - Nothing written outside the repository except the session's scratch folder. No host-level installs.
 - No secret or token values in its output. Refer to secrets by key name.
