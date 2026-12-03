@@ -1252,3 +1252,26 @@ bullet about bad query-log records points to this round.
   as the placeholder).
 - The seven older files in `tests/api/` are identical to `d212114`. The four script self-tests pass, the docs
   build with no error, and the live containers' start times and volumes' creation times did not change.
+
+### Review outcome (package 4)
+
+Recorded by the orchestrator. The merge record follows after the live deploy.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, with a kept copy of the head to probe:
+  **approved** in three passes, never with a blocker
+  (`docs/history/reviews/2026-12-03-g1-1.1.4-package-4.md`, `…-pass-2.md`, `…-pass-3.md`). Approved head `4814430`.
+- First pass: the port matches the old server apart from the intended changes; two should-fix items, fixed in fix
+  round 1. Second pass: while testing that fix the reviewer found that one request with a deeply nested query
+  stopped the Cube API process (old code in `cube/cube.js`, on `main` and the live stack), and a second way to
+  lose a query-log batch; both fixed in fix round 2, after the failure had been reproduced on a throwaway copy.
+  Third pass: all closed; 151 hostile requests to the copy, and its Cube never restarted.
+- Two should-fix items of the third pass are not fixed in this package, because the gate had used its two fix
+  rounds and the reviewer named where to carry them: S5 (an oversized query is recorded without its content) to
+  package 6, S6 (nothing runs `tests/cube/`) to package 5. Both are in the plan's "Additions for the briefs".
+- Reviewer limits: in the first pass the reviewer sent one `OPTIONS` and one `HEAD` request to each stack, and in
+  the third it used twelve requests to an unused local port as a delay. Both are outside the letter of its limits,
+  both were reported by the reviewer itself, neither changed anything, and every fingerprint comparison held. The
+  owner was told.
+- Every fingerprint comparison held (four builder runs, three reviews). Rehearsals on the checkpoint commits
+  passed: fresh install, the upgrade from `main` over existing data, and the way back to `main`.
+
