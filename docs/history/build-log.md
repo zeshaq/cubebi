@@ -759,3 +759,73 @@ builder run.
 - `--upgrade-from HEAD --worktree` replaced a kept copy, kept the content hash, and passed 40 of 40.
 - Default mode with `KEEP=1`, then `--remove`: 40 of 40, then nothing `cubebi-rb-…` left.
 - The live containers' start times and the live volumes' creation times were identical before and after.
+
+### Run B: API tests and CI
+
+Steps 2 to 5 of the plan. Roadmap task 1.1.3 is not ticked here: the plan ticks it in package 4, with the unit tests.
+
+**What was done**
+
+- **`tests/api/`**: 39 tests in six `*.test.mjs` files and a shared `lib.mjs`, on Node's built-in test runner with
+  `fetch` and no dependencies. They cover every route in the configuration reference's endpoint table (health,
+  charts and dashboards create, list, read, update and delete, tiles add, width, reorder and remove, the query
+  log) and two forwarded Cube endpoints (`meta`, `dry-run`), and the refusals: missing fields and bad ids (400), a
+  tile on a missing dashboard or for a missing chart (404), a non-array, oversized or bad-id `itemIds` (400), a
+  foreign `Host` header on five paths (403, sent with `node:http`, because `fetch` decides the `Host` itself), the
+  internal endpoint with no token, a wrong token of the same length and wrong tokens of other lengths (403), unlisted
+  Cube endpoints (404), malformed query-cancel ids (400), an unknown `/api` path (404) and malformed JSON (400).
+  Every object is named `apitest-…` and deleted in `t.after`, so also when a test fails; every "missing" object is
+  one the test created and deleted (rule 4). `lib.mjs` repeats the address allow-list, so `node --test` run by
+  hand cannot reach the live stack either.
+- **`scripts/test-api.sh`**: the allow-list first, using bash only (`127.0.0.1` or `localhost` on `1855x`, container
+  prefix `cubebi-rb`; the same on `18450`, prefix `cubebi`, only with `CUBEBI_TESTS_ALLOW_LIVE=1`; everything else
+  exit 2). Then, through `docker exec <prefix>-db psql`, no `apitest-` object may exist and the content hash is
+  taken (rule 5); the tests run in `cubebi-apitest` (`--rm`, host network, read-only root and tests, user `node`)
+  from the web app's pinned `node:22-alpine` image; the hash and the `apitest-` count are taken again. The length
+  of the internal token comes from `<prefix>-web`; the value never leaves the container. `CUBEBI_TESTS_DIR` points
+  it at a scratch copy of the tests.
+- **`scripts/rehearse-rebuild.sh`** runs the tree's own `test-api.sh` after `verify.sh` (with `--upgrade-from`, the
+  target tree's), and skips it with a message when the tree has none, so an older commit still rehearses.
+  `KEEP=1` prints the `test-api.sh` command.
+- **`.github/workflows/ci.yml`**: `pull_request` and pushes to `main`, skipped when only `docs/**` or `**.md`
+  changed; `permissions: contents: read`; `actions/checkout` at the docs workflow's pin with `fetch-depth: 0` and
+  `persist-credentials: false`; no secrets; `timeout-minutes: 20`. Steps: tool versions (Docker, Compose),
+  `check-secrets.sh --allow-no-env --range` before any `.env` exists, with the range read from environment variables
+  set from the event and checked to be two 40-digit commit ids; `init-env.sh` with the reference anchor; `up`;
+  seed; `verify.sh` with `CUBEBI_EXPECT_REFERENCE=1`; `test-api.sh` with `CUBEBI_TESTS_ALLOW_LIVE=1`; the four
+  self-tests; on failure `docker compose ps -a` and the last 80 log lines of each container.
+- **Docs**: `CLAUDE.md` and the workflow guide say what "CI is green" means now and carry rules 4 and 5 as standing
+  rules for tests; the guide's loop steps 5 and 10 follow the operating model (evidence check on a copy; deploy
+  and verify on the live stack before the merge). Configuration reference (test variables, the API-test script),
+  versions (the Node image, the checkout pin in both workflows), repository layout (`tests/api/`, `.github/`) and
+  the rebuild runbook (the API tests in the rehearsal).
+
+**Problems and fixes**
+
+- `test-api.sh` must also run from a rehearsal folder, which has no `.git`, so it finds its tree from its own path
+  (as `verify.sh` does), not with `git rev-parse`.
+- The first draft resolved `CUBEBI_TESTS_DIR` after changing directory, so a relative path meant the wrong folder;
+  it is now resolved where the caller stands. Found on reading, before the first run.
+- Seen in the server and left as it is (tests check what it does, the refusals listed above): a chart or dashboard
+  whose `name` (or a chart whose `query` or `viz`) is JSON `null` passes the "is required" check and answers 500
+  instead of 400; deleting a chart or dashboard that does not exist answers 204; a reorder on a dashboard that does
+  not exist answers 204 and changes nothing. No test pins these.
+
+**How it was verified**
+
+- A kept `--worktree` copy: the rehearsal's own run ended with 40 of 40 and 39 of 39 API tests; `test-api.sh` from
+  the repository against it passed again with the content hash identical before and after and no `apitest-` object
+  left.
+- Refusals, run with `docker`, `curl` and `node` replaced by stubs that record any call: `http://127.0.0.1:18450`,
+  `http://localhost:18450`, the default (no `CUBEBI_URL`), `[::1]` on both ports, user-info tricks, upper case, a
+  trailing dot, `127.1`, `0.0.0.0`, `https`, a path, a six-digit port, an embedded newline, `ALLOW_LIVE=yes` and a
+  mismatched `CUBEBI_PREFIX` all exited 2 with no stub called; a control run with a copy address did call the stub.
+  A `bash -x` trace shows the refusal comes before any command other than variable assignments and tests.
+- A scratch copy of the tests with one assertion broken made `test-api.sh` exit 1, and one broken after creating
+  objects left no `apitest-` object. A planted `apitest-` chart on the copy made it refuse (exit 1) without running.
+- The workflow parses as YAML and each `run` block passes `bash -n`; the range step refuses a non-commit value, an
+  empty one and the all-zero one. The workflow itself has not run yet: the orchestrator records the first run.
+- A full `--worktree` rehearsal: 40 of 40, the API tests passing, nothing left behind. `--upgrade-from HEAD` (a
+  target commit without `test-api.sh`): content hash unchanged, 40 of 40, the API tests skipped with a message. The four self-tests, the
+  docs build and `check-secrets.sh` passed. The live containers' start times, the live volumes' creation times and
+  the live content hash were identical before and after.

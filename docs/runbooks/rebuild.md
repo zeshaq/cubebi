@@ -196,8 +196,10 @@ KEEP=1 ./scripts/rehearse-rebuild.sh              # leave the copy running (any 
 
 It exports the tree to a new folder `cubebi-rehearsal-XXXXXX` under `$TMPDIR` (default `/tmp`), renames every
 resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x, generates new secrets, builds and seeds it,
-runs the tree's own verify script against it, then removes it all: containers, volumes, network, built image and
-folder. The real stack is not touched. Run it before tagging a phase and after upgrading any pinned image.
+runs the tree's own verify script against it and then the tree's own API tests (`scripts/test-api.sh`, when the
+tree has it; an older commit without it is verified only), then removes it all: containers, volumes, network,
+built image and folder. The real stack is not touched. Run it before tagging a phase and after upgrading any
+pinned image.
 
 The modes:
 
@@ -209,12 +211,14 @@ The modes:
   ordered rows of `charts`, `dashboards` and `dashboard_items`; only the hash is printed), then brings the target
   (a commit, `HEAD` by default, or the working tree with `--worktree`) up over the same containers and volumes with
   `--remove-orphans`. The target tree gets the first tree's `.env`. It fails if the hash changed or the content is
-  empty, and then runs the **target tree's own** `verify.sh`, so a roll-back rehearsal checks old code with old
-  checks.
+  empty, and then runs the **target tree's own** `verify.sh` and, if the target has one, its own `test-api.sh`, so
+  a roll-back rehearsal checks old code with old checks.
 - **`KEEP=1`** leaves the copy running and prints the four variables that point `verify.sh` at it
   (`CUBEBI_PREFIX`, `CUBEBI_URL`, `CUBE_URL`, `CUBEBI_SUBNET`). Run the copy's own `scripts/verify.sh` from the
   folder it prints: `verify.sh` reads the SQL API password from the `.env` next to it, which in the repository is
-  the live one. Remove the copy with `./scripts/rehearse-rebuild.sh --remove`; a new run also replaces it.
+  the live one. Run the API tests against it from the repository with
+  `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` (they create and delete `apitest-` objects on the copy
+  only). Remove the copy with `./scripts/rehearse-rebuild.sh --remove`; a new run also replaces it.
 - **`--remove`** removes a kept copy with the same guards. With no copy present it changes nothing and says so.
 
 Safeguards: every Compose command goes through one function with the fixed project name `cubebi-rb` and the

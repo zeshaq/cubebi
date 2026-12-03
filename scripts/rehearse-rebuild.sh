@@ -22,9 +22,11 @@
 #      stops the script before anything starts.
 #   3. Generates new secrets (--upgrade-from carries the first tree's .env into the target tree), replaces a copy
 #      left running by an earlier KEEP=1, builds and starts. A failed `docker compose up` fails the script.
-#   4. Seeds the demo dashboard and runs the tree's own scripts/verify.sh against the copy. --upgrade-from takes a
-#      hash of the saved content (charts, dashboards, dashboard_items) after seeding and again after the upgrade,
-#      fails if they differ or the content is empty, and runs the target tree's verify.sh.
+#   4. Seeds the demo dashboard and runs the tree's own scripts/verify.sh against the copy, then the tree's own
+#      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only.
+#      --upgrade-from takes a hash of the saved content (charts, dashboards, dashboard_items) after seeding and
+#      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh
+#      and test-api.sh.
 #   5. Removes the copy: containers, volumes, network, built image and folders.
 #
 # Every Compose command goes through one function with the fixed project name cubebi-rb and the copy's own compose
@@ -32,7 +34,8 @@
 # cubebi-rehearsal-XXXXXX pattern, lie outside the repository and hold a renamed compose file.
 #
 # Exit status: 0 when the copy passed; non-zero otherwise. KEEP=1 leaves the copy running and prints the
-# variables that point verify.sh at it, and `./scripts/rehearse-rebuild.sh --remove` as the way to remove it.
+# variables that point verify.sh and test-api.sh at it, and `./scripts/rehearse-rebuild.sh --remove` as the way to
+# remove it.
 # Needs: bash, git, tar, docker with compose, curl, python3, openssl, ss. Takes a few minutes.
 set -euo pipefail
 
@@ -370,6 +373,8 @@ cleanup() {
     echo "  $COPY_VARS"
     echo "for example from the copy's folder, whose verify.sh reads the copy's .env:"
     echo "  (cd $(printf '%s\n' "$in_use" | tail -n 1) && $COPY_VARS ./scripts/verify.sh)"
+    echo "Run the API tests against it (they create and delete apitest- objects on the copy only):"
+    echo "  CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh"
     echo "Remove it with: ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it)"
     exit "$rc"
   fi
@@ -405,6 +410,15 @@ verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy
   [ "$ANCHOR" = "2026-12-02" ] && expect=1
   (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
     CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_EXPECT_REFERENCE="$expect" ./scripts/verify.sh)
+}
+
+api_test_tree() { # api_test_tree <tree>: the tree's own test-api.sh against the copy, if the tree has one
+  if [ ! -f "$1/scripts/test-api.sh" ]; then
+    echo "This tree has no scripts/test-api.sh (an older commit); the API tests are skipped."
+    return 0
+  fi
+  (cd "$1" && env -u CUBEBI_TESTS_ALLOW_LIVE -u CUBEBI_TESTS_DIR CUBEBI_PREFIX="$PROJECT" \
+    CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh)
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -547,9 +561,13 @@ if [ "$mode" = upgrade ]; then
   echo "The saved content is unchanged by the upgrade."
   echo "== 6. Verify with the target tree's own verify.sh"
   verify_tree "$B" || status=$?
+  echo "== 7. API tests with the target tree's own test-api.sh"
+  api_test_tree "$B" || status=$?
 else
   echo "== 5. Verify"
   verify_tree "$A" || status=$?
+  echo "== 6. API tests"
+  api_test_tree "$A" || status=$?
 fi
 
 if [ "$status" -eq 0 ]; then echo "REHEARSAL PASSED."; else echo "REHEARSAL FAILED."; fi

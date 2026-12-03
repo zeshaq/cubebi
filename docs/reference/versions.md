@@ -13,8 +13,11 @@ Pinned by digest in `docker-compose.yml` and `web/Dockerfile`.
 | `cubebi-cube`, `cubebi-cube-refresh` | `cubejs/cube:v1.8.35` (bundles Node 24.22) | `sha256:00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f` |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | `sha256:d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9` |
 | `cubebi-web` (build and runtime base) | `node:22-alpine` (Node 22.23.5) | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
+| `cubebi-apitest` (the API tests, `scripts/test-api.sh`) | `node:22-alpine` (Node 22.23.5), the same image | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
 
-`cubebi-web:local` is built from `web/` on the host; it is not pulled from a registry.
+`cubebi-web:local` is built from `web/` on the host; it is not pulled from a registry. The API tests' image is
+pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the web app's base image, so upgrading Node changes
+`web/Dockerfile` and `scripts/test-api.sh` together.
 
 ### Upgrading an image
 
@@ -25,7 +28,8 @@ Pinned by digest in `docker-compose.yml` and `web/Dockerfile`.
    docker image inspect <image>:<tag> --format '{{json .RepoDigests}}'
    ```
 
-2. Change tag and digest together in `docker-compose.yml` (and `web/Dockerfile` for Node).
+2. Change tag and digest together in `docker-compose.yml` (and `web/Dockerfile` and `scripts/test-api.sh` for
+   Node).
 3. `docker compose up -d --build`, then `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh`.
 4. Update the table above and add a build-log entry.
 
@@ -63,13 +67,15 @@ Locked in `docs/package-lock.json`.
 
 | Item | Version | Note |
 |---|---|---|
-| `actions/checkout` | v4.4.0 | Pinned by commit `11d5960a326750d5838078e36cf38b85af677262` (the commit tag `v4` pointed at on 2026-12-03) |
+| `actions/checkout` | v4.4.0 | Pinned by commit `11d5960a326750d5838078e36cf38b85af677262` (the commit tag `v4` pointed at on 2026-12-03). Used by both workflows |
 | `actions/setup-node` | v4.4.0, Node 22 | Pinned by commit `49933ea5288caeca8642d1e84afbd3f7d6820020` (tag `v4` on 2026-12-03) |
 | `cloudflare/wrangler-action` | v3.15.0 | Pinned by commit `9acf94ace14e7dc412b076f2c5c20b8ce93c79cd` (tag `v3` on 2026-12-03) |
-| Runner | `ubuntu-latest` | |
+| Runner | `ubuntu-latest` | Docker and Compose come with the runner image; `ci.yml` prints their versions, which may differ from the host's |
+| Node for the API tests in CI | `node:22-alpine` by digest | The same pinned image as on the host (`scripts/test-api.sh`); no `setup-node` step |
 
 The three actions run in the docs workflow, which holds the Cloudflare token, so they are pinned by full commit
-SHA with the release in a trailing comment. To upgrade one, change the SHA and the comment together.
+SHA with the release in a trailing comment. To upgrade one, change the SHA and the comment together. The CI
+workflow (`ci.yml`) uses only `actions/checkout`, at the same pin, and has no repository secrets.
 
 ## Host used for development
 

@@ -20,6 +20,7 @@ docker compose up -d --build --wait      # start or update the stack
 ./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)
 ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy, compare content
 KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/rehearse-rebuild.sh --remove removes it
+CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/agent-fingerprint.sh capture <file>   # repo and stack fingerprint (file in the session scratch folder)
@@ -95,7 +96,19 @@ Every change follows the loop in `docs/guide/workflow.md`: plan in `docs/plans/`
 `docs/plans/README.md`), gate P, clean start and fingerprint, build, evidence check, checkpoint commit, G1, fix
 rounds, integrate, merge.
 
-- Prove it: `./scripts/verify.sh`, plus a new check for new behaviour. Test the refusal case, not only success.
+- Prove it: `./scripts/verify.sh`, plus a new check for new behaviour (in `verify.sh` or `tests/api/`). Test the
+  refusal case, not only success.
+- **Rules for tests** (standing rules for builders, rules 4 and 5 of the 1.1 plan): tests never use a literal id; a
+  "missing" object is one the test created and then deleted itself (serial ids are not reused), and test objects
+  are named `apitest-…` and deleted also on failure. Saved content is compared by hash, not by count: the hash is
+  taken over the ordered rows of `charts`, `dashboards` and `dashboard_items` through
+  `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
+  address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
+- **CI** (`.github/workflows/ci.yml`) builds, starts and verifies the stack and runs the API tests on every pull
+  request and push to `main`. "CI is green" (merge condition 5) means this workflow and the docs deploy; a pull
+  request that changes only `docs/` or Markdown files has no run of it, and for it condition 5 means the docs
+  deploy. CI has no `.env`, so the secret check that counts for merging is still the orchestrator's local run
+  before the push.
 - For UI changes, look at the running app (headless Chrome screenshots, light and dark).
 - In the same pull request: tick the roadmap task, add a build-log entry (including problems and fixes), add an
   ADR for real choices, and update affected docs (`docs/reference/configuration.md` for any setting, port,

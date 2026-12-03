@@ -64,11 +64,14 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 
 | Variable | Default | Used by |
 |---|---|---|
-| `CUBEBI_URL` | `http://127.0.0.1:18450` | `verify.sh`, `seed-demo.sh` |
+| `CUBEBI_URL` | `http://127.0.0.1:18450` | `verify.sh`, `seed-demo.sh`, `test-api.sh` (which accepts only a copy's address unless `CUBEBI_TESTS_ALLOW_LIVE=1`; see [API tests](#api-tests)) |
 | `CUBE_URL` | `http://127.0.0.1:18451` | `verify.sh` |
-| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` (container name prefix) |
+| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` (container name prefix). `test-api.sh` derives the prefix from `CUBEBI_URL` and refuses a `CUBEBI_PREFIX` that disagrees |
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
+| `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write; CI sets it for the runner's own throwaway stack |
+| `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
+| `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-web` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the four variables above for it; `rehearse-rebuild.sh --remove` removes it) |
 | `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards) |
 
@@ -100,6 +103,23 @@ short), and how many lines and files it scanned. It also looks for JWTs, Anthrop
 private-key headers, and for an `.env` file among the paths a commit would contain. Exit codes for both scripts:
 0 pass, 1 rule broken or secret found, 2 usage or runtime error (for `check-secrets.sh` also: no secret value could
 be loaded).
+
+### API tests
+
+`./scripts/test-api.sh` runs `tests/api/*.test.mjs` (Node's built-in test runner, no dependencies) in a throwaway
+container `cubebi-apitest` (`--rm`, host network, tests mounted read-only) from the pinned `node:22-alpine` image
+([versions](/reference/versions)). The tests create their own charts, dashboards and tiles, named `apitest-…`, and
+delete them again, also when a test fails; a "missing" object is always one the test created and deleted itself.
+
+Before anything else it checks `CUBEBI_URL` against an allow-list: `http://127.0.0.1:1855x` or
+`http://localhost:1855x` (a copy made by `rehearse-rebuild.sh`, container prefix `cubebi-rb`), and only with
+`CUBEBI_TESTS_ALLOW_LIVE=1` also `http://127.0.0.1:18450` or `http://localhost:18450` (container prefix `cubebi`).
+Every other spelling is refused (exit 2) before any request is sent or any Docker command runs. Then, through
+`docker exec <prefix>-db psql`, it refuses to run if an `apitest-` chart or dashboard already exists, and takes a
+SHA-256 of the ordered rows of `charts`, `dashboards` and `dashboard_items` (only the hash is printed). After the
+tests it takes the hash again. Exit 0 when every test passed, the hash is unchanged and no `apitest-` object is
+left; 1 otherwise; 2 when refused or the stack cannot be read. The rehearsal runs it after `verify.sh`, and so does
+CI.
 
 ## Web app HTTP API
 
