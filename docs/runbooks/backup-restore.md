@@ -45,15 +45,15 @@ Into a running stack, replacing the current app content:
 
 ```sh
 cd ~/cubebi
-docker compose stop web                     # stop writes while restoring
+docker compose stop platform                # stop writes while restoring
 docker exec -i cubebi-db pg_restore -U cubebi_admin -d bi_app \
   --clean --if-exists --no-owner --role=bi_app < backups/bi_app-<date>.dump
-docker compose start web
+docker compose start platform
 ./scripts/verify.sh
 ```
 
 - `--clean --if-exists` drops and recreates the tables, so **current content is replaced**.
-- `--no-owner --role=bi_app` makes the web app's own role the owner of the restored tables.
+- `--no-owner --role=bi_app` makes the platform service's own role the owner of the restored tables.
 
 On a new host, first follow the [rebuild runbook](/runbooks/rebuild) to section 3, then run the restore above
 instead of seeding the demo.

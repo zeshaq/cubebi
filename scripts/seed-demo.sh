@@ -1,5 +1,5 @@
 #!/bin/sh
-# Creates a demo dashboard via the cubebi-web API. Skips if any dashboard exists.
+# Creates a demo dashboard via the cubebi-platform API. Skips if any dashboard exists.
 set -eu
 B=${CUBEBI_URL:-http://127.0.0.1:18450}
 if curl -fsS "$B/api/dashboards" | grep -q '"id"'; then echo "Dashboards already exist; nothing to do."; exit 0; fi

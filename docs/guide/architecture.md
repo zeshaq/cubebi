@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-browser ──► cubebi-web  (Node/Express, :18450)
+browser ──► cubebi-platform  (Node/Express, TypeScript, :18450)
               ├─ React app: Explore · Charts · Dashboards · Data model
               ├─ /api/*                        charts & dashboards ──► Postgres db "bi_app"
               ├─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,convert-query,sql-filters,running-query}
@@ -20,29 +20,34 @@ browser ──► cubebi-web  (Node/Express, :18450)
 | `cubebi-cube` | `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles `cube/model/`, plans SQL, serves REST and the SQL API. Does not build pre-aggregations. |
 | `cubebi-cube-refresh` | `cubejs/cube:v1.8.35` | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | Stores and serves pre-aggregation rollups. |
-| `cubebi-web` | built from `web/` | Express server plus the React app. |
+| `cubebi-platform` | built from `platform/` (and the client from `web/`) | The platform service: the API, the Cube proxy, the query-log receiver, and the built React app until the proxy of task 1.1.5 serves it. |
 
 ## Request flow
 
 1. The browser builds a Cube query: measures, dimensions, time dimension, filters.
-2. `cubebi-web` forwards it to Cube with a JWT it signs itself. The API secret never reaches the browser, and the
+2. `cubebi-platform` forwards it to Cube with a JWT it signs itself. The API secret never reaches the browser, and the
    proxy only allows an explicit list of Core endpoints. Before that, the server refuses (403) any request whose
    `Host` header is not a name it expects, which blocks DNS-rebinding pages
    ([configuration](/reference/configuration#host-check)). The proxy gives each request its own id and appends a
    valid caller-supplied `x-request-id` to it, so the query log keeps one row per request.
 3. Cube compiles the query against the model. It answers from a Cube Store rollup when one matches, and otherwise
    generates SQL for Postgres.
-4. The web app renders the result with ECharts. Every chart also has a table view.
+4. The React app renders the result with ECharts. Every chart also has a table view.
 5. Cube's `logger` hook sends the request's outcome (SQL, timing, pre-aggregation use, errors) to `query_log`:
    one row per request, for failed REST and SQL requests as well as successful ones. It records only the user's
    `sub`, never other token claims, and keeps tokens and claims out of the container log.
 
-## Web app
+## Platform service and client
 
-- **Server** (`web/server/index.js`): Express 5, `pg`, `jsonwebtoken`. Provides the REST API for charts and
-  dashboards, the Cube proxy, and static hosting. `index.html` is never cached; hashed assets are cached
-  permanently. A `Host` allow-list applies to every request. Unexpected errors return a generic 500. It shuts down
-  cleanly on `SIGTERM`.
+- **Platform service** (`platform/src`, TypeScript with `strict` on, [ADR 0018](/decisions/0018-platform-service)
+  and [ADR 0019](/decisions/0019-typescript-for-new-code)): Express 5, `pg`, `jsonwebtoken`. Provides the REST
+  API for charts and dashboards, the Cube proxy, the query-log receiver, and static hosting of the built client.
+  `index.html` is never cached; hashed assets are cached permanently. A `Host` allow-list applies to every
+  request. Unexpected errors return a generic 500. It checks its environment variables at start and stops with a
+  message that names a missing or malformed one, without its value. It shuts down cleanly on `SIGTERM`. Split by
+  concern: `config.ts`, `db.ts`, `hostGuard.ts`, `cubeProxy.ts`, `errors.ts`, `validate.ts`, `app.ts` (the order
+  of the middleware and routes), `routes/` and `server.ts` (the entry point). Unit tests (Vitest) in
+  `platform/test/`; `npm test`, `npm run lint`, `npm run typecheck` and `npm run format:check` run in CI.
 - **Client** (`web/client/src`): React 19 with Vite, and `@cubejs-client/core`, which retries Cube's
   "Continue wait" responses for you. Pages use hash routing.
 - **Charts:** a palette checked for colour-blindness and contrast, in light and dark modes. Each series keeps the

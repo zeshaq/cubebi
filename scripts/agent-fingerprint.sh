@@ -24,7 +24,8 @@
 #            other project's labels are read). "(none)" if both are empty. A service-level line or a container_name
 #            value the parser cannot read (an anchor, a quoted or flow-style service, a variable in the name, a merge
 #            key, a tab in the indentation, no project name for a service without container_name) is recorded as
-#            "live-unreadable" with its line number;
+#            "live-unreadable" with its line number. Each name the label query returned is also recorded as
+#            "live-label" (format v6);
 #   docker   the cubebi-... containers (ID, start time, state, attached networks), volumes (creation time) and
 #            networks (ID, and the names of the containers attached to each); every other container by ID with its
 #            name and state, and the names of every other volume and network. For other projects nothing else is
@@ -40,7 +41,9 @@
 #   builder   env keys may change only if named in --allow-env. Working-tree changes are the builder's work and
 #             are listed (a changed live list included). A cubebi-... volume removed or recreated, a file removed or
 #             changed under backups/, and a live container (one named in the "before" capture's live list) that
-#             appeared, changed, was recreated, stopped or was removed, or whose networks changed, is a failure.
+#             appeared, changed, was recreated, stopped or was removed, or whose networks changed, is a failure, and
+#             so is a live-label record that appeared or disappeared (a container of Compose project cubebi that
+#             appeared between the captures, even one the "before" list did not name).
 #             Other cubebi-... container (the cubebi-rb-... copy, throwaway containers), network and network-member
 #             changes and other ignored-folder changes are listed under CHECK; when there are any, the verdict says
 #             how many need the orchestrator's judgement against the plan instead of saying that the rule holds.
@@ -75,7 +78,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$env_file" ] || env_file="$repo/.env"
 
-FORMAT=v5
+FORMAT=v6
 END_MARKER=$'end\tcapture\tcomplete'
 # One record per line: section <TAB> key <TAB> value. Lines starting with # are comments and are not compared.
 rec() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
@@ -266,12 +269,16 @@ for svc in order:
 if not names:
     # Kept a failure whatever Docker reports: a list from the labels alone would hide a broken compose file.
     bad("compose file", "missing, unreadable, or it names no container")
-for label in sys.stdin.read().split():
-    names.add(label)
+labels = set(sys.stdin.read().split())
+names |= labels
 for nm in sorted(names):
     print("live\t" + nm + "\tlisted")
 if not names:
     print("live\t(none)\t-")
+# Each name that comes from the label (whether or not the compose file also names it) is marked, so that compare
+# can fail on a container of Compose project cubebi that appears or disappears between the captures.
+for nm in sorted(labels):
+    print("live-label\t" + nm + "\tcompose project cubebi")
 for ln, why in unreadable:
     print("live-unreadable\t" + ln + "\t" + why)
 ' "$repo/docker-compose.yml"
@@ -378,6 +385,9 @@ compare() {
     fails=$((fails + 1))
     printf '  %-5s %s\n' FAIL "the list of live containers in the before capture is empty or unreadable, so live containers cannot be told apart"
   fi
+  # The names marked as labelled (Compose project cubebi) in either capture, to word their live-list records.
+  local labelled_any=","
+  while IFS= read -r live_name; do labelled_any+="$live_name,"; done < <(awk -F'\t' '$1 == "live-label" { print $2 }' "$before" "$after")
   # A compose file whose live list could not be read in the "before" capture: the list may miss a live container.
   local unread
   while IFS= read -r unread; do
@@ -442,7 +452,16 @@ compare() {
         if [ "$role" = builder ] && [[ "$live_list" == *",$key,"* ]]; then
           level=FAIL; text="$text (a live container was changed, recreated, stopped or removed)"
         else level=CHECK; fi ;;
-      live) level=WORK; text="live container list (compose file) $text" ;;
+      live)
+        level=WORK
+        if [[ "$labelled_any" == *",$key,"* ]]; then text="live container list (Compose project label) $text"
+        else text="live container list (compose file) $text"; fi ;;
+      live-label)
+        # A container of Compose project cubebi appeared or disappeared: the live stack was started, created,
+        # removed or renamed. Its live record above is only working-tree work, so this record carries the failure.
+        level=FAIL
+        if [ "$kind" = added ]; then text="a container of Compose project cubebi appeared: $key (the live stack changed)"
+        else text="a container of Compose project cubebi disappeared: $key (the live stack changed)"; fi ;;
       live-unreadable)
         if [ "$kind" = removed ]; then level=WORK; text="live container list: no longer unreadable: $key"
         else level=CHECK; text="live container list: the compose file now has a line the parser cannot read, $key ($new)"; fi ;;
@@ -536,7 +555,7 @@ self_test() {
   printf 'backups/\n' >"$tmp/repo/.gitignore"
   # A compose file naming three live containers: two by container_name, one by Compose's default name.
   printf '%s\n' 'name: cubebi' 'services:' '  db:' '    image: postgres' '    container_name: cubebi-db' \
-    '  web:' '    container_name: "cubebi-web"   # quoted' '  worker:' '    image: busybox' >"$tmp/repo/docker-compose.yml"
+    '  platform:' '    container_name: "cubebi-platform"   # quoted' '  worker:' '    image: busybox' >"$tmp/repo/docker-compose.yml"
   g add tracked.txt .gitignore docker-compose.yml
   g commit -q -m init
 
@@ -717,7 +736,7 @@ self_test() {
   expect "the error says the capture is incomplete" 0 "$(has 'is incomplete')"
 
   echo "Case 20: a live container appeared, was recreated, stopped or removed, role builder"
-  if grep -qx $'live\tcubebi-db\tlisted' "$tmp/a.txt" && grep -qx $'live\tcubebi-web\tlisted' "$tmp/a.txt" &&
+  if grep -qx $'live\tcubebi-db\tlisted' "$tmp/a.txt" && grep -qx $'live\tcubebi-platform\tlisted' "$tmp/a.txt" &&
     grep -qx $'live\tcubebi-worker-1\tlisted' "$tmp/a.txt"; then rc=0; else rc=1; fi
   expect "the capture lists the live containers named in the compose file" 0 "$rc"
   local live1 live2 rb1
@@ -795,17 +814,17 @@ self_test() {
   expect "the self-test's own compose file has no unreadable line" 0 "$rc"
   mkdir "$tmp/bin"
   # A stand-in for docker: the label query answers two names (one not in the compose file, as when the live stack
-  # still runs main's cubebi-web and the branch's file names another container); every other call answers nothing.
+  # still runs a container that the branch's compose file no longer names); every other call answers nothing.
   printf '%s\n' '#!/bin/sh' \
     'case "$*" in' \
     '  "ps -a --filter label=com.docker.compose.project=cubebi --format {{.Names}}")' \
-    '    [ -z "$STUB_LABELS_FAIL" ] || exit 1; printf "cubebi-web\ncubebi-legacy\n" ;;' \
+    '    [ -z "$STUB_LABELS_FAIL" ] || exit 1; printf "cubebi-platform\ncubebi-legacy\n" ;;' \
     'esac' 'exit 0' >"$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
   if out="$(PATH="$tmp/bin:$PATH" "$0" --repo "$tmp/repo" --env-file "$tmp/fake.env" capture "$tmp/l0.txt" 2>&1)"; then rc=0; else rc=$?; fi
   expect "a capture with Docker (stubbed) succeeds" 0 "$rc"
   if grep -qx $'live\tcubebi-legacy\tlisted' "$tmp/l0.txt" && grep -qx $'live\tcubebi-db\tlisted' "$tmp/l0.txt" &&
-    grep -qx $'live\tcubebi-worker-1\tlisted' "$tmp/l0.txt" && [ "$(grep -c $'^live\tcubebi-web\t' "$tmp/l0.txt")" = 1 ]; then rc=0; else rc=1; fi
+    grep -qx $'live\tcubebi-worker-1\tlisted' "$tmp/l0.txt" && [ "$(grep -c $'^live\tcubebi-platform\t' "$tmp/l0.txt")" = 1 ]; then rc=0; else rc=1; fi
   expect "the live list is the union of the compose file's names and the labelled containers, each once" 0 "$rc"
   local legacy1 legacy2
   legacy1=$'container\tcubebi-legacy\tid 1212121212121212abab, started 2026-12-01T10:00:00Z, state running\ncontainer-net\tcubebi-legacy\tcubebi-net'
@@ -841,11 +860,11 @@ self_test() {
     cmp x0d.txt x1d.txt builder
     expect "  ... and fails a builder's comparison" 1 "$rc"
   }
-  unreadable_case "a service line with an anchor" -e 's/^  web:$/  web: \&w/'
-  unreadable_case "a quoted service key" -e 's/^  web:$/  "web":/'
-  unreadable_case "a flow-style service" -e '/^  web:$/{N;s/.*/  web: {container_name: cubebi-web}/}'
-  unreadable_case "a container_name with a variable" -e 's/container_name: "cubebi-web".*/container_name: cubebi-${X:-web}/'
-  unreadable_case "a quoted container_name key" -e 's/    container_name: "cubebi-web"/    "container_name": "cubebi-web"/'
+  unreadable_case "a service line with an anchor" -e 's/^  platform:$/  platform: \&w/'
+  unreadable_case "a quoted service key" -e 's/^  platform:$/  "platform":/'
+  unreadable_case "a flow-style service" -e '/^  platform:$/{N;s/.*/  platform: {container_name: cubebi-platform}/}'
+  unreadable_case "a container_name with a variable" -e 's/container_name: "cubebi-platform".*/container_name: cubebi-${X:-platform}/'
+  unreadable_case "a quoted container_name key" -e 's/    container_name: "cubebi-platform"/    "container_name": "cubebi-platform"/'
   unreadable_case "a merge key in a service" -e 's/^  worker:$/  worker:\n    <<: *base/'
   unreadable_case "a tab in a service's indentation" -e 's/^    image: busybox$/\timage: busybox/'
   unreadable_case "a project name with a variable (worker has no container_name)" -e 's/^name: cubebi$/name: ${P:-cubebi}/'
@@ -859,7 +878,7 @@ self_test() {
   expect "a container_name key deeper in a service (under environment) does not replace the service's name" 0 "$rc"
   cp "$tmp/compose.orig" "$tmp/repo/docker-compose.yml"
   cap x4.txt
-  sed -e 's/^  web:$/  web: \&w/' "$tmp/compose.orig" >"$tmp/repo/docker-compose.yml"
+  sed -e 's/^  platform:$/  platform: \&w/' "$tmp/compose.orig" >"$tmp/repo/docker-compose.yml"
   cap x3.txt
   cp "$tmp/compose.orig" "$tmp/repo/docker-compose.yml"
   mk x4.txt x4d.txt "$other1"; mk x3.txt x5d.txt "$other1"
@@ -869,7 +888,37 @@ self_test() {
   cmp x4d.txt x5d.txt reviewer
   expect "  ... and fails a reviewer" 1 "$rc"
 
-  echo "Case 26: git diff HEAD cannot be read"
+  echo "Case 26: names from the Compose project label are marked, and a labelled container that appears fails"
+  if grep -qx $'live-label\tcubebi-platform\tcompose project cubebi' "$tmp/l0.txt" &&
+    grep -qx $'live-label\tcubebi-legacy\tcompose project cubebi' "$tmp/l0.txt" &&
+    ! grep -q $'^live-label\tcubebi-db\t' "$tmp/l0.txt" && ! grep -q $'^live-label\t' "$tmp/a.txt"; then rc=0; else rc=1; fi
+  expect "the capture marks each labelled name, and only those (none with --no-docker)" 0 "$rc"
+  if out="$(PATH="$tmp/bin:$PATH" "$0" --repo "$tmp/repo" --env-file "$tmp/fake.env" capture "$tmp/l6.txt" 2>&1)"; then rc=0; else rc=$?; fi
+  cmp l0.txt l6.txt builder
+  expect "two captures with the same labelled containers pass for a builder" 0 "$rc"
+  local new1
+  new1=$'live\tcubebi-new\tlisted\nlive-label\tcubebi-new\tcompose project cubebi\ncontainer\tcubebi-new\tid 5656565656565656efef, started 2026-12-03T10:00:00Z, state running\ncontainer-net\tcubebi-new\tcubebi-net'
+  mk a.txt p0.txt "$other1"$'\n'"$cubebi"
+  mk a.txt p1.txt "$other1"$'\n'"$cubebi"$'\n'"$new1"
+  cmp p0.txt p1.txt builder
+  expect "a container of project cubebi that the before list did not name, appearing, fails for a builder" 1 "$rc"
+  expect "  ... and the failure names it" 0 "$(has 'FAIL  a container of Compose project cubebi appeared: cubebi-new')"
+  expect "  ... its live record is worded as coming from the label" 0 \
+    "$(has 'WORK  live container list (Compose project label) new: cubebi-new')"
+  cmp p0.txt p1.txt reviewer
+  expect "  ... and fails for a reviewer" 1 "$rc"
+  cmp p1.txt p0.txt builder
+  expect "a labelled container that disappears fails for a builder" 1 "$rc"
+  expect "  ... and the failure names it" 0 "$(has 'FAIL  a container of Compose project cubebi disappeared: cubebi-new')"
+  mk a.txt p2.txt "$other1"$'\n'"$cubebi"$'\n'"${new1/live-label*cubebi$'\n'/}"
+  cmp p0.txt p2.txt builder
+  expect "the same container without the label mark is still only listed (as format v5 did)" 0 "$rc"
+  sed $'s/^meta\tformat\t.*/meta\tformat\tv5/' "$tmp/b.txt" >"$tmp/v5-format.txt"
+  cmp v5-format.txt a.txt builder
+  expect "a capture of the previous format v5 is refused" 2 "$rc"
+  expect "  ... naming both versions" 0 "$(has "format v5, but this script reads v6")"
+
+  echo "Case 27: git diff HEAD cannot be read"
   printf 'three\n' >>"$tmp/repo/tracked.txt"
   local blob
   blob="$(g rev-parse HEAD:tracked.txt)"

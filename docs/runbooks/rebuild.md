@@ -78,8 +78,13 @@ otherwise be read as 12 February and seed a different dataset.
 docker compose up -d --build --wait
 ```
 
-This builds the web image, starts Postgres (which creates the roles and databases and seeds the warehouse), Cube
-Store, the Cube API, the refresh worker and the web app. Expect one to three minutes on first run.
+This builds the platform image (`cubebi-platform:local`, which also holds the built client), starts Postgres
+(which creates the roles and databases and seeds the warehouse), Cube Store, the Cube API, the refresh worker and
+the platform service. Expect one to three minutes on first run.
+
+**Upgrading an existing install** from before task 1.1.4, when the app ran in a container named `cubebi-web`: use
+`docker compose up -d --build --wait --remove-orphans`. The service is now `platform`, and without
+`--remove-orphans` the old container keeps port 18450 and the new one cannot start.
 
 The last step of the database's first-start script creates a marker table, `cubebi_init_complete`, in the
 `postgres` database. The database counts as healthy only when Postgres answers over TCP **and** that marker
@@ -218,7 +223,9 @@ The modes:
   the folder of the tree the copy runs (the target tree after `--upgrade-from`). Run `verify.sh` with all five,
   from the repository or from that folder. Without `CUBEBI_ENV_FILE`, `verify.sh` reads the SQL API password only
   for the live prefix `cubebi`; for a copy its two SQL API checks fail and no password is sent, so the live
-  password never reaches a copy. Run the API tests against it from the repository with
+  password never reaches a copy. The same happens, without reading the file, when `CUBEBI_ENV_FILE` names a file
+  outside the folder the copy's `cubebi-rb-db` container was started from (the live `.env`, for example). Run the
+  API tests against it from the repository with
   `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` (they create and delete `apitest-` objects on the copy
   only). Remove the copy with `./scripts/rehearse-rebuild.sh --remove`; a new run also replaces it.
 - **`--remove`** removes a kept copy with the same guards. With no copy present it changes nothing and says so.
@@ -226,6 +233,23 @@ The modes:
   back), it removes the copy through a fresh renamed export of `HEAD`, since Compose finds the containers by their
   project label. A folder whose `docker compose down` failed is kept while parts of the copy remain, so that
   `--remove` can use it again.
+- **When `--remove` cannot remove all of a copy**, it says so and changes nothing more; every later run stops the
+  same way until the copy is gone. Two situations lead there, and the way out of both is for the person operating
+  the host or the orchestrator. **A builder does not take it: it stops and reports, and never types a `docker`
+  or `docker compose` command to remove a copy.**
+  - *"could not remove all of the copy; left: …"*, naming an image, volume or network that the committed compose
+    file does not declare. This happens when a kept `--worktree` copy declared a new object (for example a new
+    service's `cubebi-rb-…:local` image) and its folder was cleared (a reboot): the fresh export of `HEAD` that
+    `--remove` falls back to does not name the object, so Compose leaves it. Either commit the change that declares
+    it and run `--remove` again, or remove each object it lists by hand, after checking that every name starts with
+    `cubebi-rb-` (`docker image rm`, `docker volume rm`, `docker network rm`; `docker rm -fv` for a container).
+  - *"the copy was started from …, which fails the guards (no compose file at …). Nothing removed."*: the copy's
+    folder still exists but has lost its compose file (`/tmp` ages files out, after 30 days on this host). Check
+    that the folder named is a `cubebi-rehearsal-XXXXXX` folder under the scratch folder or `/tmp`, delete it
+    (`rm -rf`), and run `--remove` again: it then removes the copy through the fresh export of `HEAD`, as for a
+    folder that is gone (and may stop at the first situation).
+
+  Finish with `./scripts/rehearse-rebuild.sh --remove`, which must answer "No rehearsal copy found".
 
 Safeguards: every Compose command goes through one function with the fixed project name `cubebi-rb` and the
 copy's own compose file and folder, and that function repeats the folder test and the rename check on every call.
@@ -252,4 +276,6 @@ makes a folder.
 | Shortly after the first start or after the Cube Store volume was recreated, totals are too low or a query returns fewer rows than expected, with no error | The refresh worker builds the pre-aggregation one monthly partition at a time, and until the last one exists Cube answers from the partitions built so far (roadmap task 5.2.5) | Wait until `./scripts/verify.sh` passes "pre-aggregated revenue total equals the database total"; it waits for this by itself. If it still fails after 5 minutes, check `docker logs cubebi-cube-refresh` |
 | The fingerprint check says "differs from the reference dataset" | Seeded without the anchor, or a different Postgres image | Expected without the anchor (the check still passes and prints the fingerprint). For an exact copy, set it and start from an empty volume. With `CUBEBI_EXPECT_REFERENCE=1`, as the rehearsal sets it, a mismatch is a failure |
 | The web app shows an old version after a rebuild | Browser cache of an older build | Hard-refresh. `index.html` is served with `no-cache` since Phase 0 |
+| `cubebi-platform` does not start: port 18450 is already allocated | An install from before task 1.1.4 still runs the old `cubebi-web` container, which holds the port | `docker compose up -d --build --wait --remove-orphans` removes it (it has no volume; no data is lost) |
+| `cubebi-platform` exits at once with `Configuration error: … is required but not set` or `… is malformed` | A variable it needs is missing from `.env`, or `APP_DB_URL` is not a valid `postgres://` URL | Read `docker logs cubebi-platform`: the message names the variable, never its value. Fix `.env` (keys in `.env.example`) and run `docker compose up -d --wait` |
 | A changed model does not show up | Cube does not watch model files in production mode; it compiles the model at start | `docker compose restart cube cube-refresh` after every change to `cube/model/` or `cube/cube.js` |

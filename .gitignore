@@ -7,3 +7,5 @@ docs/cloud-vs-core/source/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
 backups/
+platform/dist/
+platform/coverage/

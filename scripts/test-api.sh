@@ -18,7 +18,7 @@
 # Then, through docker exec on <prefix>-db (read-only psql): no apitest- chart or dashboard may exist, and a
 # SHA-256 of the saved content (the ordered rows of charts, dashboards and dashboard_items) is taken; only the hash
 # is printed. The tests run in a pinned Node container (cubebi-apitest, --rm, host network, the tests mounted
-# read-only), with the length of the stack's internal token read from <prefix>-web (never the value). Afterwards
+# read-only), with the length of the stack's internal token read from <prefix>-platform (never the value). Afterwards
 # the hash is taken again: the run fails if a test failed, if the hash changed, or if an apitest- object is left.
 #
 # Variables: CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
@@ -82,9 +82,9 @@ h1="$(content_hash)" || refuse "could not take the content hash on $prefix-db"
 echo "Content hash before: $h1"
 
 # The length of the internal token, for the "wrong token of the same length" test. Only the length leaves the container.
-token_len="$(docker exec "$prefix-web" sh -c 'printf %s "${CUBEBI_INTERNAL_TOKEN:-}" | wc -c' | tr -d ' ')" ||
-  refuse "could not read the internal token's length from $prefix-web"
-[[ "$token_len" =~ ^[1-9][0-9]*$ ]] || refuse "$prefix-web has no internal token"
+token_len="$(docker exec "$prefix-platform" sh -c 'printf %s "${CUBEBI_INTERNAL_TOKEN:-}" | wc -c' | tr -d ' ')" ||
+  refuse "could not read the internal token's length from $prefix-platform"
+[[ "$token_len" =~ ^[1-9][0-9]*$ ]] || refuse "$prefix-platform has no internal token"
 
 if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER"; then
   refuse "a container named $CONTAINER already exists (another run?); it is not removed automatically."

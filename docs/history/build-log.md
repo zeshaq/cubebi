@@ -895,3 +895,383 @@ Recorded by the orchestrator.
   adds a requirement and removes none; the owner was told.
 - Rehearsals passed on every checkpoint commit, the last with 40 of 40 checks and 39 of 39 API tests.
 
+## 2026-12-03 · Phase 1, epic 1.1, package 4: the platform service in TypeScript
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 4. Branch `p1-1.1-d-platform`.
+
+### Run A: items carried from package 3's review
+
+The five small items from the notes of package 3's scoped pass
+(`docs/history/reviews/2026-12-03-g1-1.1.3-package-3-pass-2.md`), listed first under package 4 in the plan's
+"Additions for the briefs". The platform service itself follows in the next builder run.
+
+**What was done**
+
+- **Runbook** (`docs/runbooks/rebuild.md`, section 7): a new item names the way out when
+  `./scripts/rehearse-rebuild.sh --remove` cannot remove all of a copy: an image, volume or network the committed
+  compose file does not declare (commit the change that declares it, or remove the listed `cubebi-rb-…` objects
+  by hand), or a copy folder that lost its compose file (delete the folder, then `--remove` falls back to a fresh
+  export of `HEAD`). The way out is for the person operating the host or the orchestrator; the text says plainly
+  that a builder stops and reports instead. The `KEEP=1` item now also says that an env file outside the copy's
+  folder is refused.
+- **`scripts/verify.sh`:** for a prefix other than `cubebi`, `CUBEBI_ENV_FILE` must lie directly in the folder the
+  copy's `<prefix>-db` container was started from (its Compose `working_dir` label, read with `docker inspect -f`;
+  symbolic links are resolved on both sides). Any other file, an unreadable label or no env file makes both SQL
+  API checks fail before the file is read or anything is sent; the reason is printed. The two checks moved into a
+  function (`check_sql_api`) so the self-test can drive them. Nothing changes for the prefix `cubebi`, and the
+  count stays 40. In an `--upgrade-from` rehearsal the database container is recreated from the target tree
+  (its `./db/init` bind mount names that tree), so its label names the folder whose `.env` the rehearsal passes.
+  The self-test gains case 7: eight situations on made-up files with `docker` and the env-file reader stubbed,
+  each checking the pass/fail counts, that the file was not read and that `docker` was not called when refused.
+- **`scripts/agent-fingerprint.sh`:** the capture marks each name that comes from the Compose project label with
+  a `live-label` record (format `v6`; a capture of another version, `v5` included, is refused as before). For a
+  builder, and as before for a reviewer, a `live-label` record that appears or disappears between the captures is
+  a failure, so a container of project `cubebi` that appears is no longer only listed, even when the "before"
+  list did not name it. Its `live` record is still working-tree work, now worded "(Compose project label)" instead
+  of "(compose file)". Only failures were added; the live list and every other rule are unchanged. Self-test case
+  26 adds eleven assertions; the 110 earlier ones are unchanged.
+- **`.github/workflows/ci.yml`:** `cancel-in-progress` is now an expression that is false for the ref
+  `refs/heads/main` and true for every other ref, so a run in progress on `main` is not cancelled by a later push
+  or a hand-started run. Nothing else in the workflow changed.
+- **`docs/guide/workflow.md`:** loop step 10 now says the two content hashes must be equal, as
+  `docs/design/operating-model.md` does. The guide's "Guards" section and `docs/reference/configuration.md` (the
+  `CUBEBI_ENV_FILE` row, the fingerprint rows and the capture format) describe the two script changes.
+
+**Problems and fixes**
+
+- GitHub keeps only the newest waiting run per concurrency group, so with `cancel-in-progress` false a run that
+  is still waiting on `main` can be replaced by a later one; the comment in the workflow says so rather than
+  promising a finished run for every merged commit.
+- Package 3's notes also say that `--remove` treats an unreachable Docker as "nothing left". That is not among the
+  five items, and it was left as it is.
+
+- The docs build printed a render error (`TypeError … reading 'ref'`) for this page and still exited 0: a first
+  draft of this entry quoted the workflow expression with its double curly braces in inline code. The entry now
+  describes the expression in words. A docs build that exits 0 can still have failed to render a page, so its
+  output has to be read.
+
+**How it was verified**
+
+- All on a throwaway copy, through `./scripts/rehearse-rebuild.sh` only: `KEEP=1 … --worktree` passed (40 of 40,
+  39 API tests). `verify.sh` with the five printed variables: 40 of 40. With `CUBEBI_ENV_FILE` naming a made-up
+  env file in the scratch folder: 38 of 40, both SQL API checks failing with the reason, and an `strace` of the run
+  showed no open of that file, no exec reaching the SQL API port and the made-up value nowhere. The copy was
+  removed with `--remove`. `--upgrade-from HEAD --worktree` passed (content hash unchanged, `cubebi-rb-db`
+  recreated, 40 of 40, 39 API tests) and removed its copy.
+- `./scripts/verify.sh` on the live stack with no variables: 40 of 40 (read-only, plus its usual test queries).
+- Self-tests: `verify.sh` 16 to 25 assertions, `agent-fingerprint.sh` 110 to 121, `rehearse-rebuild.sh` 39,
+  `check-secrets.sh` 46, all passing. A real capture lists the five live containers, each also as `live-label`.
+- The workflow parses as YAML. The docs build with the command in `CLAUDE.md` renders every page.
+- The live containers' start times and the live volumes' creation times were the same before and after the run.
+
+### Run B: the platform service
+
+The server moved out of `web/server/index.js` into `platform/`, rewritten in TypeScript (`strict` on), with unit
+tests and static checks in CI (tasks 1.1.4 and the unit-test part of 1.1.3). The service `web` became `platform`.
+
+**What was done**
+
+- **`platform/src/`**, split by concern: `config.ts` reads and checks every environment variable once and stops
+  with exit status 1 and a message that names the variable and never its value (`CUBEJS_API_SECRET` and
+  `APP_DB_URL` required, `APP_DB_URL` a `postgres://` or `postgresql://` URL with a host and a database name,
+  `PORT` and `CUBE_URL` well formed); `db.ts` (the pool and the start-up `migrate()`, kept until package 5);
+  `hostGuard.ts`; `cubeProxy.ts` (the endpoint allow-list, the query-cancel route registered before the general
+  one, the request-id rule, the token cache); `errors.ts` (the error mapping and the generic 500); `validate.ts`
+  (ids and body fields); `routes/charts.ts`, `routes/dashboards.ts`, `routes/queryLog.ts` (with the constant-time
+  token check); `app.ts` (the middleware and route order) and `server.ts` (the entry point, the start-up order and
+  the SIGTERM handler). The old server was read line by line and ported route by route, in the same order.
+- **Three behaviours changed, as the brief decided**, each pinned by the new API test file
+  `tests/api/platform-rules.test.mjs`: a `null` `name` of a chart or dashboard, and a `null` `query` or `viz` (also
+  an empty-string `viz`) answer 400, not 500; a `name` that is not a string (a number, boolean, array or object)
+  answers 400, where the old server stored its text form and answered 201 (200 for a `PUT`), because `pg` turns
+  such a value into text and `name` is a `text` column (corrected in fix round 1; a missing `name` answered 400
+  before and still does); reordering the tiles of a dashboard that does
+  not exist answers 404 (the dashboard is read with `FOR SHARE` inside the reorder's transaction); deleting a chart
+  or dashboard that does not exist still answers 204. The existing files in `tests/api/` are byte-identical.
+- **Unit tests** (Vitest, `platform/test/`, 151 tests in 7 files): the configuration checks and their refusals
+  (no value in any message), the host guard (built-in names, ports, case, near misses, a missing header, extra
+  names), request-id minting and the caller-id pattern, the Cube endpoint allow-list and the query-cancel id, the
+  token cache, id parsing, the body checks, the error mapping (a foreign-key violation is 404; anything else,
+  including errors whose text names SQL or constraints, is a generic 500), the internal-token check (no token, a
+  wrong token of the same length, of another length, a multi-byte one: all refused, none throws), the query-log
+  record mapping and limits, the reorder ids. `npm test`, `npm run lint` (ESLint with typescript-eslint's
+  type-checked rules), `npm run typecheck` and `npm run format:check` (Prettier).
+- **Dependencies:** the three runtime dependencies at the versions `web/package-lock.json` resolved.
+  `platform/package-lock.json` was started from that lock, so the 93 runtime packages are the same versions as
+  before (compared package by package). New development tools and their versions are in
+  `docs/reference/versions.md`. TypeScript is 6.0.3, not 7: `typescript-eslint` 8.74 supports TypeScript below 6.1.
+- **Image:** `platform/Dockerfile`, two stages on the pinned Node image: the first builds the client from `web/`
+  and compiles the service, the second installs the runtime dependencies only and copies `dist/` and the built
+  client. User `node`, the same health check command, interval and time limit as before. The build context is the
+  repository root, filtered by a new root `.dockerignore` written as an allow-list (everything out, then
+  `platform/` and `web/` in, minus `node_modules`, `dist` and coverage).
+- **Compose:** the service `web` is `platform` (container `cubebi-platform`, image `cubebi-platform:local`), still
+  on `127.0.0.1:18450`. Cube's logger posts to `http://platform:8080/internal/query-log`, and the built-in allowed
+  host name `web` became `platform`.
+- **`web/`** keeps only the client: `web/server/`, `web/Dockerfile` and `web/.dockerignore` are removed, and
+  `web/package.json` (now named `cubebi-client`) holds the client's scripts and build dependencies; its lock lost
+  exactly the 93 server packages and changed no other version.
+- **The rename:** `scripts/verify.sh` (container list and three check labels; still 40 checks),
+  `scripts/test-api.sh` (the internal token's length is read from the platform container), the comments in
+  `scripts/seed-demo.sh`, `cube/cube.js`, `.env.example` and `web/client/src/api.js`, the made-up compose file in
+  the self-test of `scripts/agent-fingerprint.sh`, and the docs: architecture, repository, getting started,
+  configuration (a new table of the platform's variables and what is checked at start, its health check, the body
+  rules), versions, both runbooks, `README.md` and `CLAUDE.md`. The upgrade line, that an existing install needs
+  `docker compose up -d --build --wait --remove-orphans` once because the old container holds port 18450, is in
+  getting started, the rebuild runbook (with two troubleshooting rows), `README.md` and `CLAUDE.md`.
+- **CI:** `.github/workflows/ci.yml` gained a job `static`: Node 22.23.5 (the image's) through `actions/setup-node`
+  pinned as in the docs workflow, `npm ci`, the four commands in `platform/`, `permissions: contents: read`, no
+  secrets, under the same triggers as the stack job. The stack job is unchanged.
+
+**Kept although it looks wrong** (behaviour of the old server, ported as it was, for a later decision)
+
+- The JWT the service signs for Cube keeps the subject `cubebi-web`, because Cube's logger writes it to
+  `query_log.user_sub` for every query; changing it would change the rows. It is the only place in the code that
+  still names `cubebi-web`.
+- Ids go through `Number()`: `' 5 '`, `'0x10'`, `'1e3'` and `true` are accepted as 5, 16, 1000 and 1.
+- A chart's `description` sent as `null`, a `query` or `viz` that is a non-empty JSON array (an empty one is stored
+  as `{}`) or a string that is not JSON, answer a generic 500 (a Postgres error), not 400. A dashboard's `description` or `date_range` of another type
+  is stored as its text form.
+- One bad record in a query-log batch (not an object, an unreadable `at`, a fractional `duration_ms`) fails the
+  whole batch with 500, so Cube's hook drops it. Not only Cube can cause this: any caller can, with a query whose
+  member name holds a NUL escape (Cube answers it 400 and logs the query, which `jsonb` refuses), and so keep
+  every request of the same two-second window out of the query log (finding S1 of the G1 review). Fixed in fix
+  round 1 below for every record Postgres refuses, and in fix round 2 for a record whose values cannot be built
+  (`null`, or a query nested too deep for the receiver's `JSON.stringify`).
+- The last error handler answers a body-parser error with its own status and message (a malformed JSON body
+  echoes part of the caller's own body). It runs before the internal token check, so a malformed body sent to
+  `/internal/query-log` answers 400, not 403.
+- A reorder ignores ids that are not tiles of the dashboard and does not touch the dashboard's `updated_at`
+  (adding a tile does). Unknown paths outside `/api`, a `GET` of `/internal/query-log` and deeper
+  `/cubejs-api/v1/` paths answer Express's own HTML 404.
+- `CUBEBI_INTERNAL_TOKEN` stays optional at start (empty means the endpoint refuses everything); Compose requires it.
+- The old error wrapper answered any error with a `status` property with that status and message; the new one only
+  does so for its own `HttpError`. No route throws another error with a status, so nothing observable changed.
+
+**Problems and fixes**
+
+- The newest TypeScript (7.0) is outside the range `typescript-eslint` supports, so 6.0.3 is pinned.
+- TypeScript 6 no longer includes `@types/node` by default: `tsconfig.json` names it in `types`.
+- ESLint's type-checked rules flagged `String()` of a value that may be an object in the query-log mapping; the
+  old behaviour (an object becomes its default text) is kept, with the rule switched off for that line and a
+  comment saying why.
+
+**How it was verified**
+
+- Static, in a throwaway container on the pinned Node image with only `platform/` mounted: `npm test` (151 passed,
+  7 files), `npm run lint`, `npm run typecheck`, `npm run format:check`, all exit 0.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed. `verify.sh` on the copy 40 of 40 (the four query-log
+  checks among them); API tests 43 of 43 (the 39 existing ones and the 4 new), content hash unchanged. Run again
+  from the repository with the five printed variables: 40 of 40 and 43 of 43.
+- Read-only `GET` requests to the live server and to the copy gave the same status, `Cache-Control` and content
+  type for `/`, `/index.html`, an unknown path, `/internal/query-log`, an unknown `/api` path, an unlisted and a
+  too-deep Cube path, a bad chart id and a query-log listing with a bad limit. The copy's query log records the
+  same `user_sub` as the live one.
+- Start-up refusals, in a throwaway `cubebi-cfgtest` container (no network, made-up values) from the copy's image:
+  without `CUBEJS_API_SECRET`, exit 1 and `Configuration error: CUBEJS_API_SECRET is required but not set`; with
+  an `APP_DB_URL` of another scheme, and with one that is not a URL, exit 1 and
+  `Configuration error: APP_DB_URL is malformed: …`. Neither output holds any made-up value.
+- The copy's image: user `node` (uid 1000), health check identical to the old image's; no `.env`, `backups` or
+  `.git` anywhere in its file system (names listed from a throwaway container with no network). A throwaway build
+  with the real repository root as context (where `.env`, `backups/` and `.git` exist) received only `platform/`
+  and `web/`, without `node_modules` or `dist`; that image was removed.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: passed. `main` (`d212114`) started with
+  `cubebi-rb-web`; the upgrade built `cubebi-rb-platform:local`, removed `cubebi-rb-web` as an orphan, recreated
+  the database and both Cube containers (the logger URL changed) and started `cubebi-rb-platform` on the copy's
+  published port. Content hash unchanged; the target's `verify.sh` 40 of 40, including the four query-log checks
+  (so Cube's records reach the renamed service); API tests 43 of 43. The copy was removed.
+- The workflow parses as YAML and its 14 run blocks pass `bash -n`. The four script self-tests pass
+  (`agent-fingerprint.sh` 121, `check-secrets.sh` 46, `rehearse-rebuild.sh` 39, `verify.sh` 25).
+- The live containers' start times and the live volumes' creation times were the same before and after the run.
+
+### Fix round 1
+
+The G1 review (security tier, `docs/history/reviews/2026-12-03-g1-1.1.4-package-4.md`) approved the package with
+two should-fix findings. S2 is fixed. S1 was fixed for records Postgres refuses; its scoped review found a second
+way to the same failure (finding S4 of that pass), fixed in fix round 2 below.
+
+**S1. One refused record made a whole query-log batch disappear, and any caller could cause it.** A `load` request
+whose member name holds a NUL escape is answered 400 by Cube, and its logged query holds `\u0000`, which `jsonb`
+refuses; the multi-row insert failed, the receiver answered 500 and Cube dropped every record of that two-second
+window.
+
+- `platform/src/routes/queryLog.ts`: the batch is still stored with one multi-row insert. When Postgres refuses it
+  because of a record's values (SQLSTATE class 22, data exception, or 23, constraint violation), the records are
+  inserted one by one and each refused one is skipped. The receiver answers 204 and writes one line
+  `Query log records skipped` with the numbers skipped and stored and the SQLSTATE codes, never a record's content.
+  Any other database error (no connection, a missing table) is not retried and answers 500 as before. The token
+  check, the 500-record limit, the mapping of a record (`recordValues`) and the 500 for a record that is not an
+  object are unchanged; stored text is not stripped or rewritten.
+- **A batch in which every record is refused answers 204.** The batch was delivered and handled; only the content
+  of its records was refused, and sending it again would not help (the hook does not retry). An error answer would
+  let any caller make Cube write its `Query log records dropped` warning, which is limited to one a minute and so
+  could hide a real outage of the receiver in the same minute. The platform's own log line records the refusal.
+- New pure functions with unit tests in `platform/test/queryLog.test.ts` (20 new, 171 in all):
+  `insertStatement`, `refusedRecordCode` (which codes count as a refused record, and which do not) and
+  `storeRecords` with a fake query function (a good batch is one statement, a refused record is skipped and the
+  others stored one by one, every record refused, an error that is not about a record is thrown with no retry,
+  also when it comes during the retry).
+- New API test `tests/api/query-log-refused-record.test.mjs`: three `load` requests at once, the middle one with
+  the NUL escape; it waits up to 20 seconds for Cube's flush and requires the two others in `GET /api/query-log`
+  and the refused one absent. It can pass wrongly only if a flush happens to fall between the three requests.
+- The fourth bullet under "Kept although it looks wrong" now says that a caller could trigger it and that it is
+  fixed; `docs/reference/configuration.md` describes the receiver's behaviour under "Query-log events".
+
+**S2. The record said three refusals "used to answer 500"; for a non-string name the old server answered 201.**
+Wording only: the run B bullet above, the header comment of `tests/api/platform-rules.test.mjs` and "Request
+bodies" in `docs/reference/configuration.md` now say that a `null` name, query or viz answered 500 and a name that
+is not a string was stored as text and answered 201. The sentence in `configuration.md` about a chart's `query`
+now says what the service does, as measured on the copy: an object, number or boolean is stored; a string that
+holds JSON text is stored as the value it holds (`"5"` becomes `5`); a non-empty array (an empty one is stored
+as `{}`, corrected in fix round 2) or a string that is not JSON text answers 500 (the same for `viz`).
+
+**How it was verified**
+
+- Static, in a throwaway container on the pinned Node image: `npm test` 171 passed (7 files), `npm run lint`,
+  `npm run typecheck`, `npm run format:check`, all exit 0.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed; `verify.sh` 40 of 40, API tests 44 of 44, content
+  hash unchanged.
+- By hand on that copy: three requests at once, the middle one with the NUL escape. The two others are in the query
+  log; `cubebi-rb-cube` logged no `Query log records dropped`; `cubebi-rb-platform` logged only
+  `{"message":"Query log records skipped","skipped":1,"stored":2,"codes":["22P05"]}`.
+- The new test fails on the code before the fix: on a copy built from `4c9ec0d` (`KEEP=1`, its own 43 tests
+  passed), the working tree's tests through `CUBEBI_TESTS_DIR` gave 43 passed and 1 failed ("the request before
+  the refused one is in the query log"), with `Query log records dropped, count 3, receiver answered HTTP 500` in
+  the copy's Cube log.
+- The seven older files in `tests/api/` are identical to `d212114`. The four script self-tests pass, the docs
+  build with no error, and the live containers' start times and volumes' creation times did not change.
+
+### Fix round 2
+
+The scoped review after fix round 1 (`docs/history/reviews/2026-12-03-g1-1.1.4-package-4-pass-2.md`) approved
+with no blockers and two new should-fix findings, S3 and S4. Both are fixed. **S3 existed on `main` and exists on
+the live stack until this package is deployed**: the hook in `cube/cube.js` there is the same.
+
+**S3. One GET with a deeply nested query stopped the Cube API process.** Shown for the first time on a running
+Cube, on a copy built from `e0c4361`: one `load` request by GET with a query nested 4,600 levels deep (a URL of
+9.3 KB) was answered 500 (`RangeError: Maximum call stack size exceeded`, thrown by the hook's container-log line
+into Cube's error handler, so the answer was 500 rather than the 400 the review expected); two seconds later the
+hook's timer threw the same error at `Timeout.flush (/cube/conf/cube.js:44:16)`, the process exited, and
+`cubebi-rb-cube` restarted (restart count 0 to 1, new start time). Cube 1.8.35 first copies each event's parameters
+with a recursive function of its own (log redaction); on a cold process that function can give up on the depth
+first, and then the hook never sees the query and nothing stops (seen once in the test runs below). Either way the
+answer is 500.
+
+- `cube/cube.js`, nothing the hook or its timer does can throw: the query is serialised inside a `try` when the
+  record is made; `flush()` serialises each record on its own inside a `try` and builds the body from the parts, so
+  a record that cannot be serialised is dropped and counted; the whole of `flush()` is inside a `try`; the
+  container-log line is written inside a `try`, and an event whose parameters cannot be serialised is logged by its
+  name only (`{"message":"User Error","logLine":"omitted: not serialisable"}`).
+- What a record keeps is bounded, measured as bytes of UTF-8 of each field's JSON text as it goes into the batch.
+  `query`: kept (as a copy made from the measured JSON) only if it serialises and is at most 8192 bytes; otherwise
+  `{"omitted":true,"reason":"too large","bytes":N,"limit_bytes":8192}` or
+  `{"omitted":true,"reason":"not serialisable"}`. The other free text was unbounded except `error` (4000
+  characters, up to 24 KB of JSON for control characters): `sql` 4096 bytes, `error` 2048, `request_id` and
+  `user_sub` 256, `event` and `db_type` 128, `api_type` 64; longer text is cut, never inside a surrogate pair, and
+  ends with ` [truncated]`. **Why these sizes:** with every field at its bound a record is under 16 KB, so a full
+  batch of 50 is under 800 KB (measured: 758,713 bytes with every field filled with characters JSON writes as six
+  bytes), a quarter below the receiver's 1 MB body limit. The largest values in the live query log today are 416
+  bytes of SQL, 223 of query and 428 of error, so ordinary records are untouched. 8192 bytes leaves a query room for
+  a filter with a few hundred values. `error` went down from 4000 characters to 2048 bytes to fit the budget.
+- When a flush replaced a query or dropped a record, the hook writes one line `Query log records bounded` with
+  three counts (`queriesOmittedTooLarge`, `queriesOmittedNotSerialisable`, `recordsDroppedNotSerialisable`), never
+  a record's content. It is not limited to one a minute, so a caller cannot spend the `Query log records dropped`
+  warning this way; it is one short line per flush at most.
+- The bounds also close S4's second way: a batch can no longer pass 1 MB, so the receiver's 413 cannot happen.
+- Unchanged: no `checkAuth`, `contextToGroups`, the `FINAL_ERRORS` list, one pending record per request id with the
+  error winning, `securityContext` and `token` stripped from container logs, the batch header. Still plain
+  JavaScript that Cube loads directly (ADR 0019).
+
+**S4. A record whose values could not be built still failed its whole batch in the receiver.** A query nested
+between the platform's Node limit (about 3,900 levels, Node 22) and Cube's (about 4,460, Node 24) was posted by Cube
+and made `recordValues` throw, so the batch was answered 500 and Cube dropped every record of the window.
+
+- `platform/src/routes/queryLog.ts`: new `buildRows` builds each record's values inside its own `try`; a record
+  whose values cannot be built (`null`, `undefined`, or a `query` that `JSON.stringify` cannot write) is skipped and
+  counted in the same `Query log records skipped` line under the code `unbuildable`, beside the SQLSTATE codes. The
+  token check first, the 1 MB and 500-record limits, `recordValues`, the 204 for a good batch and the 204 for a
+  batch whose records are all skipped are unchanged.
+- A `null` record no longer fails its batch with 500 (it is skipped). A number or boolean record is still stored as
+  a row of defaults; a string or array record, which the review's note listed with them, is in fact refused by
+  Postgres (its `at` becomes the text of `String.prototype.at` or `Array.prototype.at`, SQLSTATE 22007) and has
+  been skipped since fix round 1.
+
+**Wording.** The "only when" sentence in `docs/reference/configuration.md` (a batch is now answered 500 only for a
+database failure that is not about a record, and 413 cannot happen), "Both are fixed" in fix round 1 above, the last
+comment of `tests/api/query-log-refused-record.test.mjs` (the record's absence does not by itself prove the
+refusal; the platform's `22P05` line does), and the review's two small notes: an empty array as a chart's `query` is
+stored as `{}` (checked on the copy: 201, stored `{}`; `[1]` answers 500), corrected in run B's bullet, fix round
+1's S2 paragraph and "Request bodies"; and which non-object records answered 500 (only `null`; now none). The run B
+bullet about bad query-log records points to this round.
+
+**Tests**
+
+- `platform/test/queryLog.test.ts`: 9 new (180 in all). `buildRows` (unbuildable records counted, never throws,
+  number, boolean, string and array records as before, an empty batch), and, for the first time, the route handler
+  itself on a free local port with a fake pool: a query nested 20,000 levels deep between two good records (204,
+  both stored, one log line with `unbuildable` and no content), a `null` record, an unbuildable and a refused
+  record in one batch (codes `["22P05","unbuildable"]`), every record unbuildable (204, nothing stored), the token
+  still checked first, and a database failure still 500.
+- New `tests/cube/logger-hook.test.mjs` (6 tests): loads `cube/cube.js` without Cube, in a throwaway container on
+  the pinned Node image with no network, with made-up values for the receiver's URL and token (the URL points at a
+  server in the test process). A query nested 200,000 levels deep between two ordinary records (no throw, the timer
+  survives, the placeholder is posted, the two others intact, one `bounded` line); a query of exactly 8192 bytes
+  kept, of 8193 bytes and of multi-byte text replaced with its size; a full batch with every field at its bound
+  (758,713 bytes); no split surrogate pair; ordinary records unchanged (the error still wins, no
+  `securityContext` or `token` in the log); a receiver answering 500. Against the old `cube.js` 4 of the 6 fail,
+  the first with `RangeError` from the timer. Not covered this way: which events and parameters Cube passes, and the
+  depth at which serialising gives up inside Cube's own stack (Node 24); the API tests cover those on a copy. There
+  is no CI job for this folder.
+- New `tests/api/query-log-bounded.test.mjs` (3 tests; the seven older files are unchanged). Each sends its request
+  between two ordinary failing requests in one flush window, then requires that Cube answers `meta` every half
+  second for 5.5 seconds (more than two flush intervals; a stopped process answers 502 through the proxy until it
+  has restarted) and that the two ordinary records are stored: a GET nested 4,600 levels deep (its record, if the
+  hook saw the query, holds a placeholder); a GET nested 4,050 levels deep; two POSTs of 600 KB, where all four
+  records must be stored and both large ones as `too large` placeholders. These requests are deliberately not in
+  `scripts/verify.sh`, which also runs against the live stack.
+
+**How it was verified**
+
+- Static, in a throwaway container on the pinned Node image: `npm test` 180 passed (7 files), `npm run lint`,
+  `npm run typecheck`, `npm run format:check`, all exit 0. `node --test 'tests/cube/*.test.mjs'`: 6 of 6.
+- S3 before the fix, on a copy built from `e0c4361` (`KEEP=1 ./scripts/rehearse-rebuild.sh`, passed, 44 API tests):
+  the 4,600-level GET by hand as described above (500, then `cubebi-rb-cube` restarted: restart count 0 to 1). The
+  new API tests run there through `CUBEBI_TESTS_DIR` (a scratch copy of `lib.mjs` and the new file): 0 of 3
+  passed. The 4,600-level test stopped that copy's Cube again (`meta` answered 502 three times, restart count 1
+  to 2; in an earlier run on the freshly restarted Cube, Cube's own redaction gave up first and nothing stopped);
+  the 4,050-level batch was answered 500 (`RangeError` at `recordValues`); the 600 KB batch was answered 413, a
+  case the review had only reasoned about (`Query log records dropped, count 4, receiver answered HTTP 413`).
+- After the fix, `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed; `verify.sh` 40 of 40, API tests 47 of
+  47, content hash unchanged. In the copy's logs: the 4,600-level query reached the hook and was stored as
+  `{"omitted": true, "reason": "not serialisable"}` (Cube answered 400 and logged
+  `{"message":"User Error","logLine":"omitted: not serialisable"}` and one `Query log records bounded` line); the
+  4,050-level record was skipped by the receiver (`"codes":["unbuildable"]`); both 600 KB queries were stored as
+  `{"bytes": 600061, "reason": "too large", "omitted": true, "limit_bytes": 8192}`; no `Query log records dropped`.
+- By hand on that copy, the 4,600-level GET between two ordinary ones: 400, 400, 400; `cubebi-rb-cube` kept its
+  start time and restart count 0, `meta` answered 200, and all three records are in the query log (the deep one
+  as the placeholder).
+- The seven older files in `tests/api/` are identical to `d212114`. The four script self-tests pass, the docs
+  build with no error, and the live containers' start times and volumes' creation times did not change.
+
+### Review outcome (package 4)
+
+Recorded by the orchestrator. The merge record follows after the live deploy.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, with a kept copy of the head to probe:
+  **approved** in three passes, never with a blocker
+  (`docs/history/reviews/2026-12-03-g1-1.1.4-package-4.md`, `…-pass-2.md`, `…-pass-3.md`). Approved head `4814430`.
+- First pass: the port matches the old server apart from the intended changes; two should-fix items, fixed in fix
+  round 1. Second pass: while testing that fix the reviewer found that one request with a deeply nested query
+  stopped the Cube API process (old code in `cube/cube.js`, on `main` and the live stack), and a second way to
+  lose a query-log batch; both fixed in fix round 2, after the failure had been reproduced on a throwaway copy.
+  Third pass: all closed; 151 hostile requests to the copy, and its Cube never restarted.
+- Two should-fix items of the third pass are not fixed in this package, because the gate had used its two fix
+  rounds and the reviewer named where to carry them: S5 (an oversized query is recorded without its content) to
+  package 6, S6 (nothing runs `tests/cube/`) to package 5. Both are in the plan's "Additions for the briefs".
+- Reviewer limits: in the first pass the reviewer sent one `OPTIONS` and one `HEAD` request to each stack, and in
+  the third it used twelve requests to an unused local port as a delay. Both are outside the letter of its limits,
+  both were reported by the reviewer itself, neither changed anything, and every fingerprint comparison held. The
+  owner was told.
+- Every fingerprint comparison held (four builder runs, three reviews). Rehearsals on the checkpoint commits
+  passed: fresh install, the upgrade from `main` over existing data, and the way back to `main`.
+

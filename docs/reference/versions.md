@@ -5,19 +5,21 @@ request as any version change.
 
 ## Container images
 
-Pinned by digest in `docker-compose.yml` and `web/Dockerfile`.
+Pinned by digest in `docker-compose.yml` and `platform/Dockerfile`.
 
 | Used for | Image and tag | Digest |
 |---|---|---|
 | `cubebi-db` | `postgres:16-alpine` (PostgreSQL 16.16) | `sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d` |
 | `cubebi-cube`, `cubebi-cube-refresh` | `cubejs/cube:v1.8.35` (bundles Node 24.22) | `sha256:00e19f87245dc1936f4bccbeac4827f82fb0b55904536370f21ebc7bbccabb4f` |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | `sha256:d8ace7adce38e70180f057dafca510f112be7df5328a517de45ab9aedb3b10b9` |
-| `cubebi-web` (build and runtime base) | `node:22-alpine` (Node 22.23.5) | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
+| `cubebi-platform` (build and runtime base) | `node:22-alpine` (Node 22.23.5) | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
 | `cubebi-apitest` (the API tests, `scripts/test-api.sh`) | `node:22-alpine` (Node 22.23.5), the same image | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
 
-`cubebi-web:local` is built from `web/` on the host; it is not pulled from a registry. The API tests' image is
-pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the web app's base image, so upgrading Node changes
-`web/Dockerfile` and `scripts/test-api.sh` together.
+`cubebi-platform:local` is built on the host from `platform/Dockerfile`, with the repository root as its build
+context (filtered by the root `.dockerignore`, an allow-list that admits only `platform/` and `web/`); it is not
+pulled from a registry. The API tests' image is pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the platform
+service's base image, so upgrading Node changes `platform/Dockerfile`, `scripts/test-api.sh` and the `node-version`
+of the static-checks job in `.github/workflows/ci.yml` together.
 
 ### Upgrading an image
 
@@ -28,8 +30,8 @@ pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the web app's base image, 
    docker image inspect <image>:<tag> --format '{{json .RepoDigests}}'
    ```
 
-2. Change tag and digest together in `docker-compose.yml` (and `web/Dockerfile` and `scripts/test-api.sh` for
-   Node).
+2. Change tag and digest together in `docker-compose.yml` (and, for Node, in `platform/Dockerfile`,
+   `scripts/test-api.sh` and the `node-version` in `.github/workflows/ci.yml`).
 3. `docker compose up -d --build`, then `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh`.
 4. Update the table above and add a build-log entry.
 
@@ -38,15 +40,35 @@ Upgrading **Cube** needs extra care: the project relies on Core behaviour that i
 [research overview](/cloud-vs-core/). Upgrading **Postgres** across a major version changes the sample-data
 fingerprint and needs a dump and restore of `bi_app`.
 
-## Web app dependencies
+## Platform service dependencies
 
-Locked in `web/package-lock.json`; installed with `npm ci`.
+Locked in `platform/package-lock.json`; installed with `npm ci` (the image installs the runtime dependencies only,
+`npm ci --omit=dev`). The three runtime dependencies and the 90 packages they pull in are the versions the web
+server's lock resolved before the move to `platform/` (task 1.1.4).
 
 | Package | Version | Role |
 |---|---|---|
-| express | 5.3.0 | HTTP server |
-| pg | 8.23.1 | Postgres client |
-| jsonwebtoken | 9.0.3 | Signs Cube tokens |
+| express | 5.3.0 | HTTP server (runtime) |
+| pg | 8.23.1 | Postgres client (runtime) |
+| jsonwebtoken | 9.0.3 | Signs Cube tokens (runtime) |
+| typescript | 6.0.3 | Compiler and type-check (`npm run build`, `npm run typecheck`), `strict` on. TypeScript 7 is not used yet: `typescript-eslint` 8.74 supports TypeScript below 6.1 |
+| vitest | 5.1.2 | Unit tests (`npm test`) |
+| eslint | 10.16.0 | Lint (`npm run lint`) |
+| @eslint/js | 10.0.1 | ESLint's recommended rules |
+| typescript-eslint | 8.74.0 | ESLint for TypeScript, type-checked recommended rules |
+| prettier | 3.10.1 | Format check (`npm run format:check`) |
+| @types/node | 22.20.7 | Types for Node 22 |
+| @types/express | 5.0.6 | Types |
+| @types/pg | 8.23.1 | Types |
+| @types/jsonwebtoken | 9.0.10 | Types |
+
+## Client dependencies
+
+Locked in `web/package-lock.json`; installed with `npm ci`. The client's packages are build-time only: the image
+holds the built files, not these packages.
+
+| Package | Version | Role |
+|---|---|---|
 | react, react-dom | 19.3.1 | UI |
 | vite | 8.4.1 | Client build |
 | @vitejs/plugin-react | 6.3.1 | Client build |
@@ -68,14 +90,16 @@ Locked in `docs/package-lock.json`.
 | Item | Version | Note |
 |---|---|---|
 | `actions/checkout` | v4.4.0 | Pinned by commit `11d5960a326750d5838078e36cf38b85af677262` (the commit tag `v4` pointed at on 2026-12-03). Used by both workflows |
-| `actions/setup-node` | v4.4.0, Node 22 | Pinned by commit `49933ea5288caeca8642d1e84afbd3f7d6820020` (tag `v4` on 2026-12-03) |
+| `actions/setup-node` | v4.4.0 | Pinned by commit `49933ea5288caeca8642d1e84afbd3f7d6820020` (tag `v4` on 2026-12-03). Used by the docs workflow (Node 22) and by the static-checks job of `ci.yml` (Node 22.23.5, the version of the platform image) |
 | `cloudflare/wrangler-action` | v3.15.0 | Pinned by commit `9acf94ace14e7dc412b076f2c5c20b8ce93c79cd` (tag `v3` on 2026-12-03) |
 | Runner | `ubuntu-latest` | Docker and Compose come with the runner image; `ci.yml` prints their versions, which may differ from the host's |
 | Node for the API tests in CI | `node:22-alpine` by digest | The same pinned image as on the host (`scripts/test-api.sh`); no `setup-node` step |
+| Node for the static checks in CI | 22.23.5 through `actions/setup-node` | The platform image's Node version; the job runs `npm ci` and the four static commands in `platform/` |
 
 The three actions run in the docs workflow, which holds the Cloudflare token, so they are pinned by full commit
 SHA with the release in a trailing comment. To upgrade one, change the SHA and the comment together. The CI
-workflow (`ci.yml`) uses only `actions/checkout`, at the same pin, and has no repository secrets.
+workflow (`ci.yml`) uses `actions/checkout` and `actions/setup-node`, at the same pins, and has no repository
+secrets.
 
 ## Host used for development
 

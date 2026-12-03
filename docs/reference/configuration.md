@@ -11,15 +11,30 @@ Created by `scripts/init-env.sh`; documented in `.env.example`; never committed.
 |---|---|---|
 | `POSTGRES_PASSWORD` | `cubebi-db` | Password of the superuser `cubebi_admin` (setup, backup, restore) |
 | `CUBE_READER_PASSWORD` | `cubebi-db`, Cube | Password of `cube_reader`, Cube's read-only login to `warehouse` |
-| `APP_DB_PASSWORD` | `cubebi-db`, `cubebi-web` | Password of `bi_app`, the web app's login to its own database |
-| `CUBEJS_API_SECRET` | Cube, `cubebi-web` | Signs and verifies the JWTs the web app sends to Cube. At least 32 characters |
-| `CUBEBI_INTERNAL_TOKEN` | Cube, `cubebi-web` | Shared secret for the query-log receiver |
+| `APP_DB_PASSWORD` | `cubebi-db`, `cubebi-platform` | Password of `bi_app`, the platform service's login to its own database |
+| `CUBEJS_API_SECRET` | Cube, `cubebi-platform` | Signs and verifies the JWTs the platform service sends to Cube. At least 32 characters |
+| `CUBEBI_INTERNAL_TOKEN` | Cube, `cubebi-platform` | Shared secret for the query-log receiver |
 | `CUBEJS_SQL_PASSWORD` | Cube | Password of the SQL API user `cubebi` |
 | `SEED_ANCHOR_DATE` | `cubebi-db`, first start only | Last day of the sample data, `YYYY-MM-DD`. Empty means today. `init-env.sh` rejects another format; the first-start script also rejects a date that does not exist, before creating anything |
-| `CUBEBI_ALLOWED_HOSTS` | `cubebi-web` | Not a secret. Extra host names the web app answers to, comma-separated, without ports (for example the public name of a reverse proxy). Empty by default; see [Host check](#host-check) |
+| `CUBEBI_ALLOWED_HOSTS` | `cubebi-platform` | Not a secret. Extra host names the platform service answers to, comma-separated, without ports (for example the public name of a reverse proxy). Empty by default; see [Host check](#host-check) |
 
 Changing a database password in `.env` after the first start does not change it in Postgres; alter the role too.
 The first-start script reads the passwords inside `psql` (`\getenv`), so they never appear on a command line.
+
+### Environment of `cubebi-platform`
+
+Set in `docker-compose.yml` from the keys above. The service reads and checks them once, at start
+(`platform/src/config.ts`). A problem stops it with exit status 1 and a message on the container log that names
+the variable and never prints its value (`Configuration error: APP_DB_URL is malformed: …`).
+
+| Variable | Default | Checked at start |
+|---|---|---|
+| `CUBEJS_API_SECRET` | none | Required, not empty |
+| `APP_DB_URL` | none | Required: a `postgres://` or `postgresql://` URL with a host and a database name |
+| `CUBEBI_INTERNAL_TOKEN` | empty | Optional; when empty, `/internal/query-log` refuses every request |
+| `CUBEBI_ALLOWED_HOSTS` | empty | Comma-separated host names, trimmed and lower-cased |
+| `PORT` | `8080` | A port number from 1 to 65535 |
+| `CUBE_URL` | `http://cube:4000` | An `http://` or `https://` URL |
 
 ## Settings fixed in `docker-compose.yml`
 
@@ -32,7 +47,7 @@ The first-start script reads the passwords inside `psql` (`\getenv`), so they ne
 | `CUBEJS_SQL_USER` | `cubebi` | SQL API user until Phase 1 |
 | `CUBEJS_SCHEDULED_REFRESH_TIMEZONES` | `UTC` | Time zone for pre-aggregation partitions |
 | `CUBEJS_LOG_LEVEL` | `warn` | Container logs show warnings and errors; the query log is separate |
-| `CUBEBI_QUERY_LOG_URL` | `http://web:8080/internal/query-log` (API container only) | Where the logger hook sends records |
+| `CUBEBI_QUERY_LOG_URL` | `http://platform:8080/internal/query-log` (API container only) | Where the logger hook sends records |
 
 No service sets `CUBEJS_FAST_RELOAD_ENABLED`, so Cube does not watch the model files. After a change to
 `cube/model/` or `cube/cube.js`, run `docker compose restart cube cube-refresh`.
@@ -43,6 +58,7 @@ No service sets `CUBEJS_FAST_RELOAD_ENABLED`, so Cube does not watch the model f
 |---|---|
 | `cubebi-db` | `pg_isready` succeeds over TCP **and** the table `cubebi_init_complete` in the `postgres` database has a row. The first-start script creates that table (columns `completed_at`, `seed_anchor`) as its last step, so a failed or interrupted first start stays unhealthy |
 | `cubebi-cube` | `GET /readyz` on port 4000 answers 2xx |
+| `cubebi-platform` | `wget -qO- http://127.0.0.1:8080/api/health` succeeds (the endpoint runs `SELECT 1` on `bi_app`), every 15 seconds with a 5-second time limit (the image's `HEALTHCHECK`) |
 
 ## Ports
 
@@ -50,7 +66,7 @@ All published on `127.0.0.1` only.
 
 | Port | Service | Protocol |
 |---|---|---|
-| 18450 | `cubebi-web` | HTTP: UI and API |
+| 18450 | `cubebi-platform` | HTTP: UI and API |
 | 18451 | `cubebi-cube` | HTTP: Cube REST API (JWT required) |
 | 18452 | `cubebi-db` | Postgres |
 | 18453 | web dev server (`npm run dev` in `web/`) | HTTP |
@@ -68,11 +84,11 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBE_URL` | `http://127.0.0.1:18451` | `verify.sh` |
 | `CUBEBI_PREFIX` | `cubebi` | `verify.sh` (container name prefix). `test-api.sh` derives the prefix from `CUBEBI_URL` and refuses a `CUBEBI_PREFIX` that disagrees |
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
-| `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password is read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, the two SQL API checks fail and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run |
+| `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password is read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the two SQL API checks fail, the file is not read and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write; CI sets it for the runner's own throwaway stack |
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
-| `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-web` and passes only the length, never the value |
+| `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the five variables above for it, `CUBEBI_PREFIX` to `CUBEBI_ENV_FILE`; `rehearse-rebuild.sh --remove` removes it) |
 | `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards) |
 
@@ -83,8 +99,8 @@ environment variables. Both read `.env` but never print or store a value.
 
 | Script | Option | Default | Meaning |
 |---|---|---|---|
-| `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file. The file must be outside the work tree (the session's scratch folder); a path inside it is refused with exit 2. The file is written only when the capture is complete, and ends with an end marker. Besides git, `.env` key hashes and the ignored folders, it records the `cubebi-…` containers, volumes and networks, the names of the containers attached to each `cubebi-…` network, and the names and states of other projects' containers, and the names of the live containers: those read from `docker-compose.yml` joined with every existing container whose Compose project label is `cubebi`, with a `live-unreadable` record for each service line or `container_name` value the parser cannot read. Capture format `v5` |
-| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. For a reviewer, any change to this project fails. For both roles, a change to HEAD, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a `cubebi-…` volume removed or recreated, a file removed or changed under `backups/`, or a live container (named in the "before" capture's list) that appeared, changed, was recreated, stopped or removed, fails; for both roles, so does an empty or unreadable list of live containers in the "before" capture when Docker is compared, and a `live-unreadable` record in the "before" capture; other changes that need judgement end in "NOT DECIDED: … N item(s) need the orchestrator's judgement" (exit 0). Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
+| `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file. The file must be outside the work tree (the session's scratch folder); a path inside it is refused with exit 2. The file is written only when the capture is complete, and ends with an end marker. Besides git, `.env` key hashes and the ignored folders, it records the `cubebi-…` containers, volumes and networks, the names of the containers attached to each `cubebi-…` network, and the names and states of other projects' containers, and the names of the live containers: those read from `docker-compose.yml` joined with every existing container whose Compose project label is `cubebi`, with a `live-unreadable` record for each service line or `container_name` value the parser cannot read, and a `live-label` record marking each name that comes from the label. Capture format `v6` (a capture of another version, `v5` included, is refused) |
+| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. For a reviewer, any change to this project fails. For both roles, a change to HEAD, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a `cubebi-…` volume removed or recreated, a file removed or changed under `backups/`, or a live container (named in the "before" capture's list) that appeared, changed, was recreated, stopped or removed, fails, and so does a container of Compose project `cubebi` that appeared or disappeared between the captures (a new or gone `live-label` record), even one the "before" list did not name; for both roles, so does an empty or unreadable list of live containers in the "before" capture when Docker is compared, and a `live-unreadable` record in the "before" capture; other changes that need judgement end in "NOT DECIDED: … N item(s) need the orchestrator's judgement" (exit 0). Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
 | | `--allow-env KEY1,KEY2` | none | With `--role builder`: `.env` keys the plan allows to change |
 | | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | What to fingerprint |
 | | `--no-docker` | Docker included | Leave out containers, volumes and networks (both captures must match; the verdict then says Docker was not compared) |
@@ -124,12 +140,12 @@ CI.
 
 ## Web app HTTP API
 
-Served by `cubebi-web`. No authentication yet (Phase 1).
+Served by `cubebi-platform` (the platform service, `platform/`). No authentication yet (Phase 1).
 
 ### Host check
 
 Every request, to any path, must carry a `Host` header whose name (port ignored, case-insensitive) is
-`localhost`, `127.0.0.1`, `[::1]`, `web` (the service name inside `cubebi-net`, used by Cube's logger hook), or a
+`localhost`, `127.0.0.1`, `[::1]`, `platform` (the service name inside `cubebi-net`, used by Cube's logger hook), or a
 name listed in `CUBEBI_ALLOWED_HOSTS`. Anything else gets `403 {"error":"Host not allowed"}`. Binding to
 localhost alone does not stop a web page from reaching the app through the user's browser by pointing its own
 domain at `127.0.0.1` (DNS rebinding); such requests carry the foreign name. A reverse proxy in front of the app
@@ -140,6 +156,15 @@ must either pass the original `Host` and have that name listed, or send one of t
 Errors are JSON `{"error": "..."}`. A request that references a chart or dashboard that does not exist (a
 foreign-key violation) returns 404. Unexpected failures return `500 {"error":"Internal error"}`; the details go
 to the container log only, never to the client.
+
+Request bodies: a chart needs a `name` (a non-empty string) and a `query`; its `viz` may be left out (it defaults to
+a table). A missing `name` or `query`, a `name` that is not a string, and a `query` or `viz` sent as `null` or an
+empty string answer 400. A `query` or `viz` should be a JSON object. As before the platform service, other values
+are passed to Postgres as they are: a number or a boolean is stored as that value, a string that holds JSON text is
+stored as the value it holds (`"5"` becomes `5`), an empty array is stored as `{}`, and any other array or a string
+that is not JSON text answers a generic 500. A dashboard needs a `name` (a non-empty string); a missing, `null` or non-string `name` answers 400. Deleting a chart,
+dashboard or tile that does not exist answers 204, the same as deleting one that does. Reordering the tiles of a
+dashboard that does not exist answers 404.
 
 
 | Method and path | Purpose |
@@ -153,7 +178,7 @@ to the container log only, never to the client.
 | `PUT, DELETE /api/dashboards/:id/items/:itemId` | Change width, remove |
 | `PUT /api/dashboards/:id/order` | Reorder tiles (`itemIds`: an array of at most 1000 ids; anything else returns 400) |
 | `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000 |
-| `POST /internal/query-log` | Receiver for Cube's logger hook; needs the `X-Cubebi-Internal` header |
+| `POST /internal/query-log` | Receiver for Cube's logger hook; needs the `X-Cubebi-Internal` header; a record whose values cannot be built, or that Postgres refuses, is skipped ([details](#query-log-events)) |
 
 ### Cube endpoints forwarded by the proxy
 
@@ -182,14 +207,14 @@ The `postgres` database also holds `cubebi_init_complete` (one row: `completed_a
 the last step of the first start and read by the health check.
 
 `charts`, `dashboards` and `dashboard_items` are created by `db/init/sql/app.sql` on first start. `query_log` is
-created by the web server at startup. Versioned migrations replace both in Phase 1 (task 1.1.2).
+created by the platform service at startup. Versioned migrations replace both in Phase 1 (task 1.1.2).
 
 ## Cube configuration hooks in `cube/cube.js`
 
 | Hook | What it does |
 |---|---|
 | `contextToGroups` | Returns `securityContext.cubeCloud.groups`, so `group:` access policies can match |
-| `logger` | Builds one query-log record per request and posts it to the web app in batches (details below). Also writes warnings and errors to the container log, without `securityContext` or `token` |
+| `logger` | Builds one query-log record per request and posts it to the platform service in batches (details below). Also writes warnings and errors to the container log, without `securityContext` or `token` |
 | *(no `checkAuth`)* | Deliberately absent: a custom one replaces Cube's JWT verification ([ADR 0004](/decisions/0004-server-side-cube-proxy)) |
 
 ### Query-log events
@@ -202,3 +227,37 @@ keyed by request id, so a request yields one row; if Cube reports a success and 
 request, the error is kept. Batches go out every 2 seconds or at 50 records. If the receiver cannot be reached or
 answers with a non-2xx status, the batch is dropped and the hook writes `Query log records dropped` to the
 `cubebi-cube` container log (at most once a minute).
+
+What a record keeps is bounded, because any caller can put text into a query (and through it into the generated
+SQL and the error). Each field is measured as the bytes of UTF-8 of its JSON text, as it goes into the batch:
+
+| Field | At most | Beyond that |
+|---|---|---|
+| `query` | 8192 bytes | a placeholder takes its place: `{"omitted": true, "reason": "too large", "bytes": <size>, "limit_bytes": 8192}`, or `{"omitted": true, "reason": "not serialisable"}` for a query `JSON.stringify` cannot write (nested deeper than the stack allows) |
+| `sql` | 4096 bytes | cut, and ends with ` [truncated]` |
+| `error` | 2048 bytes | the same (before this bound, the first 4000 characters were kept) |
+| `request_id`, `user_sub` | 256 bytes each | the same |
+| `event`, `db_type` | 128 bytes each | the same |
+| `api_type` | 64 bytes | the same |
+
+With every field at its bound a record is under 16 KB of JSON, so a full batch of 50 stays under 800 KB (measured:
+758,713 bytes in the worst case), well below the receiver's 1 MB body limit. Nothing the hook or its timer does can
+throw: the query is serialised inside a `try` when the record is made, each record is serialised on its own when the
+batch is sent, and the container-log line of an event whose parameters cannot be serialised holds the event's name
+only. When a flush replaced a query or dropped a record, the hook writes one line `Query log records bounded` to the
+`cubebi-cube` log with the counts (`queriesOmittedTooLarge`, `queriesOmittedNotSerialisable`,
+`recordsDroppedNotSerialisable`), never a record's content.
+
+The receiver (`POST /internal/query-log`, at most 500 records a batch) builds each record's values on its own and
+stores the batch with one insert. A record whose values cannot be built (`null`, or a `query` the receiver's
+`JSON.stringify` cannot write, which can happen below the hook's own limit because the platform runs an older Node
+with a smaller stack) is skipped. If Postgres refuses a record because of its values (SQLSTATE class 22 or 23; for
+example a query whose member name holds a NUL escape, which `jsonb` cannot store, and which any caller can send), it
+inserts the records one by one and skips each refused one. The rest of the batch is stored either way. It then
+answers 204, also when every record was skipped, and writes one line `Query log records skipped` with the counts and
+the codes (the SQLSTATE codes, and `unbuildable` for a record whose values could not be built) to the
+`cubebi-platform` log, never a record's content. A record that is a number or a boolean is stored as a row of
+defaults; one that is a string or an array is refused by Postgres (its `at` becomes the text of a method, SQLSTATE
+22007) and skipped. The batch is answered 500, and so dropped by the hook, when the database fails for another
+reason (for example no connection); it is answered 413 and dropped if its body is over 1 MB, which the hook's bounds
+prevent.
