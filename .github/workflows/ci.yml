@@ -3,20 +3,29 @@ name: CI (build, start, verify, API, restore-runbook and migration tests; platfo
 # Every pull request, and every push to main, is built, started and verified on the runner's own throwaway stack.
 # A second, fast job runs the platform service's static checks (unit tests, lint, type-check, format check) and the
 # hook tests of tests/cube/.
-# A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/).
+# A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
+# one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
+# pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
+# this workflow, and a change to a marked block of it is reviewed as code, at the standard tier or above
+# (docs/guide/workflow.md). The `paths` lists below are read in order: '**' takes every file, the two negations drop
+# docs/ and Markdown files, and the last line takes that page back.
 # It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
 # Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
 on:
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**.md'
+      - 'docs/runbooks/backup-restore.md'
   push:
     branches:
       - main
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**.md'
+      - 'docs/runbooks/backup-restore.md'
   workflow_dispatch:
 
 # One run per ref: a newer run for the same pull request or branch cancels the one it supersedes. On main a run in
@@ -121,11 +130,17 @@ jobs:
           if [ -e .env ]; then echo ".env exists before the secret check; stopping." >&2; exit 2; fi
           ./scripts/check-secrets.sh --allow-no-env --range "$base..$head"
 
-      - name: Create .env (secrets generated in this run only)
-        run: SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
+      # Two made-up host names in CUBEBI_ALLOWED_HOSTS (as the rehearsal writes them), so that verify.sh's checks of
+      # listed names run; with CUBEBI_EXPECT_HOSTS=1 below, an empty list fails them instead of skipping them.
+      - name: Create .env (secrets generated in this run only; two made-up host names)
+        run: |
+          SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=' .env
+          sed -i 's/^CUBEBI_ALLOWED_HOSTS=$/CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example/' .env
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example' .env
 
       # Includes the one-shot cubebi-migrate, which applies the migrations of bi_app and exits before the platform
-      # starts; --wait accepts its exit with status 0 and fails on any other.
+      # starts; --wait accepts its exit with status 0 and fails on any other. cubebi-proxy publishes 127.0.0.1:18450.
       - name: Build and start the stack
         run: docker compose up -d --build --wait
 
@@ -133,7 +148,7 @@ jobs:
         run: ./scripts/seed-demo.sh
 
       - name: Verify (verify.sh)
-        run: CUBEBI_EXPECT_REFERENCE=1 ./scripts/verify.sh
+        run: CUBEBI_EXPECT_REFERENCE=1 CUBEBI_EXPECT_HOSTS=1 ./scripts/verify.sh
 
       # The runner's stack is its own throwaway, so the live-address allow-list is opened for it.
       - name: API tests (test-api.sh)

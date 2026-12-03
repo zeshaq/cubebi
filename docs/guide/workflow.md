@@ -39,8 +39,10 @@ The orchestrator merges only when **all** of these hold:
 4. Every fingerprint comparison for the package held.
 5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
    builds, starts and verifies the stack and runs the API tests. A pull request that changes only `docs/` or
-   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. A run that has not
-   started or not finished is not green.) GitHub can start a push-triggered run several minutes late (five and a
+   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. The one exception is the
+   restore runbook, `docs/runbooks/backup-restore.md`: its marked blocks are executed by a test, so a change to
+   that page runs `ci.yml` and is reviewed as code. A run that has not started or not finished is not green.)
+   GitHub can start a push-triggered run several minutes late (five and a
    half to nine minutes on 2026-12-03), so the orchestrator waits up to ten minutes for it before starting one by
    hand (`workflow_dispatch`).
 
@@ -52,7 +54,11 @@ secret check that counts for condition 3 is still the orchestrator's local run b
 `ci.yml` has two jobs, and both must pass: `stack` (the above) and `static` (the platform service's unit tests,
 lint, type-check and format check). Since package 5, `stack` also runs `./scripts/test-restore-runbook.sh` (the
 backup and restore runbook's blocks as written, on the runner's own stack) and `./scripts/test-migrations.sh`, and
-`static` runs the hook tests in `tests/cube/`.
+`static` runs the hook tests in `tests/cube/`. Since package 6, a pull request that changes
+`docs/runbooks/backup-restore.md`, alone or with other docs, also runs `ci.yml`: the marked blocks of that page
+(`# runbook-block: …`) are commands an operator pastes on the live stack and that the restore runbook test runs as
+written. A change to a marked block is therefore reviewed as code, at the standard tier or above, whatever else the
+pull request changes; for such a pull request condition 5 means both workflows.
 
 The orchestrator **stops and asks the owner** when:
 
@@ -252,7 +258,7 @@ it without a gate P review of that change.
 
 | Tier | For | What the reviewer does |
 |---|---|---|
-| **Light** | Changes to documentation only, or trivial changes with no behaviour | Reads the diff; checks the docs are true against the code |
+| **Light** | Changes to documentation only, or trivial changes with no behaviour. Not a change to a marked block (`# runbook-block: …`) of `docs/runbooks/backup-restore.md`: that is code, reviewed at standard or above | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
 | **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/verify.sh`, `.github/workflows/` | The full method with the security pass first, and a scoped pass after each fix round |
 
@@ -317,8 +323,8 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   After a **reviewer**, everything belonging to this project must be identical. After a **builder**: the refs, the
   stash and the `.git/` files must be identical; a staged change where the "before" capture had nothing staged is a
   failure, because a builder never writes the index (no `git add`, `git rm` or `git mv`; it deletes and moves files
-  with `rm` and `mv`, and the orchestrator stages), and a change to what the orchestrator had already staged is listed
-  for judgement; `.env` may differ only in the keys the plan named; a `cubebi-…`
+  with `rm` and `mv`, and the orchestrator stages), and so is a path newly staged next to what the orchestrator had
+  already staged; any other change to what was already staged is listed for judgement; `.env` may differ only in the keys the plan named; a `cubebi-…`
   volume that was removed or recreated, a file removed **or changed** under `backups/`, and a live container (one
   named in the list of the "before" capture, so a service renamed during the run still counts) that appeared,
   changed, was recreated, stopped or removed, or whose networks changed, is a failure, and so is a container of

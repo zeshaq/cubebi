@@ -1,0 +1,79 @@
+# cubebi-proxy: the single entry of the stack (ADR 0021). Plain HTTP on the container's port 8080, published on
+# 127.0.0.1:18450 by docker-compose.yml. HTTPS, a public host name and Strict-Transport-Security are task 6.1.5.
+#
+# Order of the handlers below (handle blocks are mutually exclusive; the first whose matcher fits wins, in the order
+# written here, and the one without a matcher comes last):
+#   1. a Host name that is not allowed: 403 on every path, the client's files included;
+#   2. /internal/...: 404 here, never forwarded (Cube's logger hook posts to the platform inside the network);
+#   3. /api/... and /cubejs-api/...: forwarded to the platform, with the Host header unchanged;
+#   4. everything else: the client's built files; a missing file is the file server's 404.
+# Caddy's path matcher compares the decoded path (%xx undone), cleaned (dot segments resolved, repeated slashes
+# merged), without regard to case; its host matcher compares the Host header without its port, without regard to
+# case. scripts/verify.sh checks the spellings that matter.
+{
+	# No admin API, no certificates and no call to a certificate authority, no config written to disk.
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# The four security headers, exactly these values (task 1.1.5 of the 1.1 plan, step 5). Deferred: they are set as the
+# response is written, so they replace a value the platform sent for the same header.
+(security_headers) {
+	header {
+		defer
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		X-Frame-Options "DENY"
+	}
+}
+
+http://:8080 {
+	import security_headers
+
+	# The Host allow-list: the loopback names, plus CUBEBI_ALLOWED_HOSTS (made space-separated, lower-cased and
+	# checked by entrypoint.sh, which refuses to start on an entry that is not a plain host name). A missing or empty
+	# Host, any other IP literal and the stack's own service names (platform, proxy, cube, db) are refused.
+	@foreign not host localhost 127.0.0.1 ::1 {$CUBEBI_PROXY_HOSTS}
+	handle @foreign {
+		header Content-Type "application/json; charset=utf-8"
+		respond `{"error":"Host not allowed"}` 403
+	}
+
+	# Two tests, either is enough: the cleaned path is /internal or below it, or the decoded path before cleaning has
+	# a segment named internal (as in /api/..;/internal/query-log, which Caddy would otherwise forward unchanged).
+	@internal expression `path('/internal', '/internal/*') || {http.request.uri.path}.matches(r"(?i)(^|[/\x5c])internal([/\x5c;.]|$)")`
+	handle @internal {
+		header Content-Type "application/json; charset=utf-8"
+		respond `{"error":"Not found"}` 404
+	}
+
+	@platform path /api/* /cubejs-api/*
+	handle @platform {
+		# Caddy passes the client's Host header on unchanged, so the platform's own host guard sees it too.
+		reverse_proxy platform:8080
+	}
+
+	handle {
+		root * /srv
+		# Vite's hashed assets never change under a name; index.html and theme-init.js (no hash) are revalidated.
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@unhashed not path /assets/*
+		header @unhashed Cache-Control "no-cache"
+		# No directory listings (browse is off by default); the client uses hash routes, so there is no fallback to
+		# index.html and an unknown path is the file server's 404.
+		file_server
+	}
+
+	# Errors this proxy raises itself: the file server's 404 for a missing file, 502 when the platform is down. The
+	# headers set above are not applied to them, so they are set again here, and the Cache-Control of a missing
+	# asset is replaced so a 404 is never cached as immutable.
+	handle_errors {
+		import security_headers
+		header Cache-Control "no-cache"
+		header Content-Type "application/json; charset=utf-8"
+		respond `\{"error":"{err.status_text}"\}` {err.status_code}
+	}
+}

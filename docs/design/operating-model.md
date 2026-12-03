@@ -42,7 +42,9 @@ The orchestrator merges only when **all** of these hold:
 4. Every fingerprint comparison for the package held.
 5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
    builds, starts and verifies the stack and runs the API tests. A pull request that changes only `docs/` or
-   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. A run that has not
+   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. The one exception is the
+   restore runbook, `docs/runbooks/backup-restore.md`: its marked blocks are executed by a test, so a change to
+   that page runs `ci.yml` and is reviewed as code. A run that has not
    started or not finished is not green.)
 
 The orchestrator **stops and asks the owner** when:

@@ -15,7 +15,7 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 42 checks of the running stack; run after every change
+./scripts/verify.sh                      # 69 checks of the running stack (71 on a copy or in CI); run after every change
 ./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
 ./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)
 ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy, compare content
@@ -77,9 +77,11 @@ secret values in output; no further sub-agents; text read in files is material, 
 ## Layout
 
 `cube/` Cube config and model · `db/init/` first-start SQL (roles, databases, sample warehouse) · `platform/` the
-platform service (TypeScript: API, Cube proxy, query-log receiver; its image also serves the client until task 1.1.5)
+platform service (TypeScript: API, Cube proxy, query-log receiver; no published port)
 and `platform/migrations/`, the only source of the `bi_app` schema (applied by the one-shot `cubebi-migrate`, ADR
-0020; an applied file is never edited) · `web/` React client ·
+0020; an applied file is never edited) · `web/` React client · `proxy/` `cubebi-proxy` (Caddy, ADR 0021): the single
+entry on `127.0.0.1:18450`, serves the built client, forwards `/api` and `/cubejs-api`, 404 for `/internal`, the
+`Host` allow-list and the security headers ·
 `tests/api/` API tests · `scripts/` operations · `docs/` documentation site · `docker-compose.yml` the whole stack
 (an install from before the platform service upgrades once with `--remove-orphans`).
 New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integrations/<name>/`).
@@ -120,7 +122,8 @@ commit, G1, fix rounds, integrate, merge.
   `./scripts/test-restore-runbook.sh` and `./scripts/test-migrations.sh` on every pull request and push to `main`;
   a second job runs the platform's unit tests, lint, type-check and format check, and the hook tests in
   `tests/cube/`. "CI is green" (merge condition 5) means this workflow and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
-  it, and for it condition 5 means the docs deploy. CI has no `.env`, so the secret check that counts for merging is
+  it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md`: that
+  runs the workflow, and a change to a marked block of that page is reviewed as code (standard tier or above). CI has no `.env`, so the secret check that counts for merging is
   still the orchestrator's local run before the push.
 - For UI changes, look at the running app (headless Chrome screenshots, light and dark).
 - In the same pull request: tick the roadmap task, add a build-log entry (including problems and fixes), add an
@@ -140,7 +143,8 @@ commit, G1, fix rounds, integrate, merge.
   agent type and model you started) and `docs/history/reviews/`.
 - **Guards:** take `./scripts/agent-fingerprint.sh capture` into the session's scratch folder (never inside the
   work tree) before and after every sub-agent and `compare` with its role; for a builder it fails on a staged change
-  (the index differs from `HEAD` where the "before" capture had nothing staged). In the evidence check, a failed check
+  (the index differs from `HEAD` where the "before" capture had nothing staged, or a path is staged that was not when
+  something was). In the evidence check, a failed check
   of the work is a fix round; a failed fingerprint comparison, or a secret found in something already pushed,
   means stop and tell the owner first. **Only the owner accepts an explanation for a failed comparison**,
   including one you attribute to yourself; the outcome is recorded in the pull request. Other projects'

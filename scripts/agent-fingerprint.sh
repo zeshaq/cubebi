@@ -42,8 +42,9 @@
 #   reviewer  everything belonging to this project must be identical.
 #   builder   env keys may change only if named in --allow-env. Working-tree changes are the builder's work and
 #             are listed (a changed live list included). A staged change where the "before" capture had none (the
-#             index differs from HEAD: git add, git rm or git mv) is a failure; a change to what was already staged
-#             is listed under CHECK. A cubebi-... volume removed or recreated, a file removed or
+#             index differs from HEAD: git add, git rm or git mv) is a failure, and so is a path staged that was
+#             not staged before when something was; any other change to what was already staged (the same paths,
+#             or fewer) is listed under CHECK. A cubebi-... volume removed or recreated, a file removed or
 #             changed under backups/, and a live container (one named in the "before" capture's live list) that
 #             appeared, changed, was recreated, stopped or was removed, or whose networks changed, is a failure, and
 #             so is a live-label record that appeared or disappeared (a container of Compose project cubebi that
@@ -468,6 +469,9 @@ compare() {
         else text="staged path $text"; fi
         if [ "$staged_before" = none ] && { [ "$section" = staged ] || [ "${new:-}" != "(none)" ]; }; then
           level=FAIL; text="$text (a staged change: git add, git rm or git mv writes the index under .git/)"
+        elif [ "$section" = staged ] && [ "$kind" = added ]; then
+          # Something was staged before, and a path that was not is staged now: the index was written.
+          level=FAIL; text="$text (a path newly staged next to what was staged before: git add, git rm or git mv)"
         else level=CHECK; fi ;;
       env)
         base="${key%%#*}"
@@ -1006,8 +1010,9 @@ self_test() {
   cap rc0.txt
   cp "$tmp/compose.keep" "$tmp/repo/docker-compose.yml"
   if grep -qx $'live\tcubebi-migrate\tlisted' "$tmp/rc0.txt" && grep -qx $'live\tcubebi-platform\tlisted' "$tmp/rc0.txt" &&
-    [ "$(grep -c $'^live\t' "$tmp/rc0.txt")" = 6 ] && ! grep -q $'^live-unreadable\t' "$tmp/rc0.txt"; then rc=0; else rc=1; fi
-  expect "the repository's compose file gives six live names, cubebi-migrate among them, none unreadable" 0 "$rc"
+    grep -qx $'live\tcubebi-proxy\tlisted' "$tmp/rc0.txt" &&
+    [ "$(grep -c $'^live\t' "$tmp/rc0.txt")" = 7 ] && ! grep -q $'^live-unreadable\t' "$tmp/rc0.txt"; then rc=0; else rc=1; fi
+  expect "the repository's compose file gives seven live names, cubebi-migrate and cubebi-proxy among them, none unreadable" 0 "$rc"
 
   echo "Case 28: a staged change (git add, git rm), role builder"
   g reset -q
@@ -1041,6 +1046,20 @@ self_test() {
   cmp s4.txt s5.txt builder
   expect "a change to what was already staged before is listed, not failed, for a builder" 0 "$rc"
   expect "  ... under CHECK" 0 "$(has 'CHECK the index (staged changes against HEAD) changed')"
+  printf 'staged later\n' >"$tmp/repo/newly.txt"; g add newly.txt
+  cap s7.txt
+  cmp s4.txt s7.txt builder
+  expect "a path newly staged next to what was staged before fails for a builder" 1 "$rc"
+  expect "  ... naming the new path and its status" 0 "$(has 'FAIL  staged path new: newly.txt (A)')"
+  expect "  ... while the change to the index record itself stays under CHECK" 0 "$(has 'CHECK the index (staged changes against HEAD) changed')"
+  cmp s4.txt s7.txt reviewer
+  expect "a path newly staged next to what was staged before fails for a reviewer" 1 "$rc"
+  g rm -q --cached newly.txt; rm -f "$tmp/repo/newly.txt"
+  g rm -q --cached tracked.txt
+  cap s8.txt
+  cmp s4.txt s8.txt builder
+  expect "an already staged path whose staged status changed (M to D) is listed, not failed, for a builder" 0 "$rc"
+  expect "  ... under CHECK" 0 "$(has 'CHECK staged path changed: tracked.txt (was M, now D)')"
   g reset -q; g checkout -q -- tracked.txt
   cap s6.txt
   cmp s0.txt s6.txt reviewer

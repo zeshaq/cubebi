@@ -5,10 +5,10 @@ CubeBI is a monorepo. Each top-level folder is one deployable part or one area o
 ```
 cube/            Cube Core config (cube.js) and semantic model (model/cubes, model/views)
 db/init/         Postgres first-run scripts: roles, databases, sample warehouse (bi_app is left empty)
-platform/        Platform service (TypeScript): the API, the Cube proxy and the query-log receiver; its image,
-                 cubebi-platform, also builds and serves the client until the proxy (task 1.1.5) exists.
+platform/        Platform service (TypeScript): the API, the Cube proxy and the query-log receiver (cubebi-platform).
                  migrations/ holds the schema of bi_app, applied by the one-shot cubebi-migrate (ADR 0020)
-web/             React client (Vite); no server code
+web/             React client (Vite); no server code. Built and served by the proxy image
+proxy/           cubebi-proxy (Caddy): Dockerfile, Caddyfile and entry script; the single entry (ADR 0021)
 scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, test-restore-runbook, test-migrations,
                  fetch-cube-docs, agent-fingerprint and check-secrets (the orchestrator's guards)
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh

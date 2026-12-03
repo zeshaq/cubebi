@@ -94,16 +94,22 @@ test('a query nested 4,600 levels deep does not stop Cube; if the hook sees it, 
   assert.ok(row, 'the deep request is in the query log');
   if (row.query !== null) {
     assert.equal(row.query.omitted, true, 'its query is replaced by a placeholder');
-    assert.match(row.query.reason, /^(not serialisable|too large)$/);
+    // Since package 6 the hook stores a query nested more than 100 levels as "too deep", before it serialises it.
+    assert.equal(row.query.reason, 'too deep');
   }
 });
 
-test('a query nested 4,050 levels deep (between the two Node limits) does not cost its neighbours their records', async () => {
-  const { answer } = await between((id) => getLoad(deepQueryText('sales.apitest_deep_b', 4_050), id), 'deep2');
+test('a query nested 4,050 levels deep (between the two Node limits) is stored, and does not cost its neighbours their records', async () => {
+  const { answer, ids } = await between((id) => getLoad(deepQueryText('sales.apitest_deep_b', 4_050), id), 'deep2');
   // 400; or 500 when Cube's own log redaction gives up on the depth (see the test above).
   assert.ok([400, 500].includes(answer.status), `Cube answers the deep query (${answer.status})`);
-  // The deep record itself may be stored (as a placeholder, or in full) or skipped by the receiver ("unbuildable" in
-  // the platform's log); which one depends on the two Node versions' limits, so it is not checked here.
+  // Before package 6 the receiver skipped this record whole ("unbuildable"); the hook now stores it as "too deep".
+  const [row] = (await waitForRows({ middle: ids.middle })).middle;
+  assert.ok(row, 'the deep request is in the query log');
+  if (row.query !== null) {
+    assert.equal(row.query.omitted, true);
+    assert.equal(row.query.reason, 'too deep');
+  }
 });
 
 test('two queries of 600 KB in one window are stored as placeholders; nothing is dropped', async () => {
@@ -121,7 +127,8 @@ test('two queries of 600 KB in one window are stored as placeholders; nothing is
   for (const k of Object.keys(ids)) assert.equal(rows[k].length, 1, `the ${k} request is in the query log`);
   for (const k of ['big1', 'big2']) {
     const q = rows[k][0].query;
-    assert.deepEqual(Object.keys(q).sort(), ['bytes', 'limit_bytes', 'omitted', 'reason']);
+    assert.deepEqual(Object.keys(q).sort(), ['bytes', 'limit_bytes', 'omitted', 'reason', 'summary']);
+    assert.deepEqual(q.summary, { measures: [`sales.apitest_big_${k === 'big1' ? 'x' : 'y'}`] });
     assert.equal(q.omitted, true);
     assert.equal(q.reason, 'too large');
     assert.equal(q.limit_bytes, 8192);

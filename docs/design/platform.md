@@ -26,9 +26,10 @@ customer's host. The only outbound connection is the optional Claude API used by
 ## Architecture
 
 ```
-                         ┌──────────── cubebi-web (React UI) ─────────────┐
- users ──► cubebi-proxy ─┤ Explore · Workbooks · Dashboards · Chat · Admin │
-           (TLS)         └──────────────────────┬─────────────────────────┘
+ users ──► cubebi-proxy ──── React UI (built files): Explore · Workbooks · Dashboards · Chat · Admin
+           (Caddy, single entry; TLS from task 6.1.5)
+                │ /api, /cubejs-api
+                └───────────────────────────────┐
                                                 ▼
  cubebi-keycloak ◄──── OIDC ────────── cubebi-platform (control plane, BFF)
                                         sessions, users/groups/attributes,
@@ -49,11 +50,14 @@ customer's host. The only outbound connection is the optional Claude API used by
 | `cubebi-cube` + `cubebi-cube-refresh` + `cubebi-cubestore` | Managed semantic layer | API and refresh worker are separate containers. Hooks: `checkAuth`, `checkSqlAuth`, `contextToGroups`, `queryRewrite`, `logger`. |
 | `cubebi-platform` | Users, roles, content, sharing, audit, settings | Backend-for-frontend. The browser never holds a Cube token. **Reports** are the central object (dashboard tiles, deliveries and alerts reference them). Folder permissions are view/edit/full; the closest folder wins, capped by role. |
 | `cubebi-keycloak` | SSO, SCIM | Realm `cubebi`; groups and attributes come through token mappers. |
-| `cubebi-web` | Cloud UI | Dashboards use Cloud's published file format (grid of widgets, controls, cross-filters). |
+| `cubebi-proxy` | Cloud UI (and its single address) | Caddy, the only published port: serves the React client built from `web/`, forwards `/api` and `/cubejs-api` to the platform, refuses unknown host names and sets the security headers. Dashboards use Cloud's published file format (grid of widgets, controls, cross-filters). |
 | `cubebi-agent` | Analytics Chat, Dashboard Agent, rules, certified queries, skills, evals, MCP | See [AI design](#ai-design). |
 | `cubebi-worker` | Deliveries, alerts, scheduled tasks, warm-up | Postgres-backed queue. Uses Cube's Orchestration API. Alert rules follow Cloud's documented semantics. |
 | `cubebi-renderer` | PNG/PDF downloads and exports | Headless Chromium on the web app's print routes. |
 | `cubebi-gitea` | Data model IDE, dev branches | `repositoryFactory` + `schemaVersion`, one compiled model per branch. |
+
+The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-proxy`:
+[ADR 0018](/decisions/0018-platform-service) and [ADR 0021](/decisions/0021-caddy-single-entry).
 
 ## Identity and data security
 

@@ -1,6 +1,8 @@
 // The migration runner of the bi_app database (task 1.1.2, ADR 0020). Run once per deploy by the one-shot
 // cubebi-migrate container through its entry file (`node dist/migrate-main.js`, which always calls main()), before
-// the platform service starts. This module only exports; importing it runs nothing.
+// the platform service starts. This module only exports; importing it runs nothing. Started directly
+// (`node dist/migrate.js`) it runs nothing either, but says to use the entry file and exits with status 2, so that a
+// command naming the wrong file never ends with status 0 having done nothing.
 //
 // On one connection it takes a session-level advisory lock, creates schema_migrations if it is missing, checks
 // what the database already holds against the files, and applies each pending file in its own transaction
@@ -8,7 +10,7 @@
 // file's checksum no longer matches, when the database holds a version this code does not know, or when a file
 // that was never applied is older than the newest applied version. It reads APP_DB_URL only, and never prints it.
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -353,4 +355,34 @@ export async function main(env: NodeJS.ProcessEnv = process.env, dir = MIGRATION
   } finally {
     await client.end().catch(() => undefined);
   }
+}
+
+/**
+ * Whether `argv1` (process.argv[1], the file Node was started with) is the module at `moduleUrl`, with or without
+ * its `.js` extension and through symbolic links. False when there is no such file.
+ */
+export function startedAs(argv1: string | undefined, moduleUrl: string): boolean {
+  if (!argv1) return false;
+  let self: string;
+  try {
+    self = realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+  for (const candidate of [argv1, `${argv1}.js`]) {
+    try {
+      if (realpathSync(path.resolve(candidate)) === self) return true;
+    } catch {
+      // not a file: try the next spelling
+    }
+  }
+  return false;
+}
+
+if (startedAs(process.argv[1], import.meta.url)) {
+  console.error(
+    'migrate: this file only exports the runner and runs nothing. Start it with its entry file: ' +
+      'node dist/migrate-main.js. Nothing was done.',
+  );
+  process.exitCode = 2;
 }

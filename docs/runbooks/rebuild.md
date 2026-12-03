@@ -78,10 +78,11 @@ otherwise be read as 12 February and seed a different dataset.
 docker compose up -d --build --wait
 ```
 
-This builds the platform image (`cubebi-platform:local`, which also holds the built client), starts Postgres
-(which creates the roles and databases and seeds the warehouse), Cube Store, the Cube API and the refresh worker,
-then runs `cubebi-migrate` once, which creates the tables of `bi_app` from `platform/migrations/` and exits, and
-then starts the platform service. Expect one to three minutes on first run. `cubebi-migrate` stays in state
+This builds the platform image (`cubebi-platform:local`) and the proxy image (`cubebi-proxy:local`, Caddy with the
+built client), starts Postgres (which creates the roles and databases and seeds the warehouse), Cube Store, the Cube
+API and the refresh worker, then runs `cubebi-migrate` once, which creates the tables of `bi_app` from
+`platform/migrations/` and exits, then starts the platform service and, once it is healthy, `cubebi-proxy`, which
+publishes the app on `127.0.0.1:18450`. Expect one to three minutes on first run. `cubebi-migrate` stays in state
 "exited" (`docker compose ps -a` lists it; `docker logs cubebi-migrate` shows what it applied); that is normal, and
 `--wait` accepts it only with exit status 0.
 
@@ -101,7 +102,8 @@ fails. This is read from how Compose orders an `up`; the rehearsal has not run a
 the rehearsal does check (`./scripts/test-restore-runbook.sh`, case "refused") is the other half: when
 `cubebi-migrate` exits 1 during `docker compose up -d --wait`, `up` fails and the platform stays stopped. The way
 back is the backup taken before the deploy and the restore in [Backup and restore](/runbooks/backup-restore), from a
-checkout of the commit the stack ran before. A failed file leaves no trace of itself, so when it was the only new
+checkout of the commit the stack ran before (its "Before you start" says how to find that commit and to build its
+image first). A failed file leaves no trace of itself, so when it was the only new
 file of the deploy, the old code's `docker compose up -d --build --wait` brings the old version up again without a
 restore; when files before it in the same deploy were applied, the old code refuses the database (it holds versions
 it does not know) and the restore is needed. A file that contained `COMMIT` may have left part of itself (ADR 0020).
@@ -109,6 +111,14 @@ it does not know) and the restore is needed. A file that contained `COMMIT` may 
 **Upgrading an existing install** from before task 1.1.4, when the app ran in a container named `cubebi-web`: use
 `docker compose up -d --build --wait --remove-orphans`. The service is now `platform`, and without
 `--remove-orphans` the old container keeps port 18450 and the new one cannot start.
+
+**Upgrading an existing install** from before task 1.1.5 (the proxy): the same
+`docker compose up -d --build --wait --remove-orphans`. Compose recreates `cubebi-platform` without its published
+port, and only then, because the proxy waits for a healthy platform, creates `cubebi-proxy`, which takes port 18450.
+This step orphans nothing: every container of the old install is still a service of the new compose file, so
+`--remove-orphans` changes something only on an install that still runs `cubebi-web` from before task 1.1.4. No
+volume is created or touched. The app is unreachable for the seconds between the platform's recreation and the
+proxy's start.
 
 The last step of the database's first-start script creates a marker table, `cubebi_init_complete`, in the
 `postgres` database. The database counts as healthy only when Postgres answers over TCP **and** that marker
@@ -119,7 +129,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 42 checks; exits non-zero on any failure
+./scripts/verify.sh         # 69 checks (71 on a copy or in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -303,7 +313,10 @@ makes a folder.
 | Queries fail with "No pre-aggregation partitions were built yet" | First start, or the Cube Store volume was recreated; the refresh worker is still building | Wait a minute; check `docker logs cubebi-cube-refresh` |
 | Shortly after the first start or after the Cube Store volume was recreated, totals are too low or a query returns fewer rows than expected, with no error | The refresh worker builds the pre-aggregation one monthly partition at a time, and until the last one exists Cube answers from the partitions built so far (roadmap task 5.2.5) | Wait until `./scripts/verify.sh` passes "pre-aggregated revenue total equals the database total"; it waits for this by itself. If it still fails after 5 minutes, check `docker logs cubebi-cube-refresh` |
 | The fingerprint check says "differs from the reference dataset" | Seeded without the anchor, or a different Postgres image | Expected without the anchor (the check still passes and prints the fingerprint). For an exact copy, set it and start from an empty volume. With `CUBEBI_EXPECT_REFERENCE=1`, as the rehearsal sets it, a mismatch is a failure |
-| The web app shows an old version after a rebuild | Browser cache of an older build | Hard-refresh. `index.html` is served with `no-cache` since Phase 0 |
-| `cubebi-platform` does not start: port 18450 is already allocated | An install from before task 1.1.4 still runs the old `cubebi-web` container, which holds the port | `docker compose up -d --build --wait --remove-orphans` removes it (it has no volume; no data is lost) |
+| The web app shows an old version after a rebuild | Browser cache of an older build | Hard-refresh. `index.html` and `theme-init.js` are served with `no-cache` (by `cubebi-proxy` since task 1.1.5) |
+| `cubebi-proxy` does not start: port 18450 is already allocated | An install from before task 1.1.4 still runs the old `cubebi-web` container, which holds the port | `docker compose up -d --build --wait --remove-orphans` removes it (it has no volume; no data is lost) |
+| `cubebi-proxy` exits at once with `CUBEBI_ALLOWED_HOSTS has an entry that is not a plain host name` | An entry of `CUBEBI_ALLOWED_HOSTS` in `.env` has a port, a wildcard, a space or another character the proxy refuses | Give host names only, comma-separated (for example `bi.example.lan`), then `docker compose up -d --wait` |
+| The browser shows `{"error":"Host not allowed"}` | The address bar holds a name that is not `localhost`, `127.0.0.1`, `[::1]` or listed in `CUBEBI_ALLOWED_HOSTS` | Use `http://127.0.0.1:18450`, or add the name to `CUBEBI_ALLOWED_HOSTS` and run `docker compose up -d --wait` (both the proxy and the platform read it) |
+| The app loads, but every API call answers `{"error":"Bad Gateway"}` (502) | `cubebi-platform` is stopped or restarting; the proxy cannot reach it | `docker compose ps -a` and `docker logs cubebi-platform`; `docker compose up -d --wait` |
 | `cubebi-platform` exits at once with `Configuration error: … is required but not set` or `… is malformed` | A variable it needs is missing from `.env`, or `APP_DB_URL` is not a valid `postgres://` URL | Read `docker logs cubebi-platform`: the message names the variable, never its value. Fix `.env` (keys in `.env.example`) and run `docker compose up -d --wait` |
 | A changed model does not show up | Cube does not watch model files in production mode; it compiles the model at start | `docker compose restart cube cube-refresh` after every change to `cube/model/` or `cube/cube.js` |

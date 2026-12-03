@@ -1519,3 +1519,331 @@ Recorded by the orchestrator. The merge record follows after the live deploy.
 - Every fingerprint comparison held (two builder runs, two reviews). Rehearsals on the approved head passed: fresh
   install, the upgrade from `main` over existing data, and the way back to `main`, each with the restore test.
 
+
+## 2026-12-03 · Phase 1, epic 1.1, package 6: the proxy
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 6. Branch `p1-1.1-f-proxy`.
+
+### Run A: restore runbook items carried from package 5's review
+
+The four should-fix items S4 to S7 and three notes of package 5's scoped pass
+(`docs/history/reviews/2026-12-03-g1-1.1.2-package-5-pass-2.md`), listed first under package 6 in the plan's
+"Additions for the briefs". The proxy itself follows in the next builder run.
+
+**What was done**
+
+- **S4, the drop and put-back blocks** (`docs/runbooks/backup-restore.md`):
+  - The restore's refusal while a set-aside schema exists now says which block to use: put it back if that restore
+    failed or its app was not checked; drop it (step 6) only after the restored app was checked.
+  - The drop block refuses, inside its transaction, when `public` does not hold `charts`, `dashboards` and
+    `dashboard_items` (`to_regclass`), so after a failed restore it deletes nothing and says to put it back.
+  - Put-back prints what it is about to drop and what it puts back, with their counts (or "none of the app tables"),
+    before it changes anything. The page no longer says step 6 is the only step that deletes; it says what put-back
+    deletes after a completed restore.
+  - The backup block passes `--exclude-schema='restore_saved_*'` to `pg_dump`, and the page says so. For backups
+    taken before this change, a new section "Two set-aside schemas" explains the case and gives a new marked block,
+    `drop-older` (with `OLDER=<name>`): it refuses an unset `OLDER`, the newest set-aside schema, a name that is not a
+    set-aside schema, and a `public` without the app's tables; it drops the older one. It is a marked block, so the
+    test runs it as written.
+- **S5, CI for the runbook** (`.github/workflows/ci.yml`): `paths-ignore` became `paths` lists (`'**'`,
+  `'!docs/**'`, `'!**.md'`, then `docs/runbooks/backup-restore.md`) for both `pull_request` and `push`, so a change to
+  that page runs the workflow and other docs-only changes still do not. The workflow's comment, `docs/guide/workflow.md`
+  ("What CI is green means" and the light tier's row) and `CLAUDE.md` say a change to a marked block is reviewed as
+  code, at the standard tier or above. The merge conditions' wording is unchanged.
+- **S6 and S4, test cases** (`scripts/test-restore-runbook.sh`): four new cases. `earlier`: after a restore of a
+  damaged dump failed, a second restore with a good dump refuses with the new message and changes nothing; the drop
+  block refuses while `public` is empty and the set-aside schema still holds the content; put-back restores it.
+  `undo`: put-back after a completed restore prints both count lines and returns the content from before. `older`: a
+  dump whose `schema_migrations` was dropped (in the scratch database) restores into the current code; the runner's
+  log shows it found no version and applied `0001`, and `schema_migrations` and the content are the dump's. `two`: a
+  dump made in the scratch database with a set-aside schema beside `public` (as a backup taken mid-restore before this
+  change); after its restore there are two set-aside schemas, a new backup leaves both out, drop and put-back refuse
+  and change nothing, `drop-older` refuses three wrong inputs and drops the older one, and put-back then works. The
+  `damaged` case now also checks put-back's "none of the app tables" line. The page's sentence on what the test covers
+  now names what it does not cover: a stop at `docker compose stop platform` or at the rename, which the test cannot
+  cause from outside a block.
+- **S7, the block guard:** an allow-list of what a block may start a command with, also inside `$( )`: `set`, `umask`,
+  `mkdir`, `:`, `echo`, `exit`, `[`, `cat`, `date`, `git rev-parse`, `docker`, `./scripts/verify.sh`, the keywords
+  `if`/`then`/`else`/`elif`/`fi` and `case`/`esac`, and assignments to lower-case names. A small tokenizer in the
+  script's Python finds every command position (quotes, `$( )`, `${ }`, redirections, comments, quoted here-documents
+  skipped, case patterns). Also refused: a shell's name or an option that changes folder (`-C`, `--chdir`,
+  `--directory`, `--workdir`, `--work-tree`, `--git-dir`, `--project-directory`) anywhere, backquotes, arithmetic and
+  process substitution, an unquoted here-document, a quote or command inside `${ }`, and a block `bash -n` does not
+  parse. The docker-command allow-list is kept and gains the two read-only inspects of the image check. The page no
+  longer tells the operator to `cd` (it says which folder to be in) and says what the guard refuses.
+- **Note (a), the folder and the commit:** a new section "Before you start" says the folder must be at the commit the
+  stack runs before the restore or put-back block, how to find it (the image's build time against `git reflog`), and
+  what to do after a failed deploy. The restore block checks, before it changes anything, that
+  `cubebi-platform:local` exists and that `cubebi-migrate` and `cubebi-platform` both run it, and stops with a message
+  otherwise. The self-test runs this tree's restore block against a stand-in `docker` (container names changed to
+  `cubebi-selftest-…`, which no stack has; it first checks that the stand-in is the `docker` the block resolves): five
+  refusals, each before any call that changes something, and one pass that reaches `docker compose stop platform`.
+  `docs/runbooks/rebuild.md` points to the new section.
+- **Note (b), `dist/migrate.js`:** `platform/src/migrate.ts` exports `startedAs()`; started directly, the module
+  prints that it only exports and to use `node dist/migrate-main.js`, and sets exit status 2. The entry file is
+  unchanged. Three unit tests; case H of `scripts/test-migrations.sh` runs both files in the built image.
+- **Note (c), the fingerprint:** when the "before" capture had something staged, a `staged` record that appears (a
+  path newly staged) is now a failure for a builder too; every other change to what was staged stays CHECK. No
+  assertion was removed; six were added (case 28). Only adds a restriction. `CLAUDE.md`, `docs/guide/workflow.md` and
+  `docs/reference/configuration.md` say so.
+
+**Problems and fixes**
+
+- The first docs build failed: a Go template (double curly braces) in inline code in the new section's prose is read
+  by Vue as an expression. The command moved into a fenced block; the build is clean.
+- The restore test's first full run, in the `KEEP=1 --worktree` rehearsal, passed every new case at the first
+  attempt; nothing in the blocks had to change after it. The page's prose changed after that run (the fenced block
+  above); the `--upgrade-from main --worktree` rehearsal ran the test again on the final text.
+
+**How it was verified**
+
+- `0001_baseline.sql` unchanged (SHA-256 `333b695f…f5d6`); `git diff --stat bbad7f1 -- platform/migrations` empty.
+- Platform static commands in a throwaway container on the pinned Node image: 217 unit tests (was 214), lint,
+  type-check and format check pass; the six hook tests in `tests/cube/` pass.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: `verify.sh` 42 of 42, API tests 47 of 47, restore runbook test
+  148 checks, 0 failed (success 17, second 14, unset 12, unreadable 11, damaged 13, earlier 15, refused 11, undo 13,
+  older 16, two 26 with the final leftover check). Every `verify.sh` run inside the blocks passed 42 of 42.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (`main` already has migrations): content hash equal
+  before and after the upgrade, `verify.sh` 42 of 42, API tests 47 of 47, restore runbook test 148 of 148.
+- Self-tests: `test-restore-runbook.sh` 113 (was 59), `agent-fingerprint.sh` 153 (was 147), `check-secrets.sh` 46,
+  `rehearse-rebuild.sh` 42, `verify.sh` 38. `./scripts/test-migrations.sh` 37 checks (was 33, case H added).
+- `ci.yml` parses as YAML and all 17 run blocks pass `bash -n`. Not run on GitHub: the branch was not pushed.
+- Docs build as in `CLAUDE.md`: no error.
+- The live stack was only read: container start times, volume creation times, content hash and `schema_migrations`
+  identical at the start and the end.
+
+### Run B: the logger hook keeps a summary
+
+Should-fix item S5 and the first two notes of package 4's last scoped pass
+(`docs/history/reviews/2026-12-03-g1-1.1.4-package-4-pass-3.md`), the second item under package 6 in the plan's
+"Additions for the briefs". The proxy itself follows in the next builder run.
+
+**What was done** (`cube/cube.js`)
+
+- **S5, a summary in the placeholder.** A placeholder now carries `summary`: the member names of `measures`,
+  `dimensions` and `segments`; of `timeDimensions` the dimension, and granularity and date range where they are short
+  strings; of `filters` the member and operator of each entry (following `and`/`or` up to 8 levels, at most 1000
+  entries looked at), never `values`; `limit`; the member names of `order` (object or pairs); for a SQL API request
+  (`{"sql": …}`) a prefix of the statement; for a multi-query request the first queries. Caps: 10 entries per list,
+  128 bytes per name, 64 per short string, 2048 bytes of SQL, 3 queries; a capped list is counted in `more`, cut text
+  ends with ` [truncated]`, and `truncated: true` marks any cut. The whole placeholder is at most 4096 bytes: when it
+  would be larger the caps shrink twice (5/64/32/1024/2, then 2/32/32/256/1). Lone surrogates and NUL become U+FFFD,
+  so Postgres does not refuse the record. The summary reads only strings and numbers; if it throws, the placeholder
+  of today is stored without it.
+- **Note 1, a depth bound.** A query nested more than 100 levels is stored as `{"omitted": true, "reason":
+  "too deep", "depth_limit": 100, "summary": …}`. The check is a loop, not recursion (at most 100,000 values, then
+  `JSON.stringify` decides as before), runs before serialising, and runs again on the serialised copy, since a
+  `toJSON` can return something deeper. 100 is far below the two Node limits the review measured (3,837 levels in
+  the receiver's Node 22, about 4,000 to 4,400 in Cube's Node 24), and still lets a filter nest 48 `and`/`or` levels.
+- **Note 1, a forged placeholder.** A caller's query with a top-level `omitted` key (any value) is stored as
+  `{"omitted": false, "reason": "shaped like a placeholder", "query": <the query>}`, so a stored query whose
+  top-level `omitted` is `true` is always the hook's. The wrapper counts against the 8192 bytes.
+- **Note 2, the container-log line.** The query in the line is the one the record keeps (over the bound: the
+  placeholder with its summary). A line over 16384 bytes is replaced by a short one with the event, `requestId`,
+  `error` (256 and 2048 bytes), the bounded query and `logLine`; a line that cannot be serialised by the same without
+  the query. `securityContext` and `token` stay out. `Query log records bounded` gains `queriesOmittedTooDeep`.
+- Unchanged: no `checkAuth`, `contextToGroups`, the final-error list, one record per request id with the error
+  winning, the batch size and every existing field bound. The receiver needed no change; `GET /api/query-log`
+  returns the new placeholders as stored. `docs/reference/configuration.md` describes the placeholder, its bounds and
+  the log lines.
+- Also: the parenthesis of merge condition 5 in `docs/guide/workflow.md` is now word for word the one in
+  `docs/design/operating-model.md` (the sentence on the restore runbook).
+
+**Tests**
+
+- `tests/cube/logger-hook.test.mjs`: 13 tests (was 6). Two changed for the new shape (the 200,000-level query is now
+  "too deep" and its log line keeps the request id and the placeholder; the 8193-byte query has a summary); seven new:
+  the summary of each query form, the caps and the 4096-byte bound, ten hostile shapes, the depth bound at 100 and
+  101 levels, the forged placeholder, a full batch of the largest placeholders, the log lines. Against the `cube.js`
+  of `HEAD` 9 of the 13 fail.
+- `tests/api/query-log-summary.test.mjs` (new): an oversized successful `load` by GET is stored with a summary
+  naming its members and no filter value; a query 151 levels deep is stored as "too deep"; a forged placeholder is
+  stored in its wrapper; both neighbours are stored. `tests/api/query-log-bounded.test.mjs`: the 4,600-level query
+  must now be "too deep", the 4,050-level one must now be stored (it was skipped by the receiver), and the 600 KB
+  placeholders carry their summary. The seven oldest files of `tests/api/` are unchanged.
+
+**Problems and fixes**
+
+- The new hook tests passed at the first run; the new API test failed in the first `KEEP=1 --worktree` rehearsal on
+  two exact comparisons: Cube adds its own keys to a query before the hook sees it (`timezone`, and others that make
+  the 900-value query 10,190 bytes where 8,235 were sent), so the stored size and the wrapped query are not what the
+  caller sent. The test now compares the size as "over 8192" and the wrapped query key by key; the rehearsal was run
+  again from the start.
+
+**How it was verified**
+
+- Hook tests in a throwaway container on the pinned Node image (`node --test 'tests/cube/*.test.mjs'`, no network):
+  13 of 13 (was 6 of 6); against `HEAD`'s `cube.js`, 9 of 13 fail. Worst full batch measured by the tests: 758,713
+  bytes with every query in full at 8192 bytes, 524,613 bytes with every query the largest placeholder (3,520 bytes),
+  against the receiver's 1,048,576.
+- Platform static commands: 217 unit tests, lint, type-check and format check pass (no platform file changed).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: `verify.sh` 42 of 42, API tests 48 of 48, restore runbook test
+  148 checks, 0 failed. Then by hand on the copy, by GET: a valid `load` with 900 filter values (200; stored as
+  `Load Request Success` with a "too large" placeholder whose summary names `sales.revenue`, `sales.channel`,
+  `sales.ordered_at` with `month` and `last 24 months`, the filter `sales.channel equals`, and `limit` 10), the same
+  with a missing member (400; its container-log line holds the same summary), a query 151 levels deep (400; "too
+  deep"), and a forged placeholder (400; stored in its wrapper). No filter value in any stored row or log line;
+  `Query log records bounded` counted 2 too large and 1 too deep; `cubebi-rb-cube` kept its start time, restart
+  count 0. The copy was then removed with `--remove`.
+- Self-tests: `rehearse-rebuild.sh` 42, `verify.sh` 38, `test-restore-runbook.sh` 113, `check-secrets.sh` 46,
+  `agent-fingerprint.sh` 153. Docs build as in `CLAUDE.md`: no error.
+- Not verified: a SQL API request over 8 KB on a copy (the summary of `{"sql": …}` is covered by the hook tests only).
+- The live stack was only read: container start times and restart counts, volume creation times, content hash and
+  `schema_migrations` identical at the start and the end.
+
+### Run C: the proxy
+
+Task 1.1.5 as amended: steps 1 to 8 of package 6, with the package 6 items of "Additions for the briefs" that were
+still open (the proxy must not forward `/internal/…`; `docs/design/platform.md` brought up to date; an empty
+`CUBEBI_ALLOWED_HOSTS` fails on a copy and in CI). Decision record: [ADR 0021](/decisions/0021-caddy-single-entry).
+
+**What was done**
+
+- **`proxy/`** (new): `Dockerfile` (first stage builds the client from `web/` on the pinned Node image; second stage
+  `caddy:2.11.9-alpine`, pinned by digest, with the `Caddyfile`, `entrypoint.sh` and the built files only),
+  `Caddyfile` and `entrypoint.sh`. Global options `admin off`, `auto_https off`, `persist_config off`; plain HTTP on
+  port 8080. Handlers in order: a `Host` not allowed answers `403 {"error":"Host not allowed"}` on every path;
+  `/internal` and below answers `404 {"error":"Not found"}` and is never forwarded; `/api/…` and `/cubejs-api/…` go to
+  `platform:8080` with the `Host` header unchanged; everything else is the file server on `/srv` (`index.html` and
+  `theme-init.js` `no-cache`, `/assets/…` immutable, an unknown path the file server's 404). The four headers are set
+  deferred, so the proxy's value replaces one the platform sends (Express's own 404 page sends a CSP and `nosniff`),
+  and `handle_errors` sets them again on the proxy's own errors (404, 502), with `Cache-Control: no-cache` so a missing
+  asset is never cached as immutable. `entrypoint.sh` turns the comma-separated `CUBEBI_ALLOWED_HOSTS` into the host
+  matcher's list and refuses to start on an entry that is not a plain host name, because the list is placed into the
+  Caddyfile as text (a `*` would be a wildcard, a `}` would end a block).
+- **The container:** user `nobody` (65534), which the official image allows with no added capability (the binary
+  carries `cap_net_bind_service` as permitted only, and port 8080 needs none); `/data` and `/config` are `tmpfs`
+  owned by 65534 (mode 0700), so no volume; health check `curl` on `/`; `depends_on` a healthy platform; its only
+  setting is `CUBEBI_ALLOWED_HOSTS`, no secret.
+- **Platform:** the image no longer builds or holds the client (`platform/Dockerfile`); `platform/src/app.ts` (the
+  plan named `server.ts`, but the static serving was in `app.ts`) drops `express.static` and answers any other path
+  `404 {"error":"Not found"}`. The host guard stays. `docker-compose.yml`: the platform publishes nothing,
+  `cubebi-proxy` publishes `127.0.0.1:18450`. `.dockerignore` admits `proxy/`.
+- **Client:** the theme script moved from `index.html` into `web/client/public/theme-init.js`, loaded as a blocking
+  classic `<script src>` in `<head>` (Vite copies `public/` unhashed).
+- **`scripts/verify.sh`:** 69 checks on the live stack, 71 on a copy or in CI (was 42). New: the proxy holds the
+  published address and the platform publishes no port; `/internal/query-log`, `/INTERNAL/query-log` and
+  `//internal/query-log` are 404 through the proxy with the stack's own token and without one, and so are 18 other
+  spellings; from inside the network (`cubebi-cube`, Node's `http`, the token read from the container's environment
+  by a script on stdin) the platform refuses no token, a wrong token of the same length and one of another length,
+  and its own guard refuses a foreign `Host`; host cases (a foreign name on `/` and on `/api/health`,
+  `localhost.attacker.example`, no `Host` (HTTP/1.0, 403) and an empty one (400), `platform`, 13 other service names,
+  IP literals and spellings, the loopback names in any case and with a port); the four headers exact on `/`, and
+  exact and once each on an asset, `/api/health`, a 404, a 403 and `/internal`; `index.html` has no inline script and
+  loads `theme-init.js`; `index.html` `no-cache`, a hashed asset immutable, `theme-init.js` `no-cache`; an unknown path
+  404; the proxy's container state and its connections. The two checks of listed names (each name in any case and with
+  a port is accepted; near misses with a suffix, a prefix or a trailing dot are refused) read the list from
+  `cubebi-proxy`; they are skipped on a stack whose list is empty unless `CUBEBI_EXPECT_HOSTS=1` or the prefix is a
+  copy's, where an empty list fails them. The token for the "valid token" requests is written inside
+  `<prefix>-platform` into a private temporary file that curl reads with `-H @file`. Self-test: 49 (was 38).
+- **`scripts/rehearse-rebuild.sh`:** writes `alpha.rehearsal.example,beta.rehearsal.example` into
+  `CUBEBI_ALLOWED_HOSTS` of every new copy's `.env` and runs `verify.sh` with `CUBEBI_EXPECT_HOSTS=1`; self-test 48
+  (was 42): the copy's port is the proxy's, the platform has none, and the names are written only into an empty key.
+  `.github/workflows/ci.yml` writes the same two names and sets `CUBEBI_EXPECT_HOSTS=1`.
+  `scripts/agent-fingerprint.sh`'s self-test expects seven live names from the compose file, `cubebi-proxy` among
+  them. `scripts/test-api.sh` and `scripts/test-restore-runbook.sh` needed no change: neither names the service that
+  publishes the port.
+- **API tests:** in `tests/api/query-log.test.mjs` only, the three `POST /internal/query-log` tests now expect 404 and
+  `{"error":"Not found"}` (new lines 29, 35 and 44 for the titles, 31–32, 40–41 and 47 for status and body, lines 1–2 the
+  comment at the top). No other file of `tests/api/` changed.
+- **Docs:** ADR 0021 (index and sidebar); `docs/design/platform.md` (diagram and table with `cubebi-proxy` in place
+  of `cubebi-web`, "TLS from task 6.1.5", a line to ADRs 0018 and 0021); configuration (the proxy's section, the
+  port, the health check, the host check, `CUBEBI_EXPECT_HOSTS`, `/internal/query-log` inside the network only);
+  versions (the Caddy image and digest); architecture, getting started, repository layout, the rebuild runbook (the
+  upgrade note and four troubleshooting rows), the check count in the restore runbook's prose (no marked block
+  changed), `README.md`, `CLAUDE.md`, `.env.example` (the comment on `CUBEBI_ALLOWED_HOSTS`). Task 1.1.5 ticked.
+
+**What Caddy normalises** (measured on a throwaway Caddy with an echo backend on its own network, then on the copy)
+
+- Paths: the path matcher compares the path decoded (`%69`, `%2F`, `%2e` undone), cleaned (`.` and `..` resolved,
+  repeated slashes merged) and without regard to case; `;x` and a trailing dot are not removed. The request is
+  forwarded with the path exactly as sent. So `/api/..;/internal/query-log`, `/api/..%5Cinternal/query-log` and
+  `/internal/query-log/../../api/health` matched `/api/*` and reached the echo backend unchanged. Express matches the
+  raw path, so none of them would have reached the internal handler, but the `@internal` matcher now also catches a
+  decoded, uncleaned path with a segment named `internal`, and all three are 404 from the proxy.
+- Hosts: the host matcher drops the port and ignores case; a trailing dot is not removed (`localhost.` is refused).
+  It strips brackets from the request's IPv6 host, so `[::1]` in the matcher never matched; the matcher lists `::1`,
+  which also accepts the loopback spellings `::1` and `[::1` (harmless: no page can make a browser send them for
+  another site). With two `Host` headers Go keeps the first. In HTTP/1.1 Go answers a missing `Host` itself (400,
+  without the four headers) and Caddy refuses an empty one (400, with them); HTTP/1.0 without `Host` gets the 403.
+
+**Problems and fixes**
+
+- The `tmpfs` folders were root-owned (mode 0755), and Caddy as `nobody` could not write its instance id: mounted
+  with `uid=65534,gid=65534,mode=0700`.
+- The `[::1]` and the forwarded `..;` paths above.
+- The first headless run measured nothing on the charts: the client draws with ECharts' SVG renderer, not canvas,
+  and the probe that records the theme at the first `<body>` observed `document.documentElement` before it existed.
+- `agent-fingerprint.sh --self-test` failed one case that counts the live names in the compose file (six); it now
+  expects seven.
+- Once, early on, a read-only `docker compose config --quiet` was typed by hand against the repository's compose file
+  to check its syntax: against the letter of the builder limit (no hand-typed `docker compose`), though it starts,
+  changes and prints nothing. It is reported to the orchestrator.
+
+**How it was verified**
+
+- Platform static commands in a throwaway container on the pinned Node image: 217 unit tests, lint, type-check and
+  format check pass. Hook tests (`node --test 'tests/cube/*.test.mjs'`, no network): 13 of 13.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: `verify.sh` 71 of 71, API tests 48 of 48, restore runbook test
+  148 checks, 0 failed. On the kept copy: `docker port cubebi-rb-platform` prints nothing, `cubebi-rb-proxy` publishes
+  `127.0.0.1:18550`; the proxy runs as `65534:65534`, no mounts, `tmpfs` on `/data` and `/config`, healthy, no added
+  capability; the proxy image (listed in a throwaway container with no network) holds no `.env`, `backups/`, `.git`,
+  `node_modules`, dump or lock file, only the Caddyfile, the entry script and `/srv` (`index.html`, `theme-init.js`,
+  two hashed assets); the platform image has no `client/` folder.
+- By hand on the copy: 28 spellings of `/internal/…` 404 with and without a made-up token; 33 `Host` values on `/`
+  and `/api/health` (loopback names, the two listed names in any case and with a port 200; foreign names, near
+  misses, `localhost.`, `platform`, `proxy`, `cube`, `db`, `cubebi-rb-platform`, other IPv4 and IPv6 literals and
+  `2130706433` 403); no `Host` in HTTP/1.0 403, in HTTP/1.1 400, an empty one 400; the four headers once each with the
+  exact values on `/`, `/index.html`, both assets, `theme-init.js`, `/api/health`, an `/api` 404, an unknown path, a
+  missing asset, a 403 and `/internal`; `index.html` and `theme-init.js` `no-cache`, the assets immutable, a missing
+  asset `no-cache`.
+- Headless Chrome (150, throwaway profile) over the DevTools protocol against the copy: Dashboards, the "Sales
+  overview" dashboard, Explore with the saved line chart "Revenue by channel", Charts and Data model, each in light
+  and dark (10 screenshots). The theme on `<html>` was already the chosen one when `<body>` was first parsed, on every
+  page; the dashboard drew 5 SVG charts and a tooltip appeared ("Jul 2026, Marketplace $206,719, …"). Captured per
+  page: console messages, exceptions, `Log.entryAdded`, `Audits.issueAdded` and `securitypolicyviolation` events:
+  no CSP violation, no console error and no exception on any page (only Chrome's form-field hints for inputs without
+  `id` or `name`). The same capture on `index.html` with an inline script injected by request interception (the
+  proxy's headers kept): the script did not run, and all three channels reported the `script-src` violation.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: `main`'s copy published 18550 on the platform; the
+  upgrade recreated the platform without a port and then started `cubebi-rb-proxy` on 18550, with no port conflict
+  and nothing orphaned or removed; content hash unchanged, `schema_migrations` at `0001`; the target's `verify.sh` 71
+  of 71, API tests 48 of 48, restore runbook test 148, 0 failed. The copy was removed by the script.
+- Self-tests: `verify.sh` 49, `rehearse-rebuild.sh` 48, `agent-fingerprint.sh` 153, `check-secrets.sh` 46,
+  `test-restore-runbook.sh` 113. `./scripts/test-migrations.sh`: 37 checks. The workflow parses as YAML and its 17
+  run blocks pass `bash -n`. Docs build as in `CLAUDE.md`: no error.
+- Not verified: the HTTP/1.1 request without `Host` gets Go's own 400 without the four headers (not changeable in
+  Caddy's configuration); the deploy to the live stack and CI are the orchestrator's.
+- The live stack was only read: container start times and restart counts, volume creation times, content hash and
+  `schema_migrations` identical at the start and the end.
+
+### Review outcome (package 6, and gate G2 over epic 1.1)
+
+Recorded by the orchestrator. The merge record follows after the live deploy.
+
+- Package 6 was built in three runs (the restore-runbook items carried from package 5's review, the logger-hook items
+  carried from package 4's review, then the proxy). The evidence checks, commits and rehearsals of all three runs were
+  done with the orchestrator on Claude Opus 5.5, while the reviewer's model had reached its usage limit; the review
+  waited for it.
+- Gate G2 at security depth over the whole epic (`phase-0..f1ab453`), reading package 6 in full, on Claude Fable 5.2,
+  read-only, with a kept copy of the head to probe: **approved**, no blockers
+  (`docs/history/reviews/2026-12-03-g2-epic-1.1.md`). Approved head `f1ab453`. About 190 requests of its own against
+  the copy found no way to `/internal` and no foreign host let through; no merge condition, stop condition, hard
+  rule or limit was weakened anywhere in the epic; every item carried from earlier reviews is closed.
+- Its four should-fix items:
+  - S1: the deploy does not recreate the Cube containers (their service did not change), so the new logger hook is
+    loaded only after a restart, and no check could tell. Done at this deploy: `docker compose restart cube
+    cube-refresh` after the `up`, before `verify.sh`, with the new start times in the pull request. The step and a
+    check go to package 0 of epic 1.2, which removes the cause (Cube's configuration in an image).
+  - S2 (`verify.sh` sends the internal token to whatever address it is given) and S3 (`verify.sh` now writes
+    temporary files, which the reviewer's limit does not describe; changing that wording needs the owner): carried
+    to package 0 of epic 1.2.
+  - S4: a builder's self-reported limit breach (one hand-typed, read-only `docker compose config` in run C) was
+    recorded only in a commit message. The owner was told in the session on 2026-12-03 before the merge and said to
+    proceed; recorded in the pull request. Making the stop condition's wording unambiguous is carried to package 0.
+- A fingerprint comparison warned about a container and anonymous volumes of another project on this host
+  (`digidoc-trial-m05`, a one-off `docker compose run` of a Java image, and `datamesh-…`); attributed to those
+  projects, not to the reviewers.
+- Rehearsals on the approved head passed: fresh install (71 of 71 checks, 48 of 48 API tests, 148 of 148 restore
+  checks), the upgrade from `main` over existing data, and the way back to `main`.
+

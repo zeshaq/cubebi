@@ -29,7 +29,8 @@ const FINAL_ERRORS = new Set([
 // into `sql` and `error`), so none of these may be unbounded.
 const BATCH_RECORDS = 50;
 const MAX_BYTES = {
-  query: 8192, // larger, or not serialisable: a placeholder object takes its place
+  query: 8192, // larger, too deep or not serialisable: a placeholder object takes its place
+  placeholder: 4096, // a placeholder with its summary; below `query`, so a record's worst case is unchanged
   sql: 4096, // longer text is cut and ends with TRUNCATED
   error: 2048,
   request_id: 256,
@@ -37,8 +38,26 @@ const MAX_BYTES = {
   event: 128,
   api_type: 64,
   db_type: 128,
+  log_line: 16384, // a line the hook writes to the container log
 };
+// Objects and arrays nested in a query, at most. Far below the depth at which Node's
+// JSON.stringify gives up (about 3,837 levels in the receiver's Node 22, about 4,000 in
+// Cube's Node 24); a deeper query is stored as a placeholder ("too deep").
+const MAX_DEPTH = 100;
+const WALK_STEPS = 100000; // the depth check gives up after this many values (JSON.stringify decides then)
 const TRUNCATED = ' [truncated]';
+
+// What a placeholder's summary keeps, tried in this order until the placeholder's JSON
+// text fits MAX_BYTES.placeholder: entries per list, bytes per member name, bytes per
+// short string (operator, granularity, date range, limit), bytes of SQL text, queries of
+// a multi-query request. Filter values are never read.
+const SUMMARY_CAPS = [
+  { items: 10, name: 128, short: 64, sql: 2048, queries: 3 },
+  { items: 5, name: 64, short: 32, sql: 1024, queries: 2 },
+  { items: 2, name: 32, short: 32, sql: 256, queries: 1 },
+];
+const FILTER_DEPTH = 8; // nested `and`/`or` levels the summary follows
+const FILTER_SCAN = 1000; // filter entries the summary looks at, at most
 
 const sqlByRequest = new Map();
 const pending = new Map(); // request id -> record, so a request yields one row
@@ -67,36 +86,250 @@ function boundText(value, maxBytes) {
   }
 }
 
-function placeholder(reason, bytes) {
-  const p = { omitted: true, reason };
-  if (bytes !== undefined) {
-    p.bytes = bytes;
-    p.limit_bytes = MAX_BYTES.query;
+// boundText that never throws (String() of an object can): null when the value has no text.
+function safeText(value, maxBytes) {
+  try {
+    return boundText(value, maxBytes);
+  } catch {
+    return null;
+  }
+}
+
+// ---- The summary of a query left out of a record -------------------------------------
+// Only strings are taken (never String() of an object), lone surrogates and NUL become
+// U+FFFD (Postgres jsonb refuses both, which would cost the record), and each is cut to
+// its bound. Anything left out sets `truncated`; capped lists count the rest in `more`.
+// May throw on a hostile query (a getter, a Proxy); placeholder() catches that.
+const UNSTORABLE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\u0000/g;
+
+function summaryText(s, maxBytes, state) {
+  const cleaned = s.slice(0, maxBytes).replace(UNSTORABLE, '�');
+  const kept = boundText(cleaned, maxBytes);
+  if (kept !== s) state.truncated = true;
+  return kept;
+}
+
+function addMore(state, key, n) {
+  state.truncated = true;
+  state.more[key] = (state.more[key] || 0) + n;
+}
+
+// The first caps.items entries of a list, each mapped by `take` (undefined: left out).
+function capped(list, key, caps, state, take) {
+  if (!Array.isArray(list)) return undefined;
+  const n = list.length;
+  const out = [];
+  for (let i = 0; i < Math.min(n, caps.items); i++) {
+    const v = take(list[i]);
+    if (v === undefined) state.truncated = true;
+    else out.push(v);
+  }
+  if (n > caps.items) addMore(state, key, n - caps.items);
+  return out;
+}
+
+function shortValue(v, caps, state) {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && jsonBytes(v) <= caps.short) return summaryText(v, caps.short, state);
+  if (v !== undefined) state.truncated = true; // present, but not a short string
+  return undefined;
+}
+
+// Member names and operators of `filters`, following `and`/`or` up to FILTER_DEPTH.
+function filterSummary(filters, caps, state) {
+  if (!Array.isArray(filters)) return undefined;
+  const out = [];
+  let found = 0;
+  let scanned = 0;
+  const visit = (list, depth) => {
+    const n = list.length;
+    for (let i = 0; i < n; i++) {
+      if (++scanned > FILTER_SCAN) {
+        state.truncated = true;
+        return;
+      }
+      const f = list[i];
+      if (f === null || typeof f !== 'object') continue;
+      const logical = Array.isArray(f.or) ? f.or : Array.isArray(f.and) ? f.and : null;
+      if (logical) {
+        if (depth < FILTER_DEPTH) visit(logical, depth + 1);
+        else state.truncated = true;
+        continue;
+      }
+      const member = typeof f.member === 'string' ? f.member : typeof f.dimension === 'string' ? f.dimension : null;
+      found++;
+      if (out.length >= caps.items) continue;
+      const entry = {};
+      if (member !== null) entry.member = summaryText(member, caps.name, state);
+      if (typeof f.operator === 'string') entry.operator = summaryText(f.operator, caps.short, state);
+      out.push(entry);
+    }
+  };
+  visit(filters, 1);
+  if (found > out.length) addMore(state, 'filters', found - out.length);
+  return out;
+}
+
+function orderSummary(order, caps, state) {
+  if (Array.isArray(order)) {
+    return capped(order, 'order', caps, state, (e) =>
+      Array.isArray(e) && typeof e[0] === 'string' ? summaryText(e[0], caps.name, state) : undefined,
+    );
+  }
+  if (order !== null && typeof order === 'object') {
+    return capped(Object.keys(order), 'order', caps, state, (k) => summaryText(k, caps.name, state));
+  }
+  return undefined;
+}
+
+function summariseOne(q, caps, state) {
+  const s = {};
+  if (q === null || typeof q !== 'object' || Array.isArray(q)) return s;
+  const name = (v) => (typeof v === 'string' ? summaryText(v, caps.name, state) : undefined);
+  for (const key of ['measures', 'dimensions', 'segments']) {
+    const list = capped(q[key], key, caps, state, name);
+    if (list !== undefined) s[key] = list;
+  }
+  const td = capped(q.timeDimensions, 'timeDimensions', caps, state, (t) => {
+    if (t === null || typeof t !== 'object') return undefined;
+    const e = {};
+    if (typeof t.dimension === 'string') e.dimension = summaryText(t.dimension, caps.name, state);
+    const g = shortValue(t.granularity, caps, state);
+    if (g !== undefined) e.granularity = g;
+    const dr = t.dateRange;
+    if (Array.isArray(dr)) {
+      if (dr.length === 2 && typeof dr[0] === 'string' && typeof dr[1] === 'string') {
+        const a = shortValue(dr[0], caps, state);
+        const b = shortValue(dr[1], caps, state);
+        if (a !== undefined && b !== undefined) e.dateRange = [a, b];
+      } else state.truncated = true;
+    } else {
+      const r = shortValue(dr, caps, state);
+      if (r !== undefined) e.dateRange = r;
+    }
+    return e;
+  });
+  if (td !== undefined) s.timeDimensions = td;
+  const filters = filterSummary(q.filters, caps, state);
+  if (filters !== undefined) s.filters = filters;
+  const limit = shortValue(q.limit, caps, state);
+  if (limit !== undefined) s.limit = limit;
+  const order = orderSummary(q.order, caps, state);
+  if (order !== undefined) s.order = order;
+  // A SQL API request has no structured query: Cube passes {"sql": "<the statement>"}.
+  if (typeof q.sql === 'string') s.sql = summaryText(q.sql, caps.sql, state);
+  return s;
+}
+
+function summarise(query, caps) {
+  const state = { truncated: false, more: {} };
+  let s;
+  if (Array.isArray(query)) {
+    // A multi-query request (Cube's blending queries): the first few, each summarised.
+    const n = query.length;
+    const queries = [];
+    for (let i = 0; i < Math.min(n, caps.queries); i++) queries.push(summariseOne(query[i], caps, state));
+    if (n > caps.queries) addMore(state, 'queries', n - caps.queries);
+    s = { queries };
+  } else {
+    s = summariseOne(query, caps, state);
+  }
+  if (Object.keys(state.more).length) s.more = state.more;
+  if (state.truncated) s.truncated = true;
+  return s;
+}
+
+// A placeholder for a query left out of a record, with a summary of `source` when one can
+// be built within MAX_BYTES.placeholder; on any failure, the placeholder without it.
+function placeholder(reason, extra, source) {
+  const base = { omitted: true, reason, ...extra };
+  let p = base;
+  try {
+    for (const caps of SUMMARY_CAPS) {
+      const withSummary = { ...base, summary: summarise(source, caps) };
+      if (Buffer.byteLength(JSON.stringify(withSummary)) <= MAX_BYTES.placeholder) {
+        p = withSummary;
+        break;
+      }
+    }
+  } catch {
+    p = base;
   }
   placeholders.add(p);
   return p;
 }
 
-// What a record keeps of a query: a copy of it when it serialises and its JSON text is
-// within the bound, else a placeholder that says why it was left out (and its size if
-// known). The query never leaves this function unserialised, so the timer cannot meet it.
+// 'too deep' when objects and arrays are nested more than MAX_DEPTH levels, 'circular'
+// when a value contains itself, else null (also when it gives up after WALK_STEPS values
+// or a getter or Proxy throws: JSON.stringify then decides). No recursion; never throws.
+function depthCheck(value) {
+  try {
+    if (value === null || typeof value !== 'object') return null;
+    const onPath = new Set();
+    const stack = [{ v: value, d: 1 }];
+    let steps = 0;
+    while (stack.length) {
+      const top = stack.pop();
+      if (top.leave) {
+        onPath.delete(top.v);
+        continue;
+      }
+      if (top.d > MAX_DEPTH) return 'too deep';
+      if (onPath.has(top.v)) return 'circular';
+      onPath.add(top.v);
+      stack.push({ leave: true, v: top.v });
+      const keys = Array.isArray(top.v) ? null : Object.keys(top.v);
+      const n = keys ? keys.length : top.v.length;
+      for (let i = 0; i < n; i++) {
+        if (++steps > WALK_STEPS) return null;
+        const c = keys ? top.v[keys[i]] : top.v[i];
+        if (c !== null && typeof c === 'object') stack.push({ v: c, d: top.d + 1 });
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// What a record keeps of a query: a copy of it when it serialises, its JSON text is
+// within the bound and it is nested at most MAX_DEPTH levels, else a placeholder that
+// says why it was left out (with its size if known, and a summary). The query never
+// leaves this function unserialised, so the timer cannot meet it.
 function boundQuery(query) {
   if (query == null) return null;
   if (placeholders.has(query)) return query;
+  if (depthCheck(query) === 'too deep') return placeholder('too deep', { depth_limit: MAX_DEPTH }, query);
   let json;
   try {
     json = JSON.stringify(query);
   } catch {
-    return placeholder('not serialisable'); // e.g. nested deeper than the stack allows
+    return placeholder('not serialisable', {}, query); // e.g. a circular value or a BigInt
   }
   if (json === undefined) return null;
   const bytes = Buffer.byteLength(json);
-  if (bytes > MAX_BYTES.query) return placeholder('too large', bytes);
+  if (bytes > MAX_BYTES.query) return placeholder('too large', { bytes, limit_bytes: MAX_BYTES.query }, query);
+  let copy;
   try {
-    return JSON.parse(json); // a copy: what is sent is exactly what was measured
+    copy = JSON.parse(json); // a copy: what is sent is exactly what was measured
   } catch {
-    return placeholder('not serialisable');
+    return placeholder('not serialisable', {}, query);
   }
+  // Again on the copy: a toJSON method can return something deeper than the query looked.
+  if (depthCheck(copy) === 'too deep') return placeholder('too deep', { depth_limit: MAX_DEPTH }, copy);
+  // A stored query with a top-level "omitted" key is always one the hook made: a caller's
+  // query that has that key itself is kept inside a wrapper that says so.
+  if (copy !== null && typeof copy === 'object' && !Array.isArray(copy) && hasOwn(copy, 'omitted')) {
+    const wrapped = { omitted: false, reason: 'shaped like a placeholder', query: copy };
+    const wrappedBytes = Buffer.byteLength(JSON.stringify(wrapped));
+    if (wrappedBytes > MAX_BYTES.query) {
+      return placeholder('too large', { bytes: wrappedBytes, limit_bytes: MAX_BYTES.query }, copy);
+    }
+    return wrapped;
+  }
+  return copy;
 }
 
 function warnDropped(count, reason) {
@@ -118,11 +351,13 @@ function flush() {
     if (!records.length || !LOG_URL) return;
     const parts = [];
     let tooLarge = 0;
+    let tooDeep = 0;
     let notSerialisable = 0;
     let dropped = 0;
     for (const r of records) {
       if (placeholders.has(r.query)) {
         if (r.query.reason === 'too large') tooLarge++;
+        else if (r.query.reason === 'too deep') tooDeep++;
         else notSerialisable++;
       }
       try {
@@ -133,12 +368,13 @@ function flush() {
         dropped++; // should not happen once the fields are bounded; never let it throw
       }
     }
-    if (tooLarge || notSerialisable || dropped) {
+    if (tooLarge || tooDeep || notSerialisable || dropped) {
       // Counts only: never a record's content, which may hold a caller's query.
       console.error(
         JSON.stringify({
           message: 'Query log records bounded',
           queriesOmittedTooLarge: tooLarge,
+          queriesOmittedTooDeep: tooDeep,
           queriesOmittedNotSerialisable: notSerialisable,
           recordsDroppedNotSerialisable: dropped,
         }),
@@ -163,7 +399,8 @@ function flush() {
   }
 }
 
-function record(msg, p) {
+// `boundedQuery()` gives what the record keeps of p.query (boundQuery, made once per event).
+function record(msg, p, boundedQuery) {
   const requestId = p.requestId || null;
   const key = requestId || `anonymous-${++anonymous}`;
   const status = msg === 'Load Request Success' ? 'success' : 'error';
@@ -181,7 +418,7 @@ function record(msg, p) {
     api_type: boundText(p.apiType || previous?.api_type || null, MAX_BYTES.api_type),
     // identity only, not claims
     user_sub: boundText(typeof ctx.sub === 'string' ? ctx.sub : previous?.user_sub ?? null, MAX_BYTES.user_sub),
-    query: p.query != null ? boundQuery(p.query) : previous?.query ?? null,
+    query: p.query != null ? boundedQuery() : previous?.query ?? null,
     sql: boundText(sql, MAX_BYTES.sql),
     duration_ms: Number.isFinite(p.duration) ? Math.round(p.duration) : previous?.duration_ms ?? null,
     used_pre_aggregations: Array.isArray(p.queriesWithPreAggregations)
@@ -198,14 +435,43 @@ function record(msg, p) {
   else if (!timer) timer = setTimeout(flush, 2000);
 }
 
+// The container-log line of an event, without `securityContext` and `token` (Cube passes
+// the rejected token on auth failures and the security context on most events). The query
+// is written as the record keeps it (over the bound: the placeholder with its summary).
+// A line that cannot be serialised, or is over MAX_BYTES.log_line, is replaced by a short
+// one: the event, the request id and the error text, bounded (and, for a line that was
+// only too long, the bounded query), plus `logLine` saying why.
+function logLine(msg, params, boundedQuery) {
+  const { securityContext, token, ...rest } = params;
+  let why = 'not serialisable';
+  try {
+    if (rest.query != null) rest.query = boundedQuery();
+    const line = JSON.stringify({ message: msg, ...rest });
+    if (typeof line === 'string' && Buffer.byteLength(line) <= MAX_BYTES.log_line) return line;
+    if (typeof line === 'string') why = `over ${MAX_BYTES.log_line} bytes`;
+  } catch {
+    // e.g. a BigInt or a circular value in a field other than the query
+  }
+  const short = { message: safeText(msg, MAX_BYTES.event) };
+  const requestId = safeText(rest.requestId, MAX_BYTES.request_id);
+  if (requestId !== null) short.requestId = requestId;
+  const error = rest.error ? safeText(rest.error, MAX_BYTES.error) : null;
+  if (error !== null) short.error = error;
+  if (why !== 'not serialisable' && rest.query != null) short.query = rest.query; // already bounded
+  short.logLine = `other fields omitted: ${why}`;
+  return JSON.stringify(short);
+}
+
 function logger(msg, params = {}) {
+  let bounded;
+  const boundedQuery = () => (bounded === undefined ? (bounded = boundQuery(params.query)) : bounded);
   try {
     if (msg === 'Load Request SQL' && params.requestId) {
       if (sqlByRequest.size > 5000) sqlByRequest.clear(); // bound memory if outcomes never arrive
       const sql = params.sqlQuery?.sql?.[0];
       if (sql) sqlByRequest.set(params.requestId, boundText(sql, MAX_BYTES.sql));
     } else if (msg === 'Load Request Success' || FINAL_ERRORS.has(msg)) {
-      record(msg, params);
+      record(msg, params, boundedQuery);
     }
   } catch {
     // never let logging break query processing
@@ -213,19 +479,7 @@ function logger(msg, params = {}) {
   try {
     // Keep container logs useful: warnings and errors always, everything at info/trace.
     const isProblem = params.error || params.warning || /error/i.test(msg);
-    if (isProblem || LOG_LEVEL === 'info' || LOG_LEVEL === 'trace') {
-      // Never write credentials or claims to container logs: Cube passes the rejected
-      // token on auth failures and the security context on most events.
-      const { securityContext, token, ...rest } = params;
-      let line;
-      try {
-        line = JSON.stringify({ message: msg, ...rest });
-      } catch {
-        // e.g. a query nested deeper than the stack allows: the event's name only
-        line = JSON.stringify({ message: String(msg), logLine: 'omitted: not serialisable' });
-      }
-      console.log(line);
-    }
+    if (isProblem || LOG_LEVEL === 'info' || LOG_LEVEL === 'trace') console.log(logLine(msg, params, boundedQuery));
   } catch {
     // never let logging break query processing
   }

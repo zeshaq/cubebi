@@ -131,9 +131,10 @@ services:
       disable: true   # the image's health check is the platform's HTTP endpoint, which this container never serves
     networks: [cubebi-net]
 
-  # The platform service (platform/, TypeScript): the API, the Cube proxy and, until task 1.1.5, the client's files.
-  # Built from the repository root, filtered by the root .dockerignore (an allow-list). An install that still runs
-  # the container of the former `web` service needs `--remove-orphans` once, because that container holds port 18450.
+  # The platform service (platform/, TypeScript): the API, the Cube proxy and the query-log receiver. It publishes no
+  # port: browsers reach it through cubebi-proxy, Cube's logger hook inside the network. Built from the repository
+  # root, filtered by the root .dockerignore (an allow-list). An install that still runs the container of the former
+  # `web` service needs `--remove-orphans` once, because that container holds port 18450.
   platform:
     build:
       context: .
@@ -153,6 +154,28 @@ services:
       APP_DB_URL: postgres://bi_app:${APP_DB_PASSWORD}@db:5432/bi_app
       CUBEBI_INTERNAL_TOKEN: ${CUBEBI_INTERNAL_TOKEN:?set in .env}
       CUBEBI_ALLOWED_HOSTS: ${CUBEBI_ALLOWED_HOSTS:-}
+    networks: [cubebi-net]
+
+  # The single entry (proxy/, Caddy, ADR 0021): plain HTTP on 127.0.0.1:18450. It serves the built client, forwards
+  # /api and /cubejs-api to the platform with the Host header unchanged, answers /internal/... with 404, refuses a
+  # Host name that is not allowed (403) and sets the security headers. No volume and no secret: Caddy's data and
+  # config folders are tmpfs, owned by the image's non-root user (nobody, 65534).
+  proxy:
+    build:
+      context: .
+      dockerfile: proxy/Dockerfile
+    image: cubebi-proxy:local
+    container_name: cubebi-proxy
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      platform: { condition: service_healthy }
+    environment:
+      # Not a secret: the extra host names, as the platform reads them (entrypoint.sh refuses anything but names).
+      CUBEBI_ALLOWED_HOSTS: ${CUBEBI_ALLOWED_HOSTS:-}
+    tmpfs:
+      - /data:uid=65534,gid=65534,mode=0700
+      - /config:uid=65534,gid=65534,mode=0700
     ports:
       - "127.0.0.1:18450:8080"
     networks: [cubebi-net]

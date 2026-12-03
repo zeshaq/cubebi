@@ -11,11 +11,11 @@ Everything is namespaced so it can't collide with other projects here:
 | Resource   | Value |
 |------------|-------|
 | Compose project | `cubebi` |
-| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-cube-refresh`, `cubebi-platform` |
+| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-cube-refresh`, `cubebi-platform`, `cubebi-proxy` (and the one-shot `cubebi-migrate`) |
 | Network    | `cubebi-net` — 10.246.10.0/24 (pinned; 172.17–31.x are used by other stacks) |
 | Volumes    | `cubebi-pgdata`, `cubebi-cubestore` |
-| Image      | `cubebi-platform:local` |
-| Ports (localhost only) | 18450 web app · 18451 Cube API · 18452 Postgres · 18453 Vite dev server · 18454 Cube SQL API · 18455 docs dev server |
+| Images built here | `cubebi-platform:local`, `cubebi-proxy:local` |
+| Ports (localhost only) | 18450 web app (`cubebi-proxy`) · 18451 Cube API · 18452 Postgres · 18453 Vite dev server · 18454 Cube SQL API · 18455 docs dev server |
 
 Its Postgres holds its own sample data; nothing points at datamesh, labfordata or datalab.
 
@@ -26,11 +26,12 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 42 checks of the whole stack
+./scripts/verify.sh             # 69 checks of the whole stack (71 on a copy or in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run
-`docker compose up -d --build --wait --remove-orphans` once, so the old container gives up port 18450.
+`docker compose up -d --build --wait --remove-orphans` once, so the old container gives up port 18450. The later
+move of port 18450 from `cubebi-platform` to `cubebi-proxy` orphans nothing; the same command does it.
 
 Open http://127.0.0.1:18450 (from another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`).
 
@@ -40,19 +41,23 @@ warehouse, saved charts and dashboards) and re-seeds from scratch on next start.
 ## Architecture
 
 ```
-browser ──► cubebi-platform (Node/Express, TypeScript, :18450)
+browser ──► cubebi-proxy (Caddy, plain HTTP on 127.0.0.1:18450)
               ├─ static React app (Explore · Charts · Dashboards · Data model)
-              ├─ /api/*          charts, dashboards, query log ──► Postgres db "bi_app"
-              └─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,cubesql/params,
-                                 convert-query,sql-filters,running-query/:id}
-                   proxied with a server-signed JWT ──► cubebi-cube (:4000)
-                                                         ├─ Postgres db "warehouse" (read-only role)
-                                                         └─ cubebi-cubestore (pre-aggregations)
+              ├─ /internal/*     404, never forwarded
+              └─ /api/*, /cubejs-api/* ──► cubebi-platform (Node/Express, TypeScript, :8080, not published)
+                   ├─ /api/*          charts, dashboards, query log ──► Postgres db "bi_app"
+                   └─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,cubesql/params,
+                                      convert-query,sql-filters,running-query/:id}
+                        proxied with a server-signed JWT ──► cubebi-cube (:4000)
+                                                              ├─ Postgres db "warehouse" (read-only role)
+                                                              └─ cubebi-cubestore (pre-aggregations)
 ```
 
-The Cube API secret stays on the server; the browser never sees it. Endpoints not in that list return 404, and
-the server refuses (403) requests whose `Host` header is not `localhost`, `127.0.0.1`, `[::1]`, `platform` or a name
-in `CUBEBI_ALLOWED_HOSTS`, so a web page cannot reach it by pointing its own domain at 127.0.0.1.
+The Cube API secret stays on the server; the browser never sees it. Endpoints not in that list return 404. The
+proxy refuses (403), on every path, requests whose `Host` header is not `localhost`, `127.0.0.1`, `[::1]` or a name
+in `CUBEBI_ALLOWED_HOSTS`, so a web page cannot reach the app by pointing its own domain at 127.0.0.1, and it sets a
+Content-Security-Policy and three other security headers ([ADR 0021](docs/decisions/0021-caddy-single-entry.md)).
+It serves plain HTTP: do not expose it beyond localhost before HTTPS (task 6.1.5).
 
 ## The semantic layer
 
@@ -70,12 +75,13 @@ Cube runs in production mode and does not watch model files. After any change to
 
 ## Develop
 
-`platform/` is the server (TypeScript); `web/` is the React client, which the platform image builds and serves.
+`platform/` is the server (TypeScript); `web/` is the React client, which the proxy image (`proxy/`, Caddy) builds
+and serves.
 
 ```sh
 cd web && npm install && npm run dev   # http://127.0.0.1:18453, proxies to the running stack
 cd platform && npm install && npm test # unit tests; also npm run lint, typecheck, format:check
-docker compose up -d --build platform  # ship it
+docker compose up -d --build platform proxy  # ship it
 ```
 
 ## Calling Cube directly
