@@ -963,3 +963,116 @@ The five small items from the notes of package 3's scoped pass
   `check-secrets.sh` 46, all passing. A real capture lists the five live containers, each also as `live-label`.
 - The workflow parses as YAML. The docs build with the command in `CLAUDE.md` renders every page.
 - The live containers' start times and the live volumes' creation times were the same before and after the run.
+
+### Run B: the platform service
+
+The server moved out of `web/server/index.js` into `platform/`, rewritten in TypeScript (`strict` on), with unit
+tests and static checks in CI (tasks 1.1.4 and the unit-test part of 1.1.3). The service `web` became `platform`.
+
+**What was done**
+
+- **`platform/src/`**, split by concern: `config.ts` reads and checks every environment variable once and stops
+  with exit status 1 and a message that names the variable and never its value (`CUBEJS_API_SECRET` and
+  `APP_DB_URL` required, `APP_DB_URL` a `postgres://` or `postgresql://` URL with a host and a database name,
+  `PORT` and `CUBE_URL` well formed); `db.ts` (the pool and the start-up `migrate()`, kept until package 5);
+  `hostGuard.ts`; `cubeProxy.ts` (the endpoint allow-list, the query-cancel route registered before the general
+  one, the request-id rule, the token cache); `errors.ts` (the error mapping and the generic 500); `validate.ts`
+  (ids and body fields); `routes/charts.ts`, `routes/dashboards.ts`, `routes/queryLog.ts` (with the constant-time
+  token check); `app.ts` (the middleware and route order) and `server.ts` (the entry point, the start-up order and
+  the SIGTERM handler). The old server was read line by line and ported route by route, in the same order.
+- **Three behaviours changed, as the brief decided**, each pinned by the new API test file
+  `tests/api/platform-rules.test.mjs`: a `null`, missing or non-string `name` of a chart or dashboard, and a `null`
+  `query` or `viz` (also an empty-string `viz`) answer 400, not 500; reordering the tiles of a dashboard that does
+  not exist answers 404 (the dashboard is read with `FOR SHARE` inside the reorder's transaction); deleting a chart
+  or dashboard that does not exist still answers 204. The existing files in `tests/api/` are byte-identical.
+- **Unit tests** (Vitest, `platform/test/`, 151 tests in 7 files): the configuration checks and their refusals
+  (no value in any message), the host guard (built-in names, ports, case, near misses, a missing header, extra
+  names), request-id minting and the caller-id pattern, the Cube endpoint allow-list and the query-cancel id, the
+  token cache, id parsing, the body checks, the error mapping (a foreign-key violation is 404; anything else,
+  including errors whose text names SQL or constraints, is a generic 500), the internal-token check (no token, a
+  wrong token of the same length, of another length, a multi-byte one: all refused, none throws), the query-log
+  record mapping and limits, the reorder ids. `npm test`, `npm run lint` (ESLint with typescript-eslint's
+  type-checked rules), `npm run typecheck` and `npm run format:check` (Prettier).
+- **Dependencies:** the three runtime dependencies at the versions `web/package-lock.json` resolved.
+  `platform/package-lock.json` was started from that lock, so the 93 runtime packages are the same versions as
+  before (compared package by package). New development tools and their versions are in
+  `docs/reference/versions.md`. TypeScript is 6.0.3, not 7: `typescript-eslint` 8.74 supports TypeScript below 6.1.
+- **Image:** `platform/Dockerfile`, two stages on the pinned Node image: the first builds the client from `web/`
+  and compiles the service, the second installs the runtime dependencies only and copies `dist/` and the built
+  client. User `node`, the same health check command, interval and time limit as before. The build context is the
+  repository root, filtered by a new root `.dockerignore` written as an allow-list (everything out, then
+  `platform/` and `web/` in, minus `node_modules`, `dist` and coverage).
+- **Compose:** the service `web` is `platform` (container `cubebi-platform`, image `cubebi-platform:local`), still
+  on `127.0.0.1:18450`. Cube's logger posts to `http://platform:8080/internal/query-log`, and the built-in allowed
+  host name `web` became `platform`.
+- **`web/`** keeps only the client: `web/server/`, `web/Dockerfile` and `web/.dockerignore` are removed, and
+  `web/package.json` (now named `cubebi-client`) holds the client's scripts and build dependencies; its lock lost
+  exactly the 93 server packages and changed no other version.
+- **The rename:** `scripts/verify.sh` (container list and three check labels; still 40 checks),
+  `scripts/test-api.sh` (the internal token's length is read from the platform container), the comments in
+  `scripts/seed-demo.sh`, `cube/cube.js`, `.env.example` and `web/client/src/api.js`, the made-up compose file in
+  the self-test of `scripts/agent-fingerprint.sh`, and the docs: architecture, repository, getting started,
+  configuration (a new table of the platform's variables and what is checked at start, its health check, the body
+  rules), versions, both runbooks, `README.md` and `CLAUDE.md`. The upgrade line, that an existing install needs
+  `docker compose up -d --build --wait --remove-orphans` once because the old container holds port 18450, is in
+  getting started, the rebuild runbook (with two troubleshooting rows), `README.md` and `CLAUDE.md`.
+- **CI:** `.github/workflows/ci.yml` gained a job `static`: Node 22.23.5 (the image's) through `actions/setup-node`
+  pinned as in the docs workflow, `npm ci`, the four commands in `platform/`, `permissions: contents: read`, no
+  secrets, under the same triggers as the stack job. The stack job is unchanged.
+
+**Kept although it looks wrong** (behaviour of the old server, ported as it was, for a later decision)
+
+- The JWT the service signs for Cube keeps the subject `cubebi-web`, because Cube's logger writes it to
+  `query_log.user_sub` for every query; changing it would change the rows. It is the only place in the code that
+  still names `cubebi-web`.
+- Ids go through `Number()`: `' 5 '`, `'0x10'`, `'1e3'` and `true` are accepted as 5, 16, 1000 and 1.
+- A chart's `description` sent as `null`, a `query` or `viz` that is a JSON array or a string that is not JSON,
+  answer a generic 500 (a Postgres error), not 400. A dashboard's `description` or `date_range` of another type
+  is stored as its text form.
+- One bad record in a query-log batch (not an object, an unreadable `at`, a fractional `duration_ms`) fails the
+  whole batch with 500, so Cube's hook drops it.
+- The last error handler answers a body-parser error with its own status and message (a malformed JSON body
+  echoes part of the caller's own body). It runs before the internal token check, so a malformed body sent to
+  `/internal/query-log` answers 400, not 403.
+- A reorder ignores ids that are not tiles of the dashboard and does not touch the dashboard's `updated_at`
+  (adding a tile does). Unknown paths outside `/api`, a `GET` of `/internal/query-log` and deeper
+  `/cubejs-api/v1/` paths answer Express's own HTML 404.
+- `CUBEBI_INTERNAL_TOKEN` stays optional at start (empty means the endpoint refuses everything); Compose requires it.
+- The old error wrapper answered any error with a `status` property with that status and message; the new one only
+  does so for its own `HttpError`. No route throws another error with a status, so nothing observable changed.
+
+**Problems and fixes**
+
+- The newest TypeScript (7.0) is outside the range `typescript-eslint` supports, so 6.0.3 is pinned.
+- TypeScript 6 no longer includes `@types/node` by default: `tsconfig.json` names it in `types`.
+- ESLint's type-checked rules flagged `String()` of a value that may be an object in the query-log mapping; the
+  old behaviour (an object becomes its default text) is kept, with the rule switched off for that line and a
+  comment saying why.
+
+**How it was verified**
+
+- Static, in a throwaway container on the pinned Node image with only `platform/` mounted: `npm test` (151 passed,
+  7 files), `npm run lint`, `npm run typecheck`, `npm run format:check`, all exit 0.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed. `verify.sh` on the copy 40 of 40 (the four query-log
+  checks among them); API tests 43 of 43 (the 39 existing ones and the 4 new), content hash unchanged. Run again
+  from the repository with the five printed variables: 40 of 40 and 43 of 43.
+- Read-only `GET` requests to the live server and to the copy gave the same status, `Cache-Control` and content
+  type for `/`, `/index.html`, an unknown path, `/internal/query-log`, an unknown `/api` path, an unlisted and a
+  too-deep Cube path, a bad chart id and a query-log listing with a bad limit. The copy's query log records the
+  same `user_sub` as the live one.
+- Start-up refusals, in a throwaway `cubebi-cfgtest` container (no network, made-up values) from the copy's image:
+  without `CUBEJS_API_SECRET`, exit 1 and `Configuration error: CUBEJS_API_SECRET is required but not set`; with
+  an `APP_DB_URL` of another scheme, and with one that is not a URL, exit 1 and
+  `Configuration error: APP_DB_URL is malformed: …`. Neither output holds any made-up value.
+- The copy's image: user `node` (uid 1000), health check identical to the old image's; no `.env`, `backups` or
+  `.git` anywhere in its file system (names listed from a throwaway container with no network). A throwaway build
+  with the real repository root as context (where `.env`, `backups/` and `.git` exist) received only `platform/`
+  and `web/`, without `node_modules` or `dist`; that image was removed.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: passed. `main` (`d212114`) started with
+  `cubebi-rb-web`; the upgrade built `cubebi-rb-platform:local`, removed `cubebi-rb-web` as an orphan, recreated
+  the database and both Cube containers (the logger URL changed) and started `cubebi-rb-platform` on the copy's
+  published port. Content hash unchanged; the target's `verify.sh` 40 of 40, including the four query-log checks
+  (so Cube's records reach the renamed service); API tests 43 of 43. The copy was removed.
+- The workflow parses as YAML and its 14 run blocks pass `bash -n`. The four script self-tests pass
+  (`agent-fingerprint.sh` 121, `check-secrets.sh` 46, `rehearse-rebuild.sh` 39, `verify.sh` 25).
+- The live containers' start times and the live volumes' creation times were the same before and after the run.

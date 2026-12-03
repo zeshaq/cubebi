@@ -29,7 +29,7 @@ P="${CUBEBI_PREFIX:-cubebi}"
 B="${CUBEBI_URL:-http://127.0.0.1:18450}"
 V="$B/cubejs-api/v1"
 SUBNET="${CUBEBI_SUBNET:-10.246.10.0/24}"
-CONTAINERS="$P-db $P-cubestore $P-cube $P-cube-refresh $P-web"
+CONTAINERS="$P-db $P-cubestore $P-cube $P-cube-refresh $P-platform"
 # Fingerprint of the sample warehouse seeded with SEED_ANCHOR_DATE=2026-12-02 on the pinned Postgres image:
 # customers/products/orders/order_items/revenue/md5(all orders).
 REFERENCE_FP="6000/240/71480/179308/29432231.17/47b02cc75b56ce712340532b3e8ae846"
@@ -313,9 +313,9 @@ for c in $CONTAINERS; do
   case "$state" in running | running/healthy) ok "$c is $state" ;; *) bad "$c is $state" ;; esac
 done
 
-echo "Web app and API"
-check "web app health endpoint" "$(curl -s --max-time 30 "$B/api/health")" '{"ok":true}'
-check "web app serves the UI" "$(code "$B/")" 200
+echo "Platform service and API"
+check "platform health endpoint" "$(curl -s --max-time 30 "$B/api/health")" '{"ok":true}'
+check "platform serves the UI" "$(code "$B/")" 200
 check "saved charts API responds" "$(code "$B/api/charts")" 200
 
 echo "Semantic layer"
@@ -403,7 +403,7 @@ sleep 1
 leaked=$(docker logs "$P-cube" --since 60s 2>&1 | grep -cF "$forged")
 check "a rejected token is not written to the Cube container log" "$leaked" 0
 # A web page can aim its own domain at 127.0.0.1 (DNS rebinding); such requests carry a foreign Host header.
-check "web app refuses a request with a foreign Host header" "$(code -H 'Host: attacker.example:18450' "$B/api/query-log")" 403
+check "platform refuses a request with a foreign Host header" "$(code -H 'Host: attacker.example:18450' "$B/api/query-log")" 403
 check "query-cancel route reaches Cube" "$(code -X DELETE "$V/running-query/verify-no-such-query")" 200
 check "query-cancel route rejects a malformed id" "$(code -X DELETE "$V/running-query/bad.id")" 400
 

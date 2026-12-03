@@ -1,0 +1,10 @@
+# Build context of the images built from the repository root (platform/Dockerfile), written as an allow-list:
+# everything is left out, then only the folders an image needs are admitted, minus installed packages and build
+# output. So .env, backups/, .git, docs/ and everything else never reach a build. Later lines win.
+*
+!platform/
+!web/
+**/node_modules
+platform/dist
+platform/coverage
+web/client/dist

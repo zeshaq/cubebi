@@ -555,7 +555,7 @@ self_test() {
   printf 'backups/\n' >"$tmp/repo/.gitignore"
   # A compose file naming three live containers: two by container_name, one by Compose's default name.
   printf '%s\n' 'name: cubebi' 'services:' '  db:' '    image: postgres' '    container_name: cubebi-db' \
-    '  web:' '    container_name: "cubebi-web"   # quoted' '  worker:' '    image: busybox' >"$tmp/repo/docker-compose.yml"
+    '  platform:' '    container_name: "cubebi-platform"   # quoted' '  worker:' '    image: busybox' >"$tmp/repo/docker-compose.yml"
   g add tracked.txt .gitignore docker-compose.yml
   g commit -q -m init
 
@@ -736,7 +736,7 @@ self_test() {
   expect "the error says the capture is incomplete" 0 "$(has 'is incomplete')"
 
   echo "Case 20: a live container appeared, was recreated, stopped or removed, role builder"
-  if grep -qx $'live\tcubebi-db\tlisted' "$tmp/a.txt" && grep -qx $'live\tcubebi-web\tlisted' "$tmp/a.txt" &&
+  if grep -qx $'live\tcubebi-db\tlisted' "$tmp/a.txt" && grep -qx $'live\tcubebi-platform\tlisted' "$tmp/a.txt" &&
     grep -qx $'live\tcubebi-worker-1\tlisted' "$tmp/a.txt"; then rc=0; else rc=1; fi
   expect "the capture lists the live containers named in the compose file" 0 "$rc"
   local live1 live2 rb1
@@ -814,17 +814,17 @@ self_test() {
   expect "the self-test's own compose file has no unreadable line" 0 "$rc"
   mkdir "$tmp/bin"
   # A stand-in for docker: the label query answers two names (one not in the compose file, as when the live stack
-  # still runs main's cubebi-web and the branch's file names another container); every other call answers nothing.
+  # still runs a container that the branch's compose file no longer names); every other call answers nothing.
   printf '%s\n' '#!/bin/sh' \
     'case "$*" in' \
     '  "ps -a --filter label=com.docker.compose.project=cubebi --format {{.Names}}")' \
-    '    [ -z "$STUB_LABELS_FAIL" ] || exit 1; printf "cubebi-web\ncubebi-legacy\n" ;;' \
+    '    [ -z "$STUB_LABELS_FAIL" ] || exit 1; printf "cubebi-platform\ncubebi-legacy\n" ;;' \
     'esac' 'exit 0' >"$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
   if out="$(PATH="$tmp/bin:$PATH" "$0" --repo "$tmp/repo" --env-file "$tmp/fake.env" capture "$tmp/l0.txt" 2>&1)"; then rc=0; else rc=$?; fi
   expect "a capture with Docker (stubbed) succeeds" 0 "$rc"
   if grep -qx $'live\tcubebi-legacy\tlisted' "$tmp/l0.txt" && grep -qx $'live\tcubebi-db\tlisted' "$tmp/l0.txt" &&
-    grep -qx $'live\tcubebi-worker-1\tlisted' "$tmp/l0.txt" && [ "$(grep -c $'^live\tcubebi-web\t' "$tmp/l0.txt")" = 1 ]; then rc=0; else rc=1; fi
+    grep -qx $'live\tcubebi-worker-1\tlisted' "$tmp/l0.txt" && [ "$(grep -c $'^live\tcubebi-platform\t' "$tmp/l0.txt")" = 1 ]; then rc=0; else rc=1; fi
   expect "the live list is the union of the compose file's names and the labelled containers, each once" 0 "$rc"
   local legacy1 legacy2
   legacy1=$'container\tcubebi-legacy\tid 1212121212121212abab, started 2026-12-01T10:00:00Z, state running\ncontainer-net\tcubebi-legacy\tcubebi-net'
@@ -860,11 +860,11 @@ self_test() {
     cmp x0d.txt x1d.txt builder
     expect "  ... and fails a builder's comparison" 1 "$rc"
   }
-  unreadable_case "a service line with an anchor" -e 's/^  web:$/  web: \&w/'
-  unreadable_case "a quoted service key" -e 's/^  web:$/  "web":/'
-  unreadable_case "a flow-style service" -e '/^  web:$/{N;s/.*/  web: {container_name: cubebi-web}/}'
-  unreadable_case "a container_name with a variable" -e 's/container_name: "cubebi-web".*/container_name: cubebi-${X:-web}/'
-  unreadable_case "a quoted container_name key" -e 's/    container_name: "cubebi-web"/    "container_name": "cubebi-web"/'
+  unreadable_case "a service line with an anchor" -e 's/^  platform:$/  platform: \&w/'
+  unreadable_case "a quoted service key" -e 's/^  platform:$/  "platform":/'
+  unreadable_case "a flow-style service" -e '/^  platform:$/{N;s/.*/  platform: {container_name: cubebi-platform}/}'
+  unreadable_case "a container_name with a variable" -e 's/container_name: "cubebi-platform".*/container_name: cubebi-${X:-platform}/'
+  unreadable_case "a quoted container_name key" -e 's/    container_name: "cubebi-platform"/    "container_name": "cubebi-platform"/'
   unreadable_case "a merge key in a service" -e 's/^  worker:$/  worker:\n    <<: *base/'
   unreadable_case "a tab in a service's indentation" -e 's/^    image: busybox$/\timage: busybox/'
   unreadable_case "a project name with a variable (worker has no container_name)" -e 's/^name: cubebi$/name: ${P:-cubebi}/'
@@ -878,7 +878,7 @@ self_test() {
   expect "a container_name key deeper in a service (under environment) does not replace the service's name" 0 "$rc"
   cp "$tmp/compose.orig" "$tmp/repo/docker-compose.yml"
   cap x4.txt
-  sed -e 's/^  web:$/  web: \&w/' "$tmp/compose.orig" >"$tmp/repo/docker-compose.yml"
+  sed -e 's/^  platform:$/  platform: \&w/' "$tmp/compose.orig" >"$tmp/repo/docker-compose.yml"
   cap x3.txt
   cp "$tmp/compose.orig" "$tmp/repo/docker-compose.yml"
   mk x4.txt x4d.txt "$other1"; mk x3.txt x5d.txt "$other1"
@@ -889,7 +889,7 @@ self_test() {
   expect "  ... and fails a reviewer" 1 "$rc"
 
   echo "Case 26: names from the Compose project label are marked, and a labelled container that appears fails"
-  if grep -qx $'live-label\tcubebi-web\tcompose project cubebi' "$tmp/l0.txt" &&
+  if grep -qx $'live-label\tcubebi-platform\tcompose project cubebi' "$tmp/l0.txt" &&
     grep -qx $'live-label\tcubebi-legacy\tcompose project cubebi' "$tmp/l0.txt" &&
     ! grep -q $'^live-label\tcubebi-db\t' "$tmp/l0.txt" && ! grep -q $'^live-label\t' "$tmp/a.txt"; then rc=0; else rc=1; fi
   expect "the capture marks each labelled name, and only those (none with --no-docker)" 0 "$rc"

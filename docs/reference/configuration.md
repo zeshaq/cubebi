@@ -11,15 +11,30 @@ Created by `scripts/init-env.sh`; documented in `.env.example`; never committed.
 |---|---|---|
 | `POSTGRES_PASSWORD` | `cubebi-db` | Password of the superuser `cubebi_admin` (setup, backup, restore) |
 | `CUBE_READER_PASSWORD` | `cubebi-db`, Cube | Password of `cube_reader`, Cube's read-only login to `warehouse` |
-| `APP_DB_PASSWORD` | `cubebi-db`, `cubebi-web` | Password of `bi_app`, the web app's login to its own database |
-| `CUBEJS_API_SECRET` | Cube, `cubebi-web` | Signs and verifies the JWTs the web app sends to Cube. At least 32 characters |
-| `CUBEBI_INTERNAL_TOKEN` | Cube, `cubebi-web` | Shared secret for the query-log receiver |
+| `APP_DB_PASSWORD` | `cubebi-db`, `cubebi-platform` | Password of `bi_app`, the platform service's login to its own database |
+| `CUBEJS_API_SECRET` | Cube, `cubebi-platform` | Signs and verifies the JWTs the platform service sends to Cube. At least 32 characters |
+| `CUBEBI_INTERNAL_TOKEN` | Cube, `cubebi-platform` | Shared secret for the query-log receiver |
 | `CUBEJS_SQL_PASSWORD` | Cube | Password of the SQL API user `cubebi` |
 | `SEED_ANCHOR_DATE` | `cubebi-db`, first start only | Last day of the sample data, `YYYY-MM-DD`. Empty means today. `init-env.sh` rejects another format; the first-start script also rejects a date that does not exist, before creating anything |
-| `CUBEBI_ALLOWED_HOSTS` | `cubebi-web` | Not a secret. Extra host names the web app answers to, comma-separated, without ports (for example the public name of a reverse proxy). Empty by default; see [Host check](#host-check) |
+| `CUBEBI_ALLOWED_HOSTS` | `cubebi-platform` | Not a secret. Extra host names the platform service answers to, comma-separated, without ports (for example the public name of a reverse proxy). Empty by default; see [Host check](#host-check) |
 
 Changing a database password in `.env` after the first start does not change it in Postgres; alter the role too.
 The first-start script reads the passwords inside `psql` (`\getenv`), so they never appear on a command line.
+
+### Environment of `cubebi-platform`
+
+Set in `docker-compose.yml` from the keys above. The service reads and checks them once, at start
+(`platform/src/config.ts`). A problem stops it with exit status 1 and a message on the container log that names
+the variable and never prints its value (`Configuration error: APP_DB_URL is malformed: …`).
+
+| Variable | Default | Checked at start |
+|---|---|---|
+| `CUBEJS_API_SECRET` | none | Required, not empty |
+| `APP_DB_URL` | none | Required: a `postgres://` or `postgresql://` URL with a host and a database name |
+| `CUBEBI_INTERNAL_TOKEN` | empty | Optional; when empty, `/internal/query-log` refuses every request |
+| `CUBEBI_ALLOWED_HOSTS` | empty | Comma-separated host names, trimmed and lower-cased |
+| `PORT` | `8080` | A port number from 1 to 65535 |
+| `CUBE_URL` | `http://cube:4000` | An `http://` or `https://` URL |
 
 ## Settings fixed in `docker-compose.yml`
 
@@ -32,7 +47,7 @@ The first-start script reads the passwords inside `psql` (`\getenv`), so they ne
 | `CUBEJS_SQL_USER` | `cubebi` | SQL API user until Phase 1 |
 | `CUBEJS_SCHEDULED_REFRESH_TIMEZONES` | `UTC` | Time zone for pre-aggregation partitions |
 | `CUBEJS_LOG_LEVEL` | `warn` | Container logs show warnings and errors; the query log is separate |
-| `CUBEBI_QUERY_LOG_URL` | `http://web:8080/internal/query-log` (API container only) | Where the logger hook sends records |
+| `CUBEBI_QUERY_LOG_URL` | `http://platform:8080/internal/query-log` (API container only) | Where the logger hook sends records |
 
 No service sets `CUBEJS_FAST_RELOAD_ENABLED`, so Cube does not watch the model files. After a change to
 `cube/model/` or `cube/cube.js`, run `docker compose restart cube cube-refresh`.
@@ -43,6 +58,7 @@ No service sets `CUBEJS_FAST_RELOAD_ENABLED`, so Cube does not watch the model f
 |---|---|
 | `cubebi-db` | `pg_isready` succeeds over TCP **and** the table `cubebi_init_complete` in the `postgres` database has a row. The first-start script creates that table (columns `completed_at`, `seed_anchor`) as its last step, so a failed or interrupted first start stays unhealthy |
 | `cubebi-cube` | `GET /readyz` on port 4000 answers 2xx |
+| `cubebi-platform` | `wget -qO- http://127.0.0.1:8080/api/health` succeeds (the endpoint runs `SELECT 1` on `bi_app`), every 15 seconds with a 5-second time limit (the image's `HEALTHCHECK`) |
 
 ## Ports
 
@@ -50,7 +66,7 @@ All published on `127.0.0.1` only.
 
 | Port | Service | Protocol |
 |---|---|---|
-| 18450 | `cubebi-web` | HTTP: UI and API |
+| 18450 | `cubebi-platform` | HTTP: UI and API |
 | 18451 | `cubebi-cube` | HTTP: Cube REST API (JWT required) |
 | 18452 | `cubebi-db` | Postgres |
 | 18453 | web dev server (`npm run dev` in `web/`) | HTTP |
@@ -72,7 +88,7 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write; CI sets it for the runner's own throwaway stack |
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
-| `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-web` and passes only the length, never the value |
+| `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the five variables above for it, `CUBEBI_PREFIX` to `CUBEBI_ENV_FILE`; `rehearse-rebuild.sh --remove` removes it) |
 | `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards) |
 
@@ -124,12 +140,12 @@ CI.
 
 ## Web app HTTP API
 
-Served by `cubebi-web`. No authentication yet (Phase 1).
+Served by `cubebi-platform` (the platform service, `platform/`). No authentication yet (Phase 1).
 
 ### Host check
 
 Every request, to any path, must carry a `Host` header whose name (port ignored, case-insensitive) is
-`localhost`, `127.0.0.1`, `[::1]`, `web` (the service name inside `cubebi-net`, used by Cube's logger hook), or a
+`localhost`, `127.0.0.1`, `[::1]`, `platform` (the service name inside `cubebi-net`, used by Cube's logger hook), or a
 name listed in `CUBEBI_ALLOWED_HOSTS`. Anything else gets `403 {"error":"Host not allowed"}`. Binding to
 localhost alone does not stop a web page from reaching the app through the user's browser by pointing its own
 domain at `127.0.0.1` (DNS rebinding); such requests carry the foreign name. A reverse proxy in front of the app
@@ -140,6 +156,12 @@ must either pass the original `Host` and have that name listed, or send one of t
 Errors are JSON `{"error": "..."}`. A request that references a chart or dashboard that does not exist (a
 foreign-key violation) returns 404. Unexpected failures return `500 {"error":"Internal error"}`; the details go
 to the container log only, never to the client.
+
+Request bodies: a chart needs a `name` (a non-empty string) and a `query` (any JSON value but `null` or an empty
+string); its `viz` may be left out (it defaults to a table) but not sent as `null` or an empty string. A dashboard
+needs a `name` (a non-empty string). A missing, `null` or wrongly typed value answers 400. Deleting a chart,
+dashboard or tile that does not exist answers 204, the same as deleting one that does. Reordering the tiles of a
+dashboard that does not exist answers 404.
 
 
 | Method and path | Purpose |
@@ -182,14 +204,14 @@ The `postgres` database also holds `cubebi_init_complete` (one row: `completed_a
 the last step of the first start and read by the health check.
 
 `charts`, `dashboards` and `dashboard_items` are created by `db/init/sql/app.sql` on first start. `query_log` is
-created by the web server at startup. Versioned migrations replace both in Phase 1 (task 1.1.2).
+created by the platform service at startup. Versioned migrations replace both in Phase 1 (task 1.1.2).
 
 ## Cube configuration hooks in `cube/cube.js`
 
 | Hook | What it does |
 |---|---|
 | `contextToGroups` | Returns `securityContext.cubeCloud.groups`, so `group:` access policies can match |
-| `logger` | Builds one query-log record per request and posts it to the web app in batches (details below). Also writes warnings and errors to the container log, without `securityContext` or `token` |
+| `logger` | Builds one query-log record per request and posts it to the platform service in batches (details below). Also writes warnings and errors to the container log, without `securityContext` or `token` |
 | *(no `checkAuth`)* | Deliberately absent: a custom one replaces Cube's JWT verification ([ADR 0004](/decisions/0004-server-side-cube-proxy)) |
 
 ### Query-log events

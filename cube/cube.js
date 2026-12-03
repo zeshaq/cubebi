@@ -1,13 +1,13 @@
 // Cube Core configuration for CubeBI.
-// JWTs are signed by cubebi-web with CUBEJS_API_SECRET; the browser never holds the secret.
+// JWTs are signed by cubebi-platform with CUBEJS_API_SECRET; the browser never holds the secret.
 
-const LOG_URL = process.env.CUBEBI_QUERY_LOG_URL; // e.g. http://web:8080/internal/query-log
+const LOG_URL = process.env.CUBEBI_QUERY_LOG_URL; // e.g. http://platform:8080/internal/query-log
 const LOG_TOKEN = process.env.CUBEBI_INTERNAL_TOKEN;
 const LOG_LEVEL = (process.env.CUBEJS_LOG_LEVEL || 'warn').toLowerCase();
 
 // ---- Query log -----------------------------------------------------------------------
 // Joins "Load Request SQL" (generated SQL) with the request's final outcome and ships
-// one record per request to cubebi-web in small batches. Best effort: never throws,
+// one record per request to cubebi-platform in small batches. Best effort: never throws,
 // never blocks a query, drops records if the receiver is down (and says so in the log).
 //
 // Final error events, as emitted by Cube 1.8.35. Names are not a documented contract;

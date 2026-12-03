@@ -82,8 +82,8 @@ services:
       CUBEJS_PG_SQL_PORT: "15432"
       CUBEJS_SQL_USER: cubebi
       CUBEJS_SQL_PASSWORD: ${CUBEJS_SQL_PASSWORD:?set in .env}
-      # Query log: cube/cube.js ships request outcomes to cubebi-web.
-      CUBEBI_QUERY_LOG_URL: http://web:8080/internal/query-log
+      # Query log: cube/cube.js ships request outcomes to cubebi-platform.
+      CUBEBI_QUERY_LOG_URL: http://platform:8080/internal/query-log
       CUBEBI_INTERNAL_TOKEN: ${CUBEBI_INTERNAL_TOKEN:?set in .env}
     volumes:
       - ./cube:/cube/conf:ro
@@ -113,10 +113,15 @@ services:
       - ./cube:/cube/conf:ro
     networks: [cubebi-net]
 
-  web:
-    build: ./web
-    image: cubebi-web:local
-    container_name: cubebi-web
+  # The platform service (platform/, TypeScript): the API, the Cube proxy and, until task 1.1.5, the client's files.
+  # Built from the repository root, filtered by the root .dockerignore (an allow-list). An install that still runs
+  # the container of the former `web` service needs `--remove-orphans` once, because that container holds port 18450.
+  platform:
+    build:
+      context: .
+      dockerfile: platform/Dockerfile
+    image: cubebi-platform:local
+    container_name: cubebi-platform
     restart: unless-stopped
     logging: *logging
     depends_on:

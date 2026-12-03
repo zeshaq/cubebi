@@ -1,6 +1,7 @@
-name: CI (build, start, verify, API tests)
+name: CI (build, start, verify, API tests; platform static checks)
 
 # Every pull request, and every push to main, is built, started and verified on the runner's own throwaway stack.
+# A second, fast job runs the platform service's static checks (unit tests, lint, type-check, format check).
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/).
 # It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
 # Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
@@ -28,6 +29,40 @@ permissions:
   contents: read
 
 jobs:
+  # The platform service's four static commands, on the Node version of the platform image (platform/Dockerfile).
+  # No Docker, no .env, no repository secrets; npm ci installs exactly what platform/package-lock.json pins.
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          persist-credentials: false  # leave no token in .git/config for the steps below
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 (tag v4)
+        with:
+          node-version: 22.23.5       # the platform image's Node (node:22-alpine, pinned by digest)
+
+      - name: Install (npm ci)
+        run: npm ci --no-audit --no-fund
+
+      - name: Unit tests (npm test)
+        run: npm test
+
+      - name: Lint (npm run lint)
+        run: npm run lint
+
+      - name: Type-check (npm run typecheck)
+        run: npm run typecheck
+
+      - name: Format check (npm run format:check)
+        run: npm run format:check
+
   stack:
     runs-on: ubuntu-latest
     timeout-minutes: 20

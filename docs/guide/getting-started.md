@@ -37,10 +37,10 @@ For the full procedure, including an exact copy of the original data, see the [r
 | Resource | Value |
 |---|---|
 | Compose project | `cubebi` |
-| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube` (API), `cubebi-cube-refresh` (pre-aggregation builds), `cubebi-web` |
+| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube` (API), `cubebi-cube-refresh` (pre-aggregation builds), `cubebi-platform` |
 | Network | `cubebi-net`, pinned to `10.246.10.0/24` |
 | Volumes | `cubebi-pgdata`, `cubebi-cubestore` |
-| Web app | `127.0.0.1:18450` |
+| Web app (served by `cubebi-platform`) | `127.0.0.1:18450` |
 | Cube REST API | `127.0.0.1:18451` (needs a JWT signed with `CUBEJS_API_SECRET`) |
 | Postgres | `127.0.0.1:18452` |
 | Cube SQL API (Postgres protocol) | `127.0.0.1:18454`, user `cubebi`, password `CUBEJS_SQL_PASSWORD` from `.env` |
@@ -51,10 +51,17 @@ For the full procedure, including an exact copy of the original data, see the [r
 ```sh
 docker compose ps                     # status
 docker compose logs -f cube           # Cube logs
-docker compose up -d --build web      # rebuild and redeploy the web app
+docker compose up -d --build platform # rebuild and redeploy the platform service (and the client it serves)
 docker compose restart cube cube-refresh   # apply model changes (Cube does not reload them by itself)
 docker compose down                   # stop (data is kept)
 ```
+
+::: warning Upgrading an install from before the platform service
+Until task 1.1.4 the app ran in a container named `cubebi-web`. The service is now `platform` (container
+`cubebi-platform`), and the old container still holds port 18450, so the first upgrade must remove it:
+`docker compose up -d --build --wait --remove-orphans`. Without `--remove-orphans` the new container cannot
+publish the port.
+:::
 
 ::: danger
 `docker compose down -v` deletes the data volumes: the sample warehouse, saved charts and dashboards.
@@ -64,6 +71,7 @@ docker compose down                   # stop (data is kept)
 
 ```sh
 cd web && npm install && npm run dev     # UI on :18453, proxies to the running stack
+cd platform && npm install && npm test   # the platform service's unit tests (also: lint, typecheck, format:check)
 cd docs && npm install && npm run dev    # this docs site on :18455
 ```
 

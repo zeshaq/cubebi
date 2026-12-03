@@ -1,6 +1,6 @@
 import cube from '@cubejs-client/core';
 
-// The token is a placeholder: cubebi-web replaces it with a server-signed JWT.
+// The token is a placeholder: cubebi-platform replaces it with a server-signed JWT.
 export const cubeApi = cube('via-proxy', { apiUrl: '/cubejs-api/v1' });
 
 async function req(method, url, body) {

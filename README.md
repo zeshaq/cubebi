@@ -11,10 +11,10 @@ Everything is namespaced so it can't collide with other projects here:
 | Resource   | Value |
 |------------|-------|
 | Compose project | `cubebi` |
-| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-cube-refresh`, `cubebi-web` |
+| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-cube-refresh`, `cubebi-platform` |
 | Network    | `cubebi-net` — 10.246.10.0/24 (pinned; 172.17–31.x are used by other stacks) |
 | Volumes    | `cubebi-pgdata`, `cubebi-cubestore` |
-| Image      | `cubebi-web:local` |
+| Image      | `cubebi-platform:local` |
 | Ports (localhost only) | 18450 web app · 18451 Cube API · 18452 Postgres · 18453 Vite dev server · 18454 Cube SQL API · 18455 docs dev server |
 
 Its Postgres holds its own sample data; nothing points at datamesh, labfordata or datalab.
@@ -29,6 +29,9 @@ docker compose up -d --build --wait
 ./scripts/verify.sh             # 40 checks of the whole stack
 ```
 
+Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run
+`docker compose up -d --build --wait --remove-orphans` once, so the old container gives up port 18450.
+
 Open http://127.0.0.1:18450 (from another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`).
 
 Stop with `docker compose down`. **`docker compose down -v` deletes the data volumes** (sample
@@ -37,7 +40,7 @@ warehouse, saved charts and dashboards) and re-seeds from scratch on next start.
 ## Architecture
 
 ```
-browser ──► cubebi-web (Node/Express, :18450)
+browser ──► cubebi-platform (Node/Express, TypeScript, :18450)
               ├─ static React app (Explore · Charts · Dashboards · Data model)
               ├─ /api/*          charts, dashboards, query log ──► Postgres db "bi_app"
               └─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,cubesql/params,
@@ -48,7 +51,7 @@ browser ──► cubebi-web (Node/Express, :18450)
 ```
 
 The Cube API secret stays on the server; the browser never sees it. Endpoints not in that list return 404, and
-the server refuses (403) requests whose `Host` header is not `localhost`, `127.0.0.1`, `[::1]`, `web` or a name
+the server refuses (403) requests whose `Host` header is not `localhost`, `127.0.0.1`, `[::1]`, `platform` or a name
 in `CUBEBI_ALLOWED_HOSTS`, so a web page cannot reach it by pointing its own domain at 127.0.0.1.
 
 ## The semantic layer
@@ -65,11 +68,14 @@ Cube runs in production mode and does not watch model files. After any change to
 `cube/cube.js`, run `docker compose restart cube cube-refresh`. To use your own data, add a database to `db/` or point
 `CUBEJS_DB_*` at it, then write cubes and views for it.
 
-## Develop the front end
+## Develop
+
+`platform/` is the server (TypeScript); `web/` is the React client, which the platform image builds and serves.
 
 ```sh
 cd web && npm install && npm run dev   # http://127.0.0.1:18453, proxies to the running stack
-docker compose up -d --build web       # ship it
+cd platform && npm install && npm test # unit tests; also npm run lint, typecheck, format:check
+docker compose up -d --build platform  # ship it
 ```
 
 ## Calling Cube directly

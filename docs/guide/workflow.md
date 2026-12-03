@@ -48,7 +48,9 @@ The orchestrator merges only when **all** of these hold:
 builds, starts and verifies the stack and runs the API tests on every pull request and every push to `main`, and
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
-secret check that counts for condition 3 is still the orchestrator's local run before the push.
+secret check that counts for condition 3 is still the orchestrator's local run before the push. Since package 4,
+`ci.yml` has two jobs, and both must pass: `stack` (the above) and `static` (the platform service's unit tests,
+lint, type-check and format check).
 
 The orchestrator **stops and asks the owner** when:
 
