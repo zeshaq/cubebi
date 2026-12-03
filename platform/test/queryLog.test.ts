@@ -1,12 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import express from 'express';
+import type pg from 'pg';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { finalErrorHandler } from '../src/errors.js';
 import {
+  buildRows,
   insertStatement,
   isInternalAuthorized,
   queryLogLimit,
   QUERY_LOG_COLUMNS,
   recordValues,
   refusedRecordCode,
+  registerQueryLog,
   storeRecords,
+  UNBUILDABLE,
 } from '../src/routes/queryLog.js';
 
 const TOKEN = 'made-up-internal-token-0123456789abcdef';
@@ -40,6 +48,19 @@ describe('the internal token check', () => {
     expect(isInternalAuthorized('é'.repeat(TOKEN.length), TOKEN)).toBe(false);
   });
 });
+
+/** A value nested `depth` arrays deep, built without recursion. */
+function nested(depth: number): unknown {
+  let v: unknown = 'leaf';
+  for (let i = 0; i < depth; i++) v = [v];
+  return v;
+}
+
+/** The JSON text of {"records":[...]} with one record whose query is nested `depth` arrays deep, built as text. */
+function batchWithDeepQuery(before: object, depth: number, after: object): string {
+  const deep = `{"request_id":"deep","status":"error","query":{"zz":${'['.repeat(depth)}0${']'.repeat(depth)}}}`;
+  return `{"records":[${JSON.stringify(before)},${deep},${JSON.stringify(after)}]}`;
+}
 
 describe('query-log records', () => {
   const now = () => '2026-12-03T00:00:00.000Z';
@@ -99,8 +120,9 @@ describe('query-log records', () => {
     );
   });
 
-  it('throws for a record that is not an object, as before the rewrite (the batch is answered 500)', () => {
+  it('throws for a record whose values cannot be built (buildRows catches it per record)', () => {
     expect(() => recordValues(null)).toThrow(TypeError);
+    expect(() => recordValues({ query: nested(100_000) })).toThrow(RangeError);
   });
 
   it('limits a listing to 1..1000, 100 by default', () => {
@@ -208,5 +230,144 @@ describe('storing a query-log batch', () => {
     const down = pgError('57P01');
     const { query } = fakeQuery({ bad: pgError('22P05'), late: down });
     await expect(storeRecords(query, [row('bad'), row('late'), row('never')])).rejects.toBe(down);
+  });
+});
+
+describe('building the rows of a batch (fix round 2, finding S4)', () => {
+  const now = () => '2026-12-03T00:00:00.000Z';
+
+  it('builds every record that can be built and counts the others, without throwing', () => {
+    const records = [
+      { request_id: 'a', status: 'success', query: { measures: ['sales.revenue'] } },
+      null,
+      { request_id: 'deep', query: nested(100_000) },
+      undefined,
+      { request_id: 'b' },
+    ];
+    let result: ReturnType<typeof buildRows> | undefined;
+    expect(() => (result = buildRows(records, now))).not.toThrow();
+    expect(result?.unbuildable).toBe(3);
+    expect(result?.rows.map((r) => r[1])).toEqual(['a', 'b']);
+    expect(result?.rows[0]).toEqual(recordValues(records[0], now));
+  });
+
+  it('still builds a record that is a number, a string or an array (as before)', () => {
+    const { rows, unbuildable } = buildRows([5, true, 'text', []], now);
+    expect(unbuildable).toBe(0);
+    // A number or a boolean is a row of defaults.
+    expect(rows[0]).toEqual(recordValues({}, now));
+    expect(rows[1]).toEqual(recordValues({}, now));
+    // A string or an array has a method named `at`, which becomes the row's `at`: pg sends the function's text,
+    // which Postgres refuses as a timestamp (SQLSTATE 22007), so storeRecords skips that record.
+    expect(typeof rows[2]?.[0]).toBe('function');
+    expect(typeof rows[3]?.[0]).toBe('function');
+  });
+
+  it('builds nothing from an empty batch', () => {
+    expect(buildRows([], now)).toEqual({ rows: [], unbuildable: 0 });
+  });
+});
+
+describe('POST /internal/query-log (fix round 2, finding S4)', () => {
+  const servers: Server[] = [];
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const s of servers.splice(0)) s.close();
+  });
+
+  /** The receiver on a free local port with a fake pool; returns its URL and the values each INSERT was sent. */
+  async function receiver(refuse: (values: unknown[]) => Error | undefined = () => undefined) {
+    const inserts: unknown[][] = [];
+    const pool = {
+      query: (text: string, values: unknown[]) => {
+        if (!text.startsWith('INSERT')) return Promise.resolve({ rows: [] });
+        const error = refuse(values);
+        if (error) return Promise.reject(error);
+        inserts.push(values);
+        return Promise.resolve({ rowCount: values.length / QUERY_LOG_COLUMNS.length });
+      },
+    } as unknown as pg.Pool;
+    const app = express();
+    app.use(express.json({ limit: '1mb' }));
+    registerQueryLog(app, pool, TOKEN);
+    app.use(finalErrorHandler);
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    servers.push(server);
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/internal/query-log`;
+    return { url, inserts };
+  }
+
+  const post = (url: string, body: string, token = TOKEN) =>
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Cubebi-Internal': token }, body });
+
+  /** The request ids among the values of the INSERTs (column 2 of each row). */
+  const storedIds = (inserts: unknown[][]) =>
+    inserts.flatMap((v) => v.filter((_, i) => i % QUERY_LOG_COLUMNS.length === 1));
+
+  it('stores the other records of a batch with a query nested too deep to serialise, and logs a count only', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { url, inserts } = await receiver();
+    const res = await post(url, batchWithDeepQuery({ request_id: 'before' }, 20_000, { request_id: 'after' }));
+    expect(res.status).toBe(204);
+    expect(storedIds(inserts)).toEqual(['before', 'after']);
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(errors.mock.calls[0]?.[0]))).toEqual({
+      message: 'Query log records skipped',
+      skipped: 1,
+      stored: 2,
+      codes: [UNBUILDABLE],
+    });
+  });
+
+  it('skips a null record and stores the rest (a null record used to fail its batch with 500)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { url, inserts } = await receiver();
+    const res = await post(url, JSON.stringify({ records: [{ request_id: 'a' }, null, { request_id: 'b' }] }));
+    expect(res.status).toBe(204);
+    expect(storedIds(inserts)).toEqual(['a', 'b']);
+  });
+
+  it('counts an unbuildable record and a refused one in one line, codes sorted', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const refusal = Object.assign(new Error('refused'), { code: '22P05' });
+    const { url, inserts } = await receiver((values) => (values.includes('nul') ? refusal : undefined));
+    const res = await post(url, batchWithDeepQuery({ request_id: 'nul' }, 20_000, { request_id: 'ok' }));
+    expect(res.status).toBe(204);
+    expect(storedIds(inserts)).toEqual(['ok']);
+    const line = String(errors.mock.calls.at(-1)?.[0]);
+    expect(JSON.parse(line)).toEqual({
+      message: 'Query log records skipped',
+      skipped: 2,
+      stored: 1,
+      codes: ['22P05', UNBUILDABLE],
+    });
+    expect(line).not.toContain('zz');
+  });
+
+  it('answers 204 when every record is unbuildable, and stores nothing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { url, inserts } = await receiver();
+    const res = await post(url, JSON.stringify({ records: [null, null] }));
+    expect(res.status).toBe(204);
+    expect(inserts).toHaveLength(0);
+  });
+
+  it('still checks the token first, and stores a good batch with one INSERT and no log line', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { url, inserts } = await receiver();
+    expect((await post(url, JSON.stringify({ records: [null] }), 'x' + TOKEN.slice(1))).status).toBe(403);
+    expect((await post(url, JSON.stringify({ records: [{ request_id: 'a' }, { request_id: 'b' }] }))).status).toBe(204);
+    expect(inserts).toHaveLength(1);
+    expect(storedIds(inserts)).toEqual(['a', 'b']);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('answers 500 as before when the database fails for another reason', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const down = Object.assign(new Error('connection lost'), { code: '08006' });
+    const { url } = await receiver(() => down);
+    expect((await post(url, JSON.stringify({ records: [{ request_id: 'a' }] }))).status).toBe(500);
   });
 });

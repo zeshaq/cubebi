@@ -48,6 +48,8 @@ test('a record Postgres refuses is skipped; the other records of its batch are s
   assert.equal(after.length, 1, 'the request after the refused one is in the query log');
   assert.equal(before[0].status, 'error');
   assert.equal(after[0].status, 'error');
-  // The refused record itself is not stored: this is what shows that the test reached the refusal at all.
-  assert.equal((await rowsFor(ids.bad)).length, 0, 'the record with the NUL escape was refused by Postgres');
+  // The record with the NUL escape is not stored. Its absence alone does not prove that Postgres refused it: it would
+  // also be absent if a later Cube stopped producing a record for this query. The proof is the platform's log line
+  // "Query log records skipped" with code 22P05, which these tests cannot read (it is checked by hand).
+  assert.equal((await rowsFor(ids.bad)).length, 0, 'the record with the NUL escape is not stored');
 });

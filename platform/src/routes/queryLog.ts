@@ -1,5 +1,6 @@
 // The query log: POST /internal/query-log receives batches from the logger hook in cube/cube.js; GET /api/query-log
-// lists them. A record Postgres refuses is skipped and counted in the log; the rest of its batch is stored.
+// lists them. A record whose values cannot be built, or that Postgres refuses, is skipped and counted in the log; the
+// rest of its batch is stored.
 import { timingSafeEqual } from 'node:crypto';
 import type { Express } from 'express';
 import type pg from 'pg';
@@ -34,7 +35,11 @@ export const QUERY_LOG_COLUMNS = [
   'error',
 ] as const;
 
-/** One record of a batch as the values of QUERY_LOG_COLUMNS, in order. A record that is not an object throws. */
+/**
+ * One record of a batch as the values of QUERY_LOG_COLUMNS, in order. Throws for a record whose values cannot be built:
+ * `null`, or a `query` that JSON.stringify cannot serialise (nested deeper than the stack allows). buildRows catches
+ * that per record.
+ */
 export function recordValues(record: unknown, now: () => string = () => new Date().toISOString()): unknown[] {
   const r = record as Record<string, unknown>;
   return [
@@ -53,6 +58,29 @@ export function recordValues(record: unknown, now: () => string = () => new Date
     r.db_type ?? null,
     r.error ?? null,
   ];
+}
+
+/** The code under which a record whose values cannot be built is counted, beside the SQLSTATE codes. */
+export const UNBUILDABLE = 'unbuildable';
+
+/**
+ * The values of each record of a batch (recordValues). A record whose values cannot be built is skipped and counted
+ * instead of failing the batch, as a record Postgres refuses is. Never throws.
+ */
+export function buildRows(
+  records: unknown[],
+  now: () => string = () => new Date().toISOString(),
+): { rows: unknown[][]; unbuildable: number } {
+  const rows: unknown[][] = [];
+  let unbuildable = 0;
+  for (const r of records) {
+    try {
+      rows.push(recordValues(r, now));
+    } catch {
+      unbuildable++;
+    }
+  }
+  return { rows, unbuildable };
 }
 
 /** A query function as pg's pool.query is used here: SQL text and parameters. */
@@ -131,17 +159,17 @@ export function registerQueryLog(app: Express, pool: pg.Pool, internalToken: str
       }
       const body = req.body as Body | undefined;
       const records = Array.isArray(body?.records) ? (body.records as unknown[]).slice(0, MAX_RECORDS) : [];
-      // A record that is not an object still throws here, before anything is stored (500, as before).
-      const rows = records.map((r) => recordValues(r));
+      const { rows, unbuildable } = buildRows(records);
       const result = await storeRecords((text, values) => pool.query(text, values), rows);
-      if (result.skipped) {
-        // Counts and SQLSTATE codes only: never a record's content, which may hold a caller's query.
+      const skipped = result.skipped + unbuildable;
+      if (skipped) {
+        // Counts and codes only: never a record's content, which may hold a caller's query.
         console.error(
           JSON.stringify({
             message: 'Query log records skipped',
-            skipped: result.skipped,
+            skipped,
             stored: result.stored,
-            codes: result.codes,
+            codes: unbuildable ? [...result.codes, UNBUILDABLE].sort() : result.codes,
           }),
         );
       }

@@ -161,8 +161,8 @@ Request bodies: a chart needs a `name` (a non-empty string) and a `query`; its `
 a table). A missing `name` or `query`, a `name` that is not a string, and a `query` or `viz` sent as `null` or an
 empty string answer 400. A `query` or `viz` should be a JSON object. As before the platform service, other values
 are passed to Postgres as they are: a number or a boolean is stored as that value, a string that holds JSON text is
-stored as the value it holds (`"5"` becomes `5`), and an array or a string that is not JSON text answers a generic
-500. A dashboard needs a `name` (a non-empty string); a missing, `null` or non-string `name` answers 400. Deleting a chart,
+stored as the value it holds (`"5"` becomes `5`), an empty array is stored as `{}`, and any other array or a string
+that is not JSON text answers a generic 500. A dashboard needs a `name` (a non-empty string); a missing, `null` or non-string `name` answers 400. Deleting a chart,
 dashboard or tile that does not exist answers 204, the same as deleting one that does. Reordering the tiles of a
 dashboard that does not exist answers 404.
 
@@ -178,7 +178,7 @@ dashboard that does not exist answers 404.
 | `PUT, DELETE /api/dashboards/:id/items/:itemId` | Change width, remove |
 | `PUT /api/dashboards/:id/order` | Reorder tiles (`itemIds`: an array of at most 1000 ids; anything else returns 400) |
 | `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000 |
-| `POST /internal/query-log` | Receiver for Cube's logger hook; needs the `X-Cubebi-Internal` header; a record Postgres refuses is skipped ([details](#query-log-events)) |
+| `POST /internal/query-log` | Receiver for Cube's logger hook; needs the `X-Cubebi-Internal` header; a record whose values cannot be built, or that Postgres refuses, is skipped ([details](#query-log-events)) |
 
 ### Cube endpoints forwarded by the proxy
 
@@ -228,10 +228,36 @@ request, the error is kept. Batches go out every 2 seconds or at 50 records. If 
 answers with a non-2xx status, the batch is dropped and the hook writes `Query log records dropped` to the
 `cubebi-cube` container log (at most once a minute).
 
-The receiver (`POST /internal/query-log`, at most 500 records a batch) stores a batch with one insert. If Postgres
-refuses a record because of its values (SQLSTATE class 22 or 23; for example a query whose member name holds a NUL
-escape, which `jsonb` cannot store, and which any caller can send), it inserts the records one by one and skips
-each refused one, so the rest of the batch is stored. It then answers 204, also when every record was refused, and
-writes one line `Query log records skipped` with the counts and the SQLSTATE codes to the `cubebi-platform` log,
-never a record's content. The batch is answered 500, and so dropped by the hook, only when the database fails for
-another reason (for example no connection) or a record is not a JSON object.
+What a record keeps is bounded, because any caller can put text into a query (and through it into the generated
+SQL and the error). Each field is measured as the bytes of UTF-8 of its JSON text, as it goes into the batch:
+
+| Field | At most | Beyond that |
+|---|---|---|
+| `query` | 8192 bytes | a placeholder takes its place: `{"omitted": true, "reason": "too large", "bytes": <size>, "limit_bytes": 8192}`, or `{"omitted": true, "reason": "not serialisable"}` for a query `JSON.stringify` cannot write (nested deeper than the stack allows) |
+| `sql` | 4096 bytes | cut, and ends with ` [truncated]` |
+| `error` | 2048 bytes | the same (before this bound, the first 4000 characters were kept) |
+| `request_id`, `user_sub` | 256 bytes each | the same |
+| `event`, `db_type` | 128 bytes each | the same |
+| `api_type` | 64 bytes | the same |
+
+With every field at its bound a record is under 16 KB of JSON, so a full batch of 50 stays under 800 KB (measured:
+758,713 bytes in the worst case), well below the receiver's 1 MB body limit. Nothing the hook or its timer does can
+throw: the query is serialised inside a `try` when the record is made, each record is serialised on its own when the
+batch is sent, and the container-log line of an event whose parameters cannot be serialised holds the event's name
+only. When a flush replaced a query or dropped a record, the hook writes one line `Query log records bounded` to the
+`cubebi-cube` log with the counts (`queriesOmittedTooLarge`, `queriesOmittedNotSerialisable`,
+`recordsDroppedNotSerialisable`), never a record's content.
+
+The receiver (`POST /internal/query-log`, at most 500 records a batch) builds each record's values on its own and
+stores the batch with one insert. A record whose values cannot be built (`null`, or a `query` the receiver's
+`JSON.stringify` cannot write, which can happen below the hook's own limit because the platform runs an older Node
+with a smaller stack) is skipped. If Postgres refuses a record because of its values (SQLSTATE class 22 or 23; for
+example a query whose member name holds a NUL escape, which `jsonb` cannot store, and which any caller can send), it
+inserts the records one by one and skips each refused one. The rest of the batch is stored either way. It then
+answers 204, also when every record was skipped, and writes one line `Query log records skipped` with the counts and
+the codes (the SQLSTATE codes, and `unbuildable` for a record whose values could not be built) to the
+`cubebi-platform` log, never a record's content. A record that is a number or a boolean is stored as a row of
+defaults; one that is a string or an array is refused by Postgres (its `at` becomes the text of a method, SQLSTATE
+22007) and skipped. The batch is answered 500, and so dropped by the hook, when the database fails for another
+reason (for example no connection); it is answered 413 and dropped if its body is over 1 MB, which the hook's bounds
+prevent.

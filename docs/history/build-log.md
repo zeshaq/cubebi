@@ -1029,14 +1029,15 @@ tests and static checks in CI (tasks 1.1.4 and the unit-test part of 1.1.3). The
   `query_log.user_sub` for every query; changing it would change the rows. It is the only place in the code that
   still names `cubebi-web`.
 - Ids go through `Number()`: `' 5 '`, `'0x10'`, `'1e3'` and `true` are accepted as 5, 16, 1000 and 1.
-- A chart's `description` sent as `null`, a `query` or `viz` that is a JSON array or a string that is not JSON,
-  answer a generic 500 (a Postgres error), not 400. A dashboard's `description` or `date_range` of another type
+- A chart's `description` sent as `null`, a `query` or `viz` that is a non-empty JSON array (an empty one is stored
+  as `{}`) or a string that is not JSON, answer a generic 500 (a Postgres error), not 400. A dashboard's `description` or `date_range` of another type
   is stored as its text form.
 - One bad record in a query-log batch (not an object, an unreadable `at`, a fractional `duration_ms`) fails the
   whole batch with 500, so Cube's hook drops it. Not only Cube can cause this: any caller can, with a query whose
   member name holds a NUL escape (Cube answers it 400 and logs the query, which `jsonb` refuses), and so keep
   every request of the same two-second window out of the query log (finding S1 of the G1 review). Fixed in fix
-  round 1 below for every record Postgres refuses; a record that is not an object still fails its batch.
+  round 1 below for every record Postgres refuses, and in fix round 2 for a record whose values cannot be built
+  (`null`, or a query nested too deep for the receiver's `JSON.stringify`).
 - The last error handler answers a body-parser error with its own status and message (a malformed JSON body
   echoes part of the caller's own body). It runs before the internal token check, so a malformed body sent to
   `/internal/query-log` answers 400, not 403.
@@ -1086,7 +1087,8 @@ tests and static checks in CI (tasks 1.1.4 and the unit-test part of 1.1.3). The
 ### Fix round 1
 
 The G1 review (security tier, `docs/history/reviews/2026-12-03-g1-1.1.4-package-4.md`) approved the package with
-two should-fix findings. Both are fixed.
+two should-fix findings. S2 is fixed. S1 was fixed for records Postgres refuses; its scoped review found a second
+way to the same failure (finding S4 of that pass), fixed in fix round 2 below.
 
 **S1. One refused record made a whole query-log batch disappear, and any caller could cause it.** A `load` request
 whose member name holds a NUL escape is answered 400 by Cube, and its logged query holds `\u0000`, which `jsonb`
@@ -1120,8 +1122,8 @@ Wording only: the run B bullet above, the header comment of `tests/api/platform-
 bodies" in `docs/reference/configuration.md` now say that a `null` name, query or viz answered 500 and a name that
 is not a string was stored as text and answered 201. The sentence in `configuration.md` about a chart's `query`
 now says what the service does, as measured on the copy: an object, number or boolean is stored; a string that
-holds JSON text is stored as the value it holds (`"5"` becomes `5`); an array or a string that is not JSON text
-answers 500 (the same for `viz`).
+holds JSON text is stored as the value it holds (`"5"` becomes `5`); a non-empty array (an empty one is stored
+as `{}`, corrected in fix round 2) or a string that is not JSON text answers 500 (the same for `viz`).
 
 **How it was verified**
 
@@ -1136,5 +1138,117 @@ answers 500 (the same for `viz`).
   passed), the working tree's tests through `CUBEBI_TESTS_DIR` gave 43 passed and 1 failed ("the request before
   the refused one is in the query log"), with `Query log records dropped, count 3, receiver answered HTTP 500` in
   the copy's Cube log.
+- The seven older files in `tests/api/` are identical to `d212114`. The four script self-tests pass, the docs
+  build with no error, and the live containers' start times and volumes' creation times did not change.
+
+### Fix round 2
+
+The scoped review after fix round 1 (`docs/history/reviews/2026-12-03-g1-1.1.4-package-4-pass-2.md`) approved
+with no blockers and two new should-fix findings, S3 and S4. Both are fixed. **S3 existed on `main` and exists on
+the live stack until this package is deployed**: the hook in `cube/cube.js` there is the same.
+
+**S3. One GET with a deeply nested query stopped the Cube API process.** Shown for the first time on a running
+Cube, on a copy built from `e0c4361`: one `load` request by GET with a query nested 4,600 levels deep (a URL of
+9.3 KB) was answered 500 (`RangeError: Maximum call stack size exceeded`, thrown by the hook's container-log line
+into Cube's error handler, so the answer was 500 rather than the 400 the review expected); two seconds later the
+hook's timer threw the same error at `Timeout.flush (/cube/conf/cube.js:44:16)`, the process exited, and
+`cubebi-rb-cube` restarted (restart count 0 to 1, new start time). Cube 1.8.35 first copies each event's parameters
+with a recursive function of its own (log redaction); on a cold process that function can give up on the depth
+first, and then the hook never sees the query and nothing stops (seen once in the test runs below). Either way the
+answer is 500.
+
+- `cube/cube.js`, nothing the hook or its timer does can throw: the query is serialised inside a `try` when the
+  record is made; `flush()` serialises each record on its own inside a `try` and builds the body from the parts, so
+  a record that cannot be serialised is dropped and counted; the whole of `flush()` is inside a `try`; the
+  container-log line is written inside a `try`, and an event whose parameters cannot be serialised is logged by its
+  name only (`{"message":"User Error","logLine":"omitted: not serialisable"}`).
+- What a record keeps is bounded, measured as bytes of UTF-8 of each field's JSON text as it goes into the batch.
+  `query`: kept (as a copy made from the measured JSON) only if it serialises and is at most 8192 bytes; otherwise
+  `{"omitted":true,"reason":"too large","bytes":N,"limit_bytes":8192}` or
+  `{"omitted":true,"reason":"not serialisable"}`. The other free text was unbounded except `error` (4000
+  characters, up to 24 KB of JSON for control characters): `sql` 4096 bytes, `error` 2048, `request_id` and
+  `user_sub` 256, `event` and `db_type` 128, `api_type` 64; longer text is cut, never inside a surrogate pair, and
+  ends with ` [truncated]`. **Why these sizes:** with every field at its bound a record is under 16 KB, so a full
+  batch of 50 is under 800 KB (measured: 758,713 bytes with every field filled with characters JSON writes as six
+  bytes), a quarter below the receiver's 1 MB body limit. The largest values in the live query log today are 416
+  bytes of SQL, 223 of query and 428 of error, so ordinary records are untouched. 8192 bytes leaves a query room for
+  a filter with a few hundred values. `error` went down from 4000 characters to 2048 bytes to fit the budget.
+- When a flush replaced a query or dropped a record, the hook writes one line `Query log records bounded` with
+  three counts (`queriesOmittedTooLarge`, `queriesOmittedNotSerialisable`, `recordsDroppedNotSerialisable`), never
+  a record's content. It is not limited to one a minute, so a caller cannot spend the `Query log records dropped`
+  warning this way; it is one short line per flush at most.
+- The bounds also close S4's second way: a batch can no longer pass 1 MB, so the receiver's 413 cannot happen.
+- Unchanged: no `checkAuth`, `contextToGroups`, the `FINAL_ERRORS` list, one pending record per request id with the
+  error winning, `securityContext` and `token` stripped from container logs, the batch header. Still plain
+  JavaScript that Cube loads directly (ADR 0019).
+
+**S4. A record whose values could not be built still failed its whole batch in the receiver.** A query nested
+between the platform's Node limit (about 3,900 levels, Node 22) and Cube's (about 4,460, Node 24) was posted by Cube
+and made `recordValues` throw, so the batch was answered 500 and Cube dropped every record of the window.
+
+- `platform/src/routes/queryLog.ts`: new `buildRows` builds each record's values inside its own `try`; a record
+  whose values cannot be built (`null`, `undefined`, or a `query` that `JSON.stringify` cannot write) is skipped and
+  counted in the same `Query log records skipped` line under the code `unbuildable`, beside the SQLSTATE codes. The
+  token check first, the 1 MB and 500-record limits, `recordValues`, the 204 for a good batch and the 204 for a
+  batch whose records are all skipped are unchanged.
+- A `null` record no longer fails its batch with 500 (it is skipped). A number or boolean record is still stored as
+  a row of defaults; a string or array record, which the review's note listed with them, is in fact refused by
+  Postgres (its `at` becomes the text of `String.prototype.at` or `Array.prototype.at`, SQLSTATE 22007) and has
+  been skipped since fix round 1.
+
+**Wording.** The "only when" sentence in `docs/reference/configuration.md` (a batch is now answered 500 only for a
+database failure that is not about a record, and 413 cannot happen), "Both are fixed" in fix round 1 above, the last
+comment of `tests/api/query-log-refused-record.test.mjs` (the record's absence does not by itself prove the
+refusal; the platform's `22P05` line does), and the review's two small notes: an empty array as a chart's `query` is
+stored as `{}` (checked on the copy: 201, stored `{}`; `[1]` answers 500), corrected in run B's bullet, fix round
+1's S2 paragraph and "Request bodies"; and which non-object records answered 500 (only `null`; now none). The run B
+bullet about bad query-log records points to this round.
+
+**Tests**
+
+- `platform/test/queryLog.test.ts`: 9 new (180 in all). `buildRows` (unbuildable records counted, never throws,
+  number, boolean, string and array records as before, an empty batch), and, for the first time, the route handler
+  itself on a free local port with a fake pool: a query nested 20,000 levels deep between two good records (204,
+  both stored, one log line with `unbuildable` and no content), a `null` record, an unbuildable and a refused
+  record in one batch (codes `["22P05","unbuildable"]`), every record unbuildable (204, nothing stored), the token
+  still checked first, and a database failure still 500.
+- New `tests/cube/logger-hook.test.mjs` (6 tests): loads `cube/cube.js` without Cube, in a throwaway container on
+  the pinned Node image with no network, with made-up values for the receiver's URL and token (the URL points at a
+  server in the test process). A query nested 200,000 levels deep between two ordinary records (no throw, the timer
+  survives, the placeholder is posted, the two others intact, one `bounded` line); a query of exactly 8192 bytes
+  kept, of 8193 bytes and of multi-byte text replaced with its size; a full batch with every field at its bound
+  (758,713 bytes); no split surrogate pair; ordinary records unchanged (the error still wins, no
+  `securityContext` or `token` in the log); a receiver answering 500. Against the old `cube.js` 4 of the 6 fail,
+  the first with `RangeError` from the timer. Not covered this way: which events and parameters Cube passes, and the
+  depth at which serialising gives up inside Cube's own stack (Node 24); the API tests cover those on a copy. There
+  is no CI job for this folder.
+- New `tests/api/query-log-bounded.test.mjs` (3 tests; the seven older files are unchanged). Each sends its request
+  between two ordinary failing requests in one flush window, then requires that Cube answers `meta` every half
+  second for 5.5 seconds (more than two flush intervals; a stopped process answers 502 through the proxy until it
+  has restarted) and that the two ordinary records are stored: a GET nested 4,600 levels deep (its record, if the
+  hook saw the query, holds a placeholder); a GET nested 4,050 levels deep; two POSTs of 600 KB, where all four
+  records must be stored and both large ones as `too large` placeholders. These requests are deliberately not in
+  `scripts/verify.sh`, which also runs against the live stack.
+
+**How it was verified**
+
+- Static, in a throwaway container on the pinned Node image: `npm test` 180 passed (7 files), `npm run lint`,
+  `npm run typecheck`, `npm run format:check`, all exit 0. `node --test 'tests/cube/*.test.mjs'`: 6 of 6.
+- S3 before the fix, on a copy built from `e0c4361` (`KEEP=1 ./scripts/rehearse-rebuild.sh`, passed, 44 API tests):
+  the 4,600-level GET by hand as described above (500, then `cubebi-rb-cube` restarted: restart count 0 to 1). The
+  new API tests run there through `CUBEBI_TESTS_DIR` (a scratch copy of `lib.mjs` and the new file): 0 of 3
+  passed. The 4,600-level test stopped that copy's Cube again (`meta` answered 502 three times, restart count 1
+  to 2; in an earlier run on the freshly restarted Cube, Cube's own redaction gave up first and nothing stopped);
+  the 4,050-level batch was answered 500 (`RangeError` at `recordValues`); the 600 KB batch was answered 413, a
+  case the review had only reasoned about (`Query log records dropped, count 4, receiver answered HTTP 413`).
+- After the fix, `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed; `verify.sh` 40 of 40, API tests 47 of
+  47, content hash unchanged. In the copy's logs: the 4,600-level query reached the hook and was stored as
+  `{"omitted": true, "reason": "not serialisable"}` (Cube answered 400 and logged
+  `{"message":"User Error","logLine":"omitted: not serialisable"}` and one `Query log records bounded` line); the
+  4,050-level record was skipped by the receiver (`"codes":["unbuildable"]`); both 600 KB queries were stored as
+  `{"bytes": 600061, "reason": "too large", "omitted": true, "limit_bytes": 8192}`; no `Query log records dropped`.
+- By hand on that copy, the 4,600-level GET between two ordinary ones: 400, 400, 400; `cubebi-rb-cube` kept its
+  start time and restart count 0, `meta` answered 200, and all three records are in the query log (the deep one
+  as the placeholder).
 - The seven older files in `tests/api/` are identical to `d212114`. The four script self-tests pass, the docs
   build with no error, and the live containers' start times and volumes' creation times did not change.
