@@ -1,5 +1,6 @@
 // The migration runner of the bi_app database (task 1.1.2, ADR 0020). Run once per deploy by the one-shot
-// cubebi-migrate container (`node dist/migrate.js`), before the platform service starts.
+// cubebi-migrate container through its entry file (`node dist/migrate-main.js`, which always calls main()), before
+// the platform service starts. This module only exports; importing it runs nothing.
 //
 // On one connection it takes a session-level advisory lock, creates schema_migrations if it is missing, checks
 // what the database already holds against the files, and applies each pending file in its own transaction
@@ -9,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { ConfigError, loadMigrateConfig } from './config.js';
 
@@ -66,6 +67,21 @@ export class MigrationFailure extends Error {
   ) {
     super(message);
     this.name = 'MigrationFailure';
+  }
+}
+
+/**
+ * A migration file that ended the runner's transaction itself (it contains COMMIT or ROLLBACK). The runner could
+ * not roll it back as a whole: what it ran up to a COMMIT is committed, and what it ran after a COMMIT or ROLLBACK
+ * ran outside the runner's transaction and may be committed too. No schema_migrations row was written for it.
+ */
+export class MigrationEndedTransaction extends Error {
+  constructor(
+    readonly file: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'MigrationEndedTransaction';
   }
 }
 
@@ -175,8 +191,9 @@ export type Log = (line: string) => void;
 
 /**
  * Applies the pending files on one connection, under the advisory lock. Returns the version the database is at
- * afterwards. Throws MigrationRefusal before anything is applied, or MigrationFailure after rolling back the file
- * that failed (files applied before it stay applied, each with its row).
+ * afterwards. Throws MigrationRefusal before anything is applied, MigrationFailure after rolling back the file
+ * that failed (files applied before it stay applied, each with its row), or MigrationEndedTransaction when the file
+ * ended the transaction itself, so that it could not be rolled back as a whole.
  */
 export async function migrate(client: Queryable, files: MigrationFile[], log: Log): Promise<string> {
   await client.query('SELECT pg_advisory_lock($1::bigint)', [LOCK_KEY]);
@@ -193,16 +210,17 @@ export async function migrate(client: Queryable, files: MigrationFile[], log: Lo
     log(`bi_app is at version ${current ?? '(none)'}; applying ${pending.map(fileName).join(', ')}.`);
     for (const m of pending) {
       await client.query('BEGIN');
+      let txid = '';
+      let inFile = false;
       try {
         const before = await client.query('SELECT txid_current()::text AS x');
+        txid = firstText(before.rows, 'x');
+        inFile = true;
         await client.query(m.sql);
-        // A file that ends the transaction itself (COMMIT, ROLLBACK) would leave its row outside it.
+        inFile = false;
+        // A file that ends the transaction itself (COMMIT, ROLLBACK) leaves the runner outside its transaction.
         const after = await client.query('SELECT txid_current()::text AS x');
-        if (JSON.stringify(before.rows) !== JSON.stringify(after.rows)) {
-          throw new Error(
-            'the file ended the transaction itself; a migration file must not contain COMMIT or ROLLBACK',
-          );
-        }
+        if (JSON.stringify(before.rows) !== JSON.stringify(after.rows)) throw new EndedTransaction();
         await client.query('INSERT INTO public.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)', [
           m.version,
           m.name,
@@ -210,7 +228,17 @@ export async function migrate(client: Queryable, files: MigrationFile[], log: Lo
         ]);
         await client.query('COMMIT');
       } catch (e) {
-        await client.query('ROLLBACK').catch(() => undefined);
+        let ended = e instanceof EndedTransaction;
+        if (!ended && inFile) ended = await endedByFile(client, txid);
+        else await client.query('ROLLBACK').catch(() => undefined);
+        if (ended) {
+          throw new MigrationEndedTransaction(
+            fileName(m),
+            e instanceof EndedTransaction
+              ? 'the file ended the transaction itself (COMMIT or ROLLBACK)'
+              : `the file ended the transaction itself (COMMIT or ROLLBACK) and then failed: ${errorText(e)}`,
+          );
+        }
         throw new MigrationFailure(fileName(m), errorText(e));
       }
       log(`applied ${fileName(m)} (sha256 ${m.checksum.slice(0, 12)}…).`);
@@ -221,6 +249,36 @@ export async function migrate(client: Queryable, files: MigrationFile[], log: Lo
   } finally {
     await client.query('SELECT pg_advisory_unlock($1::bigint)', [LOCK_KEY]).catch(() => undefined);
   }
+}
+
+/** The text in column <key> of the first row, or '' if there is none. */
+function firstText(rows: unknown[], key: string): string {
+  const v = (rows[0] as Record<string, unknown> | undefined)?.[key];
+  return typeof v === 'string' ? v : '';
+}
+
+/** Thrown inside the loop when the transaction id changed across a file that did not fail. */
+class EndedTransaction extends Error {}
+
+/**
+ * After a file failed: rolls back, and tells whether the file had ended the runner's transaction (txid) itself
+ * before failing. If the runner's transaction is still open, it is in the failed state and refuses every statement;
+ * if a probe succeeds, the session is outside any transaction, so the file ended it. A transaction the file
+ * committed and then reopened is found by its status after the rollback.
+ */
+async function endedByFile(client: Queryable, txid: string): Promise<boolean> {
+  const outside = await client.query('SELECT 1').then(
+    () => true,
+    () => false,
+  );
+  await client.query('ROLLBACK').catch(() => undefined);
+  if (outside) return true;
+  if (!/^[0-9]+$/.test(txid)) return false;
+  const status = await client
+    .query('SELECT txid_status($1::bigint) AS s', [txid])
+    .then((r) => firstText(r.rows, 's'))
+    .catch(() => '');
+  return status === 'committed';
 }
 
 function errorText(e: unknown): string {
@@ -277,6 +335,13 @@ export async function main(env: NodeJS.ProcessEnv = process.env, dir = MIGRATION
   } catch (e) {
     if (e instanceof MigrationRefusal) {
       console.error(`migrate: refused: ${redact(e.message, url)}. Nothing was changed.`);
+    } else if (e instanceof MigrationEndedTransaction) {
+      console.error(
+        `migrate: ${e.file} was NOT rolled back as a whole: ${redact(e.message, url)}. What it ran up to a COMMIT is ` +
+          'committed, and what it ran after a COMMIT or ROLLBACK may be committed too, without a schema_migrations ' +
+          'row for the file. Check bi_app by hand and repair it before the next run, which would apply the file ' +
+          'again. A migration file must not contain COMMIT or ROLLBACK',
+      );
     } else if (e instanceof MigrationFailure) {
       console.error(
         `migrate: ${e.file} failed and was rolled back, so none of it is applied: ${redact(e.message, url)}`,
@@ -288,9 +353,4 @@ export async function main(env: NodeJS.ProcessEnv = process.env, dir = MIGRATION
   } finally {
     await client.end().catch(() => undefined);
   }
-}
-
-const entry = process.argv[1];
-if (entry && import.meta.url === pathToFileURL(path.resolve(entry)).href) {
-  void main().then((code) => process.exit(code));
 }

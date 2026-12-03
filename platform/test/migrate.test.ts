@@ -8,6 +8,7 @@ import {
   LOCK_KEY,
   main,
   migrate,
+  MigrationEndedTransaction,
   MigrationFailure,
   MigrationRefusal,
   MIGRATIONS_DIR,
@@ -92,6 +93,20 @@ describe('readMigrations', () => {
     expect(() => readMigrations(path.join(dir, 'missing'))).toThrow(/cannot be read/);
   });
 
+  // An applied migration is never edited (ADR 0020): the runner refuses a changed file at the next deploy. These are
+  // the SHA-256 values of every file that has been applied to an install, so CI fails on a change of even one byte
+  // (an editor, a tidy-up, a checkout that rewrote the line endings) before a deploy meets it. A new file is added
+  // here once it has been applied anywhere; a value here is never changed.
+  const APPLIED: Record<string, string> = {
+    '0001_baseline.sql': '333b695f9eb587e9efb4d5d6bb5a5d4a10eab7d45d0ac54db0a09a11acadf5d6',
+  };
+
+  it.each(Object.entries(APPLIED))('keeps the bytes of the applied file %s (SHA-256 pinned)', (name, sum) => {
+    expect(checksum(readFileSync(path.join(MIGRATIONS_DIR, name)))).toBe(sum);
+    const f = readMigrations(MIGRATIONS_DIR).find((m) => `${m.version}_${m.name}.sql` === name);
+    expect(f?.checksum).toBe(sum);
+  });
+
   it('reads the real migrations folder: 0001_baseline first, every CREATE written with IF NOT EXISTS', () => {
     const files = readMigrations(MIGRATIONS_DIR);
     expect(files[0]?.version).toBe('0001');
@@ -140,19 +155,33 @@ describe('plan', () => {
   });
 });
 
-/** A stand-in for the connection: records every statement, answers from a script. */
+/**
+ * A stand-in for the connection: records every statement, answers from a script. After the statement failOn fails,
+ * the transaction is in the failed state and refuses every statement until ROLLBACK, unless endedBefore says that
+ * the failing file had ended the transaction before it failed (then the session is outside any transaction).
+ * txid_status answers txStatus.
+ */
 class FakeClient implements Queryable {
   calls: string[] = [];
+  private failed = false;
   constructor(
     private applied: AppliedRow[],
     private failOn?: string,
     private txids: string[] = [],
+    private opts: { endedBefore?: boolean; txStatus?: string } = {},
   ) {}
   query(text: string, values?: unknown[]): Promise<{ rows: unknown[] }> {
     this.calls.push(values ? `${text.split('\n')[0]} ${JSON.stringify(values)}` : (text.split('\n')[0] ?? ''));
-    if (this.failOn && text === this.failOn) return Promise.reject(new Error('syntax error at or near "nonsense"'));
+    if (text === 'ROLLBACK') this.failed = false;
+    if (this.failed) return Promise.reject(new Error('current transaction is aborted'));
+    if (this.failOn && text === this.failOn) {
+      this.failed = !this.opts.endedBefore;
+      return Promise.reject(new Error('syntax error at or near "nonsense"'));
+    }
     if (text.startsWith('SELECT version, name, checksum')) return Promise.resolve({ rows: this.applied });
     if (text.startsWith('SELECT txid_current()')) return Promise.resolve({ rows: [{ x: this.txids.shift() ?? '7' }] });
+    if (text.startsWith('SELECT txid_status'))
+      return Promise.resolve({ rows: [{ s: this.opts.txStatus ?? 'aborted' }] });
     return Promise.resolve({ rows: [] });
   }
 }
@@ -201,7 +230,14 @@ describe('migrate', () => {
     const e = await migrate(c, [f1, f2, f3], log).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(MigrationFailure);
     expect((e as MigrationFailure).file).toBe('0002_next.sql');
-    expect(c.calls.slice(-2)).toEqual(['ROLLBACK', `SELECT pg_advisory_unlock($1::bigint) ["${LOCK_KEY}"]`]);
+    // The probe is refused (the runner's transaction is still open, in the failed state), then the rollback, then
+    // the status of the runner's transaction (aborted), then the unlock.
+    expect(c.calls.slice(c.calls.indexOf(f2.sql) + 1)).toEqual([
+      'SELECT 1',
+      'ROLLBACK',
+      'SELECT txid_status($1::bigint) AS s ["7"]',
+      `SELECT pg_advisory_unlock($1::bigint) ["${LOCK_KEY}"]`,
+    ]);
     expect(c.calls).not.toContain(f3.sql);
     expect(c.calls.some((q) => q.startsWith('INSERT'))).toBe(false);
   });
@@ -213,10 +249,29 @@ describe('migrate', () => {
     expect(c.calls.at(-1)).toBe(`SELECT pg_advisory_unlock($1::bigint) ["${LOCK_KEY}"]`);
   });
 
-  it('fails a file that ends the transaction itself, before writing its row', async () => {
+  it('reports a file that ends the transaction itself as not rolled back, and writes no row', async () => {
     const c = new FakeClient([], undefined, ['10', '11']);
-    await expect(migrate(c, [f1], log)).rejects.toThrow(/must not contain COMMIT or ROLLBACK/);
+    const e = await migrate(c, [f1], log).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(MigrationEndedTransaction);
+    expect(e).not.toBeInstanceOf(MigrationFailure);
+    expect((e as MigrationEndedTransaction).file).toBe('0001_baseline.sql');
+    expect((e as Error).message).toMatch(/ended the transaction itself/);
     expect(c.calls.some((q) => q.startsWith('INSERT'))).toBe(false);
+  });
+
+  it('reports a file that committed and then failed as not rolled back (the session was outside any transaction)', async () => {
+    const c = new FakeClient([applied(f1)], f2.sql, [], { endedBefore: true });
+    const e = await migrate(c, [f1, f2], log).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(MigrationEndedTransaction);
+    expect((e as Error).message).toMatch(/ended the transaction itself .* and then failed: syntax error/);
+    expect(c.calls.some((q) => q.startsWith('INSERT'))).toBe(false);
+  });
+
+  it('reports a file that committed, opened a new transaction and failed in it as not rolled back', async () => {
+    const c = new FakeClient([applied(f1)], f2.sql, [], { txStatus: 'committed' });
+    const e = await migrate(c, [f1, f2], log).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(MigrationEndedTransaction);
+    expect(c.calls).toContain('ROLLBACK');
   });
 });
 

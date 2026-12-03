@@ -48,7 +48,7 @@ browser ──► cubebi-platform  (Node/Express, TypeScript, :18450)
   message that names a missing or malformed one, without its value. It shuts down cleanly on `SIGTERM`. Split by
   concern: `config.ts`, `db.ts`, `hostGuard.ts`, `cubeProxy.ts`, `errors.ts`, `validate.ts`, `app.ts` (the order
   of the middleware and routes), `routes/` and `server.ts` (the entry point). `migrate.ts` is the migration runner
-  of `bi_app`, run by the one-shot `cubebi-migrate` before the service starts; the service itself never changes
+  of `bi_app` and `migrate-main.ts` its entry file, run by the one-shot `cubebi-migrate` before the service starts; the service itself never changes
   the schema. Unit tests (Vitest) in
   `platform/test/`; `npm test`, `npm run lint`, `npm run typecheck` and `npm run format:check` run in CI.
 - **Client** (`web/client/src`): React 19 with Vite, and `@cubejs-client/core`, which retries Cube's

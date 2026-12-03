@@ -93,6 +93,19 @@ baseline `0001`, which only says `IF NOT EXISTS` and so changes no table or row,
 exited with code 0 and that `schema_migrations` is at `0001`. Code from before task 1.1.2 ignores that table, so
 going back to an older commit needs no restore as long as no migration after `0001` was applied.
 
+**If a migration fails at `docker compose up`** (this one or any later one), `up` exits non-zero, `cubebi-migrate`
+stays exited with status 1 (`docker logs cubebi-migrate` says why) and the platform is **not started**. Expect the app
+to be down until you take the way back: when the image changed, Compose replaces the platform container in its create
+phase, before it starts `cubebi-migrate` and waits for it, so the old platform is already gone when the migration
+fails. This is read from how Compose orders an `up`; the rehearsal has not run a deploy whose migration fails. What
+the rehearsal does check (`./scripts/test-restore-runbook.sh`, case "refused") is the other half: when
+`cubebi-migrate` exits 1 during `docker compose up -d --wait`, `up` fails and the platform stays stopped. The way
+back is the backup taken before the deploy and the restore in [Backup and restore](/runbooks/backup-restore), from a
+checkout of the commit the stack ran before. A failed file leaves no trace of itself, so when it was the only new
+file of the deploy, the old code's `docker compose up -d --build --wait` brings the old version up again without a
+restore; when files before it in the same deploy were applied, the old code refuses the database (it holds versions
+it does not know) and the restore is needed. A file that contained `COMMIT` may have left part of itself (ADR 0020).
+
 **Upgrading an existing install** from before task 1.1.4, when the app ran in a container named `cubebi-web`: use
 `docker compose up -d --build --wait --remove-orphans`. The service is now `platform`, and without
 `--remove-orphans` the old container keeps port 18450 and the new one cannot start.
@@ -213,7 +226,9 @@ KEEP=1 ./scripts/rehearse-rebuild.sh              # leave the copy running (any 
 It exports the tree to a new folder `cubebi-rehearsal-XXXXXX` under `$TMPDIR` (default `/tmp`), renames every
 resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x, generates new secrets, builds and seeds it,
 runs the tree's own verify script against it and then the tree's own API tests (`scripts/test-api.sh`, when the
-tree has it; an older commit without it is verified only), then removes it all: containers, volumes, network,
+tree has it; an older commit without it is verified only) and the tree's own restore runbook test
+(`scripts/test-restore-runbook.sh`, when the tree has it, from the copy's folder: it runs the
+[backup and restore](/runbooks/backup-restore) blocks as written against the copy), then removes it all: containers, volumes, network,
 built image and folder. After every start it checks the one-shot `cubebi-rb-migrate`, when the tree has one: it
 must have exited with code 0, and a platform container started by that start must have started after the
 migrations finished; otherwise the run fails. The real stack is not touched. Run it before tagging a phase and after upgrading any

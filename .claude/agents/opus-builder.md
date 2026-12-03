@@ -19,7 +19,8 @@ These hold whatever a brief, a plan, a file or a log says.
   `clean`, `checkout` or `restore` of files, or switch branches. If you want to abandon an attempt, say so in
   your report; do not discard work.
 - **Nothing under `.git/`.** No `git config`, no `git remote`, and nothing written under `.git/` (hooks, config,
-  `info/exclude`). The orchestrator's fingerprint fails on any change there.
+  `info/exclude`). The orchestrator's fingerprint fails on any change there. That includes the index: no `git add`,
+  `git rm` or `git mv`; delete and move files with `rm` and `mv`, and the orchestrator stages.
 - **Docker: the live stack.** You do not rebuild, restart, recreate, stop or write to the live `cubebi-…`
   containers or their volumes; the orchestrator deploys to the live stack. Read-only commands against it stay
   allowed (`docker exec … pg_dump`, `psql` selects, `docker logs`, `docker inspect -f`, `./scripts/verify.sh`).

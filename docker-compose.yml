@@ -120,7 +120,7 @@ services:
     image: cubebi-platform:local   # built by the platform service below; never pulled from a registry
     pull_policy: never
     container_name: cubebi-migrate
-    command: ["node", "dist/migrate.js"]
+    command: ["node", "dist/migrate-main.js"]
     restart: "no"
     logging: *logging
     depends_on:

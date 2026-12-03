@@ -1,37 +1,39 @@
 #!/usr/bin/env bash
-# Tests of the migration runner (platform/src/migrate.ts) and of the backup and restore runbook, against a throwaway
+# Tests of the migration runner (platform/src/migrate.ts, started as `node dist/migrate-main.js`) against a throwaway
 # Postgres. Run locally and in CI:
 #
-#   ./scripts/test-migrations.sh
+#   TMPDIR=<scratch folder> ./scripts/test-migrations.sh
 #
 # What it does:
 #   1. Builds the platform image from this tree under its own tag, cubebi-migtest-platform:local.
 #   2. Starts a throwaway Postgres (the image pinned in docker-compose.yml) named cubebi-migtest-db on its own
 #      internal network cubebi-migtest-net, with made-up passwords generated for this run and db/init mounted, so
 #      the roles and the empty bi_app database are exactly what the first-start script makes.
-#   3. Runs the runner (`node dist/migrate.js` in the image, as bi_app, given only APP_DB_URL) against the cases
-#      below, with test-only migration files mounted over /app/migrations where a case needs them:
+#   3. Runs the runner (in the image, as bi_app, given only APP_DB_URL) against the cases below, with test-only
+#      migration files mounted over /app/migrations where a case needs them:
 #        A. a fresh bi_app: the tables are created, by bi_app and owned by it; a second run changes nothing;
 #        B. a migration with invalid SQL: exit non-zero, and no trace of it (no table, no row, schema unchanged);
 #        C. an applied file edited (only its line endings): refused, nothing changed, the pending file not applied;
 #        D. the database at a version the files do not know: refused, nothing changed;
-#        E. two runners started together: each file applied once, both exit 0;
-#        F. the runbook (docs/runbooks/backup-restore.md): its backup commands and its restore commands, run exactly
-#           as written, against bi_app: a dump at 0001, then 0002 applied with a row in its new table, then the
-#           restore; it must end at 0002 with the dump's rows (content hash), the newer table recreated empty, every
-#           table and sequence owned by bi_app and the public schema as a new database has it.
+#        E. two runners started while a third session holds the runner's advisory lock, so that both are waiting
+#           at the same moment (checked in pg_locks before the lock is released): each file applied once, both
+#           exit 0;
+#        G. a file that contains COMMIT (with more statements after it, and with a run-time error after it): the runner
+#           exits non-zero and says the file was not rolled back as a whole; what really remains is checked (the
+#           tables the file made, no schema_migrations row for it).
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
 #
+# The backup and restore runbook is tested by scripts/test-restore-runbook.sh, which runs its blocks as written
+# against a whole stack (a rehearsal copy, or CI's own stack); a bare Postgres has no Compose services to run them on.
+#
 # Every Docker object it creates is named cubebi-migtest-...; it is never attached to cubebi-net. It refuses to start
-# (exit 2) if any such object exists already. In the runbook's commands, `docker exec ... cubebi-db` is pointed at
-# cubebi-migtest-db by a wrapper that refuses any other container, `docker compose run --rm --no-deps migrate` runs
-# the runner, `docker compose stop|start platform` and `./scripts/verify.sh` are recorded only (there is no platform
-# here), `git rev-parse --short HEAD` answers a made-up commit and the backup's time stamp is fixed. No live container, volume or file is touched.
+# (exit 2) if any such object exists already. No live container, volume or file is touched. Its folder of test-only
+# migration files is made under $TMPDIR (default /tmp): set TMPDIR to the session's scratch folder.
 #
 # Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up.
-# Needs: bash, docker, openssl, python3, sha256sum. Takes a few minutes (most of it the image build and the sample
+# Needs: bash, docker, openssl, sha256sum. Takes a few minutes (most of it the image build and the sample
 # warehouse of the first-start script).
 set -euo pipefail
 
@@ -127,7 +129,7 @@ runner() {
   local name="cubebi-migtest-run-${3:-1}"
   RC=0
   OUT="$(APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@$DB:5432/$1" docker run --rm --name "$name" --network "$NET" \
-    -e APP_DB_URL -v "$2:/app/migrations:ro" "$TAG" node dist/migrate.js 2>&1)" || RC=$?
+    -e APP_DB_URL -v "$2:/app/migrations:ro" "$TAG" node dist/migrate-main.js 2>&1)" || RC=$?
   printf '%s\n' "$OUT" | sed 's/^/        | /'
   case "$OUT" in *"$APP_DB_PASSWORD"*) bad "the runner's output does not contain the password" ;; esac
 }
@@ -225,12 +227,29 @@ check "  ... saying the database holds 0002_extra.sql, which it does not know" \
   "$(case "$OUT" in *"holds migration 0002_extra.sql, which this version of CubeBI does not know"*) echo yes ;; *) echo no ;; esac)" yes
 check "nothing changed" "$(snapshot migtest_d)" "$before"
 
-echo "Case E: two runners started together"
+echo "Case E: two runners that wait for the lock at the same moment"
 newdb migtest_e
+# A third session takes the runner's advisory lock first, so both runners must wait for it together.
+docker exec -d -e PGAPPNAME=migtest-holder "$DB" psql -X -U cubebi_admin -d migtest_e \
+  -c "SELECT pg_advisory_lock(109355813134953), pg_sleep(120)"
+held=no
+for _ in $(seq 1 50); do
+  [ "$(sql migtest_e "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and l.granted and a.application_name = 'migtest-holder'")" = 1 ] && { held=yes; break; }
+  sleep 0.2
+done
+check "a third session holds the runner's advisory lock" "$held" yes
 for n in 1 2; do
   APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@$DB:5432/migtest_e" docker run -d --name "cubebi-migtest-run-e$n" \
-    --network "$NET" -e APP_DB_URL -v "$M12SLOW:/app/migrations:ro" "$TAG" node dist/migrate.js >/dev/null
+    --network "$NET" -e APP_DB_URL -v "$M12SLOW:/app/migrations:ro" "$TAG" node dist/migrate-main.js >/dev/null
 done
+waiting=0
+for _ in $(seq 1 150); do
+  waiting="$(sql migtest_e "select count(*) from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = 'migtest_e')")"
+  [ "$waiting" = 2 ] && break
+  sleep 0.2
+done
+check "both runners wait for the lock at the same moment (two ungranted advisory locks in pg_locks)" "$waiting" 2
+sql migtest_e "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'migtest-holder'" >/dev/null
 codes=""; logs=""
 for n in 1 2; do
   codes+="$(docker wait "cubebi-migtest-run-e$n")"
@@ -241,108 +260,38 @@ printf '%s' "$logs" | sed 's/^/        | /'
 check "both runners exit 0" "$codes" 00
 check "schema_migrations holds 0001 and 0002, once each" \
   "$(sql migtest_e "select string_agg(version, ',' order by version) from schema_migrations")" "0001,0002"
-check "the slow file ran once (one row in its table)" "$(sql migtest_e "select count(*) from migtest_once")" 1
+check "the file ran once (one row in its table)" "$(sql migtest_e "select count(*) from migtest_once")" 1
 check "one runner waited for the other and found nothing to apply" "$(printf '%s' "$logs" | grep -c 'nothing to apply')" 1
 case "$logs" in *"$APP_DB_PASSWORD"*) bad "the runners' output does not contain the password" ;; esac
 
-echo "Case F: the runbook's backup and restore commands, as written (docs/runbooks/backup-restore.md)"
-# runbook_block <heading>: the first sh code block after the line "## <heading>" in the runbook that has more than
-# one line (the restore section first shows the one-line DUMP= example).
-runbook_block() {
-  python3 - "$ROOT/docs/runbooks/backup-restore.md" "$1" <<'PY'
-import sys
-lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
-start = lines.index("## " + sys.argv[2])
-i = start + 1
-while i < len(lines) and not lines[i].startswith("## "):
-    if lines[i] == "```sh":
-        j = lines.index("```", i + 1)
-        if j - i - 1 > 1:
-            print("\n".join(lines[i + 1:j])); sys.exit(0)
-        i = j
-    i += 1
-sys.exit("no code block under ## " + sys.argv[2])
-PY
-}
-BACKUP_BLOCK="$(runbook_block "Back up")"
-RESTORE_BLOCK="$(runbook_block "Restore")"
-# The wrappers the blocks run with. docker: only `exec` into cubebi-db (sent to $DB) and the compose commands the
-# restore uses; anything else is refused, so a block can never reach a live container. git: a made-up commit. date:
-# a fixed time stamp for the backup's name, so that running the backup twice must meet an existing file.
-PRELUDE='set -euo pipefail
-docker() {
-  local a=() x
-  case "$1" in
-    exec)
-      for x in "$@"; do
-        case "$x" in
-          cubebi-db) a+=("$MIGTEST_DB") ;;
-          cubebi-*) echo "wrapper: refused container $x" >&2; return 99 ;;
-          *) a+=("$x") ;;
-        esac
-      done
-      command docker "${a[@]}" ;;
-    compose)
-      case "$*" in
-        "compose stop platform" | "compose start platform") echo "(recorded: docker $*)" ;;
-        "compose run --rm --no-deps migrate")
-          command docker run --rm --name cubebi-migtest-run-restore --network "$MIGTEST_NET" -e APP_DB_URL \
-            -v "$MIGTEST_MIGRATIONS:/app/migrations:ro" "$MIGTEST_TAG" node dist/migrate.js ;;
-        *) echo "wrapper: refused docker $*" >&2; return 99 ;;
-      esac ;;
-    *) echo "wrapper: refused docker $1" >&2; return 99 ;;
-  esac
-}
-date() { if [ "$*" = "-u +%Y%m%dT%H%M%SZ" ]; then echo 20261203T000000Z; else command date "$@"; fi; }
-git() { if [ "$*" = "rev-parse --short HEAD" ]; then echo 0a1b2c3; else echo "wrapper: refused git $*" >&2; return 99; fi; }
-'
-RB="$WORK/runbook"; mkdir -p "$RB/scripts"
-printf 'MADE_UP_KEY=made-up-value\n' >"$RB/.env"
-printf '#!/bin/sh\necho "(recorded: ./scripts/verify.sh)"\n' >"$RB/scripts/verify.sh"; chmod +x "$RB/scripts/verify.sh"
-run_block() { # run_block <block> [migrations folder]
-  (cd "$RB" && MIGTEST_DB="$DB" MIGTEST_NET="$NET" MIGTEST_TAG="$TAG" MIGTEST_MIGRATIONS="${2:-}" \
-    APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@$DB:5432/bi_app" bash -c "$PRELUDE$1" 2>&1)
-}
-# Content in bi_app (at 0001 after case A): made-up rows named migtest-...
-sql bi_app "insert into charts (name, query) values ('migtest-chart-1', '{\"measures\":[\"sales.revenue\"]}'), ('migtest-chart-2', '{}');
-  insert into dashboards (name) values ('migtest-dashboard');
-  insert into dashboard_items (dashboard_id, chart_id, position, width)
-    select d.id, c.id, row_number() over (order by c.id), 1 from dashboards d, charts c where d.name = 'migtest-dashboard'" >/dev/null
-h1="$(content_hash bi_app)"
-RC=0; OUT="$(run_block "$BACKUP_BLOCK")" || RC=$?
-printf '%s\n' "$OUT" | sed 's/^/        | /'
-check "the backup commands exit 0" "$RC" 0
-dumps=("$RB"/backups/bi_app-20261203T000000Z-0a1b2c3.dump)
-check "  ... and write one dump named with the UTC time and the commit" "${#dumps[@]} $([ -s "${dumps[0]}" ] && echo non-empty)" "1 non-empty"
-check "  ... and a copy of .env beside it" "$(cat "$RB"/backups/env-*-0a1b2c3 2>/dev/null)" "MADE_UP_KEY=made-up-value"
-# The same commands again with the same time stamp (date pinned by the wrapper): they must refuse to overwrite.
-sum0="$(sha256sum "${dumps[0]}" | cut -c1-64)"
-RC=0; OUT="$(run_block "$BACKUP_BLOCK")" || RC=$?
-printf '%s\n' "$OUT" | sed 's/^/        | /'
-check "run again with the same name, the backup commands stop with an error" "$([ "$RC" -ne 0 ] && echo yes || echo no)" yes
-check "  ... and the existing dump is unchanged" "$(sha256sum "${dumps[0]}" | cut -c1-64)" "$sum0"
-# A newer schema and different content after the dump: 0002 with a row in its new table, and one more chart.
-runner bi_app "$M12" f1
-sql bi_app "insert into migtest_extra (note) values ('made after the dump'); insert into charts (name, query) values ('migtest-chart-3', '{}')" >/dev/null
-check "before the restore the content differs from the dump's" "$([ "$(content_hash bi_app)" != "$h1" ] && echo yes || echo no)" yes
-RC=0; OUT="$(cd "$RB" && DUMP="${dumps[0]#"$RB"/}" && export DUMP && run_block "$RESTORE_BLOCK" "$M12")" || RC=$?
-printf '%s\n' "$OUT" | sed 's/^/        | /'
-check "the restore commands exit 0" "$RC" 0
-check "  ... running the compose and verify steps through the wrapper" \
-  "$(printf '%s\n' "$OUT" | grep -c -e '^(recorded: docker compose stop platform)$' -e '^(recorded: docker compose start platform)$' -e '^(recorded: ./scripts/verify.sh)$')" 3
-check "bi_app ends at 0002" "$(sql bi_app "select string_agg(version, ',' order by version) from schema_migrations")" "0001,0002"
-check "the content is the dump's (content hash)" "$(content_hash bi_app)" "$h1"
-check "the newer table is there, recreated by 0002, without the row made after the dump" \
-  "$(sql bi_app "select count(*) from migtest_extra")" 0
-check "every table and sequence belongs to bi_app, the schema to pg_database_owner" "$(owners bi_app)" \
-  "schema public pg_database_owner,sequence charts_id_seq bi_app,sequence dashboard_items_id_seq bi_app,sequence dashboards_id_seq bi_app,sequence migtest_extra_id_seq bi_app,sequence query_log_id_seq bi_app,table charts bi_app,table dashboard_items bi_app,table dashboards bi_app,table migtest_extra bi_app,table query_log bi_app,table schema_migrations bi_app"
-check "the public schema has the privileges of a new database" \
-  "$(sql bi_app "select nspacl::text from pg_namespace where nspname = 'public'")" "{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}"
-check "the sequences continue after the restored rows" \
-  "$(sql bi_app "select (select last_value from charts_id_seq) = (select max(id) from charts)")" t
-case "$OUT" in *"$APP_DB_PASSWORD"*) bad "the restore's output does not contain the password" ;; esac
-RC=0; OUT="$(run_block 'docker exec -i cubebi-platform true' 2>&1)" || RC=$?
-check "the wrapper refuses any container other than cubebi-db" "$RC" 99
+echo "Case G: a file that contains COMMIT"
+printf -- '-- test-only: COMMIT in the middle, more statements after it\nCREATE TABLE public.migtest_before_commit (x int);\nCOMMIT;\nCREATE TABLE public.migtest_after_commit (x int);\n' >"$WORK/0002_commits.sql"
+# The error must happen when the statement runs: a syntax error anywhere in the file stops Postgres from running any
+# of it (the whole file is parsed first), which case B covers.
+printf -- '-- test-only: COMMIT, then an error at run time\nCREATE TABLE public.migtest_committed (x int);\nCOMMIT;\nSELECT 1 / 0;\n' >"$WORK/0002_commitfails.sql"
+M12COMMIT="$(migdir m12commit "$BASE" "$WORK/0002_commits.sql")"
+M12COMMITFAILS="$(migdir m12commitfails "$BASE" "$WORK/0002_commitfails.sql")"
+newdb migtest_g
+runner migtest_g "$M1" g1
+runner migtest_g "$M12COMMIT" g2
+check "the runner exits non-zero" "$([ "$RC" -ne 0 ] && echo yes || echo no)" yes
+check "  ... saying the file was not rolled back as a whole, never 'rolled back, so none of it is applied'" \
+  "$(case "$OUT" in *"0002_commits.sql was NOT rolled back as a whole"*"without a schema_migrations row"*) case "$OUT" in *"none of it is applied"*) echo no ;; *) echo yes ;; esac ;; *) echo no ;; esac)" yes
+check "what remains: both tables of the file exist (before and after its COMMIT)" \
+  "$(sql migtest_g "select string_agg(tablename, ',' order by tablename) from pg_tables where tablename like 'migtest_%commit'")" \
+  "migtest_after_commit,migtest_before_commit"
+check "  ... and schema_migrations holds 0001 only (no row for the file)" \
+  "$(sql migtest_g "select string_agg(version, ',' order by version) from schema_migrations")" 0001
+newdb migtest_g2
+runner migtest_g2 "$M1" g3
+runner migtest_g2 "$M12COMMITFAILS" g4
+check "a file that commits and then fails: the runner exits non-zero" "$([ "$RC" -ne 0 ] && echo yes || echo no)" yes
+check "  ... saying it was not rolled back as a whole, and then failed" \
+  "$(case "$OUT" in *"0002_commitfails.sql was NOT rolled back as a whole"*"and then failed"*) echo yes ;; *) echo no ;; esac)" yes
+check "what remains: the table made before its COMMIT exists" \
+  "$(sql migtest_g2 "select count(*) from pg_tables where tablename = 'migtest_committed'")" 1
+check "  ... and schema_migrations holds 0001 only" \
+  "$(sql migtest_g2 "select string_agg(version, ',' order by version) from schema_migrations")" 0001
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

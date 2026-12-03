@@ -26,10 +26,13 @@
 #      container started by that `up` before the migrations finished. A tree without a migrate service skips this.
 #   4. Seeds the demo dashboard and runs the tree's own scripts/verify.sh against the copy (with CUBEBI_ENV_FILE
 #      naming the copy's own .env), then the tree's own
-#      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only.
+#      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only. Then
+#      the tree's own scripts/test-restore-runbook.sh when the tree has one, from the copy's folder: it runs the
+#      backup and restore runbook's blocks as written against the copy (it stops and starts the copy's platform,
+#      and restores the copy's content).
 #      --upgrade-from takes a hash of the saved content (charts, dashboards, dashboard_items) after seeding and
-#      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh
-#      and test-api.sh.
+#      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh,
+#      test-api.sh and test-restore-runbook.sh.
 #   5. Removes the copy: containers, volumes, network, built image and folders.
 #
 # Every Compose command goes through one function with the fixed project name cubebi-rb and the copy's own compose
@@ -471,6 +474,10 @@ cleanup() {
     fi
     echo "Run the API tests against it (they create and delete apitest- objects on the copy only):"
     echo "  CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh"
+    if [ -n "$keep_dir" ] && [ -f "$keep_dir/scripts/test-restore-runbook.sh" ]; then
+      echo "Run the restore runbook test against it (from the copy's folder; it stops and starts the copy's platform):"
+      echo "  (cd $keep_dir && CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)"
+    fi
     echo "Remove it with: ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it)"
     exit "$rc"
   fi
@@ -517,6 +524,15 @@ api_test_tree() { # api_test_tree <tree>: the tree's own test-api.sh against the
   fi
   (cd "$1" && env -u CUBEBI_TESTS_ALLOW_LIVE -u CUBEBI_TESTS_DIR CUBEBI_PREFIX="$PROJECT" \
     CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh)
+}
+
+restore_test_tree() { # restore_test_tree <tree>: the tree's own test-restore-runbook.sh against the copy, if it has one
+  if [ ! -f "$1/scripts/test-restore-runbook.sh" ]; then
+    echo "This tree has no scripts/test-restore-runbook.sh (an older commit); the restore runbook test is skipped."
+    return 0
+  fi
+  (cd "$1" && env -u CUBEBI_TESTS_ALLOW_LIVE CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 \
+    ./scripts/test-restore-runbook.sh)
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -685,11 +701,15 @@ if [ "$mode" = upgrade ]; then
   verify_tree "$B" || status=$?
   echo "== 7. API tests with the target tree's own test-api.sh"
   api_test_tree "$B" || status=$?
+  echo "== 8. Restore runbook test with the target tree's own test-restore-runbook.sh"
+  restore_test_tree "$B" || status=$?
 else
   echo "== 5. Verify"
   verify_tree "$A" || status=$?
   echo "== 6. API tests"
   api_test_tree "$A" || status=$?
+  echo "== 7. Restore runbook test"
+  restore_test_tree "$A" || status=$?
 fi
 
 if [ "$status" -eq 0 ]; then echo "REHEARSAL PASSED."; else echo "REHEARSAL FAILED."; fi

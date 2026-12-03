@@ -1383,3 +1383,115 @@ orchestrator's deploy.
   volumes' creation times, the live content hash and the list of tables in `bi_app` were the same at the end as at
   the start; the live `bi_app` has no `schema_migrations`.
 - Not run: the way back (`--upgrade-from <head>` to `main`), which needs a commit; CI.
+
+### Fix round 1
+
+The G1 review (security tier, `docs/history/reviews/2026-12-03-g1-1.1.2-package-5.md`) found one blocker and three
+items to fix. `platform/migrations/0001_baseline.sql` is unchanged by this round (SHA-256 `333b695f…f5d6`).
+
+**B1. The restore runbook removed the content before it knew the restore would succeed.** The restore block was a
+plain list of commands: pasted into a shell, a failure (no `DUMP`, a dump whose data is damaged, migrations that
+refuse) went on to `DROP SCHEMA public CASCADE`, an empty app and a started platform. The test hid it by adding
+`set -euo pipefail` before the block.
+
+- `docs/runbooks/backup-restore.md` rewritten. Every block that must stop on the first failure is a subshell with
+  `set -euo pipefail` and stops by itself; the restore block starts with `: "${DUMP:?…}"`. The procedure takes a
+  backup first, then the restore block checks the dump's table of contents and refuses while an earlier set-aside
+  schema exists, stops the platform, and **renames `public` aside** to `restore_saved_<UTC date>_<UTC time>` (lower
+  case, so it needs no quoting) and creates a new `public` as a new database has it, in one transaction; then
+  `pg_restore` as `bi_app` in one transaction, then `docker compose up -d --wait` (the deploy path, so the platform
+  cannot start when the migrations refuse), then `verify.sh`. Dropping the set-aside schema is a separate block run
+  after looking at the app; a "put it back" block works from every point the restore can stop at (nothing moved:
+  it only brings the stack up; content set aside: it drops `public` and renames the set-aside schema back, in one
+  transaction, then `up -d --wait` and `verify.sh`). A read-only "counts" block shows the charts, dashboards and
+  tiles of `public` and the set-aside schema, because `verify.sh` does not look at saved content; the page says so,
+  and that `pg_restore --list` reads the table of contents only. A table lists each failure point and the state it
+  leaves. The backup wording now says the stamp is the commit checked out in the folder (not necessarily the one the
+  stack runs), and a folder without git gives `nogit` (the rehearsal's copy is such a folder).
+- **`scripts/test-restore-runbook.sh`** (new): extracts the five blocks marked by their first line
+  (`# runbook-block: backup|counts|restore|drop-saved|put-back`) and runs each as `bash -c <block>` in the stack's
+  folder, with a clean environment and nothing added. For a copy the only changes are `cubebi-db` → `cubebi-rb-db`
+  and the copy's five variables for `verify.sh`. Before any Docker command it checks `CUBEBI_URL` with
+  `test-api.sh`'s allow-list (the stack on 18450 only with `CUBEBI_TESTS_ALLOW_LIVE=1`), that the folder's compose
+  file names the same stack, and that every docker command in the blocks is `docker exec [-i] <prefix>-db`,
+  `docker compose stop platform` or `docker compose up -d --wait`; then `docker compose config` must resolve to that
+  project. Six cases, each checking the content hash and `schema_migrations`: success (with "a backup never
+  overwrites a file", moved here from `test-migrations.sh`), a second cycle, `DUMP` unset, an unreadable file, a dump
+  cut short (table of contents reads, data does not) and a dump from a newer version (the migrations refuse; the
+  platform is not started). `--self-test`: 59 assertions, among them every live spelling refused before a stub
+  `docker` is called.
+- `scripts/rehearse-rebuild.sh` runs the tree's own `test-restore-runbook.sh` from the copy's folder after the API
+  tests (both modes, when the tree has it); the `KEEP=1` hint names it. CI's `stack` job runs it against its own
+  stack with `CUBEBI_TESTS_ALLOW_LIVE=1`, unchanged, and its self-test.
+- `scripts/test-migrations.sh`: case F (the runbook with a `set -e` prelude and wrappers) is removed; nothing in it
+  claims to run the runbook any more.
+
+**S1. A file that contains `COMMIT`.** `migrate.ts` now has `MigrationEndedTransaction`. A file is reported as having
+ended the transaction itself when the transaction id changed across it, or, when it failed, when the session was
+outside any transaction (a probe succeeds) or the runner's transaction shows as committed (`txid_status`) after the
+rollback. The message says the file was **not** rolled back as a whole, that what ran up to a `COMMIT` is committed
+and what ran after it may be, that no row was written, and that `bi_app` must be checked by hand. ADR 0020 decision
+4 corrected. New case G in `test-migrations.sh` on Postgres: `CREATE; COMMIT; CREATE` leaves both tables and no row;
+`CREATE; COMMIT; SELECT 1 / 0` leaves the first table and no row; both messages checked. A first attempt used a
+syntax error after the `COMMIT`: Postgres parses the whole file first, so nothing ran and the runner was right to say
+"rolled back"; the case now uses a run-time error.
+
+**S2. The bytes of an applied migration are pinned.** A unit test pins the SHA-256 of every applied file (today
+`0001_baseline.sql`); `.gitattributes` sets `platform/migrations/*.sql -text`. Neither changes the file. "Adding a
+migration" in How we work says to add a file's hash once it is applied.
+
+**S3. The record of the index write.** The first run of this package deleted `db/init/sql/app.sql` with `git rm`,
+which staged the deletion. That is a write under `.git/` (the index), which the builder limits exclude. The builder
+reported it in its report; the fingerprint could not see it, because a capture recorded `git status` lines (a
+changed status line is expected work for a builder), the diff against `HEAD` and `.git/config`, `info/exclude` and
+hooks, but not the index, so "fingerprint held" was true only of what it could see. The gap is closed:
+`scripts/agent-fingerprint.sh` records the index (format `v7`: `index staged (none)` or a hash of
+`git diff --cached`, and one record per staged path), and for a builder a staged change where the "before" capture
+had none is a failure (a change to what was already staged is listed for judgement). Every earlier assertion is
+kept (the old case 28 is now 29); new self-test case 28 (11 assertions) and a `v6` refusal (147 in all, 135
+before). The builder definition's "Nothing under `.git/`" bullet, the builder limits in `CLAUDE.md` and `docs/guide/workflow.md`, and the Guards sections there now say that
+the index is included: no `git add`, `git rm` or `git mv`. This round wrote nothing to the index.
+
+**From the notes.** `node dist/migrate-main.js` is the container's entry file and always calls `main()` (the
+library `migrate.ts` no longer runs anything when imported; Compose, the Dockerfile comments and the tests follow);
+a unit test imports it with `main` mocked and checks it is called and its status used. Case E now has a third
+session hold the advisory lock until `pg_locks` shows both runners waiting, so they overlap by construction and the
+overlap is asserted. `CLAUDE.md` lists `TMPDIR` for `test-migrations.sh` and the new script. The upgrade note in the
+rebuild runbook says that a migration failing at `docker compose up` leaves the platform down until the way back
+(read from how Compose orders an `up`; the rehearsal checks only that a failed `cubebi-migrate` keeps the platform
+from being started), and ADR 0020 says that the shape of `schema_migrations` in the runner is as frozen as an
+applied migration.
+
+**Beyond the findings.** CI's workflow name; the docs pages that name the scripts (repository layout,
+architecture, configuration reference, rebuild runbook's rehearsal paragraph, rules for tests); the ADR's line count
+of the runner (about 350 lines now).
+
+**How it was verified (fix round 1)**
+
+- `platform/migrations/0001_baseline.sql`: SHA-256 `333b695f…f5d6`, unchanged; `git diff --stat 10f982f --
+  platform/migrations` empty.
+- Static, in a throwaway container on the pinned Node image: `npm test` 214 passed (9 files; 210 before),
+  `npm run lint`, `npm run typecheck`, `npm run format:check`, all exit 0.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed. `verify.sh` 42 of 42, API tests passed (content hash
+  unchanged), `test-restore-runbook.sh` 78 of 78 checks over the six cases (about two and a half minutes). Each
+  restore and put-back ran `docker compose up -d --wait` and `verify.sh` (42 of 42) inside the block; in the
+  "refused" case Compose printed `service "migrate" didn't complete successfully: exit 1` and the platform stayed
+  stopped.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (the final working tree): passed. Content hash
+  unchanged by the upgrade, `verify.sh` 42 of 42, API tests passed, `test-restore-runbook.sh` 78 of 78 on the
+  upgraded copy.
+- The old restore block, for comparison: the restore block of the runbook at `10f982f`, put under the new marker
+  (its two last Compose lines, `run --rm --no-deps migrate` and `start platform`, replaced by the
+  `docker compose up -d --wait` the guard allows, which has the same effect), run by the same test in two
+  rehearsals of the working tree with `CUBEBI_RESTORE_CASES=unset` and `=damaged`. In both, the old block **exited
+  0** and the content hash afterwards was that of an empty app; the put-back block found no set-aside schema, so the
+  content stayed lost (4 and 5 failed checks). The runbook was restored afterwards (same SHA-256 as before).
+- `test-restore-runbook.sh` refuses the live stack: with a stub `docker` on `PATH` and `bash -x`, `CUBEBI_URL` set
+  to `http://127.0.0.1:18450`, `http://localhost:18450/`, `http://[::1]:18450`, `HTTP://127.0.0.1:18450`,
+  `http://127.0.0.1:18450/api` or unset: exit 2, no `docker` in the trace, the stub never called. Its
+  `--self-test` checks 14 spellings the same way.
+- `TMPDIR=<scratch> ./scripts/test-migrations.sh`: 33 checks passed (A 7, B 5, C 3, D 3, E 6, G 8, and the
+  first-start check), everything it made removed.
+- Self-tests: `agent-fingerprint.sh` 147, `check-secrets.sh` 46, `rehearse-rebuild.sh` 42, `verify.sh` 38,
+  `test-restore-runbook.sh` 59, all passed. `bash -n` on every changed script; the workflow parses and its 17 `run`
+  blocks pass `bash -n`. The docs build with no error.

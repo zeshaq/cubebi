@@ -9,8 +9,8 @@ platform/        Platform service (TypeScript): the API, the Cube proxy and the 
                  cubebi-platform, also builds and serves the client until the proxy (task 1.1.5) exists.
                  migrations/ holds the schema of bi_app, applied by the one-shot cubebi-migrate (ADR 0020)
 web/             React client (Vite); no server code
-scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, test-migrations, fetch-cube-docs,
-                 agent-fingerprint and check-secrets (the orchestrator's guards)
+scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, test-restore-runbook, test-migrations,
+                 fetch-cube-docs, agent-fingerprint and check-secrets (the orchestrator's guards)
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
 tests/cube/      Tests of the query-log hook in cube/cube.js (node --test, no dependencies)
 .github/         workflows: ci.yml (build, start, verify, API and migration tests; static checks) and deploy-docs.yml

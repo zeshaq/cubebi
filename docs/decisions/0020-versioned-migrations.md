@@ -18,16 +18,20 @@ history before then: numbered changes, applied once, in order, recorded in the d
   exact names of the existing constraints and indexes, so it changes nothing on an existing install and creates
   everything on a fresh one. Every later change is a new file with the next number. **An applied file is never
   edited**; a correction is a new migration.
-- **Our own runner,** `platform/src/migrate.ts`, under three hundred lines with its comments and no new dependency
+- **Our own runner,** `platform/src/migrate.ts`, about 350 lines with its comments and no new dependency
   (it uses `pg`, which the platform already has). It runs in a one-shot container, `cubebi-migrate`, built from the
-  platform image (`node dist/migrate.js`), after the database is healthy; the platform starts only when it has
-  exited with status 0. It reads `APP_DB_URL` only, connects as `bi_app` (so `bi_app` owns everything it creates),
+  platform image, after the database is healthy; the platform starts only when it has exited with status 0. The
+  container starts the entry file `dist/migrate-main.js`, which always calls the runner and exits with its status,
+  so it cannot exit 0 having done nothing. It reads `APP_DB_URL` only, connects as `bi_app` (so `bi_app` owns everything it creates),
   and never prints the URL or the password.
 - **What the runner does**, on one connection:
   1. takes a **session-level Postgres advisory lock**, `pg_advisory_lock(109355813134953)` (the ASCII bytes of
      `cubebi` read as one number, `0x637562656269`). A second runner waits until the first has finished and then
      finds nothing to apply. The lock is released when the connection ends, also if the runner dies;
-  2. creates `schema_migrations (version, name, checksum, applied_at)` if it is missing;
+  2. creates `schema_migrations (version, name, checksum, applied_at)` if it is missing. The shape of that table is
+     written in the runner (`CREATE_TABLE` in `migrate.ts`), not in a migration file, and it is **as frozen as an
+     applied migration**: from the first deploy on, a change to that text would make a fresh install differ from
+     an existing one. A change to the table is a new migration file;
   3. compares the files with the rows and **refuses**, with exit status 1 and nothing changed, when an applied
      file's checksum or name no longer matches, when the database holds a version no file has (it was migrated by
      newer code), or when a file that was never applied is numbered below the newest applied version. It also
@@ -35,16 +39,26 @@ history before then: numbered changes, applied once, in order, recorded in the d
      is not valid UTF-8;
   4. applies each pending file **in its own transaction together with its `schema_migrations` row**: both are
      committed or neither is. A file that fails is rolled back and the runner exits 1, so a failed migration leaves
-     no trace of itself (files applied before it stay applied). A file that ends the transaction itself (`COMMIT`,
-     `ROLLBACK`) is detected and fails.
+     no trace of itself (files applied before it stay applied). A file must not contain `COMMIT` or `ROLLBACK`, and
+     the runner cannot prevent one: Postgres runs the file as one message, so a `COMMIT` in it commits what ran
+     before it, and the statements after it run outside the runner's transaction and are committed too unless one
+     fails. The runner **detects** such a file afterwards (the transaction id changed, the session is outside any
+     transaction after an error, or its own transaction shows as committed), writes no `schema_migrations` row,
+     exits 1 and says that the file was **not** rolled back as a whole and that `bi_app` must be checked by hand;
+     the next run would apply the file again. A rehearsal meets this before the live database does.
 - **The checksum** is SHA-256 over the file's **bytes** as read from disk, not over decoded or normalised text, so a
   change of line endings (LF to CRLF), of encoding or of trailing whitespace counts as a change and is refused.
 - **No down-migrations.** The way back from a migration is a restore of the backup taken before the deploy
-  ([Backup and restore](/runbooks/backup-restore)): the restore empties the `public` schema of `bi_app`, restores
-  the dump, and runs the migrations, which bring an older dump forward to the current schema.
+  ([Backup and restore](/runbooks/backup-restore)): the restore sets the current `public` schema of `bi_app` aside,
+  restores the dump into a new, empty `public`, and brings the stack up with `docker compose up -d --wait`, whose
+  migrations bring an older dump forward to the current schema; the set-aside schema is dropped only after the
+  restore was checked, or put back if any step failed.
 - `./scripts/verify.sh` checks that `cubebi-migrate` exited with code 0 and that `schema_migrations` is at the
   newest file in the platform image. `./scripts/test-migrations.sh`, run in CI, proves the refusals, the single
-  application under two concurrent runners, and the runbook's restore.
+  application under two runners that wait for the lock at the same moment, and what a file with `COMMIT` leaves.
+  `./scripts/test-restore-runbook.sh` runs the runbook's backup and restore blocks as written on a whole stack, in
+  every rehearsal and in CI. A unit test pins the SHA-256 of every applied file, and `.gitattributes` keeps git from
+  converting their line endings.
 
 ## Consequences
 

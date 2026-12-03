@@ -22,7 +22,9 @@ docker compose up -d --build --wait --remove-orphans   # orchestrator only: depl
 KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/rehearse-rebuild.sh --remove removes it
 CUBEBI_PREFIX=cubebi-rb … CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh   # a kept copy: all five variables KEEP=1 prints
 CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450
-./scripts/test-migrations.sh             # migration runner and restore runbook on a throwaway Postgres (cubebi-migtest-…)
+(cd <copy> && TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the backup and
+                                         # restore runbook's blocks as written, on a copy (the rehearsal runs it); refuses 18450
+TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/agent-fingerprint.sh capture <file>   # repo and stack fingerprint (file in the session scratch folder)
@@ -56,8 +58,9 @@ Work runs in three roles ([operating model](docs/design/operating-model.md), ADR
 
 **Builder limits** (in the builder definition and every brief): no `git commit`, `push`, `merge`, `tag`,
 `stash`, `reset`, `clean`, `checkout`/`restore` of files or branch switching; no `git config`, no `git remote`,
-nothing written under `.git/`; it does not rebuild, restart, recreate, stop or write to the live `cubebi-…`
-containers or their volumes (the orchestrator deploys; read-only commands such as `docker exec … pg_dump`, `psql`
+nothing written under `.git/`, and that includes the index: no `git add`, `git rm` or `git mv` (it deletes and
+moves files with `rm` and `mv`, and the orchestrator stages); it does not rebuild, restart, recreate, stop or write
+to the live `cubebi-…` containers or their volumes (the orchestrator deploys; read-only commands such as `docker exec … pg_dump`, `psql`
 selects, `docker logs`, `docker inspect -f` and `./scripts/verify.sh` stay allowed); no hand-typed
 `docker compose` command, with or without a project name; no `docker … prune`, no `docker volume rm` on anything
 but its own throwaway volumes, no docker command on anything not named `cubebi-…`; its own throwaway copy of the
@@ -113,10 +116,10 @@ commit, G1, fix rounds, integrate, merge.
   taken over the ordered rows of `charts`, `dashboards` and `dashboard_items` through
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
-- **CI** (`.github/workflows/ci.yml`) builds, starts and verifies the stack and runs the API tests and
-  `./scripts/test-migrations.sh` on every pull request and push to `main`; a second job runs the platform's unit
-  tests, lint, type-check and format check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5)
-  means this workflow and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
+- **CI** (`.github/workflows/ci.yml`) builds, starts and verifies the stack and runs the API tests,
+  `./scripts/test-restore-runbook.sh` and `./scripts/test-migrations.sh` on every pull request and push to `main`;
+  a second job runs the platform's unit tests, lint, type-check and format check, and the hook tests in
+  `tests/cube/`. "CI is green" (merge condition 5) means this workflow and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
   it, and for it condition 5 means the docs deploy. CI has no `.env`, so the secret check that counts for merging is
   still the orchestrator's local run before the push.
 - For UI changes, look at the running app (headless Chrome screenshots, light and dark).
@@ -136,7 +139,8 @@ commit, G1, fix rounds, integrate, merge.
   and run again. Record the review in the pull request, the plan's gate log (with the approved head commit and the
   agent type and model you started) and `docs/history/reviews/`.
 - **Guards:** take `./scripts/agent-fingerprint.sh capture` into the session's scratch folder (never inside the
-  work tree) before and after every sub-agent and `compare` with its role. In the evidence check, a failed check
+  work tree) before and after every sub-agent and `compare` with its role; for a builder it fails on a staged change
+  (the index differs from `HEAD` where the "before" capture had nothing staged). In the evidence check, a failed check
   of the work is a fix round; a failed fingerprint comparison, or a secret found in something already pushed,
   means stop and tell the owner first. **Only the owner accepts an explanation for a failed comparison**,
   including one you attribute to yourself; the outcome is recorded in the pull request. Other projects'

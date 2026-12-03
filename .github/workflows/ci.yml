@@ -1,4 +1,4 @@
-name: CI (build, start, verify, API and migration tests; platform static checks)
+name: CI (build, start, verify, API, restore-runbook and migration tests; platform static checks)
 
 # Every pull request, and every push to main, is built, started and verified on the runner's own throwaway stack.
 # A second, fast job runs the platform service's static checks (unit tests, lint, type-check, format check) and the
@@ -139,8 +139,13 @@ jobs:
       - name: API tests (test-api.sh)
         run: CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-api.sh
 
-      # The migration runner's refusal cases and the backup and restore runbook, on a throwaway Postgres of its own
-      # (cubebi-migtest-..., made-up passwords, an internal network); it removes everything it made.
+      # The backup and restore runbook's blocks, run exactly as written (no renaming: this is the runner's own stack,
+      # so the allow-list is opened for it). It removes and restores the stack's content and checks the hash.
+      - name: Restore runbook test (test-restore-runbook.sh)
+        run: CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-restore-runbook.sh
+
+      # The migration runner's refusal cases, on a throwaway Postgres of its own (cubebi-migtest-..., made-up
+      # passwords, an internal network); it removes everything it made.
       - name: Migration tests (test-migrations.sh)
         run: ./scripts/test-migrations.sh
 
@@ -150,6 +155,7 @@ jobs:
           ./scripts/check-secrets.sh --self-test
           ./scripts/rehearse-rebuild.sh --self-test
           ./scripts/verify.sh --self-test
+          ./scripts/test-restore-runbook.sh --self-test
 
       - name: On failure, show the containers and their last log lines
         if: failure()

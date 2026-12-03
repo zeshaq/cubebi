@@ -15,6 +15,8 @@
 #   git      HEAD and the current branch, every ref with its object id, the stash list,
 #            git status --porcelain -uall, a SHA-256 of git diff HEAD, a SHA-256 of each untracked file, and
 #            SHA-256s of .git/config, .git/info/exclude and every hook file that is not a .sample file;
+#   index    whether anything is staged against HEAD ("(none)", or a SHA-256 of git diff --cached), and each staged
+#            path with its status (format v7);
 #   .env     the key names with a SHA-256 per key (never a value). Only KEY=value lines start a key; the further
 #            lines of a quoted value that spans lines belong to that key;
 #   ignored  a listing of the git-ignored docs/cloud-vs-core/source/ and backups/;
@@ -39,7 +41,9 @@
 #             their own containers, so the orchestrator attributes the change before accepting the result.
 #   reviewer  everything belonging to this project must be identical.
 #   builder   env keys may change only if named in --allow-env. Working-tree changes are the builder's work and
-#             are listed (a changed live list included). A cubebi-... volume removed or recreated, a file removed or
+#             are listed (a changed live list included). A staged change where the "before" capture had none (the
+#             index differs from HEAD: git add, git rm or git mv) is a failure; a change to what was already staged
+#             is listed under CHECK. A cubebi-... volume removed or recreated, a file removed or
 #             changed under backups/, and a live container (one named in the "before" capture's live list) that
 #             appeared, changed, was recreated, stopped or was removed, or whose networks changed, is a failure, and
 #             so is a live-label record that appeared or disappeared (a container of Compose project cubebi that
@@ -82,7 +86,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$env_file" ] || env_file="$repo/.env"
 
-FORMAT=v6
+FORMAT=v7
 # Containers of the live stack that run once and then stay in state "exited" by design (docker-compose.yml).
 ONE_SHOT="cubebi-migrate"
 END_MARKER=$'end\tcapture\tcomplete'
@@ -115,6 +119,19 @@ capture_records() {
   diff_sha="$("${g[@]}" diff "${head:-4b825dc642cb6eb9a060e54bf8d69288fbee4904}" --binary --no-color --no-ext-diff \
     --no-textconv | sha)" || die "git diff HEAD failed in $repo"
   rec diff "git diff HEAD" "$diff_sha"
+  # The index: what is staged against HEAD, one record per path and one hash over the staged diff (format v7). A
+  # builder never stages (no git add, git rm or git mv), so a staged change where there was none is a failure.
+  local staged staged_sha
+  staged="$("${g[@]}" diff --cached --name-status --no-renames -z "${head:-4b825dc642cb6eb9a060e54bf8d69288fbee4904}" |
+    tr '\0' '\n')" || die "git diff --cached failed in $repo"
+  if [ -z "$staged" ]; then
+    rec index staged "(none)"
+  else
+    staged_sha="$("${g[@]}" diff --cached --binary --no-color --no-ext-diff --no-textconv \
+      "${head:-4b825dc642cb6eb9a060e54bf8d69288fbee4904}" | sha)" || die "git diff --cached failed in $repo"
+    rec index staged "$staged_sha"
+    printf '%s\n' "$staged" | paste - - | while IFS=$'\t' read -r st f; do rec staged "$f" "$st"; done
+  fi
   "${g[@]}" ls-files --others --exclude-standard -z | while IFS= read -r -d '' f; do
     if [ -L "$repo/$f" ]; then rec untracked "$f" "symlink:$(readlink "$repo/$f" | sha)"
     elif [ -f "$repo/$f" ]; then rec untracked "$f" "$(sha <"$repo/$f")"
@@ -391,6 +408,9 @@ compare() {
     fails=$((fails + 1))
     printf '  %-5s %s\n' FAIL "the list of live containers in the before capture is empty or unreadable, so live containers cannot be told apart"
   fi
+  # Whether the "before" capture had anything staged ("none" or "some").
+  local staged_before=some
+  if grep -qx $'index\tstaged\t(none)' "$before"; then staged_before=none; fi
   # The names marked as labelled (Compose project cubebi) in either capture, to word their live-list records.
   local labelled_any=","
   while IFS= read -r live_name; do labelled_any+="$live_name,"; done < <(awk -F'\t' '$1 == "live-label" { print $2 }' "$before" "$after")
@@ -441,6 +461,14 @@ compare() {
       gitfile) level=FAIL; text=".git/$key $kind (git configuration, remotes or the local ignore list)" ;;
       hook) level=FAIL; text="git hook $text" ;;
       status | diff | untracked) level=WORK; text="working tree, $section $text" ;;
+      index | staged)
+        # A builder never writes the index. Staged where nothing was staged before: a failure; a change to what
+        # the orchestrator had already staged: listed for judgement.
+        if [ "$section" = index ]; then text="the index (staged changes against HEAD) $kind: was ${old:-(empty)}, now ${new:-(empty)}"
+        else text="staged path $text"; fi
+        if [ "$staged_before" = none ] && { [ "$section" = staged ] || [ "${new:-}" != "(none)" ]; }; then
+          level=FAIL; text="$text (a staged change: git add, git rm or git mv writes the index under .git/)"
+        else level=CHECK; fi ;;
       env)
         base="${key%%#*}"
         text="env key $kind: $base (values are never shown)"
@@ -933,7 +961,10 @@ self_test() {
   sed $'s/^meta\tformat\t.*/meta\tformat\tv5/' "$tmp/b.txt" >"$tmp/v5-format.txt"
   cmp v5-format.txt a.txt builder
   expect "a capture of the previous format v5 is refused" 2 "$rc"
-  expect "  ... naming both versions" 0 "$(has "format v5, but this script reads v6")"
+  expect "  ... naming both versions" 0 "$(has "format v5, but this script reads $FORMAT")"
+  sed $'s/^meta\tformat\t.*/meta\tformat\tv6/' "$tmp/b.txt" >"$tmp/v6-format.txt"
+  cmp v6-format.txt a.txt builder
+  expect "a capture of format v6 (before the index records) is refused" 2 "$rc"
 
   echo "Case 27: the one-shot container cubebi-migrate, expected in state exited"
   local mig1 mig2
@@ -978,7 +1009,44 @@ self_test() {
     [ "$(grep -c $'^live\t' "$tmp/rc0.txt")" = 6 ] && ! grep -q $'^live-unreadable\t' "$tmp/rc0.txt"; then rc=0; else rc=1; fi
   expect "the repository's compose file gives six live names, cubebi-migrate among them, none unreadable" 0 "$rc"
 
-  echo "Case 28: git diff HEAD cannot be read"
+  echo "Case 28: a staged change (git add, git rm), role builder"
+  g reset -q
+  cap s0.txt
+  if grep -qx $'index\tstaged\t(none)' "$tmp/s0.txt"; then rc=0; else rc=1; fi
+  expect "a capture with nothing staged records the index as (none)" 0 "$rc"
+  printf 'four\n' >>"$tmp/repo/tracked.txt"
+  cap s1.txt
+  cmp s0.txt s1.txt builder
+  expect "an unstaged edit passes for a builder" 0 "$rc"
+  g add tracked.txt
+  cap s2.txt
+  cmp s0.txt s2.txt builder
+  expect "a staged edit (git add) fails for a builder" 1 "$rc"
+  expect "  ... naming the staged path" 0 "$(has 'FAIL  staged path new: tracked.txt (M)')"
+  cmp s1.txt s2.txt builder
+  expect "staging an edit that was there unstaged before fails too" 1 "$rc"
+  cmp s0.txt s2.txt reviewer
+  expect "a staged edit fails for a reviewer" 1 "$rc"
+  g reset -q; g checkout -q -- tracked.txt
+  g rm -q tracked.txt
+  cap s3.txt
+  cmp s0.txt s3.txt builder
+  expect "a staged deletion (git rm) fails for a builder" 1 "$rc"
+  expect "  ... naming the path and its status" 0 "$(has 'FAIL  staged path new: tracked.txt (D)')"
+  g reset -q; g checkout -q -- tracked.txt
+  printf 'five\n' >>"$tmp/repo/tracked.txt"; g add tracked.txt
+  cap s4.txt
+  printf 'six\n' >>"$tmp/repo/tracked.txt"; g add tracked.txt
+  cap s5.txt
+  cmp s4.txt s5.txt builder
+  expect "a change to what was already staged before is listed, not failed, for a builder" 0 "$rc"
+  expect "  ... under CHECK" 0 "$(has 'CHECK the index (staged changes against HEAD) changed')"
+  g reset -q; g checkout -q -- tracked.txt
+  cap s6.txt
+  cmp s0.txt s6.txt reviewer
+  expect "with the index and the file restored, the capture equals the first one" 0 "$rc"
+
+  echo "Case 29: git diff HEAD cannot be read"
   printf 'three\n' >>"$tmp/repo/tracked.txt"
   local blob
   blob="$(g rev-parse HEAD:tracked.txt)"
