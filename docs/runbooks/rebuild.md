@@ -101,7 +101,8 @@ fails. This is read from how Compose orders an `up`; the rehearsal has not run a
 the rehearsal does check (`./scripts/test-restore-runbook.sh`, case "refused") is the other half: when
 `cubebi-migrate` exits 1 during `docker compose up -d --wait`, `up` fails and the platform stays stopped. The way
 back is the backup taken before the deploy and the restore in [Backup and restore](/runbooks/backup-restore), from a
-checkout of the commit the stack ran before. A failed file leaves no trace of itself, so when it was the only new
+checkout of the commit the stack ran before (its "Before you start" says how to find that commit and to build its
+image first). A failed file leaves no trace of itself, so when it was the only new
 file of the deploy, the old code's `docker compose up -d --build --wait` brings the old version up again without a
 restore; when files before it in the same deploy were applied, the old code refuses the database (it holds versions
 it does not know) and the restore is needed. A file that contained `COMMIT` may have left part of itself (ADR 0020).

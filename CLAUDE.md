@@ -120,7 +120,8 @@ commit, G1, fix rounds, integrate, merge.
   `./scripts/test-restore-runbook.sh` and `./scripts/test-migrations.sh` on every pull request and push to `main`;
   a second job runs the platform's unit tests, lint, type-check and format check, and the hook tests in
   `tests/cube/`. "CI is green" (merge condition 5) means this workflow and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
-  it, and for it condition 5 means the docs deploy. CI has no `.env`, so the secret check that counts for merging is
+  it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md`: that
+  runs the workflow, and a change to a marked block of that page is reviewed as code (standard tier or above). CI has no `.env`, so the secret check that counts for merging is
   still the orchestrator's local run before the push.
 - For UI changes, look at the running app (headless Chrome screenshots, light and dark).
 - In the same pull request: tick the roadmap task, add a build-log entry (including problems and fixes), add an
@@ -140,7 +141,8 @@ commit, G1, fix rounds, integrate, merge.
   agent type and model you started) and `docs/history/reviews/`.
 - **Guards:** take `./scripts/agent-fingerprint.sh capture` into the session's scratch folder (never inside the
   work tree) before and after every sub-agent and `compare` with its role; for a builder it fails on a staged change
-  (the index differs from `HEAD` where the "before" capture had nothing staged). In the evidence check, a failed check
+  (the index differs from `HEAD` where the "before" capture had nothing staged, or a path is staged that was not when
+  something was). In the evidence check, a failed check
   of the work is a fix round; a failed fingerprint comparison, or a secret found in something already pushed,
   means stop and tell the owner first. **Only the owner accepts an explanation for a failed comparison**,
   including one you attribute to yourself; the outcome is recorded in the pull request. Other projects'

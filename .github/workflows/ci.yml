@@ -3,20 +3,29 @@ name: CI (build, start, verify, API, restore-runbook and migration tests; platfo
 # Every pull request, and every push to main, is built, started and verified on the runner's own throwaway stack.
 # A second, fast job runs the platform service's static checks (unit tests, lint, type-check, format check) and the
 # hook tests of tests/cube/.
-# A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/).
+# A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
+# one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
+# pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
+# this workflow, and a change to a marked block of it is reviewed as code, at the standard tier or above
+# (docs/guide/workflow.md). The `paths` lists below are read in order: '**' takes every file, the two negations drop
+# docs/ and Markdown files, and the last line takes that page back.
 # It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
 # Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
 on:
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**.md'
+      - 'docs/runbooks/backup-restore.md'
   push:
     branches:
       - main
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**.md'
+      - 'docs/runbooks/backup-restore.md'
   workflow_dispatch:
 
 # One run per ref: a newer run for the same pull request or branch cancels the one it supersedes. On main a run in

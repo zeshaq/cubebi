@@ -20,7 +20,9 @@
 #           exit 0;
 #        G. a file that contains COMMIT (with more statements after it, and with a run-time error after it): the runner
 #           exits non-zero and says the file was not rolled back as a whole; what really remains is checked (the
-#           tables the file made, no schema_migrations row for it).
+#           tables the file made, no schema_migrations row for it);
+#        H. `node dist/migrate.js` (the module, not the entry file) exits 2 and says to use the entry file;
+#           `node dist/migrate-main.js` without APP_DB_URL still runs the runner (a configuration error, exit 1).
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -292,6 +294,21 @@ check "what remains: the table made before its COMMIT exists" \
   "$(sql migtest_g2 "select count(*) from pg_tables where tablename = 'migtest_committed'")" 1
 check "  ... and schema_migrations holds 0001 only" \
   "$(sql migtest_g2 "select string_agg(version, ',' order by version) from schema_migrations")" 0001
+
+echo "Case H: the runner's module started directly, and the entry file without configuration"
+RC=0
+OUT="$(docker run --rm --name cubebi-migtest-run-h1 --network "$NET" "$TAG" node dist/migrate.js 2>&1)" || RC=$?
+printf '%s\n' "$OUT" | sed 's/^/        | /'
+check "node dist/migrate.js exits 2 (not 0 having done nothing)" "$RC" 2
+check "  ... saying to start the entry file, dist/migrate-main.js" \
+  "$(case "$OUT" in *"Start it with its entry file: node dist/migrate-main.js. Nothing was done."*) echo yes ;; *) echo no ;; esac)" yes
+RC=0
+OUT="$(docker run --rm --name cubebi-migtest-run-h2 --network "$NET" "$TAG" node dist/migrate-main.js 2>&1)" || RC=$?
+printf '%s\n' "$OUT" | sed 's/^/        | /'
+check "node dist/migrate-main.js still runs the runner (without APP_DB_URL: a configuration error, exit 1)" \
+  "$RC $(case "$OUT" in *"migrate: Configuration error"*) echo yes ;; *) echo no ;; esac)" "1 yes"
+check "  ... and does not say the module was started directly" \
+  "$(case "$OUT" in *"only exports the runner"*) echo yes ;; *) echo no ;; esac)" no
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

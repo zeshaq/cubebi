@@ -6,8 +6,9 @@
 #   (in a copy's folder) ./scripts/test-restore-runbook.sh          # the rehearsal runs it so, against cubebi-rb-…
 #   CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-restore-runbook.sh      # the stack on 18450: CI's own stack, or on the
 #                                                                    # owner's word only
-#   ./scripts/test-restore-runbook.sh --self-test                    # the allow-list and the block guards, with a
-#                                                                    # stub docker; no container is touched
+#   ./scripts/test-restore-runbook.sh --self-test                    # the allow-list, the block guards and the
+#                                                                    # restore block's image check, with a stub
+#                                                                    # docker; no container is touched
 #
 # The target, checked before any Docker command:
 #   - CUBEBI_URL, with test-api.sh's allow-list: http://127.0.0.1:1855x or http://localhost:1855x (one optional
@@ -20,12 +21,20 @@
 #     the stack on 18450 "name: cubebi" and no cubebi-rb-… name. Then `docker compose config` (read-only), run with
 #     the same clean environment as the blocks, must resolve to that project with every container named <prefix>-….
 #   - The blocks, after the one mechanical change for a copy (every cubebi-… container name becomes cubebi-rb-…),
-#     may only use `docker exec [-i] <prefix>-db`, `docker compose stop platform` and `docker compose up -d --wait`.
+#     pass two guards. (1) Every command a block starts, also inside $( ), is on an allow-list: set, umask, mkdir, :,
+#     echo, exit, [, cat, date, git rev-parse, docker and ./scripts/verify.sh, with the keywords if/then/else/elif/fi
+#     and case/esac, and assignments to lower-case names. Everything else is refused, among them cd, pushd, popd,
+#     eval, source, ".", exec, env and every shell; so is a shell's name or an option that changes folder (-C,
+#     --chdir, --directory, --workdir, --work-tree, --git-dir, --project-directory) anywhere in a block, a backquote,
+#     an arithmetic or process substitution, a here-document whose delimiter is not quoted, a quote or command
+#     inside ${…}, and a block bash -n does not parse. (2) Every docker command is one of `docker exec [-i]
+#     <prefix>-db`, `docker compose stop platform`, `docker compose up -d --wait`, `docker image inspect -f
+#     '{{.Id}}' <prefix>-platform:local` and `docker container inspect -f '{{.Image}}' <prefix>-migrate|platform`.
 #
 # The blocks are the fenced sh blocks whose first line is "# runbook-block: <name>" (backup, counts, restore,
-# drop-saved, put-back). Each runs as `bash -c <block>` in the folder with a clean environment (HOME, PATH, TMPDIR,
-# LANG, Docker's own client variables if set, DUMP when the case names one; for a copy also the five variables that
-# point verify.sh at it). Nothing is added to a block: no `set -e`, no wrapper, no function.
+# drop-saved, put-back, drop-older). Each runs as `bash -c <block>` in the folder with a clean environment (HOME,
+# PATH, TMPDIR, LANG, Docker's own client variables if set, DUMP or OLDER when the case names one; for a copy also
+# the five variables that point verify.sh at it). Nothing is added to a block: no `set -e`, no wrapper, no function.
 #
 # Cases (CUBEBI_RESTORE_CASES, a comma-separated subset, runs only those; default all, in this order):
 #   success     back up; a backup never overwrites a file; change the content; back up again; restore the first
@@ -37,23 +46,33 @@
 #   unreadable  a file pg_restore --list cannot read: the same.
 #   damaged     a dump whose table of contents reads but whose data is cut short: the restore fails after the
 #               content was set aside; put it back: the content is what it was.
+#   earlier     after a restore that failed (damaged dump), the restore is run again with a good dump: it refuses,
+#               says to put the earlier one back, and changes nothing; the drop block refuses too, because public
+#               holds no app tables, and deletes nothing; put it back: the content is what it was.
 #   refused     a dump from a newer version (a schema_migrations row no file has): the migrations refuse, `up`
 #               fails, the platform is not started; put it back: everything is as before.
+#   undo        put-back after a restore that completed: it prints what it is about to drop and put back, and the
+#               content from before the restore is back.
+#   older       a dump with no schema_migrations (taken before versioned migrations): the restore succeeds, the
+#               runner applies and records the baseline 0001, and the content is the dump's.
+#   two         a dump taken while a set-aside schema existed (as backups before 2026-12-03 could be): after its
+#               restore there are two set-aside schemas; a backup now leaves both out; drop and put-back refuse;
+#               drop-older refuses the newest and an unset OLDER, drops the older one; put it back.
 # Each case checks the content hash (charts, dashboards, dashboard_items; only the hash is printed) and the rows of
 # schema_migrations afterwards. Test content is a chart named apitest-restore-…; it ends in the set-aside schema
-# and is dropped with it. The dumps and env copies the blocks write into the folder's backups/ are removed at the
-# end (only files that did not exist at the start); a scratch database cubebi_rrtest_future is made for the
-# "refused" case and dropped again.
+# and is dropped with it, or is deleted by the test. The dumps and env copies the blocks write into the folder's
+# backups/ are removed at the end (only files that did not exist at the start); a scratch database
+# cubebi_rrtest_future is made for the refused, older and two cases and dropped again.
 #
 # Exit status: 0 every check passed; 1 a check failed (or a set-aside schema is left: run the put-back block);
-# 2 refused or unusable. Needs: bash, docker with compose, python3, sha256sum. Takes a few minutes.
+# 2 refused or unusable. Needs: bash, docker with compose, python3, sha256sum. Takes several minutes.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 SELF="$ROOT/scripts/$(basename "$0")"
 RUNBOOK="$ROOT/docs/runbooks/backup-restore.md"
-BLOCK_NAMES="backup counts restore drop-saved put-back"
-ALL_CASES="success,second,unset,unreadable,damaged,refused"
+BLOCK_NAMES="backup counts restore drop-saved put-back drop-older"
+ALL_CASES="success,second,unset,unreadable,damaged,earlier,refused,undo,older,two"
 SCRATCH_DB="cubebi_rrtest_future"
 
 refuse() { printf 'test-restore-runbook: %s\n' "$*" >&2; exit 2; }
@@ -129,11 +148,251 @@ print(json.dumps(found))
 PY
 }
 
+# The guard of every block (S7 of package 5's review): an allow-list of what a block may start a command with, also
+# inside $( ). Read into a variable, because adapt_blocks gets the blocks on stdin.
+IFS= read -r -d '' COMMAND_GUARD_PY <<'PY' || true
+import re, subprocess
+
+ALLOWED = {"set", "umask", "mkdir", ":", "echo", "exit", "[", "cat", "date", "git", "docker", "./scripts/verify.sh"}
+THEN_COMMAND = {"if", "then", "else", "elif", "!"}      # a command follows these keywords
+SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "mksh", "fish", "busybox"}
+CHDIR = re.compile(r"-[A-Za-z]*C|--(chdir|directory|workdir|work-tree|git-dir|project-directory)(=|$)")
+REDIR = re.compile(r"(\d*)(<<<|<<-|<<|>>|>&|<&|>\||<>|>|<)|&>>|&>")
+OPS = ("&&", "||", ";;", "|&", ";", "&", "|", "(", ")")
+WORD_END = set(" \t\n;&|()<>")
+
+
+class Refused(Exception):
+    pass
+
+
+def skip_brace(t, i):
+    """i: just after "${". Returns the index after the matching "}"; refuses anything but a plain expansion."""
+    j = t.find("}", i)
+    if j < 0:
+        raise Refused("an unterminated ${")
+    if re.search(r"['\"`{]|\$\(", t[i:j]):
+        raise Refused("a quote, brace or command inside ${...}")
+    return j + 1
+
+
+def find_close(t, i):
+    """i: just after "$(". Returns the index of the matching ")"."""
+    depth = 1
+    while i < len(t):
+        c = t[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "'":
+            j = t.find("'", i + 1)
+            if j < 0:
+                raise Refused("an unterminated quote")
+            i = j + 1
+            continue
+        if c == '"':
+            i = skip_dq(t, i + 1, None)
+            continue
+        if c == "`":
+            raise Refused("a backquote")
+        if t.startswith("${", i):
+            i = skip_brace(t, i + 2)
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    raise Refused("an unterminated $(")
+
+
+def substitution(t, i, subs):
+    """i: at "$(". Records the inner text (checked later like a block) and returns the index after the ")"."""
+    if t.startswith("$((", i):
+        raise Refused("an arithmetic expansion")
+    j = find_close(t, i + 2)
+    if subs is not None:
+        subs.append(t[i + 2:j])
+    return j + 1
+
+
+def skip_dq(t, i, subs):
+    """i: just after an opening double quote. Returns the index after the closing one."""
+    while i < len(t):
+        c = t[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == '"':
+            return i + 1
+        if c == "`":
+            raise Refused("a backquote")
+        if t.startswith("$(", i):
+            i = substitution(t, i, subs)
+            continue
+        if t.startswith("${", i):
+            i = skip_brace(t, i + 2)
+            continue
+        i += 1
+    raise Refused("an unterminated double quote")
+
+
+def read_word(t, i, subs):
+    start = i
+    while i < len(t) and t[i] not in WORD_END:
+        c = t[i]
+        if c == "\\":
+            i += 2
+        elif c == "'":
+            j = t.find("'", i + 1)
+            if j < 0:
+                raise Refused("an unterminated quote")
+            i = j + 1
+        elif c == '"':
+            i = skip_dq(t, i + 1, subs)
+        elif c == "`":
+            raise Refused("a backquote")
+        elif t.startswith("$(", i):
+            i = substitution(t, i, subs)
+        elif t.startswith("${", i):
+            i = skip_brace(t, i + 2)
+        else:
+            i += 1
+    return t[start:i], i
+
+
+def tokenize(t):
+    toks, subs, pending, i = [], [], [], 0
+    while i < len(t):
+        c = t[i]
+        if t.startswith("\\\n", i):
+            i += 2
+        elif c in " \t":
+            i += 1
+        elif c == "\n":
+            toks.append(("op", "\n"))
+            i += 1
+            for delim, strip in pending:      # here-document bodies: quoted, so nothing in them expands
+                while True:
+                    if i >= len(t):
+                        raise Refused("an unterminated here-document")
+                    j = t.find("\n", i)
+                    j = len(t) if j < 0 else j
+                    line, i = t[i:j], j + 1
+                    if (line.lstrip("\t") if strip else line) == delim:
+                        break
+            pending = []
+        elif c == "#":
+            j = t.find("\n", i)
+            i = len(t) if j < 0 else j
+        elif REDIR.match(t, i):
+            m = REDIR.match(t, i)
+            op, i = m.group(2) or m.group(0), m.end()
+            while i < len(t) and t[i] in " \t":
+                i += 1
+            if i >= len(t) or t[i] in WORD_END:
+                raise Refused("a redirection without a file (or a process substitution)")
+            raw, i = read_word(t, i, subs)
+            if op in ("<<", "<<-"):
+                if not re.fullmatch(r"'[A-Za-z_]+'", raw):
+                    raise Refused("a here-document whose delimiter is not quoted (%s)" % raw)
+                pending.append((raw[1:-1], op == "<<-"))
+            toks.append(("redir", raw))
+        else:
+            for op in OPS:
+                if t.startswith(op, i):
+                    toks.append(("op", op))
+                    i += len(op)
+                    break
+            else:
+                raw, i = read_word(t, i, subs)
+                toks.append(("w", raw))
+    if pending:
+        raise Refused("an unterminated here-document")
+    return toks, subs
+
+
+def check_commands(t, depth=0):
+    if depth > 4:
+        raise Refused("command substitutions nested too deep")
+    toks, subs = tokenize(t)
+    expect, case, i = True, [], 0
+    while i < len(toks):
+        kind, v = toks[i]
+        i += 1
+        if kind == "redir":
+            continue
+        if kind == "op":
+            if case and case[-1] == "pattern":
+                if v == ")":
+                    case[-1], expect = "body", True
+                elif v not in ("\n", "|", "("):
+                    raise Refused("%r in a case pattern" % v)
+            elif v == ";;":
+                if not case:
+                    raise Refused(";; outside a case")
+                case[-1] = "pattern"
+            else:
+                expect = v != ")"
+            continue
+        if v in SHELLS:
+            raise Refused("another shell: %s" % v)
+        if CHDIR.match(v):
+            raise Refused("an option that changes folder: %s" % v)
+        if case and case[-1] == "pattern":
+            if v == "esac":
+                case.pop()
+                expect = False
+            continue
+        if not expect:
+            continue
+        if re.match(r"[A-Za-z_][A-Za-z0-9_]*\+?=", v):
+            if not re.match(r"[a-z_][a-z0-9_]*=", v):
+                raise Refused("an assignment to a name that is not lower case: %s" % v.split("=")[0])
+            continue
+        if v in THEN_COMMAND:
+            continue
+        if v == "fi" or (v == "esac" and case):
+            if v == "esac":
+                case.pop()
+            expect = False
+            continue
+        if v == "case":
+            if i + 1 >= len(toks) or toks[i][0] != "w" or toks[i + 1] != ("w", "in"):
+                raise Refused("a case without in")
+            i += 2
+            case.append("pattern")
+            continue
+        if v not in ALLOWED:
+            raise Refused("a command that is not on the allow-list: %s" % v[:40])
+        if v == "git" and (i >= len(toks) or toks[i] != ("w", "rev-parse")):
+            raise Refused("git other than git rev-parse")
+        expect = False
+    if case:
+        raise Refused("an unterminated case")
+    for sub in subs:
+        check_commands(sub, depth + 1)
+
+
+def command_guard(text):
+    """None when every command the block starts is allowed, else the reason."""
+    if subprocess.run(["bash", "-n"], input=text.encode(), capture_output=True).returncode != 0:
+        return "bash -n does not parse it"
+    try:
+        check_commands(text)
+    except Refused as e:
+        return str(e)
+    return None
+PY
+
 # adapt_blocks <prefix>: reads the JSON of extract_blocks on stdin, applies the one mechanical change for a copy
-# (cubebi-<name> -> cubebi-rb-<name>), checks every docker command, and prints the JSON again. Prints the reason
-# and returns 1 if a block could reach anything but the chosen stack.
+# (cubebi-<name> -> cubebi-rb-<name>), checks every command a block starts (the allow-list above) and every docker
+# command, and prints the JSON again. Prints the reason and returns 1 if a block could reach anything but the chosen
+# stack and folder.
 adapt_blocks() {
-  python3 -c '
+  python3 -c "$COMMAND_GUARD_PY"'
 import json, re, sys
 prefix = sys.argv[1]
 blocks = json.load(sys.stdin)
@@ -141,16 +400,24 @@ bad = []
 for name, text in blocks.items():
     if prefix == "cubebi-rb":
         text = re.sub(r"\bcubebi-(?!rb-)(?=[a-z])", "cubebi-rb-", text)
+    why = command_guard(text)
+    if why:
+        bad.append("%s: %s" % (name, why))
     for tok in re.findall(r"cubebi-[a-z0-9-]*", text):
         if not tok.startswith(prefix + "-") or (prefix == "cubebi" and tok.startswith("cubebi-rb")):
             bad.append("%s: the name %s is not a container of the chosen stack" % (name, tok))
     if re.search(r"docker-compose|COMPOSE_|DOCKER_|--project|--file|--context|--host", text):
         bad.append("%s: a Compose or Docker option or variable that could choose another stack" % name)
+    p = re.escape(prefix)
     for m in re.finditer(r"\bdocker\b(.*)", text):
         rest = m.group(1)
-        if re.match(r" exec (-i )?" + re.escape(prefix) + r"-db ", rest):
+        if re.match(r" exec (-i )?" + p + r"-db ", rest):
             continue
         if re.match(r" compose (stop platform|up -d --wait)(\s|$)", rest):
+            continue
+        if re.match(r" image inspect -f \x27\{\{\.Id\}\}\x27 " + p + r"-platform:local(\s|\)|$)", rest):
+            continue
+        if re.match(r" container inspect -f \x27\{\{\.Image\}\}\x27 " + p + r"-(migrate|platform)(\s|\)|$)", rest):
             continue
         bad.append("%s: docker command not allowed: docker %s" % (name, rest.strip()[:60]))
     blocks[name] = text
@@ -254,7 +521,7 @@ self_test() {
 
   echo "The runbook's blocks"
   local json
-  json="$(extract_blocks "$RUNBOOK")" && rc=0 || rc=1; expect "this tree's runbook has the five marked blocks" 0 "$rc"
+  json="$(extract_blocks "$RUNBOOK")" && rc=0 || rc=1; expect "this tree's runbook has the six marked blocks" 0 "$rc"
   rc=0; printf '%s' "$json" | adapt_blocks cubebi-rb >"$tmp/a.json" || rc=$?; expect "they pass the guards for a copy" 0 "$rc"
   if grep -q 'cubebi-db' "$tmp/a.json" || ! grep -q 'cubebi-rb-db' "$tmp/a.json"; then rc=1; else rc=0; fi
   expect "  ... with cubebi-db changed to cubebi-rb-db and nothing else named" 0 "$rc"
@@ -272,6 +539,84 @@ self_test() {
   expect "a copy's container name in a block for the stack on 18450 is refused" 1 "$rc"
   printf '# t\n\n```sh\n# runbook-block: backup\necho\n```\n' >"$tmp/rb.md"
   rc=0; extract_blocks "$tmp/rb.md" >/dev/null || rc=$?; expect "a runbook with a block missing is refused" 1 "$rc"
+
+  echo "The allow-list of what a block may start a command with (a block that could leave its folder or stack)"
+  # guard_one <block text>: the exit status of adapt_blocks for a copy; the reason is kept in $tmp/why.
+  guard_one() {
+    local rc=0
+    python3 -c 'import json,sys; print(json.dumps({"x": sys.argv[1]}))' "$1" | adapt_blocks cubebi-rb >"$tmp/why" || rc=$?
+    return "$rc"
+  }
+  local t
+  for t in 'cd ~/cubebi' 'cd ..; docker compose up -d --wait' 'pushd /srv/other' 'popd' 'eval "echo hi"' \
+    'source ./other.sh' '. ./other.sh' 'bash -c "echo hi"' 'sh -c "echo hi"' 'exec bash' 'env docker compose up -d --wait' \
+    'git -C /srv/other rev-parse HEAD' 'git checkout main' 'mkdir -C /srv/other' 'docker exec -i cubebi-rb-db --workdir=/x true' \
+    'docker exec cubebi-rb-db sh -c true' 'x="$(cd /srv/other && date)"' 'echo "$(bash -c date)"' 'echo `cd /`' \
+    'if [ -d /srv ]; then cd /srv; fi' 'case x in a) cd / ;; esac' 'echo hi | xargs echo' 'PATH=/tmp docker exec cubebi-rb-db true' \
+    '"$cmd" -i cubebi-rb-db true' 'cat <(echo hi)' $'cat <<SQL\n$(cd /)\nSQL' 'echo $((1 + 2))' 'echo "${x:-$(cd /)}"' \
+    'f() { echo; }' 'while [ 1 ]; do exit; done' 'echo "unterminated'; do
+    rc=0; guard_one "$t" || rc=$?
+    expect "a block with '${t//$'\n'/\\n}' is refused ($(head -c 70 "$tmp/why"))" 1 "$rc"
+  done
+  rc=0; guard_one 'cd /srv/other' || rc=$?
+  expect "  ... cd is refused by the allow-list" "1 yes" "$rc $(grep -q 'not on the allow-list: cd' "$tmp/why" && echo yes || echo no)"
+  for t in 'x="$(date -u +%Y)"; echo "$x" >&2' $'case "$x" in\n  "") echo none ;;\n  *" "*) exit 1 ;;\n  *) : ;;\nesac' \
+    $'(\n  set -euo pipefail\n  if [ -n "${y:-}" ]; then echo "${y:?unset}"; else exit 1; fi\n)' \
+    $'docker exec -i cubebi-rb-db psql -X <<\'SQL\'\nSELECT 1; -- cd / $(bash) `x`\nSQL' \
+    'stamp="$(git rev-parse --short HEAD 2>/dev/null || echo nogit)"'; do
+    rc=0; guard_one "$t" || rc=$?
+    expect "a block with '${t//$'\n'/\\n}' passes" 0 "$rc"
+  done
+
+  echo "The restore block's image check, with a stand-in docker (no container is touched)"
+  # The stand-in answers the read-only calls of the restore block from variables, records every call, and fails
+  # every other call (exit 99), so the block stops at the first command that would change something.
+  mkdir "$tmp/stub" "$tmp/folder"
+  cat >"$tmp/stub/docker" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >>"$STUB_CALLS"
+case "$*" in
+  "exec -i cubebi-selftest-db pg_restore --list") cat >/dev/null; exit 0 ;;
+  "exec cubebi-selftest-db psql "*) exit 0 ;;
+  "image inspect -f {{.Id}} cubebi-selftest-platform:local") [ -n "$STUB_IMAGE" ] || exit 1; echo "$STUB_IMAGE" ;;
+  "container inspect -f {{.Image}} cubebi-selftest-migrate") [ -n "$STUB_MIGRATE" ] || exit 1; echo "$STUB_MIGRATE" ;;
+  "container inspect -f {{.Image}} cubebi-selftest-platform") [ -n "$STUB_PLATFORM" ] || exit 1; echo "$STUB_PLATFORM" ;;
+  *) exit 99 ;;
+esac
+STUB
+  chmod +x "$tmp/stub/docker"
+  printf 'not read\n' >"$tmp/folder/x.dump"
+  # The block under test: this tree's restore block, unchanged but for the container names (cubebi-selftest-…, which
+  # no stack has), so even a call that missed the stand-in would find nothing.
+  local restore_text
+  restore_text="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["restore"])' |
+    sed 's/cubebi-/cubebi-selftest-/g')"
+  local resolved_docker
+  resolved_docker="$(env -i PATH="$tmp/stub:$PATH" bash --noprofile --norc -c 'command -v docker')"
+  expect "the stand-in is the docker the block runs" "$tmp/stub/docker" "$resolved_docker"
+  # stub_restore <image> <migrate's image> <platform's image>: runs the block; sets rc, out and calls.
+  stub_restore() {
+    rm -f "$tmp/calls"; rc=0
+    if [ "$resolved_docker" != "$tmp/stub/docker" ]; then rc=97; out=""; calls=""; return; fi
+    out="$(cd "$tmp/folder" && env -i HOME="$HOME" PATH="$tmp/stub:$PATH" LANG=C.UTF-8 STUB_CALLS="$tmp/calls" \
+      STUB_IMAGE="$1" STUB_MIGRATE="$2" STUB_PLATFORM="$3" DUMP=x.dump bash --noprofile --norc -c "$restore_text" 2>&1)" || rc=$?
+    calls="$(cat "$tmp/calls" 2>/dev/null || true)"
+  }
+  local entry label i1 i2 i3
+  for entry in "the image does not exist,,," "cubebi-migrate does not exist,sha256:a,,sha256:a" \
+    "cubebi-migrate runs another image,sha256:a,sha256:b,sha256:a" "cubebi-platform runs another image,sha256:a,sha256:a,sha256:b" \
+    "cubebi-platform does not exist,sha256:a,sha256:a,"; do
+    IFS=, read -r label i1 i2 i3 <<<"$entry"
+    stub_restore "$i1" "$i2" "$i3"
+    expect "restore, $label: the block stops (exit 1)" 1 "$rc"
+    expect "  ... saying the stack does not run this folder's image" yes \
+      "$(case "$out" in *"do not both run the image"*"Nothing was changed."*) echo yes ;; *) echo no ;; esac)"
+    expect "  ... before any call that changes something (no compose, no psql with a schema name)" no \
+      "$(printf '%s\n' "$calls" | grep -qE '^compose |-v saved=|pg_restore -U' && echo yes || echo no)"
+  done
+  stub_restore sha256:a sha256:a sha256:a
+  expect "restore, the stack runs the image: the check lets it through to 'docker compose stop platform'" yes \
+    "$(printf '%s\n' "$calls" | tail -n 1 | grep -qx 'compose stop platform' && echo yes || echo no)"
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }
@@ -367,11 +712,14 @@ leftovers() {
   psql_q -c "select (select count(*) from public.charts where name like 'apitest-%') + (select count(*) from public.dashboards where name like 'apitest-%')" 2>/dev/null || echo unreadable
 }
 
-# run_block <name> [DUMP value]: the block, exactly as written (after the container rename for a copy), in the
-# folder with the clean environment. Sets RC and OUT (also printed, indented).
+# run_block <name> [DUMP=<file>] [OLDER=<schema>]: the block, exactly as written (after the container rename for a
+# copy), in the folder with the clean environment and the variables given. Sets RC and OUT (also printed, indented).
 run_block() {
-  local name="$1" extra=()
-  [ $# -lt 2 ] || extra=(DUMP="$2")
+  local name="$1" extra=() v
+  shift
+  for v in "$@"; do
+    case "$v" in DUMP=* | OLDER=*) extra+=("$v") ;; *) echo "run_block: unexpected $v" >&2; exit 2 ;; esac
+  done
   RC=0
   OUT="$(cd "$ROOT" && "${CLEAN[@]}" "${VERIFY_ENV[@]}" "${extra[@]}" bash --noprofile --norc -c "${BLOCK[$name]}" 2>&1)" || RC=$?
   printf '%s\n' "$OUT" | sed 's/^/        | /' | tail -n 25
@@ -470,7 +818,7 @@ if want success; then
   add_test_chart success; H1="$(content_hash)"
   check "the content differs from the first dump's before the restore" "$(yes_if [ "$H1" != "$H0" ])" yes
   backup                                                     # step 1 of the procedure
-  run_block restore "$D0"
+  run_block restore DUMP="$D0"
   restore_ok success "$H1"
 fi
 
@@ -479,7 +827,7 @@ if want second; then
   backup; D2="$NEW_DUMP"
   add_test_chart second; H2="$(content_hash)"
   backup
-  run_block restore "$D2"
+  run_block restore DUMP="$D2"
   restore_ok second "$H2"
 fi
 
@@ -502,7 +850,7 @@ if want unreadable; then
   echo "Case unreadable: a file pg_restore --list cannot read"
   backup
   printf 'this is not a dump\n' >"$WORK/unreadable.dump"
-  run_block restore "$WORK/unreadable.dump"
+  run_block restore DUMP="$WORK/unreadable.dump"
   check "unreadable: the restore block stops with an error" "$(yes_if [ "$RC" -ne 0 ])" yes
   expect_unchanged "unreadable"
   platform_up "unreadable: the platform still runs"
@@ -512,39 +860,77 @@ if want unreadable; then
   platform_up "unreadable, after put-back: the platform is up"
 fi
 
-if want damaged; then
-  echo "Case damaged: the table of contents reads, the data is cut short"
-  backup; src="$ROOT/$NEW_DUMP"
-  # The shortest cut at the end of a fresh dump that --list still reads and a restore to a script fails on.
-  size="$(stat -c %s "$src")"; cut_ok=""
+# make_damaged <dump> <out>: the shortest cut at the end of the dump that --list still reads and a restore to a
+# script fails on. Checks that one was made.
+make_damaged() {
+  local size cut cut_ok=""
+  size="$(stat -c %s "$1")"
   for cut in 8 16 32 64 128 256; do
-    head -c $((size - cut)) "$src" >"$WORK/damaged.dump"
-    if docker exec -i "$DB" pg_restore --list <"$WORK/damaged.dump" >/dev/null 2>&1 &&
-      ! docker exec -i "$DB" pg_restore -f /dev/null <"$WORK/damaged.dump" >/dev/null 2>&1; then cut_ok="$cut"; break; fi
+    head -c $((size - cut)) "$1" >"$2"
+    if docker exec -i "$DB" pg_restore --list <"$2" >/dev/null 2>&1 &&
+      ! docker exec -i "$DB" pg_restore -f /dev/null <"$2" >/dev/null 2>&1; then cut_ok="$cut"; break; fi
   done
   check "a damaged dump was made (its table of contents reads, its data does not)" "$(yes_if [ -n "$cut_ok" ])" yes
-  run_block restore "$WORK/damaged.dump"
+}
+# scratch_db <dump> <sql>: the scratch database with the dump restored as the restore block does, then the SQL run
+# in it as cubebi_admin. drop_scratch removes it.
+scratch_db() {
+  docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres -c "CREATE DATABASE $SCRATCH_DB OWNER bi_app" >/dev/null
+  docker exec -i "$DB" pg_restore -U bi_app -d "$SCRATCH_DB" --no-owner --no-privileges --single-transaction <"$1"
+  docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d "$SCRATCH_DB" -c "$2" >/dev/null
+}
+drop_scratch() { docker exec "$DB" psql -X -q -U cubebi_admin -d postgres -c "DROP DATABASE $SCRATCH_DB" >/dev/null; }
+has() { case "$OUT" in *"$1"*) echo yes ;; *) echo no ;; esac; }
+
+if want damaged; then
+  echo "Case damaged: the table of contents reads, the data is cut short"
+  backup; make_damaged "$ROOT/$NEW_DUMP" "$WORK/damaged.dump"
+  run_block restore DUMP="$WORK/damaged.dump"
   check "damaged: the restore block stops with an error" "$(yes_if [ "$RC" -ne 0 ])" yes
   check "  ... after the content was set aside, which still holds it" "$(saved="$(saved_schemas)"; [ -n "$saved" ] && saved_hash "$saved")" "$H0"
   check "  ... and public is empty (the restore was one transaction)" "$(content_hash)" no-tables
   check "  ... and the platform is stopped" "$(state "$prefix-platform" | cut -d' ' -f1)" exited
   run_block put-back
   check "damaged: the put-back block exits 0" "$RC" 0
+  check "  ... having said that public holds none of the app tables" \
+    "$(has "About to drop schema public, which holds none of the app tables.")" yes
   expect_unchanged "damaged, after put-back"
   check "damaged, after put-back: public is the original schema, as a new database has it" "$(owners_ok)" t
   platform_up "damaged, after put-back: the platform is up"
 fi
 
+if want earlier; then
+  echo "Case earlier: the restore run again after a failed one; the drop block while public is empty"
+  backup; good="$NEW_DUMP"; make_damaged "$ROOT/$NEW_DUMP" "$WORK/damaged.dump"
+  run_block restore DUMP="$WORK/damaged.dump"
+  check "earlier: the first restore fails with the content set aside" \
+    "$(yes_if [ "$RC" -ne 0 ]) $(saved="$(saved_schemas)"; [ -n "$saved" ] && saved_hash "$saved")" "yes $H0"
+  first_saved="$(saved_schemas)"
+  run_block restore DUMP="$good"
+  check "earlier: a second restore, with a good dump, stops with an error" "$(yes_if [ "$RC" -ne 0 ])" yes
+  check "  ... saying to put the earlier one back if it failed, and to drop it only after a check" \
+    "$(has "If that restore failed, or you have not checked the app it restored, put it back (the put-back block). Drop it (step 6) only after")" yes
+  check "  ... and nothing changed: the same set-aside schema with the content, public still empty" \
+    "$(saved_schemas) $(saved_hash "$first_saved") $(content_hash)" "$first_saved $H0 no-tables"
+  check "  ... and the platform is still stopped" "$(state "$prefix-platform" | cut -d' ' -f1)" exited
+  run_block drop-saved
+  check "earlier: the drop block refuses while public holds no app tables" "$(yes_if [ "$RC" -ne 0 ])" yes
+  check "  ... saying to put it back instead" "$(has "public does not hold the app tables")" yes
+  check "  ... and deletes nothing: the set-aside schema still holds the content" \
+    "$(saved_schemas) $(saved_hash "$first_saved") $(content_hash)" "$first_saved $H0 no-tables"
+  run_block put-back
+  check "earlier: the put-back block exits 0" "$RC" 0
+  expect_unchanged "earlier, after put-back"
+  platform_up "earlier, after put-back: the platform is up"
+fi
+
 if want refused; then
   echo "Case refused: a dump from a newer version; the migrations refuse it"
-  backup; src="$ROOT/$NEW_DUMP"
-  docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres -c "CREATE DATABASE $SCRATCH_DB OWNER bi_app" >/dev/null
-  docker exec -i "$DB" pg_restore -U bi_app -d "$SCRATCH_DB" --no-owner --no-privileges --single-transaction <"$src"
-  docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d "$SCRATCH_DB" \
-    -c "insert into public.schema_migrations (version, name, checksum) values ('9999', 'from_a_newer_version', repeat('0', 64))"
+  backup
+  scratch_db "$ROOT/$NEW_DUMP" "insert into public.schema_migrations (version, name, checksum) values ('9999', 'from_a_newer_version', repeat('0', 64))"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/newer.dump"
-  docker exec "$DB" psql -X -q -U cubebi_admin -d postgres -c "DROP DATABASE $SCRATCH_DB" >/dev/null
-  run_block restore "$WORK/newer.dump"
+  drop_scratch
+  run_block restore DUMP="$WORK/newer.dump"
   check "refused: the restore block stops with an error" "$(yes_if [ "$RC" -ne 0 ])" yes
   check "  ... because cubebi-migrate refused (exit 1)" "$(state "$prefix-migrate")" "exited 1"
   check "  ... and the procedure did not start the platform" "$(state "$prefix-platform" | cut -d' ' -f1)" exited
@@ -554,6 +940,95 @@ if want refused; then
   expect_unchanged "refused, after put-back"
   check "refused, after put-back: cubebi-migrate exited 0" "$(state "$prefix-migrate")" "exited 0"
   platform_up "refused, after put-back: the platform is up"
+fi
+
+if want undo; then
+  echo "Case undo: put-back after a restore that completed"
+  backup; D="$NEW_DUMP"
+  add_test_chart undo; HU="$(content_hash)"
+  backup
+  run_block restore DUMP="$D"
+  check "undo: the restore block exits 0, with the dump's content and the content from before set aside" \
+    "$RC $(content_hash) $(saved="$(saved_schemas)"; [ -n "$saved" ] && saved_hash "$saved")" "0 $H0 $HU"
+  platform_up "undo: the platform is up after the restore"
+  run_block put-back
+  check "undo: the put-back block exits 0" "$RC" 0
+  check "  ... having printed what it was about to drop (public, with its counts) and what it put back" \
+    "$(printf '%s\n' "$OUT" | grep -cE '^(About to drop schema public|and put back schema restore_saved_[0-9_]+), which holds [0-9]+ chart\(s\), [0-9]+ dashboard\(s\) and [0-9]+ tile\(s\)\.$')" 2
+  check "undo, after put-back: the content is the one from before the restore" "$(content_hash)" "$HU"
+  check "undo, after put-back: schema_migrations is as at the start, no set-aside schema" "$(migrations) $(saved_schemas)" "$M0 "
+  check "undo, after put-back: public is as a new database has it, owned by bi_app" "$(owners_ok)" t
+  platform_up "undo, after put-back: the platform is up"
+  psql_q -c "delete from public.charts where name = 'apitest-restore-undo'" >/dev/null
+  expect_unchanged "undo, after the test chart is deleted"
+fi
+
+if want older; then
+  echo "Case older: a dump with no schema_migrations (taken before versioned migrations)"
+  backup
+  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.schema_migrations"
+  docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/older.dump"
+  drop_scratch
+  check "older: the dump has no schema_migrations" \
+    "$(docker exec -i "$DB" pg_restore --list <"$WORK/older.dump" | grep -c 'schema_migrations' || true)" 0
+  add_test_chart older; HO="$(content_hash)"
+  backup
+  since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  run_block restore DUMP="$WORK/older.dump"
+  check "older: the runner found no version in the restored tables, and applied and recorded the baseline" \
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version \(none\); applying 0001_baseline\.sql|applied 0001_baseline\.sql' || true)" 2
+  restore_ok older "$HO"
+fi
+
+if want two; then
+  echo "Case two: a dump that holds a set-aside schema (a backup from before 2026-12-03, taken mid-restore)"
+  backup
+  scratch_db "$ROOT/$NEW_DUMP" "ALTER SCHEMA public RENAME TO restore_saved_20000101_000000;
+    CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC;
+    COMMENT ON SCHEMA public IS 'standard public schema'"
+  docker exec -i "$DB" pg_restore -U bi_app -d "$SCRATCH_DB" --no-owner --no-privileges --single-transaction <"$ROOT/$NEW_DUMP"
+  docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/two.dump"
+  drop_scratch
+  OLD_SAVED=restore_saved_20000101_000000
+  add_test_chart two; HT="$(content_hash)"
+  backup
+  run_block restore DUMP="$WORK/two.dump"
+  check "two: the restore block exits 0 with the dump's content" "$RC $(content_hash)" "0 $H0"
+  platform_up "two: the platform is up"
+  read -r s1 s2 s3 <<<"$(saved_schemas)"
+  check "two: two set-aside schemas, the dump's and the one the restore made" \
+    "$s1 $([[ "${s2:-}" =~ ^restore_saved_[0-9]{8}_[0-9]{6}$ ]] && echo new) ${s3:-none}" "$OLD_SAVED new none"
+  NEW_SAVED="${s2:-}"
+  check "  ... holding the dump's content and the content from before the restore" \
+    "$(saved_hash "$OLD_SAVED") $(saved_hash "$NEW_SAVED")" "$H0 $HT"
+  backup; NB="$ROOT/$NEW_DUMP"
+  check "two: a backup taken now leaves both set-aside schemas out" \
+    "$([ -f "$NB" ] && docker exec -i "$DB" pg_restore --list <"$NB" | grep -c 'restore_saved_' || true)" 0
+  run_block counts
+  check "two: the counts block lists public and both set-aside schemas" \
+    "$RC $(printf '%s\n' "$OUT" | grep -cE '^ (public|restore_saved_[0-9_]+) +\|')" "0 3"
+  for b in drop-saved put-back; do
+    run_block "$b"
+    check "two: the $b block refuses with two set-aside schemas" \
+      "$(yes_if [ "$RC" -ne 0 ]) $(has "More than one set-aside schema")" "yes yes"
+    check "  ... and changes nothing" "$(saved_schemas) $(content_hash)" "$OLD_SAVED $NEW_SAVED $H0"
+  done
+  platform_up "two: the platform still runs"
+  run_block drop-older
+  check "two: drop-older without OLDER refuses" "$(yes_if [ "$RC" -ne 0 ]) $(has "set OLDER to the older")" "yes yes"
+  run_block drop-older OLDER="$NEW_SAVED"
+  check "two: drop-older refuses the newest set-aside schema" "$(yes_if [ "$RC" -ne 0 ]) $(has "is the newest set-aside schema")" "yes yes"
+  run_block drop-older OLDER=public
+  check "two: drop-older refuses a name that is not a set-aside schema" "$(yes_if [ "$RC" -ne 0 ]) $(has "is not the name of a set-aside schema")" "yes yes"
+  check "  ... and none of them changed anything" "$(saved_schemas) $(content_hash) $(saved_hash "$NEW_SAVED")" "$OLD_SAVED $NEW_SAVED $H0 $HT"
+  run_block drop-older OLDER="$OLD_SAVED"
+  check "two: drop-older drops the older one" "$RC $(saved_schemas)" "0 $NEW_SAVED"
+  check "  ... and leaves public and the newest one as they were" "$(content_hash) $(saved_hash "$NEW_SAVED")" "$H0 $HT"
+  run_block put-back
+  check "two: put-back now works as usual" "$RC $(content_hash) $(saved_schemas)" "0 $HT "
+  platform_up "two, after put-back: the platform is up"
+  psql_q -c "delete from public.charts where name = 'apitest-restore-two'" >/dev/null
+  expect_unchanged "two, after the test chart is deleted"
 fi
 
 check "no apitest- chart or dashboard is left" "$(leftovers)" 0

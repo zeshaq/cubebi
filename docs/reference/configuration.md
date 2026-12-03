@@ -97,7 +97,7 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password is read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the two SQL API checks fail, the file is not read and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh` and `test-restore-runbook.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write (the restore test removes and restores the saved content); CI sets it for the runner's own throwaway stack |
-| `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,damaged,refused` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook) |
+| `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,damaged,earlier,refused,undo,older,two` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook) |
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
 | `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the five variables above for it, `CUBEBI_PREFIX` to `CUBEBI_ENV_FILE`; `rehearse-rebuild.sh --remove` removes it) |
@@ -111,7 +111,7 @@ environment variables. Both read `.env` but never print or store a value.
 | Script | Option | Default | Meaning |
 |---|---|---|---|
 | `agent-fingerprint.sh` | `capture <file>` | | Write a fingerprint of the repository and the stack to the file. The file must be outside the work tree (the session's scratch folder); a path inside it is refused with exit 2. The file is written only when the capture is complete, and ends with an end marker. Besides git, `.env` key hashes and the ignored folders, it records the `cubebi-…` containers, volumes and networks, the names of the containers attached to each `cubebi-…` network, and the names and states of other projects' containers, and the names of the live containers: those read from `docker-compose.yml` joined with every existing container whose Compose project label is `cubebi`, with a `live-unreadable` record for each service line or `container_name` value the parser cannot read, and a `live-label` record marking each name that comes from the label, and the index: `index staged (none)` or a SHA-256 of `git diff --cached`, with a `staged` record per staged path. Capture format `v7` (a capture of another version, `v6` included, is refused) |
-| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. For a reviewer, any change to this project fails. For both roles, a change to HEAD, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a staged change where the "before" capture had nothing staged (`git add`, `git rm` or `git mv`; a change to what was already staged is listed for judgement), a `cubebi-…` volume removed or recreated, a file removed or changed under `backups/`, or a live container (named in the "before" capture's list) that appeared, changed, was recreated, stopped or removed, fails, and so does a container of Compose project `cubebi` that appeared or disappeared between the captures (a new or gone `live-label` record), even one the "before" list did not name; for both roles, so does an empty or unreadable list of live containers in the "before" capture when Docker is compared, and a `live-unreadable` record in the "before" capture; other changes that need judgement end in "NOT DECIDED: … N item(s) need the orchestrator's judgement" (exit 0). For both roles, the one-shot container `cubebi-migrate` found in the "after" capture in any state other than `exited` fails (that it is not running is never a difference; a builder that changed, recreated or removed it fails like for any live container). Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
+| | `compare <before> <after> --role reviewer` or `--role builder` | | Print every difference and a verdict; exit 1 if the role's rule is broken. For a reviewer, any change to this project fails. For both roles, a change to HEAD, a ref, the stash or the `.git/` files fails, and so does a container that is not a `cubebi-…` container joining a `cubebi-…` network. For a builder, a staged change where the "before" capture had nothing staged (`git add`, `git rm` or `git mv`), or a path newly staged when something was already staged (any other change to what was already staged is listed for judgement), a `cubebi-…` volume removed or recreated, a file removed or changed under `backups/`, or a live container (named in the "before" capture's list) that appeared, changed, was recreated, stopped or removed, fails, and so does a container of Compose project `cubebi` that appeared or disappeared between the captures (a new or gone `live-label` record), even one the "before" list did not name; for both roles, so does an empty or unreadable list of live containers in the "before" capture when Docker is compared, and a `live-unreadable` record in the "before" capture; other changes that need judgement end in "NOT DECIDED: … N item(s) need the orchestrator's judgement" (exit 0). For both roles, the one-shot container `cubebi-migrate` found in the "after" capture in any state other than `exited` fails (that it is not running is never a difference; a builder that changed, recreated or removed it fails like for any live container). Other projects' containers, volumes and networks that changed are a warning with their names, never exit 1. The same file given twice, a capture without the end marker, or one of another format version is rejected (exit 2) |
 | | `--allow-env KEY1,KEY2` | none | With `--role builder`: `.env` keys the plan allows to change |
 | | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | What to fingerprint |
 | | `--no-docker` | Docker included | Leave out containers, volumes and networks (both captures must match; the verdict then says Docker was not compared) |
@@ -159,23 +159,38 @@ with `CUBEBI_TESTS_ALLOW_LIVE=1`, `127.0.0.1` or `localhost` on 18450 (prefix `c
 2. The blocks run in the folder of the script's own tree, whose `docker-compose.yml` must name the same stack
 (`name: cubebi-rb` and no live name, subnet or port for a copy), and `docker compose config` in that folder, with the
 blocks' clean environment, must resolve to that project. For a copy the one mechanical change is the container names
-(`cubebi-db` becomes `cubebi-rb-db`) and verify.sh gets the copy's five variables; the blocks may use only
-`docker exec [-i] <prefix>-db`, `docker compose stop platform` and `docker compose up -d --wait`.
+(`cubebi-db` becomes `cubebi-rb-db`) and verify.sh gets the copy's five variables. Every command a block starts, also
+inside `$( )`, must be on an allow-list (`set`, `umask`, `mkdir`, `:`, `echo`, `exit`, `[`, `cat`, `date`,
+`git rev-parse`, `docker`, `./scripts/verify.sh`, the keywords `if`/`then`/`else`/`elif`/`fi` and `case`/`esac`, and
+assignments to lower-case names); so `cd`, `pushd`, `eval`, `source`, `exec`, `env` and every shell are refused, and so
+are a shell's name or an option that changes folder (`-C`, `--chdir`, `--workdir` and the like) anywhere in a block, a
+backquote, an arithmetic or process substitution, a here-document whose delimiter is not quoted, and a block `bash -n`
+does not parse. The docker commands may only be `docker exec [-i] <prefix>-db`, `docker compose stop platform`,
+`docker compose up -d --wait`, and the read-only `docker image inspect` of `<prefix>-platform:local` and
+`docker container inspect` of `<prefix>-migrate` and `<prefix>-platform` that the restore block's image check uses.
 
-Blocks are found by their first line, `# runbook-block: backup|counts|restore|drop-saved|put-back`. Cases
+Blocks are found by their first line, `# runbook-block: backup|counts|restore|drop-saved|put-back|drop-older`. Cases
 (`CUBEBI_RESTORE_CASES`): `success` (back up, a backup never overwrites a file, change the content, back up, restore
 the first dump: content hash and `schema_migrations` are the dump's, `bi_app` owns everything, `public` as a new
 database has it, platform healthy, the old content in the set-aside schema; drop it), `second` (a second cycle),
 `unset` (`DUMP` unset), `unreadable` (a file `pg_restore --list` cannot read), `damaged` (a dump cut short: its table
-of contents reads, its data does not), `refused` (a dump with a `schema_migrations` row from a newer version: the
-migrations refuse and the platform is not started); every failure case ends with the put-back block, and each checks
-the content hash and `schema_migrations` afterwards. Test content is a chart named `apitest-restore-…`. The dumps the
+of contents reads, its data does not), `earlier` (the restore run again after a failed one refuses and says to put the
+earlier one back; the drop block refuses while `public` holds no app tables and deletes nothing), `refused` (a dump
+with a `schema_migrations` row from a newer version: the migrations refuse and the platform is not started), `undo`
+(put-back after a restore that completed prints what it drops and puts back, and returns the content from before),
+`older` (a dump with no `schema_migrations`: the runner applies and records the baseline, the content is the dump's),
+`two` (a dump that holds a set-aside schema: after its restore the drop and put-back blocks refuse, a new backup leaves
+both set-aside schemas out, `drop-older` refuses the newest and drops the older); every failure case ends with the
+put-back block, and each checks the content hash and `schema_migrations` afterwards. Test content is a chart named `apitest-restore-…`. The dumps the
 blocks write into the folder's `backups/` are removed at the end (only files that were not there at the start); the
-"refused" case uses a scratch database `cubebi_rrtest_future`, dropped again. Exit 0 when every check passed, 1
+"refused", "older" and "two" cases use a scratch database `cubebi_rrtest_future`, dropped again. Exit 0 when every check passed, 1
 otherwise (also when a set-aside schema is left), 2 when refused. The rehearsal runs it from the copy's folder after
 the API tests (when the tree has it), and CI runs it against its own stack with `CUBEBI_TESTS_ALLOW_LIVE=1`.
-`--self-test` checks the allow-list (with a stub `docker` that must never be called for a refused address), the
-compose-file and resolved-configuration checks and the block guards.
+`--self-test` checks the address allow-list (with a stub `docker` that must never be called for a refused address),
+the compose-file and resolved-configuration checks, the block guards (among them blocks with `cd`, `pushd`, `eval`,
+`source`, `bash -c`, `sh -c`, `git -C` and `--workdir`, which must be refused), and the restore block's image check,
+by running this tree's restore block against a stand-in `docker` (renamed to containers no stack has) that answers
+the read-only calls and fails every other one.
 
 ## Web app HTTP API
 
@@ -256,7 +271,7 @@ The schema of `bi_app` is created and changed only by numbered SQL files in `pla
 | Item | Value |
 |---|---|
 | Files | `NNNN_name.sql`: four digits, an underscore, lower-case letters, digits and underscores. `0001_baseline.sql` is the schema as it stood before migrations (every statement `IF NOT EXISTS`). An applied file is never edited; how to add one is in [How we work](/guide/workflow#adding-a-migration) |
-| Runner | `platform/src/migrate.ts`, started by its entry file as `node dist/migrate-main.js` (which always runs it and exits with its status) in the one-shot container `cubebi-migrate` (service `migrate`, the platform image, `restart: "no"`), after `cubebi-db` is healthy and before `cubebi-platform` starts. It runs again at every `docker compose up`; with nothing pending it changes nothing |
+| Runner | `platform/src/migrate.ts`, started by its entry file as `node dist/migrate-main.js` (which always runs it and exits with its status; `node dist/migrate.js` runs nothing and exits 2, saying to use the entry file) in the one-shot container `cubebi-migrate` (service `migrate`, the platform image, `restart: "no"`), after `cubebi-db` is healthy and before `cubebi-platform` starts. It runs again at every `docker compose up`; with nothing pending it changes nothing |
 | Lock | Session-level advisory lock `pg_advisory_lock(109355813134953)` (`cubebi` in ASCII, `0x637562656269`), held for the whole run, so two runners never apply the same file |
 | Transactions | One per file, together with its `schema_migrations` row. A failing file is rolled back and the runner exits 1. A file that ends the transaction itself (`COMMIT`, `ROLLBACK`) cannot be rolled back as a whole: the runner detects it, writes no row, exits 1 and says the file was **not** rolled back and `bi_app` must be checked by hand |
 | Refusals (exit 1, nothing changed) | An applied file whose checksum or name changed; a version in the database that no file has (newer code migrated it); a file never applied that is numbered below the newest applied one; anything in the folder that is not a migration file; two files with one version; a file that is not valid UTF-8 |
@@ -285,7 +300,8 @@ its own internal network `cubebi-migtest-net`, with made-up passwords, and check
 owned by `bi_app`; a file with invalid SQL leaves no trace; an edited applied file and an unknown higher version are
 refused with nothing changed; two runners that wait for the lock at the same moment (a third session holds it until
 `pg_locks` shows both waiting) apply each file once; a file with `COMMIT` is reported as not rolled back, and what it
-really left (its tables, no row) is checked. It refuses to start (exit 2) if any `cubebi-migtest…` object exists, and
+really left (its tables, no row) is checked; `node dist/migrate.js` started directly exits 2 and says to use the entry
+file, which still runs the runner. It refuses to start (exit 2) if any `cubebi-migtest…` object exists, and
 removes everything it made. Exit 0 when every check passed, 1 otherwise. The backup and restore runbook is tested by
 `test-restore-runbook.sh` ([below](#restore-runbook-test)).
 

@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadMigrateConfig, ConfigError } from '../src/config.js';
 import {
@@ -15,6 +16,7 @@ import {
   plan,
   readMigrations,
   redact,
+  startedAs,
   type AppliedRow,
   type MigrationFile,
   type Queryable,
@@ -317,5 +319,32 @@ describe('main', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await expect(main({ APP_DB_URL: DB_URL }, dir)).resolves.toBe(1);
     expect(err.mock.calls.flat().join('\n')).toMatch(/refused: notes.txt .* Nothing was changed/);
+  });
+});
+
+describe('startedAs (node dist/migrate.js started directly)', () => {
+  it('is true for the module file itself, without its .js extension, and through a symbolic link', () => {
+    const f = path.join(dir, 'migrate.js');
+    writeFileSync(f, '');
+    symlinkSync(f, path.join(dir, 'link.js'));
+    const url = pathToFileURL(f).href;
+    expect(startedAs(f, url)).toBe(true);
+    expect(startedAs(path.join(dir, 'migrate'), url)).toBe(true);
+    expect(startedAs(path.join(dir, 'link.js'), url)).toBe(true);
+  });
+
+  it('is false for the entry file, another file, a missing file and no file', () => {
+    const f = path.join(dir, 'migrate.js');
+    writeFileSync(f, '');
+    writeFileSync(path.join(dir, 'migrate-main.js'), '');
+    const url = pathToFileURL(f).href;
+    expect(startedAs(path.join(dir, 'migrate-main.js'), url)).toBe(false);
+    expect(startedAs(path.join(dir, 'missing.js'), url)).toBe(false);
+    expect(startedAs(undefined, url)).toBe(false);
+    expect(startedAs(f, pathToFileURL(path.join(dir, 'gone.js')).href)).toBe(false);
+  });
+
+  it('importing the module (as the entry file and these tests do) sets no exit status', () => {
+    expect(process.exitCode ?? 0).toBe(0);
   });
 });

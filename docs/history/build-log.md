@@ -1519,3 +1519,95 @@ Recorded by the orchestrator. The merge record follows after the live deploy.
 - Every fingerprint comparison held (two builder runs, two reviews). Rehearsals on the approved head passed: fresh
   install, the upgrade from `main` over existing data, and the way back to `main`, each with the restore test.
 
+
+## 2026-12-03 · Phase 1, epic 1.1, package 6: the proxy
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 6. Branch `p1-1.1-f-proxy`.
+
+### Run A: restore runbook items carried from package 5's review
+
+The four should-fix items S4 to S7 and three notes of package 5's scoped pass
+(`docs/history/reviews/2026-12-03-g1-1.1.2-package-5-pass-2.md`), listed first under package 6 in the plan's
+"Additions for the briefs". The proxy itself follows in the next builder run.
+
+**What was done**
+
+- **S4, the drop and put-back blocks** (`docs/runbooks/backup-restore.md`):
+  - The restore's refusal while a set-aside schema exists now says which block to use: put it back if that restore
+    failed or its app was not checked; drop it (step 6) only after the restored app was checked.
+  - The drop block refuses, inside its transaction, when `public` does not hold `charts`, `dashboards` and
+    `dashboard_items` (`to_regclass`), so after a failed restore it deletes nothing and says to put it back.
+  - Put-back prints what it is about to drop and what it puts back, with their counts (or "none of the app tables"),
+    before it changes anything. The page no longer says step 6 is the only step that deletes; it says what put-back
+    deletes after a completed restore.
+  - The backup block passes `--exclude-schema='restore_saved_*'` to `pg_dump`, and the page says so. For backups
+    taken before this change, a new section "Two set-aside schemas" explains the case and gives a new marked block,
+    `drop-older` (with `OLDER=<name>`): it refuses an unset `OLDER`, the newest set-aside schema, a name that is not a
+    set-aside schema, and a `public` without the app's tables; it drops the older one. It is a marked block, so the
+    test runs it as written.
+- **S5, CI for the runbook** (`.github/workflows/ci.yml`): `paths-ignore` became `paths` lists (`'**'`,
+  `'!docs/**'`, `'!**.md'`, then `docs/runbooks/backup-restore.md`) for both `pull_request` and `push`, so a change to
+  that page runs the workflow and other docs-only changes still do not. The workflow's comment, `docs/guide/workflow.md`
+  ("What CI is green means" and the light tier's row) and `CLAUDE.md` say a change to a marked block is reviewed as
+  code, at the standard tier or above. The merge conditions' wording is unchanged.
+- **S6 and S4, test cases** (`scripts/test-restore-runbook.sh`): four new cases. `earlier`: after a restore of a
+  damaged dump failed, a second restore with a good dump refuses with the new message and changes nothing; the drop
+  block refuses while `public` is empty and the set-aside schema still holds the content; put-back restores it.
+  `undo`: put-back after a completed restore prints both count lines and returns the content from before. `older`: a
+  dump whose `schema_migrations` was dropped (in the scratch database) restores into the current code; the runner's
+  log shows it found no version and applied `0001`, and `schema_migrations` and the content are the dump's. `two`: a
+  dump made in the scratch database with a set-aside schema beside `public` (as a backup taken mid-restore before this
+  change); after its restore there are two set-aside schemas, a new backup leaves both out, drop and put-back refuse
+  and change nothing, `drop-older` refuses three wrong inputs and drops the older one, and put-back then works. The
+  `damaged` case now also checks put-back's "none of the app tables" line. The page's sentence on what the test covers
+  now names what it does not cover: a stop at `docker compose stop platform` or at the rename, which the test cannot
+  cause from outside a block.
+- **S7, the block guard:** an allow-list of what a block may start a command with, also inside `$( )`: `set`, `umask`,
+  `mkdir`, `:`, `echo`, `exit`, `[`, `cat`, `date`, `git rev-parse`, `docker`, `./scripts/verify.sh`, the keywords
+  `if`/`then`/`else`/`elif`/`fi` and `case`/`esac`, and assignments to lower-case names. A small tokenizer in the
+  script's Python finds every command position (quotes, `$( )`, `${ }`, redirections, comments, quoted here-documents
+  skipped, case patterns). Also refused: a shell's name or an option that changes folder (`-C`, `--chdir`,
+  `--directory`, `--workdir`, `--work-tree`, `--git-dir`, `--project-directory`) anywhere, backquotes, arithmetic and
+  process substitution, an unquoted here-document, a quote or command inside `${ }`, and a block `bash -n` does not
+  parse. The docker-command allow-list is kept and gains the two read-only inspects of the image check. The page no
+  longer tells the operator to `cd` (it says which folder to be in) and says what the guard refuses.
+- **Note (a), the folder and the commit:** a new section "Before you start" says the folder must be at the commit the
+  stack runs before the restore or put-back block, how to find it (the image's build time against `git reflog`), and
+  what to do after a failed deploy. The restore block checks, before it changes anything, that
+  `cubebi-platform:local` exists and that `cubebi-migrate` and `cubebi-platform` both run it, and stops with a message
+  otherwise. The self-test runs this tree's restore block against a stand-in `docker` (container names changed to
+  `cubebi-selftest-…`, which no stack has; it first checks that the stand-in is the `docker` the block resolves): five
+  refusals, each before any call that changes something, and one pass that reaches `docker compose stop platform`.
+  `docs/runbooks/rebuild.md` points to the new section.
+- **Note (b), `dist/migrate.js`:** `platform/src/migrate.ts` exports `startedAs()`; started directly, the module
+  prints that it only exports and to use `node dist/migrate-main.js`, and sets exit status 2. The entry file is
+  unchanged. Three unit tests; case H of `scripts/test-migrations.sh` runs both files in the built image.
+- **Note (c), the fingerprint:** when the "before" capture had something staged, a `staged` record that appears (a
+  path newly staged) is now a failure for a builder too; every other change to what was staged stays CHECK. No
+  assertion was removed; six were added (case 28). Only adds a restriction. `CLAUDE.md`, `docs/guide/workflow.md` and
+  `docs/reference/configuration.md` say so.
+
+**Problems and fixes**
+
+- The first docs build failed: a Go template (double curly braces) in inline code in the new section's prose is read
+  by Vue as an expression. The command moved into a fenced block; the build is clean.
+- The restore test's first full run, in the `KEEP=1 --worktree` rehearsal, passed every new case at the first
+  attempt; nothing in the blocks had to change after it. The page's prose changed after that run (the fenced block
+  above); the `--upgrade-from main --worktree` rehearsal ran the test again on the final text.
+
+**How it was verified**
+
+- `0001_baseline.sql` unchanged (SHA-256 `333b695f…f5d6`); `git diff --stat bbad7f1 -- platform/migrations` empty.
+- Platform static commands in a throwaway container on the pinned Node image: 217 unit tests (was 214), lint,
+  type-check and format check pass; the six hook tests in `tests/cube/` pass.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: `verify.sh` 42 of 42, API tests 47 of 47, restore runbook test
+  148 checks, 0 failed (success 17, second 14, unset 12, unreadable 11, damaged 13, earlier 15, refused 11, undo 13,
+  older 16, two 26 with the final leftover check). Every `verify.sh` run inside the blocks passed 42 of 42.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (`main` already has migrations): content hash equal
+  before and after the upgrade, `verify.sh` 42 of 42, API tests 47 of 47, restore runbook test 148 of 148.
+- Self-tests: `test-restore-runbook.sh` 113 (was 59), `agent-fingerprint.sh` 153 (was 147), `check-secrets.sh` 46,
+  `rehearse-rebuild.sh` 42, `verify.sh` 38. `./scripts/test-migrations.sh` 37 checks (was 33, case H added).
+- `ci.yml` parses as YAML and all 17 run blocks pass `bash -n`. Not run on GitHub: the branch was not pushed.
+- Docs build as in `CLAUDE.md`: no error.
+- The live stack was only read: container start times, volume creation times, content hash and `schema_migrations`
+  identical at the start and the end.
