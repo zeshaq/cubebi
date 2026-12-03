@@ -181,7 +181,9 @@ describe weaknesses before they are fixed.
    findings by severity, anything declined and why), files the review report, and completes the gate log.
 10. **Deploy, verify, merge.** For a package that changes a container or a script the stack uses, the live deploy
     is the last step before the merge, after the review is approved, CI is green on the approved head, the secret
-    check is clean and every fingerprint comparison held: back up `bi_app` (a new file, never overwriting, checked
+    check is clean and every fingerprint comparison held: when the package adds `.env` keys, run
+    `./scripts/init-env.sh --add-missing` on the live `.env` first (it appends only the missing keys and prints
+    their names, never a value; from epic 1.2, package 1); back up `bi_app` (a new file, never overwriting, checked
     with `pg_restore --list`) and take the content hash; deploy the approved head with
     `docker compose up -d --build --wait --remove-orphans`; run `./scripts/verify.sh` and take the content hash
     again; the two hashes must be equal. If the deploy or the verification fails, the orchestrator checks out `main`, runs the same command,
