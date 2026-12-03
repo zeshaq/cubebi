@@ -1495,3 +1495,27 @@ of the runner (about 350 lines now).
 - Self-tests: `agent-fingerprint.sh` 147, `check-secrets.sh` 46, `rehearse-rebuild.sh` 42, `verify.sh` 38,
   `test-restore-runbook.sh` 59, all passed. `bash -n` on every changed script; the workflow parses and its 17 `run`
   blocks pass `bash -n`. The docs build with no error.
+
+### Review outcome (package 5)
+
+Recorded by the orchestrator. The merge record follows after the live deploy.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, with a kept copy of the head to probe. First pass:
+  **changes required**, one blocker: the first version of the new restore runbook emptied the database before it
+  knew the restore would succeed, and its test had added stop-on-error that the runbook's own commands did not
+  have (`docs/history/reviews/2026-12-03-g1-1.1.2-package-5.md`). Nothing had been pushed or deployed. The same
+  pass cleared the baseline migration: the live catalog and a fresh install's are identical apart from
+  `schema_migrations`.
+- Fix round 1 rewrote the restore so that the current content is set aside and never dropped before the operator
+  says so, and added a test that runs the runbook's blocks exactly as written against a real stack. The scoped
+  pass **approved** (`…-package-5-pass-2.md`). Approved head `618bf98`. `0001_baseline.sql` did not change
+  (SHA-256 `333b695f…f5d6`).
+- Four should-fix items of the scoped pass (S4 to S7: the drop and put-back blocks' own checks, CI for a change to
+  the runbook alone, three untested stop points, and the test's guard on what a block may run) are carried to
+  package 6, as its first run; the reviewer said none has to be fixed before the live deploy. They are in the
+  plan's "Additions for the briefs".
+- A builder limit was crossed once, in the first run: `git rm` wrote git's index. The builder reported it; the
+  fingerprint could not see it then and fails on it now (capture format v7). The owner was told.
+- Every fingerprint comparison held (two builder runs, two reviews). Rehearsals on the approved head passed: fresh
+  install, the upgrade from `main` over existing data, and the way back to `main`, each with the restore test.
+
