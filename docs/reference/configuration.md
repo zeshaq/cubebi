@@ -329,25 +329,70 @@ SQL and the error). Each field is measured as the bytes of UTF-8 of its JSON tex
 
 | Field | At most | Beyond that |
 |---|---|---|
-| `query` | 8192 bytes | a placeholder takes its place: `{"omitted": true, "reason": "too large", "bytes": <size>, "limit_bytes": 8192}`, or `{"omitted": true, "reason": "not serialisable"}` for a query `JSON.stringify` cannot write (nested deeper than the stack allows) |
+| `query` | 8192 bytes, and 100 levels of nesting | a placeholder takes its place (below) |
 | `sql` | 4096 bytes | cut, and ends with ` [truncated]` |
 | `error` | 2048 bytes | the same (before this bound, the first 4000 characters were kept) |
 | `request_id`, `user_sub` | 256 bytes each | the same |
 | `event`, `db_type` | 128 bytes each | the same |
 | `api_type` | 64 bytes | the same |
 
+**The placeholder.** A query is left out of its record, and a placeholder object stored in its place, when it is
+nested more than 100 levels (objects and arrays, the query itself counting as one; far below the depth at which Node's
+`JSON.stringify` gives up, about 3,837 levels in the receiver's Node 22 and about 4,000 in Cube's Node 24), when
+`JSON.stringify` cannot write it (a circular value, a `BigInt`, a getter or `toJSON` that throws), or when its JSON
+text is over 8192 bytes:
+
+```json
+{ "omitted": true, "reason": "too large", "bytes": 10079, "limit_bytes": 8192, "summary": { … } }
+{ "omitted": true, "reason": "too deep", "depth_limit": 100, "summary": { … } }
+{ "omitted": true, "reason": "not serialisable", "summary": { … } }
+```
+
+The depth is checked first, without recursion, so a query nested thousands of levels is "too deep", not "not
+serialisable"; it is checked again on the serialised copy, since a `toJSON` method can return something deeper. The
+`summary` says what was asked, never a filter value:
+
+| Key | What it holds |
+|---|---|
+| `measures`, `dimensions`, `segments` | the member names |
+| `timeDimensions` | `dimension`, and `granularity` and `dateRange` (a string or a pair) where they are short strings; a longer one is left out |
+| `filters` | `member` (or the older `dimension`) and `operator` of each filter, following nested `and`/`or` up to 8 levels and looking at no more than 1000 entries; never `values` |
+| `limit` | a number, or a short string |
+| `order` | the member names (of an object or of `[member, direction]` pairs) |
+| `sql` | for a SQL API request (Cube passes `{"sql": "<statement>"}`), a prefix of the statement. It can hold literal values the caller wrote into the SQL |
+| `queries` | for a multi-query request (an array), the summary of each of the first queries |
+| `more` | for a list that was capped, how many entries were left out (for example `{"measures": 20}`) |
+| `truncated` | `true` when anything was cut or left out |
+
+Each list keeps at most 10 entries, each name at most 128 bytes and each short string at most 64 bytes (cut text ends
+with ` [truncated]`), and the SQL prefix at most 2048 bytes. The whole placeholder is at most 4096 bytes of JSON; when
+it would be larger, the caps shrink (5 entries, 64-byte names, 1024 bytes of SQL; then 2, 32 and 256) until it fits.
+Lone surrogates and NUL in a name become U+FFFD, since Postgres `jsonb` refuses them and would refuse the record. The
+summary reads only strings and numbers (never `String()` of an object); if building it throws (a getter or a `Proxy`
+that throws), the placeholder is stored without it. A query that is still serialisable in full but shaped like a
+placeholder (a top-level `omitted` key, whatever its value) is stored inside a wrapper,
+`{"omitted": false, "reason": "shaped like a placeholder", "query": <the query>}`, so a stored query whose top-level
+`omitted` is `true` is always one the hook made. The wrapper counts against the 8192 bytes.
+
 With every field at its bound a record is under 16 KB of JSON, so a full batch of 50 stays under 800 KB (measured:
-758,713 bytes in the worst case), well below the receiver's 1 MB body limit. Nothing the hook or its timer does can
-throw: the query is serialised inside a `try` when the record is made, each record is serialised on its own when the
-batch is sent, and the container-log line of an event whose parameters cannot be serialised holds the event's name
-only. When a flush replaced a query or dropped a record, the hook writes one line `Query log records bounded` to the
-`cubebi-cube` log with the counts (`queriesOmittedTooLarge`, `queriesOmittedNotSerialisable`,
-`recordsDroppedNotSerialisable`), never a record's content.
+758,713 bytes in the worst case, with every query in full at 8192 bytes; with every query a placeholder at its largest,
+524,613 bytes), well below the receiver's 1 MB body limit. Nothing the hook or its timer does can throw: the query is
+checked and serialised inside a `try` when the record is made, and each record is serialised on its own when the batch
+is sent. When a flush replaced a query or dropped a record, the hook writes one line `Query log records bounded` to the
+`cubebi-cube` log with the counts (`queriesOmittedTooLarge`, `queriesOmittedTooDeep`,
+`queriesOmittedNotSerialisable`, `recordsDroppedNotSerialisable`), never a record's content.
+
+**The container-log line.** For warnings and errors (and every event at `info` or `trace`) the hook writes the event's
+parameters to the `cubebi-cube` log as one JSON line, without `securityContext` and `token`. The query in that line is
+the one the record keeps: in full up to the bounds above, else the placeholder with its summary. A line over 16384
+bytes, or one whose other parameters cannot be serialised, is replaced by a short line with the event, `requestId`
+and `error` (cut to 256 and 2048 bytes) and `logLine` saying why (`other fields omitted: over 16384 bytes`, or
+`other fields omitted: not serialisable`); the first also keeps the bounded query, the second does not.
 
 The receiver (`POST /internal/query-log`, at most 500 records a batch) builds each record's values on its own and
 stores the batch with one insert. A record whose values cannot be built (`null`, or a `query` the receiver's
-`JSON.stringify` cannot write, which can happen below the hook's own limit because the platform runs an older Node
-with a smaller stack) is skipped. If Postgres refuses a record because of its values (SQLSTATE class 22 or 23; for
+`JSON.stringify` cannot write; since the hook's depth bound of 100 levels, the hook no longer sends one, but a holder
+of the internal token could) is skipped. If Postgres refuses a record because of its values (SQLSTATE class 22 or 23; for
 example a query whose member name holds a NUL escape, which `jsonb` cannot store, and which any caller can send), it
 inserts the records one by one and skips each refused one. The rest of the batch is stored either way. It then
 answers 204, also when every record was skipped, and writes one line `Query log records skipped` with the counts and

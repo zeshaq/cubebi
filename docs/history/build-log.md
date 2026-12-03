@@ -1611,3 +1611,82 @@ The four should-fix items S4 to S7 and three notes of package 5's scoped pass
 - Docs build as in `CLAUDE.md`: no error.
 - The live stack was only read: container start times, volume creation times, content hash and `schema_migrations`
   identical at the start and the end.
+
+### Run B: the logger hook keeps a summary
+
+Should-fix item S5 and the first two notes of package 4's last scoped pass
+(`docs/history/reviews/2026-12-03-g1-1.1.4-package-4-pass-3.md`), the second item under package 6 in the plan's
+"Additions for the briefs". The proxy itself follows in the next builder run.
+
+**What was done** (`cube/cube.js`)
+
+- **S5, a summary in the placeholder.** A placeholder now carries `summary`: the member names of `measures`,
+  `dimensions` and `segments`; of `timeDimensions` the dimension, and granularity and date range where they are short
+  strings; of `filters` the member and operator of each entry (following `and`/`or` up to 8 levels, at most 1000
+  entries looked at), never `values`; `limit`; the member names of `order` (object or pairs); for a SQL API request
+  (`{"sql": …}`) a prefix of the statement; for a multi-query request the first queries. Caps: 10 entries per list,
+  128 bytes per name, 64 per short string, 2048 bytes of SQL, 3 queries; a capped list is counted in `more`, cut text
+  ends with ` [truncated]`, and `truncated: true` marks any cut. The whole placeholder is at most 4096 bytes: when it
+  would be larger the caps shrink twice (5/64/32/1024/2, then 2/32/32/256/1). Lone surrogates and NUL become U+FFFD,
+  so Postgres does not refuse the record. The summary reads only strings and numbers; if it throws, the placeholder
+  of today is stored without it.
+- **Note 1, a depth bound.** A query nested more than 100 levels is stored as `{"omitted": true, "reason":
+  "too deep", "depth_limit": 100, "summary": …}`. The check is a loop, not recursion (at most 100,000 values, then
+  `JSON.stringify` decides as before), runs before serialising, and runs again on the serialised copy, since a
+  `toJSON` can return something deeper. 100 is far below the two Node limits the review measured (3,837 levels in
+  the receiver's Node 22, about 4,000 to 4,400 in Cube's Node 24), and still lets a filter nest 48 `and`/`or` levels.
+- **Note 1, a forged placeholder.** A caller's query with a top-level `omitted` key (any value) is stored as
+  `{"omitted": false, "reason": "shaped like a placeholder", "query": <the query>}`, so a stored query whose
+  top-level `omitted` is `true` is always the hook's. The wrapper counts against the 8192 bytes.
+- **Note 2, the container-log line.** The query in the line is the one the record keeps (over the bound: the
+  placeholder with its summary). A line over 16384 bytes is replaced by a short one with the event, `requestId`,
+  `error` (256 and 2048 bytes), the bounded query and `logLine`; a line that cannot be serialised by the same without
+  the query. `securityContext` and `token` stay out. `Query log records bounded` gains `queriesOmittedTooDeep`.
+- Unchanged: no `checkAuth`, `contextToGroups`, the final-error list, one record per request id with the error
+  winning, the batch size and every existing field bound. The receiver needed no change; `GET /api/query-log`
+  returns the new placeholders as stored. `docs/reference/configuration.md` describes the placeholder, its bounds and
+  the log lines.
+- Also: the parenthesis of merge condition 5 in `docs/guide/workflow.md` is now word for word the one in
+  `docs/design/operating-model.md` (the sentence on the restore runbook).
+
+**Tests**
+
+- `tests/cube/logger-hook.test.mjs`: 13 tests (was 6). Two changed for the new shape (the 200,000-level query is now
+  "too deep" and its log line keeps the request id and the placeholder; the 8193-byte query has a summary); seven new:
+  the summary of each query form, the caps and the 4096-byte bound, ten hostile shapes, the depth bound at 100 and
+  101 levels, the forged placeholder, a full batch of the largest placeholders, the log lines. Against the `cube.js`
+  of `HEAD` 9 of the 13 fail.
+- `tests/api/query-log-summary.test.mjs` (new): an oversized successful `load` by GET is stored with a summary
+  naming its members and no filter value; a query 151 levels deep is stored as "too deep"; a forged placeholder is
+  stored in its wrapper; both neighbours are stored. `tests/api/query-log-bounded.test.mjs`: the 4,600-level query
+  must now be "too deep", the 4,050-level one must now be stored (it was skipped by the receiver), and the 600 KB
+  placeholders carry their summary. The seven oldest files of `tests/api/` are unchanged.
+
+**Problems and fixes**
+
+- The new hook tests passed at the first run; the new API test failed in the first `KEEP=1 --worktree` rehearsal on
+  two exact comparisons: Cube adds its own keys to a query before the hook sees it (`timezone`, and others that make
+  the 900-value query 10,190 bytes where 8,235 were sent), so the stored size and the wrapped query are not what the
+  caller sent. The test now compares the size as "over 8192" and the wrapped query key by key; the rehearsal was run
+  again from the start.
+
+**How it was verified**
+
+- Hook tests in a throwaway container on the pinned Node image (`node --test 'tests/cube/*.test.mjs'`, no network):
+  13 of 13 (was 6 of 6); against `HEAD`'s `cube.js`, 9 of 13 fail. Worst full batch measured by the tests: 758,713
+  bytes with every query in full at 8192 bytes, 524,613 bytes with every query the largest placeholder (3,520 bytes),
+  against the receiver's 1,048,576.
+- Platform static commands: 217 unit tests, lint, type-check and format check pass (no platform file changed).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: `verify.sh` 42 of 42, API tests 48 of 48, restore runbook test
+  148 checks, 0 failed. Then by hand on the copy, by GET: a valid `load` with 900 filter values (200; stored as
+  `Load Request Success` with a "too large" placeholder whose summary names `sales.revenue`, `sales.channel`,
+  `sales.ordered_at` with `month` and `last 24 months`, the filter `sales.channel equals`, and `limit` 10), the same
+  with a missing member (400; its container-log line holds the same summary), a query 151 levels deep (400; "too
+  deep"), and a forged placeholder (400; stored in its wrapper). No filter value in any stored row or log line;
+  `Query log records bounded` counted 2 too large and 1 too deep; `cubebi-rb-cube` kept its start time, restart
+  count 0. The copy was then removed with `--remove`.
+- Self-tests: `rehearse-rebuild.sh` 42, `verify.sh` 38, `test-restore-runbook.sh` 113, `check-secrets.sh` 46,
+  `agent-fingerprint.sh` 153. Docs build as in `CLAUDE.md`: no error.
+- Not verified: a SQL API request over 8 KB on a copy (the summary of `{"sql": …}` is covered by the hook tests only).
+- The live stack was only read: container start times and restart counts, volume creation times, content hash and
+  `schema_migrations` identical at the start and the end.
