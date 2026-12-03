@@ -2,7 +2,7 @@
 # Smoke test for a running cubebi stack. Run after every install, rebuild or upgrade:
 #
 #   ./scripts/verify.sh
-#   ./scripts/verify.sh --self-test   # the retry on "Continue wait", against canned answers; no stack needed
+#   ./scripts/verify.sh --self-test   # the retry on "Continue wait" and the env-file rule; no stack needed
 #
 # Exits non-zero if any check fails. Needs: bash, curl, docker, python3.
 #
@@ -10,7 +10,9 @@
 # CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the SQL API password is read from) and CUBEBI_EXPECT_REFERENCE. Without
 # CUBEBI_ENV_FILE the password comes from the .env beside this script's tree, but only for the prefix cubebi: for
 # any other prefix (a copy) the two SQL API checks fail without sending a password, so a live secret is never sent
-# to a copy. `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all five variables for its copy.
+# to a copy. For such a prefix CUBEBI_ENV_FILE must also lie in the folder the copy's <prefix>-db container was
+# started from (its Compose working_dir label); any other file is refused in the same way, unread.
+# `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all five variables for its copy.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are
 # written to the query log and the Cube container log. When the pre-aggregation is built from nothing (after the
 # first start, or after the Cube Store volume was recreated) it first waits (up to 5 minutes, plus the last request
@@ -42,6 +44,58 @@ code() { curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$@"; }
 # cubebi only. For another prefix with no CUBEBI_ENV_FILE there is none, and nothing is read.
 if [ -z "$ENV_FILE" ] && [ "$P" = cubebi ]; then ENV_FILE="$PWD/.env"; fi
 env_value() { [ -n "$ENV_FILE" ] || return 0; grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2-; }
+# db_dir: the folder the copy's database container was started from (Compose's working_dir label), or nothing.
+db_dir() { docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$P-db" 2>/dev/null; }
+# env_refusal: for the prefix cubebi, nothing (the env file is used as before). For any other prefix (a copy), the
+# env file must lie directly in the folder $P-db was started from, after symbolic links are resolved; otherwise it
+# prints why and returns 1, and the env file is neither read nor any password sent. This keeps a live .env, named by
+# mistake, away from a copy. (--upgrade-from recreates $P-db from the target tree, whose bind mount differs, so its
+# label names the target tree, whose .env the rehearsal names.)
+env_refusal() {
+  local d
+  [ "$P" = cubebi ] && return 0
+  if [ -z "$ENV_FILE" ]; then
+    echo "no env file for prefix $P: set CUBEBI_ENV_FILE to the copy's own .env (KEEP=1 prints it); no password was sent"
+    return 1
+  fi
+  d="$(db_dir)"
+  if [ -z "$d" ]; then
+    echo "the folder $P-db was started from could not be read, so CUBEBI_ENV_FILE cannot be checked; nothing was read or sent"
+    return 1
+  fi
+  d="$(realpath -m -- "$d")"
+  if [ "$(dirname -- "$ENV_FILE")" != "$d" ]; then
+    echo "CUBEBI_ENV_FILE is not in $d, the folder $P-db was started from; nothing was read or sent"
+    return 1
+  fi
+  return 0
+}
+# check_sql_api: the two SQL API checks. A refused env file fails both, before anything is read or sent.
+S1="SQL API answers a semantic query (4 channels)"
+S2="SQL API rejects a wrong password"
+check_sql_api() {
+  local why channels refusal
+  if ! why="$(env_refusal)"; then
+    bad "$S1" "$why"; bad "$S2" "$why"
+    return
+  fi
+  SQLPW=$(env_value CUBEJS_SQL_PASSWORD)
+  if [ -z "$SQLPW" ]; then
+    bad "$S1" "no CUBEJS_SQL_PASSWORD in $ENV_FILE; nothing was sent"
+  else
+    # The password is handed to docker through the environment (-e NAME with no value), never as an
+    # argument: command lines are readable by every user on the host.
+    channels=$(PGPASSWORD="$SQLPW" docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc \
+      "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1" 2>/dev/null | wc -l)
+    check "$S1" "$channels" 4
+  fi
+  unset SQLPW
+  refusal=$(PGPASSWORD=wrong-password docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc "SELECT 1" 2>&1)
+  case "$refusal" in
+    *"password authentication failed"*) ok "$S2" ;;
+    *) bad "$S2" "$(echo "$refusal" | head -1)" ;;
+  esac
+}
 
 # same_cents A B: exit 0 if the two amounts agree to the cent (within 0.01), 1 if they differ, 2 if unreadable.
 same_cents() { python3 -c "
@@ -196,6 +250,57 @@ self_test() {
   expect "it stopped within RETRY_LIMIT + 30 s of wall time ($elapsed s, $STUB_CALLS requests)" yes \
     "$([ "$elapsed" -le $((RETRY_LIMIT + 30)) ] && echo yes || echo no)"
 
+  # Case 7: the env-file rule of the SQL API checks, on made-up files in a temporary folder. db_dir (the working_dir
+  # label of <prefix>-db), env_value and docker are stubbed; each records its calls in a file, since the checks call
+  # them in subshells. No container is asked and nothing is sent.
+  echo "Case 7: the env file for the SQL API password (made-up files, stubbed docker)"
+  local tmp; tmp="$(mktemp -d "${TMPDIR:-/tmp}/cubebi-verify-selftest.XXXXXX")"
+  mkdir -p "$tmp/copy/sub" "$tmp/other"
+  printf 'CUBEJS_SQL_PASSWORD=made-up-copy-value\n' >"$tmp/copy/.env"
+  printf 'CUBEJS_SQL_PASSWORD=made-up-other-value\n' >"$tmp/other/.env"
+  cp "$tmp/copy/.env" "$tmp/copy/sub/.env"
+  ln -s "$tmp/other/.env" "$tmp/copy/link.env"
+  STUB_DB_DIR=""
+  db_dir() { printf '%s' "$STUB_DB_DIR"; }
+  env_value() { echo "$ENV_FILE" >>"$tmp/reads"; grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2-; }
+  docker() {
+    echo "$*" >>"$tmp/docker-calls"
+    case "$*" in *"SELECT channel"*) printf 'a\nb\nc\nd\n' ;; *) echo 'psql: error: password authentication failed' ;; esac
+  }
+  # sql_case <prefix> <env file as given, or empty> <db folder label, or empty>: runs check_sql_api with the counters
+  # reset; sets reads and calls (how often the env file was read and docker was called) and why (its first FAIL text).
+  sql_case() {
+    P="$1"; ENV_FILE="$2"; [ -z "$ENV_FILE" ] || ENV_FILE="$(realpath -m -- "$ENV_FILE")"; STUB_DB_DIR="$3"
+    : >"$tmp/reads"; : >"$tmp/docker-calls"; pass=0; fail=0
+    why="$(check_sql_api | sed -n 's/^        //p' | head -1)"
+    pass=0; fail=0; : >"$tmp/reads"; : >"$tmp/docker-calls"
+    check_sql_api >/dev/null
+    reads=$(wc -l <"$tmp/reads"); calls=$(wc -l <"$tmp/docker-calls")
+    printf '      %s/%s checks passed/failed, %s read(s), %s docker call(s)%s\n' "$pass" "$fail" "$reads" "$calls" \
+      "${why:+: $why}"
+  }
+  sql_case cubebi-rb "$tmp/copy/.env" "$tmp/copy"
+  expect "a copy's own .env (in the folder of <prefix>-db) is used" "2/0 1 2" "$pass/$fail $reads $calls"
+  sql_case cubebi-rb "$tmp/copy/sub/../.env" "$tmp/copy/"
+  expect "  ... also written with .. and a trailing slash" "2/0 1 2" "$pass/$fail $reads $calls"
+  sql_case cubebi-rb "$tmp/other/.env" "$tmp/copy"
+  expect "an env file in another folder (such as the live .env) is refused, unread, nothing sent" "0/2 0 0" \
+    "$pass/$fail $reads $calls"
+  expect "  ... and the failure says why" yes "$(case "$why" in *"is not in $tmp/copy"*) echo yes ;; *) echo no ;; esac)"
+  sql_case cubebi-rb "$tmp/copy/sub/.env" "$tmp/copy"
+  expect "an env file in a subfolder of that folder is refused, unread, nothing sent" "0/2 0 0" "$pass/$fail $reads $calls"
+  sql_case cubebi-rb "$tmp/copy/link.env" "$tmp/copy"
+  expect "a link in that folder to an env file elsewhere is refused, unread, nothing sent" "0/2 0 0" \
+    "$pass/$fail $reads $calls"
+  sql_case cubebi-rb "$tmp/copy/.env" ""
+  expect "an unreadable working_dir label (no <prefix>-db) is refused, unread, nothing sent" "0/2 0 0" \
+    "$pass/$fail $reads $calls"
+  sql_case cubebi-rb "" "$tmp/copy"
+  expect "no env file for a copy: both fail, nothing read or sent (as before)" "0/2 0 0" "$pass/$fail $reads $calls"
+  sql_case cubebi "$tmp/other/.env" ""
+  expect "the prefix cubebi is unchanged: its env file is used wherever it is" "2/0 1 2" "$pass/$fail $reads $calls"
+  rm -rf -- "$tmp"
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -303,31 +408,8 @@ check "query-cancel route reaches Cube" "$(code -X DELETE "$V/running-query/veri
 check "query-cancel route rejects a malformed id" "$(code -X DELETE "$V/running-query/bad.id")" 400
 
 echo "SQL API (Postgres protocol)"
-S1="SQL API answers a semantic query (4 channels)"
-S2="SQL API rejects a wrong password"
-if [ -z "$ENV_FILE" ]; then
-  # A copy (prefix other than cubebi) with no env file named: the .env here may be the live one, so no password
-  # is read or sent, and both checks fail.
-  why="no env file for prefix $P: set CUBEBI_ENV_FILE to the copy's own .env (KEEP=1 prints it); no password was sent"
-  bad "$S1" "$why"; bad "$S2" "$why"
-else
-  SQLPW=$(env_value CUBEJS_SQL_PASSWORD)
-  if [ -z "$SQLPW" ]; then
-    bad "$S1" "no CUBEJS_SQL_PASSWORD in $ENV_FILE; nothing was sent"
-  else
-    # The password is handed to docker through the environment (-e NAME with no value), never as an
-    # argument: command lines are readable by every user on the host.
-    channels=$(PGPASSWORD="$SQLPW" docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc \
-      "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1" 2>/dev/null | wc -l)
-    check "$S1" "$channels" 4
-  fi
-  unset SQLPW
-  refusal=$(PGPASSWORD=wrong-password docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc "SELECT 1" 2>&1)
-  case "$refusal" in
-    *"password authentication failed"*) ok "$S2" ;;
-    *) bad "$S2" "$(echo "$refusal" | head -1)" ;;
-  esac
-fi
+check_sql_api
+
 
 echo "Query log"
 logged=no

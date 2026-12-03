@@ -17,10 +17,12 @@ on:
       - '**.md'
   workflow_dispatch:
 
-# One run per ref: a newer run for the same pull request or branch cancels the one it supersedes.
+# One run per ref: a newer run for the same pull request or branch cancels the one it supersedes. On main a run in
+# progress is not cancelled: the newer run waits until it has finished (GitHub keeps only the newest waiting run, so
+# a run that is still waiting can be replaced by a later one).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

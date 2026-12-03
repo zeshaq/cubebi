@@ -197,10 +197,11 @@ fixed.
     check is clean and every fingerprint comparison held: back up `bi_app` (a new file, never overwriting, checked
     with `pg_restore --list`) and take the content hash; deploy the approved head with
     `docker compose up -d --build --wait --remove-orphans`; run `./scripts/verify.sh` and take the content hash
-    again. If the deploy or the verification fails, the orchestrator checks out `main`, runs the same command,
-    runs `main`'s `./scripts/verify.sh` and the content hash, records the roll-back in the pull request and treats
-    the failure as a fix round; if the roll-back itself fails, it stops and tells the owner. Then, when every
-    condition under [Merging without the owner](#merging-without-the-owner) holds and no stop condition applies,
+    again; the two hashes must be equal. If the deploy or the verification fails, the orchestrator checks out
+    `main`, runs the same command, runs `main`'s `./scripts/verify.sh` and the content hash, records the
+    roll-back in the pull request and treats the failure as a fix round; if the roll-back itself fails, it stops
+    and tells the owner. Then, when every condition under [Merging without the owner](#merging-without-the-owner)
+    holds and no stop condition applies,
     the orchestrator merges the pull request. Before the first live deploy of a package that changes how
     containers are created, the upgrade and the way back are rehearsed on a copy
     (`./scripts/rehearse-rebuild.sh --upgrade-from`). A pull request that targets another unmerged branch is
@@ -303,7 +304,7 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
     with every existing container whose Compose project label is `cubebi` (the live stack runs `main` until the
     deploy, so the branch's file can name a container that is not the running one). A service line or a
     `container_name` value the parser cannot read (an anchor, quotes, flow style, a variable, a merge key) is
-    recorded as unreadable;
+    recorded as unreadable. Each name that comes from the label is also marked as such (`live-label`);
   - other projects in Docker: every other container (ID, name, state) and the names of other volumes and
     networks, with no environment or labels.
 
@@ -311,7 +312,9 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   stash and the `.git/` files must be identical; `.env` may differ only in the keys the plan named; a `cubebi-…`
   volume that was removed or recreated, a file removed **or changed** under `backups/`, and a live container (one
   named in the list of the "before" capture, so a service renamed during the run still counts) that appeared,
-  changed, was recreated, stopped or removed, or whose networks changed, is a failure; other `cubebi-…` container
+  changed, was recreated, stopped or removed, or whose networks changed, is a failure, and so is a container of
+  Compose project `cubebi` that appeared or disappeared between the captures (a `live-label` mark that is new or
+  gone), even one the "before" list did not name; other `cubebi-…` container
   changes (the `cubebi-rb-…` copy, throwaway containers), network and network-member changes are listed for the
   orchestrator to judge against the plan, and the verdict then says how many items need its judgement instead of
   saying that the rule holds. For both roles, a container that is not a `cubebi-…` container and joined a

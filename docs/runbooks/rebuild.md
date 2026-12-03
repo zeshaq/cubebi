@@ -218,7 +218,9 @@ The modes:
   the folder of the tree the copy runs (the target tree after `--upgrade-from`). Run `verify.sh` with all five,
   from the repository or from that folder. Without `CUBEBI_ENV_FILE`, `verify.sh` reads the SQL API password only
   for the live prefix `cubebi`; for a copy its two SQL API checks fail and no password is sent, so the live
-  password never reaches a copy. Run the API tests against it from the repository with
+  password never reaches a copy. The same happens, without reading the file, when `CUBEBI_ENV_FILE` names a file
+  outside the folder the copy's `cubebi-rb-db` container was started from (the live `.env`, for example). Run the
+  API tests against it from the repository with
   `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` (they create and delete `apitest-` objects on the copy
   only). Remove the copy with `./scripts/rehearse-rebuild.sh --remove`; a new run also replaces it.
 - **`--remove`** removes a kept copy with the same guards. With no copy present it changes nothing and says so.
@@ -226,6 +228,23 @@ The modes:
   back), it removes the copy through a fresh renamed export of `HEAD`, since Compose finds the containers by their
   project label. A folder whose `docker compose down` failed is kept while parts of the copy remain, so that
   `--remove` can use it again.
+- **When `--remove` cannot remove all of a copy**, it says so and changes nothing more; every later run stops the
+  same way until the copy is gone. Two situations lead there, and the way out of both is for the person operating
+  the host or the orchestrator. **A builder does not take it: it stops and reports, and never types a `docker`
+  or `docker compose` command to remove a copy.**
+  - *"could not remove all of the copy; left: …"*, naming an image, volume or network that the committed compose
+    file does not declare. This happens when a kept `--worktree` copy declared a new object (for example a new
+    service's `cubebi-rb-…:local` image) and its folder was cleared (a reboot): the fresh export of `HEAD` that
+    `--remove` falls back to does not name the object, so Compose leaves it. Either commit the change that declares
+    it and run `--remove` again, or remove each object it lists by hand, after checking that every name starts with
+    `cubebi-rb-` (`docker image rm`, `docker volume rm`, `docker network rm`; `docker rm -fv` for a container).
+  - *"the copy was started from …, which fails the guards (no compose file at …). Nothing removed."*: the copy's
+    folder still exists but has lost its compose file (`/tmp` ages files out, after 30 days on this host). Check
+    that the folder named is a `cubebi-rehearsal-XXXXXX` folder under the scratch folder or `/tmp`, delete it
+    (`rm -rf`), and run `--remove` again: it then removes the copy through the fresh export of `HEAD`, as for a
+    folder that is gone (and may stop at the first situation).
+
+  Finish with `./scripts/rehearse-rebuild.sh --remove`, which must answer "No rehearsal copy found".
 
 Safeguards: every Compose command goes through one function with the fixed project name `cubebi-rb` and the
 copy's own compose file and folder, and that function repeats the folder test and the rename check on every call.

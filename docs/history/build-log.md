@@ -895,3 +895,71 @@ Recorded by the orchestrator.
   adds a requirement and removes none; the owner was told.
 - Rehearsals passed on every checkpoint commit, the last with 40 of 40 checks and 39 of 39 API tests.
 
+## 2026-12-03 · Phase 1, epic 1.1, package 4: the platform service in TypeScript
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 4. Branch `p1-1.1-d-platform`.
+
+### Run A: items carried from package 3's review
+
+The five small items from the notes of package 3's scoped pass
+(`docs/history/reviews/2026-12-03-g1-1.1.3-package-3-pass-2.md`), listed first under package 4 in the plan's
+"Additions for the briefs". The platform service itself follows in the next builder run.
+
+**What was done**
+
+- **Runbook** (`docs/runbooks/rebuild.md`, section 7): a new item names the way out when
+  `./scripts/rehearse-rebuild.sh --remove` cannot remove all of a copy: an image, volume or network the committed
+  compose file does not declare (commit the change that declares it, or remove the listed `cubebi-rb-…` objects
+  by hand), or a copy folder that lost its compose file (delete the folder, then `--remove` falls back to a fresh
+  export of `HEAD`). The way out is for the person operating the host or the orchestrator; the text says plainly
+  that a builder stops and reports instead. The `KEEP=1` item now also says that an env file outside the copy's
+  folder is refused.
+- **`scripts/verify.sh`:** for a prefix other than `cubebi`, `CUBEBI_ENV_FILE` must lie directly in the folder the
+  copy's `<prefix>-db` container was started from (its Compose `working_dir` label, read with `docker inspect -f`;
+  symbolic links are resolved on both sides). Any other file, an unreadable label or no env file makes both SQL
+  API checks fail before the file is read or anything is sent; the reason is printed. The two checks moved into a
+  function (`check_sql_api`) so the self-test can drive them. Nothing changes for the prefix `cubebi`, and the
+  count stays 40. In an `--upgrade-from` rehearsal the database container is recreated from the target tree
+  (its `./db/init` bind mount names that tree), so its label names the folder whose `.env` the rehearsal passes.
+  The self-test gains case 7: eight situations on made-up files with `docker` and the env-file reader stubbed,
+  each checking the pass/fail counts, that the file was not read and that `docker` was not called when refused.
+- **`scripts/agent-fingerprint.sh`:** the capture marks each name that comes from the Compose project label with
+  a `live-label` record (format `v6`; a capture of another version, `v5` included, is refused as before). For a
+  builder, and as before for a reviewer, a `live-label` record that appears or disappears between the captures is
+  a failure, so a container of project `cubebi` that appears is no longer only listed, even when the "before"
+  list did not name it. Its `live` record is still working-tree work, now worded "(Compose project label)" instead
+  of "(compose file)". Only failures were added; the live list and every other rule are unchanged. Self-test case
+  26 adds eleven assertions; the 110 earlier ones are unchanged.
+- **`.github/workflows/ci.yml`:** `cancel-in-progress` is now an expression that is false for the ref
+  `refs/heads/main` and true for every other ref, so a run in progress on `main` is not cancelled by a later push
+  or a hand-started run. Nothing else in the workflow changed.
+- **`docs/guide/workflow.md`:** loop step 10 now says the two content hashes must be equal, as
+  `docs/design/operating-model.md` does. The guide's "Guards" section and `docs/reference/configuration.md` (the
+  `CUBEBI_ENV_FILE` row, the fingerprint rows and the capture format) describe the two script changes.
+
+**Problems and fixes**
+
+- GitHub keeps only the newest waiting run per concurrency group, so with `cancel-in-progress` false a run that
+  is still waiting on `main` can be replaced by a later one; the comment in the workflow says so rather than
+  promising a finished run for every merged commit.
+- Package 3's notes also say that `--remove` treats an unreachable Docker as "nothing left". That is not among the
+  five items, and it was left as it is.
+
+- The docs build printed a render error (`TypeError … reading 'ref'`) for this page and still exited 0: a first
+  draft of this entry quoted the workflow expression with its double curly braces in inline code. The entry now
+  describes the expression in words. A docs build that exits 0 can still have failed to render a page, so its
+  output has to be read.
+
+**How it was verified**
+
+- All on a throwaway copy, through `./scripts/rehearse-rebuild.sh` only: `KEEP=1 … --worktree` passed (40 of 40,
+  39 API tests). `verify.sh` with the five printed variables: 40 of 40. With `CUBEBI_ENV_FILE` naming a made-up
+  env file in the scratch folder: 38 of 40, both SQL API checks failing with the reason, and an `strace` of the run
+  showed no open of that file, no exec reaching the SQL API port and the made-up value nowhere. The copy was
+  removed with `--remove`. `--upgrade-from HEAD --worktree` passed (content hash unchanged, `cubebi-rb-db`
+  recreated, 40 of 40, 39 API tests) and removed its copy.
+- `./scripts/verify.sh` on the live stack with no variables: 40 of 40 (read-only, plus its usual test queries).
+- Self-tests: `verify.sh` 16 to 25 assertions, `agent-fingerprint.sh` 110 to 121, `rehearse-rebuild.sh` 39,
+  `check-secrets.sh` 46, all passing. A real capture lists the five live containers, each also as `live-label`.
+- The workflow parses as YAML. The docs build with the command in `CLAUDE.md` renders every page.
+- The live containers' start times and the live volumes' creation times were the same before and after the run.
