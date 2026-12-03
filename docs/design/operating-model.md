@@ -40,7 +40,10 @@ The orchestrator merges only when **all** of these hold:
 2. `./scripts/verify.sh` passes on containers that match that head, and the rehearsal passes where it is required.
 3. The secret check is clean over the whole range being pushed, and it actually loaded the secret values.
 4. Every fingerprint comparison for the package held.
-5. CI is green. (Today CI is the docs deploy only; code CI arrives with task 1.1.3.)
+5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
+   builds, starts and verifies the stack and runs the API tests. A pull request that changes only `docs/` or
+   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. A run that has not
+   started or not finished is not green.)
 
 The orchestrator **stops and asks the owner** when:
 
@@ -145,10 +148,12 @@ describe weaknesses before they are fixed.
    creates the branch from `main`.
 2. **Plan review (gate P).** The reviewer reads the plan against the roadmap, the design and the decision records.
    The orchestrator revises until there are no blockers, within the round limit below.
-3. **Clean start.** The working tree must be clean and committed before a builder starts. The orchestrator takes
+3. **Clean start.** The working tree must be clean and committed before a builder starts, and the orchestrator
+   confirms that no throwaway copy exists (a builder's first run would replace a copy kept for a review). The orchestrator takes
    a fingerprint (see "Guards").
 4. **Build.** One builder implements the package in the working tree, proves container changes on its own
-   throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`), runs `./scripts/verify.sh` against that copy, adds
+   throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`), runs the checks against that copy with all the variables the script prints (they name the copy's own env file,
+   so no live secret is ever sent to a copy), adds
    checks for new behaviour, updates the docs, and reports. It does not touch the live stack. A builder that finishes
    only part of a package says exactly what remains.
 5. **Evidence check.** The orchestrator compares fingerprints, reads the diff, runs `./scripts/verify.sh` itself
@@ -175,7 +180,7 @@ describe weaknesses before they are fixed.
     check is clean and every fingerprint comparison held: back up `bi_app` (a new file, never overwriting, checked
     with `pg_restore --list`) and take the content hash; deploy the approved head with
     `docker compose up -d --build --wait --remove-orphans`; run `./scripts/verify.sh` and take the content hash
-    again. If the deploy or the verification fails, the orchestrator checks out `main`, runs the same command,
+    again; the two hashes must be equal. If the deploy or the verification fails, the orchestrator checks out `main`, runs the same command,
     runs `main`'s `./scripts/verify.sh` and the content hash, records the roll-back in the pull request and treats
     the failure as a fix round; if the roll-back itself fails, it stops and tells the owner. Then, when every
     condition under "Merging without the owner" holds and no stop condition applies, the orchestrator merges the
@@ -239,7 +244,9 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   After a **reviewer**, everything belonging to this project must be identical. After a **builder**: the refs, the
   stash and the `.git/` files must be identical; `.env` may differ only in the keys the plan named; a `cubebi-…`
   volume that was removed or recreated, a file removed or changed under `backups/`, or a container of another
-  project attached to a `cubebi-…` network, is a failure; other container and
+  project attached to a `cubebi-…` network, is a failure; so is a live container that was changed, recreated, stopped or removed (the capture records
+  which containers are live: the names in the compose file together with every container of the `cubebi` Compose
+  project; a list that is empty or cannot be read is itself a failure); other container and
   network changes are listed for the orchestrator to judge against the plan, and the summary says so instead of
   reporting that the rule holds. For both roles a change in another project's containers or volumes is a warning
   that lists the names. The orchestrator attributes it by comparing names and ages with that project's own
