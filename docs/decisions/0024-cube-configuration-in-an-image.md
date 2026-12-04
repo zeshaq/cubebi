@@ -28,7 +28,8 @@ no container reads a script or configuration from the working tree; this record 
   runs.
 - **Checks that can fail**, in `scripts/verify.sh` ("Deployed configuration", also alone with `--deploy-only`):
   1. no container of the stack mounts a host folder, except `<prefix>-db`'s `db/init` (which Postgres reads once,
-     on an empty data directory);
+     on an empty data directory), nor a volume whose name does not start with `<prefix>-` (an anonymous volume
+     included; added by the G1 review of package 1 of the 1.2 plan, B1);
   2. `<prefix>-cube` and `<prefix>-cube-refresh` run the image `<prefix>-cube:local`;
   3. every container started from a `cubebi-…:local` image runs the image id that tag names now, so an image
      rebuilt but not deployed is caught;

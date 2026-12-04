@@ -10,8 +10,14 @@
 # --add-missing appends each key of .env.example that the file does not have (present means a line KEY=..., whatever
 # its value, even empty), with a generated value, below a dated comment. It never changes, removes or reorders a line
 # that is there: the old file is the new file's first part, byte for byte. It writes a temporary file in the same
-# folder (mode 600) and renames it over .env (atomic), and prints key names only, never a value. It refuses a .env
-# that is missing, not a regular file, or a symbolic link.
+# folder (mode 600) and renames it over .env (atomic), removes that file when it is interrupted (INT, TERM, HUP), and
+# prints key names only, never a value. It refuses, changing nothing: a .env that is missing, not a regular file, or
+# a symbolic link; a .env.example that is missing, unreadable or lists no key; and a .env that sets a key of
+# .env.example in a form other than KEY=... at the start of a line (export KEY=..., an indented line, a space before
+# the =), which Compose reads too, so an appended KEY=... would silently replace its value. In this mode
+# SEED_ANCHOR_DATE is not taken from the caller's environment: a missing SEED_ANCHOR_DATE is added empty (the sample
+# data then ends on the day cubebi-db is first started), so a variable left in the shell cannot change cubebi-db's
+# configuration.
 #
 # Needs: bash, openssl.
 set -euo pipefail
@@ -36,14 +42,25 @@ keys() { grep -oE '^[A-Z][A-Z0-9_]*=' "$1" | tr -d '=' | sort -u; }
 # add_missing <env file> <example file>: appends the keys of the example that the env file lacks. Prints the names it
 # added, or that none were missing. Returns 1 (changing nothing) on a file it refuses or a key it cannot make.
 add_missing() {
-  local f="$1" example="$2" k missing=() tmp dir
+  local f="$1" example="$2" k missing=() odd=() tmp dir ex_keys
   if [ -L "$f" ] || [ ! -f "$f" ]; then
     echo "init-env.sh: $f is missing, not a regular file, or a symbolic link; nothing was changed." >&2
     return 1
   fi
-  for k in $(keys "$example"); do
-    grep -qE "^$k=" "$f" || missing+=("$k")
+  if [ ! -f "$example" ] || [ ! -r "$example" ] || ! ex_keys="$(keys "$example")" || [ -z "$ex_keys" ]; then
+    echo "init-env.sh: $example is missing, cannot be read, or lists no key; nothing was changed." >&2
+    return 1
+  fi
+  for k in $ex_keys; do
+    # A line Compose reads as this key (export, indentation, spaces around =) that is not KEY=... at column 0.
+    if grep -E "^[[:space:]]*(export[[:space:]]+)?$k[[:space:]]*=" -- "$f" | grep -qvE "^$k="; then odd+=("$k"); fi
+    grep -qE "^$k=" -- "$f" || missing+=("$k")
   done
+  if [ "${#odd[@]}" -gt 0 ]; then
+    echo "init-env.sh: $f sets ${odd[*]} in a form this script does not read (export, indentation or a space around =);" \
+      "write each as KEY=value at the start of a line first. Nothing was changed." >&2
+    return 1
+  fi
   for k in "${missing[@]}"; do
     case " ${KEYS[*]} " in *" $k "*) ;; *) echo "init-env.sh: $example has $k, which this script cannot make; nothing was changed." >&2; return 1 ;; esac
   done
@@ -54,7 +71,11 @@ add_missing() {
   # The new lines are made first, so a value that cannot be made stops the run before any file is written.
   local add="" v
   for k in "${missing[@]}"; do
-    v="$(value_for "$k")" || { echo "init-env.sh: could not make a value for $k; nothing was changed." >&2; return 1; }
+    if [ "$k" = SEED_ANCHOR_DATE ]; then
+      v=""   # never from the caller's environment in this mode (see the header)
+    else
+      v="$(value_for "$k")" || { echo "init-env.sh: could not make a value for $k; nothing was changed." >&2; return 1; }
+    fi
     case "$k" in
       SEED_ANCHOR_DATE | CUBEBI_ALLOWED_HOSTS) ;;
       *) [ -n "$v" ] || { echo "init-env.sh: could not make a value for $k; nothing was changed." >&2; return 1; } ;;
@@ -62,15 +83,25 @@ add_missing() {
     add+="$k=$v"$'\n'
   done
   dir="$(dirname -- "$f")"
-  tmp="$(umask 077 && mktemp "$dir/.env.add-missing.XXXXXX")"
+  # An interrupted run removes its temporary file (the .env itself is replaced only by the rename at the end).
+  ADD_MISSING_TMP=""
+  trap 'rm -f -- "$ADD_MISSING_TMP"; exit 130' INT
+  trap 'rm -f -- "$ADD_MISSING_TMP"; exit 143' TERM
+  trap 'rm -f -- "$ADD_MISSING_TMP"; exit 129' HUP
+  tmp="$(umask 077 && mktemp "$dir/.env.add-missing.XXXXXX")" || { trap - INT TERM HUP; echo "init-env.sh: could not make a temporary file in $dir; nothing was changed." >&2; return 1; }
+  ADD_MISSING_TMP="$tmp"
   {
     cat -- "$f" &&
       # A last line without its line end would otherwise run into the first added key.
       if [ -s "$f" ] && [ -n "$(tail -c 1 -- "$f")" ]; then printf '\n'; fi &&
       printf '# Added by scripts/init-env.sh --add-missing on %s.\n%s' "$(date -u +%F)" "$add"
-  } >"$tmp" || { rm -f -- "$tmp"; echo "init-env.sh: could not write $tmp; nothing was changed." >&2; return 1; }
-  chmod 600 "$tmp"
-  mv -f -- "$tmp" "$f"
+  } >"$tmp" || { rm -f -- "$tmp"; trap - INT TERM HUP; echo "init-env.sh: could not write $tmp; nothing was changed." >&2; return 1; }
+  if ! { chmod 600 "$tmp" && mv -f -- "$tmp" "$f"; }; then
+    rm -f -- "$tmp"; trap - INT TERM HUP
+    echo "init-env.sh: could not put $tmp in place of $f; nothing was changed." >&2
+    return 1
+  fi
+  trap - INT TERM HUP
   echo "Added to $f: ${missing[*]}"
 }
 
@@ -80,6 +111,8 @@ self_test() {
   trap 'rm -rf -- "$ST_TMP"' EXIT
   expect() { if [ "$2" = "$3" ]; then echo "  PASS  $1"; passes=$((passes + 1)); else echo "  FAIL  $1 (wanted '$2', got '$3')"; failures=$((failures + 1)); fi; }
   printf 'A=\nB=\nC=\n' >"$tmp/example"
+  # The real value_for is kept as real_value_for for the SEED_ANCHOR_DATE case below.
+  eval "real_$(declare -f value_for)"
   KEYS=(A B C); value_for() { printf 'made-up-value-%s' "$1"; }
 
   printf '# a comment\nB=keep me\nA=\n' >"$tmp/env"; chmod 600 "$tmp/env"; before="$(cat "$tmp/env"; echo x)"
@@ -113,6 +146,45 @@ self_test() {
   rc=0; add_missing "$tmp/env4" "$tmp/example" >/dev/null 2>&1 || rc=$?
   expect "a value that cannot be made stops the run before anything is written" "1 yes 0" \
     "$rc $([ "$(sha256sum <"$tmp/env4")" = "$before" ] && echo yes || echo no) $(find "$tmp" -name '.env.add-missing.*' | wc -l)"
+
+  # G1 review of package 1 of the 1.2 plan: S5 and the notes on init-env.sh.
+  value_for() { printf 'made-up-value-%s' "$1"; }
+  for form in 'export C=kept' '  C=kept' 'C =kept' 'export  C = kept'; do
+    printf 'A=1\nB=2\n%s\n' "$form" >"$tmp/env5"; before="$(sha256sum <"$tmp/env5")"
+    rc=0; out="$(add_missing "$tmp/env5" "$tmp/example" 2>&1)" || rc=$?
+    expect "a key set as '${form%%=*}=' (a form Compose reads) is refused, naming it, nothing changed (S5)" "1 yes yes" \
+      "$rc $(case "$out" in *"sets C in a form"*) echo yes ;; *) echo no ;; esac) $([ "$(sha256sum <"$tmp/env5")" = "$before" ] && echo yes || echo no)"
+  done
+  printf 'A=1\nB=2\nC=3\n# C=commented out\nCC=4\n' >"$tmp/env6"; before="$(sha256sum <"$tmp/env6")"
+  rc=0; add_missing "$tmp/env6" "$tmp/example" >/dev/null 2>&1 || rc=$?
+  expect "  ... but a comment naming the key, or a longer key, is not such a form (nothing missing, exit 0)" "0 yes" \
+    "$rc $([ "$(sha256sum <"$tmp/env6")" = "$before" ] && echo yes || echo no)"
+  printf 'A=1\n' >"$tmp/env7"; before="$(sha256sum <"$tmp/env7")"
+  rc=0; out="$(add_missing "$tmp/env7" "$tmp/no-such-example" 2>&1)" || rc=$?
+  expect "a missing .env.example is an error (exit 1), nothing changed" "1 yes" "$rc $([ "$(sha256sum <"$tmp/env7")" = "$before" ] && echo yes || echo no)"
+  cp "$tmp/example" "$tmp/example-unreadable"; chmod 000 "$tmp/example-unreadable"
+  if [ -r "$tmp/example-unreadable" ]; then
+    echo "  ....  an unreadable .env.example: skipped (this user can read a file of mode 000)"
+  else
+    rc=0; out="$(add_missing "$tmp/env7" "$tmp/example-unreadable" 2>&1)" || rc=$?
+    expect "an unreadable .env.example is an error (exit 1), not 'No key is missing', nothing changed" "1 no yes" \
+      "$rc $(case "$out" in *"No key is missing"*) echo yes ;; *) echo no ;; esac) $([ "$(sha256sum <"$tmp/env7")" = "$before" ] && echo yes || echo no)"
+  fi
+  printf '# no keys\n' >"$tmp/example-empty"
+  rc=0; add_missing "$tmp/env7" "$tmp/example-empty" >/dev/null 2>&1 || rc=$?
+  expect "a .env.example that lists no key is an error (exit 1)" 1 "$rc"
+  # An interrupted run: TERM arrives while the temporary file exists (chmod is replaced by a kill of this subshell).
+  printf 'A=1\n' >"$tmp/env8"; before="$(sha256sum <"$tmp/env8")"
+  rc=0; ( chmod() { kill -TERM "$BASHPID"; }; add_missing "$tmp/env8" "$tmp/example" >/dev/null 2>&1 ) || rc=$?
+  expect "an interrupted run (TERM before the rename) removes its temporary file, the .env unchanged" "143 0 yes" \
+    "$rc $(find "$tmp" -name '.env.add-missing.*' | wc -l) $([ "$(sha256sum <"$tmp/env8")" = "$before" ] && echo yes || echo no)"
+  find "$tmp" -name '.env.add-missing.*' -delete
+  # SEED_ANCHOR_DATE in --add-missing mode: the real value_for, and a value in the caller's environment.
+  KEYS=(A B C SEED_ANCHOR_DATE); value_for() { case "$1" in SEED_ANCHOR_DATE) real_value_for "$1" ;; *) printf 'made-up-value-%s' "$1" ;; esac; }
+  printf 'A=\nB=\nC=\nSEED_ANCHOR_DATE=\n' >"$tmp/example3"; printf 'A=1\nB=2\nC=3\n' >"$tmp/env9"
+  rc=0; SEED_ANCHOR_DATE=not-a-date add_missing "$tmp/env9" "$tmp/example3" >/dev/null 2>&1 || rc=$?
+  expect "a missing SEED_ANCHOR_DATE is added empty, whatever the caller's environment holds" "0 SEED_ANCHOR_DATE=" \
+    "$rc $(grep '^SEED_ANCHOR_DATE' "$tmp/env9")"
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ]

@@ -15,7 +15,7 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 96 checks of the running stack (99 on a copy, 98 in CI); run after every change
+./scripts/verify.sh                      # 98 checks of the running stack (101 on a copy, 100 in CI); run after every change
 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh # also fail when the running Cube does not hold this tree's cube.js and model
 ./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
 ./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)

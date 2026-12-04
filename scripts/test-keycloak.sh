@@ -12,9 +12,11 @@
 #      and made-up passwords generated for this run, and creates empty bi_app and warehouse databases.
 #   3. cubebi-db-setup:
 #        A. a first run creates the role and the database with the expected privileges; keycloak signs in;
+#        A2. the check of PUBLIC's privileges counts a default ACL (datacl NULL) and the next run revokes them again;
 #        B. a second run changes nothing (role, password verifier, databases and privileges compared);
 #        C. a changed KEYCLOAK_DB_PASSWORD reaches the role on the next run; the old password is refused;
-#        D. with a set-aside keycloak_saved_... database it refuses (exit 3, nothing created or changed) while keycloak
+#        D. with a set-aside keycloak_saved_... database it refuses (exit 3, nothing created or changed, naming the
+#           restore runbook) while keycloak
 #           is missing, empty, or has an empty realm table; it runs when keycloak holds a realm (review S9, pass 2 S5);
 #        E. the server's log (every statement logged) holds none of the passwords.
 #   4. Keycloak (memory limit 1536m) and the realm driver:
@@ -25,11 +27,14 @@
 #        H. a second run signs in as the administrator and changes nothing (master's users and frontendUrl compared);
 #        I. rotation (review pass 2 S1, ADR 0022): KEYCLOAK_ADMIN_PASSWORD changed in the environment alone is refused
 #           (exit 1, naming the rotation path, nothing changed); changed in Keycloak first and then in the
-#           environment, the next run passes; with Keycloak stopped, `kc.sh bootstrap-admin user --password:env`
-#           creates a temporary admin, and the next run sets the administrator's new password from the environment
-#           and removes the temporary admin;
+#           environment, the next run passes; with Keycloak stopped, `kc.sh bootstrap-admin user --password:env
+#           KC_BOOTSTRAP_ADMIN_PASSWORD` (the service's own environment, as ADR 0022 writes it) creates a temporary
+#           admin, and the next run sets the administrator's new password from the environment and removes it;
+#        K. with a kcadm.sh whose searches for temporary admins fail (a throwaway image built FROM the realm image), the
+#           driver exits non-zero and does not say none is left, while a user named like the bootstrap admin exists;
+#           the next run with the real kcadm.sh removes it;
 #        J. no password in the log of Keycloak, Postgres, or any output of the setup and the driver.
-#   5. Removes everything it created (containers with their volumes, the network, the three images), also on failure.
+#   5. Removes everything it created (containers with their volumes, the network, the four images), also on failure.
 #
 # Every Docker object it creates is named cubebi-kctest-...; it is never attached to cubebi-net, and the network is
 # internal (no way out). It refuses to start (exit 2) if any such object exists already. No live container, volume or
@@ -48,6 +53,8 @@ NET="$PFX-net"
 SUBNET="10.246.13.0/24"
 DB="$PFX-db"; KC="$PFX-keycloak"; REALM="$PFX-realm"; SETUP="$PFX-db-setup"
 IMG_SETUP="$PFX-db-setup:local"; IMG_KC="$PFX-keycloak:local"; IMG_REALM="$PFX-realm:local"
+# The realm image with a kcadm.sh that fails every search for a temporary admin (case K), built FROM $IMG_REALM.
+IMG_REALM_FAILING="$PFX-realm-failing-search:local"
 PG_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' docker-compose.yml | head -n 1)"
 # Made-up public base URLs: nothing is published, these are only values Keycloak and the driver are given.
 # The heap settings and memory limit of docker-compose.yml, so the test starts Keycloak as the stack does.
@@ -80,7 +87,7 @@ cleanup() {
     case "$c" in "$PFX"-*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
   done
   docker network rm "$NET" >/dev/null 2>&1 || true
-  docker image rm "$IMG_SETUP" "$IMG_KC" "$IMG_REALM" >/dev/null 2>&1 || true
+  docker image rm "$IMG_REALM_FAILING" "$IMG_SETUP" "$IMG_KC" "$IMG_REALM" >/dev/null 2>&1 || true
   left="$(leftovers)"
   if [ -n "$left" ]; then
     echo "test-keycloak: could not remove: $(printf '%s' "$left" | paste -sd, -)" >&2
@@ -129,6 +136,9 @@ run_setup() {
 # db (password authentication): the image trusts connections to 127.0.0.1 inside the container.
 kc_signin() { PGPASSWORD="$1" docker exec -e PGPASSWORD "$DB" psql -X -h db -U keycloak -d keycloak -Atc "select 1" >/dev/null 2>&1; }
 ALL_OUTPUT=""
+# PUBLIC's privileges on database keycloak. A database whose ACL was never set (datacl NULL) has the default one, in
+# which PUBLIC may connect: acldefault counts it (G1 review of package 1, S3), as scripts/verify.sh does.
+PUBLIC_ON_KC="select count(*) from pg_database, aclexplode(coalesce(datacl, acldefault('d', datdba))) a where datname = 'keycloak' and a.grantee = 0"
 
 echo "== Build the three images from this tree"
 docker build -q -t "$IMG_SETUP" db/setup >/dev/null || die "the build of $IMG_SETUP failed"
@@ -150,13 +160,19 @@ run_setup; show "$OUT"
 check "it exits 0" "$RC" 0
 check "role keycloak: LOGIN and nothing else" "$(sql "select rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls from pg_roles where rolname = 'keycloak'")" "t|f|f|f|f|f"
 check "database keycloak is owned by keycloak" "$(sql "select pg_get_userbyid(datdba) from pg_database where datname = 'keycloak'")" keycloak
-check "PUBLIC has no privilege on keycloak" "$(sql "select count(*) from pg_database, aclexplode(datacl) a where datname = 'keycloak' and a.grantee = 0")" 0
+check "PUBLIC has no privilege on keycloak" "$(sql "$PUBLIC_ON_KC")" 0
 check "keycloak has no privilege on bi_app and warehouse" \
   "$(sql "select count(*) from pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where d.datname in ('bi_app', 'warehouse') and (a.grantee = 0 or a.grantee = (select oid from pg_roles where rolname = 'keycloak'))")" 0
 kc_signin "$KEYCLOAK_DB_PASSWORD" && r=yes || r=no
 check "keycloak signs in to its database with KEYCLOAK_DB_PASSWORD" "$r" yes
 r="$(PGPASSWORD="$KEYCLOAK_DB_PASSWORD" docker exec -e PGPASSWORD "$DB" psql -X -h db -U keycloak -d bi_app -Atc "select 1" 2>&1)"
 check "keycloak is refused on bi_app with 'permission denied for database'" "$(has "$r" "permission denied for database")" yes
+
+echo "Case A2: the check of PUBLIC's privileges sees a default ACL (G1 review of package 1, S3)"
+sql "update pg_database set datacl = null where datname = 'keycloak'" >/dev/null
+check "database keycloak with its ACL never set (datacl NULL): PUBLIC's CONNECT and TEMPORARY are counted" "$(sql "$PUBLIC_ON_KC")" 2
+run_setup; show "$OUT"
+check "  ... and the next run of cubebi-db-setup revokes them again (exit 0, none left)" "$RC $(sql "$PUBLIC_ON_KC")" "0 0"
 
 echo "Case B: a second run changes nothing"
 before="$(state)"; run_setup; show "$OUT"
@@ -177,7 +193,7 @@ sql "alter database keycloak rename to $SAVED" >/dev/null
 refusal() { # refusal <what>: one run must refuse and change nothing
   local b; b="$(state)"; run_setup; show "$OUT"
   check "$1: it refuses (exit 3)" "$RC" 3
-  check "  ... naming the set-aside database and the put-back block" "$(has "$OUT" "$SAVED") $(has "$OUT" "put-back block")" "yes yes"
+  check "  ... naming the set-aside database and the restore runbook" "$(has "$OUT" "$SAVED") $(has "$OUT" "docs/runbooks/backup-restore.md")" "yes yes"
   check "  ... and nothing was created or changed" "$(state | sha256sum)" "$(printf '%s\n' "$b" | sha256sum)"
 }
 refusal "keycloak missing"
@@ -222,7 +238,7 @@ TMPFS=(--tmpfs /run/cubebi-kcadm:uid=1000,gid=0,mode=0700)
 # run_driver [extra docker run options...]: one run of the realm driver, in the foreground; sets OUT and RC.
 run_driver() {
   RC=0
-  OUT="$(docker run --rm --name "$REALM" --network "$NET" --memory 512m "$@" "${REALM_ENV[@]}" "$IMG_REALM" 2>&1)" || RC=$?
+  OUT="$(docker run --rm --name "$REALM" --network "$NET" --memory 512m "$@" "${REALM_ENV[@]}" "${DRIVER_IMG:-$IMG_REALM}" 2>&1)" || RC=$?
   ALL_OUTPUT+="$OUT"$'\n'
 }
 # kcq <password> <kcadm get arguments...>: a read through kcadm.sh inside Keycloak's container, signed in on the fly
@@ -301,12 +317,16 @@ check "changed in Keycloak first, then in the environment: the next run passes a
 OLD_ADMIN_PW="$KEYCLOAK_ADMIN_PASSWORD"; KEYCLOAK_ADMIN_PASSWORD="$(rand)"; remember "$KEYCLOAK_ADMIN_PASSWORD"
 docker stop "$KC" >/dev/null && docker rm -fv "$KC" >/dev/null
 RC=0
-OUT="$(KC_DB_PASSWORD="$KEYCLOAK_DB_PASSWORD" docker run --rm --name "$PFX-bootstrap" --network "$NET" --memory 1536m \
-  -e KC_DB_URL=jdbc:postgresql://db:5432/keycloak -e KC_DB_USERNAME=keycloak -e KC_DB_PASSWORD -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD \
+# As ADR 0022 writes it: the container has the service's environment (KC_BOOTSTRAP_ADMIN_USERNAME and
+# KC_BOOTSTRAP_ADMIN_PASSWORD among it), and --password:env names KC_BOOTSTRAP_ADMIN_PASSWORD.
+OUT="$(KC_DB_PASSWORD="$KEYCLOAK_DB_PASSWORD" KC_BOOTSTRAP_ADMIN_PASSWORD="$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD" \
+  docker run --rm --name "$PFX-bootstrap" --network "$NET" --memory 1536m \
+  -e KC_DB_URL=jdbc:postgresql://db:5432/keycloak -e KC_DB_USERNAME=keycloak -e KC_DB_PASSWORD \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER" -e KC_BOOTSTRAP_ADMIN_PASSWORD \
   "$IMG_KC" bootstrap-admin user --optimized --no-prompt --username "$BOOT_USER" \
-  --password:env KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD 2>&1)" || RC=$?
+  --password:env KC_BOOTSTRAP_ADMIN_PASSWORD 2>&1)" || RC=$?
 ALL_OUTPUT+="$OUT"$'\n'
-check "kc.sh bootstrap-admin user --password:env, Keycloak stopped: exit 0" "$RC" 0
+check "kc.sh bootstrap-admin user --password:env KC_BOOTSTRAP_ADMIN_PASSWORD, Keycloak stopped: exit 0" "$RC" 0
 [ "$RC" -eq 0 ] || show "$(printf '%s\n' "$OUT" | tail -n 15)"
 start_keycloak
 run_driver "${TMPFS[@]}"; show "$OUT"
@@ -315,6 +335,39 @@ check "the next run signs in as the temporary admin, sets the new password and r
   "0 yes yes yes"
 check "the new password signs in, the old one is refused, master as before" \
   "$(master_state "$KEYCLOAK_ADMIN_PASSWORD") $(kcq "$OLD_ADMIN_PW" realms/master --fields realm --format csv --noquotes | grep -c '^master$')" "$st1 0"
+
+echo "Case K: a failed search for temporary admins fails the driver (G1 review of package 1, S4)"
+# A kcadm.sh that fails every search for a temporary admin (by the bootstrap admin's name, or by the mark) and hands
+# everything else to the real one, built into a throwaway image FROM the realm image; then a user named like the
+# bootstrap admin, created by the administrator, which the driver must find.
+FAILING_KCADM='#!/bin/bash
+case " $* " in
+  *" get users "*"username='"$BOOT_USER"' "* | *" get users "*is_temporary_admin*) echo "made-up failure of a user search" >&2; exit 1 ;;
+esac
+exec /opt/keycloak/bin/kcadm-real.sh "$@"'
+FAILING_DOCKERFILE="FROM $IMG_REALM
+USER 0
+ARG FAILING_KCADM
+RUN mv /opt/keycloak/bin/kcadm.sh /opt/keycloak/bin/kcadm-real.sh && printf '%s\n' \"\$FAILING_KCADM\" >/opt/keycloak/bin/kcadm.sh && chmod 755 /opt/keycloak/bin/kcadm.sh
+USER 1000"
+printf '%s\n' "$FAILING_DOCKERFILE" | FAILING_KCADM="$FAILING_KCADM" docker build -q --build-arg FAILING_KCADM \
+  -t "$IMG_REALM_FAILING" - >/dev/null || die "the build of $IMG_REALM_FAILING failed"
+RC=0
+OUT="$(printf '{"username":"%s","enabled":true}' "$BOOT_USER" |
+  KC_CLI_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" docker exec -i -e KC_CLI_PASSWORD "$KC" /opt/keycloak/bin/kcadm.sh create users \
+  -r master -f - --no-config --server http://localhost:8080/auth --realm master --user "$ADMIN_USER" 2>&1)" || RC=$?
+show "$OUT"
+check "a user named $BOOT_USER is created in master by the administrator" "$RC" 0
+DRIVER_IMG="$IMG_REALM_FAILING" run_driver "${TMPFS[@]}"; show "$OUT"
+check "with the searches failing: the driver exits non-zero, says the search failed, and does not say none is left" \
+  "$([ "$RC" -ne 0 ] && echo non-zero || echo "exit $RC") $(has "$OUT" "search for temporary admins in master failed") $(has "$OUT" "none is left")" \
+  "non-zero yes no"
+check "  ... and the user named $BOOT_USER is still in master" \
+  "$(kcq "$KEYCLOAK_ADMIN_PASSWORD" users -r master -q username="$BOOT_USER" -q exact=true --fields username --format csv --noquotes)" "$BOOT_USER"
+run_driver "${TMPFS[@]}"; show "$OUT"
+check "the next run, with the real kcadm.sh, removes it (exit 0, removed: 1), and master is as before" \
+  "$RC $(has "$OUT" "removed from master: 1") $(master_state "$KEYCLOAK_ADMIN_PASSWORD" | sha256sum)" \
+  "0 yes $(printf '%s\n' "$st1" | sha256sum)"
 
 echo "Case J: no password in any log or output"
 check "Keycloak's log holds none" "$(leaks "$(docker logs "$KC" 2>&1)")" 0

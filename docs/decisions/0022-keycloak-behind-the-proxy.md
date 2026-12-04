@@ -24,15 +24,19 @@ had already made `cubebi-proxy` the single entry on `127.0.0.1:18450`, on plain 
   proxy, which is reachable only on localhost. `KC_HOSTNAME` and `KC_HOSTNAME_ADMIN` are the two public base URLs,
   `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` lets the platform use `http://keycloak:8080/auth` inside the network (epic
   1.3), and `KC_PROXY_HEADERS=xforwarded` is trusted only from the proxy's fixed address on `cubebi-net`
-  (`10.246.10.250`). Memory: a limit of 1536 MiB and a heap of at most half of it.
+  (`10.246.10.250`). The proxy sets `X-Forwarded-For`, `-Proto` and `-Host` itself and removes the other forwarding
+  headers Keycloak reads (`X-Forwarded-Port`, `X-Forwarded-Prefix`, `X-Forwarded-Ssl`, `Forwarded`) on the way to
+  it, so no client decides what Keycloak believes about a request's port, scheme or prefix (G1 review of package 1,
+  S1). Memory: a limit of 1536 MiB and a heap of at most half of it.
 - **The two listeners and their allow-lists** (`proxy/Caddyfile`).
   - **The path guard first**, inside each handler that forwards to Keycloak, so it sees every request Caddy's own
     (cleaning, case-blind) matcher sent there, whatever its spelling: a request whose decoded path holds a dot
     segment, a `;`, a `\` or `//`, or whose raw target before the query string holds an encoded `/`, `\`, `.`, `%`,
     `;` or NUL, is the proxy's own 404. A `redirect_uri` in the query string is not affected.
   - **18450 (sign-in):** only `/auth/realms/cubebi/protocol/openid-connect/auth`, `…/logout` and
-    `…/logout/logout-confirm`, `/auth/realms/cubebi/login-actions/…`, and `/auth/resources/<version>/login/…` and
-    `…/common/…`. The token, certificate and userinfo endpoints are not on it: the platform reaches them inside the
+    `…/logout/logout-confirm`, `/auth/realms/cubebi/login-actions/…`, and `/auth/resources/<version>/login/<theme>/…`
+    and `…/common/<theme>/…` (a theme and a file are required, so Keycloak's other form
+    `/auth/resources/<realm>/<type>/<locale>`, a realm's message bundle, is not on it: G1 review of package 1, S2). The token, certificate and userinfo endpoints are not on it: the platform reaches them inside the
     network, and the browser never redeems a code. Everything else under `/auth` is the proxy's 404. A path is added
     only through gate P.
   - **18456 (admin console):** only `Host: 127.0.0.1:18456` is accepted (localhost, any other name or port, and a
@@ -58,6 +62,9 @@ had already made `cubebi-proxy` the single entry on `127.0.0.1:18450`, on plain 
   proxy's own 403, 404 and 502 under `/auth` and on 18456 carry the exact four headers of ADR 0021. Every response
   outside `/auth` is unchanged.
 - **No access log.** Nothing in the Caddyfile turns one on, because a logout URL can carry an `id_token_hint`.
+- **HTTP/1.1 only, no upgrade.** Both listeners speak HTTP/1.1 only (`protocols h1`): no HTTP/2 with prior knowledge
+  and no `h2c` upgrade, so the guard and the allow-lists are checked on one protocol. `Upgrade` and `Connection` are
+  removed on the way to Keycloak, which has no WebSocket endpoint.
 - **The database: a one-shot container.** `cubebi-db-setup` (`db/setup/`, built as `cubebi-db-setup:local` from the
   pinned Postgres image) runs as `cubebi_admin` before Keycloak on every `up`: it creates role `keycloak` (LOGIN,
   nothing else) if missing, sets its password from `KEYCLOAK_DB_PASSWORD` when the role cannot already sign in with
@@ -99,14 +106,18 @@ at `cubebi-realm` (exit 1, naming this section; nothing is changed). Two ways wo
 
    ```sh
    docker compose stop keycloak
-   set -a; . ./.env; set +a      # puts the .env values into this shell's environment, prints nothing
-   docker compose run --rm --no-deps -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD keycloak \
-     bootstrap-admin user --optimized --no-prompt --username temp-admin --password:env KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
+   docker compose run --rm --no-deps keycloak \
+     bootstrap-admin user --optimized --no-prompt --username temp-admin --password:env KC_BOOTSTRAP_ADMIN_PASSWORD
    docker compose up -d --build --wait --remove-orphans
    ```
 
+   `docker compose run` gives the container the service's own environment, in which `KC_BOOTSTRAP_ADMIN_PASSWORD`
+   already holds `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD` from `.env`; `--password:env` names that variable, so no secret
+   enters the operator's shell or a command line.
+
    The driver's sign-in as `admin` is refused, it signs in as `temp-admin`, sets `admin`'s password from `.env` and
-   removes `temp-admin`. `scripts/test-keycloak.sh` runs both ways and the refusal on throwaway containers.
+   removes `temp-admin`. `scripts/test-keycloak.sh` runs both ways and the refusal on throwaway containers (the
+   second with `docker run` and the same environment and arguments, not through Compose).
 
 ## Consequences
 
@@ -121,6 +132,9 @@ at `cubebi-realm` (exit 1, naming this section; nothing is changed). Two ways wo
 - Sign-in cookies on plain HTTP: Keycloak sets `Secure; SameSite=None` cookies; on `localhost` and `127.0.0.1` Chrome
   stores them over HTTP (spike of 2026-12-03), Safari does not (Keycloak's source). Until task 6.1.5 the console and
   sign-in are tested in Chrome.
+- `master`'s cookies are set for host `127.0.0.1` (path `/auth/realms/master/`), and browsers send cookies to every
+  port of a host: on a shared host, another user's listener on `127.0.0.1` receives the administrator's session cookie
+  if the browser is led there.
 - The stack has three more containers (two of them one-shot), about 0.8 GiB more memory, and a slower first start
   (Keycloak takes about 20 seconds; CI's stack job has more time).
 - A restored `keycloak` dump is brought back in line with `.env` by the next `up`, except the administrator's

@@ -2123,3 +2123,113 @@ with the package 1 items of "Additions for the briefs" (second gate P pass and t
   (the test runs the same `kc.sh` command with `docker run`).
 - The live stack was only read: container start times and restart counts, volume creation times, content hash and
   `schema_migrations` identical at the start and the end.
+
+### Fix round 1
+
+The G1 review (security tier, `docs/history/reviews/2026-12-04-g1-1.2.1-package-1.md`) found one blocker and five
+items to fix. All six are fixed, with the notes the brief named; nothing else of the notes. The baseline migration is
+unchanged.
+
+**B1. `cubebi-db-setup` got an anonymous Docker volume** (the Postgres base image declares
+`VOLUME /var/lib/postgresql/data`).
+
+- `docker-compose.yml`: a `tmpfs` at `/var/lib/postgresql/data` on `db-setup`. The other images were checked on the
+  copy (`docker inspect -f`, the image's declared volumes in `.Config.Volumes`): only `cubebi-rb-db` (which has the named `cubebi-rb-pgdata`
+  there) and `cubebi-rb-db-setup` declare one; Keycloak, the realm driver, Cube, Cube Store, the platform and the
+  migrate container declare none, and the proxy's Caddy folders were already `tmpfs`.
+- `verify.sh`'s mount check now also fails on a `volume` mount whose name does not start with `<prefix>-` (an
+  anonymous one, another prefix's, or one whose name could not be read); the inspect format reads `.Name`. Three
+  self-test cases.
+- Proof: against a kept copy of `HEAD` (which has the anonymous volume), the working tree's
+  `verify.sh --deploy-only` fails 1 of 5: "cubebi-rb-db-setup mounts the volume df356a99… at
+  /var/lib/postgresql/data, not named cubebi-rb-…". On the working tree's copy every container lists only
+  `cubebi-rb-pgdata` (`cubebi-rb-db`) and `cubebi-rb-cubestore` (`cubebi-rb-cubestore`) as volumes;
+  `cubebi-rb-db-setup` has the `tmpfs` and no mount.
+
+**S1. Client forwarding headers reached Keycloak.** `proxy/Caddyfile`'s `keycloak_upstream` deletes
+`X-Forwarded-Port`, `X-Forwarded-Prefix`, `X-Forwarded-Ssl` and `Forwarded` on the way up. New `verify.sh` check:
+`/auth/admin/` on the admin listener answers the same 302 and `Location` with each set (port 9999 and the app's port,
+prefix `/evil`, `Ssl: on`, a `Forwarded` header) and with an `h2c` or WebSocket upgrade offer. By hand: on the `HEAD`
+copy the four `X-Forwarded-…` cases were Keycloak's 404; on the fixed copy all eight are
+`302 http://127.0.0.1:18556/auth/admin/master/console/`, as without them.
+
+**S2. The message bundle of `master`.** The sign-in allow-list requires a theme and a file:
+`resources/[^/]+/(login|common)/[^/]+/.+`. `/auth/resources/master/login/en`, `…/master/common/en` and
+`…/cubebi/login/en` are in `SIGNIN_REFUSED`. By hand: on the `HEAD` copy `master/login/en` was 200 (43 622 bytes) and
+`master/common/en` 200, `nosuchrealm/login/en` Keycloak's 404; on the fixed copy all four are the proxy's
+`404 {"error":"Not found"}`, and `verify.sh`'s stylesheet check still passes.
+
+**S3. The PUBLIC check could not fail on a default ACL.** `verify.sh` and `test-keycloak.sh` count
+`aclexplode(coalesce(datacl, acldefault('d', datdba)))`. New case A2 in `test-keycloak.sh`: with `datacl` set to NULL
+on the throwaway `keycloak`, the check counts PUBLIC's 2 privileges; the next `cubebi-db-setup` run revokes them (0).
+On the copy, read-only: for database `postgres` (default ACL, PUBLIC may connect) the old form counts 0, the new 2.
+
+**S4. A failed search for temporary admins passed as "none".** The driver's step 2 and `verify.sh` capture each
+search with its exit status (`temp_admin_ids`, `temp_admins`) and fail on a non-zero one; the driver then exits 1
+("the search for temporary admins in master failed; none was removed, and one may be left"). `verify.sh`: four
+self-test cases with a stubbed `kc_get`. `test-keycloak.sh` case K: a throwaway image built `FROM` the realm image
+whose `kcadm.sh` fails both searches, and a user named `temp-admin` created by the administrator; the driver must
+exit non-zero and not say "none is left", the user must still exist, and the next run with the real image removes it.
+
+**S5. `--add-missing` and keys in another form.** `init-env.sh` refuses, naming the key and changing nothing, when a
+key of `.env.example` is set in a form Compose reads but the script does not (`export KEY=`, indentation, a space
+around `=`). Five self-test cases (four forms refused; a comment or a longer key name is not such a form). The live
+`.env` was checked by key names only: no key in such a form.
+
+**Notes fixed (the brief's list).**
+
+- The proxy speaks HTTP/1.1 only (`servers { protocols h1 }`) and removes `Upgrade` and `Connection` on the way to
+  Keycloak. New `verify.sh` check on both listeners: HTTP/2 prior knowledge gets no HTTP/2 answer and an `h2c` offer is
+  answered as HTTP/1.1. By hand: on the `HEAD` copy prior knowledge was answered as HTTP/2 on all three URLs; on the
+  fixed copy curl gets no HTTP answer (exit 56), and the `h2c` offer is answered as 1.1.
+- ADR 0022: the second rotation path is `docker compose run --rm --no-deps keycloak bootstrap-admin user … --password:env
+  KC_BOOTSTRAP_ADMIN_PASSWORD`, without `set -a; . ./.env`; `test-keycloak.sh` case I now runs the same command with the
+  service's environment (`KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD`) through `docker run`. The
+  consequences gain the line on `master`'s cookies on a shared `127.0.0.1`.
+- `init-env.sh`: a missing, unreadable or key-less `.env.example` is an error (exit 1); an interrupted `--add-missing`
+  (INT, TERM, HUP) removes its temporary file; in `--add-missing` mode `SEED_ANCHOR_DATE` is **not taken from the
+  environment** (a missing key is added empty), so a variable left in the shell cannot change `cubebi-db`'s
+  configuration. Self-test cases for each.
+- `cubebi-db-setup`'s refusal names the restore runbook (`docs/runbooks/backup-restore.md`) in general.
+- `verify.sh`'s header says it signs in to `master` as the administrator three times per run (five on a copy) with
+  `kcadm.sh --no-config`, each leaving a short-lived session.
+
+`verify.sh` has two more checks: **98 on the live stack, 101 on a copy, 100 in CI** (`CLAUDE.md`, `README.md`, the
+getting-started guide and both runbooks updated). Other docs: ADR 0022 (forwarding headers, allow-list, HTTP/1.1,
+rotation, cookies), ADR 0024 (check 1), configuration reference (`cubebi-db-setup`'s `tmpfs`, the allow-list, the
+forwarding headers, the protocol, the driver's failure on a failed search).
+
+**Problems**
+
+- A shell edit whose Python here-document held an inner `EOF` line ended early; bash ran the rest of the text as
+  commands. The only Docker command among them was a `docker exec` with an empty container name, which Docker refused
+  at once; nothing was written. The edit was redone from a script file in the scratch folder.
+- The host's Node (18) cannot run the platform's test runner; the four platform commands and the hook tests ran in a
+  throwaway `cubebi-kctest-node` container on the pinned Node image with no network.
+
+**How it was verified**
+
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: exit 0, **`verify.sh` 101 of 101**, API tests 48 of 48, restore
+  runbook test 148 passed and 0 failed (its blocks' `verify.sh` 101 of 101 each time), refusal cases 0 failed. On the
+  kept copy, `docker inspect -f` on all ten containers: volumes only `cubebi-rb-pgdata` and `cubebi-rb-cubestore`;
+  `tmpfs` on `cubebi-rb-db-setup` (`/var/lib/postgresql/data`), `cubebi-rb-proxy` and `cubebi-rb-realm`.
+- B1's refusal: `KEEP=1 ./scripts/rehearse-rebuild.sh` (`HEAD`, exit 0, its own `verify.sh` 99 of 99), then the
+  working tree's `verify.sh --deploy-only` with the copy's six variables: exit 1, 1 of 5 failed (the anonymous volume).
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: exit 0; `Added to .env: KEYCLOAK_ADMIN_PASSWORD
+  KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD`; content hash `a1d5821a…` before and after the upgrade;
+  the target's `verify.sh` 101 of 101, API tests 48 of 48, restore runbook test 148 and 0 failed, refusal cases 0
+  failed. Afterwards no volume carries the copy's project label and no `cubebi-rb-…` object is left.
+- `./scripts/test-keycloak.sh`: **52 of 52** (was 46), cases A2 and K included. The same test in a scratch tree with
+  `HEAD`'s `driver.sh` and `setup.sh` and the old PUBLIC query: 50 passed, 2 failed (A2: 0 counted where 2 were
+  wanted; K: the driver exited 0 saying "none is left").
+- Self-tests: `verify.sh` 107 (was 100), `init-env.sh` 22 (was 12), `rehearse-rebuild.sh` 78, `agent-fingerprint.sh`
+  155, `test-restore-runbook.sh` 138, `check-secrets.sh` 46. Against the old code in scratch copies (the new self-test
+  with the old function): `verify.sh` 5 failed (the three volume cases and the two failed searches), `init-env.sh` 9
+  failed (the four forms of S5, the three `.env.example` cases, the interruption, `SEED_ANCHOR_DATE`).
+- Platform: unit tests 217 of 217, lint, type-check and format check pass; hook tests 13 of 13 (throwaway container,
+  no network). `bash -n` on the four changed bash scripts, `sh -n` on `db/setup/setup.sh`; the workflow and
+  `docker-compose.yml` parse; the Caddyfile validates and is `caddy fmt`-clean (throwaway Caddy 2.11.9, no network).
+  Docs build (host Node, from a scratch copy): no error, no render error (the first build found a double brace in
+  this entry, which was reworded).
+- The live stack was only read: container start times and restart counts, volume creation times, content hash and
+  `schema_migrations` identical at the start and the end.

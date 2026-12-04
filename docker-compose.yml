@@ -170,7 +170,9 @@ services:
 
   # One-shot (db/setup/, ADR 0022): Keycloak's role and database in cubebi-db, as cubebi_admin, on every `up`, before
   # Keycloak starts. Idempotent; it refuses (non-zero exit, nothing created) while a keycloak_saved_... database exists
-  # beside a missing or empty keycloak (a restore that was not finished). The script is built into the image.
+  # beside a missing or empty keycloak (a restore that was not finished). The script is built into the image. The
+  # Postgres base image declares a VOLUME at its data folder, which this container never uses (it only runs psql over
+  # the network): a tmpfs there keeps Compose from creating an anonymous volume, a volume not named cubebi-….
   db-setup:
     build:
       context: ./db/setup
@@ -186,6 +188,8 @@ services:
       PGDATABASE: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
+    tmpfs:
+      - /var/lib/postgresql/data
     networks: [cubebi-net]
 
   # Keycloak (keycloak/Dockerfile, target server; ADRs 0010 and 0022), in production mode on plain HTTP until task

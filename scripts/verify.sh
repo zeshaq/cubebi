@@ -10,7 +10,7 @@
 # Exits non-zero if any check fails. Needs: bash, curl, docker, python3, sha256sum.
 #
 # Deployed configuration (ADR 0024, task 1.2.5): no container of the stack mounts a host folder except <prefix>-db's
-# db/init; <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
+# db/init, nor a volume whose name does not start with <prefix>- (an anonymous one included); <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
 # cubebi-…:local image runs the image id that tag names now (an image rebuilt but not deployed fails); and the file
 # list and SHA-256 of cube.js and every model file inside each Cube container equal those of the tree this script
 # runs from, in both directions. A difference in that last comparison fails with CUBEBI_EXPECT_TREE=1 (set by the
@@ -23,8 +23,10 @@
 # docker exec in <prefix>-keycloak, --no-config, the password passed by name); on a copy, no realm names a 1845x
 # address; each database role is refused the other's database; no secret value of the env file is in the logs of
 # <prefix>-db, -db-setup, -realm, -keycloak and -proxy; the path guard and both allow-lists (hostile spellings, refused
-# paths, the Host rule of the admin listener), with the proxy's own body; a login resource of master's login page
-# answers 200 on the sign-in listener; the per-header rules for /auth against Keycloak's own answer; no access log.
+# paths, the Host rule of the admin listener), with the proxy's own body; the forwarding headers a client sets
+# (X-Forwarded-Port, -Prefix, -Ssl, Forwarded) and an upgrade offer do not change Keycloak's answer; both listeners
+# speak HTTP/1.1 only; a login resource of master's login page answers 200 on the sign-in listener; the per-header
+# rules for /auth against Keycloak's own answer; no access log.
 #
 # Variables (defaults describe the live stack): CUBEBI_PREFIX (container prefix, cubebi), CUBEBI_URL, CUBE_URL,
 # CUBEBI_ADMIN_URL (the proxy's admin listener, http://127.0.0.1:18456), CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the SQL API password is read from), CUBEBI_EXPECT_REFERENCE,
@@ -38,7 +40,9 @@
 # `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all six variables for its copy.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are written to the query log
 # and the Cube container log, three requests for master's sign-in page (Keycloak keeps a short-lived authentication session for
-# each; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
+# each; no account or setting changes), sign-ins to master as the administrator (three per run on the live stack, five
+# on a copy; each is a kcadm.sh run with --no-config, so no token is written, and each leaves a short-lived session in
+# Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
 # nothing (through the proxy, where it is 404 with the stack's own token and without one, and from inside the network,
 # where the platform answers 403 to a missing or wrong token). It creates no file and no folder anywhere, not even a
 # temporary one: response headers and bodies stay in shell variables, and the stack's internal token is read from
@@ -386,11 +390,14 @@ stack_containers() {
     [ -z "$proj" ] || docker ps -a --filter "label=com.docker.compose.project=$proj" --format '{{.Names}}' 2>/dev/null
   } | grep -v '^$' | LC_ALL=C sort -u
 }
-# mount_problems <folder of <prefix>-db>: reads "<container> TAB <type> TAB <source> TAB <destination>" lines on
-# stdin and prints one line per bind mount other than <prefix>-db's <folder>/db/init at /docker-entrypoint-initdb.d.
+# mount_problems <folder of <prefix>-db>: reads "<container> TAB <type> TAB <volume name> TAB <source> TAB
+# <destination>" lines on stdin and prints one line per bind mount other than <prefix>-db's <folder>/db/init at
+# /docker-entrypoint-initdb.d, and one per volume whose name does not start with <prefix>- (an anonymous volume, which
+# Docker names with 64 hex characters, or another project's; G1 review of package 1 of the 1.2 plan, B1).
 mount_problems() {
-  awk -F'\t' -v db="$P-db" -v init="$1/db/init" '
-    $2 == "bind" && !($1 == db && $3 == init && $4 == "/docker-entrypoint-initdb.d") { print $1 " mounts " $3 " at " $4 }'
+  awk -F'\t' -v db="$P-db" -v init="$1/db/init" -v pfx="$P-" '
+    $2 == "bind" && !($1 == db && $4 == init && $5 == "/docker-entrypoint-initdb.d") { print $1 " mounts " $4 " at " $5 }
+    $2 == "volume" && index($3, pfx) != 1 { print $1 " mounts the volume " ($3 == "" ? "(no name)" : $3) " at " $5 ", not named " pfx "…" }'
 }
 # image_problems: reads "<container> TAB <image name> TAB <image id it runs> TAB <image id the name has now, or ->"
 # lines on stdin. For every container started from a cubebi-…:local image whose id is not the one the tag names now
@@ -447,7 +454,7 @@ print("; ".join(out) if out else "same")
 '
 tree_diff() { python3 -c "$TREE_DIFF_PY" "$1" "$2" 2>/dev/null || true; }
 expect_tree() { [ "${CUBEBI_EXPECT_TREE:-0}" = 1 ]; }
-D1="no container of the stack mounts a host folder, except $P-db's db/init"
+D1="no container of the stack mounts a host folder, except $P-db's db/init, or a volume not named $P-…"
 D2="$P-cube and $P-cube-refresh run the image $P-cube:local"
 D3="every container started from a cubebi-…:local image runs the image id its tag names now"
 # deployed_config_checks: the five checks of the deployed configuration.
@@ -455,7 +462,7 @@ deployed_config_checks() {
   local c rows="" unreadable="" m problems dir want have tree d n
   dir="$(db_dir)"
   for c in $(stack_containers); do
-    m="$(docker inspect -f '{{range .Mounts}}{{.Type}}{{"\t"}}{{.Source}}{{"\t"}}{{.Destination}}{{"\n"}}{{end}}' "$c" 2>/dev/null)" ||
+    m="$(docker inspect -f '{{range .Mounts}}{{.Type}}{{"\t"}}{{.Name}}{{"\t"}}{{.Source}}{{"\t"}}{{.Destination}}{{"\n"}}{{end}}' "$c" 2>/dev/null)" ||
       { unreadable="$unreadable $c"; continue; }
     while IFS= read -r line; do [ -z "$line" ] || rows="$rows$c"$'\t'"$line"$'\n'; done < <(printf '%s\n' "$m")
   done
@@ -535,15 +542,17 @@ hostile_paths() {
     "/auth//realms/$1/login-actions/x" "/auth/resources/x/login/../../../admin/master/console/" \
     "/auth/resources/x/login/%2e%2e/%2e%2e/%2e%2e/admin/" "/AUTH/realms/$1/login-actions/x/../../../../auth/admin/"
 }
-# The paths outside the sign-in allow-list that must be the proxy's 404 on 18450 (step 13 of package 1), and the paths
-# outside the console's allow-list that must be its 404 on 18456.
+# The paths outside the sign-in allow-list that must be the proxy's 404 on 18450 (step 13 of package 1; the message
+# bundles of a realm, resources/<realm>/<type>/<locale>, since the G1 review of package 1, S2), and the paths outside
+# the console's allow-list that must be its 404 on 18456.
 SIGNIN_REFUSED="/auth /auth/ /auth/admin/ /auth/admin/realms /auth/admin/master/console/
   /auth/realms/master/protocol/openid-connect/auth /auth/realms/master/login-actions/authenticate
   /auth/.well-known/openid-configuration /auth/realms/cubebi/.well-known/openid-configuration
   /auth/realms/master/.well-known/openid-configuration /auth/realms/cubebi/account /auth/realms/cubebi/account/
   /auth/realms/cubebi/protocol/openid-connect/token /auth/realms/cubebi/protocol/openid-connect/certs
   /auth/realms/cubebi/protocol/openid-connect/userinfo /auth/realms/cubebi/protocol/openid-connect/auth/x
-  /auth/resources/x/admin/keycloak.v2/main.js /auth/health/ready /auth/metrics"
+  /auth/resources/x/admin/keycloak.v2/main.js /auth/health/ready /auth/metrics
+  /auth/resources/master/login/en /auth/resources/master/common/en /auth/resources/cubebi/login/en"
 CONSOLE_REFUSED="/ /index.html /api/health /api/charts /internal/query-log /cubejs-api/v1/meta /auth /auth/
   /auth/admin /auth/realms/cubebi/protocol/openid-connect/auth /auth/realms/cubebi/login-actions/authenticate
   /auth/realms/master/.well-known/openid-configuration /auth/realms/master/account /auth/realms/master/
@@ -599,6 +608,15 @@ kc_get() {
   local pw="$1"; shift
   KC_CLI_PASSWORD="$pw" docker exec -e KC_CLI_PASSWORD "$P-keycloak" /opt/keycloak/bin/kcadm.sh get "$@" --no-config \
     --server http://localhost:8080/auth --realm master --user "$KC_ADMIN_USER" </dev/null 2>/dev/null
+}
+# temp_admins <password>: the number of temporary admins in master (the bootstrap admin by name, and every user Keycloak
+# marks is_temporary_admin). Each search is captured with its exit status: when one fails it prints nothing and returns
+# 1, so a failed read is never counted as "none" (G1 review of package 1, S4).
+temp_admins() {
+  local by_name marked
+  by_name="$(kc_get "$1" users -r master -q username="$KC_BOOT_USER" -q exact=true --fields username --format csv --noquotes)" || return 1
+  marked="$(kc_get "$1" users -r master -q q=is_temporary_admin:true --fields username --format csv --noquotes)" || return 1
+  printf '%s\n%s\n' "$by_name" "$marked" | grep -c . || true
 }
 # secret_values: the values of the env file's secret keys (every key but the two settings), one per line, non-empty.
 secret_values() {
@@ -868,18 +886,27 @@ self_test() {
   echo "Case 11: mounts, image ids and the files Cube runs (canned values)"
   P=cubebi-x
   local tab=$'\t' rows
-  rows="cubebi-x-db${tab}volume${tab}/var/lib/docker/volumes/v/_data${tab}/var/lib/postgresql/data
-cubebi-x-db${tab}bind${tab}/srv/x/db/init${tab}/docker-entrypoint-initdb.d
-cubebi-x-cubestore${tab}volume${tab}/var/lib/docker/volumes/s/_data${tab}/cube/data"
-  expect "db/init of <prefix>-db and volumes pass" "" "$(printf '%s\n' "$rows" | mount_problems /srv/x)"
+  rows="cubebi-x-db${tab}volume${tab}cubebi-x-pgdata${tab}/var/lib/docker/volumes/v/_data${tab}/var/lib/postgresql/data
+cubebi-x-db${tab}bind${tab}${tab}/srv/x/db/init${tab}/docker-entrypoint-initdb.d
+cubebi-x-cubestore${tab}volume${tab}cubebi-x-cubestore${tab}/var/lib/docker/volumes/s/_data${tab}/cube/data"
+  expect "db/init of <prefix>-db and volumes named <prefix>-… pass" "" "$(printf '%s\n' "$rows" | mount_problems /srv/x)"
   expect "the Cube configuration mounted from the tree fails" "cubebi-x-cube mounts /srv/x/cube at /cube/conf" \
-    "$(printf '%s\n%s\n' "$rows" "cubebi-x-cube${tab}bind${tab}/srv/x/cube${tab}/cube/conf" | mount_problems /srv/x)"
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-cube${tab}bind${tab}${tab}/srv/x/cube${tab}/cube/conf" | mount_problems /srv/x)"
   expect "another folder mounted into <prefix>-db fails" "cubebi-x-db mounts /srv/x/db/setup at /setup" \
-    "$(printf '%s\n%s\n' "$rows" "cubebi-x-db${tab}bind${tab}/srv/x/db/setup${tab}/setup" | mount_problems /srv/x)"
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-db${tab}bind${tab}${tab}/srv/x/db/setup${tab}/setup" | mount_problems /srv/x)"
   expect "db/init of another folder fails" "cubebi-x-db mounts /srv/x/db/init at /docker-entrypoint-initdb.d" \
     "$(printf '%s\n' "$rows" | mount_problems /srv/other)"
   expect "db/init mounted into another container fails" "cubebi-x-platform mounts /srv/x/db/init at /docker-entrypoint-initdb.d" \
-    "$(printf '%s\n%s\n' "$rows" "cubebi-x-platform${tab}bind${tab}/srv/x/db/init${tab}/docker-entrypoint-initdb.d" | mount_problems /srv/x)"
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-platform${tab}bind${tab}${tab}/srv/x/db/init${tab}/docker-entrypoint-initdb.d" | mount_problems /srv/x)"
+  local anon; anon="$(printf '%064d' 7)"
+  expect "an anonymous volume (64 hex characters) fails, naming the container (B1)" \
+    "cubebi-x-db-setup mounts the volume $anon at /var/lib/postgresql/data, not named cubebi-x-…" \
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-db-setup${tab}volume${tab}$anon${tab}/var/lib/docker/volumes/$anon/_data${tab}/var/lib/postgresql/data" | mount_problems /srv/x)"
+  expect "  ... and so does a volume of another prefix (the live cubebi-pgdata in a copy cubebi-x)" \
+    "cubebi-x-db mounts the volume cubebi-pgdata at /data, not named cubebi-x-…" \
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-db${tab}volume${tab}cubebi-pgdata${tab}/var/lib/docker/volumes/p/_data${tab}/data" | mount_problems /srv/x)"
+  expect "  ... and a volume whose name could not be read" "cubebi-x-cube mounts the volume (no name) at /x, not named cubebi-x-…" \
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-cube${tab}volume${tab}${tab}/v${tab}/x" | mount_problems /srv/x)"
   local ida=sha256:aaaaaaaaaaaaaaaaaaaa idb=sha256:bbbbbbbbbbbbbbbbbbbb
   rows="cubebi-x-db${tab}postgres:16-alpine@sha256:f2${tab}$idb${tab}$ida
 cubebi-x-platform${tab}cubebi-x-platform:local${tab}$ida${tab}$ida
@@ -954,6 +981,23 @@ $h3  model/views/sales.yml"
   pass=0; fail=0; check_migrate "exited 1" cubebi-x-realm >/dev/null
   expect "a one-shot container of Keycloak that exited 1 fails" "0/1" "$pass/$fail"
   expect "  ... and the failure names it" yes "$(case "$(check_migrate "exited 1" cubebi-x-realm)" in *"cubebi-x-realm exited with code 0"*"docker logs cubebi-x-realm"*) echo yes ;; *) echo no ;; esac)"
+  # temp_admins with a stubbed kc_get (G1 review of package 1, S4): a failed search is a failure, never "none".
+  local rc_t out_t
+  kc_get() { case "$*" in *exact=true*) [ "${STUB_NAME_RC:-0}" -eq 0 ] || return 1; printf '%s' "${STUB_NAME_OUT:-}" ;;
+             *) [ "${STUB_MARK_RC:-0}" -eq 0 ] || return 1; printf '%s' "${STUB_MARK_OUT:-}" ;; esac; }
+  STUB_NAME_RC=0 STUB_MARK_RC=0 STUB_NAME_OUT="" STUB_MARK_OUT=""
+  rc_t=0; out_t="$(temp_admins made-up)" || rc_t=$?
+  expect "no temporary admin: two empty searches count 0" "0 0" "$rc_t $out_t"
+  STUB_NAME_OUT="temp-admin"$'\n' STUB_MARK_OUT="temp-admin"$'\n'
+  rc_t=0; out_t="$(temp_admins made-up)" || rc_t=$?
+  expect "the bootstrap admin found by name and by its mark counts (2 lines)" "0 2" "$rc_t $out_t"
+  STUB_NAME_OUT="" STUB_MARK_OUT="" STUB_NAME_RC=1
+  rc_t=0; out_t="$(temp_admins made-up)" || rc_t=$?
+  expect "a failed search by name fails, printing no count" "1 " "$rc_t $out_t"
+  STUB_NAME_RC=0 STUB_MARK_RC=1
+  rc_t=0; out_t="$(temp_admins made-up)" || rc_t=$?
+  expect "a failed search by the mark fails, printing no count" "1 " "$rc_t $out_t"
+  unset -f kc_get; unset STUB_NAME_RC STUB_MARK_RC STUB_NAME_OUT STUB_MARK_OUT
 
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
@@ -1242,9 +1286,9 @@ else
     [ "$P" = cubebi ] || bad "$KC4" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"
   else
     signed="$(kc_get "$KCPW" realms/master --fields realm --format csv --noquotes)"
-    temps="$( { kc_get "$KCPW" users -r master -q username="$KC_BOOT_USER" -q exact=true --fields username --format csv --noquotes
-      kc_get "$KCPW" users -r master -q q=is_temporary_admin:true --fields username --format csv --noquotes; } | grep -c . || true)"
+    rc=0; temps="$(temp_admins "$KCPW")" || rc=$?
     if [ "$signed" != master ]; then bad "$KC1" "the administrator $KC_ADMIN_USER could not sign in to master"
+    elif [ "$rc" -ne 0 ]; then bad "$KC1" "the search for temporary admins in master failed, so none can be said to be gone"
     elif [ "$temps" != 0 ]; then bad "$KC1" "$temps temporary admin(s) found in master"
     else ok "$KC1"; fi
     # Rule 3: after the realm driver has run on a copy, no realm (nor master's clients) names a live address.
@@ -1285,8 +1329,10 @@ else
   fi
   unset values logs
 fi
+# A database whose ACL was never set (datacl NULL) has the default one, in which PUBLIC may connect: it is counted
+# through acldefault, never as no privilege (G1 review of package 1, S3).
 check "$P-keycloak's database keycloak is owned by keycloak, and PUBLIC has no privilege on it" \
-  "$(docker exec "$P-db" psql -X -U cubebi_admin -d postgres -Atc "select pg_get_userbyid(datdba) || '/' || (select count(*) from aclexplode(datacl) a where a.grantee = 0) from pg_database where datname = 'keycloak'" 2>/dev/null)" "keycloak/0"
+  "$(docker exec "$P-db" psql -X -U cubebi_admin -d postgres -Atc "select pg_get_userbyid(datdba) || '/' || (select count(*) from aclexplode(coalesce(datacl, acldefault('d', datdba))) a where a.grantee = 0) from pg_database where datname = 'keycloak'" 2>/dev/null)" "keycloak/0"
 
 # The sign-in listener (18450): the path guard, then only the sign-in allow-list; everything else is the proxy's 404.
 mapfile -t hostile < <(hostile_paths cubebi)
@@ -1322,6 +1368,36 @@ else bad "$n paths outside the console (the app, /api/health, /internal, realm c
 out="$(answer "$A/auth/admin/master/console/")"
 check "the admin console answers on $A_HOSTPORT (200, Keycloak's page)" \
   "$(case "$out" in *"$PROXY_404 404") echo proxy ;; *" 200") echo 200 ;; *) echo "${out##* }" ;; esac)" 200
+
+# The forwarding headers a client sets are not passed to Keycloak (G1 review of package 1, S1), and neither is an
+# upgrade offer (h2c or WebSocket): /auth/admin/ on the admin listener answers the same redirect with each of them set
+# as without. Keycloak trusts X-Forwarded-* from the proxy, so a header passed on would change its answer (a 404).
+fwd_answer() { curl -s --max-time 30 -o /dev/null -w '%{http_code} %{redirect_url}' "$@" "$A/auth/admin/" 2>/dev/null; }
+FWD="/auth/admin/ on $A_HOSTPORT answers the same redirect with a client's X-Forwarded-Port, -Prefix, -Ssl, Forwarded or an upgrade offer"
+fwd_base="$(fwd_answer)"
+wrong=""
+for h in "X-Forwarded-Port: 9999" "X-Forwarded-Port: $B_PORT" "X-Forwarded-Prefix: /evil" "X-Forwarded-Ssl: on" \
+  "Forwarded: for=192.0.2.1;host=evil.example;proto=https"; do
+  got="$(fwd_answer -H "$h")"; [ "$got" = "$fwd_base" ] || wrong="$wrong [$h: $got]"
+done
+got="$(fwd_answer -H 'Connection: Upgrade, HTTP2-Settings' -H 'Upgrade: h2c' -H 'HTTP2-Settings: AAMAAABkAAQCAAAAAAIAAAAA')"
+[ "$got" = "$fwd_base" ] || wrong="$wrong [Upgrade: h2c: $got]"
+got="$(fwd_answer -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dmVyaWZ5LXNoLWtleS0wMDE=')"
+[ "$got" = "$fwd_base" ] || wrong="$wrong [Upgrade: websocket: $got]"
+if [ "${fwd_base%% *}" != 302 ]; then bad "$FWD" "without them it answered '$fwd_base', not a 302"
+elif [ -z "$wrong" ]; then ok "$FWD"
+else bad "$FWD" "without them: $fwd_base; with:$wrong"; fi
+
+# HTTP/1.1 only on both listeners (G1 review of package 1, notes): HTTP/2 with prior knowledge is not answered as
+# HTTP/2, and an h2c upgrade offer is answered as HTTP/1.1 (curl prints the version it got; 0 when nothing was).
+wrong=""
+for u in "$B/" "$B/auth/realms/cubebi/protocol/openid-connect/auth" "$A/auth/admin/"; do
+  pk="$(curl -s --max-time 30 -o /dev/null --http2-prior-knowledge -w '%{http_version}' "$u" 2>/dev/null)"
+  up="$(curl -s --max-time 30 -o /dev/null --http2 -w '%{http_version}' "$u" 2>/dev/null)"
+  [ "$pk" != 2 ] && [ "$up" = 1.1 ] || wrong="$wrong [$u: prior knowledge ${pk:-none}, h2c offer ${up:-none}]"
+done
+if [ -z "$wrong" ]; then ok "both listeners speak HTTP/1.1 only (HTTP/2 prior knowledge and an h2c upgrade are not answered as HTTP/2)"
+else bad "both listeners speak HTTP/1.1 only (HTTP/2 prior knowledge and an h2c upgrade are not answered as HTTP/2)" "$wrong"; fi
 
 # master's login page through the admin listener; a login resource it names must answer 200 on the sign-in listener
 # with the same content (review pass 2, S4: Caddy's matching is checked, not assumed).

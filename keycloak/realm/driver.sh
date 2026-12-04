@@ -124,15 +124,25 @@ else
 fi
 
 # ---- 2. No temporary admin is left -------------------------------------------------------------------------------------
+# temp_admin_ids: the ids of every temporary admin (the bootstrap admin by name, and every user Keycloak marks
+# is_temporary_admin), one per line, sorted. Each search is captured with its exit status, and a failed one fails this
+# function, so a read that failed is never taken for "none" (G1 review of package 1, S4).
+temp_admin_ids() {
+  local by_name marked
+  by_name="$(user_ids "$BOOT")" || return 1
+  marked="$(kc get users -r master -q q=is_temporary_admin:true --fields id --format csv --noquotes)" || return 1
+  printf '%s\n%s\n' "$by_name" "$marked" | grep -v '^$' | LC_ALL=C sort -u || true
+}
 removed=0
-for id in $( { user_ids "$BOOT"; kc get users -r master -q q=is_temporary_admin:true --fields id --format csv --noquotes; } |
-  LC_ALL=C sort -u); do
-  [ -n "$id" ] || continue
+found="$(temp_admin_ids)" ||
+  die "the search for temporary admins in master failed; none was removed, and one may be left. Deploy again once Keycloak answers."
+for id in $found; do
   kc delete "users/$id" -r master
   removed=$((removed + 1))
 done
-left="$( { user_ids "$BOOT"; kc get users -r master -q q=is_temporary_admin:true --fields id --format csv --noquotes; } | grep -c . || true)"
-[ "$left" = 0 ] || die "a temporary admin is still in master after removing it."
+left="$(temp_admin_ids)" ||
+  die "the search for temporary admins in master failed after $removed were removed; one may be left. Deploy again once Keycloak answers."
+[ -z "$left" ] || die "a temporary admin is still in master after removing it."
 say "temporary admins removed from master: $removed (none is left)."
 
 # ---- 3. master's frontendUrl ---------------------------------------------------------------------------------------------

@@ -52,8 +52,8 @@ if [ -n "$saved" ]; then
   fi
   if [ -n "$why" ]; then
     say "REFUSED: a set-aside Keycloak database exists ($saved) and $why." >&2
-    say "A restore of the keycloak database was not finished. Finish it, or put the set-aside database back with the" >&2
-    say "put-back block of the keycloak restore in docs/runbooks/backup-restore.md; then deploy again." >&2
+    say "A restore of the keycloak database was not finished. Finish it, or put the set-aside database back (see the" >&2
+    say "restore runbook, docs/runbooks/backup-restore.md); then deploy again." >&2
     die "Nothing was created or changed." 3
   fi
   say "a set-aside Keycloak database exists ($saved) beside a keycloak that holds a realm: reconciling keycloak only."
