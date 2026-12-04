@@ -5,15 +5,22 @@
 # images in their Dockerfiles: cube/, platform/ and proxy/). No container reads the working tree except cubebi-db,
 # which reads db/init once, on an empty data directory (checked by scripts/verify.sh).
 # To upgrade one: change tag and digest together and record it in docs/reference/versions.md.
+# Every image built here has `provenance: disabled=true` (Compose passes it to buildx as the attestation
+# type=provenance,disabled=true; `provenance: false` would only leave buildx's default in place). buildx attaches a
+# provenance attestation by default, and on a containerd image store it makes the image id differ on every build, so
+# each `up -d --build` recreated every container that runs a built image even when nothing had changed (package 2 of
+# the 1.2 plan). Without it a cached, unchanged build keeps its image id and its containers are kept.
 name: cubebi
 
-# The two public base URLs of Keycloak (rule 3 of the 1.2 plan, ADR 0022), each written once here and used as an
-# environment value by the services below; scripts/rehearse-rebuild.sh rewrites both for a copy. The sign-in pages of
-# realm cubebi are at the first (cubebi-proxy's app listener), the admin console only at the second (its admin
-# listener, which accepts no Host but 127.0.0.1 with that port).
+# The public base URLs (rule 3 of the 1.2 plan, ADRs 0022 and 0023), each written once here and used as an environment
+# value by the services below; scripts/rehearse-rebuild.sh rewrites them for a copy. The sign-in pages of realm cubebi
+# are at the first (cubebi-proxy's app listener), the admin console only at the second (its admin listener, which
+# accepts no Host but 127.0.0.1 with that port); the third is the app's own, from which cubebi-realm makes the redirect
+# URIs of the client bi-platform.
 x-keycloak-urls:
   public: &keycloak-public-url http://localhost:18450/auth
   admin: &keycloak-admin-url http://127.0.0.1:18456/auth
+  app: &app-public-url http://localhost:18450
 
 x-logging: &logging
   driver: json-file
@@ -82,6 +89,7 @@ services:
   cube:
     build:
       context: ./cube
+      provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-cube:local
     container_name: cubebi-cube
     restart: unless-stopped
@@ -151,6 +159,7 @@ services:
     build:
       context: .
       dockerfile: platform/Dockerfile
+      provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-platform:local
     container_name: cubebi-platform
     restart: unless-stopped
@@ -176,6 +185,7 @@ services:
   db-setup:
     build:
       context: ./db/setup
+      provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-db-setup:local
     container_name: cubebi-db-setup
     restart: "no"
@@ -201,6 +211,7 @@ services:
     build:
       context: ./keycloak
       target: server
+      provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-keycloak:local
     container_name: cubebi-keycloak
     restart: unless-stopped
@@ -235,14 +246,16 @@ services:
       start_interval: 3s
     networks: [cubebi-net]
 
-  # One-shot (keycloak/realm/, target realm; ADR 0022): the realm driver, after Keycloak is healthy, on every `up`.
-  # It signs in to master as the permanent administrator (creating it with the bootstrap admin on the first run),
-  # removes the temporary admin and sets master's frontendUrl to the admin URL. kcadm.sh keeps its token on a tmpfs.
-  # cubebi-proxy starts only after it has exited with status 0, so a failed run fails the deploy.
+  # One-shot (keycloak/realm/, target realm; ADRs 0022 and 0023): the realm driver, after Keycloak is healthy, on every
+  # `up`. It signs in to master as the permanent administrator (creating it with the bootstrap admin on the first run),
+  # removes the temporary admin, applies the versioned realm scripts not yet applied (realm cubebi), and then sets the
+  # per-install values: master's frontendUrl, and bi-platform's redirect URIs and secret. kcadm.sh keeps its token on
+  # a tmpfs. cubebi-proxy starts only after it has exited with status 0, so a failed run fails the deploy.
   realm:
     build:
       context: ./keycloak
       target: realm
+      provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-realm:local
     container_name: cubebi-realm
     restart: "no"
@@ -252,10 +265,12 @@ services:
     environment:
       KEYCLOAK_URL: http://keycloak:8080/auth
       KEYCLOAK_ADMIN_URL: *keycloak-admin-url
+      CUBEBI_PUBLIC_URL: *app-public-url
       KEYCLOAK_ADMIN_USERNAME: admin
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
       KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME: temp-admin
       KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
+      KEYCLOAK_PLATFORM_CLIENT_SECRET: ${KEYCLOAK_PLATFORM_CLIENT_SECRET:?set in .env (scripts/init-env.sh --add-missing)}
       KCADM_CONFIG_DIR: /run/cubebi-kcadm
     tmpfs:
       - /run/cubebi-kcadm:uid=1000,gid=0,mode=0700
@@ -273,6 +288,7 @@ services:
     build:
       context: .
       dockerfile: proxy/Dockerfile
+      provenance: disabled=true   # buildx: type=provenance,disabled=true (see the comment at the top)
     image: cubebi-proxy:local
     container_name: cubebi-proxy
     restart: unless-stopped

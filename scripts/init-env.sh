@@ -12,9 +12,13 @@
 # that is there: the old file is the new file's first part, byte for byte. It writes a temporary file in the same
 # folder (mode 600) and renames it over .env (atomic), removes that file when it is interrupted (INT, TERM, HUP), and
 # prints key names only, never a value. It refuses, changing nothing: a .env that is missing, not a regular file, or
-# a symbolic link; a .env.example that is missing, unreadable or lists no key; and a .env that sets a key of
+# a symbolic link; a .env.example that is missing, unreadable or lists no key; a .env that sets a key of
 # .env.example in a form other than KEY=... at the start of a line (export KEY=..., an indented line, a space before
-# the =), which Compose reads too, so an appended KEY=... would silently replace its value. In this mode
+# the =, or the YAML-style KEY: value), which Compose reads too, so an appended KEY=... would silently replace its
+# value; and a .env whose first bytes are a UTF-8 byte-order mark, which Compose skips, so a key on the first line
+# would not be seen here. (Compose's reading of both forms was checked in the source of compose-go v2.10.1, the
+# version in Compose v5.1.1: dotenv/parser.go ends a key name at '=' or ':', and dotenv/godotenv.go strips a leading
+# byte-order mark before parsing; package 2 of the 1.2 plan.) In this mode
 # SEED_ANCHOR_DATE is not taken from the caller's environment: a missing SEED_ANCHOR_DATE is added empty (the sample
 # data then ends on the day cubebi-db is first started), so a variable left in the shell cannot change cubebi-db's
 # configuration.
@@ -24,13 +28,14 @@ set -euo pipefail
 
 # The keys and how a value is made, in the order a new .env lists them. .env.example must list the same keys.
 KEYS=(POSTGRES_PASSWORD CUBE_READER_PASSWORD APP_DB_PASSWORD CUBEJS_API_SECRET CUBEBI_INTERNAL_TOKEN CUBEJS_SQL_PASSWORD
-  SEED_ANCHOR_DATE CUBEBI_ALLOWED_HOSTS KEYCLOAK_DB_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_ADMIN_PASSWORD)
+  SEED_ANCHOR_DATE CUBEBI_ALLOWED_HOSTS KEYCLOAK_DB_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_ADMIN_PASSWORD
+  KEYCLOAK_PLATFORM_CLIENT_SECRET)
 rand() { openssl rand -hex "$1"; }
 # value_for <key>: a new value for the key (a secret is random; the two settings are empty unless given).
 value_for() {
   case "$1" in
     CUBEJS_API_SECRET) rand 48 ;;
-    CUBEBI_INTERNAL_TOKEN) rand 32 ;;
+    CUBEBI_INTERNAL_TOKEN | KEYCLOAK_PLATFORM_CLIENT_SECRET) rand 32 ;;
     SEED_ANCHOR_DATE) printf '%s' "${SEED_ANCHOR_DATE:-}" ;;
     CUBEBI_ALLOWED_HOSTS) printf '' ;;
     *) rand 24 ;;
@@ -51,14 +56,21 @@ add_missing() {
     echo "init-env.sh: $example is missing, cannot be read, or lists no key; nothing was changed." >&2
     return 1
   fi
+  # Compose skips a UTF-8 byte-order mark at the start of the file; this script would not see a key on that line.
+  if [ "$(head -c 3 -- "$f" | od -An -tx1 | tr -d ' \n')" = efbbbf ]; then
+    echo "init-env.sh: $f starts with a byte-order mark, which Compose skips but this script does not read;" \
+      "save it without one first. Nothing was changed." >&2
+    return 1
+  fi
   for k in $ex_keys; do
-    # A line Compose reads as this key (export, indentation, spaces around =) that is not KEY=... at column 0.
-    if grep -E "^[[:space:]]*(export[[:space:]]+)?$k[[:space:]]*=" -- "$f" | grep -qvE "^$k="; then odd+=("$k"); fi
+    # A line Compose reads as this key (export, indentation, spaces around = or :, the YAML-style KEY: value) that is
+    # not KEY=... at column 0.
+    if grep -E "^[[:space:]]*(export[[:space:]]+)?$k[[:space:]]*[=:]" -- "$f" | grep -qvE "^$k="; then odd+=("$k"); fi
     grep -qE "^$k=" -- "$f" || missing+=("$k")
   done
   if [ "${#odd[@]}" -gt 0 ]; then
-    echo "init-env.sh: $f sets ${odd[*]} in a form this script does not read (export, indentation or a space around =);" \
-      "write each as KEY=value at the start of a line first. Nothing was changed." >&2
+    echo "init-env.sh: $f sets ${odd[*]} in a form this script does not read (export, indentation, a space around =," \
+      "or KEY: value); write each as KEY=value at the start of a line first. Nothing was changed." >&2
     return 1
   fi
   for k in "${missing[@]}"; do
@@ -159,6 +171,24 @@ self_test() {
   rc=0; add_missing "$tmp/env6" "$tmp/example" >/dev/null 2>&1 || rc=$?
   expect "  ... but a comment naming the key, or a longer key, is not such a form (nothing missing, exit 0)" "0 yes" \
     "$rc $([ "$(sha256sum <"$tmp/env6")" = "$before" ] && echo yes || echo no)"
+  # Package 2 of the 1.2 plan (G1 of package 1, pass 2, note 2): the YAML-style KEY: value and a byte-order mark.
+  for form in 'C: kept' 'C:kept' '  C : kept' 'export C: kept'; do
+    printf 'A=1\nB=2\n%s\n' "$form" >"$tmp/env5"; before="$(sha256sum <"$tmp/env5")"
+    rc=0; out="$(add_missing "$tmp/env5" "$tmp/example" 2>&1)" || rc=$?
+    expect "a key set as '$form' (YAML style, which Compose reads) is refused, naming it, nothing changed" "1 yes yes" \
+      "$rc $(case "$out" in *"sets C in a form"*) echo yes ;; *) echo no ;; esac) $([ "$(sha256sum <"$tmp/env5")" = "$before" ] && echo yes || echo no)"
+  done
+  printf 'A=1\nB=http://x.example:1\nC=a:b\n' >"$tmp/env10"; before="$(sha256sum <"$tmp/env10")"
+  rc=0; add_missing "$tmp/env10" "$tmp/example" >/dev/null 2>&1 || rc=$?
+  expect "  ... but a ':' inside a value is not such a form (nothing missing, exit 0)" "0 yes" \
+    "$rc $([ "$(sha256sum <"$tmp/env10")" = "$before" ] && echo yes || echo no)"
+  printf '\xef\xbb\xbfC=kept\nA=1\nB=2\n' >"$tmp/env11"; before="$(sha256sum <"$tmp/env11")"
+  rc=0; out="$(add_missing "$tmp/env11" "$tmp/example" 2>&1)" || rc=$?
+  expect "a .env that starts with a byte-order mark (Compose skips it) is refused, nothing changed" "1 yes yes" \
+    "$rc $(case "$out" in *"byte-order mark"*) echo yes ;; *) echo no ;; esac) $([ "$(sha256sum <"$tmp/env11")" = "$before" ] && echo yes || echo no)"
+  printf 'A=1\nB=2\n\xef\xbb\xbf\n' >"$tmp/env12"
+  rc=0; add_missing "$tmp/env12" "$tmp/example" >/dev/null 2>&1 || rc=$?
+  expect "  ... but those bytes later in the file are not a byte-order mark (C appended, exit 0)" "0 1" "$rc $(grep -c '^C=' "$tmp/env12")"
   printf 'A=1\n' >"$tmp/env7"; before="$(sha256sum <"$tmp/env7")"
   rc=0; out="$(add_missing "$tmp/env7" "$tmp/no-such-example" 2>&1)" || rc=$?
   expect "a missing .env.example is an error (exit 1), nothing changed" "1 yes" "$rc $([ "$(sha256sum <"$tmp/env7")" = "$before" ] && echo yes || echo no)"

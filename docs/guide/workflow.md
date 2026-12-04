@@ -50,15 +50,19 @@ The orchestrator merges only when **all** of these hold:
 builds, starts and verifies the stack and runs the API tests on every pull request and every push to `main`, and
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
-secret check that counts for condition 3 is still the orchestrator's local run before the push. Since package 4,
-`ci.yml` has two jobs, and both must pass: `stack` (the above) and `static` (the platform service's unit tests,
-lint, type-check and format check). Since package 5, `stack` also runs `./scripts/test-restore-runbook.sh` (the
-backup and restore runbook's blocks as written, on the runner's own stack) and `./scripts/test-migrations.sh`, and
+secret check that counts for condition 3 is still the orchestrator's local run before the push. Every job of
+`ci.yml` must pass; it has three: `stack`, `keycloak` and `static`. Since package 4 there were two: `stack` (the
+above) and `static` (the platform service's unit tests, lint, type-check and format check). Since package 5,
+`stack` also runs `./scripts/test-restore-runbook.sh` (the backup and restore runbook's blocks as written, on the
+runner's own stack) and `./scripts/test-migrations.sh`, and
 `static` runs the hook tests in `tests/cube/`. Since package 6, a pull request that changes
 `docs/runbooks/backup-restore.md`, alone or with other docs, also runs `ci.yml`: the marked blocks of that page
 (`# runbook-block: …`) are commands an operator pastes on the live stack and that the restore runbook test runs as
 written. A change to a marked block is therefore reviewed as code, at the standard tier or above, whatever else the
-pull request changes; for such a pull request condition 5 means both workflows.
+pull request changes; for such a pull request condition 5 means both workflows. Since package 2 of epic 1.2 (its
+second fix round), the third job, `keycloak`, runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` side by
+side with the other two: they need no running stack (each builds its own `cubebi-kctest-…` images and containers), and
+in `stack` they took it past its time limit.
 
 The orchestrator **stops and asks the owner** when:
 
@@ -403,6 +407,36 @@ The schema of `bi_app` changes only through a new file in `platform/migrations/`
    in [Backup and restore](/runbooks/backup-restore), which runs the migrations of the code being restored to. If a
    migration fails at the deploy's `docker compose up`, the platform is down until then (see the upgrade note in
    [Rebuild from scratch](/runbooks/rebuild)).
+
+## A change to the realm
+
+Realm `cubebi` (and anything in `master` beyond the per-install values) changes only through a new script in
+`keycloak/realm/` ([ADR 0023](/decisions/0023-realm-as-versioned-scripts),
+[reference](/reference/configuration#realm-cubebi)), never by hand in the admin console:
+
+1. Name it with the next number: `NNNN_what_it_does.sh` (four digits, lower-case letters, digits and underscores),
+   one higher than the highest script there. The driver refuses a number below an applied one, and two scripts with
+   one number.
+2. Write it as **`.sh`**. Only a script that creates a new realm is `.json` (a realm representation whose first two
+   lines are `{` and `"realm": "<name>",`). The first line of a `.sh` script is `# realm: <name>`; it runs with
+   `REALM` set and the helpers `kc` (a `kcadm.sh` call, already signed in), `kc_in` (the same, with a JSON body on
+   stdin: `-f -`), `realm_update <realm>` (top-level realm settings from stdin, merged), `json_str`, `say` and `die`.
+   It has no password or secret in its environment; a value that differs per install or comes from `.env` belongs
+   in the driver's reconciliation (step 5 of `driver.sh`), never in a script.
+3. Make it **idempotent**: a script that stops half-way runs again on the next deploy and must end in the same realm.
+   Create only what is missing, set values rather than add them, and prefer endpoints that replace a whole
+   configuration (as `0002_user_profile.sh` does).
+4. Change realm settings only with `realm_update` (or `kcadm.sh update … --merge`). A plain `update realms/<r> -f -`
+   that carries an `attributes` map replaces all of the realm's attributes, with the driver's records; the driver then
+   stops the run. Never name the record attributes (`cubebi_script_…`), and never enable a direct grant on any client:
+   a frozen script would keep it for good, and tests sign in through the standard flow.
+5. Add what the change must keep to the drift check in `scripts/verify.sh` (`REALM_DRIFT_PY`, with a self-test case
+   that makes it fail) and a case to `scripts/test-realm.sh`, then prove it on a copy
+   (`./scripts/rehearse-rebuild.sh --worktree`, then `--upgrade-from main`): `verify.sh` checks that the realm records
+   the new script with the file's SHA-256.
+6. **Never edit a script once any deploy has applied it**, a rolled-back one included; a correction is a new script.
+   The driver refuses an applied script whose bytes changed (`.gitattributes` keeps git from converting their line
+   endings). There are no down-scripts; the way back is the `keycloak` database's backup.
 
 ## Definition of done
 

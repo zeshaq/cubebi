@@ -1,2 +1,4 @@
 # Applied migrations are pinned by the SHA-256 of their bytes (ADR 0020): git never converts their line endings.
 platform/migrations/*.sql -text
+# Applied realm scripts are pinned the same way, by the SHA-256 of their bytes (ADR 0023).
+keycloak/realm/[0-9][0-9][0-9][0-9]_* -text

@@ -10,10 +10,12 @@ platform/        Platform service (TypeScript): the API, the Cube proxy and the 
 web/             React client (Vite); no server code. Built and served by the proxy image
 proxy/           cubebi-proxy (Caddy): Dockerfile, Caddyfile and entry script; the single entry (ADR 0021)
 scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, test-restore-runbook, test-migrations,
-                 fetch-cube-docs, agent-fingerprint and check-secrets (the orchestrator's guards)
+                 test-keycloak, test-realm, fetch-cube-docs, agent-fingerprint and check-secrets (the orchestrator's
+                 guards)
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
 tests/cube/      Tests of the query-log hook in cube/cube.js (node --test, no dependencies)
-.github/         workflows: ci.yml (build, start, verify, API and migration tests; static checks) and deploy-docs.yml
+.github/         workflows: ci.yml (jobs stack: build, start, verify, API, restore runbook and migration tests;
+                 keycloak: Keycloak and realm tests; static: platform checks and hook tests) and deploy-docs.yml
 docs/            This documentation site (VitePress), deployed to Cloudflare Pages:
                  guide, design, roadmap, decisions, history, runbooks, reference, research;
                  plans/ and history/reviews/ are kept in git but not published
