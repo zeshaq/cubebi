@@ -2510,6 +2510,15 @@ Recorded by the orchestrator (on Claude Opus 5.5). The live deploy is recorded i
   docs-build command), S3 (a record-wiping script left unrecorded), S5 (the Compose minimum) and notes 2 and 7. S4
   (realm `cubebi`'s `admin-cli` direct grant) is carried to package 4, before any user is seeded. The scoped pass
   **approved** with two should-fix items answered in the records (`…-package-2-pass-2.md`). Approved head `c981317`.
+  CI then showed two problems the review could not: the `stack` job ran past its 40-minute limit (fix round 2 split
+  the Keycloak and realm tests into a parallel job; pass 3 found, and CI confirmed, that the realm test's first sign-in
+  depended on a Node image only `stack` pulled), and fix round 3 made the test pull it and parse only its own output.
+  Blockers after two fix rounds are a point to ask the owner; the orchestrator took the recommended answer, a third
+  narrow round, under the standing approval. Pass 4 **approved** `44e540e`; its should-fix is carried to package 3.
+- An orchestrator slip: the records commit `e17a5c7` says the build log covers fix rounds 2 and 3, but its build-log
+  edit had failed (the text it looked for differed) and the commands were joined with `;`, so the commit and push went
+  ahead without it. This item is the correction, in a follow-up commit (no force-push). The orchestrator's record
+  edits are joined with `&&` again from here on.
 - **Correction to "What the first docs build did" (scoped pass, S7).** The container's copy of the repository held
   `backups/` with the seven `bi_app` dumps **and two copies of `.env`** (`env-20261204T084204Z-f1fcc66` and
   `env-20261204T103101Z-f1fcc66`, written by the backup runbook before package 1's live deploy). The orchestrator
