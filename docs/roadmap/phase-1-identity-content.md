@@ -125,4 +125,5 @@ providers. See the [backlog](backlog).
   `cubebi-cube-refresh` mounted `./cube` from the repository folder, so a checked-out branch or a half-finished edit
   would go live the next time Cube restarted, without review or deploy. Built first in epic 1.2 (package 0 of
   `docs/plans/1.2-keycloak.md`).
-
+- 2026-12-04: Task 1.8.4 added on the owner's word ("can you make a tree like page in the doc site explaining the
+  roadmap"): a page showing the roadmap as a tree, generated from the phase pages. Plan: `docs/plans/1.8-documentation.md`.
