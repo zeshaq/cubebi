@@ -87,6 +87,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.8.1 | Update architecture, getting started, configuration reference and the rebuild runbook (Keycloak, proxy, new env keys, new ports) | S | all | ☐ |
 | 1.8.2 | Extend `scripts/verify.sh`: unauthenticated requests rejected; a restricted demo user sees only their rows | S | 1.4.7 | ☐ |
 | 1.8.3 | Build-log entry and ADRs for the phase; tick this page | S | all | ☐ |
+| 1.8.4 | A page on the docs site showing the roadmap as a tree (phase, epic, task) with progress, generated from these pages, and explaining the levels including work packages (added on the owner's word, 2026-12-04) | S | | ✅ |
 
 ## Exit criteria
 
@@ -124,4 +125,5 @@ providers. See the [backlog](backlog).
   `cubebi-cube-refresh` mounted `./cube` from the repository folder, so a checked-out branch or a half-finished edit
   would go live the next time Cube restarted, without review or deploy. Built first in epic 1.2 (package 0 of
   `docs/plans/1.2-keycloak.md`).
-
+- 2026-12-04: Task 1.8.4 added on the owner's word ("can you make a tree like page in the doc site explaining the
+  roadmap"): a page showing the roadmap as a tree, generated from the phase pages. Plan: `docs/plans/1.8-documentation.md`.
