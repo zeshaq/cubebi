@@ -15,6 +15,8 @@ baseline) complete on 2026-12-03 (six pull requests, #4 to #9, approved at gate 
   says so. Plans live in `docs/plans/` in the repository and are not published here.
 - Task IDs are `phase.epic.task`, for example `1.4.2`. They never change once published; retired tasks are struck
   out, not renumbered.
+- The [roadmap as a tree](tree) shows every phase, epic and task on one page with its progress, and explains how
+  the levels and work packages fit together.
 - **Size** is effort for one engineer: **S** up to 2 days · **M** up to a week · **L** up to 2 weeks.
 - Each phase page ends with **exit criteria**. A phase is done only when all of them are demonstrated and
   `scripts/verify.sh` covers the new behaviour.

@@ -2579,3 +2579,67 @@ Recorded by the orchestrator (on Claude Opus 5.5). The live deploy is recorded i
   apart; mixed or empty text into the new `jget` gives `NOT-JSON` and a message. `test-realm.sh` in full on the host:
   exit 0, 54 of 54, no stderr block shown (the image was pulled in the set-up), everything removed. The workflow
   parses and its 21 run blocks pass `bash -n`.
+
+## 2026-12-04 · Phase 1, epic 1.8, package 1: the roadmap as a tree
+
+Plan: `docs/plans/1.8-documentation.md`, package 1 (task 1.8.4, added on the owner's word of 2026-12-04). Branch
+`docs-roadmap-tree`, built in a separate clone in the session's scratch folder, because the main folder was package 2
+of epic 1.2's working tree. No ADR: the page renders existing content and changes no decision.
+
+**What was done**
+
+- **The page** [Roadmap as a tree](/roadmap/tree) (`docs/roadmap/tree.md`, `lastUpdated: false`): an explainer of
+  the levels (milestone and phase, epic, task, work package, with task 1.2.1 over packages 1 and 3 of epic 1.2 as the
+  example of a split task), then the tree. It is linked from the sidebar ("Roadmap as a tree", after "Overview and
+  milestones") and from a new bullet in "How to read this" on the [roadmap](/roadmap/) page.
+- **The loader** `docs/roadmap/roadmap.data.mts` reads exactly eight files by paths next to it: the Milestones table
+  of `index.md` (milestone ID, bold name, phase link) and the seven phase pages (title, the milestone line's
+  `Status:` segment, each `### N.M` epic and the first table after it, `## Track …` headings as labels). It imports
+  `srcExclude` and `rewrites` from the site's config (its default export; no change to the config besides the
+  sidebar). It throws, naming the file and line, on every rule of the plan's approach 3, and on four more settled
+  under the plan's note 6: a milestone line whose `MN` differs from the Milestones row that links to the page; an
+  empty `Status:` segment; a row of the Milestones table with the wrong cell count; a link path with a character
+  outside letters, digits, `/`, `_`, `.` and `-`. A file extension, for the link rule, is a final dot followed by
+  letters and digits only, so a page name such as `1.2-keycloak` has none.
+- **Safe rendering.** Task texts become typed segments (text, code, link); bold and italics markers are stripped;
+  a link is kept only for a site-absolute path to a published page (reverse `rewrites`, `srcExclude` refused),
+  every other link is reduced to its text. The component `docs/roadmap/RoadmapTree.vue` draws them by
+  interpolation only: no `v-html`, no `innerHTML`, no Markdown rendering. Each phase and epic is a native
+  `<details>` whose summary holds text only; the phase page's link sits inside the opened node. Status marks are
+  `aria-hidden` with "done", "not done" or a visible "retired" as text. "Expand all" and "Collapse all" render only
+  after mount; each element's own `toggle` event keeps the open state. Light and dark through VitePress theme
+  variables only.
+- Task 1.8.4 is ticked on the phase 1 page.
+
+**Problems and fixes**
+
+- The first refusal run showed that a link to `/plans/1.2-keycloak` was refused as "a file extension" instead of
+  "not published": the dot in the page name counted as an extension. The rule was narrowed as above, and every case
+  was run again. The same run's checker accepted any message naming the file, which hid four cases where the
+  checker's own edit had emptied the page instead of changing the row; each case now has the exact message it must
+  produce.
+- Closed epics had a 16-pixel margin above and below their summary from the theme's styles; the summary's margin is
+  now zero.
+- Headless Chrome refused to start with its temporary folder in the long scratch path ("Socket path too long" for
+  its single-instance socket); it runs with a relative temporary folder inside the scratch folder.
+- `CLAUDE.md`'s docs-build command was not used (the plan's own command mounts only `docs/` and a read-only `.git`,
+  with refusals for a wrong folder); `npm ci --ignore-scripts` passed the control build and was used throughout.
+
+**How it was verified**
+
+- Build: exit 0, no error in the output; "Last updated" with a date on an ordinary page (`/guide/workflow`), none
+  on the tree page.
+- The plan's pinned counts on the built `tree.html`: 60 epics, 240 tasks, 48 done, each phase's done and total, epic
+  1.2 at 2 of 5, exactly two open nodes (phase 1 and epic 1.2), the seven milestone names, the three track labels in
+  full, every task ID of the phase pages.
+- Refusals on a scratch clone: a control build, then 34 cases that must fail, each with its own message naming the
+  file (and line where there is one), and four that must build: a link with an anchor, one with a trailing slash,
+  one to `/cloud-vs-core/`, and a retired row (shown with "retired", and out of both done and total).
+- Injection: a task text with an image tag with an error handler in a code span, a `javascript:` link, and a pair of
+  double curly braces in a code span. The build passed; in headless Chrome after hydration the page held no image
+  element and no `javascript:` link, the code spans showed the text literally and no dialog opened.
+- Accessibility in headless Chrome: Tab reaches every summary, link and button of the expanded tree; Enter and Space
+  toggle a summary; 48 "done" and 192 "not done" in the accessibility tree and no bare mark; no link or button inside
+  a summary; with JavaScript off the tree is present and the two buttons are absent. No console error or warning
+  apart from the site's missing `favicon.ico` (a 404 on every page). Screenshots light and dark, desktop and
+  390 pixels wide.

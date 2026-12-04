@@ -87,7 +87,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.8.1 | Update architecture, getting started, configuration reference and the rebuild runbook (Keycloak, proxy, new env keys, new ports) | S | all | ☐ |
 | 1.8.2 | Extend `scripts/verify.sh`: unauthenticated requests rejected; a restricted demo user sees only their rows | S | 1.4.7 | ☐ |
 | 1.8.3 | Build-log entry and ADRs for the phase; tick this page | S | all | ☐ |
-| 1.8.4 | A page on the docs site showing the roadmap as a tree (phase, epic, task) with progress, generated from these pages, and explaining the levels including work packages (added on the owner's word, 2026-12-04) | S | | ☐ |
+| 1.8.4 | A page on the docs site showing the roadmap as a tree (phase, epic, task) with progress, generated from these pages, and explaining the levels including work packages (added on the owner's word, 2026-12-04) | S | | ✅ |
 
 ## Exit criteria
 
