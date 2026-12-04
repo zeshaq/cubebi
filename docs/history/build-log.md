@@ -2233,3 +2233,32 @@ forwarding headers, the protocol, the driver's failure on a failed search).
   this entry, which was reworded).
 - The live stack was only read: container start times and restart counts, volume creation times, content hash and
   `schema_migrations` identical at the start and the end.
+
+### Review outcome and merge record (package 1)
+
+Recorded by the orchestrator (on Claude Opus 5.5). The live deploy is recorded in the pull request.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, with a kept copy of the head to probe. First pass:
+  **changes required**, one blocker: `cubebi-db-setup` inherited an unnamed Docker volume from the Postgres image,
+  which would have been the project's first volume not named `cubebi-…`
+  (`docs/history/reviews/2026-12-04-g1-1.2.1-package-1.md`). The proxy, the handling of secrets and the realm driver
+  held under about 230 probes. Fix round 1 fixed the blocker and all five should-fix items, and the scoped pass
+  **approved** with nothing further (`…-package-1-pass-2.md`). Approved head `8c506f5`.
+- The builder was cut off once by a network error (the API server could not be reached) and was resumed; no file was
+  left half-written.
+- Limit events in this package, all self-reported and all decided by the owner:
+  - the builder ran one read-only `docker stats` on the copy's Keycloak container (allowed there: `exec`, `logs`,
+    `inspect -f`); accepted by the owner on 2026-12-04;
+  - in the fix round a broken here-document made the builder's shell run stray lines, one of them a `docker exec`
+    with an empty container name, which Docker refused; accepted by the owner on 2026-12-04;
+  - in the first review the reviewer tried one read of Keycloak's tables in the copy's database, beyond its brief;
+    the session's permissions refused it and it read nothing.
+- Other projects' objects: an unnamed, empty volume (`26067c27…`, 12:24:37) appeared during the fix round; its time
+  fits the datamesh project's restart wave and nothing ties it to this work; the owner decided to leave it. An
+  archive of the repository in the owner's home folder (`cubebi-review.tgz`, with a copy in `/tmp`) was made by the
+  owner.
+- From 2026-12-04 the owner pre-approves every recommended answer and does not want questions to stop work; the
+  operating model records the instruction and its two exceptions (deleting data, rewriting remote history).
+- Rehearsals on the approved head passed: the upgrade from `main` (101 of 101; the three new `.env` keys added by
+  `init-env.sh --add-missing`), the way back to `main`, and a fresh install; no unnamed volume on the copy.
+

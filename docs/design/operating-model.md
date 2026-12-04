@@ -66,6 +66,17 @@ The orchestrator **stops and asks the owner** when:
   the pull request. A change that only adds a restriction goes through the security tier and is reported to the
   owner afterwards.
 
+**Standing approval of recommended answers (owner, 2026-12-04):** "from now on can you take the recommended
+answers automatically without me, I approve all", and "because I am away from this terminal most of the times, I
+dont want these answers to stop work". So when a stop condition above would put a question to the owner and the
+orchestrator has an honest recommendation (for example: accept a sub-agent's self-reported, harmless limit breach;
+leave an unattributed object of another project alone; choose between two designs), it takes the recommended
+answer, keeps working, and records the decision as taken under this approval in the pull request and the build
+log, and reports it in its next message. Two things it still never does on this approval: delete or overwrite data
+(the live volumes, `backups/`, another project's objects) and rewrite remote history (a force-push, deleting a branch
+or a tag). For those it takes the non-destructive path, continues with everything else, and lists the step as
+waiting for the owner. This changes who answers, not what the conditions are: every condition above still applies.
+
 Under automatic merging, a pull request that targets another unmerged branch is not merged until its base is in
 `main` and it has been retargeted to `main`.
 
