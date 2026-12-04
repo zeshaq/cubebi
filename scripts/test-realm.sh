@@ -1,0 +1,456 @@
+#!/usr/bin/env bash
+# Tests of the versioned realm scripts and the realm driver (keycloak/realm/, ADR 0023; package 2 of the 1.2 plan) on
+# throwaway containers. Run locally and in CI:
+#
+#   ./scripts/test-realm.sh
+#
+# What it does:
+#   1. Builds from this tree, under their own tags: cubebi-kctest-db-setup:local, cubebi-kctest-keycloak:local,
+#      cubebi-kctest-realm:local, and small images FROM the realm image for the refusal cases (an edited applied script,
+#      extra test scripts, a kcadm.sh that fails on a given call).
+#   2. Starts a throwaway Postgres (the pinned image, logging as cubebi-db) and Keycloak (production mode, memory
+#      limit 1536m) on their own internal network cubebi-kctest-net (10.246.13.0/24), with made-up passwords and a
+#      made-up client secret generated for this run, and sets up Keycloak's database with cubebi-db-setup.
+#   3. The cases (the acceptance checks of package 2):
+#        A. a first run creates realm cubebi as specified (settings, user profile, group, roles, client bi-platform and
+#           its mappers, the per-install values) and records both scripts; the process lists inside the realm,
+#           Keycloak and Postgres containers and on the host, sampled while it runs, hold no secret;
+#        B. a second run changes nothing (an export without secrets, the user profile, master's frontendUrl and the
+#           client secret's hash compared, ids included);
+#        C. a changed KEYCLOAK_PLATFORM_CLIENT_SECRET reaches the realm on the next run;
+#        D. the standard flow (form posts that follow the login page, never a direct grant; tests/realm/oidc-flow.mjs
+#           in a throwaway Node container): with PKCE S256 a user signs in and the code is redeemed, the ID token
+#           carries groups, country and roles; without PKCE, or with a redirect URI that is not listed, the
+#           authorization request is refused; through the account API the user cannot change country;
+#        E. an applied script that was edited is refused (exit 3), nothing changed;
+#        F. a script that was never applied but is numbered below the newest applied one is refused, nothing changed;
+#        G. a run stopped half-way (a kcadm.sh that fails on the record of 0001, then one that fails on the user
+#           profile) runs again to the same realm as a first run (exports compared without ids);
+#        H. review pass 2 S6: scripts that update realm cubebi and master with an attributes map (through
+#           realm_update) leave every record and master's frontendUrl in place;
+#        I. a realm that records a version this image does not have (H's) is refused (exit 3), nothing changed;
+#        J. a script that replaces the attributes (a plain update, not realm_update) stops the run, naming the lost
+#           record;
+#        K. no secret in the log of Keycloak or Postgres, or in any output of the driver.
+#   4. Removes everything it created (containers with their volumes, the network, the images), also on failure.
+#
+# Every Docker object it creates is named cubebi-kctest-...; it is never attached to cubebi-net, and the network is
+# internal (no way out). It refuses to start (exit 2) if any such object exists already, so it cannot run at the same
+# time as scripts/test-keycloak.sh. No live container, volume or file is touched, and it writes no file: outputs are
+# kept in shell variables. A secret reaches a container only through its environment, passed by name (-e NAME), or on
+# stdin; outputs are printed only after they were checked to hold no secret.
+#
+# Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up.
+# Needs: bash, docker, openssl, python3, ps. Takes a few minutes.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+PFX="cubebi-kctest"
+NET="$PFX-net"
+SUBNET="10.246.13.0/24"
+DB="$PFX-db"; KC="$PFX-keycloak"; REALM="$PFX-realm"; SETUP="$PFX-db-setup"; NODE_C="$PFX-oidc"
+IMG_SETUP="$PFX-db-setup:local"; IMG_KC="$PFX-keycloak:local"; IMG_REALM="$PFX-realm:local"
+IMG_EDITED="$PFX-realm-edited:local"; IMG_FAIL="$PFX-realm-failing:local"; IMG_S6="$PFX-realm-s6:local"
+IMG_REPLACE="$PFX-realm-replace:local"; IMG_HIGH="$PFX-realm-high:local"; IMG_LOW="$PFX-realm-low:local"
+TEST_IMAGES=("$PFX-realm-low-step:local" "$PFX-realm-s6-step:local" "$IMG_EDITED" "$IMG_FAIL" "$IMG_S6" "$IMG_REPLACE" "$IMG_HIGH" "$IMG_LOW" "$IMG_SETUP" "$IMG_KC" "$IMG_REALM")
+PG_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' docker-compose.yml | head -n 1)"
+NODE_IMAGE="$(sed -n 's/^NODE_IMAGE="\(node:[^"]*@sha256:[0-9a-f]\{64\}\)"$/\1/p' scripts/test-api.sh | head -n 1)"
+KC_HEAP="$(sed -n 's/^ *JAVA_OPTS_KC_HEAP: //p' docker-compose.yml | head -n 1)"
+# Made-up public base URLs: nothing is published, these are only values Keycloak and the driver are given.
+KC_PUBLIC="http://localhost:18950/auth"
+KC_ADMIN="http://127.0.0.1:18956/auth"
+APP_URL="http://localhost:18950"
+ADMIN_USER="admin"; BOOT_USER="temp-admin"
+TEST_USER="apitest-realm-user"
+HEALTH='exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n 1 <&3 | grep -q " 200"'
+
+die() { echo "test-realm: $*" >&2; exit 2; }
+[ -n "$PG_IMAGE" ] || die "could not read the pinned postgres image from docker-compose.yml"
+[ -n "$NODE_IMAGE" ] || die "could not read the pinned Node image from scripts/test-api.sh"
+[ -n "$KC_HEAP" ] || die "could not read JAVA_OPTS_KC_HEAP from docker-compose.yml"
+[ -f tests/realm/oidc-flow.mjs ] || die "tests/realm/oidc-flow.mjs is missing"
+command -v openssl >/dev/null || die "openssl not found"
+command -v python3 >/dev/null || die "python3 not found"
+
+leftovers() {
+  {
+    docker ps -a --filter "name=^$PFX-" --format 'container {{.Names}}'
+    docker network ls --filter "name=^$PFX-" --format 'network {{.Name}}'
+    docker volume ls --filter "name=^$PFX-" --format 'volume {{.Name}}'
+    docker images --format 'image {{.Repository}}:{{.Tag}}' | grep -E "^image $PFX-" || true
+  } | grep -E "^(container|network|volume|image) $PFX-" || true
+}
+left="$(leftovers)"
+[ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
+
+cleanup() {
+  local rc=$? c
+  trap - EXIT
+  for c in $(docker ps -a --filter "name=^$PFX-" --format '{{.Names}}'); do
+    case "$c" in "$PFX"-*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
+  done
+  docker network rm "$NET" >/dev/null 2>&1 || true
+  docker image rm "${TEST_IMAGES[@]}" >/dev/null 2>&1 || true
+  left="$(leftovers)"
+  if [ -n "$left" ]; then
+    echo "test-realm: could not remove: $(printf '%s' "$left" | paste -sd, -)" >&2
+    [ "$rc" -ne 0 ] || rc=2
+  else
+    echo "Removed the throwaway containers, volumes, network and images."
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+# Made-up secrets for this run only (exported: containers get them by name).
+rand() { openssl rand -hex "${1:-18}"; }
+export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
+export KEYCLOAK_PLATFORM_CLIENT_SECRET OIDC_PASSWORD OIDC_CLIENT_SECRET
+POSTGRES_PASSWORD="$(rand)"; KEYCLOAK_DB_PASSWORD="$(rand)"; KEYCLOAK_ADMIN_PASSWORD="$(rand)"
+KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(rand 32)"; OIDC_PASSWORD="$(rand)"
+OIDC_CLIENT_SECRET=""
+SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
+  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$OIDC_PASSWORD")
+remember() { SECRETS+=("$1"); }
+
+passes=0; failures=0
+check() { if [ "$2" = "$3" ]; then echo "  PASS  $1"; passes=$((passes + 1)); else echo "  FAIL  $1 (wanted '$3', got '$2')"; failures=$((failures + 1)); fi; }
+# leaks <text>: the number of lines of the text that hold a secret used so far. The values are handed to grep as a
+# pattern file on a pipe (-f /dev/fd/3), never on its command line.
+leaks() { printf '%s\n' "$1" | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "${SECRETS[@]}") || true; }
+show() {
+  if [ "$(leaks "$1")" != 0 ]; then echo "    (output withheld: it holds a secret)"; failures=$((failures + 1)); return; fi
+  printf '%s\n' "$1" | grep -v '^$' | sed 's/^/    | /'
+}
+has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }
+ALL_OUTPUT=""
+
+echo "== Build the images from this tree"
+docker build -q -t "$IMG_SETUP" db/setup >/dev/null || die "the build of $IMG_SETUP failed"
+docker build -q --target server -t "$IMG_KC" keycloak >/dev/null || die "the build of $IMG_KC failed"
+docker build -q --target realm -t "$IMG_REALM" keycloak >/dev/null || die "the build of $IMG_REALM failed"
+# derived <tag> <base image> <path in the image> <content>: a throwaway image FROM <base> with one file written (mode
+# 644, or 755 for a kcadm.sh); the content is handed over as a build argument, so no file is written on the host.
+derived() {
+  local mode=644; case "$3" in */kcadm.sh) mode=755 ;; esac
+  printf 'FROM %s\nUSER 0\nARG CONTENT\nRUN if [ "%s" = /opt/keycloak/bin/kcadm.sh ]; then mv /opt/keycloak/bin/kcadm.sh /opt/keycloak/bin/kcadm-real.sh; fi && printf "%%s\\n" "$CONTENT" >"%s" && chmod %s "%s"\nUSER 1000\n' \
+    "$2" "$3" "$3" "$mode" "$3" | CONTENT="$4" docker build -q --build-arg CONTENT -t "$1" - >/dev/null || die "the build of $1 failed"
+}
+R=/opt/cubebi/realm
+# E: 0001 edited after it was applied (one value changed).
+printf 'FROM %s\nUSER 0\nRUN sed -i "s/\\"displayName\\": \\"CubeBI\\"/\\"displayName\\": \\"CubeBI edited\\"/" %s/0001_realm.json && grep -q "CubeBI edited" %s/0001_realm.json\nUSER 1000\n' \
+  "$IMG_REALM" "$R" "$R" | docker build -q -t "$IMG_EDITED" - >/dev/null || die "the build of $IMG_EDITED failed"
+# G: a kcadm.sh that fails on the first call whose arguments hold KCADM_FAIL_ON, and hands everything else to the real one.
+derived "$IMG_FAIL" "$IMG_REALM" /opt/keycloak/bin/kcadm.sh '#!/bin/bash
+if [ -n "${KCADM_FAIL_ON:-}" ] && [[ " $* " == *"$KCADM_FAIL_ON"* ]]; then echo "made-up failure of kcadm.sh" >&2; exit 1; fi
+exec /opt/keycloak/bin/kcadm-real.sh "$@"'
+# F: a no-op script 0006 (applied first), then an image that also has a never-applied 0005.
+NOOP='# realm: cubebi
+kc get realms/cubebi --fields realm >/dev/null'
+derived "$IMG_HIGH" "$IMG_REALM" "$R/0006_test_noop.sh" "$NOOP"
+derived "$PFX-realm-low-step:local" "$IMG_HIGH" "$R/0005_test_noop.sh" "$NOOP"
+docker tag "$PFX-realm-low-step:local" "$IMG_LOW" && docker image rm "$PFX-realm-low-step:local" >/dev/null
+# H (review pass 2 S6): realm-level updates carrying an attributes map, through realm_update, of cubebi and of master.
+derived "$PFX-realm-s6-step:local" "$IMG_REALM" "$R/0003_test_attributes.sh" '# realm: cubebi
+printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"set by 0003\"},\"displayName\":\"CubeBI\"}" | realm_update "$REALM" >/dev/null'
+derived "$IMG_S6" "$PFX-realm-s6-step:local" "$R/0004_test_master_attributes.sh" '# realm: master
+printf "%s" "{\"attributes\":{\"frontendUrl\":\"http://wrong.example/auth\"}}" | realm_update "$REALM" >/dev/null'
+docker image rm "$PFX-realm-s6-step:local" >/dev/null
+# J: a script that replaces realm cubebi's attributes with a plain update (what realm_update exists to prevent).
+derived "$IMG_REPLACE" "$IMG_REALM" "$R/0003_test_replace.sh" '# realm: cubebi
+printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"replaced\"}}" | kc_in update "realms/$REALM" -f - >/dev/null'
+docker network create --internal --subnet "$SUBNET" "$NET" >/dev/null || die "could not create $NET"
+
+# Postgres logs as cubebi-db does (the image's defaults: no statement is logged, and no parameter of a failed one).
+# Keycloak keeps the client secret in its database in plain text, so with log_statement=all Postgres's log would hold
+# it (seen while building this test): statement logging stays off on cubebi-db (ADR 0023).
+echo "== Throwaway Postgres (logging as cubebi-db), cubebi-db-setup, Keycloak"
+docker run -d --name "$DB" --network "$NET" --network-alias db --memory 512m -e POSTGRES_USER=cubebi_admin \
+  -e POSTGRES_PASSWORD -e POSTGRES_DB=postgres "$PG_IMAGE" >/dev/null ||
+  die "could not start $DB"
+for _ in $(seq 1 60); do docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin 2>/dev/null && break; sleep 1; done
+docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin || die "$DB did not become ready"
+for d in bi_app warehouse; do docker exec "$DB" psql -X -U cubebi_admin -d postgres -qc "create database $d" >/dev/null; done
+OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --tmpfs /var/lib/postgresql/data \
+  -e PGHOST=db -e PGUSER=cubebi_admin -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD "$IMG_SETUP" 2>&1)" ||
+  { show "$OUT"; die "cubebi-db-setup failed"; }
+ALL_OUTPUT+="$OUT"$'\n'
+KC_DB_PASSWORD="$KEYCLOAK_DB_PASSWORD" KC_BOOTSTRAP_ADMIN_PASSWORD="$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD" \
+  docker run -d --name "$KC" --network "$NET" --network-alias keycloak --memory 1536m --cpus 2 \
+  -e KC_DB_URL=jdbc:postgresql://db:5432/keycloak -e KC_DB_USERNAME=keycloak -e KC_DB_PASSWORD \
+  -e KC_HTTP_ENABLED=true -e KC_HOSTNAME="$KC_PUBLIC" -e KC_HOSTNAME_ADMIN="$KC_ADMIN" \
+  -e KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true -e KC_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER" -e KC_BOOTSTRAP_ADMIN_PASSWORD \
+  -e JAVA_OPTS_KC_HEAP="$KC_HEAP" "$IMG_KC" >/dev/null || die "could not start $KC"
+t0=$SECONDS
+until docker exec "$KC" bash -c "$HEALTH" 2>/dev/null; do
+  [ $((SECONDS - t0)) -lt 240 ] || die "$KC did not become ready within 240 s"
+  sleep 2
+done
+echo "  ....  $KC ready after $((SECONDS - t0)) s"
+
+# The driver's environment; every secret goes by name only.
+REALM_ENV=(-e KEYCLOAK_URL=http://keycloak:8080/auth -e KEYCLOAK_ADMIN_URL="$KC_ADMIN" -e CUBEBI_PUBLIC_URL="$APP_URL"
+  -e KEYCLOAK_ADMIN_USERNAME="$ADMIN_USER" -e KEYCLOAK_ADMIN_PASSWORD -e KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER"
+  -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD -e KEYCLOAK_PLATFORM_CLIENT_SECRET)
+TMPFS=(--tmpfs /run/cubebi-kcadm:uid=1000,gid=0,mode=0700)
+# run_driver [image] [extra docker run options...]: one run of the realm driver; sets OUT and RC.
+run_driver() {
+  local img="${1:-$IMG_REALM}"; shift || true
+  RC=0
+  OUT="$(docker run --rm --name "$REALM" --network "$NET" --memory 512m "${TMPFS[@]}" "$@" "${REALM_ENV[@]}" "$img" 2>&1)" || RC=$?
+  ALL_OUTPUT+="$OUT"$'\n'
+}
+# kcq <kcadm arguments...>: kcadm.sh inside Keycloak's container as the administrator, signed in on the fly
+# (--no-config: no file), the password passed by name; stdin is passed on (for -f -).
+kcq() {
+  KC_CLI_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" docker exec -i -e KC_CLI_PASSWORD "$KC" /opt/keycloak/bin/kcadm.sh "$@" \
+    --no-config --server http://localhost:8080/auth --realm master --user "$ADMIN_USER" 2>/dev/null
+}
+# STATE_PY: reads the parts of the state as JSON documents separated by lines "----" on stdin and prints the SHA-256 of
+# the whole. Lists are sorted (Keycloak does not always list in the same order). With "noids", every id, containerId
+# and parentId, the generated keys and the client secret's creation time are left out, so a realm created again
+# compares equal to the first one.
+STATE_PY='
+import hashlib, json, sys
+noids = sys.argv[1] == "noids"
+parts = [json.loads(p) for p in sys.stdin.read().split("\n----\n") if p.strip()]
+def norm(x):
+    if isinstance(x, dict):
+        out = {}
+        for k, v in x.items():
+            if noids and k in ("id", "containerId", "parentId", "_id", "client.secret.creation.time"):
+                continue
+            if noids and k == "components" and isinstance(v, dict):
+                v = {t: c for t, c in v.items() if t != "org.keycloak.keys.KeyProvider"}
+            out[k] = norm(v)
+        return out
+    if isinstance(x, list):
+        items = [norm(i) for i in x]
+        return sorted(items, key=lambda i: json.dumps(i, sort_keys=True))
+    return x
+print(hashlib.sha256(json.dumps([norm(p) for p in parts], sort_keys=True).encode()).hexdigest())
+'
+# state <ids|noids>: a hash over realm cubebi's export (clients, groups and roles; Keycloak masks the client secret),
+# its top-level settings and records, its user profile, master's attributes and the client secret's own hash.
+state() {
+  local cid sec
+  cid="$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)"
+  sec="$(kcq get "clients/$cid/client-secret" -r cubebi </dev/null | sha256sum | cut -c1-64)"
+  {
+    kcq create realms/cubebi/partial-export -q exportClients=true -q exportGroupsAndRoles=true -o </dev/null; echo; echo ----
+    kcq get realms/cubebi </dev/null; echo; echo ----
+    kcq get users/profile -r cubebi </dev/null; echo; echo ----
+    kcq get realms/master --fields attributes </dev/null; echo; echo ----
+    printf '"%s"\n' "$sec"
+  } | python3 -c "$STATE_PY" "$1" 2>/dev/null || echo unreadable
+}
+# records: realm cubebi's and master's records, "realm NNNN value" per line.
+records() {
+  local r
+  for r in cubebi master; do
+    kcq get "realms/$r" </dev/null | python3 -c '
+import json, sys
+a = json.load(sys.stdin).get("attributes") or {}
+for k in sorted(a):
+    if k.startswith("cubebi_script_"):
+        print(sys.argv[1], k[len("cubebi_script_"):], a[k])' "$r" 2>/dev/null
+  done
+}
+# drop_attribute <realm> <key>: removes one attribute (a plain update with the whole map minus that key).
+drop_attribute() {
+  kcq get "realms/$1" </dev/null | python3 -c '
+import json, sys
+a = json.load(sys.stdin).get("attributes") or {}
+a.pop(sys.argv[1], None)
+print(json.dumps({"attributes": a}))' "$2" | kcq update "realms/$1" -f - >/dev/null
+}
+# cmdlines <container>: the command lines of every process in the container, one per line (read inside it).
+cmdlines() { docker exec "$1" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' 2>/dev/null; }
+# oidc <options as JSON>: tests/realm/oidc-flow.mjs in a throwaway Node container on the test network; the user's
+# password and the client secret by name only. Prints its one line of JSON.
+oidc() {
+  docker run -i --rm --name "$NODE_C" --network "$NET" --memory 256m -e OIDC_PASSWORD -e OIDC_CLIENT_SECRET \
+    "$NODE_IMAGE" node --input-type=module - "$1" <tests/realm/oidc-flow.mjs 2>&1
+}
+# flow <options as JSON>: one oidc run; its output is kept for case K and shown (unless it holds a secret) in R_OUT.
+flow() { R_OUT="$(oidc "$1")"; ALL_OUTPUT+="$R_OUT"$'\n'; show "$R_OUT"; }
+jget() { python3 -c 'import json,sys
+d = json.loads(sys.stdin.read() or "{}")
+for k in sys.argv[1].split("."):
+    d = d.get(k) if isinstance(d, dict) else None
+print(json.dumps(d) if not isinstance(d, str) else d)' "$1" 2>/dev/null; }
+
+echo "Case A: a first run creates realm cubebi; the process lists hold no secret"
+docker run -d --name "$REALM" --network "$NET" --memory 512m "${TMPFS[@]}" "${REALM_ENV[@]}" "$IMG_REALM" >/dev/null ||
+  die "could not start $REALM"
+samples=0; seen_kcadm=0; sample_leaks=0; procs=0
+while [ "$(docker inspect -f '{{.State.Running}}' "$REALM" 2>/dev/null)" = true ]; do
+  realm_lines="$(cmdlines "$REALM")"
+  lines="$realm_lines"$'\n'"$(cmdlines "$KC")"$'\n'"$(cmdlines "$DB")"$'\n'"$(ps -eww -o args= 2>/dev/null)"
+  samples=$((samples + 1)); procs=$((procs + $(printf '%s\n' "$lines" | grep -c .)))
+  case "$realm_lines" in *KcAdmMain*) seen_kcadm=$((seen_kcadm + 1)) ;; esac
+  sample_leaks=$((sample_leaks + $(leaks "$lines")))
+done
+RC="$(docker wait "$REALM")"; OUT="$(docker logs "$REALM" 2>&1)"; ALL_OUTPUT+="$OUT"$'\n'
+docker rm -fv "$REALM" >/dev/null
+show "$OUT"
+check "it exits 0, applying and recording 0001_realm.json and 0002_user_profile.sh" \
+  "$RC $(has "$OUT" "0001_realm.json: created realm cubebi") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded")" \
+  "0 yes yes yes"
+echo "  ....  $samples samples, $procs command lines read, $seen_kcadm samples with kcadm.sh running"
+check "the process lists (realm, Keycloak, Postgres, host) were sampled while kcadm.sh ran, and none holds a secret" \
+  "$([ "$seen_kcadm" -gt 0 ] && echo yes || echo no) $sample_leaks" "yes 0"
+check "the records are 0001 and 0002 in realm cubebi, none in master, with the files' SHA-256" "$(records)" \
+  "$(for f in keycloak/realm/0001_realm.json keycloak/realm/0002_user_profile.sh; do n="${f##*/}"; echo "cubebi ${n:0:4} sha256:$(sha256sum <"$f" | cut -c1-64) $n"; done)"
+realm_json="$(kcq get realms/cubebi </dev/null)"
+check "realm cubebi: enabled, sslRequired external, registration off" \
+  "$(printf '%s' "$realm_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["enabled"], d["sslRequired"], d["registrationAllowed"])')" "True external False"
+check "no identity provider" "$(kcq get identity-provider/instances -r cubebi </dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" 0
+check "group finance (top level) and realm roles admin, developer, explorer, viewer" \
+  "$(kcq get groups -r cubebi --fields path --format csv --noquotes </dev/null | paste -sd, -) $(kcq get roles -r cubebi --fields name --format csv --noquotes </dev/null | grep -vE '^(offline_access|uma_authorization|default-roles-cubebi)$' | LC_ALL=C sort | paste -sd, -)" \
+  "/finance admin,developer,explorer,viewer"
+check "the user profile: country, one value, viewed by admin and user, edited by admin only; unmanaged attributes off" \
+  "$(kcq get users/profile -r cubebi </dev/null | python3 -c '
+import json,sys
+d=json.load(sys.stdin); a=[x for x in d["attributes"] if x["name"]=="country"]
+print(len(a), a[0].get("multivalued"), sorted(a[0]["permissions"]["view"]), a[0]["permissions"]["edit"], d.get("unmanagedAttributePolicy"))')" \
+  "1 False ['admin', 'user'] ['admin'] None"
+client="$(kcq get clients -r cubebi -q clientId=bi-platform </dev/null | python3 -c '
+import json,sys
+cs=json.load(sys.stdin); c=cs[0]; a=c.get("attributes") or {}
+print(len(cs), c["publicClient"], c["bearerOnly"], c["clientAuthenticatorType"], c["standardFlowEnabled"], c["implicitFlowEnabled"],
+      c["directAccessGrantsEnabled"], c["serviceAccountsEnabled"], c.get("authorizationServicesEnabled", False), c["fullScopeAllowed"],
+      a.get("pkce.code.challenge.method"), json.dumps(c["redirectUris"]), a.get("post.logout.redirect.uris"))
+for m in sorted(c.get("protocolMappers") or [], key=lambda m: m["name"]):
+    k=m["config"]
+    print(m["name"], m["protocolMapper"], k.get("claim.name"), k.get("full.path", "-"), k.get("user.attribute", "-"),
+          k.get("id.token.claim"), k.get("userinfo.token.claim"), k.get("access.token.claim"))')"
+check "client bi-platform: confidential, standard flow only, PKCE S256, no implicit, direct grant or service account, full scope off, the redirect URIs" \
+  "$(printf '%s\n' "$client" | head -n 1)" \
+  "1 False False client-secret True False False False False False S256 [\"$APP_URL/api/auth/callback\"] $APP_URL/"
+check "its mappers: groups (full path off), country, roles, into the ID token and userinfo only" \
+  "$(printf '%s\n' "$client" | tail -n +2 | paste -sd'|' -)" \
+  "country oidc-usermodel-attribute-mapper country - country true true false|groups oidc-group-membership-mapper groups false - true true false|roles oidc-usermodel-realm-role-mapper roles - - true true false"
+check "the scope of bi-platform is the four roles" \
+  "$(kcq get "clients/$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)/scope-mappings/realm" -r cubebi --fields name --format csv --noquotes </dev/null | LC_ALL=C sort | paste -sd, -)" \
+  "admin,developer,explorer,viewer"
+cid="$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)"
+secret_ok() { kcq get "clients/$cid/client-secret" -r cubebi </dev/null | python3 -c 'import json,os,sys; print("yes" if json.load(sys.stdin)["value"] == os.environ["KEYCLOAK_PLATFORM_CLIENT_SECRET"] else "no")' 2>/dev/null; }
+check "bi-platform's secret is KEYCLOAK_PLATFORM_CLIENT_SECRET (compared in memory)" "$(secret_ok)" yes
+check "master's frontendUrl is the admin URL" "$(kcq get realms/master --fields 'attributes(frontendUrl)' --format csv --noquotes </dev/null)" "$KC_ADMIN"
+S_IDS="$(state ids)"; S_NOIDS="$(state noids)"
+
+echo "Case B: a second run changes nothing"
+run_driver; show "$OUT"
+check "it exits 0 with nothing pending" "$RC $(has "$OUT" "pending: 0")" "0 yes"
+check "the export, settings, records, user profile, master's attributes and the secret's hash are unchanged (ids included)" "$(state ids)" "$S_IDS"
+
+echo "Case C: a changed KEYCLOAK_PLATFORM_CLIENT_SECRET reaches the realm on the next run"
+OLD_SECRET="$KEYCLOAK_PLATFORM_CLIENT_SECRET"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(rand 32)"; remember "$KEYCLOAK_PLATFORM_CLIENT_SECRET"
+run_driver; show "$OUT"
+check "it exits 0, and the client secret is the new value" "$RC $(secret_ok)" "0 yes"
+S_IDS="$(state ids)"; S_NOIDS="$(state noids)"
+
+echo "Case D: the standard flow (no direct grant), PKCE, redirect URIs and the account API"
+printf '{"username":"%s","enabled":true,"email":"%s@example.invalid","emailVerified":true,"firstName":"Api","lastName":"Test","attributes":{"country":["France"]},"credentials":[{"type":"password","temporary":false,"value":"%s"}]}' \
+  "$TEST_USER" "$TEST_USER" "$OIDC_PASSWORD" | kcq create users -r cubebi -f - >/dev/null
+uid="$(kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null)"
+gid="$(kcq get groups -r cubebi -q search=finance --fields id --format csv --noquotes </dev/null | head -n 1)"
+kcq update "users/$uid/groups/$gid" -r cubebi -n </dev/null >/dev/null
+kcq add-roles -r cubebi --uid "$uid" --rolename explorer </dev/null >/dev/null
+check "a test user $TEST_USER exists in finance, with role explorer and country France (set by the administrator)" \
+  "$(kcq get "users/$uid/groups" -r cubebi --fields name --format csv --noquotes </dev/null) $(kcq get "users/$uid/role-mappings/realm" -r cubebi --fields name --format csv --noquotes </dev/null | grep -c '^explorer$')" "finance 1"
+BASE="\"base\":\"http://keycloak:8080/auth\",\"realm\":\"cubebi\",\"username\":\"$TEST_USER\""
+OIDC_CLIENT_SECRET="$KEYCLOAK_PLATFORM_CLIENT_SECRET"
+flow "{$BASE,\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"S256\"}"; r="$R_OUT"
+check "with PKCE S256: the login page, a code at the redirect URI, the code redeemed with the verifier and the secret" \
+  "$(printf '%s' "$r" | jget authorize.loginForm) $(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget login.redirect.to) $(printf '%s' "$r" | jget token.status)" \
+  "true true $APP_URL/api/auth/callback 200"
+check "  ... the ID token: issuer, audience, groups [finance], country France, roles [explorer]" \
+  "$(printf '%s' "$r" | jget token.idToken.iss) $(printf '%s' "$r" | jget token.idToken.aud) $(printf '%s' "$r" | jget token.idToken.groups) $(printf '%s' "$r" | jget token.idToken.country) $(printf '%s' "$r" | jget token.idToken.roles)" \
+  "$KC_PUBLIC/realms/cubebi bi-platform [\"finance\"] France [\"explorer\"]"
+OIDC_CLIENT_SECRET=""
+flow "{$BASE,\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"none\"}"; r="$R_OUT"
+check "without PKCE: refused (no login page, back to the redirect URI with invalid_request and no code)" \
+  "$(printf '%s' "$r" | jget authorize.loginForm) $(printf '%s' "$r" | jget authorize.redirect.error) $(printf '%s' "$r" | jget authorize.redirect.code)" \
+  "false invalid_request false"
+flow "{$BASE,\"clientId\":\"bi-platform\",\"redirectUri\":\"http://attacker.example/api/auth/callback\",\"pkce\":\"S256\"}"; r="$R_OUT"
+check "with a redirect URI that is not listed: refused by Keycloak's error page (400), no login page, no redirect" \
+  "$(printf '%s' "$r" | jget authorize.status) $(printf '%s' "$r" | jget authorize.loginForm) $(printf '%s' "$r" | jget authorize.error) $(printf '%s' "$r" | jget authorize.redirect)" \
+  "400 false Invalid parameter: redirect_uri null"
+flow "{$BASE,\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback/../../x\",\"pkce\":\"S256\"}"; r="$R_OUT"
+check "  ... and one that only starts with the listed one: refused too" "$(printf '%s' "$r" | jget authorize.status) $(printf '%s' "$r" | jget authorize.loginForm)" "400 false"
+flow "{$BASE,\"clientId\":\"account-console\",\"redirectUri\":\"$KC_PUBLIC/realms/cubebi/account/\",\"pkce\":\"S256\",\"account\":{\"country\":\"Elsewhere\"}}"; r="$R_OUT"
+check "the account API with the user's own token: reads country France, refuses the change (400, read-only), country unchanged" \
+  "$(printf '%s' "$r" | jget account.read) $(printf '%s' "$r" | jget account.countryBefore) $(printf '%s' "$r" | jget account.update) $(has "$(printf '%s' "$r" | jget account.updateError)" error-user-attribute-read-only) $(printf '%s' "$r" | jget account.countryAfter)" \
+  "200 [\"France\"] 400 yes [\"France\"]"
+check "  ... and the administrator reads country France" \
+  "$(kcq get "users/$uid" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["country"])')" "['France']"
+kcq delete "users/$uid" -r cubebi </dev/null >/dev/null
+check "the test user is deleted again" "$(kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null)" ""
+
+echo "Case E: an edited applied script is refused, nothing changed"
+S_IDS="$(state ids)"
+run_driver "$IMG_EDITED"; show "$OUT"
+check "exit 3, naming 0001 as changed since it was applied, before any change" \
+  "$RC $(has "$OUT" "applied script 0001 has changed") $(has "$OUT" "temporary admins removed")" "3 yes no"
+check "  ... and nothing changed" "$(state ids)" "$S_IDS"
+
+echo "Case F: a never-applied script numbered below the newest applied one is refused"
+run_driver "$IMG_HIGH"; show "$OUT"
+check "an image with a new 0006 applies it (exit 0)" "$RC $(has "$OUT" "0006_test_noop.sh: recorded")" "0 yes"
+S_IDS="$(state ids)"
+run_driver "$IMG_LOW"; show "$OUT"
+check "an image that also has a never-applied 0005: exit 3, naming 0005 and the newest applied 0006" \
+  "$RC $(has "$OUT" "0005_test_noop.sh was never applied but is numbered below the newest applied script (0006)")" "3 yes"
+check "  ... and nothing changed" "$(state ids)" "$S_IDS"
+drop_attribute cubebi cubebi_script_0006
+check "(the test's record 0006 removed again)" "$(records | grep -c ' 0006 ')" 0
+
+echo "Case G: a run stopped half-way runs again to the same realm as a first run"
+kcq delete realms/cubebi </dev/null >/dev/null
+check "realm cubebi deleted (the test starts again from no realm)" "$(kcq get realms --fields realm --format csv --noquotes </dev/null | grep -c '^cubebi$')" 0
+run_driver "$IMG_FAIL" -e "KCADM_FAIL_ON=attributes.cubebi_script_0001="; show "$OUT"
+check "stopped after creating the realm, before its record: non-zero, the realm exists, no record" \
+  "$([ "$RC" -ne 0 ] && echo non-zero) $(kcq get realms --fields realm --format csv --noquotes </dev/null | grep -c '^cubebi$') $(records | grep -c '^cubebi ')" "non-zero 1 0"
+run_driver "$IMG_FAIL" -e "KCADM_FAIL_ON=update users/profile"; show "$OUT"
+check "the next run (failing on the user profile): 0001 applied again to the existing realm and recorded, 0002 fails unrecorded" \
+  "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "existed without this script's record") $(has "$OUT" "0002_user_profile.sh failed") $(records | grep '^cubebi ' | cut -d' ' -f2 | paste -sd, -)" \
+  "non-zero yes yes 0001"
+run_driver; show "$OUT"
+check "the next run completes (exit 0, 0002 applied)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded")" "0 yes"
+check "the realm equals the realm of a first run (export, settings, records, profile, master, secret; ids left out)" "$(state noids)" "$S_NOIDS"
+
+echo "Case H: realm updates carrying an attributes map leave the records and master's frontendUrl (review pass 2 S6)"
+run_driver "$IMG_S6"; show "$OUT"
+check "exit 0, both test scripts applied and recorded" \
+  "$RC $(has "$OUT" "0003_test_attributes.sh: recorded in realm cubebi") $(has "$OUT" "0004_test_master_attributes.sh: recorded in realm master")" "0 yes yes"
+check "every record is in place (0001 to 0003 in cubebi, 0004 in master)" \
+  "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001,cubebi 0002,cubebi 0003,master 0004"
+check "the attribute 0003 set is there, beside the records" \
+  "$(kcq get realms/cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"].get("cubebiTestAttribute"))')" "set by 0003"
+check "master's frontendUrl is the admin URL again (0004 set another; the reconciliation runs after the scripts)" \
+  "$(kcq get realms/master --fields 'attributes(frontendUrl)' --format csv --noquotes </dev/null)" "$KC_ADMIN"
+
+echo "Case I: a realm that records a version this image does not have is refused"
+S_IDS="$(state ids)"
+run_driver; show "$OUT"
+check "exit 3, naming the unknown version, before any change" \
+  "$RC $(case "$OUT" in *"records script 0003"* | *"records script 0004"*) echo yes ;; *) echo no ;; esac) $(has "$OUT" "which this image does not have") $(has "$OUT" "temporary admins removed")" "3 yes yes no"
+check "  ... and nothing changed" "$(state ids)" "$S_IDS"
+
+echo "Case J: a script that replaces the attributes stops the run"
+drop_attribute cubebi cubebi_script_0003; drop_attribute master cubebi_script_0004
+run_driver "$IMG_REPLACE"; show "$OUT"
+check "non-zero, naming a record that 0003 removed" \
+  "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "0003_test_replace.sh removed the record")" "non-zero yes"
+
+echo "Case K: no secret in any log or output"
+check "Keycloak's log holds none" "$(leaks "$(docker logs "$KC" 2>&1)")" 0
+check "Postgres's log (logging as cubebi-db) holds none" "$(leaks "$(docker logs "$DB" 2>&1)")" 0
+check "the outputs of the setup, every driver run and every sign-in hold none" "$(leaks "$ALL_OUTPUT")" 0
+
+echo
+echo "Realm tests: $passes passed, $failures failed."
+[ "$failures" -eq 0 ]

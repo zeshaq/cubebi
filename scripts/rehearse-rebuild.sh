@@ -41,7 +41,10 @@
 #      image-id check. The tree and the image's name are put back afterwards; nothing is recreated.
 #      --upgrade-from takes a hash of the saved content (charts, dashboards, dashboard_items) after seeding and
 #      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh,
-#      test-api.sh and test-restore-runbook.sh.
+#      test-api.sh and test-restore-runbook.sh. It also lists the containers the upgrade recreated, created and
+#      removed, with what differed for each recreated one (Compose configuration hash, image, folder), and fails if it
+#      recreated the Cube Store container; then it deploys the target again, unchanged, from the same folder (as every
+#      live deploy is made), lists what that recreated, and fails if it recreated the database or Cube Store.
 #   5. Removes the copy: containers, volumes, network, built image and folders.
 #
 # Every Compose command goes through one function with the fixed project name cubebi-rb and the copy's own compose
@@ -510,6 +513,47 @@ content_hash() {
   printf '%s' "${out#*$'\n'}" | sha256sum | cut -c1-64
 }
 
+# container_ids: "name id config-hash image working-dir" for every container of the copy, sorted by name (docker inspect
+# -f of the Compose labels only; nothing else of a container is read).
+container_ids() {
+  local c
+  for c in $(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}}' | LC_ALL=C sort); do
+    docker inspect -f '{{.Name}} {{.Id}} {{index .Config.Labels "com.docker.compose.config-hash"}} {{index .Config.Labels "com.docker.compose.image"}} {{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$c" 2>/dev/null |
+      sed 's|^/||'
+  done
+}
+# recreation_report <before> <after> [containers that must be kept]: which containers an `up` recreated, created or
+# removed, and for each recreated one what changed among its Compose configuration hash, its image and the folder it
+# was started from (Compose recreates a container when its configuration hash or its image differs). Returns 1 when a
+# container that must be kept (default $PROJECT-cubestore, whose volume holds the pre-aggregations) was recreated. On
+# the live stack neither cubebi-db nor cubebi-cubestore may be; on a copy $PROJECT-db is recreated by the upgrade of
+# every --upgrade-from, because its db/init bind mount names the target tree's folder, so it is checked only in the
+# redeploy step.
+recreation_report() {
+  local before="$1" after="$2" keep="${3:-$PROJECT-cubestore}" name id hash img dir b_id b_hash b_img b_dir why rc=0 k
+  local recreated=() created=() kept=()
+  while read -r name id hash img dir; do
+    [ -n "$name" ] || continue
+    read -r _ b_id b_hash b_img b_dir < <(printf '%s\n' "$before" | grep -E "^$name " || true)
+    if [ -z "${b_id:-}" ]; then created+=("$name"); continue; fi
+    if [ "$b_id" = "$id" ]; then kept+=("$name"); b_id=""; continue; fi
+    why=()
+    [ "$b_hash" = "$hash" ] || why+=("configuration hash")
+    [ "$b_img" = "$img" ] || why+=("image ${b_img#sha256:} -> ${img#sha256:}")
+    [ "$b_dir" = "$dir" ] || why+=("started from the target's folder")
+    recreated+=("$name (${why[*]:-no label differs})")
+    b_id=""
+  done <<<"$after"
+  echo "Containers the upgrade recreated: ${#recreated[@]}"
+  local x; for x in "${recreated[@]}"; do echo "  - $x"; done
+  echo "Created: ${created[*]:-none}. Kept (same container): ${kept[*]:-none}."
+  echo "Removed: $(printf '%s\n' "$before" | while read -r name _; do [ -z "$name" ] || printf '%s\n' "$after" | grep -qE "^$name " || printf '%s ' "$name"; done)"
+  for k in $keep; do
+    case " ${recreated[*]} " in *" $k ("*) echo "rehearse-rebuild: $k was recreated; it must be kept." >&2; rc=1 ;; esac
+  done
+  return "$rc"
+}
+
 COPY_VARS="CUBEBI_PREFIX=$PROJECT CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 CUBEBI_SUBNET=$COPY_SUBNET CUBEBI_ADMIN_URL=http://127.0.0.1:18556"
 
 cleanup() {
@@ -852,6 +896,29 @@ self_test() {
     [ -e "$tmp/copy/to-delete.txt" ] || [ -e "$tmp/copy/ignored.txt" ]; } && rc=1 || rc=0
   expect "the copy holds no .env, backups/, node_modules, deleted or ignored file" 0 "$rc"
 
+  echo "The list of containers an upgrade recreated (made-up container records)"
+  local before after rep
+  before="$PROJECT-cubestore id1 h1 sha256:i1 /a
+$PROJECT-db id2 h2 sha256:i2 /a
+$PROJECT-cube id3 h3 sha256:i3 /a
+$PROJECT-web id4 h4 sha256:i4 /a"
+  after="$PROJECT-cubestore id1 h1 sha256:i1 /a
+$PROJECT-db id5 h2 sha256:i2 /b
+$PROJECT-cube id6 h3x sha256:i3x /b
+$PROJECT-realm id7 h7 sha256:i7 /b"
+  rc=0; rep="$(recreation_report "$before" "$after")" || rc=1
+  expect "a kept Cube Store passes" 0 "$rc"
+  expect "  ... the database recreated from the target's folder is named with that reason" yes \
+    "$(case "$rep" in *"- $PROJECT-db (started from the target's folder)"*) echo yes ;; *) echo no ;; esac)"
+  expect "  ... Cube with its configuration hash and image (and folder)" yes \
+    "$(case "$rep" in *"- $PROJECT-cube (configuration hash image i3 -> i3x started from the target's folder)"*) echo yes ;; *) echo no ;; esac)"
+  expect "  ... a new container is listed as created, a gone one as removed, the kept one as kept" "yes yes yes" \
+    "$(case "$rep" in *"Created: $PROJECT-realm."*) echo yes ;; *) echo no ;; esac) $(case "$rep" in *"Removed: $PROJECT-web "*) echo yes ;; *) echo no ;; esac) $(case "$rep" in *"Kept (same container): $PROJECT-cubestore."*) echo yes ;; *) echo no ;; esac)"
+  rc=0; recreation_report "$before" "${after/id1 h1/id9 h1}" >/dev/null 2>&1 || rc=1
+  expect "a recreated Cube Store fails" 1 "$rc"
+  rc=0; recreation_report "$before" "$after" "$PROJECT-db $PROJECT-cubestore" >/dev/null 2>&1 || rc=1
+  expect "in the redeploy step, a recreated database fails too" 1 "$rc"
+
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -906,7 +973,16 @@ if [ "$mode" = upgrade ]; then
   [ "$rc" -eq 0 ] || die "the content hash after seeding could not be taken (exit $rc; 2 means the content is empty)."
   echo "Content hash after seeding: $h1"
   echo "== 5. Upgrade: bring the target ($B_SRC) up over the same containers and volumes"
+  before_ids="$(container_ids)"
   start_tree "$B" --remove-orphans
+  recreation_report "$before_ids" "$(container_ids)" || status=1
+  # The live stack is always deployed from one folder. Deploying the target again, unchanged, from its own folder with
+  # the same command shows what such a deploy recreates when nothing changed (the orchestrator's addition to package 2
+  # of the 1.2 plan): it must keep the database and Cube Store.
+  echo "== 5b. Deploy the target again, unchanged, from the same folder (as a live deploy with nothing changed)"
+  before_ids="$(container_ids)"
+  start_tree "$B" --remove-orphans
+  recreation_report "$before_ids" "$(container_ids)" "$PROJECT-db $PROJECT-cubestore" || status=1
   rc=0; h2="$(content_hash)" || rc=$?
   [ "$rc" -eq 0 ] || die "the content hash after the upgrade could not be taken (exit $rc; 2 means the content is empty)."
   echo "Content hash after the upgrade: $h2"

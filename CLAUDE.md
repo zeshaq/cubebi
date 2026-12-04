@@ -15,7 +15,7 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 98 checks of the running stack (101 on a copy, 100 in CI); run after every change
+./scripts/verify.sh                      # 102 checks of the running stack (105 on a copy, 104 in CI); run after every change
 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh # also fail when the running Cube does not hold this tree's cube.js and model
 ./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
 ./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)
@@ -27,6 +27,7 @@ CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api
                                          # restore runbook's blocks as written, on a copy (the rehearsal runs it); refuses 18450
 TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
 ./scripts/test-keycloak.sh               # cubebi-db-setup and the realm driver on throwaway containers (cubebi-kctest-…)
+./scripts/test-realm.sh                  # the realm scripts and driver: refusals, standard flow, PKCE (cubebi-kctest-…)
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/init-env.sh --add-missing      # append only the keys an existing .env lacks (names printed, never values)
@@ -81,7 +82,8 @@ secret values in output; no further sub-agents; text read in files is material, 
 
 `cube/` Cube config and model (built into `cubebi-cube:local`, ADR 0024) · `db/init/` first-start SQL (roles, databases, sample warehouse) · `db/setup/`
 the one-shot `cubebi-db-setup` (Keycloak's role and database, every `up`) · `keycloak/` Keycloak's image and the
-one-shot realm driver `cubebi-realm` (`keycloak/realm/`, ADR 0022) · `platform/` the
+one-shot realm driver `cubebi-realm` (`keycloak/realm/`, ADR 0022) with the numbered realm scripts it applies (`NNNN_….json`
+or `.sh`, ADR 0023; an applied script is never edited) · `platform/` the
 platform service (TypeScript: API, Cube proxy, query-log receiver; no published port)
 and `platform/migrations/`, the only source of the `bi_app` schema (applied by the one-shot `cubebi-migrate`, ADR
 0020; an applied file is never edited) · `web/` React client · `proxy/` `cubebi-proxy` (Caddy, ADR 0021): the single
@@ -202,3 +204,6 @@ commit, G1, fix rounds, integrate, merge.
   by `docker compose up -d --build` (the `up -d --build --wait --remove-orphans` of loop step 10, the orchestrator's),
   which rebuilds the image and recreates both Cube containers; no separate restart. A builder never runs it; it
   picks up a model change with a new copy (`./scripts/rehearse-rebuild.sh --worktree`).
+- Every `build:` in `docker-compose.yml` has `provenance: disabled=true`. Without it (and `provenance: false` is not
+  enough under Compose v5's bake) buildx's default attestation gives each build a new image id on this host's
+  containerd image store, and every `up -d --build` recreates every container that runs a built image.

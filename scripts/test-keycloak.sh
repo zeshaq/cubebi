@@ -10,7 +10,7 @@
 #   2. Starts a throwaway Postgres (the image pinned in docker-compose.yml) named cubebi-kctest-db on its own internal
 #      network cubebi-kctest-net (10.246.13.0/24), with statement logging on for every statement (log_statement=all)
 #      and made-up passwords generated for this run, and creates empty bi_app and warehouse databases.
-#   3. cubebi-db-setup:
+#   3. cubebi-db-setup (started as the stack starts it, with a tmpfs at the base image's data folder):
 #        A. a first run creates the role and the database with the expected privileges; keycloak signs in;
 #        A2. the check of PUBLIC's privileges counts a default ACL (datacl NULL) and the next run revokes them again;
 #        B. a second run changes nothing (role, password verifier, databases and privileges compared);
@@ -102,9 +102,11 @@ trap cleanup EXIT
 # Made-up passwords for this run only (exported: containers get them by name). OLD_* keep earlier values for the checks.
 rand() { openssl rand -hex 18; }
 export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
+export KEYCLOAK_PLATFORM_CLIENT_SECRET
 POSTGRES_PASSWORD="$(rand)"; KEYCLOAK_DB_PASSWORD="$(rand)"; KEYCLOAK_ADMIN_PASSWORD="$(rand)"
-KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"
-SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD")
+KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(openssl rand -hex 32)"
+SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
+  "$KEYCLOAK_PLATFORM_CLIENT_SECRET")
 remember() { SECRETS+=("$1"); }
 
 passes=0; failures=0
@@ -128,7 +130,8 @@ state() {
 # run_setup: one run of cubebi-db-setup; sets OUT and RC.
 run_setup() {
   RC=0
-  OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" -e PGHOST=db -e PGUSER=cubebi_admin \
+  OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --tmpfs /var/lib/postgresql/data \
+    -e PGHOST=db -e PGUSER=cubebi_admin \
     -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD "$IMG_SETUP" 2>&1)" || RC=$?
   ALL_OUTPUT+="$OUT"$'\n'
 }
@@ -232,8 +235,11 @@ start_keycloak() {
 start_keycloak
 
 # REALM_ENV: the driver's environment; the two passwords go by name only.
+# Since package 2 the driver also applies the realm scripts and reconciles the client bi-platform (scripts/test-realm.sh
+# tests that part); it needs the app's public URL and the client secret.
 REALM_ENV=(-e KEYCLOAK_URL=http://keycloak:8080/auth -e KEYCLOAK_ADMIN_URL="$KC_ADMIN" -e KEYCLOAK_ADMIN_USERNAME="$ADMIN_USER"
-  -e KEYCLOAK_ADMIN_PASSWORD -e KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER" -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD)
+  -e KEYCLOAK_ADMIN_PASSWORD -e KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER" -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
+  -e CUBEBI_PUBLIC_URL="${KC_PUBLIC%/auth}" -e KEYCLOAK_PLATFORM_CLIENT_SECRET)
 TMPFS=(--tmpfs /run/cubebi-kcadm:uid=1000,gid=0,mode=0700)
 # run_driver [extra docker run options...]: one run of the realm driver, in the foreground; sets OUT and RC.
 run_driver() {
@@ -371,7 +377,12 @@ check "the next run, with the real kcadm.sh, removes it (exit 0, removed: 1), an
 
 echo "Case J: no password in any log or output"
 check "Keycloak's log holds none" "$(leaks "$(docker logs "$KC" 2>&1)")" 0
-check "Postgres's log holds none" "$(leaks "$(docker logs "$DB" 2>&1)")" 0
+# This Postgres logs every statement with its values (log_statement=all, for case E). Keycloak keeps the client secret
+# of bi-platform in its database in plain text, so that one value is in this log by design of the test; cubebi-db logs
+# no statement (ADR 0023), and scripts/test-realm.sh checks a Postgres that logs as cubebi-db does for every secret.
+pg_passwords=(); for v in "${SECRETS[@]}"; do [ "$v" = "$KEYCLOAK_PLATFORM_CLIENT_SECRET" ] || pg_passwords+=("$v"); done
+check "Postgres's log (every statement) holds none of the passwords" \
+  "$(docker logs "$DB" 2>&1 | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "${pg_passwords[@]}") || true)" 0
 check "the outputs of every setup, driver and bootstrap run hold none" "$(leaks "$ALL_OUTPUT")" 0
 
 echo

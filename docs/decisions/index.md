@@ -15,7 +15,7 @@ one's status is updated to say so.
 | [0007](0007-monorepo-layout) | One repository, one top-level folder per area | Accepted | 2026-12-02 |
 | [0008](0008-docs-site-and-deploys) | Docs site on Cloudflare Pages, deployed by GitHub Actions | Accepted | 2026-12-02 |
 | [0009](0009-compose-single-host-single-org) | Docker Compose on one host, one organisation per install | Accepted | 2026-12-02 |
-| [0010](0010-keycloak-identity) | Keycloak for identity | Accepted | 2026-12-02 |
+| [0010](0010-keycloak-identity) | Keycloak for identity | Accepted, realm configuration amended by 0023 | 2026-12-02 |
 | [0011](0011-claude-api-self-hosted-agent) | AI through the Claude API, with the agent loop on our host | Accepted | 2026-12-02 |
 | [0012](0012-query-log-via-logger-hook) | Query log through Cube's logger hook | Accepted | 2026-12-02 |
 | [0013](0013-refresh-worker-and-sql-api) | Separate refresh worker; SQL API with a shared user for now | Accepted | 2026-12-02 |
@@ -28,6 +28,7 @@ one's status is updated to say so.
 | [0020](0020-versioned-migrations) | Versioned migrations with our own runner | Accepted | 2026-12-03 |
 | [0021](0021-caddy-single-entry) | Caddy as the single entry, on plain HTTP on localhost | Accepted, amended by 0022 | 2026-12-03 |
 | [0022](0022-keycloak-behind-the-proxy) | Keycloak behind the proxy | Accepted | 2026-12-04 |
+| [0023](0023-realm-as-versioned-scripts) | The realm as versioned scripts | Accepted | 2026-12-04 |
 | [0024](0024-cube-configuration-in-an-image) | Cube's configuration and model built into an image | Accepted | 2026-12-03 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).

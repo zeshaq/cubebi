@@ -1,6 +1,9 @@
 # ADR 0008: Docs site on Cloudflare Pages, deployed by GitHub Actions
 
-**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 0
+**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 0 · **Note (2026-12-04):** the site is no longer
+public. At the owner's request it is behind Cloudflare Access (one-time PIN to the owner's address only), which covers
+`cubebi.pages.dev` and every preview subdomain; see the [rebuild runbook](/runbooks/rebuild). The consequence "the site
+is public" below is kept as it was decided; anything in `docs/` is still published to whoever passes Access.
 
 ## Context
 

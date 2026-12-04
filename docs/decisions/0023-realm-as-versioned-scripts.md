@@ -1,0 +1,114 @@
+# ADR 0023: The realm as versioned scripts
+
+**Status:** Accepted · **Date:** 2026-12-04 · **Applies from:** Phase 1 (task 1.2.2, package 2 of the 1.2 plan) ·
+**Builds on:** [ADR 0010](/decisions/0010-keycloak-identity), [ADR 0020](/decisions/0020-versioned-migrations),
+[ADR 0022](/decisions/0022-keycloak-behind-the-proxy)
+
+## Context
+
+[ADR 0010](/decisions/0010-keycloak-identity) said the realm configuration would be "a file in git". Keycloak offers
+two ways to load such a file, and neither keeps a running install in line with git: `--import-realm` skips a realm
+that already exists ("If a realm already exists in the server, the import operation is skipped", Keycloak's import
+guide), and `kc.sh import` replaces a realm together with its users and needs the server stopped. The owner decided
+(D-1.2-c, 2026-12-03) that realm changes are versioned, idempotent scripts in git, applied by a one-shot container on
+every deploy, with a check that the live realm matches, the way [ADR 0020](/decisions/0020-versioned-migrations) does
+it for the schema of `bi_app`.
+
+## Decision
+
+- **Scripts** in `keycloak/realm/`, built into the image `cubebi-realm:local` (rule 2 of the 1.2 plan: no container
+  reads the working tree), named `NNNN_<lower-case name>.json` or `.sh`. The one-shot `cubebi-realm`
+  (`keycloak/realm/driver.sh`) applies the ones not yet applied, in order, on every `docker compose up`, after
+  Keycloak is healthy and before the proxy starts. **An applied script is never edited**; a change is a new script.
+- **`.json`: a realm representation in Keycloak's own format, which creates its realm.** It must be the first script
+  of its realm and may not name `master` (which exists before any script). Its first two lines are `{` and
+  `"realm": "<name>",`, so the driver knows the realm without a JSON parser (the Keycloak image has none). When the
+  realm does not exist, the driver creates it from the whole file in one request: Keycloak creates all of it or
+  nothing. When the realm exists without this script's record (the run that created it stopped before it could record
+  it), the driver applies the file's top-level settings with `kcadm.sh update --merge` and adds, by partial import
+  with existing ones skipped, the groups, roles, clients and identity providers the realm lacks.
+- **`.sh`: everything after that.** A bash script whose first line is `# realm: <name>`, run by the driver with its
+  helpers (`kc`, `kc_in`, `realm_update`, `json_str`, `say`, `die`) and `REALM`, signed in already, and with no
+  password or secret in its environment. It must be idempotent: a script that stops half-way runs again on the next
+  deploy and must end in the same realm.
+- **Package 2's scripts:**
+  - `0001_realm.json` creates realm `cubebi`: `sslRequired` `external`; registration, e-mail verification, password
+    reset and user-name edits off; no identity provider; the top-level group `finance` (task 1.4.2 masks a member for
+    the groups other than `finance`); the realm roles `admin`, `developer`, `explorer` and `viewer` (task 1.5.1;
+    without the `cubebi-` prefix, so the rehearsal's rename never touches them); and the client `bi-platform`
+    (confidential, client secret; standard flow only; PKCE `S256` required; no implicit flow, direct grant, service
+    account, device or CIBA grant or token exchange; its scope limited to the four roles, `fullScopeAllowed` off, so
+    the `roles` claim never carries Keycloak's default roles), with three mappers into the ID token and userinfo only:
+    `groups` (group membership, full path off), `country` (the user attribute) and `roles` (realm roles, a list). It
+    holds no redirect URI, no secret and no address: those differ per install.
+  - `0002_user_profile.sh` sets the user profile: Keycloak 26.8.2's four default attributes unchanged, and `country`
+    (one value, 1 to 64 characters), which the user sees and only an administrator may change, because it decides
+    which rows a user sees. Unmanaged attributes stay off, so Keycloak keeps no attribute the profile does not
+    declare. A `.sh` script because the user profile is not part of the representation `create realms` takes (it is a
+    component holding a JSON string), while its own endpoint takes the whole configuration and replaces it, which is
+    idempotent by nature.
+- **Records.** After each script the driver writes, in the same run, the attribute
+  `cubebi_script_NNNN = "sha256:<hex> <file name>"` on the realm the script applies to (on `master` for a script that
+  names `master`) and reads every record of that realm back. A table in the `keycloak` database would need a second
+  credential in the driver, and the Keycloak image has no `psql`. The checksum is SHA-256 over the file's bytes;
+  `.gitattributes` keeps git from converting their line endings, as for migrations.
+- **Refusals, before anything is changed** (exit 3; the file checks before signing in, exit 2): an applied script whose
+  checksum or name changed; a realm that records a version no script in the image has (it was set up by newer code);
+  a script that was never applied but is numbered below the newest applied one; a file in the folder that is not a
+  script; two scripts with one version; a `.json` script that is not the first of its realm or names `master`; a
+  script that names the record attributes (`cubebi_script_`).
+- **Attributes are merged, never replaced** (gate P review, pass 2 S6). A realm update that carries an `attributes` map
+  without `--merge` replaces the realm's whole attribute map, and with it the records and `master`'s `frontendUrl`
+  (seen on Keycloak 26.8.2 on 2026-12-04). So the driver and the scripts update realms only with `--merge` (scripts
+  through `realm_update`); after each script the driver checks that no record of that realm went missing and stops
+  if one did; and after a script for `master` it signs in again, since such a script may change `master`'s issuer.
+- **Per-install values, on every run, after the scripts** (rule 4 of the 1.2 plan): `master`'s `frontendUrl`
+  (`KEYCLOAK_ADMIN_URL`), and for `bi-platform` the redirect URI `CUBEBI_PUBLIC_URL/api/auth/callback`, the
+  post-logout redirect `CUBEBI_PUBLIC_URL/` and the secret `KEYCLOAK_PLATFORM_CLIENT_SECRET` (a new `.env` key). Each
+  is written only when it differs (writing the secret again would change its creation time on every run) and read
+  back. `CUBEBI_PUBLIC_URL` is written once in `docker-compose.yml` (`http://localhost:18450` on the live stack), where
+  the rehearsal's rename and guard see it. Changing the secret in `.env` and deploying rotates it.
+- **Secrets** stay where rule 1 of the 1.2 plan puts them: the client secret reaches `kcadm.sh` only in a JSON body on
+  stdin (`-f -`), the read-back compares it in memory, and no command line, log or file holds it.
+- **The drift check** in `./scripts/verify.sh` reads the realm with `docker exec` into the running `cubebi-keycloak`
+  and `kcadm.sh --no-config`, the administrator's password passed by name only; it starts no container and writes no
+  file (the owner's answer on G2-S3). It fails when the records differ from this tree's scripts, when realm
+  `cubebi`'s settings, identity providers, group or roles, the client `bi-platform` (type, flows, PKCE, exact redirect
+  URIs, post-logout redirect, mappers, scope, secret) or the user profile's `country` differ from the values written
+  in `verify.sh` itself, and when any of these reads fails. Package 1's check that the temporary bootstrap admin is
+  gone stays.
+- **Tests never use a direct grant**, and no script ever enables one (a frozen script would keep it for good). Tests
+  sign in through the standard flow: `scripts/test-realm.sh` follows the login page with form posts
+  (`tests/realm/oidc-flow.mjs`), and on a copy a headless browser does.
+
+## Consequences
+
+- A hand edit in the admin console of something the drift check reads makes the next `verify.sh` fail; a change that
+  should stay is a new script. What the check does not read (for example a client added by hand) it cannot see.
+- Every deploy signs in to `master` and reads every realm's records; with nothing pending it only reads and sets the
+  per-install values that differ (usually none).
+- A script is frozen once any deploy applied it, including one that was rolled back. There is no down-script; the way
+  back is the `keycloak` database's backup (package 3).
+- Keycloak keeps the client secret in its database in plain text (its design). `cubebi-db` logs no statements
+  (`log_statement` is `none`, and no parameters on error), so the secret reaches no log; turning statement logging on
+  would put it in `cubebi-db`'s log, which `verify.sh`'s secret check would then report.
+- Realm `cubebi`'s own `admin-cli` client keeps Keycloak's default, direct access grants on. It is not reachable from
+  a browser (the token endpoint is not on the proxy's sign-in allow-list, ADR 0022), only from inside `cubebi-net`.
+  Turning it off is a candidate for package 4's security script.
+- `scripts/test-realm.sh` (CI and locally) proves the refusals, a run stopped half-way, the merge of attributes, the
+  rotation of the secret, the standard flow with and without PKCE, an unlisted redirect URI and the account API's
+  refusal to change `country`, on throwaway containers.
+
+## Alternatives considered
+
+- **A realm file imported on first start** (`--import-realm`): skipped for an existing realm, so later changes never
+  reach a running install. Rejected by the owner (D-1.2-c).
+- **`kc.sh import` or a full realm replace on every deploy:** needs Keycloak stopped and replaces users and their
+  credentials.
+- **An external tool** (keycloak-config-cli and similar): a declarative full sync, but another image and dependency
+  that runs as the realm administrator, its own conventions to learn and pin, and a full sync deletes what it does not
+  know. What we need is a numbered list, records and a few refusals.
+- **Only `.json` scripts:** the user profile and any change to an existing object cannot be expressed as an import
+  that is safe to run again; partial import either skips an existing object or deletes and recreates it (losing group
+  members and client secrets).
+- **Records in a table of the `keycloak` database:** would need `psql` and a database credential in the driver.

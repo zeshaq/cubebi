@@ -2262,3 +2262,138 @@ Recorded by the orchestrator (on Claude Opus 5.5). The live deploy is recorded i
 - Rehearsals on the approved head passed: the upgrade from `main` (101 of 101; the three new `.env` keys added by
   `init-env.sh --add-missing`), the way back to `main`, and a fresh install; no unnamed volume on the copy.
 
+
+## 2026-12-04 · Phase 1, epic 1.2, package 2: the realm as versioned scripts
+
+Plan: `docs/plans/1.2-keycloak.md`, package 2 (task 1.2.2 as amended by D-1.2-c), steps 1 to 8, with the owner's answer
+on G2-S3 ("Script writes nothing"), the package 2 items of "Additions for the briefs" (pass 2 S4, S6 and S7, notes 2
+and 3 of package 1's scoped pass, and the orchestrator's three of 2026-12-04). Branch `p1-1.2-2-realm`. Decision
+record: [ADR 0023](/decisions/0023-realm-as-versioned-scripts); ADRs 0008 and 0010 get a dated status note.
+
+**What was done**
+
+- **Realm scripts** in `keycloak/realm/`, built into `cubebi-realm:local`: `0001_realm.json` creates realm `cubebi`
+  (`sslRequired` external, registration off, no identity provider, group `finance`, roles `admin`, `developer`,
+  `explorer`, `viewer`, client `bi-platform`: confidential, standard flow only, PKCE `S256`, no implicit flow, direct
+  grant, service account, device, CIBA or token exchange, `fullScopeAllowed` off with the four roles in its scope,
+  mappers `groups` (full path off), `country` and `roles` into the ID token and userinfo only); `0002_user_profile.sh`
+  sets the user profile (Keycloak's four default attributes and `country`, edited by administrators only). Which is
+  `.json` and which `.sh`, and why, is in ADR 0023: a realm is created by one atomic import; the user profile is not
+  part of that representation, and its own endpoint replaces the whole configuration.
+- **The driver** (`keycloak/realm/driver.sh`): checks the scripts before signing in (names, one per version, the
+  realm header, `.json` only as the first script of a non-`master` realm, no script naming `cubebi_script_`; exit 2);
+  after signing in, compares every realm's records with the scripts and refuses with exit 3 and nothing changed (a
+  changed applied script, an unknown recorded version, a pending script below the newest applied one); removes the
+  temporary admins; applies each pending script and records `cubebi_script_NNNN = "sha256:<hex> <file>"` on its realm
+  in the same run, then reads all of that realm's records back (a script that removed one stops the run); signs in
+  again after a script for `master`; then sets the per-install values: `master`'s `frontendUrl`, and `bi-platform`'s
+  redirect URI, post-logout redirect and secret, each only when it differs, all read back. `.sh` scripts run with the
+  helpers and without any password or secret in their environment.
+- **Compose:** `cubebi-realm` gets `CUBEBI_PUBLIC_URL` (a third anchor, `app-public-url`, `http://localhost:18450`,
+  which the rehearsal's rename and guard see) and `KEYCLOAK_PLATFORM_CLIENT_SECRET`. New `.env` key
+  `KEYCLOAK_PLATFORM_CLIENT_SECRET` in `.env.example` and `init-env.sh` (64 hex digits).
+- **`verify.sh`, the drift check:** four checks (records against this tree's scripts; realm settings, identity
+  providers, `finance`, roles; the client with its mappers, scope, exact redirect URIs and secret; the user profile),
+  read with `docker exec` into `<prefix>-keycloak`, `kcadm.sh --no-config`, the password by name only, no container
+  started and no file written; the expected values written in `verify.sh`; a failed read fails the check. The rule 3
+  export check also reads realm `cubebi`'s clients. 15 new self-test assertions (each kind of difference, unreadable
+  input, `tree_records`, `drift_check` failing closed). Counts: **102 on the live stack, 105 on a copy, 104 in CI**.
+- **`scripts/test-realm.sh`** (new, in CI): cases A to K on `cubebi-kctest-…` containers (Postgres, `cubebi-db-setup`,
+  Keycloak with a memory limit, the realm driver, small images built `FROM` the realm image for the refusals, and a
+  pinned Node container running `tests/realm/oidc-flow.mjs`, a standard-flow client that follows the login form).
+- **Carried items:** `init-env.sh --add-missing` refuses the YAML-style `KEY: value` and a `.env` that starts with a
+  byte-order mark (7 new self-test assertions, 29 in all). How Compose reads them was checked in the source of
+  compose-go **v2.10.1**, the version inside the host's Compose v5.1.1 (read from the plugin binary):
+  `dotenv/parser.go` ends a key name at `=` or `:`, and `dotenv/godotenv.go` strips a leading UTF-8 byte-order mark
+  in `parseWithLookup`, which `GetEnvFromFile` (`dotenv/env.go`) calls for each `.env`. Running that parser was not
+  possible: downloading a Go toolchain into the scratch folder was refused by the session's permission layer.
+  `test-keycloak.sh` starts the db-setup image with `--tmpfs /var/lib/postgresql/data`, and gives the driver the two new
+  variables.
+- **Rehearsal:** `--upgrade-from` lists the containers the upgrade recreated, created and removed, with what differed
+  for each (configuration hash, image, folder), and fails if Cube Store was recreated; then it deploys the target again,
+  unchanged, from the same folder (as every live deploy is made), lists what that recreated, and fails if the database
+  or Cube Store was (6 self-test assertions, 84 in all).
+- **Containers recreated without a change (the orchestrator's addition).** The new redeploy step showed that an
+  unchanged `up -d --build` from the same folder recreated all eight containers that run a built image, each with a new
+  image id, while the image's `Created` date stayed that of its first build (the config comes from the cache). That is
+  what happened live in package 1 (the four recreated were exactly the services running a built image, and "built
+  2026-12-03" was the `Created` date, not the id). Plain `docker build` twice on throwaway `cubebi-kctest-…` tags:
+  default, two different ids; `--provenance=false` or `BUILDX_NO_DEFAULT_ATTESTATIONS=1`, the same id. Compose v5.1.1
+  builds through bake, and its `provenance: false` only leaves the attestation out of Compose's own list, so buildx's
+  default stays (rehearsal 3 showed all eight recreated again; read in `pkg/compose/build_bake.go`, `toBakeAttest`);
+  `docker buildx bake` with `attest: ["type=provenance,disabled=true"]` kept the id. Every build in
+  `docker-compose.yml` now has `provenance: disabled=true`, which Compose passes on as that attestation. The runbook
+  says which containers an upgrade may recreate; the deploy of this package still recreates the eight once.
+- **Docs:** ADR 0023 (new), ADR 0010 and ADR 0008 status notes, decisions index and sidebar, configuration reference
+  (the new key, `cubebi-realm`'s environment, refusals and work, a "Realm `cubebi`" table), workflow guide ("A change
+  to the realm"), the rebuild runbook (the upgrade to 1.2.2 with the expected `--add-missing` output, which containers
+  an upgrade recreates, Cloudflare Access), `CLAUDE.md`, `README.md`, getting started and the backup runbook (counts),
+  `.gitattributes` (realm scripts keep their line endings). Task 1.2.2 ticked.
+
+**Problems and fixes**
+
+- A realm update that carries an `attributes` map **replaces** the realm's whole attribute map (seen on Keycloak
+  26.8.2): `kcadm.sh update realms/<r> -f` with `{"attributes":{"other":"two"}}` removed a record and
+  `frontendUrl`. `kcadm.sh update --merge -f` merges it. So the driver and scripts update realms only with
+  `--merge` (`realm_update`), and the driver checks the records after every script (review pass 2 S6).
+- A partial import of a group without `path` fails with "Duplicate resource error" even with `ifResourceExists=SKIP`;
+  `0001` gives `finance` its path.
+- A script for `master` that changes its `frontendUrl` changes the issuer and so invalidates the driver's own token;
+  the first run of case H failed on the record write. The driver now signs in again after any script for `master`.
+- Setting the client secret on every run changed `client.secret.creation.time` each time, so a second run was not a
+  no-op (case B caught it). The reconciliation now writes only what differs.
+- With `log_statement=all`, Postgres's log holds the client secret: Keycloak stores it in plain text and Postgres logs
+  bind values. `cubebi-db` logs no statements (read on the live stack: `log_statement=none`,
+  `log_parameter_max_length_on_error=0`), so this is no live leak; `test-realm.sh` runs Postgres with those settings,
+  and `test-keycloak.sh` (which logs every statement for its own case E) excludes that one value from its Postgres
+  check and says why. ADR 0023 records it.
+- The headless browser would not start with `TMPDIR` set to the long scratch path (its singleton socket path became
+  too long for a Unix socket); it was run without `TMPDIR`, so Chrome made its short-lived
+  `/tmp/.org.chromium.Chromium.*` folder for that socket and removed it on exit (none was left).
+
+**How it was verified**
+
+- `./scripts/test-realm.sh`: **45 of 45** (cases A to K). Its first runs found four real problems (above) and two in
+  the test itself (list order in the state hash; the client secret's creation time differs between a realm and a
+  re-created one).
+- `./scripts/test-keycloak.sh`: **52 of 52** (the db-setup image now with its `tmpfs`).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: `verify.sh` **105 of 105**, API tests 48 of 48, restore runbook test
+  148 passed, refusal cases 0 failed. The realm driver's log on the copy: the first run applied and recorded both
+  scripts and set the three per-install values; the twelve later runs (the restore test runs `up` again) found
+  nothing pending and changed nothing. The working tree's `verify.sh` against the kept copy: 105 of 105.
+- **Each new check can fail**, provoked on the kept copy with `kcadm.sh` through `docker exec` in its Keycloak, then put
+  back (105 of 105 again): a changed record and an unknown one (check 1); registration on, an identity provider (2);
+  direct grant on, an extra redirect URI, a mapper with the full path, PKCE not required, another client secret (3);
+  `country` editable by the user, unmanaged attributes on (4); an env file in the copy's folder with a wrong
+  administrator password makes every read fail, and all four checks fail closed with package 1's sign-in check. The
+  self-test covers the same kinds on canned documents.
+- **Headless Chrome on the copy** (only 18550; screenshots in the builder's scratch folder): the `cubebi` login page and
+  all 12 resources it requested answered 200 (11 in dark mode); a standard-flow sign-in with PKCE through the form
+  returned a code to `http://localhost:18550/api/auth/callback`, redeemed inside the network with the verifier and the
+  secret; the ID token had `groups` `["finance"]`, `country` `France`, `roles` `["explorer"]`; without PKCE Keycloak sent
+  the browser back with `invalid_request` and no code; an unlisted redirect URI got Keycloak's 400 page "Invalid
+  parameter: redirect_uri"; the account API (the user's own token, from the account console's code) read `country`,
+  refused to change it (400 `error-user-attribute-read-only`), and it stayed `France`; no request went to 1845x. The
+  test user `apitest-realm-user` was deleted afterwards.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (four runs; the last on the final tree):
+  `init-env.sh --add-missing` printed `Added to .env: KEYCLOAK_PLATFORM_CLIENT_SECRET` and nothing else; the realm was
+  created on the existing Keycloak; content hash unchanged; the target's `verify.sh` **105 of
+  105**, API tests 48 of 48, restore runbook test 148 passed, refusal cases 0 failed. The upgrade recreated the eight
+  containers that run a built image and `cubebi-rb-db` (folder), and kept `cubebi-rb-cubestore`; the unchanged redeploy
+  that follows recreated **none** (only the three one-shot containers started again) with `provenance: disabled=true`,
+  and all eight without it (runs 2 and 3).
+- **Secrets:** during two upgrade rehearsals a sampler read the command lines of every process in the copy's realm,
+  db-setup, Keycloak, Postgres and proxy containers and on the host whenever a Keycloak one-shot container ran:
+  945 samples, 2 176 141 command lines, 901 of the samples with `kcadm.sh` running and 10 with the setup's
+  `psql`, none holding a value of either copy `.env` (compared in memory). `verify.sh`'s log check (every
+  secret, five logs) passed on every copy. `test-realm.sh` and `test-keycloak.sh` sampled their own containers too.
+- Self-tests: `verify.sh` 122, `init-env.sh` 29, `rehearse-rebuild.sh` 84, `agent-fingerprint.sh` 155,
+  `check-secrets.sh` 46, `test-restore-runbook.sh` 138. Platform: unit tests 217 of 217, lint, type-check and format
+  check clean; hook tests 13 of 13 (pinned Node image, the tree mounted read-only). `bash -n` on every changed script;
+  the workflow parses and its 19 run blocks pass `bash -n`. Docs build as in `CLAUDE.md` (in a throwaway container
+  from a read-only mount): no error. `./scripts/check-secrets.sh`: exit 0. The baseline migration's SHA-256 unchanged.
+- Not run: CI (not pushed); the way back (`--upgrade-from <head> main`, it needs a commit); a second driver run on the
+  copy compared by export (only an `up` runs the driver there, so the export comparison is `test-realm.sh` case B, and
+  on the copy the twelve later driver runs reported nothing pending and nothing changed).
+- The live stack was only read: container start times and restart counts, volume creation times, content hash and
+  `schema_migrations` identical at the start and the end.

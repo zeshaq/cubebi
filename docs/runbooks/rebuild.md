@@ -101,6 +101,35 @@ KEYCLOAK_DB_PASSWORD is missing a value` and nothing is changed. On an install f
 role and database are created inside the existing `cubebi-pgdata` volume; going back to an older commit leaves them
 in place, unused.
 
+**Upgrading an existing install to task 1.2.2** (realm `cubebi` as versioned scripts,
+[ADR 0023](/decisions/0023-realm-as-versioned-scripts)): `./scripts/init-env.sh --add-missing` must print exactly
+`Added to .env: KEYCLOAK_PLATFORM_CLIENT_SECRET` (on an install that already ran epic 1.2's package 1); if it names any
+other key, or refuses the file, stop and find out why before the `up`. Then the usual
+`docker compose up -d --build --wait --remove-orphans`: `cubebi-realm` is rebuilt with the scripts and run again; it
+creates realm `cubebi` on the existing Keycloak (`docker logs cubebi-realm` lists `0001_realm.json` and
+`0002_user_profile.sh` as applied and recorded) and sets the client's redirect URIs and secret. `./scripts/verify.sh`
+then checks the realm against this tree (the four checks of "Realm cubebi"). From then on a change to the realm is a
+new script ([workflow](/guide/workflow#a-change-to-the-realm)); a hand edit in the console of something the check reads
+makes `verify.sh` fail.
+
+**Which containers an upgrade recreates.** Compose recreates a container when its configuration or its image id
+differs. `cubebi-db` and `cubebi-cubestore` run pulled images pinned by digest and are recreated only when their own
+service changes; neither may be recreated by an upgrade that does not change them (Cube Store's volume holds the
+pre-aggregations). Every other container runs an image built by `up -d --build` (`cubebi-cube`, `cubebi-cube-refresh`,
+`cubebi-platform`, `cubebi-migrate`, `cubebi-db-setup`, `cubebi-keycloak`, `cubebi-realm`, `cubebi-proxy`). Until task
+1.2.2, buildx attached a provenance attestation to each build, and on this host's containerd image store that gave every
+build a new image id even when nothing had changed (the image's "created" date stays that of the first build, so
+`docker images` does not show it). That is why the deploy of package 1 recreated `cubebi-cube`, `cubebi-cube-refresh`,
+`cubebi-platform` and `cubebi-migrate` although their files and configuration were unchanged. Since task 1.2.2 every
+build in `docker-compose.yml` has `provenance: disabled=true`, so an unchanged image keeps its id and its containers are
+kept. The deploy of task 1.2.2 itself still recreates all eight once (their images get new ids without the
+attestation); after that, an upgrade recreates only the containers whose image or configuration it changes. A
+one-shot container (`cubebi-migrate`, `cubebi-db-setup`, `cubebi-realm`) runs again on every `up` either way.
+`./scripts/rehearse-rebuild.sh --upgrade-from` lists what the upgrade recreated and why, then deploys the target again
+unchanged from the same folder and lists what that recreated; it fails if Cube Store is recreated by the upgrade, or
+the database or Cube Store by the unchanged deploy. (On a copy the upgrade also recreates `cubebi-rb-db`, because its
+`db/init` bind mount names the target tree's folder; the live stack always deploys from one folder.)
+
 **Upgrading an existing install** from before task 1.1.2 (versioned migrations): the same
 `docker compose up -d --build --wait --remove-orphans` as any upgrade. Take a backup first
 ([Backup and restore](/runbooks/backup-restore)). The new `cubebi-migrate` finds the existing tables, applies the
@@ -152,7 +181,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 98 checks (101 on a copy, 100 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 102 checks (105 on a copy, 104 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -234,8 +263,14 @@ gh run watch -R <owner>/cubebi
 
 The site appears at `https://<project>.pages.dev`. Other branches deploy to `https://<branch>.<project>.pages.dev`.
 
-**The site is public** even though the repository is private. To restrict it, put Cloudflare Access in front of
-the Pages project.
+**The site is behind Cloudflare Access** (since 2026-12-04, at the owner's request; [ADR 0008](/decisions/0008-docs-site-and-deploys)
+has a dated note). In Cloudflare Zero Trust, an Access application of type "self-hosted" covers the project's
+production host name and its preview subdomains (a wildcard for `*.<project>.pages.dev`), with one Allow policy that
+admits only the owner's e-mail address and the one-time PIN login method. A rebuild of the Pages project must set this
+up again **before** the first deploy, or the site is public until it is: Access is configured on the account, not in
+this repository, and a new project starts without it. The deploy workflow is not affected (it uploads through the
+API with its token). Plain `curl` of the site now gets a redirect to Cloudflare's sign-in page, so nothing in CI or in
+the scripts fetches the published site; the docs deploy's own result is the check that it was published.
 
 ### Research source (optional)
 

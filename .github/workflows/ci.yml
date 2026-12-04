@@ -81,8 +81,9 @@ jobs:
   stack:
     runs-on: ubuntu-latest
     # Raised from 20 for Keycloak (package 1 of the 1.2 plan): its image build, its start in the stack, and the starts
-    # of scripts/test-keycloak.sh. Package 3 sets it from measured times.
-    timeout-minutes: 30
+    # of scripts/test-keycloak.sh; raised from 30 for scripts/test-realm.sh (package 2, a few minutes on this host).
+    # Package 3 sets it from measured times.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
         with:
@@ -173,6 +174,12 @@ jobs:
       # list or a log; it removes everything it made.
       - name: Keycloak tests (test-keycloak.sh)
         run: ./scripts/test-keycloak.sh
+
+      # The versioned realm scripts and the realm driver on throwaway containers of their own (cubebi-kctest-..., made-up
+      # secrets, an internal network): the refusals, a run stopped half-way, the standard flow with PKCE (never a direct
+      # grant), the account API, no secret in a process list or a log; it removes everything it made.
+      - name: Realm tests (test-realm.sh)
+        run: ./scripts/test-realm.sh
 
       - name: Self-tests of the guard and stack scripts
         run: |

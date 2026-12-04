@@ -28,6 +28,17 @@
 # speak HTTP/1.1 only; a login resource of master's login page answers 200 on the sign-in listener; the per-header
 # rules for /auth against Keycloak's own answer; no access log.
 #
+# Realm cubebi (ADR 0023, task 1.2.2), the drift check, read with the same kcadm.sh runs: the realm records exactly the
+# realm scripts of this tree (version and SHA-256 of each file, in the realm its header names) and master records none
+# this tree lacks; realm cubebi is enabled, sslRequired external, registration off, no identity provider, group finance
+# and the roles admin, developer, explorer and viewer exist; the client bi-platform is confidential, standard flow only,
+# PKCE S256, no implicit flow, direct grant, service account, device or CIBA grant, full scope off with the four roles in
+# its scope, its redirect URIs exactly CUBEBI_PUBLIC_URL/api/auth/callback (the value <prefix>-realm was given) and its
+# post-logout redirect CUBEBI_PUBLIC_URL/, its mappers exactly groups (full path off), country and roles into the ID
+# token and userinfo, and its secret equal to KEYCLOAK_PLATFORM_CLIENT_SECRET of the env file (compared in memory, never
+# printed); the user profile has country, one value, edited by administrators only, and unmanaged attributes are off.
+# The expected values are written in this script, not read from the realm scripts. A read that fails fails its check.
+#
 # Variables (defaults describe the live stack): CUBEBI_PREFIX (container prefix, cubebi), CUBEBI_URL, CUBE_URL,
 # CUBEBI_ADMIN_URL (the proxy's admin listener, http://127.0.0.1:18456), CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the SQL API password is read from), CUBEBI_EXPECT_REFERENCE,
 # CUBEBI_EXPECT_TREE and CUBEBI_EXPECT_HOSTS. CUBEBI_EXPECT_HOSTS=1 (set by the rehearsal and CI, which write two made-up names into the
@@ -40,9 +51,10 @@
 # `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all six variables for its copy.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are written to the query log
 # and the Cube container log, three requests for master's sign-in page (Keycloak keeps a short-lived authentication session for
-# each; no account or setting changes), sign-ins to master as the administrator (three per run on the live stack, five
-# on a copy; each is a kcadm.sh run with --no-config, so no token is written, and each leaves a short-lived session in
-# Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
+# each; no account or setting changes), sign-ins to master as the administrator (twelve per run on the live stack,
+# fifteen on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
+# password passed by name only, so no token is written and no container is started, and each leaves a short-lived
+# session in Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
 # nothing (through the proxy, where it is 404 with the stack's own token and without one, and from inside the network,
 # where the platform answers 403 to a missing or wrong token). It creates no file and no folder anywhere, not even a
 # temporary one: response headers and bodies stay in shell variables, and the stack's internal token is read from
@@ -649,6 +661,154 @@ walk(data, "")
 print(" ".join(out[:10]) + (" and %d more" % (len(out) - 10) if len(out) > 10 else ""))
 '
 
+# ---- Realm cubebi against its scripts (ADR 0023, task 1.2.2): the drift check -------------------------------------------
+# The expected values are written here, not read from the scripts, so a script that drifted is caught too. Each read is
+# a kcadm.sh run inside the running <prefix>-keycloak (kc_get: --no-config, the password by name); a read that failed
+# fails its check, never passes it.
+# REALM_DRIFT_PY <mode> [argument]: reads JSON documents separated by lines "----" on stdin and prints "OK" or every
+# difference found. It never prints a secret: the client secret is compared with VERIFY_CLIENT_SECRET in its own
+# environment and only "differs" is said.
+#   records  <expected "realm version value" entries, separated by ";">  documents: realm cubebi, realm master
+#   realm                         documents: realm cubebi, its identity providers, its groups, its realm roles
+#   client   <app public URL>     documents: the clients named bi-platform, the realm roles in bi-platform's scope
+#   profile                       documents: the user profile of realm cubebi
+REALM_DRIFT_PY='
+import json, os, sys
+mode = sys.argv[1]
+try:
+    docs = [json.loads(p) for p in sys.stdin.read().split("\n----\n")]
+except Exception:
+    print("a read failed or was not JSON, so nothing can be said to match"); sys.exit(0)
+bad = []
+def want(what, got, exp):
+    if got != exp:
+        bad.append("%s is %s, wanted %s" % (what, json.dumps(got), json.dumps(exp)))
+try:
+    if mode == "records":
+        exp = sorted(x for x in sys.argv[2].split(";") if x)
+        got = []
+        for d in docs:
+            for k, v in sorted((d.get("attributes") or {}).items()):
+                if k.startswith("cubebi_script_"):
+                    got.append("%s %s %s" % (d.get("realm"), k[len("cubebi_script_"):], v))
+        got.sort()
+        for g in got:
+            if g not in exp:
+                bad.append("recorded but not a script of this tree (or changed): " + g)
+        for e in exp:
+            if e not in got:
+                bad.append("a script of this tree not recorded: " + e)
+    elif mode == "realm":
+        realm, idps, groups, roles = docs
+        want("enabled", realm.get("enabled"), True)
+        want("sslRequired", realm.get("sslRequired"), "external")
+        want("registrationAllowed", realm.get("registrationAllowed"), False)
+        want("identity providers", [i.get("alias") for i in idps], [])
+        if "/finance" not in [g.get("path") for g in groups]:
+            bad.append("group /finance is missing")
+        missing = sorted({"admin", "developer", "explorer", "viewer"} - {r.get("name") for r in roles})
+        if missing:
+            bad.append("realm roles missing: " + ", ".join(missing))
+    elif mode == "client":
+        app = sys.argv[2]
+        clients, scope = docs
+        if len(clients) != 1:
+            bad.append("%d clients named bi-platform, wanted 1" % len(clients))
+        else:
+            c = clients[0]; a = c.get("attributes") or {}
+            for k, v in (("enabled", True), ("publicClient", False), ("bearerOnly", False),
+                         ("clientAuthenticatorType", "client-secret"), ("standardFlowEnabled", True),
+                         ("implicitFlowEnabled", False), ("directAccessGrantsEnabled", False),
+                         ("serviceAccountsEnabled", False), ("fullScopeAllowed", False)):
+                want(k, c.get(k), v)
+            want("authorizationServicesEnabled", bool(c.get("authorizationServicesEnabled")), False)
+            want("PKCE method", a.get("pkce.code.challenge.method"), "S256")
+            for k in ("oauth2.device.authorization.grant.enabled", "oidc.ciba.grant.enabled", "standard.token.exchange.enabled"):
+                if a.get(k) == "true":
+                    bad.append("%s is true" % k)
+            want("redirectUris", c.get("redirectUris"), [app + "/api/auth/callback"])
+            want("post-logout redirect", a.get("post.logout.redirect.uris"), app + "/")
+            want("webOrigins", c.get("webOrigins") or [], [])
+            if c.get("secret") != os.environ.get("VERIFY_CLIENT_SECRET") or not os.environ.get("VERIFY_CLIENT_SECRET"):
+                bad.append("the client secret differs from KEYCLOAK_PLATFORM_CLIENT_SECRET")
+            common = {"id.token.claim": "true", "userinfo.token.claim": "true", "access.token.claim": "false"}
+            expected = {
+                "groups": ("oidc-group-membership-mapper", dict(common, **{"claim.name": "groups", "full.path": "false"})),
+                "country": ("oidc-usermodel-attribute-mapper", dict(common, **{"claim.name": "country", "user.attribute": "country", "multivalued": "false"})),
+                "roles": ("oidc-usermodel-realm-role-mapper", dict(common, **{"claim.name": "roles", "multivalued": "true"})),
+            }
+            mappers = {m.get("name"): m for m in c.get("protocolMappers") or []}
+            want("mappers", sorted(mappers), sorted(expected))
+            for name, (typ, conf) in expected.items():
+                m = mappers.get(name)
+                if not m:
+                    continue
+                want("mapper %s type" % name, m.get("protocolMapper"), typ)
+                for k, v in conf.items():
+                    want("mapper %s %s" % (name, k), (m.get("config") or {}).get(k), v)
+        want("roles in the scope of bi-platform", sorted(r.get("name") for r in scope), ["admin", "developer", "explorer", "viewer"])
+    elif mode == "profile":
+        prof = docs[0]
+        attrs = {x.get("name"): x for x in prof.get("attributes") or []}
+        c = attrs.get("country")
+        if not c:
+            bad.append("the user profile has no attribute country")
+        else:
+            perms = c.get("permissions") or {}
+            want("country edit permission", perms.get("edit"), ["admin"])
+            if not set(perms.get("view") or []) <= {"admin", "user"}:
+                bad.append("country view permission is %s" % json.dumps(perms.get("view")))
+            want("country multivalued", bool(c.get("multivalued")), False)
+        if prof.get("unmanagedAttributePolicy"):
+            bad.append("unmanagedAttributePolicy is %s, wanted none (unmanaged attributes off)" % prof.get("unmanagedAttributePolicy"))
+    else:
+        bad.append("unknown mode " + mode)
+except Exception as e:
+    bad.append("the documents were not what was expected (%s)" % type(e).__name__)
+print("; ".join(bad) if bad else "OK")
+'
+realm_drift() { python3 -c "$REALM_DRIFT_PY" "$@" 2>/dev/null || echo "the comparison could not run"; }
+# tree_records: the records this tree's realm scripts (keycloak/realm/NNNN_*.json|sh) must have left, as REALM_DRIFT_PY
+# records expects them ("realm version sha256:<hex> file;..."); the realm comes from each script's header, as the driver
+# reads it. Prints nothing and returns 1 when a script's header cannot be read.
+tree_records() {
+  local f n realm out=""
+  for f in keycloak/realm/[0-9][0-9][0-9][0-9]_*; do
+    [ -f "$f" ] || continue
+    n="${f##*/}"
+    case "$n" in
+      *.json) realm="$(sed -n '2s/^[[:space:]]*"realm"[[:space:]]*:[[:space:]]*"\([a-z][a-z0-9-]*\)"[[:space:]]*,[[:space:]]*$/\1/p' "$f")" ;;
+      *.sh) realm="$(sed -n '1s/^# realm: \([a-z][a-z0-9-]*\)$/\1/p' "$f")" ;;
+      *) return 1 ;;
+    esac
+    [ -n "$realm" ] || return 1
+    out="$out$realm ${n:0:4} sha256:$(sha256sum <"$f" | cut -c1-64) $n;"
+  done
+  printf '%s' "$out"
+}
+# joined <command>...: the outputs of the reads, separated by lines "----"; returns 1 as soon as one read fails.
+joined() {
+  local first=1 out cmd
+  for cmd in "$@"; do
+    out="$(eval "$cmd")" || return 1
+    [ "$first" = 1 ] || printf '\n----\n'
+    printf '%s' "$out"; first=0
+  done
+}
+# drift_check <label> <mode> <argument> <read command>...: runs the reads (joined); a read that fails fails the check
+# without comparing anything; otherwise REALM_DRIFT_PY must say OK.
+drift_check() {
+  local label="$1" mode="$2" arg="$3" docs got; shift 3
+  if ! docs="$(joined "$@")"; then bad "$label" "a read through kcadm.sh in $P-keycloak failed, so nothing was compared"; return; fi
+  got="$(printf '%s' "$docs" | realm_drift "$mode" ${arg:+"$arg"})"
+  if [ "$got" = OK ]; then ok "$label"; else bad "$label" "$got"; fi
+}
+# realm_env <container> <key>: one environment value of a container's configuration (docker inspect, nothing else of it
+# printed); empty when it is not set.
+realm_env() {
+  docker inspect -f '{{range .Config.Env}}{{$kv := split . "="}}{{if eq (index $kv 0) "'"$2"'"}}{{index $kv 1}}{{end}}{{end}}' "$1" 2>/dev/null
+}
+
 # --self-test: drives load_retry and the two checks above with a stubbed fetch_load (canned answers) and, except in
 # the last case, a simulated clock (sleep and each request move SECONDS forward instead of waiting). No stack needed.
 self_test() {
@@ -999,6 +1159,85 @@ $h3  model/views/sales.yml"
   expect "a failed search by the mark fails, printing no count" "1 " "$rc_t $out_t"
   unset -f kc_get; unset STUB_NAME_RC STUB_MARK_RC STUB_NAME_OUT STUB_MARK_OUT
 
+  # Case 13: the drift check of realm cubebi (ADR 0023), on canned documents shaped like Keycloak's answers. Each kind
+  # of difference must fail, and so must a read that failed (no document, or not JSON).
+  echo "Case 13: the drift check of realm cubebi (canned documents)"
+  local app="http://localhost:18450" good_realm good_idps good_groups good_roles good_client good_scope good_profile
+  local good_master fails mut
+  good_realm='{"realm":"cubebi","enabled":true,"sslRequired":"external","registrationAllowed":false,"attributes":{"cubebi_script_0001":"sha256:aa 0001_realm.json","cubebi_script_0002":"sha256:bb 0002_user_profile.sh","other":"x"}}'
+  good_master='{"realm":"master","attributes":{"frontendUrl":"http://127.0.0.1:18456/auth"}}'
+  good_idps='[]'; good_groups='[{"name":"finance","path":"/finance"}]'
+  good_roles='[{"name":"admin"},{"name":"developer"},{"name":"explorer"},{"name":"viewer"},{"name":"offline_access"}]'
+  good_client='[{"id":"c1","clientId":"bi-platform","enabled":true,"publicClient":false,"bearerOnly":false,"clientAuthenticatorType":"client-secret","standardFlowEnabled":true,"implicitFlowEnabled":false,"directAccessGrantsEnabled":false,"serviceAccountsEnabled":false,"fullScopeAllowed":false,"redirectUris":["http://localhost:18450/api/auth/callback"],"webOrigins":[],"secret":"made-up-secret-0123456789abcdef0123456789","attributes":{"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"http://localhost:18450/","oauth2.device.authorization.grant.enabled":"false"},"protocolMappers":[{"name":"groups","protocolMapper":"oidc-group-membership-mapper","config":{"claim.name":"groups","full.path":"false","id.token.claim":"true","userinfo.token.claim":"true","access.token.claim":"false"}},{"name":"country","protocolMapper":"oidc-usermodel-attribute-mapper","config":{"claim.name":"country","user.attribute":"country","multivalued":"false","id.token.claim":"true","userinfo.token.claim":"true","access.token.claim":"false"}},{"name":"roles","protocolMapper":"oidc-usermodel-realm-role-mapper","config":{"claim.name":"roles","multivalued":"true","id.token.claim":"true","userinfo.token.claim":"true","access.token.claim":"false"}}]}]'
+  good_scope='[{"name":"admin"},{"name":"developer"},{"name":"explorer"},{"name":"viewer"}]'
+  good_profile='{"attributes":[{"name":"username","permissions":{"view":["admin","user"],"edit":["admin","user"]}},{"name":"country","multivalued":false,"permissions":{"view":["admin","user"],"edit":["admin"]}}]}'
+  local recs="cubebi 0001 sha256:aa 0001_realm.json;cubebi 0002 sha256:bb 0002_user_profile.sh;"
+  # mut <JSON> <python expression on d>: the document changed by one statement.
+  mut() { python3 -c 'import json,sys; d=json.loads(sys.argv[1]); exec(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
+  rd() { local mode="$1" arg="$2" first=1 x; shift 2
+    { for x in "$@"; do [ "$first" = 1 ] || printf '\n----\n'; printf '%s' "$x"; first=0; done; } |
+      python3 -c "$REALM_DRIFT_PY" "$mode" ${arg:+"$arg"} 2>/dev/null || echo "could not run"; }
+  export VERIFY_CLIENT_SECRET="made-up-secret-0123456789abcdef0123456789"
+  expect "records: the tree's scripts recorded in cubebi, none in master: OK" OK "$(rd records "$recs" "$good_realm" "$good_master")"
+  expect "records: a changed checksum fails" yes "$(case "$(rd records "${recs/sha256:aa/sha256:ab}" "$good_realm" "$good_master")" in *"not a script of this tree"*"not recorded"*) echo yes ;; *) echo no ;; esac)"
+  expect "records: a version this tree lacks fails" yes "$(case "$(rd records "$recs" "$(mut "$good_realm" 'd["attributes"]["cubebi_script_0003"]="sha256:cc 0003_x.sh"')" "$good_master")" in *"0003"*) echo yes ;; *) echo no ;; esac)"
+  expect "records: a script of this tree that is not recorded fails" yes "$(case "$(rd records "${recs}cubebi 0003 sha256:cc 0003_x.sh;" "$good_realm" "$good_master")" in *"not recorded: cubebi 0003"*) echo yes ;; *) echo no ;; esac)"
+  expect "records: a record in master fails" yes "$(case "$(rd records "$recs" "$good_realm" "$(mut "$good_master" 'd["attributes"]["cubebi_script_0009"]="sha256:dd 0009_x.sh"')")" in *"master 0009"*) echo yes ;; *) echo no ;; esac)"
+  expect "realm: the expected settings: OK" OK "$(rd realm "" "$good_realm" "$good_idps" "$good_groups" "$good_roles")"
+  fails=0
+  for mut_spec in 'd["registrationAllowed"]=True' 'd["sslRequired"]="none"' 'd["enabled"]=False'; do
+    case "$(rd realm "" "$(mut "$good_realm" "$mut_spec")" "$good_idps" "$good_groups" "$good_roles")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  done
+  case "$(rd realm "" "$good_realm" '[{"alias":"google"}]' "$good_groups" "$good_roles")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  case "$(rd realm "" "$good_realm" "$good_idps" '[]' "$good_roles")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  case "$(rd realm "" "$good_realm" "$good_idps" "$good_groups" '[{"name":"admin"}]')" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  expect "realm: registration on, sslRequired none, disabled, an identity provider, no finance, a missing role: each fails" 6 "$fails"
+  expect "client: the expected client, scope and secret: OK" OK "$(rd client "$app" "$good_client" "$good_scope")"
+  fails=0; local n=0
+  for mut_spec in 'd[0]["publicClient"]=True' 'd[0]["directAccessGrantsEnabled"]=True' 'd[0]["implicitFlowEnabled"]=True' \
+    'd[0]["serviceAccountsEnabled"]=True' 'd[0]["standardFlowEnabled"]=False' 'd[0]["fullScopeAllowed"]=True' \
+    'd[0]["attributes"]["pkce.code.challenge.method"]="plain"' 'del d[0]["attributes"]["pkce.code.challenge.method"]' \
+    'd[0]["redirectUris"].append("http://attacker.example/*")' 'd[0]["redirectUris"]=["http://localhost:18450/*"]' \
+    'd[0]["attributes"]["post.logout.redirect.uris"]="+"' 'd[0]["attributes"]["oidc.ciba.grant.enabled"]="true"' \
+    'd[0]["protocolMappers"][0]["config"]["full.path"]="true"' 'd[0]["protocolMappers"][1]["config"]["user.attribute"]="locale"' \
+    'd[0]["protocolMappers"][2]["config"]["id.token.claim"]="false"' 'd[0]["protocolMappers"].pop()' \
+    'd[0]["protocolMappers"].append({"name":"extra","protocolMapper":"oidc-hardcoded-claim-mapper","config":{}})' \
+    'd[0]["secret"]="another-secret"' 'd.append(dict(d[0]))' 'd.clear()' 'd[0]["bearerOnly"]=True' \
+    'd[0]["clientAuthenticatorType"]="client-jwt"' 'd[0]["webOrigins"]=["*"]' 'd[0]["authorizationServicesEnabled"]=True'; do
+    n=$((n + 1))
+    case "$(rd client "$app" "$(mut "$good_client" "$mut_spec")" "$good_scope")" in
+      OK) echo "        (not caught: $mut_spec)" ;;
+      *"another-secret"* | *made-up-secret*) echo "        (the secret was printed: $mut_spec)" ;;
+      *) fails=$((fails + 1)) ;;
+    esac
+  done
+  case "$(rd client "$app" "$good_client" '[{"name":"admin"},{"name":"developer"},{"name":"explorer"},{"name":"viewer"},{"name":"offline_access"}]')" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  n=$((n + 1))
+  expect "client: each of $n differences (public, direct grant, implicit, service account, no standard flow, full scope, PKCE plain or missing, a redirect URI added or widened, post-logout, CIBA, mapper full path, attribute, ID token, a mapper missing or added, the secret, two clients, none, bearer-only, authenticator, web origins, authorization, a wider scope) fails, never printing the secret" "$n" "$fails"
+  expect "client: an empty VERIFY_CLIENT_SECRET fails (nothing to compare with)" yes \
+    "$(case "$(VERIFY_CLIENT_SECRET="" rd client "$app" "$good_client" "$good_scope")" in OK) echo no ;; *) echo yes ;; esac)"
+  expect "profile: country edited by admin only: OK" OK "$(rd profile "" "$good_profile")"
+  fails=0
+  for mut_spec in 'd["attributes"][1]["permissions"]["edit"]=["admin","user"]' 'd["attributes"].pop()' \
+    'd["attributes"][1]["multivalued"]=True' 'd["unmanagedAttributePolicy"]="ENABLED"' 'd["attributes"][1]["permissions"]["view"]=["admin","user","other"]'; do
+    case "$(rd profile "" "$(mut "$good_profile" "$mut_spec")")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  done
+  expect "profile: country editable by the user, missing, multivalued, unmanaged attributes on, an odd viewer: each fails" 5 "$fails"
+  fails=0
+  for m in records realm client profile; do
+    case "$(rd "$m" x "not json")" in "a read failed or was not JSON"*) fails=$((fails + 1)) ;; esac
+  done
+  case "$(rd realm "" "$good_realm" "$good_idps")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  expect "a document that is not JSON (each mode), or documents missing: fails" 5 "$fails"
+  unset VERIFY_CLIENT_SECRET; unset -f mut rd
+  # tree_records on this tree: every script read, with its realm.
+  expect "tree_records reads this tree's realm scripts (0001 and 0002 of realm cubebi)" "cubebi 0001,cubebi 0002" \
+    "$(tree_records | tr ';' '\n' | grep . | cut -d' ' -f1,2 | head -n 2 | paste -sd, -)"
+  # drift_check fails closed on a failed read.
+  local d_out; d_out="$(pass=0; fail=0; drift_check "made-up label" realm "" 'false' 'echo "[]"'; echo "$pass/$fail")"
+  expect "drift_check: a read that fails fails the check without comparing" yes \
+    "$(case "$d_out" in *"FAIL"*"made-up label"*"nothing was compared"*"0/1") echo yes ;; *) echo no ;; esac)"
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -1276,14 +1515,20 @@ KC1="the temporary bootstrap admin is gone from master, and the administrator si
 KC2="$P-keycloak's role is refused on bi_app, and bi_app on keycloak: 'permission denied for database'"
 KC3="no secret of the env file is in the logs of $P-db, $P-db-setup, $P-realm, $P-keycloak and $P-proxy"
 KC4="the copy's realms name no 1845x address of the live stack (rule 3 of the 1.2 plan)"
+KR1="realm cubebi records exactly this tree's realm scripts (versions and SHA-256), and master none (ADR 0023)"
+KR2="realm cubebi: enabled, sslRequired external, registration off, no identity provider, group finance, the four roles"
+KR3="client bi-platform: confidential, standard flow only, PKCE S256, no implicit flow, direct grant or service account, the exact redirect URIs, the mappers groups, country and roles, its scope, and the secret of the env file"
+KR4="the user profile of realm cubebi: country, one value, edited by administrators only; unmanaged attributes off"
 if ! why="$(env_refusal)"; then
   bad "$KC1" "$why"; bad "$KC2" "$why"; bad "$KC3" "$why"
   [ "$P" = cubebi ] || bad "$KC4" "$why"
+  bad "$KR1" "$why"; bad "$KR2" "$why"; bad "$KR3" "$why"; bad "$KR4" "$why"
 else
   KCPW="$(env_value KEYCLOAK_ADMIN_PASSWORD)"
   if [ -z "$KCPW" ]; then
     bad "$KC1" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"
     [ "$P" = cubebi ] || bad "$KC4" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"
+    for k in "$KR1" "$KR2" "$KR3" "$KR4"; do bad "$k" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"; done
   else
     signed="$(kc_get "$KCPW" realms/master --fields realm --format csv --noquotes)"
     rc=0; temps="$(temp_admins "$KCPW")" || rc=$?
@@ -1295,10 +1540,36 @@ else
     if [ "$P" != cubebi ]; then
       where="$( { kc_get "$KCPW" realms; } | python3 -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc=$?
       where2="$(kc_get "$KCPW" clients -r master | python3 -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc2=$?
-      if [ "$rc" -ne 0 ] || [ "$rc2" -ne 0 ]; then bad "$KC4" "the realms or master's clients could not be read"
-      elif [ -n "$where$where2" ]; then bad "$KC4" "at:${where:+ realms$where}${where2:+ clients of master$where2}"
+      where3="$(kc_get "$KCPW" clients -r cubebi | python3 -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc3=$?
+      if [ "$rc" -ne 0 ] || [ "$rc2" -ne 0 ] || [ "$rc3" -ne 0 ]; then bad "$KC4" "the realms or the clients of master or cubebi could not be read"
+      elif [ -n "$where$where2$where3" ]; then bad "$KC4" "at:${where:+ realms$where}${where2:+ clients of master$where2}${where3:+ clients of cubebi$where3}"
       else ok "$KC4"; fi
     fi
+    # The drift check (ADR 0023, task 1.2.2): realm cubebi as its scripts and the per-install values say.
+    if ! exp="$(tree_records)" || [ -z "$exp" ]; then
+      bad "$KR1" "this tree's realm scripts (keycloak/realm/) could not be read"
+    else
+      drift_check "$KR1" records "$exp" 'kc_get "$KCPW" realms/cubebi' 'kc_get "$KCPW" realms/master'
+    fi
+    drift_check "$KR2" realm "" 'kc_get "$KCPW" realms/cubebi' 'kc_get "$KCPW" identity-provider/instances -r cubebi' \
+      'kc_get "$KCPW" groups -r cubebi' 'kc_get "$KCPW" roles -r cubebi'
+    app="$(realm_env "$P-realm" CUBEBI_PUBLIC_URL)"
+    secret="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)"
+    if [ -z "$app" ]; then bad "$KR3" "the app's public URL (CUBEBI_PUBLIC_URL of $P-realm) could not be read"
+    elif [ -z "$secret" ]; then bad "$KR3" "no KEYCLOAK_PLATFORM_CLIENT_SECRET in $ENV_FILE; nothing was compared"
+    elif ! clients="$(kc_get "$KCPW" clients -r cubebi -q clientId=bi-platform)"; then bad "$KR3" "the client bi-platform could not be read"
+    else
+      cid="$(printf '%s' "$clients" | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c[0]["id"] if len(c) == 1 else "")' 2>/dev/null)"
+      if [ -z "$cid" ]; then
+        check "$KR3" "$(printf '%s\n----\n[]' "$clients" | VERIFY_CLIENT_SECRET="$secret" realm_drift client "$app")" OK
+      elif ! scope="$(kc_get "$KCPW" "clients/$cid/scope-mappings/realm" -r cubebi)"; then
+        bad "$KR3" "the scope of bi-platform could not be read, so nothing was compared"
+      else
+        check "$KR3" "$(printf '%s\n----\n%s' "$clients" "$scope" | VERIFY_CLIENT_SECRET="$secret" realm_drift client "$app")" OK
+      fi
+    fi
+    unset secret clients
+    drift_check "$KR4" profile "" 'kc_get "$KCPW" users/profile -r cubebi'
   fi
   unset KCPW
   # Privileges: each role authenticates and is then refused the other's database (not mistaken for a failed sign-in).

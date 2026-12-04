@@ -1,6 +1,9 @@
 # ADR 0010: Keycloak for identity
 
-**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 1
+**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 1 · **Note (2026-12-04):** the consequence "the
+realm configuration is a file in git" is replaced by the owner's decision D-1.2-c: realm `cubebi` is created and
+changed by numbered, idempotent scripts in git that a one-shot container applies on every deploy, with a drift check
+([ADR 0023](/decisions/0023-realm-as-versioned-scripts)). The rest stands.
 
 ## Context
 
