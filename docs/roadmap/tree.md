@@ -20,7 +20,8 @@ it, edit the phase page.
 - A phase is split into **epics**. An epic is one feature area, a coherent piece of work, for example 1.2
   "Keycloak".
 - An epic is split into **tasks**. A task is one numbered roadmap item (`phase.epic.task`, for example `1.4.2`),
-  ticked on its phase page when it is done. Retired tasks are struck out, not renumbered, and are not counted.
+  ticked on its phase page when it is done. A task is retired by striking out its ID cell on the phase page
+  (`~~1.2.3~~`); it keeps its number, is shown struck through with the word "retired", and is not counted.
 - A task is built as one or more **work packages**. A work package is a unit of building and review, delivered as
   one pull request. As a rule it carries one task, but a plan may combine tasks of the same epic that cannot be
   proven separately, or split a large task over several packages, in which case the task is ticked with its last

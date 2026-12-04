@@ -367,6 +367,9 @@ function parsePhase(file: string, milestone: Milestone): Phase {
 
   const ml = lines.findIndex((l) => /^\*\*Milestone M\d+/.test(l))
   if (ml < 0) fail(file, null, 'no milestone line ("**Milestone MN …")')
+  // Only this one line is read: a line wrapped in the editor would cut the status short without an error.
+  if (!/\*\*\s*$/.test(lines[ml]))
+    fail(file, ml + 1, 'milestone line does not end with "**" (it must be a single line; a wrapped line would cut the status short)')
   const mid = /^\*\*Milestone (M\d+)/.exec(lines[ml])![1]
   if (mid !== milestone.id)
     fail(file, ml + 1, `milestone line names ${mid}, the Milestones table of index.md ${milestone.id}`)
@@ -444,13 +447,23 @@ function parsePhase(file: string, milestone: Milestone): Phase {
   }
   if (epics.length === 0) fail(file, null, 'no epic ("### N.M Title") on the page')
 
-  // Any table row that starts with a task ID but was not read as a task (after a non-task table, say).
-  for (const blk of bl) {
-    if (blk.kind !== 'table') continue
-    for (const r of blk.table.rows) {
-      if (!consumed.has(r.line) && /^\d+\.\d+\.\d+$/.test(r.cells[0].replace(/~~/g, '').trim()))
-        fail(file, r.line, `row "${r.cells[0]}" looks like a task but is not in an epic's task table`)
+  // Any line outside code fences whose first cell (optional leading pipe, "~~" stripped) is a task ID but that was
+  // not read as a task: a row after a non-task table, a row cut off from its table by a blank line, or a row that
+  // lost its leading pipe (a table ends at the first line that does not start with "|").
+  let fence = false
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*(```|~~~)/.test(lines[i])) {
+      fence = !fence
+      continue
     }
+    if (fence || consumed.has(i + 1)) continue
+    const first = splitRow(lines[i])[0]
+    if (/^\d+\.\d+\.\d+$/.test(first.replace(/~~/g, '').trim()))
+      fail(
+        file,
+        i + 1,
+        `row "${first}" looks like a task but is not in an epic's task table (a table ends at a blank line or at a row without its leading "|")`,
+      )
   }
 
   return {

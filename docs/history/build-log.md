@@ -2596,11 +2596,17 @@ of epic 1.2's working tree. No ADR: the page renders existing content and change
   of `index.md` (milestone ID, bold name, phase link) and the seven phase pages (title, the milestone line's
   `Status:` segment, each `### N.M` epic and the first table after it, `## Track …` headings as labels). It imports
   `srcExclude` and `rewrites` from the site's config (its default export; no change to the config besides the
-  sidebar). It throws, naming the file and line, on every rule of the plan's approach 3, and on four more settled
-  under the plan's note 6: a milestone line whose `MN` differs from the Milestones row that links to the page; an
-  empty `Status:` segment; a row of the Milestones table with the wrong cell count; a link path with a character
-  outside letters, digits, `/`, `_`, `.` and `-`. A file extension, for the link rule, is a final dot followed by
-  letters and digits only, so a page name such as `1.2-keycloak` has none.
+  sidebar). It throws, naming the file and line, on every rule of the plan's approaches 3 and 5 and of gate P pass
+  3's note 2, and on eleven more, settled by the builder under that pass's note 6: a phase page whose title heading
+  is missing or is not `Phase N: Title`; a milestone line whose `MN` differs from the Milestones row that links to
+  the page; an empty `Status:` segment; a Milestones table without a `Milestone` or `Phase` column; a row of the
+  Milestones table with the wrong cell count; a milestone ID that is not `M` and a number; a Milestone cell that is
+  not a bold name; a Phase cell that is not a single link; a milestone ID, or a phase link, in two rows; a link path
+  with a character outside letters, digits, `/`, `_`, `.` and `-` (the empty and `.` path segments are refused with
+  note 2's `..`); a `srcExclude` that is not a list of strings (VitePress's own page search fails the build on a
+  non-string entry before the loader runs, so this rule has no case of its own). A file extension, for the link
+  rule, is a final dot followed by letters and digits only, so a page name such as `1.2-keycloak` has none. Fix
+  round 1 widened one rule and added one (below).
 - **Safe rendering.** Task texts become typed segments (text, code, link); bold and italics markers are stripped;
   a link is kept only for a site-absolute path to a published page (reverse `rewrites`, `srcExclude` refused),
   every other link is reduced to its text. The component `docs/roadmap/RoadmapTree.vue` draws them by
@@ -2624,6 +2630,21 @@ of epic 1.2's working tree. No ADR: the page renders existing content and change
   its single-instance socket); it runs with a relative temporary folder inside the scratch folder.
 - `CLAUDE.md`'s docs-build command was not used (the plan's own command mounts only `docs/` and a read-only `.git`,
   with refusals for a wrong folder); `npm ci --ignore-scripts` passed the control build and was used throughout.
+- **Fix round 1** (gate G1, standard: S1 and S2 of `docs/history/reviews/2026-12-04-g1-1.8.4-package-1.md`). S1: a
+  task table ends at a blank line or at a row without its leading `|`, so the rows after it were not a table and
+  dropped out of the tree with no error and lower totals; the unconsumed-row check walked only recognised tables.
+  The check now scans every line of a phase page outside code fences and throws, naming the file and line, on any
+  line whose first cell (leading `|` optional, `~~` stripped) is `N.M.K` and was not read as a task. Phase 0's
+  "Known gaps" rows, which end in an ID in their last cell, still pass. S2: only the milestone line's first physical
+  line is read, so a wrapped line gave a cut-off status; the loader now throws when that line does not end with
+  `**`. The explainer now says that a task is retired by striking out its ID cell (`~~1.2.3~~`), and the count of
+  rules beyond the plan above is corrected (it said four). Verified: the plan's build of the clone exited 0 with no
+  error, and the 35 count assertions pass on its `tree.html`; on a new scratch clone, the control build and then
+  every earlier case again plus seventeen new ones, each with its exact message: a blank line inside a task table,
+  a task row without its leading `|`, a retired row cut off by a blank line, phase 1's milestone line wrapped after
+  "epic 1.1 done,", one case for each rule beyond the plan that had none (the `srcExclude` rule aside, above), and
+  a task-like row inside a code fence, which builds. 50 cases fail as they must and 5 build. The injection check
+  passed again in headless Chrome.
 
 **How it was verified**
 
