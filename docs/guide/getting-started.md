@@ -5,7 +5,9 @@ other stacks.
 
 ## Prerequisites
 
-- Docker with Compose v2
+- Docker with Compose v2.39.0 or later (this host runs v5.1.1). `docker-compose.yml` sets `build.provenance`, which
+  older Compose versions refuse with a schema error at the first `docker compose` command; check with
+  `docker compose version`
 - `openssl` to generate secrets
 
 ## First run

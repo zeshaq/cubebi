@@ -120,19 +120,30 @@ images.
 | Runs | After `cubebi-db` is healthy, as `cubebi_admin` (user `postgres` in the container). A `tmpfs` at `/var/lib/postgresql/data`, the base image's declared volume, so no anonymous volume is created | After `cubebi-keycloak` is healthy, as user 1000; `cubebi-proxy` starts only after it exited 0 |
 | Environment | `PGHOST=db`, `PGUSER=cubebi_admin`, `PGDATABASE=postgres`, `PGPASSWORD` (`POSTGRES_PASSWORD`), `KEYCLOAK_DB_PASSWORD` | `KEYCLOAK_URL=http://keycloak:8080/auth`, `KEYCLOAK_ADMIN_URL`, `CUBEBI_PUBLIC_URL` (`http://localhost:18450`, the anchor `app-public-url` in `docker-compose.yml`), `KEYCLOAK_ADMIN_USERNAME=admin`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME=temp-admin`, `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD`, `KEYCLOAK_PLATFORM_CLIENT_SECRET`, `KCADM_CONFIG_DIR=/run/cubebi-kcadm` (a `tmpfs`, owned by 1000, mode 0700) |
 | Does | Role `keycloak` (LOGIN only) created if missing; its password set from `KEYCLOAK_DB_PASSWORD` when it cannot sign in with it (in a transaction with statement, error-statement and slow-statement logging off); database `keycloak` owned by `keycloak` created if missing; every privilege on `keycloak` revoked from `PUBLIC`, on `bi_app` and `warehouse` from `keycloak` | Signs in to `master` as `admin` (on the first run, or after `kc.sh bootstrap-admin`, as `temp-admin`, then creates `admin`, sets its password from `.env` and gives it `master`'s `admin` role); checks the records of every realm against the scripts; removes every temporary admin (a failed search for them fails the run: exit 1, never "none left"); applies the [realm scripts](#realm-cubebi) not yet applied and records each; sets `master`'s `frontendUrl` to `KEYCLOAK_ADMIN_URL`, and `bi-platform`'s redirect URI, post-logout redirect and secret (each only when it differs), and reads them back |
-| Refuses | Exit 3, nothing created or changed: a `keycloak_saved_…` database exists and `keycloak` is missing, has no `realm` table, or an empty one (an unfinished restore of the `keycloak` database; the message names the restore runbook). Exit 2: a password variable is empty | Exit 1: neither `admin` nor `temp-admin` can sign in (the message names the rotation path), or a script failed (it is not recorded and runs again next time). Exit 2, before signing in: a variable is missing or malformed, `KCADM_CONFIG_DIR` is not a writable `tmpfs` mount, or the scripts break a rule (a file that is not a script, two with one version, a header missing, a `.json` script that is not its realm's first or names `master`, a script naming `cubebi_script_`). Exit 3, nothing changed: an applied script changed, a realm records a version the image lacks, or a pending script is numbered below the newest applied one |
+| Refuses | Exit 3, nothing created or changed: a `keycloak_saved_…` database exists and `keycloak` is missing, has no `realm` table, or an empty one (an unfinished restore of the `keycloak` database; the message names the restore runbook). Exit 2: a password variable is empty | Exit 1: neither `admin` nor `temp-admin` can sign in (the message names the rotation path), or a script failed or removed a record of its realm (it is not recorded and runs again next time, and the scripts whose records it removed run again with it), or a realm's records could not be read before a script (nothing applied). Exit 2, before signing in: a variable is missing or malformed, `KCADM_CONFIG_DIR` is not a writable `tmpfs` mount, or the scripts break a rule (a file that is not a script, two with one version, a header missing, a `.json` script that is not its realm's first or names `master`, a script naming `cubebi_script_`). Exit 3, nothing changed: an applied script changed, a realm records a version the image lacks, or a pending script is numbered below the newest applied one |
 | Secrets | psql reads the password with `\getenv`; nothing printed | `kcadm.sh` signs in with `KC_CLI_PASSWORD` in its environment; a password reaches Keycloak only in a JSON body on stdin (`-f -`); its token file is on the `tmpfs` and removed at exit |
 
 ### Realm `cubebi`
 
 Created and changed only by the versioned scripts in `keycloak/realm/`
-([ADR 0023](/decisions/0023-realm-as-versioned-scripts)); `verify.sh` fails when the live realm differs from what is
-listed here. To add a change, see [the workflow guide](/guide/workflow#a-change-to-the-realm).
+([ADR 0023](/decisions/0023-realm-as-versioned-scripts)). To add a change, see
+[the workflow guide](/guide/workflow#a-change-to-the-realm).
+
+`verify.sh` (its drift check, four checks) compares exactly this, and nothing else of the realm, with the values written
+in `verify.sh` itself: the records (`cubebi_script_NNNN` of every realm script of the tree, with its SHA-256, on realm
+`cubebi`, and none on `master`); of realm `cubebi`, `enabled` (`true`), `sslRequired` (`external`),
+`registrationAllowed`, `resetPasswordAllowed`, `editUsernameAllowed`, `verifyEmail`, `rememberMe`,
+`registrationEmailAsUsername` and `duplicateEmailsAllowed` (each `false`), `loginWithEmailAllowed` (`true`), no identity
+provider, group `/finance` present and the four realm roles present; of client `bi-platform`, every setting in its row
+below, its three mappers and its role scope, and its secret against `.env`; of the user profile, attribute `country`
+(edit `admin` only, view `admin` and `user` at most, one value) and unmanaged attributes off. Other clients, other
+groups and roles, users, the remaining realm settings (themes, token lifetimes, password policy and so on) are not
+compared.
 
 | Item | Value |
 |---|---|
 | Scripts | `0001_realm.json` (creates the realm), `0002_user_profile.sh` (the user profile). Each is recorded on the realm it applies to as the attribute `cubebi_script_NNNN` = `sha256:<SHA-256 of the file> <file name>` |
-| Realm settings | `sslRequired` `external`; registration, e-mail verification, password reset and user-name edits off; no identity provider |
+| Realm settings | `sslRequired` `external`; registration, e-mail verification, password reset, user-name edits, "remember me", e-mail as user name and duplicate e-mails off; sign-in with the e-mail address on; no identity provider |
 | Group | `finance` (top level, path `/finance`) |
 | Realm roles | `admin`, `developer`, `explorer`, `viewer` (and Keycloak's own defaults) |
 | Client `bi-platform` | Confidential (client secret `KEYCLOAK_PLATFORM_CLIENT_SECRET`); standard flow only; PKCE `S256` required; no implicit flow, direct grant, service account, device, CIBA or token-exchange grant; `fullScopeAllowed` off, scope: the four roles; no web origins. Redirect URI `CUBEBI_PUBLIC_URL/api/auth/callback` (live: `http://localhost:18450/api/auth/callback`), post-logout redirect `CUBEBI_PUBLIC_URL/`, both set by `cubebi-realm` |

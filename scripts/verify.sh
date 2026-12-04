@@ -703,6 +703,12 @@ try:
         want("enabled", realm.get("enabled"), True)
         want("sslRequired", realm.get("sslRequired"), "external")
         want("registrationAllowed", realm.get("registrationAllowed"), False)
+        # The sign-in settings 0001_realm.json sets (S1 of the G1 review of package 2): a password reset, a user-name
+        # edit, e-mail verification or "remember me" switched on in the console fails the check.
+        for k, v in (("resetPasswordAllowed", False), ("editUsernameAllowed", False), ("verifyEmail", False),
+                     ("rememberMe", False), ("registrationEmailAsUsername", False), ("loginWithEmailAllowed", True),
+                     ("duplicateEmailsAllowed", False)):
+            want(k, realm.get(k), v)
         want("identity providers", [i.get("alias") for i in idps], [])
         if "/finance" not in [g.get("path") for g in groups]:
             bad.append("group /finance is missing")
@@ -1164,7 +1170,7 @@ $h3  model/views/sales.yml"
   echo "Case 13: the drift check of realm cubebi (canned documents)"
   local app="http://localhost:18450" good_realm good_idps good_groups good_roles good_client good_scope good_profile
   local good_master fails mut
-  good_realm='{"realm":"cubebi","enabled":true,"sslRequired":"external","registrationAllowed":false,"attributes":{"cubebi_script_0001":"sha256:aa 0001_realm.json","cubebi_script_0002":"sha256:bb 0002_user_profile.sh","other":"x"}}'
+  good_realm='{"realm":"cubebi","enabled":true,"sslRequired":"external","registrationAllowed":false,"resetPasswordAllowed":false,"editUsernameAllowed":false,"verifyEmail":false,"rememberMe":false,"registrationEmailAsUsername":false,"loginWithEmailAllowed":true,"duplicateEmailsAllowed":false,"attributes":{"cubebi_script_0001":"sha256:aa 0001_realm.json","cubebi_script_0002":"sha256:bb 0002_user_profile.sh","other":"x"}}'
   good_master='{"realm":"master","attributes":{"frontendUrl":"http://127.0.0.1:18456/auth"}}'
   good_idps='[]'; good_groups='[{"name":"finance","path":"/finance"}]'
   good_roles='[{"name":"admin"},{"name":"developer"},{"name":"explorer"},{"name":"viewer"},{"name":"offline_access"}]'
@@ -1188,6 +1194,18 @@ $h3  model/views/sales.yml"
   for mut_spec in 'd["registrationAllowed"]=True' 'd["sslRequired"]="none"' 'd["enabled"]=False'; do
     case "$(rd realm "" "$(mut "$good_realm" "$mut_spec")" "$good_idps" "$good_groups" "$good_roles")" in OK) ;; *) fails=$((fails + 1)) ;; esac
   done
+  # The seven sign-in settings of 0001_realm.json (S1): each turned the other way, and each missing, fails by name.
+  local s1n=0 s1f=0 k
+  for k in resetPasswordAllowed editUsernameAllowed verifyEmail rememberMe registrationEmailAsUsername loginWithEmailAllowed duplicateEmailsAllowed; do
+    for mut_spec in "d[\"$k\"]=not d[\"$k\"]" "del d[\"$k\"]"; do
+      s1n=$((s1n + 1))
+      case "$(rd realm "" "$(mut "$good_realm" "$mut_spec")" "$good_idps" "$good_groups" "$good_roles")" in
+        *"$k is "*) s1f=$((s1f + 1)) ;;
+        *) echo "        (not caught: $mut_spec)" ;;
+      esac
+    done
+  done
+  expect "realm: each of the seven sign-in settings of 0001 (password reset, user-name edits, e-mail verification, remember me, e-mail as user name, e-mail sign-in, duplicate e-mails) turned or missing: each of $s1n fails by name" "$s1n" "$s1f"
   case "$(rd realm "" "$good_realm" '[{"alias":"google"}]' "$good_groups" "$good_roles")" in OK) ;; *) fails=$((fails + 1)) ;; esac
   case "$(rd realm "" "$good_realm" "$good_idps" '[]' "$good_roles")" in OK) ;; *) fails=$((fails + 1)) ;; esac
   case "$(rd realm "" "$good_realm" "$good_idps" "$good_groups" '[{"name":"admin"}]')" in OK) ;; *) fails=$((fails + 1)) ;; esac
@@ -1516,7 +1534,7 @@ KC2="$P-keycloak's role is refused on bi_app, and bi_app on keycloak: 'permissio
 KC3="no secret of the env file is in the logs of $P-db, $P-db-setup, $P-realm, $P-keycloak and $P-proxy"
 KC4="the copy's realms name no 1845x address of the live stack (rule 3 of the 1.2 plan)"
 KR1="realm cubebi records exactly this tree's realm scripts (versions and SHA-256), and master none (ADR 0023)"
-KR2="realm cubebi: enabled, sslRequired external, registration off, no identity provider, group finance, the four roles"
+KR2="realm cubebi: enabled, sslRequired external, registration, password reset, user-name edits, e-mail verification, remember me and e-mail as user name off, e-mail sign-in on, duplicate e-mails off, no identity provider, group finance, the four roles"
 KR3="client bi-platform: confidential, standard flow only, PKCE S256, no implicit flow, direct grant or service account, the exact redirect URIs, the mappers groups, country and roles, its scope, and the secret of the env file"
 KR4="the user profile of realm cubebi: country, one value, edited by administrators only; unmanaged attributes off"
 if ! why="$(env_refusal)"; then

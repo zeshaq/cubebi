@@ -17,9 +17,12 @@
 #      was never applied is numbered below the newest applied one.
 #   3. Removes every temporary admin from master (Keycloak marks them with the attribute is_temporary_admin).
 #   4. Applies each pending script in order and, in the same run, records its version and checksum as an attribute of
-#      the realm it applies to (of master for a script that names master), then reads every record of that realm back:
-#      a script that removed a record stops the run. A script that fails is not recorded and runs again next time, so
-#      every script must be idempotent (it ends in the same realm when it runs again after stopping half-way).
+#      the realm it applies to (of master for a script that names master). Before the script it reads that realm's
+#      records (a failed read stops the run, nothing applied); after it, and before writing the script's own record, it
+#      reads them again: a script that removed a record stops the run unrecorded, so the next run applies the scripts
+#      whose records are gone, and this one, again instead of refusing (G1 review of package 2, S3). It then reads the
+#      new record back. A script that fails is not recorded and runs again next time, so every script must be
+#      idempotent (it ends in the same realm when it runs again after stopping half-way).
 #        .json  a realm representation in Keycloak's own format, which creates its realm: it must be the first script of
 #               that realm and may not name master. When the realm does not exist it is created from the whole file
 #               (one request, so Keycloak creates all of it or nothing). When it exists (the run that created it stopped
@@ -266,9 +269,16 @@ say "temporary admins removed from master: $removed (none is left)."
 # ---- 4. The pending scripts --------------------------------------------------------------------------------------------
 for i in "${pending[@]}"; do
   f="${S_FILE[$i]}"; r="${S_REALM[$i]}"; path="$SCRIPTS_DIR/$f"
-  before="$(records "$r" 2>/dev/null || true)"
+  # The realm's records before the script. A realm that does not exist yet has none; any other failed read stops the
+  # run with nothing applied, so the comparison below never passes for want of something to compare (note 2 of the G1
+  # review of package 2).
+  ex=0; realm_exists "$r" || ex=$?
+  case "$ex" in
+    0) before="$(records "$r")" || die "the records of realm $r could not be read before $f; $f is not applied." ;;
+    1) before="" ;;
+    *) die "realm $r could not be read; $f is not applied." ;;
+  esac
   if [ "${S_KIND[$i]}" = json ]; then
-    ex=0; realm_exists "$r" || ex=$?
     case "$ex" in
       1) kc_in create realms -f - <"$path" >/dev/null || die "$f could not create realm $r; it is not recorded and runs again next time."
          say "$f: created realm $r." ;;
@@ -276,7 +286,6 @@ for i in "${pending[@]}"; do
          kc_in create partialImport -r "$r" -s ifResourceExists=SKIP -o -f - <"$path" >/dev/null ||
            die "$f: the partial import into realm $r failed; it is not recorded and runs again next time."
          say "$f: realm $r existed without this script's record; its settings were applied and what it lacked was added." ;;
-      *) die "realm $r could not be read; $f is not applied." ;;
     esac
   else
     # The script runs with the helpers, REALM and kcadm.sh's signed-in configuration, but without any secret.
@@ -291,12 +300,20 @@ for i in "${pending[@]}"; do
     rc=0; sign_in "$ADMIN" "$KEYCLOAK_ADMIN_PASSWORD" || rc=$?
     [ "$rc" -eq 0 ] || die "the administrator could not sign in after $f ($LAST); $f is not recorded and runs again next time."
   fi
+  # Every record the realm held before the script must still be there before the script's own record is written (S3 of
+  # the G1 review of package 2): a script that removed one is not recorded, so the next run finds the lost scripts
+  # pending and applies them again (each is idempotent) instead of refusing on a gap below a recorded version.
+  now="$(records "$r")" || die "the records of realm $r could not be read after $f; $f is not recorded and runs again next time."
+  while read -r line; do
+    [ -z "$line" ] || printf '%s\n' "$now" | grep -qxF -- "$line" ||
+      die "$f removed the record '$line' of realm $r (a script must change attributes with realm_update, never replace them); $f is not recorded. The next run applies again the scripts whose records are gone, and $f with them: take $f out or fix it first."
+  done <<<"$before"
   kc update "realms/$r" -s "attributes.cubebi_script_${S_VER[$i]}=${S_SUM[$i]} $f" >/dev/null
   after="$(records "$r")" || die "the records of realm $r could not be read back after $f."
   printf '%s\n' "$after" | grep -qxF -- "${S_VER[$i]} ${S_SUM[$i]} $f" || die "the record of $f did not reach realm $r."
   while read -r line; do
     [ -z "$line" ] || printf '%s\n' "$after" | grep -qxF -- "$line" ||
-      die "$f removed the record '$line' of realm $r (a script must change attributes with realm_update, never replace them)."
+      die "writing the record of $f removed the record '$line' of realm $r."
   done <<<"$before"
   say "$f: recorded in realm $r (${S_SUM[$i]:0:19}...)."
 done

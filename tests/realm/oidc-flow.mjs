@@ -7,7 +7,8 @@
 //     node --input-type=module - '<options as JSON>' < tests/realm/oidc-flow.mjs
 //
 // Options: base (Keycloak inside the network, e.g. http://keycloak:8080/auth), realm, clientId, redirectUri,
-// pkce ("S256" or "none"), scope (default "openid"), username (for a sign-in), signIn (default true: follow the login
+// pkce ("S256" or "none"), verifier (optional: "wrong" redeems the code with another PKCE verifier than the one the
+// challenge was made from), scope (default "openid"), username (for a sign-in), signIn (default true: follow the login
 // form), token (default true: redeem the code), account (optional: { country } to try to set through the account
 // API with the access token). The password comes only from OIDC_PASSWORD and a client secret only from
 // OIDC_CLIENT_SECRET, both in the environment, passed by name.
@@ -114,7 +115,7 @@ try {
     code,
     redirect_uri: opts.redirectUri,
     client_id: opts.clientId,
-    ...(opts.pkce === "S256" ? { code_verifier: verifier } : {}),
+    ...(opts.pkce === "S256" ? { code_verifier: opts.verifier === "wrong" ? b64url(randomBytes(32)) : verifier } : {}),
   });
   if (process.env.OIDC_CLIENT_SECRET) form2.set("client_secret", process.env.OIDC_CLIENT_SECRET);
   res = await request(`${realmUrl}/protocol/openid-connect/token`, {

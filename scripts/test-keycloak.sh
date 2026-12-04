@@ -130,7 +130,7 @@ state() {
 # run_setup: one run of cubebi-db-setup; sets OUT and RC.
 run_setup() {
   RC=0
-  OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --tmpfs /var/lib/postgresql/data \
+  OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --memory 256m --tmpfs /var/lib/postgresql/data \
     -e PGHOST=db -e PGUSER=cubebi_admin \
     -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD "$IMG_SETUP" 2>&1)" || RC=$?
   ALL_OUTPUT+="$OUT"$'\n'

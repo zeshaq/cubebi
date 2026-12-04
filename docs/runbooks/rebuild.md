@@ -32,7 +32,7 @@ are in.
 |---|---|---|
 | Linux host | Ubuntu 24.04 | |
 | Docker Engine | 29.3.1 | Everything |
-| Docker Compose | 5.1.1 | Everything |
+| Docker Compose | 5.1.1 (at least 2.39.0) | Everything. `docker-compose.yml` sets `build.provenance` on every build, which Compose accepts from v2.39.0 on; an older one stops at the first `docker compose` command with a schema error (`build` allows no unknown key). Check with `docker compose version` |
 | git | 2.43 | Clone |
 | bash, curl, openssl, python3 | any recent | Scripts |
 | GitHub CLI (`gh`) | 2.96 | Only for section 6 |

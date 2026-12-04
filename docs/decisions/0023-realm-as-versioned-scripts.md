@@ -49,7 +49,9 @@ it for the schema of `bi_app`.
     idempotent by nature.
 - **Records.** After each script the driver writes, in the same run, the attribute
   `cubebi_script_NNNN = "sha256:<hex> <file name>"` on the realm the script applies to (on `master` for a script that
-  names `master`) and reads every record of that realm back. A table in the `keycloak` database would need a second
+  names `master`) and reads every record of that realm back. Before writing it, the driver checks that every record the
+  realm held before the script is still there; a script that removed one is not recorded, so the next run applies the
+  lost scripts again instead of refusing (fix round 1 of package 2, S3). A table in the `keycloak` database would need a second
   credential in the driver, and the Keycloak image has no `psql`. The checksum is SHA-256 over the file's bytes;
   `.gitattributes` keeps git from converting their line endings, as for migrations.
 - **Refusals, before anything is changed** (exit 3; the file checks before signing in, exit 2): an applied script whose

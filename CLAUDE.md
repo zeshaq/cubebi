@@ -41,12 +41,28 @@ node --test 'tests/cube/*.test.mjs'      # cube.js hook tests (in a throwaway co
 cd docs && npm run dev                   # docs dev server on :18455
 ```
 
-Build docs locally the way CI does (needs git for timestamps):
+Build docs locally the way CI does (needs git for the "Last updated" times). Run it from anywhere inside the repository;
+it mounts only `docs/` and, read-only, `.git` (never the repository root, so never `.env` or `backups/`), uses the Node
+image pinned in `scripts/test-api.sh`, and refuses when `R` is empty, not the top of a git repository, or holds no
+`docs/` with this site's `package.json`:
 
 ```sh
-docker run --rm -v "$PWD":/repo -w /repo/docs node:22-alpine sh -c \
-  "apk add -q git; git config --global --add safe.directory /repo; npm ci; npx vitepress build"
+R="$(git rev-parse --show-toplevel 2>/dev/null)"
+if [ -z "$R" ] || [ "${R#/}" = "$R" ] || [ ! -d "$R/.git" ] || [ ! -d "$R/docs" ] ||
+   ! grep -qs '"name": "cubebi-docs"' "$R/docs/package.json"; then
+  echo "refused: run this inside a cubebi clone (a git repository with docs/package.json); R='$R'" >&2; false
+else
+  docker run --rm --name cubebi-docs-build --memory 4g -e GIT_DISCOVERY_ACROSS_FILESYSTEM=1 \
+    -v "$R/.git":/repo/.git:ro -v "$R/docs":/repo/docs -w /repo/docs \
+    node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a \
+    sh -c "apk add -q git && git config --global --add safe.directory /repo && npm ci && npx vitepress build"
+fi
 ```
+
+It writes, as root, only inside `docs/`: `docs/node_modules/` and `docs/.vitepress/dist/` and `cache/` (all
+git-ignored; `.vitepress/.temp/` exists only during the build). The container has network access for `apk` and
+`npm ci`, which is why nothing but `docs/` and a read-only `.git` is mounted. Remove those folders, if needed, through
+a `cubebi-…` container that mounts only `docs/`. Every step is joined with `&&`, so a failed `npm ci` stops the build.
 
 ## Roles
 
@@ -127,7 +143,8 @@ commit, G1, fix rounds, integrate, merge.
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
 - **CI** (`.github/workflows/ci.yml`) builds, starts and verifies the stack and runs the API tests,
-  `./scripts/test-restore-runbook.sh` and `./scripts/test-migrations.sh` on every pull request and push to `main`;
+  `./scripts/test-restore-runbook.sh`, `./scripts/test-migrations.sh`, `./scripts/test-keycloak.sh` and
+  `./scripts/test-realm.sh` on every pull request and push to `main`;
   a second job runs the platform's unit tests, lint, type-check and format check, and the hook tests in
   `tests/cube/`. "CI is green" (merge condition 5) means this workflow and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md`: that

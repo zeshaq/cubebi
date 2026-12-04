@@ -7,7 +7,7 @@
 # What it does:
 #   1. Builds from this tree, under their own tags: cubebi-kctest-db-setup:local, cubebi-kctest-keycloak:local,
 #      cubebi-kctest-realm:local, and small images FROM the realm image for the refusal cases (an edited applied script,
-#      extra test scripts, a kcadm.sh that fails on a given call).
+#      extra test scripts, a kcadm.sh that fails on a given call, from the n-th such call on).
 #   2. Starts a throwaway Postgres (the pinned image, logging as cubebi-db) and Keycloak (production mode, memory
 #      limit 1536m) on their own internal network cubebi-kctest-net (10.246.13.0/24), with made-up passwords and a
 #      made-up client secret generated for this run, and sets up Keycloak's database with cubebi-db-setup.
@@ -20,8 +20,9 @@
 #        C. a changed KEYCLOAK_PLATFORM_CLIENT_SECRET reaches the realm on the next run;
 #        D. the standard flow (form posts that follow the login page, never a direct grant; tests/realm/oidc-flow.mjs
 #           in a throwaway Node container): with PKCE S256 a user signs in and the code is redeemed, the ID token
-#           carries groups, country and roles; without PKCE, or with a redirect URI that is not listed, the
-#           authorization request is refused; through the account API the user cannot change country;
+#           carries groups, country and roles; the token endpoint refuses the code with a wrong PKCE verifier, and
+#           without the client secret; without PKCE, or with a redirect URI that is not listed, the authorization
+#           request is refused; through the account API the user cannot change country;
 #        E. an applied script that was edited is refused (exit 3), nothing changed;
 #        F. a script that was never applied but is numbered below the newest applied one is refused, nothing changed;
 #        G. a run stopped half-way (a kcadm.sh that fails on the record of 0001, then one that fails on the user
@@ -30,7 +31,10 @@
 #           realm_update) leave every record and master's frontendUrl in place;
 #        I. a realm that records a version this image does not have (H's) is refused (exit 3), nothing changed;
 #        J. a script that replaces the attributes (a plain update, not realm_update) stops the run, naming the lost
-#           record;
+#           record, and is itself not recorded; the next run is not stuck (it applies 0001 and 0002 again and stops on
+#           the faulty script again, never exit 3), and once that script is taken out the run after completes with
+#           every record back (S3 of the G1 review of package 2); a failed read of a realm's records before a
+#           pending script stops the run with the script not applied (note 2 of that review);
 #        K. no secret in the log of Keycloak or Postgres, or in any output of the driver.
 #   4. Removes everything it created (containers with their volumes, the network, the images), also on failure.
 #
@@ -141,9 +145,14 @@ R=/opt/cubebi/realm
 # E: 0001 edited after it was applied (one value changed).
 printf 'FROM %s\nUSER 0\nRUN sed -i "s/\\"displayName\\": \\"CubeBI\\"/\\"displayName\\": \\"CubeBI edited\\"/" %s/0001_realm.json && grep -q "CubeBI edited" %s/0001_realm.json\nUSER 1000\n' \
   "$IMG_REALM" "$R" "$R" | docker build -q -t "$IMG_EDITED" - >/dev/null || die "the build of $IMG_EDITED failed"
-# G: a kcadm.sh that fails on the first call whose arguments hold KCADM_FAIL_ON, and hands everything else to the real one.
+# G and J: a kcadm.sh that fails on every call whose arguments hold KCADM_FAIL_ON (with KCADM_FAIL_FROM=n, only from the
+# n-th such call on, counted in a file on the run's tmpfs), and hands everything else to the real one.
 derived "$IMG_FAIL" "$IMG_REALM" /opt/keycloak/bin/kcadm.sh '#!/bin/bash
-if [ -n "${KCADM_FAIL_ON:-}" ] && [[ " $* " == *"$KCADM_FAIL_ON"* ]]; then echo "made-up failure of kcadm.sh" >&2; exit 1; fi
+if [ -n "${KCADM_FAIL_ON:-}" ] && [[ " $* " == *"$KCADM_FAIL_ON"* ]]; then
+  n=1
+  if [ -n "${KCADM_FAIL_FROM:-}" ]; then n=$(( $(cat /run/cubebi-kcadm/fail-count 2>/dev/null || echo 0) + 1 )); echo "$n" >/run/cubebi-kcadm/fail-count; fi
+  if [ "$n" -ge "${KCADM_FAIL_FROM:-1}" ]; then echo "made-up failure of kcadm.sh" >&2; exit 1; fi
+fi
 exec /opt/keycloak/bin/kcadm-real.sh "$@"'
 # F: a no-op script 0006 (applied first), then an image that also has a never-applied 0005.
 NOOP='# realm: cubebi
@@ -172,7 +181,7 @@ docker run -d --name "$DB" --network "$NET" --network-alias db --memory 512m -e 
 for _ in $(seq 1 60); do docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin 2>/dev/null && break; sleep 1; done
 docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin || die "$DB did not become ready"
 for d in bi_app warehouse; do docker exec "$DB" psql -X -U cubebi_admin -d postgres -qc "create database $d" >/dev/null; done
-OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --tmpfs /var/lib/postgresql/data \
+OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --memory 256m --tmpfs /var/lib/postgresql/data \
   -e PGHOST=db -e PGUSER=cubebi_admin -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD "$IMG_SETUP" 2>&1)" ||
   { show "$OUT"; die "cubebi-db-setup failed"; }
 ALL_OUTPUT+="$OUT"$'\n'
@@ -214,7 +223,9 @@ kcq() {
 STATE_PY='
 import hashlib, json, sys
 noids = sys.argv[1] == "noids"
-parts = [json.loads(p) for p in sys.stdin.read().split("\n----\n") if p.strip()]
+parts = [json.loads(p) for p in sys.stdin.read().split("\n----\n")]
+if len(parts) != 5 or any(p is None for p in parts):
+    sys.exit(1)
 def norm(x):
     if isinstance(x, dict):
         out = {}
@@ -232,18 +243,29 @@ def norm(x):
 print(hashlib.sha256(json.dumps([norm(p) for p in parts], sort_keys=True).encode()).hexdigest())
 '
 # state <ids|noids>: a hash over realm cubebi's export (clients, groups and roles; Keycloak masks the client secret),
-# its top-level settings and records, its user profile, master's attributes and the client secret's own hash.
+# its top-level settings and records, its user profile, master's attributes and the client secret's own hash. When any
+# part could not be read (a failed or empty read, or one that is not JSON) it prints "unreadable: <part> <random>" and
+# returns 1, so two unreadable states never compare equal (note 7 of the G1 review of package 2).
 state() {
-  local cid sec
-  cid="$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)"
-  sec="$(kcq get "clients/$cid/client-secret" -r cubebi </dev/null | sha256sum | cut -c1-64)"
-  {
-    kcq create realms/cubebi/partial-export -q exportClients=true -q exportGroupsAndRoles=true -o </dev/null; echo; echo ----
-    kcq get realms/cubebi </dev/null; echo; echo ----
-    kcq get users/profile -r cubebi </dev/null; echo; echo ----
-    kcq get realms/master --fields attributes </dev/null; echo; echo ----
-    printf '"%s"\n' "$sec"
-  } | python3 -c "$STATE_PY" "$1" 2>/dev/null || echo unreadable
+  local cid sec part out="" what
+  unreadable() { echo "unreadable: $1 $(rand 8)"; return 1; }
+  cid="$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)" && [ -n "$cid" ] ||
+    { unreadable "the id of bi-platform"; return 1; }
+  sec="$(kcq get "clients/$cid/client-secret" -r cubebi </dev/null)" && [ -n "$sec" ] ||
+    { unreadable "the client secret"; return 1; }
+  sec="$(printf '%s' "$sec" | sha256sum | cut -c1-64)"
+  for what in export realm profile master; do
+    case "$what" in
+      export) part="$(kcq create realms/cubebi/partial-export -q exportClients=true -q exportGroupsAndRoles=true -o </dev/null)" ;;
+      realm) part="$(kcq get realms/cubebi </dev/null)" ;;
+      profile) part="$(kcq get users/profile -r cubebi </dev/null)" ;;
+      master) part="$(kcq get realms/master --fields attributes </dev/null)" ;;
+    esac || { unreadable "$what"; return 1; }
+    [ -n "$part" ] || { unreadable "$what"; return 1; }
+    out+="$part"$'\n----\n'
+  done
+  out+="\"$sec\""
+  printf '%s\n' "$out" | python3 -c "$STATE_PY" "$1" 2>/dev/null || { unreadable "a part that is not JSON"; return 1; }
 }
 # records: realm cubebi's and master's records, "realm NNNN value" per line.
 records() {
@@ -370,7 +392,15 @@ check "with PKCE S256: the login page, a code at the redirect URI, the code rede
 check "  ... the ID token: issuer, audience, groups [finance], country France, roles [explorer]" \
   "$(printf '%s' "$r" | jget token.idToken.iss) $(printf '%s' "$r" | jget token.idToken.aud) $(printf '%s' "$r" | jget token.idToken.groups) $(printf '%s' "$r" | jget token.idToken.country) $(printf '%s' "$r" | jget token.idToken.roles)" \
   "$KC_PUBLIC/realms/cubebi bi-platform [\"finance\"] France [\"explorer\"]"
+flow "{$BASE,\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"S256\",\"verifier\":\"wrong\"}"; r="$R_OUT"
+check "the token endpoint, a code redeemed with the secret but a wrong PKCE verifier: refused (400 invalid_grant), no token" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status) $(printf '%s' "$r" | jget token.error) $(printf '%s' "$r" | jget token.idToken)" \
+  "true 400 invalid_grant null"
 OIDC_CLIENT_SECRET=""
+flow "{$BASE,\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"S256\"}"; r="$R_OUT"
+check "the token endpoint, a code redeemed with the right verifier but without the client secret: refused (401 unauthorized_client), no token" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status) $(printf '%s' "$r" | jget token.error) $(printf '%s' "$r" | jget token.idToken)" \
+  "true 401 unauthorized_client null"
 flow "{$BASE,\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"none\"}"; r="$R_OUT"
 check "without PKCE: refused (no login page, back to the redirect URI with invalid_request and no code)" \
   "$(printf '%s' "$r" | jget authorize.loginForm) $(printf '%s' "$r" | jget authorize.redirect.error) $(printf '%s' "$r" | jget authorize.redirect.code)" \
@@ -445,6 +475,26 @@ drop_attribute cubebi cubebi_script_0003; drop_attribute master cubebi_script_00
 run_driver "$IMG_REPLACE"; show "$OUT"
 check "non-zero, naming a record that 0003 removed" \
   "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "0003_test_replace.sh removed the record")" "non-zero yes"
+check "  ... and 0003 is not recorded (the realm holds no record at all: the plain update replaced them)" "$(records | grep -c '^cubebi ')" 0
+run_driver "$IMG_REPLACE"; show "$OUT"
+check "the next run is not stuck (not exit 3): 0001 applied again to the existing realm and recorded, 0002 too, then it stops on 0003 again, unrecorded" \
+  "$([ "$RC" -ne 0 ] && [ "$RC" -ne 3 ] && echo "non-zero, not 3") $(has "$OUT" "pending: 3") $(has "$OUT" "existed without this script's record") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_test_replace.sh removed the record") $(records | grep -c ' 0003 ')" \
+  "non-zero, not 3 yes yes yes yes yes 0"
+run_driver; show "$OUT"
+check "with the faulty script taken out, the next run completes (exit 0) and every record of this tree is back, none in master" \
+  "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(records | cut -d' ' -f1,2 | paste -sd, -)" "0 yes cubebi 0001,cubebi 0002"
+# Note 2: the records of the realm a pending script applies to cannot be read before it (the second read of
+# realms/cubebi in the run: the first is step 2's). 0002's record is removed so that 0002 is pending.
+drop_attribute cubebi cubebi_script_0002
+check "(0002's record removed, so 0002 is pending)" "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001"
+S_IDS="$(state ids)"
+run_driver "$IMG_FAIL" -e "KCADM_FAIL_ON=get realms/cubebi --config" -e KCADM_FAIL_FROM=2; show "$OUT"
+check "a failed read of the records before a pending script: non-zero, naming it, 0002 not applied or recorded" \
+  "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "could not be read before 0002_user_profile.sh") $(has "$OUT" "0002_user_profile.sh: applied") $(records | cut -d' ' -f1,2 | paste -sd, -)" \
+  "non-zero yes no cubebi 0001"
+check "  ... and nothing changed" "$(state ids)" "$S_IDS"
+run_driver; show "$OUT"
+check "the next run applies 0002 and records it (exit 0)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded")" "0 yes"
 
 echo "Case K: no secret in any log or output"
 check "Keycloak's log holds none" "$(leaks "$(docker logs "$KC" 2>&1)")" 0
