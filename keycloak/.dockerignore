@@ -1,0 +1,4 @@
+# Build context of keycloak/Dockerfile (ADR 0022), written as an allow-list: everything is left out, then only the
+# realm driver's folder is admitted. Later lines win.
+*
+!realm/

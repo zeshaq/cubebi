@@ -11,11 +11,11 @@ Everything is namespaced so it can't collide with other projects here:
 | Resource   | Value |
 |------------|-------|
 | Compose project | `cubebi` |
-| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-cube-refresh`, `cubebi-platform`, `cubebi-proxy` (and the one-shot `cubebi-migrate`) |
+| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube`, `cubebi-cube-refresh`, `cubebi-platform`, `cubebi-keycloak`, `cubebi-proxy` (and the one-shot `cubebi-migrate`, `cubebi-db-setup` and `cubebi-realm`) |
 | Network    | `cubebi-net` — 10.246.10.0/24 (pinned; 172.17–31.x are used by other stacks) |
 | Volumes    | `cubebi-pgdata`, `cubebi-cubestore` |
-| Images built here | `cubebi-platform:local`, `cubebi-proxy:local` |
-| Ports (localhost only) | 18450 web app (`cubebi-proxy`) · 18451 Cube API · 18452 Postgres · 18453 Vite dev server · 18454 Cube SQL API · 18455 docs dev server |
+| Images built here | `cubebi-platform:local`, `cubebi-proxy:local`, `cubebi-cube:local`, `cubebi-keycloak:local`, `cubebi-realm:local`, `cubebi-db-setup:local` |
+| Ports (localhost only) | 18450 web app and Keycloak's sign-in pages (`cubebi-proxy`) · 18451 Cube API · 18452 Postgres · 18453 Vite dev server · 18454 Cube SQL API · 18455 docs dev server · 18456 Keycloak's admin console (`cubebi-proxy`) |
 
 Its Postgres holds its own sample data; nothing points at datamesh, labfordata or datalab.
 
@@ -26,14 +26,19 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 74 checks of the whole stack (76 on a copy or in CI)
+./scripts/verify.sh             # 98 checks of the whole stack (101 on a copy, 100 in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run
 `docker compose up -d --build --wait --remove-orphans` once, so the old container gives up port 18450. The later
 move of port 18450 from `cubebi-platform` to `cubebi-proxy` orphans nothing; the same command does it.
 
-Open http://127.0.0.1:18450 (from another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`).
+Open http://127.0.0.1:18450 (from another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`). Keycloak's admin
+console is at http://127.0.0.1:18456/auth/admin/ (user `admin`, password `KEYCLOAK_ADMIN_PASSWORD` in `.env`); it
+answers only to that exact address.
+
+Upgrading an install to a commit that adds `.env` keys (Keycloak added three): run `./scripts/init-env.sh
+--add-missing` first; it appends only the missing keys and prints their names.
 
 Stop with `docker compose down`. **`docker compose down -v` deletes the data volumes** (sample
 warehouse, saved charts and dashboards) and re-seeds from scratch on next start.
@@ -44,6 +49,8 @@ warehouse, saved charts and dashboards) and re-seeds from scratch on next start.
 browser ──► cubebi-proxy (Caddy, plain HTTP on 127.0.0.1:18450)
               ├─ static React app (Explore · Charts · Dashboards · Data model)
               ├─ /internal/*     404, never forwarded
+              ├─ /auth/*         realm cubebi's sign-in pages only ──► cubebi-keycloak (not published)
+              ├─ 127.0.0.1:18456 Keycloak's admin console only (a second listener)
               └─ /api/*, /cubejs-api/* ──► cubebi-platform (Node/Express, TypeScript, :8080, not published)
                    ├─ /api/*          charts, dashboards, query log ──► Postgres db "bi_app"
                    └─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,cubesql/params,

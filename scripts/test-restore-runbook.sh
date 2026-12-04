@@ -35,7 +35,7 @@
 # The blocks are the fenced sh blocks whose first line is "# runbook-block: <name>" (backup, counts, restore,
 # drop-saved, put-back, drop-older). Each runs as `bash -c <block>` in the folder with a clean environment (HOME,
 # PATH, TMPDIR, LANG, Docker's own client variables if set, DUMP or OLDER when the case names one; for a copy also
-# the five variables that point verify.sh at it). Nothing is added to a block: no `set -e`, no wrapper, no function.
+# the six variables that point verify.sh at it). Nothing is added to a block: no `set -e`, no wrapper, no function.
 #
 # Cases (CUBEBI_RESTORE_CASES, a comma-separated subset, runs only those; default all, in this order):
 #   success     back up; a backup never overwrites a file; change the content; back up again; restore the first
@@ -667,7 +667,7 @@ done
 VERIFY_ENV=()
 if [ "$prefix" = cubebi-rb ]; then
   VERIFY_ENV=(CUBEBI_PREFIX=cubebi-rb CUBEBI_URL="$url" CUBE_URL=http://127.0.0.1:18551 CUBEBI_SUBNET=10.246.11.0/24
-    CUBEBI_ENV_FILE="$ROOT/.env")
+    CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE="$ROOT/.env")
 fi
 
 # ---- 2. What Compose will use: read-only, no container is touched. ----------------------------------------------

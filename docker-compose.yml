@@ -1,11 +1,19 @@
 # cubebi — self-contained BI stack on Cube.
 # Isolation: every resource is prefixed `cubebi-`, uses its own network
-# (10.246.10.0/24) and only publishes on 127.0.0.1:18450-18454.
+# (10.246.10.0/24) and only publishes on 127.0.0.1:18450-18456.
 # Images are pinned by digest so a rebuild gets byte-identical software (the images built here pin their base
 # images in their Dockerfiles: cube/, platform/ and proxy/). No container reads the working tree except cubebi-db,
 # which reads db/init once, on an empty data directory (checked by scripts/verify.sh).
 # To upgrade one: change tag and digest together and record it in docs/reference/versions.md.
 name: cubebi
+
+# The two public base URLs of Keycloak (rule 3 of the 1.2 plan, ADR 0022), each written once here and used as an
+# environment value by the services below; scripts/rehearse-rebuild.sh rewrites both for a copy. The sign-in pages of
+# realm cubebi are at the first (cubebi-proxy's app listener), the admin console only at the second (its admin
+# listener, which accepts no Host but 127.0.0.1 with that port).
+x-keycloak-urls:
+  public: &keycloak-public-url http://localhost:18450/auth
+  admin: &keycloak-admin-url http://127.0.0.1:18456/auth
 
 x-logging: &logging
   driver: json-file
@@ -160,10 +168,107 @@ services:
       CUBEBI_ALLOWED_HOSTS: ${CUBEBI_ALLOWED_HOSTS:-}
     networks: [cubebi-net]
 
+  # One-shot (db/setup/, ADR 0022): Keycloak's role and database in cubebi-db, as cubebi_admin, on every `up`, before
+  # Keycloak starts. Idempotent; it refuses (non-zero exit, nothing created) while a keycloak_saved_... database exists
+  # beside a missing or empty keycloak (a restore that was not finished). The script is built into the image. The
+  # Postgres base image declares a VOLUME at its data folder, which this container never uses (it only runs psql over
+  # the network): a tmpfs there keeps Compose from creating an anonymous volume, a volume not named cubebi-….
+  db-setup:
+    build:
+      context: ./db/setup
+    image: cubebi-db-setup:local
+    container_name: cubebi-db-setup
+    restart: "no"
+    logging: *logging
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGHOST: db
+      PGUSER: cubebi_admin
+      PGDATABASE: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
+    tmpfs:
+      - /var/lib/postgresql/data
+    networks: [cubebi-net]
+
+  # Keycloak (keycloak/Dockerfile, target server; ADRs 0010 and 0022), in production mode on plain HTTP until task
+  # 6.1.5, with its own database keycloak in cubebi-db. It publishes no port: browsers reach it only through
+  # cubebi-proxy (the sign-in pages on 18450, the admin console on 18456). Its management port 9000 (health) is never
+  # published or proxied. The bootstrap admin is created only on the very first start (when master does not exist yet)
+  # and removed by cubebi-realm, which creates the permanent administrator.
+  keycloak:
+    build:
+      context: ./keycloak
+      target: server
+    image: cubebi-keycloak:local
+    container_name: cubebi-keycloak
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      db-setup: { condition: service_completed_successfully }
+    environment:
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
+      KC_DB_POOL_MAX_SIZE: "20"
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: *keycloak-public-url
+      KC_HOSTNAME_ADMIN: *keycloak-admin-url
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      # X-Forwarded-* are trusted only from cubebi-proxy's fixed address.
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: 10.246.10.250
+      KC_BOOTSTRAP_ADMIN_USERNAME: temp-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
+      # Heap at most half the memory limit (spike: about 730 MiB in use after start, 800 MiB peak with the console).
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30
+    mem_limit: 1536m
+    cpus: 2
+    healthcheck:
+      # Keycloak's documented container check: /health/ready on the management port, read with bash's /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && head -n 1 <&3 | grep -q ' 200'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 180s
+      start_interval: 3s
+    networks: [cubebi-net]
+
+  # One-shot (keycloak/realm/, target realm; ADR 0022): the realm driver, after Keycloak is healthy, on every `up`.
+  # It signs in to master as the permanent administrator (creating it with the bootstrap admin on the first run),
+  # removes the temporary admin and sets master's frontendUrl to the admin URL. kcadm.sh keeps its token on a tmpfs.
+  # cubebi-proxy starts only after it has exited with status 0, so a failed run fails the deploy.
+  realm:
+    build:
+      context: ./keycloak
+      target: realm
+    image: cubebi-realm:local
+    container_name: cubebi-realm
+    restart: "no"
+    logging: *logging
+    depends_on:
+      keycloak: { condition: service_healthy }
+    environment:
+      KEYCLOAK_URL: http://keycloak:8080/auth
+      KEYCLOAK_ADMIN_URL: *keycloak-admin-url
+      KEYCLOAK_ADMIN_USERNAME: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
+      KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME: temp-admin
+      KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
+      KCADM_CONFIG_DIR: /run/cubebi-kcadm
+    tmpfs:
+      - /run/cubebi-kcadm:uid=1000,gid=0,mode=0700
+    mem_limit: 512m
+    networks: [cubebi-net]
+
   # The single entry (proxy/, Caddy, ADR 0021): plain HTTP on 127.0.0.1:18450. It serves the built client, forwards
   # /api and /cubejs-api to the platform with the Host header unchanged, answers /internal/... with 404, refuses a
-  # Host name that is not allowed (403) and sets the security headers. No volume and no secret: Caddy's data and
-  # config folders are tmpfs, owned by the image's non-root user (nobody, 65534).
+  # Host name that is not allowed (403) and sets the security headers. Since ADR 0022 it also forwards Keycloak's
+  # sign-in pages under /auth (through a path guard and an allow-list) and, on a second listener published on
+  # 127.0.0.1:18456, Keycloak's admin console. It starts after cubebi-realm has finished. No volume and no secret:
+  # Caddy's data and config folders are tmpfs, owned by the image's non-root user (nobody, 65534). Its address on
+  # cubebi-net is fixed, because Keycloak trusts X-Forwarded-* only from it.
   proxy:
     build:
       context: .
@@ -174,15 +279,22 @@ services:
     logging: *logging
     depends_on:
       platform: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      realm: { condition: service_completed_successfully }
     environment:
       # Not a secret: the extra host names, as the platform reads them (entrypoint.sh refuses anything but names).
       CUBEBI_ALLOWED_HOSTS: ${CUBEBI_ALLOWED_HOSTS:-}
+      # The admin listener accepts only the Host of this URL (127.0.0.1:<port>; entrypoint.sh checks its shape).
+      KEYCLOAK_ADMIN_URL: *keycloak-admin-url
     tmpfs:
       - /data:uid=65534,gid=65534,mode=0700
       - /config:uid=65534,gid=65534,mode=0700
     ports:
       - "127.0.0.1:18450:8080"
-    networks: [cubebi-net]
+      - "127.0.0.1:18456:8081"
+    networks:
+      cubebi-net:
+        ipv4_address: 10.246.10.250
 
 networks:
   cubebi-net:

@@ -1,0 +1,3 @@
+# Build context of db/setup/Dockerfile (ADR 0022), written as an allow-list. Later lines win.
+*
+!setup.sh

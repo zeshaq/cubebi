@@ -10,15 +10,26 @@
 # Exits non-zero if any check fails. Needs: bash, curl, docker, python3, sha256sum.
 #
 # Deployed configuration (ADR 0024, task 1.2.5): no container of the stack mounts a host folder except <prefix>-db's
-# db/init; <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
+# db/init, nor a volume whose name does not start with <prefix>- (an anonymous one included); <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
 # cubebi-…:local image runs the image id that tag names now (an image rebuilt but not deployed fails); and the file
 # list and SHA-256 of cube.js and every model file inside each Cube container equal those of the tree this script
 # runs from, in both directions. A difference in that last comparison fails with CUBEBI_EXPECT_TREE=1 (set by the
 # rehearsal, CI and the orchestrator's deploy) and is an information line otherwise (a branch's verify.sh run
 # against a stack that runs another commit).
 #
+# Keycloak behind the proxy (ADR 0022, task 1.2.1): <prefix>-db-setup and <prefix>-realm exited 0; <prefix>-keycloak
+# healthy and publishing no port; the proxy's admin listener published on CUBEBI_ADMIN_URL; master's issuer (read inside
+# the network) is that URL; the temporary bootstrap admin is gone and the administrator signs in (kcadm.sh run with
+# docker exec in <prefix>-keycloak, --no-config, the password passed by name); on a copy, no realm names a 1845x
+# address; each database role is refused the other's database; no secret value of the env file is in the logs of
+# <prefix>-db, -db-setup, -realm, -keycloak and -proxy; the path guard and both allow-lists (hostile spellings, refused
+# paths, the Host rule of the admin listener), with the proxy's own body; the forwarding headers a client sets
+# (X-Forwarded-Port, -Prefix, -Ssl, Forwarded) and an upgrade offer do not change Keycloak's answer; both listeners
+# speak HTTP/1.1 only; a login resource of master's login page answers 200 on the sign-in listener; the per-header
+# rules for /auth against Keycloak's own answer; no access log.
+#
 # Variables (defaults describe the live stack): CUBEBI_PREFIX (container prefix, cubebi), CUBEBI_URL, CUBE_URL,
-# CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the SQL API password is read from), CUBEBI_EXPECT_REFERENCE,
+# CUBEBI_ADMIN_URL (the proxy's admin listener, http://127.0.0.1:18456), CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the SQL API password is read from), CUBEBI_EXPECT_REFERENCE,
 # CUBEBI_EXPECT_TREE and CUBEBI_EXPECT_HOSTS. CUBEBI_EXPECT_HOSTS=1 (set by the rehearsal and CI, which write two made-up names into the
 # .env) says the proxy must have a CUBEBI_ALLOWED_HOSTS list: an empty one then fails the two checks of listed names
 # instead of skipping them. Any prefix other than cubebi (a copy) implies it. Without
@@ -26,14 +37,17 @@
 # any other prefix (a copy) the two SQL API checks fail without sending a password, so a live secret is never sent
 # to a copy. For such a prefix CUBEBI_ENV_FILE must also lie in the folder the copy's <prefix>-db container was
 # started from (its Compose working_dir label); any other file is refused in the same way, unread.
-# `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all five variables for its copy.
+# `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all six variables for its copy.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are written to the query log
-# and the Cube container log, and POSTs of an empty batch to /internal/query-log that must be refused and store
+# and the Cube container log, three requests for master's sign-in page (Keycloak keeps a short-lived authentication session for
+# each; no account or setting changes), sign-ins to master as the administrator (three per run on the live stack, five
+# on a copy; each is a kcadm.sh run with --no-config, so no token is written, and each leaves a short-lived session in
+# Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
 # nothing (through the proxy, where it is 404 with the stack's own token and without one, and from inside the network,
 # where the platform answers 403 to a missing or wrong token). It creates no file and no folder anywhere, not even a
 # temporary one: response headers and bodies stay in shell variables, and the stack's internal token is read from
 # <prefix>-platform into a variable and handed to curl on a pipe (-H @-), so it never appears on a command line, in a
-# file or in the output. The token is sent only when CUBEBI_URL is http:// to 127.0.0.1 or localhost and its port is
+# file or in the output. The token is sent only when CUBEBI_URL is http:// to 127.0.0.1 (not localhost) and its port is
 # exactly the one <prefix>-proxy publishes; otherwise the four checks that would carry it fail without sending
 # anything. When the pre-aggregation is built from nothing (after the
 # first start, or after the Cube Store volume was recreated) it first waits (up to 5 minutes, plus the last request
@@ -48,13 +62,22 @@ cd "$(dirname "$0")/.."
 # Defaults describe the standard install. scripts/rehearse-rebuild.sh overrides them for its temporary copy.
 P="${CUBEBI_PREFIX:-cubebi}"
 B="${CUBEBI_URL:-http://127.0.0.1:18450}"
+# The admin listener of the proxy (Keycloak's admin console, ADR 0022): only 127.0.0.1 with its port is accepted.
+A="${CUBEBI_ADMIN_URL:-http://127.0.0.1:18456}"
+A_HOSTPORT="${A#*://}"; A_HOSTPORT="${A_HOSTPORT%%/*}"; A_PORT="${A_HOSTPORT##*:}"
+# The permanent administrator of realm master, as docker-compose.yml names it for cubebi-realm (not a secret).
+KC_ADMIN_USER=admin
+KC_BOOT_USER=temp-admin
 V="$B/cubejs-api/v1"
 SUBNET="${CUBEBI_SUBNET:-10.246.10.0/24}"
 # The long-running containers. Every check that runs `docker exec` in a container loops over this list.
-CONTAINERS="$P-db $P-cubestore $P-cube $P-cube-refresh $P-platform $P-proxy"
+CONTAINERS="$P-db $P-cubestore $P-cube $P-cube-refresh $P-platform $P-keycloak $P-proxy"
 # The one-shot container that applies the migrations of bi_app before the platform starts (ADR 0020). It is
 # checked apart: it must have exited with code 0, and nothing is run inside it.
 MIGRATE="$P-migrate"
+# The two one-shot containers of Keycloak (ADR 0022): its role and database, and the realm driver. Each must have
+# exited with code 0; nothing is run inside them.
+KC_ONE_SHOTS="$P-db-setup $P-realm"
 # Fingerprint of the sample warehouse seeded with SEED_ANCHOR_DATE=2026-12-02 on the pinned Postgres image:
 # customers/products/orders/order_items/revenue/md5(all orders).
 REFERENCE_FP="6000/240/71480/179308/29432231.17/47b02cc75b56ce712340532b3e8ae846"
@@ -220,14 +243,14 @@ check_category() { # check_category <answer>: two checks
   check "$C2" "$(echo "$answer" | used_preaggs)" "$PREAGG"
 }
 
-# check_migrate <state>: one check. <state> is "<status> <exit code>" of the one-shot container from docker inspect
-# (or "missing"); it passes only for "exited 0".
-MG="$MIGRATE exited with code 0"
+# check_migrate <state> [container]: one check. <state> is "<status> <exit code>" of a one-shot container (default
+# the migrate container) from docker inspect (or "missing"); it passes only for "exited 0".
 check_migrate() {
+  local c="${2:-$MIGRATE}"
   case "$1" in
-    "exited 0") ok "$MG" ;;
-    exited\ *) bad "$MG" "it exited with code ${1#exited }; see docker logs $MIGRATE" ;;
-    *) bad "$MG" "its state is ${1:-unknown}" ;;
+    "exited 0") ok "$c exited with code 0" ;;
+    exited\ *) bad "$c exited with code 0" "it exited with code ${1#exited }; see docker logs $c" ;;
+    *) bad "$c exited with code 0" "its state is ${1:-unknown}" ;;
   esac
 }
 # newest_migration: reads file names on stdin (one per line) and prints the highest four-digit version among those
@@ -293,13 +316,15 @@ header_value() { tr -d '\r' | awk -v n="$(printf '%s' "$1" | tr 'A-Z' 'a-z')" '
 
 # ---- Where the stack's internal token may be sent (G2-S2) ---------------------------------------------------------
 # token_target_refusal: prints nothing when the token may be sent to CUBEBI_URL, otherwise why not. It may only when
-# the URL is plain http:// to 127.0.0.1 or localhost and its port is exactly the one <prefix>-proxy publishes (a
+# the URL is plain http:// to 127.0.0.1 (not localhost) and its port is exactly the one <prefix>-proxy publishes (a
 # single binding, 127.0.0.1:<port>). So a forgotten CUBEBI_PREFIX, a mistyped port or another host never receives
 # the token of the stack being checked.
 token_target_refusal() {
   local published
   case "$B" in http://*) ;; *) echo "CUBEBI_URL is not a plain http:// address"; return ;; esac
-  case "$B_HOST" in 127.0.0.1 | localhost) ;; *) echo "the host of CUBEBI_URL ($B_HOST) is not 127.0.0.1 or localhost"; return ;; esac
+  # Only 127.0.0.1: localhost may resolve to ::1, where the proxy does not listen and another user's process could
+  # (G1 review of package 0, S1).
+  case "$B_HOST" in 127.0.0.1) ;; *) echo "the host of CUBEBI_URL ($B_HOST) is not 127.0.0.1"; return ;; esac
   [[ "$B_PORT" =~ ^[0-9]+$ ]] || { echo "CUBEBI_URL names no port"; return; }
   published="$(docker port "$P-proxy" 8080/tcp 2>/dev/null | paste -sd' ' -)"
   [ "$published" = "127.0.0.1:$B_PORT" ] ||
@@ -361,15 +386,18 @@ internal_token_checks() {
 stack_containers() {
   local proj
   proj="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$P-db" 2>/dev/null)" || proj=""
-  { printf '%s\n' $CONTAINERS "$MIGRATE"
+  { printf '%s\n' $CONTAINERS "$MIGRATE" $KC_ONE_SHOTS
     [ -z "$proj" ] || docker ps -a --filter "label=com.docker.compose.project=$proj" --format '{{.Names}}' 2>/dev/null
   } | grep -v '^$' | LC_ALL=C sort -u
 }
-# mount_problems <folder of <prefix>-db>: reads "<container> TAB <type> TAB <source> TAB <destination>" lines on
-# stdin and prints one line per bind mount other than <prefix>-db's <folder>/db/init at /docker-entrypoint-initdb.d.
+# mount_problems <folder of <prefix>-db>: reads "<container> TAB <type> TAB <volume name> TAB <source> TAB
+# <destination>" lines on stdin and prints one line per bind mount other than <prefix>-db's <folder>/db/init at
+# /docker-entrypoint-initdb.d, and one per volume whose name does not start with <prefix>- (an anonymous volume, which
+# Docker names with 64 hex characters, or another project's; G1 review of package 1 of the 1.2 plan, B1).
 mount_problems() {
-  awk -F'\t' -v db="$P-db" -v init="$1/db/init" '
-    $2 == "bind" && !($1 == db && $3 == init && $4 == "/docker-entrypoint-initdb.d") { print $1 " mounts " $3 " at " $4 }'
+  awk -F'\t' -v db="$P-db" -v init="$1/db/init" -v pfx="$P-" '
+    $2 == "bind" && !($1 == db && $4 == init && $5 == "/docker-entrypoint-initdb.d") { print $1 " mounts " $4 " at " $5 }
+    $2 == "volume" && index($3, pfx) != 1 { print $1 " mounts the volume " ($3 == "" ? "(no name)" : $3) " at " $5 ", not named " pfx "…" }'
 }
 # image_problems: reads "<container> TAB <image name> TAB <image id it runs> TAB <image id the name has now, or ->"
 # lines on stdin. For every container started from a cubebi-…:local image whose id is not the one the tag names now
@@ -384,22 +412,34 @@ image_problems() {
 }
 # The files of cube.js and the model, as "<sha256>  <path>" lines sorted by path (paths relative to the configuration
 # folder: cube.js, model/...). In the tree this script runs from, and inside a running Cube container.
-CUBE_FILES='find cube.js model -type f -exec sha256sum {} +'
+# Anything that is not a folder is listed: a regular file with its SHA-256, anything else (a symbolic link, a device)
+# as a line the comparison refuses (G1 review of package 0, S2).
+CUBE_FILES='find cube.js model ! -type d \( -type f -exec sha256sum {} + -o -printf "not-a-regular-file  %p\n" \)'
 tree_files() { (cd cube 2>/dev/null && sh -c "$CUBE_FILES" 2>/dev/null) | LC_ALL=C sort -k2; }
 container_files() { docker exec -w /cube/conf "$1" sh -c "$CUBE_FILES" 2>/dev/null | LC_ALL=C sort -k2; }
 # tree_diff <files in the container> <files in the tree>: prints "same", or what differs, in both directions (a file
-# missing from the container, a file only in the container, a file whose SHA-256 differs). Prints nothing if it
-# could not compare.
+# missing from the container, a file only in the container, a file whose SHA-256 differs). Prints "could not compare:
+# ..." when a list holds a line it cannot read (sha256sum marks a name holding a backslash or a line end with a leading
+# backslash) or something that is not a regular file; prints nothing if a list is empty or the program failed.
 TREE_DIFF_PY='
 import sys
-def files(text):
+HEX = set("0123456789abcdef")
+problems = []
+def files(text, where):
     out = {}
     for line in text.splitlines():
         h, sep, path = line.partition("  ")
-        if sep and len(h) == 64:
+        if sep and h == "not-a-regular-file":
+            problems.append("%s in the %s is not a regular file" % (path, where))
+        elif sep and len(h) == 64 and set(h) <= HEX and path:
             out[path] = h
+        else:
+            problems.append("a line of the %s list could not be read" % where)
     return out
-have, want = files(sys.argv[1]), files(sys.argv[2])
+have, want = files(sys.argv[1], "container"), files(sys.argv[2], "tree")
+if problems:
+    print("could not compare: " + "; ".join(sorted(set(problems))))
+    sys.exit(0)
 if not have or not want:
     sys.exit(1)
 out = []
@@ -414,7 +454,7 @@ print("; ".join(out) if out else "same")
 '
 tree_diff() { python3 -c "$TREE_DIFF_PY" "$1" "$2" 2>/dev/null || true; }
 expect_tree() { [ "${CUBEBI_EXPECT_TREE:-0}" = 1 ]; }
-D1="no container of the stack mounts a host folder, except $P-db's db/init"
+D1="no container of the stack mounts a host folder, except $P-db's db/init, or a volume not named $P-…"
 D2="$P-cube and $P-cube-refresh run the image $P-cube:local"
 D3="every container started from a cubebi-…:local image runs the image id its tag names now"
 # deployed_config_checks: the five checks of the deployed configuration.
@@ -422,7 +462,7 @@ deployed_config_checks() {
   local c rows="" unreadable="" m problems dir want have tree d n
   dir="$(db_dir)"
   for c in $(stack_containers); do
-    m="$(docker inspect -f '{{range .Mounts}}{{.Type}}{{"\t"}}{{.Source}}{{"\t"}}{{.Destination}}{{"\n"}}{{end}}' "$c" 2>/dev/null)" ||
+    m="$(docker inspect -f '{{range .Mounts}}{{.Type}}{{"\t"}}{{.Name}}{{"\t"}}{{.Source}}{{"\t"}}{{.Destination}}{{"\n"}}{{end}}' "$c" 2>/dev/null)" ||
       { unreadable="$unreadable $c"; continue; }
     while IFS= read -r line; do [ -z "$line" ] || rows="$rows$c"$'\t'"$line"$'\n'; done < <(printf '%s\n' "$m")
   done
@@ -462,11 +502,152 @@ tree_check() {
   case "$d" in
     same) ok "$m ($(printf '%s\n' "$3" | grep -c .) files)" ;;
     "") bad "$m" "the two file lists could not be compared" ;;
+    "could not compare:"*) bad "$m" "$d" ;;
     *)
       if expect_tree; then bad "$m" "$d"
       else info "$1 does not run this tree's cube.js and model ($d); with CUBEBI_EXPECT_TREE=1 this is a failure"; fi ;;
   esac
 }
+
+# ---- Keycloak behind the proxy (ADR 0022, task 1.2.1) ---------------------------------------------------------------
+# The proxy's own answers, compared whole (status and body), so a 404 from Keycloak never passes for the proxy's.
+PROXY_404='{"error":"Not found"}'
+PROXY_403='{"error":"Host not allowed"}'
+# answer <curl arguments...>: "<body> <status>" of one request, the path sent as written (nothing written to a file).
+answer() { curl -s --max-time 30 --path-as-is -w ' %{http_code}' "$@" 2>/dev/null; }
+# refusals <base URL> <status> <body> <Host header, or - for none (HTTP/1.0), or "" for the URL's own> <paths...>:
+# prints " <path>=<status>" for every path whose answer is not exactly that status and body; nothing when all are.
+refusals() {
+  local base="$1" st="$2" body="$3" host="$4" p out wrong=""; shift 4
+  for p in "$@"; do
+    case "$host" in
+      "") out="$(answer "$base$p")" ;;
+      -) out="$(answer --http1.0 -H 'Host:' "$base$p")" ;;
+      *) out="$(answer -H "Host: $host" "$base$p")" ;;
+    esac
+    [ "$out" = "$body $st" ] || wrong="$wrong $p=${out##* }"
+  done
+  printf '%s' "$wrong"
+}
+# hostile_paths <realm>: spellings that Caddy's own matcher would clean to an allowed path of the listener whose realm
+# is given (cubebi on the sign-in listener, master on the admin listener), or that would reach another path once
+# Keycloak decodes them: dot segments, encoded slashes, backslashes and dots, a semicolon, a doubled slash, NUL, and
+# the spellings of the second gate P pass (S2) that start outside /auth.
+hostile_paths() {
+  local r="/auth/realms/$1/login-actions"
+  printf '%s\n' "/x/..$r/x" "/.$r/x" "/$r/x" "/x/..%2f${r#/}/x" "/x/..%2F${r#/}/x" \
+    "/x/../auth/admin/realms/cubebi/users/..%2f..%2f..%2f..%2frealms/$1/login-actions/x" \
+    "$r/..%2f..%2f..%2fadmin/realms" "$r/../../master/protocol/openid-connect/token" "$r/%2e%2e/%2e%2e/cubebi/account" \
+    "$r/x;/../../../admin/" "$r/x%3b/../../../admin/" "$r/x\\..\\..\\admin" "$r/x%5c..%5c..%5cadmin" "$r/x%252e%252e/admin" "$r/x%00" \
+    "/auth//realms/$1/login-actions/x" "/auth/resources/x/login/../../../admin/master/console/" \
+    "/auth/resources/x/login/%2e%2e/%2e%2e/%2e%2e/admin/" "/AUTH/realms/$1/login-actions/x/../../../../auth/admin/"
+}
+# The paths outside the sign-in allow-list that must be the proxy's 404 on 18450 (step 13 of package 1; the message
+# bundles of a realm, resources/<realm>/<type>/<locale>, since the G1 review of package 1, S2), and the paths outside
+# the console's allow-list that must be its 404 on 18456.
+SIGNIN_REFUSED="/auth /auth/ /auth/admin/ /auth/admin/realms /auth/admin/master/console/
+  /auth/realms/master/protocol/openid-connect/auth /auth/realms/master/login-actions/authenticate
+  /auth/.well-known/openid-configuration /auth/realms/cubebi/.well-known/openid-configuration
+  /auth/realms/master/.well-known/openid-configuration /auth/realms/cubebi/account /auth/realms/cubebi/account/
+  /auth/realms/cubebi/protocol/openid-connect/token /auth/realms/cubebi/protocol/openid-connect/certs
+  /auth/realms/cubebi/protocol/openid-connect/userinfo /auth/realms/cubebi/protocol/openid-connect/auth/x
+  /auth/resources/x/admin/keycloak.v2/main.js /auth/health/ready /auth/metrics
+  /auth/resources/master/login/en /auth/resources/master/common/en /auth/resources/cubebi/login/en"
+CONSOLE_REFUSED="/ /index.html /api/health /api/charts /internal/query-log /cubejs-api/v1/meta /auth /auth/
+  /auth/admin /auth/realms/cubebi/protocol/openid-connect/auth /auth/realms/cubebi/login-actions/authenticate
+  /auth/realms/master/.well-known/openid-configuration /auth/realms/master/account /auth/realms/master/
+  /auth/health/ready"
+# The values a response under /auth must have, per header (step 10 of package 1, ADR 0021's amendment): Keycloak's own
+# Content-Security-Policy, X-Frame-Options and Referrer-Policy where it sent one, otherwise these; always nosniff; never
+# Strict-Transport-Security.
+KC_DEFAULT_CSP="frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+# header_rules <proxy's response headers> <Keycloak's own response headers for the same request>: prints "OK" or what
+# is wrong. Headers that cannot be read (no status line) are a problem, never a pass.
+HEADER_RULES_PY='
+import sys
+def parse(text):
+    lines = text.replace("\r", "").split("\n")
+    starts = [i for i, l in enumerate(lines) if l.startswith("HTTP/")]
+    if not starts:
+        return None
+    got = {}
+    for l in lines[starts[-1] + 1:]:
+        if not l:
+            break
+        if ":" in l:
+            k, v = l.split(":", 1)
+            got.setdefault(k.strip().lower(), []).append(v.strip())
+    return got
+proxy, kc = parse(sys.argv[1]), parse(sys.argv[2])
+if proxy is None or kc is None:
+    print("the response headers could not be read (%s)" % ("proxy" if proxy is None else "Keycloak")); sys.exit(0)
+out = []
+for name, default in (("Content-Security-Policy", sys.argv[3]), ("X-Frame-Options", "SAMEORIGIN"),
+                      ("Referrer-Policy", "same-origin"), ("X-Content-Type-Options", "nosniff")):
+    k = kc.get(name.lower(), [])
+    want = k[0] if (len(k) == 1 and name != "X-Content-Type-Options") else default
+    vals = proxy.get(name.lower(), [])
+    if len(vals) != 1:
+        out.append("%s occurs %d times" % (name, len(vals)))
+    elif vals[0] != want:
+        out.append("%s is %r, wanted %r (%s)" % (name, vals[0], want, "Keycloak sent it" if want != default else "Keycloak sent none"))
+if proxy.get("strict-transport-security"):
+    out.append("Strict-Transport-Security is present")
+print("; ".join(out) if out else "OK")
+'
+header_rules() { python3 -c "$HEADER_RULES_PY" "$1" "$2" "$KC_DEFAULT_CSP" 2>/dev/null || echo "the header rules could not be checked"; }
+# kc_direct <path> [header line]: Keycloak's own response (headers and body) to a GET of the path, asked inside its
+# container on its own port with bash's /dev/tcp, never through the proxy. The path is handed over in the environment.
+kc_direct() {
+  KC_PATH="$1" KC_EXTRA="${2:-X-Verify: 1}" docker exec -e KC_PATH -e KC_EXTRA "$P-keycloak" bash -c \
+    'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET %s HTTP/1.0\r\nHost: keycloak:8080\r\n%s\r\n\r\n" "$KC_PATH" "$KC_EXTRA" >&3 && cat <&3' 2>/dev/null
+}
+# kc_get <password> <kcadm get arguments...>: a read through kcadm.sh inside the running Keycloak as the administrator
+# of master, signed in on the fly (--no-config: no file); the password is passed by name only (-e KC_CLI_PASSWORD).
+kc_get() {
+  local pw="$1"; shift
+  KC_CLI_PASSWORD="$pw" docker exec -e KC_CLI_PASSWORD "$P-keycloak" /opt/keycloak/bin/kcadm.sh get "$@" --no-config \
+    --server http://localhost:8080/auth --realm master --user "$KC_ADMIN_USER" </dev/null 2>/dev/null
+}
+# temp_admins <password>: the number of temporary admins in master (the bootstrap admin by name, and every user Keycloak
+# marks is_temporary_admin). Each search is captured with its exit status: when one fails it prints nothing and returns
+# 1, so a failed read is never counted as "none" (G1 review of package 1, S4).
+temp_admins() {
+  local by_name marked
+  by_name="$(kc_get "$1" users -r master -q username="$KC_BOOT_USER" -q exact=true --fields username --format csv --noquotes)" || return 1
+  marked="$(kc_get "$1" users -r master -q q=is_temporary_admin:true --fields username --format csv --noquotes)" || return 1
+  printf '%s\n%s\n' "$by_name" "$marked" | grep -c . || true
+}
+# secret_values: the values of the env file's secret keys (every key but the two settings), one per line, non-empty.
+secret_values() {
+  [ -n "$ENV_FILE" ] && [ -r "$ENV_FILE" ] || return 1
+  grep -E '^[A-Z][A-Z0-9_]*=' "$ENV_FILE" | grep -vE '^(SEED_ANCHOR_DATE|CUBEBI_ALLOWED_HOSTS)=' | cut -d= -f2- | grep -v '^$'
+}
+# leak_count <values, one per line> < text: how many lines of the text hold one of the values. The values are handed to
+# grep as a pattern file on a pipe (-f /dev/fd/3), never on its command line.
+leak_count() { grep -cF -f /dev/fd/3 3< <(printf '%s\n' "$1") || true; }
+# LIVE_ADDRESS_PY: reads JSON on stdin and prints the JSON path of every string that names a 1845x address (a host and a
+# port of the live range), or nothing; never the value. Exit 1 when the input is not JSON.
+LIVE_ADDRESS_PY='
+import json, re, sys
+pat = re.compile(r"(?<![A-Za-z0-9.-])(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::|%3[Aa])1845[0-9](?![0-9])")
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+out = []
+def walk(x, path):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            walk(v, path + "." + str(k))
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            walk(v, path + "[%d]" % i)
+    elif isinstance(x, str) and pat.search(x):
+        out.append(path)
+walk(data, "")
+print(" ".join(out[:10]) + (" and %d more" % (len(out) - 10) if len(out) > 10 else ""))
+'
 
 # --self-test: drives load_retry and the two checks above with a stubbed fetch_load (canned answers) and, except in
 # the last case, a simulated clock (sleep and each request move SECONDS forward instead of waiting). No stack needed.
@@ -679,7 +860,8 @@ self_test() {
   expect "a copy's URL and its own proxy: the token is read once and sent with every second request" \
     "4/0 1 $(((nspell + 3) * 2)) $((nspell + 3))" "$pass/$fail $reads_t $curls $sends"
   token_case http://localhost:18450 127.0.0.1:18450
-  expect "localhost with the port the proxy publishes: the same" "4/0 1 $((nspell + 3))" "$pass/$fail $reads_t $sends"
+  expect "localhost, even with the port the proxy publishes (it may resolve to ::1): all four fail, nothing sent" \
+    "0/4 0 0" "$pass/$fail $reads_t $curls"
   token_case http://127.0.0.1:18550 127.0.0.1:18450
   expect "a copy's URL with the live prefix (CUBEBI_PREFIX forgotten): all four fail, no token read, nothing sent" \
     "0/4 0 0" "$pass/$fail $reads_t $curls"
@@ -704,18 +886,27 @@ self_test() {
   echo "Case 11: mounts, image ids and the files Cube runs (canned values)"
   P=cubebi-x
   local tab=$'\t' rows
-  rows="cubebi-x-db${tab}volume${tab}/var/lib/docker/volumes/v/_data${tab}/var/lib/postgresql/data
-cubebi-x-db${tab}bind${tab}/srv/x/db/init${tab}/docker-entrypoint-initdb.d
-cubebi-x-cubestore${tab}volume${tab}/var/lib/docker/volumes/s/_data${tab}/cube/data"
-  expect "db/init of <prefix>-db and volumes pass" "" "$(printf '%s\n' "$rows" | mount_problems /srv/x)"
+  rows="cubebi-x-db${tab}volume${tab}cubebi-x-pgdata${tab}/var/lib/docker/volumes/v/_data${tab}/var/lib/postgresql/data
+cubebi-x-db${tab}bind${tab}${tab}/srv/x/db/init${tab}/docker-entrypoint-initdb.d
+cubebi-x-cubestore${tab}volume${tab}cubebi-x-cubestore${tab}/var/lib/docker/volumes/s/_data${tab}/cube/data"
+  expect "db/init of <prefix>-db and volumes named <prefix>-… pass" "" "$(printf '%s\n' "$rows" | mount_problems /srv/x)"
   expect "the Cube configuration mounted from the tree fails" "cubebi-x-cube mounts /srv/x/cube at /cube/conf" \
-    "$(printf '%s\n%s\n' "$rows" "cubebi-x-cube${tab}bind${tab}/srv/x/cube${tab}/cube/conf" | mount_problems /srv/x)"
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-cube${tab}bind${tab}${tab}/srv/x/cube${tab}/cube/conf" | mount_problems /srv/x)"
   expect "another folder mounted into <prefix>-db fails" "cubebi-x-db mounts /srv/x/db/setup at /setup" \
-    "$(printf '%s\n%s\n' "$rows" "cubebi-x-db${tab}bind${tab}/srv/x/db/setup${tab}/setup" | mount_problems /srv/x)"
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-db${tab}bind${tab}${tab}/srv/x/db/setup${tab}/setup" | mount_problems /srv/x)"
   expect "db/init of another folder fails" "cubebi-x-db mounts /srv/x/db/init at /docker-entrypoint-initdb.d" \
     "$(printf '%s\n' "$rows" | mount_problems /srv/other)"
   expect "db/init mounted into another container fails" "cubebi-x-platform mounts /srv/x/db/init at /docker-entrypoint-initdb.d" \
-    "$(printf '%s\n%s\n' "$rows" "cubebi-x-platform${tab}bind${tab}/srv/x/db/init${tab}/docker-entrypoint-initdb.d" | mount_problems /srv/x)"
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-platform${tab}bind${tab}${tab}/srv/x/db/init${tab}/docker-entrypoint-initdb.d" | mount_problems /srv/x)"
+  local anon; anon="$(printf '%064d' 7)"
+  expect "an anonymous volume (64 hex characters) fails, naming the container (B1)" \
+    "cubebi-x-db-setup mounts the volume $anon at /var/lib/postgresql/data, not named cubebi-x-…" \
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-db-setup${tab}volume${tab}$anon${tab}/var/lib/docker/volumes/$anon/_data${tab}/var/lib/postgresql/data" | mount_problems /srv/x)"
+  expect "  ... and so does a volume of another prefix (the live cubebi-pgdata in a copy cubebi-x)" \
+    "cubebi-x-db mounts the volume cubebi-pgdata at /data, not named cubebi-x-…" \
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-db${tab}volume${tab}cubebi-pgdata${tab}/var/lib/docker/volumes/p/_data${tab}/data" | mount_problems /srv/x)"
+  expect "  ... and a volume whose name could not be read" "cubebi-x-cube mounts the volume (no name) at /x, not named cubebi-x-…" \
+    "$(printf '%s\n%s\n' "$rows" "cubebi-x-cube${tab}volume${tab}${tab}/v${tab}/x" | mount_problems /srv/x)"
   local ida=sha256:aaaaaaaaaaaaaaaaaaaa idb=sha256:bbbbbbbbbbbbbbbbbbbb
   rows="cubebi-x-db${tab}postgres:16-alpine@sha256:f2${tab}$idb${tab}$ida
 cubebi-x-platform${tab}cubebi-x-platform:local${tab}$ida${tab}$ida
@@ -739,6 +930,16 @@ $h3  model/views/sales.yml"
   expect "a file only in the container fails (deleted from the tree, still running)" \
     "model/views/sales.yml is in the container but not in the tree" "$(tree_diff "$tree_l" "$(printf '%s\n' "$tree_l" | head -n 2)")"
   expect "an unreadable list gives nothing (the check then fails)" "" "$(tree_diff "" "$tree_l")"
+  expect "a line it cannot parse (a name sha256sum marks with a backslash) cannot be compared" \
+    "could not compare: a line of the container list could not be read" \
+    "$(tree_diff "$tree_l"$'\n'"\\$h2  model/odd\\\\name.yml" "$tree_l")"
+  expect "  ... also a garbage line on one side" "could not compare: a line of the tree list could not be read" \
+    "$(tree_diff "$tree_l" "$tree_l"$'\n'"garbage")"
+  expect "a symbolic link (not a regular file) cannot be compared" \
+    "could not compare: model/link.yml in the container is not a regular file" \
+    "$(tree_diff "$tree_l"$'\n'"not-a-regular-file  model/link.yml" "$tree_l")"
+  pass=0; fail=0; CUBEBI_EXPECT_TREE=0 tree_check cubebi-x-cube "$tree_l"$'\n'"garbage" "$tree_l" >/dev/null
+  expect "  ... and fails even without CUBEBI_EXPECT_TREE" "0/1" "$pass/$fail"
   pass=0; fail=0; CUBEBI_EXPECT_TREE=1 tree_check cubebi-x-cube "${tree_l/$h1/$h3}" "$tree_l" >/dev/null
   expect "with CUBEBI_EXPECT_TREE=1 a difference fails" "0/1" "$pass/$fail"
   pass=0; fail=0
@@ -750,6 +951,53 @@ $h3  model/views/sales.yml"
   pass=0; fail=0; CUBEBI_EXPECT_TREE=1 tree_check cubebi-x-cube "$tree_l" "$tree_l" >/dev/null
   expect "the same files pass" "1/0" "$pass/$fail"
   P="$P_SAVED"
+
+  # Case 12: Keycloak behind the proxy (ADR 0022), on canned values (no stack needed).
+  echo "Case 12: the /auth header rules, the secret search, the live-address search and the one-shot checks (canned)"
+  local kc_page kc_css proxy_page proxy_css
+  printf -v kc_page 'HTTP/1.1 200 OK\r\nContent-Security-Policy: frame-src %s; frame-ancestors %s;\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nStrict-Transport-Security: max-age=31536000\r\nX-Content-Type-Options: nosniff\r\n\r\n' "'self'" "'self'"
+  printf -v kc_css 'HTTP/1.1 200 OK\r\nContent-Type: text/css\r\n\r\n'
+  printf -v proxy_page 'HTTP/1.1 200 OK\r\nContent-Security-Policy: frame-src %s; frame-ancestors %s;\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n\r\n' "'self'" "'self'"
+  printf -v proxy_css 'HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Security-Policy: %s\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: same-origin\r\nX-Content-Type-Options: nosniff\r\n\r\n' "$KC_DEFAULT_CSP"
+  expect "a page whose own headers were kept, HSTS removed, passes" OK "$(header_rules "$proxy_page" "$kc_page")"
+  expect "a static file given the four values where Keycloak sent none passes" OK "$(header_rules "$proxy_css" "$kc_css")"
+  expect "Keycloak's policy replaced by the default fails" "yes" \
+    "$(case "$(header_rules "$proxy_css" "$kc_page")" in *"Content-Security-Policy is"*"Keycloak sent it"*) echo yes ;; *) echo no ;; esac)"
+  expect "Strict-Transport-Security passed on fails" "yes" \
+    "$(case "$(header_rules "${proxy_page/X-Content/Strict-Transport-Security: max-age=1$'\r\n'X-Content}" "$kc_page")" in *"Strict-Transport-Security is present"*) echo yes ;; *) echo no ;; esac)"
+  expect "a missing X-Frame-Options fails" "X-Frame-Options occurs 0 times" \
+    "$(header_rules "${proxy_css/X-Frame-Options: SAMEORIGIN$'\r\n'/}" "$kc_css")"
+  expect "nosniff twice fails" "X-Content-Type-Options occurs 2 times" \
+    "$(header_rules "${proxy_css/X-Content-Type-Options: nosniff/X-Content-Type-Options: nosniff$'\r\n'X-Content-Type-Options: nosniff}" "$kc_css")"
+  expect "headers that cannot be read fail" "the response headers could not be read (Keycloak)" "$(header_rules "$proxy_css" "")"
+  expect "a made-up secret in a log line is counted" 1 "$(printf 'a\nx made-up-secret-1 y\nb\n' | leak_count $'made-up-secret-1\nmade-up-secret-2')"
+  expect "a log without one counts 0" 0 "$(printf 'a\nb\n' | leak_count $'made-up-secret-1')"
+  expect "a realm naming localhost:18450 is found, by its JSON path only" ".attributes.frontendUrl" \
+    "$(printf '{"attributes":{"frontendUrl":"http://localhost:18450/auth","n":"a18450"}}' | python3 -c "$LIVE_ADDRESS_PY")"
+  expect "  ... also URL-encoded (127.0.0.1%3A18456)" "[0].redirectUris[0]" \
+    "$(printf '[{"redirectUris":["http%%3A%%2F%%2F127.0.0.1%%3A18456%%2F"]}]' | python3 -c "$LIVE_ADDRESS_PY")"
+  expect "the copy's own addresses and digits that merely contain 1845 are not" "" \
+    "$(printf '{"a":"http://127.0.0.1:18556/auth","b":"deadbeef18450"}' | python3 -c "$LIVE_ADDRESS_PY")"
+  pass=0; fail=0; check_migrate "exited 1" cubebi-x-realm >/dev/null
+  expect "a one-shot container of Keycloak that exited 1 fails" "0/1" "$pass/$fail"
+  expect "  ... and the failure names it" yes "$(case "$(check_migrate "exited 1" cubebi-x-realm)" in *"cubebi-x-realm exited with code 0"*"docker logs cubebi-x-realm"*) echo yes ;; *) echo no ;; esac)"
+  # temp_admins with a stubbed kc_get (G1 review of package 1, S4): a failed search is a failure, never "none".
+  local rc_t out_t
+  kc_get() { case "$*" in *exact=true*) [ "${STUB_NAME_RC:-0}" -eq 0 ] || return 1; printf '%s' "${STUB_NAME_OUT:-}" ;;
+             *) [ "${STUB_MARK_RC:-0}" -eq 0 ] || return 1; printf '%s' "${STUB_MARK_OUT:-}" ;; esac; }
+  STUB_NAME_RC=0 STUB_MARK_RC=0 STUB_NAME_OUT="" STUB_MARK_OUT=""
+  rc_t=0; out_t="$(temp_admins made-up)" || rc_t=$?
+  expect "no temporary admin: two empty searches count 0" "0 0" "$rc_t $out_t"
+  STUB_NAME_OUT="temp-admin"$'\n' STUB_MARK_OUT="temp-admin"$'\n'
+  rc_t=0; out_t="$(temp_admins made-up)" || rc_t=$?
+  expect "the bootstrap admin found by name and by its mark counts (2 lines)" "0 2" "$rc_t $out_t"
+  STUB_NAME_OUT="" STUB_MARK_OUT="" STUB_NAME_RC=1
+  rc_t=0; out_t="$(temp_admins made-up)" || rc_t=$?
+  expect "a failed search by name fails, printing no count" "1 " "$rc_t $out_t"
+  STUB_NAME_RC=0 STUB_MARK_RC=1
+  rc_t=0; out_t="$(temp_admins made-up)" || rc_t=$?
+  expect "a failed search by the mark fails, printing no count" "1 " "$rc_t $out_t"
+  unset -f kc_get; unset STUB_NAME_RC STUB_MARK_RC STUB_NAME_OUT STUB_MARK_OUT
 
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
@@ -779,6 +1027,9 @@ for c in $CONTAINERS; do
   case "$state" in running | running/healthy) ok "$c is $state" ;; *) bad "$c is $state" ;; esac
 done
 check_migrate "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$MIGRATE" 2>/dev/null || echo missing)"
+for c in $KC_ONE_SHOTS; do
+  check_migrate "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$c" 2>/dev/null || echo missing)" "$c"
+done
 
 echo "Deployed configuration"
 deployed_config_checks
@@ -1007,6 +1258,192 @@ heads theme "$B/theme-init.js"
 check "theme-init.js (no hash in its name) is served, no-cache and not immutable" \
   "$(status_of theme) $(hv theme Cache-Control)" "200 no-cache"
 check "an unknown path is the file server's 404" "$(status_of missing)" 404
+
+echo "Keycloak behind the proxy (ADR 0022)"
+# Keycloak itself publishes nothing; the proxy publishes the admin listener on 127.0.0.1 only.
+check "$P-keycloak publishes no port" \
+  "$(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' "$P-keycloak" 2>/dev/null || echo unreadable)" ""
+check "$P-proxy publishes the admin listener ($A_HOSTPORT)" "$(docker port "$P-proxy" 8081/tcp 2>/dev/null | paste -sd' ' -)" "127.0.0.1:$A_PORT"
+# master's issuer comes from its frontendUrl (set by $P-realm) whatever the request's host, so it is read inside the
+# network (review pass 2, S3).
+issuer="$(kc_direct /auth/realms/master/.well-known/openid-configuration | sed '1,/^\r\{0,1\}$/d' |
+  python3 -c "import json,sys; print(json.load(sys.stdin)['issuer'])" 2>/dev/null)"
+check "master's issuer (read inside the network) is the admin URL" "$issuer" "$A/auth/realms/master"
+
+# The secrets of the env file (the admin password, the two database passwords, and all of them for the log check),
+# under the same rule as the SQL API checks: for a copy, only the copy's own .env.
+KC1="the temporary bootstrap admin is gone from master, and the administrator signs in"
+KC2="$P-keycloak's role is refused on bi_app, and bi_app on keycloak: 'permission denied for database'"
+KC3="no secret of the env file is in the logs of $P-db, $P-db-setup, $P-realm, $P-keycloak and $P-proxy"
+KC4="the copy's realms name no 1845x address of the live stack (rule 3 of the 1.2 plan)"
+if ! why="$(env_refusal)"; then
+  bad "$KC1" "$why"; bad "$KC2" "$why"; bad "$KC3" "$why"
+  [ "$P" = cubebi ] || bad "$KC4" "$why"
+else
+  KCPW="$(env_value KEYCLOAK_ADMIN_PASSWORD)"
+  if [ -z "$KCPW" ]; then
+    bad "$KC1" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"
+    [ "$P" = cubebi ] || bad "$KC4" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"
+  else
+    signed="$(kc_get "$KCPW" realms/master --fields realm --format csv --noquotes)"
+    rc=0; temps="$(temp_admins "$KCPW")" || rc=$?
+    if [ "$signed" != master ]; then bad "$KC1" "the administrator $KC_ADMIN_USER could not sign in to master"
+    elif [ "$rc" -ne 0 ]; then bad "$KC1" "the search for temporary admins in master failed, so none can be said to be gone"
+    elif [ "$temps" != 0 ]; then bad "$KC1" "$temps temporary admin(s) found in master"
+    else ok "$KC1"; fi
+    # Rule 3: after the realm driver has run on a copy, no realm (nor master's clients) names a live address.
+    if [ "$P" != cubebi ]; then
+      where="$( { kc_get "$KCPW" realms; } | python3 -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc=$?
+      where2="$(kc_get "$KCPW" clients -r master | python3 -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc2=$?
+      if [ "$rc" -ne 0 ] || [ "$rc2" -ne 0 ]; then bad "$KC4" "the realms or master's clients could not be read"
+      elif [ -n "$where$where2" ]; then bad "$KC4" "at:${where:+ realms$where}${where2:+ clients of master$where2}"
+      else ok "$KC4"; fi
+    fi
+  fi
+  unset KCPW
+  # Privileges: each role authenticates and is then refused the other's database (not mistaken for a failed sign-in).
+  kcdb="$(env_value KEYCLOAK_DB_PASSWORD)"; appdb="$(env_value APP_DB_PASSWORD)"
+  if [ -z "$kcdb" ] || [ -z "$appdb" ]; then
+    bad "$KC2" "KEYCLOAK_DB_PASSWORD or APP_DB_PASSWORD is missing from $ENV_FILE; nothing was sent"
+  else
+    # Through the network name db: inside the container the image trusts 127.0.0.1 without a password.
+    r1="$(PGPASSWORD="$kcdb" docker exec -e PGPASSWORD "$P-db" psql -X -h db -U keycloak -d bi_app -Atc 'select 1' 2>&1)"
+    r2="$(PGPASSWORD="$appdb" docker exec -e PGPASSWORD "$P-db" psql -X -h db -U bi_app -d keycloak -Atc 'select 1' 2>&1)"
+    case "$r1|$r2" in
+      *"permission denied for database"*"|"*"permission denied for database"*) ok "$KC2" ;;
+      *) bad "$KC2" "keycloak on bi_app: $(printf '%s' "$r1" | head -n 1); bi_app on keycloak: $(printf '%s' "$r2" | head -n 1)" ;;
+    esac
+  fi
+  unset kcdb appdb
+  # Rule 1: every secret value of the env file, in the whole log of each container (one-shot ones included).
+  if ! values="$(secret_values)" || [ -z "$values" ]; then
+    bad "$KC3" "the env file $ENV_FILE could not be read or holds no secret"
+  else
+    wrong=""
+    for c in "$P-db" "$P-db-setup" "$P-realm" "$P-keycloak" "$P-proxy"; do
+      if ! logs="$(docker logs "$c" 2>&1)"; then wrong="$wrong $c: its log could not be read;"; continue; fi
+      n="$(printf '%s\n' "$logs" | leak_count "$values")"
+      [ "$n" = 0 ] || wrong="$wrong $c: $n line(s) hold a secret;"
+    done
+    if [ -z "$wrong" ]; then ok "$KC3"; else bad "$KC3" "$wrong"; fi
+  fi
+  unset values logs
+fi
+# A database whose ACL was never set (datacl NULL) has the default one, in which PUBLIC may connect: it is counted
+# through acldefault, never as no privilege (G1 review of package 1, S3).
+check "$P-keycloak's database keycloak is owned by keycloak, and PUBLIC has no privilege on it" \
+  "$(docker exec "$P-db" psql -X -U cubebi_admin -d postgres -Atc "select pg_get_userbyid(datdba) || '/' || (select count(*) from aclexplode(coalesce(datacl, acldefault('d', datdba))) a where a.grantee = 0) from pg_database where datname = 'keycloak'" 2>/dev/null)" "keycloak/0"
+
+# The sign-in listener (18450): the path guard, then only the sign-in allow-list; everything else is the proxy's 404.
+mapfile -t hostile < <(hostile_paths cubebi)
+wrong="$(refusals "$B" 404 "$PROXY_404" "" "${hostile[@]}")"
+if [ -z "$wrong" ]; then ok "${#hostile[@]} hostile spellings on $B_HOSTPORT are the proxy's own 404"; else bad "${#hostile[@]} hostile spellings on $B_HOSTPORT are the proxy's own 404" "got:$wrong"; fi
+# shellcheck disable=SC2086
+wrong="$(refusals "$B" 404 "$PROXY_404" "" $SIGNIN_REFUSED)"
+n=$(printf '%s\n' $SIGNIN_REFUSED | grep -c .)
+if [ -z "$wrong" ]; then ok "$n paths outside the sign-in allow-list (the console, master, the token endpoint, the account page) are the proxy's 404 on $B_HOSTPORT"
+else bad "$n paths outside the sign-in allow-list (the console, master, the token endpoint, the account page) are the proxy's 404 on $B_HOSTPORT" "got:$wrong"; fi
+out="$(answer "$B/auth/realms/cubebi/protocol/openid-connect/auth?client_id=verify-sh")"
+heads signin -H "Host: $B_HOSTPORT" "$B/auth/realms/cubebi/protocol/openid-connect/auth?client_id=verify-sh"
+check "the sign-in endpoint of realm cubebi is forwarded to Keycloak (its answer, not the proxy's)" \
+  "$([ "$out" != "$PROXY_404 404" ] && [ "$(hv signin Content-Security-Policy)" != "$CSP" ] && [ -n "$(hv signin Content-Security-Policy)" ] && echo yes || echo no)" yes
+
+# The admin listener (18456): only Host 127.0.0.1:<port>; then the guard and the console's allow-list.
+wrong=""
+for h in "attacker.example:$A_PORT" "localhost:$A_PORT" localhost LOCALHOST 127.0.0.1 "127.0.0.1:$B_PORT" "[::1]:$A_PORT" \
+  "127.0.0.2:$A_PORT" "$P-proxy:$A_PORT" -; do
+  got="$(refusals "$A" 403 "$PROXY_403" "$h" /auth/admin/ /auth/realms/master/protocol/openid-connect/auth)"
+  [ -z "$got" ] || wrong="$wrong [$h]$got"
+done
+if [ -z "$wrong" ]; then ok "on $A_HOSTPORT a foreign Host, localhost, another port and a missing Host are the proxy's 403"
+else bad "on $A_HOSTPORT a foreign Host, localhost, another port and a missing Host are the proxy's 403" "got:$wrong"; fi
+mapfile -t hostile < <(hostile_paths master)
+wrong="$(refusals "$A" 404 "$PROXY_404" "" "${hostile[@]}")"
+if [ -z "$wrong" ]; then ok "${#hostile[@]} hostile spellings on $A_HOSTPORT are the proxy's own 404"; else bad "${#hostile[@]} hostile spellings on $A_HOSTPORT are the proxy's own 404" "got:$wrong"; fi
+# shellcheck disable=SC2086
+wrong="$(refusals "$A" 404 "$PROXY_404" "" $CONSOLE_REFUSED)"
+n=$(printf '%s\n' $CONSOLE_REFUSED | grep -c .)
+if [ -z "$wrong" ]; then ok "$n paths outside the console (the app, /api/health, /internal, realm cubebi) are the proxy's 404 on $A_HOSTPORT"
+else bad "$n paths outside the console (the app, /api/health, /internal, realm cubebi) are the proxy's 404 on $A_HOSTPORT" "got:$wrong"; fi
+out="$(answer "$A/auth/admin/master/console/")"
+check "the admin console answers on $A_HOSTPORT (200, Keycloak's page)" \
+  "$(case "$out" in *"$PROXY_404 404") echo proxy ;; *" 200") echo 200 ;; *) echo "${out##* }" ;; esac)" 200
+
+# The forwarding headers a client sets are not passed to Keycloak (G1 review of package 1, S1), and neither is an
+# upgrade offer (h2c or WebSocket): /auth/admin/ on the admin listener answers the same redirect with each of them set
+# as without. Keycloak trusts X-Forwarded-* from the proxy, so a header passed on would change its answer (a 404).
+fwd_answer() { curl -s --max-time 30 -o /dev/null -w '%{http_code} %{redirect_url}' "$@" "$A/auth/admin/" 2>/dev/null; }
+FWD="/auth/admin/ on $A_HOSTPORT answers the same redirect with a client's X-Forwarded-Port, -Prefix, -Ssl, Forwarded or an upgrade offer"
+fwd_base="$(fwd_answer)"
+wrong=""
+for h in "X-Forwarded-Port: 9999" "X-Forwarded-Port: $B_PORT" "X-Forwarded-Prefix: /evil" "X-Forwarded-Ssl: on" \
+  "Forwarded: for=192.0.2.1;host=evil.example;proto=https"; do
+  got="$(fwd_answer -H "$h")"; [ "$got" = "$fwd_base" ] || wrong="$wrong [$h: $got]"
+done
+got="$(fwd_answer -H 'Connection: Upgrade, HTTP2-Settings' -H 'Upgrade: h2c' -H 'HTTP2-Settings: AAMAAABkAAQCAAAAAAIAAAAA')"
+[ "$got" = "$fwd_base" ] || wrong="$wrong [Upgrade: h2c: $got]"
+got="$(fwd_answer -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dmVyaWZ5LXNoLWtleS0wMDE=')"
+[ "$got" = "$fwd_base" ] || wrong="$wrong [Upgrade: websocket: $got]"
+if [ "${fwd_base%% *}" != 302 ]; then bad "$FWD" "without them it answered '$fwd_base', not a 302"
+elif [ -z "$wrong" ]; then ok "$FWD"
+else bad "$FWD" "without them: $fwd_base; with:$wrong"; fi
+
+# HTTP/1.1 only on both listeners (G1 review of package 1, notes): HTTP/2 with prior knowledge is not answered as
+# HTTP/2, and an h2c upgrade offer is answered as HTTP/1.1 (curl prints the version it got; 0 when nothing was).
+wrong=""
+for u in "$B/" "$B/auth/realms/cubebi/protocol/openid-connect/auth" "$A/auth/admin/"; do
+  pk="$(curl -s --max-time 30 -o /dev/null --http2-prior-knowledge -w '%{http_version}' "$u" 2>/dev/null)"
+  up="$(curl -s --max-time 30 -o /dev/null --http2 -w '%{http_version}' "$u" 2>/dev/null)"
+  [ "$pk" != 2 ] && [ "$up" = 1.1 ] || wrong="$wrong [$u: prior knowledge ${pk:-none}, h2c offer ${up:-none}]"
+done
+if [ -z "$wrong" ]; then ok "both listeners speak HTTP/1.1 only (HTTP/2 prior knowledge and an h2c upgrade are not answered as HTTP/2)"
+else bad "both listeners speak HTTP/1.1 only (HTTP/2 prior knowledge and an h2c upgrade are not answered as HTTP/2)" "$wrong"; fi
+
+# master's login page through the admin listener; a login resource it names must answer 200 on the sign-in listener
+# with the same content (review pass 2, S4: Caddy's matching is checked, not assumed).
+CHALLENGE="verify-sh-code-challenge-0123456789abcdefghijkl"
+LOGIN="/auth/realms/master/protocol/openid-connect/auth?client_id=security-admin-console&redirect_uri=$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "$A/auth/admin/master/console/")&response_type=code&scope=openid&code_challenge=$CHALLENGE&code_challenge_method=S256&state=verify-sh&nonce=verify-sh"
+login_body="$(curl -s --max-time 30 "$A$LOGIN")"
+heads login "$A$LOGIN"
+resource="$(printf '%s' "$login_body" | grep -oE '/auth/resources/[A-Za-z0-9._-]+/login/[A-Za-z0-9._/-]+\.css' | head -n 1)"
+if [ "$(status_of login)" != 200 ] || [ -z "$resource" ]; then
+  bad "a login resource of master's login page answers 200 on $B_HOSTPORT with Keycloak's content" \
+    "master's login page answered $(status_of login) on $A_HOSTPORT, or names no stylesheet under /auth/resources/<version>/login/"
+else
+  r_admin="$(curl -s --max-time 30 "$A$resource" | sha256sum | cut -c1-64)"
+  r_signin="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$B$resource") $(curl -s --max-time 30 "$B$resource" | sha256sum | cut -c1-64)"
+  check "a login resource of master's login page ($resource) answers 200 on $B_HOSTPORT with Keycloak's content" "$r_signin" "200 $r_admin"
+fi
+
+# The header rules for /auth, per header (step 10): compared with Keycloak's own answer to the same request.
+heads static "$B${resource:-/auth/resources/none/login/none.css}"
+heads json "$A/auth/realms/master/protocol/openid-connect/certs"
+wrong=""
+for spec in "login|$LOGIN" "static|${resource:-/auth/resources/none/login/none.css}" "json|/auth/realms/master/protocol/openid-connect/certs"; do
+  name="${spec%%|*}"; path="${spec#*|}"
+  [ "$(status_of "$name")" = 200 ] || { wrong="$wrong [$name: status $(status_of "$name")]"; continue; }
+  r="$(header_rules "${HDR[$name]}" "$(kc_direct "$path" | sed '/^\r\{0,1\}$/q')")"
+  [ "$r" = OK ] || wrong="$wrong [$name: $r]"
+done
+if [ -z "$wrong" ]; then ok "the /auth header rules hold per header on a login page, a static file and a JSON answer (Keycloak's own kept, the rest set, nosniff, no Strict-Transport-Security)"
+else bad "the /auth header rules hold per header on a login page, a static file and a JSON answer (Keycloak's own kept, the rest set, nosniff, no Strict-Transport-Security)" "$wrong"; fi
+heads p404s "$B/auth/admin/"
+heads p404a "$A/auth/realms/cubebi/account"
+heads p403a -H "Host: localhost:$A_PORT" "$A/auth/admin/"
+wrong=""
+for f in p404s p404a p403a; do
+  p="$(printf '%s\n' "${HDR[$f]}" | header_problems)"; [ -z "$p" ] || wrong="$wrong [$f: $p]"
+done
+if [ -z "$wrong" ]; then ok "the proxy's own 404 and 403 under /auth and on $A_HOSTPORT carry exactly the four headers"
+else bad "the proxy's own 404 and 403 under /auth and on $A_HOSTPORT carry exactly the four headers" "$wrong"; fi
+
+# No access log (a logout URL can carry an id_token_hint): a marked request on each listener is not in the proxy's log.
+marker="verify-no-access-log-$$-$RANDOM"
+curl -s --max-time 30 -o /dev/null "$B/auth/realms/cubebi/protocol/openid-connect/logout?$marker=1"
+curl -s --max-time 30 -o /dev/null "$A/auth/$marker"
+sleep 1
+if ! plog="$(docker logs --since 120s "$P-proxy" 2>&1)"; then bad "the proxy writes no access log" "its log could not be read"
+else check "the proxy writes no access log (two marked requests are not in its log)" "$(printf '%s\n' "$plog" | grep -cF "$marker" || true)" 0; fi
 
 echo "SQL API (Postgres protocol)"
 check_sql_api

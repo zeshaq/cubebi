@@ -1,24 +1,39 @@
-# cubebi-proxy: the single entry of the stack (ADR 0021). Plain HTTP on the container's port 8080, published on
-# 127.0.0.1:18450 by docker-compose.yml. HTTPS, a public host name and Strict-Transport-Security are task 6.1.5.
+# cubebi-proxy: the single entry of the stack (ADRs 0021 and 0022). Plain HTTP on two listeners of the container,
+# published by docker-compose.yml:
+#   :8080 on 127.0.0.1:18450  the app, and the sign-in pages of realm cubebi under /auth (Keycloak);
+#   :8081 on 127.0.0.1:18456  Keycloak's admin console under /auth, and nothing else.
+# HTTPS, a public host name and Strict-Transport-Security are task 6.1.5.
 #
-# Order of the handlers below (handle blocks are mutually exclusive; the first whose matcher fits wins, in the order
-# written here, and the one without a matcher comes last):
+# Order of the handlers on :8080 (handle blocks are mutually exclusive; the first whose matcher fits wins, in the
+# order written here, and the one without a matcher comes last):
 #   1. a Host name that is not allowed: 403 on every path, the client's files included;
 #   2. /internal/...: 404 here, never forwarded (Cube's logger hook posts to the platform inside the network);
-#   3. /api/... and /cubejs-api/...: forwarded to the platform, with the Host header unchanged;
-#   4. everything else: the client's built files; a missing file is the file server's 404.
+#   3. /auth and /auth/...: Keycloak, through the path guard and the sign-in allow-list below; everything else under
+#      /auth is this proxy's own 404;
+#   4. /api/... and /cubejs-api/...: forwarded to the platform, with the Host header unchanged;
+#   5. everything else: the client's built files; a missing file is the file server's 404.
 # Caddy's path matcher compares the decoded path (%xx undone), cleaned (dot segments resolved, repeated slashes
 # merged), without regard to case; its host matcher compares the Host header without its port, without regard to
-# case. scripts/verify.sh checks the spellings that matter.
+# case. A wildcard in the middle of a path pattern does not do what it seems: such a pattern is a glob in which no *
+# crosses a slash, not even a trailing one, so /auth/resources/*/login/* matches .../login/ and .../login/x.css but not
+# .../login/keycloak.v2/css/styles.css (checked against Caddy 2.11.9, build log of 2026-12-04). The allow-lists below
+# are therefore regular expressions. scripts/verify.sh checks the spellings that matter.
+# No access log: nothing here turns one on (a logout URL can carry an id_token_hint).
 {
 	# No admin API, no certificates and no call to a certificate authority, no config written to disk.
 	admin off
 	auto_https off
 	persist_config off
+	# HTTP/1.1 only, on both listeners: no HTTP/2 with prior knowledge and no upgrade to h2c (G1 review of package 1
+	# of the 1.2 plan, notes); the path guard and the allow-lists are checked over HTTP/1.1.
+	servers {
+		protocols h1
+	}
 }
 
 # The four security headers, exactly these values (task 1.1.5 of the 1.1 plan, step 5). Deferred: they are set as the
-# response is written, so they replace a value the platform sent for the same header.
+# response is written, so they replace a value the platform sent for the same header. Every response outside /auth
+# carries them, and so does every response this proxy makes itself under /auth (403, 404, 502).
 (security_headers) {
 	header {
 		defer
@@ -29,33 +44,116 @@
 	}
 }
 
-http://:8080 {
+# This proxy's own 404, with its own body.
+(not_found) {
 	import security_headers
+	header Content-Type "application/json; charset=utf-8"
+	respond `{"error":"Not found"}` 404
+}
 
+# This proxy's own 403 for a Host name that is not allowed.
+(host_refused) {
+	import security_headers
+	header Content-Type "application/json; charset=utf-8"
+	respond `{"error":"Host not allowed"}` 403
+}
+
+# The path guard (ADR 0022), imported first inside each handler that forwards to Keycloak, so it sees everything that
+# handler would forward, whatever spelling Caddy's own matcher cleaned to /auth. It refuses a dot segment, a
+# semicolon, a backslash or a doubled slash in the decoded path, and an encoded / \ . % ; or NUL in the raw request
+# target before the query string (so a redirect_uri in the query string is not refused).
+(keycloak_guard) {
+	@hostile expression `{http.request.uri.path}.matches(r"(^|[/\x5c])\.\.?([/\x5c;]|$)|[;\x5c]|//") || {http.request.uri}.matches(r"(?i)^[^?]*%(2f|5c|2e|25|3b|00)")`
+	handle @hostile {
+		import not_found
+	}
+}
+
+# Forwarding to Keycloak, with the header rules for /auth (ADR 0021's amendment, ADR 0022), judged per header:
+# Keycloak's own Content-Security-Policy, X-Frame-Options and Referrer-Policy are kept where it sent them, and set to
+# the values below where it sent none; X-Content-Type-Options is always nosniff; Strict-Transport-Security, which
+# Keycloak sends even over plain HTTP, is removed (task 6.1.5). Caddy passes the Host header on unchanged and sets
+# X-Forwarded-For, -Proto and -Host itself; Keycloak trusts them only from this proxy's fixed address. The other
+# forwarding headers Keycloak reads (X-Forwarded-Port, -Prefix, -Ssl, and Forwarded) would pass from the client
+# unchanged, and the client would decide what Keycloak believes about the request's port, scheme and prefix: they are
+# removed on the way up (G1 review of package 1, S1). So are Upgrade and Connection: Keycloak has no WebSocket
+# endpoint, and no upgrade is offered to it.
+(keycloak_upstream) {
+	header {
+		defer
+		?Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+		?X-Frame-Options "SAMEORIGIN"
+		?Referrer-Policy "same-origin"
+		X-Content-Type-Options "nosniff"
+		-Strict-Transport-Security
+	}
+	reverse_proxy keycloak:8080 {
+		header_up -X-Forwarded-Port
+		header_up -X-Forwarded-Prefix
+		header_up -X-Forwarded-Ssl
+		header_up -Forwarded
+		header_up -Upgrade
+		header_up -Connection
+	}
+}
+
+# Errors this proxy raises itself: the file server's 404 for a missing file, 502 when the platform or Keycloak is
+# down. The headers set in the handlers are not applied to them, so they are set again here, and the Cache-Control
+# of a missing asset is replaced so a 404 is never cached as immutable.
+(proxy_errors) {
+	handle_errors {
+		import security_headers
+		header -Strict-Transport-Security
+		header Cache-Control "no-cache"
+		header Content-Type "application/json; charset=utf-8"
+		respond `\{"error":"{err.status_text}"\}` {err.status_code}
+	}
+}
+
+# ---- 127.0.0.1:18450: the app, and the sign-in pages of realm cubebi -------------------------------------------------
+http://:8080 {
 	# The Host allow-list: the loopback names, plus CUBEBI_ALLOWED_HOSTS (made space-separated, lower-cased and
 	# checked by entrypoint.sh, which refuses to start on an entry that is not a plain host name). A missing or empty
 	# Host, any other IP literal and the stack's own service names (platform, proxy, cube, db) are refused.
 	@foreign not host localhost 127.0.0.1 ::1 {$CUBEBI_PROXY_HOSTS}
 	handle @foreign {
-		header Content-Type "application/json; charset=utf-8"
-		respond `{"error":"Host not allowed"}` 403
+		import host_refused
 	}
 
 	# Two tests, either is enough: the cleaned path is /internal or below it, or the decoded path before cleaning has
 	# a segment named internal (as in /api/..;/internal/query-log, which Caddy would otherwise forward unchanged).
 	@internal expression `path('/internal', '/internal/*') || {http.request.uri.path}.matches(r"(?i)(^|[/\x5c])internal([/\x5c;.]|$)")`
 	handle @internal {
-		header Content-Type "application/json; charset=utf-8"
-		respond `{"error":"Not found"}` 404
+		import not_found
+	}
+
+	# Keycloak's sign-in pages (decision D-1.2-a, ADR 0022): after the guard, only the minimum a browser sign-in to
+	# realm cubebi uses. The token, certificate and userinfo endpoints are not on it: the platform reaches them inside
+	# the network (epic 1.3), and the browser never redeems a code. A path is added only through gate P. A static
+	# resource needs a theme and a file after its type (resources/<version>/login/<theme>/<file>), so Keycloak's other
+	# form, resources/<realm>/<type>/<locale> (a realm's message bundle, 404 for a realm that does not exist), is not on
+	# it (G1 review of package 1, S2).
+	@keycloak path /auth /auth/*
+	handle @keycloak {
+		import keycloak_guard
+		@signin expression `{http.request.uri.path}.matches(r"^/auth/(realms/cubebi/(protocol/openid-connect/(auth|logout|logout/logout-confirm)|login-actions/[^/].*)|resources/[^/]+/(login|common)/[^/]+/.+)$")`
+		handle @signin {
+			import keycloak_upstream
+		}
+		handle {
+			import not_found
+		}
 	}
 
 	@platform path /api/* /cubejs-api/*
 	handle @platform {
+		import security_headers
 		# Caddy passes the client's Host header on unchanged, so the platform's own host guard sees it too.
 		reverse_proxy platform:8080
 	}
 
 	handle {
+		import security_headers
 		root * /srv
 		# Vite's hashed assets never change under a name; index.html and theme-init.js (no hash) are revalidated.
 		@hashed path /assets/*
@@ -67,13 +165,37 @@ http://:8080 {
 		file_server
 	}
 
-	# Errors this proxy raises itself: the file server's 404 for a missing file, 502 when the platform is down. The
-	# headers set above are not applied to them, so they are set again here, and the Cache-Control of a missing
-	# asset is replaced so a 404 is never cached as immutable.
-	handle_errors {
-		import security_headers
-		header Cache-Control "no-cache"
-		header Content-Type "application/json; charset=utf-8"
-		respond `\{"error":"{err.status_text}"\}` {err.status_code}
+	import proxy_errors
+}
+
+# ---- 127.0.0.1:18456: Keycloak's admin console, and nothing else ----------------------------------------------------
+http://:8081 {
+	# Only the Host 127.0.0.1 with the published admin port (CUBEBI_ADMIN_HOSTPORT, derived by entrypoint.sh from
+	# KEYCLOAK_ADMIN_URL and checked there): localhost, any other name, another port and a missing Host are 403.
+	@foreign expression `{http.request.hostport} != "{$CUBEBI_ADMIN_HOSTPORT}"`
+	handle @foreign {
+		import host_refused
 	}
+
+	# The console of realm master, after the same guard: the console itself and the Admin REST API under
+	# /auth/admin/, master's OpenID Connect endpoints and login actions, and Keycloak's static resources. master's
+	# frontendUrl is this listener's address (set by cubebi-realm), so the console never calls 18450.
+	@keycloak path /auth /auth/*
+	handle @keycloak {
+		import keycloak_guard
+		@console expression `{http.request.uri.path}.matches(r"^/auth/(admin/.*|realms/master/(protocol/openid-connect|login-actions)/[^/].*|resources/[^/].*)$")`
+		handle @console {
+			import keycloak_upstream
+		}
+		handle {
+			import not_found
+		}
+	}
+
+	# Everything else (the app, the API, /internal, other realms): this proxy's 404.
+	handle {
+		import not_found
+	}
+
+	import proxy_errors
 }

@@ -4,7 +4,7 @@ What holds state, how to back it up, and how to restore it. The marked blocks of
 database below (each starts with a `# runbook-block:` line) are run exactly as written, in bash, by
 `./scripts/test-restore-runbook.sh`, with nothing added: against a throwaway copy of the stack in every rehearsal
 (`./scripts/rehearse-rebuild.sh`), where the only changes are the copy's names (`cubebi-rb-…` for `cubebi-…`), its
-folder and the five variables that point `./scripts/verify.sh` at the copy, and against CI's own stack, unchanged, on
+folder and the six variables that point `./scripts/verify.sh` at the copy, and against CI's own stack, unchanged, on
 every pull request that changes code or this page. It checks the success path twice in a row, a dump older than the
 code, a backup that holds a set-aside schema, and every row of the table under "If a step fails" below except a stop
 at `docker compose stop platform` or at the rename, which it cannot cause from outside the block (the rename is one
@@ -215,7 +215,7 @@ SQL
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
   CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (74 checks, 76 on a copy), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (98 checks, 101 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://localhost:18450`) and at the counts (step 3).

@@ -5,7 +5,8 @@ request as any version change.
 
 ## Container images
 
-Pinned by digest in `docker-compose.yml`, `cube/Dockerfile`, `platform/Dockerfile` and `proxy/Dockerfile`.
+Pinned by digest in `docker-compose.yml`, `cube/Dockerfile`, `platform/Dockerfile`, `proxy/Dockerfile`,
+`keycloak/Dockerfile` and `db/setup/Dockerfile`.
 
 | Used for | Image and tag | Digest |
 |---|---|---|
@@ -17,11 +18,20 @@ Pinned by digest in `docker-compose.yml`, `cube/Dockerfile`, `platform/Dockerfil
 | `cubebi-proxy` (first stage: builds the client from `web/`) | `node:22-alpine` (Node 22.23.5), the platform's image | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
 | `cubebi-apitest` (the API tests, `scripts/test-api.sh`) | `node:22-alpine` (Node 22.23.5), the same image | `sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a` |
 | `cubebi-migrate` (the migrations of `bi_app`) | `cubebi-platform:local`, the platform image | built on the host, as above |
+| `cubebi-keycloak` and `cubebi-realm` (base of `cubebi-keycloak:local` and `cubebi-realm:local`, in `keycloak/Dockerfile`) | `quay.io/keycloak/keycloak:26.8.2` (Keycloak 26.8.2 on OpenJDK 21.0.13; the tag's rebuild `26.8.2-3`, image created 2026-11-19, source revision `26018f2a4c61`) | `sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3` |
+| `cubebi-db-setup` (base of `cubebi-db-setup:local`, in `db/setup/Dockerfile`) | `postgres:16-alpine`, the image of `cubebi-db` | as `cubebi-db` |
+| `cubebi-kctest-…` (`scripts/test-keycloak.sh`) | `postgres:16-alpine` as `cubebi-db` (read from `docker-compose.yml`), and the three images above built as `cubebi-kctest-…:local` | as above |
 | `cubebi-migtest-…` (`scripts/test-migrations.sh`) | `postgres:16-alpine` as `cubebi-db` (read from `docker-compose.yml`), and the platform image built as `cubebi-migtest-platform:local` | as above |
 
 `cubebi-platform:local` and `cubebi-proxy:local` are built on the host from `platform/Dockerfile` and
 `proxy/Dockerfile`, with the repository root as their build context (filtered by the root `.dockerignore`, an
 allow-list that admits only `platform/`, `web/` and `proxy/`); they are not pulled from a registry.
+`cubebi-keycloak:local` and `cubebi-realm:local` are built on the host from `keycloak/Dockerfile` (targets `server` and
+`realm`), with `keycloak/` as the build context (filtered by `keycloak/.dockerignore`, an allow-list that admits only
+`realm/`), and `cubebi-db-setup:local` from `db/setup/Dockerfile` with `db/setup/` as its context (allow-list: only
+`setup.sh`) ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). The Keycloak tag `26.8.2` has been rebuilt
+several times on quay.io (`26.8.2-0` to `26.8.2-3` on 2026-12-04); the digest above is the index of the multi-platform
+image, the same as `26.8.2-3`. A rebuild of the tag changes its digest, never this pin.
 `cubebi-cube:local` is built on the host from `cube/Dockerfile`, with `cube/` as its build context (filtered by
 `cube/.dockerignore`, an allow-list that admits only `cube.js` and `model/`): the pinned Cube image, unmodified, with
 the configuration and the model copied into `/cube/conf` ([ADR 0024](/decisions/0024-cube-configuration-in-an-image)). The Caddy digest
@@ -41,7 +51,8 @@ pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the platform service's bas
 
 2. Change tag and digest together in `docker-compose.yml` (for Cube, in `cube/Dockerfile`, and Cube Store, which
    stays on the same version, in `docker-compose.yml`; for Node, in `platform/Dockerfile`, `proxy/Dockerfile`,
-   `scripts/test-api.sh` and the `node-version` in `.github/workflows/ci.yml`; for Caddy, in `proxy/Dockerfile`).
+   `scripts/test-api.sh` and the `node-version` in `.github/workflows/ci.yml`; for Caddy, in `proxy/Dockerfile`; for
+   Keycloak, the three `FROM` lines of `keycloak/Dockerfile`; for Postgres, also `db/setup/Dockerfile`).
 3. `docker compose up -d --build`, then `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh`.
 4. Update the table above and add a build-log entry.
 

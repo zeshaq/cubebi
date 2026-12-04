@@ -86,6 +86,21 @@ publishes the app on `127.0.0.1:18450`. Expect one to three minutes on first run
 "exited" (`docker compose ps -a` lists it; `docker logs cubebi-migrate` shows what it applied); that is normal, and
 `--wait` accepts it only with exit status 0.
 
+Keycloak ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)) comes up in the same `up`: the one-shot
+`cubebi-db-setup` creates its role and database `keycloak` in `cubebi-db`, `cubebi-keycloak` starts (about 20 seconds;
+it publishes no port), the one-shot `cubebi-realm` creates the permanent administrator `admin` of realm `master`,
+removes the temporary bootstrap admin and points `master` at the admin listener; only then does `cubebi-proxy` start,
+with the app on 18450 and Keycloak's admin console on `http://127.0.0.1:18456/auth/admin/` (sign in as `admin` with
+`KEYCLOAK_ADMIN_PASSWORD` from `.env`). Both one-shot containers stay "exited" like `cubebi-migrate`.
+
+**Upgrading an existing install to a commit that adds `.env` keys** (from epic 1.2 on, for example the three
+`KEYCLOAK_…` passwords): first `./scripts/init-env.sh --add-missing`, which appends only the keys `.env` lacks, with
+generated values, changes no line that is there and prints the key names only; then the usual
+`docker compose up -d --build --wait --remove-orphans`. Without it, `up` stops at once with `required variable
+KEYCLOAK_DB_PASSWORD is missing a value` and nothing is changed. On an install from before Keycloak, the `keycloak`
+role and database are created inside the existing `cubebi-pgdata` volume; going back to an older commit leaves them
+in place, unused.
+
 **Upgrading an existing install** from before task 1.1.2 (versioned migrations): the same
 `docker compose up -d --build --wait --remove-orphans` as any upgrade. Take a backup first
 ([Backup and restore](/runbooks/backup-restore)). The new `cubebi-migrate` finds the existing tables, applies the
@@ -137,7 +152,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 74 checks (76 on a copy or in CI); exits non-zero on any failure
+./scripts/verify.sh         # 98 checks (101 on a copy, 100 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -267,12 +282,14 @@ The modes:
 - **`--upgrade-from <ref>`** starts the copy from `<ref>` and seeds it, takes a hash of the saved content (the
   ordered rows of `charts`, `dashboards` and `dashboard_items`; only the hash is printed), then brings the target
   (a commit, `HEAD` by default, or the working tree with `--worktree`) up over the same containers and volumes with
-  `--remove-orphans`. The target tree gets the first tree's `.env`. It fails if the hash changed or the content is
+  `--remove-orphans`. The target tree gets the first tree's `.env`, to which the target's own
+  `scripts/init-env.sh --add-missing` adds the keys the target needs (as on the live `.env` before such a deploy). It fails if the hash changed or the content is
   empty, and then runs the **target tree's own** `verify.sh` and, if the target has one, its own `test-api.sh`, so
   a roll-back rehearsal checks old code with old checks.
-- **`KEEP=1`** leaves the copy running and prints the five variables that point `verify.sh` at it
-  (`CUBEBI_PREFIX`, `CUBEBI_URL`, `CUBE_URL`, `CUBEBI_SUBNET`, and `CUBEBI_ENV_FILE`, the copy's own `.env`), with
-  the folder of the tree the copy runs (the target tree after `--upgrade-from`). Run `verify.sh` with all five,
+- **`KEEP=1`** leaves the copy running and prints the six variables that point `verify.sh` at it
+  (`CUBEBI_PREFIX`, `CUBEBI_URL`, `CUBE_URL`, `CUBEBI_SUBNET`, `CUBEBI_ADMIN_URL`, the copy's admin listener on 18556,
+  and `CUBEBI_ENV_FILE`, the copy's own `.env`), with
+  the folder of the tree the copy runs (the target tree after `--upgrade-from`). Run `verify.sh` with all six,
   from the repository or from that folder. Without `CUBEBI_ENV_FILE`, `verify.sh` reads the SQL API password only
   for the live prefix `cubebi`; for a copy its two SQL API checks fail and no password is sent, so the live
   password never reaches a copy. The same happens, without reading the file, when `CUBEBI_ENV_FILE` names a file
@@ -323,7 +340,10 @@ makes a folder.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `required variable … is missing a value` | No `.env` | Run `scripts/init-env.sh` |
+| `required variable … is missing a value` | No `.env`, or (for a `KEYCLOAK_…` key) an `.env` from before the commit that added the key | Run `scripts/init-env.sh`, or `scripts/init-env.sh --add-missing` for an existing `.env` |
+| `up` fails at `cubebi-realm`: "the bootstrap admin temp-admin could not sign in either" | `KEYCLOAK_ADMIN_PASSWORD` was changed in `.env` alone, or a restored `keycloak` dump holds another administrator password | Follow [Rotating the administrator's password](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password): change it in the console first, or create a temporary admin with `kc.sh bootstrap-admin` while Keycloak is stopped; then `up` again. `docker logs cubebi-realm` says what it tried |
+| `up` fails at `cubebi-db-setup` with exit 3 ("REFUSED: a set-aside Keycloak database exists") | A restore of the `keycloak` database was not finished: a `keycloak_saved_…` database exists beside a missing or empty `keycloak` | Finish the restore, or put the set-aside database back ([Backup and restore](/runbooks/backup-restore)); nothing was created or changed |
+| The admin console on 18456 answers `{"error":"Host not allowed"}` | The address bar holds `localhost:18456` or another name | Use exactly `http://127.0.0.1:18456/auth/admin/`; the admin listener accepts no other `Host` |
 | `cubebi-db` never becomes healthy (`up --wait` fails) | The first-start script failed or was interrupted (bad `SEED_ANCHOR_DATE`, full disk, a stop or reboot during the seed), so the `cubebi_init_complete` marker was never written. Postgres skips its init scripts once the data folder exists, so a restart does not repair it | Read `docker logs cubebi-db` to find the cause and correct it. Then start from an empty volume: `docker compose down -v` (**this deletes the data volumes**; on a new install there is nothing to lose) and `docker compose up -d --build --wait` |
 | `cubebi-db` is unhealthy on an install created before 2026-12-02 | Those installs were initialised before the marker existed | Once only: `docker exec cubebi-db psql -U cubebi_admin -d postgres -c "CREATE TABLE IF NOT EXISTS cubebi_init_complete (completed_at timestamptz NOT NULL DEFAULT now(), seed_anchor date NOT NULL); INSERT INTO cubebi_init_complete (seed_anchor) SELECT '2026-12-02' WHERE NOT EXISTS (SELECT 1 FROM cubebi_init_complete);"`. Use your own anchor date if you seeded with a different one |
 | Queries fail with "No pre-aggregation partitions were built yet" | First start, or the Cube Store volume was recreated; the refresh worker is still building | Wait a minute; check `docker logs cubebi-cube-refresh` |

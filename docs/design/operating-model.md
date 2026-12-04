@@ -66,6 +66,17 @@ The orchestrator **stops and asks the owner** when:
   the pull request. A change that only adds a restriction goes through the security tier and is reported to the
   owner afterwards.
 
+**Standing approval of recommended answers (owner, 2026-12-04):** "from now on can you take the recommended
+answers automatically without me, I approve all", and "because I am away from this terminal most of the times, I
+dont want these answers to stop work". So when a stop condition above would put a question to the owner and the
+orchestrator has an honest recommendation (for example: accept a sub-agent's self-reported, harmless limit breach;
+leave an unattributed object of another project alone; choose between two designs), it takes the recommended
+answer, keeps working, and records the decision as taken under this approval in the pull request and the build
+log, and reports it in its next message. Two things it still never does on this approval: delete or overwrite data
+(the live volumes, `backups/`, another project's objects) and rewrite remote history (a force-push, deleting a branch
+or a tag). For those it takes the non-destructive path, continues with everything else, and lists the step as
+waiting for the owner. This changes who answers, not what the conditions are: every condition above still applies.
+
 Under automatic merging, a pull request that targets another unmerged branch is not merged until its base is in
 `main` and it has been retargeted to `main`.
 
@@ -189,7 +200,7 @@ describe weaknesses before they are fixed.
     `docker compose up -d --build --wait --remove-orphans`; run `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` (which
     fails if a running container does not hold the deployed tree's configuration) and take the content hash
     again; the two hashes must be equal. If the deploy or the verification fails, the orchestrator checks out `main`, runs the same command,
-    runs `main`'s `./scripts/verify.sh` and the content hash, records the roll-back in the pull request and treats
+    runs `main`'s `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` and the content hash, records the roll-back in the pull request and treats
     the failure as a fix round; if the roll-back itself fails, it stops and tells the owner. Then, when every
     condition under "Merging without the owner" holds and no stop condition applies, the orchestrator merges the
     pull request. Before the first live deploy of a package that changes how containers are created, the upgrade

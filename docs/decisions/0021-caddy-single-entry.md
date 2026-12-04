@@ -1,6 +1,8 @@
 # ADR 0021: Caddy as the single entry, on plain HTTP on localhost
 
-**Status:** Accepted · **Date:** 2026-12-03 · **Applies from:** Phase 1 (task 1.1.5) · **Completes:**
+**Status:** Accepted, amended on 2026-12-04 by [ADR 0022](/decisions/0022-keycloak-behind-the-proxy) (see
+"Amendment" at the end: the header rules for `/auth`, the admin listener, and a corrected sentence on cookies) ·
+**Date:** 2026-12-03 · **Applies from:** Phase 1 (task 1.1.5) · **Completes:**
 [ADR 0018](/decisions/0018-platform-service)
 
 ## Context
@@ -92,3 +94,29 @@ phase 1 page).
 - **HTTPS now with a local certificate authority (Caddy's `tls internal`):** encrypted from the start, but every
   browser would have to trust the authority, and its key would live in a volume on a shared host. The owner chose
   to wait for a real certificate and a public name (task 6.1.5).
+
+## Amendment (2026-12-04, ADR 0022)
+
+Epic 1.2 puts Keycloak behind this proxy ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). Three things in
+this record change; everything else stands.
+
+- **Routing.** On 18450 a new handler sits between `/internal` and `/api`: `/auth` and everything below it goes
+  through a path guard and the sign-in allow-list of ADR 0022, and everything else under `/auth` is the proxy's own
+  404. A second listener on `127.0.0.1:18456` serves only Keycloak's admin console, accepts only
+  `Host: 127.0.0.1:18456` (403 otherwise) and answers everything outside the console's allow-list with the proxy's
+  404. The proxy's fixed address on `cubebi-net` is `10.246.10.250`, the only address Keycloak trusts for
+  `X-Forwarded-*`.
+- **"Exactly four response headers, on every response"** now holds for every response outside `/auth` and for every
+  response the proxy makes itself (its 403, 404 and 502, under `/auth` and on 18456 too). A response forwarded from
+  Keycloak follows the per-header rules of ADR 0022 instead: Keycloak's own `Content-Security-Policy`,
+  `X-Frame-Options` and `Referrer-Policy` are kept where it sent them (its pages frame each other, so `DENY` and
+  `frame-ancestors 'none'` would break them); where it sent none, `Content-Security-Policy: frame-ancestors 'self';
+  object-src 'none'; base-uri 'self'`, `X-Frame-Options: SAMEORIGIN` and `Referrer-Policy: same-origin` are set;
+  `X-Content-Type-Options: nosniff` always; `Strict-Transport-Security`, which Keycloak sends even over HTTP, is
+  removed until task 6.1.5.
+- **Cookies (correcting the consequence "Cookies cannot be marked `Secure`").** Over plain HTTP on `localhost` and
+  `127.0.0.1`, Chrome stores cookies marked `Secure; SameSite=None` (spike of 2026-12-03), because it treats those
+  hosts as a secure context; Safari does not (Keycloak's source). So Keycloak's sign-in, whose cookies are marked
+  that way, works in Chrome until task 6.1.5. The rest of that consequence stands: cookies are shared across the
+  ports of one host, so session design must not rely on the port.
+

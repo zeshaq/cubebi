@@ -1,4 +1,4 @@
-name: CI (build, start, verify, API, restore-runbook and migration tests; platform static checks)
+name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tests; platform static checks)
 
 # Every pull request, and every push to main, is built, started and verified on the runner's own throwaway stack.
 # A second, fast job runs the platform service's static checks (unit tests, lint, type-check, format check) and the
@@ -80,7 +80,9 @@ jobs:
 
   stack:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Raised from 20 for Keycloak (package 1 of the 1.2 plan): its image build, its start in the stack, and the starts
+    # of scripts/test-keycloak.sh. Package 3 sets it from measured times.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
         with:
@@ -140,7 +142,8 @@ jobs:
           grep -qx 'CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example' .env
 
       # Includes the one-shot cubebi-migrate, which applies the migrations of bi_app and exits before the platform
-      # starts; --wait accepts its exit with status 0 and fails on any other. cubebi-proxy publishes 127.0.0.1:18450.
+      # starts, and Keycloak's one-shot cubebi-db-setup and cubebi-realm; --wait accepts their exit with status 0 and
+      # fails on any other. cubebi-proxy publishes 127.0.0.1:18450 and the admin listener 127.0.0.1:18456.
       - name: Build and start the stack
         run: docker compose up -d --build --wait
 
@@ -165,10 +168,17 @@ jobs:
       - name: Migration tests (test-migrations.sh)
         run: ./scripts/test-migrations.sh
 
+      # cubebi-db-setup and the realm driver on throwaway containers of their own (cubebi-kctest-..., made-up
+      # passwords, an internal network): the refusals, the rotation of the admin password, no password in a process
+      # list or a log; it removes everything it made.
+      - name: Keycloak tests (test-keycloak.sh)
+        run: ./scripts/test-keycloak.sh
+
       - name: Self-tests of the guard and stack scripts
         run: |
           ./scripts/agent-fingerprint.sh --self-test
           ./scripts/check-secrets.sh --self-test
+          ./scripts/init-env.sh --self-test
           ./scripts/rehearse-rebuild.sh --self-test
           ./scripts/verify.sh --self-test
           ./scripts/test-restore-runbook.sh --self-test

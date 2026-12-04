@@ -1,4 +1,5 @@
-# cubebi-proxy (ADR 0021): Caddy serving the built React client and forwarding /api and /cubejs-api to the platform.
+# cubebi-proxy (ADRs 0021 and 0022): Caddy serving the built React client, forwarding /api and /cubejs-api to the
+# platform, and Keycloak's sign-in pages (/auth on 8080) and admin console (8081) to cubebi-keycloak.
 # Build context: the repository root (docker-compose.yml), filtered by the root .dockerignore, which admits only
 # platform/, web/ and proxy/ (never .env, backups/, .git or installed packages).
 # Base images pinned by digest; update together with docs/reference/versions.md (the Node image also with
@@ -20,7 +21,7 @@ COPY --from=client /src/web/client/dist /srv
 # Not root: the image's nobody user (65534). Port 8080 needs no capability, and the files above stay owned by root
 # and read-only to it. Caddy's data and config folders are tmpfs mounts owned by this user (docker-compose.yml).
 USER 65534:65534
-EXPOSE 8080
+EXPOSE 8080 8081
 HEALTHCHECK --interval=15s --timeout=5s CMD curl -fsS -o /dev/null http://127.0.0.1:8080/ || exit 1
 ENTRYPOINT ["/bin/sh", "/usr/local/share/cubebi/entrypoint.sh"]
 CMD []

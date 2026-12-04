@@ -23,10 +23,13 @@
 #      stops the script before anything starts.
 #   3. Generates new secrets, and writes two made-up host names into CUBEBI_ALLOWED_HOSTS of the copy's .env, so that
 #      verify.sh's checks of listed names always run on a copy (--upgrade-from carries the first tree's .env into the
-#      target tree). Replaces a copy
+#      target tree and adds the keys the target needs with the target's own `scripts/init-env.sh --add-missing`, as the
+#      orchestrator does on the live .env before such a deploy). Replaces a copy
 #      left running by an earlier KEEP=1, builds and starts. A failed `docker compose up` fails the script, and so
 #      does a one-shot cubebi-rb-migrate (the migrations of bi_app) that did not exit with code 0, or a platform
-#      container started by that `up` before the migrations finished. A tree without a migrate service skips this.
+#      container started by that `up` before the migrations finished. A tree without a migrate service skips this. The
+#      one-shot cubebi-rb-db-setup and cubebi-rb-realm (Keycloak's database and realm driver, ADR 0022) must also have
+#      exited with code 0 when the tree has them.
 #   4. Seeds the demo dashboard and runs the tree's own scripts/verify.sh against the copy (with CUBEBI_ENV_FILE
 #      naming the copy's own .env), then the tree's own
 #      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only. Then
@@ -49,14 +52,14 @@
 # the copy remain, so --remove can use it again. TMPDIR must be neither the repository, nor one of its parents,
 # nor inside it; that is checked before any folder is made.
 #
-# Exit status: 0 when the copy passed; non-zero otherwise. KEEP=1 leaves the copy running and prints the five
-# variables that point verify.sh at it (the fifth, CUBEBI_ENV_FILE, names the copy's own .env, so no live secret is
-# sent to the copy), the test-api.sh command, and `./scripts/rehearse-rebuild.sh --remove` as the way to remove it.
+# Exit status: 0 when the copy passed; non-zero otherwise. KEEP=1 leaves the copy running and prints the six
+# variables that point verify.sh at it (CUBEBI_ADMIN_URL is the copy's admin listener, 127.0.0.1:18556; the last,
+# CUBEBI_ENV_FILE, names the copy's own .env, so no live secret is sent to the copy), the test-api.sh command, and `./scripts/rehearse-rebuild.sh --remove` as the way to remove it.
 # Needs: bash, git, tar, docker with compose, curl, python3, openssl, ss. Takes a few minutes.
 set -euo pipefail
 
 PROJECT="cubebi-rb"
-COPY_PORTS="18550 18551 18552 18554"
+COPY_PORTS="18550 18551 18552 18554 18556"
 COPY_SUBNET="10.246.11.0/24"
 DIR_PREFIX="cubebi-rehearsal-"
 DIR_RE='^cubebi-rehearsal-[A-Za-z0-9]{6}$'
@@ -299,6 +302,11 @@ prepare_tree() {
   else
     (umask 077 && cp -- "$envsrc" "$tree/.env")
     echo "Carried the first tree's .env into $tree."
+    # Rule 5 of the 1.2 plan: the keys the target tree adds reach the carried .env through the target's own
+    # init-env.sh --add-missing, the command the orchestrator runs on the live .env before such a deploy.
+    if grep -q -- '--add-missing' "$tree/scripts/init-env.sh" 2>/dev/null; then
+      (cd "$tree" && ./scripts/init-env.sh --add-missing) || die "init-env.sh --add-missing failed in $tree. Nothing was started."
+    fi
   fi
   why="$(check_resolved "$tree")" || die "Rename failed in $tree (resolved configuration): $why. Nothing was started."
   GUARDED+=("$tree")
@@ -437,6 +445,24 @@ start_tree() {
   fi
   why="$(check_one_shot "$t0")" || { printf '%s\n' "$why" >&2; die "the migrations of the copy did not run as required."; }
   [ -z "$why" ] || printf '%s\n' "$why"
+  why="$(check_keycloak_one_shots)" || { printf '%s\n' "$why" >&2; die "a one-shot container of Keycloak did not exit with code 0."; }
+  [ -z "$why" ] || printf '%s\n' "$why"
+}
+
+# check_keycloak_one_shots: the one-shot $PROJECT-db-setup and $PROJECT-realm (ADR 0022), when the copy has them (an
+# older commit has neither; a copy with only one of them fails). Each must have exited with code 0.
+check_keycloak_one_shots() {
+  local c state found=0 out=""
+  for c in "$PROJECT-db-setup" "$PROJECT-realm"; do
+    state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$c" 2>/dev/null)" || state=missing
+    [ "$state" = missing ] || found=$((found + 1))
+    out="$out $c: $state;"
+  done
+  if [ "$found" -eq 0 ]; then echo "No $PROJECT-db-setup or $PROJECT-realm container (this tree has no Keycloak)."; return 0; fi
+  echo "Keycloak's one-shot containers:$out"
+  case "$out" in *"db-setup: exited 0;"*"realm: exited 0;") return 0 ;; esac
+  for c in "$PROJECT-db-setup" "$PROJECT-realm"; do docker logs --tail 15 "$c" 2>&1 | sed "s/^/  $c | /"; done
+  return 1
 }
 
 # check_one_shot <time the up began>: the one-shot container $PROJECT-migrate (the migrations of bi_app), when the
@@ -484,7 +510,7 @@ content_hash() {
   printf '%s' "${out#*$'\n'}" | sha256sum | cut -c1-64
 }
 
-COPY_VARS="CUBEBI_PREFIX=$PROJECT CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 CUBEBI_SUBNET=$COPY_SUBNET"
+COPY_VARS="CUBEBI_PREFIX=$PROJECT CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 CUBEBI_SUBNET=$COPY_SUBNET CUBEBI_ADMIN_URL=http://127.0.0.1:18556"
 
 cleanup() {
   local rc=$? t d i in_use keep_dir="" vars
@@ -503,7 +529,7 @@ cleanup() {
     echo "KEEP=1: the copy is left running. Folder(s) in use: $(printf '%s\n' "$in_use" | paste -sd' ' -)"
     if [ -n "$keep_dir" ]; then
       vars="$COPY_VARS CUBEBI_ENV_FILE=$keep_dir/.env"
-      echo "Point verify.sh at it with these five variables (CUBEBI_ENV_FILE names the copy's own .env, so no live"
+      echo "Point verify.sh at it with these six variables (CUBEBI_ENV_FILE names the copy's own .env, so no live"
       echo "secret is sent to the copy):"
       echo "  $vars"
       echo "for example from the repository:"
@@ -556,6 +582,7 @@ verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy 
   local expect=0  # of made-up host names must reach the proxy; an older tree's verify.sh ignores the variable)
   [ "$ANCHOR" = "2026-12-02" ] && expect=1
   (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
+    CUBEBI_ADMIN_URL=http://127.0.0.1:18556 \
     CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_ENV_FILE="$1/.env" CUBEBI_EXPECT_REFERENCE="$expect" CUBEBI_EXPECT_HOSTS=1 \
     CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh)
 }
@@ -564,6 +591,7 @@ verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy 
 # against the copy, its output without colours; returns its exit status.
 deploy_only() {
   (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
+    CUBEBI_ADMIN_URL=http://127.0.0.1:18556 \
     CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_ENV_FILE="$1/.env" CUBEBI_EXPECT_TREE="$2" ./scripts/verify.sh --deploy-only) 2>&1 |
     sed 's/\x1b\[[0-9;]*m//g'
   return "${PIPESTATUS[0]}"
@@ -698,6 +726,13 @@ self_test() {
     'proxy: "127.0.0.1:18550:8080"' "$(printf '%s\n' "$out" | grep -oE 'proxy: "127\.0\.0\.1:18550:8080"' || true)"
   expect "  ... (no port line under the platform service)" "" \
     "$(awk '/^  [a-z-]+:$/ { svc = $1 } svc == "platform:" && /^ +- "127\.0\.0\.1:/ { print }' "$tmp/t/docker-compose.yml")"
+  expect "the copy's admin listener 18556 is published by the proxy, and Keycloak publishes no port" \
+    'proxy: "127.0.0.1:18556:8081"|' \
+    "$(printf '%s\n' "$out" | grep -oE 'proxy: "127\.0\.0\.1:18556:8081"' || true)|$(awk '/^  [a-z-]+:$/ { svc = $1 } svc == "keycloak:" && /^ +- "127\.0\.0\.1:/ { print }' "$tmp/t/docker-compose.yml")"
+  expect "Keycloak's two public base URLs are renamed to the copy's ports" \
+    "http://localhost:18550/auth|http://127.0.0.1:18556/auth" \
+    "$(sed -n 's/^  \(public\|admin\): &keycloak-[a-z]*-url //p' "$tmp/t/docker-compose.yml" | paste -sd'|' -)"
+  expect "the proxy's fixed address is moved to the copy's subnet" 1 "$(grep -c 'ipv4_address: 10\.246\.11\.250$' "$tmp/t/docker-compose.yml")"
 
   echo "Rule 3 of the 1.2 plan: 1845x addresses written as localhost, and environment values naming one"
   printf 'name: cubebi\nservices:\n  x:\n    container_name: cubebi-x\n    environment:\n      A: http://localhost:18450/auth\n      B: http://127.0.0.1:18456/auth/admin/\n' \
