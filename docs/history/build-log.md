@@ -1972,3 +1972,154 @@ Recorded by the orchestrator (on Claude Opus 5.5).
 - Rehearsals on the approved head passed: the upgrade from `main` (Cube Store and its pre-aggregations kept), the
   way back to `main`, and a fresh install; the rehearsal's own refusal cases failed as they must.
 
+
+## 2026-12-04 · Phase 1, epic 1.2, package 1: Keycloak behind the proxy
+
+Plan: `docs/plans/1.2-keycloak.md`, package 1 (task 1.2.1 as amended; its backup part is package 3), steps 1 to 14,
+with the package 1 items of "Additions for the briefs" (second gate P pass and the G1 review of package 0). Branch
+`p1-1.2-1-keycloak`. Decision record: [ADR 0022](/decisions/0022-keycloak-behind-the-proxy); ADR 0021 amended.
+
+**What was done**
+
+- **Keycloak** (`keycloak/Dockerfile`, target `server`): two stages on `quay.io/keycloak/keycloak:26.8.2` pinned by
+  its index digest (the tag's rebuild `26.8.2-3`, read from quay.io); `kc.sh build` with `KC_DB=postgres`, health on,
+  `/auth` and the management path `/`; `start --optimized`. In `docker-compose.yml`: `KC_HOSTNAME` and
+  `KC_HOSTNAME_ADMIN` from two YAML anchors (`keycloak-public-url`, `keycloak-admin-url`) that the rename rewrites,
+  backchannel dynamic, `KC_PROXY_HEADERS=xforwarded` trusted only from the proxy's fixed `10.246.10.250`, a pool of 20,
+  the bootstrap admin `temp-admin`, `mem_limit: 1536m`, `cpus: 2`, a heap of at most half the limit, the health check
+  on `/health/ready` (port 9000, bash `/dev/tcp`; `start_period` 180 s with a 3 s `start_interval`). No published
+  port.
+- **`cubebi-db-setup`** (`db/setup/`, built on the pinned Postgres image, run as `cubebi_admin` before Keycloak):
+  role `keycloak` (LOGIN only), its password set from `KEYCLOAK_DB_PASSWORD` only when it cannot already sign in with
+  it (so a second run changes nothing, not even the SCRAM verifier) in a transaction with `log_statement`,
+  `log_min_error_statement` and `log_min_duration_statement` off and the value read with `\getenv`; database
+  `keycloak` owned by `keycloak`; every privilege on it revoked from `PUBLIC`, on `bi_app` and `warehouse` from
+  `keycloak`. It refuses (exit 3, nothing created or changed) while a `keycloak_saved_…` database exists and
+  `keycloak` is missing, has no `realm` table or an empty one (review S9, pass 2 S5).
+- **`cubebi-realm`** (`keycloak/realm/driver.sh`, target `realm` of the same Dockerfile): signs in to `master` as
+  `admin` with `KC_CLI_PASSWORD`; when refused, as `temp-admin`, then creates `admin`, sets its password (JSON on
+  stdin, `-f -`), gives it `master`'s `admin` role and signs in again; removes every temporary admin (by name and by
+  Keycloak's `is_temporary_admin` attribute); sets `master`'s `frontendUrl` to `KEYCLOAK_ADMIN_URL` and reads it back
+  after a fresh sign-in. `kcadm.sh`'s token file is on a `tmpfs` the driver checks is one. It refuses to run if a
+  versioned realm script (package 2) is in the image.
+- **Start order:** `db-setup` completed → `keycloak` healthy → `realm` completed → `proxy` (which depends on all three,
+  and on the platform).
+- **The proxy** (`proxy/Caddyfile`, `proxy/entrypoint.sh`): the `/auth` handler on 18450 between `/internal` and
+  `/api`; a second site on the container's 8081, published as `127.0.0.1:18456`, accepting only the `Host`
+  `127.0.0.1:<port>` that `entrypoint.sh` derives from `KEYCLOAK_ADMIN_URL` (and refuses to start on any other shape).
+  The path guard of the additions (pass 2 S2) is imported first inside each `/auth` handler; the two allow-lists are
+  regular expressions; the four ADR 0021 headers moved from the site level into every non-Keycloak handler and the
+  error handler, and forwarded Keycloak responses get the per-header rules (`?` defaults, `nosniff`, HSTS removed). No
+  access log. The fixed address is set on `cubebi-net`.
+- **`verify.sh`**: `cubebi-keycloak` joins the long-running containers (state, the isolation snapshot) and the two
+  one-shot containers must have exited 0; a new section "Keycloak behind the proxy" (19 checks, listed in the script's
+  header). With the three in "Containers" that is 23 more: **96 on the live stack, 99 on a copy, 98 in CI** (was 74,
+  76, 76; the copy-only one is the realm export of rule 3). New variable `CUBEBI_ADMIN_URL`. Carried from package 0's
+  review: the internal token goes only to `127.0.0.1` (S1; `localhost` now fails the four token checks without
+  sending); the tree check lists everything that is not a folder and fails on a line it cannot parse or on anything
+  that is not a regular file (S2). Self-test cases for each (100 assertions, was 86).
+- **`init-env.sh --add-missing`** (rule 5) and `--self-test` (12 assertions); the three new keys in `.env.example`
+  and the generator. The rehearsal runs the target tree's `--add-missing` on the carried `.env` of `--upgrade-from`,
+  prints a sixth variable (`CUBEBI_ADMIN_URL`), keeps 18556 free, and checks that `cubebi-rb-db-setup` and
+  `cubebi-rb-realm` exited 0; its self-test checks the 18556 listener, the renamed anchors and the moved fixed address
+  (78 assertions). `test-restore-runbook.sh` passes `CUBEBI_ADMIN_URL` of the copy to the runbook's `verify.sh`.
+  `agent-fingerprint.sh` expects all three one-shot containers in state "exited" (self-test 155).
+- **`scripts/test-keycloak.sh`** (new, run in CI): `cubebi-db-setup` and the driver on throwaway `cubebi-kctest-…`
+  containers on an internal `cubebi-kctest-net`, made-up passwords, Keycloak with its memory limit and the stack's heap
+  settings. Cases A to J of its header, among them the refusals, the run-twice comparisons, the rotation of the admin
+  password both ways, and process lists sampled inside the containers and on the host while `kcadm.sh` runs.
+- **CI:** the stack job runs `test-keycloak.sh` and `init-env.sh --self-test`; its time limit is 30 minutes (was 20)
+  until package 3 measures it.
+- **S5 of package 0's review:** the app's Model page says `docker compose up -d --build`.
+- **Docs:** ADR 0022 (with the rotation path), ADR 0021 status and amendment, the decisions index and sidebar,
+  configuration reference (keys, `cubebi-proxy`, a "Keycloak behind the proxy" section, `cubebi-keycloak`, the two
+  one-shot containers, health checks, port 18456, `CUBEBI_ADMIN_URL`, the `keycloak` database), versions, platform
+  design, architecture guide, rebuild runbook (first start, the upgrade note with `--add-missing`, troubleshooting),
+  workflow guide loop step 10 (`--add-missing`; the roll-back runs `main`'s `verify.sh` with `CUBEBI_EXPECT_TREE=1`),
+  `CLAUDE.md`, `README.md`. Task 1.2.1 is **not ticked**: its text includes the backup and restore of `keycloak`,
+  which is package 3.
+
+**Problems and fixes**
+
+- **Caddy's mid-path wildcard** (pass 2 S4), checked on a throwaway Caddy 2.11.9: `path /auth/resources/*/login/*`
+  matched `…/login/` and `…/login/x.css` but not `…/login/keycloak.v2/css/styles.css` (no `*` crosses a `/`, a trailing
+  one included). Hence regular expressions; `verify.sh` fetches a stylesheet named by `master`'s login page through
+  18450.
+- **The first rehearsal stopped at Keycloak**: `JAVA_OPTS_KC_HEAP` replaces Keycloak's whole default, and
+  `-XX:MaxHeapFreeRatio=30` alone is below the JVM's default `MinHeapFreeRatio` (40), so the JVM refused to start.
+  `-XX:MinHeapFreeRatio=10` added; `test-keycloak.sh` now reads the heap settings from `docker-compose.yml`, so it
+  starts Keycloak as the stack does (its first runs had used Keycloak's defaults and passed).
+- **The driver exited 1 with no output** on its first real run: under `set -e -o pipefail`, the `while read` loop
+  that finds the tmpfs mount ended with a failed `[ … ] && echo`, so the assignment failed silently. Rewritten with
+  `if`.
+- **The official Postgres image trusts `127.0.0.1` inside its container**, so a password check through
+  `psql -h 127.0.0.1` passes with any password; the tests and `verify.sh`'s privilege check connect through the
+  network name `db`.
+- **A single quote inside `${var:+…}`** in a double-quoted string made bash look for a closing quote to the end of
+  `verify.sh`; reworded.
+- **The rehearsal's restore test ran the runbook's `verify.sh` without the copy's admin URL** (the copy runs the
+  runbook's blocks with five fixed variables), so its Keycloak checks aimed at 127.0.0.1:18456, where nothing listens
+  before the live deploy; nine checks failed there. `test-restore-runbook.sh` now passes `CUBEBI_ADMIN_URL`; that run
+  was stopped and the rehearsal repeated.
+- An edit to `test-keycloak.sh` while it ran broke that run (bash reads a script as it goes); it was run again.
+- **A builder limit was crossed once, read-only:** to read Keycloak's memory the builder ran `docker stats --no-stream`
+  on `cubebi-rb-keycloak`, a command outside the three the limit allows on a copy's containers (`docker exec`,
+  `docker logs`, `docker inspect -f`). It changes nothing; the memory figures above were then read with `docker exec`
+  from the container's cgroup. Reported to the orchestrator.
+
+**How it was verified**
+
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: **`verify.sh` 99 of 99**, API tests 48 of 48, restore runbook
+  test 148 passed and 0 failed (its blocks' `verify.sh` 99 of 99 each time, and every `docker compose up` of a block
+  ran `cubebi-rb-db-setup` and `cubebi-rb-realm` again, both exit 0, "password is unchanged", "removed: 0"), refusal
+  cases 0 failed. On the kept copy: `cubebi-rb-keycloak` healthy, no port binding; `cubebi-rb-proxy` publishing
+  `127.0.0.1:18550` and `127.0.0.1:18556`; the three one-shot containers exited 0; Keycloak's memory 505 MiB (peak
+  663 MiB) of its 1536 MiB limit, read inside the container from its cgroup.
+- **Proxy refusals on the copy** (curl, status and body): 17 hostile spellings on 18550 and 6 on 18556 (including the
+  pass 2 S2 spellings that start outside `/auth`) all `404 {"error":"Not found"}`; `/auth/admin/`,
+  `/auth/realms/master/…`, `/auth/.well-known/…`, `/auth/realms/cubebi/account` and the token endpoint on 18550 the
+  same; the allowed sign-in endpoint answered by Keycloak (`404 {"error":"Realm does not exist"}`, realm `cubebi` is
+  package 2); on 18556 `Host: 127.0.0.1:18556` 302 (Keycloak's redirect to the console) and `localhost:18556`,
+  `localhost`, `127.0.0.1`, `attacker.example:18556`, `127.0.0.1:18550` and no `Host` all
+  `403 {"error":"Host not allowed"}`; `/`, `/api/health`, `/internal/query-log`, realm `cubebi` and `master`'s
+  well-known document there `404`. Headers: the login page keeps Keycloak's `frame-src 'self'; frame-ancestors 'self';
+  object-src 'none';`, `SAMEORIGIN` and `no-referrer`, with `nosniff` and without the `Strict-Transport-Security`
+  Keycloak sent; a stylesheet (taken from that page, the same bytes on 18550 and 18556) and a JSON answer get the
+  default policy where Keycloak sent none; the proxy's 404 and 403 carry the four exact headers.
+- **Headless Chrome on the copy** (`console_check.py` in the scratch folder, the DevTools protocol on a pipe): the
+  console on 18556 redirected to `master`'s login page, signed in as `admin` (the permanent administrator), listed the
+  realms ("Manage realms": `master`), created `apitest-console-…`, deleted it, opened the role `create-realm`; 148
+  requests, every one to `127.0.0.1:18556`, none to 18550, no response of 400 or more, no Content-Security-Policy
+  issue and no blocked frame (Chrome's only security note is Keycloak's own sandboxed iframe that allows scripts and
+  same-origin). The app's Model page on 18550 in light and dark says `docker compose up -d --build`. Screenshots in the
+  builder's scratch folder.
+- **Secrets:** during the rehearsal a sampler read, inside `cubebi-rb-realm`, `-db-setup`, `-keycloak`, `-db` and
+  `-proxy` (`docker exec`, `/proc/*/cmdline`) and on the host (`ps`), the command lines of every process whenever a
+  one-shot container ran: 231 samples, 650 346 command lines, 215 with `kcadm.sh` running and 7 with the setup's `psql`;
+  none held a value of the copy's `.env` (compared in memory, never printed). `verify.sh`'s log check passed (five
+  logs, every secret value). `test-keycloak.sh`: 46 of 46, including 42 samples taken while `kcadm.sh` ran with no
+  password in any command line, and no password in Postgres's log with every statement logged.
+- **`cubebi-db-setup` refusals** (test-keycloak.sh case D): with `keycloak_saved_…` present it exits 3, names the
+  set-aside database and the put-back block, and leaves roles, databases and privileges unchanged while `keycloak` is
+  missing, empty, or has an empty `realm` table; it runs when `keycloak` holds a realm.
+- **Rotation** (case I): `.env` alone refused, nothing changed; console first then `.env` passes; `kc.sh
+  bootstrap-admin user --password:env` with Keycloak stopped, then the new `.env` value, passes and removes the
+  temporary admin.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (the live upgrade path): the carried `.env` of
+  `main` gained `KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD` through the target's
+  `--add-missing` (names only printed); the upgrade created the `keycloak` role and database inside the existing
+  volume (`cubebi-rb-db-setup` and `cubebi-rb-realm` exited 0) and recreated the proxy; content hash unchanged
+  (`a061b1ab…` before and after); the target's `verify.sh` 99 of 99, API tests 48 of 48, restore runbook test 148 and
+  0 failed, refusal cases 0 failed. (`cubebi-rb-db` was recreated in the copy because its `db/init` bind mount points
+  into the target tree's folder, as in every `--upgrade-from`; the live service's configuration is unchanged.)
+- Self-tests: `verify.sh` 100, `rehearse-rebuild.sh` 78, `init-env.sh` 12, `agent-fingerprint.sh` 155,
+  `test-restore-runbook.sh` 138, `check-secrets.sh` 46. Platform: unit tests 217 of 217, lint,
+  type-check and format check clean; hook tests 13 of 13 (throwaway containers on the pinned Node image, the tree
+  copied in read-only). `bash -n` on every changed script (`sh -n` on the two `/bin/sh` ones); the workflow parses
+  and its 18 run blocks pass `bash -n`. Docs build as in `CLAUDE.md` (from a read-only copy): no error. The baseline
+  migration's SHA-256 unchanged. `./scripts/check-secrets.sh`: exit 0.
+- Not run: CI (not pushed); the way back `--upgrade-from <head> main` (it needs a commit; the orchestrator can run it
+  on the checkpoint commit); the runbook's `docker compose run … bootstrap-admin` form of the second rotation path
+  (the test runs the same `kc.sh` command with `docker run`).
+- The live stack was only read: container start times and restart counts, volume creation times, content hash and
+  `schema_migrations` identical at the start and the end.

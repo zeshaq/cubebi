@@ -206,15 +206,19 @@ fixed.
    roadmap's status tables. Changes under `docs/` get a preview site per branch.
 10. **Deploy, verify, merge.** For a package that changes a container or a script the stack uses, the live deploy
     is the last step before the merge, after the review is approved, CI is green on the approved head, the secret
-    check is clean and every fingerprint comparison held: back up `bi_app` (a new file, never overwriting, checked
-    with `pg_restore --list`) and take the content hash; deploy the approved head with
+    check is clean and every fingerprint comparison held: when the package adds `.env` keys, run
+    `./scripts/init-env.sh --add-missing` on the live `.env` first (it appends only the keys `.env.example` names
+    and the file lacks, with generated values, never changes a line that is there, and prints key names only; rule
+    5 of the 1.2 plan); back up `bi_app` (a new file, never overwriting, checked with `pg_restore --list`) and take
+    the content hash; deploy the approved head with
     `docker compose up -d --build --wait --remove-orphans`; run `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` and take
     the content hash again; the two hashes must be equal. No separate restart of Cube is needed: its configuration
     and model are built into the image `cubebi-cube:local` (ADR 0024), so `up --build` rebuilds it and recreates both
     Cube containers whenever `cube/` changed, and `verify.sh` with `CUBEBI_EXPECT_TREE=1` fails unless the running
     Cube holds exactly the files of the deployed tree and every container runs the image its tag names. If the
     deploy or the verification fails, the orchestrator checks out
-    `main`, runs the same command, runs `main`'s `./scripts/verify.sh` and the content hash, records the
+    `main`, runs the same command, runs `main`'s `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` (`main` has the check
+    since epic 1.2's package 0) and the content hash, records the
     roll-back in the pull request and treats the failure as a fix round; if the roll-back itself fails, it stops
     and tells the owner. Then, when every condition under [Merging without the owner](#merging-without-the-owner)
     holds and no stop condition applies,
@@ -439,7 +443,8 @@ The host is shared ([ADR 0002](/decisions/0002-isolation-on-shared-host)).
 ## Secrets
 
 - Secrets live only in `.env`, which is git-ignored. New keys are added to `.env.example` (without values) and to
-  `scripts/init-env.sh`, which checks the two stay in step.
+  `scripts/init-env.sh`, which checks the two stay in step; an existing `.env` gets them with
+  `scripts/init-env.sh --add-missing` (loop step 10).
 - Never print a secret to a terminal, log or pull request. Pass values through files or stdin.
 - CI gets the narrowest token that works ([ADR 0008](/decisions/0008-docs-site-and-deploys)).
 - Before committing, run `./scripts/check-secrets.sh` (it scans everything the next commit could contain, and

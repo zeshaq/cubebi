@@ -43,6 +43,7 @@ const adrs = [
   ['0019-typescript-for-new-code', '0019 TypeScript for new code'],
   ['0020-versioned-migrations', '0020 Versioned migrations'],
   ['0021-caddy-single-entry', '0021 Caddy as the single entry'],
+  ['0022-keycloak-behind-the-proxy', '0022 Keycloak behind the proxy'],
   ['0024-cube-configuration-in-an-image', '0024 Cube configuration in an image'],
 ]
 

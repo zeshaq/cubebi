@@ -189,7 +189,7 @@ describe weaknesses before they are fixed.
     `docker compose up -d --build --wait --remove-orphans`; run `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` (which
     fails if a running container does not hold the deployed tree's configuration) and take the content hash
     again; the two hashes must be equal. If the deploy or the verification fails, the orchestrator checks out `main`, runs the same command,
-    runs `main`'s `./scripts/verify.sh` and the content hash, records the roll-back in the pull request and treats
+    runs `main`'s `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` and the content hash, records the roll-back in the pull request and treats
     the failure as a fix round; if the roll-back itself fails, it stops and tells the owner. Then, when every
     condition under "Merging without the owner" holds and no stop condition applies, the orchestrator merges the
     pull request. Before the first live deploy of a package that changes how containers are created, the upgrade

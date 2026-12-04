@@ -28,9 +28,9 @@ customer's host. The only outbound connection is the optional Claude API used by
 ```
  users ──► cubebi-proxy ──── React UI (built files): Explore · Workbooks · Dashboards · Chat · Admin
            (Caddy, single entry; TLS from task 6.1.5)
-                │ /api, /cubejs-api
-                └───────────────────────────────┐
-                                                ▼
+                │ /api, /cubejs-api             /auth (sign-in, 18450) and the admin console (18456)
+                └───────────────────────────────┐        │
+                                                ▼        ▼
  cubebi-keycloak ◄──── OIDC ────────── cubebi-platform (control plane, BFF)
                                         sessions, users/groups/attributes,
                                         reports, dashboards, folders, ACLs,
@@ -49,8 +49,8 @@ customer's host. The only outbound connection is the optional Claude API used by
 |---|---|---|
 | `cubebi-cube` + `cubebi-cube-refresh` + `cubebi-cubestore` | Managed semantic layer | API and refresh worker are separate containers. Hooks: `checkAuth`, `checkSqlAuth`, `contextToGroups`, `queryRewrite`, `logger`. |
 | `cubebi-platform` | Users, roles, content, sharing, audit, settings | Backend-for-frontend. The browser never holds a Cube token. **Reports** are the central object (dashboard tiles, deliveries and alerts reference them). Folder permissions are view/edit/full; the closest folder wins, capped by role. |
-| `cubebi-keycloak` | SSO, SCIM | Realm `cubebi`; groups and attributes come through token mappers. |
-| `cubebi-proxy` | Cloud UI (and its single address) | Caddy, the single entry for browsers (`127.0.0.1:18450`; Cube's API, its SQL API and Postgres also publish ports on `127.0.0.1` for operators and tools): serves the React client built from `web/`, forwards `/api` and `/cubejs-api` to the platform, refuses unknown host names and sets the security headers. Dashboards use Cloud's published file format (grid of widgets, controls, cross-filters). |
+| `cubebi-keycloak` | SSO, SCIM | Realm `cubebi`; groups and attributes come through token mappers. Production mode, its own database `keycloak` (set up by the one-shot `cubebi-db-setup`), `master` reconciled by the one-shot `cubebi-realm`; no published port: the sign-in pages are reached at `/auth` on 18450 and the admin console on a second proxy listener, `127.0.0.1:18456` ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). |
+| `cubebi-proxy` | Cloud UI (and its single address) | Caddy, the single entry for browsers (`127.0.0.1:18450`; Cube's API, its SQL API and Postgres also publish ports on `127.0.0.1` for operators and tools): serves the React client built from `web/`, forwards `/api` and `/cubejs-api` to the platform and Keycloak's sign-in pages under `/auth` (a path guard and an allow-list), serves Keycloak's admin console on its second listener (`127.0.0.1:18456`, `Host: 127.0.0.1:18456` only), refuses unknown host names and sets the security headers. Dashboards use Cloud's published file format (grid of widgets, controls, cross-filters). |
 | `cubebi-agent` | Analytics Chat, Dashboard Agent, rules, certified queries, skills, evals, MCP | See [AI design](#ai-design). |
 | `cubebi-worker` | Deliveries, alerts, scheduled tasks, warm-up | Postgres-backed queue. Uses Cube's Orchestration API. Alert rules follow Cloud's documented semantics. |
 | `cubebi-renderer` | PNG/PDF downloads and exports | Headless Chromium on the web app's print routes. |

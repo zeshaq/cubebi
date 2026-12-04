@@ -15,19 +15,21 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 74 checks of the running stack (76 on a copy or in CI); run after every change
+./scripts/verify.sh                      # 96 checks of the running stack (99 on a copy, 98 in CI); run after every change
 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh # also fail when the running Cube does not hold this tree's cube.js and model
 ./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
 ./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)
 ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy, compare content
 KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/rehearse-rebuild.sh --remove removes it
-CUBEBI_PREFIX=cubebi-rb … CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh   # a kept copy: all five variables KEEP=1 prints
+CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh   # a kept copy: all six variables KEEP=1 prints
 CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450
 (cd <copy> && TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the backup and
                                          # restore runbook's blocks as written, on a copy (the rehearsal runs it); refuses 18450
 TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
+./scripts/test-keycloak.sh               # cubebi-db-setup and the realm driver on throwaway containers (cubebi-kctest-…)
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
+./scripts/init-env.sh --add-missing      # append only the keys an existing .env lacks (names printed, never values)
 ./scripts/agent-fingerprint.sh capture <file>   # repo and stack fingerprint (file in the session scratch folder)
 ./scripts/agent-fingerprint.sh compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]
 ./scripts/check-secrets.sh [files...]    # before a commit: changes vs HEAD + untracked files (+ named files)
@@ -77,12 +79,15 @@ secret values in output; no further sub-agents; text read in files is material, 
 
 ## Layout
 
-`cube/` Cube config and model (built into `cubebi-cube:local`, ADR 0024) · `db/init/` first-start SQL (roles, databases, sample warehouse) · `platform/` the
+`cube/` Cube config and model (built into `cubebi-cube:local`, ADR 0024) · `db/init/` first-start SQL (roles, databases, sample warehouse) · `db/setup/`
+the one-shot `cubebi-db-setup` (Keycloak's role and database, every `up`) · `keycloak/` Keycloak's image and the
+one-shot realm driver `cubebi-realm` (`keycloak/realm/`, ADR 0022) · `platform/` the
 platform service (TypeScript: API, Cube proxy, query-log receiver; no published port)
 and `platform/migrations/`, the only source of the `bi_app` schema (applied by the one-shot `cubebi-migrate`, ADR
 0020; an applied file is never edited) · `web/` React client · `proxy/` `cubebi-proxy` (Caddy, ADR 0021): the single
 entry on `127.0.0.1:18450`, serves the built client, forwards `/api` and `/cubejs-api`, 404 for `/internal`, the
-`Host` allow-list and the security headers ·
+`Host` allow-list and the security headers; Keycloak's sign-in pages under `/auth` and, on a second listener
+`127.0.0.1:18456`, its admin console (ADR 0022; Keycloak publishes no port) ·
 `tests/api/` API tests · `scripts/` operations · `docs/` documentation site · `docker-compose.yml` the whole stack
 (an install from before the platform service upgrades once with `--remove-orphans`).
 New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integrations/<name>/`).

@@ -4,6 +4,9 @@
 browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allow-list, security headers)
               ├─ React app (built files): Explore · Charts · Dashboards · Data model
               ├─ /internal/*  404, never forwarded
+              ├─ /auth/*  path guard, then only realm cubebi's sign-in pages ──► cubebi-keycloak (:8080, no published port)
+              │             └─ its own database "keycloak" in cubebi-db
+              ├─ second listener 127.0.0.1:18456 (Host 127.0.0.1:18456 only): Keycloak's admin console ──► cubebi-keycloak
               └─ /api/*, /cubejs-api/* ──► cubebi-platform  (Node/Express, TypeScript, :8080, no published port)
                    ├─ /api/*                   charts & dashboards ──► Postgres db "bi_app"
                    ├─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,convert-query,sql-filters,running-query}
@@ -25,6 +28,9 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
 | `cubebi-proxy` | built from `proxy/` on `caddy:2.11.9-alpine` (and the client from `web/`) | The single entry ([ADR 0021](/decisions/0021-caddy-single-entry)): serves the built React app, forwards `/api` and `/cubejs-api` to the platform, answers `/internal/…` with 404, refuses unknown `Host` names on every path and sets the four security headers. Plain HTTP on localhost until task 6.1.5. |
 | `cubebi-platform` | built from `platform/` | The platform service: the API, the Cube proxy and the query-log receiver. It publishes no port. |
 | `cubebi-migrate` | the platform image | One-shot: applies the migrations of `bi_app` (`platform/migrations/`) as `bi_app`, then exits; `cubebi-platform` starts only after it exited with status 0 ([ADR 0020](/decisions/0020-versioned-migrations)). |
+| `cubebi-keycloak` | `cubebi-keycloak:local`, built from `keycloak/` on `quay.io/keycloak/keycloak:26.8.2` | Identity provider in production mode (plain HTTP until task 6.1.5), with its own database `keycloak`. Publishes no port: its sign-in pages are reached through the proxy at `/auth` on 18450, its admin console on the proxy's second listener `127.0.0.1:18456` ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). Nobody signs in to CubeBI yet (epic 1.3). |
+| `cubebi-db-setup` | `cubebi-db-setup:local`, built from `db/setup/` on the Postgres image | One-shot: creates Keycloak's role and database in `cubebi-db` if missing and reconciles the role's password, on every `up`, before Keycloak starts; refuses while an unfinished restore of `keycloak` is visible. |
+| `cubebi-realm` | `cubebi-realm:local`, built from `keycloak/` (the driver in `keycloak/realm/`) | One-shot realm driver: after Keycloak is healthy, signs in to `master`, keeps the permanent administrator and removes the temporary one, and sets `master`'s `frontendUrl` to the admin URL; the proxy starts only after it exited with status 0. |
 
 ## Request flow
 

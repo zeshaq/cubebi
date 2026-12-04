@@ -52,8 +52,9 @@
 #             Other cubebi-... container (the cubebi-rb-... copy, throwaway containers), network and network-member
 #             changes and other ignored-folder changes are listed under CHECK; when there are any, the verdict says
 #             how many need the orchestrator's judgement against the plan instead of saying that the rule holds.
-#   both      a one-shot container of the live stack (cubebi-migrate, which applies the migrations at every deploy
-#             and then stays exited) found in the "after" capture in any state other than "exited" is a failure.
+#   both      a one-shot container of the live stack (cubebi-migrate, which applies the migrations at every deploy,
+#             and cubebi-db-setup and cubebi-realm, Keycloak's database and realm driver; each runs at a deploy and
+#             then stays exited) found in the "after" capture in any state other than "exited" is a failure.
 #             That it is not running is never a difference; like every live container, a builder that changed,
 #             recreated or removed it fails by the rule above.
 #   both      when Docker is compared, an empty or unreadable live list in the "before" capture is a failure, and so
@@ -89,7 +90,7 @@ done
 
 FORMAT=v7
 # Containers of the live stack that run once and then stay in state "exited" by design (docker-compose.yml).
-ONE_SHOT="cubebi-migrate"
+ONE_SHOT="cubebi-migrate cubebi-db-setup cubebi-realm"
 END_MARKER=$'end\tcapture\tcomplete'
 # One record per line: section <TAB> key <TAB> value. Lines starting with # are comments and are not compared.
 rec() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
@@ -992,6 +993,13 @@ self_test() {
   cmp o1.txt o5.txt builder
   expect "the one-shot container started again (running) fails for a builder" 1 "$rc"
   expect "  ... saying it must be exited" 0 "$(has "FAIL  the one-shot container cubebi-migrate is in state 'running'; it must be 'exited'")"
+  local realm1
+  realm1=$'live\tcubebi-realm\tlisted\ncontainer\tcubebi-realm\tid 5656565656565656efef, started 2026-12-03T10:00:00Z, state running\ncontainer-net\tcubebi-realm\tcubebi-net'
+  mk a.txt o5r.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"$mig1"$'\n'"$realm1"
+  mk a.txt o5s.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"$mig1"$'\n'"$realm1"
+  cmp o5r.txt o5s.txt reviewer
+  expect "Keycloak's one-shot cubebi-realm found running fails, even unchanged" 1 "$rc"
+  expect "  ... naming it" 0 "$(has "FAIL  the one-shot container cubebi-realm is in state 'running'; it must be 'exited'")"
   mk a.txt o6.txt "$other1"$'\n'"$cubebi"$'\n'"$live1"$'\n'"${mig1/state exited/state running}"
   cmp o5.txt o6.txt builder
   expect "a one-shot container running in both captures fails too (not only a change)" 1 "$rc"
@@ -1011,8 +1019,10 @@ self_test() {
   cp "$tmp/compose.keep" "$tmp/repo/docker-compose.yml"
   if grep -qx $'live\tcubebi-migrate\tlisted' "$tmp/rc0.txt" && grep -qx $'live\tcubebi-platform\tlisted' "$tmp/rc0.txt" &&
     grep -qx $'live\tcubebi-proxy\tlisted' "$tmp/rc0.txt" &&
-    [ "$(grep -c $'^live\t' "$tmp/rc0.txt")" = 7 ] && ! grep -q $'^live-unreadable\t' "$tmp/rc0.txt"; then rc=0; else rc=1; fi
-  expect "the repository's compose file gives seven live names, cubebi-migrate and cubebi-proxy among them, none unreadable" 0 "$rc"
+    grep -qx $'live\tcubebi-db-setup\tlisted' "$tmp/rc0.txt" && grep -qx $'live\tcubebi-keycloak\tlisted' "$tmp/rc0.txt" &&
+    grep -qx $'live\tcubebi-realm\tlisted' "$tmp/rc0.txt" &&
+    [ "$(grep -c $'^live\t' "$tmp/rc0.txt")" = 10 ] && ! grep -q $'^live-unreadable\t' "$tmp/rc0.txt"; then rc=0; else rc=1; fi
+  expect "the repository's compose file gives ten live names, cubebi-migrate, cubebi-proxy and Keycloak's three among them, none unreadable" 0 "$rc"
 
   echo "Case 28: a staged change (git add, git rm), role builder"
   g reset -q
