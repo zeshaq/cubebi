@@ -155,7 +155,7 @@ never changes the copy. Its other limits are unchanged.
   report shape. For a reviewer it is the gate, the commit range (or, for gate P, the plan path at a commit), and
   the task IDs.
 
-Plans and filed review reports are kept in git but are **not published** on the public docs site, because they can
+Plans and filed review reports are kept in git but are **not published** on the docs site, because they can
 describe weaknesses before they are fixed.
 
 ## The loop for one work package

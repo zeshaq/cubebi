@@ -11,7 +11,8 @@ baseline) complete on 2026-12-03 (six pull requests, #4 to #9, approved at gate 
 - A **milestone** is an outcome a user can see. Each milestone is delivered by one **phase**.
 - A phase is split into **epics** (a coherent piece of work) and **tasks**. Each task is built as one **work
   package** and delivered as one pull request, as a rule; a plan may combine tasks of the same epic that cannot
-  be proven separately, and says so. Plans live in `docs/plans/` in the repository and are not published here.
+  be proven separately, or split a large task over several packages (the task is ticked with its last part), and
+  says so. Plans live in `docs/plans/` in the repository and are not published here.
 - Task IDs are `phase.epic.task`, for example `1.4.2`. They never change once published; retired tasks are struck
   out, not renumbered.
 - **Size** is effort for one engineer: **S** up to 2 days · **M** up to a week · **L** up to 2 weeks.
@@ -23,7 +24,7 @@ baseline) complete on 2026-12-03 (six pull requests, #4 to #9, approved at gate 
 | | Milestone | What the user gets | Phase | Rough effort | Status |
 |---|---|---|---|---|---|
 | M0 | **Foundations** | A working single-user BI tool on Cube Core, a repo, a docs site, and a researched plan | [Phase 0](phase-0-foundations) | done | ✅ Complete |
-| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epic 1.1) |
+| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epic 1.2) |
 | M2 | **Dashboards people want to use** | A real dashboard builder: controls, cross-filtering, drill-through, richer charts and tables, dashboards as files | [Phase 2](phase-2-dashboards) | 6–9 weeks | Not started |
 | M3 | **Ask your data** | A governed AI analyst that answers questions with charts, plus an agent on every dashboard | [Phase 3](phase-3-ai-agent) | 5–7 weeks | Not started |
 | M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | Not started |
