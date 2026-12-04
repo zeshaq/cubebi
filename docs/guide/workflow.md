@@ -50,15 +50,19 @@ The orchestrator merges only when **all** of these hold:
 builds, starts and verifies the stack and runs the API tests on every pull request and every push to `main`, and
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
-secret check that counts for condition 3 is still the orchestrator's local run before the push. Since package 4,
-`ci.yml` has two jobs, and both must pass: `stack` (the above) and `static` (the platform service's unit tests,
-lint, type-check and format check). Since package 5, `stack` also runs `./scripts/test-restore-runbook.sh` (the
-backup and restore runbook's blocks as written, on the runner's own stack) and `./scripts/test-migrations.sh`, and
+secret check that counts for condition 3 is still the orchestrator's local run before the push. Every job of
+`ci.yml` must pass; it has three: `stack`, `keycloak` and `static`. Since package 4 there were two: `stack` (the
+above) and `static` (the platform service's unit tests, lint, type-check and format check). Since package 5,
+`stack` also runs `./scripts/test-restore-runbook.sh` (the backup and restore runbook's blocks as written, on the
+runner's own stack) and `./scripts/test-migrations.sh`, and
 `static` runs the hook tests in `tests/cube/`. Since package 6, a pull request that changes
 `docs/runbooks/backup-restore.md`, alone or with other docs, also runs `ci.yml`: the marked blocks of that page
 (`# runbook-block: …`) are commands an operator pastes on the live stack and that the restore runbook test runs as
 written. A change to a marked block is therefore reviewed as code, at the standard tier or above, whatever else the
-pull request changes; for such a pull request condition 5 means both workflows.
+pull request changes; for such a pull request condition 5 means both workflows. Since package 2 of epic 1.2 (its
+second fix round), the third job, `keycloak`, runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` side by
+side with the other two: they need no running stack (each builds its own `cubebi-kctest-…` images and containers), and
+in `stack` they took it past its time limit.
 
 The orchestrator **stops and asks the owner** when:
 

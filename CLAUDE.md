@@ -142,11 +142,13 @@ commit, G1, fix rounds, integrate, merge.
   taken over the ordered rows of `charts`, `dashboards` and `dashboard_items` through
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
-- **CI** (`.github/workflows/ci.yml`) builds, starts and verifies the stack and runs the API tests,
-  `./scripts/test-restore-runbook.sh`, `./scripts/test-migrations.sh`, `./scripts/test-keycloak.sh` and
-  `./scripts/test-realm.sh` on every pull request and push to `main`;
-  a second job runs the platform's unit tests, lint, type-check and format check, and the hook tests in
-  `tests/cube/`. "CI is green" (merge condition 5) means this workflow and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
+- **CI** (`.github/workflows/ci.yml`) runs three jobs side by side on every pull request and push to `main`, and all
+  three must pass: `stack` builds, starts and verifies the stack and runs the API tests,
+  `./scripts/test-restore-runbook.sh`, `./scripts/test-migrations.sh` and the guard and stack scripts' self-tests;
+  `keycloak` runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` (no stack: they build their own
+  `cubebi-kctest-…` images and containers); `static` runs the platform's unit tests, lint, type-check and format
+  check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5) means this workflow (all three jobs)
+  and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md`: that
   runs the workflow, and a change to a marked block of that page is reviewed as code (standard tier or above). CI has no `.env`, so the secret check that counts for merging is
   still the orchestrator's local run before the push.

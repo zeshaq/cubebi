@@ -2523,3 +2523,23 @@ Recorded by the orchestrator (on Claude Opus 5.5). The live deploy is recorded i
   the changes were attributed to those projects under the owner's standing approval.
 - Before the live deploy the orchestrator confirmed, read-only, that the live Keycloak held only `master` (the scoped
   pass saw the same from outside), so the driver creates realm `cubebi` rather than adopting one.
+
+### Fix round 2: CI's time limit
+
+- **Why.** CI run 47367365498 on `74f5858` cancelled the `stack` job at its 40-minute limit. Step times on the hosted
+  runner: build and start 3m26s, verify 39s, API tests 24s, restore runbook test 14m26s, migration tests 35s,
+  `test-keycloak.sh` 6m14s (52 of 52), `test-realm.sh` 14m16s (54 of 54 passed and its clean-up done when the limit
+  hit). The self-tests of the guard and stack scripts never ran. Every test that ran passed; the job was simply too
+  long (on the host each of the two Keycloak scripts takes a few minutes).
+- **The split.** `.github/workflows/ci.yml` has a third job, `keycloak`, side by side with `stack` and `static` (no
+  `needs`): checkout without credentials, tool versions (Docker, bash, openssl, python3, ps), `test-keycloak.sh`,
+  `test-realm.sh`, and on failure the `cubebi-kctest-…` containers left behind with their last 80 log lines. Neither
+  script uses the stack or its images: each builds its own three images from the tree (`db/setup`, `keycloak`
+  targets `server` and `realm`) under `cubebi-kctest-…:local` tags and pulls the Postgres and Node images pinned in
+  `docker-compose.yml` and `scripts/test-api.sh`, so the job builds nothing else. It has no `.env` and no secret check
+  (the check over the event's commits stays in `stack`); permissions `contents: read`, the same pinned checkout.
+  Time limits: `keycloak` 35 minutes (about 21 measured), `stack` 35 minutes (about 19.5 measured plus the
+  self-tests), each about 60 percent margin. `stack` keeps every other step, the self-tests included.
+- `CLAUDE.md`'s CI paragraph, `docs/guide/workflow.md` ("What CI is green means") and `docs/guide/repository.md` name
+  the three jobs. Verified: the workflow parses, its 21 run blocks pass `bash -n`, and every step of the old two jobs
+  is in the new three unchanged. The real proof is the next CI run.

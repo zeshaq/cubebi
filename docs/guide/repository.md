@@ -13,7 +13,8 @@ scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, test-r
                  fetch-cube-docs, agent-fingerprint and check-secrets (the orchestrator's guards)
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
 tests/cube/      Tests of the query-log hook in cube/cube.js (node --test, no dependencies)
-.github/         workflows: ci.yml (build, start, verify, API and migration tests; static checks) and deploy-docs.yml
+.github/         workflows: ci.yml (jobs stack: build, start, verify, API, restore runbook and migration tests;
+                 keycloak: Keycloak and realm tests; static: platform checks and hook tests) and deploy-docs.yml
 docs/            This documentation site (VitePress), deployed to Cloudflare Pages:
                  guide, design, roadmap, decisions, history, runbooks, reference, research;
                  plans/ and history/reviews/ are kept in git but not published
