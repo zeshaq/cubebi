@@ -187,7 +187,7 @@ jobs:
           ./scripts/test-restore-runbook.sh --self-test
 
       - name: On failure, show the containers and their last log lines
-        if: failure()
+        if: failure() || cancelled()  # also when the job hits its time limit
         run: |
           docker compose ps -a || true
           for c in $(docker compose ps -a --format '{{.Name}}' 2>/dev/null); do
@@ -197,10 +197,12 @@ jobs:
           done
 
   # The Keycloak and realm tests, moved out of `stack` (fix round 2 of package 2 of the 1.2 plan: together with the
-  # rest they ran past stack's 40 minutes). Neither script uses the stack or its images: each builds its three images
-  # from this tree under cubebi-kctest-...:local tags (db/setup, keycloak --target server, keycloak --target realm),
-  # pulls the Postgres image pinned in docker-compose.yml (and test-realm.sh the Node image pinned in
-  # scripts/test-api.sh), runs everything on its own internal network with made-up secrets, and removes it all again.
+  # rest they ran past stack's 40 minutes). Neither script needs the running stack, but both use images the stack
+  # pins: each builds its three images from this tree under cubebi-kctest-...:local tags (db/setup, keycloak --target
+  # server, keycloak --target realm; the builds pull the Postgres and Keycloak base images pinned in their Dockerfiles)
+  # plus throwaway images derived from them, and runs the Postgres image pinned in docker-compose.yml (pulled by its
+  # first docker run); test-realm.sh also pulls the Node image pinned in scripts/test-api.sh in its set-up, before any
+  # case. Each runs everything on its own internal network with made-up secrets, and removes it all again.
   # They run one after the other: each refuses to start while a cubebi-kctest-... object exists. No .env, no
   # repository secrets; the secret check over the event's commits runs once, in `stack`.
   keycloak:
@@ -241,7 +243,7 @@ jobs:
       # Each script removes its containers when it exits, so this shows only what was left behind (a clean-up that
       # failed, or a step that did not get to its own); names are filtered to cubebi-kctest-... twice.
       - name: On failure, show the cubebi-kctest containers and their last log lines
-        if: failure()
+        if: failure() || cancelled()  # also when the job hits its time limit
         run: |
           docker ps -a --filter 'name=^cubebi-kctest-' || true
           for c in $(docker ps -a --filter 'name=^cubebi-kctest-' --format '{{.Names}}' 2>/dev/null); do

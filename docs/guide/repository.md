@@ -10,7 +10,8 @@ platform/        Platform service (TypeScript): the API, the Cube proxy and the 
 web/             React client (Vite); no server code. Built and served by the proxy image
 proxy/           cubebi-proxy (Caddy): Dockerfile, Caddyfile and entry script; the single entry (ADR 0021)
 scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, test-restore-runbook, test-migrations,
-                 fetch-cube-docs, agent-fingerprint and check-secrets (the orchestrator's guards)
+                 test-keycloak, test-realm, fetch-cube-docs, agent-fingerprint and check-secrets (the orchestrator's
+                 guards)
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
 tests/cube/      Tests of the query-log hook in cube/cube.js (node --test, no dependencies)
 .github/         workflows: ci.yml (jobs stack: build, start, verify, API, restore runbook and migration tests;

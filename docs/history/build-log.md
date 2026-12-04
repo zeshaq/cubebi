@@ -2534,12 +2534,39 @@ Recorded by the orchestrator (on Claude Opus 5.5). The live deploy is recorded i
 - **The split.** `.github/workflows/ci.yml` has a third job, `keycloak`, side by side with `stack` and `static` (no
   `needs`): checkout without credentials, tool versions (Docker, bash, openssl, python3, ps), `test-keycloak.sh`,
   `test-realm.sh`, and on failure the `cubebi-kctest-…` containers left behind with their last 80 log lines. Neither
-  script uses the stack or its images: each builds its own three images from the tree (`db/setup`, `keycloak`
-  targets `server` and `realm`) under `cubebi-kctest-…:local` tags and pulls the Postgres and Node images pinned in
-  `docker-compose.yml` and `scripts/test-api.sh`, so the job builds nothing else. It has no `.env` and no secret check
+  script needs the running stack, but both use images the stack pins (corrected in fix round 3; this said "neither
+  uses the stack or its images"): each builds its own three images from the tree (`db/setup`, `keycloak` targets
+  `server` and `realm`) under `cubebi-kctest-…:local` tags, whose builds pull the Postgres and Keycloak base images
+  pinned in their Dockerfiles, plus throwaway images derived from them; each runs the Postgres image pinned in
+  `docker-compose.yml`, and `test-realm.sh` pulls the Node image pinned in `scripts/test-api.sh` in its set-up. The
+  job builds nothing else. It has no `.env` and no secret check
   (the check over the event's commits stays in `stack`); permissions `contents: read`, the same pinned checkout.
   Time limits: `keycloak` 35 minutes (about 21 measured), `stack` 35 minutes (about 19.5 measured plus the
   self-tests), each about 60 percent margin. `stack` keeps every other step, the self-tests included.
 - `CLAUDE.md`'s CI paragraph, `docs/guide/workflow.md` ("What CI is green means") and `docs/guide/repository.md` name
   the three jobs. Verified: the workflow parses, its 21 run blocks pass `bash -n`, and every step of the old two jobs
   is in the new three unchanged. The real proof is the next CI run.
+
+### Fix round 3: the Node image pulled in the realm test's set-up
+
+- **B1 of the scoped pass 3** (`docs/history/reviews/2026-12-04-g1-1.2.2-package-2-pass-3.md`), confirmed by CI run
+  47375722160 on `27a2823`: `keycloak` failed with "Realm tests: 52 passed, 2 failed", the first two checks of case D.
+  `test-realm.sh`'s `oidc()` ran `docker run … 2>&1` inside `$(…)`; on a runner without the pinned Node image (always
+  the case in the new job, where nothing pulls it first) Docker's pull messages came ahead of `oidc-flow.mjs`'s JSON,
+  `jget` failed to parse the text with its error discarded, and both checks compared blanks. In `stack` the API tests
+  had pulled the image earlier, which hid it.
+- **What changed.** `test-realm.sh` pulls the Node image in its set-up (`docker pull -q`, or it stops), so no
+  `docker run` of it pulls. `oidc()` no longer merges stderr: `flow()` keeps the run's stdout alone in `R_OUT` (what
+  `jget` parses), shows its stderr apart (both still scanned for secrets in case K) and says a non-zero exit. `jget`
+  prints `NOT-JSON` and the reason on stderr for text that is not one JSON document (empty text included, which used
+  to read as `{}`), so a check fails visibly. `test-keycloak.sh` has no such reader (it runs only its own images in
+  the foreground and checks their output by substring); unchanged. The sentence on images above and in `ci.yml` is
+  corrected.
+- **S1:** both failure-diagnostic steps (`stack`, `keycloak`) run on `failure() || cancelled()`, so a job stopped at
+  its time limit still shows its containers. **Note 7:** `docs/guide/repository.md`'s `scripts/` line names
+  `test-keycloak` and `test-realm`.
+- **Verified.** On a fixture taken from that CI log (the pull lines on stderr, the JSON on stdout, a stub `docker`),
+  the old functions gave the same blanks as CI and the new ones gave the wanted values, with the pull lines shown
+  apart; mixed or empty text into the new `jget` gives `NOT-JSON` and a message. `test-realm.sh` in full on the host:
+  exit 0, 54 of 54, no stderr block shown (the image was pulled in the set-up), everything removed. The workflow
+  parses and its 21 run blocks pass `bash -n`.

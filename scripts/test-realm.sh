@@ -96,6 +96,7 @@ cleanup() {
   done
   docker network rm "$NET" >/dev/null 2>&1 || true
   docker image rm "${TEST_IMAGES[@]}" >/dev/null 2>&1 || true
+  [ -z "${OIDC_ERR:-}" ] || rm -f "$OIDC_ERR"
   left="$(leftovers)"
   if [ -n "$left" ]; then
     echo "test-realm: could not remove: $(printf '%s' "$left" | paste -sd, -)" >&2
@@ -134,6 +135,9 @@ echo "== Build the images from this tree"
 docker build -q -t "$IMG_SETUP" db/setup >/dev/null || die "the build of $IMG_SETUP failed"
 docker build -q --target server -t "$IMG_KC" keycloak >/dev/null || die "the build of $IMG_KC failed"
 docker build -q --target realm -t "$IMG_REALM" keycloak >/dev/null || die "the build of $IMG_REALM failed"
+# The pinned Node image for tests/realm/oidc-flow.mjs is pulled here, before any case, so no `docker run` of it pulls
+# (G1 review of package 2, pass 3, B1: on a machine without it, the first run's pull messages blanked case D's checks).
+docker pull -q "$NODE_IMAGE" >/dev/null || die "could not pull $NODE_IMAGE"
 # derived <tag> <base image> <path in the image> <content>: a throwaway image FROM <base> with one file written (mode
 # 644, or 755 for a kcadm.sh); the content is handed over as a build argument, so no file is written on the host.
 derived() {
@@ -290,18 +294,37 @@ print(json.dumps({"attributes": a}))' "$2" | kcq update "realms/$1" -f - >/dev/n
 # cmdlines <container>: the command lines of every process in the container, one per line (read inside it).
 cmdlines() { docker exec "$1" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' 2>/dev/null; }
 # oidc <options as JSON>: tests/realm/oidc-flow.mjs in a throwaway Node container on the test network; the user's
-# password and the client secret by name only. Prints its one line of JSON.
+# password and the client secret by name only. Its stdout is the script's one line of JSON; anything Docker or Node
+# say goes to its stderr, which the caller keeps apart.
 oidc() {
   docker run -i --rm --name "$NODE_C" --network "$NET" --memory 256m -e OIDC_PASSWORD -e OIDC_CLIENT_SECRET \
-    "$NODE_IMAGE" node --input-type=module - "$1" <tests/realm/oidc-flow.mjs 2>&1
+    "$NODE_IMAGE" node --input-type=module - "$1" <tests/realm/oidc-flow.mjs
 }
-# flow <options as JSON>: one oidc run; its output is kept for case K and shown (unless it holds a secret) in R_OUT.
-flow() { R_OUT="$(oidc "$1")"; ALL_OUTPUT+="$R_OUT"$'\n'; show "$R_OUT"; }
+OIDC_ERR="$(mktemp)" || die "could not create a temporary file"
+# flow <options as JSON>: one oidc run. R_OUT is its stdout alone (what jget parses), so a message from Docker (a pull,
+# a warning) cannot blank a check; its stderr is shown apart, after the output, and kept with it for case K (both
+# withheld if they hold a secret), and a non-zero exit is said.
+flow() {
+  local rc=0 err
+  R_OUT="$(oidc "$1" 2>"$OIDC_ERR")" || rc=$?
+  err="$(cat "$OIDC_ERR")"; : >"$OIDC_ERR"
+  ALL_OUTPUT+="$R_OUT"$'\n'"$err"$'\n'
+  show "$R_OUT"
+  if [ -n "$err" ]; then echo "    (stderr of the oidc run:)"; show "$err"; fi
+  [ "$rc" -eq 0 ] || echo "    (the oidc run exited $rc)"
+}
+# jget <dotted path>: one field of the JSON on stdin (null when absent). Input that is not one JSON document, empty
+# input included, prints NOT-JSON and the reason on stderr, so a check that reads it fails visibly.
 jget() { python3 -c 'import json,sys
-d = json.loads(sys.stdin.read() or "{}")
+try:
+    d = json.loads(sys.stdin.read())
+except ValueError as e:
+    print("test-realm: jget %s: the oidc output is not one JSON document (%s)" % (sys.argv[1], e), file=sys.stderr)
+    print("NOT-JSON")
+    sys.exit(0)
 for k in sys.argv[1].split("."):
     d = d.get(k) if isinstance(d, dict) else None
-print(json.dumps(d) if not isinstance(d, str) else d)' "$1" 2>/dev/null; }
+print(json.dumps(d) if not isinstance(d, str) else d)' "$1"; }
 
 echo "Case A: a first run creates realm cubebi; the process lists hold no secret"
 docker run -d --name "$REALM" --network "$NET" --memory 512m "${TMPFS[@]}" "${REALM_ENV[@]}" "$IMG_REALM" >/dev/null ||
