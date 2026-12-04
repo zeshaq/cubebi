@@ -2497,3 +2497,29 @@ never compare equal. Case D: the token endpoint refuses a code redeemed with a w
   user through a `cubebi-…` container that mounted only `docs/`, with no network.
 - The live stack was only read: container start times and restart counts, volume creation times, content hash and
   `schema_migrations` identical at the start and the end. The baseline migration's SHA-256 unchanged.
+
+### Review outcome and merge record (package 2)
+
+Recorded by the orchestrator (on Claude Opus 5.5). The live deploy is recorded in the pull request.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, with a kept copy of the head to probe. First pass:
+  **approved** with no blockers and five should-fix items (`docs/history/reviews/2026-12-04-g1-1.2.2-package-2.md`).
+  No secret was found on a command line, in an image or in a log; refused probes included sign-ins without PKCE or
+  with PKCE `plain`, the implicit and hybrid flows, unlisted redirect URIs and `admin-cli`, and 21 Keycloak paths
+  outside the sign-in allow-list answered the proxy's 404. Fix round 1 closed S1 (the wider drift check), S2 (the
+  docs-build command), S3 (a record-wiping script left unrecorded), S5 (the Compose minimum) and notes 2 and 7. S4
+  (realm `cubebi`'s `admin-cli` direct grant) is carried to package 4, before any user is seeded. The scoped pass
+  **approved** with two should-fix items answered in the records (`…-package-2-pass-2.md`). Approved head `c981317`.
+- **Correction to "What the first docs build did" (scoped pass, S7).** The container's copy of the repository held
+  `backups/` with the seven `bi_app` dumps **and two copies of `.env`** (`env-20261204T084204Z-f1fcc66` and
+  `env-20261204T103101Z-f1fcc66`, written by the backup runbook before package 1's live deploy). The orchestrator
+  compared them with the live `.env` key by key, by hash, printing no value: no value differs; the older copy lacks
+  only the four keys added since. So the exposure covered no secret beyond the live ones. The owner was told.
+- S6 of the scoped pass (a stuck run when another realm records a higher-numbered script) cannot arise with today's
+  scripts, which touch only realm `cubebi`; it is carried to the first package that writes a script for `master`.
+- Every fingerprint comparison held. Each showed other projects' containers and unnamed volumes appearing and
+  disappearing; the `datamesh` stack was taken down and later redeployed, and `digidoc` cycled trial containers,
+  during the builds. The builders' only volume-removing commands were on their own `cubebi-kctest-…` containers, so
+  the changes were attributed to those projects under the owner's standing approval.
+- Before the live deploy the orchestrator confirmed, read-only, that the live Keycloak held only `master` (the scoped
+  pass saw the same from outside), so the driver creates realm `cubebi` rather than adopting one.
