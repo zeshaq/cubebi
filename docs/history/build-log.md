@@ -3069,3 +3069,32 @@ should-fix and eight notes. Fix round 1 by the builder (Claude Opus 5.5), with t
   113 of 113, 48 API tests, the restore test 286 of 286), and on that copy `http:@evil.example/x` with
   `Host: localhost:18550` answered 400 with no `Location`. `verify.sh`'s counts are unchanged (109, 113 on a copy, 111
   in CI): no check was added there.
+
+### Review outcome and merge record (package 0)
+
+Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live deploy are recorded in the pull request.
+
+- Rehearsals of `f9616eb` by the orchestrator: the way back (`--upgrade-from f9616eb main`: `main`'s tree over the
+  upgraded copy passed, `verify.sh` 108 of 108, so `main`'s driver puts the `localhost` redirect URIs back) and a fresh
+  install kept for the review (113 of 113).
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only: **approved** with one should-fix (S1, above) and eight
+  notes. Scoped pass 2 over fix round 1 (`5fc421e`): **approved**, nothing to fix, six notes
+  (`docs/history/reviews/2026-12-05-g1-1.3.1-package-0-pass-2.md`). The reviewer's one allowed `test-proxy.sh` run gave
+  no result through its own mistyped command; the orchestrator ran it at `5fc421e`: 98 of 98. Notes 1, 4 and 6 (exact
+  wording of row (0) and of `test-proxy.sh`'s header) are carried in the plan's open items to the next change of those
+  files; G1 note 7 (`test-realm.sh`'s made-up `localhost` address) to package 2.
+- Pass 5 S4 is written into rule 11 of the plan, with the exception G1 note 8 asked for: new entries under a running
+  Chrome of the owner's own profile folders are attributed to it and reported, not a stop. In this package's Chrome
+  runs such entries appeared under `~/.config/google-chrome` and `~/.cache/google-chrome` (`Profile 1`,
+  `BrowserMetrics`) at times before, during and after the runs, while the owner's own Chrome (started 17:13:59 local,
+  before the builder's) was running; they were attributed to it and reported to the owner for confirmation.
+- Fingerprints: the builder's first round and both reviews held (warnings only: another project's `digidoc-…`
+  containers, networks and volumes). The comparison after fix round 1 **failed** on two volumes,
+  `cubebi-rb-pgdata` and `cubebi-rb-cubestore`, recreated at 14:33 UTC by the `KEEP=1` rehearsal the orchestrator had
+  asked the builder to run, which replaces the kept copy the orchestrator had left running. The live volumes, live
+  containers, `backups/` and the git index were unchanged. The explanation was accepted under the owner's standing
+  approval of 2026-12-04 and reported to the owner; only the owner can accept it, so it stands until they say
+  otherwise. From now on the orchestrator removes its kept copy before a builder's "before" capture when the builder
+  will rehearse. The guard is not changed (that would weaken what it fails on).
+- The G1 reviewer sent one raw `CONNECT` to the copy, outside its brief's list (refused with 403): accepted as
+  harmless under the standing approval and reported.
