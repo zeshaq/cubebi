@@ -26,11 +26,20 @@ export const SEAL_LABELS: Readonly<Record<SealPurpose, string>> = {
   'signed-out-marker': 'cubebi seal v1: signed-out marker',
 };
 
-/** HKDF's salt: fixed, so the same key always derives the same sealing keys. */
+// NEVER CHANGE what version 1 is: the salt, the labels above, the hash and key length of HKDF, the nonce and tag
+// lengths, the layout (version byte, nonce, ciphertext, tag, in that order) and the associated data (the version byte
+// followed by the caller's associated data). Every value sealed so far (every session's refresh token) would stop
+// opening at the next deploy, and the known-answer test in test/seal.test.ts would fail. A change of any of these is a
+// new version byte beside version 1, which keeps opening as it does now, with new pinned vectors beside the old ones,
+// never a replacement of them.
+
+/** HKDF's salt: fixed, so the same key always derives the same sealing keys. Never change it (see above). */
 const HKDF_SALT = Buffer.from('cubebi session key', 'utf8');
-/** The version byte of the only format there is. */
+/** The version byte of the only format there is. A new format gets a new number; 1 keeps its meaning. */
 export const SEAL_VERSION = 1;
+/** The nonce length of version 1 (96 bits). Never change it (see above). */
 const NONCE_BYTES = 12;
+/** The tag length of version 1 (128 bits). Never change it (see above). */
 const TAG_BYTES = 16;
 /** The shortest sealed value: version, nonce and tag around an empty plaintext. */
 export const SEAL_OVERHEAD = 1 + NONCE_BYTES + TAG_BYTES;
@@ -50,7 +59,11 @@ export class Sealer {
     };
   }
 
-  /** Seals the plaintext for the purpose, bound to the associated data: version || nonce || ciphertext || tag. */
+  /**
+   * Seals the plaintext for the purpose, bound to the associated data: version || nonce || ciphertext || tag, with
+   * version || associatedData as GCM's associated data. This layout and binding are version 1's; never change them
+   * (see the comment above HKDF_SALT).
+   */
   seal(purpose: SealPurpose, plaintext: Buffer, associatedData: Buffer): Buffer {
     const version = Buffer.from([SEAL_VERSION]);
     const nonce = randomBytes(NONCE_BYTES);

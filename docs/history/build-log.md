@@ -3198,3 +3198,23 @@ was left untouched).
   the put-back block empties them, and that nothing reads them and no backup holds them. No marked block changed.
 - Verified: platform unit tests 379 of 379, lint, type-check and format pass; the docs build;
   `./scripts/check-secrets.sh` exit 0.
+
+### Fix round 2
+
+Scoped pass 2 of gate G1, on Claude Fable 5.2, over `c313a55..271ab13`: **approved** with one new should-fix and six
+notes (`docs/history/reviews/2026-12-06-g1-1.3.2-package-1-pass-2.md`). Fix round 2 (on Claude Opus 5.5, the last this
+gate allows) changes documentation and comments only; no rehearsal was run and the kept copy was not touched.
+
+- **New S1, point 3 of ADR 0025 overstated its bound.** It now says that task 6.1.5's `__Host-` prefix closes the
+  other-path route only; that a `Partitioned` cookie (`Set-Cookie: cubebi_session=x; Path=/; Secure; Partitioned` from
+  another port) sits beside the app's cookie, survives `__Host-`, and is a route task 6.1.5's re-check must test; that a
+  lock-out lasts until the recovery or until the planted cookie expires (its setter chooses when) and can be repeated;
+  and that the recovery also removes Keycloak's and every other app's cookies for `127.0.0.1`. "What limits it" now
+  covers points 1 and 2 only. The configuration reference's cookie row says the same.
+- **Note 3.** `platform/src/seal.ts` has "never change" comments on the salt, the nonce and tag lengths, the layout
+  and the associated-data binding: a change is a new version byte beside version 1, with new pinned vectors beside the
+  old ones, never a replacement. Comments only: with comments removed, the file's SHA-256 is unchanged.
+- **Note 4, last point.** The runbook adds that the platform's purge works on `public.sessions` only, so the set-aside
+  rows stay until step 6 or the put-back.
+- Verified: platform unit tests 379 of 379, lint, type-check and format pass; the docs build;
+  `./scripts/check-secrets.sh` exit 0.

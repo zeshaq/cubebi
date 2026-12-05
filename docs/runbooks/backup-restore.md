@@ -289,7 +289,8 @@ SQL
 - **The set-aside schema keeps the sessions from before the restore.** Its `sessions` table still holds the rows that
   were live then (sealed refresh tokens, CSRF tokens) until step 6 drops the schema, or the put-back block empties them
   as it puts the content back. Nothing reads them there, and no backup holds them (the backup leaves set-aside schemas
-  out).
+  out). The platform's purge of expired sessions works on `public.sessions` only and never reaches them, so they stay
+  there, expired or not, for as long as step 6 or the put-back is not run.
 - `docker compose up -d --wait` is the path every deploy takes: it runs `cubebi-migrate` first, and starts the
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
