@@ -2,7 +2,7 @@
 # Tests of the versioned realm scripts and the realm driver (keycloak/realm/, ADR 0023; package 2 of the 1.2 plan) on
 # throwaway containers. Run locally and in CI:
 #
-#   ./scripts/test-realm.sh
+#   TMPDIR=<scratch folder> ./scripts/test-realm.sh
 #
 # What it does:
 #   1. Builds from this tree, under their own tags: cubebi-kctest-db-setup:local, cubebi-kctest-keycloak:local,
@@ -40,9 +40,11 @@
 #
 # Every Docker object it creates is named cubebi-kctest-...; it is never attached to cubebi-net, and the network is
 # internal (no way out). It refuses to start (exit 2) if any such object exists already, so it cannot run at the same
-# time as scripts/test-keycloak.sh. No live container, volume or file is touched, and it writes no file: outputs are
-# kept in shell variables. A secret reaches a container only through its environment, passed by name (-e NAME), or on
-# stdin; outputs are printed only after they were checked to hold no secret.
+# time as scripts/test-keycloak.sh. No live container, volume or file is touched. It writes one file: the stderr of the
+# oidc runs of case D goes to $TMPDIR/cubebi-kctest-oidc-stderr.XXXXXX (default TMPDIR /tmp; mode 0600, emptied after
+# each read, removed when the script exits, also on failure); every other output is kept in shell variables. A secret
+# reaches a container only through its environment, passed by name (-e NAME), or on stdin; outputs are printed only
+# after they were checked to hold no secret.
 #
 # Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up.
 # Needs: bash, docker, openssl, python3, ps. Takes a few minutes.
@@ -106,6 +108,7 @@ cleanup() {
   fi
   exit "$rc"
 }
+OIDC_ERR=""   # set before the trap, so cleanup never removes a file named by the caller's environment
 trap cleanup EXIT
 
 # Made-up secrets for this run only (exported: containers get them by name).
@@ -137,7 +140,8 @@ docker build -q --target server -t "$IMG_KC" keycloak >/dev/null || die "the bui
 docker build -q --target realm -t "$IMG_REALM" keycloak >/dev/null || die "the build of $IMG_REALM failed"
 # The pinned Node image for tests/realm/oidc-flow.mjs is pulled here, before any case, so no `docker run` of it pulls
 # (G1 review of package 2, pass 3, B1: on a machine without it, the first run's pull messages blanked case D's checks).
-docker pull -q "$NODE_IMAGE" >/dev/null || die "could not pull $NODE_IMAGE"
+# Only when it is not here yet (G1 review of package 2, pass 4, note 1: a pull asks the registry even then).
+docker image inspect "$NODE_IMAGE" >/dev/null 2>&1 || docker pull -q "$NODE_IMAGE" >/dev/null || die "could not pull $NODE_IMAGE"
 # derived <tag> <base image> <path in the image> <content>: a throwaway image FROM <base> with one file written (mode
 # 644, or 755 for a kcadm.sh); the content is handed over as a build argument, so no file is written on the host.
 derived() {
@@ -271,17 +275,28 @@ state() {
   out+="\"$sec\""
   printf '%s\n' "$out" | python3 -c "$STATE_PY" "$1" 2>/dev/null || { unreadable "a part that is not JSON"; return 1; }
 }
-# records: realm cubebi's and master's records, "realm NNNN value" per line.
+# records: realm cubebi's and master's records, "realm NNNN value" per line. A realm that cannot be read (a failed
+# kcadm.sh run, or output that is not JSON) prints "UNREADABLE <realm>" and returns 1, so a check never takes a failed
+# read for "no record" (G1 review of package 2, pass 4, note 2); rec_count and realm_count below say "unreadable".
 records() {
-  local r
+  local r doc
   for r in cubebi master; do
-    kcq get "realms/$r" </dev/null | python3 -c '
+    doc="$(kcq get "realms/$r" </dev/null)" && [ -n "$doc" ] || { echo "UNREADABLE $r"; return 1; }
+    printf '%s' "$doc" | python3 -c '
 import json, sys
 a = json.load(sys.stdin).get("attributes") or {}
 for k in sorted(a):
     if k.startswith("cubebi_script_"):
-        print(sys.argv[1], k[len("cubebi_script_"):], a[k])' "$r" 2>/dev/null
+        print(sys.argv[1], k[len("cubebi_script_"):], a[k])' "$r" 2>/dev/null || { echo "UNREADABLE $r"; return 1; }
   done
+}
+# rec_count <extended regular expression>: how many records match, or "unreadable" when a realm could not be read.
+rec_count() { local r; r="$(records)" || { echo unreadable; return 0; }; printf '%s\n' "$r" | grep -cE "$1" || true; }
+# realm_count <realm>: 1 when the realm exists, 0 when not, "unreadable" when the list of realms could not be read.
+realm_count() {
+  local out
+  out="$(kcq get realms --fields realm --format csv --noquotes </dev/null)" || { echo unreadable; return 0; }
+  printf '%s\n' "$out" | grep -cx -- "$1" || true
 }
 # drop_attribute <realm> <key>: removes one attribute (a plain update with the whole map minus that key).
 drop_attribute() {
@@ -300,7 +315,9 @@ oidc() {
   docker run -i --rm --name "$NODE_C" --network "$NET" --memory 256m -e OIDC_PASSWORD -e OIDC_CLIENT_SECRET \
     "$NODE_IMAGE" node --input-type=module - "$1" <tests/realm/oidc-flow.mjs
 }
-OIDC_ERR="$(mktemp)" || die "could not create a temporary file"
+# The oidc run's stderr goes to one temporary file in $TMPDIR, named cubebi-kctest-oidc-stderr.XXXXXX (mode 0600),
+# emptied after each read and removed by cleanup (G1 review of package 2, pass 4, S1).
+OIDC_ERR="$(mktemp "${TMPDIR:-/tmp}/cubebi-kctest-oidc-stderr.XXXXXX")" || die "could not create a temporary file in ${TMPDIR:-/tmp}"
 # flow <options as JSON>: one oidc run. R_OUT is its stdout alone (what jget parses), so a message from Docker (a pull,
 # a warning) cannot blank a check; its stderr is shown apart, after the output, and kept with it for case K (both
 # withheld if they hold a secret), and a non-zero exit is said.
@@ -441,7 +458,7 @@ check "the account API with the user's own token: reads country France, refuses 
 check "  ... and the administrator reads country France" \
   "$(kcq get "users/$uid" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["country"])')" "['France']"
 kcq delete "users/$uid" -r cubebi </dev/null >/dev/null
-check "the test user is deleted again" "$(kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null)" ""
+check "the test user is deleted again" "$(kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null || echo unreadable)" ""
 
 echo "Case E: an edited applied script is refused, nothing changed"
 S_IDS="$(state ids)"
@@ -459,14 +476,14 @@ check "an image that also has a never-applied 0005: exit 3, naming 0005 and the 
   "$RC $(has "$OUT" "0005_test_noop.sh was never applied but is numbered below the newest applied script (0006)")" "3 yes"
 check "  ... and nothing changed" "$(state ids)" "$S_IDS"
 drop_attribute cubebi cubebi_script_0006
-check "(the test's record 0006 removed again)" "$(records | grep -c ' 0006 ')" 0
+check "(the test's record 0006 removed again)" "$(rec_count ' 0006 ')" 0
 
 echo "Case G: a run stopped half-way runs again to the same realm as a first run"
 kcq delete realms/cubebi </dev/null >/dev/null
-check "realm cubebi deleted (the test starts again from no realm)" "$(kcq get realms --fields realm --format csv --noquotes </dev/null | grep -c '^cubebi$')" 0
+check "realm cubebi deleted (the test starts again from no realm)" "$(realm_count cubebi)" 0
 run_driver "$IMG_FAIL" -e "KCADM_FAIL_ON=attributes.cubebi_script_0001="; show "$OUT"
 check "stopped after creating the realm, before its record: non-zero, the realm exists, no record" \
-  "$([ "$RC" -ne 0 ] && echo non-zero) $(kcq get realms --fields realm --format csv --noquotes </dev/null | grep -c '^cubebi$') $(records | grep -c '^cubebi ')" "non-zero 1 0"
+  "$([ "$RC" -ne 0 ] && echo non-zero) $(realm_count cubebi) $(rec_count '^cubebi ')" "non-zero 1 0"
 run_driver "$IMG_FAIL" -e "KCADM_FAIL_ON=update users/profile"; show "$OUT"
 check "the next run (failing on the user profile): 0001 applied again to the existing realm and recorded, 0002 fails unrecorded" \
   "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "existed without this script's record") $(has "$OUT" "0002_user_profile.sh failed") $(records | grep '^cubebi ' | cut -d' ' -f2 | paste -sd, -)" \
@@ -498,10 +515,10 @@ drop_attribute cubebi cubebi_script_0003; drop_attribute master cubebi_script_00
 run_driver "$IMG_REPLACE"; show "$OUT"
 check "non-zero, naming a record that 0003 removed" \
   "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "0003_test_replace.sh removed the record")" "non-zero yes"
-check "  ... and 0003 is not recorded (the realm holds no record at all: the plain update replaced them)" "$(records | grep -c '^cubebi ')" 0
+check "  ... and 0003 is not recorded (the realm holds no record at all: the plain update replaced them)" "$(rec_count '^cubebi ')" 0
 run_driver "$IMG_REPLACE"; show "$OUT"
 check "the next run is not stuck (not exit 3): 0001 applied again to the existing realm and recorded, 0002 too, then it stops on 0003 again, unrecorded" \
-  "$([ "$RC" -ne 0 ] && [ "$RC" -ne 3 ] && echo "non-zero, not 3") $(has "$OUT" "pending: 3") $(has "$OUT" "existed without this script's record") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_test_replace.sh removed the record") $(records | grep -c ' 0003 ')" \
+  "$([ "$RC" -ne 0 ] && [ "$RC" -ne 3 ] && echo "non-zero, not 3") $(has "$OUT" "pending: 3") $(has "$OUT" "existed without this script's record") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_test_replace.sh removed the record") $(rec_count ' 0003 ')" \
   "non-zero, not 3 yes yes yes yes yes 0"
 run_driver; show "$OUT"
 check "with the faulty script taken out, the next run completes (exit 0) and every record of this tree is back, none in master" \

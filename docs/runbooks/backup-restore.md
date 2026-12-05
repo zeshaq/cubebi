@@ -1,15 +1,20 @@
 # Backup and restore
 
 What holds state, how to back it up, and how to restore it. The marked blocks of commands for the application
-database below (each starts with a `# runbook-block:` line) are run exactly as written, in bash, by
+database and the Keycloak database below (each starts with a `# runbook-block:` line) are run exactly as written, in
+bash, by
 `./scripts/test-restore-runbook.sh`, with nothing added: against a throwaway copy of the stack in every rehearsal
 (`./scripts/rehearse-rebuild.sh`), where the only changes are the copy's names (`cubebi-rb-…` for `cubebi-…`), its
 folder and the six variables that point `./scripts/verify.sh` at the copy, and against CI's own stack, unchanged, on
 every pull request that changes code or this page. It checks the success path twice in a row, a dump older than the
 code, a backup that holds a set-aside schema, and every row of the table under "If a step fails" below except a stop
 at `docker compose stop platform` or at the rename, which it cannot cause from outside the block (the rename is one
-transaction, so a stop there moves nothing). The restore block's check of the stack's image is tested with a
-stand-in `docker` (`./scripts/test-restore-runbook.sh --self-test`).
+transaction, so a stop there moves nothing). For the Keycloak database it checks the same: two restores in a row, a
+put-back after a restore that completed, `KEYCLOAK_DUMP` unset, an unreadable dump, damaged data, a dump from a newer
+Keycloak, a restore run again while a set-aside database exists, and the refusal of `cubebi-db-setup` to start Keycloak
+on an empty `keycloak` beside a set-aside one; after every failure the realms, their users and the app's content are
+what they were. The restore blocks' check of the stack's images, and the Keycloak restore's version check, are also
+tested with a stand-in `docker` (`./scripts/test-restore-runbook.sh --self-test`).
 
 The test refuses a block that starts a command it does not know, or that could leave the folder or the stack it was
 given (`cd`, `pushd`, `eval`, `source`, another shell, a `-C` option): keep the blocks to the commands they use now. A
@@ -23,14 +28,14 @@ a manual procedure.
 | State | Where | Back it up? |
 |---|---|---|
 | Saved charts, dashboards, query log | Database `bi_app` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes** |
+| Realms, users, the administrator, the realms' signing keys, the client secret | Database `keycloak` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes**, and it holds secrets: keep it like `.env` |
 | Secrets | `.env` in the repository folder (not in git) | **Yes**, somewhere safe and separate |
 | Sample warehouse | Database `warehouse` in `cubebi-db` | No. Recreate it with the same `SEED_ANCHOR_DATE` |
 | A real warehouse (later) | Your own data source | Yes, with that system's own tools |
 | Pre-aggregations | Volume `cubebi-cubestore` | No. The refresh worker rebuilds them |
 | Model, app, configuration, docs | Git | Already versioned |
 
-Later phases add state: the Keycloak database, the model repository, chat history, schedules. Each phase updates
-this page.
+Later phases add state: the model repository, chat history, schedules. Each phase updates this page.
 
 ## Back up
 
@@ -42,31 +47,46 @@ In bash, with the repository folder as the current folder:
   set -euo pipefail -o noclobber      # stop at the first error; never overwrite an existing file
   umask 077                           # the backups are readable by you only
   mkdir -p backups
+  chmod 700 backups                   # also when the folder was made by hand: it holds secrets
   stamp="$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
   docker exec cubebi-db pg_dump -U cubebi_admin -Fc --exclude-schema='restore_saved_*' bi_app > "backups/bi_app-$stamp.dump"
   docker exec -i cubebi-db pg_restore --list < "backups/bi_app-$stamp.dump" > /dev/null
+  docker exec cubebi-db pg_dump -U cubebi_admin -Fc keycloak > "backups/keycloak-$stamp.dump"   # signing keys, client secret
+  docker exec -i cubebi-db pg_restore --list < "backups/keycloak-$stamp.dump" > /dev/null
   cat .env > "backups/env-$stamp"     # contains secrets: keep the backups folder private
-  echo "Backup written, and its table of contents reads: backups/bi_app-$stamp.dump and backups/env-$stamp"
+  echo "Backup written, and the tables of contents read: backups/bi_app-$stamp.dump, backups/keycloak-$stamp.dump" \
+    "and backups/env-$stamp"
 )
 ```
 
 Each backup gets a name of its own, from the time in UTC and the commit checked out in the repository folder, so it
-never replaces an earlier one (`noclobber` refuses to write over a file that exists). That commit is the one the
+never replaces an earlier one (`noclobber` refuses to write over a file that exists). The `bi_app` dump, the
+`keycloak` dump and the copy of `.env` of one backup share that name (the same stamp and commit), so the three belong
+together. That commit is the one the
 stack runs only if the stack was deployed from this checkout and nothing was checked out since; a folder that is not
 a git checkout gives `nogit`. The subshell stops at the first command that fails, including `pg_dump` itself, and
 then the last line is not printed: a file it left behind is not a usable backup.
 
 The backup leaves out set-aside schemas (`restore_saved_…`, see [Restore](#restore)): such a schema holds the content
 from before a restore, which the backup taken at step 1 of that restore already has. Backups taken before
-2026-12-03 did not leave it out; see [Two set-aside schemas](#two-set-aside-schemas).
+2026-12-03 did not leave it out; see [Two set-aside schemas](#two-set-aside-schemas). It dumps the database named
+`keycloak` only, so a set-aside Keycloak database (`keycloak_saved_…`, see
+[Restore the Keycloak database](#restore-the-keycloak-database)) is never in a backup either. Backups taken before
+2026-12-05 have no `keycloak` dump.
+
+**The `keycloak` dump holds secrets.** It is Keycloak's whole database: the realms' private signing keys, the client
+secret of `bi-platform`, the users and the hashes of their passwords (the administrator's among them). Whoever has the
+file can sign tokens that CubeBI will trust. Handle `backups/` like `.env`: the block makes it readable by you only
+(mode 700, files 600), never copy it to a shared place or another machine without encrypting it, and delete old
+backups you no longer need.
 
 `pg_restore --list` reads the dump's **table of contents** only. It proves that `pg_restore` can read the file's header and its
 catalogue of objects; it does not read the rows, so a dump whose data is damaged
 passes it. Only a restore reads the data, which is why the restore below keeps the current content until the restore
 has succeeded.
 
-`backups/` is git-ignored. Copy it off the host; a backup on the same disk protects against mistakes, not against
-losing the machine.
+`backups/` is git-ignored. Copy it off the host, encrypted; a backup on the same disk protects against mistakes, not
+against losing the machine.
 
 ## Restore
 
@@ -87,9 +107,10 @@ Run every block in bash, with the repository folder as the current folder: the c
 Each block that changes something is a subshell with `set -euo pipefail`: it stops at the first command that fails,
 by itself.
 
-The restore and put-back blocks end with `docker compose up -d --wait`, which applies this folder's
-`docker-compose.yml` to every service and starts the images `cubebi-platform:local`, `cubebi-proxy:local` and
-`cubebi-cube:local` as they are (it builds nothing). So
+The restore and put-back blocks (of both databases) end with `docker compose up -d --wait`, which applies this
+folder's `docker-compose.yml` to every service and starts the images `cubebi-platform:local`, `cubebi-proxy:local`,
+`cubebi-cube:local`, `cubebi-db-setup:local`, `cubebi-keycloak:local` and `cubebi-realm:local` as they are (it builds
+nothing). So
 **the folder must be at the commit the stack runs** before you use either block. Otherwise `up` brings up something
 else: for example a migration container that the running image cannot start, which leaves the app down until the
 right commit is checked out. To find that commit:
@@ -112,18 +133,20 @@ right commit is checked out. To find that commit:
   Check out the commit the stack ran before and run its `docker compose up -d --build --wait` first: it builds that
   commit's image again (and fails when the database is already at a newer version, which the restore then corrects).
 
-The restore block checks, before it changes anything, that every image the stack builds exists
-(`cubebi-platform:local`, `cubebi-proxy:local`, `cubebi-cube:local`) and that each container started from one runs
-the image that name has now (`cubebi-migrate` and `cubebi-platform` the platform image, `cubebi-proxy` the proxy's,
-`cubebi-cube` and `cubebi-cube-refresh` Cube's), and stops with a message otherwise. It cannot see which commit the
-images were built from; the steps above are for that.
+Both restore blocks check, before they change anything, that every image the stack builds exists
+(`cubebi-platform:local`, `cubebi-proxy:local`, `cubebi-cube:local`, `cubebi-db-setup:local`, `cubebi-keycloak:local`,
+`cubebi-realm:local`) and that each container started from one runs the image that name has now (`cubebi-migrate` and
+`cubebi-platform` the platform image, `cubebi-proxy` the proxy's, `cubebi-cube` and `cubebi-cube-refresh` Cube's,
+`cubebi-db-setup`, `cubebi-keycloak` and `cubebi-realm` their own), and stop with a message otherwise. They cannot see
+which commit the images were built from; the steps above are for that.
 
 ### The procedure
 
 **1. Take a backup of the current content** with the backup block above. The set-aside schema already keeps it inside the
 database; the backup is a second copy outside it.
 
-**2. Name the dump to restore**, for example:
+**2. Name the dump to restore**, for example (to restore the Keycloak database as well, see
+[Restore the Keycloak database](#restore-the-keycloak-database)):
 
 ```sh
 DUMP=backups/bi_app-20261203T101500Z-4bf8e83.dump
@@ -170,18 +193,26 @@ look at the saved charts and dashboards, so these counts, and the app itself, ar
   image="$(docker image inspect -f '{{.Id}}' cubebi-platform:local 2>/dev/null)" || image=none
   proxy_image="$(docker image inspect -f '{{.Id}}' cubebi-proxy:local 2>/dev/null)" || proxy_image=none
   cube_image="$(docker image inspect -f '{{.Id}}' cubebi-cube:local 2>/dev/null)" || cube_image=none
+  setup_image="$(docker image inspect -f '{{.Id}}' cubebi-db-setup:local 2>/dev/null)" || setup_image=none
+  kc_image="$(docker image inspect -f '{{.Id}}' cubebi-keycloak:local 2>/dev/null)" || kc_image=none
+  realm_image="$(docker image inspect -f '{{.Id}}' cubebi-realm:local 2>/dev/null)" || realm_image=none
   migrate_runs="$(docker container inspect -f '{{.Image}}' cubebi-migrate 2>/dev/null)" || migrate_runs=none
   platform_runs="$(docker container inspect -f '{{.Image}}' cubebi-platform 2>/dev/null)" || platform_runs=none
   proxy_runs="$(docker container inspect -f '{{.Image}}' cubebi-proxy 2>/dev/null)" || proxy_runs=none
   cube_runs="$(docker container inspect -f '{{.Image}}' cubebi-cube 2>/dev/null)" || cube_runs=none
   refresh_runs="$(docker container inspect -f '{{.Image}}' cubebi-cube-refresh 2>/dev/null)" || refresh_runs=none
-  if [ "$image" = none ] || [ "$proxy_image" = none ] || [ "$cube_image" = none ] ||
+  setup_runs="$(docker container inspect -f '{{.Image}}' cubebi-db-setup 2>/dev/null)" || setup_runs=none
+  kc_runs="$(docker container inspect -f '{{.Image}}' cubebi-keycloak 2>/dev/null)" || kc_runs=none
+  realm_runs="$(docker container inspect -f '{{.Image}}' cubebi-realm 2>/dev/null)" || realm_runs=none
+  if [ "$image" = none ] || [ "$proxy_image" = none ] || [ "$cube_image" = none ] || [ "$setup_image" = none ] ||
+    [ "$kc_image" = none ] || [ "$realm_image" = none ] ||
     [ "$migrate_runs" != "$image" ] || [ "$platform_runs" != "$image" ] || [ "$proxy_runs" != "$proxy_image" ] ||
-    [ "$cube_runs" != "$cube_image" ] || [ "$refresh_runs" != "$cube_image" ]; then
-    echo "The containers do not all run the images cubebi-platform:local, cubebi-proxy:local and cubebi-cube:local" \
-      "as they are now (or one of them does not exist), so the start at the end of this block would not bring back" \
-      "the stack that runs now. Use the folder and the commit the stack was deployed from (see Before you start)." \
-      "Nothing was changed." >&2
+    [ "$cube_runs" != "$cube_image" ] || [ "$refresh_runs" != "$cube_image" ] || [ "$setup_runs" != "$setup_image" ] ||
+    [ "$kc_runs" != "$kc_image" ] || [ "$realm_runs" != "$realm_image" ]; then
+    echo "The containers do not all run the images cubebi-platform:local, cubebi-proxy:local, cubebi-cube:local," \
+      "cubebi-db-setup:local, cubebi-keycloak:local and cubebi-realm:local as they are now (or one of them does not" \
+      "exist), so the start at the end of this block would not bring back the stack that runs now. Use the folder" \
+      "and the commit the stack was deployed from (see Before you start). Nothing was changed." >&2
     exit 1
   fi
   saved="restore_saved_$(date -u +%Y%m%d_%H%M%S)"
@@ -315,8 +346,9 @@ SQL
 On a new host, first follow the [rebuild runbook](/runbooks/rebuild) to section 3, then run the restore above
 instead of seeding the demo.
 
-**Secrets:** a database dump does not depend on the old `.env`. Restoring the old `.env` matters only if something
-outside the stack holds the old SQL API password or tokens signed with the old API secret.
+**Secrets:** a `bi_app` dump does not depend on the old `.env`. A `keycloak` dump does, until the realm driver has
+run: see [Secrets in a restored Keycloak database](#secrets-in-a-restored-keycloak-database). Restoring the old `.env`
+matters only if something outside the stack holds the old SQL API password or tokens signed with the old API secret.
 
 ### Two set-aside schemas
 
@@ -363,6 +395,255 @@ SQL
 
 It refuses the newest set-aside schema, a name that is not a set-aside schema, and, like step 6, a `public` that does
 not hold the app's tables. With one set-aside schema left, go on with step 5, step 6 or the put-back block as usual.
+
+## Restore the Keycloak database
+
+Into a running stack, replacing every realm, user, client and key Keycloak has (the database `keycloak`, task 1.2.1).
+The app's content in `bi_app` is not touched; restore it with the blocks above when you mean to go back to the same
+point in time (the two dumps of one backup share their name, and either restore may come first).
+
+**Nothing is deleted until you say so.** The current database is not dropped: with Keycloak stopped it is renamed
+aside, to `keycloak_saved_<UTC date>_<UTC time>`, with everything in it, and a new, empty `keycloak` owned by the role
+`keycloak` takes its place. The dump is restored into it as `keycloak`, and the stack is brought up the deploy way. If
+any step fails, the put-back block returns the set-aside database. Only when you have signed in to the restored
+Keycloak do you drop the set-aside database, with a block of its own.
+
+While a set-aside database exists beside a `keycloak` that is missing or holds no realm (a restore that stopped
+before the dump was in), `cubebi-db-setup` refuses to start Keycloak (exit 3), so no `up` and no deploy can put a new,
+empty realm in front of the half-done restore: finish the restore or put the database back first.
+
+Use the folder and the commit the stack runs, as for the app's database
+([Before you start](#before-you-start-the-folder-and-the-commit-the-stack-runs)).
+
+**1. Take a backup** with the backup block above. The set-aside database keeps the current realms inside `cubebi-db`;
+the backup is a second copy outside it.
+
+**2. Name the dump to restore**, for example:
+
+```sh
+KEYCLOAK_DUMP=backups/keycloak-20261205T101500Z-4bf8e83.dump
+```
+
+**3. Restore:**
+
+```sh
+# runbook-block: restore-keycloak
+(
+  set -euo pipefail
+  : "${KEYCLOAK_DUMP:?set KEYCLOAK_DUMP to the keycloak dump to restore first (step 2); nothing was changed}"
+  docker exec -i cubebi-db pg_restore --list < "$KEYCLOAK_DUMP" > /dev/null   # the table of contents reads (not the data)
+  saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres \
+    -c "SELECT string_agg(datname, ' ') FROM pg_database WHERE datname LIKE 'keycloak\_saved\_%'")"
+  if [ -n "$saved" ]; then
+    echo "A set-aside Keycloak database from an earlier restore exists ($saved). If that restore failed, or you have" \
+      "not signed in to the Keycloak it restored, put it back (the put-back-keycloak block). Drop it (step 5) only" \
+      "after you have signed in. Nothing was changed." >&2
+    exit 1
+  fi
+  image="$(docker image inspect -f '{{.Id}}' cubebi-platform:local 2>/dev/null)" || image=none
+  proxy_image="$(docker image inspect -f '{{.Id}}' cubebi-proxy:local 2>/dev/null)" || proxy_image=none
+  cube_image="$(docker image inspect -f '{{.Id}}' cubebi-cube:local 2>/dev/null)" || cube_image=none
+  setup_image="$(docker image inspect -f '{{.Id}}' cubebi-db-setup:local 2>/dev/null)" || setup_image=none
+  kc_image="$(docker image inspect -f '{{.Id}}' cubebi-keycloak:local 2>/dev/null)" || kc_image=none
+  realm_image="$(docker image inspect -f '{{.Id}}' cubebi-realm:local 2>/dev/null)" || realm_image=none
+  migrate_runs="$(docker container inspect -f '{{.Image}}' cubebi-migrate 2>/dev/null)" || migrate_runs=none
+  platform_runs="$(docker container inspect -f '{{.Image}}' cubebi-platform 2>/dev/null)" || platform_runs=none
+  proxy_runs="$(docker container inspect -f '{{.Image}}' cubebi-proxy 2>/dev/null)" || proxy_runs=none
+  cube_runs="$(docker container inspect -f '{{.Image}}' cubebi-cube 2>/dev/null)" || cube_runs=none
+  refresh_runs="$(docker container inspect -f '{{.Image}}' cubebi-cube-refresh 2>/dev/null)" || refresh_runs=none
+  setup_runs="$(docker container inspect -f '{{.Image}}' cubebi-db-setup 2>/dev/null)" || setup_runs=none
+  kc_runs="$(docker container inspect -f '{{.Image}}' cubebi-keycloak 2>/dev/null)" || kc_runs=none
+  realm_runs="$(docker container inspect -f '{{.Image}}' cubebi-realm 2>/dev/null)" || realm_runs=none
+  if [ "$image" = none ] || [ "$proxy_image" = none ] || [ "$cube_image" = none ] || [ "$setup_image" = none ] ||
+    [ "$kc_image" = none ] || [ "$realm_image" = none ] ||
+    [ "$migrate_runs" != "$image" ] || [ "$platform_runs" != "$image" ] || [ "$proxy_runs" != "$proxy_image" ] ||
+    [ "$cube_runs" != "$cube_image" ] || [ "$refresh_runs" != "$cube_image" ] || [ "$setup_runs" != "$setup_image" ] ||
+    [ "$kc_runs" != "$kc_image" ] || [ "$realm_runs" != "$realm_image" ]; then
+    echo "The containers do not all run the images cubebi-platform:local, cubebi-proxy:local, cubebi-cube:local," \
+      "cubebi-db-setup:local, cubebi-keycloak:local and cubebi-realm:local as they are now (or one of them does not" \
+      "exist), so the start at the end of this block would not bring back the stack that runs now. Use the folder" \
+      "and the commit the stack was deployed from (see Before you start). Nothing was changed." >&2
+    exit 1
+  fi
+  # The version Keycloak recorded in the dump (its table migration_model) against the one it recorded in the running
+  # database: a dump from a newer Keycloak is refused, because the Keycloak that runs here cannot read it safely.
+  versions="$(docker exec -i cubebi-db pg_restore --data-only --table=migration_model -f - < "$KEYCLOAK_DUMP" |
+    docker exec -i cubebi-db psql -X -q -At -v ON_ERROR_STOP=1 -U cubebi_admin -d keycloak \
+      -c "CREATE TEMP TABLE dump_lines (line text)" \
+      -c "\copy dump_lines from pstdin with (format csv, delimiter E'\x01', quote E'\x02')" \
+      -c "\copy dump_lines from pstdin with (format csv, delimiter E'\x01', quote E'\x02')" \
+      -c "WITH v AS (SELECT
+            (SELECT max(string_to_array(substring(split_part(line, E'\t', 2) FROM '^[0-9]+(?:\.[0-9]+)*'), '.')::int[])
+               FROM dump_lines WHERE line ~ E'^[^\t]+\t[^\t]+\t[0-9]+$') AS dump,
+            (SELECT max(string_to_array(substring(version FROM '^[0-9]+(?:\.[0-9]+)*'), '.')::int[])
+               FROM public.migration_model) AS running)
+          SELECT CASE WHEN dump IS NULL OR running IS NULL THEN 'unknown' WHEN dump > running THEN 'newer' ELSE 'ok' END
+            || ' ' || coalesce(array_to_string(dump, '.'), 'none') || ' ' || coalesce(array_to_string(running, '.'), 'none')
+          FROM v")"
+  case "$versions" in
+    "ok "*) echo "Keycloak versions (the dump's, the running database's): $versions" ;;
+    "newer "*)
+      echo "The dump was taken by a newer Keycloak than the one running here (the dump's version, then the running" \
+        "one: $versions). Restore it with that Keycloak version deployed. Nothing was changed." >&2
+      exit 1 ;;
+    *)
+      echo "The Keycloak version of the dump or of the running database cannot be read ($versions): is this a" \
+        "keycloak dump, and does database keycloak hold Keycloak's tables? Nothing was changed." >&2
+      exit 1 ;;
+  esac
+  saved="keycloak_saved_$(date -u +%Y%m%d_%H%M%S)"
+  docker compose stop keycloak                                        # nothing holds the database while it is swapped
+  docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v saved="$saved" -U cubebi_admin -d postgres <<'SQL'
+ALTER DATABASE keycloak RENAME TO :"saved";
+CREATE DATABASE keycloak OWNER keycloak;
+REVOKE ALL ON DATABASE keycloak FROM PUBLIC;
+SQL
+  echo "The current Keycloak database is set aside as $saved; keycloak is a new, empty database."
+  docker exec -i cubebi-db pg_restore -U keycloak -d keycloak --no-owner --no-privileges --single-transaction < "$KEYCLOAK_DUMP"
+  docker compose up -d --wait                                         # cubebi-db-setup, Keycloak, then the realm driver
+  ./scripts/verify.sh
+  echo "Restored $KEYCLOAK_DUMP. The previous Keycloak database is still there as $saved: sign in to the admin" \
+    "console, then drop it (step 5)."
+)
+```
+
+- It stops before changing anything when `KEYCLOAK_DUMP` is unset or names a file that cannot be read, when
+  `pg_restore` cannot read the dump's table of contents, when a set-aside Keycloak database from an earlier restore
+  still exists, when a container does not run the image its `cubebi-…:local` name has now (or one of those images does
+  not exist), and when the dump was taken by a newer Keycloak than the one that wrote the running database, or either
+  version cannot be read (a file that is not a `keycloak` dump, for example a `bi_app` dump). The versions are the
+  ones Keycloak records in its own table `migration_model` (the newest row), read from the dump with
+  `pg_restore --data-only` into a temporary table of the `psql` session; nothing is written to a database. A dump from
+  an older Keycloak is accepted: Keycloak migrates it forward when it starts.
+- `docker compose stop keycloak` stops only Keycloak (the sign-in pages answer with an error until the end of the
+  block); the app keeps running. The rename, the new database and its privileges come next. `CREATE DATABASE` cannot
+  share a transaction with the rename, so a stop between the two leaves the set-aside database and no `keycloak`;
+  the put-back block handles that too.
+- `pg_restore` runs as `keycloak` itself, so `keycloak` owns every restored table and sequence, and in one
+  transaction: if the data is damaged, nothing of the dump is restored and `keycloak` stays empty.
+- `docker compose up -d --wait` is the path every deploy takes: `cubebi-db-setup` finds the restored `keycloak`
+  holding realms and reconciles the role's password; Keycloak starts on the restored database (and migrates an older
+  one); `cubebi-realm` signs in, applies realm scripts the dump does not record yet, and sets the values that differ
+  per install from this `.env` and this folder's `docker-compose.yml` (rule 4 of the 1.2 plan): `master`'s
+  `frontendUrl`, and `bi-platform`'s redirect URIs and secret. `./scripts/verify.sh` then checks the realm against its
+  scripts.
+
+**4. Sign in** to the admin console (`http://127.0.0.1:18456/auth/admin/`) as `admin`, and look at the realms and their
+users.
+
+**5. When the restored Keycloak is right, drop the set-aside database.** This deletes the realms and users from before
+the restore (the backup of step 1 still has them). The block refuses while `keycloak` holds no realm, as after a
+restore that stopped before the dump was in: the set-aside database is then the only copy, and the put-back block is
+the one to use.
+
+```sh
+# runbook-block: drop-saved-keycloak
+(
+  set -euo pipefail
+  saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres \
+    -c "SELECT string_agg(datname, ' ') FROM pg_database WHERE datname LIKE 'keycloak\_saved\_%'")"
+  case "$saved" in
+    "") echo "No set-aside Keycloak database: nothing to drop." ;;
+    *" "*) echo "More than one set-aside Keycloak database ($saved): keep the newest, see below. Nothing was changed." >&2; exit 1 ;;
+    *)
+      realms="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d keycloak \
+        -c "SELECT count(*) FROM public.realm" 2>/dev/null)" || realms=0
+      if [ "$realms" = 0 ]; then
+        echo "Database keycloak holds no realm, so $saved may be the only copy of the realms and users: put it back" \
+          "instead (the put-back-keycloak block). Nothing was changed." >&2
+        exit 1
+      fi
+      docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v saved="$saved" -U cubebi_admin -d postgres <<'SQL'
+DROP DATABASE :"saved";
+SQL
+      echo "Dropped database $saved." ;;
+  esac
+)
+```
+
+### If a step fails: put the Keycloak database back
+
+If the restore block stopped with an error, or the restored Keycloak is not what you expected, run this block from the
+same folder. It works from every point the restore can stop at: it stops Keycloak, drops what is in `keycloak` (an
+empty database, a half-done or refused restore, or, after a restore that completed, the restored realms), or nothing
+when `keycloak` is missing, renames the set-aside database back to `keycloak`, and brings the stack up the deploy way.
+Before it changes anything it prints what it is about to drop and what it puts back, with the number of realms and
+users in each. When there is no set-aside database (the restore stopped before it moved anything), it only brings the
+stack up.
+
+Put-back deletes too: after a restore that completed, `keycloak` holds the restored realms and everything changed in
+them since. Use it then only when you mean to go back to the Keycloak from before the restore.
+
+```sh
+# runbook-block: put-back-keycloak
+(
+  set -euo pipefail
+  saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres \
+    -c "SELECT string_agg(datname, ' ') FROM pg_database WHERE datname LIKE 'keycloak\_saved\_%'")"
+  case "$saved" in
+    "") echo "No set-aside Keycloak database: it was never moved, so there is nothing to put back." ;;
+    *" "*) echo "More than one set-aside Keycloak database ($saved): keep the newest, see below. Nothing was changed." >&2; exit 1 ;;
+    *)
+      counts="SELECT format('%s realm(s) (%s) and %s user(s)', count(*), string_agg(name, ', ' ORDER BY name), (SELECT count(*) FROM public.user_entity)) FROM public.realm"
+      now_holds="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d keycloak -c "$counts" 2>/dev/null)" ||
+        now_holds="no realm (it is missing, empty or not a Keycloak database)"
+      saved_holds="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d "$saved" -c "$counts" 2>/dev/null)" ||
+        saved_holds="no realm"
+      echo "About to drop database keycloak, which holds $now_holds."
+      echo "and put back database $saved, which holds $saved_holds."
+      docker compose stop keycloak
+      docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v saved="$saved" -U cubebi_admin -d postgres <<'SQL'
+DROP DATABASE IF EXISTS keycloak;
+ALTER DATABASE :"saved" RENAME TO keycloak;
+SQL
+      echo "Put back database $saved as keycloak." ;;
+  esac
+  docker compose up -d --wait
+  ./scripts/verify.sh
+)
+```
+
+| Where the Keycloak restore stopped | State it leaves | What to do |
+|---|---|---|
+| `KEYCLOAK_DUMP` unset or unreadable, table of contents unreadable, the stack does not run this folder's images, a dump from a newer Keycloak or no version to read | Nothing changed; Keycloak still runs | Correct the cause; "put it back" would only bring the stack up |
+| A set-aside Keycloak database from an earlier restore exists | Nothing changed by this run | What the message says: "put it back" if that restore failed or was not checked, step 5 only after signing in |
+| `docker compose stop keycloak`, the rename or the new database | Keycloak stopped; nothing moved, or the database set aside with no `keycloak` or an empty one | "Put it back" |
+| `pg_restore` (damaged data, wrong file) | Realms set aside, `keycloak` empty, Keycloak stopped; any `up` stops at `cubebi-db-setup` (exit 3) | "Put it back" (step 5 refuses here) |
+| `docker compose up` (Keycloak cannot start on the dump, or the realm driver refuses it) | Realms set aside, the dump in `keycloak` | "Put it back", or, for the administrator's password, see below |
+| `./scripts/verify.sh`, or the realms look wrong | Realms set aside, the dump in `keycloak`, Keycloak running | "Put it back" (it stops Keycloak first) |
+
+Two set-aside Keycloak databases cannot come from a dump (a dump holds one database). If you made a second one by
+hand, the blocks refuse; keep the newest name (the latest date and time), which holds the realms from just before the
+last restore, and drop the older one yourself only after you have checked it is not needed.
+
+### Secrets in a restored Keycloak database
+
+A `bi_app` dump does not depend on the old `.env`; a `keycloak` dump does, until the realm driver has run. It holds
+the realms' signing keys, `bi-platform`'s client secret, `master`'s `frontendUrl` and the administrator's password as
+they were at the time of the backup. The `up` at the end of the restore block runs `cubebi-realm`, which sets
+`bi-platform`'s secret and redirect URIs and `master`'s `frontendUrl` from this `.env` and this folder again, so a dump
+taken with older `.env` values, or on another install, is brought back in line. The signing keys stay those of the
+dump: tokens signed before the backup are valid again, and tokens signed since are not.
+
+The driver signs in with `KEYCLOAK_ADMIN_PASSWORD`, so it cannot fix the administrator's password: when the dump
+holds another one (it was changed in `.env` or in the console after the backup), `up` stops at `cubebi-realm` ("the
+bootstrap admin temp-admin could not sign in either"; the realms are restored, the proxy is not started). Either put
+the old value back into `.env` (the `env-…` file of the same backup has it, unless it was changed in the console),
+or create a temporary admin with Keycloak stopped and let the driver set the password from `.env`
+([ADR 0022](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password)):
+
+```sh
+docker compose stop keycloak
+docker compose run --rm --no-deps keycloak \
+  bootstrap-admin user --optimized --no-prompt --username temp-admin --password:env KC_BOOTSTRAP_ADMIN_PASSWORD
+docker compose up -d --wait
+./scripts/verify.sh
+```
+
+`--password:env` names a variable of the container's own environment, which holds `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD`
+from `.env`, so no password enters your shell or a command line. The driver's sign-in as `admin` is refused, it signs
+in as `temp-admin`, sets `admin`'s password from `.env` and removes `temp-admin`; then go on with step 4. This path is
+tested by `./scripts/test-keycloak.sh` on throwaway containers, not by the runbook test.
 
 ## Start completely clean
 

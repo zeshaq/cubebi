@@ -22,20 +22,23 @@
 #     the same clean environment as the blocks, must resolve to that project with every container named <prefix>-….
 #   - The blocks, after the one mechanical change for a copy (every cubebi-… container name becomes cubebi-rb-…),
 #     pass two guards. (1) Every command a block starts, also inside $( ), is on an allow-list: set, umask, mkdir, :,
-#     echo, exit, [, cat, date, git rev-parse, docker and ./scripts/verify.sh, with the keywords if/then/else/elif/fi
-#     and case/esac, and assignments to lower-case names. Everything else is refused, among them cd, pushd, popd,
+#     echo, exit, [, cat, date, git rev-parse, `chmod 700 backups` (that exact command), docker and
+#     ./scripts/verify.sh, with the keywords if/then/else/elif/fi and case/esac, and assignments to lower-case names.
+#     Everything else is refused, among them cd, pushd, popd,
 #     eval, source, ".", exec, env and every shell; so is a shell's name or an option that changes folder (-C,
 #     --chdir, --directory, --workdir, --work-tree, --git-dir, --project-directory) anywhere in a block, a backquote,
 #     an arithmetic or process substitution, a here-document whose delimiter is not quoted, a quote or command
 #     inside ${…}, and a block bash -n does not parse. (2) Every docker command is one of `docker exec [-i]
-#     <prefix>-db`, `docker compose stop platform`, `docker compose up -d --wait`, `docker image inspect -f
-#     '{{.Id}}' <prefix>-platform|proxy|cube:local` and `docker container inspect -f '{{.Image}}'
-#     <prefix>-migrate|platform|proxy|cube|cube-refresh` (all read-only).
+#     <prefix>-db`, `docker compose stop platform`, `docker compose stop keycloak`, `docker compose up -d --wait`,
+#     `docker image inspect -f '{{.Id}}' <prefix>-platform|proxy|cube|db-setup|keycloak|realm:local` and
+#     `docker container inspect -f '{{.Image}}' <prefix>-migrate|platform|proxy|cube|cube-refresh|db-setup|keycloak|realm`
+#     (the last two read-only).
 #
 # The blocks are the fenced sh blocks whose first line is "# runbook-block: <name>" (backup, counts, restore,
-# drop-saved, put-back, drop-older). Each runs as `bash -c <block>` in the folder with a clean environment (HOME,
-# PATH, TMPDIR, LANG, Docker's own client variables if set, DUMP or OLDER when the case names one; for a copy also
-# the six variables that point verify.sh at it). Nothing is added to a block: no `set -e`, no wrapper, no function.
+# drop-saved, put-back, drop-older, restore-keycloak, drop-saved-keycloak, put-back-keycloak). Each runs as
+# `bash -c <block>` in the folder with a clean environment (HOME, PATH, TMPDIR, LANG, Docker's own client variables if
+# set, DUMP, OLDER or KEYCLOAK_DUMP when the case names one; for a copy also the six variables that point verify.sh at
+# it). Nothing is added to a block: no `set -e`, no wrapper, no function.
 #
 # Cases (CUBEBI_RESTORE_CASES, a comma-separated subset, runs only those; default all, in this order):
 #   success     back up; a backup never overwrites a file; change the content; back up again; restore the first
@@ -59,22 +62,52 @@
 #   two         a dump taken while a set-aside schema existed (as backups before 2026-12-03 could be): after its
 #               restore there are two set-aside schemas; a backup now leaves both out; drop and put-back refuse;
 #               drop-older refuses the newest and an unset OLDER, drops the older one; put it back.
+# The Keycloak database (package 3 of the 1.2 plan), cases named kc-…; before the first, the test creates a user
+# apitest-restore-kc-base in realm cubebi (kcadm.sh inside <prefix>-keycloak, signed in as the administrator with the
+# password from the folder's .env, passed by name only; made-up names and attributes, no password):
+#   kc-success  the backup writes a keycloak dump with the bi_app dump's stamp and commit, and never overwrites a
+#               keycloak dump or env copy either; a user is added; the first backup's keycloak dump, changed into
+#               another install's (bi-platform's secret and redirect URI, master's frontendUrl), is restored: the
+#               realms and users are the dump's, keycloak owns the database and every table, PUBLIC cannot connect,
+#               the per-install values are this install's again (the realm driver), Keycloak is healthy, the old
+#               database is set aside whole; a backup taken now dumps keycloak, not the set-aside database; drop it.
+#   kc-second   a second cycle after the first.
+#   kc-unset    KEYCLOAK_DUMP unset: the restore stops before Keycloak is stopped, nothing changed; put it back (a no-op).
+#   kc-unreadable  a file pg_restore --list cannot read: the same, without the put-back.
+#   kc-damaged  a dump whose data is cut short: the restore fails with the realms set aside, keycloak empty (no realm
+#               table) and Keycloak stopped; the restore run again with a good dump refuses, the drop block refuses;
+#               an `up` (the put-back block of bi_app, which only brings the stack up) stops at cubebi-db-setup
+#               (exit 3) with this empty keycloak beside the set-aside database, and again once keycloak is dropped
+#               (the state a stop between the rename and the new database leaves); nothing changes, no realm is
+#               created; put-back-keycloak returns the realms from both states.
+#   kc-undo     put-back after a restore that completed: it prints what it drops and puts back, with counts, and the
+#               realms from before the restore are back.
+#   kc-newer    a dump whose migration_model records a newer Keycloak, and a bi_app dump given as the keycloak dump:
+#               both are refused before Keycloak is stopped (its start time is unchanged), nothing changed.
 # Each case checks the content hash (charts, dashboards, dashboard_items; only the hash is printed) and the rows of
-# schema_migrations afterwards. Test content is a chart named apitest-restore-…; it ends in the set-aside schema
-# and is dropped with it, or is deleted by the test. The dumps and env copies the blocks write into the folder's
-# backups/ are removed at the end (only files that did not exist at the start); a scratch database
-# cubebi_rrtest_future is made for the refused, older and two cases and dropped again.
+# schema_migrations afterwards; each kc-… case also the Keycloak hash (the rows of the realms, their attributes,
+# users, credentials, clients without their last-modified time, roles, groups, keys and migration records; only the
+# hash is printed), the test users
+# of realm cubebi, and that no set-aside Keycloak database is left. Test content is a chart named apitest-restore-…
+# and users named apitest-restore-kc-…; they end in a set-aside schema or database and are dropped with it, or are
+# deleted by the test. The dumps and env copies the blocks write into the folder's backups/ are removed at the end
+# (only files that did not exist at the start); a scratch database cubebi_rrtest_future is made for the refused,
+# older and two cases, and cubebi_rrtest_kc for kc-success and kc-newer, and dropped again.
 #
-# Exit status: 0 every check passed; 1 a check failed (or a set-aside schema is left: run the put-back block);
-# 2 refused or unusable. Needs: bash, docker with compose, python3, sha256sum. Takes several minutes.
+# Exit status: 0 every check passed; 1 a check failed (or a set-aside schema or database is left: run the put-back
+# block, or put-back-keycloak); 2 refused or unusable. Needs: bash, docker with compose, python3, sha256sum. Takes
+# several minutes (each kc-… case restarts Keycloak at least once).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 SELF="$ROOT/scripts/$(basename "$0")"
 RUNBOOK="$ROOT/docs/runbooks/backup-restore.md"
-BLOCK_NAMES="backup counts restore drop-saved put-back drop-older"
-ALL_CASES="success,second,unset,unreadable,damaged,earlier,refused,undo,older,two"
+BLOCK_NAMES="backup counts restore drop-saved put-back drop-older restore-keycloak drop-saved-keycloak put-back-keycloak"
+APP_CASES="success,second,unset,unreadable,damaged,earlier,refused,undo,older,two"
+KC_CASES="kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-newer"
+ALL_CASES="$APP_CASES,$KC_CASES"
 SCRATCH_DB="cubebi_rrtest_future"
+SCRATCH_KC="cubebi_rrtest_kc"
 
 refuse() { printf 'test-restore-runbook: %s\n' "$*" >&2; exit 2; }
 
@@ -154,7 +187,7 @@ PY
 IFS= read -r -d '' COMMAND_GUARD_PY <<'PY' || true
 import re, subprocess
 
-ALLOWED = {"set", "umask", "mkdir", ":", "echo", "exit", "[", "cat", "date", "git", "docker", "./scripts/verify.sh"}
+ALLOWED = {"set", "umask", "mkdir", ":", "echo", "exit", "[", "cat", "date", "git", "chmod", "docker", "./scripts/verify.sh"}
 THEN_COMMAND = {"if", "then", "else", "elif", "!"}      # a command follows these keywords
 SHELLS = {"sh", "bash", "dash", "zsh", "ksh", "mksh", "fish", "busybox"}
 CHDIR = re.compile(r"-[A-Za-z]*C|--(chdir|directory|workdir|work-tree|git-dir|project-directory)(=|$)")
@@ -370,6 +403,9 @@ def check_commands(t, depth=0):
             raise Refused("a command that is not on the allow-list: %s" % v[:40])
         if v == "git" and (i >= len(toks) or toks[i] != ("w", "rev-parse")):
             raise Refused("git other than git rev-parse")
+        if v == "chmod" and (toks[i:i + 2] != [("w", "700"), ("w", "backups")] or
+                             (i + 2 < len(toks) and toks[i + 2][0] != "op")):
+            raise Refused("chmod other than chmod 700 backups")
         expect = False
     if case:
         raise Refused("an unterminated case")
@@ -414,11 +450,11 @@ for name, text in blocks.items():
         rest = m.group(1)
         if re.match(r" exec (-i )?" + p + r"-db ", rest):
             continue
-        if re.match(r" compose (stop platform|up -d --wait)(\s|$)", rest):
+        if re.match(r" compose (stop platform|stop keycloak|up -d --wait)(\s|$)", rest):
             continue
-        if re.match(r" image inspect -f \x27\{\{\.Id\}\}\x27 " + p + r"-(platform|proxy|cube):local(\s|\)|$)", rest):
+        if re.match(r" image inspect -f \x27\{\{\.Id\}\}\x27 " + p + r"-(platform|proxy|cube|db-setup|keycloak|realm):local(\s|\)|$)", rest):
             continue
-        if re.match(r" container inspect -f \x27\{\{\.Image\}\}\x27 " + p + r"-(migrate|platform|proxy|cube|cube-refresh)(\s|\)|$)", rest):
+        if re.match(r" container inspect -f \x27\{\{\.Image\}\}\x27 " + p + r"-(migrate|platform|proxy|cube|cube-refresh|db-setup|keycloak|realm)(\s|\)|$)", rest):
             continue
         bad.append("%s: docker command not allowed: docker %s" % (name, rest.strip()[:60]))
     blocks[name] = text
@@ -522,7 +558,7 @@ self_test() {
 
   echo "The runbook's blocks"
   local json
-  json="$(extract_blocks "$RUNBOOK")" && rc=0 || rc=1; expect "this tree's runbook has the six marked blocks" 0 "$rc"
+  json="$(extract_blocks "$RUNBOOK")" && rc=0 || rc=1; expect "this tree's runbook has the nine marked blocks" 0 "$rc"
   rc=0; printf '%s' "$json" | adapt_blocks cubebi-rb >"$tmp/a.json" || rc=$?; expect "they pass the guards for a copy" 0 "$rc"
   if grep -q 'cubebi-db' "$tmp/a.json" || ! grep -q 'cubebi-rb-db' "$tmp/a.json"; then rc=1; else rc=0; fi
   expect "  ... with cubebi-db changed to cubebi-rb-db and nothing else named" 0 "$rc"
@@ -569,70 +605,119 @@ self_test() {
     expect "a block with '${t//$'\n'/\\n}' passes" 0 "$rc"
   done
 
-  echo "The restore block's image check, with a stand-in docker (no container is touched)"
-  # The stand-in answers the read-only calls of the restore block from variables, records every call, and fails
-  # every other call (exit 99), so the block stops at the first command that would change something.
+  echo "The chmod and Keycloak commands the blocks may use"
+  for t in 'chmod 700 backups' 'docker compose stop keycloak' \
+    $'v="$(docker exec -i cubebi-rb-db pg_restore -f - < x |\n  docker exec -i cubebi-rb-db psql -c "\\copy t from pstdin")"' \
+    "x=\"\$(docker image inspect -f '{{.Id}}' cubebi-rb-keycloak:local)\"" \
+    "x=\"\$(docker container inspect -f '{{.Image}}' cubebi-rb-db-setup)\""; do
+    rc=0; guard_one "$t" || rc=$?
+    expect "a block with '${t//$'\n'/\\n}' passes" 0 "$rc"
+  done
+  for t in 'chmod 777 backups' 'chmod -R 700 /' 'chmod 700 backups other' 'docker compose stop db' \
+    'docker compose stop' 'docker compose run --rm keycloak true' 'docker exec cubebi-rb-keycloak true' \
+    "x=\"\$(docker image inspect -f '{{.Id}}' cubebi-rb-db:local)\""; do
+    rc=0; guard_one "$t" || rc=$?
+    expect "a block with '$t' is refused ($(head -c 70 "$tmp/why"))" 1 "$rc"
+  done
+
+  echo "The restore blocks' image check and the Keycloak restore's version check, with a stand-in docker (no container is touched)"
+  # The stand-in answers the read-only calls of the restore blocks from variables (STUB_IMAGE_<name> for an image,
+  # STUB_RUNS_<name> for the image a container runs, empty: it does not exist; STUB_VERSIONS for the version check),
+  # records every call, and fails every other call (exit 99), so a block stops at the first command that would change
+  # something.
   mkdir "$tmp/stub" "$tmp/folder"
   cat >"$tmp/stub/docker" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >>"$STUB_CALLS"
 case "$*" in
   "exec -i cubebi-selftest-db pg_restore --list") cat >/dev/null; exit 0 ;;
+  "exec -i cubebi-selftest-db pg_restore --data-only --table=migration_model -f -") cat >/dev/null; echo COPY; exit 0 ;;
+  "exec -i cubebi-selftest-db psql "*" -d keycloak "*) cat >/dev/null; echo "$STUB_VERSIONS"; exit 0 ;;
   "exec cubebi-selftest-db psql "*) exit 0 ;;
-  "image inspect -f {{.Id}} cubebi-selftest-platform:local") [ -n "$STUB_IMAGE" ] || exit 1; echo "$STUB_IMAGE" ;;
-  "image inspect -f {{.Id}} cubebi-selftest-proxy:local") [ -n "$STUB_PROXY_IMAGE" ] || exit 1; echo "$STUB_PROXY_IMAGE" ;;
-  "image inspect -f {{.Id}} cubebi-selftest-cube:local") [ -n "$STUB_CUBE_IMAGE" ] || exit 1; echo "$STUB_CUBE_IMAGE" ;;
-  "container inspect -f {{.Image}} cubebi-selftest-migrate") [ -n "$STUB_MIGRATE" ] || exit 1; echo "$STUB_MIGRATE" ;;
-  "container inspect -f {{.Image}} cubebi-selftest-platform") [ -n "$STUB_PLATFORM" ] || exit 1; echo "$STUB_PLATFORM" ;;
-  "container inspect -f {{.Image}} cubebi-selftest-proxy") [ -n "$STUB_PROXY" ] || exit 1; echo "$STUB_PROXY" ;;
-  "container inspect -f {{.Image}} cubebi-selftest-cube") [ -n "$STUB_CUBE" ] || exit 1; echo "$STUB_CUBE" ;;
-  "container inspect -f {{.Image}} cubebi-selftest-cube-refresh") [ -n "$STUB_REFRESH" ] || exit 1; echo "$STUB_REFRESH" ;;
+  "image inspect -f {{.Id}} cubebi-selftest-"*":local")
+    n="${*##*cubebi-selftest-}"; n="$(printf '%s' "${n%:local}" | tr -c 'a-z' '_')"
+    eval "v=\${STUB_IMAGE_$n:-}"; [ -n "$v" ] || exit 1; echo "$v" ;;
+  "container inspect -f {{.Image}} cubebi-selftest-"*)
+    n="$(printf '%s' "${*##*cubebi-selftest-}" | tr -c 'a-z' '_')"
+    eval "v=\${STUB_RUNS_$n:-}"; [ -n "$v" ] || exit 1; echo "$v" ;;
   *) exit 99 ;;
 esac
 STUB
   chmod +x "$tmp/stub/docker"
   printf 'not read\n' >"$tmp/folder/x.dump"
-  # The block under test: this tree's restore block, unchanged but for the container names (cubebi-selftest-…, which
+  # The blocks under test: this tree's restore blocks, unchanged but for the container names (cubebi-selftest-…, which
   # no stack has), so even a call that missed the stand-in would find nothing.
-  local restore_text
+  local restore_text kc_restore_text
   restore_text="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["restore"])' |
+    sed 's/cubebi-/cubebi-selftest-/g')"
+  kc_restore_text="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["restore-keycloak"])' |
     sed 's/cubebi-/cubebi-selftest-/g')"
   local resolved_docker
   resolved_docker="$(env -i PATH="$tmp/stub:$PATH" bash --noprofile --norc -c 'command -v docker')"
   expect "the stand-in is the docker the block runs" "$tmp/stub/docker" "$resolved_docker"
-  # stub_restore <platform image> <proxy image> <cube image> <migrate runs> <platform runs> <proxy runs> <cube runs>
-  # <cube-refresh runs>: runs the block (an empty value: that image or container does not exist); sets rc, out, calls.
-  stub_restore() {
+  # stub_run <block text> <dump variable> [STUB_…=value…]: runs the block with the stack as it should be (images
+  # platform a, proxy p, cube c, db-setup s, keycloak k, realm r; every container on its image; versions equal), changed
+  # by the assignments given; sets rc, out, calls.
+  stub_run() {
+    local text="$1" dumpvar="$2"
+    shift 2
     rm -f "$tmp/calls"; rc=0
     if [ "$resolved_docker" != "$tmp/stub/docker" ]; then rc=97; out=""; calls=""; return; fi
     out="$(cd "$tmp/folder" && env -i HOME="$HOME" PATH="$tmp/stub:$PATH" LANG=C.UTF-8 STUB_CALLS="$tmp/calls" \
-      STUB_IMAGE="$1" STUB_PROXY_IMAGE="$2" STUB_CUBE_IMAGE="$3" STUB_MIGRATE="$4" STUB_PLATFORM="$5" STUB_PROXY="$6" \
-      STUB_CUBE="$7" STUB_REFRESH="$8" DUMP=x.dump bash --noprofile --norc -c "$restore_text" 2>&1)" || rc=$?
+      STUB_IMAGE_platform=a STUB_IMAGE_proxy=p STUB_IMAGE_cube=c STUB_IMAGE_db_setup=s STUB_IMAGE_keycloak=k \
+      STUB_IMAGE_realm=r STUB_RUNS_migrate=a STUB_RUNS_platform=a STUB_RUNS_proxy=p STUB_RUNS_cube=c \
+      STUB_RUNS_cube_refresh=c STUB_RUNS_db_setup=s STUB_RUNS_keycloak=k STUB_RUNS_realm=r \
+      STUB_VERSIONS="ok 26.8.2 26.8.2" "$@" "$dumpvar=x.dump" bash --noprofile --norc -c "$text" 2>&1)" || rc=$?
     calls="$(cat "$tmp/calls" 2>/dev/null || true)"
   }
-  # Images: platform a, proxy p, cube c. Each entry: what is wrong, then the eight values of stub_restore.
-  local entry label v
-  for entry in "the platform image does not exist,,p,c,a,a,p,c,c" "the proxy image does not exist,a,,c,a,a,p,c,c" \
-    "the Cube image does not exist,a,p,,a,a,p,c,c" "cubebi-migrate does not exist,a,p,c,,a,p,c,c" \
-    "cubebi-migrate runs another image,a,p,c,b,a,p,c,c" "cubebi-platform runs another image,a,p,c,a,b,p,c,c" \
-    "cubebi-platform does not exist,a,p,c,a,,p,c,c" "cubebi-proxy runs another image,a,p,c,a,a,b,c,c" \
-    "cubebi-proxy does not exist,a,p,c,a,a,,c,c" "cubebi-cube runs an image rebuilt since (not deployed),a,p,c,a,a,p,b,c" \
-    "cubebi-cube-refresh runs another image,a,p,c,a,a,p,c,b" "cubebi-cube-refresh does not exist,a,p,c,a,a,p,c," \
-    "cubebi-cube runs the platform image,a,p,c,a,a,p,a,c"; do
-    label="${entry%%,*}"
-    IFS=, read -r -a v <<<"${entry#*,},"
-    stub_restore "${v[@]:0:8}"
-    expect "restore, $label: the block stops (exit 1)" 1 "$rc"
-    expect "  ... saying the stack does not run this folder's images" yes \
-      "$(case "$out" in *"do not all run the images"*"Nothing was changed."*) echo yes ;; *) echo no ;; esac)"
-    expect "  ... before any call that changes something (no compose, no psql with a schema name)" no \
-      "$(printf '%s\n' "$calls" | grep -qE '^compose |-v saved=|pg_restore -U' && echo yes || echo no)"
+  local entry label block text dumpvar
+  for block in restore restore-keycloak; do
+    if [ "$block" = restore ]; then text="$restore_text"; dumpvar=DUMP; else text="$kc_restore_text"; dumpvar=KEYCLOAK_DUMP; fi
+    for entry in "the platform image does not exist:STUB_IMAGE_platform=" "the proxy image does not exist:STUB_IMAGE_proxy=" \
+      "the Cube image does not exist:STUB_IMAGE_cube=" "the db-setup image does not exist:STUB_IMAGE_db_setup=" \
+      "the Keycloak image does not exist:STUB_IMAGE_keycloak=" "the realm image does not exist:STUB_IMAGE_realm=" \
+      "cubebi-migrate does not exist:STUB_RUNS_migrate=" "cubebi-migrate runs another image:STUB_RUNS_migrate=b" \
+      "cubebi-platform runs another image:STUB_RUNS_platform=b" "cubebi-platform does not exist:STUB_RUNS_platform=" \
+      "cubebi-proxy runs another image:STUB_RUNS_proxy=b" "cubebi-proxy does not exist:STUB_RUNS_proxy=" \
+      "cubebi-cube runs an image rebuilt since (not deployed):STUB_RUNS_cube=b" \
+      "cubebi-cube-refresh runs another image:STUB_RUNS_cube_refresh=b" "cubebi-cube-refresh does not exist:STUB_RUNS_cube_refresh=" \
+      "cubebi-cube runs the platform image:STUB_RUNS_cube=a" "cubebi-db-setup runs another image:STUB_RUNS_db_setup=b" \
+      "cubebi-db-setup does not exist:STUB_RUNS_db_setup=" "cubebi-keycloak runs an image rebuilt since:STUB_RUNS_keycloak=b" \
+      "cubebi-keycloak does not exist:STUB_RUNS_keycloak=" "cubebi-realm runs another image:STUB_RUNS_realm=b" \
+      "cubebi-realm does not exist:STUB_RUNS_realm=" "cubebi-keycloak runs the realm image:STUB_RUNS_keycloak=r"; do
+      label="${entry%%:*}"
+      stub_run "$text" "$dumpvar" "${entry#*:}"
+      expect "$block, $label: the block stops (exit 1)" 1 "$rc"
+      expect "  ... saying the stack does not run this folder's images" yes \
+        "$(case "$out" in *"do not all run the images"*"Nothing was changed."*) echo yes ;; *) echo no ;; esac)"
+      expect "  ... before any call that changes something (no compose, no psql with a name to change, no restore)" no \
+        "$(printf '%s\n' "$calls" | grep -qE '^compose |-v saved=|pg_restore -U|pg_restore --data-only' && echo yes || echo no)"
+    done
   done
-  stub_restore a p c a a p c c
+  stub_run "$restore_text" DUMP
   expect "restore, the stack runs the images: the check lets it through to 'docker compose stop platform'" yes \
     "$(printf '%s\n' "$calls" | tail -n 1 | grep -qx 'compose stop platform' && echo yes || echo no)"
-  expect "  ... after asking about all three images and all five containers" "3 5" \
+  expect "  ... after asking about all six images and all eight containers" "6 8" \
     "$(printf '%s\n' "$calls" | grep -c '^image inspect') $(printf '%s\n' "$calls" | grep -c '^container inspect')"
+  stub_run "$kc_restore_text" KEYCLOAK_DUMP
+  expect "restore-keycloak, the stack runs the images and the versions are equal: through to 'docker compose stop keycloak'" yes \
+    "$(printf '%s\n' "$calls" | tail -n 1 | grep -qx 'compose stop keycloak' && echo yes || echo no)"
+  expect "  ... after asking about all six images and all eight containers, and reading both versions" "6 8 1 1" \
+    "$(printf '%s\n' "$calls" | grep -c '^image inspect') $(printf '%s\n' "$calls" | grep -c '^container inspect') $(printf '%s\n' "$calls" | grep -c 'pg_restore --data-only --table=migration_model') $(printf '%s\n' "$calls" | grep -c ' -d keycloak ')"
+  stub_run "$kc_restore_text" KEYCLOAK_DUMP STUB_VERSIONS="ok 26.0.0 26.8.2"
+  expect "restore-keycloak, a dump from an older Keycloak: through to 'docker compose stop keycloak'" yes \
+    "$(printf '%s\n' "$calls" | tail -n 1 | grep -qx 'compose stop keycloak' && echo yes || echo no)"
+  for entry in "a dump from a newer Keycloak:newer 99.0.0 26.8.2:a newer Keycloak" \
+    "no version in the dump (not a keycloak dump):unknown none 26.8.2:cannot be read" \
+    "no version in the running database:unknown 26.8.2 none:cannot be read" "an empty answer::cannot be read"; do
+    IFS=: read -r label v want <<<"$entry"
+    stub_run "$kc_restore_text" KEYCLOAK_DUMP STUB_VERSIONS="$v"
+    expect "restore-keycloak, $label: the block stops (exit 1)" 1 "$rc"
+    expect "  ... saying why ('$want') and that nothing was changed" yes \
+      "$(case "$out" in *"$want"*"Nothing was changed."*) echo yes ;; *) echo no ;; esac)"
+    expect "  ... before Keycloak is stopped (no compose call)" no \
+      "$(printf '%s\n' "$calls" | grep -qE '^compose |-v saved=|pg_restore -U' && echo yes || echo no)"
+  done
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }
@@ -728,32 +813,38 @@ leftovers() {
   psql_q -c "select (select count(*) from public.charts where name like 'apitest-%') + (select count(*) from public.dashboards where name like 'apitest-%')" 2>/dev/null || echo unreadable
 }
 
-# run_block <name> [DUMP=<file>] [OLDER=<schema>]: the block, exactly as written (after the container rename for a
+# run_block <name> [DUMP=<file>] [OLDER=<schema>] [KEYCLOAK_DUMP=<file>]: the block, exactly as written (after the container rename for a
 # copy), in the folder with the clean environment and the variables given. Sets RC and OUT (also printed, indented).
 run_block() {
   local name="$1" extra=() v
   shift
   for v in "$@"; do
-    case "$v" in DUMP=* | OLDER=*) extra+=("$v") ;; *) echo "run_block: unexpected $v" >&2; exit 2 ;; esac
+    case "$v" in DUMP=* | OLDER=* | KEYCLOAK_DUMP=*) extra+=("$v") ;; *) echo "run_block: unexpected $v" >&2; exit 2 ;; esac
   done
   RC=0
   OUT="$(cd "$ROOT" && "${CLEAN[@]}" "${VERIFY_ENV[@]}" "${extra[@]}" bash --noprofile --norc -c "${BLOCK[$name]}" 2>&1)" || RC=$?
   printf '%s\n' "$OUT" | sed 's/^/        | /' | tail -n 25
   printf '        (block %s: exit %s)\n' "$name" "$RC"
 }
-# backup: runs the backup block; sets NEW_DUMP to the one dump it wrote. The block's names have a resolution of one
+# backup: runs the backup block; sets NEW_DUMP and NEW_KC_DUMP to the bi_app and keycloak dumps it wrote, which
+# must share their stamp and commit with each other and with the env copy. The block's names have a resolution of one
 # second, so it first waits for the next second.
 backup() {
   sleep 1.1
-  local before after
+  local before after new stamp
   before="$(cd "$ROOT/backups" && ls -A | LC_ALL=C sort)"
   run_block backup
   after="$(cd "$ROOT/backups" && ls -A | LC_ALL=C sort)"
-  NEW_DUMP="$(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | grep -E '^bi_app-.*\.dump$' || true)"
-  if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$NEW_DUMP" | grep -c .)" = 1 ]; then
-    ok "the backup block exits 0 and writes one dump ($NEW_DUMP)"; NEW_DUMP="backups/$NEW_DUMP"
+  new="$(LC_ALL=C comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
+  NEW_DUMP="$(printf '%s\n' "$new" | grep -E '^bi_app-.*\.dump$' || true)"
+  stamp="${NEW_DUMP#bi_app-}"; stamp="${stamp%.dump}"
+  if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$NEW_DUMP" | grep -c .)" = 1 ] &&
+    [ "$new" = "$(printf 'bi_app-%s.dump\nenv-%s\nkeycloak-%s.dump' "$stamp" "$stamp" "$stamp")" ]; then
+    ok "the backup block exits 0 and writes a bi_app dump, a keycloak dump and an env copy with one stamp ($stamp)"
+    NEW_DUMP="backups/$NEW_DUMP"; NEW_KC_DUMP="backups/keycloak-$stamp.dump"
   else
-    bad "the backup block exits 0 and writes one dump" "exit $RC, new dumps: ${NEW_DUMP:-none}"; NEW_DUMP=""
+    bad "the backup block exits 0 and writes a bi_app dump, a keycloak dump and an env copy with one stamp" \
+      "exit $RC, new files: $(printf '%s' "$new" | paste -sd' ' -)"; NEW_DUMP=""; NEW_KC_DUMP=""
   fi
 }
 platform_up() { check "$1" "$(state "$prefix-platform")" "running 0 healthy"; }
@@ -764,21 +855,114 @@ expect_unchanged() {
   check "$1: no set-aside schema exists" "$(saved_schemas)" ""
 }
 
+# ---- The Keycloak database -------------------------------------------------------------------------------------
+KC_TESTED=""
+# psql_db <database> <psql arguments…>: as cubebi_admin, unaligned.
+psql_db() { local d="$1"; shift; docker exec -i "$DB" psql -X -U cubebi_admin -d "$d" -v ON_ERROR_STOP=1 -At "$@"; }
+saved_dbs() { psql_db postgres -c "select coalesce(string_agg(datname, ' ' order by datname), '') from pg_database where datname like 'keycloak\_saved\_%'"; }
+# kc_hash [database]: SHA-256 over the ordered rows of the realms, their attributes, users and their attributes,
+# credentials, clients with their attributes and redirect URIs, roles, groups, memberships, role mappings, components
+# (the keys among them) with their configuration, and Keycloak's migration records; "no-realm" when they cannot be read
+# (an empty or missing database). Only the hash is printed: the rows hold secrets. One column is left out: a client's
+# last_modified_timestamp, which Keycloak renews whenever the realm driver changes the client (as it does after a
+# restore of another install's dump, seen on a copy); the values it changes are in the hash, and kc_per_install checks them.
+KC_TABLES="realm realm_attribute user_entity user_attribute credential client client_attributes redirect_uris keycloak_role keycloak_group user_group_membership user_role_mapping component component_config migration_model"
+kc_hash() {
+  local out t row args=()
+  for t in $KC_TABLES; do
+    row="to_jsonb(t)"; [ "$t" != client ] || row="to_jsonb(t) - 'last_modified_timestamp'"
+    args+=(-c "select coalesce(json_agg($row order by t::text), '[]') from public.$t t")
+  done
+  out="$(psql_db "${1:-keycloak}" "${args[@]}" 2>/dev/null)" || { echo no-realm; return 0; }
+  printf '%s' "$out" | sha256sum | cut -c1-64
+}
+# kc_realms [database]: the realm names, or "no-realm".
+kc_realms() { psql_db "${1:-keycloak}" -c "select coalesce(string_agg(name, ' ' order by name), '-') from public.realm" 2>/dev/null || echo no-realm; }
+# kc_users [database]: the test users of realm cubebi, or "no-realm".
+kc_users() {
+  psql_db "${1:-keycloak}" -c "select coalesce(string_agg(u.username, ' ' order by u.username), '-') from public.user_entity u
+    join public.realm r on r.id = u.realm_id where r.name = 'cubebi' and u.username like 'apitest-restore-%'" 2>/dev/null || echo no-realm
+}
+# kc_per_install [database]: SHA-256 of the values that differ per install (bi-platform's secret and redirect URIs,
+# master's frontendUrl); only the hash is printed.
+kc_per_install() {
+  local out
+  out="$(psql_db "${1:-keycloak}" -c "select c.secret from public.client c join public.realm r on r.id = c.realm_id
+      where r.name = 'cubebi' and c.client_id = 'bi-platform'" \
+    -c "select coalesce(string_agg(u.value, ' ' order by u.value), '') from public.redirect_uris u join public.client c on c.id = u.client_id
+      join public.realm r on r.id = c.realm_id where r.name = 'cubebi' and c.client_id = 'bi-platform'" \
+    -c "select a.value from public.realm_attribute a join public.realm r on r.id = a.realm_id where r.name = 'master' and a.name = 'frontendUrl'" 2>/dev/null)" ||
+    { echo unreadable; return 0; }
+  printf '%s' "$out" | sha256sum | cut -c1-64
+}
+# kc_owners_ok: database keycloak and every table, sequence and view in it belong to keycloak (and there are tables);
+# PUBLIC cannot connect to it.
+kc_owners_ok() {
+  psql_db keycloak -c "select (select pg_get_userbyid(datdba) from pg_database where datname = 'keycloak') = 'keycloak'
+    and not has_database_privilege('public', 'keycloak', 'CONNECT')
+    and (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r','S','v','m','p','f') and pg_get_userbyid(c.relowner) <> 'keycloak') = 0
+    and (select count(*) from pg_tables where schemaname = 'public') >= 50"
+}
+kc_started() { docker inspect -f '{{.State.StartedAt}}' "$prefix-keycloak" 2>/dev/null || echo missing; }
+keycloak_up() { check "$1" "$(state "$prefix-keycloak")" "running 0 healthy"; }
+# kc_admin <kcadm.sh arguments…>: kcadm.sh inside <prefix>-keycloak as the administrator of master, signed in on the
+# fly (--no-config: no file); the password, read from the folder's .env, is passed by name only (-e KC_CLI_PASSWORD).
+kc_admin() {
+  KC_CLI_PASSWORD="$KC_ADMIN_PW" docker exec -i -e KC_CLI_PASSWORD "$prefix-keycloak" /opt/keycloak/bin/kcadm.sh "$@" \
+    --no-config --server http://localhost:8080/auth --realm master --user admin </dev/null 2>/dev/null
+}
+# kc_add_user <suffix>: a user apitest-restore-kc-<suffix> in realm cubebi, with made-up attributes and no password.
+kc_add_user() {
+  kc_admin create users -r cubebi -s "username=apitest-restore-kc-$1" -s enabled=true \
+    -s "email=apitest-restore-kc-$1@example.invalid" -s firstName=Apitest -s lastName=Restore \
+    -s 'attributes.country=["Testland"]' >/dev/null
+}
+# kc_delete_test_users: deletes every apitest-restore-… user of realm cubebi (best effort; Keycloak must be up).
+kc_delete_test_users() {
+  local id
+  for id in $(kc_admin get users -r cubebi -q search=apitest-restore- --fields id --format csv --noquotes); do
+    kc_admin delete "users/$id" -r cubebi >/dev/null
+  done
+}
+# expect_kc_unchanged <what> <Keycloak hash> <test users>: the realms, their users and the app's content are as given,
+# no set-aside Keycloak database exists.
+expect_kc_unchanged() {
+  check "$1: the Keycloak hash is as before" "$(kc_hash)" "$2"
+  check "$1: the test users of realm cubebi are as before" "$(kc_users)" "$3"
+  check "$1: no set-aside Keycloak database exists" "$(saved_dbs)" ""
+  check "$1: the app's content hash is as at the start" "$(content_hash)" "$H0"
+}
+# scratch_kc <dump> <sql>: the scratch database with the keycloak dump restored as the restore block does, then the
+# SQL run in it as cubebi_admin; dumped to <out> by the caller, and dropped with drop_scratch_kc.
+scratch_kc() {
+  psql_db postgres -q -c "CREATE DATABASE $SCRATCH_KC OWNER keycloak" >/dev/null
+  docker exec -i "$DB" pg_restore -U keycloak -d "$SCRATCH_KC" --no-owner --no-privileges --single-transaction <"$1"
+  psql_db "$SCRATCH_KC" -q -c "$2" >/dev/null
+}
+drop_scratch_kc() { psql_db postgres -q -c "DROP DATABASE $SCRATCH_KC" >/dev/null; }
+
 cleanup() {
   local rc=$? left now f
   trap - EXIT
   set +e
   psql_q -c "delete from public.charts where name like 'apitest-restore-%'" >/dev/null 2>&1
   psql_q -c "select 1" >/dev/null 2>&1 && docker exec "$DB" psql -X -U cubebi_admin -d postgres -q \
-    -c "DROP DATABASE IF EXISTS $SCRATCH_DB" >/dev/null 2>&1
+    -c "DROP DATABASE IF EXISTS $SCRATCH_DB" -c "DROP DATABASE IF EXISTS $SCRATCH_KC" >/dev/null 2>&1
+  [ -z "$KC_TESTED" ] || kc_delete_test_users
   now="$(cd "$ROOT/backups" && ls -A | LC_ALL=C sort)"
   while IFS= read -r f; do
-    case "$f" in bi_app-*.dump | env-*) rm -f -- "$ROOT/backups/$f" ;; esac
+    case "$f" in bi_app-*.dump | keycloak-*.dump | env-*) rm -f -- "$ROOT/backups/$f" ;; esac
   done < <(LC_ALL=C comm -13 <(printf '%s\n' "$BACKUPS_BEFORE") <(printf '%s\n' "$now"))
   rm -rf -- "$WORK"
   left="$(saved_schemas 2>/dev/null)"
   if [ -n "$left" ]; then
     echo "test-restore-runbook: a set-aside schema is left ($left): run the put-back block of the runbook." >&2
+    [ "$rc" -ne 0 ] || rc=1
+  fi
+  left="$(saved_dbs 2>/dev/null)"
+  if [ -n "$left" ]; then
+    echo "test-restore-runbook: a set-aside Keycloak database is left ($left): run the put-back-keycloak block." >&2
     [ "$rc" -ne 0 ] || rc=1
   fi
   exit "$rc"
@@ -791,6 +975,13 @@ trap cleanup EXIT
 [ "$(state "$prefix-platform")" = "running 0 healthy" ] || refuse "$prefix-platform is not running and healthy."
 H0="$(content_hash)"; M0="$(migrations)"
 [ "$H0" != no-tables ] || refuse "the saved content of $DB cannot be read."
+if [[ ",$cases," == *,kc-* ]]; then
+  [ "$(saved_dbs)" = "" ] || refuse "a set-aside Keycloak database exists already ($(saved_dbs)); put it back or drop it first."
+  [ "$(state "$prefix-keycloak")" = "running 0 healthy" ] || refuse "$prefix-keycloak is not running and healthy."
+  [ "$(kc_users)" = "-" ] || refuse "apitest-restore- users exist in realm cubebi of $DB ($(kc_users)); remove them first."
+  KC_ADMIN_PW="$(grep -E '^KEYCLOAK_ADMIN_PASSWORD=' "$ROOT/.env" | head -n 1 | cut -d= -f2-)"
+  [ -n "$KC_ADMIN_PW" ] || refuse "$ROOT/.env has no KEYCLOAK_ADMIN_PASSWORD."
+fi
 echo "Content hash at the start: $H0"
 echo "schema_migrations at the start: $M0"
 SHORT="$(cd "$ROOT" && "${CLEAN[@]}" bash -c 'git rev-parse --short HEAD 2>/dev/null || echo nogit')"
@@ -821,16 +1012,22 @@ restore_ok() {
 if want success; then
   echo "Case success: back up, change the content, back up, restore the first dump, drop the set-aside schema"
   backup; D0="$NEW_DUMP"
-  # A backup never overwrites a file: files under every name the next minute could give are there already.
-  now_s="$(date -u +%s)"; made=()
-  for ((t = now_s - 1; t <= now_s + 60; t++)); do
-    f="$ROOT/backups/bi_app-$(date -u -d "@$t" +%Y%m%dT%H%M%SZ)-$SHORT.dump"
-    if [ ! -e "$f" ]; then printf 'placeholder\n' >"$f"; made+=("$f"); fi
+  check "the backups folder is readable by its owner only (700), the files too (600)" \
+    "$(stat -c %a "$ROOT/backups") $(stat -c %a "$ROOT/$NEW_DUMP" "$ROOT/$NEW_KC_DUMP" | sort -u | paste -sd' ' -)" "700 600"
+  # A backup never overwrites a file, as when the block runs twice in the same second: files under every name the next
+  # minute could give are there already, for the bi_app dump, then for the keycloak dump, then for the env copy.
+  for kind in bi_app keycloak env; do
+    now_s="$(date -u +%s)"; made=()
+    for ((t = now_s - 1; t <= now_s + 60; t++)); do
+      case "$kind" in env) f="$ROOT/backups/env-$(date -u -d "@$t" +%Y%m%dT%H%M%SZ)-$SHORT" ;;
+        *) f="$ROOT/backups/$kind-$(date -u -d "@$t" +%Y%m%dT%H%M%SZ)-$SHORT.dump" ;; esac
+      if [ ! -e "$f" ]; then printf 'placeholder\n' >"$f"; made+=("$f"); fi
+    done
+    run_block backup
+    check "a backup whose $kind file name exists already stops with an error" "$(yes_if [ "$RC" -ne 0 ])" yes
+    check "  ... and the existing file is unchanged" "$(cat "${made[@]}" | sort -u)" placeholder
+    rm -f -- "${made[@]}"
   done
-  run_block backup
-  check "a backup whose name exists already stops with an error" "$(yes_if [ "$RC" -ne 0 ])" yes
-  check "  ... and the existing file is unchanged" "$(cat "${made[@]}" | sort -u)" placeholder
-  rm -f -- "${made[@]}"
   add_test_chart success; H1="$(content_hash)"
   check "the content differs from the first dump's before the restore" "$(yes_if [ "$H1" != "$H0" ])" yes
   backup                                                     # step 1 of the procedure
@@ -1045,6 +1242,204 @@ if want two; then
   platform_up "two, after put-back: the platform is up"
   psql_q -c "delete from public.charts where name = 'apitest-restore-two'" >/dev/null
   expect_unchanged "two, after the test chart is deleted"
+fi
+
+# ---- The Keycloak database (package 3 of the 1.2 plan) -----------------------------------------------------------
+want_kc() { [[ ",$cases," == *,kc-* ]]; }
+if want_kc; then
+  KC_TESTED=1
+  echo "Keycloak: a test user in realm cubebi (made-up values, no password), then the cases"
+  kc_add_user base
+  check "the test user apitest-restore-kc-base exists in realm cubebi" "$(kc_users)" "apitest-restore-kc-base"
+  echo "Keycloak hash at the start: $(kc_hash)"
+fi
+
+# kc_restore_ok <case> <Keycloak hash of the dump> <its test users> <hash of the set-aside database> <its users>:
+# the checks after a Keycloak restore that succeeded (the drop block is the caller's).
+kc_restore_ok() {
+  local c="$1" saved
+  check "$c: the restore-keycloak block exits 0" "$RC" 0
+  check "$c: the Keycloak hash is the dump's" "$(kc_hash)" "$2"
+  check "$c: the test users of realm cubebi are the dump's" "$(kc_users)" "$3"
+  check "$c: the realms are master and cubebi" "$(kc_realms)" "cubebi master"
+  check "$c: keycloak owns the database and every table and sequence; PUBLIC cannot connect" "$(kc_owners_ok)" t
+  keycloak_up "$c: Keycloak is up (running, healthy)"
+  check "$c: cubebi-db-setup and cubebi-realm ran again and exited 0" \
+    "$(state "$prefix-db-setup") / $(state "$prefix-realm")" "exited 0 / exited 0"
+  platform_up "$c: the platform is up"
+  check "$c: the app's content hash is unchanged" "$(content_hash)" "$H0"
+  saved="$(saved_dbs)"
+  check "$c: one set-aside Keycloak database holds the realms and users from before the restore" \
+    "$([[ "$saved" =~ ^keycloak_saved_[0-9]{8}_[0-9]{6}$ ]] && echo "$(kc_hash "$saved") $(kc_users "$saved")")" "$4 $5"
+  KC_SAVED="$saved"
+}
+kc_drop_ok() {
+  run_block drop-saved-keycloak
+  check "$1: the drop-saved-keycloak block exits 0" "$RC $(has "Dropped database $KC_SAVED.")" "0 yes"
+  check "$1, after the drop: no set-aside Keycloak database" "$(saved_dbs)" ""
+}
+
+if want kc-success; then
+  echo "Case kc-success: back up, add a user, back up, restore the first keycloak dump (as another install's)"
+  KH="$(kc_hash)"; KU="$(kc_users)"
+  backup; KD0="$NEW_KC_DUMP"
+  check "kc-success: the keycloak dump's table of contents names database keycloak" \
+    "$(docker exec -i "$DB" pg_restore --list <"$ROOT/$KD0" | grep -cx ';     dbname: keycloak' || true)" 1
+  # The dump as another install would have it: other values for bi-platform's secret and redirect URI and master's
+  # frontendUrl (made up); the realm driver must set this install's values again.
+  scratch_kc "$ROOT/$KD0" "UPDATE public.client SET secret = 'apitest-made-up-secret-of-another-install-0123456789'
+      WHERE client_id = 'bi-platform';
+    UPDATE public.redirect_uris SET value = 'http://made-up.invalid:1/api/auth/callback'
+      WHERE client_id = (SELECT c.id FROM public.client c JOIN public.realm r ON r.id = c.realm_id
+        WHERE r.name = 'cubebi' AND c.client_id = 'bi-platform');
+    UPDATE public.realm_attribute SET value = 'http://made-up.invalid:1/auth'
+      WHERE name = 'frontendUrl' AND realm_id = (SELECT id FROM public.realm WHERE name = 'master')"
+  check "  ... changed into another install's dump (its per-install values differ from this install's)" \
+    "$(yes_if [ "$(kc_per_install "$SCRATCH_KC")" != "$(kc_per_install)" ])" yes
+  docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_KC" >"$WORK/other-install.dump"
+  drop_scratch_kc
+  kc_add_user success; KH1="$(kc_hash)"; KU1="$(kc_users)"; PI="$(kc_per_install)"
+  check "the realm differs from the first dump's before the restore" "$(yes_if [ "$KH1" != "$KH" ])" yes
+  backup                                                     # step 1 of the procedure
+  run_block restore-keycloak KEYCLOAK_DUMP="$WORK/other-install.dump"
+  kc_restore_ok kc-success "$KH" "$KU" "$KH1" "$KU1"
+  check "kc-success: the per-install values are this install's again (the realm driver set them on the up)" \
+    "$(kc_per_install)" "$PI"
+  backup
+  check "kc-success: a backup taken now dumps keycloak (the restored realms), not the set-aside database" \
+    "$(docker exec -i "$DB" pg_restore --list <"$ROOT/$NEW_KC_DUMP" | grep -cx ';     dbname: keycloak' || true)" 1
+  kc_drop_ok kc-success
+  expect_kc_unchanged "kc-success, after the drop" "$KH" "$KU"
+fi
+
+if want kc-second; then
+  echo "Case kc-second: a second backup-and-restore cycle after the first"
+  KH="$(kc_hash)"; KU="$(kc_users)"
+  backup; KD2="$NEW_KC_DUMP"
+  kc_add_user second; KH2="$(kc_hash)"; KU2="$(kc_users)"
+  backup
+  run_block restore-keycloak KEYCLOAK_DUMP="$KD2"
+  kc_restore_ok kc-second "$KH" "$KU" "$KH2" "$KU2"
+  kc_drop_ok kc-second
+  expect_kc_unchanged "kc-second, after the drop" "$KH" "$KU"
+fi
+
+if want kc-unset; then
+  echo "Case kc-unset: KEYCLOAK_DUMP is not set"
+  KH="$(kc_hash)"; KU="$(kc_users)"; KS="$(kc_started)"
+  backup
+  run_block restore-keycloak
+  check "kc-unset: the restore-keycloak block stops with an error, naming KEYCLOAK_DUMP" \
+    "$(yes_if [ "$RC" -ne 0 ]) $(has "set KEYCLOAK_DUMP to the keycloak dump to restore first")" "yes yes"
+  expect_kc_unchanged "kc-unset" "$KH" "$KU"
+  check "kc-unset: Keycloak was not stopped (its start time is unchanged)" "$(kc_started)" "$KS"
+  run_block put-back-keycloak
+  check "kc-unset: the put-back-keycloak block exits 0 and finds nothing to put back" \
+    "$RC $(has "nothing to put back")" "0 yes"
+  expect_kc_unchanged "kc-unset, after put-back" "$KH" "$KU"
+  keycloak_up "kc-unset, after put-back: Keycloak is up"
+fi
+
+if want kc-unreadable; then
+  echo "Case kc-unreadable: a file pg_restore --list cannot read"
+  KH="$(kc_hash)"; KU="$(kc_users)"; KS="$(kc_started)"
+  printf 'this is not a dump\n' >"$WORK/unreadable-kc.dump"
+  run_block restore-keycloak KEYCLOAK_DUMP="$WORK/unreadable-kc.dump"
+  check "kc-unreadable: the restore-keycloak block stops with an error" "$(yes_if [ "$RC" -ne 0 ])" yes
+  expect_kc_unchanged "kc-unreadable" "$KH" "$KU"
+  check "kc-unreadable: Keycloak was not stopped (its start time is unchanged)" "$(kc_started)" "$KS"
+fi
+
+if want kc-damaged; then
+  echo "Case kc-damaged: the data is cut short; the setup refuses an up beside the set-aside database; put it back"
+  KH="$(kc_hash)"; KU="$(kc_users)"
+  backup; good_kc="$NEW_KC_DUMP"; make_damaged "$ROOT/$NEW_KC_DUMP" "$WORK/damaged-kc.dump"
+  run_block restore-keycloak KEYCLOAK_DUMP="$WORK/damaged-kc.dump"
+  check "kc-damaged: the restore-keycloak block stops with an error" "$(yes_if [ "$RC" -ne 0 ])" yes
+  first_saved="$(saved_dbs)"
+  check "  ... after the realms were set aside, whole" \
+    "$([[ "$first_saved" =~ ^keycloak_saved_[0-9]{8}_[0-9]{6}$ ]] && echo "$(kc_hash "$first_saved") $(kc_users "$first_saved")")" "$KH $KU"
+  check "  ... and keycloak is empty (no realm table: the restore was one transaction)" "$(kc_realms)" no-realm
+  check "  ... and Keycloak is stopped" "$(state "$prefix-keycloak" | cut -d' ' -f1)" exited
+  run_block restore-keycloak KEYCLOAK_DUMP="$good_kc"
+  check "kc-damaged: the restore run again, with a good dump, stops with an error" "$(yes_if [ "$RC" -ne 0 ])" yes
+  check "  ... saying to put the earlier one back if it failed, and to drop it only after signing in" \
+    "$(has "If that restore failed, or you have not signed in to the Keycloak it restored, put it back")" yes
+  check "  ... and nothing changed" "$(saved_dbs) $(kc_hash "$first_saved") $(kc_realms)" "$first_saved $KH no-realm"
+  run_block drop-saved-keycloak
+  check "kc-damaged: the drop block refuses while keycloak holds no realm, saying to put it back" \
+    "$(yes_if [ "$RC" -ne 0 ]) $(has "holds no realm")" "yes yes"
+  check "  ... and deletes nothing" "$(saved_dbs) $(kc_hash "$first_saved") $(kc_realms)" "$first_saved $KH no-realm"
+  # Review pass 2 S5: an up while an empty keycloak stands beside the set-aside database. The put-back block of bi_app
+  # finds no set-aside schema and only brings the stack up the deploy way.
+  run_block put-back
+  check "kc-damaged: an up with an empty keycloak beside the set-aside database fails" "$(yes_if [ "$RC" -ne 0 ])" yes
+  check "  ... because cubebi-db-setup refused (exit 3), so Keycloak was not started" \
+    "$(state "$prefix-db-setup") / $(state "$prefix-keycloak" | cut -d' ' -f1)" "exited 3 / exited"
+  check "  ... saying a set-aside database exists and keycloak holds no realm" \
+    "$(docker logs --tail 5 "$prefix-db-setup" 2>&1 | grep -c "REFUSED: a set-aside Keycloak database exists ($first_saved) and database keycloak holds no realm" || true)" 1
+  check "  ... and nothing changed: no realm was created, the set-aside database is whole" \
+    "$(saved_dbs) $(kc_hash "$first_saved") $(kc_realms)" "$first_saved $KH no-realm"
+  # The state a stop between the rename and the new database leaves: no keycloak at all.
+  psql_db postgres -q -c "DROP DATABASE keycloak" >/dev/null
+  run_block put-back
+  check "kc-damaged: an up with no keycloak beside the set-aside database fails at cubebi-db-setup (exit 3)" \
+    "$(yes_if [ "$RC" -ne 0 ]) $(state "$prefix-db-setup") $(state "$prefix-keycloak" | cut -d' ' -f1)" "yes exited 3 exited"
+  check "  ... and creates no keycloak" "$(psql_db postgres -c "select count(*) from pg_database where datname = 'keycloak'")" 0
+  run_block put-back-keycloak
+  check "kc-damaged: the put-back-keycloak block exits 0" "$RC" 0
+  check "  ... having said that keycloak holds no realm and what it puts back" \
+    "$(has "About to drop database keycloak, which holds no realm") $(has "and put back database $first_saved, which holds 2 realm(s) (cubebi, master)")" "yes yes"
+  expect_kc_unchanged "kc-damaged, after put-back" "$KH" "$KU"
+  keycloak_up "kc-damaged, after put-back: Keycloak is up"
+  check "kc-damaged, after put-back: keycloak owns the database and every table; PUBLIC cannot connect" "$(kc_owners_ok)" t
+  platform_up "kc-damaged, after put-back: the platform is up"
+fi
+
+if want kc-undo; then
+  echo "Case kc-undo: put-back after a Keycloak restore that completed"
+  KH="$(kc_hash)"; KU="$(kc_users)"
+  backup; KD="$NEW_KC_DUMP"
+  kc_add_user undo; KHU="$(kc_hash)"; KUU="$(kc_users)"
+  backup
+  run_block restore-keycloak KEYCLOAK_DUMP="$KD"
+  check "kc-undo: the restore exits 0, with the dump's realms and the ones from before set aside" \
+    "$RC $(kc_hash) $(saved="$(saved_dbs)"; [ -n "$saved" ] && kc_hash "$saved")" "0 $KH $KHU"
+  run_block put-back-keycloak
+  check "kc-undo: the put-back-keycloak block exits 0" "$RC" 0
+  check "  ... having printed what it was about to drop and put back, with the number of realms and users" \
+    "$(printf '%s\n' "$OUT" | grep -cE '^(About to drop database keycloak|and put back database keycloak_saved_[0-9_]+), which holds 2 realm\(s\) \(cubebi, master\) and [0-9]+ user\(s\)\.$')" 2
+  check "kc-undo, after put-back: the realms are the ones from before the restore" "$(kc_hash) $(kc_users)" "$KHU $KUU"
+  check "kc-undo, after put-back: no set-aside Keycloak database" "$(saved_dbs)" ""
+  keycloak_up "kc-undo, after put-back: Keycloak is up"
+  check "kc-undo, after put-back: the app's content hash is unchanged" "$(content_hash)" "$H0"
+  kc_admin delete "users/$(kc_admin get users -r cubebi -q username=apitest-restore-kc-undo -q exact=true --fields id --format csv --noquotes)" -r cubebi >/dev/null
+  expect_kc_unchanged "kc-undo, after the test user is deleted" "$KH" "$KU"
+fi
+
+if want kc-newer; then
+  echo "Case kc-newer: a dump from a newer Keycloak, and a bi_app dump given as the keycloak dump"
+  KH="$(kc_hash)"; KU="$(kc_users)"; KS="$(kc_started)"
+  backup
+  scratch_kc "$ROOT/$NEW_KC_DUMP" "INSERT INTO public.migration_model (id, version, update_time)
+    SELECT 'apitest', '999.1.0', max(update_time) + 1 FROM public.migration_model"
+  docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_KC" >"$WORK/newer-kc.dump"
+  drop_scratch_kc
+  run_block restore-keycloak KEYCLOAK_DUMP="$WORK/newer-kc.dump"
+  check "kc-newer: the restore-keycloak block refuses a dump from Keycloak 999.1.0, naming both versions" \
+    "$(yes_if [ "$RC" -ne 0 ]) $(has "a newer Keycloak than the one running here") $(has "newer 999.1.0 ")" "yes yes yes"
+  expect_kc_unchanged "kc-newer" "$KH" "$KU"
+  check "kc-newer: Keycloak was not stopped (its start time is unchanged)" "$(kc_started)" "$KS"
+  run_block restore-keycloak KEYCLOAK_DUMP="$NEW_DUMP"
+  check "kc-newer: a bi_app dump given as the keycloak dump is refused (no Keycloak version in it)" \
+    "$(yes_if [ "$RC" -ne 0 ]) $(has "cannot be read (unknown none ")" "yes yes"
+  expect_kc_unchanged "kc-newer, the bi_app dump" "$KH" "$KU"
+  check "kc-newer: Keycloak was not stopped (its start time is unchanged)" "$(kc_started)" "$KS"
+fi
+
+if want_kc; then
+  kc_delete_test_users
+  check "no apitest-restore- user is left in realm cubebi" "$(kc_users)" "-"
 fi
 
 check "no apitest- chart or dashboard is left" "$(leftovers)" 0

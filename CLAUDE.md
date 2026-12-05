@@ -27,7 +27,8 @@ CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api
                                          # restore runbook's blocks as written, on a copy (the rehearsal runs it); refuses 18450
 TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
 ./scripts/test-keycloak.sh               # cubebi-db-setup and the realm driver on throwaway containers (cubebi-kctest-…)
-./scripts/test-realm.sh                  # the realm scripts and driver: refusals, standard flow, PKCE (cubebi-kctest-…)
+TMPDIR=<scratch> ./scripts/test-realm.sh   # the realm scripts and driver: refusals, standard flow, PKCE (cubebi-kctest-…;
+                                         # one temporary file, cubebi-kctest-oidc-stderr.XXXXXX, in TMPDIR)
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/init-env.sh --add-missing      # append only the keys an existing .env lacks (names printed, never values)
@@ -59,8 +60,8 @@ else
 fi
 ```
 
-It writes, as root, only inside `docs/`: `docs/node_modules/` and `docs/.vitepress/dist/` and `cache/` (all
-git-ignored; `.vitepress/.temp/` exists only during the build). The container has network access for `apk` and
+It writes, as root, only inside `docs/`: `docs/node_modules/` and `docs/.vitepress/dist/` and `cache/`, and
+`.vitepress/.temp/` during the build (all git-ignored, so an interrupted build leaves the tree clean). The container has network access for `apk` and
 `npm ci`, which is why nothing but `docs/` and a read-only `.git` is mounted. Remove those folders, if needed, through
 a `cubebi-…` container that mounts only `docs/`. Every step is joined with `&&`, so a failed `npm ci` stops the build.
 
@@ -142,12 +143,13 @@ commit, G1, fix rounds, integrate, merge.
   taken over the ordered rows of `charts`, `dashboards` and `dashboard_items` through
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
-- **CI** (`.github/workflows/ci.yml`) runs three jobs side by side on every pull request and push to `main`, and all
-  three must pass: `stack` builds, starts and verifies the stack and runs the API tests,
-  `./scripts/test-restore-runbook.sh`, `./scripts/test-migrations.sh` and the guard and stack scripts' self-tests;
-  `keycloak` runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` (no stack: they build their own
+- **CI** (`.github/workflows/ci.yml`) runs five jobs side by side on every pull request and push to `main`, and all
+  five must pass: `stack` builds, starts and verifies the stack and runs the API tests, `./scripts/test-migrations.sh`
+  and the guard and stack scripts' self-tests; `restore` and `restore-keycloak` each build and start a stack of their
+  own and run `./scripts/test-restore-runbook.sh` on it, the app database's cases and the Keycloak database's
+  (`kc-…`) cases; `keycloak` runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` (no stack: they build their own
   `cubebi-kctest-…` images and containers); `static` runs the platform's unit tests, lint, type-check and format
-  check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5) means this workflow (all three jobs)
+  check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5) means this workflow (all five jobs)
   and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md`: that
   runs the workflow, and a change to a marked block of that page is reviewed as code (standard tier or above). CI has no `.env`, so the secret check that counts for merging is

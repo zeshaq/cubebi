@@ -37,7 +37,8 @@ image, the same as `26.8.2-3`. A rebuild of the tag changes its digest, never th
 the configuration and the model copied into `/cube/conf` ([ADR 0024](/decisions/0024-cube-configuration-in-an-image)). The Caddy digest
 is that of the multi-platform image `caddy:2-alpine` as pulled on 2026-12-03 (Caddy 2.11.9). The API tests' image is
 pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the platform service's base image, so upgrading Node changes
-`platform/Dockerfile`, `proxy/Dockerfile`, `scripts/test-api.sh` and the `node-version` of the static-checks job in
+`platform/Dockerfile`, `proxy/Dockerfile`, `scripts/test-api.sh`, the docs-build command in `CLAUDE.md` ("Build docs
+locally the way CI does", which names the image by digest) and the `node-version` of the static-checks job in
 `.github/workflows/ci.yml` together.
 
 ### Upgrading an image
@@ -51,7 +52,8 @@ pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the platform service's bas
 
 2. Change tag and digest together in `docker-compose.yml` (for Cube, in `cube/Dockerfile`, and Cube Store, which
    stays on the same version, in `docker-compose.yml`; for Node, in `platform/Dockerfile`, `proxy/Dockerfile`,
-   `scripts/test-api.sh` and the `node-version` in `.github/workflows/ci.yml`; for Caddy, in `proxy/Dockerfile`; for
+   `scripts/test-api.sh`, the docs-build command in `CLAUDE.md` and the `node-version` in `.github/workflows/ci.yml`;
+   for Caddy, in `proxy/Dockerfile`; for
    Keycloak, the three `FROM` lines of `keycloak/Dockerfile`; for Postgres, also `db/setup/Dockerfile`).
 3. `docker compose up -d --build`, then `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh`.
 4. Update the table above and add a build-log entry.
@@ -59,7 +61,9 @@ pinned in `scripts/test-api.sh` (`NODE_IMAGE`); it is the platform service's bas
 Upgrading **Cube** needs extra care: the project relies on Core behaviour that is not a documented contract (see
 [ADR 0001](/decisions/0001-cube-core-as-engine)). Re-check the items in section 2 of the
 [research overview](/cloud-vs-core/). Upgrading **Postgres** across a major version changes the sample-data
-fingerprint and needs a dump and restore of `bi_app`.
+fingerprint and needs a dump and restore of `bi_app` and `keycloak`. Upgrading **Keycloak** migrates its database
+on the first start; a `keycloak` dump taken after that is refused by the restore of an older Keycloak
+([Backup and restore](/runbooks/backup-restore)), so take the backup before the upgrade.
 
 ## Platform service dependencies
 

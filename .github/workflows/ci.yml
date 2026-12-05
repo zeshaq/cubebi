@@ -1,8 +1,11 @@
 name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tests; platform static checks)
 
-# Three jobs run side by side, and all three must pass. `stack`: every pull request, and every push to main, is built,
-# started and verified on the runner's own throwaway stack, with the API, restore runbook and migration tests and the
-# self-tests of the guard and stack scripts. `keycloak`: scripts/test-keycloak.sh and scripts/test-realm.sh, which
+# Five jobs run side by side, and all five must pass. `stack`: every pull request, and every push to main, is built,
+# started and verified on the runner's own throwaway stack, with the API and migration tests and the self-tests of the
+# guard and stack scripts. `restore` and `restore-keycloak`: each builds and starts a throwaway stack of its own and
+# runs scripts/test-restore-runbook.sh on it, the app database's cases in the first and the Keycloak database's in the
+# second (package 3 of the 1.2 plan moved the test out of `stack`, which it would have taken past its time limit).
+# `keycloak`: scripts/test-keycloak.sh and scripts/test-realm.sh, which
 # need no running stack (each builds its own images from this tree and starts its own cubebi-kctest-... containers);
 # a job of their own because together they take about 20 minutes on a hosted runner. `static`: the platform
 # service's static checks (unit tests, lint, type-check, format check) and the hook tests of tests/cube/.
@@ -84,12 +87,11 @@ jobs:
   stack:
     runs-on: ubuntu-latest
     # Measured on a hosted runner (run 47367365498, 2026-12-04): set-up, checkout and the secret check under 10
-    # seconds, build and start 3m26s, verify 39s, API tests 24s, restore runbook test 14m26s, migration tests 35s:
-    # about 19.5 minutes, plus the self-tests (on made-up files, no Docker; well under two minutes). 35 leaves about
-    # 60 percent margin: the restore test took about five minutes on the host and three times that on the runner, so
-    # runner times vary widely. Package 3 adds Keycloak cases to the restore test and sets this again from measured
-    # times.
-    timeout-minutes: 35
+    # seconds, build and start 3m26s, verify 39s, API tests 24s, migration tests 35s, plus the self-tests (on made-up
+    # files, no Docker; well under two minutes): about 7 minutes without the restore runbook test (14m26s in that run),
+    # which package 3 of the 1.2 plan moved into the two jobs below. 20 leaves more than half for the variance of
+    # shared runners.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -167,11 +169,6 @@ jobs:
       - name: API tests (test-api.sh)
         run: CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-api.sh
 
-      # The backup and restore runbook's blocks, run exactly as written (no renaming: this is the runner's own stack,
-      # so the allow-list is opened for it). It removes and restores the stack's content and checks the hash.
-      - name: Restore runbook test (test-restore-runbook.sh)
-        run: CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-restore-runbook.sh
-
       # The migration runner's refusal cases, on a throwaway Postgres of its own (cubebi-migtest-..., made-up
       # passwords, an internal network); it removes everything it made.
       - name: Migration tests (test-migrations.sh)
@@ -185,6 +182,110 @@ jobs:
           ./scripts/rehearse-rebuild.sh --self-test
           ./scripts/verify.sh --self-test
           ./scripts/test-restore-runbook.sh --self-test
+
+      - name: On failure, show the containers and their last log lines
+        if: failure() || cancelled()  # also when the job hits its time limit
+        run: |
+          docker compose ps -a || true
+          for c in $(docker compose ps -a --format '{{.Name}}' 2>/dev/null); do
+            echo "::group::$c (last 80 lines)"
+            docker logs --tail 80 "$c" 2>&1 || true
+            echo "::endgroup::"
+          done
+
+  # The backup and restore runbook's blocks for the app database (bi_app), run exactly as written on a throwaway stack
+  # of this job's own (no renaming: it is the runner's own stack, so the allow-list is opened for it). The test removes
+  # and restores the stack's content and checks the hash. No secret check here (it runs once, in `stack`).
+  restore:
+    runs-on: ubuntu-latest
+    # Measured on a hosted runner (run 47367365498, 2026-12-04): build and start 3m26s, restore runbook test 14m26s
+    # (the same cases as here, then in `stack`); on the host these cases took 10m50s on 2026-12-05. About 18 minutes;
+    # 35 leaves about 90 percent margin.
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          persist-credentials: false  # leave no token in .git/config for the steps below
+
+      - name: Tool versions
+        run: |
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker compose version
+          git --version
+          python3 --version
+
+      - name: Create .env (secrets generated in this run only; two made-up host names)
+        run: |
+          SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=' .env
+          sed -i 's/^CUBEBI_ALLOWED_HOSTS=$/CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example/' .env
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example' .env
+
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait
+
+      - name: Seed the demo dashboard
+        run: ./scripts/seed-demo.sh
+
+      - name: Restore runbook test, the app database (test-restore-runbook.sh)
+        run: |
+          CUBEBI_TESTS_ALLOW_LIVE=1 \
+            CUBEBI_RESTORE_CASES=success,second,unset,unreadable,damaged,earlier,refused,undo,older,two \
+            ./scripts/test-restore-runbook.sh
+
+      - name: On failure, show the containers and their last log lines
+        if: failure() || cancelled()  # also when the job hits its time limit
+        run: |
+          docker compose ps -a || true
+          for c in $(docker compose ps -a --format '{{.Name}}' 2>/dev/null); do
+            echo "::group::$c (last 80 lines)"
+            docker logs --tail 80 "$c" 2>&1 || true
+            echo "::endgroup::"
+          done
+
+  # The same for the Keycloak database (package 3 of the 1.2 plan): the kc-... cases restart Keycloak at least once
+  # each, so they run on a stack of their own, side by side with `restore`.
+  restore-keycloak:
+    runs-on: ubuntu-latest
+    # Measured on the host (2026-12-05): the seven kc-... cases took 8m25s, while the app's cases took 10m50s there and
+    # 14m26s on a runner (an earlier run took three times the host's time). With build and start (3m26s on a runner),
+    # the estimate is 15 to 29 minutes; 45 leaves at least half again for the variance of Keycloak's starts on shared
+    # runners.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          persist-credentials: false  # leave no token in .git/config for the steps below
+
+      - name: Tool versions
+        run: |
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker compose version
+          git --version
+          python3 --version
+
+      - name: Create .env (secrets generated in this run only; two made-up host names)
+        run: |
+          SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=' .env
+          sed -i 's/^CUBEBI_ALLOWED_HOSTS=$/CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example/' .env
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example' .env
+
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait
+
+      - name: Seed the demo dashboard
+        run: ./scripts/seed-demo.sh
+
+      - name: Restore runbook test, the Keycloak database (test-restore-runbook.sh)
+        run: |
+          CUBEBI_TESTS_ALLOW_LIVE=1 \
+            CUBEBI_RESTORE_CASES=kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-newer \
+            ./scripts/test-restore-runbook.sh
 
       - name: On failure, show the containers and their last log lines
         if: failure() || cancelled()  # also when the job hits its time limit
