@@ -91,7 +91,11 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 ## Exit criteria
 
-1. Nothing in the UI or API is reachable without signing in, apart from health checks.
+1. Nothing in the API is reachable without signing in, apart from the health check and the two sign-in routes; the
+   client's built files (code, no data) are served to anyone and show nothing until the person has signed in. Until
+   task 6.1.5 (HTTPS) this keeps out anyone who reaches the app through its address, but not another user of the
+   same host who can run a listener on a loopback port, because browsers send a host's cookies to every port of it
+   (ADR 0025); task 6.1.5 re-checks it.
 2. A demo user limited to one country sees only that country's rows in Explore, on dashboards, through `cubesql`
    and through the SQL API. The test matrix in CI proves it.
 3. A member masked for a group never appears unmasked for that group through any API.
@@ -127,3 +131,7 @@ providers. See the [backlog](backlog).
   `docs/plans/1.2-keycloak.md`).
 - 2026-12-04: Task 1.8.4 added on the owner's word ("can you make a tree like page in the doc site explaining the
   roadmap"): a page showing the roadmap as a tree, generated from the phase pages. Plan: `docs/plans/1.8-documentation.md`.
+- 2026-12-05: Exit criterion 1 reworded by decisions D-1.3-b and D-1.3-j of the epic 1.3 plan, taken under the owner's
+  standing approval of 2026-12-04: the client's built files are not behind sign-in (they hold no data), and until task
+  6.1.5 the criterion does not cover other users of the same host. Task 6.1.5 re-checks it. Plan:
+  `docs/plans/1.3-sign-in.md`.
