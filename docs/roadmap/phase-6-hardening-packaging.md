@@ -18,7 +18,7 @@ touches the same area.
 | 6.1.2 | Authorisation review of every platform endpoint against the permission matrix; fix gaps; add tests | M | 6.1.1 | ☐ |
 | 6.1.3 | Dependency and image scanning in CI (npm audit, Trivy); a policy for when a finding blocks a merge | S | 1.1.3 | ☐ |
 | 6.1.4 | Container hardening: non-root users, read-only root filesystems, dropped capabilities, `no-new-privileges`, memory and CPU limits | M | | ☐ |
-| 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5. From epic 1.3: re-check ADR 0025's cookie risks with HTTPS, rename the session cookie `__Host-cubebi_session`, remove `openid-client`'s `allowInsecureRequests`, require an `https://` public URL, re-check Safari and Firefox, and re-check the `[::1]` risk of decision D-1.3-i once there is a real host name | M | 1.1.5 | ☐ |
+| 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5. From epic 1.3: re-check ADR 0025's cookie risks with HTTPS (including point 3's `Partitioned` route, which the `__Host-` prefix does not close), rename the session cookie `__Host-cubebi_session`, remove `openid-client`'s `allowInsecureRequests`, require an `https://` public URL, re-check Safari and Firefox, and re-check the `[::1]` risk of decision D-1.3-i once there is a real host name | M | 1.1.5 | ☐ |
 | 6.1.6 | Secrets: rotation runbook for every key in `.env`; no secret in logs (checked by a test) | S | | ☐ |
 | 6.1.7 | Independent security review of the finished code; no open high-severity findings at release | M | 6.1.2 | ☐ |
 
@@ -83,3 +83,5 @@ touches the same area.
   to later epics"; decisions D-1.3-g and D-1.3-j, package 2 step 1): re-check ADR 0025's cookie risks with HTTPS, the
   `__Host-` cookie prefix, removing `allowInsecureRequests`, an `https://` public URL, Safari and Firefox, and (from
   revision 3, D-1.3-i) the `[::1]` risk once there is a real host name.
+- 2026-12-06: Task 6.1.5's re-check of ADR 0025's cookie risks names point 3's `Partitioned` route, which the
+  `__Host-` prefix does not close (G1 pass 3 of epic 1.3 package 1, note 4).

@@ -3218,3 +3218,39 @@ gate allows) changes documentation and comments only; no rehearsal was run and t
   rows stay until step 6 or the put-back.
 - Verified: platform unit tests 379 of 379, lint, type-check and format pass; the docs build;
   `./scripts/check-secrets.sh` exit 0.
+
+### Review outcome and merge record (package 1)
+
+Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live deploy are recorded in the pull request.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, three passes:
+  - **Pass 1** (`9938d46`, with a kept copy): approved, one should-fix (ADR 0025 lacked the lock-out by a planted
+    `cubebi_session` cookie) and eight notes. Fix round 1 (`271ab13`) added consequence 3, a known-answer test for
+    sealing, and the runbook sentence on set-aside session rows.
+  - **Pass 2:** approved, one should-fix (`__Host-` closes the other-path route only; the `Partitioned` route stays).
+    Fix round 2 (`6e89eef`, the last this gate allows) corrected point 3 and added "never change" comments to
+    `seal.ts`, comments only.
+  - **Pass 3** (read-only): **approved** `6e89eef`, nothing to fix.
+  - Reports: `docs/history/reviews/2026-12-06-g1-1.3.2-package-1.md`, `…-pass-2.md`, `…-pass-3.md`.
+  - Carried to package 2 (plan "Open items"): consequence 3 in package 2's risks; package 4's sign-in page names the
+    recovery; `create` and `recordCheck` for package 2 step 7; keeping `config` out of logs. New rule 15 (pinned
+    sealing vectors). Roadmap task 6.1.5 names the `Partitioned` route.
+- **The way back** (plan, "The way back"):
+  - The orchestrator ran `KEEP=1 ./scripts/rehearse-rebuild.sh --upgrade-from 9938d46 main`.
+  - The head's own install passed: `cubebi-rb-migrate` exited 0, `cubebi-rb-db-setup` and `cubebi-rb-realm` exited
+    0, and seeding passed.
+  - The second `up`, step 5 (the upgrade to `main` at `7bdcbd0`), failed at `cubebi-rb-migrate`, exit status **1**
+    as read by `docker inspect -f '{{.State.ExitCode}}'`. Its log: `migrate: refused: the database holds migration
+    0002_sessions.sql, which this version of CubeBI does not know: it was migrated by newer code. Run that version,
+    or restore a backup taken before it (docs/runbooks/backup-restore.md). Nothing was changed.`
+  - The copy was then removed. This is the plan's expected refusal.
+  - Loop step 10's rehearsal sentence is met only to that extent. Once `0002` is applied live, the way back is the
+    backup runbook's `restore` block with the deploy backup, run with `main`'s tree. It overwrites live data, so the
+    owner decides it, and it is not rehearsed end to end. The owner was told so before the live deploy, in the pull
+    request and the orchestrator's report.
+- Rehearsals:
+  - `9938d46` kept for the review: 115 of 115.
+  - Upgrade from `main` to the approved head `6e89eef`: recorded in the pull request.
+  - The fix rounds changed only docs, a unit test and comments in `seal.ts`.
+- Fingerprints: every comparison held (the builder's three rounds, the three reviews). The only warnings were another
+  project's `digidoc-…` test objects.
