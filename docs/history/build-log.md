@@ -3098,3 +3098,159 @@ Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live dep
   will rehearse. The guard is not changed (that would weaken what it fails on).
 - The G1 reviewer sent one raw `CONNECT` to the copy, outside its brief's list (refused with 403): accepted as
   harmless under the standing approval and reported.
+
+## 2026-12-05 · Phase 1, epic 1.3, package 1: the session store
+
+Plan: `docs/plans/1.3-sign-in.md`, package 1 (part of task 1.3.2, which package 4 ticks), with decisions D-1.3-c and
+D-1.3-j (taken under the owner's standing approval), the epic's rules, gate P pass 6 S3 and note 3, and package 0's
+G1 pass 2 note 1. Branch `p1-1.3-1-session-store`. Built on Claude Opus 5.5 (general-purpose agent following
+`.claude/agents/opus-builder.md`, the fallback path). No route is added or changed: nothing creates a session yet.
+
+**What was done**
+
+- **Migration `platform/migrations/0002_sessions.sql`**, the table of step 1 exactly (with a header comment), and its
+  SHA-256 (`ad79a7a9…6cd7`) pinned in the unit test of applied files.
+- **The store** (`platform/src/sessionStore.ts`): create, load (fresh, due, overdue, or none), touch at most once a
+  minute, claim a check (the plan's one `UPDATE`, plus `expires_at > now()`), record a check, delete one, delete a
+  user's, purge expired. Each is one statement in `SESSION_SQL`; every time comparison uses `now()`. A new session's
+  `next_check_at` is 60 seconds after creation, so a claim needs both conditions (rule 12). The purge runs when the
+  platform starts and every 10 minutes (`server.ts`), and a failure is logged as `session purge failed: <code>`.
+- **Sealing** (`platform/src/seal.ts`): HKDF-SHA256 from `CUBEBI_SESSION_KEY` with one `info` label per use,
+  AES-256-GCM, a random 96-bit nonce, version byte 1 (also in the associated data), associated data given by the
+  caller; `open` answers null for every failure. Text helpers for cookies accept only the one base64url spelling.
+- **Cookies** (`platform/src/cookies.ts`) and **CSRF** (`platform/src/csrf.ts`) as tested modules, not yet mounted.
+- **Configuration:** `CUBEBI_PUBLIC_URL` (exactly the proxy's shape) and `CUBEBI_SESSION_KEY` (64 hexadecimal
+  characters), both required; Compose passes both to `cubebi-platform`, the key with `:?`. `init-env.sh` makes the key
+  with `rand 32`, also under `--add-missing`; `.env.example` lists it.
+- **Backups and restores** (marked blocks of `docs/runbooks/backup-restore.md`): the backup dumps `bi_app` with
+  `--exclude-table-data=public.sessions`; the restore block empties `sessions` (if the table exists) after
+  `pg_restore` and before `docker compose up`; the put-back block empties it in the transaction that puts the content
+  back (beyond the plan's text: without it a put-back would bring back the sessions of the set-aside content).
+- **`verify.sh`:** two new checks (the table's owner and exact columns; no text or JSON column beyond the seven
+  expected, no JWT-shaped value in them, every `refresh_enc` of version 1), and the log check now reads
+  `<prefix>-platform` and fails when the env file has no `CUBEBI_SESSION_KEY`. 111 checks on the live stack, 115 on a
+  copy, 113 in CI (`CLAUDE.md`, `README.md`, getting started, the rebuild and backup runbooks).
+- **Tests:** `test-migrations.sh` case S (38 checks); `test-restore-runbook.sh` cases `sessions` and `pre-sessions`, a
+  check in `undo`, the `older` dump made without `sessions` too, and five self-test assertions on the blocks' order;
+  `init-env.sh`'s self-test seven assertions; unit tests for configuration, sealing, cookies, CSRF and the store.
+- Docs: ADR 0025 (started; index and sidebar), the configuration reference (the key, the URL rule, the platform's
+  environment, the table and its statements, row (0) of the proxy's routes as package 0's G1 pass 2 note 1 asks), the
+  rebuild runbook (`--add-missing` must print `CUBEBI_SESSION_KEY` alone), the backup and restore runbook.
+
+**Problems and fixes**
+
+- The restore test's `older` case made its "dump from before migrations" by dropping `schema_migrations` only; with
+  `0002` that dump still held `sessions`, and the runner's `CREATE TABLE` would fail on it. The case now drops both, as
+  such a dump really is.
+- `psql` has no bind parameters, so `test-migrations.sh` runs each statement with `PREPARE … AS <SQL>` and `EXECUTE`,
+  taking the SQL from the built module, so the test cannot drift from what the platform sends.
+- A first unit test of the text helpers changed `-` to `+` in a sealed value that happened to hold no `-`; it now
+  changes the first character.
+
+**How it was verified** (on Claude Opus 5.5; the live stack only read)
+
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed in about 28 minutes; `verify.sh` 115 of 115 (the two new
+  checks and the wider log check among them), 48 of 48 API tests, the restore runbook test 327 of 327 (286 before; the
+  cases `sessions` and `pre-sessions` took about a minute each). On that copy `\d public.sessions` showed the 15
+  columns, the three indexes and the two CHECK constraints, and `schema_migrations` held `0001` and `0002`. A made-up
+  row with a JWT-shaped user name and an unsealed `refresh_enc` made `verify.sh` fail exactly the new token check (1 of
+  115); with the row deleted, 115 of 115. The copy was then removed with `--remove`.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: passed in 29 minutes. The carried `.env` got
+  `Added to .env: CUBEBI_SESSION_KEY` from the target's `init-env.sh --add-missing`; the upgrade recreated
+  `cubebi-rb-migrate` and `cubebi-rb-platform` (and `-db` for its new folder, as in every such run), the second deploy
+  nothing; the content hash was unchanged; the target's `verify.sh` 115 of 115, 48 API tests, the restore test 327 of
+  327. The way back (`--upgrade-from <head> main`) needs a commit and is the orchestrator's; it is expected to stop at
+  `cubebi-rb-migrate` with exit 1 and `migrate: refused: the database holds migration 0002_sessions.sql, which this
+  version of CubeBI does not know`.
+- `TMPDIR=<scratch> ./scripts/test-migrations.sh`: 75 of 75 (37 before) in 43 seconds.
+- Platform, in a throwaway container on the pinned Node image (`npm ci --ignore-scripts`, then without network):
+  `npm test` 375 of 375 in 13 files (217 in 9 before), `npm run lint`, `typecheck` and `format:check` pass.
+- Self-tests: `verify.sh` 157, `test-restore-runbook.sh` 288 (283 before), `init-env.sh` 36 (29 before),
+  `rehearse-rebuild.sh` 84, `agent-fingerprint.sh` 155, `check-secrets.sh` 46, `seed-users.sh` 29. `bash -n` on the
+  four changed scripts; the workflow is unchanged; the docs build; `./scripts/check-secrets.sh` exit 0; the SHA-256 of
+  `0001_baseline.sql` unchanged. Not run: `test-realm.sh`, `test-keycloak.sh`, `test-proxy.sh` (nothing they test
+  changed), CI.
+- The live stack was only read: its containers' start times and restart counts, the volumes' creation times, the
+  `bi_app` content hash, `schema_migrations` (`0001`), the realms and realm `cubebi`'s user count (0) and the listeners
+  at 18450 and 18456 were the same before and after.
+
+### Review outcome and fix round 1
+
+Gate G1 at the security tier, on Claude Fable 5.2, over `7bdcbd0..9938d46`: **approved** with one should-fix and eight
+notes (`docs/history/reviews/2026-12-06-g1-1.3.2-package-1.md`). Fix round 1 (on Claude Opus 5.5) changes
+documentation and one unit test only; nothing the stack runs changed, so no rehearsal was run (the reviewer's kept copy
+was left untouched).
+
+- **S1, a lock-out the cookie rule allows.** Another local user's listener on `127.0.0.1` can set `cubebi_session`
+  with another path (`Path=/api`). Every `/api` request then carries two such cookies, the parser treats that as no
+  session, and the owner gets 401 on every data request, also right after signing in; sign-in cannot overwrite that
+  cookie and the removal (`Path=/`) cannot remove it. ADR 0025 now states it as point 3 of the shared-loopback risk,
+  with the recovery (delete the browser's site data or cookies of `127.0.0.1`), why the parser stays as it is (picking
+  one cookie would let the other user's win, which is point 2) and that it lasts until task 6.1.5's `__Host-` prefix.
+  The configuration reference's cookie row points to it. `cookies.ts` is unchanged.
+- **Note 4, a known-answer test.** `platform/test/seal.test.ts` gained a made-up test key (the bytes 0x00 to 0x1f,
+  labelled in the test as made up and not a secret) and one value sealed for each of the three purposes, generated once
+  with this code and pinned, which must open to a fixed plaintext, and only for its own purpose (4 tests; 379 in all).
+  A mutated copy of `seal.ts` in a throwaway container (the repository mounted read-only): a changed HKDF salt fails the
+  three vectors, a changed label (the sign-in cookie's) fails its one; the unchanged copy passes 23 of 23.
+- **Note 7, last point.** The backup and restore runbook now says, beside the restore block's description, that the
+  set-aside schema keeps the pre-restore session rows (sealed refresh tokens, CSRF tokens) until step 6 drops it or
+  the put-back block empties them, and that nothing reads them and no backup holds them. No marked block changed.
+- Verified: platform unit tests 379 of 379, lint, type-check and format pass; the docs build;
+  `./scripts/check-secrets.sh` exit 0.
+
+### Fix round 2
+
+Scoped pass 2 of gate G1, on Claude Fable 5.2, over `c313a55..271ab13`: **approved** with one new should-fix and six
+notes (`docs/history/reviews/2026-12-06-g1-1.3.2-package-1-pass-2.md`). Fix round 2 (on Claude Opus 5.5, the last this
+gate allows) changes documentation and comments only; no rehearsal was run and the kept copy was not touched.
+
+- **New S1, point 3 of ADR 0025 overstated its bound.** It now says that task 6.1.5's `__Host-` prefix closes the
+  other-path route only; that a `Partitioned` cookie (`Set-Cookie: cubebi_session=x; Path=/; Secure; Partitioned` from
+  another port) sits beside the app's cookie, survives `__Host-`, and is a route task 6.1.5's re-check must test; that a
+  lock-out lasts until the recovery or until the planted cookie expires (its setter chooses when) and can be repeated;
+  and that the recovery also removes Keycloak's and every other app's cookies for `127.0.0.1`. "What limits it" now
+  covers points 1 and 2 only. The configuration reference's cookie row says the same.
+- **Note 3.** `platform/src/seal.ts` has "never change" comments on the salt, the nonce and tag lengths, the layout
+  and the associated-data binding: a change is a new version byte beside version 1, with new pinned vectors beside the
+  old ones, never a replacement. Comments only: with comments removed, the file's SHA-256 is unchanged.
+- **Note 4, last point.** The runbook adds that the platform's purge works on `public.sessions` only, so the set-aside
+  rows stay until step 6 or the put-back.
+- Verified: platform unit tests 379 of 379, lint, type-check and format pass; the docs build;
+  `./scripts/check-secrets.sh` exit 0.
+
+### Review outcome and merge record (package 1)
+
+Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live deploy are recorded in the pull request.
+
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, three passes:
+  - **Pass 1** (`9938d46`, with a kept copy): approved, one should-fix (ADR 0025 lacked the lock-out by a planted
+    `cubebi_session` cookie) and eight notes. Fix round 1 (`271ab13`) added consequence 3, a known-answer test for
+    sealing, and the runbook sentence on set-aside session rows.
+  - **Pass 2:** approved, one should-fix (`__Host-` closes the other-path route only; the `Partitioned` route stays).
+    Fix round 2 (`6e89eef`, the last this gate allows) corrected point 3 and added "never change" comments to
+    `seal.ts`, comments only.
+  - **Pass 3** (read-only): **approved** `6e89eef`, nothing to fix.
+  - Reports: `docs/history/reviews/2026-12-06-g1-1.3.2-package-1.md`, `…-pass-2.md`, `…-pass-3.md`.
+  - Carried to package 2 (plan "Open items"): consequence 3 in package 2's risks; package 4's sign-in page names the
+    recovery; `create` and `recordCheck` for package 2 step 7; keeping `config` out of logs. New rule 15 (pinned
+    sealing vectors). Roadmap task 6.1.5 names the `Partitioned` route.
+- **The way back** (plan, "The way back"):
+  - The orchestrator ran `KEEP=1 ./scripts/rehearse-rebuild.sh --upgrade-from 9938d46 main`.
+  - The head's own install passed: `cubebi-rb-migrate` exited 0, `cubebi-rb-db-setup` and `cubebi-rb-realm` exited
+    0, and seeding passed.
+  - The second `up`, step 5 (the upgrade to `main` at `7bdcbd0`), failed at `cubebi-rb-migrate`, exit status **1**
+    as read by <code v-pre>docker inspect -f '{{.State.ExitCode}}'</code>. Its log: `migrate: refused: the database holds migration
+    0002_sessions.sql, which this version of CubeBI does not know: it was migrated by newer code. Run that version,
+    or restore a backup taken before it (docs/runbooks/backup-restore.md). Nothing was changed.`
+  - The copy was then removed. This is the plan's expected refusal.
+  - Loop step 10's rehearsal sentence is met only to that extent. Once `0002` is applied live, the way back is the
+    backup runbook's `restore` block with the deploy backup, run with `main`'s tree. It overwrites live data, so the
+    owner decides it, and it is not rehearsed end to end. The owner was told so before the live deploy, in the pull
+    request and the orchestrator's report.
+- Rehearsals:
+  - `9938d46` kept for the review: 115 of 115.
+  - Upgrade from `main` to the approved head `6e89eef`: recorded in the pull request.
+  - The fix rounds changed only docs, a unit test and comments in `seal.ts`.
+- Fingerprints: every comparison held (the builder's three rounds, the three reviews). The only warnings were another
+  project's `digidoc-…` test objects.

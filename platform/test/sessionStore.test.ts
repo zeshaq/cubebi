@@ -1,0 +1,226 @@
+import { randomBytes } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  SESSION_LIMITS,
+  SESSION_SQL,
+  claimCheck,
+  createSession,
+  deleteSession,
+  deleteUserSessions,
+  failureCode,
+  loadSession,
+  purgeExpiredSessions,
+  recordCheck,
+  startSessionPurge,
+  touchSession,
+  type Queryable,
+} from '../src/sessionStore.js';
+
+// The SQL itself runs against Postgres in scripts/test-migrations.sh (case S); these tests check what the functions
+// send and how they read the answers, with a stand-in database.
+
+interface Call {
+  text: string;
+  values: unknown[] | undefined;
+}
+
+/** A stand-in database that records each query and answers the given result. */
+function fakeDb(answer: { rows?: unknown[]; rowCount?: number | null } | Error): { db: Queryable; calls: Call[] } {
+  const calls: Call[] = [];
+  const db = {
+    query: (text: string, values?: unknown[]) => {
+      calls.push({ text, values });
+      if (answer instanceof Error) return Promise.reject(answer);
+      return Promise.resolve({ rows: answer.rows ?? [], rowCount: answer.rowCount ?? 0 });
+    },
+  } as unknown as Queryable;
+  return { db, calls };
+}
+
+const ID = randomBytes(32);
+
+describe('the statements', () => {
+  it('are one SQL statement each (no semicolon)', () => {
+    for (const sql of Object.values(SESSION_SQL)) expect(sql).not.toContain(';');
+  });
+
+  it('compare times only with now(): no parameter is a time, except auth_time on create', () => {
+    for (const [name, sql] of Object.entries(SESSION_SQL)) {
+      for (const column of ['validated_at', 'next_check_at', 'expires_at', 'last_seen_at', 'created_at']) {
+        // A time column is only ever compared with, or set to, an expression that starts with now().
+        for (const m of sql.matchAll(new RegExp(`${column}\\s*(<=|>=|<|>|=)\\s*(\\S+)`, 'g'))) {
+          expect(m[2], `${name}: ${m[0]}`).toMatch(/^now\(\)/);
+        }
+      }
+    }
+    expect(SESSION_SQL.create).toContain("least(now(), $10) + interval '10 hours'");
+  });
+
+  it('claim a check exactly as plan 1.3 package 1 step 2 says, and never an unexpired-check row', () => {
+    expect(SESSION_SQL.claimCheck).toBe(
+      "UPDATE public.sessions SET next_check_at = now() + interval '10 seconds' WHERE id_hash = $1 AND expires_at > " +
+        "now() AND next_check_at <= now() AND validated_at <= now() - interval '60 seconds' RETURNING refresh_enc",
+    );
+  });
+
+  it('have the limits of D-1.3-c', () => {
+    expect(SESSION_LIMITS).toMatchObject({
+      maxLifetime: '10 hours',
+      checkAfter: '60 seconds',
+      serveWithoutCheckFor: '70 seconds',
+      claimFor: '10 seconds',
+      touchEvery: '1 minute',
+      purgeEveryMs: 600000,
+    });
+  });
+});
+
+describe('the functions', () => {
+  it('createSession sends the values, the claims as JSON and auth_time as given', async () => {
+    const { db, calls } = fakeDb({ rowCount: 1 });
+    const authTime = new Date('2026-12-05T10:00:00Z');
+    await createSession(db, {
+      idHash: ID,
+      userSub: 'made-up-sub',
+      idpSid: null,
+      username: 'made-up-user',
+      displayName: 'Made Up',
+      email: 'made-up@example.invalid',
+      claims: { roles: ['viewer'] },
+      csrfToken: 'c'.repeat(43),
+      refreshEnc: Buffer.from([1, 2, 3]),
+      authTime,
+    });
+    expect(calls).toEqual([
+      {
+        text: SESSION_SQL.create,
+        values: [
+          ID,
+          'made-up-sub',
+          null,
+          'made-up-user',
+          'Made Up',
+          'made-up@example.invalid',
+          '{"roles":["viewer"]}',
+          'c'.repeat(43),
+          Buffer.from([1, 2, 3]),
+          authTime,
+        ],
+      },
+    ]);
+  });
+
+  it('loadSession answers null ("none") when no row comes back', async () => {
+    const { db, calls } = fakeDb({ rows: [] });
+    expect(await loadSession(db, ID)).toBeNull();
+    expect(calls).toEqual([{ text: SESSION_SQL.load, values: [ID] }]);
+  });
+
+  it('loadSession maps the row and its state', async () => {
+    const { db } = fakeDb({
+      rows: [
+        {
+          id_hash: ID,
+          user_sub: 's',
+          idp_sid: 'sid',
+          username: 'u',
+          display_name: 'd',
+          email: 'e',
+          claims: { a: 1 },
+          csrf_token: 't',
+          refresh_enc: Buffer.from([9]),
+          state: 'due',
+          touch_due: true,
+        },
+      ],
+    });
+    expect(await loadSession(db, ID)).toEqual({
+      row: {
+        idHash: ID,
+        userSub: 's',
+        idpSid: 'sid',
+        username: 'u',
+        displayName: 'd',
+        email: 'e',
+        claims: { a: 1 },
+        csrfToken: 't',
+        refreshEnc: Buffer.from([9]),
+      },
+      state: 'due',
+      touchDue: true,
+    });
+  });
+
+  it('claimCheck answers the sealed refresh token to the winner and null to a loser', async () => {
+    expect(await claimCheck(fakeDb({ rows: [{ refresh_enc: Buffer.from([7]) }], rowCount: 1 }).db, ID)).toEqual(
+      Buffer.from([7]),
+    );
+    expect(await claimCheck(fakeDb({ rows: [], rowCount: 0 }).db, ID)).toBeNull();
+  });
+
+  it('recordCheck, touchSession and deleteSession say whether a row was changed', async () => {
+    const won = fakeDb({ rowCount: 1 });
+    expect(await recordCheck(won.db, ID, Buffer.from([5]), { roles: [] })).toBe(true);
+    expect(won.calls[0]).toEqual({ text: SESSION_SQL.recordCheck, values: [ID, Buffer.from([5]), '{"roles":[]}'] });
+    expect(await recordCheck(fakeDb({ rowCount: 0 }).db, ID, Buffer.from([5]), {})).toBe(false);
+    expect(await touchSession(fakeDb({ rowCount: 1 }).db, ID)).toBe(true);
+    expect(await touchSession(fakeDb({ rowCount: 0 }).db, ID)).toBe(false);
+    expect(await deleteSession(fakeDb({ rowCount: 1 }).db, ID)).toBe(true);
+    expect(await deleteSession(fakeDb({ rowCount: null }).db, ID)).toBe(false);
+  });
+
+  it('deleteUserSessions and purgeExpiredSessions answer how many rows went', async () => {
+    const byUser = fakeDb({ rowCount: 3 });
+    expect(await deleteUserSessions(byUser.db, 'made-up-sub')).toBe(3);
+    expect(byUser.calls[0]).toEqual({ text: SESSION_SQL.deleteByUser, values: ['made-up-sub'] });
+    const purge = fakeDb({ rowCount: 2 });
+    expect(await purgeExpiredSessions(purge.db)).toBe(2);
+    expect(purge.calls[0]?.text).toBe(SESSION_SQL.purgeExpired);
+  });
+});
+
+describe('the housekeeping', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('purges once at start and then every 10 minutes, until stopped', async () => {
+    vi.useFakeTimers();
+    const { db, calls } = fakeDb({ rowCount: 0 });
+    const stop = startSessionPurge(db, () => undefined);
+    expect(calls.length).toBe(1);
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000 - 1);
+    expect(calls.length).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls.length).toBe(2);
+    await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+    expect(calls.length).toBe(4);
+    stop();
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    expect(calls.length).toBe(4);
+    expect(calls.every((c) => c.text === SESSION_SQL.purgeExpired)).toBe(true);
+  });
+
+  it('logs a failure by its code only, never the message, and keeps running', async () => {
+    vi.useFakeTimers();
+    const err = Object.assign(new Error('made-up message postgres://bi_app:made-up-password@db/bi_app'), {
+      code: '42P01',
+    });
+    const lines: string[] = [];
+    const { db, calls } = fakeDb(err);
+    const stop = startSessionPurge(db, (l) => lines.push(l));
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    stop();
+    expect(calls.length).toBe(2);
+    expect(lines).toEqual(['session purge failed: 42P01', 'session purge failed: 42P01']);
+  });
+
+  it('failureCode: a SQLSTATE or system code, else "unknown"', () => {
+    expect(failureCode({ code: 'ECONNREFUSED' })).toBe('ECONNREFUSED');
+    expect(failureCode({ code: '57P01' })).toBe('57P01');
+    expect(failureCode(new Error('no code'))).toBe('unknown');
+    expect(failureCode({ code: 'a message with spaces' })).toBe('unknown');
+    expect(failureCode('text')).toBe('unknown');
+    expect(failureCode(null)).toBe('unknown');
+  });
+});

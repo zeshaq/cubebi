@@ -39,8 +39,9 @@
 # healthy and publishing no port; the proxy's admin listener published on CUBEBI_ADMIN_URL; master's issuer (read inside
 # the network) is that URL; the temporary bootstrap admin is gone and the administrator signs in (kcadm.sh run with
 # docker exec in <prefix>-keycloak, --no-config, the password passed by name); on a copy, no realm names a 1845x
-# address; each database role is refused the other's database; no secret value of the env file is in the logs of
-# <prefix>-db, -db-setup, -realm, -keycloak and -proxy; the path guard and both allow-lists (hostile spellings, refused
+# address; each database role is refused the other's database; no secret value of the env file (CUBEBI_SESSION_KEY
+# among them; an env file without it fails) is in the logs of <prefix>-db, -db-setup, -realm, -keycloak, -proxy and
+# -platform; the path guard and both allow-lists (hostile spellings, refused
 # paths, the Host rule of the admin listener), with the proxy's own body; the forwarding headers a client sets
 # (X-Forwarded-Port, -Prefix, -Ssl, Forwarded) and an upgrade offer do not change Keycloak's answer; both listeners
 # speak HTTP/1.1 only; a login resource of master's login page answers 200 on the sign-in listener; the per-header
@@ -62,6 +63,11 @@
 # prefix but cubebi) the seventeen demo users of scripts/seed-users.sh exist, enabled, each with its country, its
 # group (finance or none) and exactly its role of the four.
 # The expected values are written in this script, not read from the realm scripts. A read that fails fails its check.
+#
+# Sessions (plan 1.3 package 1, ADR 0025): bi_app has the table sessions, owned by bi_app, with exactly the columns of
+# migration 0002 (written here); its only text or JSON columns are the identity, the names, the claims and the CSRF
+# token, no row holds a JWT-shaped value in them, and every refresh_enc is a sealed value of version 1. Only column
+# names and a count are read out, never a value.
 #
 # Variables (defaults describe the live stack): CUBEBI_PREFIX (container prefix, cubebi), CUBEBI_URL, CUBE_URL,
 # CUBEBI_ADMIN_URL (the proxy's admin listener, http://127.0.0.1:18456), CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the SQL API password is read from), CUBEBI_EXPECT_REFERENCE,
@@ -1557,6 +1563,36 @@ echo "Schema of bi_app"
 newest_file=$(docker exec "$P-platform" ls -1 /app/migrations 2>/dev/null | newest_migration)
 db_version=$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select max(version) from schema_migrations" 2>/dev/null)
 check_schema_version "$newest_file" "$db_version"
+# The sessions table (migration 0002_sessions.sql, plan 1.3 package 1, ADR 0025): owned by bi_app, with exactly the
+# columns of that file (name, type, NOT NULL, in order). Written here, not read from the file, so a table that drifted
+# from it fails. A missing table gives no row and fails.
+SESSIONS_COLUMNS="id_hash bytea not null,user_sub text not null,idp_sid text null,username text not null"
+SESSIONS_COLUMNS+=",display_name text not null,email text not null,claims jsonb not null,csrf_token text not null"
+SESSIONS_COLUMNS+=",refresh_enc bytea not null,auth_time timestamp with time zone not null"
+SESSIONS_COLUMNS+=",created_at timestamp with time zone not null,last_seen_at timestamp with time zone not null"
+SESSIONS_COLUMNS+=",validated_at timestamp with time zone not null,next_check_at timestamp with time zone not null"
+SESSIONS_COLUMNS+=",expires_at timestamp with time zone not null"
+check "bi_app has the table sessions, owned by bi_app, with exactly the columns of migration 0002" \
+  "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||
+      (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
+         case when a.attnotnull then ' not null' else ' null' end, ',' order by a.attnum)
+       from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped)
+    from pg_class c where c.oid = to_regclass('public.sessions')" 2>/dev/null)" "bi_app|$SESSIONS_COLUMNS"
+# No column of sessions holds a token in clear (rule 1 of plan 1.3): the only columns of a text or JSON type are the
+# identity, the names, the claims and the CSRF token; no row holds a JWT-shaped value (eyJ….….) in any of them; and
+# every refresh_enc is a sealed value (version byte 1, at least the 29 bytes of version, nonce and tag), never a token.
+# Only counts and column names are printed, never a value.
+check "sessions can hold no token in clear: text and JSON columns are only the identity, names, claims and CSRF token, none holds a JWT-shaped value, every refresh_enc is sealed" \
+  "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select
+      (select coalesce(string_agg(attname, ',' order by attname), '') from pg_attribute
+       where attrelid = to_regclass('public.sessions') and attnum > 0 and not attisdropped
+         and atttypid in ('text'::regtype, 'varchar'::regtype, 'bpchar'::regtype, 'name'::regtype, 'json'::regtype,
+                          'jsonb'::regtype, 'xml'::regtype))
+      || '|' || (select count(*) from public.sessions
+       where concat_ws(' ', user_sub, idp_sid, username, display_name, email, claims::text, csrf_token)
+               ~ 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.'
+          or octet_length(refresh_enc) < 29 or get_byte(refresh_enc, 0) <> 1)" 2>/dev/null)" \
+  "claims,csrf_token,display_name,email,idp_sid,user_sub,username|0"
 
 echo "Proxy and platform"
 check "$P-proxy publishes the app's address ($B_HOSTPORT)" \
@@ -1816,7 +1852,7 @@ check "realm cubebi's issuer (read inside the network) is $B/auth/realms/cubebi,
 # under the same rule as the SQL API checks: for a copy, only the copy's own .env.
 KC1="the temporary bootstrap admin is gone from master, and the administrator signs in"
 KC2="$P-keycloak's role is refused on bi_app, and bi_app on keycloak: 'permission denied for database'"
-KC3="no secret of the env file is in the logs of $P-db, $P-db-setup, $P-realm, $P-keycloak and $P-proxy"
+KC3="no secret of the env file (CUBEBI_SESSION_KEY among them) is in the logs of $P-db, $P-db-setup, $P-realm, $P-keycloak, $P-proxy and $P-platform"
 KC4="the copy's realms name no 1845x address of the live stack (rule 3 of the 1.2 plan)"
 KR1="realm cubebi records exactly this tree's realm scripts (versions and SHA-256), and master none (ADR 0023)"
 KR2="realm cubebi: enabled, sslRequired external, registration, password reset, user-name edits, e-mail verification, remember me and e-mail as user name off, e-mail sign-in on, duplicate e-mails off, no identity provider, group finance, the four roles"
@@ -1909,11 +1945,14 @@ else
   fi
   unset kcdb appdb
   # Rule 1: every secret value of the env file, in the whole log of each container (one-shot ones included).
+  # The session key must be among the values searched (plan 1.3 package 1): an env file without it fails the check.
   if ! values="$(secret_values)" || [ -z "$values" ]; then
     bad "$KC3" "the env file $ENV_FILE could not be read or holds no secret"
+  elif [ -z "$(env_value CUBEBI_SESSION_KEY)" ]; then
+    bad "$KC3" "the env file $ENV_FILE has no CUBEBI_SESSION_KEY, so the logs were not searched for it"
   else
     wrong=""
-    for c in "$P-db" "$P-db-setup" "$P-realm" "$P-keycloak" "$P-proxy"; do
+    for c in "$P-db" "$P-db-setup" "$P-realm" "$P-keycloak" "$P-proxy" "$P-platform"; do
       if ! logs="$(docker logs "$c" 2>&1)"; then wrong="$wrong $c: its log could not be read;"; continue; fi
       n="$(printf '%s\n' "$logs" | leak_count "$values")"
       [ "$n" = 0 ] || wrong="$wrong $c: $n line(s) hold a secret;"

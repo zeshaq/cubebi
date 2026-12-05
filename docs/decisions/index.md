@@ -30,6 +30,7 @@ one's status is updated to say so.
 | [0022](0022-keycloak-behind-the-proxy) | Keycloak behind the proxy | Accepted (note of 2026-12-05: the sign-in base on `127.0.0.1`) | 2026-12-04 |
 | [0023](0023-realm-as-versioned-scripts) | The realm as versioned scripts | Accepted | 2026-12-04 |
 | [0024](0024-cube-configuration-in-an-image) | Cube's configuration and model built into an image | Accepted | 2026-12-03 |
+| [0025](0025-sign-in-and-sessions) | Sign-in and sessions | Accepted, being completed by epic 1.3 (package 1: sessions, sealing, cookie, CSRF) | 2026-12-05 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

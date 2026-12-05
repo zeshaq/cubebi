@@ -101,12 +101,20 @@ describe('readMigrations', () => {
   // here once it has been applied anywhere; a value here is never changed.
   const APPLIED: Record<string, string> = {
     '0001_baseline.sql': '333b695f9eb587e9efb4d5d6bb5a5d4a10eab7d45d0ac54db0a09a11acadf5d6',
+    '0002_sessions.sql': 'ad79a7a92e1ca04f7a9719ad72a463af1519be4b5537801a7c8e759e84896cd7',
   };
 
   it.each(Object.entries(APPLIED))('keeps the bytes of the applied file %s (SHA-256 pinned)', (name, sum) => {
     expect(checksum(readFileSync(path.join(MIGRATIONS_DIR, name)))).toBe(sum);
     const f = readMigrations(MIGRATIONS_DIR).find((m) => `${m.version}_${m.name}.sql` === name);
     expect(f?.checksum).toBe(sum);
+  });
+
+  it('reads the real migrations folder: 0001_baseline and 0002_sessions, in that order', () => {
+    expect(readMigrations(MIGRATIONS_DIR).map((m) => `${m.version}_${m.name}.sql`)).toEqual([
+      '0001_baseline.sql',
+      '0002_sessions.sql',
+    ]);
   });
 
   it('reads the real migrations folder: 0001_baseline first, every CREATE written with IF NOT EXISTS', () => {

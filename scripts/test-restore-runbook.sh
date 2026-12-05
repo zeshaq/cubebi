@@ -60,9 +60,18 @@
 #   refused     a dump from a newer version (a schema_migrations row no file has): the migrations refuse, `up`
 #               fails, the platform is not started; put it back: everything is as before.
 #   undo        put-back after a restore that completed: it prints what it is about to drop and put back, and the
-#               content from before the restore is back.
-#   older       a dump with no schema_migrations (taken before versioned migrations): the restore succeeds, the
-#               runner applies and records the baseline 0001, and the content is the dump's.
+#               content from before the restore is back, without the session row the test made before the restore
+#               (plan 1.3 package 1: put-back empties sessions too).
+#   older       a dump with no schema_migrations (taken before versioned migrations, so without the table sessions
+#               either): the restore succeeds, the runner applies and records the baseline 0001 (and 0002), and the
+#               content is the dump's.
+#   sessions    (plan 1.3 package 1) with made-up session rows in bi_app: the backup's bi_app dump lists the table
+#               sessions but no data for it, and restores with no session row; a dump taken another way, which holds
+#               the rows, is restored by the block: the table is empty afterwards (rows that would not expire for an
+#               hour, so the platform's purge cannot be what removed them), and the block empties it after pg_restore
+#               and before `docker compose up` (the order of its lines, also checked by the self-test).
+#   pre-sessions  a dump from before migration 0002 (no table sessions, schema_migrations at 0001): the restore
+#               succeeds, the runner applies 0002, the table is there, empty and owned by bi_app.
 #   two         a dump taken while a set-aside schema existed (as backups before 2026-12-03 could be): after its
 #               restore there are two set-aside schemas; a backup now leaves both out; drop and put-back refuse;
 #               drop-older refuses the newest and an unset OLDER, drops the older one; put it back.
@@ -111,7 +120,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 SELF="$ROOT/scripts/$(basename "$0")"
 RUNBOOK="$ROOT/docs/runbooks/backup-restore.md"
 BLOCK_NAMES="backup counts restore drop-saved put-back drop-older restore-keycloak drop-saved-keycloak put-back-keycloak"
-APP_CASES="success,second,unset,unreadable,wrong-dump,damaged,earlier,refused,undo,older,two"
+APP_CASES="success,second,unset,unreadable,wrong-dump,damaged,earlier,refused,undo,older,sessions,pre-sessions,two"
 KC_CASES="kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-handmade,kc-newer"
 # A hand-made set-aside database for kc-handmade (the restore block's names are keycloak_saved_<date>_<time>).
 HANDMADE_KC="keycloak_saved_20000101_000000"
@@ -515,6 +524,21 @@ expand_cases() {
 }
 
 # ---- Self-test ---------------------------------------------------------------------------------------------------
+# block_order <block> <regex 1> <regex 2> <regex 3>: "yes" when the block's lines matching the three appear once each,
+# in that order.
+block_order() {
+  printf '%s' "$1" | python3 -c '
+import re, sys
+lines = sys.stdin.read().split("\n")
+idx = []
+for pat in sys.argv[1:]:
+    hits = [i for i, l in enumerate(lines) if re.search(pat, l)]
+    if len(hits) != 1:
+        print("no"); sys.exit(0)
+    idx.append(hits[0])
+print("yes" if idx == sorted(idx) and len(set(idx)) == len(idx) else "no")' "$2" "$3" "$4"
+}
+
 self_test() {
   local passes=0 failures=0 rc out url
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/cubebi-rrtest-selftest.XXXXXX")"
@@ -771,6 +795,21 @@ STUB
       "$(printf '%s\n' "$calls" | grep -qE '^compose |-v saved=|pg_restore -U' && echo yes || echo no)"
   done
 
+  echo "The blocks and the session store (plan 1.3 package 1): no backup holds a session row, no restore brings one back"
+  local backup_text putback_text
+  backup_text="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["backup"])')"
+  putback_text="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["put-back"])')"
+  expect "the backup block dumps bi_app with --exclude-table-data=public.sessions" yes \
+    "$(printf '%s' "$backup_text" | grep -qE '^ +--exclude-table-data=public\.sessions bi_app > "backups/bi_app-' && echo yes || echo no)"
+  expect "the restore block empties sessions after pg_restore and before docker compose up" yes \
+    "$(block_order "$restore_text" 'pg_restore -U bi_app' '^    DELETE FROM public\.sessions;$' '^  docker compose up -d --wait')"
+  expect "  ... only when the table exists (to_regclass), so a dump from before 0002 restores" yes \
+    "$(block_order "$restore_text" "IF to_regclass\('public\.sessions'\) IS NOT NULL THEN" '^    DELETE FROM public\.sessions;$' '^  docker compose up -d --wait')"
+  expect "the put-back block empties sessions in the transaction that puts the content back, before docker compose up" yes \
+    "$(block_order "$putback_text" 'ALTER SCHEMA :"saved" RENAME TO public;' 'DELETE FROM public\.sessions;' '^COMMIT;$')"
+  expect "  ... and docker compose up comes after it" yes \
+    "$(block_order "$putback_text" 'DELETE FROM public\.sessions;' '^  docker compose up -d --wait$' '^  \./scripts/verify\.sh$')"
+
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -861,6 +900,17 @@ add_test_chart() { psql_q -c "insert into public.charts (name, query) values ('a
 leftovers() {
   psql_q -c "select (select count(*) from public.charts where name like 'apitest-%') + (select count(*) from public.dashboards where name like 'apitest-%')" 2>/dev/null || echo unreadable
 }
+# add_test_session <name>: a made-up session row (plan 1.3 package 1) whose user_sub is apitest-restore-<name>; it would
+# not expire for an hour, so the platform's purge never removes it. Its sealed value is made up too (version byte 1).
+add_test_session() {
+  psql_q -c "insert into public.sessions (id_hash, user_sub, username, csrf_token, refresh_enc, auth_time, validated_at,
+      next_check_at, expires_at)
+    values (sha256(convert_to('apitest-restore-session-$1', 'UTF8')), 'apitest-restore-$1', 'apitest-restore-$1',
+      repeat('c', 43), '\\x01'::bytea || sha256(convert_to('apitest-restore-sealed-$1', 'UTF8')), now(), now(),
+      now() + interval '60 seconds', now() + interval '1 hour')" >/dev/null
+}
+# sessions_rows [schema]: the number of rows in <schema>.sessions (default public), or "no-table".
+sessions_rows() { psql_q -c "select count(*) from \"${1:-public}\".sessions" 2>/dev/null || echo no-table; }
 
 # run_block <name> [DUMP=<file>] [OLDER=<schema>] [KEYCLOAK_DUMP=<file>]: the block, exactly as written (after the container rename for a
 # copy), in the folder with the clean environment and the variables given. Sets RC and OUT (also printed, indented).
@@ -996,6 +1046,7 @@ cleanup() {
   trap - EXIT
   set +e
   psql_q -c "delete from public.charts where name like 'apitest-restore-%'" >/dev/null 2>&1
+  psql_q -c "delete from public.sessions where user_sub like 'apitest-restore-%'" >/dev/null 2>&1
   psql_q -c "select 1" >/dev/null 2>&1 && docker exec "$DB" psql -X -U cubebi_admin -d postgres -q \
     -c "DROP DATABASE IF EXISTS $SCRATCH_DB" -c "DROP DATABASE IF EXISTS $SCRATCH_KC" >/dev/null 2>&1
   # The hand-made set-aside database of kc-handmade, only when it holds no realm (as the test made it).
@@ -1025,6 +1076,8 @@ trap cleanup EXIT
 # ---- Start state ------------------------------------------------------------------------------------------------
 [ "$(saved_schemas)" = "" ] || refuse "a set-aside schema exists already ($(saved_schemas)); put it back or drop it first."
 [ "$(leftovers)" = 0 ] || refuse "apitest- charts or dashboards exist on $DB; remove them first."
+[ "$(psql_q -c "select count(*) from public.sessions where user_sub like 'apitest-restore-%'" 2>/dev/null)" = 0 ] ||
+  refuse "apitest-restore- session rows exist on $DB (or its table sessions cannot be read); remove them first."
 [ "$(state "$prefix-platform")" = "running 0 healthy" ] || refuse "$prefix-platform is not running and healthy."
 H0="$(content_hash)"; M0="$(migrations)"
 [ "$H0" != no-tables ] || refuse "the saved content of $DB cannot be read."
@@ -1233,6 +1286,7 @@ if want undo; then
   echo "Case undo: put-back after a restore that completed"
   backup; D="$NEW_DUMP"
   add_test_chart undo; HU="$(content_hash)"
+  add_test_session undo
   backup
   run_block restore DUMP="$D"
   check "undo: the restore block exits 0, with the dump's content and the content from before set aside" \
@@ -1243,6 +1297,8 @@ if want undo; then
   check "  ... having printed what it was about to drop (public, with its counts) and what it put back" \
     "$(printf '%s\n' "$OUT" | grep -cE '^(About to drop schema public|and put back schema restore_saved_[0-9_]+), which holds [0-9]+ chart\(s\), [0-9]+ dashboard\(s\) and [0-9]+ tile\(s\)\.$')" 2
   check "undo, after put-back: the content is the one from before the restore" "$(content_hash)" "$HU"
+  check "undo, after put-back: the session row from before the restore did not come back (sessions is empty)" \
+    "$(sessions_rows)" 0
   check "undo, after put-back: schema_migrations is as at the start, no set-aside schema" "$(migrations) $(saved_schemas)" "$M0 "
   check "undo, after put-back: public is as a new database has it, owned by bi_app" "$(owners_ok)" t
   platform_up "undo, after put-back: the platform is up"
@@ -1253,7 +1309,8 @@ fi
 if want older; then
   echo "Case older: a dump with no schema_migrations (taken before versioned migrations)"
   backup
-  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.schema_migrations"
+  # As such a dump is: no schema_migrations, and none of the tables later migrations made (0002's sessions).
+  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.schema_migrations; DROP TABLE public.sessions"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/older.dump"
   drop_scratch
   check "older: the dump has no schema_migrations" \
@@ -1265,6 +1322,54 @@ if want older; then
   check "older: the runner found no version in the restored tables, and applied and recorded the baseline" \
     "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version \(none\); applying 0001_baseline\.sql|applied 0001_baseline\.sql' || true)" 2
   restore_ok older "$HO"
+fi
+
+if want sessions; then
+  echo "Case sessions: no backup holds a session row, and no restore brings one back (plan 1.3 package 1)"
+  add_test_session one; add_test_session two
+  check "sessions: two made-up session rows exist before the backup" "$(sessions_rows)" 2
+  backup; DS="$NEW_DUMP"
+  check "sessions: the backup's bi_app dump has the table sessions, and no data for it" \
+    "$(docker exec -i "$DB" pg_restore --list <"$ROOT/$DS" | grep -cE ' TABLE public sessions ' || true) $(docker exec -i "$DB" pg_restore --list <"$ROOT/$DS" | grep -cE ' TABLE DATA public sessions ' || true)" "1 0"
+  scratch_db "$ROOT/$DS" "select 1"
+  check "  ... and restores with no session row" \
+    "$(docker exec "$DB" psql -X -At -U cubebi_admin -d "$SCRATCH_DB" -c "select count(*) from public.sessions")" 0
+  drop_scratch
+  check "  ... and the backup left the rows in bi_app alone" "$(sessions_rows)" 2
+  # A dump taken another way (not the backup block), which holds the rows.
+  docker exec "$DB" pg_dump -U cubebi_admin -Fc --exclude-schema='restore_saved_*' bi_app >"$WORK/with-sessions.dump"
+  scratch_db "$WORK/with-sessions.dump" "select 1"
+  check "sessions: a dump taken another way holds the two rows" \
+    "$(docker exec "$DB" psql -X -At -U cubebi_admin -d "$SCRATCH_DB" -c "select count(*) from public.sessions where user_sub like 'apitest-restore-%' and expires_at > now()")" 2
+  drop_scratch
+  backup
+  run_block restore DUMP="$WORK/with-sessions.dump"
+  check "sessions: after the restore of that dump, sessions is empty (its rows would not expire for an hour)" \
+    "$RC $(sessions_rows)" "0 0"
+  check "  ... the block said so" "$(has "No session was restored: everyone signs in again.")" yes
+  check "  ... and the set-aside schema still holds the rows from before the restore" "$(sessions_rows "$(saved_schemas)")" 2
+  restore_ok sessions "$H0"
+  check "sessions: after the drop no test session row is left anywhere" \
+    "$(sessions_rows) $(psql_q -c "select count(*) from pg_namespace where nspname like 'restore\\_saved\\_%'")" "0 0"
+fi
+
+if want pre-sessions; then
+  echo "Case pre-sessions: a dump from before migration 0002 (no table sessions)"
+  backup
+  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.sessions; DELETE FROM public.schema_migrations WHERE version = '0002'"
+  docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/pre-sessions.dump"
+  drop_scratch
+  check "pre-sessions: the dump has no table sessions" \
+    "$(docker exec -i "$DB" pg_restore --list <"$WORK/pre-sessions.dump" | grep -c ' sessions' || true)" 0
+  add_test_chart pre-sessions; HP="$(content_hash)"
+  backup
+  since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  run_block restore DUMP="$WORK/pre-sessions.dump"
+  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002_sessions.sql" \
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql|applied 0002_sessions\.sql' || true)" 2
+  check "pre-sessions: the table sessions is there, empty and owned by bi_app" \
+    "$(sessions_rows) $(psql_q -c "select pg_get_userbyid(relowner) from pg_class where oid = to_regclass('public.sessions')")" "0 bi_app"
+  restore_ok pre-sessions "$HP"
 fi
 
 if want two; then

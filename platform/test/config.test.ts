@@ -1,10 +1,19 @@
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig, parseHostList } from '../src/config.js';
 
 // Made-up values only; none of them is a real secret.
 const SECRET = 'made-up-secret-value-for-unit-tests-0123456789';
 const DB_URL = 'postgres://bi_app:made-up-db-password-0123@db:5432/bi_app';
-const base = { CUBEJS_API_SECRET: SECRET, APP_DB_URL: DB_URL };
+// A made-up session key: 64 hexadecimal characters, generated for this run.
+const SESSION_KEY = randomBytes(32).toString('hex');
+const PUBLIC_URL = 'http://127.0.0.1:18550';
+const base = {
+  CUBEJS_API_SECRET: SECRET,
+  APP_DB_URL: DB_URL,
+  CUBEBI_PUBLIC_URL: PUBLIC_URL,
+  CUBEBI_SESSION_KEY: SESSION_KEY,
+};
 
 /** The ConfigError thrown by loadConfig for env, or a failed expectation. */
 function refusal(env: Record<string, string | undefined>): ConfigError {
@@ -27,7 +36,10 @@ describe('loadConfig', () => {
       appDbUrl: DB_URL,
       internalToken: '',
       extraAllowedHosts: [],
+      publicUrl: PUBLIC_URL,
+      sessionKey: Buffer.from(SESSION_KEY, 'hex'),
     });
+    expect(c.sessionKey.length).toBe(32);
   });
 
   it('reads every variable when set', () => {
@@ -47,16 +59,21 @@ describe('loadConfig', () => {
   });
 
   it.each([
-    ['CUBEJS_API_SECRET', { APP_DB_URL: DB_URL }],
+    ['CUBEJS_API_SECRET', { ...base, CUBEJS_API_SECRET: undefined }],
     ['CUBEJS_API_SECRET', { ...base, CUBEJS_API_SECRET: '' }],
-    ['APP_DB_URL', { CUBEJS_API_SECRET: SECRET }],
+    ['APP_DB_URL', { ...base, APP_DB_URL: undefined }],
     ['APP_DB_URL', { ...base, APP_DB_URL: '' }],
+    ['CUBEBI_PUBLIC_URL', { ...base, CUBEBI_PUBLIC_URL: undefined }],
+    ['CUBEBI_PUBLIC_URL', { ...base, CUBEBI_PUBLIC_URL: '' }],
+    ['CUBEBI_SESSION_KEY', { ...base, CUBEBI_SESSION_KEY: undefined }],
+    ['CUBEBI_SESSION_KEY', { ...base, CUBEBI_SESSION_KEY: '' }],
   ])('refuses a missing or empty %s and names it', (name, env) => {
     const e = refusal(env);
     expect(e.message).toContain(name);
     expect(e.message).toContain('required');
     expect(e.message).not.toContain(SECRET);
     expect(e.message).not.toContain(DB_URL);
+    expect(e.message).not.toContain(SESSION_KEY);
   });
 
   it.each([
@@ -85,6 +102,76 @@ describe('loadConfig', () => {
     const e = refusal({ ...base, CUBE_URL: value });
     expect(e.message).toContain('CUBE_URL');
     expect(e.message).not.toContain(SECRET);
+  });
+});
+
+describe('CUBEBI_PUBLIC_URL: exactly the shape proxy/entrypoint.sh accepts', () => {
+  it.each(['http://127.0.0.1:1', 'http://127.0.0.1:18450', 'http://127.0.0.1:8080', 'http://127.0.0.1:65535'])(
+    'accepts %j',
+    (value) => {
+      expect(loadConfig({ ...base, CUBEBI_PUBLIC_URL: value }).publicUrl).toBe(value);
+    },
+  );
+
+  it.each([
+    ['https://', 'https://127.0.0.1:18450'],
+    ['another scheme', 'ftp://127.0.0.1:18450'],
+    ['upper-case scheme', 'HTTP://127.0.0.1:18450'],
+    ['localhost (rule 6)', 'http://localhost:18450'],
+    ['[::1]', 'http://[::1]:18450'],
+    ['another address', 'http://127.0.0.2:18450'],
+    ['another spelling of 127.0.0.1', 'http://127.1:18450'],
+    ['a name', 'http://bi.example.com:18450'],
+    ['no port', 'http://127.0.0.1'],
+    ['an empty port', 'http://127.0.0.1:'],
+    ['port 0', 'http://127.0.0.1:0'],
+    ['port 80', 'http://127.0.0.1:80'],
+    ['port 65536', 'http://127.0.0.1:65536'],
+    ['port 99999', 'http://127.0.0.1:99999'],
+    ['six digits', 'http://127.0.0.1:184500'],
+    ['a leading zero', 'http://127.0.0.1:018450'],
+    ['port 00', 'http://127.0.0.1:00'],
+    ['a sign', 'http://127.0.0.1:+18450'],
+    ['a path', 'http://127.0.0.1:18450/app'],
+    ['a trailing slash', 'http://127.0.0.1:18450/'],
+    ['a query', 'http://127.0.0.1:18450?x=1'],
+    ['an empty query', 'http://127.0.0.1:18450?'],
+    ['a fragment', 'http://127.0.0.1:18450#x'],
+    ['user information', 'http://user@127.0.0.1:18450'],
+    ['a trailing newline', 'http://127.0.0.1:18450\n'],
+    ['a leading space', ' http://127.0.0.1:18450'],
+    ['a trailing space', 'http://127.0.0.1:18450 '],
+    ['no scheme', '127.0.0.1:18450'],
+  ])('refuses %s', (_label, value) => {
+    const e = refusal({ ...base, CUBEBI_PUBLIC_URL: value });
+    expect(e.message).toContain('CUBEBI_PUBLIC_URL');
+    expect(e.message).toContain('malformed');
+  });
+});
+
+describe('CUBEBI_SESSION_KEY: exactly 64 hexadecimal characters', () => {
+  it('accepts upper-case hexadecimal too, as the same 32 bytes', () => {
+    const c = loadConfig({ ...base, CUBEBI_SESSION_KEY: SESSION_KEY.toUpperCase() });
+    expect(c.sessionKey.equals(Buffer.from(SESSION_KEY, 'hex'))).toBe(true);
+  });
+
+  it.each([
+    ['63 characters', () => SESSION_KEY.slice(1)],
+    ['65 characters', () => `${SESSION_KEY}0`],
+    ['32 characters', () => SESSION_KEY.slice(0, 32)],
+    ['128 characters', () => SESSION_KEY + SESSION_KEY],
+    ['a character that is not hexadecimal', () => `g${SESSION_KEY.slice(1)}`],
+    ['base64 of 32 bytes', () => randomBytes(32).toString('base64')],
+    ['a trailing newline', () => `${SESSION_KEY}\n`],
+    ['a leading space', () => ` ${SESSION_KEY.slice(1)}`],
+    ['a 0x prefix', () => `0x${SESSION_KEY.slice(2)}`],
+  ])('refuses %s, without printing it', (_label, make) => {
+    const value = make();
+    const e = refusal({ ...base, CUBEBI_SESSION_KEY: value });
+    expect(e.message).toContain('CUBEBI_SESSION_KEY');
+    expect(e.message).toContain('malformed');
+    expect(e.message).not.toContain(value.trim());
+    expect(e.message).not.toContain(SESSION_KEY.slice(0, 16));
   });
 });
 
