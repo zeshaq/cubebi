@@ -156,3 +156,48 @@ describe('text values (cookies)', () => {
     for (let n = 0; n < v.length; n++) expect(sealer.openText('signin-cookie', v.slice(0, n), NAME)).toBeNull();
   });
 });
+
+describe('known answers: values sealed by this code must keep opening', () => {
+  // Pinned vectors (G1 review of plan 1.3 package 1, note 4). Each was generated once, on 2026-12-06, by seal() of this
+  // version of src/seal.ts with the key and associated data below, and is written here as it came out. If one stops
+  // opening, the HKDF salt, a label, the version byte or the layout changed, and every value sealed before the change
+  // (every session's refresh token) would stop opening at the next deploy. Never regenerate them to make a change
+  // pass; a deliberate change of format is a new version byte.
+  //
+  // MADE-UP TEST KEY, NOT A SECRET: the bytes 0x00, 0x01, ..., 0x1f. It is used nowhere but in this test.
+  const MADE_UP_TEST_KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => i));
+  const KNOWN_PLAINTEXT = 'cubebi known-answer test: made-up plaintext';
+  const VECTORS: [SealPurpose, string, string][] = [
+    [
+      'refresh-token',
+      'made-up id_hash',
+      'AbthUhcbpWL7C1ff6d1c42k0s8r7judKLOM6lBHRwtwA29AV4GPVZ0V1F2BKyEwDdZ3pv1RoPmtHp1_NcsZMC9PJAbvyZey8',
+    ],
+    [
+      'signin-cookie',
+      'cubebi_signin',
+      'AYw74x4nhR3NmmItXQvZX7d1No4phSXCvf2mzruI7pBYFu_PJhMm_3d-Z942Cbnq7unK9SLVRs_tK-krJ7EHwnqFNqHybgaj',
+    ],
+    [
+      'signed-out-marker',
+      'cubebi_signed_out',
+      'AZyPEESwNtzdBIAPGxnjI1ABbjs4P5We0u73IwdwfR1sFi43NWGm5oHNgbxIajWTNyaFaNZcdUEjJTpVM6_XoU3oD_QKzK3z',
+    ],
+  ];
+  const known = new Sealer(MADE_UP_TEST_KEY);
+
+  it.each(VECTORS)('%s: the pinned value opens to the known plaintext', (purpose, ad, sealed) => {
+    expect(known.open(purpose, Buffer.from(sealed, 'base64url'), Buffer.from(ad, 'utf8'))?.toString('utf8')).toBe(
+      KNOWN_PLAINTEXT,
+    );
+    expect(known.openText(purpose, sealed, ad)).toBe(KNOWN_PLAINTEXT);
+  });
+
+  it('each pinned value opens only for its own purpose', () => {
+    for (const [purpose, ad, sealed] of VECTORS) {
+      for (const other of PURPOSES.filter((p) => p !== purpose)) {
+        expect(known.openText(other, sealed, ad)).toBeNull();
+      }
+    }
+  });
+});

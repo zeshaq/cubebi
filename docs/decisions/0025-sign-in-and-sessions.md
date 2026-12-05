@@ -96,10 +96,20 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   1. **receives** `cubebi_session` (and Keycloak's cookies for realm `cubebi`), and can then read the CSRF token from
      `GET /api/me` and use the session from wherever it runs;
   2. can **replace** `cubebi_session` with a session of its own (same name, host and path, so the two-cookie check
-     cannot see it), so that the owner works inside the other user's session and what they save lands there.
+     cannot see it), so that the owner works inside the other user's session and what they save lands there;
+  3. can **lock the owner out** (G1 review of package 1, S1): it sets a `cubebi_session` cookie with another path, for
+     example `Set-Cookie: cubebi_session=x; Path=/api; Secure`. A cookie is identified by its name, host and path, so
+     this one sits beside the app's instead of replacing it, and every `/api` request then carries two
+     `cubebi_session` cookies. The parser treats two as no session, so the owner gets 401 on every data request, even
+     right after a successful sign-in. Signing in cannot overwrite that cookie (the app sets `Path=/`), and the
+     sign-out's removal (`clearSessionCookieHeader`, `Path=/`) cannot remove it. **The recovery:** delete the site data
+     or the cookies of `127.0.0.1` in the browser, then sign in again. The parser stays as it is on purpose: picking
+     one of the two cookies (the first, the longest path) would let the other user's cookie win, which is point 2.
+     This lasts until task 6.1.5, whose `__Host-` prefix makes a browser refuse a `cubebi_session` cookie with any
+     path but `/`.
 
-  `SameSite=Strict` stops neither (a page on another port is same-site), `Secure` stops neither (`http://127.0.0.1`
-  counts as secure), and binding the session to the browser would not help (Keycloak's cookies leak the same way).
+  `SameSite=Strict` stops none of them (a page on another port is same-site), `Secure` stops none of them
+  (`http://127.0.0.1` counts as secure), and binding the session to the browser would not help (Keycloak's cookies leak the same way).
   What limits it: the cookie is host-only, a session lives at most 10 hours (30 minutes idle from package 5), and every
   60 seconds of use it is checked with Keycloak. It belongs to the machine the browser runs on: for a person who comes in
   through the documented SSH tunnel, that is the other users of their own machine. This is the condition ADR 0021

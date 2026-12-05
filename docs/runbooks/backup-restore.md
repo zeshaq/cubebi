@@ -286,6 +286,10 @@ SQL
 - **No session comes back.** Right after `pg_restore`, and before anything starts, the block empties `sessions` if the
   restored schema has it, so a dump taken some other way (with session rows) brings none back; a dump from before the
   table existed has none, and `cubebi-migrate` then creates it empty. Everyone signs in again after a restore.
+- **The set-aside schema keeps the sessions from before the restore.** Its `sessions` table still holds the rows that
+  were live then (sealed refresh tokens, CSRF tokens) until step 6 drops the schema, or the put-back block empties them
+  as it puts the content back. Nothing reads them there, and no backup holds them (the backup leaves set-aside schemas
+  out).
 - `docker compose up -d --wait` is the path every deploy takes: it runs `cubebi-migrate` first, and starts the
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of

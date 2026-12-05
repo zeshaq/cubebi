@@ -3173,3 +3173,28 @@ G1 pass 2 note 1. Branch `p1-1.3-1-session-store`. Built on Claude Opus 5.5 (gen
 - The live stack was only read: its containers' start times and restart counts, the volumes' creation times, the
   `bi_app` content hash, `schema_migrations` (`0001`), the realms and realm `cubebi`'s user count (0) and the listeners
   at 18450 and 18456 were the same before and after.
+
+### Review outcome and fix round 1
+
+Gate G1 at the security tier, on Claude Fable 5.2, over `7bdcbd0..9938d46`: **approved** with one should-fix and eight
+notes (`docs/history/reviews/2026-12-06-g1-1.3.2-package-1.md`). Fix round 1 (on Claude Opus 5.5) changes
+documentation and one unit test only; nothing the stack runs changed, so no rehearsal was run (the reviewer's kept copy
+was left untouched).
+
+- **S1, a lock-out the cookie rule allows.** Another local user's listener on `127.0.0.1` can set `cubebi_session`
+  with another path (`Path=/api`). Every `/api` request then carries two such cookies, the parser treats that as no
+  session, and the owner gets 401 on every data request, also right after signing in; sign-in cannot overwrite that
+  cookie and the removal (`Path=/`) cannot remove it. ADR 0025 now states it as point 3 of the shared-loopback risk,
+  with the recovery (delete the browser's site data or cookies of `127.0.0.1`), why the parser stays as it is (picking
+  one cookie would let the other user's win, which is point 2) and that it lasts until task 6.1.5's `__Host-` prefix.
+  The configuration reference's cookie row points to it. `cookies.ts` is unchanged.
+- **Note 4, a known-answer test.** `platform/test/seal.test.ts` gained a made-up test key (the bytes 0x00 to 0x1f,
+  labelled in the test as made up and not a secret) and one value sealed for each of the three purposes, generated once
+  with this code and pinned, which must open to a fixed plaintext, and only for its own purpose (4 tests; 379 in all).
+  A mutated copy of `seal.ts` in a throwaway container (the repository mounted read-only): a changed HKDF salt fails the
+  three vectors, a changed label (the sign-in cookie's) fails its one; the unchanged copy passes 23 of 23.
+- **Note 7, last point.** The backup and restore runbook now says, beside the restore block's description, that the
+  set-aside schema keeps the pre-restore session rows (sealed refresh tokens, CSRF tokens) until step 6 drops it or
+  the put-back block empties them, and that nothing reads them and no backup holds them. No marked block changed.
+- Verified: platform unit tests 379 of 379, lint, type-check and format pass; the docs build;
+  `./scripts/check-secrets.sh` exit 0.
