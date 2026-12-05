@@ -18,7 +18,7 @@ touches the same area.
 | 6.1.2 | Authorisation review of every platform endpoint against the permission matrix; fix gaps; add tests | M | 6.1.1 | ☐ |
 | 6.1.3 | Dependency and image scanning in CI (npm audit, Trivy); a policy for when a finding blocks a merge | S | 1.1.3 | ☐ |
 | 6.1.4 | Container hardening: non-root users, read-only root filesystems, dropped capabilities, `no-new-privileges`, memory and CPU limits | M | | ☐ |
-| 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5. From epic 1.3: re-check ADR 0025's cookie risks with HTTPS, use the `__Host-` cookie prefix, and remove `openid-client`'s `allowInsecureRequests` | M | 1.1.5 | ☐ |
+| 6.1.5 | Web hardening: HTTPS at the proxy with a real certificate and a public host name (`CUBEBI_PUBLIC_HOST`, added to `CUBEBI_ALLOWED_HOSTS`), `Strict-Transport-Security` for that name only; rate limits on sign-in and APIs; request size limits. The Content-Security-Policy and the other security headers arrive with task 1.1.5. From epic 1.3: re-check ADR 0025's cookie risks with HTTPS, rename the session cookie `__Host-cubebi_session`, remove `openid-client`'s `allowInsecureRequests`, require an `https://` public URL, and re-check Safari and Firefox | M | 1.1.5 | ☐ |
 | 6.1.6 | Secrets: rotation runbook for every key in `.env`; no secret in logs (checked by a test) | S | | ☐ |
 | 6.1.7 | Independent security review of the finished code; no open high-severity findings at release | M | 6.1.2 | ☐ |
 
@@ -79,6 +79,6 @@ touches the same area.
 - 2026-12-02: Page created.
 - 2026-12-03: Task 6.1.5 takes over HTTPS, the public host name and `Strict-Transport-Security` from task 1.1.5,
   by the owner's decision (see the phase 1 change log).
-- 2026-12-05: Task 6.1.5 gains three items carried from the epic 1.3 plan (`docs/plans/1.3-sign-in.md`, decisions
-  D-1.3-j and D-1.3-i): re-check ADR 0025's cookie risks with HTTPS, the `__Host-` cookie prefix, and removing
-  `allowInsecureRequests`.
+- 2026-12-05: Task 6.1.5 gains the five items the epic 1.3 plan carries to it (`docs/plans/1.3-sign-in.md`, "Carried
+  to later epics"; decisions D-1.3-g and D-1.3-j, package 2 step 1): re-check ADR 0025's cookie risks with HTTPS, the
+  `__Host-` cookie prefix, removing `allowInsecureRequests`, an `https://` public URL, and Safari and Firefox.
