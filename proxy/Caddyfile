@@ -8,10 +8,18 @@
 # order written here, and the one without a matcher comes last):
 #   1. a Host name that is not allowed: 403 on every path, the client's files included;
 #   2. /internal/...: 404 here, never forwarded (Cube's logger hook posts to the platform inside the network);
-#   3. /auth and /auth/...: Keycloak, through the path guard and the sign-in allow-list below; everything else under
-#      /auth is this proxy's own 404;
-#   4. /api/... and /cubejs-api/...: forwarded to the platform, with the Host header unchanged;
-#   5. everything else: the client's built files; a missing file is the file server's 404.
+#   3. /auth and /auth/...: on any Host but the app's one address (CUBEBI_PUBLIC_HOSTPORT) this proxy's 403; on it,
+#      Keycloak, through the path guard and the sign-in allow-list below; everything else under /auth is this proxy's
+#      own 404;
+#   4. /api/... and /cubejs-api/...: forwarded to the platform, with the Host header unchanged (never redirected; the
+#      platform refuses its sign-in routes on another name itself, plan 1.3 package 2);
+#   5. everything else: on any Host but the one address a 307 to the same path and query there (Cache-Control:
+#      no-store); on it, the client's built files, and a missing file is the file server's 404.
+# The one address (plan 1.3, D-1.3-a and D-1.3-i): CUBEBI_PUBLIC_HOSTPORT, 127.0.0.1:<port>, derived and checked by
+# entrypoint.sh from CUBEBI_PUBLIC_URL. A 307, not a 308: RFC 9110 lets a browser cache a 308 (heuristically
+# cacheable), which would outlive a roll-back or the change of address of task 6.1.5; the 307 is also marked no-store.
+# The app and the admin console share the cookie host 127.0.0.1, so the app's cookies (cubebi_...) are removed from
+# every request forwarded to Keycloak, on both listeners (keycloak_upstream).
 # Caddy's path matcher compares the decoded path (%xx undone), cleaned (dot segments resolved, repeated slashes
 # merged), without regard to case; its host matcher compares the Host header without its port, without regard to
 # case. A wildcard in the middle of a path pattern does not do what it seems: such a pattern is a glob in which no *
@@ -77,7 +85,10 @@
 # forwarding headers Keycloak reads (X-Forwarded-Port, -Prefix, -Ssl, and Forwarded) would pass from the client
 # unchanged, and the client would decide what Keycloak believes about the request's port, scheme and prefix: they are
 # removed on the way up (G1 review of package 1, S1). So are Upgrade and Connection: Keycloak has no WebSocket
-# endpoint, and no upgrade is offered to it.
+# endpoint, and no upgrade is offered to it. The app's cookies (every cookie whose name starts with cubebi_) are removed
+# from the Cookie header on the way up (plan 1.3 package 0): first each such cookie with the separator before it, then
+# a separator left at the start; a Keycloak cookie whose value contains cubebi_ is kept whole (the name must follow the
+# start of the header or a semicolon). The regular expressions apply to each Cookie header line.
 (keycloak_upstream) {
 	header {
 		defer
@@ -94,6 +105,8 @@
 		header_up -Forwarded
 		header_up -Upgrade
 		header_up -Connection
+		header_up Cookie `(^|;[ \t]*)cubebi_[^;]*` ""
+		header_up Cookie `^;[ \t]*` ""
 	}
 }
 
@@ -135,6 +148,12 @@ http://:8080 {
 	# it (G1 review of package 1, S2).
 	@keycloak path /auth /auth/*
 	handle @keycloak {
+		# Only on the one address (plan 1.3 package 0, D-1.3-i): Keycloak's pages name no other, so nothing of the
+		# stack sends a browser to /auth on another name, and no Keycloak cookie is ever set for localhost.
+		@elsewhere expression `{http.request.hostport} != "{$CUBEBI_PUBLIC_HOSTPORT}"`
+		handle @elsewhere {
+			import host_refused
+		}
 		import keycloak_guard
 		@signin expression `{http.request.uri.path}.matches(r"^/auth/(realms/cubebi/(protocol/openid-connect/(auth|logout|logout/logout-confirm)|login-actions/[^/].*)|resources/[^/]+/(login|common)/[^/]+/.+)$")`
 		handle @signin {
@@ -154,15 +173,24 @@ http://:8080 {
 
 	handle {
 		import security_headers
-		root * /srv
-		# Vite's hashed assets never change under a name; index.html and theme-init.js (no hash) are revalidated.
-		@hashed path /assets/*
-		header @hashed Cache-Control "public, max-age=31536000, immutable"
-		@unhashed not path /assets/*
-		header @unhashed Cache-Control "no-cache"
-		# No directory listings (browse is off by default); the client uses hash routes, so there is no fallback to
-		# index.html and an unknown path is the file server's 404.
-		file_server
+		# A page load on any accepted name but the one address goes there first, with its path and query (the fragment
+		# stays in the browser); the target's host is fixed, so this is no open redirect.
+		@elsewhere expression `{http.request.hostport} != "{$CUBEBI_PUBLIC_HOSTPORT}"`
+		handle @elsewhere {
+			header Cache-Control "no-store"
+			redir http://{$CUBEBI_PUBLIC_HOSTPORT}{uri} 307
+		}
+		handle {
+			root * /srv
+			# Vite's hashed assets never change under a name; index.html and theme-init.js (no hash) are revalidated.
+			@hashed path /assets/*
+			header @hashed Cache-Control "public, max-age=31536000, immutable"
+			@unhashed not path /assets/*
+			header @unhashed Cache-Control "no-cache"
+			# No directory listings (browse is off by default); the client uses hash routes, so there is no fallback
+			# to index.html and an unknown path is the file server's 404.
+			file_server
+		}
 	}
 
 	import proxy_errors

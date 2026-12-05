@@ -11,9 +11,9 @@
 #                                                                    # docker; no container is touched
 #
 # The target, checked before any Docker command:
-#   - CUBEBI_URL, with test-api.sh's allow-list: http://127.0.0.1:1855x or http://localhost:1855x (one optional
-#     trailing slash) is a copy, container prefix cubebi-rb; http://127.0.0.1:18450 or http://localhost:18450 is the
-#     stack on 18450, accepted only with CUBEBI_TESTS_ALLOW_LIVE=1, prefix cubebi; any other spelling is refused.
+#   - CUBEBI_URL, with test-api.sh's allow-list: http://127.0.0.1:1855x (one optional trailing slash) is a copy,
+#     container prefix cubebi-rb; http://127.0.0.1:18450 is the stack on 18450, accepted only with
+#     CUBEBI_TESTS_ALLOW_LIVE=1, prefix cubebi; any other spelling is refused, localhost included (plan 1.3 package 0).
 #     The default is http://127.0.0.1:18450, refused without CUBEBI_TESTS_ALLOW_LIVE=1. A CUBEBI_PREFIX that
 #     disagrees is refused.
 #   - The folder the blocks run in is the tree this script belongs to. Its docker-compose.yml must name the same
@@ -126,9 +126,9 @@ refuse() { printf 'test-restore-runbook: %s\n' "$*" >&2; exit 2; }
 # choose_target <url> <allow-live> <prefix or empty>: prints "<prefix> <project> <url>" or the reason, returns 1.
 choose_target() {
   local url="${1%/}" prefix
-  if [[ "$url" =~ ^http://(127\.0\.0\.1|localhost):1855[0-9]$ ]]; then
+  if [[ "$url" =~ ^http://127\.0\.0\.1:1855[0-9]$ ]]; then
     prefix="cubebi-rb"
-  elif [[ "$url" =~ ^http://(127\.0\.0\.1|localhost):18450$ ]]; then
+  elif [[ "$url" =~ ^http://127\.0\.0\.1:18450$ ]]; then
     if [ "$2" != 1 ]; then
       echo "refusing $url: that is the live stack, and the runbook test removes and restores its content. Run it" \
         "on a copy (the rehearsal does). Only the owner may ask for CUBEBI_TESTS_ALLOW_LIVE=1 (CI sets it for its" \
@@ -137,7 +137,7 @@ choose_target() {
     fi
     prefix="cubebi"
   else
-    echo "refusing CUBEBI_URL=$url: only http://127.0.0.1:1855x or http://localhost:1855x (a copy) is accepted."
+    echo "refusing CUBEBI_URL=$url: only http://127.0.0.1:1855x (a copy) is accepted; never localhost (the one address is 127.0.0.1)."
     return 1
   fi
   if [ -n "$3" ] && [ "$3" != "$prefix" ]; then
@@ -568,7 +568,11 @@ self_test() {
 
   echo "The target choice"
   out="$(choose_target http://127.0.0.1:18550/ 0 "")"; expect "a copy's address with one trailing slash is the copy" "cubebi-rb cubebi-rb http://127.0.0.1:18550" "$out"
-  out="$(choose_target http://localhost:18450 1 "")"; expect "the stack on 18450 with CUBEBI_TESTS_ALLOW_LIVE=1" "cubebi cubebi http://localhost:18450" "$out"
+  out="$(choose_target http://127.0.0.1:18450 1 "")"; expect "the stack on 18450 with CUBEBI_TESTS_ALLOW_LIVE=1" "cubebi cubebi http://127.0.0.1:18450" "$out"
+  rc=0; choose_target http://localhost:18450 1 "" >/dev/null || rc=$?
+  expect "localhost:18450 is refused even with CUBEBI_TESTS_ALLOW_LIVE=1 (the one address is 127.0.0.1)" 1 "$rc"
+  rc=0; choose_target http://localhost:18550 0 "" >/dev/null || rc=$?
+  expect "a copy's port on localhost (http://localhost:18550) is refused" 1 "$rc"
   rc=0; choose_target http://127.0.0.1:18450 0 "" >/dev/null || rc=$?; expect "18450 without the allow is refused" 1 "$rc"
   rc=0; choose_target http://127.0.0.1:18550// 0 "" >/dev/null || rc=$?; expect "two trailing slashes are refused" 1 "$rc"
 

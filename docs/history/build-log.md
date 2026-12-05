@@ -2923,3 +2923,115 @@ Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live dep
 - Fingerprints: every comparison held (builder fix round, review); the only warnings were another project's
   containers, networks and volumes (`digidoc-test-…`). No demo user is seeded on the live stack; that stays the
   owner's word.
+
+## 2026-12-05 · Phase 1, epic 1.3, package 0: the one address
+
+Plan: `docs/plans/1.3-sign-in.md`, package 0 (part of task 1.3.1, its precondition; package 2 ticks the task), with
+decisions D-1.3-a and D-1.3-i (taken under the owner's standing approval), rules 6, 7, 8, 11, 12 and 13, and the items
+of gate P pass 5 carried in the brief (S4: the home-folder read names Chrome's paths; note 2: `--sockets-only`).
+Branch `p1-1.3-0-address`. Built on Claude Opus 5.5 (general-purpose agent following `.claude/agents/opus-builder.md`,
+the fallback path).
+
+**What was done**
+
+- **The anchors** (`docker-compose.yml`): `public` is `http://127.0.0.1:18450/auth`, `app` `http://127.0.0.1:18450`,
+  with the reason (D-1.3-i) in the comment. Keycloak's `KC_HOSTNAME` follows, and `cubebi-realm` reconciles
+  `bi-platform`'s redirect URI and post-logout redirect on the same `up`. `master` and the admin listener are
+  unchanged. The rehearsal's self-test now expects `http://127.0.0.1:18550/auth|http://127.0.0.1:18556/auth`.
+- **The proxy.** `cubebi-proxy` gets `CUBEBI_PUBLIC_URL` from the `app` anchor. `entrypoint.sh` accepts only
+  `http://127.0.0.1:<port>` (1 to 65535, no leading zero, no path, no trailing slash), refuses anything else before
+  Caddy starts (exit 1, a message naming the variable), and derives `CUBEBI_PUBLIC_HOSTPORT`; `KEYCLOAK_ADMIN_URL`'s
+  port check gained the same upper bound. In the Caddyfile: the client's files on any `Host` but exactly that one
+  answer a 307 with `Cache-Control: no-store` to the same path and query there (not 308, which may be cached); `/api`
+  and `/cubejs-api` are not redirected; `/auth` on any other `Host` is the proxy's 403, before the path guard; and
+  `keycloak_upstream` removes every `cubebi_…` cookie from the `Cookie` header on the way to Keycloak on both listeners
+  (two regular-expression replacements: each such cookie with the separator before it, then a leading separator). The
+  health check sends the public `Host`, taken from `CUBEBI_PUBLIC_URL` by the check's shell.
+- **`scripts/test-proxy.sh`** (new; CI's `keycloak` job runs it, and its failure step also lists
+  `cubebi-proxytest-…`): the proxy image built under its own tag, a copy without `index.html`, an internal network
+  `cubebi-proxytest-net` (`10.246.14.0/24`), no published port, requests from a client container, a Node stub
+  answering as `keycloak` and `platform`. 85 checks: 38 bad values (one per class of `CUBEBI_PUBLIC_URL`, 16 and unset;
+  `KEYCLOAK_ADMIN_URL`, 11; `CUBEBI_ALLOWED_HOSTS`, 10) each exit non-zero naming the variable with no Caddy log line,
+  and a control that a good start logs Caddy's start line; the 307 for eight other names, path and query kept, a
+  `//` path staying on the public host; `/api` not redirected; `/auth` the proxy's 403 on six other names and never
+  reaching the stub; the cookie placements (first, middle, last, mixed without spaces, alone, a Keycloak value
+  containing `cubebi_`, a second `Cookie` line) on both listeners, and `/api` still receiving them; the health check
+  passing on the proxy, failing without `index.html` (where the old check passes on the 307) and with no public URL.
+  A run with the cookie lines removed, a 308 and no `/auth` host check failed 30 of them.
+- **`scripts/verify.sh`** (reads only): realm `cubebi`'s issuer, read inside the network from `<prefix>-platform`,
+  is `CUBEBI_URL/auth/realms/cubebi`, and the proxy and the realm driver were given `CUBEBI_URL`; `/` on
+  `Localhost:port`, `LOCALHOST`, `127.0.0.1`, another port and `[::1]:port` is a 307, `no-store`, to the same path and
+  query; the loopback names and the listed names still get 200 on `/api/health`, and the listed names' `/` expects the
+  307; `/auth` on those names is the proxy's 403; Keycloak accepts the registered redirect URI (the positive control,
+  200) and refuses the same path on another port of `127.0.0.1`, without a port and on `localhost` ("Invalid
+  parameter: redirect_uri", 400, no redirect); and the socket check: `ss -Hltn`, each local address split at its last
+  `:`, anything but exactly `127.0.0.1` at the app's or the admin port fails (`[::1]`, `[::]`, `*`, `0.0.0.0`, a
+  `%device` suffix), as do a missing, failing or silent `ss`, a line that is not five fields, and a listing without
+  `127.0.0.1` at both ports (the positive control, so it also fails while the proxy is down). `--sockets-only` runs that
+  check alone (in the header, the unknown-argument message, `CLAUDE.md` and the configuration reference; its "All 1
+  checks passed" is not merge condition 2). Self-test case 15 (27 assertions): the plan's listings that must fail and
+  near misses that must pass, empty and failing `ss`, no `ss`, and `--sockets-only` run as a child with stand-in `ss`,
+  `curl`, `docker` and `python3` (exported functions reporting on a pipe, with a control that they reach a child):
+  no request, no docker command, exit 0, 1 for `[::1]:18456`, 1 with the app's listener missing. 109 checks on the
+  live stack, 113 on a copy, 111 in CI.
+- **Rule 6's address checks:** `scripts/test-api.sh`, `tests/api/lib.mjs` and `scripts/test-restore-runbook.sh` accept
+  only `http://127.0.0.1:1855x`, and `http://127.0.0.1:18450` with `CUBEBI_TESTS_ALLOW_LIVE=1`; `localhost` is refused
+  (exit 2). The restore test's self-test gained two refusal cases (`localhost:18450` with the allow, `localhost:18550`).
+- **CI:** the `stack` job prints `ss --version` and the runner's listeners at the two ports before `verify.sh`; the
+  `keycloak` job runs `test-proxy.sh`; its limit stays 45 minutes.
+- Docs: getting started (the one address, why not `localhost` in D-1.3-i's words, the check on this host only, the
+  tunnel with the local port 18450), `README.md`, `docs/reference/configuration.md` (`CUBEBI_PUBLIC_URL` of the proxy,
+  the routes, host matching, health check, the cookie rule, `KC_HOSTNAME`, the redirect URI, the test allow-lists,
+  `test-proxy.sh`, the listener check), `docs/guide/architecture.md`, `docs/runbooks/rebuild.md` (address, tunnel,
+  four troubleshooting rows), `docs/runbooks/backup-restore.md` ("Look at the app", the count), ADR 0022 (dated note:
+  the sign-in base moved, the shared cookie host, the cookie stripping, "Impersonate", what stays open),
+  `.env.example`, the comment in `keycloak/realm/driver.sh`, `CLAUDE.md`.
+
+**Problems and fixes**
+
+- Caddy's `header_up` replacement is a regular expression applied to each `Cookie` line; a single expression without
+  look-behind leaves a leading `; ` when the app's cookie came first, hence the second replacement. The stub reports
+  every `Cookie` line, so a stray separator or an emptied line is visible to the test.
+- Matching `/auth` on the public `Host` had to come before `keycloak_guard`: otherwise a hostile spelling on
+  `localhost` would get the guard's 404 rather than the 403 the plan asks for. The guard still runs on the public `Host`
+  (a check in `test-proxy.sh`).
+- The socket parse compares ports as text, so a port printed as `018450` cannot count as 18450 (awk would compare the
+  two as numbers).
+
+**How it was verified** (on Claude Opus 5.5; the live stack only read)
+
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: passed in 25m40s (beside `test-realm.sh`); `verify.sh` 113 of
+  113 with the new checks, 48 of 48 API tests, the restore runbook test 286 of 286. `bi-platform`'s redirect URIs read
+  back as `http://127.0.0.1:18550/api/auth/callback`.
+- Headless Chrome on that copy (rule 11, from a new scratch subfolder with `TMPDIR=t`, `HOME`, `XDG_CONFIG_HOME` and
+  `XDG_CACHE_HOME` there, `--remote-debugging-pipe`, a throwaway profile, `--host-resolver-rules="MAP localhost
+  127.0.0.1"` only for the redirect, after `ss` showed nothing on `[::1]:18550`): realm `cubebi`'s login page at
+  `127.0.0.1:18550` with all 11 resources 200, its form posting to `127.0.0.1:18550`; a throwaway `apitest-user-p0-…`
+  (random password, created with `kcadm.sh` and the body on stdin, deleted afterwards) submitted the form, which sent
+  `AUTH_SESSION_ID`, `KC_AUTH_SESSION_HASH` and `KC_RESTART`; the browser arrived at
+  `http://127.0.0.1:18550/api/auth/callback?state=…&session_state=…&iss=http://127.0.0.1:18550/auth/realms/cubebi&code=…`
+  (state matching; the platform answers 404 there until package 2). Spike Q12 for Keycloak's cookies: Chrome kept
+  `AUTH_SESSION_ID`, `KC_AUTH_SESSION_HASH`, `KEYCLOAK_IDENTITY` and `KEYCLOAK_SESSION` for host `127.0.0.1`, path
+  `/auth/realms/cubebi/`, `Secure`, `SameSite=None`, over plain HTTP, sent all four with the next authorization request
+  and got a code without the form, and did not send them to `/api/auth/callback` (Chrome's reason: "NotOnPath"). A
+  page load on `http://localhost:18550/some/path?x=1` (connected to `127.0.0.1`) got the 307, `no-store`, to
+  `http://127.0.0.1:18550/some/path?x=1`. Screenshots looked at (the login page, the callback, the app). Chrome's own
+  writes went to the subfolder; after each run the real home's `.pki/nssdb`, `.cache/fontconfig`,
+  `.cache/mesa_shader_cache` and `.config/chromium` had nothing newer than the marker and `.cache/chromium` is missing;
+  `.cache/google-chrome` and `.config/google-chrome` had entries, all under `Profile 1` and `BrowserMetrics`, written by
+  the owner's own Chrome (running since 17:13, active before and after each run), not by the test's. The first run
+  stopped at once ("Remote debugging pipe file descriptors are not open"; a pipe end already on fd 3 kept its
+  close-on-exec flag in the driver) and created no profile; the subfolder was deleted after each run.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: passed in 27m34s; `main`'s copy upgraded with
+  `cubebi-rb-keycloak`, `-realm` and `-proxy` recreated (and `-db` for its new folder, as in every such run), nothing
+  recreated by the second deploy, the content hash unchanged; the target's `verify.sh` 113 of 113, 48 API tests, the
+  restore test 286 of 286. The way back, `--upgrade-from <head> main`, needs a commit and is the orchestrator's; it is
+  expected to pass, `main`'s driver reconciling the redirect URIs to `localhost` again.
+- `./scripts/test-proxy.sh` 85 of 85 in 52 s; `./scripts/test-keycloak.sh` 52 of 52 in 3m18s;
+  `TMPDIR=<scratch> ./scripts/test-realm.sh` 95 of 95 in 13m28s (beside a rehearsal).
+- Self-tests: `verify.sh` 157 assertions, `rehearse-rebuild.sh` 84, `test-restore-runbook.sh` 283,
+  `agent-fingerprint.sh` 155, `check-secrets.sh` 46, `init-env.sh` 29, `seed-users.sh` 29. `bash -n` on the changed
+  scripts and on the 34 `run` blocks of the workflow, which parses; the docs build; `./scripts/check-secrets.sh` exit 0.
+- `./scripts/verify.sh --sockets-only` against the live stack: 1 of 1 (only `127.0.0.1:18450` and `:18456` listen). The
+  live stack's containers, volumes, content hash, `schema_migrations`, realms and user count were the same before and
+  after.

@@ -15,20 +15,25 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 104 checks of the running stack (108 on a copy, 106 in CI); run after every change
+./scripts/verify.sh                      # 109 checks of the running stack (113 on a copy, 111 in CI); run after every change
+./scripts/verify.sh --sockets-only       # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no request,
+                                         # writes nothing; fails while the proxy is down); before every live deploy.
+                                         # Its "All 1 checks passed" is not merge condition 2
 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh # also fail when the running Cube does not hold this tree's cube.js and model
 ./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
 ./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)
 ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy, compare content
 KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/rehearse-rebuild.sh --remove removes it
 CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh   # a kept copy: all six variables KEEP=1 prints
-CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450
+CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450 and localhost
 (cd <copy> && TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the backup and
                                          # restore runbook's blocks as written, on a copy (the rehearsal runs it); refuses 18450
 TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
 ./scripts/test-keycloak.sh               # cubebi-db-setup and the realm driver on throwaway containers (cubebi-kctest-…)
 TMPDIR=<scratch> ./scripts/test-realm.sh   # the realm scripts and driver: refusals, standard flow, PKCE (cubebi-kctest-…;
                                          # one temporary file, cubebi-kctest-oidc-stderr.XXXXXX, in TMPDIR)
+./scripts/test-proxy.sh                  # the proxy's entry point and the one address on throwaway containers
+                                         # (cubebi-proxytest-…, internal network, no published port)
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --unforced   # demo users of realm cubebi on a
                                          # copy (the rehearsal does it); forced password change without --unforced; the
@@ -107,7 +112,8 @@ or `.sh`, ADR 0023; an applied script is never edited) · `platform/` the
 platform service (TypeScript: API, Cube proxy, query-log receiver; no published port)
 and `platform/migrations/`, the only source of the `bi_app` schema (applied by the one-shot `cubebi-migrate`, ADR
 0020; an applied file is never edited) · `web/` React client · `proxy/` `cubebi-proxy` (Caddy, ADR 0021): the single
-entry on `127.0.0.1:18450`, serves the built client, forwards `/api` and `/cubejs-api`, 404 for `/internal`, the
+entry on `127.0.0.1:18450`, the app's one address `http://127.0.0.1:18450` (never `localhost`; page loads on another
+accepted name are redirected there, `/auth` answers only there; plan 1.3), serves the built client, forwards `/api` and `/cubejs-api`, 404 for `/internal`, the
 `Host` allow-list and the security headers; Keycloak's sign-in pages under `/auth` and, on a second listener
 `127.0.0.1:18456`, its admin console (ADR 0022; Keycloak publishes no port) ·
 `tests/api/` API tests · `scripts/` operations · `docs/` documentation site · `docker-compose.yml` the whole stack
@@ -151,8 +157,8 @@ commit, G1, fix rounds, integrate, merge.
   `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
   self-tests; `restore` and `restore-keycloak` each build and start a stack of their own and run
   `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`) and the Keycloak database's (`kc`);
-  `keycloak` runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` (no stack: they build their own
-  `cubebi-kctest-…` images and containers); `static` runs the platform's unit tests, lint, type-check and format
+  `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-realm.sh` and `./scripts/test-proxy.sh` (no stack: they
+  build their own `cubebi-kctest-…` and `cubebi-proxytest-…` images and containers); `static` runs the platform's unit tests, lint, type-check and format
   check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5) means this workflow (all five jobs)
   and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md`: that

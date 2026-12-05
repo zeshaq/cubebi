@@ -17,7 +17,7 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 104 checks of the whole stack; should end with "All 104 checks passed."
+./scripts/verify.sh             # 109 checks of the whole stack; should end with "All 109 checks passed."
 ```
 
 For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no
@@ -28,8 +28,34 @@ host. `./scripts/verify.sh` waits for the build to finish and then checks that t
 equals the total computed directly from the database. A fix in the app (not reporting ready until the first build
 is complete) is roadmap task 5.2.5.
 
-Open <http://127.0.0.1:18450>. To reach it from another machine, use an SSH tunnel:
-`ssh -L 18450:127.0.0.1:18450 <host>`.
+Open <http://127.0.0.1:18450>, exactly this address: it is the app's one address (decisions D-1.3-a and D-1.3-i of
+the [sign-in plan](https://github.com/zeshaq/cubebi/blob/main/docs/plans/1.3-sign-in.md)). Keycloak's sign-in pages
+and the app's sign-in (epic 1.3) work only there. A page load on any other name the proxy accepts (`localhost`,
+`[::1]`, `127.0.0.1` without the port or with another port, a name in `CUBEBI_ALLOWED_HOSTS`) is redirected to the
+same path on `http://127.0.0.1:18450` (a 307 that browsers do not cache), and Keycloak's pages under `/auth` answer
+there only (403 on any other name).
+
+**Why not `localhost`.** A browser resolves `localhost` to the IPv6 loopback `::1` as well, often first. The stack
+listens on `127.0.0.1` only, so a person who types `localhost:18450` (or uses an old bookmark) connects to whatever
+listens on `[::1]:18450` before any redirect can run. Another user of the machine the browser runs on could listen
+there and show a look-alike of the sign-in page, or relay the real one, and so capture a password (and through a
+relay, a session); the same at `[::1]:18456` with a look-alike of Keycloak's admin console, whose password is worth
+more. No cookie of CubeBI or Keycloak is ever set for `localhost`, so such a listener receives none, but it can still
+capture what is typed. `./scripts/verify.sh` fails while anything but `127.0.0.1` listens at port 18450 or 18456 on
+this host (`./scripts/verify.sh --sockets-only` runs that check alone); it cannot see another machine, and it detects
+a listener at the time it runs only, it does not prevent one. Use `http://127.0.0.1:18450` and
+`http://127.0.0.1:18456`, and bookmark those.
+
+**From another machine,** use an SSH tunnel with the local port 18450, then open `http://127.0.0.1:18450` there:
+
+```sh
+ssh -L 18450:127.0.0.1:18450 <host>
+```
+
+A tunnel on another local port (for example `ssh -L 9000:127.0.0.1:18450`) no longer works: the page is redirected to
+`127.0.0.1:18450` on your machine. Through a tunnel the `[::1]` risk above belongs to your own machine, which
+`verify.sh` cannot see: if `[::1]:18450` is taken there, `ssh` goes on with `127.0.0.1` alone, so open
+`http://127.0.0.1:18450`, never `localhost`.
 
 On first start Postgres seeds a sample retail warehouse: two years of orders, about 71k orders and 179k line items.
 For the full procedure, including an exact copy of the original data, see the [rebuild runbook](/runbooks/rebuild).
@@ -99,10 +125,12 @@ too, one row per request. Recent entries are at
 
 ## Limitations today
 
-There is no login. The app is bound to localhost, serves plain HTTP and trusts anyone who can reach it: do not
-expose it beyond localhost before HTTPS arrives with task 6.1.5 ([ADR 0021](/decisions/0021-caddy-single-entry)).
-It answers only requests addressed to `localhost`, `127.0.0.1`, `[::1]` or a name listed in `CUBEBI_ALLOWED_HOSTS`
-in `.env` (host names only, without ports), which stops other web pages from reaching it through your browser.
+There is no login. The app is bound to `127.0.0.1`, serves plain HTTP and trusts anyone who can reach it: do not
+expose it beyond the loopback address before HTTPS arrives with task 6.1.5
+([ADR 0021](/decisions/0021-caddy-single-entry)). It accepts only requests addressed to `localhost`, `127.0.0.1`,
+`[::1]` or a name listed in `CUBEBI_ALLOWED_HOSTS` in `.env` (host names only, without ports), which stops other web
+pages from reaching it through your browser; on any of them but `127.0.0.1:18450`, a page load gets only the redirect
+to that address.
 The SQL API uses one shared
 user. Identity is Phase 1 of the
 [build plan](/cloud-vs-core/#_5-recommended-build-order-for-cubebi).

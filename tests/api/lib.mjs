@@ -7,8 +7,9 @@
 import http from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 
-const COPY_URL = /^http:\/\/(127\.0\.0\.1|localhost):1855[0-9]$/;
-const LIVE_URL = /^http:\/\/(127\.0\.0\.1|localhost):18450$/;
+// Only 127.0.0.1, never localhost: the one address (plan 1.3 package 0, rule 6 of that plan).
+const COPY_URL = /^http:\/\/127\.0\.0\.1:1855[0-9]$/;
+const LIVE_URL = /^http:\/\/127\.0\.0\.1:18450$/;
 
 function baseUrl() {
   const raw = process.env.CUBEBI_URL;

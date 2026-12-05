@@ -794,7 +794,7 @@ self_test() {
     'proxy: "127.0.0.1:18556:8081"|' \
     "$(printf '%s\n' "$out" | grep -oE 'proxy: "127\.0\.0\.1:18556:8081"' || true)|$(awk '/^  [a-z-]+:$/ { svc = $1 } svc == "keycloak:" && /^ +- "127\.0\.0\.1:/ { print }' "$tmp/t/docker-compose.yml")"
   expect "Keycloak's two public base URLs are renamed to the copy's ports" \
-    "http://localhost:18550/auth|http://127.0.0.1:18556/auth" \
+    "http://127.0.0.1:18550/auth|http://127.0.0.1:18556/auth" \
     "$(sed -n 's/^  \(public\|admin\): &keycloak-[a-z]*-url //p' "$tmp/t/docker-compose.yml" | paste -sd'|' -)"
   expect "the proxy's fixed address is moved to the copy's subnet" 1 "$(grep -c 'ipv4_address: 10\.246\.11\.250$' "$tmp/t/docker-compose.yml")"
 

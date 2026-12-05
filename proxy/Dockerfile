@@ -22,6 +22,9 @@ COPY --from=client /src/web/client/dist /srv
 # and read-only to it. Caddy's data and config folders are tmpfs mounts owned by this user (docker-compose.yml).
 USER 65534:65534
 EXPOSE 8080 8081
-HEALTHCHECK --interval=15s --timeout=5s CMD curl -fsS -o /dev/null http://127.0.0.1:8080/ || exit 1
+# The health check asks for / with the app's public Host (127.0.0.1:<port>, from CUBEBI_PUBLIC_URL in the container's
+# environment, read by the check's shell when it runs): on any other Host / is a 307, which curl -f would count as
+# healthy without the client's files being served (plan 1.3 package 0). scripts/test-proxy.sh runs it.
+HEALTHCHECK --interval=15s --timeout=5s CMD curl -fsS -o /dev/null -H "Host: ${CUBEBI_PUBLIC_URL#http://}" http://127.0.0.1:8080/ || exit 1
 ENTRYPOINT ["/bin/sh", "/usr/local/share/cubebi/entrypoint.sh"]
 CMD []
