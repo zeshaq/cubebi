@@ -3,12 +3,16 @@
 # country of the sample warehouse, one in the group finance, and one per built-in role, all with the password
 # DEMO_USERS_PASSWORD.
 #
-#   ./scripts/seed-users.sh                     # forced (the default): each new user must change the password at
+#   CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh
+#                                               # forced (the default): each new user must change the password at
 #                                               # the first sign-in
-#   CUBEBI_PREFIX=cubebi-rb ./scripts/seed-users.sh --unforced
+#   CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --unforced
 #                                               # no forced change, for a copy, CI's test containers and the tests of
 #                                               # later epics, which sign in through the standard flow; refused for
 #                                               # the prefix cubebi (the live stack) whatever else is set
+#   ./scripts/seed-users.sh --live              # the prefix cubebi (the default): refused (exit 2) without --live,
+#                                               # which only the owner's word allows on the live install (CI passes
+#                                               # it for its own throwaway stack); always forced there
 #   ./scripts/seed-users.sh --self-test         # the refusals (a stub docker that must not be called), the user list
 #                                               # against the sample warehouse and the request it builds; no Docker
 #
@@ -63,10 +67,21 @@ demo-viewer|United Arab Emirates|-|viewer|Viewer'
 refuse() { printf 'seed-users: %s\n' "$*" >&2; exit 2; }
 fail() { printf 'seed-users: %s\n' "$*" >&2; exit 1; }
 
-# seed_refusal <prefix> <forced|unforced>: prints why and returns 1 when the run must not start (review pass 2, S9).
+# seed_refusal <prefix> <forced|unforced> <live: 0|1>: prints why and returns 1 when the run must not start (review
+# pass 2, S9: no unforced seed on the live prefix; G2 review of epic 1.2, S3: the live prefix only with --live).
 seed_refusal() {
   [[ "$1" =~ ^cubebi(-[a-z0-9]+)*$ ]] ||
     { echo "CUBEBI_PREFIX '$1' is not a container prefix (cubebi, or cubebi-<name>)."; return 1; }
+  if [ "$1" = cubebi ] && [ "${3:-0}" != 1 ]; then
+    echo "the prefix cubebi is the live stack: seeding it needs --live, which only the owner's word allows (demo users" \
+      "share one password, and one of them is CubeBI's admin). For a copy set CUBEBI_PREFIX=cubebi-rb and" \
+      "CUBEBI_ENV_FILE. Nothing was asked or changed."
+    return 1
+  fi
+  if [ "$1" != cubebi ] && [ "${3:-0}" = 1 ]; then
+    echo "--live is only for the prefix cubebi; CUBEBI_PREFIX is $1. Nothing was asked or changed."
+    return 1
+  fi
   if [ "$2" = unforced ] && [ "$1" = cubebi ]; then
     echo "--unforced is refused for the prefix cubebi (the live stack): demo users there must change the shared" \
       "password at the first sign-in. Nothing was asked or changed."
@@ -218,11 +233,29 @@ self_test() {
   done
   out="$(run_seed --unknown; echo "$rc|$calls")"
   expect "an unknown option: exit 2, no docker command" "2|" "$out"
+  echo "The live prefix needs --live (G2 review of epic 1.2, S3); made-up passwords given, so only the refusal can stop it"
+  out="$(unset CUBEBI_PREFIX; export KEYCLOAK_ADMIN_PASSWORD=made-up-admin-0123 DEMO_USERS_PASSWORD=made-up-demo-0123
+    run_seed --from-environment; echo "$rc|$calls")"
+  expect "the command as the guide once showed it (no prefix, no option): exit 2, no docker command" "2|" "$out"
+  out="$(export CUBEBI_PREFIX=cubebi KEYCLOAK_ADMIN_PASSWORD=made-up-admin-0123 DEMO_USERS_PASSWORD=made-up-demo-0123
+    run_seed --from-environment; echo "$rc|$calls")"
+  expect "CUBEBI_PREFIX=cubebi without --live: exit 2, no docker command" "2|" "$out"
+  out="$(export CUBEBI_PREFIX=cubebi KEYCLOAK_ADMIN_PASSWORD=made-up-admin-0123 DEMO_USERS_PASSWORD=made-up-demo-0123
+    run_seed --from-environment --live --unforced; echo "$rc|$calls")"
+  expect "CUBEBI_PREFIX=cubebi, --live --unforced: exit 2, no docker command" "2|" "$out"
+  out="$(export CUBEBI_PREFIX=cubebi-rb KEYCLOAK_ADMIN_PASSWORD=made-up-admin-0123 DEMO_USERS_PASSWORD=made-up-demo-0123
+    run_seed --from-environment --live; echo "$rc|$calls")"
+  expect "a copy's prefix with --live: exit 2, no docker command" "2|" "$out"
+  # (No case here runs the whole script with the prefix cubebi and --live: the rule that allows it is checked below
+  # as a function, so that nothing in this self-test could reach the live stack if the stand-in docker were lost.)
   echo "The refusal rule itself"
-  rc=0; seed_refusal cubebi unforced >/dev/null || rc=$?; expect "cubebi, unforced: refused" 1 "$rc"
-  rc=0; seed_refusal cubebi forced >/dev/null || rc=$?; expect "cubebi, forced (the default): allowed" 0 "$rc"
-  rc=0; seed_refusal cubebi-rb unforced >/dev/null || rc=$?; expect "cubebi-rb (a copy), unforced: allowed" 0 "$rc"
-  rc=0; seed_refusal cubebi-kctest unforced >/dev/null || rc=$?; expect "cubebi-kctest (the tests), unforced: allowed" 0 "$rc"
+  rc=0; seed_refusal cubebi unforced 1 >/dev/null || rc=$?; expect "cubebi, unforced, with --live: refused" 1 "$rc"
+  rc=0; seed_refusal cubebi forced 0 >/dev/null || rc=$?; expect "cubebi, forced, without --live: refused (G2 S3)" 1 "$rc"
+  rc=0; seed_refusal cubebi forced >/dev/null || rc=$?; expect "cubebi, forced, the live flag not given at all: refused" 1 "$rc"
+  rc=0; seed_refusal cubebi forced 1 >/dev/null || rc=$?; expect "cubebi, forced, with --live: allowed" 0 "$rc"
+  rc=0; seed_refusal cubebi-rb forced 1 >/dev/null || rc=$?; expect "cubebi-rb with --live: refused (--live is for cubebi only)" 1 "$rc"
+  rc=0; seed_refusal cubebi-rb unforced 0 >/dev/null || rc=$?; expect "cubebi-rb (a copy), unforced: allowed" 0 "$rc"
+  rc=0; seed_refusal cubebi-kctest unforced 0 >/dev/null || rc=$?; expect "cubebi-kctest (the tests), unforced: allowed" 0 "$rc"
   out="$(CUBEBI_PREFIX=cubebi-rb; export CUBEBI_PREFIX; CUBEBI_ENV_FILE=""; export CUBEBI_ENV_FILE; run_seed --unforced; echo "$rc|${calls:+called}")"
   expect "a copy's prefix without CUBEBI_ENV_FILE: exit 2 before any docker command (no env file to read)" "2|" "$out"
   unset -f docker
@@ -256,19 +289,20 @@ print(d["ifResourceExists"], len(us), len(pw) if pw == {"made-up \"quoted\" \\ v
 }
 
 # ---- Arguments ----------------------------------------------------------------------------------------------------
-mode=forced; from_env=0
+mode=forced; from_env=0; live=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --unforced) mode=unforced ;;
+    --live) live=1 ;;
     --from-environment) from_env=1 ;;
     --self-test) self_test; exit $? ;;
-    -h | --help) sed -n '2,14p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) refuse "unknown option $1 (options: --unforced, --from-environment, --self-test)" ;;
+    -h | --help) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) refuse "unknown option $1 (options: --unforced, --live, --from-environment, --self-test)" ;;
   esac
   shift
 done
 P="${CUBEBI_PREFIX-cubebi}"
-why="$(seed_refusal "$P" "$mode")" || refuse "$why"
+why="$(seed_refusal "$P" "$mode" "$live")" || refuse "$why"
 command -v python3 >/dev/null || refuse "python3 not found."
 
 # ---- The two secrets (never printed) ------------------------------------------------------------------------------

@@ -175,16 +175,19 @@ jobs:
         run: ./scripts/test-migrations.sh
 
       # The demo users (package 4 of the 1.2 plan) on the runner's own stack, after verify.sh (which checks them only on
-      # a copy). The stack's prefix is cubebi, as on the live stack: --unforced is refused there (exit 2, nothing asked),
-      # and the default seed creates the 17 users with a forced password change; run again, it changes nothing. The
+      # a copy). The stack's prefix is cubebi, as on the live stack: without --live the seed is refused (exit 2, nothing
+      # asked; G2 review of epic 1.2, S3), and so is --live --unforced; with --live (this runner's own throwaway stack)
+      # the default seed creates the 17 users with a forced password change, and run again it changes nothing. The
       # unforced seed and the sign-ins run in the keycloak job (test-realm.sh) and in the rehearsal.
       - name: Demo users (seed-users.sh)
         run: |
-          rc=0; ./scripts/seed-users.sh --unforced || rc=$?
-          if [ "$rc" -ne 2 ]; then echo "--unforced was not refused for the prefix cubebi (exit $rc)." >&2; exit 1; fi
-          out="$(./scripts/seed-users.sh)"; printf '%s\n' "$out"
+          for args in "" "--unforced" "--live --unforced"; do
+            rc=0; ./scripts/seed-users.sh $args || rc=$?
+            if [ "$rc" -ne 2 ]; then echo "seed-users.sh $args was not refused for the prefix cubebi (exit $rc)." >&2; exit 1; fi
+          done
+          out="$(./scripts/seed-users.sh --live)"; printf '%s\n' "$out"
           grep -q 'created now: 17 (with a forced password change at the first sign-in)' <<<"$out"
-          out="$(./scripts/seed-users.sh)"; printf '%s\n' "$out"
+          out="$(./scripts/seed-users.sh --live)"; printf '%s\n' "$out"
           grep -q 'created now: 0; there already: 17 (not changed)' <<<"$out"
 
       - name: Self-tests of the guard and stack scripts
@@ -328,9 +331,10 @@ jobs:
     # Measured in `stack` on a hosted runner (run 47367365498, 2026-12-04): test-keycloak.sh 6m14s, test-realm.sh
     # 14m16s (54 of 54), about twice the host's times then (3m09s and 7m34s); the job took 19m57s before package 4 of
     # the 1.2 plan. Package 4 adds the realm tests' cases K to Q (the demo users, a lockout that waits 60 s, the
-    # password policy, one-time codes): test-realm.sh took 11m09s on the host (90 of 90), test-keycloak.sh 3m09s, so
-    # about 28 minutes are expected on a runner. 45 keeps about 60 percent margin for the variance of Keycloak's starts
-    # on shared runners.
+    # password policy, one-time codes) and, from its G2 fix round, the count to the permanent lockout: test-realm.sh
+    # took 13m06s on the host (95 of 95, beside a rehearsal), test-keycloak.sh 3m09s, so about 32 minutes are expected
+    # on a runner. 45 leaves about 40 percent margin for the variance of Keycloak's starts on shared runners; if the
+    # first runs come close, move test-realm.sh into a job of its own.
     timeout-minutes: 45
     permissions:
       contents: read

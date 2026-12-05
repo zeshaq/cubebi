@@ -47,7 +47,9 @@
 #           tokens carry their country, finance and role; a user without a one-time code is not asked for one;
 #        N. five wrong passwords (more than a second apart) lock a demo user out, four do not; the right password is
 #           refused while locked out; after the 60 s the realm sets, the right password signs in and the failures are
-#           cleared;
+#           cleared; then, with only waitIncrementSeconds lowered to 1 s on this test realm, the 19th wrong password in
+#           a row leaves another demo user enabled (15 temporary lockouts) and the 20th disables it; enabled again by
+#           the administrator, it signs in;
 #        O. the password policy refuses, through the admin API, a password of 10 characters, the user name and the
 #           e-mail; the seed without options (forced, the default) creates a missing user with a forced password
 #           change, which refuses 10 characters, the e-mail and the current password with the policy's messages and
@@ -425,14 +427,14 @@ check "bi-platform's secret is KEYCLOAK_PLATFORM_CLIENT_SECRET (compared in memo
 check "master's frontendUrl is the admin URL" "$(kcq get realms/master --fields 'attributes(frontendUrl)' --format csv --noquotes </dev/null)" "$KC_ADMIN"
 # Package 4 of the 1.2 plan: 0003_security.sh (task 1.2.3), and the session settings it must leave as they are (epic
 # 1.3 pins them: SSO idle 1800 s, maximum 36000 s, remember-me off, no session override on bi-platform).
-check "0003: password policy, brute-force detection (5 failures, 60 s, at most 900 s, permanent after 3 lockouts), OTP policy, browser flow" \
+check "0003: password policy, brute-force detection (5 failures, 60 s per 5, permanent after 15 temporary lockouts), OTP policy, browser flow" \
   "$(printf '%s' "$realm_json" | python3 -c '
 import json,sys; d=json.load(sys.stdin)
 print(d.get("passwordPolicy"), "|", d.get("bruteForceProtected"), d.get("bruteForceStrategy"), d.get("failureFactor"), d.get("waitIncrementSeconds"),
       d.get("maxFailureWaitSeconds"), d.get("quickLoginCheckMilliSeconds"), d.get("minimumQuickLoginWaitSeconds"), d.get("maxDeltaTimeSeconds"),
       d.get("permanentLockout"), d.get("maxTemporaryLockouts"), "|", d.get("otpPolicyType"), d.get("otpPolicyAlgorithm"), d.get("otpPolicyDigits"),
       d.get("otpPolicyPeriod"), d.get("otpPolicyLookAheadWindow"), d.get("otpPolicyCodeReusable"), d.get("browserFlow"))')" \
-  "length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3) | True MULTIPLE 5 60 900 1000 60 43200 True 3 | totp HmacSHA1 6 30 1 False browser"
+  "length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3) | True MULTIPLE 5 60 900 1000 60 43200 True 15 | totp HmacSHA1 6 30 1 False browser"
 check "  ... and the session settings as Keycloak made them: SSO idle 1800 s, maximum 36000 s, remember-me off, none on bi-platform" \
   "$(printf '%s' "$realm_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["ssoSessionIdleTimeout"], d["ssoSessionMaxLifespan"], d["rememberMe"], d.get("ssoSessionIdleTimeoutRememberMe"), d.get("ssoSessionMaxLifespanRememberMe"))') $(kcq get clients -r cubebi -q clientId=bi-platform </dev/null | python3 -c '
 import json,sys; a=json.load(sys.stdin)[0].get("attributes") or {}
@@ -673,6 +675,46 @@ flow "{$DEMO,$BI,\"username\":\"demo-ae\"}"; r="$R_OUT"
 check "after 60 s the lockout has ended: the right password signs in (a code, redeemed)" \
   "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status)" "true 200"
 check "  ... and the failures are cleared (not disabled, no failure)" "$(brute demo-ae)" "False 0"
+
+# The count to the permanent lockout (G2 review of epic 1.2, S1): at the realm's own numbers the waits before the 20th
+# failure add up to 30 minutes, so on this throwaway realm only waitIncrementSeconds is lowered to 1 s (the waits are
+# then 1, 2 and 3 s; every other value stays 0003's, the quick-login check included, so each failure comes more than
+# a second after the lockout before it ends). Keycloak counts exactly as at 60 s: the wait is waitIncrementSeconds
+# times the failures divided by 5, and each positive wait is a temporary lockout.
+echo "Case N, continued: the 19th wrong password in a row leaves the user enabled, the 20th disables it (maxTemporaryLockouts 15)"
+kcq update realms/cubebi -s waitIncrementSeconds=1 </dev/null >/dev/null
+check "  (on this test realm only, waitIncrementSeconds lowered to 1 s)" \
+  "$(kcq get realms/cubebi --fields waitIncrementSeconds,maxTemporaryLockouts,failureFactor --format csv --noquotes </dev/null)" "1,15,5"
+# lockouts <user>: "<enabled> <failures> <temporary lockouts>": the user's own enabled flag and Keycloak's counts.
+lockouts() {
+  printf '%s %s' "$(kcq get "users/$(uid_of "$1")" -r cubebi --fields enabled --format csv --noquotes </dev/null)" \
+    "$(kcq get "attack-detection/brute-force/users/$(uid_of "$1")" -r cubebi </dev/null | python3 -c '
+import json,sys; d=json.load(sys.stdin); print(d.get("numFailures"), d.get("numTemporaryLockouts"))' 2>/dev/null || echo unreadable)"
+}
+# wrong_once <user>: one sign-in with a wrong password; its output is kept for case R and checked to bring no code.
+wrong_once() {
+  local out err
+  out="$(oidc "{$DEMO,$BI,\"username\":\"$1\",\"wrongPassword\":true,\"token\":false}" 2>"$OIDC_ERR")" || true
+  err="$(cat "$OIDC_ERR")"; : >"$OIDC_ERR"; ALL_OUTPUT+="$out"$'\n'"$err"$'\n'
+  [ "$(printf '%s' "$out" | jget login.redirect)" = null ] || echo "    (a wrong password brought a code: $(printf '%s' "$out" | jget login.redirect))"
+}
+n=0
+while [ "$n" -lt 19 ]; do
+  n=$((n + 1)); wrong_once demo-us
+  sleep "$((n / 5 + 1)).2"   # past the lockout this failure caused (n/5 s), and more than the quick-login second
+done
+check "after 19 wrong passwords in a row demo-us is still enabled, with 19 failures and 15 temporary lockouts" "$(lockouts demo-us)" "true 19 15"
+wrong_once demo-us
+check "the 20th disables demo-us (a 16th lockout, more than 15)" "$(lockouts demo-us | cut -d' ' -f1)" false
+sleep 4.5
+flow "{$DEMO,$BI,\"username\":\"demo-us\",\"token\":false}"; r="$R_OUT"
+check "  ... and its right password is refused after the waits are over: no code" "$(printf '%s' "$r" | jget login.redirect)" null
+kcq update "users/$(uid_of demo-us)" -r cubebi -s enabled=true </dev/null >/dev/null
+kcq delete "attack-detection/brute-force/users/$(uid_of demo-us)" -r cubebi </dev/null >/dev/null
+kcq update realms/cubebi -s waitIncrementSeconds=60 </dev/null >/dev/null
+flow "{$DEMO,$BI,\"username\":\"demo-us\"}"; r="$R_OUT"
+check "an administrator enables demo-us again (and clears its failures): it signs in; the realm's wait is back at 60 s" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(kcq get realms/cubebi --fields waitIncrementSeconds --format csv --noquotes </dev/null)" "true 60"
 
 echo "Case O: the password policy; the forced password change is the seed's default"
 uid="$(uid_of demo-developer)"

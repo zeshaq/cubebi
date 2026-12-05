@@ -31,8 +31,8 @@ TMPDIR=<scratch> ./scripts/test-realm.sh   # the realm scripts and driver: refus
                                          # one temporary file, cubebi-kctest-oidc-stderr.XXXXXX, in TMPDIR)
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
 CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --unforced   # demo users of realm cubebi on a
-                                         # copy (the rehearsal does it); forced password change without --unforced,
-                                         # which is refused for the prefix cubebi; never on the live stack without the owner
+                                         # copy (the rehearsal does it); forced password change without --unforced; the
+                                         # prefix cubebi (the default) is refused without --live, which needs the owner
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/init-env.sh --add-missing      # append only the keys an existing .env lacks (names printed, never values)
 ./scripts/agent-fingerprint.sh capture <file>   # repo and stack fingerprint (file in the session scratch folder)
@@ -148,7 +148,7 @@ commit, G1, fix rounds, integrate, merge.
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
 - **CI** (`.github/workflows/ci.yml`) runs five jobs side by side on every pull request and push to `main`, and all
   five must pass: `stack` builds, starts and verifies the stack and runs the API tests, `./scripts/test-migrations.sh`,
-  `./scripts/seed-users.sh` (`--unforced` refused, the forced default twice) and the guard and stack scripts'
+  `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
   self-tests; `restore` and `restore-keycloak` each build and start a stack of their own and run
   `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`) and the Keycloak database's (`kc`);
   `keycloak` runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` (no stack: they build their own

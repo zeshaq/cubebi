@@ -84,7 +84,7 @@ account:
    one outside the user filter.
 2. A directory user signs in through the standard flow (the app's sign-in from epic 1.3, or a browser on the sign-in
    pages) and its ID token carries `country` spelled as in the warehouse, `groups` `["finance"]` for a finance member
-   and `[]` for others, and the expected `roles`.
+   and no `groups` claim at all for a user in no group (not `[]`), and the expected `roles`.
 3. Through the account API (`/auth/realms/cubebi/account/`, with the user's own token) the user cannot change
    `country`: `400 error-user-attribute-read-only`.
 4. A user removed from the directory's finance group loses `finance` in Keycloak after the next sync, and in the ID

@@ -66,8 +66,8 @@ in `stack` they took it past its time limit. Since package 3 of epic 1.2, the re
 its own, `restore` (the app database's cases) and `restore-keycloak` (the Keycloak database's `kc-…` cases, each of
 which restarts Keycloak), each on a stack it builds and starts itself; `stack` no longer runs it. Since package 4 of
 epic 1.2 the two jobs name the case groups `app` and `kc`, so a new case runs in CI without a change to `ci.yml`, and
-`stack` also runs `./scripts/seed-users.sh` on its own stack (the unforced mode refused for the prefix `cubebi`, the
-forced default twice) and its self-test.
+`stack` also runs `./scripts/seed-users.sh` on its own stack (refused for the prefix `cubebi` without `--live` and
+with `--unforced`, then `--live` twice) and its self-test.
 
 The orchestrator **stops and asks the owner** when:
 
@@ -231,7 +231,10 @@ fixed.
     `main`, runs the same command, runs `main`'s `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` (`main` has the check
     since epic 1.2's package 0) and the content hash, records the
     roll-back in the pull request and treats the failure as a fix round; if the roll-back itself fails, it stops
-    and tells the owner. Then, when every condition under [Merging without the owner](#merging-without-the-owner)
+    and tells the owner. A head that adds a realm script or a migration cannot be rolled back that way once the
+    script or migration is recorded (the older driver or runner refuses a version it has no file for): its way back
+    is the restore runbook with the deploy backup, which overwrites live data, so the orchestrator stops and the
+    owner decides (from epic 1.2's G2, S2). Then, when every condition under [Merging without the owner](#merging-without-the-owner)
     holds and no stop condition applies,
     the orchestrator merges the pull request. Before the first live deploy of a package that changes how
     containers are created, the upgrade and the way back are rehearsed on a copy

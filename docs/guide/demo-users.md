@@ -40,13 +40,24 @@ API answers `400 error-user-attribute-read-only`), and Keycloak's account API ha
 
 ## Creating them
 
+On a copy of the stack (a kept rehearsal copy; the rehearsal itself does this), with the copy's prefix and its own
+`.env`:
+
 ```sh
-./scripts/seed-users.sh                 # forced: each new user must change the password at the first sign-in
+CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy folder>/.env ./scripts/seed-users.sh   # forced: each new user must
+                                         # change the password at the first sign-in; add --unforced for tests
 ```
 
-The default makes every user it creates change the shared password at the first sign-in. On a copy of the stack, in CI
-and in the tests, where tests sign in with the shared password through the standard flow, the seed runs with
-`--unforced`; that mode is refused for the prefix `cubebi`, the live stack, whatever else is set.
+The default makes every user it creates change the shared password at the first sign-in. On a copy, in CI and in the
+tests, where tests sign in with the shared password through the standard flow, the seed runs with `--unforced`.
+
+On the live stack (the prefix `cubebi`, which is also what you get with no `CUBEBI_PREFIX`) the seed refuses (exit 2,
+nothing asked) unless it is given `--live`, and `--unforced` is refused there whatever else is set. So
+`./scripts/seed-users.sh` typed on its own does nothing. Only with the owner's word:
+
+```sh
+./scripts/seed-users.sh --live          # the live realm; always forced
+```
 
 Running it again changes nothing: it only creates users that do not exist, never changes an existing one (not its
 password either), and then checks that every demo user has its country, group and role. If one differs it says so
@@ -62,13 +73,17 @@ Set by the realm script `0003_security.sh` ([ADR 0023](/decisions/0023-realm-as-
 
 - **Passwords:** 12 to 128 characters, not the user name, not the e-mail address, none of the last 3. The forced
   change at the first sign-in refuses a password that breaks the policy and says why.
-- **Wrong passwords:** after 5 the user is locked out for 60 seconds (each further 5 for 60 seconds more, at most 15
-  minutes); after 3 such lockouts the next one disables the user until an administrator enables it (Users, the user,
-  "Enabled"; the lockout itself can be lifted under the user's "Brute force" state). While locked out the login page
-  says only "Invalid username or password." A successful sign-in clears the count.
+- **Wrong passwords** (or one-time codes) in a row: the first 4 lock nothing; the 5th to the 9th each lock the user
+  out for 60 seconds, the 10th to the 14th for 120 seconds, the 15th to the 19th for 180 seconds; attempts while
+  locked out are refused and not counted. The 20th disables the user until an administrator enables it (Users, the
+  user, "Enabled"; a temporary lockout can be lifted under the user's "Brute force" state). Two wrong passwords less
+  than a second apart also lock for 60 seconds. While locked out or disabled the login page says only "Invalid
+  username or password." A successful sign-in clears the count, and so does a wrong password more than 12 hours after
+  the one before.
 - **One-time codes:** optional. An administrator adds the required action "Configure OTP" to a user, who then sets
   up an authenticator app at the next sign-in; from then on that user is asked for a code after the password, and
-  everyone else is not. Security keys and passkeys (WebAuthn) are off until the stack has HTTPS (task 6.1.5).
+  everyone else is not. Security keys and passkeys (WebAuthn) are off; they are deferred to task 6.1.5, with HTTPS and
+  a passkey policy.
 - **No password grant:** no client of realm `cubebi` accepts a user's password without the browser sign-in (the
   realm's own `admin-cli` included), so a password alone never yields tokens.
 

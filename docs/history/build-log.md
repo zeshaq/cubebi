@@ -2874,3 +2874,31 @@ settings").
   driver, the seed and the sign-ins; the seed's own output check; the passwords reach containers by name only.
 - Not run: the seed on the live stack (the owner's word); the forced seed on a full stack (CI's `stack` job does it;
   `test-realm.sh` proves the forced mode on throwaway containers); a real LDAP or Active Directory.
+
+### Fix round 1 (gate G2 over the epic, `51cfd12`)
+
+On Claude Opus 5.5, from `docs/history/reviews/2026-12-05-g2-1.2-epic.md`.
+
+- **S1, brute force** (decided under the owner's standing approval of 2026-12-04: keep about 20 guesses). Keycloak's
+  `MULTIPLE` strategy waits after every failure from the 5th on (60 s times the failures divided by 5, rounded down),
+  and each such wait is a temporary lockout, so `maxTemporaryLockouts` 3 disabled a user at the 8th wrong password and
+  the escalation to 900 s was unreachable. `0003_security.sh` (not yet applied live, so edited) now sets 15: failures
+  5 to 9 wait 60 s, 10 to 14 120 s, 15 to 19 180 s, the 20th (a 16th lockout) disables the user; 30 minutes of waiting
+  in all. Corrected in the script's header, ADR 0023 (with the local denial-of-service trade-off: anyone who reaches
+  `127.0.0.1:18450` and knows a name, and the demo names are in git, can disable a user), the configuration reference
+  and `demo-users.md`; `verify.sh` and its self-test expect 15. New in `test-realm.sh` case N: on the throwaway realm
+  only `waitIncrementSeconds` is lowered to 1 s (Keycloak counts the same way; the quick-login check is left at 0003's
+  value, every failure comes more than a second after the end of the lockout before it), and the 19th wrong password
+  in a row leaves the user enabled with 19 failures and 15 temporary lockouts, the 20th disables it; enabled again by
+  the administrator, it signs in. About a minute and a half.
+- **S2:** `docs/guide/workflow.md` loop step 10 gets the operating model's sentence: a head that adds a realm script or
+  a migration rolls back through the restore runbook with the deploy backup, and the owner decides. Not rehearsed.
+- **S3:** `seed-users.sh` refuses the prefix `cubebi` (also the default) with exit 2 unless `--live` is given, refuses
+  `--live` for any other prefix, and keeps refusing `--unforced` for `cubebi`; CI's `stack` job checks the three
+  refusals and seeds with `--live`; seven self-test cases (29 assertions). The guide's first command is now the copy's;
+  the live one, `--live`, is shown apart, as the owner's.
+- **S4:** the federation runbook's step 2 says a user in no group has no `groups` claim.
+- **Notes 3 and 7:** ADR 0023 gives WebAuthn's real reason (deferred with HTTPS and a passkey policy to task 6.1.5;
+  `localhost` would be a secure context) and calls 12 the builder's choice.
+- Verified: `test-realm.sh` 95 of 95 in 13m06s on the host (beside a rehearsal), so the `keycloak` job is estimated at
+  about 32 of its 45 minutes; the rehearsals, self-tests, docs build and secret check as in the fix round's report.
