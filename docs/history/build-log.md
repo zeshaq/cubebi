@@ -3240,7 +3240,7 @@ Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live dep
   - The head's own install passed: `cubebi-rb-migrate` exited 0, `cubebi-rb-db-setup` and `cubebi-rb-realm` exited
     0, and seeding passed.
   - The second `up`, step 5 (the upgrade to `main` at `7bdcbd0`), failed at `cubebi-rb-migrate`, exit status **1**
-    as read by `docker inspect -f '{{.State.ExitCode}}'`. Its log: `migrate: refused: the database holds migration
+    as read by <code v-pre>docker inspect -f '{{.State.ExitCode}}'</code>. Its log: `migrate: refused: the database holds migration
     0002_sessions.sql, which this version of CubeBI does not know: it was migrated by newer code. Run that version,
     or restore a backup taken before it (docs/runbooks/backup-restore.md). Nothing was changed.`
   - The copy was then removed. This is the plan's expected refusal.
