@@ -28,6 +28,7 @@ a manual procedure.
 | State | Where | Back it up? |
 |---|---|---|
 | Saved charts, dashboards, query log | Database `bi_app` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes** |
+| Sign-in sessions | Table `sessions` in `bi_app` ([ADR 0025](/decisions/0025-sign-in-and-sessions)) | **No.** The backup keeps the table but never a row, and a restore empties it: everyone signs in again |
 | Realms, users, the administrator, the realms' signing keys, the client secret | Database `keycloak` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes**, and it holds secrets: keep it like `.env` |
 | Secrets | `.env` in the repository folder (not in git) | **Yes**, somewhere safe and separate |
 | Sample warehouse | Database `warehouse` in `cubebi-db` | No. Recreate it with the same `SEED_ANCHOR_DATE` |
@@ -49,7 +50,8 @@ In bash, with the repository folder as the current folder:
   mkdir -p backups
   chmod 700 backups                   # also when the folder was made by hand: it holds secrets
   stamp="$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
-  docker exec cubebi-db pg_dump -U cubebi_admin -Fc --exclude-schema='restore_saved_*' bi_app > "backups/bi_app-$stamp.dump"
+  docker exec cubebi-db pg_dump -U cubebi_admin -Fc --exclude-schema='restore_saved_*' \
+    --exclude-table-data=public.sessions bi_app > "backups/bi_app-$stamp.dump"   # sessions: the table, never a row
   docker exec -i cubebi-db pg_restore --list < "backups/bi_app-$stamp.dump" > /dev/null
   docker exec cubebi-db pg_dump -U cubebi_admin -Fc keycloak > "backups/keycloak-$stamp.dump"   # signing keys, client secret
   docker exec -i cubebi-db pg_restore --list < "backups/keycloak-$stamp.dump" > /dev/null
@@ -66,6 +68,10 @@ together. That commit is the one the
 stack runs only if the stack was deployed from this checkout and nothing was checked out since; a folder that is not
 a git checkout gives `nogit`. The subshell stops at the first command that fails, including `pg_dump` itself, and
 then the last line is not printed: a file it left behind is not a usable backup.
+
+The backup keeps the table `sessions` but none of its rows (`--exclude-table-data=public.sessions`): a session belongs
+to the browser that holds its cookie, and a backup is no place for one (the refresh token in a row is sealed, but the
+key is in the env copy beside it). Backups taken before 2026-12-05 come from before the table existed.
 
 The backup leaves out set-aside schemas (`restore_saved_…`, see [Restore](#restore)): such a schema holds the content
 from before a restore, which the backup taken at step 1 of that restore already has. Backups taken before
@@ -247,6 +253,18 @@ COMMIT;
 SQL
   echo "The current content is set aside in schema $saved."
   docker exec -i cubebi-db pg_restore -U bi_app -d bi_app --no-owner --no-privileges --single-transaction < "$DUMP"
+  # No restore brings a session back, whatever the dump holds: empty sessions before anything starts (a dump from
+  # before the table existed has none; cubebi-migrate then creates it empty).
+  docker exec -i cubebi-db psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app <<'SQL'
+DO $$
+BEGIN
+  IF to_regclass('public.sessions') IS NOT NULL THEN
+    DELETE FROM public.sessions;
+  END IF;
+END
+$$;
+SQL
+  echo "No session was restored: everyone signs in again."
   docker compose up -d --wait                                        # migrations first; the platform starts only if they succeed
   ./scripts/verify.sh
   echo "Restored $DUMP. The previous content is still in schema $saved: look at the app, then drop it (step 6)."
@@ -265,11 +283,14 @@ SQL
   which in `bi_app` is its owner `bi_app`, with `USAGE` for everyone), so `bi_app` can create tables in it.
 - `pg_restore` runs as `bi_app` itself, so `bi_app` owns every restored table and sequence, and in one transaction:
   if the data is damaged, nothing of the dump is restored and `public` stays empty.
+- **No session comes back.** Right after `pg_restore`, and before anything starts, the block empties `sessions` if the
+  restored schema has it, so a dump taken some other way (with session rows) brings none back; a dump from before the
+  table existed has none, and `cubebi-migrate` then creates it empty. Everyone signs in again after a restore.
 - `docker compose up -d --wait` is the path every deploy takes: it runs `cubebi-migrate` first, and starts the
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
   CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (109 checks, 113 on a copy), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (111 checks, 115 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://127.0.0.1:18450`) and at the counts (step 3).
@@ -312,7 +333,8 @@ SQL
 If the restore block stopped with an error, or the restored app is not what you expected, run this block from the
 same folder. It works from every point the restore can stop at: it drops what is in `public` (an empty schema, a
 half-done or refused restore, or, after a restore that completed, the restored content) and renames the set-aside
-schema back to `public`, in one transaction, and then brings the stack up the deploy way. Before it changes anything
+schema back to `public`, in one transaction that also empties its `sessions` (no session comes back with it: everyone
+signs in again), and then brings the stack up the deploy way. Before it changes anything
 it prints what it is about to drop and what it puts back, with their counts. When there is no set-aside schema (the
 restore stopped before it moved anything), it only brings the stack up.
 
@@ -348,9 +370,16 @@ SQL
 BEGIN;
 DROP SCHEMA IF EXISTS public CASCADE;
 ALTER SCHEMA :"saved" RENAME TO public;
+DO $$
+BEGIN
+  IF to_regclass('public.sessions') IS NOT NULL THEN
+    DELETE FROM public.sessions;   -- no session comes back with the content: everyone signs in again
+  END IF;
+END
+$$;
 COMMIT;
 SQL
-      echo "Put back the content of schema $saved as public." ;;
+      echo "Put back the content of schema $saved as public, without its sessions." ;;
   esac
   docker compose up -d --wait
   ./scripts/verify.sh

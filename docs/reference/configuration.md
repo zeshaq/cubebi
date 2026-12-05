@@ -26,6 +26,7 @@ made-up files.
 | `KEYCLOAK_ADMIN_PASSWORD` | `cubebi-realm`, `verify.sh` | Password of the permanent administrator `admin` of realm `master` (the admin console on `127.0.0.1:18456`). `cubebi-realm` signs in with it on every `up`; changing it in `.env` alone makes the next deploy stop at `cubebi-realm`: change it in the console first ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password)) |
 | `KEYCLOAK_PLATFORM_CLIENT_SECRET` | `cubebi-realm`, `verify.sh` | The secret of the client `bi-platform` of realm `cubebi` ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)); the platform will use it in epic 1.3. `cubebi-realm` sets it in Keycloak on every `up` when it differs (on stdin, never on a command line) and reads it back, so changing it in `.env` and deploying rotates it. At least 32 letters, digits or `. _ ~ -` (`init-env.sh` makes 64 hex digits). `verify.sh` compares it with the client's secret in memory |
 | `DEMO_USERS_PASSWORD` | `scripts/seed-users.sh` | The password of the demo users of realm `cubebi` ([Demo users](/guide/demo-users)). Read by the seed from `.env` (never a command line) and sent to Keycloak only in a JSON body on stdin; a user created by the default (forced) seed must change it at the first sign-in. The realm's password policy applies (12 to 128 characters; `init-env.sh` makes 48 hexadecimal characters). Changing it later changes no existing user: the seed sets a password only when it creates a user. Not used by any container; `verify.sh` checks the logs for it like every other value |
+| `CUBEBI_SESSION_KEY` | `cubebi-platform` | The session key ([ADR 0025](/decisions/0025-sign-in-and-sessions)): exactly 64 hexadecimal characters (32 bytes; `init-env.sh` makes it with `openssl rand -hex 32`, also under `--add-missing`). HKDF-SHA256 derives from it one key per use (the refresh token in `sessions`, and from package 2 the sign-in cookie and the signed-out marker). Compose refuses to start without it (`${CUBEBI_SESSION_KEY:?…}`), and the platform refuses any other shape. Changing it ends every session at its next request and every sign-in in progress: that is the rotation. `verify.sh` fails when the env file has none, and searches the logs for it like every other value |
 | `CUBEBI_ALLOWED_HOSTS` | `cubebi-proxy`, `cubebi-platform` | Not a secret. Extra host names the app answers to, comma-separated, without ports (for example a name that points at `127.0.0.1`). Plain host names only: the proxy refuses to start on an entry with a port, a wildcard or any character other than letters, digits, dots and hyphens. Empty by default; see [Host check](#host-check) |
 
 Changing a database password in `.env` after the first start does not change it in Postgres; alter the role too
@@ -44,6 +45,8 @@ the variable and never prints its value (`Configuration error: APP_DB_URL is mal
 | `APP_DB_URL` | none | Required: a `postgres://` or `postgresql://` URL with a host and a database name |
 | `CUBEBI_INTERNAL_TOKEN` | empty | Optional; when empty, `/internal/query-log` refuses every request |
 | `CUBEBI_ALLOWED_HOSTS` | empty | Comma-separated host names, trimmed and lower-cased |
+| `CUBEBI_PUBLIC_URL` | none (`docker-compose.yml` sets the anchor `app-public-url`, `http://127.0.0.1:18450`) | Required: exactly the shape the proxy's entry point accepts, `http://127.0.0.1:<port>` with a port from 1 to 65535, not 80, no leading zero, and no path, trailing slash or query (`https://` waits for task 6.1.5, which changes the proxy and the platform together). It is the only `Origin` the CSRF check accepts |
+| `CUBEBI_SESSION_KEY` | none | Required: exactly 64 hexadecimal characters. The message never holds the value |
 | `PORT` | `8080` | A port number from 1 to 65535 |
 | `CUBE_URL` | `http://cube:4000` | An `http://` or `https://` URL |
 
@@ -67,8 +70,8 @@ on `cubebi-net` is fixed, `10.246.10.250`. No volume and no secret. It starts on
 | Caddy global options | `admin off`, `auto_https off`, `persist_config off`: no admin endpoint, no certificates and no call to a certificate authority, no configuration written to disk |
 | User | `nobody` (65534), the official image's own; port 8080 needs no capability |
 | Data and config folders | `/data` and `/config` are `tmpfs` (owned by 65534, mode 0700); Caddy writes only its instance id and lock files there |
-| Routes on 18450, in order | (0) a request target that does not start with `/` (an opaque form such as `http:@evil.example/x`, which would otherwise end up after the 307's fixed host): `400 {"error":"Bad request"}`, before everything else, also on 18456; `OPTIONS *` is answered by Go's server itself (200, empty body) and never reaches these rules; (1) a `Host` name not allowed: `403 {"error":"Host not allowed"}` on every path; (2) `/internal`, `/internal/…` (cleaned path), or any decoded path with a segment named `internal`: `404 {"error":"Not found"}`, never forwarded; (3) `/auth` and `/auth/…` (cleaned path, any case): on any `Host` but exactly `CUBEBI_PUBLIC_HOSTPORT` (`127.0.0.1:18450`) `403 {"error":"Host not allowed"}`; on it the [path guard](#keycloak-behind-the-proxy), then only the sign-in allow-list is forwarded to `keycloak:8080`; everything else is `404 {"error":"Not found"}`; (4) `/api/…` and `/cubejs-api/…`: forwarded to `platform:8080` with the `Host` header unchanged, on every accepted name (never redirected); (5) everything else: on any `Host` but exactly `127.0.0.1:18450`, `307` to `http://127.0.0.1:18450` with the same path and query, `Cache-Control: no-store` (a 307, never a 308, which browsers may cache); on it the client's files from `/srv`. An unknown path is the file server's `404 {"error":"Not Found"}`; there is no fallback to `index.html`. If the platform or Keycloak cannot be reached: `502 {"error":"Bad Gateway"}` |
-| Routes on 18456, in order | (0) a request target that does not start with `/`: `400 {"error":"Bad request"}`; (1) any `Host` other than `127.0.0.1:18456` (`localhost`, another port, a missing `Host`): `403 {"error":"Host not allowed"}`; (2) `/auth` and `/auth/…`: the path guard, then only the console's allow-list is forwarded to `keycloak:8080`, everything else `404 {"error":"Not found"}`; (3) everything else: `404 {"error":"Not found"}` |
+| Routes on 18450, in order | (0) a request whose URI, as Go rebuilds it (`{http.request.uri}`, the same value `{uri}` puts into the 307's `Location`; not the raw request line), does not start with `/` (an opaque form such as `http:@evil.example/x`, which would otherwise end up after the 307's fixed host): `400 {"error":"Bad request"}`, before everything else, also on 18456. Because the guard reads the rebuilt URI, an absolute-form target with an accepted name (`GET http://127.0.0.1:18450 HTTP/1.1`, an empty path included, which Go rebuilds as `/`) and an authority-form `CONNECT` to an accepted name (`CONNECT 127.0.0.1:18450`, rebuilt as `/`) pass it and end on the fixed host like any other request; a `CONNECT` to another name is refused by rule (1); `OPTIONS *` is answered by Go's server itself (200, empty body) and never reaches these rules; (1) a `Host` name not allowed: `403 {"error":"Host not allowed"}` on every path; (2) `/internal`, `/internal/…` (cleaned path), or any decoded path with a segment named `internal`: `404 {"error":"Not found"}`, never forwarded; (3) `/auth` and `/auth/…` (cleaned path, any case): on any `Host` but exactly `CUBEBI_PUBLIC_HOSTPORT` (`127.0.0.1:18450`) `403 {"error":"Host not allowed"}`; on it the [path guard](#keycloak-behind-the-proxy), then only the sign-in allow-list is forwarded to `keycloak:8080`; everything else is `404 {"error":"Not found"}`; (4) `/api/…` and `/cubejs-api/…`: forwarded to `platform:8080` with the `Host` header unchanged, on every accepted name (never redirected); (5) everything else: on any `Host` but exactly `127.0.0.1:18450`, `307` to `http://127.0.0.1:18450` with the same path and query, `Cache-Control: no-store` (a 307, never a 308, which browsers may cache); on it the client's files from `/srv`. An unknown path is the file server's `404 {"error":"Not Found"}`; there is no fallback to `index.html`. If the platform or Keycloak cannot be reached: `502 {"error":"Bad Gateway"}` |
+| Routes on 18456, in order | (0) a request whose rebuilt URI (`{http.request.uri}`, as on 18450) does not start with `/`: `400 {"error":"Bad request"}`; (1) any `Host` other than `127.0.0.1:18456` (`localhost`, another port, a missing `Host`): `403 {"error":"Host not allowed"}`; (2) `/auth` and `/auth/…`: the path guard, then only the console's allow-list is forwarded to `keycloak:8080`, everything else `404 {"error":"Not found"}`; (3) everything else: `404 {"error":"Not found"}` |
 | Path matching | Caddy compares the path decoded (`%xx` undone), cleaned (dot segments resolved, repeated slashes merged) and without regard to case, and forwards the path as the client sent it |
 | Host matching | The allow-list (route 1) compares the `Host` header without its port, without regard to case: `localhost`, `127.0.0.1`, `[::1]` and the listed names. Caddy also takes the loopback spellings `::1` and `[::1` without brackets or with one. A request with no `Host` (HTTP/1.0) gets 403; in HTTP/1.1 a missing `Host` is refused by the Go HTTP server (400, without the headers below) and an empty one by Caddy (400). The one-address test (routes 3 and 5) compares the whole `Host` header, port included, with `127.0.0.1:18450` exactly. A request target in absolute form (`GET http://127.0.0.1:18450/x`) has its authority replace the `Host` header (RFC 9112), so that authority is what every rule here compares; no browser sends one to an origin server |
 | Health check | `curl -fsS -o /dev/null -H "Host: ${CUBEBI_PUBLIC_URL#http://}" http://127.0.0.1:8080/` every 15 s (`proxy/Dockerfile`): `/` with the public `Host`, so it passes only when the client's `index.html` is served (on another `Host`, `/` is the 307, which `curl -f` would count as healthy) |
@@ -357,8 +360,12 @@ stopped), `damaged` (a dump cut short: its table
 of contents reads, its data does not), `earlier` (the restore run again after a failed one refuses and says to put the
 earlier one back; the drop block refuses while `public` holds no app tables and deletes nothing), `refused` (a dump
 with a `schema_migrations` row from a newer version: the migrations refuse and the platform is not started), `undo`
-(put-back after a restore that completed prints what it drops and puts back, and returns the content from before),
-`older` (a dump with no `schema_migrations`: the runner applies and records the baseline, the content is the dump's),
+(put-back after a restore that completed prints what it drops and puts back, and returns the content from before,
+without the session row made before the restore), `older` (a dump with no `schema_migrations` and no `sessions`: the
+runner applies and records the baseline and `0002`, the content is the dump's), `sessions` (a backup's `bi_app` dump
+lists the table `sessions` and no data for it, and restores with no row; a dump taken another way, holding made-up rows
+that would not expire for an hour, is restored by the block and `sessions` is empty afterwards), `pre-sessions` (a dump
+from before `0002`: the runner applies it, the table is there, empty, owned by `bi_app`),
 `two` (a dump that holds a set-aside schema: after its restore the drop and put-back blocks refuse, a new backup leaves
 both set-aside schemas out, `drop-older` refuses the newest and drops the older); every failure case ends with the
 put-back block, and each checks the content hash and `schema_migrations` afterwards. The Keycloak database
@@ -496,7 +503,7 @@ new rows), valid for one hour and renewed when less than five minutes remain. An
 | Database | Role | Tables |
 |---|---|---|
 | `warehouse` | `cube_reader` (read-only) | Schema `sales`: `customers`, `products`, `orders`, `order_items` |
-| `bi_app` | `bi_app` (owner) | `charts`, `dashboards`, `dashboard_items`, `query_log`, `schema_migrations` |
+| `bi_app` | `bi_app` (owner) | `charts`, `dashboards`, `dashboard_items`, `query_log`, `sessions`, `schema_migrations` |
 | `keycloak` | `keycloak` (owner; created by `cubebi-db-setup`, not by the first-start script) | Keycloak's own tables, created and upgraded by Keycloak. No privilege for `PUBLIC`; `keycloak` has none on `bi_app` or `warehouse`. Backed up with `bi_app` (`backups/keycloak-…dump`, which holds the realms' signing keys and the client secret) and restored by the [runbook](/runbooks/backup-restore#restore-the-keycloak-database); during a restore the previous database is kept as `keycloak_saved_…` until the operator drops it |
 
 The `postgres` database also holds `cubebi_init_complete` (one row: `completed_at`, `seed_anchor`), written as
@@ -533,7 +540,7 @@ The table `schema_migrations` in `bi_app`, created by the runner and owned by `b
 
 The shape of `schema_migrations` is written in the runner (`CREATE_TABLE` in `migrate.ts`), not in a migration
 file, and is as frozen as an applied migration: a change to the table is a new migration file. A unit test pins the
-SHA-256 of every applied file (`0001_baseline.sql`: `333b695f…f5d6`), and `.gitattributes` sets
+SHA-256 of every applied file (`0001_baseline.sql`: `333b695f…f5d6`; `0002_sessions.sql`: `ad79a7a9…6cd7`), and `.gitattributes` sets
 `platform/migrations/*.sql -text`, so git never converts their line endings.
 
 `./scripts/test-migrations.sh` (run in CI; set `TMPDIR` to the session's scratch folder when you run it) builds the
@@ -543,9 +550,42 @@ owned by `bi_app`; a file with invalid SQL leaves no trace; an edited applied fi
 refused with nothing changed; two runners that wait for the lock at the same moment (a third session holds it until
 `pg_locks` shows both waiting) apply each file once; a file with `COMMIT` is reported as not rolled back, and what it
 really left (its tables, no row) is checked; `node dist/migrate.js` started directly exits 2 and says to use the entry
-file, which still runs the runner. It refuses to start (exit 2) if any `cubebi-migtest…` object exists, and
+file, which still runs the runner; and the real `0002_sessions.sql` on a `bi_app` at `0001`, with every statement of
+the session store (see [Sessions](#sessions)). It refuses to start (exit 2) if any `cubebi-migtest…` object exists, and
 removes everything it made. Exit 0 when every check passed, 1 otherwise. The backup and restore runbook is tested by
 `test-restore-runbook.sh` ([below](#restore-runbook-test)).
+
+### Sessions
+
+The table `sessions` in `bi_app` (migration `0002_sessions.sql`, plan 1.3 package 1,
+[ADR 0025](/decisions/0025-sign-in-and-sessions)), owned by `bi_app`, one row per signed-in browser. Nothing creates a
+row yet: the sign-in routes come with package 2.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id_hash` | `bytea`, primary key, 32 bytes | SHA-256 of the cookie's value (the value itself is never stored) |
+| `user_sub` | `text`, not empty | The user's `sub` from realm `cubebi`: the identity (indexed) |
+| `idp_sid` | `text`, may be null | Keycloak's session id (`sid`), for diagnosis |
+| `username`, `display_name`, `email` | `text` | Shown only, never used for a decision |
+| `claims` | `jsonb` | Groups, roles and country from the latest ID token |
+| `csrf_token` | `text` | The session's CSRF token: 43 base64url characters (32 random bytes) |
+| `refresh_enc` | `bytea` | The refresh token, sealed: version byte 1, a 96-bit nonce, AES-256-GCM ciphertext and tag; `id_hash` is the associated data |
+| `auth_time` | `timestamptz` | When the password was given (from the ID token, whole seconds) |
+| `created_at`, `last_seen_at` | `timestamptz` | Creation; the last request (written at most once a minute) |
+| `validated_at` | `timestamptz` | The last successful check with Keycloak |
+| `next_check_at` | `timestamptz` | No check is started before this (a claim moves it 10 seconds ahead) |
+| `expires_at` | `timestamptz` | `least(created_at, auth_time) + 10 hours` (indexed) |
+
+| Item | Value |
+|---|---|
+| States (`load`, in SQL with `now()`) | **fresh**: `validated_at` at most 60 seconds old, served; **due**: 60 to 70 seconds, served and a check claimed; **overdue**: older, never served before a check succeeds; **none**: no row, or `expires_at` passed |
+| Statements (`platform/src/sessionStore.ts`, `SESSION_SQL`) | create, load, touch (at most once a minute), claim a check (one `UPDATE … WHERE next_check_at <= now() AND validated_at <= now() - interval '60 seconds' … RETURNING refresh_enc`: one winner, no lock held while Keycloak is asked), record a check, delete one, delete a user's, purge expired. Each is one statement; every comparison with the time is made with `now()` |
+| Housekeeping | The platform purges expired rows when it starts and then every 10 minutes; a failure is logged as `session purge failed: <code>` (the error's code, never its message) |
+| Sealing (`platform/src/seal.ts`) | HKDF-SHA256 from `CUBEBI_SESSION_KEY`, one `info` label per use (`cubebi seal v1: refresh token`, `… sign-in cookie`, `… signed-out marker`); AES-256-GCM, a random 96-bit nonce per value, version byte 1, associated data (the row's `id_hash`, or a cookie's name). A wrong key, purpose or associated data, a changed byte, another version or a cut value does not open |
+| Cookie (`platform/src/cookies.ts`) | `cubebi_session=<43 base64url characters>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=<seconds to expires_at>`, no `Domain`. Parsed by hand: two `cubebi_session` cookies, or a value of any other shape, mean no session |
+| CSRF (`platform/src/csrf.ts`) | Every method but `GET`, `HEAD`, `OPTIONS` needs `X-CSRF-Token` equal to the session's token (constant time), `Origin` equal to `CUBEBI_PUBLIC_URL`, and `Sec-Fetch-Site`, when sent, `same-origin`; otherwise `403 {"error":"Request refused"}`. Mounted by packages 2 and 4 |
+| Backups and restores | The backup block dumps `bi_app` with `--exclude-table-data=public.sessions` (the table, never a row); the restore block empties `sessions` after the dump is restored and before the stack starts, and the put-back block in its transaction ([runbook](/runbooks/backup-restore)) |
+| `verify.sh` | The table's owner and exact columns; its only text or JSON columns are the seven above, no row holds a JWT-shaped value in them, and every `refresh_enc` starts with version byte 1 (only names and a count are read out) |
 
 ## Cube configuration hooks in `cube/cube.js`
 

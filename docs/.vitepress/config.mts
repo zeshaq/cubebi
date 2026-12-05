@@ -46,6 +46,7 @@ const adrs = [
   ['0022-keycloak-behind-the-proxy', '0022 Keycloak behind the proxy'],
   ['0023-realm-as-versioned-scripts', '0023 The realm as versioned scripts'],
   ['0024-cube-configuration-in-an-image', '0024 Cube configuration in an image'],
+  ['0025-sign-in-and-sessions', '0025 Sign-in and sessions'],
 ]
 
 export default defineConfig({

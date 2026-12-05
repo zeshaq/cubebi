@@ -178,6 +178,10 @@ services:
       APP_DB_URL: postgres://bi_app:${APP_DB_PASSWORD}@db:5432/bi_app
       CUBEBI_INTERNAL_TOKEN: ${CUBEBI_INTERNAL_TOKEN:?set in .env}
       CUBEBI_ALLOWED_HOSTS: ${CUBEBI_ALLOWED_HOSTS:-}
+      # The app's one address (the anchor above): the only origin the CSRF check accepts (plan 1.3, ADR 0025).
+      CUBEBI_PUBLIC_URL: *app-public-url
+      # The key every sealing key is derived from (ADR 0025); 64 hexadecimal characters, made by init-env.sh.
+      CUBEBI_SESSION_KEY: ${CUBEBI_SESSION_KEY:?set in .env (scripts/init-env.sh --add-missing)}
     networks: [cubebi-net]
 
   # One-shot (db/setup/, ADR 0022): Keycloak's role and database in cubebi-db, as cubebi_admin, on every `up`, before

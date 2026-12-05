@@ -22,7 +22,18 @@
 #           exits non-zero and says the file was not rolled back as a whole; what really remains is checked (the
 #           tables the file made, no schema_migrations row for it);
 #        H. `node dist/migrate.js` (the module, not the entry file) exits 2 and says to use the entry file;
-#           `node dist/migrate-main.js` without APP_DB_URL still runs the runner (a configuration error, exit 1).
+#           `node dist/migrate-main.js` without APP_DB_URL still runs the runner (a configuration error, exit 1);
+#        S. the real 0002_sessions.sql on a bi_app at 0001 (as the live install is before plan 1.3 package 1): the
+#           table, its owner, columns and indexes; then every statement of the session store (SESSION_SQL, read from
+#           the built module dist/sessionStore.js, so these are the statements the platform runs), each run as bi_app
+#           with PREPARE and EXECUTE and made-up values: create and load ("fresh"), load 61 and 69 seconds after the
+#           last check ("due") and 71 seconds after ("overdue"), the claim (refused while fresh, won once, refused
+#           again while claimed), the record of a check, the touch at most once a minute, an expired row ("none"),
+#           expires_at from the earlier of now and auth_time, the CHECK constraints, two connections claiming the same
+#           check while a third session holds the row (both seen waiting at once in pg_stat_activity, then exactly one
+#           wins), the delete of one and of a user's sessions, and the purge (only expired rows go). Times are set
+#           back through SQL (rule 12 of plan 1.3: validated_at and next_check_at by the same amount), never by
+#           sleeping.
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -309,6 +320,142 @@ check "node dist/migrate-main.js still runs the runner (without APP_DB_URL: a co
   "$RC $(case "$OUT" in *"migrate: Configuration error"*) echo yes ;; *) echo no ;; esac)" "1 yes"
 check "  ... and does not say the module was started directly" \
   "$(case "$OUT" in *"only exports the runner"*) echo yes ;; *) echo no ;; esac)" no
+
+echo "Case S: the real 0002_sessions.sql, and every statement of the session store"
+M12S="$(migdir m12s "$BASE" "$ROOT/platform/migrations/0002_sessions.sql")"
+SUM2="$(sha256sum "$ROOT/platform/migrations/0002_sessions.sql" | cut -c1-64)"
+newdb migtest_s
+runner migtest_s "$M1" s1
+runner migtest_s "$M12S" s2
+check "on a bi_app at 0001, the runner applies 0002_sessions.sql and exits 0" \
+  "$RC $(case "$OUT" in *"applying 0002_sessions.sql"*"applied 0002_sessions.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
+check "schema_migrations holds 0001 and 0002 with the checksums of the files' bytes" \
+  "$(sql migtest_s "select string_agg(version || ' ' || name || ' ' || checksum, ',' order by version) from schema_migrations")" \
+  "0001 baseline $SUM1,0002 sessions $SUM2"
+check "the table sessions is owned by bi_app, beside the others" "$(owners migtest_s)" \
+  "schema public pg_database_owner,sequence charts_id_seq bi_app,sequence dashboard_items_id_seq bi_app,sequence dashboards_id_seq bi_app,sequence query_log_id_seq bi_app,table charts bi_app,table dashboard_items bi_app,table dashboards bi_app,table query_log bi_app,table schema_migrations bi_app,table sessions bi_app"
+check "its columns are those of plan 1.3 package 1 step 1 (name, type, NOT NULL)" \
+  "$(sql migtest_s "select string_agg(attname || ' ' || format_type(atttypid, atttypmod) || case when attnotnull then ' nn' else '' end, ',' order by attnum) from pg_attribute where attrelid = 'public.sessions'::regclass and attnum > 0 and not attisdropped")" \
+  "id_hash bytea nn,user_sub text nn,idp_sid text,username text nn,display_name text nn,email text nn,claims jsonb nn,csrf_token text nn,refresh_enc bytea nn,auth_time timestamp with time zone nn,created_at timestamp with time zone nn,last_seen_at timestamp with time zone nn,validated_at timestamp with time zone nn,next_check_at timestamp with time zone nn,expires_at timestamp with time zone nn"
+check "its indexes: the primary key, user_sub and expires_at" \
+  "$(sql migtest_s "select string_agg(indexname, ',' order by indexname) from pg_indexes where tablename = 'sessions'")" \
+  "sessions_expires_at_idx,sessions_pkey,sessions_user_sub_idx"
+
+# The statements, from the built module: one line per statement, "name<TAB>SQL" (each statement is one line).
+declare -A SQL=()
+while IFS=$'\t' read -r name text; do [ -z "$name" ] || SQL[$name]="$text"; done < <(docker run --rm \
+  --name cubebi-migtest-sql --network none "$TAG" node -e \
+  "import('/app/dist/sessionStore.js').then((m) => { for (const [k, v] of Object.entries(m.SESSION_SQL)) console.log(k + '\t' + v.replace(/\s+/g, ' ')); })")
+check "the built module has the eight statements of the store" \
+  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteOne,load,purgeExpired,recordCheck,touch"
+# store <name> [EXECUTE arguments]: one statement of the store as bi_app (PREPARE of the module's SQL, then EXECUTE),
+# in migtest_s. Prints the rows it returns and its command tag (UPDATE n, DELETE n, INSERT 0 n), not PREPARE's.
+store() {
+  docker exec -i -e PGAPPNAME="${APPNAME:-migtest-store}" "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_s -At \
+    -c "PREPARE st AS ${SQL[$1]}" -c "EXECUTE st${2:+($2)}" 2>&1 | grep -vx PREPARE
+}
+# Made-up values. id <n>: a 32-byte id_hash; enc <n>: a made-up sealed value (version byte 1, 33 bytes).
+id() { printf "decode('%s', 'hex')" "$(printf 'migtest-session-%s' "$1" | sha256sum | cut -c1-64)"; }
+enc() { printf "decode('01%s', 'hex')" "$(printf 'migtest-sealed-%s' "$1" | sha256sum | cut -c1-64)"; }
+enc_hex() { printf '\\x01%s' "$(printf 'migtest-sealed-%s' "$1" | sha256sum | cut -c1-64)"; }
+# create <n> <user_sub> [auth_time expression]: the create statement with made-up values.
+create() {
+  store create "$(id "$1"), '$2', 'migtest-sid-$1', 'migtest-user-$1', 'Migtest $1', 'migtest-$1@example.invalid', '{\"roles\":[\"viewer\"]}', '$(printf 'c%.0s' $(seq 1 43))', $(enc "$1"), ${3:-now() - interval '5 minutes'}"
+}
+# state <n>: "state touch_due" of load, or "none" when it returns no row.
+state() { store load "$(id "$1")" | awk -F'|' 'NF > 2 { print $(NF - 1), $NF; found = 1 } END { if (!found) print "none" }'; }
+# checked_ago <n> <seconds>: as if the last check had been that long ago: validated_at and next_check_at both moved
+# back by the same amount (rule 12 of plan 1.3), through SQL.
+checked_ago() {
+  sql migtest_s "update public.sessions set validated_at = now() - interval '$2 seconds', next_check_at = now() + interval '60 seconds' - interval '$2 seconds' where id_hash = $(id "$1")" >/dev/null
+}
+
+check "create: one row (INSERT 0 1)" "$(create 1 migtest-sub-a)" "INSERT 0 1"
+check "load right after create: fresh, no touch due" "$(state 1)" "fresh f"
+check "  ... the row holds next_check_at 60 s after validated_at, and expires_at 10 hours after auth_time (the earlier)" \
+  "$(sql migtest_s "select (next_check_at - validated_at)::text || ' ' || (expires_at - auth_time)::text from public.sessions where id_hash = $(id 1)")" \
+  "00:01:00 10:00:00"
+check "claim while fresh: refused (UPDATE 0)" "$(store claimCheck "$(id 1)")" "UPDATE 0"
+checked_ago 1 61
+check "load 61 s after the last check: due" "$(state 1)" "due f"
+checked_ago 1 69
+check "load 69 s after the last check: due" "$(state 1)" "due f"
+checked_ago 1 71
+check "load 71 s after the last check: overdue" "$(state 1)" "overdue f"
+check "claim while overdue: won, answering the sealed refresh token" "$(store claimCheck "$(id 1)" | paste -sd' ' -)" "$(enc_hex 1) UPDATE 1"
+check "claim again at once: refused (the claim holds for 10 s)" "$(store claimCheck "$(id 1)")" "UPDATE 0"
+check "  ... and the session is still overdue (never served before a check succeeds)" "$(state 1)" "overdue f"
+check "record the check: UPDATE 1" "$(store recordCheck "$(id 1), $(enc 1b), '{\"roles\":[\"admin\"]}'")" "UPDATE 1"
+check "  ... load: fresh, with the new refresh_enc and claims" \
+  "$(state 1) $(sql migtest_s "select encode(refresh_enc, 'hex') = '$(enc_hex 1b | cut -c3-)' and claims = '{\"roles\":[\"admin\"]}'::jsonb from public.sessions where id_hash = $(id 1)")" "fresh f t"
+check "  ... and nobody can claim it" "$(store claimCheck "$(id 1)")" "UPDATE 0"
+check "touch less than a minute after the last: nothing written (UPDATE 0)" "$(store touch "$(id 1)")" "UPDATE 0"
+sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 1)" >/dev/null
+check "a minute later, load says a touch is due" "$(state 1)" "fresh t"
+check "  ... touch writes once (UPDATE 1), then not again (UPDATE 0), and load no longer asks" \
+  "$(store touch "$(id 1)") $(store touch "$(id 1)") $(state 1)" "UPDATE 1 UPDATE 0 fresh f"
+sql migtest_s "update public.sessions set expires_at = now() - interval '1 second' where id_hash = $(id 1)" >/dev/null
+check "an expired row loads as none, and cannot be claimed, recorded or touched" \
+  "$(state 1) $(checked_ago 1 71; store claimCheck "$(id 1)") $(store recordCheck "$(id 1), $(enc 1c), '{}'") $(sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 1)" >/dev/null; store touch "$(id 1)")" \
+  "none UPDATE 0 UPDATE 0 UPDATE 0"
+check "a session whose password was given 11 hours ago is created expired (least(now(), auth_time) + 10 hours): none" \
+  "$(create 2 migtest-sub-a "now() - interval '11 hours'") $(state 2)" "INSERT 0 1 none"
+create 3 migtest-sub-a "now() + interval '1 hour'" >/dev/null
+check "an auth_time in the future: expires_at is 10 hours after now, not after auth_time" \
+  "$(sql migtest_s "select (expires_at - created_at)::text from public.sessions where id_hash = $(id 3)")" "10:00:00"
+check "the CHECK constraints refuse an id_hash that is not 32 bytes, and an empty user_sub" \
+  "$(store create "decode('00', 'hex'), 's', null, 'u', '', '', '{}', 't', $(enc 4), now()" | grep -c 'violates check constraint') $(create 5 '' | grep -c 'violates check constraint')" "1 1"
+check "a second session with the same id_hash is refused (primary key)" \
+  "$(create 3 migtest-sub-b | grep -c 'duplicate key value violates unique constraint')" 1
+
+echo "Case S: two connections claim the same check at once; exactly one wins"
+create 6 migtest-sub-c >/dev/null
+checked_ago 6 65
+check "the session is due" "$(state 6)" "due f"
+# A third session holds the row (FOR UPDATE, in an open transaction), so both claims must wait for it together.
+docker exec -d -e PGAPPNAME=migtest-row-holder "$DB" psql -X -U cubebi_admin -d migtest_s \
+  -c "BEGIN" -c "SELECT 1 FROM public.sessions WHERE id_hash = $(id 6) FOR UPDATE" -c "SELECT pg_sleep(120)"
+held=no
+for _ in $(seq 1 50); do
+  [ "$(sql migtest_s "select count(*) from pg_stat_activity where application_name = 'migtest-row-holder' and state = 'active' and query like '%pg_sleep%'")" = 1 ] && { held=yes; break; }
+  sleep 0.2
+done
+check "a third session holds the row" "$held" yes
+APPNAME=migtest-claim-1 store claimCheck "$(id 6)" >"$WORK/claim1.out" &
+c1=$!
+APPNAME=migtest-claim-2 store claimCheck "$(id 6)" >"$WORK/claim2.out" &
+c2=$!
+waiting=0
+for _ in $(seq 1 100); do
+  waiting="$(sql migtest_s "select count(*) from pg_stat_activity where application_name like 'migtest-claim-%' and wait_event_type = 'Lock'")"
+  [ "$waiting" = 2 ] && break
+  sleep 0.2
+done
+check "both claims wait for the row at the same moment (two sessions waiting on a lock in pg_stat_activity)" "$waiting" 2
+sql migtest_s "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'migtest-row-holder'" >/dev/null
+wait "$c1" || true
+wait "$c2" || true
+check "exactly one claim won (UPDATE 1, with the sealed refresh token) and the other lost (UPDATE 0)" \
+  "$(cat "$WORK/claim1.out" "$WORK/claim2.out" | LC_ALL=C sort | paste -sd' ' -)" "UPDATE 0 UPDATE 1 $(enc_hex 6)"
+check "  ... and the row's claim holds: a third claim is refused" "$(store claimCheck "$(id 6)")" "UPDATE 0"
+
+echo "Case S: delete one, delete a user's sessions, purge expired rows"
+check "delete one: DELETE 1, then DELETE 0" "$(store deleteOne "$(id 6)") $(store deleteOne "$(id 6)")" "DELETE 1 DELETE 0"
+check "  ... and a check recorded for it afterwards finds no row (UPDATE 0)" "$(store recordCheck "$(id 6), $(enc 6), '{}'")" "UPDATE 0"
+sql migtest_s "delete from public.sessions" >/dev/null
+for n in 7 8; do create "$n" migtest-sub-d >/dev/null; done
+create 9 migtest-sub-e >/dev/null
+check "delete a user's sessions: both of that user (DELETE 2), the other user's stays" \
+  "$(store deleteByUser "'migtest-sub-d'") $(sql migtest_s "select string_agg(user_sub, ',') from public.sessions")" "DELETE 2 migtest-sub-e"
+for n in 10 11 12; do create "$n" migtest-sub-f >/dev/null; done
+sql migtest_s "update public.sessions set expires_at = now() - interval '1 second' where id_hash = $(id 10)" >/dev/null
+sql migtest_s "update public.sessions set expires_at = now() - interval '1 hour' where id_hash = $(id 11)" >/dev/null
+sql migtest_s "update public.sessions set expires_at = now() + interval '30 seconds' where id_hash = $(id 12)" >/dev/null
+check "purge: only the two expired rows go (DELETE 2)" "$(store purgeExpired)" "DELETE 2"
+check "  ... the unexpired ones stay, the one expiring in 30 seconds among them" \
+  "$(sql migtest_s "select string_agg(encode(id_hash, 'hex'), ',' order by encode(id_hash, 'hex')) from public.sessions")" \
+  "$(for n in 9 12; do printf 'migtest-session-%s' "$n" | sha256sum | cut -c1-64; done | LC_ALL=C sort | paste -sd, -)"
+check "  ... and a second purge finds nothing (DELETE 0)" "$(store purgeExpired)" "DELETE 0"
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

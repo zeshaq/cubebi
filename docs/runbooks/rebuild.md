@@ -114,6 +114,18 @@ then checks the realm against this tree (the four checks of "Realm cubebi"). Fro
 new script ([workflow](/guide/workflow#a-change-to-the-realm)); a hand edit in the console of something the check reads
 makes `verify.sh` fail.
 
+**Upgrading an existing install to the session store** (plan 1.3 package 1,
+[ADR 0025](/decisions/0025-sign-in-and-sessions)): `./scripts/init-env.sh --add-missing` must print exactly
+`Added to .env: CUBEBI_SESSION_KEY` (64 hexadecimal characters, made with `openssl rand -hex 32`; the name is printed,
+never the value); if it names any other key, or refuses the file, stop and find out why before the `up`. Without the
+key, `up` stops at once with `required variable CUBEBI_SESSION_KEY is missing a value: set in .env
+(scripts/init-env.sh --add-missing)` and nothing is changed. Then the usual
+`docker compose up -d --build --wait --remove-orphans`: `cubebi-migrate` applies `0002_sessions.sql` (`docker logs
+cubebi-migrate` names it), which creates the empty table `sessions` in `bi_app`, and `cubebi-platform` starts with the
+key and the public address. Once `0002` is applied, the previous version's `cubebi-migrate` refuses the database, so going
+back to an older commit needs a restore of `bi_app` from the backup taken before the upgrade
+([Backup and restore](/runbooks/backup-restore)).
+
 **Which containers an upgrade recreates.** Compose recreates a container when its configuration or its image id
 differs. `cubebi-db` and `cubebi-cubestore` run pulled images pinned by digest and are recreated only when their own
 service changes; neither may be recreated by an upgrade that does not change them (Cube Store's volume holds the
@@ -183,7 +195,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 109 checks (113 on a copy, 111 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 111 checks (115 on a copy, 113 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -383,7 +395,7 @@ makes a folder.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `required variable … is missing a value` | No `.env`, or (for a `KEYCLOAK_…` key) an `.env` from before the commit that added the key | Run `scripts/init-env.sh`, or `scripts/init-env.sh --add-missing` for an existing `.env` |
+| `required variable … is missing a value` | No `.env`, or (for a `KEYCLOAK_…` key or `CUBEBI_SESSION_KEY`) an `.env` from before the commit that added the key | Run `scripts/init-env.sh`, or `scripts/init-env.sh --add-missing` for an existing `.env` |
 | `up` fails at `cubebi-realm`: "the bootstrap admin temp-admin could not sign in either" | `KEYCLOAK_ADMIN_PASSWORD` was changed in `.env` alone, or a restored `keycloak` dump holds another administrator password | Follow [Rotating the administrator's password](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password): change it in the console first, or create a temporary admin with `kc.sh bootstrap-admin` while Keycloak is stopped; then `up` again. `docker logs cubebi-realm` says what it tried |
 | `up` fails at `cubebi-db-setup` with exit 3 ("REFUSED: a set-aside Keycloak database exists") | A restore of the `keycloak` database was not finished: a `keycloak_saved_…` database exists beside a missing or empty `keycloak` | Finish the restore, or put the set-aside database back ([Backup and restore](/runbooks/backup-restore)); nothing was created or changed |
 | The admin console on 18456 answers `{"error":"Host not allowed"}` | The address bar holds `localhost:18456` or another name | Use exactly `http://127.0.0.1:18456/auth/admin/`; the admin listener accepts no other `Host` |

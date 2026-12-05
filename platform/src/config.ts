@@ -14,6 +14,13 @@ export interface Config {
   internalToken: string;
   /** Extra host names the service answers to (lower case, no ports), from CUBEBI_ALLOWED_HOSTS. */
   extraAllowedHosts: string[];
+  /**
+   * The app's one address, from CUBEBI_PUBLIC_URL: exactly http://127.0.0.1:<port> (plan 1.3, D-1.3-a and D-1.3-i).
+   * It is also the only origin the CSRF check accepts.
+   */
+  publicUrl: string;
+  /** The 32 bytes of CUBEBI_SESSION_KEY, the key every sealing key is derived from (src/seal.ts). */
+  sessionKey: Buffer;
 }
 
 /** A configuration problem. Its message names the variable and never contains a value. */
@@ -77,6 +84,9 @@ export function loadConfig(env: Env): Config {
     throw new ConfigError('CUBE_URL is malformed: expected an http:// or https:// URL such as http://cube:4000');
   }
 
+  const publicUrl = checkPublicUrl(required(env, 'CUBEBI_PUBLIC_URL'));
+  const sessionKey = checkSessionKey(required(env, 'CUBEBI_SESSION_KEY'));
+
   return {
     port,
     cubeUrl,
@@ -84,7 +94,37 @@ export function loadConfig(env: Env): Config {
     appDbUrl,
     internalToken: env.CUBEBI_INTERNAL_TOKEN ?? '',
     extraAllowedHosts: parseHostList(env.CUBEBI_ALLOWED_HOSTS ?? ''),
+    publicUrl,
+    sessionKey,
   };
+}
+
+/**
+ * CUBEBI_PUBLIC_URL: exactly the shape proxy/entrypoint.sh accepts, http://127.0.0.1:<port> with a port from 1 to
+ * 65535, no leading zero, not 80 (a browser leaves :80 out of Host and Origin, so nothing would ever match), no path,
+ * no trailing slash, no query. https:// waits for task 6.1.5, which changes the proxy and the platform together. The
+ * value is not a secret, but the message still does not repeat it.
+ */
+export function checkPublicUrl(value: string): string {
+  const m = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(value);
+  const port = m ? Number(m[1]) : NaN;
+  if (!m || port > 65535 || port === 80) {
+    throw new ConfigError(
+      'CUBEBI_PUBLIC_URL is malformed: expected exactly http://127.0.0.1:<port> (a port from 1 to 65535 other than 80, ' +
+        'no leading zero, no path, no trailing slash, no query)',
+    );
+  }
+  return value;
+}
+
+/** CUBEBI_SESSION_KEY: exactly 64 hexadecimal characters (32 bytes; scripts/init-env.sh makes it with rand 32). */
+export function checkSessionKey(value: string): Buffer {
+  if (!/^[0-9a-fA-F]{64}$/.test(value)) {
+    throw new ConfigError(
+      'CUBEBI_SESSION_KEY is malformed: expected exactly 64 hexadecimal characters (the value is not printed)',
+    );
+  }
+  return Buffer.from(value, 'hex');
 }
 
 /** The configuration of the migration runner (src/migrate.ts): APP_DB_URL and nothing else. */

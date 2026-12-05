@@ -1,0 +1,222 @@
+// The session store: every statement on public.sessions (migration 0002) that the later packages of plan 1.3 need,
+// and the housekeeping that removes expired rows. Plan 1.3, package 1 steps 2 and 6; ADR 0025.
+//
+// Each operation is exactly one SQL statement, and every comparison with the time is made in SQL with now() (the
+// database's clock), never with the platform's: two platform processes, or a platform whose clock is off, still agree
+// on a session's state. No lock is held while Keycloak is asked: a check is claimed by one UPDATE that only one
+// request can win (next_check_at moves 10 seconds ahead), and recorded by another.
+//
+// No route uses the store yet (package 2 adds the sign-in routes). scripts/test-migrations.sh runs these statements,
+// taken from the built module (SESSION_SQL), against a throwaway Postgres.
+import type pg from 'pg';
+
+/** The state of an unexpired session, by the age of its last successful check with Keycloak (D-1.3-c). */
+export type SessionState =
+  /** Checked at most 60 seconds ago: serve. */
+  | 'fresh'
+  /** Checked 60 to 70 seconds ago: serve, and try to claim a check. */
+  | 'due'
+  /** Checked more than 70 seconds ago: never serve before a check has succeeded. */
+  | 'overdue';
+
+/** A row of public.sessions as the platform uses it (times are not returned: SQL decides with them). */
+export interface SessionRow {
+  idHash: Buffer;
+  userSub: string;
+  idpSid: string | null;
+  username: string;
+  displayName: string;
+  email: string;
+  claims: Record<string, unknown>;
+  csrfToken: string;
+  refreshEnc: Buffer;
+}
+
+/** A loaded session: the row, its state, and whether last_seen_at is a minute old (touch it). */
+export interface LoadedSession {
+  row: SessionRow;
+  state: SessionState;
+  touchDue: boolean;
+}
+
+/** What creating a session needs. auth_time comes from the ID token, in whole seconds. */
+export interface NewSession {
+  idHash: Buffer;
+  userSub: string;
+  idpSid: string | null;
+  username: string;
+  displayName: string;
+  email: string;
+  claims: Record<string, unknown>;
+  csrfToken: string;
+  refreshEnc: Buffer;
+  authTime: Date;
+}
+
+/** Anything that runs a parameterised query: a pg.Pool or a pg.Client. */
+export type Queryable = Pick<pg.Pool, 'query'>;
+
+/** The limits of D-1.3-c, in SQL interval text. Their reasons are in ADR 0025. */
+export const SESSION_LIMITS = {
+  /** A session lasts at most this long from the password (auth_time) or its creation, whichever is earlier (S7). */
+  maxLifetime: '10 hours',
+  /** A check is due once the last one is this old. */
+  checkAfter: '60 seconds',
+  /** Past this, a request is never served without waiting for a check (D-1.3-c's rule). */
+  serveWithoutCheckFor: '70 seconds',
+  /** A claimed check blocks other claims for this long (the 5-second call limit and a margin). */
+  claimFor: '10 seconds',
+  /** last_seen_at is written at most this often. */
+  touchEvery: '1 minute',
+  /** The purge of expired rows runs this often, and once at start. */
+  purgeEveryMs: 10 * 60 * 1000,
+} as const;
+
+const COLUMNS = 'id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, refresh_enc';
+
+/**
+ * The statements, one SQL statement each. Parameters are values only; every time is now() or derived from it, except
+ * auth_time on create, which is the ID token's.
+ */
+export const SESSION_SQL = {
+  create:
+    'INSERT INTO public.sessions (id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, ' +
+    'refresh_enc, auth_time, validated_at, next_check_at, expires_at) ' +
+    'VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), ' +
+    `now() + interval '${SESSION_LIMITS.checkAfter}', least(now(), $10) + interval '${SESSION_LIMITS.maxLifetime}')`,
+  load:
+    `SELECT ${COLUMNS}, ` +
+    `CASE WHEN validated_at >= now() - interval '${SESSION_LIMITS.checkAfter}' THEN 'fresh' ` +
+    `WHEN validated_at >= now() - interval '${SESSION_LIMITS.serveWithoutCheckFor}' THEN 'due' ` +
+    "ELSE 'overdue' END AS state, " +
+    `last_seen_at <= now() - interval '${SESSION_LIMITS.touchEvery}' AS touch_due ` +
+    'FROM public.sessions WHERE id_hash = $1 AND expires_at > now()',
+  touch:
+    'UPDATE public.sessions SET last_seen_at = now() WHERE id_hash = $1 AND expires_at > now() ' +
+    `AND last_seen_at <= now() - interval '${SESSION_LIMITS.touchEvery}'`,
+  claimCheck:
+    `UPDATE public.sessions SET next_check_at = now() + interval '${SESSION_LIMITS.claimFor}' ` +
+    'WHERE id_hash = $1 AND expires_at > now() AND next_check_at <= now() ' +
+    `AND validated_at <= now() - interval '${SESSION_LIMITS.checkAfter}' RETURNING refresh_enc`,
+  recordCheck:
+    'UPDATE public.sessions SET validated_at = now(), ' +
+    `next_check_at = now() + interval '${SESSION_LIMITS.checkAfter}', refresh_enc = $2, claims = $3 ` +
+    'WHERE id_hash = $1 AND expires_at > now()',
+  deleteOne: 'DELETE FROM public.sessions WHERE id_hash = $1',
+  deleteByUser: 'DELETE FROM public.sessions WHERE user_sub = $1',
+  purgeExpired: 'DELETE FROM public.sessions WHERE expires_at <= now()',
+} as const;
+
+interface DbRow {
+  id_hash: Buffer;
+  user_sub: string;
+  idp_sid: string | null;
+  username: string;
+  display_name: string;
+  email: string;
+  claims: Record<string, unknown>;
+  csrf_token: string;
+  refresh_enc: Buffer;
+  state: SessionState;
+  touch_due: boolean;
+}
+
+/** Creates a session row: checked now, next check due in 60 seconds, expiring 10 hours after the earlier of now and auth_time. */
+export async function createSession(db: Queryable, s: NewSession): Promise<void> {
+  await db.query(SESSION_SQL.create, [
+    s.idHash,
+    s.userSub,
+    s.idpSid,
+    s.username,
+    s.displayName,
+    s.email,
+    JSON.stringify(s.claims),
+    s.csrfToken,
+    s.refreshEnc,
+    s.authTime,
+  ]);
+}
+
+/** Loads an unexpired session with its state; null ("none") when the row is missing or has expired. */
+export async function loadSession(db: Queryable, idHash: Buffer): Promise<LoadedSession | null> {
+  const { rows } = await db.query<DbRow>(SESSION_SQL.load, [idHash]);
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    row: {
+      idHash: r.id_hash,
+      userSub: r.user_sub,
+      idpSid: r.idp_sid,
+      username: r.username,
+      displayName: r.display_name,
+      email: r.email,
+      claims: r.claims,
+      csrfToken: r.csrf_token,
+      refreshEnc: r.refresh_enc,
+    },
+    state: r.state,
+    touchDue: r.touch_due,
+  };
+}
+
+/** Writes last_seen_at = now(), at most once a minute. True when it wrote. */
+export async function touchSession(db: Queryable, idHash: Buffer): Promise<boolean> {
+  return ((await db.query(SESSION_SQL.touch, [idHash])).rowCount ?? 0) === 1;
+}
+
+/**
+ * Claims the check of a session that is due or overdue and that nobody is checking: one UPDATE, which only one
+ * request can win. Answers the sealed refresh token to the winner, null to everyone else.
+ */
+export async function claimCheck(db: Queryable, idHash: Buffer): Promise<Buffer | null> {
+  const { rows } = await db.query<{ refresh_enc: Buffer }>(SESSION_SQL.claimCheck, [idHash]);
+  return rows[0]?.refresh_enc ?? null;
+}
+
+/** Records a successful check: validated now, the next one due in 60 seconds. False when the row is gone or expired. */
+export async function recordCheck(
+  db: Queryable,
+  idHash: Buffer,
+  refreshEnc: Buffer,
+  claims: Record<string, unknown>,
+): Promise<boolean> {
+  return ((await db.query(SESSION_SQL.recordCheck, [idHash, refreshEnc, JSON.stringify(claims)])).rowCount ?? 0) === 1;
+}
+
+/** Deletes one session. True when there was one. */
+export async function deleteSession(db: Queryable, idHash: Buffer): Promise<boolean> {
+  return ((await db.query(SESSION_SQL.deleteOne, [idHash])).rowCount ?? 0) === 1;
+}
+
+/** Deletes every session of a user (by sub). Answers how many. */
+export async function deleteUserSessions(db: Queryable, userSub: string): Promise<number> {
+  return (await db.query(SESSION_SQL.deleteByUser, [userSub])).rowCount ?? 0;
+}
+
+/** Deletes every expired session. Answers how many. */
+export async function purgeExpiredSessions(db: Queryable): Promise<number> {
+  return (await db.query(SESSION_SQL.purgeExpired)).rowCount ?? 0;
+}
+
+/** The code a failed purge is logged with: the error's SQLSTATE or system code, never its message. */
+export function failureCode(e: unknown): string {
+  const code = typeof e === 'object' && e !== null ? (e as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && /^[A-Za-z0-9_]{1,32}$/.test(code) ? code : 'unknown';
+}
+
+/**
+ * Starts the housekeeping: the purge runs once now and then every 10 minutes (pass 2 note 7: a restart must not
+ * leave expired rows for a whole interval). A failure is logged by its code only. Answers a function that stops it.
+ */
+export function startSessionPurge(
+  db: Queryable,
+  log: (line: string) => void = (line) => console.error(line),
+): () => void {
+  const run = (): void => {
+    purgeExpiredSessions(db).catch((e: unknown) => log(`session purge failed: ${failureCode(e)}`));
+  };
+  run();
+  const timer = setInterval(run, SESSION_LIMITS.purgeEveryMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}

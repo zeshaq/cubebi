@@ -29,13 +29,14 @@ set -euo pipefail
 # The keys and how a value is made, in the order a new .env lists them. .env.example must list the same keys.
 KEYS=(POSTGRES_PASSWORD CUBE_READER_PASSWORD APP_DB_PASSWORD CUBEJS_API_SECRET CUBEBI_INTERNAL_TOKEN CUBEJS_SQL_PASSWORD
   SEED_ANCHOR_DATE CUBEBI_ALLOWED_HOSTS KEYCLOAK_DB_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_ADMIN_PASSWORD
-  KEYCLOAK_PLATFORM_CLIENT_SECRET DEMO_USERS_PASSWORD)
+  KEYCLOAK_PLATFORM_CLIENT_SECRET DEMO_USERS_PASSWORD CUBEBI_SESSION_KEY)
 rand() { openssl rand -hex "$1"; }
 # value_for <key>: a new value for the key (a secret is random; the two settings are empty unless given).
 value_for() {
   case "$1" in
     CUBEJS_API_SECRET) rand 48 ;;
     CUBEBI_INTERNAL_TOKEN | KEYCLOAK_PLATFORM_CLIENT_SECRET) rand 32 ;;
+    CUBEBI_SESSION_KEY) rand 32 ;;   # exactly 64 hexadecimal characters: cubebi-platform refuses any other shape
     SEED_ANCHOR_DATE) printf '%s' "${SEED_ANCHOR_DATE:-}" ;;
     CUBEBI_ALLOWED_HOSTS) printf '' ;;
     *) rand 24 ;;
@@ -123,8 +124,10 @@ self_test() {
   trap 'rm -rf -- "$ST_TMP"' EXIT
   expect() { if [ "$2" = "$3" ]; then echo "  PASS  $1"; passes=$((passes + 1)); else echo "  FAIL  $1 (wanted '$2', got '$3')"; failures=$((failures + 1)); fi; }
   printf 'A=\nB=\nC=\n' >"$tmp/example"
-  # The real value_for is kept as real_value_for for the SEED_ANCHOR_DATE case below.
+  # The real value_for is kept as real_value_for for the SEED_ANCHOR_DATE case below, the real KEYS as REAL_KEYS for
+  # the CUBEBI_SESSION_KEY cases, and this repository's .env.example is read for those.
   eval "real_$(declare -f value_for)"
+  REAL_KEYS=("${KEYS[@]}"); ST_EXAMPLE="$(pwd)/.env.example"
   KEYS=(A B C); value_for() { printf 'made-up-value-%s' "$1"; }
 
   printf '# a comment\nB=keep me\nA=\n' >"$tmp/env"; chmod 600 "$tmp/env"; before="$(cat "$tmp/env"; echo x)"
@@ -215,6 +218,28 @@ self_test() {
   rc=0; SEED_ANCHOR_DATE=not-a-date add_missing "$tmp/env9" "$tmp/example3" >/dev/null 2>&1 || rc=$?
   expect "a missing SEED_ANCHOR_DATE is added empty, whatever the caller's environment holds" "0 SEED_ANCHOR_DATE=" \
     "$rc $(grep '^SEED_ANCHOR_DATE' "$tmp/env9")"
+
+  # Plan 1.3 package 1: CUBEBI_SESSION_KEY, made with rand 32 (64 hexadecimal characters, which the platform requires).
+  # The real KEYS and value_for of this script; the values are checked by shape and never printed.
+  KEYS=("${REAL_KEYS[@]}"); eval "$(declare -f real_value_for | sed '1s/real_value_for/value_for/')"
+  local k1 k2
+  k1="$(value_for CUBEBI_SESSION_KEY)"; k2="$(value_for CUBEBI_SESSION_KEY)"
+  expect "CUBEBI_SESSION_KEY is made as exactly 64 lower-case hexadecimal characters" yes \
+    "$([[ "$k1" =~ ^[0-9a-f]{64}$ ]] && echo yes || echo no)"
+  expect "  ... and a new one each time" yes "$([ "$k1" != "$k2" ] && echo yes || echo no)"
+  unset k1 k2
+  expect "the script's keys are exactly those of this repository's .env.example" yes \
+    "$([ "$(printf '%s\n' "${KEYS[@]}" | sort -u)" = "$(keys "$ST_EXAMPLE")" ] && echo yes || echo no)"
+  grep -vE '^CUBEBI_SESSION_KEY=' "$ST_EXAMPLE" | sed 's/^\([A-Z][A-Z0-9_]*\)=$/\1=made-up/' >"$tmp/env13"
+  chmod 600 "$tmp/env13"; before="$(cat "$tmp/env13"; echo x)"; local lines; lines="$(wc -l <"$tmp/env13")"
+  rc=0; out="$(add_missing "$tmp/env13" "$ST_EXAMPLE" 2>&1)" || rc=$?
+  expect "--add-missing on a .env from before plan 1.3 package 1 adds CUBEBI_SESSION_KEY alone" \
+    "0 Added to $tmp/env13: CUBEBI_SESSION_KEY" "$rc $out"
+  expect "  ... as one line of 64 lower-case hexadecimal characters" 1 "$(grep -cE '^CUBEBI_SESSION_KEY=[0-9a-f]{64}$' "$tmp/env13")"
+  expect "  ... after the lines that were there, unchanged" yes \
+    "$([ "$(head -n "$lines" "$tmp/env13"; echo x)" = "$before" ] && echo yes || echo no)"
+  expect "  ... and its output holds no value" no \
+    "$(case "$out" in *"$(grep -E '^CUBEBI_SESSION_KEY=' "$tmp/env13" | cut -d= -f2-)"*) echo yes ;; *) echo no ;; esac)"
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ]
