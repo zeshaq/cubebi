@@ -73,18 +73,21 @@ Everything deliberately left out of 1.0 is listed in the [post-1.0 backlog](back
 ## Decisions needed before a phase starts
 
 Each of these changes scope. They are recorded as ADRs when made (see [decisions](/decisions/)).
+O3 to O9 were decided on 2026-12-05 on the owner's word ("take all defaults"); each one's ADR is written by the
+epic that first implements it (O3 in epic 1.5, O7 in Phase 2, O5 and O8 in Phase 3, O6 in Phase 4, O4 in track 5C,
+O9 in task 6.1.5).
 
 | # | Decision | Needed by | Default if not decided |
 |---|---|---|---|
 | O1 | Split `web/server` into a separate `platform/` service now, or grow it in place? | 1.1 | Split now (matches the design) **Decided 2026-12-03: the default.** |
 | O2 | Adopt TypeScript for server and client? | 1.1 | Yes, for new code; convert existing files as they are touched **Decided 2026-12-03: the default.** |
-| O3 | User administration: build our own screens, or link to the Keycloak console for 1.0? | 1.5 | Link to Keycloak; read-only lists in the app |
-| O4 | Which lakehouse engines first (Trino/Iceberg, DuckDB over Parquet, Databricks, Snowflake…)? | 5C | Trino + Iceberg on MinIO, in an isolated `cubebi-` test lakehouse |
-| O5 | Pass bar for the AI evals (for example 85% exact or judged-correct)? | 3.6 | Set after the first baseline run |
-| O6 | Job queue library for the worker (pg-boss, graphile-worker, or our own table)? | 4.1 | pg-boss |
-| O7 | Languages and right-to-left support in the UI for 1.0? | 2.2 | English only; strings kept extractable |
-| O8 | How strictly to control the AI's outbound connection (plain allow-list, or an egress proxy)? | 3.1 | Egress proxy container that only permits `api.anthropic.com` |
-| O9 | Where does the HTTPS certificate come from on an install with no internet access: supplied by the customer, or issued by a public authority (which needs outbound traffic)? | 6.1.5 | Supplied by the customer, including one issued by the customer's own authority |
+| O3 | User administration: build our own screens, or link to the Keycloak console for 1.0? | 1.5 | Link to Keycloak; read-only lists in the app **Decided 2026-12-05: the default.** |
+| O4 | Which lakehouse engines first (Trino/Iceberg, DuckDB over Parquet, Databricks, Snowflake…)? | 5C | Trino + Iceberg on MinIO, in an isolated `cubebi-` test lakehouse **Decided 2026-12-05: the default.** |
+| O5 | Pass bar for the AI evals (for example 85% exact or judged-correct)? | 3.6 | Set after the first baseline run **Decided 2026-12-05: the default.** |
+| O6 | Job queue library for the worker (pg-boss, graphile-worker, or our own table)? | 4.1 | pg-boss **Decided 2026-12-05: the default.** |
+| O7 | Languages and right-to-left support in the UI for 1.0? | 2.2 | English only; strings kept extractable **Decided 2026-12-05: the default.** |
+| O8 | How strictly to control the AI's outbound connection (plain allow-list, or an egress proxy)? | 3.1 | Egress proxy container that only permits `api.anthropic.com` **Decided 2026-12-05: the default.** |
+| O9 | Where does the HTTPS certificate come from on an install with no internet access: supplied by the customer, or issued by a public authority (which needs outbound traffic)? | 6.1.5 | Supplied by the customer, including one issued by the customer's own authority **Decided 2026-12-05: the default.** |
 
 ## Risks
 

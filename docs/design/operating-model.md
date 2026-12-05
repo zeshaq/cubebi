@@ -195,8 +195,8 @@ describe weaknesses before they are fixed.
     is the last step before the merge, after the review is approved, CI is green on the approved head, the secret
     check is clean and every fingerprint comparison held: when the package adds `.env` keys, run
     `./scripts/init-env.sh --add-missing` on the live `.env` first (it appends only the missing keys and prints
-    their names, never a value; from epic 1.2, package 1); back up `bi_app` (a new file, never overwriting, checked
-    with `pg_restore --list`) and take the content hash; deploy the approved head with
+    their names, never a value; from epic 1.2, package 1); back up `bi_app` and `keycloak` with the runbook's backup block (new files with one stamp, never overwriting,
+    each checked with `pg_restore --list`) and take the content hash; deploy the approved head with
     `docker compose up -d --build --wait --remove-orphans`; run `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` (which
     fails if a running container does not hold the deployed tree's configuration) and take the content hash
     again; the two hashes must be equal. If the deploy or the verification fails, the orchestrator checks out `main`, runs the same command,
