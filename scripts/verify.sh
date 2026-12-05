@@ -37,6 +37,12 @@
 # post-logout redirect CUBEBI_PUBLIC_URL/, its mappers exactly groups (full path off), country and roles into the ID
 # token and userinfo, and its secret equal to KEYCLOAK_PLATFORM_CLIENT_SECRET of the env file (compared in memory, never
 # printed); the user profile has country, one value, edited by administrators only, and unmanaged attributes are off.
+# Package 4 of the 1.2 plan (tasks 1.2.3 and 1.2.4): realm cubebi has the password policy, brute-force detection and
+# OTP policy of 0003_security.sh, its browser flow asks for a one-time code only of users who set one up, with WebAuthn
+# disabled; its clients are exactly Keycloak's built-ins (account, account-console, admin-cli, broker,
+# realm-management, security-admin-console) and bi-platform, and none allows a direct access grant; on a copy (any
+# prefix but cubebi) the seventeen demo users of scripts/seed-users.sh exist, enabled, each with its country, its
+# group (finance or none) and exactly its role of the four.
 # The expected values are written in this script, not read from the realm scripts. A read that fails fails its check.
 #
 # Variables (defaults describe the live stack): CUBEBI_PREFIX (container prefix, cubebi), CUBEBI_URL, CUBE_URL,
@@ -51,8 +57,8 @@
 # `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all six variables for its copy.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are written to the query log
 # and the Cube container log, three requests for master's sign-in page (Keycloak keeps a short-lived authentication session for
-# each; no account or setting changes), sign-ins to master as the administrator (twelve per run on the live stack,
-# fifteen on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
+# each; no account or setting changes), sign-ins to master as the administrator (fifteen per run on the live stack,
+# twenty-five on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
 # password passed by name only, so no token is written and no container is started, and each leaves a short-lived
 # session in Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
 # nothing (through the proxy, where it is 404 with the stack's own token and without one, and from inside the network,
@@ -672,6 +678,10 @@ print(" ".join(out[:10]) + (" and %d more" % (len(out) - 10) if len(out) > 10 el
 #   realm                         documents: realm cubebi, its identity providers, its groups, its realm roles
 #   client   <app public URL>     documents: the clients named bi-platform, the realm roles in bi-platform's scope
 #   profile                       documents: the user profile of realm cubebi
+#   security                      documents: realm cubebi, the executions of its browser flow
+#   clients                       documents: every client of realm cubebi
+#   demo                          documents: the users named demo-…, the members of finance, the users of each of the
+#                                 roles admin, developer, explorer and viewer
 REALM_DRIFT_PY='
 import json, os, sys
 mode = sys.argv[1]
@@ -767,6 +777,74 @@ try:
             want("country multivalued", bool(c.get("multivalued")), False)
         if prof.get("unmanagedAttributePolicy"):
             bad.append("unmanagedAttributePolicy is %s, wanted none (unmanaged attributes off)" % prof.get("unmanagedAttributePolicy"))
+    elif mode == "security":
+        # The values of 0003_security.sh (ADR 0023, "Security settings").
+        realm, flow = docs
+        want("passwordPolicy", realm.get("passwordPolicy"),
+             "length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3)")
+        for k, v in (("bruteForceProtected", True), ("bruteForceStrategy", "MULTIPLE"), ("failureFactor", 5),
+                     ("waitIncrementSeconds", 60), ("maxFailureWaitSeconds", 900), ("maxDeltaTimeSeconds", 43200),
+                     ("quickLoginCheckMilliSeconds", 1000), ("minimumQuickLoginWaitSeconds", 60),
+                     ("permanentLockout", True), ("maxTemporaryLockouts", 3), ("otpPolicyType", "totp"),
+                     ("otpPolicyAlgorithm", "HmacSHA1"), ("otpPolicyDigits", 6), ("otpPolicyPeriod", 30),
+                     ("otpPolicyLookAheadWindow", 1), ("otpPolicyCodeReusable", False), ("browserFlow", "browser")):
+            want(k, realm.get(k), v)
+        # The browser flow: the subflow "Browser - Conditional 2FA" (CONDITIONAL, level 1) and its steps (level 2):
+        # the condition "user configured", the OTP form enabled, WebAuthn disabled.
+        names = [(e.get("level"), e.get("displayName")) for e in flow]
+        if (1, "Browser - Conditional 2FA") not in names:
+            bad.append("the browser flow has no subflow Browser - Conditional 2FA")
+        else:
+            i = names.index((1, "Browser - Conditional 2FA"))
+            want("requirement of Browser - Conditional 2FA", flow[i].get("requirement"), "CONDITIONAL")
+            steps = {}
+            for e in flow[i + 1:]:
+                if (e.get("level") or 0) < 2:
+                    break
+                if e.get("level") == 2:
+                    steps[e.get("providerId")] = e.get("requirement")
+            want("condition user configured", steps.get("conditional-user-configured"), "REQUIRED")
+            if steps.get("auth-otp-form") not in ("ALTERNATIVE", "REQUIRED"):
+                bad.append("the OTP form is %s, wanted ALTERNATIVE or REQUIRED" % json.dumps(steps.get("auth-otp-form")))
+            want("WebAuthn authenticator", steps.get("webauthn-authenticator"), "DISABLED")
+    elif mode == "clients":
+        # The built-in clients Keycloak 26.8.2 gives a realm, and bi-platform; no client allows a direct access grant (G1
+        # review of package 2, S4).
+        clients = docs[0]
+        want("client ids", sorted(c.get("clientId") for c in clients),
+             ["account", "account-console", "admin-cli", "bi-platform", "broker", "realm-management", "security-admin-console"])
+        grants = sorted(c.get("clientId") for c in clients if c.get("directAccessGrantsEnabled") is not False)
+        if grants:
+            bad.append("direct access grant allowed (or unreadable) for: " + ", ".join(str(g) for g in grants))
+    elif mode == "demo":
+        # The demo users of scripts/seed-users.sh: name -> (country, in finance, role).
+        if len(docs) != 6:
+            raise ValueError("documents")
+        users, finance = docs[0], docs[1]
+        roles = dict(zip(("admin", "developer", "explorer", "viewer"), docs[2:6]))
+        uae = "United Arab Emirates"
+        exp = {"demo-ae": (uae, False, "viewer"), "demo-sa": ("Saudi Arabia", False, "viewer"),
+               "demo-qa": ("Qatar", False, "viewer"), "demo-kw": ("Kuwait", False, "viewer"),
+               "demo-om": ("Oman", False, "viewer"), "demo-bh": ("Bahrain", False, "viewer"),
+               "demo-eg": ("Egypt", False, "viewer"), "demo-jo": ("Jordan", False, "viewer"),
+               "demo-gb": ("United Kingdom", False, "viewer"), "demo-de": ("Germany", False, "viewer"),
+               "demo-fr": ("France", False, "viewer"), "demo-us": ("United States", False, "viewer"),
+               "demo-finance": (uae, True, "viewer"), "demo-admin": (uae, False, "admin"),
+               "demo-developer": (uae, False, "developer"), "demo-explorer": (uae, False, "explorer"),
+               "demo-viewer": (uae, False, "viewer")}
+        by = {u.get("username"): u for u in users}
+        fin = {m.get("username") for m in finance}
+        has = {r: {m.get("username") for m in us} for r, us in roles.items()}
+        for name, (country, in_fin, role) in sorted(exp.items()):
+            u = by.get(name)
+            if not u:
+                bad.append(name + " is missing"); continue
+            if u.get("enabled") is not True:
+                bad.append(name + " is disabled")
+            want(name + " country", (u.get("attributes") or {}).get("country"), [country])
+            if (name in fin) != in_fin:
+                bad.append("%s is %s group finance" % (name, "in" if name in fin else "not in"))
+            want(name + " roles", sorted(r for r in has if name in has[r]), [role])
     else:
         bad.append("unknown mode " + mode)
 except Exception as e:
@@ -1247,10 +1325,75 @@ $h3  model/views/sales.yml"
   done
   case "$(rd realm "" "$good_realm" "$good_idps")" in OK) ;; *) fails=$((fails + 1)) ;; esac
   expect "a document that is not JSON (each mode), or documents missing: fails" 5 "$fails"
+
+  # Case 14: package 4 of the 1.2 plan: the security settings, the clients and the demo users (canned documents).
+  echo "Case 14: the security settings, the clients and the demo users of realm cubebi (canned documents)"
+  local good_sec good_flow good_clients demo_docs
+  good_sec='{"realm":"cubebi","passwordPolicy":"length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3)","bruteForceProtected":true,"bruteForceStrategy":"MULTIPLE","failureFactor":5,"waitIncrementSeconds":60,"maxFailureWaitSeconds":900,"maxDeltaTimeSeconds":43200,"quickLoginCheckMilliSeconds":1000,"minimumQuickLoginWaitSeconds":60,"permanentLockout":true,"maxTemporaryLockouts":3,"otpPolicyType":"totp","otpPolicyAlgorithm":"HmacSHA1","otpPolicyDigits":6,"otpPolicyPeriod":30,"otpPolicyLookAheadWindow":1,"otpPolicyCodeReusable":false,"browserFlow":"browser","ssoSessionIdleTimeout":1800}'
+  # Shaped like Keycloak 26.8.2's executions of a new realm's browser flow (read on a throwaway Keycloak).
+  good_flow='[{"level":0,"displayName":"Cookie","requirement":"ALTERNATIVE","providerId":"auth-cookie"},{"level":0,"displayName":"Organization","requirement":"ALTERNATIVE"},{"level":1,"displayName":"Browser - Conditional Organization","requirement":"CONDITIONAL"},{"level":2,"displayName":"Condition - user configured","requirement":"REQUIRED","providerId":"conditional-user-configured"},{"level":2,"displayName":"Organization Identity-First Login","requirement":"ALTERNATIVE","providerId":"organization"},{"level":0,"displayName":"forms","requirement":"ALTERNATIVE"},{"level":1,"displayName":"Username Password Form","requirement":"REQUIRED","providerId":"auth-username-password-form"},{"level":1,"displayName":"Browser - Conditional 2FA","requirement":"CONDITIONAL"},{"level":2,"displayName":"Condition - user configured","requirement":"REQUIRED","providerId":"conditional-user-configured"},{"level":2,"displayName":"Condition - credential","requirement":"REQUIRED","providerId":"conditional-credential"},{"level":2,"displayName":"OTP Form","requirement":"ALTERNATIVE","providerId":"auth-otp-form"},{"level":2,"displayName":"WebAuthn Authenticator","requirement":"DISABLED","providerId":"webauthn-authenticator"},{"level":2,"displayName":"Recovery Authentication Code Form","requirement":"DISABLED","providerId":"auth-recovery-authn-code-form"}]'
+  expect "security: the values of 0003 and the default conditional second factor: OK" OK "$(rd security "" "$good_sec" "$good_flow")"
+  fails=0; n=0
+  for mut_spec in 'd["passwordPolicy"]="length(8)"' 'del d["passwordPolicy"]' 'd["bruteForceProtected"]=False' 'd["failureFactor"]=30' \
+    'd["waitIncrementSeconds"]=1' 'd["maxFailureWaitSeconds"]=60' 'd["permanentLockout"]=False' 'd["maxTemporaryLockouts"]=0' \
+    'd["quickLoginCheckMilliSeconds"]=0' 'd["maxDeltaTimeSeconds"]=1' 'd["bruteForceStrategy"]="LINEAR"' 'd["otpPolicyDigits"]=8' \
+    'd["otpPolicyCodeReusable"]=True' 'd["otpPolicyAlgorithm"]="HmacSHA256"' 'd["browserFlow"]="my browser"'; do
+    n=$((n + 1))
+    case "$(rd security "" "$(mut "$good_sec" "$mut_spec")" "$good_flow")" in OK) echo "        (not caught: $mut_spec)" ;; *) fails=$((fails + 1)) ;; esac
+  done
+  for mut_spec in 'd[10]["requirement"]="DISABLED"' 'd[11]["requirement"]="ALTERNATIVE"' 'd[7]["requirement"]="REQUIRED"' \
+    'del d[8]' 'd[7]["displayName"]="Something else"' 'd[8]["requirement"]="DISABLED"' 'del d[10]'; do
+    n=$((n + 1))
+    case "$(rd security "" "$good_sec" "$(mut "$good_flow" "$mut_spec")")" in OK) echo "        (not caught: $mut_spec)" ;; *) fails=$((fails + 1)) ;; esac
+  done
+  expect "security: each of $n differences (the policy changed or missing, brute force off or other numbers, no permanent lockout, the OTP policy, another browser flow; the OTP form or the condition disabled, WebAuthn enabled, the subflow required, renamed or missing) fails" "$n" "$fails"
+  good_clients='[{"clientId":"account","directAccessGrantsEnabled":false},{"clientId":"account-console","directAccessGrantsEnabled":false},{"clientId":"admin-cli","directAccessGrantsEnabled":false},{"clientId":"bi-platform","directAccessGrantsEnabled":false,"secret":"made-up-secret-0123456789abcdef0123456789"},{"clientId":"broker","directAccessGrantsEnabled":false},{"clientId":"realm-management","directAccessGrantsEnabled":false},{"clientId":"security-admin-console","directAccessGrantsEnabled":false}]'
+  expect "clients: the built-ins and bi-platform, no direct grant: OK" OK "$(rd clients "" "$good_clients")"
+  fails=0; n=0
+  for mut_spec in 'd[2]["directAccessGrantsEnabled"]=True' 'd[5]["directAccessGrantsEnabled"]=True' 'del d[0]["directAccessGrantsEnabled"]' \
+    'd.append({"clientId":"added-by-hand","directAccessGrantsEnabled":False})' 'del d[3]' 'd[3]["clientId"]="other"'; do
+    n=$((n + 1))
+    case "$(rd clients "" "$(mut "$good_clients" "$mut_spec")")" in OK) echo "        (not caught: $mut_spec)" ;; *made-up-secret*) echo "        (the secret was printed)" ;; *) fails=$((fails + 1)) ;; esac
+  done
+  case "$(rd clients "" "$(mut "$good_clients" 'd[2]["directAccessGrantsEnabled"]=True')")" in *"admin-cli"*) ;; *) fails=$((fails - 1)) ;; esac
+  expect "clients: each of $n differences (admin-cli or another client with a direct grant, or none said, a client added by hand, bi-platform missing or renamed) fails, naming the client" "$n" "$fails"
+  # The demo users as seed-users.sh leaves them (documents built from its list).
+  demo_docs="$(python3 -c '
+import json
+uae = "United Arab Emirates"
+t = [("demo-ae", uae, 0, "viewer"), ("demo-sa", "Saudi Arabia", 0, "viewer"), ("demo-qa", "Qatar", 0, "viewer"),
+     ("demo-kw", "Kuwait", 0, "viewer"), ("demo-om", "Oman", 0, "viewer"), ("demo-bh", "Bahrain", 0, "viewer"),
+     ("demo-eg", "Egypt", 0, "viewer"), ("demo-jo", "Jordan", 0, "viewer"), ("demo-gb", "United Kingdom", 0, "viewer"),
+     ("demo-de", "Germany", 0, "viewer"), ("demo-fr", "France", 0, "viewer"), ("demo-us", "United States", 0, "viewer"),
+     ("demo-finance", uae, 1, "viewer"), ("demo-admin", uae, 0, "admin"), ("demo-developer", uae, 0, "developer"),
+     ("demo-explorer", uae, 0, "explorer"), ("demo-viewer", uae, 0, "viewer")]
+docs = [[{"username": u, "enabled": True, "attributes": {"country": [c]}} for u, c, f, r in t],
+        [{"username": u} for u, c, f, r in t if f]]
+docs += [[{"username": u} for u, c, f, r in t if r == role] for role in ("admin", "developer", "explorer", "viewer")]
+print("\n----\n".join(json.dumps(d) for d in docs))')"
+  rdd() { printf '%s' "$1" | python3 -c "$REALM_DRIFT_PY" demo 2>/dev/null || echo "could not run"; }
+  # mutd <python statement on docs>: the demo documents changed by one statement.
+  mutd() { printf '%s' "$demo_docs" | python3 -c 'import json,sys; docs=[json.loads(p) for p in sys.stdin.read().split("\n----\n")]; exec(sys.argv[1]); print("\n----\n".join(json.dumps(d) for d in docs))' "$1"; }
+  expect "demo: the seventeen demo users with their countries, finance and roles: OK" OK "$(rdd "$demo_docs")"
+  fails=0; n=0
+  for mut_spec in 'docs[0].pop(3)' 'docs[0][10]["attributes"]["country"]=["Germany"]' 'docs[0][0]["enabled"]=False' \
+    'docs[1].clear()' 'docs[1].append({"username":"demo-ae"})' 'docs[2].append({"username":"demo-ae"})' 'docs[5].pop(0)' \
+    'del docs[0][4]["attributes"]' 'docs.pop()'; do
+    n=$((n + 1))
+    case "$(rdd "$(mutd "$mut_spec")")" in OK) echo "        (not caught: $mut_spec)" ;; *) fails=$((fails + 1)) ;; esac
+  done
+  expect "demo: each of $n differences (a user missing, another country, disabled, finance left or joined, a role added or missing, no country, a document missing) fails" "$n" "$fails"
+  fails=0
+  for m in security clients demo; do
+    case "$(rd "$m" x "not json")" in "a read failed or was not JSON"*) fails=$((fails + 1)) ;; esac
+  done
+  expect "a document that is not JSON (security, clients, demo): fails" 3 "$fails"
+  unset -f rdd mutd
+
   unset VERIFY_CLIENT_SECRET; unset -f mut rd
   # tree_records on this tree: every script read, with its realm.
-  expect "tree_records reads this tree's realm scripts (0001 and 0002 of realm cubebi)" "cubebi 0001,cubebi 0002" \
-    "$(tree_records | tr ';' '\n' | grep . | cut -d' ' -f1,2 | head -n 2 | paste -sd, -)"
+  expect "tree_records reads this tree's realm scripts (0001, 0002 and 0003 of realm cubebi)" "cubebi 0001,cubebi 0002,cubebi 0003" \
+    "$(tree_records | tr ';' '\n' | grep . | cut -d' ' -f1,2 | head -n 3 | paste -sd, -)"
   # drift_check fails closed on a failed read.
   local d_out; d_out="$(pass=0; fail=0; drift_check "made-up label" realm "" 'false' 'echo "[]"'; echo "$pass/$fail")"
   expect "drift_check: a read that fails fails the check without comparing" yes \
@@ -1537,16 +1680,21 @@ KR1="realm cubebi records exactly this tree's realm scripts (versions and SHA-25
 KR2="realm cubebi: enabled, sslRequired external, registration, password reset, user-name edits, e-mail verification, remember me and e-mail as user name off, e-mail sign-in on, duplicate e-mails off, no identity provider, group finance, the four roles"
 KR3="client bi-platform: confidential, standard flow only, PKCE S256, no implicit flow, direct grant or service account, the exact redirect URIs, the mappers groups, country and roles, its scope, and the secret of the env file"
 KR4="the user profile of realm cubebi: country, one value, edited by administrators only; unmanaged attributes off"
+KR5="realm cubebi's security settings (0003): password policy, brute-force detection, OTP policy, a second factor for users who set one up, WebAuthn off"
+KR6="the clients of realm cubebi are Keycloak's built-ins and bi-platform, and none allows a direct access grant"
+KR7="the copy's demo users (scripts/seed-users.sh): each exists, enabled, with its country, its group and its role"
+# The realm checks; the demo users only on a copy (they are not seeded on the live stack without the owner's word).
+KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
 if ! why="$(env_refusal)"; then
   bad "$KC1" "$why"; bad "$KC2" "$why"; bad "$KC3" "$why"
   [ "$P" = cubebi ] || bad "$KC4" "$why"
-  bad "$KR1" "$why"; bad "$KR2" "$why"; bad "$KR3" "$why"; bad "$KR4" "$why"
+  for k in "${KR_ALL[@]}"; do bad "$k" "$why"; done
 else
   KCPW="$(env_value KEYCLOAK_ADMIN_PASSWORD)"
   if [ -z "$KCPW" ]; then
     bad "$KC1" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"
     [ "$P" = cubebi ] || bad "$KC4" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"
-    for k in "$KR1" "$KR2" "$KR3" "$KR4"; do bad "$k" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"; done
+    for k in "${KR_ALL[@]}"; do bad "$k" "no KEYCLOAK_ADMIN_PASSWORD in $ENV_FILE; nothing was sent"; done
   else
     signed="$(kc_get "$KCPW" realms/master --fields realm --format csv --noquotes)"
     rc=0; temps="$(temp_admins "$KCPW")" || rc=$?
@@ -1588,6 +1736,20 @@ else
     fi
     unset secret clients
     drift_check "$KR4" profile "" 'kc_get "$KCPW" users/profile -r cubebi'
+    # Package 4 of the 1.2 plan: the security settings, the clients (no direct grant), and on a copy the demo users.
+    drift_check "$KR5" security "" 'kc_get "$KCPW" realms/cubebi' 'kc_get "$KCPW" authentication/flows/browser/executions -r cubebi'
+    drift_check "$KR6" clients "" 'kc_get "$KCPW" clients -r cubebi'
+    if [ "$P" != cubebi ]; then
+      if ! fid="$(kc_get "$KCPW" groups -r cubebi -q search=finance -q exact=true --fields id --format csv --noquotes)" ||
+        [ -z "$fid" ] || [ "$(printf '%s\n' "$fid" | wc -l)" -ne 1 ]; then
+        bad "$KR7" "the group finance of realm cubebi could not be read, so nothing was compared"
+      else
+        drift_check "$KR7" demo "" 'kc_get "$KCPW" users -r cubebi -q search=demo- -q briefRepresentation=false -q max=1000' \
+          'kc_get "$KCPW" "groups/$fid/members" -r cubebi -q max=1000' 'kc_get "$KCPW" roles/admin/users -r cubebi -q max=1000' \
+          'kc_get "$KCPW" roles/developer/users -r cubebi -q max=1000' 'kc_get "$KCPW" roles/explorer/users -r cubebi -q max=1000' \
+          'kc_get "$KCPW" roles/viewer/users -r cubebi -q max=1000'
+      fi
+    fi
   fi
   unset KCPW
   # Privileges: each role authenticates and is then refused the other's database (not mistaken for a failed sign-in).

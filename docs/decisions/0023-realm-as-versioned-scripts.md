@@ -94,12 +94,37 @@ it for the schema of `bi_app`.
 - Keycloak keeps the client secret in its database in plain text (its design). `cubebi-db` logs no statements
   (`log_statement` is `none`, and no parameters on error), so the secret reaches no log; turning statement logging on
   would put it in `cubebi-db`'s log, which `verify.sh`'s secret check would then report.
-- Realm `cubebi`'s own `admin-cli` client keeps Keycloak's default, direct access grants on. It is not reachable from
-  a browser (the token endpoint is not on the proxy's sign-in allow-list, ADR 0022), only from inside `cubebi-net`.
-  Turning it off is a candidate for package 4's security script.
+- Realm `cubebi`'s own `admin-cli` client kept Keycloak's default, direct access grants on until package 4's
+  `0003_security.sh` turned them off (see [Security settings](#security-settings)); now no client of the realm allows
+  one, and the drift check fails if one does.
 - `scripts/test-realm.sh` (CI and locally) proves the refusals, a run stopped half-way, the merge of attributes, the
   rotation of the secret, the standard flow with and without PKCE, an unlisted redirect URI and the account API's
   refusal to change `country`, on throwaway containers.
+
+## Security settings
+
+**Amendment, 2026-12-05** (package 4 of the 1.2 plan, task 1.2.4). The realm script `0003_security.sh` sets realm
+`cubebi`'s password policy, brute-force detection and OTP policy, checks Keycloak's default conditional second factor,
+and turns off the direct access grant of the realm's `admin-cli`. It runs before any user is seeded (the seed,
+`scripts/seed-users.sh`, refuses a realm where any client allows a direct grant). `verify.sh` compares every value
+below with values written in `verify.sh` itself. The builder proposed the numbers; they are recorded here:
+
+| Setting | Value | Why |
+|---|---|---|
+| Password policy | `length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3)` | Length rather than character classes (NIST SP 800-63B); 12 is the plan's floor for a shared demo password and accepts any long random password (epic 1.3's tests); 128 bounds the hashing work per attempt; not the user name or e-mail address; the last 3 not reused, so the forced first change cannot hand back the shared password |
+| Brute-force detection | on; strategy `MULTIPLE`; `failureFactor` 5; `waitIncrementSeconds` 60; `maxFailureWaitSeconds` 900; `maxDeltaTimeSeconds` 43200 | 5 wrong passwords (or one-time codes) lock the user out for 60 s, each further 5 for another 60 s, at most 15 min; the count resets 12 h after the last failure and on any successful sign-in, so a test that signs in several times in a row with the right password is never locked. Short enough that a lockout ends by itself, and a test can prove it (it waits 60 s) |
+| Quick-login check | `quickLoginCheckMilliSeconds` 1000, `minimumQuickLoginWaitSeconds` 60 (Keycloak's defaults) | Two failures less than a second apart (a script, not a person) lock for 60 s at once |
+| Permanent lockout | `permanentLockout` on, `maxTemporaryLockouts` 3 | The plan's "temporary lockouts, then permanent": after 3 temporary lockouts the next one disables the user until an administrator enables it. At 5 failures each, that is about 20 guesses before an account is closed, against a policy that needs 12 characters |
+| OTP policy | `totp`, `HmacSHA1`, 6 digits, 30 s, look-around 1, a code not reusable (Keycloak's defaults, written out so a console change is caught) | What every authenticator app supports |
+| Second factor | the browser flow `browser` as Keycloak 26.8.2 creates it: subflow "Browser - Conditional 2FA" `CONDITIONAL`, "Condition - user configured" `REQUIRED`, "OTP Form" `ALTERNATIVE`, WebAuthn `DISABLED` | Optional, per user: whoever has set up a one-time code is asked for it, nobody else. An administrator asks a user to set one up with the required action "Configure OTP". The script checks this structure and stops if it differs; it does not build a flow of its own |
+| WebAuthn | not enabled (documented) | Security keys and passkeys need a secure context and an origin the browser trusts; the stack is plain HTTP on `localhost` until task 6.1.5. Turning on the WebAuthn step of the subflow above, and its policy, is a later realm script |
+| `admin-cli` of realm `cubebi` | `directAccessGrantsEnabled` false (G1 review of package 2, S4) | No client of the realm then accepts a password without the browser flow. `kcadm.sh` signs in through `master`'s `admin-cli`, which is untouched |
+| Sessions | not changed: SSO idle 1800 s, SSO maximum 36000 s, remember-me off, no override on `bi-platform` | Epic 1.3 pins them |
+
+The demo users are not part of the realm scripts: `scripts/seed-users.sh` creates them (forced password change by
+default; `--unforced`, refused for the prefix `cubebi`, on copies and in tests), on the live install only with the
+owner's word ([Demo users](/guide/demo-users)). Directory federation (LDAP, Active Directory) is a runbook, not built
+([Directory federation](/runbooks/directory-federation)).
 
 ## Alternatives considered
 

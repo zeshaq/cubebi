@@ -40,7 +40,8 @@
 # set, DUMP, OLDER or KEYCLOAK_DUMP when the case names one; for a copy also the six variables that point verify.sh at
 # it). Nothing is added to a block: no `set -e`, no wrapper, no function.
 #
-# Cases (CUBEBI_RESTORE_CASES, a comma-separated subset, runs only those; default all, in this order):
+# Cases (CUBEBI_RESTORE_CASES, a comma-separated subset, runs only those; default all, in this order; the group names
+# app and kc stand for all the app database's cases and all the Keycloak database's, which is how CI names them):
 #   success     back up; a backup never overwrites a file; change the content; back up again; restore the first
 #               dump: the content and schema_migrations are the dump's, bi_app owns every table and sequence,
 #               public is as a new database has it, the platform is up, the old content is in the set-aside
@@ -48,6 +49,9 @@
 #   second      a second backup-and-restore cycle after the first (public is now a recreated schema).
 #   unset       DUMP unset: the restore stops, nothing changed, the platform still runs; put it back (a no-op).
 #   unreadable  a file pg_restore --list cannot read: the same.
+#   wrong-dump  the keycloak dump of a backup, and a dump of the warehouse database, given to the restore block: each is
+#               refused before anything is moved (its table of contents lists migration_model, or not the app's
+#               tables), the content is unchanged and the platform was never stopped.
 #   damaged     a dump whose table of contents reads but whose data is cut short: the restore fails after the
 #               content was set aside; put it back: the content is what it was.
 #   earlier     after a restore that failed (damaged dump), the restore is run again with a good dump: it refuses,
@@ -78,10 +82,14 @@
 #               table) and Keycloak stopped; the restore run again with a good dump refuses, the drop block refuses;
 #               an `up` (the put-back block of bi_app, which only brings the stack up) stops at cubebi-db-setup
 #               (exit 3) with this empty keycloak beside the set-aside database, and again once keycloak is dropped
-#               (the state a stop between the rename and the new database leaves); nothing changes, no realm is
-#               created; put-back-keycloak returns the realms from both states.
+#               (the state a stop between the rename and the new database leaves; the test drops keycloak only when
+#               the set-aside database has the restore block's name and the realms from before, by their hash, and
+#               keycloak holds none); nothing changes, no realm is created; put-back-keycloak returns the realms.
 #   kc-undo     put-back after a restore that completed: it prints what it drops and puts back, with counts, and the
 #               realms from before the restore are back.
+#   kc-handmade an empty database named like a set-aside one (keycloak_saved_20000101_000000, made by the test) beside
+#               keycloak with its realms: put-back-keycloak refuses before Keycloak is stopped, nothing changed; the
+#               test drops its database again.
 #   kc-newer    a dump whose migration_model records a newer Keycloak, and a bi_app dump given as the keycloak dump:
 #               both are refused before Keycloak is stopped (its start time is unchanged), nothing changed.
 # Each case checks the content hash (charts, dashboards, dashboard_items; only the hash is printed) and the rows of
@@ -103,8 +111,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 SELF="$ROOT/scripts/$(basename "$0")"
 RUNBOOK="$ROOT/docs/runbooks/backup-restore.md"
 BLOCK_NAMES="backup counts restore drop-saved put-back drop-older restore-keycloak drop-saved-keycloak put-back-keycloak"
-APP_CASES="success,second,unset,unreadable,damaged,earlier,refused,undo,older,two"
-KC_CASES="kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-newer"
+APP_CASES="success,second,unset,unreadable,wrong-dump,damaged,earlier,refused,undo,older,two"
+KC_CASES="kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-handmade,kc-newer"
+# A hand-made set-aside database for kc-handmade (the restore block's names are keycloak_saved_<date>_<time>).
+HANDMADE_KC="keycloak_saved_20000101_000000"
 ALL_CASES="$APP_CASES,$KC_CASES"
 SCRATCH_DB="cubebi_rrtest_future"
 SCRATCH_KC="cubebi_rrtest_kc"
@@ -488,6 +498,22 @@ if bad:
 ' "$1"
 }
 
+# expand_cases <list>: the comma-separated case names with the group names app (APP_CASES) and kc (KC_CASES) written
+# out, in the order given (G1 review of package 3, S3: CI names the groups, so a case added to a group runs in CI).
+# Prints the reason and returns 1 on a name that is neither a case nor a group, or on an empty list.
+expand_cases() {
+  local c out=""
+  for c in ${1//,/ }; do
+    case "$c" in
+      app) out="$out,$APP_CASES" ;;
+      kc) out="$out,$KC_CASES" ;;
+      *) case ",$ALL_CASES," in *",$c,"*) out="$out,$c" ;; *) echo "unknown case '$c' in CUBEBI_RESTORE_CASES (known: app, kc, $ALL_CASES)"; return 1 ;; esac ;;
+    esac
+  done
+  [ -n "$out" ] || { echo "CUBEBI_RESTORE_CASES names no case"; return 1; }
+  echo "${out#,}"
+}
+
 # ---- Self-test ---------------------------------------------------------------------------------------------------
 self_test() {
   local passes=0 failures=0 rc out url
@@ -523,6 +549,15 @@ self_test() {
   env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL=http://127.0.0.1:18550 CUBEBI_RESTORE_CASES=nonsense \
     bash "$SELF" >/dev/null 2>&1 || rc=$?
   expect "an unknown case name is refused" 2 "$rc"
+  echo "The case groups (G1 review of package 3, S3)"
+  expect "app is the app database's cases" "$APP_CASES" "$(expand_cases app)"
+  expect "kc is the Keycloak database's cases" "$KC_CASES" "$(expand_cases kc)"
+  expect "app and kc together are every case, in order" "$ALL_CASES" "$(expand_cases app,kc)"
+  expect "a group and single cases mix" "success,$KC_CASES" "$(expand_cases success,kc)"
+  rc=0; expand_cases app,nonsense >/dev/null || rc=$?; expect "an unknown name beside a group is refused" 1 "$rc"
+  rc=0; expand_cases "" >/dev/null || rc=$?; expect "an empty list is refused" 1 "$rc"
+  expect "the two CI jobs' lists (CUBEBI_RESTORE_CASES in .github/workflows/ci.yml) together are every case" "$ALL_CASES" \
+    "$(expand_cases "$(grep -oE 'CUBEBI_RESTORE_CASES=[a-z,-]+' "$ROOT/.github/workflows/ci.yml" | cut -d= -f2 | paste -sd, -)" 2>&1)"
   if grep -qx 'name: cubebi' "$ROOT/docker-compose.yml"; then
     # This tree is the repository (not a copy): a copy's address must be refused, because the folder is the live one.
     rm -f "$tmp/docker-calls"; rc=0
@@ -622,7 +657,8 @@ self_test() {
 
   echo "The restore blocks' image check and the Keycloak restore's version check, with a stand-in docker (no container is touched)"
   # The stand-in answers the read-only calls of the restore blocks from variables (STUB_IMAGE_<name> for an image,
-  # STUB_RUNS_<name> for the image a container runs, empty: it does not exist; STUB_VERSIONS for the version check),
+  # STUB_RUNS_<name> for the image a container runs, empty: it does not exist; STUB_VERSIONS for the version check,
+  # STUB_HOLDS for what the app's restore block reads from the dump's table of contents),
   # records every call, and fails every other call (exit 99), so a block stops at the first command that would change
   # something.
   mkdir "$tmp/stub" "$tmp/folder"
@@ -633,6 +669,7 @@ case "$*" in
   "exec -i cubebi-selftest-db pg_restore --list") cat >/dev/null; exit 0 ;;
   "exec -i cubebi-selftest-db pg_restore --data-only --table=migration_model -f -") cat >/dev/null; echo COPY; exit 0 ;;
   "exec -i cubebi-selftest-db psql "*" -d keycloak "*) cat >/dev/null; echo "$STUB_VERSIONS"; exit 0 ;;
+  "exec -i cubebi-selftest-db psql "*" -d bi_app "*) cat >/dev/null; echo "$STUB_HOLDS"; exit 0 ;;
   "exec cubebi-selftest-db psql "*) exit 0 ;;
   "image inspect -f {{.Id}} cubebi-selftest-"*":local")
     n="${*##*cubebi-selftest-}"; n="$(printf '%s' "${n%:local}" | tr -c 'a-z' '_')"
@@ -667,7 +704,7 @@ STUB
       STUB_IMAGE_platform=a STUB_IMAGE_proxy=p STUB_IMAGE_cube=c STUB_IMAGE_db_setup=s STUB_IMAGE_keycloak=k \
       STUB_IMAGE_realm=r STUB_RUNS_migrate=a STUB_RUNS_platform=a STUB_RUNS_proxy=p STUB_RUNS_cube=c \
       STUB_RUNS_cube_refresh=c STUB_RUNS_db_setup=s STUB_RUNS_keycloak=k STUB_RUNS_realm=r \
-      STUB_VERSIONS="ok 26.8.2 26.8.2" "$@" "$dumpvar=x.dump" bash --noprofile --norc -c "$text" 2>&1)" || rc=$?
+      STUB_VERSIONS="ok 26.8.2 26.8.2" STUB_HOLDS=app "$@" "$dumpvar=x.dump" bash --noprofile --norc -c "$text" 2>&1)" || rc=$?
     calls="$(cat "$tmp/calls" 2>/dev/null || true)"
   }
   local entry label block text dumpvar
@@ -699,6 +736,17 @@ STUB
     "$(printf '%s\n' "$calls" | tail -n 1 | grep -qx 'compose stop platform' && echo yes || echo no)"
   expect "  ... after asking about all six images and all eight containers" "6 8" \
     "$(printf '%s\n' "$calls" | grep -c '^image inspect') $(printf '%s\n' "$calls" | grep -c '^container inspect')"
+  # The app's restore block reads what the dump holds from its table of contents (G1 review of package 3, S2).
+  for entry in "a keycloak dump:keycloak:is a keycloak dump" "a dump without the app's tables:other:does not hold the app's tables" \
+    "an empty answer::does not hold the app's tables"; do
+    IFS=: read -r label v want <<<"$entry"
+    stub_run "$restore_text" DUMP STUB_HOLDS="$v"
+    expect "restore, $label: the block stops (exit 1)" 1 "$rc"
+    expect "  ... saying why ('$want') and that nothing was changed" yes \
+      "$(case "$out" in *"$want"*"Nothing was changed."*) echo yes ;; *) echo no ;; esac)"
+    expect "  ... before any call that changes something (no compose, no psql with a name to change, no restore)" no \
+      "$(printf '%s\n' "$calls" | grep -qE '^compose |-v saved=|pg_restore -U' && echo yes || echo no)"
+  done
   stub_run "$kc_restore_text" KEYCLOAK_DUMP
   expect "restore-keycloak, the stack runs the images and the versions are equal: through to 'docker compose stop keycloak'" yes \
     "$(printf '%s\n' "$calls" | tail -n 1 | grep -qx 'compose stop keycloak' && echo yes || echo no)"
@@ -731,10 +779,7 @@ if [ "${1:-}" = --self-test ]; then self_test; exit $?; fi
 target="$(choose_target "${CUBEBI_URL:-http://127.0.0.1:18450}" "${CUBEBI_TESTS_ALLOW_LIVE:-}" "${CUBEBI_PREFIX:-}")" ||
   refuse "$target"
 read -r prefix project url <<<"$target"
-cases="${CUBEBI_RESTORE_CASES:-$ALL_CASES}"
-for c in ${cases//,/ }; do
-  case ",$ALL_CASES," in *",$c,"*) ;; *) refuse "unknown case '$c' in CUBEBI_RESTORE_CASES (known: $ALL_CASES)" ;; esac
-done
+cases="$(expand_cases "${CUBEBI_RESTORE_CASES:-$ALL_CASES}")" || refuse "$cases"
 why="$(check_compose_text "$ROOT/docker-compose.yml" "$prefix")" || refuse "$why"
 [ -f "$ROOT/.env" ] || refuse "$ROOT has no .env; the blocks run where the stack's .env is."
 json="$(extract_blocks "$RUNBOOK")" || refuse "$json"
@@ -949,6 +994,10 @@ cleanup() {
   psql_q -c "delete from public.charts where name like 'apitest-restore-%'" >/dev/null 2>&1
   psql_q -c "select 1" >/dev/null 2>&1 && docker exec "$DB" psql -X -U cubebi_admin -d postgres -q \
     -c "DROP DATABASE IF EXISTS $SCRATCH_DB" -c "DROP DATABASE IF EXISTS $SCRATCH_KC" >/dev/null 2>&1
+  # The hand-made set-aside database of kc-handmade, only when it holds no realm (as the test made it).
+  if [ "$(kc_realms "$HANDMADE_KC")" = no-realm ]; then
+    docker exec "$DB" psql -X -U cubebi_admin -d postgres -q -c "DROP DATABASE IF EXISTS $HANDMADE_KC" >/dev/null 2>&1
+  fi
   [ -z "$KC_TESTED" ] || kc_delete_test_users
   now="$(cd "$ROOT/backups" && ls -A | LC_ALL=C sort)"
   while IFS= read -r f; do
@@ -981,6 +1030,10 @@ if [[ ",$cases," == *,kc-* ]]; then
   [ "$(kc_users)" = "-" ] || refuse "apitest-restore- users exist in realm cubebi of $DB ($(kc_users)); remove them first."
   KC_ADMIN_PW="$(grep -E '^KEYCLOAK_ADMIN_PASSWORD=' "$ROOT/.env" | head -n 1 | cut -d= -f2-)"
   [ -n "$KC_ADMIN_PW" ] || refuse "$ROOT/.env has no KEYCLOAK_ADMIN_PASSWORD."
+  # As H0 for the app (G1 review of package 3, note 5): realms that cannot be read would let every comparison below
+  # compare "no-realm" with "no-realm".
+  [ "$(kc_hash)" != no-realm ] || refuse "the Keycloak database of $DB cannot be read (no realm)."
+  [ "$(kc_realms)" = "cubebi master" ] || refuse "the Keycloak database of $DB does not hold the realms cubebi and master."
 fi
 echo "Content hash at the start: $H0"
 echo "schema_migrations at the start: $M0"
@@ -1094,6 +1147,23 @@ scratch_db() {
 }
 drop_scratch() { docker exec "$DB" psql -X -q -U cubebi_admin -d postgres -c "DROP DATABASE $SCRATCH_DB" >/dev/null; }
 has() { case "$OUT" in *"$1"*) echo yes ;; *) echo no ;; esac; }
+
+if want wrong-dump; then
+  echo "Case wrong-dump: the restore block given a keycloak dump, then a dump of another database (G1 review of package 3, S2)"
+  PS="$(docker inspect -f '{{.State.StartedAt}}' "$prefix-platform" 2>/dev/null)"
+  backup
+  run_block restore DUMP="$NEW_KC_DUMP"
+  check "wrong-dump: a keycloak dump is refused, naming it and the restore-keycloak block" \
+    "$(yes_if [ "$RC" -ne 0 ]) $(has "is a keycloak dump (it holds Keycloak's table migration_model)")" "yes yes"
+  expect_unchanged "wrong-dump, the keycloak dump"
+  docker exec "$DB" pg_dump -U cubebi_admin -Fc warehouse >"$WORK/warehouse.dump"
+  run_block restore DUMP="$WORK/warehouse.dump"
+  check "wrong-dump: a dump of another database (warehouse) is refused, naming the app's tables" \
+    "$(yes_if [ "$RC" -ne 0 ]) $(has "does not hold the app's tables charts, dashboards and dashboard_items in schema public (other)")" "yes yes"
+  expect_unchanged "wrong-dump, the warehouse dump"
+  check "wrong-dump: the platform was never stopped (its start time is unchanged)" \
+    "$(docker inspect -f '{{.State.StartedAt}}' "$prefix-platform" 2>/dev/null) $(state "$prefix-platform")" "$PS running 0 healthy"
+fi
 
 if want damaged; then
   echo "Case damaged: the table of contents reads, the data is cut short"
@@ -1380,12 +1450,20 @@ if want kc-damaged; then
     "$(docker logs --tail 5 "$prefix-db-setup" 2>&1 | grep -c "REFUSED: a set-aside Keycloak database exists ($first_saved) and database keycloak holds no realm" || true)" 1
   check "  ... and nothing changed: no realm was created, the set-aside database is whole" \
     "$(saved_dbs) $(kc_hash "$first_saved") $(kc_realms)" "$first_saved $KH no-realm"
-  # The state a stop between the rename and the new database leaves: no keycloak at all.
-  psql_db postgres -q -c "DROP DATABASE keycloak" >/dev/null
-  run_block put-back
-  check "kc-damaged: an up with no keycloak beside the set-aside database fails at cubebi-db-setup (exit 3)" \
-    "$(yes_if [ "$RC" -ne 0 ]) $(state "$prefix-db-setup") $(state "$prefix-keycloak" | cut -d' ' -f1)" "yes exited 3 exited"
-  check "  ... and creates no keycloak" "$(psql_db postgres -c "select count(*) from pg_database where datname = 'keycloak'")" 0
+  # The state a stop between the rename and the new database leaves: no keycloak at all. The test drops keycloak only
+  # when the set-aside database is the restore block's, holds exactly the realms from before (their hash) and keycloak
+  # holds no realm; otherwise it fails the case and goes straight to the put-back (G1 review of package 3, S1).
+  if [[ "$first_saved" =~ ^keycloak_saved_[0-9]{8}_[0-9]{6}$ ]] && [ "$(kc_hash "$first_saved")" = "$KH" ] &&
+    [ "$(kc_realms)" = no-realm ]; then
+    psql_db postgres -q -c "DROP DATABASE keycloak" >/dev/null
+    run_block put-back
+    check "kc-damaged: an up with no keycloak beside the set-aside database fails at cubebi-db-setup (exit 3)" \
+      "$(yes_if [ "$RC" -ne 0 ]) $(state "$prefix-db-setup") $(state "$prefix-keycloak" | cut -d' ' -f1)" "yes exited 3 exited"
+    check "  ... and creates no keycloak" "$(psql_db postgres -c "select count(*) from pg_database where datname = 'keycloak'")" 0
+  else
+    check "kc-damaged: the set-aside database holds the realms from before and keycloak none, so keycloak may be dropped" \
+      "not so (set aside: '$first_saved'; keycloak: $(kc_realms)); keycloak was not dropped" "so"
+  fi
   run_block put-back-keycloak
   check "kc-damaged: the put-back-keycloak block exits 0" "$RC" 0
   check "  ... having said that keycloak holds no realm and what it puts back" \
@@ -1415,6 +1493,21 @@ if want kc-undo; then
   check "kc-undo, after put-back: the app's content hash is unchanged" "$(content_hash)" "$H0"
   kc_admin delete "users/$(kc_admin get users -r cubebi -q username=apitest-restore-kc-undo -q exact=true --fields id --format csv --noquotes)" -r cubebi >/dev/null
   expect_kc_unchanged "kc-undo, after the test user is deleted" "$KH" "$KU"
+fi
+
+if want kc-handmade; then
+  echo "Case kc-handmade: put-back-keycloak with a set-aside database that holds no realm while keycloak does (G1 review of package 3, note 2)"
+  KH="$(kc_hash)"; KU="$(kc_users)"; KS="$(kc_started)"
+  psql_db postgres -q -c "CREATE DATABASE $HANDMADE_KC OWNER keycloak" >/dev/null
+  check "a hand-made, empty $HANDMADE_KC exists beside keycloak" "$(saved_dbs) $(kc_realms "$HANDMADE_KC")" "$HANDMADE_KC no-realm"
+  run_block put-back-keycloak
+  check "kc-handmade: the put-back-keycloak block refuses, saying the set-aside database holds no realm" \
+    "$(yes_if [ "$RC" -ne 0 ]) $(has "$HANDMADE_KC holds no realm, while keycloak holds 2 realm(s) (cubebi, master)")" "yes yes"
+  check "  ... before Keycloak was stopped (its start time is unchanged), with keycloak and the hand-made database as they were" \
+    "$(kc_started) $(kc_hash) $(saved_dbs)" "$KS $KH $HANDMADE_KC"
+  psql_db postgres -q -c "DROP DATABASE $HANDMADE_KC" >/dev/null
+  expect_kc_unchanged "kc-handmade, after the test's database is dropped" "$KH" "$KU"
+  keycloak_up "kc-handmade: Keycloak still runs"
 fi
 
 if want kc-newer; then

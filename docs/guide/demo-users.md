@@ -1,0 +1,90 @@
+# Demo users
+
+Seventeen users of realm `cubebi` that match the sample data, for trying out sign-in (epic 1.3) and the access rules of
+epic 1.4: one per country of the sample warehouse, one in the group `finance`, and one per built-in role. They are
+created by `./scripts/seed-users.sh`, never by the realm scripts, so a fresh install has none.
+
+| User | Country (attribute `country`) | Group | Realm role |
+|---|---|---|---|
+| `demo-ae` | United Arab Emirates | | `viewer` |
+| `demo-sa` | Saudi Arabia | | `viewer` |
+| `demo-qa` | Qatar | | `viewer` |
+| `demo-kw` | Kuwait | | `viewer` |
+| `demo-om` | Oman | | `viewer` |
+| `demo-bh` | Bahrain | | `viewer` |
+| `demo-eg` | Egypt | | `viewer` |
+| `demo-jo` | Jordan | | `viewer` |
+| `demo-gb` | United Kingdom | | `viewer` |
+| `demo-de` | Germany | | `viewer` |
+| `demo-fr` | France | | `viewer` |
+| `demo-us` | United States | | `viewer` |
+| `demo-finance` | United Arab Emirates | `finance` | `viewer` |
+| `demo-admin` | United Arab Emirates | | `admin` |
+| `demo-developer` | United Arab Emirates | | `developer` |
+| `demo-explorer` | United Arab Emirates | | `explorer` |
+| `demo-viewer` | United Arab Emirates | | `viewer` |
+
+Each has the e-mail address `<user>@example.invalid` (marked verified; no mail is ever sent), the first name "Demo" and
+the password in `DEMO_USERS_PASSWORD` of `.env`. The countries are spelled as in the sample warehouse
+(`db/init/sql/warehouse.sql`), because epic 1.4 will match the claim `country` against `customers.country`. The roles
+and the group `finance` come from the realm scripts ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)); the role
+users have a country too, so that they see rows once rows are filtered. Each also has Keycloak's default roles
+(`default-roles-cubebi`), as a user created in the admin console does; they are not in the `roles` claim, which carries
+only the four CubeBI roles.
+
+In the ID token (client `bi-platform`), `demo-finance` carries `"groups": ["finance"]`; a user in no group carries no
+`groups` claim at all, not an empty list, so the access rules of epic 1.4 must read a missing claim as "no group".
+
+A user cannot change their own `country` or leave `finance`: `country` is editable by administrators only (the account
+API answers `400 error-user-attribute-read-only`), and Keycloak's account API has no way to leave a group.
+
+## Creating them
+
+```sh
+./scripts/seed-users.sh                 # forced: each new user must change the password at the first sign-in
+```
+
+The default makes every user it creates change the shared password at the first sign-in. On a copy of the stack, in CI
+and in the tests, where tests sign in with the shared password through the standard flow, the seed runs with
+`--unforced`; that mode is refused for the prefix `cubebi`, the live stack, whatever else is set.
+
+Running it again changes nothing: it only creates users that do not exist, never changes an existing one (not its
+password either), and then checks that every demo user has its country, group and role. If one differs it says so
+and exits 1; correct the user in the admin console (`http://127.0.0.1:18456/auth/admin/`, realm `cubebi`, Users), or
+delete it and run the seed again.
+
+**On the live install demo users are created only with the owner's word.** They share one password, and one of them
+is an administrator of CubeBI. Nothing before epic 1.3's package 4 uses them there.
+
+## The security settings they meet
+
+Set by the realm script `0003_security.sh` ([ADR 0023](/decisions/0023-realm-as-versioned-scripts#security-settings)):
+
+- **Passwords:** 12 to 128 characters, not the user name, not the e-mail address, none of the last 3. The forced
+  change at the first sign-in refuses a password that breaks the policy and says why.
+- **Wrong passwords:** after 5 the user is locked out for 60 seconds (each further 5 for 60 seconds more, at most 15
+  minutes); after 3 such lockouts the next one disables the user until an administrator enables it (Users, the user,
+  "Enabled"; the lockout itself can be lifted under the user's "Brute force" state). While locked out the login page
+  says only "Invalid username or password." A successful sign-in clears the count.
+- **One-time codes:** optional. An administrator adds the required action "Configure OTP" to a user, who then sets
+  up an authenticator app at the next sign-in; from then on that user is asked for a code after the password, and
+  everyone else is not. Security keys and passkeys (WebAuthn) are off until the stack has HTTPS (task 6.1.5).
+- **No password grant:** no client of realm `cubebi` accepts a user's password without the browser sign-in (the
+  realm's own `admin-cli` included), so a password alone never yields tokens.
+
+## Removing them
+
+In the admin console, realm `cubebi`, Users: search for `demo-` and delete them. Or, as the administrator, with
+`kcadm.sh` inside `cubebi-keycloak` (the password passed by name, never on the command line):
+
+```sh
+KC_CLI_PASSWORD="$(grep '^KEYCLOAK_ADMIN_PASSWORD=' .env | cut -d= -f2-)" sh -c '
+  for id in $(docker exec -e KC_CLI_PASSWORD cubebi-keycloak /opt/keycloak/bin/kcadm.sh get users -r cubebi \
+      -q search=demo- --fields id,username --format csv --noquotes --no-config --server http://localhost:8080/auth \
+      --realm master --user admin | grep ",demo-" | cut -d, -f1); do
+    docker exec -e KC_CLI_PASSWORD cubebi-keycloak /opt/keycloak/bin/kcadm.sh delete "users/$id" -r cubebi \
+      --no-config --server http://localhost:8080/auth --realm master --user admin
+  done'
+```
+
+`verify.sh` on the live stack does not look for demo users, so removing them fails nothing there.

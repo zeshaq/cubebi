@@ -103,6 +103,7 @@ export default defineConfig({
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Architecture', link: '/guide/architecture' },
           { text: 'Semantic model', link: '/guide/semantic-model' },
+          { text: 'Demo users', link: '/guide/demo-users' },
           { text: 'Repository layout', link: '/guide/repository' },
           { text: 'How we work', link: '/guide/workflow' },
         ],
@@ -142,6 +143,7 @@ export default defineConfig({
         items: [
           { text: 'Rebuild from scratch', link: '/runbooks/rebuild' },
           { text: 'Backup and restore', link: '/runbooks/backup-restore' },
+          { text: 'Directory federation', link: '/runbooks/directory-federation' },
         ],
       },
       {

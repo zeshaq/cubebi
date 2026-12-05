@@ -29,7 +29,7 @@ set -euo pipefail
 # The keys and how a value is made, in the order a new .env lists them. .env.example must list the same keys.
 KEYS=(POSTGRES_PASSWORD CUBE_READER_PASSWORD APP_DB_PASSWORD CUBEJS_API_SECRET CUBEBI_INTERNAL_TOKEN CUBEJS_SQL_PASSWORD
   SEED_ANCHOR_DATE CUBEBI_ALLOWED_HOSTS KEYCLOAK_DB_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_ADMIN_PASSWORD
-  KEYCLOAK_PLATFORM_CLIENT_SECRET)
+  KEYCLOAK_PLATFORM_CLIENT_SECRET DEMO_USERS_PASSWORD)
 rand() { openssl rand -hex "$1"; }
 # value_for <key>: a new value for the key (a secret is random; the two settings are empty unless given).
 value_for() {

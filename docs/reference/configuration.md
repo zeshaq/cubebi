@@ -25,6 +25,7 @@ made-up files.
 | `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD` | `cubebi-keycloak`, `cubebi-realm` | Password of the temporary admin `temp-admin` of realm `master`, which Keycloak creates only on its very first start and `cubebi-realm` removes once the permanent administrator exists. Also the password `kc.sh bootstrap-admin` is given to recover a lost administrator password ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password)) |
 | `KEYCLOAK_ADMIN_PASSWORD` | `cubebi-realm`, `verify.sh` | Password of the permanent administrator `admin` of realm `master` (the admin console on `127.0.0.1:18456`). `cubebi-realm` signs in with it on every `up`; changing it in `.env` alone makes the next deploy stop at `cubebi-realm`: change it in the console first ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password)) |
 | `KEYCLOAK_PLATFORM_CLIENT_SECRET` | `cubebi-realm`, `verify.sh` | The secret of the client `bi-platform` of realm `cubebi` ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)); the platform will use it in epic 1.3. `cubebi-realm` sets it in Keycloak on every `up` when it differs (on stdin, never on a command line) and reads it back, so changing it in `.env` and deploying rotates it. At least 32 letters, digits or `. _ ~ -` (`init-env.sh` makes 64 hex digits). `verify.sh` compares it with the client's secret in memory |
+| `DEMO_USERS_PASSWORD` | `scripts/seed-users.sh` | The password of the demo users of realm `cubebi` ([Demo users](/guide/demo-users)). Read by the seed from `.env` (never a command line) and sent to Keycloak only in a JSON body on stdin; a user created by the default (forced) seed must change it at the first sign-in. The realm's password policy applies (12 to 128 characters; `init-env.sh` makes 48 hexadecimal characters). Changing it later changes no existing user: the seed sets a password only when it creates a user. Not used by any container; `verify.sh` checks the logs for it like every other value |
 | `CUBEBI_ALLOWED_HOSTS` | `cubebi-proxy`, `cubebi-platform` | Not a secret. Extra host names the app answers to, comma-separated, without ports (for example a name that points at `127.0.0.1`). Plain host names only: the proxy refuses to start on an entry with a port, a wildcard or any character other than letters, digits, dots and hyphens. Empty by default; see [Host check](#host-check) |
 
 Changing a database password in `.env` after the first start does not change it in Postgres; alter the role too
@@ -129,26 +130,38 @@ Created and changed only by the versioned scripts in `keycloak/realm/`
 ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)). To add a change, see
 [the workflow guide](/guide/workflow#a-change-to-the-realm).
 
-`verify.sh` (its drift check, four checks) compares exactly this, and nothing else of the realm, with the values written
-in `verify.sh` itself: the records (`cubebi_script_NNNN` of every realm script of the tree, with its SHA-256, on realm
+`verify.sh` (its drift check, six checks, and a seventh on a copy) compares exactly this, and nothing else of the realm,
+with the values written in `verify.sh` itself: the records (`cubebi_script_NNNN` of every realm script of the tree, with its SHA-256, on realm
 `cubebi`, and none on `master`); of realm `cubebi`, `enabled` (`true`), `sslRequired` (`external`),
 `registrationAllowed`, `resetPasswordAllowed`, `editUsernameAllowed`, `verifyEmail`, `rememberMe`,
 `registrationEmailAsUsername` and `duplicateEmailsAllowed` (each `false`), `loginWithEmailAllowed` (`true`), no identity
 provider, group `/finance` present and the four realm roles present; of client `bi-platform`, every setting in its row
 below, its three mappers and its role scope, and its secret against `.env`; of the user profile, attribute `country`
-(edit `admin` only, view `admin` and `user` at most, one value) and unmanaged attributes off. Other clients, other
-groups and roles, users, the remaining realm settings (themes, token lifetimes, password policy and so on) are not
-compared.
+(edit `admin` only, view `admin` and `user` at most, one value) and unmanaged attributes off; the security settings
+of `0003_security.sh` (the password policy, every brute-force and OTP value in the table below, the browser flow
+`browser` with its subflow "Browser - Conditional 2FA" `CONDITIONAL`, its condition "user configured" `REQUIRED`, the
+OTP form `ALTERNATIVE` or `REQUIRED` and WebAuthn `DISABLED`); the set of client ids (exactly `account`,
+`account-console`, `admin-cli`, `bi-platform`, `broker`, `realm-management`, `security-admin-console`, so a client added
+by hand fails) and that no client allows a direct access grant; and on a copy only (any prefix but `cubebi`), the
+seventeen demo users of `scripts/seed-users.sh`, each enabled, with its country, its group and exactly its role. Other
+groups and roles, the users on the live stack, the remaining realm settings (themes, token lifetimes, session
+settings and so on) are not compared.
 
 | Item | Value |
 |---|---|
-| Scripts | `0001_realm.json` (creates the realm), `0002_user_profile.sh` (the user profile). Each is recorded on the realm it applies to as the attribute `cubebi_script_NNNN` = `sha256:<SHA-256 of the file> <file name>` |
+| Scripts | `0001_realm.json` (creates the realm), `0002_user_profile.sh` (the user profile), `0003_security.sh` (the security settings below, task 1.2.4). Each is recorded on the realm it applies to as the attribute `cubebi_script_NNNN` = `sha256:<SHA-256 of the file> <file name>` |
 | Realm settings | `sslRequired` `external`; registration, e-mail verification, password reset, user-name edits, "remember me", e-mail as user name and duplicate e-mails off; sign-in with the e-mail address on; no identity provider |
 | Group | `finance` (top level, path `/finance`) |
 | Realm roles | `admin`, `developer`, `explorer`, `viewer` (and Keycloak's own defaults) |
 | Client `bi-platform` | Confidential (client secret `KEYCLOAK_PLATFORM_CLIENT_SECRET`); standard flow only; PKCE `S256` required; no implicit flow, direct grant, service account, device, CIBA or token-exchange grant; `fullScopeAllowed` off, scope: the four roles; no web origins. Redirect URI `CUBEBI_PUBLIC_URL/api/auth/callback` (live: `http://localhost:18450/api/auth/callback`), post-logout redirect `CUBEBI_PUBLIC_URL/`, both set by `cubebi-realm` |
 | Mappers of `bi-platform` | Into the ID token and userinfo only (not the access token): `groups` (group membership, claim `groups`, full path off: `["finance"]`), `country` (user attribute `country`, claim `country`, one string), `roles` (realm roles in the client's scope, claim `roles`, a list) |
 | User profile | Keycloak's `username`, `email`, `firstName`, `lastName` as it creates them; `country`: one value, 1 to 64 characters, viewed by the user and administrators, edited by administrators only (the account API answers 400 `error-user-attribute-read-only`). Unmanaged attributes off |
+| Password policy | `length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3)`: 12 to 128 characters, not the user name, not the e-mail address, none of the last 3; no rule on character classes. Applies wherever a password is set (the forced change at sign-in, the admin console and API, an import) |
+| Brute-force detection | On, strategy `MULTIPLE`: 5 failures (wrong passwords or one-time codes) lock the user out for 60 s (`failureFactor` 5, `waitIncrementSeconds` 60), each further 5 for 60 s more, at most 900 s (`maxFailureWaitSeconds`); two failures less than 1000 ms apart lock for 60 s (`quickLoginCheckMilliSeconds`, `minimumQuickLoginWaitSeconds`); the count resets 12 h after the last failure (`maxDeltaTimeSeconds` 43200) and on a successful sign-in; after 3 temporary lockouts the next is permanent (`permanentLockout` on, `maxTemporaryLockouts` 3): the user is disabled until an administrator enables it. While locked out the login page says only "Invalid username or password." |
+| One-time codes | OTP policy: time-based (`totp`), `HmacSHA1`, 6 digits, 30 s, look-around 1, a code cannot be used twice. The browser flow is Keycloak's `browser`: its subflow "Browser - Conditional 2FA" asks for a code only of a user who has set one up (an administrator adds the required action "Configure OTP" to a user, who sets it up at the next sign-in). WebAuthn stays disabled until HTTPS (task 6.1.5) |
+| Clients | Keycloak's built-ins and `bi-platform`; no client allows a direct access grant (`0003_security.sh` turns off `admin-cli`'s, before any user is seeded) |
+| Sessions | As Keycloak creates a realm, untouched by the scripts: SSO idle 1800 s, SSO maximum 36000 s, remember-me off, no session setting on `bi-platform` (epic 1.3 pins them) |
+| Demo users | Not created by the scripts: `scripts/seed-users.sh` ([Demo users](/guide/demo-users)), on a copy, in CI and in the tests; on the live install only with the owner's word |
 
 ### Environment of `cubebi-migrate`
 
@@ -218,14 +231,15 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_URL` | `http://127.0.0.1:18450` | `verify.sh`, `seed-demo.sh`, `test-api.sh` and `test-restore-runbook.sh` (which accept only a copy's address unless `CUBEBI_TESTS_ALLOW_LIVE=1`; see [API tests](#api-tests) and [Restore runbook test](#restore-runbook-test)) |
 | `CUBE_URL` | `http://127.0.0.1:18451` | `verify.sh` |
 | `CUBEBI_ADMIN_URL` | `http://127.0.0.1:18456` | `verify.sh`: the proxy's admin listener (Keycloak's admin console); a copy's is `http://127.0.0.1:18556` |
-| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` (container name prefix). `test-api.sh` and `test-restore-runbook.sh` derive the prefix from `CUBEBI_URL` and refuse a `CUBEBI_PREFIX` that disagrees |
+| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` and `seed-users.sh` (container name prefix; `seed-users.sh --unforced` is refused for `cubebi`). `test-api.sh` and `test-restore-runbook.sh` derive the prefix from `CUBEBI_URL` and refuse a `CUBEBI_PREFIX` that disagrees |
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
-| `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password, the Keycloak administrator's and the two database passwords of the privilege check, and every secret value of the log check are read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the SQL API checks and the Keycloak checks that need a secret fail, the file is not read and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run |
+| `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password, the Keycloak administrator's and the two database passwords of the privilege check, and every secret value of the log check are read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the SQL API checks and the Keycloak checks that need a secret fail, the file is not read and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run. `seed-users.sh` reads `KEYCLOAK_ADMIN_PASSWORD` and `DEMO_USERS_PASSWORD` from it under the same rule (refusing, exit 2, instead of failing a check) |
 | `CUBEBI_EXPECT_HOSTS` | `0` | `verify.sh`. `1` says the proxy must have a `CUBEBI_ALLOWED_HOSTS` list: an empty or unreadable one fails the two checks of listed names instead of skipping them. A prefix other than `cubebi` (a copy) implies it. The rehearsal and CI set it, and write the two made-up names `alpha.rehearsal.example,beta.rehearsal.example` into the `.env` they generate |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `CUBEBI_EXPECT_TREE` | `0` | `verify.sh`. `1` turns a difference between the files of `cube.js` and `cube/model/` inside `<prefix>-cube` and `<prefix>-cube-refresh` and those of the tree `verify.sh` runs from (file list and SHA-256, both ways) into a failure; otherwise it is an information line (a branch's `verify.sh` run against a stack that runs another commit). The rehearsal, CI and the orchestrator's deploy (loop step 10) set it. The other deployed-configuration checks (no bind mount except `db/init`, and no volume not named `<prefix>-…`; both Cube containers run `<prefix>-cube:local`; every container started from a `cubebi-…:local` image runs the id its tag names now) fail whatever it says |
 | `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh` and `test-restore-runbook.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write (the restore test removes and restores the saved content); CI sets it for the runner's own throwaway stack |
-| `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,damaged,earlier,refused,undo,older,two,kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-newer` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook, or, as CI does, the app's cases and the Keycloak cases in two jobs) |
+| `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,wrong-dump,damaged,earlier,refused,undo,older,two,kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-handmade,kc-newer` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook). The group names `app` and `kc` stand for all the app database's cases and all the Keycloak database's; CI's two jobs name the groups, so a new case runs there too, and the self-test fails when the two lists in `ci.yml` together are not every case |
+| `DEMO_USERS_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD` | unset | `seed-users.sh --from-environment` only (the tests): the two passwords from the environment instead of the env file |
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
 | `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the six variables above for it, `CUBEBI_URL` to `CUBEBI_ENV_FILE`; `rehearse-rebuild.sh --remove` removes it) |
@@ -259,6 +273,31 @@ short), and how many lines and files it scanned. It also looks for JWTs, Anthrop
 private-key headers, and for an `.env` file among the paths a commit would contain. Exit codes for both scripts:
 0 pass, 1 rule broken or secret found, 2 usage or runtime error (for `check-secrets.sh` also: no secret value could
 be loaded).
+
+### Demo users (`seed-users.sh`)
+
+`./scripts/seed-users.sh` creates the seventeen demo users of realm `cubebi` ([Demo users](/guide/demo-users)) through
+`kcadm.sh` in a throwaway container `<prefix>-seed-users` (`--rm`, memory 256 MiB) of the image `<prefix>-realm:local`
+on the network `<prefix>-net`, which `<prefix>-keycloak` must be attached to; its script is handed over on stdin, and
+`kcadm.sh` keeps its token on a `tmpfs`. One partial import with "skip if it exists" creates the users that are missing
+(with country, e-mail `<name>@example.invalid`, group, realm role and the password `DEMO_USERS_PASSWORD`); an existing
+user is never changed. Then it reads every demo user back and fails (exit 1, naming the user) when one is missing or
+disabled, or has another country, group or role. Before it creates anyone it fails when a client of realm `cubebi`
+allows a direct access grant.
+
+| Option | Meaning |
+|---|---|
+| *(none)* | Forced (the default): every user it creates has the required action "Update password" and a temporary password, so the first sign-in must change it |
+| `--unforced` | No forced change (a copy, CI's test containers, the tests of later epics). Refused (exit 2, before any Docker command) for the prefix `cubebi`, whatever else is set (review pass 2 of the 1.2 plan, S9) |
+| `--from-environment` | The two passwords from the environment instead of the env file (`scripts/test-realm.sh`) |
+| `--self-test` | The refusals with a stand-in `docker` that must never be called, the user list against the sample warehouse's countries, and the request it builds, with a made-up password; no Docker |
+
+Exit 0 when every demo user is as listed; 1 when a step failed or a user differs; 2 when refused before anything was
+asked. It prints user names, countries, groups and roles only, and its output is checked to hold neither password
+before it is printed. The rehearsal runs it (`--unforced`, twice: the second run must create nothing) before
+`verify.sh`, which then checks the users on the copy; CI runs it on its own stack (prefix `cubebi`: `--unforced`
+refused, then the default twice) and `test-realm.sh` on its throwaway containers. It is not run on the live stack
+without the owner's word.
 
 ### API tests
 
@@ -307,7 +346,9 @@ backup|counts|restore|drop-saved|put-back|drop-older|restore-keycloak|drop-saved
 `keycloak` dump's or the env copy's name exists, the folder is mode 700 and the files 600, change the content, back up, restore
 the first dump: content hash and `schema_migrations` are the dump's, `bi_app` owns everything, `public` as a new
 database has it, platform healthy, the old content in the set-aside schema; drop it), `second` (a second cycle),
-`unset` (`DUMP` unset), `unreadable` (a file `pg_restore --list` cannot read), `damaged` (a dump cut short: its table
+`unset` (`DUMP` unset), `unreadable` (a file `pg_restore --list` cannot read), `wrong-dump` (a backup's `keycloak`
+dump, and a dump of `warehouse`, given to the restore block: refused before anything is moved, the platform never
+stopped), `damaged` (a dump cut short: its table
 of contents reads, its data does not), `earlier` (the restore run again after a failed one refuses and says to put the
 earlier one back; the drop block refuses while `public` holds no app tables and deletes nothing), `refused` (a dump
 with a `schema_migrations` row from a newer version: the migrations refuse and the platform is not started), `undo`
@@ -325,8 +366,11 @@ dumps `keycloak`, not the set-aside database; drop it), `kc-second` (a second cy
 unset: refused before Keycloak is stopped; put-back-keycloak is a no-op), `kc-unreadable`, `kc-damaged` (the data cut
 short: the realms set aside, `keycloak` empty, Keycloak stopped; the restore run again and the drop block refuse; an
 `up` stops at `cubebi-db-setup`, exit 3, with the empty `keycloak` beside the set-aside database and again with none;
-put-back-keycloak returns the realms from both), `kc-undo` (put-back after a restore that completed prints what it
-drops and puts back, with counts), `kc-newer` (a dump whose `migration_model` records Keycloak 999.1.0, and a
+put-back-keycloak returns the realms from both; the test drops `keycloak` only when the set-aside database has the
+restore block's name and the realms from before by their hash, and `keycloak` holds none), `kc-undo` (put-back after
+a restore that completed prints what it drops and puts back, with counts), `kc-handmade` (an empty, hand-made
+`keycloak_saved_20000101_000000` beside `keycloak` with its realms: put-back-keycloak refuses before Keycloak is
+stopped; the test drops that database again), `kc-newer` (a dump whose `migration_model` records Keycloak 999.1.0, and a
 `bi_app` dump given as the `keycloak` dump, are refused before Keycloak is stopped). Before them the test creates a
 user `apitest-restore-kc-base` in realm `cubebi` (with `kcadm.sh` inside `<prefix>-keycloak`, signed in as the
 administrator with the password of the folder's `.env`, passed by name only; made-up attributes, no password), and
@@ -339,7 +383,9 @@ that were not there at the start); the "refused", "older" and "two" cases use a 
 `cubebi_rrtest_future`, and `kc-success` and `kc-newer` one named `cubebi_rrtest_kc`, dropped again. Exit 0 when
 every check passed, 1 otherwise (also when a set-aside schema or database is left), 2 when refused. The rehearsal runs it from the copy's folder after
 the API tests (when the tree has it), and CI runs it with `CUBEBI_TESTS_ALLOW_LIVE=1` in two jobs, each against a
-stack of its own: `restore` with the app's ten cases and `restore-keycloak` with the seven `kc-…` cases.
+stack of its own: `restore` with the app's eleven cases (`app`) and `restore-keycloak` with the eight `kc-…` cases
+(`kc`). It refuses to run Keycloak cases when the Keycloak database cannot be read or does not hold the realms
+`cubebi` and `master`.
 `--self-test` checks the address allow-list (with a stub `docker` that must never be called for a refused address),
 the compose-file and resolved-configuration checks, the block guards (among them blocks with `cd`, `pushd`, `eval`,
 `source`, `bash -c`, `sh -c`, `git -C` and `--workdir`, which must be refused), and the restore block's image check,

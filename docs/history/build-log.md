@@ -2773,3 +2773,104 @@ Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live dep
 - Fingerprints: around the review, identical. A read-only planning researcher (Claude Opus) drafted the epic 1.3
   plan in a throwaway clone in the scratch folder while the review ran; the comparison across both agents held, its
   only warnings other projects' containers, networks and volumes (`digidoc-test-…`).
+
+## 2026-12-05 · Phase 1, epic 1.2, package 4: demo users and security settings
+
+Plan: `docs/plans/1.2-keycloak.md`, package 4 (tasks 1.2.3 and 1.2.4), approaches 1 to 4, with the package 4 items of
+"Additions for the briefs" (pass 2 S9; package 2's G1 S4 and note 8; package 3's G1 S1, S2, S3 and notes 1, 2, 5 and
+7; the orchestrator's items for epic 1.3). Branch `p1-1.2-4-users`. ADR 0023 amended with the numbers ("Security
+settings").
+
+**What was done**
+
+- **Realm script `0003_security.sh`** (task 1.2.4), applied by the driver like 0001 and 0002: password policy
+  `length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3)`;
+  brute-force detection on (strategy `MULTIPLE`, 5 failures, 60 s, at most 900 s, reset after 12 h, quick-login check
+  1000 ms / 60 s, permanent after 3 temporary lockouts); the OTP policy written out (Keycloak's defaults); the browser
+  flow bound to `browser`, whose "Browser - Conditional 2FA" subflow (Keycloak 26.8.2's default: condition "user
+  configured", OTP form, WebAuthn disabled) the script checks and does not rebuild; `admin-cli` of realm `cubebi`
+  without its direct access grant (package 2's G1, S4). Every value is read back. The session settings are not
+  touched. WebAuthn is documented, not enabled (it needs HTTPS, task 6.1.5).
+- **Drift check** (`scripts/verify.sh`): three new checks, written values only: the security settings and the browser
+  flow's conditional second factor; the set of client ids of realm `cubebi` (Keycloak's six built-ins and
+  `bi-platform`) with no client allowing a direct grant (a missing flag counts as allowed); and, on a copy only, the
+  seventeen demo users with their country, group and role. Each fails closed when a read fails, and nothing is written
+  (`kc_get`: `docker exec` with `--no-config`). 104 checks on the live stack, 108 on a copy, 106 in CI; sign-ins per
+  run 15 on the live stack, 25 on a copy. Self-test case 14 (canned documents: 22 differences of the security settings,
+  6 of the clients, 9 of the demo users, each must fail; 130 assertions in all).
+- **Seed** `scripts/seed-users.sh` (task 1.2.3): one partial import with "skip if it exists" from `kcadm.sh` in a
+  throwaway `<prefix>-seed-users` of the image `<prefix>-realm:local` on `<prefix>-net`, its script on stdin, the
+  token on a `tmpfs`, the two passwords by name (`-e NAME`) and the demo password only in the JSON body on stdin; then a
+  read-back of every user (country, group, exactly one of the four roles, enabled) that fails on a difference. It never
+  changes an existing user, so a second run changes nothing. Forced password change by default; `--unforced` is
+  refused for the prefix `cubebi` before any Docker command (pass 2 S9); it refuses a realm where any client allows a
+  direct grant. Users: one per country of the warehouse (12), `demo-finance`, `demo-admin`, `demo-developer`,
+  `demo-explorer`, `demo-viewer`. `DEMO_USERS_PASSWORD` in `.env.example` and `init-env.sh`. Self-test: the refusals with
+  an exported stand-in `docker` function that reports calls on a pipe (22 assertions).
+- **Rehearsal and CI**: the rehearsal seeds the copy with the tree's own script, `--unforced`, twice (the second must
+  create nothing), before `verify.sh`; after an upgrade with the target tree's. CI's `stack` job runs `--unforced`
+  (must exit 2), then the default twice, and the seed's self-test; the unforced seed and the sign-ins run in
+  `test-realm.sh` (job `keycloak`).
+- **Realm tests** (`scripts/test-realm.sh`, `tests/realm/oidc-flow.mjs`): the test scripts renumbered above 0003;
+  case A checks 0003's values and that the session settings are as Keycloak makes them; new cases K to Q: the seed
+  (17 users, a second run leaves a hash over users, ids, creation times, credentials, finance and roles unchanged),
+  direct grants refused by `admin-cli` and `bi-platform` (400 `unauthorized_client`), demo users signing in three times
+  in a row without a lockout and their claims, the lockout after 5 wrong passwords (not after 4) and its end after 60 s,
+  the policy refusing 10 characters, the user name and the e-mail through the admin API and 10 characters, the e-mail
+  and the current password in the forced change at sign-in (the forced seed's default), a one-time code set up at
+  sign-in and then asked for (a wrong code refused), and the account API refusing a change of `country` and leaving
+  `finance`. The sign-in client follows Keycloak's pages (login-actions redirects, the password-change, OTP set-up and
+  OTP forms) and never prints a password, code or secret.
+- **Directory federation runbook** `docs/runbooks/directory-federation.md` (approach 3, not built): LDAPS, a read-only
+  bind account whose password stays in `.env` and is set per install, read-only mappers for `country` (spelled as in
+  the warehouse) and `finance`, `full.path` off so a nested `finance` gives the same claim (package 2's G1 note 8),
+  what to test, and how to make it a realm script.
+- **Package 3's carried items:** S1, `kc-damaged` drops `keycloak` only when the set-aside database has the restore
+  block's name, the realms from before (by hash) and `keycloak` holds none, else fails and goes to the put-back; S2, the
+  app's `restore` block reads the dump's table of contents into a temporary table and refuses, before anything is
+  moved, a dump without the app's three tables in `public` or with `migration_model` (new case `wrong-dump`, and three
+  stand-in cases in the self-test); S3, `CUBEBI_RESTORE_CASES` takes the groups `app` and `kc`, CI names them, and the
+  self-test fails when the lists in `ci.yml` together are not every case; note 1, the runbook says a failed `up` leaves
+  the proxy serving the restored realm unreconciled; note 2, `put-back-keycloak` refuses a set-aside database without a
+  realm while `keycloak` has some (new case `kc-handmade`); note 5, the Keycloak cases refuse to start when the realms
+  cannot be read; note 7, "Start completely clean" and `rebuild.md` (state table, section 5) name realms and users.
+- Docs: `docs/reference/configuration.md` (`DEMO_USERS_PASSWORD`, the realm's security settings, the drift check, the
+  seed, the restore test's groups and cases), `docs/guide/demo-users.md` (new), ADR 0023, `docs/guide/workflow.md`,
+  `docs/guide/repository.md`, `docs/guide/getting-started.md`, `CLAUDE.md`. Tasks 1.2.3 and 1.2.4 ticked.
+
+**Problems and fixes**
+
+- Keycloak's quick-login check (two failures less than 1000 ms apart) locked a test user after its second wrong
+  password, before the fifth: the sign-ins of a script are faster than a person's. The lockout test spaces its wrong
+  passwords 1.2 s apart; the value stays Keycloak's default.
+- A partial import gives a user exactly the realm roles it names, so the first demo users had no
+  `default-roles-cubebi` and the account API answered 401 to them. The seed now names that role too, as a user made in
+  the console gets it.
+- A user in no group gets no `groups` claim at all, not an empty list (seen in case M): the demo-users page says so for
+  epic 1.4.
+- Keycloak checks the password policy on import too: a demo password that breaks it fails the whole import with
+  `unknown_error`, so the seed checks the length (12 to 128) first and says so.
+
+**How it was verified** (on Claude Opus 5.5; the live stack only read)
+
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: the seed 17 created, the second run nothing; `verify.sh` 108 of
+  108; API tests 48 of 48, content unchanged; restore runbook test 286 checks passed, 0 failed (the new `wrong-dump` and
+  `kc-handmade` cases included); refusal cases 0 failed; then `--remove`.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: `init-env.sh --add-missing` added exactly
+  `DEMO_USERS_PASSWORD`; the upgrade recreated `cubebi-rb-db` (the rehearsal's other folder, as before) and
+  `cubebi-rb-realm` only, the unchanged redeploy nothing; the realm driver applied `0003_security.sh` once ("applied
+  before this run: 2; pending: 1", later runs "pending: 0"); content hash unchanged; seed 17 then 0; `verify.sh` 108 of
+  108; API tests 48 of 48; restore test 286 passed; refusal cases 0 failed.
+- `TMPDIR=<scratch> ./scripts/test-realm.sh`: 90 of 90 in 11m09s on the host (was 54 in 7m34s; the cases K to Q took
+  3m06s, of which a minute is the lockout's wait). `./scripts/test-keycloak.sh`: 52 of 52 in 3m09s. On the runner the
+  two took about twice the host's time in package 2, so the `keycloak` job is estimated at about 28 minutes (it took
+  19m57s before this package); its limit goes from 35 to 45 minutes. `stack` gains under a minute (the seed's two runs
+  and self-test); `restore` and `restore-keycloak` gain one cheap case each.
+- Self-tests: `verify.sh` 130, `test-restore-runbook.sh` 281, `seed-users.sh` 22, `rehearse-rebuild.sh` 84,
+  `init-env.sh` 29, `agent-fingerprint.sh` 155, `check-secrets.sh` 46, all passed; `bash -n` on every changed script;
+  the workflow parses and its 33 run blocks pass `bash -n`; the docs build; `./scripts/check-secrets.sh` exit 0.
+- No password in a log, file or command line: `verify.sh`'s log check (every `.env` value, `DEMO_USERS_PASSWORD`
+  included) passed on both copies; `test-realm.sh` case R over Keycloak's and Postgres's logs and every output of the
+  driver, the seed and the sign-ins; the seed's own output check; the passwords reach containers by name only.
+- Not run: the seed on the live stack (the owner's word); the forced seed on a full stack (CI's `stack` job does it;
+  `test-realm.sh` proves the forced mode on throwaway containers); a real LDAP or Active Directory.

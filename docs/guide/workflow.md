@@ -64,7 +64,10 @@ second fix round), the third job, `keycloak`, runs `./scripts/test-keycloak.sh` 
 side with the other two: they need no running stack (each builds its own `cubebi-kctest-…` images and containers), and
 in `stack` they took it past its time limit. Since package 3 of epic 1.2, the restore runbook test runs in two jobs of
 its own, `restore` (the app database's cases) and `restore-keycloak` (the Keycloak database's `kc-…` cases, each of
-which restarts Keycloak), each on a stack it builds and starts itself; `stack` no longer runs it.
+which restarts Keycloak), each on a stack it builds and starts itself; `stack` no longer runs it. Since package 4 of
+epic 1.2 the two jobs name the case groups `app` and `kc`, so a new case runs in CI without a change to `ci.yml`, and
+`stack` also runs `./scripts/seed-users.sh` on its own stack (the unforced mode refused for the prefix `cubebi`, the
+forced default twice) and its self-test.
 
 The orchestrator **stops and asks the owner** when:
 

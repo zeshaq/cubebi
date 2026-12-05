@@ -182,6 +182,26 @@ look at the saved charts and dashboards, so these counts, and the app itself, ar
   set -euo pipefail
   : "${DUMP:?set DUMP to the dump to restore first (step 2); nothing was changed}"
   docker exec -i cubebi-db pg_restore --list < "$DUMP" > /dev/null   # the table of contents reads (not the data)
+  # What the dump holds, from its table of contents: the app's three tables in public, and not Keycloak's table
+  # migration_model (the keycloak dump of a backup sits beside the bi_app dump, with the same stamp).
+  holds="$(docker exec -i cubebi-db pg_restore --list < "$DUMP" |
+    docker exec -i cubebi-db psql -X -q -At -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app \
+      -c "CREATE TEMP TABLE toc_lines (line text)" \
+      -c "\copy toc_lines from pstdin with (format csv, delimiter E'\x01', quote E'\x02')" \
+      -c "SELECT CASE WHEN EXISTS (SELECT 1 FROM toc_lines WHERE line ~ ' TABLE [^ ]+ migration_model ') THEN 'keycloak'
+            WHEN (SELECT count(DISTINCT substring(line FROM ' TABLE public (charts|dashboards|dashboard_items) '))
+              FROM toc_lines) = 3 THEN 'app' ELSE 'other' END")"
+  case "$holds" in
+    app) ;;
+    keycloak)
+      echo "$DUMP is a keycloak dump (it holds Keycloak's table migration_model): restore it with the" \
+        "restore-keycloak block (Restore the Keycloak database). Nothing was changed." >&2
+      exit 1 ;;
+    *)
+      echo "$DUMP does not hold the app's tables charts, dashboards and dashboard_items in schema public ($holds):" \
+        "is it a bi_app dump? Nothing was changed." >&2
+      exit 1 ;;
+  esac
   saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app \
     -c "SELECT string_agg(nspname, ' ') FROM pg_namespace WHERE nspname LIKE 'restore\_saved\_%'")"
   if [ -n "$saved" ]; then
@@ -234,7 +254,10 @@ SQL
 ```
 
 - It stops before changing anything when `DUMP` is unset or names a file that cannot be read, when `pg_restore`
-  cannot read the dump's table of contents, when a set-aside schema from an earlier restore still exists (the message
+  cannot read the dump's table of contents, when that table of contents does not list the app's tables `charts`,
+  `dashboards` and `dashboard_items` in `public` or lists Keycloak's table `migration_model` (a `keycloak` dump given
+  by mistake: its message names the restore-keycloak block; it is read into a temporary table of the `psql` session,
+  so nothing is written to the database), when a set-aside schema from an earlier restore still exists (the message
   says which block to use), or when a container does not run the image its `cubebi-…:local` name has now, or one of
   those images does not exist (see [Before you start](#before-you-start-the-folder-and-the-commit-the-stack-runs)).
 - The rename and the new `public` are one transaction: either the current content is set aside and an empty `public`
@@ -246,7 +269,7 @@ SQL
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
   CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (102 checks, 105 on a copy), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (104 checks, 108 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://localhost:18450`) and at the counts (step 3).
@@ -569,7 +592,9 @@ empty database, a half-done or refused restore, or, after a restore that complet
 when `keycloak` is missing, renames the set-aside database back to `keycloak`, and brings the stack up the deploy way.
 Before it changes anything it prints what it is about to drop and what it puts back, with the number of realms and
 users in each. When there is no set-aside database (the restore stopped before it moved anything), it only brings the
-stack up.
+stack up. It refuses, changing nothing, when the set-aside database holds no realm while `keycloak` holds some: the
+restore block always sets aside a database with realms, so such a database was made by hand, and putting it back would
+replace the realms with nothing.
 
 Put-back deletes too: after a restore that completed, `keycloak` holds the restored realms and everything changed in
 them since. Use it then only when you mean to go back to the Keycloak from before the restore.
@@ -589,6 +614,16 @@ them since. Use it then only when you mean to go back to the Keycloak from befor
         now_holds="no realm (it is missing, empty or not a Keycloak database)"
       saved_holds="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d "$saved" -c "$counts" 2>/dev/null)" ||
         saved_holds="no realm"
+      now_realms="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d keycloak \
+        -c "SELECT count(*) FROM public.realm" 2>/dev/null)" || now_realms=0
+      saved_realms="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d "$saved" \
+        -c "SELECT count(*) FROM public.realm" 2>/dev/null)" || saved_realms=0
+      if [ "$saved_realms" = 0 ] && [ "$now_realms" != 0 ]; then
+        echo "$saved holds no realm, while keycloak holds $now_holds: putting it back would replace the realms with" \
+          "nothing. The restore block never sets aside such a database; look at it, and drop it yourself if it is not" \
+          "needed. Nothing was changed." >&2
+        exit 1
+      fi
       echo "About to drop database keycloak, which holds $now_holds."
       echo "and put back database $saved, which holds $saved_holds."
       docker compose stop keycloak
@@ -627,7 +662,10 @@ dump: tokens signed before the backup are valid again, and tokens signed since a
 
 The driver signs in with `KEYCLOAK_ADMIN_PASSWORD`, so it cannot fix the administrator's password: when the dump
 holds another one (it was changed in `.env` or in the console after the backup), `up` stops at `cubebi-realm` ("the
-bootstrap admin temp-admin could not sign in either"; the realms are restored, the proxy is not started). Either put
+bootstrap admin temp-admin could not sign in either"; the realms are restored). A failed `up` leaves the running
+`cubebi-proxy` alone, so from then on the sign-in pages on `/auth` serve the restored realms with the dump's
+per-install values (its `bi-platform` redirect URIs and secret, `master`'s `frontendUrl`), not yet reconciled: nothing
+signs in to CubeBI before epic 1.3, but do not leave it so. Either put
 the old value back into `.env` (the `env-…` file of the same backup has it, unless it was changed in the console),
 or create a temporary admin with Keycloak stopped and let the driver set the password from `.env`
 ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password)):
@@ -648,10 +686,13 @@ tested by `./scripts/test-keycloak.sh` on throwaway containers, not by the runbo
 ## Start completely clean
 
 ```sh
-docker compose down -v      # DELETES both data volumes: warehouse, charts, dashboards, query log, pre-aggregations
+docker compose down -v      # DELETES both data volumes: warehouse, charts, dashboards, query log, pre-aggregations,
+                            # and Keycloak's database: every realm, user, password, one-time-code set-up and key
 ```
 
-Take a backup first. After this, the next `docker compose up` seeds the warehouse again from scratch, and the
-migrations create the tables of `bi_app` again.
+Take a backup first (it holds both databases). After this, the next `docker compose up` seeds the warehouse again
+from scratch, the migrations create the tables of `bi_app` again, and `cubebi-realm` creates realm `cubebi` again from
+its scripts, with no user in it: the realms' users (the demo users and everyone added in the console), their passwords
+and one-time-code set-ups, and the signing keys are gone, and only the `keycloak` dump of a backup brings them back.
 After a clean start, figures can be partial for a short while; see
 [Rebuild from scratch, section 4](/runbooks/rebuild#_4-seed-the-demo-and-verify).

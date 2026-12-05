@@ -18,6 +18,8 @@ How to recreate CubeBI on this host or a new one, from the repository alone.
 | Semantic model, web app, configuration | Exactly | In git |
 | Secrets | New values each time, by design | `scripts/init-env.sh`. To keep the old ones, restore your own copy of `.env` |
 | Content people created in the app | From a backup only | [Backup and restore](/runbooks/backup-restore) |
+| Realms `master` and `cubebi`: their settings, roles, group and the client `bi-platform` | Exactly | The realm scripts in `keycloak/realm/`, applied by `cubebi-realm` on every `up` (ADR 0023) |
+| Keycloak's users (the demo users and everyone added in the console), their passwords and one-time-code set-ups, the realms' signing keys | From a backup only | The `keycloak` dump of a backup ([Backup and restore](/runbooks/backup-restore#restore-the-keycloak-database)). The demo users alone can be created again with `scripts/seed-users.sh` (new users, new ids) |
 | Pre-aggregations | Rebuilt automatically | The refresh worker builds them in well under a minute on the sample data |
 | Cube's documentation snapshot | Approximately | `scripts/fetch-cube-docs.sh`; Cube's site changes over time |
 | GitHub and Cloudflare setup | By following section 6 | Not stored in git: they are account settings |
@@ -181,7 +183,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 102 checks (105 on a copy, 104 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 104 checks (108 on a copy, 106 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -205,7 +207,11 @@ Open <http://127.0.0.1:18450>. From another machine: `ssh -L 18450:127.0.0.1:184
 ## 5. Restore content (optional)
 
 To bring back charts and dashboards from an earlier install, follow
-[Backup and restore](/runbooks/backup-restore) after section 3 and before section 4.
+[Backup and restore](/runbooks/backup-restore) after section 3 and before section 4. A rebuilt install has new realms
+with no user in them: Keycloak's users, their passwords and one-time-code set-ups, and the realms' signing keys come
+back only from the `keycloak` dump of a backup, restored the same way
+([Restore the Keycloak database](/runbooks/backup-restore#restore-the-keycloak-database)). Demo users are not
+created by a rebuild; see [Demo users](/guide/demo-users).
 
 ## 6. Recreate the repository and docs pipeline
 

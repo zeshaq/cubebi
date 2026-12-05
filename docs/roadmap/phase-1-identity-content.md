@@ -30,8 +30,8 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 |---|---|---|---|---|
 | 1.2.1 | Add `cubebi-keycloak` (pinned image, own `keycloak` database in `cubebi-db`, no published port): sign-in pages through `cubebi-proxy` at `/auth` on 18450, the admin console only on a second proxy listener on `127.0.0.1:18456`; the `keycloak` database backed up and restored like `bi_app` | L | 1.1.5 | ✅ |
 | 1.2.2 | Realm `cubebi` as numbered, idempotent scripts in git, applied by a one-shot container on every deploy and checked against the live realm: the platform client, roles, the user profile, token mappers for groups and attributes | M | 1.2.1 | ✅ |
-| 1.2.3 | Demo users, groups and attributes for the sample data (for example `country`, `finance`), created by a seed script | S | 1.2.2 | ☐ |
-| 1.2.4 | Password policy, brute-force protection, optional MFA; runbook for LDAP/AD federation | S | 1.2.2 | ☐ |
+| 1.2.3 | Demo users, groups and attributes for the sample data (for example `country`, `finance`), created by a seed script | S | 1.2.2 | ✅ |
+| 1.2.4 | Password policy, brute-force protection, optional MFA; runbook for LDAP/AD federation | S | 1.2.2 | ✅ |
 | 1.2.5 | The live Cube runs its configuration and model from an image built at deploy time, not from the working tree (`cube/` is no longer mounted); built before 1.2.1 | S | 1.1.5 | ✅ |
 
 ### 1.3 Sign-in and sessions
