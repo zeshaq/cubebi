@@ -26,16 +26,20 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 102 checks of the whole stack (105 on a copy, 104 in CI)
+./scripts/verify.sh             # 109 checks of the whole stack (113 on a copy, 111 in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run
 `docker compose up -d --build --wait --remove-orphans` once, so the old container gives up port 18450. The later
 move of port 18450 from `cubebi-platform` to `cubebi-proxy` orphans nothing; the same command does it.
 
-Open http://127.0.0.1:18450 (from another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`). Keycloak's admin
-console is at http://127.0.0.1:18456/auth/admin/ (user `admin`, password `KEYCLOAK_ADMIN_PASSWORD` in `.env`); it
-answers only to that exact address.
+Open http://127.0.0.1:18450, the app's one address, never `localhost` (which a browser may resolve to `::1`, where
+the stack does not listen and another user of the machine could; see
+[getting started](docs/guide/getting-started.md)). A page load on any other accepted name is redirected there, and
+Keycloak's sign-in pages answer only there. From another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`, with
+the local port 18450 (a tunnel on another local port is redirected to 18450 and stops working), then open
+http://127.0.0.1:18450 there. Keycloak's admin console is at http://127.0.0.1:18456/auth/admin/ (user `admin`,
+password `KEYCLOAK_ADMIN_PASSWORD` in `.env`); it answers only to that exact address.
 
 Upgrading an install to a commit that adds `.env` keys (Keycloak added three): run `./scripts/init-env.sh
 --add-missing` first; it appends only the missing keys and prints their names.
@@ -62,9 +66,10 @@ browser ──► cubebi-proxy (Caddy, plain HTTP on 127.0.0.1:18450)
 
 The Cube API secret stays on the server; the browser never sees it. Endpoints not in that list return 404. The
 proxy refuses (403), on every path, requests whose `Host` header is not `localhost`, `127.0.0.1`, `[::1]` or a name
-in `CUBEBI_ALLOWED_HOSTS`, so a web page cannot reach the app by pointing its own domain at 127.0.0.1, and it sets a
+in `CUBEBI_ALLOWED_HOSTS`, so a web page cannot reach the app by pointing its own domain at 127.0.0.1; on those names
+other than `127.0.0.1:18450` a page load is redirected there (307, not cached) and `/auth` is refused. It sets a
 Content-Security-Policy and three other security headers ([ADR 0021](docs/decisions/0021-caddy-single-entry.md)).
-It serves plain HTTP: do not expose it beyond localhost before HTTPS (task 6.1.5).
+It serves plain HTTP: do not expose it beyond the loopback address before HTTPS (task 6.1.5).
 
 ## The semantic layer
 
@@ -98,8 +103,8 @@ Port 18451 is Cube's REST API. It needs a JWT signed with `CUBEJS_API_SECRET` fr
 
 ## Not included yet
 
-No login: the app is bound to localhost and trusts anyone who can reach it (it does check the `Host`
-header, see above; a reverse proxy's host name must be added to `CUBEBI_ALLOWED_HOSTS`). Before exposing it,
+No login: the app is bound to `127.0.0.1` and trusts anyone who can reach it (it does check the `Host`
+header, see above; a name in `CUBEBI_ALLOWED_HOSTS` now gets only the redirect to `http://127.0.0.1:18450`). Before exposing it,
 add auth in front (e.g. an OIDC proxy) and pass user claims into the Cube JWT for row-level
 security.
 

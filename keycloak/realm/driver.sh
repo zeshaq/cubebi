@@ -42,7 +42,7 @@
 # tmpfs mount (KCADM_CONFIG_DIR), removed when this script exits, so nothing survives the container.
 #
 # Environment: KEYCLOAK_URL (inside the network, http://keycloak:8080/auth), KEYCLOAK_ADMIN_URL, CUBEBI_PUBLIC_URL (the
-# app's public base URL, http://localhost:18450 on the live stack), KEYCLOAK_ADMIN_USERNAME, KEYCLOAK_ADMIN_PASSWORD,
+# app's public base URL, http://127.0.0.1:18450 on the live stack), KEYCLOAK_ADMIN_USERNAME, KEYCLOAK_ADMIN_PASSWORD,
 # KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME, KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD, KEYCLOAK_PLATFORM_CLIENT_SECRET,
 # KCADM_CONFIG_DIR (default /run/cubebi-kcadm, which must be a tmpfs mount).
 set -euo pipefail

@@ -183,7 +183,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 104 checks (108 on a copy, 106 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 109 checks (113 on a copy, 111 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -202,7 +202,9 @@ roadmap task 5.2.5.
 If you used the anchor `2026-12-02`, the last check reads **"sample warehouse is identical to the reference
 dataset"**. That line is the proof of an exact rebuild.
 
-Open <http://127.0.0.1:18450>. From another machine: `ssh -L 18450:127.0.0.1:18450 <host>`.
+Open <http://127.0.0.1:18450>, the app's one address (never `localhost`; [getting started](/guide/getting-started)
+says why). From another machine: `ssh -L 18450:127.0.0.1:18450 <host>` with the local port 18450, then open
+`http://127.0.0.1:18450` there; a tunnel on another local port is redirected to 18450 and stops working.
 
 ## 5. Restore content (optional)
 
@@ -393,7 +395,10 @@ makes a folder.
 | The web app shows an old version after a rebuild | Browser cache of an older build | Hard-refresh. `index.html` and `theme-init.js` are served with `no-cache` (by `cubebi-proxy` since task 1.1.5) |
 | `cubebi-proxy` does not start: port 18450 is already allocated | An install from before task 1.1.4 still runs the old `cubebi-web` container, which holds the port | `docker compose up -d --build --wait --remove-orphans` removes it (it has no volume; no data is lost) |
 | `cubebi-proxy` exits at once with `CUBEBI_ALLOWED_HOSTS has an entry that is not a plain host name` | An entry of `CUBEBI_ALLOWED_HOSTS` in `.env` has a port, a wildcard, a space or another character the proxy refuses | Give host names only, comma-separated (for example `bi.example.lan`), then `docker compose up -d --wait` |
-| The browser shows `{"error":"Host not allowed"}` | The address bar holds a name that is not `localhost`, `127.0.0.1`, `[::1]` or listed in `CUBEBI_ALLOWED_HOSTS` | Use `http://127.0.0.1:18450`, or add the name to `CUBEBI_ALLOWED_HOSTS` and run `docker compose up -d --wait` (both the proxy and the platform read it) |
+| The browser shows `{"error":"Host not allowed"}` | The address bar holds a name that is not `localhost`, `127.0.0.1`, `[::1]` or listed in `CUBEBI_ALLOWED_HOSTS`, or a sign-in page (`/auth/…`) was opened on any name but `127.0.0.1:18450` | Use `http://127.0.0.1:18450`. A name added to `CUBEBI_ALLOWED_HOSTS` gets only the redirect to that address |
+| The address bar changes from `localhost:18450` (or another name) to `127.0.0.1:18450` | The proxy redirects every page load to the one address (a 307, not cached) | Nothing to fix; bookmark `http://127.0.0.1:18450` |
+| `cubebi-proxy` exits at once with `CUBEBI_PUBLIC_URL must look like http://127.0.0.1:<port>` | The anchor `app-public-url` in `docker-compose.yml` was changed to another shape (`localhost`, a path, a trailing slash, `https`) | Put back `http://127.0.0.1:18450`; the one address is on `127.0.0.1` until task 6.1.5 |
+| `./scripts/verify.sh` fails "nothing but 127.0.0.1 listens at the app's port …" naming `[::1]:18450` (or another address) | Something else listens at the app's or the admin port on an address other than `127.0.0.1`: possibly a look-alike for a person who types `localhost` | Do not touch it if it is not yours, and do not roll back or restore for it: the deployed stack is not at fault. Tell the owner the address and port. Naming no address but "no listener at 127.0.0.1:…": the proxy is down |
 | The app loads, but every API call answers `{"error":"Bad Gateway"}` (502) | `cubebi-platform` is stopped or restarting; the proxy cannot reach it | `docker compose ps -a` and `docker logs cubebi-platform`; `docker compose up -d --wait` |
 | `cubebi-platform` exits at once with `Configuration error: … is required but not set` or `… is malformed` | A variable it needs is missing from `.env`, or `APP_DB_URL` is not a valid `postgres://` URL | Read `docker logs cubebi-platform`: the message names the variable, never its value. Fix `.env` (keys in `.env.example`) and run `docker compose up -d --wait` |
 | A changed model does not show up | The model and `cube.js` are built into the image `cubebi-cube:local` (ADR 0024); Cube compiles them at start and never reads the checkout | `docker compose up -d --build --wait` after every change to `cube/model/` or `cube/cube.js`: it rebuilds the image and recreates both Cube containers. `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` then checks that they run the checkout's files |

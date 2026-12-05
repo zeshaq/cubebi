@@ -14,7 +14,8 @@ had already made `cubebi-proxy` the single entry on `127.0.0.1:18450`, on plain 
 ## Decision
 
 - **How Keycloak is reached (owner's decision D-1.2-a, 2026-12-03).** `cubebi-keycloak` publishes no port. Browsers
-  reach the sign-in pages of realm `cubebi` at `http://localhost:18450/auth/…` through `cubebi-proxy`, and the admin
+  reach the sign-in pages of realm `cubebi` at `http://localhost:18450/auth/…` (`http://127.0.0.1:18450/auth/…` since
+  the [note of 2026-12-05](#note-of-2026-12-05-the-sign-in-base-moved-to-127-0-0-1-plan-1-3-package-0)) through `cubebi-proxy`, and the admin
   console only at `http://127.0.0.1:18456/auth/admin/`, a second listener of the same proxy. Keycloak's management
   port 9000 (health) is never published or proxied.
 - **Production mode, built once.** `keycloak/Dockerfile` builds `cubebi-keycloak:local` from the pinned Keycloak
@@ -158,3 +159,38 @@ at `cubebi-realm` (exit 1, naming this section; nothing is changed). Two ways wo
   it.
 - **A realm file imported at first start:** see package 2 and decision D-1.2-c (the import skips a realm that
   exists).
+
+## Note of 2026-12-05: the sign-in base moved to `127.0.0.1` (plan 1.3, package 0)
+
+Decisions D-1.3-a and D-1.3-i of the [sign-in plan](https://github.com/zeshaq/cubebi/blob/main/docs/plans/1.3-sign-in.md)
+(taken under the owner's standing approval of 2026-12-04) make `http://127.0.0.1:18450` the app's one address:
+
+- **The sign-in base moved.** `KC_HOSTNAME` is `http://127.0.0.1:18450/auth` (it was `http://localhost:18450/auth`),
+  so realm `cubebi`'s issuer is `http://127.0.0.1:18450/auth/realms/cubebi`, and `cubebi-realm` reconciles
+  `bi-platform`'s redirect URI to `http://127.0.0.1:18450/api/auth/callback` and its post-logout redirect to
+  `http://127.0.0.1:18450/` on the same `up` (the value [ADR 0023](/decisions/0023-realm-as-versioned-scripts) cites
+  for the live stack changes with it). `master` and the admin listener do not change. A browser resolves `localhost`
+  to `::1` as well, often first, where the stack does not listen and another user of the host could; `127.0.0.1`
+  needs no change to hard rule 1 or to ADR 0021's port rule. Keycloak's loopback rule drops only the requested
+  redirect URI's port before a second comparison, so the registered URI with its explicit port matches no other port
+  (`verify.sh` checks it). Going back to an older commit moves it back the same way: the 307 below is not cached.
+- **One address for page loads and `/auth`.** On the app's listener, a page load whose `Host` is not exactly
+  `127.0.0.1:18450` (`localhost`, `[::1]`, another port, a name in `CUBEBI_ALLOWED_HOSTS`) is answered with a 307,
+  marked `Cache-Control: no-store`, to the same path and query there; `/auth` on any such `Host` is the proxy's own
+  403. Keycloak's pages name only the public address, so nothing of the stack sends a browser to `/auth` on another
+  name, and no Keycloak cookie is ever set for `localhost`. `/api` is not redirected.
+- **The app and the admin console now share the cookie host `127.0.0.1`.** Browsers send a host's cookies to every
+  port of it, so the app's cookies (epic 1.3: `cubebi_session` and the sign-in cookies) would reach Keycloak with every
+  `/auth` request on both listeners. The proxy removes every cookie whose name starts with `cubebi_` from the
+  `Cookie` header on the way to Keycloak, on both listeners (`scripts/test-proxy.sh` tests every placement, and a
+  Keycloak cookie whose value contains `cubebi_`, which is kept whole). The other way round, Keycloak's cookies are
+  set with paths under `/auth/realms/…`, so the browser does not send them to the app's paths.
+- **"Impersonate".** An administrator who uses "Impersonate" in the console for a realm `cubebi` user is then signed
+  in to realm `cubebi` in the same browser, and from epic 1.3 package 2 on, to the app as that user. Accepted: an
+  administrator's act, audited from task 1.7.1.
+- **What stays open** (D-1.3-i): a person who types `localhost:18450` or `localhost:18456`, or uses an old bookmark,
+  connects to whatever listens on `[::1]` at that port before any redirect can run; a squatter there receives no
+  CubeBI or Keycloak cookie but can show a look-alike or relayed sign-in page or admin console and capture the
+  password. `scripts/verify.sh` fails while anything but `127.0.0.1` listens at either port on this host (detected,
+  not prevented; not on the machine of a person who comes in through a tunnel). Publishing `[::1]` as well is offered
+  to the owner and needs a change to hard rule 1 and ADR 0021.

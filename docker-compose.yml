@@ -15,12 +15,15 @@ name: cubebi
 # The public base URLs (rule 3 of the 1.2 plan, ADRs 0022 and 0023), each written once here and used as an environment
 # value by the services below; scripts/rehearse-rebuild.sh rewrites them for a copy. The sign-in pages of realm cubebi
 # are at the first (cubebi-proxy's app listener), the admin console only at the second (its admin listener, which
-# accepts no Host but 127.0.0.1 with that port); the third is the app's own, from which cubebi-realm makes the redirect
-# URIs of the client bi-platform.
+# accepts no Host but 127.0.0.1 with that port); the third is the app's own, the one address of the app (plan 1.3,
+# D-1.3-a): cubebi-realm makes the redirect URIs of the client bi-platform from it, and cubebi-proxy redirects a page
+# load on any other accepted name to it and answers /auth only on it. All three are on 127.0.0.1, never localhost
+# (D-1.3-i): a browser resolves localhost to ::1 as well, often first, where the proxy does not listen and another
+# user of the host could.
 x-keycloak-urls:
-  public: &keycloak-public-url http://localhost:18450/auth
+  public: &keycloak-public-url http://127.0.0.1:18450/auth
   admin: &keycloak-admin-url http://127.0.0.1:18456/auth
-  app: &app-public-url http://localhost:18450
+  app: &app-public-url http://127.0.0.1:18450
 
 x-logging: &logging
   driver: json-file
@@ -279,7 +282,8 @@ services:
 
   # The single entry (proxy/, Caddy, ADR 0021): plain HTTP on 127.0.0.1:18450. It serves the built client, forwards
   # /api and /cubejs-api to the platform with the Host header unchanged, answers /internal/... with 404, refuses a
-  # Host name that is not allowed (403) and sets the security headers. Since ADR 0022 it also forwards Keycloak's
+  # Host name that is not allowed (403) and sets the security headers. A page load on an accepted name other than the
+  # one address (CUBEBI_PUBLIC_URL) is redirected to it (plan 1.3, package 0). Since ADR 0022 it also forwards Keycloak's
   # sign-in pages under /auth (through a path guard and an allow-list) and, on a second listener published on
   # 127.0.0.1:18456, Keycloak's admin console. It starts after cubebi-realm has finished. No volume and no secret:
   # Caddy's data and config folders are tmpfs, owned by the image's non-root user (nobody, 65534). Its address on
@@ -302,6 +306,9 @@ services:
       CUBEBI_ALLOWED_HOSTS: ${CUBEBI_ALLOWED_HOSTS:-}
       # The admin listener accepts only the Host of this URL (127.0.0.1:<port>; entrypoint.sh checks its shape).
       KEYCLOAK_ADMIN_URL: *keycloak-admin-url
+      # The app's one address (http://127.0.0.1:<port>; entrypoint.sh checks its shape): a page load with any other
+      # Host is redirected there (307, not cached), /auth answers only there, and the health check sends its Host.
+      CUBEBI_PUBLIC_URL: *app-public-url
     tmpfs:
       - /data:uid=65534,gid=65534,mode=0700
       - /config:uid=65534,gid=65534,mode=0700

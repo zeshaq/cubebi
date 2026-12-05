@@ -7,11 +7,10 @@
 #
 # The tests create and delete their own objects (names start with apitest-). So that they never write to the live
 # stack by accident, the address is checked against an allow-list before anything else is done:
-#   - a copy:  http://127.0.0.1:1855x or http://localhost:1855x (one optional trailing slash), container prefix
-#              cubebi-rb;
-#   - the live address http://127.0.0.1:18450 or http://localhost:18450, only with CUBEBI_TESTS_ALLOW_LIVE=1,
-#              container prefix cubebi;
-#   - anything else (other hosts, ports, user info, paths, upper case, IPv6, a trailing dot, ...) is refused.
+#   - a copy:  http://127.0.0.1:1855x (one optional trailing slash), container prefix cubebi-rb;
+#   - the live address http://127.0.0.1:18450, only with CUBEBI_TESTS_ALLOW_LIVE=1, container prefix cubebi;
+#   - anything else (localhost since plan 1.3 package 0: the one address is 127.0.0.1, rule 6 of that plan; other
+#              hosts, ports, user info, paths, upper case, IPv6, a trailing dot, ...) is refused.
 # CUBEBI_URL defaults to http://127.0.0.1:18450, which is refused without CUBEBI_TESTS_ALLOW_LIVE=1. The container
 # prefix comes from the same choice; a CUBEBI_PREFIX that disagrees with it is refused.
 #
@@ -35,16 +34,16 @@ refuse() { printf 'test-api: %s\n' "$*" >&2; exit 2; }
 # ---- 1. The allow-list. Nothing above this block sends a request or runs docker. -------------------------------
 url="${CUBEBI_URL:-http://127.0.0.1:18450}"
 url="${url%/}"
-if [[ "$url" =~ ^http://(127\.0\.0\.1|localhost):1855[0-9]$ ]]; then
+if [[ "$url" =~ ^http://127\.0\.0\.1:1855[0-9]$ ]]; then
   prefix="cubebi-rb"; target="the throwaway copy"
-elif [[ "$url" =~ ^http://(127\.0\.0\.1|localhost):18450$ ]]; then
+elif [[ "$url" =~ ^http://127\.0\.0\.1:18450$ ]]; then
   [ "${CUBEBI_TESTS_ALLOW_LIVE:-}" = 1 ] ||
     refuse "refusing $url: that is the live stack, and the tests write. Point CUBEBI_URL at a copy" \
       "(http://127.0.0.1:18550, from KEEP=1 ./scripts/rehearse-rebuild.sh --worktree). Only the owner may ask for" \
       "CUBEBI_TESTS_ALLOW_LIVE=1 (CI sets it for its own throwaway stack)."
   prefix="cubebi"; target="the stack on 18450 (CUBEBI_TESTS_ALLOW_LIVE=1)"
 else
-  refuse "refusing CUBEBI_URL=$url: only http://127.0.0.1:1855x or http://localhost:1855x (a copy) is accepted."
+  refuse "refusing CUBEBI_URL=$url: only http://127.0.0.1:1855x (a copy) is accepted; never localhost (the one address is 127.0.0.1)."
 fi
 if [ -n "${CUBEBI_PREFIX:-}" ] && [ "$CUBEBI_PREFIX" != "$prefix" ]; then
   refuse "CUBEBI_PREFIX=$CUBEBI_PREFIX does not match $url (container prefix $prefix)."

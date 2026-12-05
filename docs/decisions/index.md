@@ -27,7 +27,7 @@ one's status is updated to say so.
 | [0019](0019-typescript-for-new-code) | TypeScript for new code | Accepted | 2026-12-03 |
 | [0020](0020-versioned-migrations) | Versioned migrations with our own runner | Accepted | 2026-12-03 |
 | [0021](0021-caddy-single-entry) | Caddy as the single entry, on plain HTTP on localhost | Accepted, amended by 0022 | 2026-12-03 |
-| [0022](0022-keycloak-behind-the-proxy) | Keycloak behind the proxy | Accepted | 2026-12-04 |
+| [0022](0022-keycloak-behind-the-proxy) | Keycloak behind the proxy | Accepted (note of 2026-12-05: the sign-in base on `127.0.0.1`) | 2026-12-04 |
 | [0023](0023-realm-as-versioned-scripts) | The realm as versioned scripts | Accepted | 2026-12-04 |
 | [0024](0024-cube-configuration-in-an-image) | Cube's configuration and model built into an image | Accepted | 2026-12-03 |
 

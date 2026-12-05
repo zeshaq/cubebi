@@ -59,19 +59,21 @@ on `cubebi-net` is fixed, `10.246.10.250`. No volume and no secret. It starts on
 | Variable | Default | Checked at start |
 |---|---|---|
 | `CUBEBI_ALLOWED_HOSTS` | empty | `entrypoint.sh` splits it at commas, trims and lower-cases each entry and drops empty ones, and refuses to start (exit 1, the entry named on the log) on one that is not a plain host name. The list becomes `CUBEBI_PROXY_HOSTS`, which the Caddyfile's host matcher reads |
-| `KEYCLOAK_ADMIN_URL` | `http://127.0.0.1:18456/auth` (set in `docker-compose.yml`) | `entrypoint.sh` refuses to start unless it is exactly `http://127.0.0.1:<port>/auth`, and makes `CUBEBI_ADMIN_HOSTPORT` (`127.0.0.1:<port>`) of it, the only `Host` the admin listener accepts |
+| `KEYCLOAK_ADMIN_URL` | `http://127.0.0.1:18456/auth` (set in `docker-compose.yml`) | `entrypoint.sh` refuses to start unless it is exactly `http://127.0.0.1:<port>/auth` (a port from 1 to 65535, no leading zero), and makes `CUBEBI_ADMIN_HOSTPORT` (`127.0.0.1:<port>`) of it, the only `Host` the admin listener accepts |
+| `CUBEBI_PUBLIC_URL` | `http://127.0.0.1:18450` (the anchor `app-public-url` in `docker-compose.yml`; plan 1.3 package 0) | The app's one address. `entrypoint.sh` refuses to start (exit 1, a message naming the variable, Caddy not started) unless it is exactly `http://127.0.0.1:<port>` (a port from 1 to 65535 other than 80, no leading zero, no path, no trailing slash; a browser leaves `:80` out of `Host`, so with port 80 every page load would be redirected to itself), and makes `CUBEBI_PUBLIC_HOSTPORT` (`127.0.0.1:<port>`) of it: the only `Host` on which 18450 serves page loads and `/auth`. The health check sends it as `Host` |
 
 | What | Setting |
 |---|---|
 | Caddy global options | `admin off`, `auto_https off`, `persist_config off`: no admin endpoint, no certificates and no call to a certificate authority, no configuration written to disk |
 | User | `nobody` (65534), the official image's own; port 8080 needs no capability |
 | Data and config folders | `/data` and `/config` are `tmpfs` (owned by 65534, mode 0700); Caddy writes only its instance id and lock files there |
-| Routes on 18450, in order | (1) a `Host` name not allowed: `403 {"error":"Host not allowed"}` on every path; (2) `/internal`, `/internal/…` (cleaned path), or any decoded path with a segment named `internal`: `404 {"error":"Not found"}`, never forwarded; (3) `/auth` and `/auth/…` (cleaned path, any case): the [path guard](#keycloak-behind-the-proxy), then only the sign-in allow-list is forwarded to `keycloak:8080`; everything else is `404 {"error":"Not found"}`; (4) `/api/…` and `/cubejs-api/…`: forwarded to `platform:8080` with the `Host` header unchanged; (5) everything else: the client's files from `/srv`. An unknown path is the file server's `404 {"error":"Not Found"}`; there is no fallback to `index.html`. If the platform or Keycloak cannot be reached: `502 {"error":"Bad Gateway"}` |
-| Routes on 18456, in order | (1) any `Host` other than `127.0.0.1:18456` (`localhost`, another port, a missing `Host`): `403 {"error":"Host not allowed"}`; (2) `/auth` and `/auth/…`: the path guard, then only the console's allow-list is forwarded to `keycloak:8080`, everything else `404 {"error":"Not found"}`; (3) everything else: `404 {"error":"Not found"}` |
+| Routes on 18450, in order | (0) a request target that does not start with `/` (an opaque form such as `http:@evil.example/x`, which would otherwise end up after the 307's fixed host): `400 {"error":"Bad request"}`, before everything else, also on 18456; `OPTIONS *` is answered by Go's server itself (200, empty body) and never reaches these rules; (1) a `Host` name not allowed: `403 {"error":"Host not allowed"}` on every path; (2) `/internal`, `/internal/…` (cleaned path), or any decoded path with a segment named `internal`: `404 {"error":"Not found"}`, never forwarded; (3) `/auth` and `/auth/…` (cleaned path, any case): on any `Host` but exactly `CUBEBI_PUBLIC_HOSTPORT` (`127.0.0.1:18450`) `403 {"error":"Host not allowed"}`; on it the [path guard](#keycloak-behind-the-proxy), then only the sign-in allow-list is forwarded to `keycloak:8080`; everything else is `404 {"error":"Not found"}`; (4) `/api/…` and `/cubejs-api/…`: forwarded to `platform:8080` with the `Host` header unchanged, on every accepted name (never redirected); (5) everything else: on any `Host` but exactly `127.0.0.1:18450`, `307` to `http://127.0.0.1:18450` with the same path and query, `Cache-Control: no-store` (a 307, never a 308, which browsers may cache); on it the client's files from `/srv`. An unknown path is the file server's `404 {"error":"Not Found"}`; there is no fallback to `index.html`. If the platform or Keycloak cannot be reached: `502 {"error":"Bad Gateway"}` |
+| Routes on 18456, in order | (0) a request target that does not start with `/`: `400 {"error":"Bad request"}`; (1) any `Host` other than `127.0.0.1:18456` (`localhost`, another port, a missing `Host`): `403 {"error":"Host not allowed"}`; (2) `/auth` and `/auth/…`: the path guard, then only the console's allow-list is forwarded to `keycloak:8080`, everything else `404 {"error":"Not found"}`; (3) everything else: `404 {"error":"Not found"}` |
 | Path matching | Caddy compares the path decoded (`%xx` undone), cleaned (dot segments resolved, repeated slashes merged) and without regard to case, and forwards the path as the client sent it |
-| Host matching | The `Host` header without its port, without regard to case: `localhost`, `127.0.0.1`, `[::1]` and the listed names. Caddy also takes the loopback spellings `::1` and `[::1` without brackets or with one. A request with no `Host` (HTTP/1.0) gets 403; in HTTP/1.1 a missing `Host` is refused by the Go HTTP server (400, without the headers below) and an empty one by Caddy (400) |
+| Host matching | The allow-list (route 1) compares the `Host` header without its port, without regard to case: `localhost`, `127.0.0.1`, `[::1]` and the listed names. Caddy also takes the loopback spellings `::1` and `[::1` without brackets or with one. A request with no `Host` (HTTP/1.0) gets 403; in HTTP/1.1 a missing `Host` is refused by the Go HTTP server (400, without the headers below) and an empty one by Caddy (400). The one-address test (routes 3 and 5) compares the whole `Host` header, port included, with `127.0.0.1:18450` exactly. A request target in absolute form (`GET http://127.0.0.1:18450/x`) has its authority replace the `Host` header (RFC 9112), so that authority is what every rule here compares; no browser sends one to an origin server |
+| Health check | `curl -fsS -o /dev/null -H "Host: ${CUBEBI_PUBLIC_URL#http://}" http://127.0.0.1:8080/` every 15 s (`proxy/Dockerfile`): `/` with the public `Host`, so it passes only when the client's `index.html` is served (on another `Host`, `/` is the 307, which `curl -f` would count as healthy) |
 | Response headers | Under `/auth`, a response forwarded from Keycloak follows the [per-header rules](#keycloak-behind-the-proxy) below. On every other response the proxy sends, its own 403, 404 and 502 under `/auth` and on 18456 and the platform's answers included (the proxy's value replaces one the platform sent): `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`. Caddy also sends `Server: Caddy` |
-| Caching | `index.html` (also as `/`) and `theme-init.js`: `Cache-Control: no-cache`; `/assets/…` (Vite's hashed files): `public, max-age=31536000, immutable`; errors: `no-cache` |
+| Caching | `index.html` (also as `/`) and `theme-init.js`: `Cache-Control: no-cache`; `/assets/…` (Vite's hashed files): `public, max-age=31536000, immutable`; errors: `no-cache`; the 307 to the one address: `no-store` |
 | Access log | None (nothing in the Caddyfile turns one on; a logout URL can carry an `id_token_hint`) |
 
 ### Keycloak behind the proxy
@@ -86,6 +88,7 @@ through `cubebi-proxy`.
 | Console allow-list (18456) | `/auth/admin/…`, `/auth/realms/master/protocol/openid-connect/…`, `/auth/realms/master/login-actions/…`, `/auth/resources/…`. An object whose name needs an encoded `/`, `%`, `;` or `.` (a role named `a/b`) cannot be opened through it |
 | Headers on a response from Keycloak (per header) | `Content-Security-Policy`, `X-Frame-Options` and `Referrer-Policy`: Keycloak's own where it sent one; otherwise `frame-ancestors 'self'; object-src 'none'; base-uri 'self'`, `SAMEORIGIN` and `same-origin`. `X-Content-Type-Options: nosniff` always. `Strict-Transport-Security` removed (task 6.1.5) |
 | Forwarding headers to Keycloak | The proxy sets `X-Forwarded-For`, `-Proto` and `-Host`; a client's `X-Forwarded-Port`, `X-Forwarded-Prefix`, `X-Forwarded-Ssl` and `Forwarded` are removed, and so are `Upgrade` and `Connection` (no upgrade reaches Keycloak). Keycloak trusts `X-Forwarded-*` only from `10.246.10.250` |
+| The app's cookies | Removed from the `Cookie` header of every request forwarded to Keycloak, on both listeners: every cookie whose name starts with `cubebi_` (the app and the admin console share the cookie host `127.0.0.1` since plan 1.3 package 0). A Keycloak cookie whose value contains `cubebi_` is kept whole. Requests to `/api` keep them |
 | Protocol | HTTP/1.1 only on both listeners (`protocols h1`): no HTTP/2 with prior knowledge, no `h2c` upgrade |
 | `master`'s `frontendUrl` | The admin URL, `http://127.0.0.1:18456/auth`, set by `cubebi-realm` on every `up`; so `master`'s issuer is `http://127.0.0.1:18456/auth/realms/master` |
 
@@ -101,7 +104,7 @@ options run through `kc.sh build`: `KC_DB=postgres`, `KC_HEALTH_ENABLED=true`, `
 | `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD` | `jdbc:postgresql://db:5432/keycloak`, `keycloak`, `KEYCLOAK_DB_PASSWORD` from `.env` |
 | `KC_DB_POOL_MAX_SIZE` | `20` |
 | `KC_HTTP_ENABLED` | `true` (plain HTTP until task 6.1.5) |
-| `KC_HOSTNAME` | `http://localhost:18450/auth`: the public base URL of the sign-in pages (the YAML anchor `keycloak-public-url` in `docker-compose.yml`) |
+| `KC_HOSTNAME` | `http://127.0.0.1:18450/auth`: the public base URL of the sign-in pages (the YAML anchor `keycloak-public-url` in `docker-compose.yml`), on the app's one address (plan 1.3 package 0, D-1.3-i); realm `cubebi`'s issuer is `http://127.0.0.1:18450/auth/realms/cubebi` |
 | `KC_HOSTNAME_ADMIN` | `http://127.0.0.1:18456/auth`: the admin console's (anchor `keycloak-admin-url`, also given to `cubebi-realm` and `cubebi-proxy` as `KEYCLOAK_ADMIN_URL`) |
 | `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` | `true`: the platform can use `http://keycloak:8080/auth` inside the network (epic 1.3) |
 | `KC_PROXY_HEADERS`, `KC_PROXY_TRUSTED_ADDRESSES` | `xforwarded`, `10.246.10.250` (the proxy's fixed address only) |
@@ -119,7 +122,7 @@ images.
 |---|---|---|
 | Image | `cubebi-db-setup:local`: the pinned Postgres image with `db/setup/setup.sh` (build context `db/setup/`, allow-list `db/setup/.dockerignore`) | `cubebi-realm:local`: the pinned Keycloak image (`keycloak/Dockerfile`, target `realm`) with `keycloak/realm/` in `/opt/cubebi/realm/` |
 | Runs | After `cubebi-db` is healthy, as `cubebi_admin` (user `postgres` in the container). A `tmpfs` at `/var/lib/postgresql/data`, the base image's declared volume, so no anonymous volume is created | After `cubebi-keycloak` is healthy, as user 1000; `cubebi-proxy` starts only after it exited 0 |
-| Environment | `PGHOST=db`, `PGUSER=cubebi_admin`, `PGDATABASE=postgres`, `PGPASSWORD` (`POSTGRES_PASSWORD`), `KEYCLOAK_DB_PASSWORD` | `KEYCLOAK_URL=http://keycloak:8080/auth`, `KEYCLOAK_ADMIN_URL`, `CUBEBI_PUBLIC_URL` (`http://localhost:18450`, the anchor `app-public-url` in `docker-compose.yml`), `KEYCLOAK_ADMIN_USERNAME=admin`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME=temp-admin`, `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD`, `KEYCLOAK_PLATFORM_CLIENT_SECRET`, `KCADM_CONFIG_DIR=/run/cubebi-kcadm` (a `tmpfs`, owned by 1000, mode 0700) |
+| Environment | `PGHOST=db`, `PGUSER=cubebi_admin`, `PGDATABASE=postgres`, `PGPASSWORD` (`POSTGRES_PASSWORD`), `KEYCLOAK_DB_PASSWORD` | `KEYCLOAK_URL=http://keycloak:8080/auth`, `KEYCLOAK_ADMIN_URL`, `CUBEBI_PUBLIC_URL` (`http://127.0.0.1:18450`, the anchor `app-public-url` in `docker-compose.yml`), `KEYCLOAK_ADMIN_USERNAME=admin`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME=temp-admin`, `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD`, `KEYCLOAK_PLATFORM_CLIENT_SECRET`, `KCADM_CONFIG_DIR=/run/cubebi-kcadm` (a `tmpfs`, owned by 1000, mode 0700) |
 | Does | Role `keycloak` (LOGIN only) created if missing; its password set from `KEYCLOAK_DB_PASSWORD` when it cannot sign in with it (in a transaction with statement, error-statement and slow-statement logging off); database `keycloak` owned by `keycloak` created if missing; every privilege on `keycloak` revoked from `PUBLIC`, on `bi_app` and `warehouse` from `keycloak` | Signs in to `master` as `admin` (on the first run, or after `kc.sh bootstrap-admin`, as `temp-admin`, then creates `admin`, sets its password from `.env` and gives it `master`'s `admin` role); checks the records of every realm against the scripts; removes every temporary admin (a failed search for them fails the run: exit 1, never "none left"); applies the [realm scripts](#realm-cubebi) not yet applied and records each; sets `master`'s `frontendUrl` to `KEYCLOAK_ADMIN_URL`, and `bi-platform`'s redirect URI, post-logout redirect and secret (each only when it differs), and reads them back |
 | Refuses | Exit 3, nothing created or changed: a `keycloak_saved_…` database exists and `keycloak` is missing, has no `realm` table, or an empty one (an unfinished restore of the `keycloak` database; the message names the restore runbook). Exit 2: a password variable is empty | Exit 1: neither `admin` nor `temp-admin` can sign in (the message names the rotation path), or a script failed or removed a record of its realm (it is not recorded and runs again next time, and the scripts whose records it removed run again with it), or a realm's records could not be read before a script (nothing applied). Exit 2, before signing in: a variable is missing or malformed, `KCADM_CONFIG_DIR` is not a writable `tmpfs` mount, or the scripts break a rule (a file that is not a script, two with one version, a header missing, a `.json` script that is not its realm's first or names `master`, a script naming `cubebi_script_`). Exit 3, nothing changed: an applied script changed, a realm records a version the image lacks, or a pending script is numbered below the newest applied one |
 | Secrets | psql reads the password with `\getenv`; nothing printed | `kcadm.sh` signs in with `KC_CLI_PASSWORD` in its environment; a password reaches Keycloak only in a JSON body on stdin (`-f -`); its token file is on the `tmpfs` and removed at exit |
@@ -153,7 +156,7 @@ settings and so on) are not compared.
 | Realm settings | `sslRequired` `external`; registration, e-mail verification, password reset, user-name edits, "remember me", e-mail as user name and duplicate e-mails off; sign-in with the e-mail address on; no identity provider |
 | Group | `finance` (top level, path `/finance`) |
 | Realm roles | `admin`, `developer`, `explorer`, `viewer` (and Keycloak's own defaults) |
-| Client `bi-platform` | Confidential (client secret `KEYCLOAK_PLATFORM_CLIENT_SECRET`); standard flow only; PKCE `S256` required; no implicit flow, direct grant, service account, device, CIBA or token-exchange grant; `fullScopeAllowed` off, scope: the four roles; no web origins. Redirect URI `CUBEBI_PUBLIC_URL/api/auth/callback` (live: `http://localhost:18450/api/auth/callback`), post-logout redirect `CUBEBI_PUBLIC_URL/`, both set by `cubebi-realm` |
+| Client `bi-platform` | Confidential (client secret `KEYCLOAK_PLATFORM_CLIENT_SECRET`); standard flow only; PKCE `S256` required; no implicit flow, direct grant, service account, device, CIBA or token-exchange grant; `fullScopeAllowed` off, scope: the four roles; no web origins. Redirect URI `CUBEBI_PUBLIC_URL/api/auth/callback` (live: `http://127.0.0.1:18450/api/auth/callback`; Keycloak refuses the same path on another port of `127.0.0.1`, without a port, or on `localhost`), post-logout redirect `CUBEBI_PUBLIC_URL/`, both set by `cubebi-realm` |
 | Mappers of `bi-platform` | Into the ID token and userinfo only (not the access token): `groups` (group membership, claim `groups`, full path off: `["finance"]`), `country` (user attribute `country`, claim `country`, one string), `roles` (realm roles in the client's scope, claim `roles`, a list) |
 | User profile | Keycloak's `username`, `email`, `firstName`, `lastName` as it creates them; `country`: one value, 1 to 64 characters, viewed by the user and administrators, edited by administrators only (the account API answers 400 `error-user-attribute-read-only`). Unmanaged attributes off |
 | Password policy | `length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3)`: 12 to 128 characters, not the user name, not the e-mail address, none of the last 3; no rule on character classes. Applies wherever a password is set (the forced change at sign-in, the admin console and API, an import) |
@@ -201,7 +204,7 @@ then checks that they run exactly the tree's files.
 |---|---|
 | `cubebi-db` | `pg_isready` succeeds over TCP **and** the table `cubebi_init_complete` in the `postgres` database has a row. The first-start script creates that table (columns `completed_at`, `seed_anchor`) as its last step, so a failed or interrupted first start stays unhealthy |
 | `cubebi-cube` | `GET /readyz` on port 4000 answers 2xx |
-| `cubebi-proxy` | `curl -fsS -o /dev/null http://127.0.0.1:8080/` succeeds (the client's `index.html`), every 15 seconds with a 5-second time limit (the image's `HEALTHCHECK`). It starts once `cubebi-platform` is healthy |
+| `cubebi-proxy` | `curl -fsS -o /dev/null -H "Host: ${CUBEBI_PUBLIC_URL#http://}" http://127.0.0.1:8080/` succeeds (the client's `index.html`, asked with the app's public `Host`, since on any other `Host` `/` is a 307 that `curl -f` would accept), every 15 seconds with a 5-second time limit (the image's `HEALTHCHECK`). It starts once `cubebi-platform` is healthy |
 | `cubebi-platform` | `wget -qO- http://127.0.0.1:8080/api/health` succeeds (the endpoint runs `SELECT 1` on `bi_app`), every 15 seconds with a 5-second time limit (the image's `HEALTHCHECK`) |
 | `cubebi-migrate` | No health check (the image's is turned off for it). It runs once and must exit with status 0; `cubebi-platform` starts only then (`depends_on` with `service_completed_successfully`), and `docker compose up --wait` fails if it exits with any other status |
 | `cubebi-keycloak` | `GET /health/ready` on the management port 9000, read inside the container with bash's `/dev/tcp`, answers 200; every 10 seconds (every 3 during a start period of 180 seconds), a 5-second time limit, 30 retries. It starts once `cubebi-db-setup` has exited 0 |
@@ -213,7 +216,7 @@ All published on `127.0.0.1` only.
 
 | Port | Service | Protocol |
 |---|---|---|
-| 18450 | `cubebi-proxy` | HTTP: UI, and the API forwarded to `cubebi-platform` (port 8080 inside `cubebi-net`, not published) |
+| 18450 | `cubebi-proxy` | HTTP: UI, and the API forwarded to `cubebi-platform` (port 8080 inside `cubebi-net`, not published). The app's one address is `http://127.0.0.1:18450` (plan 1.3 package 0): page loads on any other accepted name are redirected there, `/auth` answers only there. Nothing of the stack listens on `[::1]`; `verify.sh` fails while anything but `127.0.0.1` listens at 18450 or 18456 |
 | 18451 | `cubebi-cube` | HTTP: Cube REST API (JWT required) |
 | 18452 | `cubebi-db` | Postgres |
 | 18453 | web dev server (`npm run dev` in `web/`) | HTTP |
@@ -231,13 +234,13 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_URL` | `http://127.0.0.1:18450` | `verify.sh`, `seed-demo.sh`, `test-api.sh` and `test-restore-runbook.sh` (which accept only a copy's address unless `CUBEBI_TESTS_ALLOW_LIVE=1`; see [API tests](#api-tests) and [Restore runbook test](#restore-runbook-test)) |
 | `CUBE_URL` | `http://127.0.0.1:18451` | `verify.sh` |
 | `CUBEBI_ADMIN_URL` | `http://127.0.0.1:18456` | `verify.sh`: the proxy's admin listener (Keycloak's admin console); a copy's is `http://127.0.0.1:18556` |
-| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` and `seed-users.sh` (container name prefix; `seed-users.sh --unforced` is refused for `cubebi`). `test-api.sh` and `test-restore-runbook.sh` derive the prefix from `CUBEBI_URL` and refuse a `CUBEBI_PREFIX` that disagrees |
+| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` and `seed-users.sh` (container name prefix). `seed-users.sh` refuses (exit 2, before any Docker command) the prefix `cubebi` without `--live`, `--live --unforced` (and `--unforced` for `cubebi` in any form), and `--live` with any other prefix. `test-api.sh` and `test-restore-runbook.sh` derive the prefix from `CUBEBI_URL` and refuse a `CUBEBI_PREFIX` that disagrees |
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
 | `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password, the Keycloak administrator's and the two database passwords of the privilege check, and every secret value of the log check are read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the SQL API checks and the Keycloak checks that need a secret fail, the file is not read and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run. `seed-users.sh` reads `KEYCLOAK_ADMIN_PASSWORD` and `DEMO_USERS_PASSWORD` from it under the same rule (refusing, exit 2, instead of failing a check) |
 | `CUBEBI_EXPECT_HOSTS` | `0` | `verify.sh`. `1` says the proxy must have a `CUBEBI_ALLOWED_HOSTS` list: an empty or unreadable one fails the two checks of listed names instead of skipping them. A prefix other than `cubebi` (a copy) implies it. The rehearsal and CI set it, and write the two made-up names `alpha.rehearsal.example,beta.rehearsal.example` into the `.env` they generate |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `CUBEBI_EXPECT_TREE` | `0` | `verify.sh`. `1` turns a difference between the files of `cube.js` and `cube/model/` inside `<prefix>-cube` and `<prefix>-cube-refresh` and those of the tree `verify.sh` runs from (file list and SHA-256, both ways) into a failure; otherwise it is an information line (a branch's `verify.sh` run against a stack that runs another commit). The rehearsal, CI and the orchestrator's deploy (loop step 10) set it. The other deployed-configuration checks (no bind mount except `db/init`, and no volume not named `<prefix>-…`; both Cube containers run `<prefix>-cube:local`; every container started from a `cubebi-…:local` image runs the id its tag names now) fail whatever it says |
-| `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh` and `test-restore-runbook.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write (the restore test removes and restores the saved content); CI sets it for the runner's own throwaway stack |
+| `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh` and `test-restore-runbook.sh`. `1` also accepts the live address (`http://127.0.0.1:18450`; never `localhost`, since plan 1.3 package 0). Only the owner may ask for it on this host, because the tests write (the restore test removes and restores the saved content); CI sets it for the runner's own throwaway stack |
 | `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,wrong-dump,damaged,earlier,refused,undo,older,two,kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-handmade,kc-newer` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook). The group names `app` and `kc` stand for all the app database's cases and all the Keycloak database's; CI's two jobs name the groups, so a new case runs there too, and the self-test fails when the two lists in `ci.yml` together are not every case |
 | `DEMO_USERS_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD` | unset | `seed-users.sh --from-environment` only (the tests): the two passwords from the environment instead of the env file |
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
@@ -307,10 +310,11 @@ container `cubebi-apitest` (`--rm`, host network, tests mounted read-only) from 
 ([versions](/reference/versions)). The tests create their own charts, dashboards and tiles, named `apitest-…`, and
 delete them again, also when a test fails; a "missing" object is always one the test created and deleted itself.
 
-Before anything else it checks `CUBEBI_URL` against an allow-list: `http://127.0.0.1:1855x` or
-`http://localhost:1855x` (a copy made by `rehearse-rebuild.sh`, container prefix `cubebi-rb`), and only with
-`CUBEBI_TESTS_ALLOW_LIVE=1` also `http://127.0.0.1:18450` or `http://localhost:18450` (container prefix `cubebi`).
-Every other spelling is refused (exit 2) before any request is sent or any Docker command runs. Then, through
+Before anything else it checks `CUBEBI_URL` against an allow-list: `http://127.0.0.1:1855x` (a copy made by
+`rehearse-rebuild.sh`, container prefix `cubebi-rb`), and only with `CUBEBI_TESTS_ALLOW_LIVE=1` also
+`http://127.0.0.1:18450` (container prefix `cubebi`). Every other spelling, `localhost` included (the one address is
+`127.0.0.1`, plan 1.3 package 0; `tests/api/lib.mjs` repeats the rule), is refused (exit 2) before any request is sent
+or any Docker command runs. Then, through
 `docker exec <prefix>-db psql`, it refuses to run if an `apitest-` chart or dashboard already exists, and takes a
 SHA-256 of the ordered rows of `charts`, `dashboards` and `dashboard_items` (only the hash is printed). After the
 tests it takes the hash again. Exit 0 when every test passed, the hash is unchanged and no `apitest-` object is
@@ -323,8 +327,8 @@ CI.
 exactly as written (`bash -c` with the block's text, nothing added) against a running stack, and checks what each
 step leaves behind. It removes and restores the saved content, so the target is checked before any Docker command,
 with the allow-list of `test-api.sh`: `CUBEBI_URL` must be a copy's address (`1855x`, prefix `cubebi-rb`), or, only
-with `CUBEBI_TESTS_ALLOW_LIVE=1`, `127.0.0.1` or `localhost` on 18450 (prefix `cubebi`); every other spelling is exit
-2. The blocks run in the folder of the script's own tree, whose `docker-compose.yml` must name the same stack
+with `CUBEBI_TESTS_ALLOW_LIVE=1`, `http://127.0.0.1:18450` (prefix `cubebi`); every other spelling, `localhost`
+included, is exit 2. The blocks run in the folder of the script's own tree, whose `docker-compose.yml` must name the same stack
 (`name: cubebi-rb` and no live name, subnet or port for a copy), and `docker compose config` in that folder, with the
 blocks' clean environment, must resolve to that project. For a copy the one mechanical change is the container names
 (`cubebi-db` becomes `cubebi-rb-db`) and verify.sh gets the copy's six variables. Every command a block starts, also
@@ -395,6 +399,34 @@ answers the read-only calls and fails every other one; with it, the Keycloak res
 from a newer Keycloak and a version that cannot be read, and lets an older or equal one through to
 `docker compose stop keycloak`.
 
+### Proxy tests (`test-proxy.sh`)
+
+`./scripts/test-proxy.sh` (plan 1.3 package 0; CI's `keycloak` job runs it) builds the proxy image from the tree as
+`cubebi-proxytest-proxy:local` and starts throwaway `cubebi-proxytest-…` containers on its own internal network
+`cubebi-proxytest-net` (`10.246.14.0/24`), with made-up values and no published port: the requests come from a client
+container on that network, and a stub on the pinned Node image answers as `keycloak` and `platform` and echoes what it
+received. It checks that a request target not starting with `/` is the proxy's 400 on both listeners (and that `OPTIONS *` and absolute-form targets still work); that `entrypoint.sh` refuses each class of bad `CUBEBI_PUBLIC_URL`, `KEYCLOAK_ADMIN_URL` and
+`CUBEBI_ALLOWED_HOSTS` before Caddy starts; the 307 with `no-store` from every other accepted name to the one address
+(path and query kept, `/api` not redirected); `/auth` as the proxy's 403 on every other `Host`, never reaching the
+stub; the app's cookies removed towards Keycloak on both listeners wherever they stand in the `Cookie` header, with a
+Keycloak cookie whose value contains `cubebi_` kept whole; and the image's health check passing on the proxy and
+failing on one without `index.html`. It refuses to start (exit 2) while a `cubebi-proxytest-…` object exists, writes no
+file, and removes its containers, network and images on every exit. Exit 0 all passed, 1 a case failed, 2 set-up
+failed.
+
+### The listener check (`verify.sh --sockets-only`)
+
+`verify.sh` reads the host's listening TCP sockets with `ss -Hltn` (a read of the kernel's table; no file, no
+request) and fails while anything but exactly `127.0.0.1` listens at the app's port or the admin port (on the live
+stack 18450 and 18456, on a copy 18550 and 18556): each line's local address is split at its last `:`, so `[::1]`,
+`[::]`, `*`, `0.0.0.0` and an address with a `%device` suffix all fail. It also fails when `ss` is missing, exits
+non-zero or prints nothing, and, as a positive control, when the listing does not show `127.0.0.1` at both ports, so
+it also fails while the proxy is down. A failure names the address and port, never a process. `--sockets-only` runs
+this one check and nothing else (no request, no Docker command); the orchestrator runs it before every live deploy
+from plan 1.3 package 0 on, and does not deploy while it fails. Its "All 1 checks passed" is not a verification of the
+stack (merge condition 2 needs the whole `verify.sh`). It sees this host only, at the time it runs: not the machine of
+a person who comes in through an SSH tunnel, and not a listener that appears later.
+
 ## Web app HTTP API
 
 Served by `cubebi-platform` (the platform service, `platform/`), reached through `cubebi-proxy` at
@@ -405,7 +437,9 @@ Served by `cubebi-platform` (the platform service, `platform/`), reached through
 Every request, to any path, must carry a `Host` header whose name (port ignored, case-insensitive) is
 `localhost`, `127.0.0.1`, `[::1]` or a name listed in `CUBEBI_ALLOWED_HOSTS`. Anything else gets
 `403 {"error":"Host not allowed"}`, first from `cubebi-proxy`, which checks every path, the client's files included,
-and passes the `Host` header on unchanged. The platform keeps its own check, which also accepts `platform` (its
+and passes the `Host` header on unchanged. Of the accepted names only `127.0.0.1:18450`, the one address, gets the
+client's files and `/auth`; the others get a 307 to it for a page load and the proxy's 403 under `/auth`, while `/api`
+answers on all of them. The platform keeps its own check, which also accepts `platform` (its
 service name inside `cubebi-net`, used by Cube's logger hook); through the proxy that name is refused. Binding to
 localhost alone does not stop a web page from reaching the app through the user's browser by pointing its own
 domain at `127.0.0.1` (DNS rebinding); such requests carry the foreign name.

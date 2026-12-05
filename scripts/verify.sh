@@ -6,8 +6,26 @@
 #                                     # proxy's host-list and header rules, where the internal token may be sent,
 #                                     # and the deployed-configuration rules; no stack
 #   ./scripts/verify.sh --deploy-only # only the five checks of "Deployed configuration" (below)
+#   ./scripts/verify.sh --sockets-only # only the check of the listeners at the app's and the admin port (below): reads
+#                                     # the host's listening-socket table, sends no request, runs no docker command,
+#                                     # writes nothing. Its "All 1 checks passed" is not a verification of the stack.
 #
-# Exits non-zero if any check fails. Needs: bash, curl, docker, python3, sha256sum.
+# Exits non-zero if any check fails. Needs: bash, curl, docker, python3, sha256sum, ss (iproute2).
+#
+# The one address (plan 1.3 package 0, D-1.3-a and D-1.3-i): realm cubebi's issuer, read inside the network from
+# <prefix>-platform, is CUBEBI_URL/auth/realms/cubebi, and the proxy and <prefix>-realm were given CUBEBI_URL as the
+# app's public address; a page load on any other accepted name (localhost, [::1], 127.0.0.1 without the port or with
+# another, the names of CUBEBI_ALLOWED_HOSTS) is a 307 with Cache-Control: no-store to the same path and query on
+# CUBEBI_URL, while /api/health stays 200 there; /auth on any such name is the proxy's 403; Keycloak refuses an
+# authorization request of bi-platform whose redirect_uri is on another port of 127.0.0.1 or on localhost ("Invalid
+# parameter: redirect_uri", no redirect) and accepts the registered one. And nothing but 127.0.0.1 listens at the app's
+# or the admin port: the host's listening-socket table, read with `ss -Hltn` (a read of the kernel's table; no file,
+# no request), is split at the last ':' of each local address, and a listener at either port whose address is anything
+# but exactly 127.0.0.1 ([::1], [::], *, 0.0.0.0, an address with a %device suffix) fails the check, as do a missing,
+# failing or silent ss and (a positive control) a listing without 127.0.0.1 at both ports. A failure names the address
+# and port, never a process. It detects a listener at the time of the run on this host only; it cannot prevent one
+# between runs, nor see the machine of a person who comes in through an SSH tunnel. The positive control also fails
+# when the proxy is down (--sockets-only included).
 #
 # Deployed configuration (ADR 0024, task 1.2.5): no container of the stack mounts a host folder except <prefix>-db's
 # db/init, nor a volume whose name does not start with <prefix>- (an anonymous one included); <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
@@ -56,8 +74,9 @@
 # started from (its Compose working_dir label); any other file is refused in the same way, unread.
 # `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all six variables for its copy.
 # It only reads, apart from a handful of test queries (some deliberately failing) that are written to the query log
-# and the Cube container log, three requests for master's sign-in page (Keycloak keeps a short-lived authentication session for
-# each; no account or setting changes), sign-ins to master as the administrator (fifteen per run on the live stack,
+# and the Cube container log, three requests for master's sign-in page and one for realm cubebi's with bi-platform's
+# registered redirect URI (Keycloak keeps a short-lived authentication session for each; no account or setting
+# changes), two authorization requests of bi-platform that Keycloak refuses (no session), sign-ins to master as the administrator (fifteen per run on the live stack,
 # twenty-five on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
 # password passed by name only, so no token is written and no container is started, and each leaves a short-lived
 # session in Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
@@ -893,6 +912,44 @@ realm_env() {
   docker inspect -f '{{range .Config.Env}}{{$kv := split . "="}}{{if eq (index $kv 0) "'"$2"'"}}{{index $kv 1}}{{end}}{{end}}' "$1" 2>/dev/null
 }
 
+# ---- The listeners at the app's and the admin port (plan 1.3 package 0, D-1.3-i) ------------------------------------
+# read_sockets: the host's listening TCP sockets as `ss -Hltn` prints them (State, Recv-Q, Send-Q, Local
+# Address:Port, Peer Address:Port), read from the kernel; no file, no request. Exit 127 when ss is missing.
+read_sockets() { command -v ss >/dev/null 2>&1 || return 127; ss -Hltn 2>/dev/null; }
+# socket_problems <listing> <app port> <admin port>: prints what is wrong, or nothing. Each line's local address is
+# split at its last ':'; a listener at either port whose address is anything but exactly 127.0.0.1 is named (address
+# and port, never a process); a line that is not five fields, an empty listing, and no 127.0.0.1 listener at either
+# port (the positive control) are problems too.
+socket_problems() {
+  printf '%s\n' "$1" | awk -v app="$2" -v adm="$3" '
+    /^[ \t]*$/ { next }
+    { lines++ }
+    NF != 5 { out = out "; a line that is not five fields: " $0; next }
+    {
+      if (!match($4, /:[^:]*$/)) { out = out "; a local address without a port: " $4; next }
+      addr = substr($4, 1, RSTART - 1); port = substr($4, RSTART + 1)
+      if (port != app "" && port != adm "") next   # compared as text: 018450 is not 18450
+      if (addr == "127.0.0.1") seen[port] = 1
+      else out = out "; " addr ":" port " listens (only 127.0.0.1 may)"
+    }
+    END {
+      if (!lines) { print "the listing is empty"; exit }
+      if (!seen[app]) out = out "; no listener at 127.0.0.1:" app " (the proxy'"'"'s app port: is it running?)"
+      if (!seen[adm]) out = out "; no listener at 127.0.0.1:" adm " (the proxy'"'"'s admin port: is it running?)"
+      sub(/^; /, "", out); if (out != "") print out
+    }'
+}
+# socket_check: the check itself, for the ports of CUBEBI_URL and CUBEBI_ADMIN_URL (on a copy the copy's ports).
+socket_check() {
+  local label="nothing but 127.0.0.1 listens at the app's port $B_PORT or the admin port $A_PORT (ss -Hltn; with both present)"
+  local listing rc=0 p
+  listing="$(read_sockets)" || rc=$?
+  if [ "$rc" -eq 127 ]; then bad "$label" "ss is not installed, so the listeners could not be read"; return; fi
+  if [ "$rc" -ne 0 ]; then bad "$label" "ss -Hltn failed (exit $rc), so the listeners could not be read"; return; fi
+  p="$(socket_problems "$listing" "$B_PORT" "$A_PORT")"
+  if [ -z "$p" ]; then ok "$label"; else bad "$label" "$p"; fi
+}
+
 # --self-test: drives load_retry and the two checks above with a stubbed fetch_load (canned answers) and, except in
 # the last case, a simulated clock (sleep and each request move SECONDS forward instead of waiting). No stack needed.
 self_test() {
@@ -1399,6 +1456,66 @@ print("\n----\n".join(json.dumps(d) for d in docs))')"
   expect "drift_check: a read that fails fails the check without comparing" yes \
     "$(case "$d_out" in *"FAIL"*"made-up label"*"nothing was compared"*"0/1") echo yes ;; *) echo no ;; esac)"
 
+  # Case 15: the listeners at the app's and the admin port (plan 1.3 package 0), on made-up listings in the shape of
+  # `ss -Hltn`, each beside the proxy's own two lines; then socket_check with a stubbed ss (a function), and without
+  # any ss; then --sockets-only run as a child process with ss, curl, docker and python3 stubbed (exported functions
+  # that report each call on file descriptor 3), which shows that it sends no request and runs no docker command.
+  echo "Case 15: the listeners at the app's and the admin port (made-up listings; stubbed ss, curl, docker, python3)"
+  local own l sel
+  own=$'LISTEN 0      4096       127.0.0.1:18450      0.0.0.0:*\nLISTEN 0      4096       127.0.0.1:18456      0.0.0.0:*'
+  sp() { socket_problems "$1" 18450 18456; }
+  expect "the proxy's own two listeners (and others at other ports) pass" "" \
+    "$(sp "$own"$'\nLISTEN 0      511        [::1]:5432      [::]:*\nLISTEN 0      511        0.0.0.0:8888      0.0.0.0:*')"
+  for l in '[::1]:18450' '[::1]%lo:18450' '[::]:18450' '*:18450' '0.0.0.0:18450' '[::1]:18456' '127.0.0.1%lo:18450' \
+    '[::ffff:127.0.0.1]:18450' '127.0.0.2:18456'; do
+    out="$(sp "$own"$'\n'"LISTEN 0      511        $l      [::]:*")"
+    expect "a listener at $l beside them fails, and the failure names it" yes \
+      "$(case "$out" in *"$l listens (only 127.0.0.1 may)"*) echo yes ;; *) echo no ;; esac)"
+  done
+  for l in '[::1]:1845' '[::1]:18451' '[::1]:184500' '[::1]:118450'; do
+    expect "the near miss $l beside them passes" "" "$(sp "$own"$'\n'"LISTEN 0      511        $l      [::]:*")"
+  done
+  expect "an empty listing fails" "the listing is empty" "$(sp "")"
+  expect "a listing without 127.0.0.1:18450 fails (the positive control)" yes \
+    "$(case "$(sp "${own#*$'\n'}")" in *"no listener at 127.0.0.1:18450"*) echo yes ;; *) echo no ;; esac)"
+  expect "a listing without 127.0.0.1:18456 fails (the positive control)" yes \
+    "$(case "$(sp "${own%$'\n'*}")" in *"no listener at 127.0.0.1:18456"*) echo yes ;; *) echo no ;; esac)"
+  expect "a line that is not five fields fails" yes \
+    "$(case "$(sp "$own"$'\nLISTEN 0 4096 127.0.0.1:18450')" in *"not five fields"*) echo yes ;; *) echo no ;; esac)"
+  STUB_SS="$own"; STUB_SS_RC=0
+  ss() { [ -z "$STUB_SS" ] || printf '%s\n' "$STUB_SS"; return "$STUB_SS_RC"; }
+  sc() { (B_PORT=18450; A_PORT=18456; pass=0; fail=0; socket_check >/dev/null; echo "$pass/$fail"); }
+  expect "socket_check: the proxy's own listeners pass" "1/0" "$(sc)"
+  STUB_SS="$own"$'\nLISTEN 0      511        [::1]%lo:18450      [::]:*'
+  expect "socket_check: a squatter at [::1]%lo:18450 fails" "0/1" "$(sc)"
+  STUB_SS=""; expect "socket_check: ss printing nothing fails" "0/1" "$(sc)"
+  STUB_SS="$own"; STUB_SS_RC=1; expect "socket_check: ss exiting non-zero fails, whatever it printed" "0/1" "$(sc)"
+  STUB_SS_RC=0
+  expect "socket_check: no ss at all fails" "0/1" \
+    "$(unset -f ss; PATH=/nonexistent-cubebi-verify-selftest-$$; B_PORT=18450; A_PORT=18456; pass=0; fail=0; socket_check >/dev/null; echo "$pass/$fail")"
+  curl() { echo "@request curl" >&3; }
+  docker() { echo "@request docker" >&3; }
+  python3() { echo "@request python3" >&3; }
+  export -f ss curl docker python3
+  export STUB_SS STUB_SS_RC
+  sel="$PWD/scripts/verify.sh"
+  expect "control: the stand-ins reach a child process (a child's curl, docker and python3 calls are counted)" 3 \
+    "$( { bash -c 'curl -s http://127.0.0.1:1/; docker ps; python3 -V'; } 3>&1 | grep -c '^@request')"
+  STUB_SS="$own"
+  out="$( { env -u CUBEBI_URL -u CUBEBI_ADMIN_URL bash "$sel" --sockets-only; echo "@exit $?"; } 3>&1 2>&1)"
+  expect "--sockets-only on the proxy's own listeners: exit 0, one check passed, no request and no docker command" \
+    "@exit 0 1 0" "$(printf '%s\n' "$out" | grep '^@exit') $(printf '%s\n' "$out" | grep -c 'All 1 checks passed') $(printf '%s\n' "$out" | grep -c '^@request')"
+  STUB_SS="$own"$'\nLISTEN 0      511        [::1]:18456      [::]:*'
+  out="$( { env -u CUBEBI_URL -u CUBEBI_ADMIN_URL bash "$sel" --sockets-only; echo "@exit $?"; } 3>&1 2>&1)"
+  expect "--sockets-only with a listener at [::1]:18456: exit 1, named, no request and no docker command" \
+    "@exit 1 1 0" "$(printf '%s\n' "$out" | grep '^@exit') $(printf '%s\n' "$out" | grep -c '\[::1\]:18456 listens') $(printf '%s\n' "$out" | grep -c '^@request')"
+  STUB_SS="${own#*$'\n'}"
+  out="$( { env -u CUBEBI_URL -u CUBEBI_ADMIN_URL bash "$sel" --sockets-only; echo "@exit $?"; } 3>&1 2>&1)"
+  expect "--sockets-only with the app's listener missing (the proxy down): exit 1, the positive control says so" \
+    "@exit 1 1 0" "$(printf '%s\n' "$out" | grep '^@exit') $(printf '%s\n' "$out" | grep -c 'no listener at 127.0.0.1:18450') $(printf '%s\n' "$out" | grep -c '^@request')"
+  export -n -f ss curl docker python3; export -n STUB_SS STUB_SS_RC
+  unset -f ss curl docker python3 sp sc
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -1418,7 +1535,9 @@ case "${1:-}" in
   "") ;;
   --self-test) self_test; exit $? ;;
   --deploy-only) echo "Deployed configuration"; deployed_config_checks; summary; exit 0 ;;
-  *) echo "verify.sh: unknown argument $1 (options: --self-test, --deploy-only)" >&2; exit 2 ;;
+  --sockets-only) echo "Listeners at the app's and the admin port (only this check; not a verification of the stack)"
+    socket_check; summary; exit 0 ;;
+  *) echo "verify.sh: unknown argument $1 (options: --self-test, --deploy-only, --sockets-only)" >&2; exit 2 ;;
 esac
 
 echo "Containers"
@@ -1586,12 +1705,26 @@ for h in proxy cube db cube-refresh "$P-platform" "$P-proxy" 127.0.0.2 0.0.0.0 1
 done
 if [ -z "$wrong" ]; then ok "$n other service names, IP literals and spellings are refused (403)"
 else bad "$n other service names, IP literals and spellings are refused (403)" "got:$wrong"; fi
-check "loopback names in any case and with a port are accepted (LOCALHOST, Localhost:port, 127.0.0.1, [::1]:port)" \
-  "$(hcode LOCALHOST) $(hcode "Localhost:$B_PORT" /) $(hcode 127.0.0.1) $(hcode "[::1]:$B_PORT")" "200 200 200 200"
+check "loopback names in any case and with a port are accepted on /api/health (LOCALHOST, Localhost:port, 127.0.0.1, [::1]:port)" \
+  "$(hcode LOCALHOST) $(hcode "Localhost:$B_PORT") $(hcode 127.0.0.1) $(hcode "[::1]:$B_PORT")" "200 200 200 200"
+# The one address (plan 1.3 package 0, D-1.3-a): a page load on any accepted name but $B_HOSTPORT is redirected there,
+# with its path and query, by a 307 marked no-store (a 308 could be cached past a roll-back). /api is not redirected.
+# hredir <Host value> <path>: "<status> <Cache-Control> <Location>" of a GET, from headers kept in a variable.
+hredir() {
+  local h; h="$(curl -s --max-time 30 -o /dev/null -D - -H "Host: $1" "$B$2" 2>/dev/null)"
+  printf '%s %s %s' "$(printf '%s\n' "$h" | head -n 1 | cut -d' ' -f2)" "$(printf '%s\n' "$h" | header_value cache-control)" \
+    "$(printf '%s\n' "$h" | header_value location)"
+}
+RD="a page load on another loopback name (Localhost:port, LOCALHOST, 127.0.0.1 without the port or with another, [::1]:port) is a 307, no-store, to the same path and query on $B_HOSTPORT"
+wrong=""
+for h in "Localhost:$B_PORT" LOCALHOST 127.0.0.1 "127.0.0.1:$((B_PORT + 1))" "[::1]:$B_PORT"; do
+  got="$(hredir "$h" "/verify-redirect?a=1&b=%2F")"; [ "$got" = "307 no-store $B/verify-redirect?a=1&b=%2F" ] || wrong="$wrong [$h: $got]"
+done
+if [ -z "$wrong" ]; then ok "$RD"; else bad "$RD" "got:$wrong"; fi
 # The names of CUBEBI_ALLOWED_HOSTS, as the proxy container has them (not a secret). The rehearsal and CI write two
 # made-up names; on the live stack the list is usually empty and these two checks are skipped, unless
 # CUBEBI_EXPECT_HOSTS=1 or the prefix is a copy's, where an empty list fails them.
-L1="every listed name is accepted, also in upper case and with a port (/ and /api/health)"
+L1="every listed name is accepted, also in upper case and with a port (/api/health 200; / a 307, no-store, to $B_HOSTPORT)"
 L2="near misses of the listed names are refused (a suffix, a prefix, a trailing dot)"
 mapfile -t listed < <(host_list "$(docker exec "$P-proxy" printenv CUBEBI_ALLOWED_HOSTS 2>/dev/null)")
 if [ "${#listed[@]}" -eq 0 ]; then
@@ -1605,8 +1738,11 @@ else
   wrong=""
   for h in "${listed[@]}"; do
     up="$(printf '%s' "$h" | tr 'a-z' 'A-Z')"
-    for v in "$h /" "$h /api/health" "$up /api/health" "$h:$B_PORT /"; do
+    for v in "$h /api/health" "$up /api/health"; do
       got=$(hcode "${v% *}" "${v#* }"); [ "$got" = 200 ] || wrong="$wrong ${v% *}${v#* }=$got"
+    done
+    for v in "$h" "$up:$B_PORT"; do
+      got="$(hredir "$v" /)"; [ "$got" = "307 no-store $B/" ] || wrong="$wrong [$v/: $got]"
     done
   done
   if [ -z "$wrong" ]; then ok "$L1 (${#listed[@]} names)"; else bad "$L1" "got:$wrong"; fi
@@ -1669,6 +1805,12 @@ check "$P-proxy publishes the admin listener ($A_HOSTPORT)" "$(docker port "$P-p
 issuer="$(kc_direct /auth/realms/master/.well-known/openid-configuration | sed '1,/^\r\{0,1\}$/d' |
   python3 -c "import json,sys; print(json.load(sys.stdin)['issuer'])" 2>/dev/null)"
 check "master's issuer (read inside the network) is the admin URL" "$issuer" "$A/auth/realms/master"
+# Realm cubebi's issuer comes from KC_HOSTNAME, the one address (plan 1.3 package 0): read inside the network from
+# $P-platform (a GET of the discovery document), and compared with the address this run checks, which is also what
+# the proxy and the realm driver were given as CUBEBI_PUBLIC_URL.
+issuer="$(docker exec "$P-platform" node -e "fetch('http://keycloak:8080/auth/realms/cubebi/.well-known/openid-configuration', { signal: AbortSignal.timeout(30000) }).then((r) => r.json()).then((j) => console.log(j.issuer)).catch(() => process.exit(1))" 2>/dev/null)"
+check "realm cubebi's issuer (read inside the network) is $B/auth/realms/cubebi, the address $P-proxy and $P-realm were given" \
+  "$issuer|$(realm_env "$P-proxy" CUBEBI_PUBLIC_URL)|$(realm_env "$P-realm" CUBEBI_PUBLIC_URL)" "$B/auth/realms/cubebi|$B|$B"
 
 # The secrets of the env file (the admin password, the two database passwords, and all of them for the log check),
 # under the same rule as the SQL API checks: for a copy, only the copy's own .env.
@@ -1798,6 +1940,40 @@ out="$(answer "$B/auth/realms/cubebi/protocol/openid-connect/auth?client_id=veri
 heads signin -H "Host: $B_HOSTPORT" "$B/auth/realms/cubebi/protocol/openid-connect/auth?client_id=verify-sh"
 check "the sign-in endpoint of realm cubebi is forwarded to Keycloak (its answer, not the proxy's)" \
   "$([ "$out" != "$PROXY_404 404" ] && [ "$(hv signin Content-Security-Policy)" != "$CSP" ] && [ -n "$(hv signin Content-Security-Policy)" ] && echo yes || echo no)" yes
+# /auth answers only on the one address (plan 1.3 package 0): on any other accepted name the proxy's own 403, so no
+# Keycloak cookie is ever set for localhost.
+wrong=""
+for h in "localhost:$B_PORT" LOCALHOST 127.0.0.1 "127.0.0.1:$((B_PORT + 1))" "[::1]:$B_PORT"; do
+  got="$(refusals "$B" 403 "$PROXY_403" "$h" /auth/realms/cubebi/protocol/openid-connect/auth /auth/resources/x/login/keycloak.v2/x.css)"
+  [ -z "$got" ] || wrong="$wrong [$h]$got"
+done
+AU="on $B_HOSTPORT only: /auth on localhost:port, LOCALHOST, 127.0.0.1, another port and [::1]:port is the proxy's 403"
+if [ -z "$wrong" ]; then ok "$AU"; else bad "$AU" "got:$wrong"; fi
+# Keycloak's redirect-URI check for bi-platform (plan 1.3 package 0): the registered URI ($B/api/auth/callback) is
+# accepted (200, the sign-in form), the same path on another port of 127.0.0.1, without a port, and on localhost are
+# refused with "Invalid parameter: redirect_uri" and no redirect (its loopback rule drops only the requested URI's
+# port before a second comparison, so an explicit registered port is never matched by another). Each is a GET on the
+# allow-listed authorization endpoint; a refused one creates no session.
+# authz <redirect_uri>: "<status> <redirect or -> <invalid?>" of one authorization request of bi-platform.
+authz() {
+  local ru out
+  ru="$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "$1" 2>/dev/null)"
+  out="$(curl -s --max-time 30 -w '\n%{http_code} %{redirect_url}' "$B/auth/realms/cubebi/protocol/openid-connect/auth?client_id=bi-platform&response_type=code&scope=openid&redirect_uri=$ru&code_challenge=verify-sh-code-challenge-0123456789abcdefghijkl&code_challenge_method=S256&state=verify-sh&nonce=verify-sh" 2>/dev/null)"
+  printf '%s %s' "$(printf '%s' "$out" | tail -n 1 | awk '{ print $1, ($2 == "" ? "-" : $2) }')" \
+    "$(case "$out" in *"Invalid parameter: redirect_uri"*) echo invalid ;; *) echo - ;; esac)"
+}
+RU="Keycloak accepts bi-platform's redirect URI $B/api/auth/callback and refuses it on another port of 127.0.0.1, without a port and on localhost (Invalid parameter: redirect_uri, no redirect)"
+got="$(authz "$B/api/auth/callback")"
+case "$got" in
+  "200 - -")
+    wrong=""
+    for u in "http://127.0.0.1:$((B_PORT + 1))/api/auth/callback" "http://127.0.0.1/api/auth/callback" \
+      "http://localhost:$B_PORT/api/auth/callback"; do
+      got="$(authz "$u")"; [ "$got" = "400 - invalid" ] || wrong="$wrong [$u: $got]"
+    done
+    if [ -z "$wrong" ]; then ok "$RU"; else bad "$RU" "got:$wrong"; fi ;;
+  *) bad "$RU" "the registered redirect URI was not accepted (got '$got', not '200 - -'), so the refusals prove nothing" ;;
+esac
 
 # The admin listener (18456): only Host 127.0.0.1:<port>; then the guard and the console's allow-list.
 wrong=""
@@ -1961,6 +2137,7 @@ print(','.join(sorted(outside)) or 'none')")
 done
 published=$(docker ps --filter "name=^$P-" --format '{{.Ports}}' | tr ',' '\n' | grep -- '->' | grep -vc '127.0.0.1:')
 check "every published port is bound to localhost only" "$published" 0
+socket_check
 
 echo "Sample data"
 fp=$(docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc "select (select count(*) from sales.customers)||'/'||(select count(*) from sales.products)||'/'||(select count(*) from sales.orders)||'/'||(select count(*) from sales.order_items)||'/'||(select round(sum(quantity*unit_price*(1-discount)),2) from sales.order_items)||'/'||(select md5(string_agg(id||':'||customer_id||':'||created_at||':'||status||':'||channel, ',' order by id)) from sales.orders)" 2>/dev/null)
