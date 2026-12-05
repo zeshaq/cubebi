@@ -2751,3 +2751,25 @@ pass 2, S1 and notes 1 and 2 of its pass 4, and the orchestrator's CI-time addit
   `restore` (limit 35; about 18 minutes expected) and `restore-keycloak` (limit 45; 15 to 29 expected), and
   `stack` drops to 20 (about 7 minutes expected). Not yet measured on a runner: the first CI run of this branch is
   the measurement.
+
+### Review outcome and merge record (package 3)
+
+Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live deploy are recorded in the pull request.
+
+- Rehearsals of `a19948f` by the orchestrator: the upgrade from `main` (105 of 105; "No key is missing"; content
+  unchanged; 268 restore checks), the way back to `main` (`main`'s checks all passed; content unchanged; 148 restore
+  checks), and a fresh install kept for the review (105 of 105; 268 restore checks).
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, with the kept copy: **approved** `a19948f` with no
+  blockers, three should-fix items and eight notes (`docs/history/reviews/2026-12-05-g1-1.2.1-package-3.md`). Through
+  the blocks as written no path loses the realm: the database is renamed, never dropped, and every check comes before
+  Keycloak is stopped. No secret was found. S1 (the `kc-damaged` case's unguarded drop), S2 (the app's restore block
+  accepts a `keycloak` dump) and S3 (CI's hand-written case lists), with notes 1, 2, 5 and 7, are carried to package 4
+  in the plan; note 3 to the first package that upgrades Keycloak; note 4 to task 6.2.1. None was needed before the
+  live deploy.
+- The reviewer reported two commands at the edge of the letter of its limits: `docker image inspect -f` with named
+  fields on six `cubebi-…:local` images (its definition names containers), and a listing of names, modes and sizes of
+  the live `backups/` folder. Both read metadata only, no secret and no file content, and changed nothing; the
+  orchestrator accepted them under the owner's standing approval of 2026-12-04 and reported them to the owner.
+- Fingerprints: around the review, identical. A read-only planning researcher (Claude Opus) drafted the epic 1.3
+  plan in a throwaway clone in the scratch folder while the review ran; the comparison across both agents held, its
+  only warnings other projects' containers, networks and volumes (`digidoc-test-…`).
