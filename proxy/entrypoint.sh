@@ -56,8 +56,12 @@ case "$public_url" in
   http://127.0.0.1:*) public_port="${public_url#http://127.0.0.1:}" ;;
   *) public_port="" ;;
 esac
-if ! port_ok "$public_port"; then
-  echo "cubebi-proxy: CUBEBI_PUBLIC_URL must look like http://127.0.0.1:<port> (no path, no trailing slash); got '$public_url'." >&2
+# Port 80 is refused too (G1 review of plan 1.3 package 0, note 5): a browser leaves the default port :80 out of Host,
+# so every page load would arrive as Host 127.0.0.1, never equal 127.0.0.1:80, and be redirected to itself forever.
+# (The admin listener has no such loop: with port 80 it would answer every request with its 403, so a wrong admin
+# port fails visibly and is left to the shape check above.)
+if ! port_ok "$public_port" || [ "$public_port" = 80 ]; then
+  echo "cubebi-proxy: CUBEBI_PUBLIC_URL must look like http://127.0.0.1:<port> (no path, no trailing slash, not port 80); got '$public_url'." >&2
   exit 1
 fi
 CUBEBI_PUBLIC_HOSTPORT="127.0.0.1:$public_port"

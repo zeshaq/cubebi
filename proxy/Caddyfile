@@ -6,6 +6,7 @@
 #
 # Order of the handlers on :8080 (handle blocks are mutually exclusive; the first whose matcher fits wins, in the
 # order written here, and the one without a matcher comes last):
+#   0. a request target that does not start with / (target_guard, also first on :8081): this proxy's 400;
 #   1. a Host name that is not allowed: 403 on every path, the client's files included;
 #   2. /internal/...: 404 here, never forwarded (Cube's logger hook posts to the platform inside the network);
 #   3. /auth and /auth/...: on any Host but the app's one address (CUBEBI_PUBLIC_HOSTPORT) this proxy's 403; on it,
@@ -57,6 +58,24 @@
 	import security_headers
 	header Content-Type "application/json; charset=utf-8"
 	respond `{"error":"Not found"}` 404
+}
+
+# The request-target guard, the first handler on both listeners (G1 review of plan 1.3 package 0, S1). Go's server
+# accepts a request target in opaque form, such as "http:@evil.example/x" or "x:.evil.example/y": it has no authority,
+# so the Host header still decides, and {http.request.uri} (also {uri}) is then the opaque part, which does not start
+# with /. Placed after a fixed prefix, as the 307 below does, that part would make the prefix user info or a label of
+# another host (http://127.0.0.1:18450@evil.example/x). Every target a browser sends starts with / (origin form; an
+# absolute-form target's authority replaces Host and its {uri} is its path, which starts with / too), so anything else
+# is refused before every other handler: 400, because the request line is malformed for an origin server (RFC 9112
+# requires origin form or absolute form here), not a path that is missing. "OPTIONS *" never reaches this file: Go's
+# server answers it itself (200, empty body). With this guard, {uri} after the fixed host always starts with /.
+(target_guard) {
+	@not_origin_form expression `!{http.request.uri}.startsWith("/")`
+	handle @not_origin_form {
+		import security_headers
+		header Content-Type "application/json; charset=utf-8"
+		respond `{"error":"Bad request"}` 400
+	}
 }
 
 # This proxy's own 403 for a Host name that is not allowed.
@@ -125,6 +144,8 @@
 
 # ---- 127.0.0.1:18450: the app, and the sign-in pages of realm cubebi -------------------------------------------------
 http://:8080 {
+	import target_guard
+
 	# The Host allow-list: the loopback names, plus CUBEBI_ALLOWED_HOSTS (made space-separated, lower-cased and
 	# checked by entrypoint.sh, which refuses to start on an entry that is not a plain host name). A missing or empty
 	# Host, any other IP literal and the stack's own service names (platform, proxy, cube, db) are refused.
@@ -174,7 +195,9 @@ http://:8080 {
 	handle {
 		import security_headers
 		# A page load on any accepted name but the one address goes there first, with its path and query (the fragment
-		# stays in the browser); the target's host is fixed, so this is no open redirect.
+		# stays in the browser). The target's host is fixed and {uri} always starts with / (target_guard refuses any
+		# other request target first), so the Location never names another host: a path such as //evil.example/x
+		# stays a path on 127.0.0.1:<port> (http://127.0.0.1:18450//evil.example/x).
 		@elsewhere expression `{http.request.hostport} != "{$CUBEBI_PUBLIC_HOSTPORT}"`
 		handle @elsewhere {
 			header Cache-Control "no-store"
@@ -198,6 +221,8 @@ http://:8080 {
 
 # ---- 127.0.0.1:18456: Keycloak's admin console, and nothing else ----------------------------------------------------
 http://:8081 {
+	import target_guard
+
 	# Only the Host 127.0.0.1 with the published admin port (CUBEBI_ADMIN_HOSTPORT, derived by entrypoint.sh from
 	# KEYCLOAK_ADMIN_URL and checked there): localhost, any other name, another port and a missing Host are 403.
 	@foreign expression `{http.request.hostport} != "{$CUBEBI_ADMIN_HOSTPORT}"`

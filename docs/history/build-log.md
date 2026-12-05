@@ -3035,3 +3035,37 @@ the fallback path).
 - `./scripts/verify.sh --sockets-only` against the live stack: 1 of 1 (only `127.0.0.1:18450` and `:18456` listen). The
   live stack's containers, volumes, content hash, `schema_migrations`, realms and user count were the same before and
   after.
+
+### Review outcome and fix round 1
+
+G1 at the security tier (`docs/history/reviews/2026-12-05-g1-1.3.1-package-0.md`, at `f9616eb`): **approved** with one
+should-fix and eight notes. Fix round 1 by the builder (Claude Opus 5.5), with the orchestrator's dispositions:
+
+- **S1, the 307 with an opaque request target.** Go accepts a target such as `http:@evil.example/x`; `{uri}` is then
+  `@evil.example/x`, and the redirect named `http://127.0.0.1:18550@evil.example/x`. A new snippet `target_guard`, the
+  first handler on both listeners, answers any request whose `{http.request.uri}` does not start with `/` with the
+  proxy's own `400 {"error":"Bad request"}` and the security headers: a 400 rather than the 404, because the request
+  line itself is malformed for an origin server (RFC 9112), not a path that is missing. The Caddyfile's comment now says
+  why the `Location` cannot name another host, and `test-proxy.sh`'s `//` case claims only that the path stays on the
+  public host. New case G (12 checks): both forms the reviewer found on both listeners, on another and on the public
+  `Host` (400, the body, the headers, no `Location`), such a target never reaching the stub, `OPTIONS *` still answered
+  by Go's server before Caddy (200, empty body, on both listeners), and absolute-form targets still served (the public
+  authority 200, a `localhost` authority the 307, the admin listener reaching the stub). The health check still passes
+  (case F). With the two `import target_guard` lines removed, 6 of the new checks failed (the 307 to
+  `127.0.0.1:18450@evil.example` and `127.0.0.1:18450.evil.example`, a 308 and a 404 instead of the 400).
+- **Note 5.** `entrypoint.sh` refuses port 80 in `CUBEBI_PUBLIC_URL`: a browser leaves `:80` out of `Host`, so every
+  page load would be redirected to itself. A refusal case in `test-proxy.sh`. The admin URL keeps any port: with 80
+  its listener would answer every request with its 403 (it never redirects), which fails visibly rather than looping.
+- **Note 2.** The configuration reference's "Host matching" row: an absolute-form target's authority replaces `Host`
+  (RFC 9112); no browser sends one. The route rows name rule (0).
+- **Note 8.** ADR 0023's sentence on the live `CUBEBI_PUBLIC_URL` has a dated note (the live address is
+  `http://127.0.0.1:18450`). With it, the 1.2 plan's two carried notes: ADR 0023 no longer compares 12 with "NIST's
+  minimum of 8" and says that 12 is below the 15 characters SP 800-63B revision 4 asks for when a password is the only
+  factor (the second factor is optional in this realm); the `CUBEBI_PREFIX` row states the seed's three refusals. Both
+  marked done in `docs/plans/1.2-keycloak.md`.
+- Evidence: `./scripts/test-proxy.sh` 98 of 98 in 54 s (85 before, plus case G's 12 and the port-80 refusal), and the
+  mutation run above (92 passed, 6 failed); `verify.sh --self-test` 157; `sh -n`, `bash -n`; the docs build;
+  `./scripts/check-secrets.sh` exit 0; `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` passed in 26m07s (`verify.sh`
+  113 of 113, 48 API tests, the restore test 286 of 286), and on that copy `http:@evil.example/x` with
+  `Host: localhost:18550` answered 400 with no `Location`. `verify.sh`'s counts are unchanged (109, 113 on a copy, 111
+  in CI): no check was added there.

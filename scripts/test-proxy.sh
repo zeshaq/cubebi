@@ -136,7 +136,7 @@ echo "Case A: the entry point refuses a bad value before Caddy starts (one value
 nl=$'\n'
 for spec in "a localhost URL|http://localhost:$PUB_PORT" "[::1]|http://[::1]:$PUB_PORT" "a path|$GOOD_PUBLIC/app" \
   "a trailing slash|$GOOD_PUBLIC/" "https|https://127.0.0.1:$PUB_PORT" "letters in the port|http://127.0.0.1:18a50" \
-  "port 0|http://127.0.0.1:0" "a leading zero|http://127.0.0.1:0$PUB_PORT" "a port above 65535|http://127.0.0.1:65536" \
+  "port 0|http://127.0.0.1:0" "port 80 (a browser drops :80 from Host: a redirect loop)|http://127.0.0.1:80" "a leading zero|http://127.0.0.1:0$PUB_PORT" "a port above 65535|http://127.0.0.1:65536" \
   "no port|http://127.0.0.1" "another IPv4 address|http://127.0.0.2:$PUB_PORT" "user info|http://u@127.0.0.1:$PUB_PORT" \
   "a space|http://127.0.0.1:$PUB_PORT x" "a brace|http://127.0.0.1:$PUB_PORT}" "a newline|$GOOD_PUBLIC${nl}x" "empty|"; do
   refused "CUBEBI_PUBLIC_URL, ${spec%%|*}" "CUBEBI_PUBLIC_URL=${spec#*|}"
@@ -242,7 +242,7 @@ check "the path and query are kept (/x/y?a=1&b=%2F)" "$(resp -H "Host: localhost
 check "an asset path and a POST are redirected too (307 keeps the method)" \
   "$(resp -H "Host: localhost:$PUB_PORT" "$P/assets/x.js" | cut -d'|' -f1,3)/$(resp -X POST -H "Host: localhost:$PUB_PORT" "$P/" | cut -d'|' -f1)" \
   "307|$GOOD_PUBLIC/assets/x.js/307"
-check "a path starting with two slashes stays on the public host (no open redirect)" \
+check "a path starting with two slashes stays a path on the public host (the Location names no other host)" \
   "$(resp -H "Host: localhost:$PUB_PORT" --path-as-is "$P//evil.example/x" | cut -d'|' -f1,3)" "307|$GOOD_PUBLIC//evil.example/x"
 check "on the public Host, / is the client's index.html (200, no-cache), not a redirect" \
   "$(resp -H "Host: 127.0.0.1:$PUB_PORT" "$P/")/$(req -H "Host: 127.0.0.1:$PUB_PORT" "$P/" | grep -c '<div id="root">')" \
@@ -296,6 +296,32 @@ check "the app's cookies on a Cookie line of their own (two lines) are removed t
 check "/api still receives the app's cookies (only Keycloak's requests are changed)" \
   "$(cookies -H "Host: 127.0.0.1:$PUB_PORT" -H "Cookie: AUTH_SESSION_ID=k1.node; cubebi_session=s1" "$P/api/health")" \
   "AUTH_SESSION_ID=k1.node|cubebi_session=s1"
+
+echo "Case G: a request target that does not start with / is refused first, on both listeners (G1 review, S1)"
+for lst in "8080|localhost:$PUB_PORT" "8080|127.0.0.1:$PUB_PORT" "8081|127.0.0.1:$ADM_PORT"; do
+  port="${lst%%|*}"; host="${lst#*|}"
+  for t in 'http:@evil.example/x' 'x:.evil.example/y'; do
+    out="$(req --request-target "$t" -H "Host: $host" "http://proxy:$port/")"
+    check "listener $port, Host $host, target '$t': the proxy's 400 {\"error\":\"Bad request\"} with the security headers, no Location" \
+      "$(printf '%s' "$out" | python3 -c "$PY_RESP") $(has "$out" '{"error":"Bad request"}') $(has "$(printf '%s' "$out" | tr 'A-Z' 'a-z')" 'location:')" \
+      "400|||csp|other yes no"
+  done
+done
+marker="proxytest-marker-$RANDOM$RANDOM"
+req --request-target "http:@evil.example/auth/realms/cubebi/protocol/openid-connect/auth?$marker" \
+  -H "Host: 127.0.0.1:$PUB_PORT" "http://proxy:8080/" >/dev/null; sleep 0.2
+check "  ... and such a target never reaches Keycloak or the platform (the stub)" "$(has "$(docker logs "$STUB" 2>&1)" "$marker")" no
+for port in 8080 8081; do
+  out="$(req -X OPTIONS --request-target '*' "http://proxy:$port/")"
+  check "listener $port: OPTIONS * is answered by Go's server itself (200, empty body, no Location), before Caddy" \
+    "$(printf '%s' "$out" | python3 -c "$PY_RESP") $(printf '%s' "$out" | sed -n '/^\r$/,$p' | tr -d '\r\n' | wc -c)" "200|||nocsp|other 0"
+done
+check "absolute form on the public authority: its {uri} is its path, so / is served (200, index.html)" \
+  "$(resp --request-target "http://127.0.0.1:$PUB_PORT/" -H "Host: localhost:$PUB_PORT" "$P/" | cut -d'|' -f1,3)" "200|"
+check "absolute form on localhost: the 307 to the public address with its path and query" \
+  "$(resp --request-target "http://localhost:$PUB_PORT/x?a=1" "$P/" | cut -d'|' -f1-3)" "307|no-store|$GOOD_PUBLIC/x?a=1"
+check "absolute form on the admin listener reaches Keycloak (the stub)" \
+  "$(resp --request-target "http://127.0.0.1:$ADM_PORT/auth/admin/" "http://proxy:8081/" | cut -d'|' -f1,5)" "200|stub"
 
 echo "Case F: the image's health check sends the public Host"
 HC="$(docker inspect -f '{{json .Config.Healthcheck.Test}}' "$IMG" | python3 -c 'import json,sys; t=json.load(sys.stdin); print(t[1] if t and t[0] == "CMD-SHELL" and len(t) == 2 else "")')"
