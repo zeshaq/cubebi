@@ -3,8 +3,9 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
-**Last updated:** 2026-12-03 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress: epic 1.1 (engineering
-baseline) complete on 2026-12-03 (six pull requests, #4 to #9, approved at gate G2); epic 1.2 (Keycloak) in planning.
+**Last updated:** 2026-12-05 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress: epic 1.1 (engineering
+baseline) complete on 2026-12-03 (six pull requests, #4 to #9, approved at gate G2); epic 1.2 (Keycloak) packages 0 to 3 merged
+and live, package 4 approved at gate G2 over the epic on 2026-12-05; epic 1.3 (sign-in) planned, its spike next.
 
 ## How to read this
 

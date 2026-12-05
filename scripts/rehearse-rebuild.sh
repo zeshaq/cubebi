@@ -30,7 +30,9 @@
 #      container started by that `up` before the migrations finished. A tree without a migrate service skips this. The
 #      one-shot cubebi-rb-db-setup and cubebi-rb-realm (Keycloak's database and realm driver, ADR 0022) must also have
 #      exited with code 0 when the tree has them.
-#   4. Seeds the demo dashboard and runs the tree's own scripts/verify.sh against the copy (with CUBEBI_ENV_FILE
+#   4. Seeds the demo dashboard, and the demo users with the tree's own scripts/seed-users.sh --unforced when it has
+#      one (twice: the second run must create nothing; --upgrade-from does this after the upgrade, with the target
+#      tree's), and runs the tree's own scripts/verify.sh against the copy (with CUBEBI_ENV_FILE
 #      naming the copy's own .env), then the tree's own
 #      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only. Then
 #      the tree's own scripts/test-restore-runbook.sh when the tree has one, from the copy's folder: it runs the
@@ -720,6 +722,24 @@ api_test_tree() { # api_test_tree <tree>: the tree's own test-api.sh against the
     CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh)
 }
 
+seed_users_tree() { # seed_users_tree <tree>: the tree's own scripts/seed-users.sh on the copy, if it has one: the demo
+  # users without the forced password change (--unforced, allowed for the prefix cubebi-rb only, never cubebi), the
+  # copy's own .env; then a second run, which must create nothing (package 4 of the 1.2 plan).
+  local out rc=0
+  if [ ! -f "$1/scripts/seed-users.sh" ]; then
+    echo "This tree has no scripts/seed-users.sh (an older commit); the demo users are not seeded."
+    return 0
+  fi
+  (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_ENV_FILE="$1/.env" ./scripts/seed-users.sh --unforced) || return 1
+  out="$(cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_ENV_FILE="$1/.env" ./scripts/seed-users.sh --unforced)" || rc=$?
+  printf '%s\n' "$out"
+  [ "$rc" -eq 0 ] || return 1
+  case "$out" in
+    *"created now: 0;"*) echo "The second run of the seed created nothing." ;;
+    *) echo "The second run of the seed created users: it is not idempotent." >&2; return 1 ;;
+  esac
+}
+
 restore_test_tree() { # restore_test_tree <tree>: the tree's own test-restore-runbook.sh against the copy, if it has one
   if [ ! -f "$1/scripts/test-restore-runbook.sh" ]; then
     echo "This tree has no scripts/test-restore-runbook.sh (an older commit); the restore runbook test is skipped."
@@ -988,6 +1008,8 @@ if [ "$mode" = upgrade ]; then
   echo "Content hash after the upgrade: $h2"
   if [ "$h1" != "$h2" ]; then die "the saved content changed in the upgrade."; fi
   echo "The saved content is unchanged by the upgrade."
+  echo "== 5c. Seed the demo users with the target tree's own seed-users.sh"
+  seed_users_tree "$B" || status=1
   echo "== 6. Verify with the target tree's own verify.sh"
   verify_tree "$B" || status=$?
   echo "== 7. API tests with the target tree's own test-api.sh"
@@ -997,6 +1019,8 @@ if [ "$mode" = upgrade ]; then
   echo "== 9. Refusal cases of the deployed-configuration checks (target tree)"
   refusal_cases "$B" || status=$?
 else
+  echo "== 4b. Seed the demo users"
+  seed_users_tree "$A" || status=1
   echo "== 5. Verify"
   verify_tree "$A" || status=$?
   echo "== 6. API tests"

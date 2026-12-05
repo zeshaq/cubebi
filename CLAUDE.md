@@ -15,7 +15,7 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 102 checks of the running stack (105 on a copy, 104 in CI); run after every change
+./scripts/verify.sh                      # 104 checks of the running stack (108 on a copy, 106 in CI); run after every change
 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh # also fail when the running Cube does not hold this tree's cube.js and model
 ./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
 ./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the session scratch folder)
@@ -30,6 +30,9 @@ TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwawa
 TMPDIR=<scratch> ./scripts/test-realm.sh   # the realm scripts and driver: refusals, standard flow, PKCE (cubebi-kctest-…;
                                          # one temporary file, cubebi-kctest-oidc-stderr.XXXXXX, in TMPDIR)
 ./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
+CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --unforced   # demo users of realm cubebi on a
+                                         # copy (the rehearsal does it); forced password change without --unforced; the
+                                         # prefix cubebi (the default) is refused without --live, which needs the owner
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/init-env.sh --add-missing      # append only the keys an existing .env lacks (names printed, never values)
 ./scripts/agent-fingerprint.sh capture <file>   # repo and stack fingerprint (file in the session scratch folder)
@@ -144,10 +147,11 @@ commit, G1, fix rounds, integrate, merge.
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
 - **CI** (`.github/workflows/ci.yml`) runs five jobs side by side on every pull request and push to `main`, and all
-  five must pass: `stack` builds, starts and verifies the stack and runs the API tests, `./scripts/test-migrations.sh`
-  and the guard and stack scripts' self-tests; `restore` and `restore-keycloak` each build and start a stack of their
-  own and run `./scripts/test-restore-runbook.sh` on it, the app database's cases and the Keycloak database's
-  (`kc-…`) cases; `keycloak` runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` (no stack: they build their own
+  five must pass: `stack` builds, starts and verifies the stack and runs the API tests, `./scripts/test-migrations.sh`,
+  `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
+  self-tests; `restore` and `restore-keycloak` each build and start a stack of their own and run
+  `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`) and the Keycloak database's (`kc`);
+  `keycloak` runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` (no stack: they build their own
   `cubebi-kctest-…` images and containers); `static` runs the platform's unit tests, lint, type-check and format
   check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5) means this workflow (all five jobs)
   and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of

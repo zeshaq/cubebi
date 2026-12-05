@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
-# Tests of the versioned realm scripts and the realm driver (keycloak/realm/, ADR 0023; package 2 of the 1.2 plan) on
-# throwaway containers. Run locally and in CI:
+# Tests of the versioned realm scripts, the realm driver (keycloak/realm/, ADR 0023; package 2 of the 1.2 plan), the
+# realm's security settings and the demo users (package 4) on throwaway containers. Run locally and in CI:
 #
 #   TMPDIR=<scratch folder> ./scripts/test-realm.sh
 #
 # What it does:
 #   1. Builds from this tree, under their own tags: cubebi-kctest-db-setup:local, cubebi-kctest-keycloak:local,
 #      cubebi-kctest-realm:local, and small images FROM the realm image for the refusal cases (an edited applied script,
-#      extra test scripts, a kcadm.sh that fails on a given call, from the n-th such call on).
+#      extra test scripts numbered above this tree's own, a kcadm.sh that fails on a given call, from the n-th such
+#      call on).
 #   2. Starts a throwaway Postgres (the pinned image, logging as cubebi-db) and Keycloak (production mode, memory
 #      limit 1536m) on their own internal network cubebi-kctest-net (10.246.13.0/24), with made-up passwords and a
 #      made-up client secret generated for this run, and sets up Keycloak's database with cubebi-db-setup.
-#   3. The cases (the acceptance checks of package 2):
+#   3. The cases (the acceptance checks of packages 2 and 4):
 #        A. a first run creates realm cubebi as specified (settings, user profile, group, roles, client bi-platform and
-#           its mappers, the per-install values) and records both scripts; the process lists inside the realm,
-#           Keycloak and Postgres containers and on the host, sampled while it runs, hold no secret;
+#           its mappers, the per-install values, and 0003's security settings: password policy, brute-force detection,
+#           OTP policy, no client with a direct grant, the session settings left as Keycloak makes them) and records the
+#           three scripts; the process lists inside the realm, Keycloak and Postgres containers and on the host,
+#           sampled while it runs, hold no secret;
 #        B. a second run changes nothing (an export without secrets, the user profile, master's frontendUrl and the
 #           client secret's hash compared, ids included);
 #        C. a changed KEYCLOAK_PLATFORM_CLIENT_SECRET reaches the realm on the next run;
@@ -31,23 +34,42 @@
 #           realm_update) leave every record and master's frontendUrl in place;
 #        I. a realm that records a version this image does not have (H's) is refused (exit 3), nothing changed;
 #        J. a script that replaces the attributes (a plain update, not realm_update) stops the run, naming the lost
-#           record, and is itself not recorded; the next run is not stuck (it applies 0001 and 0002 again and stops on
+#           record, and is itself not recorded; the next run is not stuck (it applies 0001 to 0003 again and stops on
 #           the faulty script again, never exit 3), and once that script is taken out the run after completes with
 #           every record back (S3 of the G1 review of package 2); a failed read of a realm's records before a
 #           pending script stops the run with the script not applied (note 2 of that review);
-#        K. no secret in the log of Keycloak or Postgres, or in any output of the driver.
+#        K. scripts/seed-users.sh --unforced (CUBEBI_PREFIX=cubebi-kctest, the passwords by name) creates the 17 demo
+#           users, each with its country, group and role; a second run changes nothing (users, ids, creation times,
+#           credentials, finance and roles hashed);
+#        L. a direct grant is refused by admin-cli and by bi-platform (400 unauthorized_client), with a demo user's
+#           right password;
+#        M. demo users sign in through the standard flow, three times in a row without being locked out, and their ID
+#           tokens carry their country, finance and role; a user without a one-time code is not asked for one;
+#        N. five wrong passwords (more than a second apart) lock a demo user out, four do not; the right password is
+#           refused while locked out; after the 60 s the realm sets, the right password signs in and the failures are
+#           cleared; then, with only waitIncrementSeconds lowered to 1 s on this test realm, the 19th wrong password in
+#           a row leaves another demo user enabled (15 temporary lockouts) and the 20th disables it; enabled again by
+#           the administrator, it signs in;
+#        O. the password policy refuses, through the admin API, a password of 10 characters, the user name and the
+#           e-mail; the seed without options (forced, the default) creates a missing user with a forced password
+#           change, which refuses 10 characters, the e-mail and the current password with the policy's messages and
+#           accepts a new one; the next sign-in asks for no change;
+#        P. a user asked to set up a one-time code does so at the sign-in; signing in again it is asked for the code,
+#           a wrong code is refused and the right one completes the sign-in;
+#        Q. through the account API a user cannot change country or leave finance;
+#        R. no secret in the log of Keycloak or Postgres, or in any output of the driver, the seed or the sign-ins.
 #   4. Removes everything it created (containers with their volumes, the network, the images), also on failure.
 #
 # Every Docker object it creates is named cubebi-kctest-...; it is never attached to cubebi-net, and the network is
 # internal (no way out). It refuses to start (exit 2) if any such object exists already, so it cannot run at the same
 # time as scripts/test-keycloak.sh. No live container, volume or file is touched. It writes one file: the stderr of the
-# oidc runs of case D goes to $TMPDIR/cubebi-kctest-oidc-stderr.XXXXXX (default TMPDIR /tmp; mode 0600, emptied after
+# oidc runs (cases D and K to Q) goes to $TMPDIR/cubebi-kctest-oidc-stderr.XXXXXX (default TMPDIR /tmp; mode 0600, emptied after
 # each read, removed when the script exits, also on failure); every other output is kept in shell variables. A secret
 # reaches a container only through its environment, passed by name (-e NAME), or on stdin; outputs are printed only
 # after they were checked to hold no secret.
 #
 # Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up.
-# Needs: bash, docker, openssl, python3, ps. Takes a few minutes.
+# Needs: bash, docker, openssl, python3, ps. Takes a few minutes (case N waits a minute for a lockout to end).
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -114,12 +136,13 @@ trap cleanup EXIT
 # Made-up secrets for this run only (exported: containers get them by name).
 rand() { openssl rand -hex "${1:-18}"; }
 export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
-export KEYCLOAK_PLATFORM_CLIENT_SECRET OIDC_PASSWORD OIDC_CLIENT_SECRET
+export KEYCLOAK_PLATFORM_CLIENT_SECRET OIDC_PASSWORD OIDC_CLIENT_SECRET DEMO_USERS_PASSWORD OIDC_NEW_PASSWORD
 POSTGRES_PASSWORD="$(rand)"; KEYCLOAK_DB_PASSWORD="$(rand)"; KEYCLOAK_ADMIN_PASSWORD="$(rand)"
 KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(rand 32)"; OIDC_PASSWORD="$(rand)"
+DEMO_USERS_PASSWORD="$(rand 24)"; OIDC_NEW_PASSWORD="$(rand)"
 OIDC_CLIENT_SECRET=""
 SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
-  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$OIDC_PASSWORD")
+  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$OIDC_PASSWORD" "$DEMO_USERS_PASSWORD" "$OIDC_NEW_PASSWORD")
 remember() { SECRETS+=("$1"); }
 
 passes=0; failures=0
@@ -162,20 +185,21 @@ if [ -n "${KCADM_FAIL_ON:-}" ] && [[ " $* " == *"$KCADM_FAIL_ON"* ]]; then
   if [ "$n" -ge "${KCADM_FAIL_FROM:-1}" ]; then echo "made-up failure of kcadm.sh" >&2; exit 1; fi
 fi
 exec /opt/keycloak/bin/kcadm-real.sh "$@"'
-# F: a no-op script 0006 (applied first), then an image that also has a never-applied 0005.
+# F: a no-op script 0007 (applied first), then an image that also has a never-applied 0006. (The test scripts are
+# numbered above this tree's own, 0001 to 0003.)
 NOOP='# realm: cubebi
 kc get realms/cubebi --fields realm >/dev/null'
-derived "$IMG_HIGH" "$IMG_REALM" "$R/0006_test_noop.sh" "$NOOP"
-derived "$PFX-realm-low-step:local" "$IMG_HIGH" "$R/0005_test_noop.sh" "$NOOP"
+derived "$IMG_HIGH" "$IMG_REALM" "$R/0007_test_noop.sh" "$NOOP"
+derived "$PFX-realm-low-step:local" "$IMG_HIGH" "$R/0006_test_noop.sh" "$NOOP"
 docker tag "$PFX-realm-low-step:local" "$IMG_LOW" && docker image rm "$PFX-realm-low-step:local" >/dev/null
 # H (review pass 2 S6): realm-level updates carrying an attributes map, through realm_update, of cubebi and of master.
-derived "$PFX-realm-s6-step:local" "$IMG_REALM" "$R/0003_test_attributes.sh" '# realm: cubebi
-printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"set by 0003\"},\"displayName\":\"CubeBI\"}" | realm_update "$REALM" >/dev/null'
-derived "$IMG_S6" "$PFX-realm-s6-step:local" "$R/0004_test_master_attributes.sh" '# realm: master
+derived "$PFX-realm-s6-step:local" "$IMG_REALM" "$R/0004_test_attributes.sh" '# realm: cubebi
+printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"set by 0004\"},\"displayName\":\"CubeBI\"}" | realm_update "$REALM" >/dev/null'
+derived "$IMG_S6" "$PFX-realm-s6-step:local" "$R/0005_test_master_attributes.sh" '# realm: master
 printf "%s" "{\"attributes\":{\"frontendUrl\":\"http://wrong.example/auth\"}}" | realm_update "$REALM" >/dev/null'
 docker image rm "$PFX-realm-s6-step:local" >/dev/null
 # J: a script that replaces realm cubebi's attributes with a plain update (what realm_update exists to prevent).
-derived "$IMG_REPLACE" "$IMG_REALM" "$R/0003_test_replace.sh" '# realm: cubebi
+derived "$IMG_REPLACE" "$IMG_REALM" "$R/0004_test_replace.sh" '# realm: cubebi
 printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"replaced\"}}" | kc_in update "realms/$REALM" -f - >/dev/null'
 docker network create --internal --subnet "$SUBNET" "$NET" >/dev/null || die "could not create $NET"
 
@@ -312,7 +336,7 @@ cmdlines() { docker exec "$1" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" "
 # password and the client secret by name only. Its stdout is the script's one line of JSON; anything Docker or Node
 # say goes to its stderr, which the caller keeps apart.
 oidc() {
-  docker run -i --rm --name "$NODE_C" --network "$NET" --memory 256m -e OIDC_PASSWORD -e OIDC_CLIENT_SECRET \
+  docker run -i --rm --name "$NODE_C" --network "$NET" --memory 256m -e OIDC_PASSWORD -e OIDC_CLIENT_SECRET -e OIDC_NEW_PASSWORD \
     "$NODE_IMAGE" node --input-type=module - "$1" <tests/realm/oidc-flow.mjs
 }
 # The oidc run's stderr goes to one temporary file in $TMPDIR, named cubebi-kctest-oidc-stderr.XXXXXX (mode 0600),
@@ -357,14 +381,14 @@ done
 RC="$(docker wait "$REALM")"; OUT="$(docker logs "$REALM" 2>&1)"; ALL_OUTPUT+="$OUT"$'\n'
 docker rm -fv "$REALM" >/dev/null
 show "$OUT"
-check "it exits 0, applying and recording 0001_realm.json and 0002_user_profile.sh" \
-  "$RC $(has "$OUT" "0001_realm.json: created realm cubebi") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded")" \
-  "0 yes yes yes"
+check "it exits 0, applying and recording 0001_realm.json, 0002_user_profile.sh and 0003_security.sh" \
+  "$RC $(has "$OUT" "0001_realm.json: created realm cubebi") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded")" \
+  "0 yes yes yes yes"
 echo "  ....  $samples samples, $procs command lines read, $seen_kcadm samples with kcadm.sh running"
 check "the process lists (realm, Keycloak, Postgres, host) were sampled while kcadm.sh ran, and none holds a secret" \
   "$([ "$seen_kcadm" -gt 0 ] && echo yes || echo no) $sample_leaks" "yes 0"
-check "the records are 0001 and 0002 in realm cubebi, none in master, with the files' SHA-256" "$(records)" \
-  "$(for f in keycloak/realm/0001_realm.json keycloak/realm/0002_user_profile.sh; do n="${f##*/}"; echo "cubebi ${n:0:4} sha256:$(sha256sum <"$f" | cut -c1-64) $n"; done)"
+check "the records are 0001, 0002 and 0003 in realm cubebi, none in master, with the files' SHA-256" "$(records)" \
+  "$(for f in keycloak/realm/0001_realm.json keycloak/realm/0002_user_profile.sh keycloak/realm/0003_security.sh; do n="${f##*/}"; echo "cubebi ${n:0:4} sha256:$(sha256sum <"$f" | cut -c1-64) $n"; done)"
 realm_json="$(kcq get realms/cubebi </dev/null)"
 check "realm cubebi: enabled, sslRequired external, registration off" \
   "$(printf '%s' "$realm_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["enabled"], d["sslRequired"], d["registrationAllowed"])')" "True external False"
@@ -401,6 +425,24 @@ cid="$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format cs
 secret_ok() { kcq get "clients/$cid/client-secret" -r cubebi </dev/null | python3 -c 'import json,os,sys; print("yes" if json.load(sys.stdin)["value"] == os.environ["KEYCLOAK_PLATFORM_CLIENT_SECRET"] else "no")' 2>/dev/null; }
 check "bi-platform's secret is KEYCLOAK_PLATFORM_CLIENT_SECRET (compared in memory)" "$(secret_ok)" yes
 check "master's frontendUrl is the admin URL" "$(kcq get realms/master --fields 'attributes(frontendUrl)' --format csv --noquotes </dev/null)" "$KC_ADMIN"
+# Package 4 of the 1.2 plan: 0003_security.sh (task 1.2.3), and the session settings it must leave as they are (epic
+# 1.3 pins them: SSO idle 1800 s, maximum 36000 s, remember-me off, no session override on bi-platform).
+check "0003: password policy, brute-force detection (5 failures, 60 s per 5, permanent after 15 temporary lockouts), OTP policy, browser flow" \
+  "$(printf '%s' "$realm_json" | python3 -c '
+import json,sys; d=json.load(sys.stdin)
+print(d.get("passwordPolicy"), "|", d.get("bruteForceProtected"), d.get("bruteForceStrategy"), d.get("failureFactor"), d.get("waitIncrementSeconds"),
+      d.get("maxFailureWaitSeconds"), d.get("quickLoginCheckMilliSeconds"), d.get("minimumQuickLoginWaitSeconds"), d.get("maxDeltaTimeSeconds"),
+      d.get("permanentLockout"), d.get("maxTemporaryLockouts"), "|", d.get("otpPolicyType"), d.get("otpPolicyAlgorithm"), d.get("otpPolicyDigits"),
+      d.get("otpPolicyPeriod"), d.get("otpPolicyLookAheadWindow"), d.get("otpPolicyCodeReusable"), d.get("browserFlow"))')" \
+  "length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3) | True MULTIPLE 5 60 900 1000 60 43200 True 15 | totp HmacSHA1 6 30 1 False browser"
+check "  ... and the session settings as Keycloak made them: SSO idle 1800 s, maximum 36000 s, remember-me off, none on bi-platform" \
+  "$(printf '%s' "$realm_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["ssoSessionIdleTimeout"], d["ssoSessionMaxLifespan"], d["rememberMe"], d.get("ssoSessionIdleTimeoutRememberMe"), d.get("ssoSessionMaxLifespanRememberMe"))') $(kcq get clients -r cubebi -q clientId=bi-platform </dev/null | python3 -c '
+import json,sys; a=json.load(sys.stdin)[0].get("attributes") or {}
+print(sorted(k for k in a if "session" in k and a[k] not in ("", None)))')" \
+  "1800 36000 False 0 0 []"
+check "  ... and no client of realm cubebi allows a direct access grant (admin-cli's turned off; G1 review of package 2, S4)" \
+  "$(kcq get clients -r cubebi --fields clientId,directAccessGrantsEnabled --format csv --noquotes </dev/null | LC_ALL=C sort | paste -sd' ' -)" \
+  "account,false account-console,false admin-cli,false bi-platform,false broker,false realm-management,false security-admin-console,false"
 S_IDS="$(state ids)"; S_NOIDS="$(state noids)"
 
 echo "Case B: a second run changes nothing"
@@ -469,14 +511,14 @@ check "  ... and nothing changed" "$(state ids)" "$S_IDS"
 
 echo "Case F: a never-applied script numbered below the newest applied one is refused"
 run_driver "$IMG_HIGH"; show "$OUT"
-check "an image with a new 0006 applies it (exit 0)" "$RC $(has "$OUT" "0006_test_noop.sh: recorded")" "0 yes"
+check "an image with a new 0007 applies it (exit 0)" "$RC $(has "$OUT" "0007_test_noop.sh: recorded")" "0 yes"
 S_IDS="$(state ids)"
 run_driver "$IMG_LOW"; show "$OUT"
-check "an image that also has a never-applied 0005: exit 3, naming 0005 and the newest applied 0006" \
-  "$RC $(has "$OUT" "0005_test_noop.sh was never applied but is numbered below the newest applied script (0006)")" "3 yes"
+check "an image that also has a never-applied 0006: exit 3, naming 0006 and the newest applied 0007" \
+  "$RC $(has "$OUT" "0006_test_noop.sh was never applied but is numbered below the newest applied script (0007)")" "3 yes"
 check "  ... and nothing changed" "$(state ids)" "$S_IDS"
-drop_attribute cubebi cubebi_script_0006
-check "(the test's record 0006 removed again)" "$(rec_count ' 0006 ')" 0
+drop_attribute cubebi cubebi_script_0007
+check "(the test's record 0007 removed again)" "$(rec_count ' 0007 ')" 0
 
 echo "Case G: a run stopped half-way runs again to the same realm as a first run"
 kcq delete realms/cubebi </dev/null >/dev/null
@@ -489,44 +531,44 @@ check "the next run (failing on the user profile): 0001 applied again to the exi
   "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "existed without this script's record") $(has "$OUT" "0002_user_profile.sh failed") $(records | grep '^cubebi ' | cut -d' ' -f2 | paste -sd, -)" \
   "non-zero yes yes 0001"
 run_driver; show "$OUT"
-check "the next run completes (exit 0, 0002 applied)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded")" "0 yes"
+check "the next run completes (exit 0, 0002 and 0003 applied)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded")" "0 yes yes"
 check "the realm equals the realm of a first run (export, settings, records, profile, master, secret; ids left out)" "$(state noids)" "$S_NOIDS"
 
 echo "Case H: realm updates carrying an attributes map leave the records and master's frontendUrl (review pass 2 S6)"
 run_driver "$IMG_S6"; show "$OUT"
 check "exit 0, both test scripts applied and recorded" \
-  "$RC $(has "$OUT" "0003_test_attributes.sh: recorded in realm cubebi") $(has "$OUT" "0004_test_master_attributes.sh: recorded in realm master")" "0 yes yes"
-check "every record is in place (0001 to 0003 in cubebi, 0004 in master)" \
-  "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001,cubebi 0002,cubebi 0003,master 0004"
-check "the attribute 0003 set is there, beside the records" \
-  "$(kcq get realms/cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"].get("cubebiTestAttribute"))')" "set by 0003"
-check "master's frontendUrl is the admin URL again (0004 set another; the reconciliation runs after the scripts)" \
+  "$RC $(has "$OUT" "0004_test_attributes.sh: recorded in realm cubebi") $(has "$OUT" "0005_test_master_attributes.sh: recorded in realm master")" "0 yes yes"
+check "every record is in place (0001 to 0004 in cubebi, 0005 in master)" \
+  "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001,cubebi 0002,cubebi 0003,cubebi 0004,master 0005"
+check "the attribute 0004 set is there, beside the records" \
+  "$(kcq get realms/cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"].get("cubebiTestAttribute"))')" "set by 0004"
+check "master's frontendUrl is the admin URL again (0005 set another; the reconciliation runs after the scripts)" \
   "$(kcq get realms/master --fields 'attributes(frontendUrl)' --format csv --noquotes </dev/null)" "$KC_ADMIN"
 
 echo "Case I: a realm that records a version this image does not have is refused"
 S_IDS="$(state ids)"
 run_driver; show "$OUT"
 check "exit 3, naming the unknown version, before any change" \
-  "$RC $(case "$OUT" in *"records script 0003"* | *"records script 0004"*) echo yes ;; *) echo no ;; esac) $(has "$OUT" "which this image does not have") $(has "$OUT" "temporary admins removed")" "3 yes yes no"
+  "$RC $(case "$OUT" in *"records script 0004"* | *"records script 0005"*) echo yes ;; *) echo no ;; esac) $(has "$OUT" "which this image does not have") $(has "$OUT" "temporary admins removed")" "3 yes yes no"
 check "  ... and nothing changed" "$(state ids)" "$S_IDS"
 
 echo "Case J: a script that replaces the attributes stops the run"
-drop_attribute cubebi cubebi_script_0003; drop_attribute master cubebi_script_0004
+drop_attribute cubebi cubebi_script_0004; drop_attribute master cubebi_script_0005
 run_driver "$IMG_REPLACE"; show "$OUT"
-check "non-zero, naming a record that 0003 removed" \
-  "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "0003_test_replace.sh removed the record")" "non-zero yes"
-check "  ... and 0003 is not recorded (the realm holds no record at all: the plain update replaced them)" "$(rec_count '^cubebi ')" 0
+check "non-zero, naming a record that 0004 removed" \
+  "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "0004_test_replace.sh removed the record")" "non-zero yes"
+check "  ... and 0004 is not recorded (the realm holds no record at all: the plain update replaced them)" "$(rec_count '^cubebi ')" 0
 run_driver "$IMG_REPLACE"; show "$OUT"
-check "the next run is not stuck (not exit 3): 0001 applied again to the existing realm and recorded, 0002 too, then it stops on 0003 again, unrecorded" \
-  "$([ "$RC" -ne 0 ] && [ "$RC" -ne 3 ] && echo "non-zero, not 3") $(has "$OUT" "pending: 3") $(has "$OUT" "existed without this script's record") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_test_replace.sh removed the record") $(rec_count ' 0003 ')" \
-  "non-zero, not 3 yes yes yes yes yes 0"
+check "the next run is not stuck (not exit 3): 0001 applied again to the existing realm and recorded, 0002 and 0003 too, then it stops on 0004 again, unrecorded" \
+  "$([ "$RC" -ne 0 ] && [ "$RC" -ne 3 ] && echo "non-zero, not 3") $(has "$OUT" "pending: 4") $(has "$OUT" "existed without this script's record") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded") $(has "$OUT" "0004_test_replace.sh removed the record") $(rec_count ' 0004 ')" \
+  "non-zero, not 3 yes yes yes yes yes yes 0"
 run_driver; show "$OUT"
 check "with the faulty script taken out, the next run completes (exit 0) and every record of this tree is back, none in master" \
-  "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(records | cut -d' ' -f1,2 | paste -sd, -)" "0 yes cubebi 0001,cubebi 0002"
+  "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(records | cut -d' ' -f1,2 | paste -sd, -)" "0 yes cubebi 0001,cubebi 0002,cubebi 0003"
 # Note 2: the records of the realm a pending script applies to cannot be read before it (the second read of
-# realms/cubebi in the run: the first is step 2's). 0002's record is removed so that 0002 is pending.
-drop_attribute cubebi cubebi_script_0002
-check "(0002's record removed, so 0002 is pending)" "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001"
+# realms/cubebi in the run: the first is step 2's). The records of 0002 and 0003 are removed so that both are pending.
+drop_attribute cubebi cubebi_script_0003; drop_attribute cubebi cubebi_script_0002
+check "(the records of 0002 and 0003 removed, so both are pending)" "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001"
 S_IDS="$(state ids)"
 run_driver "$IMG_FAIL" -e "KCADM_FAIL_ON=get realms/cubebi --config" -e KCADM_FAIL_FROM=2; show "$OUT"
 check "a failed read of the records before a pending script: non-zero, naming it, 0002 not applied or recorded" \
@@ -534,9 +576,208 @@ check "a failed read of the records before a pending script: non-zero, naming it
   "non-zero yes no cubebi 0001"
 check "  ... and nothing changed" "$(state ids)" "$S_IDS"
 run_driver; show "$OUT"
-check "the next run applies 0002 and records it (exit 0)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded")" "0 yes"
+check "the next run applies 0002 and 0003 and records them (exit 0)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded")" "0 yes yes"
 
-echo "Case K: no secret in any log or output"
+# ---- Package 4 of the 1.2 plan (tasks 1.2.3 and 1.2.4): the demo users and the security settings ---------------------
+# The realm is as a first run leaves it (J's last runs applied 0001 to 0003 again). Demo users sign in only through the
+# standard flow; the one direct grant below is there to be refused.
+# users_state: a hash over the demo users (their whole representation, ids and creation times included), each one's
+# credentials as Keycloak lists them (id, type, creation time; no secret), the members of finance and the users of
+# each role; "unreadable <random>" when a read failed.
+users_state() {
+  local out part id gid r
+  out="$(kcq get users -r cubebi -q search=demo- -q briefRepresentation=false -q max=1000 </dev/null)" && [ -n "$out" ] ||
+    { echo "unreadable $(rand 8)"; return 1; }
+  for id in $(printf '%s' "$out" | python3 -c 'import json,sys; [print(u["id"]) for u in json.load(sys.stdin)]'); do
+    part="$(kcq get "users/$id/credentials" -r cubebi </dev/null)" || { echo "unreadable $(rand 8)"; return 1; }
+    out+=$'\n----\n'"$part"
+  done
+  gid="$(kcq get groups -r cubebi -q search=finance -q exact=true --fields id --format csv --noquotes </dev/null)" || { echo "unreadable $(rand 8)"; return 1; }
+  out+=$'\n----\n'"$(kcq get "groups/$gid/members" -r cubebi -q max=1000 --fields username </dev/null)" || { echo "unreadable $(rand 8)"; return 1; }
+  for r in admin developer explorer viewer; do
+    part="$(kcq get "roles/$r/users" -r cubebi -q max=1000 --fields username </dev/null)" || { echo "unreadable $(rand 8)"; return 1; }
+    out+=$'\n----\n'"$part"
+  done
+  printf '%s' "$out" | python3 -c '
+import hashlib, json, sys
+parts = [json.loads(p) for p in sys.stdin.read().split("\n----\n")]
+print(hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest())' 2>/dev/null || { echo "unreadable $(rand 8)"; return 1; }
+}
+# seed [options]: scripts/seed-users.sh on these containers (prefix cubebi-kctest), the passwords from this script's
+# environment (KEYCLOAK_ADMIN_PASSWORD, DEMO_USERS_PASSWORD, by name); sets OUT and RC.
+seed() {
+  RC=0; OUT="$(CUBEBI_PREFIX="$PFX" ./scripts/seed-users.sh --from-environment "$@" 2>&1)" || RC=$?
+  ALL_OUTPUT+="$OUT"$'\n'
+}
+uid_of() { kcq get users -r cubebi -q username="$1" -q exact=true --fields id --format csv --noquotes </dev/null; }
+# brute <user>: "<disabled> <failures>" from Keycloak's brute-force detection.
+brute() { kcq get "attack-detection/brute-force/users/$(uid_of "$1")" -r cubebi </dev/null | python3 -c '
+import json,sys; d=json.load(sys.stdin); print(d.get("disabled"), d.get("numFailures"))' 2>/dev/null || echo unreadable; }
+DEMO="\"base\":\"http://keycloak:8080/auth\",\"realm\":\"cubebi\""
+BI="\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"S256\""
+ACCOUNT="\"clientId\":\"account-console\",\"redirectUri\":\"$KC_PUBLIC/realms/cubebi/account/\",\"pkce\":\"S256\""
+OIDC_PASSWORD="$DEMO_USERS_PASSWORD"; OIDC_CLIENT_SECRET="$KEYCLOAK_PLATFORM_CLIENT_SECRET"
+
+echo "Case K: the demo users (scripts/seed-users.sh, unforced, as on a copy and in CI); a second run changes nothing"
+check "before the seed, no demo user exists" "$(kcq get users -r cubebi -q search=demo- --fields username --format csv --noquotes </dev/null | grep -c . || true)" 0
+seed --unforced; show "$OUT"
+check "it exits 0 and creates the 17 demo users without a forced password change, each with its country, group and role" \
+  "$RC $(has "$OUT" "created now: 17 (without a password change") $(has "$OUT" "every demo user is enabled, with its country, its group and its role")" "0 yes yes"
+check "  ... each also with Keycloak's default roles (default-roles-cubebi), as a user made in the console gets them" \
+  "$(kcq get roles/default-roles-cubebi/users -r cubebi -q max=1000 --fields username --format csv --noquotes </dev/null | grep -c '^demo-' || true)" 17
+check "  ... one per country of the sample warehouse, one in finance, one per role" \
+  "$(kcq get users -r cubebi -q search=demo- --fields username --format csv --noquotes </dev/null | LC_ALL=C sort | paste -sd' ' -)" \
+  "demo-admin demo-ae demo-bh demo-de demo-developer demo-eg demo-explorer demo-finance demo-fr demo-gb demo-jo demo-kw demo-om demo-qa demo-sa demo-us demo-viewer"
+U1="$(users_state)"
+seed --unforced; show "$OUT"
+check "a second run exits 0, creating nothing" "$RC $(has "$OUT" "created now: 0; there already: 17 (not changed)")" "0 yes"
+check "  ... and changes nothing (users, ids, creation times, credentials, finance, roles)" "$(users_state)" "$U1"
+
+echo "Case L: a direct grant is refused, by admin-cli and by bi-platform (G1 review of package 2, S4)"
+OIDC_CLIENT_SECRET=""
+flow "{$DEMO,\"username\":\"demo-ae\",\"clientId\":\"admin-cli\",\"directGrant\":true}"; r="$R_OUT"
+check "admin-cli of realm cubebi, a demo user's right password: 400 unauthorized_client, no token" \
+  "$(printf '%s' "$r" | jget directGrant.status) $(printf '%s' "$r" | jget directGrant.error) $(printf '%s' "$r" | jget directGrant.token)" "400 unauthorized_client false"
+OIDC_CLIENT_SECRET="$KEYCLOAK_PLATFORM_CLIENT_SECRET"
+flow "{$DEMO,\"username\":\"demo-ae\",\"clientId\":\"bi-platform\",\"directGrant\":true}"; r="$R_OUT"
+check "bi-platform with its secret, the same: 400 unauthorized_client, no token" \
+  "$(printf '%s' "$r" | jget directGrant.status) $(printf '%s' "$r" | jget directGrant.error) $(printf '%s' "$r" | jget directGrant.token)" "400 unauthorized_client false"
+
+echo "Case M: demo users sign in through the standard flow; several sign-ins in a row are not locked out"
+for i in 1 2 3; do
+  flow "{$DEMO,$BI,\"username\":\"demo-fr\"}"; r="$R_OUT"
+  check "demo-fr, sign-in $i of 3 with the right password: a code, redeemed; not asked for a one-time code" \
+    "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status) $(printf '%s' "$r" | jget login.otpAsked)" "true 200 null"
+done
+# A user in no group gets no claim groups at all (not an empty list): epic 1.4 must read a missing claim as "no group".
+check "  ... the ID token: country France, no claim groups (the user is in no group), roles [viewer]" \
+  "$(printf '%s' "$r" | jget token.idToken.country) $(printf '%s' "$r" | jget token.idToken.groups) $(printf '%s' "$r" | jget token.idToken.roles)" "France null [\"viewer\"]"
+check "  ... and the brute-force detection holds nothing against demo-fr (not disabled, no failure)" "$(brute demo-fr)" "False 0"
+flow "{$DEMO,$BI,\"username\":\"demo-finance\"}"; r="$R_OUT"
+check "demo-finance: the ID token carries groups [finance], country United Arab Emirates, roles [viewer]" \
+  "$(printf '%s' "$r" | jget token.idToken.groups) $(printf '%s' "$r" | jget token.idToken.country) $(printf '%s' "$r" | jget token.idToken.roles)" "[\"finance\"] United Arab Emirates [\"viewer\"]"
+flow "{$DEMO,$BI,\"username\":\"demo-admin\"}"; r="$R_OUT"
+check "demo-admin: roles [admin]" "$(printf '%s' "$r" | jget token.idToken.roles)" "[\"admin\"]"
+
+echo "Case N: wrong passwords lock a demo user out, and the lockout ends as configured (5 failures, 60 s)"
+# The failures are more than a second apart, so the quick-login check (1000 ms) does not lock first.
+for i in 1 2 3 4; do sleep 1.2; flow "{$DEMO,$BI,\"username\":\"demo-ae\",\"wrongPassword\":true,\"token\":false}"; done
+check "after 4 wrong passwords demo-ae is not locked out (disabled, failures)" "$(brute demo-ae)" "False 4"
+sleep 1.2; flow "{$DEMO,$BI,\"username\":\"demo-ae\",\"wrongPassword\":true,\"token\":false}"; t5=$SECONDS
+check "after the 5th: locked out (disabled, 5 failures), until 60 s after the last failure" \
+  "$(brute demo-ae) $(kcq get "attack-detection/brute-force/users/$(uid_of demo-ae)" -r cubebi </dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["failedLoginNotBefore"] - d["lastFailure"] // 1000)')" "True 5 60"
+flow "{$DEMO,$BI,\"username\":\"demo-ae\",\"token\":false}"; r="$R_OUT"
+check "  ... the right password is refused while locked out: no code, the login page says only 'Invalid username or password.'" \
+  "$(printf '%s' "$r" | jget login.redirect) $(printf '%s' "$r" | jget login.page.loginForm) $(printf '%s' "$r" | jget login.page.messages)" \
+  "null true [\"Invalid username or password.\"]"
+wait_s=$((t5 + 63 - SECONDS)); [ "$wait_s" -le 0 ] || { echo "  ....  waiting $wait_s s for the lockout to end"; sleep "$wait_s"; }
+flow "{$DEMO,$BI,\"username\":\"demo-ae\"}"; r="$R_OUT"
+check "after 60 s the lockout has ended: the right password signs in (a code, redeemed)" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status)" "true 200"
+check "  ... and the failures are cleared (not disabled, no failure)" "$(brute demo-ae)" "False 0"
+
+# The count to the permanent lockout (G2 review of epic 1.2, S1): at the realm's own numbers the waits before the 20th
+# failure add up to 30 minutes, so on this throwaway realm only waitIncrementSeconds is lowered to 1 s (the waits are
+# then 1, 2 and 3 s; every other value stays 0003's, the quick-login check included, so each failure comes more than
+# a second after the lockout before it ends). Keycloak counts exactly as at 60 s: the wait is waitIncrementSeconds
+# times the failures divided by 5, and each positive wait is a temporary lockout.
+echo "Case N, continued: the 19th wrong password in a row leaves the user enabled, the 20th disables it (maxTemporaryLockouts 15)"
+kcq update realms/cubebi -s waitIncrementSeconds=1 </dev/null >/dev/null
+check "  (on this test realm only, waitIncrementSeconds lowered to 1 s)" \
+  "$(kcq get realms/cubebi --fields waitIncrementSeconds,maxTemporaryLockouts,failureFactor --format csv --noquotes </dev/null)" "1,15,5"
+# lockouts <user>: "<enabled> <failures> <temporary lockouts>": the user's own enabled flag and Keycloak's counts.
+lockouts() {
+  printf '%s %s' "$(kcq get "users/$(uid_of "$1")" -r cubebi --fields enabled --format csv --noquotes </dev/null)" \
+    "$(kcq get "attack-detection/brute-force/users/$(uid_of "$1")" -r cubebi </dev/null | python3 -c '
+import json,sys; d=json.load(sys.stdin); print(d.get("numFailures"), d.get("numTemporaryLockouts"))' 2>/dev/null || echo unreadable)"
+}
+# wrong_once <user>: one sign-in with a wrong password; its output is kept for case R and checked to bring no code.
+wrong_once() {
+  local out err
+  out="$(oidc "{$DEMO,$BI,\"username\":\"$1\",\"wrongPassword\":true,\"token\":false}" 2>"$OIDC_ERR")" || true
+  err="$(cat "$OIDC_ERR")"; : >"$OIDC_ERR"; ALL_OUTPUT+="$out"$'\n'"$err"$'\n'
+  [ "$(printf '%s' "$out" | jget login.redirect)" = null ] || echo "    (a wrong password brought a code: $(printf '%s' "$out" | jget login.redirect))"
+}
+n=0
+while [ "$n" -lt 19 ]; do
+  n=$((n + 1)); wrong_once demo-us
+  sleep "$((n / 5 + 1)).2"   # past the lockout this failure caused (n/5 s), and more than the quick-login second
+done
+check "after 19 wrong passwords in a row demo-us is still enabled, with 19 failures and 15 temporary lockouts" "$(lockouts demo-us)" "true 19 15"
+wrong_once demo-us
+check "the 20th disables demo-us (a 16th lockout, more than 15)" "$(lockouts demo-us | cut -d' ' -f1)" false
+sleep 4.5
+flow "{$DEMO,$BI,\"username\":\"demo-us\",\"token\":false}"; r="$R_OUT"
+check "  ... and its right password is refused after the waits are over: no code" "$(printf '%s' "$r" | jget login.redirect)" null
+kcq update "users/$(uid_of demo-us)" -r cubebi -s enabled=true </dev/null >/dev/null
+kcq delete "attack-detection/brute-force/users/$(uid_of demo-us)" -r cubebi </dev/null >/dev/null
+kcq update realms/cubebi -s waitIncrementSeconds=60 </dev/null >/dev/null
+flow "{$DEMO,$BI,\"username\":\"demo-us\"}"; r="$R_OUT"
+check "an administrator enables demo-us again (and clears its failures): it signs in; the realm's wait is back at 60 s" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(kcq get realms/cubebi --fields waitIncrementSeconds --format csv --noquotes </dev/null)" "true 60"
+
+echo "Case O: the password policy; the forced password change is the seed's default"
+uid="$(uid_of demo-developer)"
+# pw_reset <made-up value>: the administrator sets demo-developer's password; prints Keycloak's message key, or
+# "accepted". kcadm.sh's own messages are kept here (kcq drops them).
+pw_reset() {
+  local err
+  err="$(printf '{"type":"password","temporary":false,"value":"%s"}' "$1" | KC_CLI_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" docker exec -i -e KC_CLI_PASSWORD "$KC" \
+    /opt/keycloak/bin/kcadm.sh update "users/$uid/reset-password" -r cubebi -f - --no-config --server http://localhost:8080/auth \
+    --realm master --user "$ADMIN_USER" 2>&1 >/dev/null)" && { echo accepted; return; }
+  ALL_OUTPUT+="$err"$'\n'
+  printf '%s' "$err" | grep -oE '\[[A-Za-z]+\]' | tail -n 1
+}
+check "the administrator sets demo-developer's password to 10 characters, to its user name, to its e-mail: each refused by the policy" \
+  "$(pw_reset Made-up-10) $(pw_reset demo-developer) $(pw_reset demo-developer@example.invalid)" \
+  "[invalidPasswordMinLengthMessage] [invalidPasswordNotUsernameMessage] [invalidPasswordNotEmailMessage]"
+flow "{$DEMO,$BI,\"username\":\"demo-developer\"}"; r="$R_OUT"
+check "  ... and the password is unchanged (demo-developer still signs in with it)" "$(printf '%s' "$r" | jget login.redirect.code)" true
+kcq delete "users/$(uid_of demo-viewer)" -r cubebi </dev/null >/dev/null
+seed; show "$OUT"
+check "the seed without options (forced) creates the missing demo-viewer with a forced password change, and changes no other user" \
+  "$RC $(has "$OUT" "created now: 1 (with a forced password change") $(has "$OUT" "there already: 16 (not changed)") $(kcq get "users/$(uid_of demo-viewer)" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["requiredActions"])')" \
+  "0 yes yes ['UPDATE_PASSWORD']"
+flow "{$DEMO,$BI,\"username\":\"demo-viewer\",\"email\":\"demo-viewer@example.invalid\",\"newPasswords\":[\"short\",\"email\",\"current\",\"new\"]}"; r="$R_OUT"
+check "demo-viewer signs in and must change the password: 10 characters, the e-mail and the current one are refused with the policy's messages" \
+  "$(printf '%s' "$r" | python3 -c '
+import json,sys; d=json.load(sys.stdin)["login"].get("passwordUpdate") or []
+print(" | ".join("%s: %s" % (a["answer"], ", ".join(a["messages"]) or "-") for a in d))')" \
+  "short: Invalid password: minimum length 12. | email: Invalid password: must not be equal to the email. | current: Invalid password: must not be equal to any of last 3 passwords. | new: -"
+check "  ... a new password that meets the policy completes the sign-in (a code, redeemed)" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status)" "true 200"
+OIDC_PASSWORD="$OIDC_NEW_PASSWORD"
+flow "{$DEMO,$BI,\"username\":\"demo-viewer\"}"; r="$R_OUT"
+check "  ... and the next sign-in with the new password asks for no change" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget login.passwordUpdate)" "true null"
+OIDC_PASSWORD="$DEMO_USERS_PASSWORD"
+
+echo "Case P: a user with a one-time code set up is asked for it (the default conditional second factor)"
+kcq update "users/$(uid_of demo-explorer)" -r cubebi -s 'requiredActions=["CONFIGURE_TOTP"]' </dev/null >/dev/null
+flow "{$DEMO,$ACCOUNT,\"username\":\"demo-explorer\",\"otp\":\"setup\",\"token\":false}"; r="$R_OUT"
+check "demo-explorer (asked by the administrator to set one up) sets up a one-time code at the sign-in and gets a code" \
+  "$(printf '%s' "$r" | jget login.otpSetupForm) $(printf '%s' "$r" | jget login.otpSetup.status) $(printf '%s' "$r" | jget login.redirect.code)" "true 302 true"
+check "  ... signing in again (a new browser): after the password it is asked for the code; a wrong one is refused" \
+  "$(printf '%s' "$r" | jget second.login.otpAsked) $(printf '%s' "$r" | jget second.login.otpWrong.code) $(printf '%s' "$r" | jget second.login.otpWrong.messages)" \
+  "true false [\"Invalid authenticator code.\"]"
+check "  ... and the right one completes the sign-in (a code, redeemed)" \
+  "$(printf '%s' "$r" | jget second.login.redirect.code) $(printf '%s' "$r" | jget second.token.status)" "true 200"
+check "  ... the administrator sees an otp credential for demo-explorer" \
+  "$(kcq get "users/$(uid_of demo-explorer)/credentials" -r cubebi </dev/null | python3 -c 'import json,sys; print(sorted(c["type"] for c in json.load(sys.stdin)))')" "['otp', 'password']"
+
+echo "Case Q: a user cannot change country or leave finance through the account API"
+flow "{$DEMO,$ACCOUNT,\"username\":\"demo-finance\",\"account\":{\"country\":\"Elsewhere\",\"leaveGroups\":true}}"; r="$R_OUT"
+check "demo-finance, with its own token: country read, the change refused (400, read-only), country unchanged" \
+  "$(printf '%s' "$r" | jget account.read) $(printf '%s' "$r" | jget account.countryBefore) $(printf '%s' "$r" | jget account.update) $(has "$(printf '%s' "$r" | jget account.updateError)" error-user-attribute-read-only) $(printf '%s' "$r" | jget account.countryAfter)" \
+  "200 [\"United Arab Emirates\"] 400 yes [\"United Arab Emirates\"]"
+check "  ... its groups [/finance]; leaving it is refused (no such endpoint, not a success), still in finance" \
+  "$(printf '%s' "$r" | jget account.groupsBefore) $(printf '%s' "$r" | python3 -c 'import json,sys; l=(json.load(sys.stdin).get("account") or {}).get("leave"); print("refused" if l and all(s >= 400 for s in l) else "not refused %s" % l)') $(printf '%s' "$r" | jget account.groupsAfter)" \
+  "[\"/finance\"] refused [\"/finance\"]"
+check "  ... and the administrator reads demo-finance in finance with country United Arab Emirates" \
+  "$(kcq get "users/$(uid_of demo-finance)/groups" -r cubebi --fields name --format csv --noquotes </dev/null) $(kcq get "users/$(uid_of demo-finance)" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["country"])')" \
+  "finance ['United Arab Emirates']"
+
+echo "Case R: no secret in any log or output"
 check "Keycloak's log holds none" "$(leaks "$(docker logs "$KC" 2>&1)")" 0
 check "Postgres's log (logging as cubebi-db) holds none" "$(leaks "$(docker logs "$DB" 2>&1)")" 0
 check "the outputs of the setup, every driver run and every sign-in hold none" "$(leaks "$ALL_OUTPUT")" 0
