@@ -2902,3 +2902,24 @@ On Claude Opus 5.5, from `docs/history/reviews/2026-12-05-g2-1.2-epic.md`.
   `localhost` would be a secure context) and calls 12 the builder's choice.
 - Verified: `test-realm.sh` 95 of 95 in 13m06s on the host (beside a rehearsal), so the `keycloak` job is estimated at
   about 32 of its 45 minutes; the rehearsals, self-tests, docs build and secret check as in the fix round's report.
+
+### Review outcome and merge record (package 4, and epic 1.2)
+
+Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live deploy are recorded in the pull request.
+
+- Gate G2 over epic 1.2 at the security tier, on Claude Fable 5.2, read-only, with a kept copy of `51cfd12`:
+  **approved** with no blockers, four should-fix items and eight notes (`docs/history/reviews/2026-12-05-g2-1.2-epic.md`).
+  The most serious item: the brute-force numbers disabled a user at the 8th wrong password in a row, not about the
+  20th as the texts said. Fix round 1 (`3cf988e`) fixed all four.
+- Rehearsals of `3cf988e` by the orchestrator: the upgrade from `main` (108 of 108; only `DEMO_USERS_PASSWORD` added;
+  content unchanged; 286 restore checks) and a fresh install kept for the review (108 of 108; 48 API tests).
+- Scoped pass 2 on the kept copy: **approved** `3cf988e`, nothing further to fix, seven notes
+  (`docs/history/reviews/2026-12-05-g2-1.2-epic-pass-2.md`). It read Keycloak 26.8.2's brute-force code to confirm the
+  count, and confirmed that 0003 was never applied to the live realm before it was edited. Notes 1 and 2 (NIST wording,
+  the `CUBEBI_PREFIX` row) are carried in the plan.
+- Rolling back this deploy is not a plain redeploy of `main`: after 0003 is applied, `main`'s realm driver exits 3.
+  The way back is the runbook's `restore-keycloak` with the deploy backup, and the owner decides it (operating model,
+  step 10). Not rehearsed end to end.
+- Fingerprints: every comparison held (builder fix round, review); the only warnings were another project's
+  containers, networks and volumes (`digidoc-test-…`). No demo user is seeded on the live stack; that stays the
+  owner's word.
