@@ -225,11 +225,11 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `CUBEBI_EXPECT_TREE` | `0` | `verify.sh`. `1` turns a difference between the files of `cube.js` and `cube/model/` inside `<prefix>-cube` and `<prefix>-cube-refresh` and those of the tree `verify.sh` runs from (file list and SHA-256, both ways) into a failure; otherwise it is an information line (a branch's `verify.sh` run against a stack that runs another commit). The rehearsal, CI and the orchestrator's deploy (loop step 10) set it. The other deployed-configuration checks (no bind mount except `db/init`, and no volume not named `<prefix>-…`; both Cube containers run `<prefix>-cube:local`; every container started from a `cubebi-…:local` image runs the id its tag names now) fail whatever it says |
 | `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh` and `test-restore-runbook.sh`. `1` also accepts the live address (`127.0.0.1` or `localhost` on port 18450). Only the owner may ask for it on this host, because the tests write (the restore test removes and restores the saved content); CI sets it for the runner's own throwaway stack |
-| `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,damaged,earlier,refused,undo,older,two` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook) |
+| `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,damaged,earlier,refused,undo,older,two,kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-newer` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook, or, as CI does, the app's cases and the Keycloak cases in two jobs) |
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
 | `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the six variables above for it, `CUBEBI_URL` to `CUBEBI_ENV_FILE`; `rehearse-rebuild.sh --remove` removes it) |
-| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged and newer dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards). `verify.sh` uses none: it creates no file or folder anywhere, also with `--self-test` |
+| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged, newer and other-install dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards), `test-realm.sh` (one file `cubebi-kctest-oidc-stderr.XXXXXX`, the stderr of case D's runs; removed when it exits). `verify.sh` uses none: it creates no file or folder anywhere, also with `--self-test` |
 
 ### Guard script options
 
@@ -289,18 +289,22 @@ with `CUBEBI_TESTS_ALLOW_LIVE=1`, `127.0.0.1` or `localhost` on 18450 (prefix `c
 blocks' clean environment, must resolve to that project. For a copy the one mechanical change is the container names
 (`cubebi-db` becomes `cubebi-rb-db`) and verify.sh gets the copy's six variables. Every command a block starts, also
 inside `$( )`, must be on an allow-list (`set`, `umask`, `mkdir`, `:`, `echo`, `exit`, `[`, `cat`, `date`,
-`git rev-parse`, `docker`, `./scripts/verify.sh`, the keywords `if`/`then`/`else`/`elif`/`fi` and `case`/`esac`, and
+`git rev-parse`, `chmod 700 backups` (exactly), `docker`, `./scripts/verify.sh`, the keywords `if`/`then`/`else`/`elif`/`fi` and `case`/`esac`, and
 assignments to lower-case names); so `cd`, `pushd`, `eval`, `source`, `exec`, `env` and every shell are refused, and so
 are a shell's name or an option that changes folder (`-C`, `--chdir`, `--workdir` and the like) anywhere in a block, a
 backquote, an arithmetic or process substitution, a here-document whose delimiter is not quoted, and a block `bash -n`
 does not parse. The docker commands may only be `docker exec [-i] <prefix>-db`, `docker compose stop platform`,
-`docker compose up -d --wait`, and the read-only `docker image inspect` of `<prefix>-platform:local`,
-`<prefix>-proxy:local` and `<prefix>-cube:local` and `docker container inspect` of `<prefix>-migrate`,
-`<prefix>-platform`, `<prefix>-proxy`, `<prefix>-cube` and `<prefix>-cube-refresh` that the restore block's image
-check uses (every container started from a `cubebi-…:local` image must run the id that name has now).
+`docker compose stop keycloak`, `docker compose up -d --wait`, and the read-only `docker image inspect` of
+`<prefix>-platform:local`, `<prefix>-proxy:local`, `<prefix>-cube:local`, `<prefix>-db-setup:local`,
+`<prefix>-keycloak:local` and `<prefix>-realm:local` and `docker container inspect` of `<prefix>-migrate`,
+`<prefix>-platform`, `<prefix>-proxy`, `<prefix>-cube`, `<prefix>-cube-refresh`, `<prefix>-db-setup`,
+`<prefix>-keycloak` and `<prefix>-realm` that the restore blocks' image check uses (every container started from a
+`cubebi-…:local` image must run the id that name has now).
 
-Blocks are found by their first line, `# runbook-block: backup|counts|restore|drop-saved|put-back|drop-older`. Cases
-(`CUBEBI_RESTORE_CASES`): `success` (back up, a backup never overwrites a file, change the content, back up, restore
+Blocks are found by their first line, `# runbook-block:
+backup|counts|restore|drop-saved|put-back|drop-older|restore-keycloak|drop-saved-keycloak|put-back-keycloak`. Cases
+(`CUBEBI_RESTORE_CASES`): `success` (back up, a backup never overwrites a file, whether the `bi_app` dump's, the
+`keycloak` dump's or the env copy's name exists, the folder is mode 700 and the files 600, change the content, back up, restore
 the first dump: content hash and `schema_migrations` are the dump's, `bi_app` owns everything, `public` as a new
 database has it, platform healthy, the old content in the set-aside schema; drop it), `second` (a second cycle),
 `unset` (`DUMP` unset), `unreadable` (a file `pg_restore --list` cannot read), `damaged` (a dump cut short: its table
@@ -311,16 +315,38 @@ with a `schema_migrations` row from a newer version: the migrations refuse and t
 `older` (a dump with no `schema_migrations`: the runner applies and records the baseline, the content is the dump's),
 `two` (a dump that holds a set-aside schema: after its restore the drop and put-back blocks refuse, a new backup leaves
 both set-aside schemas out, `drop-older` refuses the newest and drops the older); every failure case ends with the
-put-back block, and each checks the content hash and `schema_migrations` afterwards. Test content is a chart named `apitest-restore-…`. The dumps the
-blocks write into the folder's `backups/` are removed at the end (only files that were not there at the start); the
-"refused", "older" and "two" cases use a scratch database `cubebi_rrtest_future`, dropped again. Exit 0 when every check passed, 1
-otherwise (also when a set-aside schema is left), 2 when refused. The rehearsal runs it from the copy's folder after
-the API tests (when the tree has it), and CI runs it against its own stack with `CUBEBI_TESTS_ALLOW_LIVE=1`.
+put-back block, and each checks the content hash and `schema_migrations` afterwards. The Keycloak database
+(package 3 of the 1.2 plan): `kc-success` (every backup writes a `keycloak` dump with the `bi_app` dump's stamp; the
+first backup's `keycloak` dump, changed into another install's by made-up values for `bi-platform`'s secret and
+redirect URI and `master`'s `frontendUrl`, is restored: the Keycloak hash and the test users are the dump's, the
+per-install values this install's again, `keycloak` owns the database and every table, `PUBLIC` cannot connect,
+`cubebi-db-setup` and `cubebi-realm` exited 0, Keycloak healthy, the old database set aside whole; a backup taken then
+dumps `keycloak`, not the set-aside database; drop it), `kc-second` (a second cycle), `kc-unset` (`KEYCLOAK_DUMP`
+unset: refused before Keycloak is stopped; put-back-keycloak is a no-op), `kc-unreadable`, `kc-damaged` (the data cut
+short: the realms set aside, `keycloak` empty, Keycloak stopped; the restore run again and the drop block refuse; an
+`up` stops at `cubebi-db-setup`, exit 3, with the empty `keycloak` beside the set-aside database and again with none;
+put-back-keycloak returns the realms from both), `kc-undo` (put-back after a restore that completed prints what it
+drops and puts back, with counts), `kc-newer` (a dump whose `migration_model` records Keycloak 999.1.0, and a
+`bi_app` dump given as the `keycloak` dump, are refused before Keycloak is stopped). Before them the test creates a
+user `apitest-restore-kc-base` in realm `cubebi` (with `kcadm.sh` inside `<prefix>-keycloak`, signed in as the
+administrator with the password of the folder's `.env`, passed by name only; made-up attributes, no password), and
+every Keycloak case checks the Keycloak hash (the ordered rows of the realms, their attributes, users, credentials,
+clients, roles, groups, keys and migration records, without a client's `last_modified_timestamp`, which the realm
+driver's changes renew; only the hash is printed), the test users, the app's content
+hash and that no set-aside database is left. Test content is a chart named `apitest-restore-…` and users named
+`apitest-restore-kc-…`. The dumps the blocks write into the folder's `backups/` are removed at the end (only files
+that were not there at the start); the "refused", "older" and "two" cases use a scratch database
+`cubebi_rrtest_future`, and `kc-success` and `kc-newer` one named `cubebi_rrtest_kc`, dropped again. Exit 0 when
+every check passed, 1 otherwise (also when a set-aside schema or database is left), 2 when refused. The rehearsal runs it from the copy's folder after
+the API tests (when the tree has it), and CI runs it with `CUBEBI_TESTS_ALLOW_LIVE=1` in two jobs, each against a
+stack of its own: `restore` with the app's ten cases and `restore-keycloak` with the seven `kc-…` cases.
 `--self-test` checks the address allow-list (with a stub `docker` that must never be called for a refused address),
 the compose-file and resolved-configuration checks, the block guards (among them blocks with `cd`, `pushd`, `eval`,
 `source`, `bash -c`, `sh -c`, `git -C` and `--workdir`, which must be refused), and the restore block's image check,
-by running this tree's restore block against a stand-in `docker` (renamed to containers no stack has) that answers
-the read-only calls and fails every other one.
+by running this tree's two restore blocks against a stand-in `docker` (renamed to containers no stack has) that
+answers the read-only calls and fails every other one; with it, the Keycloak restore's version check refuses a dump
+from a newer Keycloak and a version that cannot be read, and lets an older or equal one through to
+`docker compose stop keycloak`.
 
 ## Web app HTTP API
 
@@ -390,7 +416,7 @@ new rows), valid for one hour and renewed when less than five minutes remain. An
 |---|---|---|
 | `warehouse` | `cube_reader` (read-only) | Schema `sales`: `customers`, `products`, `orders`, `order_items` |
 | `bi_app` | `bi_app` (owner) | `charts`, `dashboards`, `dashboard_items`, `query_log`, `schema_migrations` |
-| `keycloak` | `keycloak` (owner; created by `cubebi-db-setup`, not by the first-start script) | Keycloak's own tables, created and upgraded by Keycloak. No privilege for `PUBLIC`; `keycloak` has none on `bi_app` or `warehouse` |
+| `keycloak` | `keycloak` (owner; created by `cubebi-db-setup`, not by the first-start script) | Keycloak's own tables, created and upgraded by Keycloak. No privilege for `PUBLIC`; `keycloak` has none on `bi_app` or `warehouse`. Backed up with `bi_app` (`backups/keycloak-…dump`, which holds the realms' signing keys and the client secret) and restored by the [runbook](/runbooks/backup-restore#restore-the-keycloak-database); during a restore the previous database is kept as `keycloak_saved_…` until the operator drops it |
 
 The `postgres` database also holds `cubebi_init_complete` (one row: `completed_at`, `seed_anchor`), written as
 the last step of the first start and read by the health check.

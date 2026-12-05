@@ -14,7 +14,8 @@ scripts/         init-env, seed-demo, verify, rehearse-rebuild, test-api, test-r
                  guards)
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
 tests/cube/      Tests of the query-log hook in cube/cube.js (node --test, no dependencies)
-.github/         workflows: ci.yml (jobs stack: build, start, verify, API, restore runbook and migration tests;
+.github/         workflows: ci.yml (jobs stack: build, start, verify, API and migration tests; restore and
+                 restore-keycloak: the restore runbook test, app and Keycloak cases, each on a stack of its own;
                  keycloak: Keycloak and realm tests; static: platform checks and hook tests) and deploy-docs.yml
 docs/            This documentation site (VitePress), deployed to Cloudflare Pages:
                  guide, design, roadmap, decisions, history, runbooks, reference, research;

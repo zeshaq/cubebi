@@ -51,7 +51,7 @@ builds, starts and verifies the stack and runs the API tests on every pull reque
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
 secret check that counts for condition 3 is still the orchestrator's local run before the push. Every job of
-`ci.yml` must pass; it has three: `stack`, `keycloak` and `static`. Since package 4 there were two: `stack` (the
+`ci.yml` must pass; it has five: `stack`, `restore`, `restore-keycloak`, `keycloak` and `static`. Since package 4 there were two: `stack` (the
 above) and `static` (the platform service's unit tests, lint, type-check and format check). Since package 5,
 `stack` also runs `./scripts/test-restore-runbook.sh` (the backup and restore runbook's blocks as written, on the
 runner's own stack) and `./scripts/test-migrations.sh`, and
@@ -62,7 +62,9 @@ written. A change to a marked block is therefore reviewed as code, at the standa
 pull request changes; for such a pull request condition 5 means both workflows. Since package 2 of epic 1.2 (its
 second fix round), the third job, `keycloak`, runs `./scripts/test-keycloak.sh` and `./scripts/test-realm.sh` side by
 side with the other two: they need no running stack (each builds its own `cubebi-kctest-…` images and containers), and
-in `stack` they took it past its time limit.
+in `stack` they took it past its time limit. Since package 3 of epic 1.2, the restore runbook test runs in two jobs of
+its own, `restore` (the app database's cases) and `restore-keycloak` (the Keycloak database's `kc-…` cases, each of
+which restarts Keycloak), each on a stack it builds and starts itself; `stack` no longer runs it.
 
 The orchestrator **stops and asks the owner** when:
 
@@ -213,8 +215,10 @@ fixed.
     check is clean and every fingerprint comparison held: when the package adds `.env` keys, run
     `./scripts/init-env.sh --add-missing` on the live `.env` first (it appends only the keys `.env.example` names
     and the file lacks, with generated values, never changes a line that is there, and prints key names only; rule
-    5 of the 1.2 plan); back up `bi_app` (a new file, never overwriting, checked with `pg_restore --list`) and take
-    the content hash; deploy the approved head with
+    5 of the 1.2 plan); back up `bi_app` and `keycloak` with the backup block of the
+    [backup runbook](/runbooks/backup-restore#back-up) (new files with one stamp, never overwriting, each checked with
+    `pg_restore --list`; the `keycloak` dump holds signing keys and the client secret, so it stays in the private
+    `backups/`) and take the content hash; deploy the approved head with
     `docker compose up -d --build --wait --remove-orphans`; run `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` and take
     the content hash again; the two hashes must be equal. No separate restart of Cube is needed: its configuration
     and model are built into the image `cubebi-cube:local` (ADR 0024), so `up --build` rebuilds it and recreates both

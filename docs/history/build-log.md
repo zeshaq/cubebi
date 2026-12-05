@@ -2664,3 +2664,112 @@ of epic 1.2's working tree. No ADR: the page renders existing content and change
   a summary; with JavaScript off the tree is present and the two buttons are absent. No console error or warning
   apart from the site's missing `favicon.ico` (a 404 on every page). Screenshots light and dark, desktop and
   390 pixels wide.
+
+## 2026-12-05 · Phase 1, epic 1.2, package 3: backing up and restoring Keycloak
+
+Plan: `docs/plans/1.2-keycloak.md`, package 3 (part of task 1.2.1 by decision D-1.2-b), approaches 1 to 4, with the
+package 3 items of "Additions for the briefs" (pass 2 S5; "Package 3, continued": notes 2 and 3 of package 2's scoped
+pass 2, S1 and notes 1 and 2 of its pass 4, and the orchestrator's CI-time addition of 2026-12-05). Branch
+`p1-1.2-3-backup`. No ADR: the plan records the choices, and ADR 0022 already names the recovery path.
+
+**What was done**
+
+- **Backup** (`docs/runbooks/backup-restore.md`, block `backup`): also `pg_dump -Fc keycloak` as `cubebi_admin` into
+  `backups/keycloak-<stamp>.dump`, with the stamp and commit of the `bi_app` dump and the env copy, under
+  `noclobber`, each dump read back with `pg_restore --list`; `chmod 700 backups`. Only the database named `keycloak`
+  is dumped, so a set-aside `keycloak_saved_…` never enters a backup. The page says the dump holds the realms'
+  signing keys, the client secret and the password hashes, and that `backups/` is handled like `.env`.
+- **Restore** (new section "Restore the Keycloak database", blocks `restore-keycloak`, `drop-saved-keycloak`,
+  `put-back-keycloak`): `KEYCLOAK_DUMP` checked; table of contents read; refuses while a set-aside database exists;
+  the image check of the stack, now over six images and eight containers (also `cubebi-db-setup`, `cubebi-keycloak`,
+  `cubebi-realm`; the `bi_app` restore block got the same three, since its `up` starts them too); the version check;
+  `docker compose stop keycloak`; `ALTER DATABASE keycloak RENAME TO keycloak_saved_<UTC>`, `CREATE DATABASE keycloak
+  OWNER keycloak`, `REVOKE ALL … FROM PUBLIC`; `pg_restore -U keycloak --no-owner --no-privileges
+  --single-transaction`; `docker compose up -d --wait` (db-setup reconciles, Keycloak starts, the realm driver sets
+  the per-install values); `verify.sh`. The drop block refuses while `keycloak` holds no realm; the put-back block
+  prints what it drops and puts back (realms and users counted), stops Keycloak, `DROP DATABASE IF EXISTS keycloak`
+  and renames the set-aside one back, also when `keycloak` is missing. A failure table like the app's.
+- **Version** (approach 3): the dump's `migration_model` rows are read with `pg_restore --data-only
+  --table=migration_model` and piped into `psql`, which loads them into a temporary table (`\copy … from pstdin`, CSV
+  with a delimiter no line holds) and compares the newest version with the running database's, as integer arrays.
+  A newer dump, or no version on either side (a `bi_app` dump, for example), is refused before Keycloak is stopped.
+- **Secrets sentence** corrected: a `bi_app` dump does not depend on the old `.env`, a `keycloak` dump does until
+  the driver has run; a new subsection says what the driver reconciles, that the signing keys stay the dump's, and
+  gives the recovery for a mismatched administrator password (the old value from the backup's env copy, or
+  `kc.sh bootstrap-admin` through `docker compose run --rm --no-deps keycloak … --password:env`, Keycloak stopped).
+- **The test** (`scripts/test-restore-runbook.sh`): the three new blocks; the guards allow `chmod 700 backups`
+  exactly, `docker compose stop keycloak`, and image and container inspects of the three Keycloak services.
+  Every backup must write three files with one stamp; the noclobber case now covers each of the three names, and
+  the folder's mode 700 and the files' 600 are checked. Seven `kc-…` cases (success as another install's dump,
+  second, unset, unreadable, damaged with the db-setup refusal for an empty and for a missing `keycloak` beside the
+  set-aside database, undo, newer), each checking a Keycloak hash, the test users (`apitest-restore-kc-…`, created
+  with `kcadm.sh` inside `<prefix>-keycloak`, password by name), the app's content hash and that no set-aside
+  database is left. The self-test runs both restore blocks against the stand-in `docker` (23 image or container
+  faults each) and the version check (newer, unreadable on either side, empty, older): 265 assertions.
+- **CI** (`.github/workflows/ci.yml`): the restore test moved out of `stack` into two new jobs, `restore` (the app's
+  ten cases) and `restore-keycloak` (the seven `kc-…` cases), each building and starting its own stack. Limits:
+  `stack` 20 (was 35), `restore` 35, `restore-keycloak` 45. Every step kept; diagnostics `if: failure() ||
+  cancelled()`.
+- **Package 2's carried items:** `docs/.vitepress/.temp/` git-ignored; `versions.md` lists `CLAUDE.md`'s docs-build
+  command among the Node-digest places; `test-realm.sh` names its one temporary file
+  `$TMPDIR/cubebi-kctest-oidc-stderr.XXXXXX`, sets `OIDC_ERR=""` before the trap, its header says so, and `CLAUDE.md`
+  gives `TMPDIR=<scratch> ./scripts/test-realm.sh`; the Node image is pulled only when absent; `records()` prints
+  `UNREADABLE <realm>` and fails, and the zero-count checks use `rec_count` and `realm_count`, which say
+  "unreadable".
+- Docs: the runbook, `docs/guide/workflow.md` (loop step 10's backup names both dumps; the CI paragraph),
+  `docs/reference/configuration.md` (the test, `CUBEBI_RESTORE_CASES`, `TMPDIR`, the `keycloak` database row),
+  `docs/reference/versions.md`, `docs/guide/repository.md`, `CLAUDE.md`. Task 1.2.1 ticked.
+
+**Problems and fixes**
+
+- The first run of `kc-success` failed its hash check: the realm driver, setting `bi-platform`'s secret and redirect
+  URI back to this install's values, renews the client's `last_modified_timestamp`. Found by hashing each table
+  separately on the copy; that column is left out of the hash (the values themselves are compared separately).
+- `--file` is refused by the block guard (it could pick another compose file), so the version check uses `-f -`.
+- The work was interrupted once by a network error on the builder's side; the tree was checked whole afterwards.
+
+**How it was verified**
+
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: exit 0, 21m56s. `verify.sh` 105 of 105 (and 105 at each of the
+  18 runs inside the restore blocks); API tests 48 of 48; the restore runbook test 268 checks passed, 0 failed, all
+  seventeen cases: the app's ten in about 10m45s, the seven `kc-…` cases in about 8m30s. Then `--remove`.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: exit 0, 22m24s. `init-env.sh --add-missing` on
+  `main`'s `.env`: "No key is missing" (no key added); the content hash after the upgrade equals the one after
+  seeding; the upgrade recreated only `cubebi-rb-db` (its configuration hash names the target's folder, the
+  rehearsal's two-folder artefact), and the second, unchanged deploy recreated nothing; the target's `verify.sh` 105
+  of 105, API tests 48 of 48, the restore runbook test 268 of 268 (all seventeen cases on the upgraded copy).
+- `./scripts/test-keycloak.sh` 52 of 52 (3m09s); `TMPDIR=<scratch> ./scripts/test-realm.sh` 54 of 54 (7m34s), its
+  `cubebi-kctest-oidc-stderr.XXXXXX` seen in the scratch folder while it ran and gone afterwards.
+- Self-tests: `test-restore-runbook.sh` 265, `verify.sh` 123, `rehearse-rebuild.sh` 84, `agent-fingerprint.sh` 155,
+  `check-secrets.sh` 46, `init-env.sh` 29, all passed. `bash -n` on both changed scripts; `ci.yml` parses (five jobs,
+  limits 10, 20, 35, 45, 35) and its 32 run blocks pass `bash -n`. The docs build with `CLAUDE.md`'s command: exit 0.
+- The live stack was only read: its containers' start times and restart counts, its volumes' creation times, the
+  `bi_app` content hash, `schema_migrations` and the realm names were the same at the start and the end.
+- CI time (the orchestrator's addition): on the runner the app's cases took 14m26s (run 47367365498) against 10m50s
+  on the host now, and an earlier run three times the host's; so the `kc-…` cases are estimated at 12 to 25 minutes
+  on a runner, which would take `stack` to 30 to 43 minutes. The test therefore moved into two jobs of its own:
+  `restore` (limit 35; about 18 minutes expected) and `restore-keycloak` (limit 45; 15 to 29 expected), and
+  `stack` drops to 20 (about 7 minutes expected). Not yet measured on a runner: the first CI run of this branch is
+  the measurement.
+
+### Review outcome and merge record (package 3)
+
+Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live deploy are recorded in the pull request.
+
+- Rehearsals of `a19948f` by the orchestrator: the upgrade from `main` (105 of 105; "No key is missing"; content
+  unchanged; 268 restore checks), the way back to `main` (`main`'s checks all passed; content unchanged; 148 restore
+  checks), and a fresh install kept for the review (105 of 105; 268 restore checks).
+- Gate G1 at the security tier, on Claude Fable 5.2, read-only, with the kept copy: **approved** `a19948f` with no
+  blockers, three should-fix items and eight notes (`docs/history/reviews/2026-12-05-g1-1.2.1-package-3.md`). Through
+  the blocks as written no path loses the realm: the database is renamed, never dropped, and every check comes before
+  Keycloak is stopped. No secret was found. S1 (the `kc-damaged` case's unguarded drop), S2 (the app's restore block
+  accepts a `keycloak` dump) and S3 (CI's hand-written case lists), with notes 1, 2, 5 and 7, are carried to package 4
+  in the plan; note 3 to the first package that upgrades Keycloak; note 4 to task 6.2.1. None was needed before the
+  live deploy.
+- The reviewer reported two commands at the edge of the letter of its limits: `docker image inspect -f` with named
+  fields on six `cubebi-…:local` images (its definition names containers), and a listing of names, modes and sizes of
+  the live `backups/` folder. Both read metadata only, no secret and no file content, and changed nothing; the
+  orchestrator accepted them under the owner's standing approval of 2026-12-04 and reported them to the owner.
+- Fingerprints: around the review, identical. A read-only planning researcher (Claude Opus) drafted the epic 1.3
+  plan in a throwaway clone in the scratch folder while the review ran; the comparison across both agents held, its
+  only warnings other projects' containers, networks and volumes (`digidoc-test-…`).
