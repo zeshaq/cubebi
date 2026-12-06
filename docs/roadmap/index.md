@@ -18,6 +18,8 @@ and live, package 4 approved at gate G2 over the epic on 2026-12-05; epic 1.3 (s
   out, not renumbered.
 - The [roadmap as a tree](tree) shows every phase, epic and task on one page with its progress, and explains how
   the levels and work packages fit together.
+- [Roadmap progress](progress) counts how much is done, by tasks and by size-weighted effort, for the whole
+  roadmap, each phase and each epic.
 - **Size** is effort for one engineer: **S** up to 2 days · **M** up to a week · **L** up to 2 weeks.
 - Each phase page ends with **exit criteria**. A phase is done only when all of them are demonstrated and
   `scripts/verify.sh` covers the new behaviour.
@@ -27,7 +29,7 @@ and live, package 4 approved at gate G2 over the epic on 2026-12-05; epic 1.3 (s
 | | Milestone | What the user gets | Phase | Rough effort | Status |
 |---|---|---|---|---|---|
 | M0 | **Foundations** | A working single-user BI tool on Cube Core, a repo, a docs site, and a researched plan | [Phase 0](phase-0-foundations) | done | ✅ Complete |
-| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epic 1.2) |
+| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epic 1.3) |
 | M2 | **Dashboards people want to use** | A real dashboard builder: controls, cross-filtering, drill-through, richer charts and tables, dashboards as files | [Phase 2](phase-2-dashboards) | 6–9 weeks | Not started |
 | M3 | **Ask your data** | A governed AI analyst that answers questions with charts, plus an agent on every dashboard | [Phase 3](phase-3-ai-agent) | 5–7 weeks | Not started |
 | M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | Not started |

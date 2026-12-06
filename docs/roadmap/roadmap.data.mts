@@ -1,4 +1,5 @@
-// Data loader for docs/roadmap/tree.md ("Roadmap as a tree", task 1.8.4; plan docs/plans/1.8-documentation.md).
+// Data loader for docs/roadmap/tree.md ("Roadmap as a tree", task 1.8.4) and docs/roadmap/progress.md ("Roadmap
+// progress", task 1.8.5); plan docs/plans/1.8-documentation.md, packages 1 and 2.
 //
 // It reads exactly eight files next to it: index.md (the Milestones table only) and the seven phase pages named in
 // PHASE_FILES. Nothing else is read, apart from a listing of this folder (to refuse an unknown phase-*.md), the
@@ -7,12 +8,16 @@
 // It fails loudly: anything it cannot read the way the plan describes throws with the file and line, and the docs
 // build fails. It renders no Markdown and no HTML: task texts become typed segments (text, code, link) that the
 // component draws by interpolation only.
+//
+// VitePress replaces this module with its `data` export alone when a page or component imports it, so everything the
+// components show is in Data: the size weights and every percentage included.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineLoader } from 'vitepress'
 import siteConfig from '../.vitepress/config.mts'
+import { percent, percentText } from './progress-math.mts'
 
 export type Segment =
   | { k: 'text'; v: string }
@@ -26,33 +31,55 @@ export interface Task {
   text: Segment[]
 }
 
-export interface Epic {
+export type Size = 'S' | 'M' | 'L'
+
+// Weights of the sizes for the size-weighted totals: a rough estimate of relative effort, not time. The progress page
+// prints them from here (through Data.weights).
+export const WEIGHTS: Readonly<Record<Size, number>> = Object.freeze({ S: 1, M: 2, L: 4 })
+const SIZES: Size[] = ['S', 'M', 'L']
+
+// Progress of a set of tasks. Retired tasks are in neither done nor total. The weighted fields and bySize are 0 when
+// sized is false (phase 0 has no sizes, and every total that includes phase 0).
+export interface Count {
+  done: number
+  total: number
+  pct: number | null // Math.floor(100 * done / total); null when total is 0
+  pctText: string // "58 %", or "–" when total is 0
+  sized: boolean
+  bySize: Record<Size, { done: number; total: number }>
+  wDone: number
+  wTotal: number
+  wPct: number | null
+  wPctText: string
+}
+
+export interface Epic extends Count {
   id: string
   title: string
   label: string // the "Track …" heading the epic sits under, or ''
-  done: number
-  total: number
   open: boolean
   tasks: Task[]
 }
 
-export interface Phase {
+export interface Phase extends Count {
   n: number
   slug: string
   title: string
   milestoneId: string
   milestoneName: string
   status: string
-  done: number
-  total: number
   open: boolean
   epics: Epic[]
 }
 
 export interface Data {
   phases: Phase[]
-  done: number
+  done: number // phases 0 to 6, by tasks (the tree's total)
   total: number
+  weights: Record<Size, number>
+  all: Count // phases 0 to 6 (sized: false, since phase 0 has no sizes)
+  sizedPhases: Count // phases 1 to 6
+  firstUnfinished: number | null // the first phase, in order, with an unfinished task; null when every task is done
 }
 
 declare const data: Data
@@ -188,6 +215,42 @@ function pathRules(): PathRules {
 }
 
 let rules: PathRules | null = null
+
+// ---- Progress counts ----
+
+function count(tasks: Task[], sized: boolean): Count {
+  const bySize = { S: { done: 0, total: 0 }, M: { done: 0, total: 0 }, L: { done: 0, total: 0 } }
+  let done = 0
+  let total = 0
+  let wDone = 0
+  let wTotal = 0
+  for (const t of tasks) {
+    if (t.status === 'retired') continue
+    total++
+    if (t.status === 'done') done++
+    if (!sized) continue
+    // The parser has refused every other size in a sized phase.
+    const s = t.size as Size
+    bySize[s].total++
+    wTotal += WEIGHTS[s]
+    if (t.status === 'done') {
+      bySize[s].done++
+      wDone += WEIGHTS[s]
+    }
+  }
+  return {
+    done,
+    total,
+    pct: percent(done, total),
+    pctText: percentText(done, total),
+    sized,
+    bySize,
+    wDone,
+    wTotal,
+    wPct: percent(wDone, wTotal),
+    wPctText: percentText(wDone, wTotal),
+  }
+}
 
 // Returns the href to keep, or null when the link is to be reduced to its text.
 function checkLink(target: string, file: string, line: number): string | null {
@@ -354,9 +417,28 @@ function parseIndex(): Map<string, Milestone> {
 
 // ---- A phase page ----
 
+// Two rules over every line of a phase page, run before any table is read (so a prefixed first row is reported by
+// its own rule, not as a table without rows). They are not part of blocks(): index.md holds a code fence.
+// - No code fence: a line whose first non-space characters are three or more backticks or tildes, whether it opens,
+//   closes or is prose. A fence hides the epics after it; a phase page uses inline code only.
+// - No prefixed task row: a line with a cell holding a task ID ("| N.M.K |", "~~" allowed around the ID) whose first
+//   non-space character is not "|" ("> | 1.1.1 |", "- | 1.1.1 |"). Such a line is not part of the table above it.
+// Known gap, recorded in the plan: a last row with both a prefix and no leading pipe ("> 1.1.9 | … |") is caught by
+// neither rule and leaves the table silently; it takes two typos on one line.
+function lineRules(file: string, lines: string[]) {
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    if (/^\s*(`{3,}|~{3,})/.test(l))
+      fail(file, i + 1, 'a code fence (a line starting with three backticks or three tildes); phase pages use inline code only')
+    if (!/^\s*\|/.test(l) && /\|\s*(~~)?\s*\d+\.\d+\.\d+\s*(~~)?\s*\|/.test(l))
+      fail(file, i + 1, 'a task row with something before its leading "|"; a table row must start with "|"')
+  }
+}
+
 function parsePhase(file: string, milestone: Milestone): Phase {
   const n = Number(/^phase-(\d+)-/.exec(file)![1])
   const lines = readFile(file)
+  lineRules(file, lines)
   const bl = blocks(lines)
 
   const titleBlock = bl.find((b) => b.kind === 'heading' && b.level === 1)
@@ -411,8 +493,13 @@ function parsePhase(file: string, milestone: Milestone): Phase {
     const cTask = col('Task', true)
     const cStatus = col('Status', true)
     const cSize = col('Size', false)
+    // Phase 0 has no sizes; every task table of phases 1 to 6 has a Size column, so no epic drops out of the
+    // weighted totals because its header was renamed.
+    if (n === 0 && cSize >= 0) fail(file, t.line, `the task table of epic ${epicId} has a "Size" column; phase 0 has no sizes`)
+    if (n !== 0 && cSize < 0)
+      fail(file, t.line, `the task table of epic ${epicId} has no "Size" column (every task table of phases 1 to 6 needs one)`)
     if (t.rows.length === 0) fail(file, t.line, `the task table of epic ${epicId} has no rows`)
-    const epic: Epic = { id: epicId, title: em[3], label, done: 0, total: 0, open: false, tasks: [] }
+    const tasks: Task[] = []
     for (const r of t.rows) {
       if (r.cells.length !== t.header.length)
         fail(file, r.line, `row has ${r.cells.length} cells, the header ${t.header.length}`)
@@ -432,18 +519,18 @@ function parsePhase(file: string, milestone: Milestone): Phase {
       else if (r.cells[cStatus] === '☐') st = 'open'
       else fail(file, r.line, `status of ${id} is "${r.cells[cStatus]}"; only ✅ or ☐ (or a retired row)`)
       const strip = (s: string) => (retired ? s.replace(/~~/g, '') : s)
-      epic.tasks.push({
+      const size = cSize >= 0 ? strip(r.cells[cSize]) : ''
+      // A retired row's size is not checked: it is in no count.
+      if (cSize >= 0 && !retired && !(SIZES as string[]).includes(size))
+        fail(file, r.line, `size of ${id} is "${size}"; only S, M or L`)
+      tasks.push({
         id,
-        size: cSize >= 0 ? strip(r.cells[cSize]) : '',
+        size,
         status: st,
         text: segments(strip(r.cells[cTask]), file, r.line),
       })
-      if (st !== 'retired') {
-        epic.total++
-        if (st === 'done') epic.done++
-      }
     }
-    epics.push(epic)
+    epics.push({ id: epicId, title: em[3], label, open: false, tasks, ...count(tasks, n !== 0) })
   }
   if (epics.length === 0) fail(file, null, 'no epic ("### N.M Title") on the page')
 
@@ -473,10 +560,12 @@ function parsePhase(file: string, milestone: Milestone): Phase {
     milestoneId: milestone.id,
     milestoneName: milestone.name,
     status,
-    done: epics.reduce((a, e) => a + e.done, 0),
-    total: epics.reduce((a, e) => a + e.total, 0),
     open: false,
     epics,
+    ...count(
+      epics.flatMap((e) => e.tasks),
+      n !== 0,
+    ),
   }
 }
 
@@ -494,20 +583,32 @@ export default defineLoader({
     const phases = PHASE_FILES.map((f) => parsePhase(f, milestones.get(f.slice(0, -3))!))
     const nums = phases.map((p) => p.n).join(',')
     if (phases.length !== 7 || nums !== '0,1,2,3,4,5,6') fail(INDEX_FILE, null, `phases found: ${nums}; expected 0 to 6`)
-    // Open on load: the first epic, in phase order, with an unfinished task, and its phase.
+    // Open on load: the first epic, in phase order, with an unfinished task, and its phase. The progress page calls
+    // that phase the "first unfinished phase".
+    let firstUnfinished: number | null = null
     outer: for (const p of phases) {
       for (const e of p.epics) {
         if (e.tasks.some((t) => t.status === 'open')) {
           e.open = true
           p.open = true
+          firstUnfinished = p.n
           break outer
         }
       }
     }
+    const tasksOf = (ps: Phase[]) => ps.flatMap((p) => p.epics.flatMap((e) => e.tasks))
+    const all = count(tasksOf(phases), false)
     return {
       phases,
-      done: phases.reduce((a, p) => a + p.done, 0),
-      total: phases.reduce((a, p) => a + p.total, 0),
+      done: all.done,
+      total: all.total,
+      weights: { ...WEIGHTS },
+      all,
+      sizedPhases: count(
+        tasksOf(phases.filter((p) => p.n !== 0)),
+        true,
+      ),
+      firstUnfinished,
     }
   },
 })
