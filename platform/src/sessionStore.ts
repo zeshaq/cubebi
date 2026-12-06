@@ -6,8 +6,9 @@
 // on a session's state. No lock is held while Keycloak is asked: a check is claimed by one UPDATE that only one
 // request can win (next_check_at moves 10 seconds ahead), and recorded by another.
 //
-// No route uses the store yet (package 2 adds the sign-in routes). scripts/test-migrations.sh runs these statements,
-// taken from the built module (SESSION_SQL), against a throwaway Postgres.
+// Package 2 of plan 1.3 uses it from the sign-in routes (src/routes/auth.ts) and the session middleware
+// (src/session.ts). scripts/test-migrations.sh runs these statements, taken from the built module (SESSION_SQL),
+// against a throwaway Postgres.
 import type pg from 'pg';
 
 /** The state of an unexpired session, by the age of its last successful check with Keycloak (D-1.3-c). */
@@ -53,6 +54,21 @@ export interface NewSession {
   authTime: Date;
 }
 
+/** What creating a session answers: when it expires, and the cookie's Max-Age (seconds from now(), in SQL). */
+export interface CreatedSession {
+  expiresAt: Date;
+  maxAgeSeconds: number;
+}
+
+/** What a successful check records: the new sealed refresh token, and the claims and names of the new ID token. */
+export interface CheckRecord {
+  refreshEnc: Buffer;
+  claims: Record<string, unknown>;
+  username: string;
+  displayName: string;
+  email: string;
+}
+
 /** Anything that runs a parameterised query: a pg.Pool or a pg.Client. */
 export type Queryable = Pick<pg.Pool, 'query'>;
 
@@ -72,6 +88,9 @@ export const SESSION_LIMITS = {
   purgeEveryMs: 10 * 60 * 1000,
 } as const;
 
+/** The first key of lockUser's advisory lock: the ASCII bytes of "sess" read as one number. */
+export const USER_LOCK_NAMESPACE = 0x73657373;
+
 const COLUMNS = 'id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, refresh_enc';
 
 /**
@@ -83,7 +102,9 @@ export const SESSION_SQL = {
     'INSERT INTO public.sessions (id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, ' +
     'refresh_enc, auth_time, validated_at, next_check_at, expires_at) ' +
     'VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), ' +
-    `now() + interval '${SESSION_LIMITS.checkAfter}', least(now(), $10) + interval '${SESSION_LIMITS.maxLifetime}')`,
+    `now() + interval '${SESSION_LIMITS.checkAfter}', least(now(), $10) + interval '${SESSION_LIMITS.maxLifetime}') ` +
+    // The cookie's Max-Age, from the database's clock like every other time (ADR 0025): whole seconds to expires_at.
+    'RETURNING expires_at, greatest(0, floor(extract(epoch from (expires_at - now()))))::integer AS max_age',
   load:
     `SELECT ${COLUMNS}, ` +
     `CASE WHEN validated_at >= now() - interval '${SESSION_LIMITS.checkAfter}' THEN 'fresh' ` +
@@ -100,11 +121,15 @@ export const SESSION_SQL = {
     `AND validated_at <= now() - interval '${SESSION_LIMITS.checkAfter}' RETURNING refresh_enc`,
   recordCheck:
     'UPDATE public.sessions SET validated_at = now(), ' +
-    `next_check_at = now() + interval '${SESSION_LIMITS.checkAfter}', refresh_enc = $2, claims = $3 ` +
-    'WHERE id_hash = $1 AND expires_at > now()',
+    `next_check_at = now() + interval '${SESSION_LIMITS.checkAfter}', refresh_enc = $2, claims = $3, ` +
+    'username = $4, display_name = $5, email = $6 WHERE id_hash = $1 AND expires_at > now()',
   deleteOne: 'DELETE FROM public.sessions WHERE id_hash = $1',
   deleteByUser: 'DELETE FROM public.sessions WHERE user_sub = $1',
   purgeExpired: 'DELETE FROM public.sessions WHERE expires_at <= now()',
+  // Serialises the sign-ins of one user (by sub) inside a transaction, until it ends (plan 1.3 package 2 step 6;
+  // package 5 checks the cut-off under it). The two-key form, whose first key names this use, never meets the
+  // migration runner's one-key lock (src/migrate.ts). A hash collision only makes two users wait for each other.
+  lockUser: `SELECT pg_advisory_xact_lock(${USER_LOCK_NAMESPACE}, hashtext($1))`,
 } as const;
 
 interface DbRow {
@@ -121,9 +146,12 @@ interface DbRow {
   touch_due: boolean;
 }
 
-/** Creates a session row: checked now, next check due in 60 seconds, expiring 10 hours after the earlier of now and auth_time. */
-export async function createSession(db: Queryable, s: NewSession): Promise<void> {
-  await db.query(SESSION_SQL.create, [
+/**
+ * Creates a session row: checked now, next check due in 60 seconds, expiring 10 hours after the earlier of now and
+ * auth_time. Answers when it expires and the cookie's Max-Age.
+ */
+export async function createSession(db: Queryable, s: NewSession): Promise<CreatedSession> {
+  const { rows } = await db.query<{ expires_at: Date; max_age: number }>(SESSION_SQL.create, [
     s.idHash,
     s.userSub,
     s.idpSid,
@@ -135,6 +163,14 @@ export async function createSession(db: Queryable, s: NewSession): Promise<void>
     s.refreshEnc,
     s.authTime,
   ]);
+  const r = rows[0];
+  if (!r) throw new Error('creating a session returned no row');
+  return { expiresAt: r.expires_at, maxAgeSeconds: r.max_age };
+}
+
+/** Takes the advisory lock of a user's sign-ins (by sub) until the transaction of db ends. */
+export async function lockUser(db: Queryable, userSub: string): Promise<void> {
+  await db.query(SESSION_SQL.lockUser, [userSub]);
 }
 
 /** Loads an unexpired session with its state; null ("none") when the row is missing or has expired. */
@@ -173,14 +209,13 @@ export async function claimCheck(db: Queryable, idHash: Buffer): Promise<Buffer 
   return rows[0]?.refresh_enc ?? null;
 }
 
-/** Records a successful check: validated now, the next one due in 60 seconds. False when the row is gone or expired. */
-export async function recordCheck(
-  db: Queryable,
-  idHash: Buffer,
-  refreshEnc: Buffer,
-  claims: Record<string, unknown>,
-): Promise<boolean> {
-  return ((await db.query(SESSION_SQL.recordCheck, [idHash, refreshEnc, JSON.stringify(claims)])).rowCount ?? 0) === 1;
+/**
+ * Records a successful check: validated now, the next one due in 60 seconds, the new sealed refresh token, and the
+ * claims and names of the new ID token. False when the row is gone (a sign-out meanwhile) or expired.
+ */
+export async function recordCheck(db: Queryable, idHash: Buffer, r: CheckRecord): Promise<boolean> {
+  const values = [idHash, r.refreshEnc, JSON.stringify(r.claims), r.username, r.displayName, r.email];
+  return ((await db.query(SESSION_SQL.recordCheck, values)).rowCount ?? 0) === 1;
 }
 
 /** Deletes one session. True when there was one. */

@@ -26,12 +26,16 @@
 #        S. the real 0002_sessions.sql on a bi_app at 0001 (as the live install is before plan 1.3 package 1): the
 #           table, its owner, columns and indexes; then every statement of the session store (SESSION_SQL, read from
 #           the built module dist/sessionStore.js, so these are the statements the platform runs), each run as bi_app
-#           with PREPARE and EXECUTE and made-up values: create and load ("fresh"), load 61 and 69 seconds after the
+#           with PREPARE and EXECUTE and made-up values: create (with the expires_at and Max-Age it returns, plan 1.3
+#           package 2) and load ("fresh"), load 61 and 69 seconds after the
 #           last check ("due") and 71 seconds after ("overdue"), the claim (refused while fresh, won once, refused
-#           again while claimed), the record of a check, the touch at most once a minute, an expired row ("none"),
+#           again while claimed), the record of a check (the refresh token, claims and names), the touch at most once a
+#           minute, an expired row ("none"),
 #           expires_at from the earlier of now and auth_time, the CHECK constraints, two connections claiming the same
 #           check while a third session holds the row (both seen waiting at once in pg_stat_activity, then exactly one
-#           wins), the delete of one and of a user's sessions, and the purge (only expired rows go). Times are set
+#           wins), the user's advisory lock (lockUser: a second transaction for the same sub waits until the first ends,
+#           one for another sub does not), the delete of one and of a user's sessions, and the purge (only expired rows
+#           go). Times are set
 #           back through SQL (rule 12 of plan 1.3: validated_at and next_check_at by the same amount), never by
 #           sleeping.
 #      In every case the runner's output must not contain the made-up password.
@@ -346,8 +350,8 @@ declare -A SQL=()
 while IFS=$'\t' read -r name text; do [ -z "$name" ] || SQL[$name]="$text"; done < <(docker run --rm \
   --name cubebi-migtest-sql --network none "$TAG" node -e \
   "import('/app/dist/sessionStore.js').then((m) => { for (const [k, v] of Object.entries(m.SESSION_SQL)) console.log(k + '\t' + v.replace(/\s+/g, ' ')); })")
-check "the built module has the eight statements of the store" \
-  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteOne,load,purgeExpired,recordCheck,touch"
+check "the built module has the nine statements of the store" \
+  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteOne,load,lockUser,purgeExpired,recordCheck,touch"
 # store <name> [EXECUTE arguments]: one statement of the store as bi_app (PREPARE of the module's SQL, then EXECUTE),
 # in migtest_s. Prints the rows it returns and its command tag (UPDATE n, DELETE n, INSERT 0 n), not PREPARE's.
 store() {
@@ -370,7 +374,11 @@ checked_ago() {
   sql migtest_s "update public.sessions set validated_at = now() - interval '$2 seconds', next_check_at = now() + interval '60 seconds' - interval '$2 seconds' where id_hash = $(id "$1")" >/dev/null
 }
 
-check "create: one row (INSERT 0 1)" "$(create 1 migtest-sub-a)" "INSERT 0 1"
+check "create: one row (INSERT 0 1)" "$(create 1 migtest-sub-a | tail -n 1)" "INSERT 0 1"
+check "  ... returning expires_at and the cookie's Max-Age: whole seconds from now() to expires_at (auth_time 5 minutes ago)" \
+  "$(create 1r migtest-sub-r | head -n 1 | awk -F'|' '{ print ($2 >= 35698 && $2 <= 35700) ? "ok" : "max_age " $2 }') $(sql migtest_s "select (expires_at - auth_time)::text from public.sessions where id_hash = $(id 1r)")" \
+  "ok 10:00:00"
+sql migtest_s "delete from public.sessions where id_hash = $(id 1r)" >/dev/null
 check "load right after create: fresh, no touch due" "$(state 1)" "fresh f"
 check "  ... the row holds next_check_at 60 s after validated_at, and expires_at 10 hours after auth_time (the earlier)" \
   "$(sql migtest_s "select (next_check_at - validated_at)::text || ' ' || (expires_at - auth_time)::text from public.sessions where id_hash = $(id 1)")" \
@@ -385,9 +393,9 @@ check "load 71 s after the last check: overdue" "$(state 1)" "overdue f"
 check "claim while overdue: won, answering the sealed refresh token" "$(store claimCheck "$(id 1)" | paste -sd' ' -)" "$(enc_hex 1) UPDATE 1"
 check "claim again at once: refused (the claim holds for 10 s)" "$(store claimCheck "$(id 1)")" "UPDATE 0"
 check "  ... and the session is still overdue (never served before a check succeeds)" "$(state 1)" "overdue f"
-check "record the check: UPDATE 1" "$(store recordCheck "$(id 1), $(enc 1b), '{\"roles\":[\"admin\"]}'")" "UPDATE 1"
-check "  ... load: fresh, with the new refresh_enc and claims" \
-  "$(state 1) $(sql migtest_s "select encode(refresh_enc, 'hex') = '$(enc_hex 1b | cut -c3-)' and claims = '{\"roles\":[\"admin\"]}'::jsonb from public.sessions where id_hash = $(id 1)")" "fresh f t"
+check "record the check: UPDATE 1" "$(store recordCheck "$(id 1), $(enc 1b), '{\"roles\":[\"admin\"]}', 'migtest-renamed', 'Migtest Renamed', 'renamed@example.invalid'")" "UPDATE 1"
+check "  ... load: fresh, with the new refresh_enc, claims and names" \
+  "$(state 1) $(sql migtest_s "select encode(refresh_enc, 'hex') = '$(enc_hex 1b | cut -c3-)' and claims = '{\"roles\":[\"admin\"]}'::jsonb and username = 'migtest-renamed' and display_name = 'Migtest Renamed' and email = 'renamed@example.invalid' from public.sessions where id_hash = $(id 1)")" "fresh f t"
 check "  ... and nobody can claim it" "$(store claimCheck "$(id 1)")" "UPDATE 0"
 check "touch less than a minute after the last: nothing written (UPDATE 0)" "$(store touch "$(id 1)")" "UPDATE 0"
 sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 1)" >/dev/null
@@ -396,10 +404,10 @@ check "  ... touch writes once (UPDATE 1), then not again (UPDATE 0), and load n
   "$(store touch "$(id 1)") $(store touch "$(id 1)") $(state 1)" "UPDATE 1 UPDATE 0 fresh f"
 sql migtest_s "update public.sessions set expires_at = now() - interval '1 second' where id_hash = $(id 1)" >/dev/null
 check "an expired row loads as none, and cannot be claimed, recorded or touched" \
-  "$(state 1) $(checked_ago 1 71; store claimCheck "$(id 1)") $(store recordCheck "$(id 1), $(enc 1c), '{}'") $(sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 1)" >/dev/null; store touch "$(id 1)")" \
+  "$(state 1) $(checked_ago 1 71; store claimCheck "$(id 1)") $(store recordCheck "$(id 1), $(enc 1c), '{}', 'u', '', ''") $(sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 1)" >/dev/null; store touch "$(id 1)")" \
   "none UPDATE 0 UPDATE 0 UPDATE 0"
 check "a session whose password was given 11 hours ago is created expired (least(now(), auth_time) + 10 hours): none" \
-  "$(create 2 migtest-sub-a "now() - interval '11 hours'") $(state 2)" "INSERT 0 1 none"
+  "$(create 2 migtest-sub-a "now() - interval '11 hours'" | tail -n 1) $(state 2)" "INSERT 0 1 none"
 create 3 migtest-sub-a "now() + interval '1 hour'" >/dev/null
 check "an auth_time in the future: expires_at is 10 hours after now, not after auth_time" \
   "$(sql migtest_s "select (expires_at - created_at)::text from public.sessions where id_hash = $(id 3)")" "10:00:00"
@@ -439,9 +447,37 @@ check "exactly one claim won (UPDATE 1, with the sealed refresh token) and the o
   "$(cat "$WORK/claim1.out" "$WORK/claim2.out" | LC_ALL=C sort | paste -sd' ' -)" "UPDATE 0 UPDATE 1 $(enc_hex 6)"
 check "  ... and the row's claim holds: a third claim is refused" "$(store claimCheck "$(id 6)")" "UPDATE 0"
 
+echo "Case S: the advisory lock of a user's sign-ins (lockUser, plan 1.3 package 2 step 6)"
+# A transaction that holds the lock of migtest-sub-x (the module's statement, then a long sleep), as a callback that
+# creates a session does while it holds it.
+docker exec -d -e PGAPPNAME=migtest-lock-holder "$DB" psql -X -U bi_app -d migtest_s -c "BEGIN" \
+  -c "PREPARE lk AS ${SQL[lockUser]}" -c "EXECUTE lk('migtest-sub-x')" -c "SELECT pg_sleep(120)"
+held=no
+for _ in $(seq 1 50); do
+  [ "$(sql migtest_s "select count(*) from pg_stat_activity where application_name = 'migtest-lock-holder' and state = 'active' and query like '%pg_sleep%'")" = 1 ] && { held=yes; break; }
+  sleep 0.2
+done
+check "a transaction holds the lock of migtest-sub-x" "$held" yes
+APPNAME=migtest-lock-same store lockUser "'migtest-sub-x'" >"$WORK/lock-same.out" &
+ls_pid=$!
+waiting=0
+for _ in $(seq 1 100); do
+  waiting="$(sql migtest_s "select count(*) from pg_stat_activity where application_name = 'migtest-lock-same' and wait_event_type = 'Lock' and wait_event = 'advisory'")"
+  [ "$waiting" = 1 ] && break
+  sleep 0.2
+done
+check "  ... a second one for the same sub waits for it (an advisory lock wait in pg_stat_activity)" "$waiting" 1
+check "  ... one for another sub does not wait (done within 10 s, no error)" \
+  "$(timeout 10 docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_s -At -c "PREPARE lk AS ${SQL[lockUser]}" \
+      -c "EXECUTE lk('migtest-sub-y')" >/dev/null 2>&1; echo "exit $?")" "exit 0"
+check "  ... and the one for the same sub is still waiting" "$(kill -0 "$ls_pid" 2>/dev/null && echo waiting)" waiting
+sql migtest_s "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'migtest-lock-holder'" >/dev/null
+ls_rc=0; wait "$ls_pid" || ls_rc=$?
+check "  ... and goes on once the first transaction has ended (no error)" "$ls_rc $(grep -c ERROR "$WORK/lock-same.out" || true)" "0 0"
+
 echo "Case S: delete one, delete a user's sessions, purge expired rows"
 check "delete one: DELETE 1, then DELETE 0" "$(store deleteOne "$(id 6)") $(store deleteOne "$(id 6)")" "DELETE 1 DELETE 0"
-check "  ... and a check recorded for it afterwards finds no row (UPDATE 0)" "$(store recordCheck "$(id 6), $(enc 6), '{}'")" "UPDATE 0"
+check "  ... and a check recorded for it afterwards finds no row (UPDATE 0)" "$(store recordCheck "$(id 6), $(enc 6), '{}', 'u', '', ''")" "UPDATE 0"
 sql migtest_s "delete from public.sessions" >/dev/null
 for n in 7 8; do create "$n" migtest-sub-d >/dev/null; done
 create 9 migtest-sub-e >/dev/null

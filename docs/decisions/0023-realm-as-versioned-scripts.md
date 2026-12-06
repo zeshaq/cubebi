@@ -120,7 +120,7 @@ below with values written in `verify.sh` itself. The builder proposed the number
 | Second factor | the browser flow `browser` as Keycloak 26.8.2 creates it: subflow "Browser - Conditional 2FA" `CONDITIONAL`, "Condition - user configured" `REQUIRED`, "OTP Form" `ALTERNATIVE`, WebAuthn `DISABLED` | Optional, per user: whoever has set up a one-time code is asked for it, nobody else. An administrator asks a user to set one up with the required action "Configure OTP". The script checks this structure and stops if it differs; it does not build a flow of its own |
 | WebAuthn | not enabled (documented) | Deferred, not blocked: browsers treat `http://localhost` as a secure context, but a key registered against the relying party `localhost` would have to be registered again once the stack has its real name and HTTPS (task 6.1.5), and the passkey policy (attestation, user verification, which authenticators) is not decided. Turning on the WebAuthn step of the subflow above, and its policy, is a later realm script, with task 6.1.5 |
 | `admin-cli` of realm `cubebi` | `directAccessGrantsEnabled` false (G1 review of package 2, S4) | No client of the realm then accepts a password without the browser flow. `kcadm.sh` signs in through `master`'s `admin-cli`, which is untouched |
-| Sessions | not changed: SSO idle 1800 s, SSO maximum 36000 s, remember-me off, no override on `bi-platform` | Epic 1.3 pins them |
+| Sessions | not changed: SSO idle 1800 s, SSO maximum 36000 s, remember-me off, no override on `bi-platform` | Epic 1.3 pins them (the drift check compares them exactly since plan 1.3 package 2) |
 
 **The trade-off of a permanent lockout.** Anyone who can reach the sign-in pages on `127.0.0.1:18450` (any local
 process or user on this shared host) and knows a user name can disable that user with 20 wrong passwords and 30
@@ -128,6 +128,20 @@ minutes of patience; the demo users' names are in git. That is a local denial of
 guessing: an administrator enables the user again in the console. Without `permanentLockout` the temporary lockouts
 would go on (up to the 900 s cap) and never close an account. Epic 1.3 and task 6.1.5 (a public address) should
 weigh it again.
+
+**Note, 2026-12-06** (package 2 of the 1.3 plan, decision D-1.3-l). The realm script `0004_no_offline_access.sh`
+removes the client scope `offline_access` from `bi-platform`'s optional client scopes. On a realm made by `0001` a sign-in
+of `bi-platform` that asked for `scope=openid offline_access` got a refresh token of type `Offline`, not bound to the
+sign-in session's idle and maximum (spike Q11); afterwards Keycloak 26.8.2 refuses such a request (`invalid_scope`,
+before any login page). The script reads both of the client's scope lists first and stops, changing nothing, unless
+they are exactly what the spike found (default `acr`, `basic`, `email`, `profile`, `roles`, `web-origins`; optional
+`address`, `microprofile-jwt`, `organization`, `phone`, with `offline_access` or already without it), and reads them back
+afterwards. It changes nothing else; the realm's role and client scope `offline_access` stay. The drift check pins both
+lists, the session settings above exactly (idle 1800 s, maximum 36000 s, remember-me off, no setting on `bi-platform`),
+and no offline session of `bi-platform`. `scripts/test-realm.sh` proves both sides: the image without `0004` gives an
+offline token (its control), the image with it does not. Once applied, the previous version's driver refuses the realm
+(exit 3), so the way back from a deploy of it is a restore of the `keycloak` database
+([ADR 0025](/decisions/0025-sign-in-and-sessions), consequences).
 
 The demo users are not part of the realm scripts: `scripts/seed-users.sh` creates them (forced password change by
 default; `--unforced`, refused for the prefix `cubebi`, on copies and in tests; the prefix `cubebi` needs `--live`), on

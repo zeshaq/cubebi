@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, parseHostList } from '../src/config.js';
+import { ConfigError, loadConfig, parseHostList, SECRET_CONFIG_FIELDS } from '../src/config.js';
 
 // Made-up values only; none of them is a real secret.
 const SECRET = 'made-up-secret-value-for-unit-tests-0123456789';
@@ -8,11 +9,16 @@ const DB_URL = 'postgres://bi_app:made-up-db-password-0123@db:5432/bi_app';
 // A made-up session key: 64 hexadecimal characters, generated for this run.
 const SESSION_KEY = randomBytes(32).toString('hex');
 const PUBLIC_URL = 'http://127.0.0.1:18550';
+// A made-up client secret in the realm driver's shape (at least 32 of letters, digits, . _ ~ -).
+const CLIENT_SECRET = `made-up-client-secret-${randomBytes(12).toString('hex')}`;
 const base = {
   CUBEJS_API_SECRET: SECRET,
   APP_DB_URL: DB_URL,
   CUBEBI_PUBLIC_URL: PUBLIC_URL,
   CUBEBI_SESSION_KEY: SESSION_KEY,
+  KEYCLOAK_PUBLIC_URL: `${PUBLIC_URL}/auth`,
+  KEYCLOAK_URL: 'http://keycloak:8080/auth',
+  KEYCLOAK_PLATFORM_CLIENT_SECRET: CLIENT_SECRET,
 };
 
 /** The ConfigError thrown by loadConfig for env, or a failed expectation. */
@@ -32,14 +38,54 @@ describe('loadConfig', () => {
     expect(c).toEqual({
       port: 8080,
       cubeUrl: 'http://cube:4000',
-      cubeApiSecret: SECRET,
-      appDbUrl: DB_URL,
-      internalToken: '',
       extraAllowedHosts: [],
       publicUrl: PUBLIC_URL,
-      sessionKey: Buffer.from(SESSION_KEY, 'hex'),
+      keycloakPublicUrl: `${PUBLIC_URL}/auth`,
+      keycloakUrl: 'http://keycloak:8080/auth',
     });
+    // The secret fields are there but not enumerable (below), so toEqual does not see them.
+    expect(c.cubeApiSecret).toBe(SECRET);
+    expect(c.appDbUrl).toBe(DB_URL);
+    expect(c.internalToken).toBe('');
+    expect(c.sessionKey.equals(Buffer.from(SESSION_KEY, 'hex'))).toBe(true);
+    expect(c.platformClientSecret).toBe(CLIENT_SECRET);
     expect(c.sessionKey.length).toBe(32);
+  });
+
+  it('keeps every secret out of what a logged configuration would print (plan 1.3 package 2)', () => {
+    const c = loadConfig({ ...base, CUBEBI_INTERNAL_TOKEN: 'made-up-internal-token-0123456789' });
+    expect(SECRET_CONFIG_FIELDS).toEqual([
+      'cubeApiSecret',
+      'appDbUrl',
+      'internalToken',
+      'sessionKey',
+      'platformClientSecret',
+    ]);
+    const keyBytes = Buffer.from(SESSION_KEY, 'hex');
+    const printed = [
+      inspect(c, { depth: 10 }),
+      inspect(c, { depth: 10, showHidden: false, getters: true }),
+      JSON.stringify(c),
+      String(Object.entries(c)),
+      `${JSON.stringify({ ...c })}`,
+    ].join('\n');
+    for (const secret of [
+      SECRET,
+      DB_URL,
+      'made-up-db-password-0123',
+      'made-up-internal-token-0123456789',
+      SESSION_KEY,
+      SESSION_KEY.toUpperCase(),
+      keyBytes.toString('base64'),
+      inspect(keyBytes),
+      CLIENT_SECRET,
+    ]) {
+      expect(printed).not.toContain(secret);
+    }
+    for (const field of SECRET_CONFIG_FIELDS) {
+      expect(Object.keys(c)).not.toContain(field);
+      expect(Object.getOwnPropertyDescriptor(c, field)?.writable).toBe(false);
+    }
   });
 
   it('reads every variable when set', () => {
@@ -67,6 +113,12 @@ describe('loadConfig', () => {
     ['CUBEBI_PUBLIC_URL', { ...base, CUBEBI_PUBLIC_URL: '' }],
     ['CUBEBI_SESSION_KEY', { ...base, CUBEBI_SESSION_KEY: undefined }],
     ['CUBEBI_SESSION_KEY', { ...base, CUBEBI_SESSION_KEY: '' }],
+    ['KEYCLOAK_PUBLIC_URL', { ...base, KEYCLOAK_PUBLIC_URL: undefined }],
+    ['KEYCLOAK_PUBLIC_URL', { ...base, KEYCLOAK_PUBLIC_URL: '' }],
+    ['KEYCLOAK_URL', { ...base, KEYCLOAK_URL: undefined }],
+    ['KEYCLOAK_URL', { ...base, KEYCLOAK_URL: '' }],
+    ['KEYCLOAK_PLATFORM_CLIENT_SECRET', { ...base, KEYCLOAK_PLATFORM_CLIENT_SECRET: undefined }],
+    ['KEYCLOAK_PLATFORM_CLIENT_SECRET', { ...base, KEYCLOAK_PLATFORM_CLIENT_SECRET: '' }],
   ])('refuses a missing or empty %s and names it', (name, env) => {
     const e = refusal(env);
     expect(e.message).toContain(name);
@@ -74,6 +126,7 @@ describe('loadConfig', () => {
     expect(e.message).not.toContain(SECRET);
     expect(e.message).not.toContain(DB_URL);
     expect(e.message).not.toContain(SESSION_KEY);
+    expect(e.message).not.toContain(CLIENT_SECRET);
   });
 
   it.each([
@@ -109,7 +162,9 @@ describe('CUBEBI_PUBLIC_URL: exactly the shape proxy/entrypoint.sh accepts', () 
   it.each(['http://127.0.0.1:1', 'http://127.0.0.1:18450', 'http://127.0.0.1:8080', 'http://127.0.0.1:65535'])(
     'accepts %j',
     (value) => {
-      expect(loadConfig({ ...base, CUBEBI_PUBLIC_URL: value }).publicUrl).toBe(value);
+      expect(loadConfig({ ...base, CUBEBI_PUBLIC_URL: value, KEYCLOAK_PUBLIC_URL: `${value}/auth` }).publicUrl).toBe(
+        value,
+      );
     },
   );
 
@@ -172,6 +227,59 @@ describe('CUBEBI_SESSION_KEY: exactly 64 hexadecimal characters', () => {
     expect(e.message).toContain('malformed');
     expect(e.message).not.toContain(value.trim());
     expect(e.message).not.toContain(SESSION_KEY.slice(0, 16));
+  });
+});
+
+describe('KEYCLOAK_PUBLIC_URL, KEYCLOAK_URL and KEYCLOAK_PLATFORM_CLIENT_SECRET (plan 1.3 package 2 step 3)', () => {
+  it.each([
+    ['another port', 'http://127.0.0.1:18551/auth'],
+    ['localhost', 'http://localhost:18550/auth'],
+    ['no /auth', PUBLIC_URL],
+    ['a trailing slash', `${PUBLIC_URL}/auth/`],
+    ['another path', `${PUBLIC_URL}/keycloak`],
+    ['https', 'https://127.0.0.1:18550/auth'],
+    ['the internal base', 'http://keycloak:8080/auth'],
+  ])('KEYCLOAK_PUBLIC_URL: refuses %s (it must be CUBEBI_PUBLIC_URL followed by /auth)', (_label, value) => {
+    const e = refusal({ ...base, KEYCLOAK_PUBLIC_URL: value });
+    expect(e.message).toContain('KEYCLOAK_PUBLIC_URL');
+    expect(e.message).toContain('malformed');
+  });
+
+  it.each(['http://keycloak:8080/auth', 'http://kc.internal:1/auth', 'http://10.246.10.5:65535/auth'])(
+    'KEYCLOAK_URL: accepts %j',
+    (value) => {
+      expect(loadConfig({ ...base, KEYCLOAK_URL: value }).keycloakUrl).toBe(value);
+    },
+  );
+
+  it.each([
+    'https://keycloak:8080/auth',
+    'http://keycloak/auth',
+    'http://keycloak:8080',
+    'http://keycloak:8080/auth/',
+    'http://keycloak:0/auth',
+    'http://keycloak:65536/auth',
+    'http://Keycloak:8080/auth',
+    'http://user@keycloak:8080/auth',
+    'http://keycloak:8080/auth?x',
+    ' http://keycloak:8080/auth',
+  ])('KEYCLOAK_URL: refuses %j', (value) => {
+    const e = refusal({ ...base, KEYCLOAK_URL: value });
+    expect(e.message).toContain('KEYCLOAK_URL');
+    expect(e.message).toContain('malformed');
+  });
+
+  it.each([
+    ['31 characters', 'a'.repeat(31)],
+    ['a space', `${'a'.repeat(32)} `],
+    ['a newline', `${'a'.repeat(32)}\n`],
+    ['a slash', `${'a'.repeat(32)}/`],
+    ['a quote', `${'a'.repeat(32)}"`],
+  ])('KEYCLOAK_PLATFORM_CLIENT_SECRET: refuses %s, without printing it', (_label, value) => {
+    const e = refusal({ ...base, KEYCLOAK_PLATFORM_CLIENT_SECRET: value });
+    expect(e.message).toContain('KEYCLOAK_PLATFORM_CLIENT_SECRET');
+    expect(e.message).toContain('malformed');
+    expect(e.message).not.toContain('a'.repeat(31));
   });
 });
 

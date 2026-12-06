@@ -61,8 +61,11 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
 
 ## Identity and data security
 
-1. Users sign in through Keycloak (OIDC authorization code + PKCE). `cubebi-platform` keeps the session in an
-   HTTP-only cookie.
+1. Users sign in through Keycloak (OIDC authorization code + PKCE, as the confidential client `bi-platform`).
+   `cubebi-platform` keeps the session on the server (table `sessions`, the refresh token sealed) and gives the browser
+   only an opaque HTTP-only cookie and the session's CSRF token; it checks the session with Keycloak after every 60
+   seconds of use and signs out by revoking the refresh token. Identity is the token's `sub`
+   ([ADR 0025](/decisions/0025-sign-in-and-sessions)).
 2. For every Cube call, the platform mints a short-lived JWT:
    `{ sub, cubeCloud: { groups: [...], userAttributes: {...} } }`.
 3. Cube's `contextToGroups` reads the groups, and access policies in the model enforce row- and member-level

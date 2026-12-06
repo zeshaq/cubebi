@@ -38,7 +38,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.3.1 | OIDC authorization-code flow with PKCE in the platform; callback, logout, token refresh | M | 1.2.2 | ☐ |
+| 1.3.1 | OIDC authorization-code flow with PKCE in the platform; callback, logout, token refresh | M | 1.2.2 | ✅ |
 | 1.3.2 | Server-side sessions in Postgres; HTTP-only, SameSite cookies; CSRF protection on state-changing requests | M | 1.3.1 | ☐ |
 | 1.3.3 | Every platform route requires a session; the UI redirects to sign-in and shows the user menu | S | 1.3.2 | ☐ |
 | 1.3.4 | Session expiry, idle timeout and "sign out everywhere" | S | 1.3.2 | ☐ |
