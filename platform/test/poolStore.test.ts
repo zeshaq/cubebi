@@ -1,6 +1,7 @@
 // The store on a pg pool (src/session.ts, poolStore): the transaction that creates a session under the user's lock
 // (plan 1.3 package 2 step 6; gate P pass 7 note 4), and what the routes answer when the pool fails (pass 7 S3).
 import { randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type pg from 'pg';
@@ -17,16 +18,44 @@ interface Recorded {
   values?: unknown[];
 }
 
-/** A stand-in pool whose one client records every query and fails the ones `fail` names. */
-function fakePool(fail: (text: string) => boolean = () => false): {
+/** The error a lost connection gives (pg's own text; no code). */
+const lostConnection = (): Error => new Error('Connection terminated unexpectedly postgres://bi_app:made-up@db/bi_app');
+
+/**
+ * A stand-in pool whose one client (an EventEmitter, as pg's is) records every query and fails the ones `fail` names.
+ * `lose` names the query during which the connection is lost: the client emits 'error' (which throws if nobody
+ * listens, as an unhandled 'error' event stops the process) and that query, and every later one, fails.
+ */
+function fakePool(
+  fail: (text: string) => boolean = () => false,
+  lose: (text: string) => boolean = () => false,
+  emitOnly: (text: string) => boolean = () => false,
+): {
   pool: pg.Pool;
+  client: EventEmitter;
   queries: Recorded[];
   released: unknown[];
+  listenersAtRelease: number[];
 } {
   const queries: Recorded[] = [];
   const released: unknown[] = [];
+  const listenersAtRelease: number[] = [];
+  const client = new EventEmitter();
+  let lost = false;
   const query = (text: string, values?: unknown[]): Promise<unknown> => {
     queries.push({ text, values });
+    if (lost) return Promise.reject(new Error('Client has encountered a connection error and is not queryable'));
+    if (lose(text)) {
+      lost = true;
+      const e = lostConnection();
+      return new Promise((_resolve, reject) => {
+        setImmediate(() => {
+          client.emit('error', e);
+          reject(e);
+        });
+      });
+    }
+    if (emitOnly(text)) client.emit('error', Object.assign(new Error('made-up admin shutdown'), { code: '57P01' }));
     if (fail(text)) {
       return Promise.reject(
         Object.assign(new Error('made-up failure postgres://bi_app:made-up@db/bi_app'), { code: '57P01' }),
@@ -37,11 +66,15 @@ function fakePool(fail: (text: string) => boolean = () => false): {
     }
     return Promise.resolve({ rows: [], rowCount: 1 });
   };
-  const pool = {
+  Object.assign(client, {
     query,
-    connect: () => Promise.resolve({ query, release: (e?: unknown) => released.push(e) }),
-  } as unknown as pg.Pool;
-  return { pool, queries, released };
+    release: (e?: unknown) => {
+      listenersAtRelease.push(client.listenerCount('error'));
+      released.push(e);
+    },
+  });
+  const pool = { query, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
+  return { pool, client, queries, released, listenersAtRelease };
 }
 
 const session = (): NewSession => ({
@@ -89,6 +122,37 @@ describe('poolStore.createExclusive', () => {
     const b = fakePool((t) => t === SESSION_SQL.create || t === 'ROLLBACK');
     await expect(poolStore(b.pool).createExclusive(session(), null)).rejects.toThrow();
     expect(b.released).toEqual([true]);
+  });
+
+  it('a connection lost mid-transaction (an error event): no crash, released as broken, logged by code, listener removed (G1 S2)', async () => {
+    for (const at of [SESSION_SQL.lockUser, SESSION_SQL.create]) {
+      const lines: string[] = [];
+      const f = fakePool(undefined, (t) => t === at);
+      await expect(poolStore(f.pool, (l) => lines.push(l)).createExclusive(session(), randomBytes(32))).rejects.toThrow(
+        'Connection terminated',
+      );
+      expect(f.released).toEqual([true]);
+      expect(f.listenersAtRelease).toEqual([0]);
+      expect(f.client.listenerCount('error')).toBe(0);
+      expect(f.queries.map((q) => q.text).slice(-1)).toEqual(['ROLLBACK']);
+      expect(lines).toEqual(['session store failed: unknown']);
+      expect(f.queries.map((q) => q.text)).not.toContain('COMMIT');
+    }
+  });
+
+  it('an error event even when ROLLBACK then succeeds: the client is still released as broken', async () => {
+    const lines: string[] = [];
+    // The event arrives while the user's lock is asked for; the queries themselves all succeed.
+    const f = fakePool(undefined, undefined, (t) => t === SESSION_SQL.lockUser);
+    await poolStore(f.pool, (l) => lines.push(l)).createExclusive(session(), null);
+    expect(f.released).toEqual([true]);
+    expect(lines).toEqual(['session store failed: 57P01']);
+    expect(f.client.listenerCount('error')).toBe(0);
+  });
+
+  it('without the listener, the same stand-in client would throw (the test can see a missing listener)', () => {
+    const f = fakePool();
+    expect(() => f.client.emit('error', lostConnection())).toThrow('Connection terminated');
   });
 });
 

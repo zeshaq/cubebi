@@ -3493,3 +3493,58 @@ routes are not put behind a session yet (package 4); the session middleware is o
   further browser run was made and the marker was not renewed. A Playwright headless shell of another process of this
   user also ran meanwhile.
 - The live stack was only read (`docker ps`; nothing run against it).
+
+### Fix round 1 (G1, security tier)
+
+The findings of `docs/history/reviews/2026-12-06-g1-1.3.1-package-2.md`, on Claude Opus 5.5, from `159b950`.
+
+- **S1** (`scripts/verify.sh`): the made-up `cubebi_session` of the `GET /api/me` check was 49 characters, so
+  `sessionCookieValue` refused it for its shape before any lookup, as it does when there is no cookie. Two different
+  made-up values of exactly 43 base64url characters (`ME_MADE_UP_1`, `ME_MADE_UP_2`) now reach the session lookup
+  (one), or are the two-cookie case (both). Self-test case 16 pins their length, alphabet and difference.
+- **S2** (`platform/src/session.ts`): `poolStore.createExclusive` attaches an `error` listener to the client it checks
+  out (marks it broken, logs `session store failed: <code>` through `writeAuthLog`) and removes it before
+  `release`, when the pool puts its own listener back. `poolStore` takes the log sink (`createApp` passes its own).
+  `poolStore.test.ts`'s stand-in client is now an `EventEmitter` that throws on an `error` nobody listens to, as pg's
+  does. New cases: the connection lost while the lock is asked for and while the row is created (no crash, released
+  as broken, one log line by code, no listener left, no `COMMIT`); an `error` event with every query succeeding
+  (still released as broken); the stand-in throws without a listener (the control).
+- **Note 4** (`scripts/test-api.sh`): `rowscan` answers `error no KEYCLOAK_PLATFORM_CLIENT_SECRET to scan for` when the
+  key is missing or empty (an empty pattern file matches nothing, so the scan passed without looking). The secret is
+  handed to `grep` from a shell variable on a pipe, never on a command line, and unset afterwards.
+- **Note 5** (`tests/api/sessions.mjs`, `tests/api/auth.test.mjs`): a failed check or assertion prints a boolean, a
+  hash or a fixed label, never a session row, a session cookie, a CSRF token or a `Set-Cookie` that may hold one
+  (`hasRow`, `setsCookie`, `holds`, `isToken43`; the two-cookie case of `GET /api/me` is labelled, no longer cut at
+  20 characters).
+- **Note 6** (`platform/src/routes/auth.ts`): a failure of the store when the callback creates the session now
+  answers like any other callback failure (step 6): no session, the sign-in cookie expired, the marker left as it is,
+  302 to `#/sign-in?error=failed`, one line `session store failed: <code>`. Unit test in `auth.test.ts` (signed out
+  first, so a marker is there to be left).
+- **Note 7** (`scripts/verify.sh`): the session drift check also wants `revokeRefreshToken` false (Keycloak's
+  default); self-test case 16 adds two differences (true, missing).
+- Docs: `docs/reference/configuration.md` (the drift check's list, the callback's failure, the log line's code).
+
+**Problems and fixes**
+
+- The comment added to `REALM_DRIFT_PY` first held an apostrophe; the Python is a single-quoted shell string, so
+  `verify.sh` stopped with a syntax error. Reworded.
+- The host's `platform/node_modules` predates package 2 (no `openid-client`), so the static checks ran on a copy of
+  `platform/` in the scratch folder (dependencies with `npm ci --ignore-scripts`, then without network).
+
+**How it was verified**
+
+- Platform (throwaway container on the pinned Node image, no network): `npm test` 555 of 555 in 18 files (551
+  before), `npm run lint`, `typecheck`, `format:check` exit 0. Control: with the listener line and the callback's
+  catch removed in the scratch copy only, the new S2 cases and the note 6 case fail.
+- `./scripts/verify.sh --self-test`: 166 of 166 (165 before). `bash -n` on both changed scripts.
+- `rowscan` driven on its own with a stubbed `admin_sql` and made-up env files: missing key and empty value refused,
+  a made-up secret in the row counted 1, another counted 0.
+- `KEEP=1 TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --worktree`: exit 0, `REHEARSAL PASSED`, refusal cases 0
+  failed. `verify.sh` 124 of 124 on the copy (the `GET /api/me` check with the 43-character made-up cookies and the
+  session drift check with `revokeRefreshToken` among the passes); its own API test run 60 of 60 Node tests and 53 of
+  53 session cases (the empty-secret refusal of `rowscan` not hit, the copy having its secret), the content hash
+  unchanged, no `apitest-` object or user left; the restore runbook test 327 of 327. The copy's `cubebi-rb-platform`
+  log (62 lines) held only allow-listed lines, the start lines and one query-log line; no value of the copy's `.env`
+  and no JWT in it. The copy was then removed (`--remove`).
+- Not run, the owner having asked to pause: a separate `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` on
+  the kept copy (the rehearsal's own run of the same tests on the same tree stands in for it), the docs build, CI.

@@ -11,6 +11,10 @@ const U1 = testUser(1);
 const ORIGIN = new URL(BASE).origin;
 const attrs = (sc) => sc.split(';').slice(1).map((x) => x.trim());
 const cookieNamed = (r, name) => r.setCookies.find((c) => c.startsWith(`${name}=`));
+// A failed assertion prints its actual value, so a session cookie, a CSRF token or a Set-Cookie that could hold one is
+// asserted as a boolean with a fixed message, never compared directly (G1 of package 2, note 5).
+const setsCookie = (r, name) => cookieNamed(r, name) !== undefined;
+const isToken43 = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
 const nameFor = (state) => `cubebi_signin_${createHash('sha256').update(state).digest('hex').slice(0, 8)}`;
 const stateOf = (location) => new URL(location).searchParams.get('state');
 
@@ -42,14 +46,14 @@ test('a whole sign-in: back in the app with the session cookie (HttpOnly, Secure
   assert.match(a[4], /^Max-Age=\d+$/);
   assert.ok(Number(a[4].slice(8)) > 35000 && Number(a[4].slice(8)) <= 36000, a[4]);
   assert.ok(!/domain/i.test(sc));
-  assert.match(jar.get('cubebi_session'), /^[A-Za-z0-9_-]{43}$/);
+  assert.ok(isToken43(jar.get('cubebi_session')), 'the session cookie is 43 base64url characters');
   assert.deepEqual(jar.names('cubebi_signin_'), [], 'the sign-in cookie is removed');
   const m = await me(jar);
   assert.equal(m.status, 200);
   assert.equal(m.headers.get('cache-control'), 'no-store');
   assert.equal(m.body.username, U1.name);
   assert.match(m.body.sub, /^[0-9a-f-]{36}$/);
-  assert.match(m.body.csrfToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.ok(isToken43(m.body.csrfToken), 'the CSRF token is 43 base64url characters');
   assert.deepEqual(Object.keys(m.body).sort(), ['csrfToken', 'displayName', 'email', 'groups', 'roles', 'sub', 'username']);
 });
 
@@ -84,7 +88,7 @@ test('the callback refuses: no sign-in cookie, the state changed, another sign-i
   const refused = (r, code = 'state') => {
     assert.equal(r.status, 302);
     assert.equal(r.location, `${BASE}/#/sign-in?error=${code}`);
-    assert.equal(cookieNamed(r, 'cubebi_session'), undefined);
+    assert.equal(setsCookie(r, 'cubebi_session'), false, 'no session cookie is set');
   };
   // No sign-in cookie: the callback URL opened in another browser.
   let jar = new Jar();
@@ -134,7 +138,7 @@ test('the callback refuses iss changed or missing, and answers access_denied wit
     else u.searchParams.delete('iss');
     const r = await browse(jar, u.pathname + u.search);
     assert.equal(r.location, `${BASE}/#/sign-in?error=failed`, String(iss));
-    assert.equal(jar.get('cubebi_session'), undefined);
+    assert.equal(jar.get('cubebi_session') !== undefined, false, 'no session cookie');
   }
   const jar = new Jar();
   const login = await startLogin(jar);
@@ -152,7 +156,7 @@ test("A's code with B's state and cookie: Keycloak refuses (B's verifier does no
   u.searchParams.set('state', stateOf(loginB.location));
   const r = await browse(jar, u.pathname + u.search);
   assert.equal(r.location, `${BASE}/#/sign-in?error=failed`);
-  assert.equal(jar.get('cubebi_session'), undefined);
+  assert.equal(jar.get('cubebi_session') !== undefined, false, 'no session cookie');
 });
 
 test('the callback on another name (Host localhost:<port>, sent to 127.0.0.1) with a valid cookie and code: refused, nothing set', async () => {
@@ -179,9 +183,10 @@ test('the login route on another name: 302 to the one address, nothing set', asy
 test('GET /api/me: 401 without a cookie, with a made-up one, with two', async () => {
   const { jar } = await signIn(U1);
   const real = jar.get('cubebi_session');
-  for (const cookie of [undefined, `cubebi_session=${'x'.repeat(43)}`, `cubebi_session=${real}; cubebi_session=${real}`]) {
+  const cases = [['none', undefined], ['made-up', `cubebi_session=${'x'.repeat(43)}`], ['two', `cubebi_session=${real}; cubebi_session=${real}`]];
+  for (const [label, cookie] of cases) {
     const r = await browse(new Jar(), '/api/me', { headers: cookie ? { cookie } : {} });
-    assert.equal(r.status, 401, String(cookie && cookie.slice(0, 20)));
+    assert.equal(r.status, 401, label);
     assert.deepEqual(JSON.parse(r.body), { error: 'Not signed in' });
   }
 });
@@ -195,7 +200,7 @@ test('a session cookie sent before sign-in is replaced, and the old session no l
   jar.set('cubebi_session', old, '/');
   const r = await browse(jar, kc.callback);
   assert.equal(r.status, 302);
-  assert.notEqual(jar.get('cubebi_session'), old);
+  assert.ok(isToken43(jar.get('cubebi_session')) && jar.get('cubebi_session') !== old, 'a new session cookie replaced the old one');
   assert.equal((await me(first)).status, 401);
   assert.equal((await me(jar)).status, 200);
 });
@@ -216,7 +221,8 @@ test('sign-out: 403 without the CSRF token, with another session\'s, with a fore
   const r = await logout(jar, csrf);
   assert.equal(r.status, 200);
   assert.equal(r.body, '{}');
-  assert.equal(cookieNamed(r, 'cubebi_session'), 'cubebi_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0');
+  assert.ok(cookieNamed(r, 'cubebi_session') === 'cubebi_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0',
+    'the session cookie is removed (an empty value, Max-Age=0, the same flags)');
   assert.deepEqual(attrs(cookieNamed(r, 'cubebi_signed_out')), ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/api/auth', 'Max-Age=36000']);
   const again = await browse(new Jar(), '/api/me', { headers: { cookie: `cubebi_session=${old}` } });
   assert.equal(again.status, 401);

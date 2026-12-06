@@ -29,6 +29,7 @@ import {
   type SessionChecker,
   type SessionStoreApi,
 } from '../session.js';
+import { failureCode, type CreatedSession } from '../sessionStore.js';
 import {
   expireHeader,
   isYoung,
@@ -222,21 +223,30 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         const value = newToken();
         const idHash = sessionIdHash(value);
         const previous = sessionCookieValue(req.headers.cookie);
-        const created = await d.store.createExclusive(
-          {
-            idHash,
-            userSub: claims.sub,
-            idpSid: claims.sid,
-            username: claims.username,
-            displayName: claims.displayName,
-            email: claims.email,
-            claims: { groups: claims.groups, roles: claims.roles, country: claims.country },
-            csrfToken: newToken(),
-            refreshEnc: d.sealer.seal('refresh-token', Buffer.from(tokens.refreshToken, 'utf8'), idHash),
-            authTime: new Date(claims.authTime * 1000),
-          },
-          previous ? sessionIdHash(previous) : null,
-        );
+        let created: CreatedSession;
+        try {
+          created = await d.store.createExclusive(
+            {
+              idHash,
+              userSub: claims.sub,
+              idpSid: claims.sid,
+              username: claims.username,
+              displayName: claims.displayName,
+              email: claims.email,
+              claims: { groups: claims.groups, roles: claims.roles, country: claims.country },
+              csrfToken: newToken(),
+              refreshEnc: d.sealer.seal('refresh-token', Buffer.from(tokens.refreshToken, 'utf8'), idHash),
+              authTime: new Date(claims.authTime * 1000),
+            },
+            previous ? sessionIdHash(previous) : null,
+          );
+        } catch (e) {
+          // A failure of the store is a failure like any other here (step 6): no session, the sign-in cookie deleted,
+          // the marker left as it is; logged by its code only (G1 of package 2, note 6).
+          writeAuthLog(d.log, `session store failed: ${failureCode(e)}`);
+          redirect(res, toSignInPage('failed'), [expireHeader(name)]);
+          return;
+        }
         const cookies = [expireHeader(name), sessionCookieHeader(value, created.maxAgeSeconds)];
         // The marker is expired only here, with the answer of a callback that succeeded.
         if (marker !== 'absent') cookies.push(expireHeader(MARKER_COOKIE));

@@ -40,6 +40,8 @@ const row = async (hex) => {
   const a = await ask('row', hex);
   return a === 'none' ? null : JSON.parse(Buffer.from(a, 'base64').toString('utf8'));
 };
+/** Whether a session row exists (a failure prints this boolean, never the row: G1 of package 2, note 5). */
+const hasRow = async (hex) => (await row(hex)) !== null;
 const rowsOf = async (user) => Number(await ask('count', user.name));
 const kcSessions = async (user) => Number(await ask('kcsessions', user.name));
 const mark = () => ask('mark');
@@ -50,6 +52,10 @@ const nextSecond = () => new Promise((r) => setTimeout(r, 1000 - (Date.now() % 1
 const withoutPrompt = (url) => { const u = new URL(url); u.searchParams.delete('prompt'); return u.href; };
 const promptOf = (url) => new URL(url).searchParams.get('prompt');
 const cookieNamed = (r, name) => r.setCookies.find((c) => c.startsWith(`${name}=`));
+/** Whether an answer sets (or expires) a cookie of that name: a boolean, so a failure never prints a cookie's value. */
+const setsCookie = (r, name) => cookieNamed(r, name) !== undefined;
+/** Whether a jar holds a cookie of that name (a boolean, for the same reason). */
+const holds = (jar, name) => jar.get(name) !== undefined;
 
 async function main() {
   section('Sessions at rest, and the log');
@@ -77,12 +83,12 @@ async function main() {
     const kept = jar.copy(); // the sign-in cookie kept
     await browse(jar, kc.callback);
     const replay = await browse(kept, kc.callback);
-    check('the same callback again: refused (failed), no second session', [replay.location, cookieNamed(replay, 'cubebi_session')],
-      [`${BASE}/#/sign-in?error=failed`, undefined]);
+    check('the same callback again: refused (failed), no second session', [replay.location, setsCookie(replay, 'cubebi_session')],
+      [`${BASE}/#/sign-in?error=failed`, false]);
     const m = await mark();
     await setback(jar, 61);
     check('the first session at its next check: 401', (await me(jar)).status, 401);
-    check('  ... its row is gone', await row(hashOf(jar)), null);
+    check('  ... its row is gone', await hasRow(hashOf(jar)), false);
     check('  ... one line "session check ended: invalid_grant"', lines(await logSince(m), 'session check ended: invalid_grant'), 1);
   }
 
@@ -94,7 +100,7 @@ async function main() {
     await setback(jar, 61);
     await ask(op, user.name);
     check(`${op}: the next GET /api/me answers 401`, (await me(jar)).status, 401);
-    check(`${op}:   ... the row is gone`, await row(hashOf(jar)), null);
+    check(`${op}:   ... the row is gone`, await hasRow(hashOf(jar)), false);
     check(`${op}:   ... one line "session check ended: invalid_grant"`, lines(await logSince(m), 'session check ended: invalid_grant'), 1);
   }
 
@@ -124,7 +130,7 @@ async function main() {
     const { jar } = await signIn(U1);
     await ask('expire', hashOf(jar));
     check('expires_at in the past: 401', (await me(jar)).status, 401);
-    check('  ... the purge statement removes the row', [Number(await ask('purge')) >= 1, await row(hashOf(jar))], [true, null]);
+    check('  ... the purge statement removes the row', [Number(await ask('purge')) >= 1, await hasRow(hashOf(jar))], [true, false]);
   }
 
   section('Sign-out (D-1.3-k (d)): CSRF refusals revoke nothing; one user signed in twice, sign-out ends one');
@@ -143,7 +149,7 @@ async function main() {
     check('with it: 200 {}', [out.status, out.body], [200, '{}']);
     const oldAnswer = await browse(new Jar(), '/api/me', { headers: { cookie: `cubebi_session=${oldCookie}` } });
     check('  ... the row gone, the old cookie 401, the marker set',
-      [await row(oldHex), oldAnswer.status, Boolean(a.get('cubebi_signed_out'))], [null, 401, true]);
+      [await hasRow(oldHex), oldAnswer.status, Boolean(a.get('cubebi_signed_out'))], [false, 401, true]);
     check('  ... one line "sign-out revocation ok"', lines(await logSince(m), 'sign-out revocation ok'), 1);
     check("  ... the user's Keycloak sessions: 1 (jar A's only, Q5)", await kcSessions(U2), 1);
     await setback(b, 61);
@@ -165,8 +171,8 @@ async function main() {
     const m = await mark();
     const out = await logout(jar, csrf);
     check('200, the row gone, the cookie removed, the marker set',
-      [out.status, await row(hex), cookieNamed(out, 'cubebi_session')?.endsWith('Max-Age=0'), Boolean(cookieNamed(out, 'cubebi_signed_out'))],
-      [200, null, true, true]);
+      [out.status, await hasRow(hex), cookieNamed(out, 'cubebi_session')?.endsWith('Max-Age=0') === true, setsCookie(out, 'cubebi_signed_out')],
+      [200, false, true, true]);
     const log = await logSince(m);
     check('  ... and no "session check" line', log.split('\n').filter((l) => l.startsWith('session check')).length, 0);
   }
@@ -204,12 +210,12 @@ async function main() {
     const cb3 = await browse(jar, kc3.callback);
     check('(2) the callback refuses (auth_time before the sign-out) and retries with prompt=login, no row',
       [new URL(cb3.location).pathname.endsWith('/protocol/openid-connect/auth'), promptOf(cb3.location), await rowsOf(U1)], [true, 'login', base]);
-    check('(5) a callback that fails after the token checks sends no expiry of the marker', cookieNamed(cb3, 'cubebi_signed_out'), undefined);
+    check('(5) a callback that fails after the token checks sends no expiry of the marker', setsCookie(cb3, 'cubebi_signed_out'), false);
     const kc4 = await atKeycloak(jar, withoutPrompt(cb3.location), U1);
     const cb4 = await browse(jar, kc4.callback);
     check('(2) the retry refused again: the sign-in page with failed, no row, the marker kept',
-      [cb4.location, await rowsOf(U1), Boolean(jar.get('cubebi_signed_out')), cookieNamed(cb4, 'cubebi_signed_out')],
-      [`${BASE}/#/sign-in?error=failed`, base, true, undefined]);
+      [cb4.location, await rowsOf(U1), holds(jar, 'cubebi_signed_out'), setsCookie(cb4, 'cubebi_signed_out')],
+      [`${BASE}/#/sign-in?error=failed`, base, true, false]);
 
     // (6) Sign-in A, started before the sign-out, replayed: its cookie is gone; kept anyway, the marker refuses it.
     const kcA = await atKeycloak(jar, loginA.location, U1);
@@ -228,7 +234,7 @@ async function main() {
     const cb5 = await browse(jar, kc5.callback);
     check('(3) with the password (Keycloak asks for it again): back in the app, signed in, one row more',
       [kc5.form !== null, cb5.location, (await me(jar)).status, await rowsOf(U1)], [true, `${BASE}/#/dashboards`, 200, base + 1]);
-    check('(3)   ... and the marker is gone', jar.get('cubebi_signed_out'), undefined);
+    check('(3)   ... and the marker is gone', holds(jar, 'cubebi_signed_out'), false);
 
     // (4) A marker that does not open, with a live Keycloak session: prompt=login, and an earlier auth_time refused.
     const n = (await signIn(U1)).jar;
@@ -240,7 +246,7 @@ async function main() {
     const kc6 = await atKeycloak(n, withoutPrompt(l6.location), U1);
     const cb6 = await browse(n, kc6.callback);
     check('(4)   ... a callback whose auth_time is before that request is refused (a retry, no session cookie)',
-      [promptOf(cb6.location), cookieNamed(cb6, 'cubebi_session')], ['login', undefined]);
+      [promptOf(cb6.location), setsCookie(cb6, 'cubebi_session')], ['login', false]);
   }
 }
 

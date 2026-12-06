@@ -69,14 +69,14 @@
 # at least 43 characters, max_age 36000, no prompt), no-store and only the sealed sign-in cookie with its flags, and
 # two such answers differ in state and challenge; with Host localhost:<port> it is a 302 to the one address with
 # nothing set; the callback without a sign-in cookie is a 302 to the sign-in page with error=state and no session;
-# GET /api/me without a cookie, with a made-up one and with two is 401; POST /api/auth/logout without a session is
-# 401; realm cubebi's discovery document, read inside the network from <prefix>-platform, matches the platform's
+# GET /api/me without a cookie, with a made-up one (well formed, so it is looked up) and with two is 401; POST
+# /api/auth/logout without a session is 401; realm cubebi's discovery document, read inside the network from <prefix>-platform, matches the platform's
 # endpoint table row by row (the issuer, authorization, end-session and revocation endpoints public; token, keys,
 # userinfo and introspection internal), and the platform was given the right Keycloak addresses; and a token request
 # with a made-up code and the platform's own client credentials (sent from inside <prefix>-platform, the secret read
 # there from its environment) answers invalid_grant, which shows Keycloak accepts the platform's secret. The drift
-# check also pins realm cubebi's sign-in session settings (idle 1800 s, maximum 36000 s, remember-me off), no session
-# setting on bi-platform, its client scopes without offline_access (realm script 0004) and no offline session.
+# check also pins realm cubebi's sign-in session settings (idle 1800 s, maximum 36000 s, remember-me off, refresh-token
+# revocation off), no session setting on bi-platform, its client scopes without offline_access (realm script 0004) and no offline session.
 #
 # Sessions (plan 1.3 package 1, ADR 0025): bi_app has the table sessions, owned by bi_app, with exactly the columns of
 # migration 0002 (written here); its only text or JSON columns are the identity, the names, the claims and the CSRF
@@ -863,13 +863,14 @@ try:
         if grants:
             bad.append("direct access grant allowed (or unreadable) for: " + ", ".join(str(g) for g in grants))
     elif mode == "sessions":
-        # Plan 1.3 package 2 step 10: the sign-in session settings pinned exactly (D-1.3-c), no session override on
-        # bi-platform, and no offline tokens (D-1.3-l, realm script 0004): its client scopes as the spike found them
-        # without offline_access, and no offline session.
+        # Plan 1.3 package 2 step 10: the sign-in session settings pinned exactly (D-1.3-c), refresh-token revocation
+        # off (the default of Keycloak; G1 note 7), no session override on bi-platform, and no offline tokens (D-1.3-l,
+        # realm script 0004): its client scopes as the spike found them without offline_access, and no offline session.
         realm, clients, defaults, optional, offline = docs
         want("ssoSessionIdleTimeout", realm.get("ssoSessionIdleTimeout"), 1800)
         want("ssoSessionMaxLifespan", realm.get("ssoSessionMaxLifespan"), 36000)
         want("rememberMe", realm.get("rememberMe"), False)
+        want("revokeRefreshToken", realm.get("revokeRefreshToken"), False)
         if len(clients) != 1:
             bad.append("%d clients named bi-platform, wanted 1" % len(clients))
         else:
@@ -1125,6 +1126,13 @@ socket_check() {
   p="$(socket_problems "$listing" "$B_PORT" "$A_PORT")"
   if [ -z "$p" ]; then ok "$label"; else bad "$label" "$p"; fi
 }
+
+# The made-up session cookies of the GET /api/me check (G1 of package 2, S1). Each is exactly 43 base64url characters,
+# the only shape sessionCookieValue (platform/src/cookies.ts) accepts, so a request with one of them reaches the
+# session lookup and is refused there (no row), not for its shape; two different ones are the two-cookie case. The
+# self-test (case 16) pins the length and the alphabet.
+ME_MADE_UP_1="verify-sh-made-up-session-cookie-one-012345"
+ME_MADE_UP_2="verify-sh-made-up-session-cookie-two-678901"
 
 # --self-test: drives load_retry and the two checks above with a stubbed fetch_load (canned answers) and, except in
 # the last case, a simulated clock (sleep and each request move SECONDS forward instead of waiting). No stack needed.
@@ -1695,6 +1703,8 @@ print("\n----\n".join(json.dumps(d) for d in docs))')"
   # Case 16: plan 1.3 package 2: the analysis of the sign-in answers (SIGNIN_PY) and the drift check of the sessions
   # (REALM_DRIFT_PY sessions), on canned answers and documents. Each kind of difference must fail.
   echo "Case 16: the sign-in answers and the session settings (canned answers and documents)"
+  expect "the made-up session cookies of the GET /api/me check are 43 base64url characters each, and differ (S1)" "yes yes yes" \
+    "$([[ "$ME_MADE_UP_1" =~ ^[A-Za-z0-9_-]{43}$ ]] && echo yes || echo no) $([[ "$ME_MADE_UP_2" =~ ^[A-Za-z0-9_-]{43}$ ]] && echo yes || echo no) $([ "$ME_MADE_UP_1" != "$ME_MADE_UP_2" ] && echo yes || echo no)"
   local app="http://127.0.0.1:18450" st ch nm good_login mut_login n fails spec
   st="verify-selftest-state-0123456789abcdefghijklmnopqrstuvwxyz"; ch="verify-selftest-challenge-0123456789abcdefg"
   nm="cubebi_signin_$(printf '%s' "$st" | sha256sum | cut -c1-8)"
@@ -1736,17 +1746,18 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   expect "callback: another error code, a session cookie set, not a redirect: each fails" 3 "$fails"
   # The session settings (REALM_DRIFT_PY sessions).
   local s_realm s_clients s_def s_opt rds mutd2
-  s_realm='{"realm":"cubebi","ssoSessionIdleTimeout":1800,"ssoSessionMaxLifespan":36000,"rememberMe":false}'
+  s_realm='{"realm":"cubebi","ssoSessionIdleTimeout":1800,"ssoSessionMaxLifespan":36000,"rememberMe":false,"revokeRefreshToken":false}'
   s_clients='[{"clientId":"bi-platform","secret":"made-up-secret-0123456789abcdef0123456789","attributes":{"pkce.code.challenge.method":"S256","client.session.idle.timeout":""}}]'
   s_def='[{"name":"acr"},{"name":"basic"},{"name":"email"},{"name":"profile"},{"name":"roles"},{"name":"web-origins"}]'
   s_opt='[{"name":"address"},{"name":"microprofile-jwt"},{"name":"organization"},{"name":"phone"}]'
   rds() { local first=1 x; { for x in "$@"; do [ "$first" = 1 ] || printf '\n----\n'; printf '%s' "$x"; first=0; done; } |
     python3 -c "$REALM_DRIFT_PY" sessions 2>/dev/null || echo "could not run"; }
   mutd2() { python3 -c 'import json,sys; d=json.loads(sys.argv[1]); exec(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
-  expect "sessions: idle 1800, maximum 36000, remember-me off, no override, the scopes without offline_access, no offline session: OK" \
+  expect "sessions: idle 1800, maximum 36000, remember-me off, refresh-token revocation off, no override, the scopes without offline_access, no offline session: OK" \
     OK "$(rds "$s_realm" "$s_clients" "$s_def" "$s_opt" '{"count":0}')"
   fails=0; n=0
-  for spec in 'd["ssoSessionIdleTimeout"]=1801' 'd["ssoSessionMaxLifespan"]=36001' 'd["rememberMe"]=True' 'del d["ssoSessionIdleTimeout"]'; do
+  for spec in 'd["ssoSessionIdleTimeout"]=1801' 'd["ssoSessionMaxLifespan"]=36001' 'd["rememberMe"]=True' 'del d["ssoSessionIdleTimeout"]' \
+    'd["revokeRefreshToken"]=True' 'del d["revokeRefreshToken"]'; do
     n=$((n + 1)); case "$(rds "$(mutd2 "$s_realm" "$spec")" "$s_clients" "$s_def" "$s_opt" '{"count":0}')" in OK) echo "        (not caught: $spec)" ;; *) fails=$((fails + 1)) ;; esac
   done
   for spec in 'd[0]["attributes"]["client.session.idle.timeout"]="60"' 'd[0]["attributes"]["client.offline.session.max.lifespan"]="1"' 'd.append(dict(d[0]))'; do
@@ -1760,7 +1771,7 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   done
   n=$((n + 1)); case "$(rds "$s_realm" "$s_clients" "$s_def" "$s_opt" '{"count":1}')" in OK) echo "        (not caught: an offline session)" ;; *) fails=$((fails + 1)) ;; esac
   n=$((n + 1)); case "$(rds "$s_realm" "$s_clients" "$s_def" "$s_opt" 'not json')" in "a read failed"*) fails=$((fails + 1)) ;; *) echo "        (not caught: a read that is not JSON)" ;; esac
-  expect "sessions: each of $n differences (idle, maximum, remember-me, a missing idle, a session setting or an offline one on bi-platform, two clients, offline_access back among the optional scopes, one missing, offline_access among the default ones, one missing, an offline session, a failed read) fails" "$n" "$fails"
+  expect "sessions: each of $n differences (idle, maximum, remember-me, a missing idle, refresh-token revocation on or unread, a session setting or an offline one on bi-platform, two clients, offline_access back among the optional scopes, one missing, offline_access among the default ones, one missing, an offline session, a failed read) fails" "$n" "$fails"
   unset -f mut_login rds mutd2
 
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
@@ -2102,7 +2113,7 @@ KR4="the user profile of realm cubebi: country, one value, edited by administrat
 KR5="realm cubebi's security settings (0003): password policy, brute-force detection, OTP policy, a second factor for users who set one up, WebAuthn off"
 KR6="the clients of realm cubebi are Keycloak's built-ins and bi-platform, and none allows a direct access grant"
 KR7="the copy's demo users (scripts/seed-users.sh): each exists, enabled, with its country, its group and its role"
-KR8="realm cubebi's sessions: SSO idle 1800 s and maximum 36000 s, remember-me off, no session setting on bi-platform, its client scopes without offline_access (0004), no offline session (plan 1.3 package 2)"
+KR8="realm cubebi's sessions: SSO idle 1800 s and maximum 36000 s, remember-me off, refresh-token revocation off, no session setting on bi-platform, its client scopes without offline_access (0004), no offline session (plan 1.3 package 2)"
 # The realm checks; the demo users only on a copy (they are not seeded on the live stack without the owner's word).
 KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
 if ! why="$(env_refusal)"; then
@@ -2381,11 +2392,10 @@ check "GET /api/auth/callback without a sign-in cookie, with a made-up code and 
   "$(curl -s --max-time 30 -o /dev/null -D - "$B/api/auth/callback?code=verify-sh-made-up&state=verify-sh-made-up" 2>/dev/null |
     signin_answer callback "$B")" OK
 me_answers=""
-for c in "" "cubebi_session=verify-sh-made-up-0123456789abcdefghijklmnopqrstu" \
-  "cubebi_session=verify-sh-made-up-0123456789abcdefghijklmnopqrstu; cubebi_session=verify-sh-made-up-0123456789abcdefghijklmnopqrstv"; do
+for c in "" "cubebi_session=$ME_MADE_UP_1" "cubebi_session=$ME_MADE_UP_1; cubebi_session=$ME_MADE_UP_2"; do
   me_answers="$me_answers $(curl -s --max-time 30 -w ' %{http_code}' ${c:+-H "Cookie: $c"} "$B/api/me" 2>/dev/null)"
 done
-check "GET /api/me without a cookie, with a made-up one and with two: 401 Not signed in" "$me_answers" \
+check "GET /api/me without a cookie, with a made-up one (43 base64url characters, so it is looked up) and with two: 401 Not signed in" "$me_answers" \
   ' {"error":"Not signed in"} 401 {"error":"Not signed in"} 401 {"error":"Not signed in"} 401'
 check "POST /api/auth/logout without a session: 401 (nothing to end; rule 8)" \
   "$(curl -s --max-time 30 -w ' %{http_code}' -X POST -H "Origin: $B" "$B/api/auth/logout" 2>/dev/null)" '{"error":"Not signed in"} 401'

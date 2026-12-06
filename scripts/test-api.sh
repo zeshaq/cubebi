@@ -186,10 +186,15 @@ answer() {
       if [ -z "$out" ]; then echo "ok none"; else echo "ok $(printf '%s' "$out" | base64 -w0)"; fi ;;
     rowscan)
       # The row as text, searched here for the client secret (handed to grep on a pipe, never on a command line) and
-      # for a JWT; only the two counts are answered.
+      # for a JWT; only the two counts are answered. An empty secret is refused (G1 of package 2, note 4): an empty
+      # pattern file matches nothing, so the scan would pass without having looked for anything.
+      local secret
+      secret="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)"
+      [ -n "$secret" ] || { echo "error no KEYCLOAK_PLATFORM_CLIENT_SECRET to scan for"; return; }
       out="$(admin_sql "select concat_ws(' ', user_sub, idp_sid, username, display_name, email, claims::text, csrf_token, encode(refresh_enc, 'escape')) from public.sessions where id_hash = decode('$a', 'hex')")" ||
-        { echo "error psql"; return; }
-      echo "ok $(printf '%s\n' "$out" | grep -cF -f /dev/fd/3 3< <(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET) || true) $(printf '%s\n' "$out" | grep -cE 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.' || true)" ;;
+        { unset secret; echo "error psql"; return; }
+      echo "ok $(printf '%s\n' "$out" | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "$secret") || true) $(printf '%s\n' "$out" | grep -cE 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.' || true)"
+      unset secret ;;
     count)
       id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
       out="$(admin_sql "select count(*) from public.sessions where user_sub = '$id'")" && echo "ok $out" || echo "error psql" ;;

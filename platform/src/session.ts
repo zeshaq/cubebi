@@ -27,7 +27,7 @@
 // handler), and is logged by its code only.
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type pg from 'pg';
-import { writeAuthLog, type AuthLogSink } from './authLog.js';
+import { consoleSink, writeAuthLog, type AuthLogSink } from './authLog.js';
 import { sessionCookieValue, sessionIdHash } from './cookies.js';
 import { classifyCallError, type Tokens } from './oidc.js';
 import type { Sealer } from './seal.js';
@@ -89,8 +89,14 @@ export interface SessionStoreApi {
   createExclusive(session: NewSession, replaced: Buffer | null): Promise<CreatedSession>;
 }
 
-/** The store on the bi_app pool. */
-export function poolStore(pool: pg.Pool): SessionStoreApi {
+/**
+ * The store on the bi_app pool. The transaction of createExclusive holds a client checked out of the pool; while it
+ * is checked out the pool's own listener is off, so a lost connection there (while waiting for the user's lock, or
+ * between BEGIN and COMMIT) would be an 'error' event nobody listens to, which stops the process (G1 of package 2,
+ * S2). A listener of its own marks the client broken (it is released as broken, so the pool drops it) and logs the
+ * failure by its code only; it is removed before the release, when the pool puts its own back.
+ */
+export function poolStore(pool: pg.Pool, log: AuthLogSink = consoleSink): SessionStoreApi {
   return {
     load: (idHash) => loadSession(pool, idHash),
     touch: (idHash) => touchSession(pool, idHash),
@@ -100,6 +106,11 @@ export function poolStore(pool: pg.Pool): SessionStoreApi {
     createExclusive: async (session, replaced) => {
       const db = await pool.connect();
       let broken = false;
+      const onError = (e: unknown): void => {
+        broken = true;
+        writeAuthLog(log, `session store failed: ${failureCode(e)}`);
+      };
+      db.on('error', onError);
       try {
         await db.query('BEGIN');
         await lockUser(db, session.userSub);
@@ -113,6 +124,7 @@ export function poolStore(pool: pg.Pool): SessionStoreApi {
         });
         throw e;
       } finally {
+        db.off('error', onError);
         db.release(broken);
       }
     },

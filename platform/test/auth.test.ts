@@ -395,6 +395,32 @@ describe('GET /api/auth/callback (step 6)', () => {
     expect((await me(other)).status).toBe(200);
   });
 
+  it('a failure of the store at the end: no session, the sign-in cookie expired, the marker kept, failed, logged by code (G1 note 6)', async () => {
+    // Signed out first, so a marker is set (it must be left as it is).
+    const jar = new Jar();
+    await signIn(jar, undefined, nowSeconds() - 30);
+    const csrf = String((await meJson(jar)).csrfToken);
+    expect((await jar.go('POST', '/api/auth/logout', { 'x-csrf-token': csrf, origin: PUBLIC })).status).toBe(200);
+    const t = Math.floor(clock.now() / 1000);
+    const login = await jar.go('GET', '/api/auth/login');
+    const signinName = jar.names('cubebi_signin_')[0] ?? '';
+    expect(signinName).not.toBe('');
+    // A code whose auth_time passes the marker, so only the store's failure refuses it.
+    const path = keycloakCallback(login.location, t + 1);
+    store.failing = true;
+    lines = [];
+    const a = await jar.go('GET', path);
+    expect(a.status).toBe(302);
+    expect(a.headers['cache-control']).toBe('no-store');
+    expect(a.location).toBe(`${PUBLIC}/#/sign-in?error=failed`);
+    expect(a.setCookies).toEqual([`${signinName}=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=0`]);
+    expect(cookieNamed(a, 'cubebi_session')).toBeUndefined();
+    expect(cookieNamed(a, 'cubebi_signed_out')).toBeUndefined();
+    expect(jar.names('cubebi_signin_')).toEqual([]);
+    expect(jar.get('cubebi_signed_out')).toBeDefined();
+    expect(lines).toEqual(['session store failed: 57P01']);
+  });
+
   describe('refusals: no session, the sign-in cookie removed, the sign-in page with a fixed code', () => {
     const refused = (a: Answer, code: string): void => {
       expect(a.status).toBe(302);

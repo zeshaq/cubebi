@@ -37,10 +37,10 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
       { keycloakPublicUrl: config.keycloakPublicUrl, keycloakUrl: config.keycloakUrl, publicUrl: config.publicUrl },
       config.platformClientSecret,
     );
-  const store = overrides.store ?? poolStore(pool);
+  const log = overrides.log ?? consoleSink;
+  const store = overrides.store ?? poolStore(pool, log);
   const sealer = overrides.sealer ?? new Sealer(config.sessionKey);
   const clock = overrides.clock ?? realClock;
-  const log = overrides.log ?? consoleSink;
   const checker = new SessionChecker({ store, sealer, oidc, clock, log });
   registerAuth(app, { publicUrl: config.publicUrl, store, sealer, oidc, checker, clock, log });
 
