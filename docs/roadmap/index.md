@@ -18,6 +18,8 @@ and live, package 4 approved at gate G2 over the epic on 2026-12-05; epic 1.3 (s
   out, not renumbered.
 - The [roadmap as a tree](tree) shows every phase, epic and task on one page with its progress, and explains how
   the levels and work packages fit together.
+- [Roadmap progress](progress) counts how much is done, by tasks and by size-weighted effort, for the whole
+  roadmap, each phase and each epic.
 - **Size** is effort for one engineer: **S** up to 2 days · **M** up to a week · **L** up to 2 weeks.
 - Each phase page ends with **exit criteria**. A phase is done only when all of them are demonstrated and
   `scripts/verify.sh` covers the new behaviour.

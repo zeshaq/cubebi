@@ -11,7 +11,8 @@ import RoadmapTree from './RoadmapTree.vue'
 
 The whole [roadmap](/roadmap/) on one page: each phase, its epics and their tasks, with what is done. The tree is
 generated from the roadmap pages every time the site is built, so it always shows what those pages say; to change
-it, edit the phase page.
+it, edit the phase page. How much is done, by tasks and by size-weighted effort, is counted on
+[Roadmap progress](/roadmap/progress).
 
 ## How the levels fit together
 

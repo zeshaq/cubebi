@@ -3254,3 +3254,81 @@ Recorded by the orchestrator (on Claude Opus 5.5). The CI times and the live dep
   - The fix rounds changed only docs, a unit test and comments in `seal.ts`.
 - Fingerprints: every comparison held (the builder's three rounds, the three reviews). The only warnings were another
   project's `digidoc-…` test objects.
+
+## 2026-12-06 · Phase 1, epic 1.8, package 2: the progress page
+
+Plan: `docs/plans/1.8-documentation.md`, package 2 (task 1.8.5, added on the owner's word of 2026-12-06: "can you
+keep that table in the site, with a little more detail"). Branch `docs-roadmap-progress`, built in a separate clone in
+the session's scratch folder, as package 1 was. Built on Claude Opus 5.5 (general-purpose agent following
+`.claude/agents/opus-builder.md`, the fallback path). No ADR: the page renders existing content.
+
+**What was done**
+
+- **The page** [Roadmap progress](/roadmap/progress) (`docs/roadmap/progress.md`, `lastUpdated: false`), drawn by
+  `docs/roadmap/RoadmapProgress.vue` in four parts placed under the page's own Markdown headings: a summary (phases 0
+  to 6 by tasks, phases 1 to 6 by tasks and by weight, and the first unfinished phase by tasks and by weight), a table
+  by phase (phase and milestone, status, tasks done, weighted done, open tasks by size, and two totals rows, "Phases
+  0–6" and "Phases 1–6"), one table per phase by epic (phase 5's track headings as label rows), and the weights. "How
+  it is counted" states the weights, the size definitions, that there is no partial credit and a started epic can show
+  0 %, retired tasks, phase 0's missing sizes and the rounding; a short section states the three ways the page differs
+  from the table it keeps (no row by packages, no partial credit, so phase 1 by weight 21 of 61 (34 %) and phases 1 to 6
+  21 of 339 (6 %) on 2026-12-06). Linked from the sidebar ("Roadmap progress", after "Roadmap as a tree"), from a
+  bullet in "How to read this" on the [roadmap](/roadmap/) page and from a sentence on the tree page.
+- **The loader** `docs/roadmap/roadmap.data.mts` reads no new file. Each epic and phase now carries a `sized` flag
+  (phase 0 false), done and total by size among tasks that are not retired, weighted done and total, and both
+  percentages; `Data` adds the weights, the totals for phases 0 to 6 and for phases 1 to 6, and the first unfinished
+  phase. VitePress replaces a loader module with its `data` export alone, so the component takes the weights and every
+  percentage from `Data`, never from the module. The weights `S` = 1, `M` = 2, `L` = 4 are one exported constant.
+- **Percentages** come from `docs/roadmap/progress-math.mts` (no imports, so it loads without VitePress):
+  `Math.floor(100 * done / total)`, "–" for a total of 0, and a throw for anything that is not a count.
+- **New refusals**, each naming the file and line: a task table of phases 1 to 6 without a `Size` column, or a phase-0
+  table with one; a size other than exactly `S`, `M` or `L` in a row that is not retired. And package 1's deferred
+  follow-up (gate G1 pass 2, S3), as a first pass over each phase page's lines before any table is read: any line whose
+  first non-space characters are three or more backticks or tildes (a phase page uses inline code only), and any line
+  holding a task-ID cell (`| N.M.K |`, `~~` allowed) whose first non-space character is not `|`. Known gap, recorded in
+  the plan: a last row with both a prefix and no leading pipe is caught by neither rule.
+- Task 1.8.5 is ticked on the phase 1 page.
+
+**Problems and fixes**
+
+- The first table by phase had six columns and scrolled sideways even on a desktop screen. The milestone moved into
+  the phase cell, and the weights into a sentence above the table; it now fits the content column at 1280 pixels.
+- Vue drops the whitespace between two elements, so the phase cell read "Phase 1M1 Secure multi-user BI" as text (and
+  to a screen reader). An explicit space now separates the link from the milestone.
+- The browser check first compared the raw `href` of the new bullet on the roadmap page; a relative Markdown link
+  builds as `./progress`. The check now compares the resolved address.
+- The first run of the cases ran the control build last (a patch to the harness failed). Every case was run again, in
+  order and control first, after the last change to the work.
+
+**The test harness** (it stays in the builder's scratch folder, as the plan asks). A Python script on one `git clone`
+of the builder's clone, into which the builder's uncommitted files under `docs/` were copied. Before that, the
+unmodified clone was built once with `npm ci --ignore-scripts` (the only `npm ci`), to keep its `tree.html` for
+comparison. Each case writes a changed copy of one phase page, builds with the plan's command (its three refusals in
+the same shell command, a `cubebi-docs-build-<n>` container), checks, and puts the original back with a copy from a
+pristine folder, compared with `diff -r` before the next case. A failing case passes only when the build exits
+non-zero and its output holds exactly one loader message, equal to the expected one; a passing case only when the
+build exits 0 with no `error` in its output and the pins hold on the built `progress.html`. The pins are checked by a
+second script that reads the built tables and compares whole cell texts, never a bare number.
+
+**How it was verified**
+
+- Build of the clone: exit 0, no `error`, `Error` or render failure in the output.
+- The plan's pins, as whole cell texts on the built pages: 52 of 241 (21 %), 13 of 202 (6 %), 21 of 339 (6 %); phase 0
+  at 39 of 39 (100 %) with "no sizes"; phase 1 at 13 of 37 (35 %) and 21 of 61 (34 %); phases 2 to 6 at 0 of 41, 38,
+  27, 33 and 26 and 0 of 74, 56, 42, 62 and 44; first unfinished phase 1; epic 1.8 at 2 of 5, epic 1.3 at 0 of 4; the
+  seven milestone names and the three track labels. On `tree.html`: 60 epics, 52 of 241, phase 1 at 13 of 37, every
+  task ID, and exactly two open nodes, phase 1 and epic 1.3. Against the unmodified clone's `tree.html`, the tree
+  changed only by task 1.8.5 (the total, phase 1's and epic 1.8's counts, the task's mark) and by the new sentence.
+- The rounding cases in a `cubebi-docs-build-<n>` container on Node 22.23.5: 29 of 50 is 58, 57 of 100 is 57, 0 of 0
+  is "–", 41 of 41 is 100 (and 996 of 1000 is 99); the old form gives 57 and 56.
+- Cases: the control build, then eleven refusals with their exact messages and lines (size `XL`, an empty size, a
+  phase-2 table without `Size`, a phase-0 table with `Size`, an odd fence, two prose lines starting with a
+  triple-backtick span, a four-backtick fence around a three-backtick example, a tilde fence, and the three prefixed
+  rows `>`, `-` and text), and the two passing cases with their pinned totals: 2.1.1 retired with size `XL` (52 of
+  240, 13 of 201, 21 of 337, phase 2 at 0 of 40 and 0 of 72) and 2.1.1 ticked (53 of 241, 14 of 202, 23 of 339,
+  phase 2 at 1 of 41 (2 %) and 2 of 74 (2 %)).
+- Headless Chrome on the preview (plan 1.3's rule 11): no console error or warning, and no hydration mismatch, on
+  `progress.html` and `tree.html` in light and dark at 1280 and 390 pixels, apart from the site's missing
+  `favicon.ico`; no horizontal overflow of the page at 390 pixels (the tables scroll inside their own box); every bar
+  `aria-hidden` and empty; with JavaScript off the nine tables and their figures are present. Screenshots in light and
+  dark, full width and 390 pixels, and with JavaScript off.
