@@ -3332,3 +3332,25 @@ second script that reads the built tables and compares whole cell texts, never a
   `favicon.ico`; no horizontal overflow of the page at 390 pixels (the tables scroll inside their own box); every bar
   `aria-hidden` and empty; with JavaScript off the nine tables and their figures are present. Screenshots in light and
   dark, full width and 390 pixels, and with JavaScript off.
+
+### Review outcome and merge record (epic 1.8 package 2)
+
+Recorded by the orchestrator (on Claude Opus 5.5).
+
+- Gate P for the package: pass 1 asked for changes (one blocker, the test method; six should-fix); revision 2; pass 2
+  approved with two should-fix applied as written in revision 3 (`f303b27`). Reports
+  `docs/history/reviews/2026-12-06-p-1.8.5-pass-1.md` and `-pass-2.md`.
+- Gate G1 at the standard tier, on Claude Fable 5.2: **approved** `82de251`, nothing to fix, six notes
+  (`docs/history/reviews/2026-12-06-g1-1.8.5-package-2.md`). The reviewer recounted every cell of the built page and
+  ran three refusals and two passing cases of its own.
+- The builder's last Chrome run met rule 11's stop: four new entries in `~/.cache/mesa_shader_cache`, at 09:56:47
+  local, between two of its runs (the earlier ended about 09:53, the next started 09:57:19), while the owner's own
+  Chrome ran throughout. Rule 11 names this case (the owner's Chrome's GPU cache) as a false stop on the safe side;
+  the browser checks were already finished. Attributed to the owner's Chrome under the owner's standing approval of
+  2026-12-04 and reported for the owner's confirmation.
+- Fingerprints: every comparison held, in the clone and the main folder. The warnings were other projects' objects:
+  another project's stack (`datamesh-…`, 70 containers, networks and volumes) started during the builder's run, and
+  `digidoc-test-…`; none is attached to a `cubebi-…` network.
+- The review clone `…/scratchpad/review-p18-2` keeps its root-owned build leftovers: the reviewer's clean-up
+  container was refused by a safety check in its session, and the orchestrator did not run it in its place. Reported
+  to the owner.
