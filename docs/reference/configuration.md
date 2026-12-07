@@ -369,7 +369,9 @@ when any dashboard exists. Since plan 1.3 package 3 (D-1.3-f) it writes the rows
 whose routes need a session from package 4 on: one transaction on stdin to
 `docker exec -i <prefix>-db psql -U bi_app -d bi_app` (the container's local socket; no password), which locks `dashboards` against other writers, checks that no
 dashboard exists, and inserts the same rows the API made (charts with an empty description, the dashboard without a
-date range, the tiles at positions 0 to 6). It never changes or deletes a row. The prefix comes from `CUBEBI_URL` (see
+date range, the tiles at positions 0 to 6). Each chart's `created_at` and `updated_at` are a `clock_timestamp()` taken
+just before its insert (the default `now()` is one value for the whole transaction), so the Charts list, ordered by
+`updated_at` newest first, shows them in the order the API seed gave. It never changes or deletes a row. The prefix comes from `CUBEBI_URL` (see
 [Script environment variables](#script-environment-variables)). Exit 0 created or skipped, 1 the write failed (nothing
 kept), 2 refused. The rehearsal (on a copy), CI and the rebuild runbook run it.
 

@@ -3722,3 +3722,37 @@ the cookie dropped 401, everything `api()` sends 400 (the validator), and a `GET
 - `./scripts/check-secrets.sh`: exit 0, no secrets found (counts in the build report).
 - Not run here: CI (the orchestrator's push), the docs build, and CI's count of 118 (inferred: CI has run two checks
   more than the live stack since package 2).
+
+### Fix round 1 (G1)
+
+The findings of `docs/history/reviews/2026-12-07-g1-1.3.3-package-3.md`, on Claude Opus 5.5, from `704b671`.
+
+- **S1** (`scripts/seed-demo.sh`): the seven chart inserts took the column default `now()`, which is one value for the
+  whole transaction, so `GET /api/charts` (`ORDER BY updated_at DESC`, no tie-break) listed the seeded charts in no set
+  order. Each insert now sets `created_at` and `updated_at` to one `clock_timestamp()` read into a variable just before
+  it, so the times differ, rise in insertion order and are equal within a row, as the API seed's separate requests
+  left them. The dashboard and the tiles keep `now()` (one dashboard; tiles are ordered by `position`). No product
+  code changed. The script's header and the reference's "Demo dashboard (`seed-demo.sh`)" say so.
+- **Note 4** (`scripts/verify.sh`): the header said that every test query is sent from inside `<prefix>-platform`. It
+  now says that the SQL API checks are the exception (psql in `<prefix>-db` to `cube:15432`, once with the env file's
+  `CUBEJS_SQL_PASSWORD`, once with a wrong one), in the data-checks paragraph and in the "It only reads" paragraph.
+- **Note 6** (`tests/api/query-log-bounded.test.mjs`, `query-log-summary.test.mjs`, `query-log-refused-record.test.mjs`):
+  the suffix rule ("the proxy prepends its own UUID") is no longer "as in scripts/verify.sh", which now sends its
+  requests to Cube directly; the comments point to `tests/api/cube-proxy.test.mjs` and say that `verify.sh` no longer
+  goes through the proxy. `.claude/agents/fable-reviewer.md` was left as it is (the orchestrator's file).
+
+**Problems and fixes:** none in the runs.
+
+**How it was verified**
+
+- `./scripts/verify.sh --self-test`: exit 0, 166 of 166. `bash -n` on `verify.sh` and `seed-demo.sh`.
+- `KEEP=1 TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --worktree`: exit 0, `REHEARSAL PASSED` (`verify.sh` 120 of
+  120 on every pass, the restore runbook test 327 of 327, refusal cases 0 failed; the new seed created dashboard 1 and
+  its second run created nothing). On the kept copy, `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh`: exit 0,
+  62 of 62 Node tests, 53 of 53 session cases.
+- On that copy, `GET /api/charts` (200) listed, newest first: Top products, Return rate by country, Quarterly revenue
+  by segment, Orders by channel, Revenue by category, Revenue by channel, Monthly headline: the reverse of the order in
+  which the API seed (`1397567:scripts/seed-demo.sh`) posted them, so the same list it gave. In `cubebi-rb-db`: seven
+  charts with seven distinct `updated_at` and seven distinct `created_at`, `created_at` equal to `updated_at` in each
+  row, and `updated_at` rising with `id`. The copy was then removed (`--remove`, exit 0).
+- `./scripts/check-secrets.sh`: see the build report.

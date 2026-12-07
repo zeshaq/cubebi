@@ -13,7 +13,7 @@ useSession();
 const FLUSH_WAIT_MS = 20_000; // Cube's logger posts every 2 seconds; allow for a busy host
 
 // The query-log rows whose request id ends with the caller's id (the proxy prepends its own UUID; Cube may append
-// "-span-N"), as in scripts/verify.sh.
+// "-span-N"), as in tests/api/cube-proxy.test.mjs. (scripts/verify.sh no longer goes through the proxy.)
 async function rowsFor(callerId) {
   const res = await api('GET', '/api/query-log?limit=1000');
   assert.equal(res.status, 200);

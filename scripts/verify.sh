@@ -99,12 +99,15 @@
 # http://cube:4000/cubejs-api/v1/… with a token signed there with the container's own CUBEJS_API_SECRET (subject
 # cubebi-verify, one hour; the secret is read from process.env, never leaves the container and is on no command line;
 # only Cube's answer is printed), never through the platform's routes; Cube's hook records them with user_sub
-# cubebi-verify. The query log is read through psql in <prefix>-db. The checks of the proxy path itself (an unlisted
+# cubebi-verify. The SQL API checks are the exception: psql in <prefix>-db connects to cube:15432 (the Postgres
+# protocol, with the copy's or the stack's CUBEJS_SQL_PASSWORD, and once with a wrong one). The query log is read through
+# psql in <prefix>-db. The checks of the proxy path itself (an unlisted
 # Cube endpoint, the query-cancel route and its id check, the request id the proxy mints) and of the charts API are in
 # the API tests (tests/api/cube-proxy.test.mjs, tests/api/charts.test.mjs), which sign in.
 #
-# It only reads, apart from a handful of test queries (some deliberately failing, all sent from inside <prefix>-platform
-# to Cube as above) that are written to the query log and the Cube container log, three requests for master's sign-in page and one for realm cubebi's with bi-platform's
+# It only reads, apart from a handful of test queries (some deliberately failing; the REST ones sent from inside
+# <prefix>-platform to Cube as above, the SQL API check's query and refused sign-in from inside <prefix>-db, psql to cube:15432) that are
+# written to the query log and the Cube container log, three requests for master's sign-in page and one for realm cubebi's with bi-platform's
 # registered redirect URI (Keycloak keeps a short-lived authentication session for each; no account or setting
 # changes), two authorization requests of bi-platform that Keycloak refuses (no session), the requests of the sign-in
 # checks above (two GETs of /api/auth/login, which write nothing: the sign-in state is a sealed cookie this script

@@ -10,8 +10,9 @@
 # command line), as bi_app, the owner of the tables, in one transaction: it locks the dashboards table against other
 # writers, checks that no dashboard exists (otherwise it writes nothing and says so), and inserts the same rows the
 # API used to make (charts with an empty description, the dashboard without a date range, the tiles at positions 0 to
-# 6), so an install seeded either way holds the same content apart from ids and times. It never changes or deletes a
-# row.
+# 6), so an install seeded either way holds the same content apart from ids and times. Each chart gets its own creation
+# time, rising in insertion order, so the Charts list shows them in the order the API seed gave. It never changes or
+# deletes a row.
 #
 # The container prefix comes from CUBEBI_URL as scripts/test-api.sh chooses it: http://127.0.0.1:1855x (one optional
 # trailing slash) is a copy (cubebi-rb), http://127.0.0.1:18450 is the stack itself (cubebi; the default), anything
@@ -36,39 +37,50 @@ if [ -n "${CUBEBI_PREFIX:-}" ] && [ "$CUBEBI_PREFIX" != "$prefix" ]; then
 fi
 
 # The same charts as the API-based seed before plan 1.3 package 3, in the same order. Each JSON text is dollar-quoted,
-# so nothing in it needs escaping.
+# so nothing in it needs escaping. Each chart's created_at and updated_at are one clock_timestamp() taken just before
+# its insert: the column default now() is constant inside the transaction, and the Charts list (GET /api/charts, ORDER
+# BY updated_at DESC, no tie-break) would then show the seven in no set order. With rising times it lists them newest
+# first, as after the API seed (G1 finding S1 of package 3).
 SEED_SQL=$(cat <<'SQL'
 BEGIN;
 LOCK TABLE public.dashboards IN SHARE ROW EXCLUSIVE MODE;
 DO $seed$
 DECLARE
   k int; l int; c int; p int; s int; r int; t int; d int;
+  ts timestamptz;
 BEGIN
   IF EXISTS (SELECT 1 FROM public.dashboards) THEN
     PERFORM set_config('cubebi.seed_demo', 'skipped', true);
     RETURN;
   END IF;
-  INSERT INTO public.charts (name, description, query, viz) VALUES ('Monthly headline', '',
+  ts := clock_timestamp();
+  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Monthly headline', '',
     $j${"measures":["sales.revenue","sales.gross_margin","sales.units"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month","dateRange":"last 12 months"}]}$j$::jsonb,
-    $j${"type":"kpi"}$j$::jsonb) RETURNING id INTO k;
-  INSERT INTO public.charts (name, description, query, viz) VALUES ('Revenue by channel', '',
+    $j${"type":"kpi"}$j$::jsonb, ts, ts) RETURNING id INTO k;
+  ts := clock_timestamp();
+  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Revenue by channel', '',
     $j${"measures":["sales.revenue"],"dimensions":["sales.channel"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month","dateRange":"last 12 months"}]}$j$::jsonb,
-    $j${"type":"line"}$j$::jsonb) RETURNING id INTO l;
-  INSERT INTO public.charts (name, description, query, viz) VALUES ('Revenue by category', '',
+    $j${"type":"line"}$j$::jsonb, ts, ts) RETURNING id INTO l;
+  ts := clock_timestamp();
+  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Revenue by category', '',
     $j${"measures":["sales.revenue"],"dimensions":["sales.category"],"timeDimensions":[{"dimension":"sales.ordered_at","dateRange":"last 12 months"}],"order":{"sales.revenue":"desc"}}$j$::jsonb,
-    $j${"type":"hbar"}$j$::jsonb) RETURNING id INTO c;
-  INSERT INTO public.charts (name, description, query, viz) VALUES ('Orders by channel', '',
+    $j${"type":"hbar"}$j$::jsonb, ts, ts) RETURNING id INTO c;
+  ts := clock_timestamp();
+  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Orders by channel', '',
     $j${"measures":["orders_overview.count"],"dimensions":["orders_overview.channel"],"timeDimensions":[{"dimension":"orders_overview.created_at","dateRange":"last 12 months"}]}$j$::jsonb,
-    $j${"type":"pie"}$j$::jsonb) RETURNING id INTO p;
-  INSERT INTO public.charts (name, description, query, viz) VALUES ('Quarterly revenue by segment', '',
+    $j${"type":"pie"}$j$::jsonb, ts, ts) RETURNING id INTO p;
+  ts := clock_timestamp();
+  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Quarterly revenue by segment', '',
     $j${"measures":["sales.revenue"],"dimensions":["sales.segment"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"quarter","dateRange":"last 24 months"}]}$j$::jsonb,
-    $j${"type":"stacked"}$j$::jsonb) RETURNING id INTO s;
-  INSERT INTO public.charts (name, description, query, viz) VALUES ('Return rate by country', '',
+    $j${"type":"stacked"}$j$::jsonb, ts, ts) RETURNING id INTO s;
+  ts := clock_timestamp();
+  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Return rate by country', '',
     $j${"measures":["orders_overview.return_rate"],"dimensions":["orders_overview.country"],"timeDimensions":[{"dimension":"orders_overview.created_at","dateRange":"last 12 months"}],"order":{"orders_overview.return_rate":"desc"}}$j$::jsonb,
-    $j${"type":"hbar"}$j$::jsonb) RETURNING id INTO r;
-  INSERT INTO public.charts (name, description, query, viz) VALUES ('Top products', '',
+    $j${"type":"hbar"}$j$::jsonb, ts, ts) RETURNING id INTO r;
+  ts := clock_timestamp();
+  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Top products', '',
     $j${"measures":["sales.revenue","sales.units","sales.gross_margin"],"dimensions":["sales.product","sales.category"],"timeDimensions":[{"dimension":"sales.ordered_at","dateRange":"last 12 months"}],"order":{"sales.revenue":"desc"},"limit":15}$j$::jsonb,
-    $j${"type":"table"}$j$::jsonb) RETURNING id INTO t;
+    $j${"type":"table"}$j$::jsonb, ts, ts) RETURNING id INTO t;
   INSERT INTO public.dashboards (name, description)
     VALUES ('Sales overview', 'Demo dashboard on the seeded retail data.') RETURNING id INTO d;
   -- The tiles in the order the API seed added them: a wide headline, five narrow charts, a wide table.
