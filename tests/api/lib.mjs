@@ -6,6 +6,7 @@
 // repeated here, so running `node --test` by hand cannot reach the live stack by accident.
 import http from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { after, before } from 'node:test';
 
 // Only 127.0.0.1, never localhost: the one address (plan 1.3 package 0, rule 6 of that plan).
 const COPY_URL = /^http:\/\/127\.0\.0\.1:1855[0-9]$/;
@@ -30,10 +31,52 @@ export const uniqueName = (what) => `${PREFIX}${what}-${randomUUID().slice(0, 8)
 // A minimal valid chart query against the public views.
 export const QUERY = { measures: ['sales.revenue'], dimensions: ['sales.channel'] };
 
-// api(method, path, body?, headers?): one request with fetch. Returns { status, body } with body parsed as JSON when
-// the answer is JSON, as text otherwise, and null when empty.
+// ---- The session of a test file (plan 1.3 package 3, step 1) ---------------------------------------------------
+// Every test file that calls a route through api() signs in once, before its first test, as one of the apitest-user-…
+// users scripts/test-api.sh created for this run (useSession() below), and signs out again after its last test. api()
+// then sends the session cookie, the session's CSRF token (X-CSRF-Token, read from GET /api/me) and the app's Origin
+// on every request, so the tests keep passing once package 4 puts every route behind a session and the CSRF check.
+// The cookie and the token stay in this process's memory; nothing is written anywhere, and no assertion prints them.
+let fileSession = null; // { jar, csrfToken } while the file is signed in
+
+/**
+ * Signs this test file in before its first test and out after its last one (node:test's before and after hooks), as
+ * test user n (default 1). Call it once, at the top level of a test file, before the tests.
+ */
+export function useSession(n = 1) {
+  before(async () => {
+    const { jar } = await signIn(testUser(n));
+    const m = await me(jar);
+    if (m.status !== 200 || !m.body || typeof m.body.csrfToken !== 'string') {
+      throw new Error(`GET /api/me after the sign-in answered ${m.status}`);
+    }
+    fileSession = { jar, csrfToken: m.body.csrfToken };
+  });
+  after(async () => {
+    const s = fileSession;
+    fileSession = null;
+    if (!s) return;
+    const r = await logout(s.jar, s.csrfToken);
+    if (r.status !== 200) throw new Error(`signing the test file out answered ${r.status}`);
+  });
+}
+
+// api(method, path, body?, headers?): one request with fetch, in the file's session (useSession). Returns { status,
+// body } with body parsed as JSON when the answer is JSON, as text otherwise, and null when empty. A header the
+// caller gives wins over the session's; one given as undefined is not sent.
 export async function api(method, path, body, headers = {}) {
-  const init = { method, headers: { ...headers }, signal: AbortSignal.timeout(TIMEOUT_MS) };
+  if (!fileSession) throw new Error('api() needs a session: call useSession() at the top of the test file');
+  const init = {
+    method,
+    headers: {
+      cookie: fileSession.jar.header(new URL(BASE + path).pathname),
+      'x-csrf-token': fileSession.csrfToken,
+      origin: new URL(BASE).origin,
+      ...headers,
+    },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  };
+  for (const [k, v] of Object.entries(init.headers)) if (v === undefined) delete init.headers[k];
   if (body !== undefined) {
     init.headers['Content-Type'] ??= 'application/json';
     init.body = typeof body === 'string' ? body : JSON.stringify(body);

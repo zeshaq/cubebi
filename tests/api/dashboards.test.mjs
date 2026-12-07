@@ -1,7 +1,10 @@
 // /api/dashboards: create, list, read, update, delete, and the refusals.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, objects, uniqueName, deletedDashboardId } from './lib.mjs';
+import { api, objects, uniqueName, deletedDashboardId, useSession } from './lib.mjs';
+
+// Signed in for the whole file (plan 1.3 package 3): api() sends the session's cookie, CSRF token and Origin.
+useSession();
 
 test('POST /api/dashboards creates a dashboard', async (t) => {
   const name = uniqueName('dashboard');

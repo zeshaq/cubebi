@@ -15,7 +15,7 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 120 checks of the running stack (124 on a copy, 122 in CI); run after every change
+./scripts/verify.sh                      # 116 checks of the running stack (120 on a copy, 118 in CI); run after every change
 ./scripts/verify.sh --sockets-only       # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no request,
                                          # writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2

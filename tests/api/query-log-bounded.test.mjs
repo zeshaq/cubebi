@@ -11,7 +11,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { api } from './lib.mjs';
+import { api, useSession } from './lib.mjs';
+
+// Signed in for the whole file (plan 1.3 package 3): api() sends the session's cookie, CSRF token and Origin.
+useSession();
 
 const FLUSH_MS = 2_000; // Cube's logger posts every 2 seconds
 const FLUSH_WAIT_MS = 20_000; // allow for a busy host

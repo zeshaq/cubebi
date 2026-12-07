@@ -81,7 +81,7 @@ test('six sign-ins started in one browser leave at most four sign-in cookies; a 
   const r = await startLogin(signed, '#/charts');
   assert.equal(r.status, 302);
   assert.equal(r.location, `${BASE}/#/charts`);
-  assert.deepEqual(r.setCookies, []);
+  assert.equal(r.setCookies.length, 0, 'no cookie is set');
 });
 
 test('the callback refuses: no sign-in cookie, the state changed, another sign-in\'s value under its name, a tampered or doubled cookie', async () => {
@@ -167,7 +167,7 @@ test('the callback on another name (Host localhost:<port>, sent to 127.0.0.1) wi
   const r = await rawRequest('GET', kc.callback, { Host: `localhost:${port}`, Cookie: jar.header('/api/auth/callback') });
   assert.equal(r.status, 302);
   assert.equal(r.headers.location, `${BASE}/#/sign-in?error=failed`);
-  assert.equal(r.headers['set-cookie'], undefined);
+  assert.equal(r.headers['set-cookie'] === undefined, true, 'no cookie is set');
   // The code was not spent: the real callback still works.
   assert.equal((await browse(jar, kc.callback)).location, `${BASE}/#/dashboards`);
 });
@@ -177,7 +177,7 @@ test('the login route on another name: 302 to the one address, nothing set', asy
   const r = await rawRequest('GET', '/api/auth/login?return_to=%23%2Fcharts', { Host: `localhost:${port}` });
   assert.equal(r.status, 302);
   assert.equal(r.headers.location, `${BASE}/api/auth/login?return_to=%23%2Fcharts`);
-  assert.equal(r.headers['set-cookie'], undefined);
+  assert.equal(r.headers['set-cookie'] === undefined, true, 'no cookie is set');
 });
 
 test('GET /api/me: 401 without a cookie, with a made-up one, with two', async () => {
@@ -210,10 +210,12 @@ test('sign-out: 403 without the CSRF token, with another session\'s, with a fore
   const other = (await signIn(U1)).jar;
   const csrf = (await me(jar)).body.csrfToken;
   const otherCsrf = (await me(other)).body.csrfToken;
-  for (const h of [{ 'x-csrf-token': undefined }, { 'x-csrf-token': otherCsrf }, { origin: 'http://127.0.0.1:1' },
-    { origin: 'http://localhost:' + new URL(BASE).port }, { origin: undefined }, { 'sec-fetch-site': 'cross-site' }]) {
+  // Each case has a fixed label, so a failure never prints a CSRF token (G1 of package 2, pass 2 note 2).
+  for (const [label, h] of [['no CSRF token', { 'x-csrf-token': undefined }], ["another session's CSRF token", { 'x-csrf-token': otherCsrf }],
+    ['Origin http://127.0.0.1:1', { origin: 'http://127.0.0.1:1' }], ['Origin localhost:<port>', { origin: 'http://localhost:' + new URL(BASE).port }],
+    ['no Origin', { origin: undefined }], ['Sec-Fetch-Site cross-site', { 'sec-fetch-site': 'cross-site' }]]) {
     const r = await logout(jar, csrf, h);
-    assert.equal(r.status, 403, JSON.stringify(h));
+    assert.equal(r.status, 403, label);
     assert.deepEqual(JSON.parse(r.body), { error: 'Request refused' });
   }
   assert.equal((await me(jar)).status, 200, 'the session still works');

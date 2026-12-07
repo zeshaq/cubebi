@@ -5,7 +5,10 @@
 // answers 204.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, objects, uniqueName, deletedChartId, deletedDashboardId, QUERY } from './lib.mjs';
+import { api, objects, uniqueName, deletedChartId, deletedDashboardId, QUERY, useSession } from './lib.mjs';
+
+// Signed in for the whole file (plan 1.3 package 3): api() sends the session's cookie, CSRF token and Origin.
+useSession();
 
 test('a chart with a null or non-string name, or a null query or viz, is refused with 400', async (t) => {
   const o = objects(t);

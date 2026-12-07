@@ -2,7 +2,10 @@
 // through the published address whatever the token (the platform's 403 is checked inside the network by verify.sh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, fakeToken } from './lib.mjs';
+import { api, fakeToken, useSession } from './lib.mjs';
+
+// Signed in for the whole file (plan 1.3 package 3): api() sends the session's cookie, CSRF token and Origin.
+useSession();
 
 test('GET /api/query-log answers an array, honours limit and filters by status', async () => {
   const all = await api('GET', '/api/query-log');

@@ -26,9 +26,12 @@
 # cubebi before the run. Four users apitest-user-<random> are created through `docker exec -i <prefix>-keycloak
 # kcadm.sh --no-config` (the administrator's password by name, KC_CLI_PASSWORD; each user's random password in a JSON
 # body on stdin), and their names and passwords reach the Node container by name only (APITEST_USER_<n>,
-# APITEST_PASSWORD_<n>). They are deleted on every exit path, and the run fails if an apitest- user is left. After the
-# Node tests, tests/api/sessions.mjs runs in a second container (cubebi-apitest-sessions) as a coprocess: the session
-# cases that need psql or kcadm.sh. It keeps the cookies, codes and passwords in its own memory and asks this script,
+# APITEST_PASSWORD_<n>). They are deleted on every exit path, and the run fails if an apitest- user is left. Every test
+# file that calls a route signs in once as the first of them, before its first test (useSession in tests/api/lib.mjs),
+# sends the session's cookie, CSRF token and Origin on every request, and signs out after its last test (plan 1.3
+# package 3), so the tests do not rely on routes that are open without a session. After the Node tests,
+# tests/api/sessions.mjs runs in a second container (cubebi-apitest-sessions) as a coprocess: the session cases that
+# need psql or kcadm.sh. It keeps the cookies, codes and passwords in its own memory and asks this script,
 # one line at a time, for the operations it needs (set a session's last check back, read its row, disable, delete or
 # sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
 # of its cookie) and a user only by name. No cookie, code or password is ever on a command line or in a file here.
@@ -113,7 +116,7 @@ env_file="$db_dir/.env"
 [ -n "$db_dir" ] && [ -f "$env_file" ] && [ -r "$env_file" ] ||
   refuse "the stack's .env ($env_file, from the working-directory label of $prefix-db) is missing or unreadable; the session tests cannot run."
 env_value() { grep -E "^$1=" "$env_file" 2>/dev/null | head -n 1 | cut -d= -f2-; }
-KC_PW="$(env_value KEYCLOAK_ADMIN_PASSWORD)"
+KC_PW="$(env_value KEYCLOAK_ADMIN_PASSWORD)" || true   # a missing key: the refusal below, not a silent exit
 [ -n "$KC_PW" ] || refuse "$env_file holds no KEYCLOAK_ADMIN_PASSWORD; the session tests cannot run."
 # kc <kcadm arguments...>: kcadm.sh in <prefix>-keycloak as the administrator, signed in on the fly (--no-config: no
 # file), the password passed by name; stdin is passed on (for -f -).
@@ -188,8 +191,10 @@ answer() {
       # The row as text, searched here for the client secret (handed to grep on a pipe, never on a command line) and
       # for a JWT; only the two counts are answered. An empty secret is refused (G1 of package 2, note 4): an empty
       # pattern file matches nothing, so the scan would pass without having looked for anything.
+      # A missing key makes env_value's grep fail; `|| true` keeps set -e from ending the script silently there, so
+      # the refusal below is answered (G1 of package 2, pass 2 note 3).
       local secret
-      secret="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)"
+      secret="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)" || true
       [ -n "$secret" ] || { echo "error no KEYCLOAK_PLATFORM_CLIENT_SECRET to scan for"; return; }
       out="$(admin_sql "select concat_ws(' ', user_sub, idp_sid, username, display_name, email, claims::text, csrf_token, encode(refresh_enc, 'escape')) from public.sessions where id_hash = decode('$a', 'hex')")" ||
         { unset secret; echo "error psql"; return; }
