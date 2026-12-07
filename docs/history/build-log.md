@@ -3354,3 +3354,197 @@ Recorded by the orchestrator (on Claude Opus 5.5).
 - The review clone `…/scratchpad/review-p18-2` keeps its root-owned build leftovers: the reviewer's clean-up
   container was refused by a safety check in its session, and the orchestrator did not run it in its place. Reported
   to the owner.
+
+## 2026-12-06 · Phase 1, epic 1.3, package 2: sign-in with the code flow and PKCE, refresh, and sign-out
+
+Plan: `docs/plans/1.3-sign-in.md` at `effa83f`, package 2 (task 1.3.1, which this package ticks; part of 1.3.2), with
+"Changes in revision 8" (gate P pass 7's S1 to S5 and notes, adopted as worded), the open items marked package 2, the
+epic's rules 1 to 15 and "The way back". Decisions D-1.3-a, c, d, e, k (d) and l, taken under the owner's standing
+approval. Branch `p1-1.3-3-code-flow` (the orchestrator's). Built on Claude Opus 5.5 (`opus-builder`). The existing
+routes are not put behind a session yet (package 4); the session middleware is on `GET /api/me` only.
+
+**What was done**
+
+- **The library.** `openid-client` 6.9.1 pinned exactly in `platform/package.json`; the lockfile was made in a throwaway
+  `cubebi-lockgen` container on the pinned Node image, on the default bridge, mounting only a scratch copy of
+  `package.json` and `package-lock.json`, with `--package-lock-only --ignore-scripts` (revision 8, S5). It holds
+  exactly `openid-client` 6.9.1, `oauth4webapi` 3.8.9 and `jose` 6.3.0 with the integrity values the plan names; a unit
+  test reads the lockfile and fails on any other version, value or a second copy.
+- **`platform/src/oidc.ts`:** the configuration built by hand from the two bases (step 2's table), `ClientSecretBasic`,
+  `enableNonRepudiationChecks`, `id_token_signed_response_alg` `RS256`, `authorization_response_iss_parameter_supported`,
+  `maxAge` 36000, the clock tolerance 0 (the client-metadata symbol `clockTolerance`; the library accepts 0), 
+  `allowInsecureRequests`, `timeout` 5 seconds. Only the claims and the refresh token leave the module.
+- **`platform/src/routes/auth.ts`** (login, callback, `GET /api/me`, logout; their own router, case-sensitive and strict,
+  before the body parser), **`platform/src/signinCookies.ts`** (the sealed sign-in cookie and the signed-out marker,
+  the return address), **`platform/src/session.ts`** (the middleware: the states, the claim, the wait with an
+  in-process promise or a 250 ms poll and a claim of its own, the 7-second bound, the check by refresh with the
+  platform's own `sub` comparison, `invalid_grant` ends a session, anything else keeps it; the store on the pool, with
+  the transaction that creates a session under the user's advisory lock) and **`platform/src/authLog.ts`** (the
+  allow-list of log lines, revision 8 S3). `config.ts` reads `KEYCLOAK_PUBLIC_URL` (exactly `CUBEBI_PUBLIC_URL/auth`),
+  `KEYCLOAK_URL` and `KEYCLOAK_PLATFORM_CLIENT_SECRET`, and makes the secret fields of the configuration
+  non-enumerable (package 1's G1 note 6). Compose passes the three to `cubebi-platform`.
+- **The store** (package 1's G1 note 5, revision 8): `create` returns `expires_at` and the cookie's `Max-Age` computed
+  in SQL; `recordCheck` writes the names and claims of the new ID token; a ninth statement, `lockUser`
+  (`pg_advisory_xact_lock(<"sess">, hashtext($1))`).
+- **Realm script `keycloak/realm/0004_no_offline_access.sh`** (D-1.3-l), as step 10 says: reads both of `bi-platform`'s
+  scope lists first and stops unless they are as the spike found them, removes `offline_access`, reads back.
+- **`verify.sh`:** eight sign-in checks (step 11) and a ninth drift check (the session settings, the client's scopes,
+  no offline session), each with self-test cases (Case 16; 157 to 165 assertions). The header lists the new requests,
+  the `invalid_grant` probe and the WARN line it may leave in Keycloak's log (note 6); the sign-ins to `master` go from
+  15 to 19 a run (25 to 29 on a copy). Counts: 120 on the live stack, 124 on a copy, 122 in CI (all places that state
+  them updated, revision 8 S4).
+- **`scripts/test-api.sh`** finds the stack's `.env` from `<prefix>-db`'s working-directory label, creates four
+  `apitest-user-…` users (password in a JSON body on stdin, names and passwords to the containers by name), deletes them
+  on every exit path and fails if one is left. `tests/api/lib.mjs` gained a cookie jar and the standard-flow helpers;
+  `tests/api/auth.test.mjs` (12 tests) holds the cases that need nothing else; `tests/api/sessions.mjs` holds the cases
+  that need `psql` or `kcadm.sh` and runs as a coprocess of `test-api.sh`, asking it for each operation by a line on
+  stdout (an `id_hash` or a user name as the argument, each checked against a pattern), so no cookie, code or password
+  is on a command line or in a file (revision 8 S5).
+- **`scripts/test-realm.sh`:** case 0, the control on an image without `0004` (an `Offline` refresh token and an offline
+  session, then the realm deleted; pass 5 note 4), the `0004` checks after case A and in case D, the test's own scripts
+  renumbered above `0004` (0005 to 0007), "pending: 5", and the made-up addresses on `127.0.0.1` (package 0's G1 note 7).
+  `tests/realm/oidc-flow.mjs` prints the refresh token's `typ` and the granted scope, never a token.
+  `scripts/test-migrations.sh` case S: the nine statements, `create`'s returned values, `recordCheck`'s six values, and
+  the user lock (a second transaction for the same `sub` waits, another `sub` does not).
+- Docs: ADR 0025 (the section "Sign-in", consequences and alternatives), ADR 0010 and ADR 0023 (dated notes), the
+  configuration reference (variables, the sign-in routes and cookies, `bi-platform`'s scopes, the drift check, the API
+  tests), the platform design, the architecture guide, `.env.example` (the client secret's comment), `CLAUDE.md`,
+  `README.md`, getting started, the rebuild runbook, the backup runbook's prose (the count), the CI workflow's comment
+  on the `keycloak` job's times; task 1.3.1 ticked.
+
+**Departures from the plan, and what was found**
+
+- **`azp`.** The library compares `azp` with the client only when `aud` lists more than one audience
+  (`validateIdTokenAuthorizedParty` in `oauth4webapi`), so a wrong `azp` with Keycloak's single audience passed it. The
+  platform now refuses an ID token whose `azp` is not `bi-platform`, at sign-in and on refresh (a unit test each).
+- **A marker that does not open.** Counted as "now" at the callback, as revision 8 says, it would have made every
+  sign-in fail for 10 hours after a key rotation (the password is always typed before the callback). The login route
+  therefore also replaces such a marker with one that holds now: at least as strict (a sealed time is never in the
+  future), never an expiry. Two markers, one planted with another path, still cannot be replaced: ADR 0025 says so.
+- **The waiter's own check** is bounded by what is left of its 7 seconds (found by the hung-endpoint unit test: a
+  waiter that claimed late answered after 11.5 s).
+- **"The first three" refused only with `enableNonRepudiationChecks`** are, as spike Q1 observed, another key, a changed
+  payload and an unknown `kid`; `alg none` is refused by the library's default `RS256` either way. The unit tests show
+  those three.
+- **"Sign-in B's sealed value under sign-in A's name"** is refused because it does not open (the name is the associated
+  data), before the inner `state` comparison; the inner comparison is proven by a unit test with a value sealed for A's
+  name holding B's state.
+- **Session cases in a Node coprocess** rather than in bash with `curl`: revision 8's other option ("the bash cases take
+  their session from the Node helper"), taken one step further so that the session never leaves Node.
+- **A failure of the store** answers 503 `{"error":"Session store unavailable"}` (a body of its own, not the sign-in
+  service's), and the login and callback routes, which are navigations, answer it with the sign-in page and `failed`.
+- **Keycloak's answer to `scope=openid offline_access` after `0004`:** `invalid_scope` at the authorization endpoint,
+  before any login page (recorded and pinned in `test-realm.sh`).
+- **The second factor** in the browser check: not done (package 4's helpers do not exist yet).
+
+**Problems and fixes**
+
+- `test-realm.sh` was edited while a run of it was still going; bash reads a script as it runs, so that run stopped with
+  a syntax error after case J. It was run again, untouched.
+- The stand-in Keycloak first compared the Basic header with the plain secret; `oauth4webapi` form-encodes the client id
+  and secret (`-` becomes `%2D`), as RFC 6749 asks, and Keycloak decodes them.
+- `node - <args>` puts `-` in `argv[1]`: verify.sh's script read inside the platform takes its arguments from `argv[2]`.
+- The first API run counted the user's session rows as "no session"; earlier cases leave rows of their own, so the
+  marker cases compare with the count taken after the sign-out.
+
+**How it was verified** (on Claude Opus 5.5; the live stack only read)
+
+- Platform, in a throwaway container on the pinned Node image (dependencies with `npm ci --ignore-scripts`, then
+  without network): `npm test` 551 of 551 in 18 files (379 before), `npm run lint`, `typecheck` and `format:check`
+  pass. Among them: every ID-token refusal of the acceptance list at sign-in and on refresh, the three that pass
+  without `enableNonRepudiationChecks`, the clock tolerance (an ID token expired by 1 second refused), the lockfile
+  test, the authorization URL's exact parameters, the four answers of Q8 and Q9 as fixtures, `invalid_client` (503,
+  the row kept), the waiter without a promise, the token endpoint that hangs (80 requests over 40 seconds of an
+  injected clock: none served past 70 seconds, every answer within 7 seconds, at most one call per 10 seconds), eight
+  parallel requests after a pause (one check), a check in flight when the row is deleted (401), the store failing (503
+  with a fixed body, also through a failing pool), sign-out with the revocation hung, answering 5xx or not made, and
+  the log allow-list with hostile values.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` (beside `test-realm.sh`): `verify.sh` 124 of 124, the restore
+  runbook test 327 of 327, the refusal cases as expected; the API tests failed there on two faults of the tests
+  themselves (the jar's cookie replaced a Cookie header the test gave; the marker cases counted every session row of a
+  user that earlier cases had used). Both fixed in the tests only, then on the same copy
+  `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh`: 60 of 60 Node tests (48 before), 53 of 53 session cases,
+  the content hash unchanged, no `apitest-` object or user left. `verify.sh` run by hand on that copy with its six
+  variables: 124 of 124. The copy's platform log held only allow-listed lines (and the start and query-log lines).
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: passed in 33m54s. The upgrade recreated
+  `cubebi-rb-migrate`, `-realm` and `-platform` (and `-db` for its new folder, as in every such run), the second deploy
+  nothing; the content hash unchanged; the target's `verify.sh` 124 of 124 (`0004` recorded with the file's SHA-256),
+  60 Node tests and 53 session cases, the restore test 327 of 327. The way back (`--upgrade-from <head> main`) needs a
+  commit and is the orchestrator's; it is expected to stop at `cubebi-rb-realm` with exit 3 and `realm cubebi records
+  script 0004 (…), which this image does not have`.
+- `TMPDIR=<scratch> ./scripts/test-realm.sh`: 104 of 104 (95 before) in 16m49s, beside a rehearsal.
+  `TMPDIR=<scratch> ./scripts/test-migrations.sh`: 81 of 81 (75 before). `./scripts/verify.sh --self-test`: 165 (157
+  before). `bash -n` on every changed script; the docs build; `./scripts/check-secrets.sh` exit 0. Not run:
+  `test-keycloak.sh`, `test-proxy.sh` (nothing they test changed), CI.
+- Headless Chrome on the first copy (rule 11; a new subfolder of the scratch folder, `TMPDIR=t`, `HOME`,
+  `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` there, `--user-data-dir=profile`, `--remote-debugging-pipe`, no other name sent)
+  as the demo user `demo-fr`: Keycloak's full form at `127.0.0.1:18550/auth/realms/cubebi/…`, back at
+  `http://127.0.0.1:18550/#/dashboards`; Chrome kept `cubebi_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, path
+  `/`, host `127.0.0.1`) over plain HTTP (spike Q12 for the session cookie); `GET /api/me` from the page 200 with the
+  `sub` that `kcadm.sh` reads for `demo-fr`; sign-out from the page (a `fetch` with the CSRF token, there being no UI
+  until package 4) 200 `{}`, the page still the app, `GET /api/me` 401, only `cubebi_signed_out` left; the next sign-in
+  carried `prompt=login` and Keycloak showed its full form with the user-name field. Screenshots looked at (the
+  sign-in page, the app in light and dark, signed out, the next sign-in). Not done: a sign-in with a one-time code.
+  **Rule 11's stop:** after the run, `.config/google-chrome` and `.cache/google-chrome` under the real home held entries
+  newer than the marker (the others none, `.cache/chromium` and `.cache/mesa_shader_cache_db` missing). The owner's
+  Chrome that ran when the marker was made (14:38) had been restarted at 22:21 (a new process, no `--user-data-dir`,
+  not headless), so the exception's first condition does not hold; the first of those entries is from 22:06:03, before
+  the test's Chrome started (about 22:33), and the test's profile was written in its subfolder. Reported as a stop; no
+  further browser run was made and the marker was not renewed. A Playwright headless shell of another process of this
+  user also ran meanwhile.
+- The live stack was only read (`docker ps`; nothing run against it).
+
+### Fix round 1 (G1, security tier)
+
+The findings of `docs/history/reviews/2026-12-06-g1-1.3.1-package-2.md`, on Claude Opus 5.5, from `159b950`.
+
+- **S1** (`scripts/verify.sh`): the made-up `cubebi_session` of the `GET /api/me` check was 49 characters, so
+  `sessionCookieValue` refused it for its shape before any lookup, as it does when there is no cookie. Two different
+  made-up values of exactly 43 base64url characters (`ME_MADE_UP_1`, `ME_MADE_UP_2`) now reach the session lookup
+  (one), or are the two-cookie case (both). Self-test case 16 pins their length, alphabet and difference.
+- **S2** (`platform/src/session.ts`): `poolStore.createExclusive` attaches an `error` listener to the client it checks
+  out (marks it broken, logs `session store failed: <code>` through `writeAuthLog`) and removes it before
+  `release`, when the pool puts its own listener back. `poolStore` takes the log sink (`createApp` passes its own).
+  `poolStore.test.ts`'s stand-in client is now an `EventEmitter` that throws on an `error` nobody listens to, as pg's
+  does. New cases: the connection lost while the lock is asked for and while the row is created (no crash, released
+  as broken, one log line by code, no listener left, no `COMMIT`); an `error` event with every query succeeding
+  (still released as broken); the stand-in throws without a listener (the control).
+- **Note 4** (`scripts/test-api.sh`): `rowscan` answers `error no KEYCLOAK_PLATFORM_CLIENT_SECRET to scan for` when the
+  key is missing or empty (an empty pattern file matches nothing, so the scan passed without looking). The secret is
+  handed to `grep` from a shell variable on a pipe, never on a command line, and unset afterwards.
+- **Note 5** (`tests/api/sessions.mjs`, `tests/api/auth.test.mjs`): a failed check or assertion prints a boolean, a
+  hash or a fixed label, never a session row, a session cookie, a CSRF token or a `Set-Cookie` that may hold one
+  (`hasRow`, `setsCookie`, `holds`, `isToken43`; the two-cookie case of `GET /api/me` is labelled, no longer cut at
+  20 characters).
+- **Note 6** (`platform/src/routes/auth.ts`): a failure of the store when the callback creates the session now
+  answers like any other callback failure (step 6): no session, the sign-in cookie expired, the marker left as it is,
+  302 to `#/sign-in?error=failed`, one line `session store failed: <code>`. Unit test in `auth.test.ts` (signed out
+  first, so a marker is there to be left).
+- **Note 7** (`scripts/verify.sh`): the session drift check also wants `revokeRefreshToken` false (Keycloak's
+  default); self-test case 16 adds two differences (true, missing).
+- Docs: `docs/reference/configuration.md` (the drift check's list, the callback's failure, the log line's code).
+
+**Problems and fixes**
+
+- The comment added to `REALM_DRIFT_PY` first held an apostrophe; the Python is a single-quoted shell string, so
+  `verify.sh` stopped with a syntax error. Reworded.
+- The host's `platform/node_modules` predates package 2 (no `openid-client`), so the static checks ran on a copy of
+  `platform/` in the scratch folder (dependencies with `npm ci --ignore-scripts`, then without network).
+
+**How it was verified**
+
+- Platform (throwaway container on the pinned Node image, no network): `npm test` 555 of 555 in 18 files (551
+  before), `npm run lint`, `typecheck`, `format:check` exit 0. Control: with the listener line and the callback's
+  catch removed in the scratch copy only, the new S2 cases and the note 6 case fail.
+- `./scripts/verify.sh --self-test`: 166 of 166 (165 before). `bash -n` on both changed scripts.
+- `rowscan` driven on its own with a stubbed `admin_sql` and made-up env files: missing key and empty value refused,
+  a made-up secret in the row counted 1, another counted 0.
+- `KEEP=1 TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --worktree`: exit 0, `REHEARSAL PASSED`, refusal cases 0
+  failed. `verify.sh` 124 of 124 on the copy (the `GET /api/me` check with the 43-character made-up cookies and the
+  session drift check with `revokeRefreshToken` among the passes); its own API test run 60 of 60 Node tests and 53 of
+  53 session cases (the empty-secret refusal of `rowscan` not hit, the copy having its secret), the content hash
+  unchanged, no `apitest-` object or user left; the restore runbook test 327 of 327. The copy's `cubebi-rb-platform`
+  log (62 lines) held only allow-listed lines, the start lines and one query-log line; no value of the copy's `.env`
+  and no JWT in it. The copy was then removed (`--remove`).
+- Not run, the owner having asked to pause: a separate `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` on
+  the kept copy (the rehearsal's own run of the same tests on the same tree stands in for it), the docs build, CI.

@@ -45,7 +45,8 @@ export async function api(method, path, body, headers = {}) {
   return { status: res.status, body: parsed, headers: res.headers };
 }
 
-// rawRequest(method, path, headers): node:http, for headers fetch will not send as given (Host).
+// rawRequest(method, path, headers): node:http, for headers fetch will not send as given (Host). Returns { status,
+// body, headers }.
 export function rawRequest(method, path, headers = {}) {
   const url = new URL(BASE + path);
   return new Promise((resolve, reject) => {
@@ -58,7 +59,7 @@ export function rawRequest(method, path, headers = {}) {
       res.on('end', () => {
         let body = data || null;
         if (data && (res.headers['content-type'] || '').includes('json')) body = JSON.parse(data);
-        resolve({ status: res.statusCode, body });
+        resolve({ status: res.statusCode, body, headers: res.headers });
       });
     });
     req.on('timeout', () => req.destroy(new Error('request timed out')));
@@ -123,4 +124,138 @@ export async function deletedDashboardId(t) {
   const res = await api('DELETE', `/api/dashboards/${d.id}`);
   if (res.status !== 204) throw new Error(`deleting a dashboard answered ${res.status}`);
   return d.id;
+}
+
+// ---- Sign-in (plan 1.3 package 2, step 12) -----------------------------------------------------------------------
+// The tests sign in only through the standard flow (rule 6 of plan 1.3), as a browser does: the app's login route, then
+// Keycloak's login page through the copy's proxy, a form post with the user's name and password, Keycloak's redirect
+// to the callback, and the callback's redirect into the app. The users are the apitest-user-… users scripts/test-api.sh
+// creates for this run and deletes again; their names and passwords come only from the environment
+// (APITEST_USER_<n>, APITEST_PASSWORD_<n>, passed by name). Cookies stay in a Jar in memory: none is written anywhere.
+
+/** A test user made by scripts/test-api.sh: { name, password }. */
+export function testUser(n) {
+  const name = process.env[`APITEST_USER_${n}`];
+  const password = process.env[`APITEST_PASSWORD_${n}`];
+  if (!name || !/^apitest-user-[0-9a-f]{8}$/.test(name) || !password) {
+    throw new Error(`APITEST_USER_${n} / APITEST_PASSWORD_${n} are not set; run the tests through ./scripts/test-api.sh`);
+  }
+  return { name, password };
+}
+
+/** A browser's cookies for the copy's address, by name and path; Set-Cookie with Max-Age=0 removes one. */
+export class Jar {
+  constructor() { this.cookies = new Map(); }
+  take(setCookies) {
+    for (const sc of setCookies) {
+      const [pair, ...attrs] = sc.split(';').map((x) => x.trim());
+      const eq = pair.indexOf('=');
+      if (eq <= 0) continue;
+      const name = pair.slice(0, eq);
+      const value = pair.slice(eq + 1);
+      const path = (attrs.find((a) => /^path=/i.test(a)) || 'Path=/').slice(5) || '/';
+      const maxAge = (attrs.find((a) => /^max-age=/i.test(a)) || '').slice(8);
+      const expires = (attrs.find((a) => /^expires=/i.test(a)) || '').slice(8);
+      const key = `${name}|${path}`;
+      if (maxAge === '0' || (maxAge.startsWith('-')) || (expires && Date.parse(expires) < Date.now())) this.cookies.delete(key);
+      else this.cookies.set(key, { name, value, path });
+    }
+  }
+  header(path) {
+    return [...this.cookies.values()]
+      .filter((c) => path === c.path || path.startsWith(c.path.endsWith('/') ? c.path : `${c.path}/`))
+      .map((c) => `${c.name}=${c.value}`).join('; ');
+  }
+  get(name) { return [...this.cookies.values()].find((c) => c.name === name)?.value; }
+  names(prefix = '') { return [...this.cookies.values()].map((c) => c.name).filter((n) => n.startsWith(prefix)); }
+  set(name, value, path = '/api/auth') { this.cookies.set(`${name}|${path}`, { name, value, path }); }
+  delete(name) { for (const [k, c] of this.cookies) if (c.name === name) this.cookies.delete(k); }
+  copy() { const j = new Jar(); for (const [k, c] of this.cookies) j.cookies.set(k, { ...c }); return j; }
+}
+
+/**
+ * One request in a jar, never following a redirect. url is a path on BASE or an absolute URL on BASE's origin (the
+ * tests never leave the copy). Returns { status, location, body, setCookies, headers }.
+ */
+export async function browse(jar, url, { method = 'GET', headers = {}, form } = {}) {
+  const u = new URL(url, BASE);
+  if (u.origin !== new URL(BASE).origin) throw new Error(`refusing to leave the copy: ${u.origin}`);
+  const h = { ...headers };
+  const cookie = jar.header(u.pathname);
+  // A Cookie header the caller gives is sent as it is (a test that sends two cookies of one name).
+  if (cookie && h.cookie === undefined) h.cookie = cookie;
+  let body;
+  if (form) {
+    h['content-type'] = 'application/x-www-form-urlencoded';
+    body = new URLSearchParams(form).toString();
+  }
+  const res = await fetch(u, { method, headers: h, body, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const setCookies = res.headers.getSetCookie();
+  jar.take(setCookies);
+  return { status: res.status, location: res.headers.get('location') || '', body: await res.text(), setCookies, headers: res.headers };
+}
+
+const decodeEntities = (s) => s.replace(/&amp;/g, '&').replace(/&#x3D;/g, '=').replace(/&#61;/g, '=').replace(/&quot;/g, '"');
+/** The action of Keycloak's login form, and whether it asks for a user name (the full form) or only a password. */
+export function loginForm(html) {
+  for (const m of html.matchAll(/<form\b[^>]*>/g)) {
+    if (!m[0].includes('id="kc-form-login"')) continue;
+    const a = m[0].match(/\baction="([^"]+)"/);
+    return { action: a ? decodeEntities(a[1]) : null, asksUsername: /<input[^>]*name="username"/.test(html) };
+  }
+  return null;
+}
+
+/** Starts a sign-in in the jar: GET /api/auth/login; returns the answer (its location is Keycloak's URL). */
+export function startLogin(jar, returnTo) {
+  return browse(jar, `/api/auth/login${returnTo === undefined ? '' : `?return_to=${encodeURIComponent(returnTo)}`}`);
+}
+
+/**
+ * Keycloak's part of a sign-in: opens the authorization URL in the jar and, when Keycloak shows its form (the full one
+ * or its re-authentication page), posts the user's password (and name, when the form asks for it). Returns
+ * { callback, form }: the callback path Keycloak redirected to (with code, state and iss) without following it, and
+ * whether the form asked for a user name (null when Keycloak answered at once from a live session).
+ */
+export async function atKeycloak(jar, authUrl, user) {
+  let r = await browse(jar, authUrl);
+  let form = null;
+  for (let i = 0; i < 6; i++) {
+    if (r.status === 302 || r.status === 303) {
+      const loc = new URL(r.location, BASE);
+      if (loc.pathname === '/api/auth/callback') return { callback: loc.pathname + loc.search, form };
+      r = await browse(jar, loc.href);
+      continue;
+    }
+    const f = loginForm(r.body);
+    if (!f || !f.action || form !== null) throw new Error(`Keycloak answered ${r.status} without a login form to fill`);
+    form = { asksUsername: f.asksUsername };
+    const fields = { password: user.password, credentialId: '' };
+    if (f.asksUsername) fields.username = user.name;
+    r = await browse(jar, f.action, { method: 'POST', form: fields });
+  }
+  throw new Error('Keycloak did not redirect to the callback');
+}
+
+/** A whole sign-in in the jar (new by default); returns { jar, answer } where answer is the callback's. */
+export async function signIn(user, { jar = new Jar(), returnTo } = {}) {
+  const login = await startLogin(jar, returnTo);
+  if (login.status !== 302) throw new Error(`GET /api/auth/login answered ${login.status}`);
+  const kc = await atKeycloak(jar, login.location, user);
+  const answer = await browse(jar, kc.callback);
+  if (answer.status !== 302 || !jar.get('cubebi_session')) throw new Error(`the callback answered ${answer.status} ${answer.location}`);
+  return { jar, answer };
+}
+
+/** GET /api/me in the jar: { status, body } with body parsed. */
+export async function me(jar) {
+  const r = await browse(jar, '/api/me');
+  return { status: r.status, body: r.body ? JSON.parse(r.body) : null, headers: r.headers };
+}
+
+/** POST /api/auth/logout in the jar, with the CSRF token and Origin unless overridden. */
+export function logout(jar, csrfToken, headers = {}) {
+  const h = { 'x-csrf-token': csrfToken, origin: BASE, ...headers };
+  for (const [k, v] of Object.entries(h)) if (v === undefined) delete h[k];
+  return browse(jar, '/api/auth/logout', { method: 'POST', headers: h });
 }

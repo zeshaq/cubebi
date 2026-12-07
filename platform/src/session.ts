@@ -1,0 +1,347 @@
+// The session middleware (plan 1.3, package 2 step 7; ADR 0025): finds the session of a request by its cookie and
+// decides, by the age of its last successful check with Keycloak, whether to serve it, check it first, or wait for a
+// check in flight. In package 2 it is attached to GET /api/me only; package 4 puts every route behind it.
+//
+// The states come from the store (src/sessionStore.ts, decided in SQL with now()):
+//   - fresh (checked at most 60 s ago): served;
+//   - due (60 to 70 s): the request tries to claim the check; the winner checks before it is served, the others are
+//     served at once (their last check is still inside the bound);
+//   - overdue (over 70 s, what every session looks like after a pause): the request tries to claim the check; the
+//     winner checks; every request that loses waits for the outcome of the check in flight (one in-process promise per
+//     session; when there is none, it re-reads the row every 250 ms and, once next_check_at has passed with no fresh
+//     check, tries the claim itself). It waits at most 7 seconds (the 5-second call limit and a margin), and no lock
+//     is held over the network. Then it is served if the session is now fresh, answered 401 if the row is gone, and
+//     503 if no check succeeded in that time;
+//   - none (no row, or expired): 401.
+// The rule (D-1.3-c): a request is never served on a last check more than 70 seconds old without waiting.
+//
+// The check is a refresh at the internal token endpoint. Success records the new refresh token (sealed), the claims
+// and names of the new ID token. The platform compares sub itself (the library does not, Q1): a refreshed ID token
+// with another sub, or an answer without an ID token, ends the session. invalid_grant ends it (Q8 and Q9 observed it
+// for a disabled user, a deleted user, sessions ended by an administrator, and a replayed code); only the error value
+// is read, never its description. Anything else (unreachable, the time limit, a 5xx, another error) keeps the row,
+// and the next attempt waits for next_check_at (10 seconds), so a hung Keycloak is called once per session per 10
+// seconds. One log line per check, by outcome code only, never an identifier of the session.
+//
+// A failure of the database answers 503 with a fixed body (never the error's text, never through the last error
+// handler), and is logged by its code only.
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import type pg from 'pg';
+import { consoleSink, writeAuthLog, type AuthLogSink } from './authLog.js';
+import { sessionCookieValue, sessionIdHash } from './cookies.js';
+import { classifyCallError, type Tokens } from './oidc.js';
+import type { Sealer } from './seal.js';
+import {
+  claimCheck,
+  createSession,
+  deleteSession,
+  failureCode,
+  loadSession,
+  lockUser,
+  recordCheck,
+  touchSession,
+  type CheckRecord,
+  type CreatedSession,
+  type LoadedSession,
+  type NewSession,
+  type SessionRow,
+} from './sessionStore.js';
+
+/** The answers of the middleware that are not a session. Fixed bodies: they say nothing about the session. */
+export const NOT_SIGNED_IN = { error: 'Not signed in' } as const;
+export const SIGN_IN_UNAVAILABLE = { error: 'Sign-in service unavailable' } as const;
+export const STORE_UNAVAILABLE = { error: 'Session store unavailable' } as const;
+
+/** The time limits of the check (D-1.3-c), in milliseconds. */
+export const CHECK_LIMITS = {
+  /** A call to Keycloak is given up after this long (the library's own limit is the same, src/oidc.ts). */
+  callLimitMs: 5_000,
+  /** A request waits at most this long for a check (the call limit and a margin). */
+  waitLimitMs: 7_000,
+  /** A waiter without an in-process promise re-reads the row this often. */
+  pollMs: 250,
+} as const;
+
+/** The clock of the waits (injected in the unit tests). Times compared with a session's are the database's. */
+export interface Clock {
+  /** Milliseconds since the epoch. */
+  now(): number;
+  /** Resolves after ms milliseconds. */
+  sleep(ms: number): Promise<void>;
+}
+
+export const realClock: Clock = {
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+/** The statements the sign-in routes and the middleware use (src/sessionStore.ts on a pool; a stand-in in tests). */
+export interface SessionStoreApi {
+  load(idHash: Buffer): Promise<LoadedSession | null>;
+  touch(idHash: Buffer): Promise<boolean>;
+  claimCheck(idHash: Buffer): Promise<Buffer | null>;
+  recordCheck(idHash: Buffer, record: CheckRecord): Promise<boolean>;
+  deleteOne(idHash: Buffer): Promise<boolean>;
+  /**
+   * Creates a session in one transaction that holds the advisory lock of its user (step 6), first deleting the row
+   * of the session cookie that came with the callback, if any (no fixation).
+   */
+  createExclusive(session: NewSession, replaced: Buffer | null): Promise<CreatedSession>;
+}
+
+/**
+ * The store on the bi_app pool. The transaction of createExclusive holds a client checked out of the pool; while it
+ * is checked out the pool's own listener is off, so a lost connection there (while waiting for the user's lock, or
+ * between BEGIN and COMMIT) would be an 'error' event nobody listens to, which stops the process (G1 of package 2,
+ * S2). A listener of its own marks the client broken (it is released as broken, so the pool drops it) and logs the
+ * failure by its code only; it is removed before the release, when the pool puts its own back.
+ */
+export function poolStore(pool: pg.Pool, log: AuthLogSink = consoleSink): SessionStoreApi {
+  return {
+    load: (idHash) => loadSession(pool, idHash),
+    touch: (idHash) => touchSession(pool, idHash),
+    claimCheck: (idHash) => claimCheck(pool, idHash),
+    recordCheck: (idHash, record) => recordCheck(pool, idHash, record),
+    deleteOne: (idHash) => deleteSession(pool, idHash),
+    createExclusive: async (session, replaced) => {
+      const db = await pool.connect();
+      let broken = false;
+      const onError = (e: unknown): void => {
+        broken = true;
+        writeAuthLog(log, `session store failed: ${failureCode(e)}`);
+      };
+      db.on('error', onError);
+      try {
+        await db.query('BEGIN');
+        await lockUser(db, session.userSub);
+        if (replaced) await deleteSession(db, replaced);
+        const created = await createSession(db, session);
+        await db.query('COMMIT');
+        return created;
+      } catch (e) {
+        await db.query('ROLLBACK').catch(() => {
+          broken = true;
+        });
+        throw e;
+      } finally {
+        db.off('error', onError);
+        db.release(broken);
+      }
+    },
+  };
+}
+
+/** The refresh the check makes (src/oidc.ts, Oidc.refresh). */
+export interface Refresher {
+  refresh(refreshToken: string): Promise<Tokens>;
+}
+
+/** The outcome of one check. */
+type Outcome = 'ok' | 'ended' | 'failed';
+
+/** What resolving a request's session gives. */
+export type Resolution =
+  | { kind: 'session'; row: SessionRow }
+  | { kind: 'none' }
+  | { kind: 'unavailable' }
+  | { kind: 'store-failed'; code: string };
+
+/** Resolves sessions and runs their checks; one per process (the in-process promises live here). */
+export class SessionChecker {
+  readonly #store: SessionStoreApi;
+  readonly #sealer: Sealer;
+  readonly #oidc: Refresher;
+  readonly #clock: Clock;
+  readonly #log: AuthLogSink;
+  readonly #inflight = new Map<string, Promise<Outcome>>();
+
+  constructor(deps: { store: SessionStoreApi; sealer: Sealer; oidc: Refresher; clock: Clock; log: AuthLogSink }) {
+    this.#store = deps.store;
+    this.#sealer = deps.sealer;
+    this.#oidc = deps.oidc;
+    this.#clock = deps.clock;
+    this.#log = deps.log;
+  }
+
+  /** Resolves the session of a session cookie's value. A failure of the store is answered, never thrown. */
+  async resolve(cookieValue: string): Promise<Resolution> {
+    const idHash = sessionIdHash(cookieValue);
+    try {
+      return await this.#resolve(idHash);
+    } catch (e) {
+      const code = failureCode(e);
+      writeAuthLog(this.#log, `session store failed: ${code}`);
+      return { kind: 'store-failed', code };
+    }
+  }
+
+  async #resolve(idHash: Buffer): Promise<Resolution> {
+    const deadline = this.#clock.now() + CHECK_LIMITS.waitLimitMs;
+    const loaded = await this.#store.load(idHash);
+    if (!loaded) return { kind: 'none' };
+    if (loaded.touchDue) await this.#store.touch(idHash);
+    if (loaded.state === 'fresh') return { kind: 'session', row: loaded.row };
+
+    const claimed = await this.#store.claimCheck(idHash);
+    if (claimed) return this.#after(idHash, await this.#check(idHash, loaded.row, claimed));
+    // Lost the claim: a due session is served at once; an overdue one waits for the check in flight.
+    if (loaded.state === 'due') return { kind: 'session', row: loaded.row };
+    return this.#wait(idHash, deadline);
+  }
+
+  /** After this request's own check: the session as the store now has it. */
+  async #after(idHash: Buffer, outcome: Outcome): Promise<Resolution> {
+    if (outcome === 'ended') return { kind: 'none' };
+    const now = await this.#store.load(idHash);
+    if (!now) return { kind: 'none' };
+    // A failed check leaves the row; it is served only while its last check is still inside the bound.
+    if (now.state === 'fresh' || (outcome === 'failed' && now.state === 'due'))
+      return { kind: 'session', row: now.row };
+    return { kind: 'unavailable' };
+  }
+
+  /** Waits for the outcome of a check in flight, or claims the next one itself; at most until the deadline. */
+  async #wait(idHash: Buffer, deadline: number): Promise<Resolution> {
+    const key = idHash.toString('hex');
+    for (;;) {
+      const inflight = this.#inflight.get(key);
+      const left = deadline - this.#clock.now();
+      if (inflight && left > 0) {
+        await Promise.race([inflight.catch(() => undefined), this.#clock.sleep(left)]);
+      }
+      const now = await this.#store.load(idHash);
+      if (!now) return { kind: 'none' };
+      if (now.state === 'fresh') return { kind: 'session', row: now.row };
+      if (this.#clock.now() >= deadline) return { kind: 'unavailable' };
+      const claimed = await this.#store.claimCheck(idHash);
+      if (claimed) {
+        // The waiter's own check is bounded by what is left of its wait; the check goes on for the other requests.
+        const outcome = await Promise.race([
+          this.#check(idHash, now.row, claimed),
+          this.#clock.sleep(Math.max(0, deadline - this.#clock.now())).then(() => 'late' as const),
+        ]);
+        if (outcome === 'late') return { kind: 'unavailable' };
+        if (outcome === 'ended') return { kind: 'none' };
+        const after = await this.#store.load(idHash);
+        if (!after) return { kind: 'none' };
+        if (after.state === 'fresh') return { kind: 'session', row: after.row };
+        if (this.#clock.now() >= deadline) return { kind: 'unavailable' };
+        continue;
+      }
+      if (!this.#inflight.has(key)) {
+        await this.#clock.sleep(Math.min(CHECK_LIMITS.pollMs, Math.max(0, deadline - this.#clock.now())));
+      }
+    }
+  }
+
+  /** Runs one check (this request won the claim), shared with the waiters of this process through a promise. */
+  #check(idHash: Buffer, row: SessionRow, sealed: Buffer): Promise<Outcome> {
+    const key = idHash.toString('hex');
+    const run = this.#run(idHash, row, sealed);
+    this.#inflight.set(key, run);
+    const clear = (): void => {
+      if (this.#inflight.get(key) === run) this.#inflight.delete(key);
+    };
+    run.then(clear, clear);
+    return run;
+  }
+
+  async #run(idHash: Buffer, row: SessionRow, sealed: Buffer): Promise<Outcome> {
+    const opened = this.#sealer.open('refresh-token', sealed, idHash);
+    if (!opened) return this.#end(idHash, 'unreadable');
+    const refreshToken = opened.toString('utf8');
+
+    let tokens: Tokens | 'timeout';
+    try {
+      tokens = await Promise.race([
+        this.#oidc.refresh(refreshToken),
+        this.#clock.sleep(CHECK_LIMITS.callLimitMs).then(() => 'timeout' as const),
+      ]);
+    } catch (e) {
+      const f = classifyCallError(e);
+      if (f.kind === 'invalid_grant') return this.#end(idHash, 'invalid_grant');
+      writeAuthLog(this.#log, `session check failed: ${f.code}`);
+      return 'failed';
+    }
+    if (tokens === 'timeout') {
+      writeAuthLog(this.#log, 'session check failed: timeout');
+      return 'failed';
+    }
+    if (!tokens.claims) return this.#end(idHash, 'no_id_token');
+    if (tokens.claims.sub !== row.userSub) return this.#end(idHash, 'sub_changed');
+
+    const c = tokens.claims;
+    const refreshEnc = this.#sealer.seal(
+      'refresh-token',
+      Buffer.from(tokens.refreshToken ?? refreshToken, 'utf8'),
+      idHash,
+    );
+    const recorded = await this.#store.recordCheck(idHash, {
+      refreshEnc,
+      claims: { groups: c.groups, roles: c.roles, country: c.country },
+      username: c.username,
+      displayName: c.displayName,
+      email: c.email,
+    });
+    // The row is gone (a sign-out while the check ran, pass 5 note 1): the request answers 401.
+    if (!recorded) {
+      writeAuthLog(this.#log, 'session check ended: row_gone');
+      return 'ended';
+    }
+    writeAuthLog(this.#log, 'session check ok');
+    return 'ok';
+  }
+
+  async #end(idHash: Buffer, why: string): Promise<Outcome> {
+    await this.#store.deleteOne(idHash);
+    writeAuthLog(this.#log, `session check ended: ${why}`);
+    return 'ended';
+  }
+}
+
+/** Where requireSession leaves the session for the handler. */
+export function sessionOf(res: Response): SessionRow | undefined {
+  return (res.locals as { session?: SessionRow }).session;
+}
+
+/** The middleware: a session, or 401, or 503 with a fixed body. Every answer it gives is marked no-store. */
+export function requireSession(checker: SessionChecker): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const value = sessionCookieValue(req.headers.cookie);
+    if (!value) {
+      res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
+      return;
+    }
+    void checker.resolve(value).then((r) => {
+      if (r.kind === 'session') {
+        (res.locals as { session?: SessionRow }).session = r.row;
+        next();
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      if (r.kind === 'none') res.status(401).json(NOT_SIGNED_IN);
+      else if (r.kind === 'unavailable') res.status(503).json(SIGN_IN_UNAVAILABLE);
+      else res.status(503).json(STORE_UNAVAILABLE);
+    });
+  };
+}
+
+/**
+ * Runs an async handler of the sign-in routes; anything it throws is answered with a fixed body and logged by code
+ * only (never through wrap()'s console.error(e) or the last error handler, rule 3).
+ */
+export function guarded(
+  log: AuthLogSink,
+  fn: (req: Request, res: Response) => Promise<void>,
+  onFailure: (res: Response) => void = (res) => {
+    res.set('Cache-Control', 'no-store').status(503).json(STORE_UNAVAILABLE);
+  },
+): RequestHandler {
+  return (req: Request, res: Response) => {
+    fn(req, res).catch((e: unknown) => {
+      writeAuthLog(log, `session store failed: ${failureCode(e)}`);
+      if (!res.headersSent) onFailure(res);
+      else res.end();
+    });
+  };
+}

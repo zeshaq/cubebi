@@ -20,14 +20,29 @@
 # read-only), with the length of the stack's internal token read from <prefix>-platform (never the value). Afterwards
 # the hash is taken again: the run fails if a test failed, if the hash changed, or if an apitest- object is left.
 #
+# Sign-in (plan 1.3 package 2, step 12). The stack's own .env is found from the working-directory label of <prefix>-db
+# (the folder Compose was started from, as verify.sh finds it): a copy's own .env, or CI's; the run refuses (exit 2)
+# when it is missing or unreadable, or holds no KEYCLOAK_ADMIN_PASSWORD. No apitest-user-… user may exist in realm
+# cubebi before the run. Four users apitest-user-<random> are created through `docker exec -i <prefix>-keycloak
+# kcadm.sh --no-config` (the administrator's password by name, KC_CLI_PASSWORD; each user's random password in a JSON
+# body on stdin), and their names and passwords reach the Node container by name only (APITEST_USER_<n>,
+# APITEST_PASSWORD_<n>). They are deleted on every exit path, and the run fails if an apitest- user is left. After the
+# Node tests, tests/api/sessions.mjs runs in a second container (cubebi-apitest-sessions) as a coprocess: the session
+# cases that need psql or kcadm.sh. It keeps the cookies, codes and passwords in its own memory and asks this script,
+# one line at a time, for the operations it needs (set a session's last check back, read its row, disable, delete or
+# sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
+# of its cookie) and a user only by name. No cookie, code or password is ever on a command line or in a file here.
+#
 # Variables: CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
 # this tree's tests/api; a scratch copy of the tests for trying a deliberately broken one).
-# Exit status: 0 all passed; 1 a test failed, the content changed or apitest- objects exist; 2 refused or unusable.
-# Needs: bash, docker.
+# Exit status: 0 all passed; 1 a test failed, the content changed or apitest- objects (or users) exist; 2 refused or
+# unusable.
+# Needs: bash, docker, openssl, python3, sha256sum.
 set -euo pipefail
 
 NODE_IMAGE="node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a"
 CONTAINER="cubebi-apitest"
+SESSIONS_CONTAINER="cubebi-apitest-sessions"
 
 refuse() { printf 'test-api: %s\n' "$*" >&2; exit 2; }
 
@@ -85,22 +100,163 @@ token_len="$(docker exec "$prefix-platform" sh -c 'printf %s "${CUBEBI_INTERNAL_
   refuse "could not read the internal token's length from $prefix-platform"
 [[ "$token_len" =~ ^[1-9][0-9]*$ ]] || refuse "$prefix-platform has no internal token"
 
-if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER"; then
-  refuse "a container named $CONTAINER already exists (another run?); it is not removed automatically."
-fi
-trap 'docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true' INT TERM
+for c in "$CONTAINER" "$SESSIONS_CONTAINER"; do
+  if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
+    refuse "a container named $c already exists (another run?); it is not removed automatically."
+  fi
+done
+
+# ---- 3. The sign-in test users (plan 1.3 package 2, step 12) -----------------------------------------------------
+db_dir="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$prefix-db" 2>/dev/null)" ||
+  refuse "could not read the working-directory label of $prefix-db"
+env_file="$db_dir/.env"
+[ -n "$db_dir" ] && [ -f "$env_file" ] && [ -r "$env_file" ] ||
+  refuse "the stack's .env ($env_file, from the working-directory label of $prefix-db) is missing or unreadable; the session tests cannot run."
+env_value() { grep -E "^$1=" "$env_file" 2>/dev/null | head -n 1 | cut -d= -f2-; }
+KC_PW="$(env_value KEYCLOAK_ADMIN_PASSWORD)"
+[ -n "$KC_PW" ] || refuse "$env_file holds no KEYCLOAK_ADMIN_PASSWORD; the session tests cannot run."
+# kc <kcadm arguments...>: kcadm.sh in <prefix>-keycloak as the administrator, signed in on the fly (--no-config: no
+# file), the password passed by name; stdin is passed on (for -f -).
+kc() {
+  KC_CLI_PASSWORD="$KC_PW" docker exec -i -e KC_CLI_PASSWORD "$prefix-keycloak" /opt/keycloak/bin/kcadm.sh "$@" \
+    --no-config --server http://localhost:8080/auth --realm master --user admin 2>/dev/null
+}
+test_users() { kc get users -r cubebi -q search=apitest-user- -q max=1000 --fields username --format csv --noquotes </dev/null; }
+existing="$(test_users)" || refuse "could not list the users of realm cubebi through $prefix-keycloak"
+[ -z "$existing" ] || {
+  echo "test-api: $(printf '%s\n' "$existing" | grep -c .) apitest-user- user(s) already exist in realm cubebi; refusing to run." >&2
+  exit 1
+}
+uid_of() { kc get users -r cubebi -q username="$1" -q exact=true --fields id --format csv --noquotes </dev/null; }
+remove_users() {
+  local u id
+  for u in $(test_users 2>/dev/null); do
+    case "$u" in apitest-user-*) id="$(uid_of "$u")"; [ -z "$id" ] || kc delete "users/$id" -r cubebi </dev/null >/dev/null || true ;; esac
+  done
+}
+cleanup() {
+  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" >/dev/null 2>&1 || true
+  remove_users
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+export APITEST_USER_1 APITEST_USER_2 APITEST_USER_3 APITEST_USER_4
+export APITEST_PASSWORD_1 APITEST_PASSWORD_2 APITEST_PASSWORD_3 APITEST_PASSWORD_4
+for n in 1 2 3 4; do
+  name="apitest-user-$(openssl rand -hex 4)"; pw="$(openssl rand -hex 24)"
+  printf -v "APITEST_USER_$n" '%s' "$name"; printf -v "APITEST_PASSWORD_$n" '%s' "$pw"
+  printf '{"username":"%s","enabled":true,"email":"%s@example.invalid","emailVerified":true,"firstName":"Api","lastName":"Test %s","credentials":[{"type":"password","temporary":false,"value":"%s"}]}' \
+    "$name" "$name" "$n" "$pw" | kc create users -r cubebi -f - >/dev/null || refuse "could not create the test user $name"
+done
+unset name pw
+echo "Created four test users in realm cubebi (apitest-user-…)."
+
 rc=0
 docker run --rm --name "$CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests \
   -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" \
+  -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
+  -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
   "$NODE_IMAGE" node --test --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
+
+# ---- 4. The session cases that need psql or kcadm.sh (tests/api/sessions.mjs, as a coprocess) --------------------
+# answer <operation> <arguments...>: one operation for sessions.mjs; prints "ok <answer>" or "error <why>". Every
+# argument is checked against a fixed pattern before it reaches SQL or kcadm.sh.
+admin_sql() { docker exec "$prefix-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At -c "$1" 2>/dev/null; }
+MARKS=()
+answer() {
+  local op="$1" a="${2:-}" b="${3:-}" id out
+  case "$op" in
+    setback | expire | unseal | row | rowscan) [[ "$a" =~ ^[0-9a-f]{64}$ ]] || { echo "error bad id_hash"; return; } ;;
+    count | kcsessions | disable | delete | adminlogout | group | ungroup) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
+  esac
+  case "$op" in
+    setback)
+      [[ "$b" =~ ^[0-9]{1,5}$ ]] || { echo "error bad seconds"; return; }
+      out="$(admin_sql "update public.sessions set validated_at = now() - interval '$b seconds', next_check_at = now() + interval '60 seconds' - interval '$b seconds' where id_hash = decode('$a', 'hex')")" &&
+        echo "ok ${out#UPDATE }" || echo "error psql" ;;
+    expire) out="$(admin_sql "update public.sessions set expires_at = now() - interval '1 second' where id_hash = decode('$a', 'hex')")" &&
+        echo "ok ${out#UPDATE }" || echo "error psql" ;;
+    unseal) out="$(admin_sql "update public.sessions set refresh_enc = '\\x01'::bytea || decode(md5(random()::text) || md5(random()::text), 'hex') where id_hash = decode('$a', 'hex')")" &&
+        echo "ok ${out#UPDATE }" || echo "error psql" ;;
+    purge) out="$(admin_sql "delete from public.sessions where expires_at <= now()")" && echo "ok ${out#DELETE }" || echo "error psql" ;;
+    row)
+      out="$(admin_sql "select row_to_json(t) from (select encode(id_hash, 'hex') as id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, encode(refresh_enc, 'hex') as refresh_enc, auth_time, expires_at from public.sessions where id_hash = decode('$a', 'hex')) t")" ||
+        { echo "error psql"; return; }
+      if [ -z "$out" ]; then echo "ok none"; else echo "ok $(printf '%s' "$out" | base64 -w0)"; fi ;;
+    rowscan)
+      # The row as text, searched here for the client secret (handed to grep on a pipe, never on a command line) and
+      # for a JWT; only the two counts are answered. An empty secret is refused (G1 of package 2, note 4): an empty
+      # pattern file matches nothing, so the scan would pass without having looked for anything.
+      local secret
+      secret="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)"
+      [ -n "$secret" ] || { echo "error no KEYCLOAK_PLATFORM_CLIENT_SECRET to scan for"; return; }
+      out="$(admin_sql "select concat_ws(' ', user_sub, idp_sid, username, display_name, email, claims::text, csrf_token, encode(refresh_enc, 'escape')) from public.sessions where id_hash = decode('$a', 'hex')")" ||
+        { unset secret; echo "error psql"; return; }
+      echo "ok $(printf '%s\n' "$out" | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "$secret") || true) $(printf '%s\n' "$out" | grep -cE 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.' || true)"
+      unset secret ;;
+    count)
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      out="$(admin_sql "select count(*) from public.sessions where user_sub = '$id'")" && echo "ok $out" || echo "error psql" ;;
+    kcsessions)
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      out="$(kc get "users/$id/sessions" -r cubebi </dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" &&
+        echo "ok $out" || echo "error kcadm" ;;
+    disable | delete | adminlogout | group | ungroup)
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      local gid=""
+      if [ "$op" = group ] || [ "$op" = ungroup ]; then
+        gid="$(kc get groups -r cubebi -q search=finance -q exact=true --fields id --format csv --noquotes </dev/null)" || gid=""
+        [[ "$gid" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no group finance"; return; }
+      fi
+      case "$op" in
+        disable) kc update "users/$id" -r cubebi -s enabled=false </dev/null >/dev/null ;;
+        delete) kc delete "users/$id" -r cubebi </dev/null >/dev/null ;;
+        adminlogout) kc create "users/$id/logout" -r cubebi -b '{}' </dev/null >/dev/null ;;
+        group) kc update "users/$id/groups/$gid" -r cubebi -n </dev/null >/dev/null ;;
+        ungroup) kc delete "users/$id/groups/$gid" -r cubebi </dev/null >/dev/null ;;
+      esac && echo "ok done" || echo "error kcadm" ;;
+    mark) MARKS+=("$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"); echo "ok $((${#MARKS[@]} - 1))" ;;
+    log)
+      [[ "$a" =~ ^[0-9]{1,4}$ ]] && [ -n "${MARKS[$a]:-}" ] || { echo "error bad mark"; return; }
+      sleep 1   # the platform's last lines reach the log
+      echo "ok $(docker logs --since "${MARKS[$a]}" "$prefix-platform" 2>&1 | base64 -w0)" ;;
+    logall) sleep 1; echo "ok $(docker logs "$prefix-platform" 2>&1 | base64 -w0)" ;;
+    *) echo "error unknown operation" ;;
+  esac
+}
+echo "Session cases (tests/api/sessions.mjs; psql and kcadm.sh asked of this script):"
+s_passed=0; s_failed=1
+coproc SESSIONS { docker run -i --rm --name "$SESSIONS_CONTAINER" --network host --read-only --user node \
+  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
+  -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
+  -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
+  "$NODE_IMAGE" node api/sessions.mjs; }
+# Duplicates of the coprocess's two pipes: bash closes its own when the coprocess ends, and its last lines must still be
+# read.
+s_pid="$SESSIONS_PID"
+exec {s_in}<&"${SESSIONS[0]}" {s_out}>&"${SESSIONS[1]}"
+while IFS= read -r line <&"$s_in"; do
+  case "$line" in
+    "@ask "*) read -r -a req <<<"${line#@ask }"; answer "${req[@]}" >&"$s_out" ;;
+    "@done "*) read -r _ s_passed s_failed <<<"$line" ;;
+    *) printf '%s\n' "$line" ;;
+  esac
+done
+wait "$s_pid" 2>/dev/null || true
+exec {s_in}<&- {s_out}>&-
+echo "Session cases: $s_passed passed, $s_failed failed."
+[ "$s_failed" = 0 ] || rc=1
 
 h2="$(content_hash)" || { echo "test-api: could not take the content hash after the tests." >&2; exit 1; }
 echo "Content hash after:  $h2"
 after_left="$(leftovers)" || { echo "test-api: could not count apitest- objects after the tests." >&2; exit 1; }
+remove_users
+users_left="$(test_users)" || users_left="unreadable"
 status=0
+if [ -n "$users_left" ]; then echo "test-api: apitest-user- users are left in realm cubebi (or could not be listed)." >&2; status=1; fi
 if [ "$rc" -ne 0 ]; then echo "test-api: the tests failed (node exit $rc)." >&2; status=1; fi
 if [ "$h1" != "$h2" ]; then echo "test-api: the saved content changed during the tests." >&2; status=1; fi
 if [ "$after_left" != 0 ]; then echo "test-api: $after_left apitest- object(s) were left behind." >&2; status=1; fi
-if [ "$status" -eq 0 ]; then echo "API TESTS PASSED (content unchanged, no apitest- object left)."; else echo "API TESTS FAILED."; fi
+if [ "$status" -eq 0 ]; then echo "API TESTS PASSED (content unchanged, no apitest- object or user left)."; else echo "API TESTS FAILED."; fi
 exit "$status"

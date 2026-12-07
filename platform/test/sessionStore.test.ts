@@ -9,10 +9,12 @@ import {
   deleteUserSessions,
   failureCode,
   loadSession,
+  lockUser,
   purgeExpiredSessions,
   recordCheck,
   startSessionPurge,
   touchSession,
+  USER_LOCK_NAMESPACE,
   type Queryable,
 } from '../src/sessionStore.js';
 
@@ -76,10 +78,11 @@ describe('the statements', () => {
 });
 
 describe('the functions', () => {
-  it('createSession sends the values, the claims as JSON and auth_time as given', async () => {
-    const { db, calls } = fakeDb({ rowCount: 1 });
+  it('createSession sends the values, the claims as JSON and auth_time as given, and answers the Max-Age', async () => {
+    const expiresAt = new Date('2026-12-05T20:00:00Z');
+    const { db, calls } = fakeDb({ rows: [{ expires_at: expiresAt, max_age: 35999 }], rowCount: 1 });
     const authTime = new Date('2026-12-05T10:00:00Z');
-    await createSession(db, {
+    const created = await createSession(db, {
       idHash: ID,
       userSub: 'made-up-sub',
       idpSid: null,
@@ -108,6 +111,36 @@ describe('the functions', () => {
         ],
       },
     ]);
+    expect(created).toEqual({ expiresAt, maxAgeSeconds: 35999 });
+  });
+
+  it('createSession returns expires_at and the Max-Age, both from the database (package 1 G1 note 5)', async () => {
+    expect(SESSION_SQL.create).toMatch(
+      / RETURNING expires_at, greatest\(0, floor\(extract\(epoch from \(expires_at - now\(\)\)\)\)\)::integer AS max_age$/,
+    );
+    const { db } = fakeDb({ rows: [], rowCount: 0 });
+    await expect(
+      createSession(db, {
+        idHash: ID,
+        userSub: 's',
+        idpSid: null,
+        username: 'u',
+        displayName: '',
+        email: '',
+        claims: {},
+        csrfToken: 'c'.repeat(43),
+        refreshEnc: Buffer.from([1]),
+        authTime: new Date(),
+      }),
+    ).rejects.toThrow('creating a session returned no row');
+  });
+
+  it('lockUser takes the transaction-level advisory lock of the user, keyed on sub in its own namespace', async () => {
+    expect(SESSION_SQL.lockUser).toBe(`SELECT pg_advisory_xact_lock(${USER_LOCK_NAMESPACE}, hashtext($1))`);
+    expect(USER_LOCK_NAMESPACE).toBe(Buffer.from('sess', 'ascii').readInt32BE(0));
+    const { db, calls } = fakeDb({ rows: [{}], rowCount: 1 });
+    await lockUser(db, 'made-up-sub');
+    expect(calls).toEqual([{ text: SESSION_SQL.lockUser, values: ['made-up-sub'] }]);
   });
 
   it('loadSession answers null ("none") when no row comes back', async () => {
@@ -160,9 +193,14 @@ describe('the functions', () => {
 
   it('recordCheck, touchSession and deleteSession say whether a row was changed', async () => {
     const won = fakeDb({ rowCount: 1 });
-    expect(await recordCheck(won.db, ID, Buffer.from([5]), { roles: [] })).toBe(true);
-    expect(won.calls[0]).toEqual({ text: SESSION_SQL.recordCheck, values: [ID, Buffer.from([5]), '{"roles":[]}'] });
-    expect(await recordCheck(fakeDb({ rowCount: 0 }).db, ID, Buffer.from([5]), {})).toBe(false);
+    const rec = { refreshEnc: Buffer.from([5]), claims: { roles: [] }, username: 'u', displayName: 'D', email: 'e@x' };
+    expect(await recordCheck(won.db, ID, rec)).toBe(true);
+    expect(won.calls[0]).toEqual({
+      text: SESSION_SQL.recordCheck,
+      values: [ID, Buffer.from([5]), '{"roles":[]}', 'u', 'D', 'e@x'],
+    });
+    expect(SESSION_SQL.recordCheck).toContain('username = $4, display_name = $5, email = $6 WHERE id_hash = $1');
+    expect(await recordCheck(fakeDb({ rowCount: 0 }).db, ID, rec)).toBe(false);
     expect(await touchSession(fakeDb({ rowCount: 1 }).db, ID)).toBe(true);
     expect(await touchSession(fakeDb({ rowCount: 0 }).db, ID)).toBe(false);
     expect(await deleteSession(fakeDb({ rowCount: 1 }).db, ID)).toBe(true);

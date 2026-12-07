@@ -21,7 +21,29 @@ export interface Config {
   publicUrl: string;
   /** The 32 bytes of CUBEBI_SESSION_KEY, the key every sealing key is derived from (src/seal.ts). */
   sessionKey: Buffer;
+  /**
+   * Keycloak's public base, from KEYCLOAK_PUBLIC_URL: exactly CUBEBI_PUBLIC_URL followed by /auth (the proxy forwards
+   * /auth on the app's own listener, ADR 0022). Realm cubebi's issuer and its authorization endpoint are under it.
+   */
+  keycloakPublicUrl: string;
+  /** Keycloak inside the network, from KEYCLOAK_URL (http://keycloak:8080/auth): the token, keys and revocation. */
+  keycloakUrl: string;
+  /** The client secret of bi-platform, from KEYCLOAK_PLATFORM_CLIENT_SECRET (the realm driver's rule). */
+  platformClientSecret: string;
 }
+
+/**
+ * The fields of Config that hold a secret or a value with a secret in it. loadConfig makes them non-enumerable, so a
+ * Config that reaches console.log, util.inspect or JSON.stringify by mistake prints none of them (plan 1.3 package 2,
+ * keeping the configuration out of everything logged). They are read as usual.
+ */
+export const SECRET_CONFIG_FIELDS = [
+  'cubeApiSecret',
+  'appDbUrl',
+  'internalToken',
+  'sessionKey',
+  'platformClientSecret',
+] as const satisfies readonly (keyof Config)[];
 
 /** A configuration problem. Its message names the variable and never contains a value. */
 export class ConfigError extends Error {
@@ -86,8 +108,11 @@ export function loadConfig(env: Env): Config {
 
   const publicUrl = checkPublicUrl(required(env, 'CUBEBI_PUBLIC_URL'));
   const sessionKey = checkSessionKey(required(env, 'CUBEBI_SESSION_KEY'));
+  const keycloakPublicUrl = checkKeycloakPublicUrl(required(env, 'KEYCLOAK_PUBLIC_URL'), publicUrl);
+  const keycloakUrl = checkKeycloakUrl(required(env, 'KEYCLOAK_URL'));
+  const platformClientSecret = checkClientSecret(required(env, 'KEYCLOAK_PLATFORM_CLIENT_SECRET'));
 
-  return {
+  return hideSecrets({
     port,
     cubeUrl,
     cubeApiSecret,
@@ -96,7 +121,53 @@ export function loadConfig(env: Env): Config {
     extraAllowedHosts: parseHostList(env.CUBEBI_ALLOWED_HOSTS ?? ''),
     publicUrl,
     sessionKey,
-  };
+    keycloakPublicUrl,
+    keycloakUrl,
+    platformClientSecret,
+  });
+}
+
+/** Makes the secret fields of a Config non-enumerable (SECRET_CONFIG_FIELDS); answers the same object. */
+export function hideSecrets(config: Config): Config {
+  for (const field of SECRET_CONFIG_FIELDS) {
+    Object.defineProperty(config, field, { value: config[field], enumerable: false, writable: false });
+  }
+  return config;
+}
+
+/**
+ * KEYCLOAK_PUBLIC_URL: exactly CUBEBI_PUBLIC_URL + '/auth'. Both come from the anchors of docker-compose.yml (rule 4 of
+ * plan 1.3), and the proxy answers /auth only on the one address, so any other value is a mistake. Not a secret.
+ */
+export function checkKeycloakPublicUrl(value: string, publicUrl: string): string {
+  if (value !== `${publicUrl}/auth`) {
+    throw new ConfigError('KEYCLOAK_PUBLIC_URL is malformed: expected exactly CUBEBI_PUBLIC_URL followed by /auth');
+  }
+  return value;
+}
+
+/** KEYCLOAK_URL: Keycloak inside the network, http://<host>:<port>/auth (the realm driver's shape). Not a secret. */
+export function checkKeycloakUrl(value: string): string {
+  const m = /^http:\/\/[a-z0-9.-]+:([1-9][0-9]{0,4})\/auth$/.exec(value);
+  if (!m || Number(m[1]) > 65535) {
+    throw new ConfigError(
+      'KEYCLOAK_URL is malformed: expected http://<host>:<port>/auth, such as http://keycloak:8080/auth',
+    );
+  }
+  return value;
+}
+
+/**
+ * KEYCLOAK_PLATFORM_CLIENT_SECRET: at least 32 letters, digits or . _ ~ - (the realm driver's rule, which sets it on
+ * the client bi-platform; scripts/init-env.sh makes one). The message never repeats the value.
+ */
+export function checkClientSecret(value: string): string {
+  if (!/^[A-Za-z0-9._~-]{32,}$/.test(value)) {
+    throw new ConfigError(
+      'KEYCLOAK_PLATFORM_CLIENT_SECRET is malformed: expected at least 32 letters, digits or . _ ~ - (the value is not printed)',
+    );
+  }
+  return value;
 }
 
 /**

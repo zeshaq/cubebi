@@ -15,7 +15,7 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 111 checks of the running stack (115 on a copy, 113 in CI); run after every change
+./scripts/verify.sh                      # 120 checks of the running stack (124 on a copy, 122 in CI); run after every change
 ./scripts/verify.sh --sockets-only       # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no request,
                                          # writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2
@@ -25,7 +25,9 @@ CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh # also fail when the running Cube does 
 ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy, compare content
 KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/rehearse-rebuild.sh --remove removes it
 CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh   # a kept copy: all six variables KEEP=1 prints
-CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450 and localhost
+CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450 and localhost;
+                                         # reads the copy's own .env (from <prefix>-db's working-directory label) and
+                                         # signs in with apitest-user-… users it creates and deletes in realm cubebi
 (cd <copy> && TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the backup and
                                          # restore runbook's blocks as written, on a copy (the rehearsal runs it); refuses 18450
 TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)

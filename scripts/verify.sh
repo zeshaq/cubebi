@@ -64,6 +64,20 @@
 # group (finance or none) and exactly its role of the four.
 # The expected values are written in this script, not read from the realm scripts. A read that fails fails its check.
 #
+# Sign-in (plan 1.3 package 2, ADR 0025; none of these signs in, rule 7 of that plan): GET /api/auth/login answers 302 to
+# realm cubebi's authorization endpoint with exactly the parameters the platform sends (PKCE S256, state and nonce of
+# at least 43 characters, max_age 36000, no prompt), no-store and only the sealed sign-in cookie with its flags, and
+# two such answers differ in state and challenge; with Host localhost:<port> it is a 302 to the one address with
+# nothing set; the callback without a sign-in cookie is a 302 to the sign-in page with error=state and no session;
+# GET /api/me without a cookie, with a made-up one (well formed, so it is looked up) and with two is 401; POST
+# /api/auth/logout without a session is 401; realm cubebi's discovery document, read inside the network from <prefix>-platform, matches the platform's
+# endpoint table row by row (the issuer, authorization, end-session and revocation endpoints public; token, keys,
+# userinfo and introspection internal), and the platform was given the right Keycloak addresses; and a token request
+# with a made-up code and the platform's own client credentials (sent from inside <prefix>-platform, the secret read
+# there from its environment) answers invalid_grant, which shows Keycloak accepts the platform's secret. The drift
+# check also pins realm cubebi's sign-in session settings (idle 1800 s, maximum 36000 s, remember-me off, refresh-token
+# revocation off), no session setting on bi-platform, its client scopes without offline_access (realm script 0004) and no offline session.
+#
 # Sessions (plan 1.3 package 1, ADR 0025): bi_app has the table sessions, owned by bi_app, with exactly the columns of
 # migration 0002 (written here); its only text or JSON columns are the identity, the names, the claims and the CSRF
 # token, no row holds a JWT-shaped value in them, and every refresh_enc is a sealed value of version 1. Only column
@@ -82,8 +96,13 @@
 # It only reads, apart from a handful of test queries (some deliberately failing) that are written to the query log
 # and the Cube container log, three requests for master's sign-in page and one for realm cubebi's with bi-platform's
 # registered redirect URI (Keycloak keeps a short-lived authentication session for each; no account or setting
-# changes), two authorization requests of bi-platform that Keycloak refuses (no session), sign-ins to master as the administrator (fifteen per run on the live stack,
-# twenty-five on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
+# changes), two authorization requests of bi-platform that Keycloak refuses (no session), the requests of the sign-in
+# checks above (two GETs of /api/auth/login, which write nothing: the sign-in state is a sealed cookie this script
+# drops; one with another Host; a GET of the callback with a made-up code and state; three GETs of /api/me; one POST of
+# /api/auth/logout without a session, which the platform answers 401 before anything else; plan 1.3 rule 8), one
+# token request to Keycloak with a made-up code from inside <prefix>-platform (refused with invalid_grant; Keycloak
+# stores nothing for it, realm events being off, and may write one WARN line to its log per run), sign-ins to master
+# as the administrator (nineteen per run on the live stack, twenty-nine on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
 # password passed by name only, so no token is written and no container is started, and each leaves a short-lived
 # session in Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
 # nothing (through the proxy, where it is 404 with the stack's own token and without one, and from inside the network,
@@ -707,6 +726,8 @@ print(" ".join(out[:10]) + (" and %d more" % (len(out) - 10) if len(out) > 10 el
 #   clients                       documents: every client of realm cubebi
 #   demo                          documents: the users named demo-…, the members of finance, the users of each of the
 #                                 roles admin, developer, explorer and viewer
+#   sessions                      documents: realm cubebi, the clients named bi-platform, its default client scopes,
+#                                 its optional client scopes, its offline-session count (plan 1.3 package 2 step 10)
 REALM_DRIFT_PY='
 import json, os, sys
 mode = sys.argv[1]
@@ -841,6 +862,26 @@ try:
         grants = sorted(c.get("clientId") for c in clients if c.get("directAccessGrantsEnabled") is not False)
         if grants:
             bad.append("direct access grant allowed (or unreadable) for: " + ", ".join(str(g) for g in grants))
+    elif mode == "sessions":
+        # Plan 1.3 package 2 step 10: the sign-in session settings pinned exactly (D-1.3-c), refresh-token revocation
+        # off (the default of Keycloak; G1 note 7), no session override on bi-platform, and no offline tokens (D-1.3-l,
+        # realm script 0004): its client scopes as the spike found them without offline_access, and no offline session.
+        realm, clients, defaults, optional, offline = docs
+        want("ssoSessionIdleTimeout", realm.get("ssoSessionIdleTimeout"), 1800)
+        want("ssoSessionMaxLifespan", realm.get("ssoSessionMaxLifespan"), 36000)
+        want("rememberMe", realm.get("rememberMe"), False)
+        want("revokeRefreshToken", realm.get("revokeRefreshToken"), False)
+        if len(clients) != 1:
+            bad.append("%d clients named bi-platform, wanted 1" % len(clients))
+        else:
+            a = clients[0].get("attributes") or {}
+            over = sorted(k for k in a if "session" in k and a[k] not in ("", None))
+            want("session settings on bi-platform", over, [])
+        want("default client scopes of bi-platform", sorted(x.get("name") for x in defaults),
+             ["acr", "basic", "email", "profile", "roles", "web-origins"])
+        want("optional client scopes of bi-platform", sorted(x.get("name") for x in optional),
+             ["address", "microprofile-jwt", "organization", "phone"])
+        want("offline sessions of bi-platform", offline.get("count") if isinstance(offline, dict) else offline, 0)
     elif mode == "demo":
         # The demo users of scripts/seed-users.sh: name -> (country, in finance, role).
         if len(docs) != 6:
@@ -918,6 +959,136 @@ realm_env() {
   docker inspect -f '{{range .Config.Env}}{{$kv := split . "="}}{{if eq (index $kv 0) "'"$2"'"}}{{index $kv 1}}{{end}}{{end}}' "$1" 2>/dev/null
 }
 
+# ---- The sign-in routes (plan 1.3 package 2, step 11; ADR 0025) --------------------------------------------------------
+# SIGNIN_PY <mode> <app address>: reads one answer's status line and headers (curl -D -) on stdin and prints "OK ..." or
+# what is wrong. It never prints a cookie's value or a state; for login it prints the SHA-256 of the state and of the
+# challenge, so two answers can be compared.
+#   login     302 to realm cubebi's authorization endpoint on <app>/auth with exactly client_id=bi-platform,
+#             response_type=code, redirect_uri=<app>/api/auth/callback, scope=openid, state and nonce of at least 43
+#             base64url characters, a 43-character code_challenge, code_challenge_method=S256 and max_age=36000 (no
+#             code_verifier, no prompt), Cache-Control: no-store, and exactly one Set-Cookie: the sign-in cookie, named
+#             cubebi_signin_ and the first 8 hexadecimal characters of the SHA-256 of state, HttpOnly; Secure;
+#             SameSite=Lax; Path=/api/auth; Max-Age at most 600, whose value does not contain the state;
+#   redirect  (the expected Location as a third argument) 302 there, no-store, no Set-Cookie;
+#   callback  302 to <app>/#/sign-in?error=state, no-store, and no cubebi_session among the cookies it sets.
+SIGNIN_PY='
+import hashlib, re, sys, urllib.parse
+mode, app = sys.argv[1], sys.argv[2]
+lines = [l.rstrip("\r") for l in sys.stdin.read().split("\n")]
+blocks, cur = [], []
+for l in lines:
+    if l.startswith("HTTP/"):
+        cur = [l]; blocks.append(cur)
+    elif cur:
+        cur.append(l)
+if not blocks:
+    print("no answer"); sys.exit(0)
+head = [l for l in blocks[-1] if l]
+status = head[0].split(" ")[1] if len(head[0].split(" ")) > 1 else ""
+hdrs = []
+for l in head[1:]:
+    if ":" in l:
+        k, v = l.split(":", 1); hdrs.append((k.strip().lower(), v.strip()))
+get = lambda n: [v for k, v in hdrs if k == n]
+bad = []
+if status != "302":
+    bad.append("status %s, wanted 302" % status)
+if get("cache-control") != ["no-store"]:
+    bad.append("Cache-Control %s, wanted no-store" % get("cache-control"))
+loc = (get("location") or [""])[0]
+cookies = get("set-cookie")
+if mode == "login":
+    u = urllib.parse.urlsplit(loc)
+    if "%s://%s%s" % (u.scheme, u.netloc, u.path) != app + "/auth/realms/cubebi/protocol/openid-connect/auth":
+        bad.append("Location is not realm cubebi'"'"'s authorization endpoint on " + app + "/auth")
+    q = urllib.parse.parse_qs(u.query, keep_blank_values=True)
+    if any(len(v) != 1 for v in q.values()):
+        bad.append("a parameter appears twice")
+    q = {k: v[0] for k, v in q.items()}
+    want = ["client_id", "code_challenge", "code_challenge_method", "max_age", "nonce", "redirect_uri", "response_type", "scope", "state"]
+    if sorted(q) != want:
+        bad.append("parameters %s, wanted exactly %s" % (",".join(sorted(q)), ",".join(want)))
+    fixed = {"client_id": "bi-platform", "response_type": "code", "redirect_uri": app + "/api/auth/callback",
+             "scope": "openid", "code_challenge_method": "S256", "max_age": "36000"}
+    for k, v in fixed.items():
+        if q.get(k) != v:
+            bad.append("%s is %r, wanted %r" % (k, q.get(k), v))
+    b64 = re.compile(r"^[A-Za-z0-9_-]+$")
+    state, nonce, ch = q.get("state", ""), q.get("nonce", ""), q.get("code_challenge", "")
+    if not (b64.match(state) and len(state) >= 43): bad.append("state is not at least 43 base64url characters")
+    if not (b64.match(nonce) and len(nonce) >= 43): bad.append("nonce is not at least 43 base64url characters")
+    if not (b64.match(ch) and len(ch) == 43): bad.append("code_challenge is not 43 base64url characters")
+    if len(cookies) != 1:
+        bad.append("%d Set-Cookie headers, wanted exactly the sign-in cookie" % len(cookies))
+    else:
+        parts = [x.strip() for x in cookies[0].split(";")]
+        name, _, value = parts[0].partition("=")
+        if name != "cubebi_signin_" + hashlib.sha256(state.encode()).hexdigest()[:8]:
+            bad.append("the cookie is not named cubebi_signin_<first 8 of the SHA-256 of state>")
+        if not value or (state and state in value):
+            bad.append("the cookie value is empty or holds the state")
+        if parts[1:5] != ["HttpOnly", "Secure", "SameSite=Lax", "Path=/api/auth"]:
+            bad.append("the cookie attributes are %s" % parts[1:])
+        m = re.fullmatch(r"Max-Age=(\d+)", parts[5]) if len(parts) == 6 else None
+        if not m or not 0 < int(m.group(1)) <= 600:
+            bad.append("the cookie has no Max-Age from 1 to 600 (or more attributes)")
+    if not bad:
+        print("OK", hashlib.sha256(state.encode()).hexdigest()[:16], hashlib.sha256(ch.encode()).hexdigest()[:16]); sys.exit(0)
+elif mode == "redirect":
+    if loc != sys.argv[3]: bad.append("Location is not " + sys.argv[3])
+    if cookies: bad.append("%d Set-Cookie headers, wanted none" % len(cookies))
+elif mode == "callback":
+    if loc != app + "/#/sign-in?error=state": bad.append("Location is not %s/#/sign-in?error=state" % app)
+    if any(c.startswith("cubebi_session=") and "Max-Age=0" not in c for c in cookies): bad.append("it sets cubebi_session")
+else:
+    bad.append("unknown mode " + mode)
+print("; ".join(bad) if bad else "OK")
+'
+signin_answer() { python3 -c "$SIGNIN_PY" "$@" 2>/dev/null || echo "the analysis could not run"; }
+
+# INSIDE_JS: run in <prefix>-platform with node (read-only; the client secret is read there from the container's own
+# environment and never leaves it). With argument "discovery" it compares realm cubebi's discovery document, read
+# inside the network, with the endpoint table of plan 1.3 package 2 step 2 (argument 2: the app's address), row by row,
+# and the platform's own KEYCLOAK_PUBLIC_URL and KEYCLOAK_URL with what it must be given. With "probe" it sends one
+# token request with a made-up code and the platform's own client credentials (HTTP Basic, as the platform does) and
+# prints the status and the OAuth error: Keycloak answers invalid_grant when it accepts the secret (invalid_client or
+# unauthorized_client when not). Keycloak stores nothing for it (realm events are off) and may log one WARN line.
+INSIDE_JS='
+const [mode, app] = process.argv.slice(2); // node - <mode> <app>: argv[1] is "-"
+const pub = `${app}/auth/realms/cubebi`;
+const int = "http://keycloak:8080/auth/realms/cubebi";
+const sig = AbortSignal.timeout(30000);
+(async () => {
+  if (mode === "discovery") {
+    const d = await (await fetch(`${int}/.well-known/openid-configuration`, { signal: sig })).json();
+    const rows = {
+      issuer: pub,
+      authorization_endpoint: `${pub}/protocol/openid-connect/auth`,
+      end_session_endpoint: `${pub}/protocol/openid-connect/logout`,
+      revocation_endpoint: `${pub}/protocol/openid-connect/revoke`,
+      token_endpoint: `${int}/protocol/openid-connect/token`,
+      jwks_uri: `${int}/protocol/openid-connect/certs`,
+      userinfo_endpoint: `${int}/protocol/openid-connect/userinfo`,
+      introspection_endpoint: `${int}/protocol/openid-connect/token/introspect`,
+    };
+    const bad = Object.entries(rows).filter(([k, v]) => d[k] !== v).map(([k]) => `${k} is ${JSON.stringify(d[k])}`);
+    if (process.env.KEYCLOAK_PUBLIC_URL !== `${app}/auth`) bad.push("the platform'"'"'s KEYCLOAK_PUBLIC_URL is not the app'"'"'s /auth");
+    if (process.env.KEYCLOAK_URL !== "http://keycloak:8080/auth") bad.push("the platform'"'"'s KEYCLOAK_URL is not http://keycloak:8080/auth");
+    console.log(bad.length ? bad.join("; ") : "OK");
+  } else if (mode === "probe") {
+    const enc = (s) => encodeURIComponent(s);
+    const basic = Buffer.from(`${enc("bi-platform")}:${enc(process.env.KEYCLOAK_PLATFORM_CLIENT_SECRET || "")}`).toString("base64");
+    const body = new URLSearchParams({ grant_type: "authorization_code", code: "verify-sh-made-up-code",
+      redirect_uri: `${app}/api/auth/callback`, code_verifier: "verify-sh-made-up-verifier-0123456789abcdefghijk" });
+    const r = await fetch(`${int}/protocol/openid-connect/token`, { method: "POST", signal: sig, body,
+      headers: { authorization: `Basic ${basic}`, "content-type": "application/x-www-form-urlencoded" } });
+    const j = await r.json().catch(() => ({}));
+    console.log(`${r.status} ${typeof j.error === "string" && /^[a-z_]{1,40}$/.test(j.error) ? j.error : "none"}`);
+  }
+})().catch(() => console.log("unreadable"));
+'
+inside_platform() { printf '%s' "$INSIDE_JS" | docker exec -i "$P-platform" node - "$@" 2>/dev/null || echo unreadable; }
+
 # ---- The listeners at the app's and the admin port (plan 1.3 package 0, D-1.3-i) ------------------------------------
 # read_sockets: the host's listening TCP sockets as `ss -Hltn` prints them (State, Recv-Q, Send-Q, Local
 # Address:Port, Peer Address:Port), read from the kernel; no file, no request. Exit 127 when ss is missing.
@@ -955,6 +1126,13 @@ socket_check() {
   p="$(socket_problems "$listing" "$B_PORT" "$A_PORT")"
   if [ -z "$p" ]; then ok "$label"; else bad "$label" "$p"; fi
 }
+
+# The made-up session cookies of the GET /api/me check (G1 of package 2, S1). Each is exactly 43 base64url characters,
+# the only shape sessionCookieValue (platform/src/cookies.ts) accepts, so a request with one of them reaches the
+# session lookup and is refused there (no row), not for its shape; two different ones are the two-cookie case. The
+# self-test (case 16) pins the length and the alphabet.
+ME_MADE_UP_1="verify-sh-made-up-session-cookie-one-012345"
+ME_MADE_UP_2="verify-sh-made-up-session-cookie-two-678901"
 
 # --self-test: drives load_retry and the two checks above with a stubbed fetch_load (canned answers) and, except in
 # the last case, a simulated clock (sleep and each request move SECONDS forward instead of waiting). No stack needed.
@@ -1455,8 +1633,8 @@ print("\n----\n".join(json.dumps(d) for d in docs))')"
 
   unset VERIFY_CLIENT_SECRET; unset -f mut rd
   # tree_records on this tree: every script read, with its realm.
-  expect "tree_records reads this tree's realm scripts (0001, 0002 and 0003 of realm cubebi)" "cubebi 0001,cubebi 0002,cubebi 0003" \
-    "$(tree_records | tr ';' '\n' | grep . | cut -d' ' -f1,2 | head -n 3 | paste -sd, -)"
+  expect "tree_records reads this tree's realm scripts (0001, 0002, 0003 and 0004 of realm cubebi)" "cubebi 0001,cubebi 0002,cubebi 0003,cubebi 0004" \
+    "$(tree_records | tr ';' '\n' | grep . | cut -d' ' -f1,2 | head -n 4 | paste -sd, -)"
   # drift_check fails closed on a failed read.
   local d_out; d_out="$(pass=0; fail=0; drift_check "made-up label" realm "" 'false' 'echo "[]"'; echo "$pass/$fail")"
   expect "drift_check: a read that fails fails the check without comparing" yes \
@@ -1521,6 +1699,80 @@ print("\n----\n".join(json.dumps(d) for d in docs))')"
     "@exit 1 1 0" "$(printf '%s\n' "$out" | grep '^@exit') $(printf '%s\n' "$out" | grep -c 'no listener at 127.0.0.1:18450') $(printf '%s\n' "$out" | grep -c '^@request')"
   export -n -f ss curl docker python3; export -n STUB_SS STUB_SS_RC
   unset -f ss curl docker python3 sp sc
+
+  # Case 16: plan 1.3 package 2: the analysis of the sign-in answers (SIGNIN_PY) and the drift check of the sessions
+  # (REALM_DRIFT_PY sessions), on canned answers and documents. Each kind of difference must fail.
+  echo "Case 16: the sign-in answers and the session settings (canned answers and documents)"
+  expect "the made-up session cookies of the GET /api/me check are 43 base64url characters each, and differ (S1)" "yes yes yes" \
+    "$([[ "$ME_MADE_UP_1" =~ ^[A-Za-z0-9_-]{43}$ ]] && echo yes || echo no) $([[ "$ME_MADE_UP_2" =~ ^[A-Za-z0-9_-]{43}$ ]] && echo yes || echo no) $([ "$ME_MADE_UP_1" != "$ME_MADE_UP_2" ] && echo yes || echo no)"
+  local app="http://127.0.0.1:18450" st ch nm good_login mut_login n fails spec
+  st="verify-selftest-state-0123456789abcdefghijklmnopqrstuvwxyz"; ch="verify-selftest-challenge-0123456789abcdefg"
+  nm="cubebi_signin_$(printf '%s' "$st" | sha256sum | cut -c1-8)"
+  good_login="HTTP/1.1 302 Found
+Cache-Control: no-store
+Location: $app/auth/realms/cubebi/protocol/openid-connect/auth?client_id=bi-platform&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A18450%2Fapi%2Fauth%2Fcallback&scope=openid&state=$st&nonce=verify-selftest-nonce-0123456789abcdefghijklmnopqrstu&code_challenge=$ch&code_challenge_method=S256&max_age=36000
+Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600
+"
+  expect "login: the expected answer: OK" OK "$(printf '%s' "$good_login" | signin_answer login "$app" | cut -d' ' -f1)"
+  # mut_login <sed expression>: the canned answer changed by one substitution.
+  mut_login() { printf '%s' "$good_login" | sed "$1"; }
+  fails=0; n=0
+  for spec in 's/302 Found/303 See Other/' '/^Cache-Control/d' 's/max_age=36000/max_age=36000\&prompt=login/' \
+    's/max_age=36000/max_age=36000\&code_verifier=x/' 's/&nonce=[^&]*//' 's/scope=openid/scope=openid%20offline_access/' \
+    's/max_age=36000/max_age=3600/' 's/callback&scope/callbackx\&scope/' 's/client_id=bi-platform/client_id=account/' \
+    "s/code_challenge=$ch/code_challenge=${ch%?}/" 's/code_challenge_method=S256/code_challenge_method=plain/' \
+    's/response_type=code/response_type=token/' "s/state=$st/state=short/" 's/SameSite=Lax/SameSite=None/' \
+    's/Path=\/api\/auth/Path=\//' 's/Max-Age=600/Max-Age=601/' 's/; HttpOnly//' 's/; Secure//' \
+    "s/$nm=/cubebi_signin_00000000=/" "s/made-up-sealed-value/$st/" 's/^Set-Cookie.*/&\nSet-Cookie: cubebi_session=x; Path=\//' \
+    's/^Set-Cookie.*//' 's/127.0.0.1:18450\/auth/localhost:18450\/auth/' 's/client_id=bi-platform/client_id=bi-platform\&client_id=bi-platform/' \
+    's/Max-Age=600/Max-Age=600; Domain=127.0.0.1/'; do
+    n=$((n + 1))
+    case "$(mut_login "$spec" | signin_answer login "$app")" in OK*) echo "        (not caught: $spec)" ;; *) fails=$((fails + 1)) ;; esac
+  done
+  expect "login: each of $n differences (status, no-store, prompt, a code_verifier, no nonce, offline_access, max_age, redirect_uri, client_id, a short challenge, plain, response_type, a short state, the cookie's SameSite, Path, Max-Age, HttpOnly, Secure, name, value, a second cookie, none, localhost, a repeated parameter, a Domain) fails" "$n" "$fails"
+  local r1 r2
+  r1="$(printf 'HTTP/1.1 302 Found\r\nCache-Control: no-store\r\nLocation: %s/api/auth/login?x=1\r\n\r\n' "$app")"
+  expect "redirect: 302 to the address, no cookie: OK" OK "$(printf '%s' "$r1" | signin_answer redirect "$app" "$app/api/auth/login?x=1")"
+  fails=0
+  case "$(printf '%s' "$r1" | signin_answer redirect "$app" "$app/api/auth/login?x=2")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  case "$(printf '%s' "${r1%$'\r\n'}"$'Set-Cookie: cubebi_signin_00000000=x\r\n\r\n' | signin_answer redirect "$app" "$app/api/auth/login?x=1")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  expect "redirect: another Location, or a cookie set: each fails" 2 "$fails"
+  r2="$(printf 'HTTP/1.1 302 Found\r\nCache-Control: no-store\r\nLocation: %s/#/sign-in?error=state\r\nSet-Cookie: cubebi_signin_00000000=; Path=/api/auth; Max-Age=0\r\n\r\n' "$app")"
+  expect "callback: 302 to the sign-in page with error=state, no session cookie: OK" OK "$(printf '%s' "$r2" | signin_answer callback "$app")"
+  fails=0
+  case "$(printf '%s' "${r2/error=state/error=failed}" | signin_answer callback "$app")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  case "$(printf '%s' "${r2%$'\r\n'}"$'Set-Cookie: cubebi_session=made-up; Path=/; Max-Age=36000\r\n\r\n' | signin_answer callback "$app")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  case "$(printf '%s' "${r2/302 Found/200 OK}" | signin_answer callback "$app")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  expect "callback: another error code, a session cookie set, not a redirect: each fails" 3 "$fails"
+  # The session settings (REALM_DRIFT_PY sessions).
+  local s_realm s_clients s_def s_opt rds mutd2
+  s_realm='{"realm":"cubebi","ssoSessionIdleTimeout":1800,"ssoSessionMaxLifespan":36000,"rememberMe":false,"revokeRefreshToken":false}'
+  s_clients='[{"clientId":"bi-platform","secret":"made-up-secret-0123456789abcdef0123456789","attributes":{"pkce.code.challenge.method":"S256","client.session.idle.timeout":""}}]'
+  s_def='[{"name":"acr"},{"name":"basic"},{"name":"email"},{"name":"profile"},{"name":"roles"},{"name":"web-origins"}]'
+  s_opt='[{"name":"address"},{"name":"microprofile-jwt"},{"name":"organization"},{"name":"phone"}]'
+  rds() { local first=1 x; { for x in "$@"; do [ "$first" = 1 ] || printf '\n----\n'; printf '%s' "$x"; first=0; done; } |
+    python3 -c "$REALM_DRIFT_PY" sessions 2>/dev/null || echo "could not run"; }
+  mutd2() { python3 -c 'import json,sys; d=json.loads(sys.argv[1]); exec(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
+  expect "sessions: idle 1800, maximum 36000, remember-me off, refresh-token revocation off, no override, the scopes without offline_access, no offline session: OK" \
+    OK "$(rds "$s_realm" "$s_clients" "$s_def" "$s_opt" '{"count":0}')"
+  fails=0; n=0
+  for spec in 'd["ssoSessionIdleTimeout"]=1801' 'd["ssoSessionMaxLifespan"]=36001' 'd["rememberMe"]=True' 'del d["ssoSessionIdleTimeout"]' \
+    'd["revokeRefreshToken"]=True' 'del d["revokeRefreshToken"]'; do
+    n=$((n + 1)); case "$(rds "$(mutd2 "$s_realm" "$spec")" "$s_clients" "$s_def" "$s_opt" '{"count":0}')" in OK) echo "        (not caught: $spec)" ;; *) fails=$((fails + 1)) ;; esac
+  done
+  for spec in 'd[0]["attributes"]["client.session.idle.timeout"]="60"' 'd[0]["attributes"]["client.offline.session.max.lifespan"]="1"' 'd.append(dict(d[0]))'; do
+    n=$((n + 1)); case "$(rds "$s_realm" "$(mutd2 "$s_clients" "$spec")" "$s_def" "$s_opt" '{"count":0}')" in OK) echo "        (not caught: $spec)" ;; *made-up-secret*) echo "        (the secret was printed)" ;; *) fails=$((fails + 1)) ;; esac
+  done
+  for spec in 'd.append({"name":"offline_access"})' 'd.pop()'; do
+    n=$((n + 1)); case "$(rds "$s_realm" "$s_clients" "$s_def" "$(mutd2 "$s_opt" "$spec")" '{"count":0}')" in OK) echo "        (not caught: $spec)" ;; *) fails=$((fails + 1)) ;; esac
+  done
+  for spec in 'd.append({"name":"offline_access"})' 'd.pop(0)'; do
+    n=$((n + 1)); case "$(rds "$s_realm" "$s_clients" "$(mutd2 "$s_def" "$spec")" "$s_opt" '{"count":0}')" in OK) echo "        (not caught: $spec)" ;; *) fails=$((fails + 1)) ;; esac
+  done
+  n=$((n + 1)); case "$(rds "$s_realm" "$s_clients" "$s_def" "$s_opt" '{"count":1}')" in OK) echo "        (not caught: an offline session)" ;; *) fails=$((fails + 1)) ;; esac
+  n=$((n + 1)); case "$(rds "$s_realm" "$s_clients" "$s_def" "$s_opt" 'not json')" in "a read failed"*) fails=$((fails + 1)) ;; *) echo "        (not caught: a read that is not JSON)" ;; esac
+  expect "sessions: each of $n differences (idle, maximum, remember-me, a missing idle, refresh-token revocation on or unread, a session setting or an offline one on bi-platform, two clients, offline_access back among the optional scopes, one missing, offline_access among the default ones, one missing, an offline session, a failed read) fails" "$n" "$fails"
+  unset -f mut_login rds mutd2
 
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
@@ -1861,8 +2113,9 @@ KR4="the user profile of realm cubebi: country, one value, edited by administrat
 KR5="realm cubebi's security settings (0003): password policy, brute-force detection, OTP policy, a second factor for users who set one up, WebAuthn off"
 KR6="the clients of realm cubebi are Keycloak's built-ins and bi-platform, and none allows a direct access grant"
 KR7="the copy's demo users (scripts/seed-users.sh): each exists, enabled, with its country, its group and its role"
+KR8="realm cubebi's sessions: SSO idle 1800 s and maximum 36000 s, remember-me off, refresh-token revocation off, no session setting on bi-platform, its client scopes without offline_access (0004), no offline session (plan 1.3 package 2)"
 # The realm checks; the demo users only on a copy (they are not seeded on the live stack without the owner's word).
-KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
+KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
 if ! why="$(env_refusal)"; then
   bad "$KC1" "$why"; bad "$KC2" "$why"; bad "$KC3" "$why"
   [ "$P" = cubebi ] || bad "$KC4" "$why"
@@ -1904,6 +2157,7 @@ else
     elif ! clients="$(kc_get "$KCPW" clients -r cubebi -q clientId=bi-platform)"; then bad "$KR3" "the client bi-platform could not be read"
     else
       cid="$(printf '%s' "$clients" | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c[0]["id"] if len(c) == 1 else "")' 2>/dev/null)"
+      KR8_CID="$cid"; KR8_CLIENTS="$clients"
       if [ -z "$cid" ]; then
         check "$KR3" "$(printf '%s\n----\n[]' "$clients" | VERIFY_CLIENT_SECRET="$secret" realm_drift client "$app")" OK
       elif ! scope="$(kc_get "$KCPW" "clients/$cid/scope-mappings/realm" -r cubebi)"; then
@@ -1913,6 +2167,15 @@ else
       fi
     fi
     unset secret clients
+    # Plan 1.3 package 2 step 10: the session settings and the client's scopes, with the client read for KR3.
+    if [ -z "${KR8_CID:-}" ]; then bad "$KR8" "the client bi-platform could not be read, so nothing was compared"
+    else
+      drift_check "$KR8" sessions "" 'kc_get "$KCPW" realms/cubebi' 'printf "%s" "$KR8_CLIENTS"' \
+        'kc_get "$KCPW" "clients/$KR8_CID/default-client-scopes" -r cubebi' \
+        'kc_get "$KCPW" "clients/$KR8_CID/optional-client-scopes" -r cubebi' \
+        'kc_get "$KCPW" "clients/$KR8_CID/offline-session-count" -r cubebi'
+    fi
+    unset KR8_CID KR8_CLIENTS
     drift_check "$KR4" profile "" 'kc_get "$KCPW" users/profile -r cubebi'
     # Package 4 of the 1.2 plan: the security settings, the clients (no direct grant), and on a copy the demo users.
     drift_check "$KR5" security "" 'kc_get "$KCPW" realms/cubebi' 'kc_get "$KCPW" authentication/flows/browser/executions -r cubebi'
@@ -2110,6 +2373,36 @@ curl -s --max-time 30 -o /dev/null "$A/auth/$marker"
 sleep 1
 if ! plog="$(docker logs --since 120s "$P-proxy" 2>&1)"; then bad "the proxy writes no access log" "its log could not be read"
 else check "the proxy writes no access log (two marked requests are not in its log)" "$(printf '%s\n' "$plog" | grep -cF "$marker" || true)" 0; fi
+
+echo "Sign-in (plan 1.3 package 2; none of these signs in)"
+# The headers of each answer stay in shell variables (curl -D - -o /dev/null); no request carries a cookie of a real
+# session, and none of them writes anything: the sign-in state is a sealed cookie, so GET /api/auth/login writes no row.
+SI1="GET /api/auth/login: 302 to realm cubebi's authorization endpoint with exactly the parameters (PKCE S256, max_age 36000, no prompt), no-store, and only the sealed sign-in cookie (HttpOnly, Secure, SameSite=Lax, Path=/api/auth, Max-Age at most 600)"
+l1="$(curl -s --max-time 30 -o /dev/null -D - "$B/api/auth/login" 2>/dev/null | signin_answer login "$B")"
+l2="$(curl -s --max-time 30 -o /dev/null -D - "$B/api/auth/login" 2>/dev/null | signin_answer login "$B")"
+case "$l1" in OK*) ok "$SI1" ;; *) bad "$SI1" "$l1" ;; esac
+SI2="two sign-ins started one after the other differ in state and in the PKCE challenge"
+read -r _ s1 c1 <<<"$l1"; read -r _ s2 c2 <<<"$l2"
+if [ "${l1%% *}" = OK ] && [ "${l2%% *}" = OK ] && [ "$s1" != "$s2" ] && [ "$c1" != "$c2" ]; then ok "$SI2"
+else bad "$SI2" "first: $l1; second: $l2"; fi
+check "GET /api/auth/login with Host localhost:$B_PORT (sent to 127.0.0.1): 302 to the same path and query on $B, nothing set" \
+  "$(curl -s --max-time 30 -o /dev/null -D - -H "Host: localhost:$B_PORT" "$B/api/auth/login?return_to=%23%2Fcharts" 2>/dev/null |
+    signin_answer redirect "$B" "$B/api/auth/login?return_to=%23%2Fcharts")" OK
+check "GET /api/auth/callback without a sign-in cookie, with a made-up code and state: 302 to $B/#/sign-in?error=state, no session" \
+  "$(curl -s --max-time 30 -o /dev/null -D - "$B/api/auth/callback?code=verify-sh-made-up&state=verify-sh-made-up" 2>/dev/null |
+    signin_answer callback "$B")" OK
+me_answers=""
+for c in "" "cubebi_session=$ME_MADE_UP_1" "cubebi_session=$ME_MADE_UP_1; cubebi_session=$ME_MADE_UP_2"; do
+  me_answers="$me_answers $(curl -s --max-time 30 -w ' %{http_code}' ${c:+-H "Cookie: $c"} "$B/api/me" 2>/dev/null)"
+done
+check "GET /api/me without a cookie, with a made-up one (43 base64url characters, so it is looked up) and with two: 401 Not signed in" "$me_answers" \
+  ' {"error":"Not signed in"} 401 {"error":"Not signed in"} 401 {"error":"Not signed in"} 401'
+check "POST /api/auth/logout without a session: 401 (nothing to end; rule 8)" \
+  "$(curl -s --max-time 30 -w ' %{http_code}' -X POST -H "Origin: $B" "$B/api/auth/logout" 2>/dev/null)" '{"error":"Not signed in"} 401'
+check "realm cubebi's discovery document (read inside the network) against the platform's endpoint table, row by row; the platform's Keycloak addresses" \
+  "$(inside_platform discovery "$B")" OK
+check "Keycloak accepts the platform's client secret: a token request with a made-up code answers invalid_grant (not invalid_client)" \
+  "$(inside_platform probe "$B")" "400 invalid_grant"
 
 echo "SQL API (Postgres protocol)"
 check_sql_api

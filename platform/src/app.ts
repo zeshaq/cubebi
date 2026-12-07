@@ -1,24 +1,48 @@
-// The Express application: the API for charts, dashboards and the query log, and the Cube proxy. The client's files
-// are served by cubebi-proxy (ADR 0021), which forwards only /api and /cubejs-api here; /internal/query-log is reached
-// inside the network only. The order of the middleware and routes is part of the behaviour: the host guard first,
-// the query-cancel route before the general Cube route, then the 404s and the error handler.
+// The Express application: the sign-in routes, the API for charts, dashboards and the query log, and the Cube proxy.
+// The client's files are served by cubebi-proxy (ADR 0021), which forwards only /api and /cubejs-api here;
+// /internal/query-log is reached inside the network only. The order of the middleware and routes is part of the
+// behaviour: the host guard first, the sign-in routes before the body parser (plan 1.3 package 2; package 4 puts the
+// session middleware and default deny there too), the query-cancel route before the general Cube route, then the 404s
+// and the error handler.
 import express, { type Express } from 'express';
 import type pg from 'pg';
+import { consoleSink } from './authLog.js';
 import type { Config } from './config.js';
 import { CubeTokenCache, registerCubeProxy } from './cubeProxy.js';
 import { finalErrorHandler, wrap } from './errors.js';
 import { allowedHosts, hostGuard } from './hostGuard.js';
+import { Oidc } from './oidc.js';
+import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { registerCharts } from './routes/charts.js';
 import { registerDashboards } from './routes/dashboards.js';
 import { registerQueryLog } from './routes/queryLog.js';
+import { Sealer } from './seal.js';
+import { poolStore, realClock, SessionChecker } from './session.js';
 
-export function createApp(config: Config, pool: pg.Pool): Express {
+/** The parts of the sign-in that the unit tests replace (a stand-in Keycloak, store, clock or log). */
+export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl'>> & { oidc?: Oidc };
+
+export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverrides = {}): Express {
   const app = express();
   app.disable('x-powered-by');
 
   // The host guard comes first, so it covers every path. The proxy checks the Host header too and passes it on
   // unchanged; this guard stays for requests from inside the network.
   app.use(hostGuard(allowedHosts(config.extraAllowedHosts)));
+
+  // Sign-in, sign-out and GET /api/me (plan 1.3 package 2). Nothing is asked of Keycloak at start.
+  const oidc =
+    overrides.oidc ??
+    new Oidc(
+      { keycloakPublicUrl: config.keycloakPublicUrl, keycloakUrl: config.keycloakUrl, publicUrl: config.publicUrl },
+      config.platformClientSecret,
+    );
+  const log = overrides.log ?? consoleSink;
+  const store = overrides.store ?? poolStore(pool, log);
+  const sealer = overrides.sealer ?? new Sealer(config.sessionKey);
+  const clock = overrides.clock ?? realClock;
+  const checker = new SessionChecker({ store, sealer, oidc, clock, log });
+  registerAuth(app, { publicUrl: config.publicUrl, store, sealer, oidc, checker, clock, log });
 
   app.use(express.json({ limit: '1mb' }));
   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.

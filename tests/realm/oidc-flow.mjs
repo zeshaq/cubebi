@@ -26,8 +26,8 @@
 //
 // Output: one JSON object on stdout, the result of each step. It never holds a password, the client secret, the
 // one-time-code secret or a code, the authorization code, or a token: only statuses, the messages Keycloak shows,
-// whether a code came back, and the claims of the ID token that the tests compare (iss, aud, azp, groups, country,
-// roles).
+// whether a code came back, the claims of the ID token that the tests compare (iss, aud, azp, groups, country,
+// roles), the refresh token's type (its typ claim: Refresh or Offline) and the granted scope.
 import { createHash, createHmac, randomBytes } from "node:crypto";
 
 const opts = JSON.parse(process.argv[2] || "{}");
@@ -243,6 +243,18 @@ async function redeem(code) {
   });
   const tok = await res.json().catch(() => ({}));
   const result = { status: res.status, error: tok.error || null };
+  // The refresh token's type (Keycloak's typ claim: "Refresh", or "Offline" for an offline token) and the granted
+  // scope, never the token itself (plan 1.3 package 2, D-1.3-l).
+  if (typeof tok.refresh_token === "string") {
+    try {
+      result.refreshTyp = JSON.parse(Buffer.from(tok.refresh_token.split(".")[1], "base64url").toString()).typ ?? null;
+    } catch {
+      result.refreshTyp = "unreadable";
+    }
+  } else {
+    result.refreshTyp = null;
+  }
+  result.scope = typeof tok.scope === "string" ? tok.scope : null;
   if (tok.id_token) {
     const c = JSON.parse(Buffer.from(tok.id_token.split(".")[1], "base64url").toString());
     result.idToken = { iss: c.iss, aud: c.aud, azp: c.azp, groups: c.groups, country: c.country, roles: c.roles };

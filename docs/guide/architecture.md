@@ -8,6 +8,8 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
               │             └─ its own database "keycloak" in cubebi-db
               ├─ second listener 127.0.0.1:18456 (Host 127.0.0.1:18456 only): Keycloak's admin console ──► cubebi-keycloak
               └─ /api/*, /cubejs-api/* ──► cubebi-platform  (Node/Express, TypeScript, :8080, no published port)
+                   ├─ /api/auth/*, /api/me     sign-in (code flow + PKCE), sessions ──► table "sessions" in "bi_app"
+                   │                           token, keys, revocation ──► cubebi-keycloak inside cubebi-net
                    ├─ /api/*                   charts & dashboards ──► Postgres db "bi_app"
                    ├─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,convert-query,sql-filters,running-query}
                    │    proxied with a server-signed JWT ──► cubebi-cube (Cube Core API, :4000; SQL API :15432)
@@ -21,16 +23,31 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
 
 | Service | Image | Role |
 |---|---|---|
-| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, and the `query_log`; its schema comes only from the migrations (`schema_migrations` records which are applied). |
+| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, the `query_log` and the signed-in `sessions`; its schema comes only from the migrations (`schema_migrations` records which are applied). |
 | `cubebi-cube` | `cubebi-cube:local`, built from `cube/` on `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles the model built into its image (`cube/cube.js` and `cube/model/`, [ADR 0024](/decisions/0024-cube-configuration-in-an-image)), plans SQL, serves REST and the SQL API. Does not build pre-aggregations. |
 | `cubebi-cube-refresh` | `cubebi-cube:local`, the same image | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | Stores and serves pre-aggregation rollups. |
 | `cubebi-proxy` | built from `proxy/` on `caddy:2.11.9-alpine` (and the client from `web/`) | The single entry ([ADR 0021](/decisions/0021-caddy-single-entry)): serves the built React app, forwards `/api` and `/cubejs-api` to the platform, answers `/internal/…` with 404, refuses unknown `Host` names on every path and sets the four security headers. The app's one address is `http://127.0.0.1:18450`: a page load on any other accepted name is redirected there (307) and `/auth` answers only there. Plain HTTP on `127.0.0.1` until task 6.1.5. |
-| `cubebi-platform` | built from `platform/` | The platform service: the API, the Cube proxy and the query-log receiver. It publishes no port. |
+| `cubebi-platform` | built from `platform/` | The platform service: sign-in and sessions ([ADR 0025](/decisions/0025-sign-in-and-sessions)), the API, the Cube proxy and the query-log receiver. It publishes no port; it reaches Keycloak's token, keys and revocation endpoints inside the network. |
 | `cubebi-migrate` | the platform image | One-shot: applies the migrations of `bi_app` (`platform/migrations/`) as `bi_app`, then exits; `cubebi-platform` starts only after it exited with status 0 ([ADR 0020](/decisions/0020-versioned-migrations)). |
-| `cubebi-keycloak` | `cubebi-keycloak:local`, built from `keycloak/` on `quay.io/keycloak/keycloak:26.8.2` | Identity provider in production mode (plain HTTP until task 6.1.5), with its own database `keycloak`. Publishes no port: its sign-in pages are reached through the proxy at `/auth` on 18450, its admin console on the proxy's second listener `127.0.0.1:18456` ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). Nobody signs in to CubeBI yet (epic 1.3). |
+| `cubebi-keycloak` | `cubebi-keycloak:local`, built from `keycloak/` on `quay.io/keycloak/keycloak:26.8.2` | Identity provider in production mode (plain HTTP until task 6.1.5), with its own database `keycloak`. Publishes no port: its sign-in pages are reached through the proxy at `/auth` on 18450, its admin console on the proxy's second listener `127.0.0.1:18456` ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). People sign in to CubeBI through it ([sign-in](#sign-in)); until task 1.3.2 is closed the app's other routes do not yet need a session. |
 | `cubebi-db-setup` | `cubebi-db-setup:local`, built from `db/setup/` on the Postgres image | One-shot: creates Keycloak's role and database in `cubebi-db` if missing and reconciles the role's password, on every `up`, before Keycloak starts; refuses while an unfinished restore of `keycloak` is visible. |
 | `cubebi-realm` | `cubebi-realm:local`, built from `keycloak/` (the driver in `keycloak/realm/`) | One-shot realm driver: after Keycloak is healthy, signs in to `master`, keeps the permanent administrator and removes the temporary one, and sets `master`'s `frontendUrl` to the admin URL; the proxy starts only after it exited with status 0. |
+
+## Sign-in
+
+Since plan 1.3 package 2 ([ADR 0025](/decisions/0025-sign-in-and-sessions)):
+
+1. `GET /api/auth/login` makes a `state`, a `nonce` and a PKCE verifier, seals them into a short-lived cookie, and sends
+   the browser to realm `cubebi`'s sign-in page at `http://127.0.0.1:18450/auth/…` (through the proxy).
+2. After the password, Keycloak sends the browser to `GET /api/auth/callback`. The platform redeems the code at
+   Keycloak's token endpoint inside the network, checks the ID token's signature and claims, and creates a session: a
+   row in `sessions` keyed by the SHA-256 of a random cookie value, holding the refresh token sealed. The browser gets
+   only that cookie (and the session's CSRF token from `GET /api/me`), never a token.
+3. A session last checked more than 60 seconds ago is checked again with a refresh at Keycloak before it is served, so
+   a user disabled or signed out in Keycloak loses the app within about 70 seconds.
+4. `POST /api/auth/logout` deletes the row and revokes the refresh token at Keycloak, which ends that browser's Keycloak
+   session; a sealed marker cookie makes the next sign-in from that browser ask for the password.
 
 ## Request flow
 

@@ -344,7 +344,9 @@ jobs:
     # 1.3 package 0, which adds scripts/test-proxy.sh: 52 s on the host (2026-12-05; the proxy image's build took 5 s
     # there even with --no-cache, the base images present). On a runner it also pulls the Caddy and Node images and
     # runs the client's npm ci: estimated at most 5 minutes, so about 27 minutes in all, under the 40 that would call
-    # for a higher limit.
+    # for a higher limit. Plan 1.3 package 2 adds test-realm.sh's case 0 (the realm made again without 0004, a sign-in,
+    # the realm deleted) and the 0004 checks: test-realm.sh took 16m49s on the host (104 of 104, 2026-12-06, beside a
+    # rehearsal; 13m06s for 95 before), so about 30 to 33 minutes are expected for the job on a runner, still under 40.
     timeout-minutes: 45
     permissions:
       contents: read

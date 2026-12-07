@@ -8,15 +8,19 @@
 #   1. Builds from this tree, under their own tags: cubebi-kctest-db-setup:local, cubebi-kctest-keycloak:local,
 #      cubebi-kctest-realm:local, and small images FROM the realm image for the refusal cases (an edited applied script,
 #      extra test scripts numbered above this tree's own, a kcadm.sh that fails on a given call, from the n-th such
-#      call on).
+#      call on) and for the control of 0004 (the realm image without 0004_no_offline_access.sh).
 #   2. Starts a throwaway Postgres (the pinned image, logging as cubebi-db) and Keycloak (production mode, memory
 #      limit 1536m) on their own internal network cubebi-kctest-net (10.246.13.0/24), with made-up passwords and a
 #      made-up client secret generated for this run, and sets up Keycloak's database with cubebi-db-setup.
-#   3. The cases (the acceptance checks of packages 2 and 4):
+#   3. The cases (the acceptance checks of packages 2 and 4 of the 1.2 plan, and package 2 of the 1.3 plan):
+#        0. the control of 0004 (plan 1.3, D-1.3-l): the realm image without 0004 creates realm cubebi with 0001 to 0003,
+#           and a standard flow for bi-platform that asks for scope=openid offline_access gets a refresh token of type
+#           Offline and an offline session (what the spike found, Q11); the realm is then deleted, so case A starts
+#           from no realm;
 #        A. a first run creates realm cubebi as specified (settings, user profile, group, roles, client bi-platform and
 #           its mappers, the per-install values, and 0003's security settings: password policy, brute-force detection,
-#           OTP policy, no client with a direct grant, the session settings left as Keycloak makes them) and records the
-#           three scripts; the process lists inside the realm, Keycloak and Postgres containers and on the host,
+#           OTP policy, no client with a direct grant, the session settings left as Keycloak makes them, and 0004's client
+#           scopes of bi-platform: no offline_access) and records the four scripts; the process lists inside the realm, Keycloak and Postgres containers and on the host,
 #           sampled while it runs, hold no secret;
 #        B. a second run changes nothing (an export without secrets, the user profile, master's frontendUrl and the
 #           client secret's hash compared, ids included);
@@ -25,18 +29,21 @@
 #           in a throwaway Node container): with PKCE S256 a user signs in and the code is redeemed, the ID token
 #           carries groups, country and roles; the token endpoint refuses the code with a wrong PKCE verifier, and
 #           without the client secret; without PKCE, or with a redirect URI that is not listed, the authorization
-#           request is refused; through the account API the user cannot change country;
+#           request is refused; through the account API the user cannot change country; after 0004 a flow that asks for
+#           scope=openid offline_access is refused by Keycloak (invalid_scope, no code, so no refresh token of type
+#           Offline) and no offline session exists (D-1.3-l);
 #        E. an applied script that was edited is refused (exit 3), nothing changed;
 #        F. a script that was never applied but is numbered below the newest applied one is refused, nothing changed;
 #        G. a run stopped half-way (a kcadm.sh that fails on the record of 0001, then one that fails on the user
 #           profile) runs again to the same realm as a first run (exports compared without ids);
 #        H. review pass 2 S6: scripts that update realm cubebi and master with an attributes map (through
-#           realm_update) leave every record and master's frontendUrl in place;
+#           realm_update) leave every record and master's frontendUrl in place (the test scripts are numbered above
+#           this tree's own, 0001 to 0004: 0005 and 0006 here, 0006 and 0007 in F, 0005 in J);
 #        I. a realm that records a version this image does not have (H's) is refused (exit 3), nothing changed;
 #        J. a script that replaces the attributes (a plain update, not realm_update) stops the run, naming the lost
 #           record, and is itself not recorded; the next run is not stuck (it applies 0001 to 0003 again and stops on
 #           the faulty script again, never exit 3), and once that script is taken out the run after completes with
-#           every record back (S3 of the G1 review of package 2); a failed read of a realm's records before a
+#           every record back (0001 to 0004) (S3 of the G1 review of package 2); a failed read of a realm's records before a
 #           pending script stops the run with the script not applied (note 2 of that review);
 #        K. scripts/seed-users.sh --unforced (CUBEBI_PREFIX=cubebi-kctest, the passwords by name) creates the 17 demo
 #           users, each with its country, group and role; a second run changes nothing (users, ids, creation times,
@@ -81,14 +88,16 @@ DB="$PFX-db"; KC="$PFX-keycloak"; REALM="$PFX-realm"; SETUP="$PFX-db-setup"; NOD
 IMG_SETUP="$PFX-db-setup:local"; IMG_KC="$PFX-keycloak:local"; IMG_REALM="$PFX-realm:local"
 IMG_EDITED="$PFX-realm-edited:local"; IMG_FAIL="$PFX-realm-failing:local"; IMG_S6="$PFX-realm-s6:local"
 IMG_REPLACE="$PFX-realm-replace:local"; IMG_HIGH="$PFX-realm-high:local"; IMG_LOW="$PFX-realm-low:local"
-TEST_IMAGES=("$PFX-realm-low-step:local" "$PFX-realm-s6-step:local" "$IMG_EDITED" "$IMG_FAIL" "$IMG_S6" "$IMG_REPLACE" "$IMG_HIGH" "$IMG_LOW" "$IMG_SETUP" "$IMG_KC" "$IMG_REALM")
+IMG_PRE4="$PFX-realm-pre0004:local"
+TEST_IMAGES=("$PFX-realm-low-step:local" "$PFX-realm-s6-step:local" "$IMG_EDITED" "$IMG_FAIL" "$IMG_S6" "$IMG_REPLACE" "$IMG_HIGH" "$IMG_LOW" "$IMG_PRE4" "$IMG_SETUP" "$IMG_KC" "$IMG_REALM")
 PG_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' docker-compose.yml | head -n 1)"
 NODE_IMAGE="$(sed -n 's/^NODE_IMAGE="\(node:[^"]*@sha256:[0-9a-f]\{64\}\)"$/\1/p' scripts/test-api.sh | head -n 1)"
 KC_HEAP="$(sed -n 's/^ *JAVA_OPTS_KC_HEAP: //p' docker-compose.yml | head -n 1)"
-# Made-up public base URLs: nothing is published, these are only values Keycloak and the driver are given.
-KC_PUBLIC="http://localhost:18950/auth"
+# Made-up public base URLs: nothing is published, these are only values Keycloak and the driver are given. On 127.0.0.1,
+# never localhost: the one address (plan 1.3, rule 6; package 0's G1 note 7).
+KC_PUBLIC="http://127.0.0.1:18950/auth"
 KC_ADMIN="http://127.0.0.1:18956/auth"
-APP_URL="http://localhost:18950"
+APP_URL="http://127.0.0.1:18950"
 ADMIN_USER="admin"; BOOT_USER="temp-admin"
 TEST_USER="apitest-realm-user"
 HEALTH='exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n 1 <&3 | grep -q " 200"'
@@ -98,6 +107,7 @@ die() { echo "test-realm: $*" >&2; exit 2; }
 [ -n "$NODE_IMAGE" ] || die "could not read the pinned Node image from scripts/test-api.sh"
 [ -n "$KC_HEAP" ] || die "could not read JAVA_OPTS_KC_HEAP from docker-compose.yml"
 [ -f tests/realm/oidc-flow.mjs ] || die "tests/realm/oidc-flow.mjs is missing"
+[ -f keycloak/realm/0004_no_offline_access.sh ] || die "keycloak/realm/0004_no_offline_access.sh is missing"
 command -v openssl >/dev/null || die "openssl not found"
 command -v python3 >/dev/null || die "python3 not found"
 
@@ -173,6 +183,9 @@ derived() {
     "$2" "$3" "$3" "$mode" "$3" | CONTENT="$4" docker build -q --build-arg CONTENT -t "$1" - >/dev/null || die "the build of $1 failed"
 }
 R=/opt/cubebi/realm
+# 0 (plan 1.3, D-1.3-l): the realm image without 0004, the control of 0004's case.
+printf 'FROM %s\nUSER 0\nRUN rm %s/0004_no_offline_access.sh && test ! -e %s/0004_no_offline_access.sh\nUSER 1000\n' \
+  "$IMG_REALM" "$R" "$R" | docker build -q -t "$IMG_PRE4" - >/dev/null || die "the build of $IMG_PRE4 failed"
 # E: 0001 edited after it was applied (one value changed).
 printf 'FROM %s\nUSER 0\nRUN sed -i "s/\\"displayName\\": \\"CubeBI\\"/\\"displayName\\": \\"CubeBI edited\\"/" %s/0001_realm.json && grep -q "CubeBI edited" %s/0001_realm.json\nUSER 1000\n' \
   "$IMG_REALM" "$R" "$R" | docker build -q -t "$IMG_EDITED" - >/dev/null || die "the build of $IMG_EDITED failed"
@@ -186,20 +199,20 @@ if [ -n "${KCADM_FAIL_ON:-}" ] && [[ " $* " == *"$KCADM_FAIL_ON"* ]]; then
 fi
 exec /opt/keycloak/bin/kcadm-real.sh "$@"'
 # F: a no-op script 0007 (applied first), then an image that also has a never-applied 0006. (The test scripts are
-# numbered above this tree's own, 0001 to 0003.)
+# numbered above this tree's own, 0001 to 0004; a made-up 0004 beside the real one would make the image exit 2.)
 NOOP='# realm: cubebi
 kc get realms/cubebi --fields realm >/dev/null'
 derived "$IMG_HIGH" "$IMG_REALM" "$R/0007_test_noop.sh" "$NOOP"
 derived "$PFX-realm-low-step:local" "$IMG_HIGH" "$R/0006_test_noop.sh" "$NOOP"
 docker tag "$PFX-realm-low-step:local" "$IMG_LOW" && docker image rm "$PFX-realm-low-step:local" >/dev/null
 # H (review pass 2 S6): realm-level updates carrying an attributes map, through realm_update, of cubebi and of master.
-derived "$PFX-realm-s6-step:local" "$IMG_REALM" "$R/0004_test_attributes.sh" '# realm: cubebi
-printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"set by 0004\"},\"displayName\":\"CubeBI\"}" | realm_update "$REALM" >/dev/null'
-derived "$IMG_S6" "$PFX-realm-s6-step:local" "$R/0005_test_master_attributes.sh" '# realm: master
+derived "$PFX-realm-s6-step:local" "$IMG_REALM" "$R/0005_test_attributes.sh" '# realm: cubebi
+printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"set by 0005\"},\"displayName\":\"CubeBI\"}" | realm_update "$REALM" >/dev/null'
+derived "$IMG_S6" "$PFX-realm-s6-step:local" "$R/0006_test_master_attributes.sh" '# realm: master
 printf "%s" "{\"attributes\":{\"frontendUrl\":\"http://wrong.example/auth\"}}" | realm_update "$REALM" >/dev/null'
 docker image rm "$PFX-realm-s6-step:local" >/dev/null
 # J: a script that replaces realm cubebi's attributes with a plain update (what realm_update exists to prevent).
-derived "$IMG_REPLACE" "$IMG_REALM" "$R/0004_test_replace.sh" '# realm: cubebi
+derived "$IMG_REPLACE" "$IMG_REALM" "$R/0005_test_replace.sh" '# realm: cubebi
 printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"replaced\"}}" | kc_in update "realms/$REALM" -f - >/dev/null'
 docker network create --internal --subnet "$SUBNET" "$NET" >/dev/null || die "could not create $NET"
 
@@ -367,6 +380,43 @@ for k in sys.argv[1].split("."):
     d = d.get(k) if isinstance(d, dict) else None
 print(json.dumps(d) if not isinstance(d, str) else d)' "$1"; }
 
+# offline_count: bi-platform's offline sessions in realm cubebi (a read), or "unreadable".
+offline_count() {
+  local c
+  c="$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)" && [ -n "$c" ] || { echo unreadable; return; }
+  kcq get "clients/$c/offline-session-count" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["count"])' 2>/dev/null || echo unreadable
+}
+# client_scopes <default|optional>: bi-platform's client scopes of that kind, by name, sorted and comma-separated.
+client_scopes() {
+  local c
+  c="$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)" && [ -n "$c" ] || { echo unreadable; return; }
+  kcq get "clients/$c/$1-client-scopes" -r cubebi --fields name --format csv --noquotes </dev/null | LC_ALL=C sort | paste -sd, -
+}
+# test_user: creates $TEST_USER (password OIDC_PASSWORD, in a JSON body on stdin) and prints its id.
+test_user() {
+  printf '{"username":"%s","enabled":true,"email":"%s@example.invalid","emailVerified":true,"firstName":"Api","lastName":"Test","attributes":{"country":["France"]},"credentials":[{"type":"password","temporary":false,"value":"%s"}]}' \
+    "$TEST_USER" "$TEST_USER" "$OIDC_PASSWORD" | kcq create users -r cubebi -f - >/dev/null
+  kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null
+}
+
+echo "Case 0: the control of 0004: without it, bi-platform gets an offline token for scope=openid offline_access (plan 1.3, D-1.3-l)"
+run_driver "$IMG_PRE4"; show "$OUT"
+check "the realm image without 0004 creates realm cubebi and records 0001, 0002 and 0003 only" \
+  "$RC $(has "$OUT" "0003_security.sh: recorded") $(records | grep '^cubebi ' | cut -d' ' -f2 | paste -sd, -)" "0 yes 0001,0002,0003"
+check "  ... offline_access is among bi-platform's optional client scopes (as the spike found, Q11)" \
+  "$(client_scopes default) | $(client_scopes optional)" \
+  "acr,basic,email,profile,roles,web-origins | address,microprofile-jwt,offline_access,organization,phone"
+uid="$(test_user)"
+OIDC_CLIENT_SECRET="$KEYCLOAK_PLATFORM_CLIENT_SECRET"
+flow "{\"base\":\"http://keycloak:8080/auth\",\"realm\":\"cubebi\",\"username\":\"$TEST_USER\",\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"S256\",\"scope\":\"openid offline_access\"}"; r="$R_OUT"
+check "  ... a standard flow with scope=openid offline_access: a code, redeemed, a refresh token of type Offline, scope offline_access granted" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status) $(printf '%s' "$r" | jget token.refreshTyp) $(case " $(printf '%s' "$r" | jget token.scope) " in *" offline_access "*) echo granted ;; *) echo not-granted ;; esac)" \
+  "true 200 Offline granted"
+check "  ... and bi-platform has an offline session" "$(offline_count)" 1
+OIDC_CLIENT_SECRET=""
+kcq delete realms/cubebi </dev/null >/dev/null
+check "realm cubebi deleted again (case A starts from no realm; pass 5 note 4)" "$(realm_count cubebi)" 0
+
 echo "Case A: a first run creates realm cubebi; the process lists hold no secret"
 docker run -d --name "$REALM" --network "$NET" --memory 512m "${TMPFS[@]}" "${REALM_ENV[@]}" "$IMG_REALM" >/dev/null ||
   die "could not start $REALM"
@@ -381,14 +431,14 @@ done
 RC="$(docker wait "$REALM")"; OUT="$(docker logs "$REALM" 2>&1)"; ALL_OUTPUT+="$OUT"$'\n'
 docker rm -fv "$REALM" >/dev/null
 show "$OUT"
-check "it exits 0, applying and recording 0001_realm.json, 0002_user_profile.sh and 0003_security.sh" \
-  "$RC $(has "$OUT" "0001_realm.json: created realm cubebi") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded")" \
-  "0 yes yes yes yes"
+check "it exits 0, applying and recording 0001_realm.json, 0002_user_profile.sh, 0003_security.sh and 0004_no_offline_access.sh" \
+  "$RC $(has "$OUT" "0001_realm.json: created realm cubebi") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded") $(has "$OUT" "0004_no_offline_access.sh: recorded")" \
+  "0 yes yes yes yes yes"
 echo "  ....  $samples samples, $procs command lines read, $seen_kcadm samples with kcadm.sh running"
 check "the process lists (realm, Keycloak, Postgres, host) were sampled while kcadm.sh ran, and none holds a secret" \
   "$([ "$seen_kcadm" -gt 0 ] && echo yes || echo no) $sample_leaks" "yes 0"
-check "the records are 0001, 0002 and 0003 in realm cubebi, none in master, with the files' SHA-256" "$(records)" \
-  "$(for f in keycloak/realm/0001_realm.json keycloak/realm/0002_user_profile.sh keycloak/realm/0003_security.sh; do n="${f##*/}"; echo "cubebi ${n:0:4} sha256:$(sha256sum <"$f" | cut -c1-64) $n"; done)"
+check "the records are 0001, 0002, 0003 and 0004 in realm cubebi, none in master, with the files' SHA-256" "$(records)" \
+  "$(for f in keycloak/realm/0001_realm.json keycloak/realm/0002_user_profile.sh keycloak/realm/0003_security.sh keycloak/realm/0004_no_offline_access.sh; do n="${f##*/}"; echo "cubebi ${n:0:4} sha256:$(sha256sum <"$f" | cut -c1-64) $n"; done)"
 realm_json="$(kcq get realms/cubebi </dev/null)"
 check "realm cubebi: enabled, sslRequired external, registration off" \
   "$(printf '%s' "$realm_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["enabled"], d["sslRequired"], d["registrationAllowed"])')" "True external False"
@@ -443,6 +493,11 @@ print(sorted(k for k in a if "session" in k and a[k] not in ("", None)))')" \
 check "  ... and no client of realm cubebi allows a direct access grant (admin-cli's turned off; G1 review of package 2, S4)" \
   "$(kcq get clients -r cubebi --fields clientId,directAccessGrantsEnabled --format csv --noquotes </dev/null | LC_ALL=C sort | paste -sd' ' -)" \
   "account,false account-console,false admin-cli,false bi-platform,false broker,false realm-management,false security-admin-console,false"
+check "0004: bi-platform's default client scopes acr, basic, email, profile, roles, web-origins; optional ones without offline_access" \
+  "$(client_scopes default) | $(client_scopes optional)" \
+  "acr,basic,email,profile,roles,web-origins | address,microprofile-jwt,organization,phone"
+check "  ... and the realm's own offline_access (role and client scope) left in place" \
+  "$(kcq get roles -r cubebi --fields name --format csv --noquotes </dev/null | grep -cx offline_access) $(kcq get client-scopes -r cubebi --fields name --format csv --noquotes </dev/null | grep -cx offline_access)" "1 1"
 S_IDS="$(state ids)"; S_NOIDS="$(state noids)"
 
 echo "Case B: a second run changes nothing"
@@ -457,9 +512,7 @@ check "it exits 0, and the client secret is the new value" "$RC $(secret_ok)" "0
 S_IDS="$(state ids)"; S_NOIDS="$(state noids)"
 
 echo "Case D: the standard flow (no direct grant), PKCE, redirect URIs and the account API"
-printf '{"username":"%s","enabled":true,"email":"%s@example.invalid","emailVerified":true,"firstName":"Api","lastName":"Test","attributes":{"country":["France"]},"credentials":[{"type":"password","temporary":false,"value":"%s"}]}' \
-  "$TEST_USER" "$TEST_USER" "$OIDC_PASSWORD" | kcq create users -r cubebi -f - >/dev/null
-uid="$(kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null)"
+uid="$(test_user)"
 gid="$(kcq get groups -r cubebi -q search=finance --fields id --format csv --noquotes </dev/null | head -n 1)"
 kcq update "users/$uid/groups/$gid" -r cubebi -n </dev/null >/dev/null
 kcq add-roles -r cubebi --uid "$uid" --rolename explorer </dev/null >/dev/null
@@ -499,6 +552,17 @@ check "the account API with the user's own token: reads country France, refuses 
   "200 [\"France\"] 400 yes [\"France\"]"
 check "  ... and the administrator reads country France" \
   "$(kcq get "users/$uid" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["country"])')" "['France']"
+# 0004 (plan 1.3, D-1.3-l): the same request as case 0's control now gets no offline token and makes no offline session.
+OIDC_CLIENT_SECRET="$KEYCLOAK_PLATFORM_CLIENT_SECRET"
+flow "{$BASE,\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"S256\",\"scope\":\"openid offline_access\"}"; r="$R_OUT"
+echo "    (scope=openid offline_access after 0004: authorize redirect error $(printf '%s' "$r" | jget authorize.redirect.error), code $(printf '%s' "$r" | jget login.redirect.code), token $(printf '%s' "$r" | jget token.status), refresh token type $(printf '%s' "$r" | jget token.refreshTyp), scope $(printf '%s' "$r" | jget token.scope))"
+# Keycloak 26.8.2 refuses the request itself: the authorization endpoint redirects back with invalid_scope, before any
+# login page, so no code and no token (observed on 2026-12-06; the spike's control, case 0, got an Offline token).
+check "after 0004, a standard flow with scope=openid offline_access is refused (invalid_scope at the authorization endpoint): no code, no token" \
+  "$(printf '%s' "$r" | jget authorize.redirect.error) $(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status) $(printf '%s' "$r" | jget token.refreshTyp)" \
+  "invalid_scope null null null"
+check "  ... and bi-platform has no offline session" "$(offline_count)" 0
+OIDC_CLIENT_SECRET=""
 kcq delete "users/$uid" -r cubebi </dev/null >/dev/null
 check "the test user is deleted again" "$(kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null || echo unreadable)" ""
 
@@ -531,44 +595,45 @@ check "the next run (failing on the user profile): 0001 applied again to the exi
   "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "existed without this script's record") $(has "$OUT" "0002_user_profile.sh failed") $(records | grep '^cubebi ' | cut -d' ' -f2 | paste -sd, -)" \
   "non-zero yes yes 0001"
 run_driver; show "$OUT"
-check "the next run completes (exit 0, 0002 and 0003 applied)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded")" "0 yes yes"
+check "the next run completes (exit 0, 0002, 0003 and 0004 applied)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded") $(has "$OUT" "0004_no_offline_access.sh: recorded")" "0 yes yes yes"
 check "the realm equals the realm of a first run (export, settings, records, profile, master, secret; ids left out)" "$(state noids)" "$S_NOIDS"
 
 echo "Case H: realm updates carrying an attributes map leave the records and master's frontendUrl (review pass 2 S6)"
 run_driver "$IMG_S6"; show "$OUT"
 check "exit 0, both test scripts applied and recorded" \
-  "$RC $(has "$OUT" "0004_test_attributes.sh: recorded in realm cubebi") $(has "$OUT" "0005_test_master_attributes.sh: recorded in realm master")" "0 yes yes"
-check "every record is in place (0001 to 0004 in cubebi, 0005 in master)" \
-  "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001,cubebi 0002,cubebi 0003,cubebi 0004,master 0005"
-check "the attribute 0004 set is there, beside the records" \
-  "$(kcq get realms/cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"].get("cubebiTestAttribute"))')" "set by 0004"
-check "master's frontendUrl is the admin URL again (0005 set another; the reconciliation runs after the scripts)" \
+  "$RC $(has "$OUT" "0005_test_attributes.sh: recorded in realm cubebi") $(has "$OUT" "0006_test_master_attributes.sh: recorded in realm master")" "0 yes yes"
+check "every record is in place (0001 to 0005 in cubebi, 0006 in master)" \
+  "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001,cubebi 0002,cubebi 0003,cubebi 0004,cubebi 0005,master 0006"
+check "the attribute 0005 set is there, beside the records" \
+  "$(kcq get realms/cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"].get("cubebiTestAttribute"))')" "set by 0005"
+check "master's frontendUrl is the admin URL again (0006 set another; the reconciliation runs after the scripts)" \
   "$(kcq get realms/master --fields 'attributes(frontendUrl)' --format csv --noquotes </dev/null)" "$KC_ADMIN"
 
 echo "Case I: a realm that records a version this image does not have is refused"
 S_IDS="$(state ids)"
 run_driver; show "$OUT"
 check "exit 3, naming the unknown version, before any change" \
-  "$RC $(case "$OUT" in *"records script 0004"* | *"records script 0005"*) echo yes ;; *) echo no ;; esac) $(has "$OUT" "which this image does not have") $(has "$OUT" "temporary admins removed")" "3 yes yes no"
+  "$RC $(case "$OUT" in *"records script 0005"* | *"records script 0006"*) echo yes ;; *) echo no ;; esac) $(has "$OUT" "which this image does not have") $(has "$OUT" "temporary admins removed")" "3 yes yes no"
 check "  ... and nothing changed" "$(state ids)" "$S_IDS"
 
 echo "Case J: a script that replaces the attributes stops the run"
-drop_attribute cubebi cubebi_script_0004; drop_attribute master cubebi_script_0005
+drop_attribute cubebi cubebi_script_0005; drop_attribute master cubebi_script_0006
 run_driver "$IMG_REPLACE"; show "$OUT"
-check "non-zero, naming a record that 0004 removed" \
-  "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "0004_test_replace.sh removed the record")" "non-zero yes"
-check "  ... and 0004 is not recorded (the realm holds no record at all: the plain update replaced them)" "$(rec_count '^cubebi ')" 0
+check "non-zero, naming a record that 0005 removed" \
+  "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "0005_test_replace.sh removed the record")" "non-zero yes"
+check "  ... and 0005 is not recorded (the realm holds no record at all: the plain update replaced them)" "$(rec_count '^cubebi ')" 0
 run_driver "$IMG_REPLACE"; show "$OUT"
-check "the next run is not stuck (not exit 3): 0001 applied again to the existing realm and recorded, 0002 and 0003 too, then it stops on 0004 again, unrecorded" \
-  "$([ "$RC" -ne 0 ] && [ "$RC" -ne 3 ] && echo "non-zero, not 3") $(has "$OUT" "pending: 4") $(has "$OUT" "existed without this script's record") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded") $(has "$OUT" "0004_test_replace.sh removed the record") $(rec_count ' 0004 ')" \
-  "non-zero, not 3 yes yes yes yes yes yes 0"
+check "the next run is not stuck (not exit 3): 0001 applied again to the existing realm and recorded, 0002 to 0004 too, then it stops on 0005 again, unrecorded" \
+  "$([ "$RC" -ne 0 ] && [ "$RC" -ne 3 ] && echo "non-zero, not 3") $(has "$OUT" "pending: 5") $(has "$OUT" "existed without this script's record") $(has "$OUT" "0001_realm.json: recorded") $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded") $(has "$OUT" "0004_no_offline_access.sh: recorded") $(has "$OUT" "0005_test_replace.sh removed the record") $(rec_count ' 0005 ')" \
+  "non-zero, not 3 yes yes yes yes yes yes yes 0"
 run_driver; show "$OUT"
 check "with the faulty script taken out, the next run completes (exit 0) and every record of this tree is back, none in master" \
-  "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(records | cut -d' ' -f1,2 | paste -sd, -)" "0 yes cubebi 0001,cubebi 0002,cubebi 0003"
+  "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(records | cut -d' ' -f1,2 | paste -sd, -)" "0 yes cubebi 0001,cubebi 0002,cubebi 0003,cubebi 0004"
 # Note 2: the records of the realm a pending script applies to cannot be read before it (the second read of
-# realms/cubebi in the run: the first is step 2's). The records of 0002 and 0003 are removed so that both are pending.
-drop_attribute cubebi cubebi_script_0003; drop_attribute cubebi cubebi_script_0002
-check "(the records of 0002 and 0003 removed, so both are pending)" "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001"
+# realms/cubebi in the run: the first is step 2's). The records of 0002, 0003 and 0004 are removed so that all three are
+# pending (with 0004 recorded, a pending 0002 would be below the newest applied script and refused).
+drop_attribute cubebi cubebi_script_0004; drop_attribute cubebi cubebi_script_0003; drop_attribute cubebi cubebi_script_0002
+check "(the records of 0002, 0003 and 0004 removed, so all three are pending)" "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001"
 S_IDS="$(state ids)"
 run_driver "$IMG_FAIL" -e "KCADM_FAIL_ON=get realms/cubebi --config" -e KCADM_FAIL_FROM=2; show "$OUT"
 check "a failed read of the records before a pending script: non-zero, naming it, 0002 not applied or recorded" \
@@ -576,10 +641,10 @@ check "a failed read of the records before a pending script: non-zero, naming it
   "non-zero yes no cubebi 0001"
 check "  ... and nothing changed" "$(state ids)" "$S_IDS"
 run_driver; show "$OUT"
-check "the next run applies 0002 and 0003 and records them (exit 0)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded")" "0 yes yes"
+check "the next run applies 0002, 0003 and 0004 and records them (exit 0)" "$RC $(has "$OUT" "0002_user_profile.sh: recorded") $(has "$OUT" "0003_security.sh: recorded") $(has "$OUT" "0004_no_offline_access.sh: recorded")" "0 yes yes yes"
 
 # ---- Package 4 of the 1.2 plan (tasks 1.2.3 and 1.2.4): the demo users and the security settings ---------------------
-# The realm is as a first run leaves it (J's last runs applied 0001 to 0003 again). Demo users sign in only through the
+# The realm is as a first run leaves it (J's last runs applied 0001 to 0004 again). Demo users sign in only through the
 # standard flow; the one direct grant below is there to be refused.
 # users_state: a hash over the demo users (their whole representation, ids and creation times included), each one's
 # credentials as Keycloak lists them (id, type, creation time; no secret), the members of finance and the users of

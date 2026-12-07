@@ -1,0 +1,210 @@
+// The store on a pg pool (src/session.ts, poolStore): the transaction that creates a session under the user's lock
+// (plan 1.3 package 2 step 6; gate P pass 7 note 4), and what the routes answer when the pool fails (pass 7 S3).
+import { randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type pg from 'pg';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import { newToken } from '../src/cookies.js';
+import { poolStore } from '../src/session.js';
+import { SESSION_SQL, type NewSession } from '../src/sessionStore.js';
+import { CLIENT_SECRET } from './helpers/keycloak.js';
+
+interface Recorded {
+  text: string;
+  values?: unknown[];
+}
+
+/** The error a lost connection gives (pg's own text; no code). */
+const lostConnection = (): Error => new Error('Connection terminated unexpectedly postgres://bi_app:made-up@db/bi_app');
+
+/**
+ * A stand-in pool whose one client (an EventEmitter, as pg's is) records every query and fails the ones `fail` names.
+ * `lose` names the query during which the connection is lost: the client emits 'error' (which throws if nobody
+ * listens, as an unhandled 'error' event stops the process) and that query, and every later one, fails.
+ */
+function fakePool(
+  fail: (text: string) => boolean = () => false,
+  lose: (text: string) => boolean = () => false,
+  emitOnly: (text: string) => boolean = () => false,
+): {
+  pool: pg.Pool;
+  client: EventEmitter;
+  queries: Recorded[];
+  released: unknown[];
+  listenersAtRelease: number[];
+} {
+  const queries: Recorded[] = [];
+  const released: unknown[] = [];
+  const listenersAtRelease: number[] = [];
+  const client = new EventEmitter();
+  let lost = false;
+  const query = (text: string, values?: unknown[]): Promise<unknown> => {
+    queries.push({ text, values });
+    if (lost) return Promise.reject(new Error('Client has encountered a connection error and is not queryable'));
+    if (lose(text)) {
+      lost = true;
+      const e = lostConnection();
+      return new Promise((_resolve, reject) => {
+        setImmediate(() => {
+          client.emit('error', e);
+          reject(e);
+        });
+      });
+    }
+    if (emitOnly(text)) client.emit('error', Object.assign(new Error('made-up admin shutdown'), { code: '57P01' }));
+    if (fail(text)) {
+      return Promise.reject(
+        Object.assign(new Error('made-up failure postgres://bi_app:made-up@db/bi_app'), { code: '57P01' }),
+      );
+    }
+    if (text === SESSION_SQL.create) {
+      return Promise.resolve({ rows: [{ expires_at: new Date(), max_age: 35999 }], rowCount: 1 });
+    }
+    return Promise.resolve({ rows: [], rowCount: 1 });
+  };
+  Object.assign(client, {
+    query,
+    release: (e?: unknown) => {
+      listenersAtRelease.push(client.listenerCount('error'));
+      released.push(e);
+    },
+  });
+  const pool = { query, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
+  return { pool, client, queries, released, listenersAtRelease };
+}
+
+const session = (): NewSession => ({
+  idHash: randomBytes(32),
+  userSub: 'made-up-sub',
+  idpSid: null,
+  username: 'u',
+  displayName: '',
+  email: '',
+  claims: {},
+  csrfToken: newToken(),
+  refreshEnc: Buffer.from([1, 2, 3]),
+  authTime: new Date(),
+});
+
+describe('poolStore.createExclusive', () => {
+  it('BEGIN, the user lock, the old row deleted, the new one created, COMMIT, on one client', async () => {
+    const { pool, queries, released } = fakePool();
+    const old = randomBytes(32);
+    const created = await poolStore(pool).createExclusive(session(), old);
+    expect(created.maxAgeSeconds).toBe(35999);
+    expect(queries.map((q) => q.text)).toEqual([
+      'BEGIN',
+      SESSION_SQL.lockUser,
+      SESSION_SQL.deleteOne,
+      SESSION_SQL.create,
+      'COMMIT',
+    ]);
+    expect(queries[1]?.values).toEqual(['made-up-sub']);
+    expect(queries[2]?.values).toEqual([old]);
+    expect(released).toEqual([false]);
+  });
+
+  it('without an old cookie, no delete', async () => {
+    const { pool, queries } = fakePool();
+    await poolStore(pool).createExclusive(session(), null);
+    expect(queries.map((q) => q.text)).toEqual(['BEGIN', SESSION_SQL.lockUser, SESSION_SQL.create, 'COMMIT']);
+  });
+
+  it('a failure rolls back and releases the client; a failed ROLLBACK releases it as broken', async () => {
+    const a = fakePool((t) => t === SESSION_SQL.create);
+    await expect(poolStore(a.pool).createExclusive(session(), null)).rejects.toThrow('made-up failure');
+    expect(a.queries.map((q) => q.text).slice(-1)).toEqual(['ROLLBACK']);
+    expect(a.released).toEqual([false]);
+    const b = fakePool((t) => t === SESSION_SQL.create || t === 'ROLLBACK');
+    await expect(poolStore(b.pool).createExclusive(session(), null)).rejects.toThrow();
+    expect(b.released).toEqual([true]);
+  });
+
+  it('a connection lost mid-transaction (an error event): no crash, released as broken, logged by code, listener removed (G1 S2)', async () => {
+    for (const at of [SESSION_SQL.lockUser, SESSION_SQL.create]) {
+      const lines: string[] = [];
+      const f = fakePool(undefined, (t) => t === at);
+      await expect(poolStore(f.pool, (l) => lines.push(l)).createExclusive(session(), randomBytes(32))).rejects.toThrow(
+        'Connection terminated',
+      );
+      expect(f.released).toEqual([true]);
+      expect(f.listenersAtRelease).toEqual([0]);
+      expect(f.client.listenerCount('error')).toBe(0);
+      expect(f.queries.map((q) => q.text).slice(-1)).toEqual(['ROLLBACK']);
+      expect(lines).toEqual(['session store failed: unknown']);
+      expect(f.queries.map((q) => q.text)).not.toContain('COMMIT');
+    }
+  });
+
+  it('an error event even when ROLLBACK then succeeds: the client is still released as broken', async () => {
+    const lines: string[] = [];
+    // The event arrives while the user's lock is asked for; the queries themselves all succeed.
+    const f = fakePool(undefined, undefined, (t) => t === SESSION_SQL.lockUser);
+    await poolStore(f.pool, (l) => lines.push(l)).createExclusive(session(), null);
+    expect(f.released).toEqual([true]);
+    expect(lines).toEqual(['session store failed: 57P01']);
+    expect(f.client.listenerCount('error')).toBe(0);
+  });
+
+  it('without the listener, the same stand-in client would throw (the test can see a missing listener)', () => {
+    const f = fakePool();
+    expect(() => f.client.emit('error', lostConnection())).toThrow('Connection terminated');
+  });
+});
+
+describe('the routes with a pool that fails (a database restart)', () => {
+  it('GET /api/me and POST /api/auth/logout answer 503 with a fixed body; the sign-in routes the sign-in page; logged by code only', async () => {
+    const { pool } = fakePool(() => true);
+    const lines: string[] = [];
+    const key = randomBytes(32).toString('hex');
+    const config = loadConfig({
+      CUBEJS_API_SECRET: 'made-up-cube-secret',
+      APP_DB_URL: 'postgres://bi_app:made-up@db:5432/bi_app',
+      CUBEBI_PUBLIC_URL: 'http://127.0.0.1:18550',
+      CUBEBI_SESSION_KEY: key,
+      KEYCLOAK_PUBLIC_URL: 'http://127.0.0.1:18550/auth',
+      KEYCLOAK_URL: 'http://keycloak:8080/auth',
+      KEYCLOAK_PLATFORM_CLIENT_SECRET: CLIENT_SECRET,
+    });
+    const app = createApp(config, pool, { log: (l) => lines.push(l) });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    const port = (server.address() as AddressInfo).port;
+    const send = (method: string, path: string, headers: Record<string, string>) =>
+      new Promise<{ status: number; body: string; location: string }>((resolve, reject) => {
+        const req = http.request(
+          { host: '127.0.0.1', port, method, path, headers: { host: '127.0.0.1:18550', ...headers } },
+          (res) => {
+            let body = '';
+            res.on('data', (c: Buffer) => (body += c.toString()));
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, body, location: String(res.headers.location) }));
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+    try {
+      const cookie = `cubebi_session=${newToken()}`;
+      const me = await send('GET', '/api/me', { cookie });
+      expect(me.status).toBe(503);
+      expect(JSON.parse(me.body)).toEqual({ error: 'Session store unavailable' });
+      const out = await send('POST', '/api/auth/logout', { cookie, origin: 'http://127.0.0.1:18550' });
+      expect(out.status).toBe(503);
+      expect(JSON.parse(out.body)).toEqual({ error: 'Session store unavailable' });
+      const login = await send('GET', '/api/auth/login', { cookie });
+      expect(login.location).toBe('http://127.0.0.1:18550/#/sign-in?error=failed');
+      expect(lines).toEqual([
+        'session store failed: 57P01',
+        'session store failed: 57P01',
+        'session store failed: 57P01',
+      ]);
+      for (const b of [me.body, out.body]) expect(b).not.toContain('postgres');
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});

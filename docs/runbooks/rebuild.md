@@ -195,7 +195,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard; skips if one exists
-./scripts/verify.sh         # 111 checks (115 on a copy, 113 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 120 checks (124 on a copy, 122 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
