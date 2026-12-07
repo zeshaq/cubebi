@@ -245,10 +245,10 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 
 | Variable | Default | Used by |
 |---|---|---|
-| `CUBEBI_URL` | `http://127.0.0.1:18450` | `verify.sh`, `seed-demo.sh`, `test-api.sh` and `test-restore-runbook.sh` (which accept only a copy's address unless `CUBEBI_TESTS_ALLOW_LIVE=1`; see [API tests](#api-tests) and [Restore runbook test](#restore-runbook-test)) |
+| `CUBEBI_URL` | `http://127.0.0.1:18450` | `verify.sh`, `seed-demo.sh`, `test-api.sh` and `test-restore-runbook.sh` (the last two accept only a copy's address unless `CUBEBI_TESTS_ALLOW_LIVE=1`; see [API tests](#api-tests) and [Restore runbook test](#restore-runbook-test)). `seed-demo.sh` takes from it only the container prefix, as `test-api.sh` does: `http://127.0.0.1:1855x` a copy (`cubebi-rb`), `http://127.0.0.1:18450` the stack (`cubebi`), anything else refused (exit 2); see [Demo dashboard](#demo-dashboard-seed-demo-sh) |
 | `CUBE_URL` | `http://127.0.0.1:18451` | `verify.sh` |
 | `CUBEBI_ADMIN_URL` | `http://127.0.0.1:18456` | `verify.sh`: the proxy's admin listener (Keycloak's admin console); a copy's is `http://127.0.0.1:18556` |
-| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` and `seed-users.sh` (container name prefix). `seed-users.sh` refuses (exit 2, before any Docker command) the prefix `cubebi` without `--live`, `--live --unforced` (and `--unforced` for `cubebi` in any form), and `--live` with any other prefix. `test-api.sh` and `test-restore-runbook.sh` derive the prefix from `CUBEBI_URL` and refuse a `CUBEBI_PREFIX` that disagrees |
+| `CUBEBI_PREFIX` | `cubebi` | `verify.sh` and `seed-users.sh` (container name prefix). `seed-users.sh` refuses (exit 2, before any Docker command) the prefix `cubebi` without `--live`, `--live --unforced` (and `--unforced` for `cubebi` in any form), and `--live` with any other prefix. `test-api.sh`, `test-restore-runbook.sh` and `seed-demo.sh` derive the prefix from `CUBEBI_URL` and refuse a `CUBEBI_PREFIX` that disagrees |
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
 | `CUBEBI_ENV_FILE` | the `.env` beside `verify.sh`, for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password, the Keycloak administrator's and the two database passwords of the privilege check, and every secret value of the log check are read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the SQL API checks and the Keycloak checks that need a secret fail, the file is not read and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run. `seed-users.sh` reads `KEYCLOAK_ADMIN_PASSWORD` and `DEMO_USERS_PASSWORD` from it under the same rule (refusing, exit 2, instead of failing a check) |
 | `CUBEBI_EXPECT_HOSTS` | `0` | `verify.sh`. `1` says the proxy must have a `CUBEBI_ALLOWED_HOSTS` list: an empty or unreadable one fails the two checks of listed names instead of skipping them. A prefix other than `cubebi` (a copy) implies it. The rehearsal and CI set it, and write the two made-up names `alpha.rehearsal.example,beta.rehearsal.example` into the `.env` they generate |
@@ -350,6 +350,30 @@ through SQL, the platform's log since a moment). It keeps the cookies, codes and
 `test-api.sh` for each operation by a line on stdout, naming a session only by its `id_hash` and a user only by name;
 `test-api.sh` checks each argument against a fixed pattern before it reaches SQL or `kcadm.sh`. No cookie, code or
 password is on a command line or in a file.
+
+**Every test file signs in** (plan 1.3 package 3). A test file that calls a route through `api()` calls `useSession()`
+(`tests/api/lib.mjs`) once at its top: before its first test it signs in through the standard flow as the first test
+user and reads the session's CSRF token from `GET /api/me`; `api()` then sends the session cookie, `X-CSRF-Token` and
+`Origin: CUBEBI_URL` on every request (a test may override or drop one header), and refuses to run without a session;
+the clean-up of the test objects uses the same session; after the file's last test it signs out. `rawRequest()` (the
+`Host` cases) sends no cookie. So no test relies on a route being open without a session, and package 4's default deny
+and CSRF check change nothing the tests assert. The checks of the proxy path that `verify.sh` made through the open
+routes before (an unlisted Cube endpoint answers 404, also `GET pre-aggregations/jobs`; the query-cancel route reaches
+Cube; its id check; the request id the proxy mints, a UUID with the caller's id as a suffix, one per request, signed as
+`cubebi-web`) are in `tests/api/cube-proxy.test.mjs`.
+
+### Demo dashboard (`seed-demo.sh`)
+
+`./scripts/seed-demo.sh` creates the demo dashboard "Sales overview" with seven charts and seven tiles, and does nothing
+when any dashboard exists. Since plan 1.3 package 3 (D-1.3-f) it writes the rows with SQL instead of through the API,
+whose routes need a session from package 4 on: one transaction on stdin to
+`docker exec -i <prefix>-db psql -U bi_app -d bi_app` (the container's local socket; no password), which locks `dashboards` against other writers, checks that no
+dashboard exists, and inserts the same rows the API made (charts with an empty description, the dashboard without a
+date range, the tiles at positions 0 to 6). Each chart's `created_at` and `updated_at` are a `clock_timestamp()` taken
+just before its insert (the default `now()` is one value for the whole transaction), so the Charts list, ordered by
+`updated_at` newest first, shows them in the order the API seed gave. It never changes or deletes a row. The prefix comes from `CUBEBI_URL` (see
+[Script environment variables](#script-environment-variables)). Exit 0 created or skipped, 1 the write failed (nothing
+kept), 2 refused. The rehearsal (on a copy), CI and the rebuild runbook run it.
 
 ### Restore runbook test
 
@@ -548,7 +572,12 @@ new rows), valid for one hour and renewed when less than five minutes remain. An
 - The proxy gives every request its own id (a random UUID) in the `x-request-id` header it sends to Cube, so two
   requests never share a query-log row. If the caller sends an `x-request-id` that matches `^[\w-]{1,64}$`, it is
   appended as a suffix (`<uuid>-<caller id>`, and Cube may add `-span-1` for SQL requests), so the caller can find
-  its request in the query log by that suffix; an invalid one is ignored.
+  its request in the query log by that suffix; an invalid one is ignored. `tests/api/cube-proxy.test.mjs` checks it.
+- `verify.sh` does not use this proxy for its data checks (plan 1.3 package 3, D-1.3-d): it queries Cube inside the
+  network, from `<prefix>-platform` to `http://cube:4000`, with a token signed in that container with its own
+  `CUBEJS_API_SECRET` (subject `cubebi-verify`, one hour), so its queries appear in the query log with `user_sub`
+  `cubebi-verify`. That token has no groups or attributes; task 1.4.1 decides what identity those checks use once access
+  policies apply.
 - If Cube cannot be reached, the proxy answers `502 {"error":"Cube is unreachable"}`; the underlying error goes to
   the container log only, never to the client.
 
@@ -654,7 +683,8 @@ callback of a sign-in ([Sign-in](#sign-in)).
 The hook keeps the generated SQL from `Load Request SQL` and writes a record when a request reaches a final event:
 `Load Request Success`, or one of the error events `UserError`, `User Error`, `Cube SQL Error`,
 `Orchestrator error`, `Internal Server Error` and `Forbidden` (event names as emitted by Cube 1.8.35; they are not
-a documented contract, and `scripts/verify.sh` checks that failing REST and SQL requests are recorded). Records are
+a documented contract, and `scripts/verify.sh` checks that failing REST and SQL requests, which it sends to Cube from
+inside `<prefix>-platform`, are recorded once each, with `user_sub` `cubebi-verify`; it reads the rows through `psql`). Records are
 keyed by request id, so a request yields one row; if Cube reports a success and then an error for the same
 request, the error is kept. Batches go out every 2 seconds or at 50 records. If the receiver cannot be reached or
 answers with a non-2xx status, the batch is dropped and the hook writes `Query log records dropped` to the

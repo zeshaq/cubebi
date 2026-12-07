@@ -1,7 +1,10 @@
 // Tiles: add, change width, reorder, remove; and the refusals (missing dashboard or chart, bad ids, itemIds).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, objects, deletedChartId, deletedDashboardId } from './lib.mjs';
+import { api, objects, deletedChartId, deletedDashboardId, useSession } from './lib.mjs';
+
+// Signed in for the whole file (plan 1.3 package 3): api() sends the session's cookie, CSRF token and Origin.
+useSession();
 
 const tileIds = async (dashboardId) =>
   (await api('GET', `/api/dashboards/${dashboardId}`)).body.items.map((i) => i.id);

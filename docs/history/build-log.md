@@ -3548,3 +3548,211 @@ The findings of `docs/history/reviews/2026-12-06-g1-1.3.1-package-2.md`, on Clau
   and no JWT in it. The copy was then removed (`--remove`).
 - Not run, the owner having asked to pause: a separate `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` on
   the kept copy (the rehearsal's own run of the same tests on the same tree stands in for it), the docs build, CI.
+
+## 2026-12-07 · Phase 1, epic 1.3, package 3: the tests, `verify.sh` and the seed stop relying on open routes
+
+Plan: `docs/plans/1.3-sign-in.md` at `1397567`, package 3 (part of task 1.3.3, which package 4 ticks; no roadmap tick
+here), with the epic's rules, "Changes in revision 8" (S4: every place that states the `verify.sh` count) and the two
+notes of package 2's G1 pass 2 that concern the files this package touches (notes 2 and 3). Decisions D-1.3-d and
+D-1.3-f, taken under the owner's standing approval. Branch `p1-1.3-4-tests-sessions` (the orchestrator's; the plan
+names `p1-1.3-3-harness`). Built on Claude Opus 5.5 (`opus-builder`). No product behaviour changes: no file under
+`platform/`, `web/`, `cube/`, `proxy/` or `keycloak/` changed, and no container of the stack.
+
+**What was done**
+
+- **API tests (step 1).** `tests/api/lib.mjs` gains `useSession(n = 1)`: called once at the top of a test file, it signs
+  in through the standard flow as test user `n` in a `before` hook, reads the CSRF token from `GET /api/me`, and signs
+  out in an `after` hook. `api()` refuses to run without that session and sends the session cookie, `X-CSRF-Token` and
+  `Origin: CUBEBI_URL` on every request (a header the caller gives wins; one given as `undefined` is dropped), so
+  `objects(t)`'s clean-up uses the same session. `rawRequest()` still sends no cookie. All ten files that call `api()`
+  call `useSession()` (charts, cube-proxy, dashboards, health-and-host, platform-rules, the four query-log files,
+  tiles); every assertion they held is kept. The data files sign in as the first test user; `tests/api/sessions.mjs`
+  runs after them and already measures that user's sessions relative to what it finds (`rowsOf`) or after an
+  administrator's sign-out of the user, so their sign-ins do not disturb it.
+- **The checks of the proxy path move to `tests/api/cube-proxy.test.mjs`** (step 2): `GET pre-aggregations/jobs` joins
+  the list of unlisted endpoints answered 404; a new test that the query-cancel route reaches Cube (a well-formed id of
+  no running query: 200); a new test of the request id the proxy mints (two loads with one caller id: two query-log
+  rows, each `<uuid>-<caller id>` with an optional `-span-N`, each with its own UUID, status `error`, `user_sub`
+  `cubebi-web`). The malformed-id case (`bad.id` and three others, 400) was already there.
+- **`verify.sh`'s data checks move inside the network** (step 2, D-1.3-d). A new `CUBE_JS`, run in `<prefix>-platform` with
+  `docker exec -i … node -` (script on stdin), signs an HS256 token with the container's own `CUBEJS_API_SECRET` read
+  from `process.env` (subject `cubebi-verify`, `iat`, `exp` one hour; built with `node:crypto`, no package needed) and
+  calls `http://cube:4000/cubejs-api/v1/<path>`, printing only Cube's answer. The query log is read through `psql` in
+  `<prefix>-db` (`qlog_sql`). The variable `V` (`$B/cubejs-api/v1`) is gone; nothing in the script calls the platform's
+  data routes any more. The header says what is sent where. Every moved check, old form and new:
+
+  | Check | Before (through the open routes) | Now |
+  |---|---|---|
+  | model exposes exactly the two public views | `GET $V/meta` through the proxy | `cube_inside GET meta` |
+  | pre-aggregation wait and "pre-aggregated revenue total equals the database total" | `GET $V/load` | `cube_inside GET load` |
+  | revenue by month; the two category checks (with the "Continue wait" retry) | `fetch_load`: `GET $V/load` | `fetch_load`: `cube_inside GET load` (the self-test's stub is unchanged) |
+  | Semantic SQL over HTTP (cubesql) | `POST $V/cubesql` | `cube_inside POST cubesql` |
+  | SQL converts to a REST query (convert-query) | `POST $V/convert-query` | `cube_inside POST convert-query` |
+  | queries made by this script were recorded | the newest id of `GET $B/api/query-log?limit=1` grew | `psql`: rows with an id above the one read before and `user_sub` `cubebi-verify` (fails when the first read failed) |
+  | a failing REST query / SQL statement / request Cube reports twice is recorded once, as an error | three requests through the proxy with `x-request-id`, rows found by suffix in `GET $B/api/query-log` | the same three requests sent inside with `x-request-id` (Cube keeps it), rows read with `psql` by `^<id>(-span-N)?$`; expected `1:error:cubebi-verify` each |
+  | saved charts API responds | `GET $B/api/charts` 200 | removed; `tests/api/charts.test.mjs` (list and read) |
+  | unlisted Cube endpoint is blocked by the proxy | `GET $V/pre-aggregations/jobs` 404 | removed; `tests/api/cube-proxy.test.mjs` |
+  | query-cancel route reaches Cube | `DELETE $V/running-query/verify-no-such-query` 200 | removed; `tests/api/cube-proxy.test.mjs` |
+  | query-cancel route rejects a malformed id | `DELETE $V/running-query/bad.id` 400 | removed; `tests/api/cube-proxy.test.mjs` (already there) |
+
+  `/api/health`, the UI, the host allow-list, the security headers, the `/internal` refusals, the sign-in checks and
+  Cube's own port stay as they were. **Counts:** 116 on the live stack, 120 on a copy, 118 in CI (four fewer each;
+  CI's figure is inferred, not run). Updated in `CLAUDE.md`, `README.md`, getting started, the rebuild runbook and the
+  backup runbook's prose (outside the marked blocks).
+- **The seed (step 3, D-1.3-f).** `scripts/seed-demo.sh` (now bash) writes the same seven charts, one dashboard and
+  seven tiles in one transaction on stdin to `docker exec -i <prefix>-db psql -U bi_app -d bi_app` (local socket, no
+  password): it locks `dashboards` (`SHARE ROW EXCLUSIVE`), skips when any dashboard exists, inserts with `RETURNING`
+  into PL/pgSQL variables in the old order, and reports the dashboard id through a transaction-local setting. The
+  prefix is chosen as `test-api.sh` chooses it (`1855x` a copy, `18450` the stack, anything else refused, exit 2; a
+  disagreeing `CUBEBI_PREFIX` refused). The rehearsal's and CI's calls are unchanged, so `rehearse-rebuild.sh` and
+  `ci.yml` are not touched.
+- **Package 2's G1 pass 2 notes.** Note 2 (`tests/api/auth.test.mjs`): the three failure paths that could print a CSRF
+  token or a `Set-Cookie` now assert a count or a boolean with a fixed message, and the sign-out refusal cases carry
+  fixed labels. Note 3 (`scripts/test-api.sh`): `rowscan`'s read of the secret ends in `|| true`, so a missing key
+  reaches the refusal (`error no KEYCLOAK_PLATFORM_CLIENT_SECRET to scan for`) instead of ending the script silently.
+  The same `|| true` was added to the top-level read of `KEYCLOAK_ADMIN_PASSWORD`, which had the same flaw (beyond
+  the note). The header says that every test file signs in.
+- Docs: the configuration reference (`CUBEBI_URL` and `CUBEBI_PREFIX` rows, the API tests' sign-in paragraph, a new
+  section "Demo dashboard (`seed-demo.sh`)", the Cube proxy section and the query-log events), the rebuild runbook's
+  seed line, and the counts above.
+
+**Step 4: proof that package 4 changes nothing else** (not committed). A scratch tree, made in the session's scratch
+folder from exactly the working tree's file list (tracked plus untracked, not ignored) with a fresh `git init` there
+and no commit (so that `rehearse-rebuild.sh --worktree`, run from that tree, exports it), differs from this branch in
+one file. The diff, as applied:
+
+```diff
+--- a/platform/src/app.ts
++++ b/platform/src/app.ts
+@@ -9,6 +9,7 @@
+ import { consoleSink } from './authLog.js';
+ import type { Config } from './config.js';
+ import { CubeTokenCache, registerCubeProxy } from './cubeProxy.js';
++import { csrfGuard } from './csrf.js';
+ import { finalErrorHandler, wrap } from './errors.js';
+ import { allowedHosts, hostGuard } from './hostGuard.js';
+ import { Oidc } from './oidc.js';
+@@ -17,7 +18,7 @@
+ import { registerDashboards } from './routes/dashboards.js';
+ import { registerQueryLog } from './routes/queryLog.js';
+ import { Sealer } from './seal.js';
+-import { poolStore, realClock, SessionChecker } from './session.js';
++import { poolStore, realClock, requireSession, SessionChecker, sessionOf } from './session.js';
+ 
+ /** The parts of the sign-in that the unit tests replace (a stand-in Keycloak, store, clock or log). */
+ export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl'>> & { oidc?: Oidc };
+@@ -25,6 +26,9 @@
+ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverrides = {}): Express {
+   const app = express();
+   app.disable('x-powered-by');
++  // SCRATCH (plan 1.3 package 3 step 4): case-sensitive and strict routing, set before the first app.use.
++  app.set('case sensitive routing', true);
++  app.set('strict routing', true);
+ 
+   // The host guard comes first, so it covers every path. The proxy checks the Host header too and passes it on
+   // unchanged; this guard stays for requests from inside the network.
+@@ -44,6 +48,23 @@
+   const checker = new SessionChecker({ store, sealer, oidc, clock, log });
+   registerAuth(app, { publicUrl: config.publicUrl, store, sealer, oidc, checker, clock, log });
+ 
++  // SCRATCH (plan 1.3 package 3 step 4): default deny and the CSRF check before the body parser, as package 4 step 1
++  // describes them. Four method-and-path pairs pass without a session; every other request needs one, and every
++  // request that is not GET, HEAD or OPTIONS also passes the CSRF check (POST /internal/query-log is one of the four
++  // and needs neither).
++  const OPEN = new Set(['GET /api/health', 'GET /api/auth/login', 'GET /api/auth/callback', 'POST /internal/query-log']);
++  const gate = requireSession(checker);
++  const csrf = csrfGuard(new URL(config.publicUrl).origin, (_req, res) => sessionOf(res)?.csrfToken);
++  app.use((req, res, next) => {
++    if (OPEN.has(`${req.method} ${req.path}`)) {
++      next();
++      return;
++    }
++    gate(req, res, () => {
++      csrf(req, res, next);
++    });
++  });
++
+   app.use(express.json({ limit: '1mb' }));
+   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.
+   app.use((req, _res, next) => {
+```
+
+The rehearsal of that tree (`KEEP=1 TMPDIR=<scratch>/p3/deny/tmp ./scripts/rehearse-rebuild.sh --worktree`, run from
+the scratch tree): `verify.sh` 120 of 120 and the API tests 62 of 62 Node tests and 53 of 53 session cases, with every
+route but the four behind a session and the CSRF check, so none of this package's tests or checks still expects an
+open route. The restore runbook test 327 of 327, refusal cases 0 failed, `REHEARSAL PASSED`. On the kept copy, without a cookie:
+`GET /api/charts`, `GET /cubejs-api/v1/meta`, `GET /api/query-log`, `DELETE /api/charts/0` and `GET /Api/Charts` 401,
+`POST /api/charts` with a malformed body 401 (not the parser's 400), `GET /api/health` 200. Then `test-api.sh` with
+`CUBEBI_TESTS_DIR` set to a scratch copy of `tests/api` plus one probe file (signed in with `useSession`;
+`POST /api/charts` with the body `{}`): no `X-CSRF-Token`, a wrong one, no `Origin` and `Origin: http://evil.example` each 403,
+the cookie dropped 401, everything `api()` sends 400 (the validator), and a `GET` without token or `Origin` 200; 63 of
+63 and 53 of 53. So the headers `api()` sends are what let the tests through once package 4 is in.
+
+**Problems and fixes**
+
+- Nothing failed in the runs. One choice: the data test files sign in as the first test user, which
+  `tests/api/sessions.mjs` also uses; it runs after the Node tests and counts that user's sessions relative to what it
+  finds, and the files sign out after their last test (each run's platform log shows one `sign-out revocation ok` per
+  file), so no session of theirs is left for it to see.
+
+**How it was verified**
+
+- `./scripts/verify.sh --self-test`: 166 of 166 (unchanged; the stubbed `fetch_load` still drives `load_retry`).
+  `bash -n` on `verify.sh`, `test-api.sh`, `seed-demo.sh`; `node --check` on every file in `tests/api/`.
+- Note 3: `answer()` and `env_value()` taken from `test-api.sh` and driven alone with `admin_sql` stubbed and made-up
+  env files: a missing key now answers the refusal and the script goes on (before: exit 1, silent); an empty value
+  refused; a made-up secret in the row counted.
+- `KEEP=1 TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: exit 0, `REHEARSAL PASSED`.
+  `main`'s seed (through the API) made the content; the upgrade recreated only `cubebi-rb-db` (its folder label), the
+  second deploy nothing, and the content hash held. This tree's `verify.sh` 120 of 120; its API tests 62 of 62 Node
+  tests (60 before, plus the two new proxy tests) and 53 of 53 session cases, content hash unchanged, no `apitest-`
+  object or user left; the restore runbook test 327 of 327; refusal cases 0 failed. On that copy this tree's
+  `seed-demo.sh` skipped ("Dashboards already exist"), left the rows as they were, and refused `localhost:18550`, a
+  disagreeing `CUBEBI_PREFIX` and port 18451 (exit 2 each).
+- `KEEP=1 TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --worktree` (a fresh copy, seeded by the new `seed-demo.sh`):
+  exit 0, `REHEARSAL PASSED`; `verify.sh` 120 of 120, the API tests 62 of 62 and 53 of 53, the restore runbook test
+  327 of 327, refusal cases 0 failed. The seed's rows, read without `id`, `created_at` and `updated_at` (tiles by
+  dashboard and chart name, width and position), are identical to those `main`'s API seed made on the first copy
+  (seven charts, one dashboard, seven tiles). A second run of the seed skipped and changed nothing. A separate
+  `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` on the kept copy: exit 0, the same counts. The copy's
+  `cubebi-rb-platform` log (110 lines) holds only allow-listed sign-in lines, the start lines and two "Query log
+  records skipped" lines (the NUL-escape test); none of the copy's twelve secret values and no JWT.
+- The branch's `./scripts/verify.sh` against the live stack (read-only, at `main`): 116 of 116. The start times of
+  every `cubebi-…` container, the `bi_app` content hash and the `sessions` row count (0) were the same before and after.
+- `./scripts/check-secrets.sh`: exit 0, no secrets found (counts in the build report).
+- Not run here: CI (the orchestrator's push), the docs build, and CI's count of 118 (inferred: CI has run two checks
+  more than the live stack since package 2).
+
+### Fix round 1 (G1)
+
+The findings of `docs/history/reviews/2026-12-07-g1-1.3.3-package-3.md`, on Claude Opus 5.5, from `704b671`.
+
+- **S1** (`scripts/seed-demo.sh`): the seven chart inserts took the column default `now()`, which is one value for the
+  whole transaction, so `GET /api/charts` (`ORDER BY updated_at DESC`, no tie-break) listed the seeded charts in no set
+  order. Each insert now sets `created_at` and `updated_at` to one `clock_timestamp()` read into a variable just before
+  it, so the times differ, rise in insertion order and are equal within a row, as the API seed's separate requests
+  left them. The dashboard and the tiles keep `now()` (one dashboard; tiles are ordered by `position`). No product
+  code changed. The script's header and the reference's "Demo dashboard (`seed-demo.sh`)" say so.
+- **Note 4** (`scripts/verify.sh`): the header said that every test query is sent from inside `<prefix>-platform`. It
+  now says that the SQL API checks are the exception (psql in `<prefix>-db` to `cube:15432`, once with the env file's
+  `CUBEJS_SQL_PASSWORD`, once with a wrong one), in the data-checks paragraph and in the "It only reads" paragraph.
+- **Note 6** (`tests/api/query-log-bounded.test.mjs`, `query-log-summary.test.mjs`, `query-log-refused-record.test.mjs`):
+  the suffix rule ("the proxy prepends its own UUID") is no longer "as in scripts/verify.sh", which now sends its
+  requests to Cube directly; the comments point to `tests/api/cube-proxy.test.mjs` and say that `verify.sh` no longer
+  goes through the proxy. `.claude/agents/fable-reviewer.md` was left as it is (the orchestrator's file).
+
+**Problems and fixes:** none in the runs.
+
+**How it was verified**
+
+- `./scripts/verify.sh --self-test`: exit 0, 166 of 166. `bash -n` on `verify.sh` and `seed-demo.sh`.
+- `KEEP=1 TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --worktree`: exit 0, `REHEARSAL PASSED` (`verify.sh` 120 of
+  120 on every pass, the restore runbook test 327 of 327, refusal cases 0 failed; the new seed created dashboard 1 and
+  its second run created nothing). On the kept copy, `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh`: exit 0,
+  62 of 62 Node tests, 53 of 53 session cases.
+- On that copy, `GET /api/charts` (200) listed, newest first: Top products, Return rate by country, Quarterly revenue
+  by segment, Orders by channel, Revenue by category, Revenue by channel, Monthly headline: the reverse of the order in
+  which the API seed (`1397567:scripts/seed-demo.sh`) posted them, so the same list it gave. In `cubebi-rb-db`: seven
+  charts with seven distinct `updated_at` and seven distinct `created_at`, `created_at` equal to `updated_at` in each
+  row, and `updated_at` rising with `id`. The copy was then removed (`--remove`, exit 0).
+- `./scripts/check-secrets.sh`: see the build report.

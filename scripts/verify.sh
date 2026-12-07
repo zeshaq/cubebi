@@ -93,8 +93,21 @@
 # to a copy. For such a prefix CUBEBI_ENV_FILE must also lie in the folder the copy's <prefix>-db container was
 # started from (its Compose working_dir label); any other file is refused in the same way, unread.
 # `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all six variables for its copy.
-# It only reads, apart from a handful of test queries (some deliberately failing) that are written to the query log
-# and the Cube container log, three requests for master's sign-in page and one for realm cubebi's with bi-platform's
+# Data checks (plan 1.3 package 3, D-1.3-d): the queries of the semantic-layer and query-log checks (the
+# pre-aggregation wait, the revenue total, the month and category queries, the meta read, cubesql, convert-query, and
+# the three deliberately failing queries) are sent from inside <prefix>-platform (docker exec, node) to
+# http://cube:4000/cubejs-api/v1/… with a token signed there with the container's own CUBEJS_API_SECRET (subject
+# cubebi-verify, one hour; the secret is read from process.env, never leaves the container and is on no command line;
+# only Cube's answer is printed), never through the platform's routes; Cube's hook records them with user_sub
+# cubebi-verify. The SQL API checks are the exception: psql in <prefix>-db connects to cube:15432 (the Postgres
+# protocol, with the copy's or the stack's CUBEJS_SQL_PASSWORD, and once with a wrong one). The query log is read through
+# psql in <prefix>-db. The checks of the proxy path itself (an unlisted
+# Cube endpoint, the query-cancel route and its id check, the request id the proxy mints) and of the charts API are in
+# the API tests (tests/api/cube-proxy.test.mjs, tests/api/charts.test.mjs), which sign in.
+#
+# It only reads, apart from a handful of test queries (some deliberately failing; the REST ones sent from inside
+# <prefix>-platform to Cube as above, the SQL API check's query and refused sign-in from inside <prefix>-db, psql to cube:15432) that are
+# written to the query log and the Cube container log, three requests for master's sign-in page and one for realm cubebi's with bi-platform's
 # registered redirect URI (Keycloak keeps a short-lived authentication session for each; no account or setting
 # changes), two authorization requests of bi-platform that Keycloak refuses (no session), the requests of the sign-in
 # checks above (two GETs of /api/auth/login, which write nothing: the sign-in state is a sealed cookie this script
@@ -130,7 +143,6 @@ A_HOSTPORT="${A#*://}"; A_HOSTPORT="${A_HOSTPORT%%/*}"; A_PORT="${A_HOSTPORT##*:
 # The permanent administrator of realm master, as docker-compose.yml names it for cubebi-realm (not a secret).
 KC_ADMIN_USER=admin
 KC_BOOT_USER=temp-admin
-V="$B/cubejs-api/v1"
 SUBNET="${CUBEBI_SUBNET:-10.246.10.0/24}"
 # The long-running containers. Every check that runs `docker exec` in a container loops over this list.
 CONTAINERS="$P-db $P-cubestore $P-cube $P-cube-refresh $P-platform $P-keycloak $P-proxy"
@@ -252,7 +264,7 @@ sys.exit(0 if s.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) == total else 
 # in this shell, not in $(...), so the self-test's stub can count requests and move the clock.
 RETRY_LIMIT=30
 RETRY_PAUSE=2
-fetch_load() { FETCHED=$(curl -s --max-time 30 -G "$V/load" --data-urlencode "query=$1"); }
+fetch_load() { FETCHED=$(cube_inside GET load "$1"); }
 is_continue_wait() { case "$1" in *'"Continue wait"'*) return 0 ;; esac; return 1; }
 load_retry() {
   local start=$SECONDS
@@ -1089,6 +1101,41 @@ const sig = AbortSignal.timeout(30000);
 '
 inside_platform() { printf '%s' "$INSIDE_JS" | docker exec -i "$P-platform" node - "$@" 2>/dev/null || echo unreadable; }
 
+# CUBE_JS: the data checks' requests to Cube (plan 1.3 package 3, D-1.3-d), run in <prefix>-platform with node and sent
+# inside the network to http://cube:4000/cubejs-api/v1/<path>, never through the platform's routes, which need a
+# session from package 4 on (this script never signs in). It signs its own token there, HS256 with the container's
+# CUBEJS_API_SECRET read from process.env (subject cubebi-verify, valid for one hour), so the secret never leaves the
+# container and is on no command line; it prints only Cube's answer, never the token. Cube's query-log hook records
+# these queries with user_sub cubebi-verify. Arguments: <method> <path> [query or body] [request id]: for GET the third
+# is the query, sent as ?query=…; for POST it is the JSON body. A request id is sent as x-request-id (Cube keeps it, and
+# may add -span-N). Every request has a time limit of 30 seconds; a failure prints {"error":"unreadable: <name>"}.
+CUBE_JS='
+const crypto = require("node:crypto");
+const [method, path, arg, rid] = process.argv.slice(2); // node - <method> <path> …: argv[1] is "-"
+const secret = process.env.CUBEJS_API_SECRET || "";
+const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+(async () => {
+  if (!secret) { console.log(JSON.stringify({ error: "unreadable: no CUBEJS_API_SECRET in the platform container" })); return; }
+  const now = Math.floor(Date.now() / 1000);
+  const signed = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: "cubebi-verify", iat: now, exp: now + 3600 })}`;
+  const token = `${signed}.${crypto.createHmac("sha256", secret).update(signed).digest("base64url")}`;
+  let url = `http://cube:4000/cubejs-api/v1/${path}`;
+  const headers = { authorization: token };
+  if (rid) headers["x-request-id"] = rid;
+  const init = { method, headers, signal: AbortSignal.timeout(30000) };
+  if (method === "GET" && arg) url += `?query=${encodeURIComponent(arg)}`;
+  if (method === "POST") { headers["content-type"] = "application/json"; init.body = arg || "{}"; }
+  const r = await fetch(url, init);
+  process.stdout.write(await r.text());
+})().catch((e) => console.log(JSON.stringify({ error: `unreadable: ${e && e.name ? e.name : "error"}` })));
+'
+cube_inside() {
+  printf '%s' "$CUBE_JS" | docker exec -i "$P-platform" node - "$@" 2>/dev/null ||
+    echo '{"error":"unreadable: docker exec in the platform container failed"}'
+}
+# qlog_sql <statement>: one read of bi_app's query log through psql in <prefix>-db (as the other reads of bi_app here).
+qlog_sql() { docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "$1" 2>/dev/null; }
+
 # ---- The listeners at the app's and the admin port (plan 1.3 package 0, D-1.3-i) ------------------------------------
 # read_sockets: the host's listening TCP sockets as `ss -Hltn` prints them (State, Recv-Q, Send-Q, Local
 # Address:Port, Peer Address:Port), read from the kernel; no file, no request. Exit 127 when ss is missing.
@@ -1853,13 +1900,16 @@ check "$P-platform publishes no port" \
   "$(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' "$P-platform" 2>/dev/null || echo unreadable)" ""
 check "platform health endpoint (through the proxy)" "$(curl -s --max-time 30 "$B/api/health")" '{"ok":true}'
 check "the proxy serves the UI" "$(code "$B/")" 200
-check "saved charts API responds" "$(code "$B/api/charts")" 200
 
-echo "Semantic layer"
-views=$(curl -s --max-time 30 "$V/meta" | python3 -c "import json,sys; print(','.join(sorted(c['name'] for c in json.load(sys.stdin)['cubes'])))" 2>/dev/null)
+echo "Semantic layer (queried from inside $P-platform, plan 1.3 package 3)"
+# These data checks query Cube from inside the network with a token signed in $P-platform (cube_inside above): the
+# platform's own routes need a session from package 4 on, and this script never signs in. The proxy path to Cube
+# (/cubejs-api through the proxy and the platform) is proven by the API tests (tests/api/cube-proxy.test.mjs).
+views=$(cube_inside GET meta | python3 -c "import json,sys; print(','.join(sorted(c['name'] for c in json.load(sys.stdin)['cubes'])))" 2>/dev/null)
 check "model exposes exactly the two public views" "$views" "orders_overview,sales"
 
-last_log_id() { curl -s --max-time 30 "$B/api/query-log?limit=1" | python3 -c "import json,sys; r=json.load(sys.stdin); print(r[0]['id'] if r else 0)" 2>/dev/null || echo 0; }
+# The newest query-log id before this script's queries (read through psql), or nothing when it cannot be read.
+last_log_id() { local v; v="$(qlog_sql "select coalesce(max(id), 0) from public.query_log")"; [[ "$v" =~ ^[0-9]+$ ]] && echo "$v"; }
 before=$(last_log_id)
 
 # When the pre-aggregation is built from nothing (after the first start, or after the Cube Store volume was
@@ -1876,7 +1926,7 @@ WAIT_LIMIT=300
 total_result=""; cube_total=""; waiting=no; wait_start=$SECONDS
 wait_over() { [ $((SECONDS - wait_start)) -ge "$WAIT_LIMIT" ]; }
 while :; do
-  total_result=$(curl -s --max-time 30 -G "$V/load" --data-urlencode "query=$TQ")
+  total_result=$(cube_inside GET load "$TQ")
   cube_total=$(echo "$total_result" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)['data']
@@ -1913,18 +1963,16 @@ fi
 load_retry "$MQ"; check_month "$LOAD_ANSWER" "$db_total"
 load_retry "$Q"; check_category "$LOAD_ANSWER"
 
-sql_rows=$(curl -s --max-time 30 -X POST "$V/cubesql" -H 'Content-Type: application/json' \
-  -d '{"query":"SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1"}' | grep -c '"data"')
+sql_rows=$(cube_inside POST cubesql '{"query":"SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1"}' | grep -c '"data"')
 if [ "$sql_rows" -gt 0 ]; then ok "Semantic SQL over HTTP (cubesql) returns data"; else bad "Semantic SQL over HTTP (cubesql) returns data"; fi
-convert=$(curl -s --max-time 30 -X POST "$V/convert-query" -H 'Content-Type: application/json' \
-  -d '{"input":"sql","output":"rest","query":"SELECT category, MEASURE(revenue) FROM sales GROUP BY 1"}' |
+convert=$(cube_inside POST convert-query '{"input":"sql","output":"rest","query":"SELECT category, MEASURE(revenue) FROM sales GROUP BY 1"}' |
   python3 -c "import json,sys; print(json.load(sys.stdin).get('status'))" 2>/dev/null)
 check "SQL converts to a REST query (convert-query)" "$convert" "ok"
 
 echo "Access controls"
-check "unlisted Cube endpoint is blocked by the proxy" "$(code "$V/pre-aggregations/jobs")" 404
-check "query-cancel route reaches Cube" "$(code -X DELETE "$V/running-query/verify-no-such-query")" 200
-check "query-cancel route rejects a malformed id" "$(code -X DELETE "$V/running-query/bad.id")" 400
+# The proxy path's own checks (an unlisted Cube endpoint 404, the query-cancel route and its id check) need the
+# platform's routes, which need a session from package 4 on: tests/api/cube-proxy.test.mjs makes them (plan 1.3
+# package 3).
 
 # /internal/... through the proxy: 404 from the proxy and never forwarded, with the stack's own token and without one
 # (internal_token_checks above: the token is sent only to the proxy of the stack being checked).
@@ -2408,34 +2456,42 @@ echo "SQL API (Postgres protocol)"
 check_sql_api
 
 
-echo "Query log"
-logged=no
-for _ in $(seq 1 10); do
-  [ "$(last_log_id)" -gt "$before" ] && { logged=yes; break; }
-  sleep 1
-done
-check "queries made by this script were recorded" "$logged" yes
+echo "Query log (read through psql in $P-db)"
+# This script's queries are sent from inside $P-platform with its own token (cube_inside), so Cube's hook records them
+# with user_sub cubebi-verify. Rows newer than the id read before the queries must include some with that subject.
+LQ="queries made by this script were recorded, with user_sub cubebi-verify"
+if [ -z "$before" ]; then
+  bad "$LQ" "the query log could not be read before the queries"
+else
+  logged=0
+  for _ in $(seq 1 10); do
+    logged="$(qlog_sql "select count(*) from public.query_log where id > $before and user_sub = 'cubebi-verify'")"
+    [[ "$logged" =~ ^[1-9][0-9]*$ ]] && break
+    sleep 1
+  done
+  if [[ "$logged" =~ ^[1-9][0-9]*$ ]]; then ok "$LQ ($logged rows)"; else bad "$LQ" "found ${logged:-no readable count}"; fi
+fi
 
-# Failures must be recorded too, one row per request. The proxy mints each request id and appends the caller's id
-# as a suffix (Cube may add "-span-N" after it), so rows are found by that suffix.
+# Failures must be recorded too, one row per request. Each request carries its own x-request-id, which Cube keeps as the
+# request id (it may add "-span-N"), so rows are found by it; each must have user_sub cubebi-verify.
 RID="verify-$(date +%s)-$$"
-curl -s --max-time 30 -o /dev/null -H "x-request-id: $RID-rest" -G "$V/load" --data-urlencode 'query={}'
-curl -s --max-time 30 -o /dev/null -H "x-request-id: $RID-sql" -X POST "$V/cubesql" -H 'Content-Type: application/json' \
-  -d '{"query":"SELECT no_such_column FROM sales"}'
-curl -s --max-time 30 -o /dev/null -H "x-request-id: $RID-hidden" -G "$V/load" --data-urlencode 'query={"measures":["orders.count"]}'
-rows_for() { curl -s --max-time 30 "$B/api/query-log?limit=200" | python3 -c "
-import json, re, sys
-suffix = re.compile(r'-' + re.escape('$RID-$1') + r'(-span-[0-9]+)?$')
-rows = [r for r in json.load(sys.stdin) if suffix.search(r.get('request_id') or '')]
-print(str(len(rows)) + ':' + ','.join(sorted(set(r['status'] for r in rows))))" 2>/dev/null; }
+cube_inside GET load '{}' "$RID-rest" >/dev/null
+cube_inside POST cubesql '{"query":"SELECT no_such_column FROM sales"}' "$RID-sql" >/dev/null
+cube_inside GET load '{"measures":["orders.count"]}' "$RID-hidden" >/dev/null
+# rows_for <name>: "<rows>:<statuses>:<subjects>" of this run's request <name> (RID holds only [a-z0-9-]).
+rows_for() {
+  qlog_sql "select count(*) || ':' || coalesce(string_agg(distinct status, ',' order by status), '') || ':' ||
+      coalesce(string_agg(distinct coalesce(user_sub, 'none'), ',' order by coalesce(user_sub, 'none')), '')
+    from public.query_log where request_id ~ '^$RID-$1(-span-[0-9]+)?\$'"
+}
 for _ in $(seq 1 10); do
-  [ "$(rows_for rest)" != "0:" ] && [ "$(rows_for sql)" != "0:" ] && [ "$(rows_for hidden)" != "0:" ] && break
+  [ "$(rows_for rest)" != "0::" ] && [ "$(rows_for sql)" != "0::" ] && [ "$(rows_for hidden)" != "0::" ] && break
   sleep 1
 done
 sleep 3   # let a late second event for the same request arrive, if there is one
-check "a failing REST query is recorded once, as an error" "$(rows_for rest)" "1:error"
-check "a failing SQL statement is recorded once, as an error" "$(rows_for sql)" "1:error"
-check "a request Cube reports twice is recorded once, as an error" "$(rows_for hidden)" "1:error"
+check "a failing REST query is recorded once, as an error, with user_sub cubebi-verify" "$(rows_for rest)" "1:error:cubebi-verify"
+check "a failing SQL statement is recorded once, as an error, with user_sub cubebi-verify" "$(rows_for sql)" "1:error:cubebi-verify"
+check "a request Cube reports twice is recorded once, as an error, with user_sub cubebi-verify" "$(rows_for hidden)" "1:error:cubebi-verify"
 
 echo "Isolation"
 for c in "$P-cube" "$P-cube-refresh"; do

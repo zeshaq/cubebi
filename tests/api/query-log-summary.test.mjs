@@ -7,12 +7,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { api } from './lib.mjs';
+import { api, useSession } from './lib.mjs';
+
+// Signed in for the whole file (plan 1.3 package 3): api() sends the session's cookie, CSRF token and Origin.
+useSession();
 
 const FLUSH_WAIT_MS = 20_000; // the hook posts every 2 seconds; allow for a busy host
 
 // The query-log rows whose request id ends with the caller's id (the proxy prepends its own UUID; Cube may append
-// "-span-N"), as in scripts/verify.sh.
+// "-span-N"), as in tests/api/cube-proxy.test.mjs. (scripts/verify.sh no longer goes through the proxy.)
 async function rowsFor(callerId) {
   const res = await api('GET', '/api/query-log?limit=1000');
   assert.equal(res.status, 200);

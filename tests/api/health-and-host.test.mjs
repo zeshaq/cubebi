@@ -1,7 +1,10 @@
 // GET /api/health, the Host check that guards every path, and the 404 for an unknown /api path.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, rawRequest } from './lib.mjs';
+import { api, rawRequest, useSession } from './lib.mjs';
+
+// Signed in for the whole file (plan 1.3 package 3): api() sends the session's cookie, CSRF token and Origin.
+useSession();
 
 test('GET /api/health answers ok', async () => {
   const res = await api('GET', '/api/health');
