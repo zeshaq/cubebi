@@ -25,10 +25,10 @@ export function clearSession() {
 
 export function restartSignIn() {
   setSession(null);
-  return redirectToSignIn();
+  return redirectToSignIn('#/dashboards');
 }
 
-export function redirectToSignIn() {
+export function redirectToSignIn(returnTo = currentRoute()) {
   const now = Date.now();
   let previous = memoryLoop;
   try {
@@ -41,7 +41,7 @@ export function redirectToSignIn() {
   previous = { at: now };
   memoryLoop = previous;
   try { sessionStorage.setItem(LOOP_KEY, JSON.stringify(previous)); } catch { /* The fallback is enough for this page. */ }
-  window.location.assign(`/api/auth/login?return_to=${encodeURIComponent(currentRoute())}`);
+  window.location.assign(`/api/auth/login?return_to=${encodeURIComponent(returnTo)}`);
   return true;
 }
 

@@ -3920,3 +3920,31 @@ driver. No numbered realm script and no migration were added.
   `sessions` row count (zero) were byte-for-byte identical before and after, so every non-GET probe was harmless on the open
   stack. Both resume copies and their volumes were removed through `rehearse-rebuild.sh --remove`. The committed-head-to-main
   way-back rehearsal remains assigned to the orchestrator and was not run by this builder.
+
+**Fix round 1 (2026-12-09): signed-out re-entry (G1 B1)**
+
+- `web/client/src/api.js` makes `restartSignIn()` use the safe application destination `#/dashboards`; the optional
+  `redirectToSignIn()` destination defaults to `currentRoute()`, so automatic 401/deep-link behavior is unchanged. Both the
+  signed-out and sign-in-error buttons share this fixed restart action. The web client has no committed unit-test suite or
+  runner, so the automated regression lives in the scratch browser evidence rather than adding new test scaffolding.
+- Before the restart, the pinned Node 22 production build passed with 1,025 modules and produced `index-DowFGL_Z.js`. An
+  initial read-only-mount attempt stopped at Vite's temporary-config write (`EROFS`); giving that cache a scratch mount fixed
+  the harness. `KEEP=1 TMPDIR=<old-resume-scratch> ./scripts/rehearse-rebuild.sh --worktree` then exited 0: 125 of 125
+  verification checks, 69 of 69 Node API tests, 59 of 59 session cases, 327 of 327 restore checks and zero refusal failures.
+- After the restart the surviving copy was healthy and its proxy served the same `index-DowFGL_Z.js` asset. Its folder had
+  been reduced to `db/`, so the browser helpers were recreated in the new persistent scratch folder with a fresh rule-11
+  marker and current process listings. One disposable `apitest-…` browser user was created and removed without printing a
+  credential. Chrome light and dark both exited 0: from the signed-out view, **Sign in** completed authentication and reached
+  `#/dashboards` with `/api/me` 200 and a visible application page. Every-page navigation, the dynamic dashboard deep-link
+  round-trip, localhost redirect and final sign-out still passed, with no captured CSP violation.
+- Each post-restart run's real-home audit found 387 entries, all inside the owner-Chrome exception folders, with the same
+  qualifying owner Chrome before the marker and in the before/after listings; isolation, relative `TMPDIR=t`, throwaway
+  profile, debugging-pipe command and profile positive controls held. Zero entries were outside the exception. All 24 new
+  screenshots were inspected in `contact-fix1-light.png` and `contact-fix1-dark.png` under
+  `/home/system/.kimi-code/scratch/session_52e82286-61e3-4c3c-865b-113f29e350ca/p4-resume/`; both themes show the fixed
+  signed-out-to-application transition.
+- The browser user, its sessions and credential files were removed. The first `--remove` then refused the partially erased
+  copy folder because `docker-compose.yml` was missing, and the builder stopped without typed cleanup. The orchestrator moved
+  the root-owned remnant aside with a networkless throwaway `cubebi-…` container; the approved
+  `TMPDIR=<persistent-resume-scratch> ./scripts/rehearse-rebuild.sh --remove` then exited 0 and removed every `cubebi-rb-…`
+  container, image, network and volume. The empty remnant was removed afterward. No live resource was touched.
