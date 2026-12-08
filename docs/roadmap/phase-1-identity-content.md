@@ -23,6 +23,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.4 | Create `platform/` (control-plane service) from `web/server`; `web/` keeps the React client. Lint, format and type-check in CI | M | 1.1.1 | ✅ |
 | 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak, on plain HTTP on localhost; security headers. HTTPS, a public host name and `Strict-Transport-Security` are part of task 6.1.5 | M | 1.1.4 | ✅ |
 | 1.1.6 | Close the items deferred from the Phase 0 review: a `verify.sh` check with a time dimension, accurate wording on when partial totals occur, and no docs deploy on tag pushes | S | | ✅ |
+| 1.1.7 | Kimi Code (Kimi K3.1 Pro) as a second builder: ADR, builder definition, `AGENTS.md`, `scripts/run-kimi.sh` with the fingerprint guard built in | S | 1.1.3 | |
 
 ### 1.2 Keycloak
 
@@ -146,3 +147,5 @@ providers. See the [backlog](backlog).
 - 2026-12-09: Task 1.3.4 completed by package 5 of `docs/plans/1.3-sign-in.md`. Sessions now end after 30 minutes idle;
   "Sign out everywhere" deletes and revokes every session of the user, and a per-user cut-off makes later sign-ins require
   a fresh password. Migration `0003_sign_out_everywhere.sql` was added; its live rollback requires the owner-decided restore.
+- 2026-12-08: Task 1.1.7 added on the owner's word ("yes", to using Kimi Code as a builder with Fable keeping every
+  review, to save Claude usage). Plan: `docs/plans/1.1-engineering-baseline.md`, package 7.
