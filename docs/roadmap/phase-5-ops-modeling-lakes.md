@@ -25,11 +25,11 @@ a review and a safe path to production. **5C** connects lakehouse data sources.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.2.1 | Enable Core's system endpoints (`CUBEJS_PLAYGROUND_AUTH_SECRET`) behind the platform only; add a `verify.sh` check that they are not reachable directly | S | | ☐ |
-| 5.2.2 | Console: pre-aggregations, partitions, last build, size, preview; build and cancel | M | 5.2.1 | ☐ |
-| 5.2.3 | Build history and failures from the refresh worker's events | S | 5.1.1 | ☐ |
-| 5.2.4 | "Why wasn't a pre-aggregation used?" helper for a query | M | 5.2.2 | ☐ |
-| 5.2.5 | Readiness after a fresh start: the app does not report ready, and tells the user why, until every pre-aggregation partition has been built. Today queries return partial totals with no error for a short time while the first build runs | M | 5.2.1 | ☐ |
+| 5.2.1 | Enable Core's system endpoints (`CUBEJS_PLAYGROUND_AUTH_SECRET`) behind the platform only; add a `verify.sh` check that they are not reachable directly **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | S | | ☐ |
+| 5.2.2 | Console: pre-aggregations, partitions, last build, size, preview; build and cancel **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | M | 5.2.1 | ☐ |
+| 5.2.3 | Build history and failures from the refresh worker's events **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | S | 5.1.1 | ☐ |
+| 5.2.4 | "Why wasn't a pre-aggregation used?" helper for a query **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | M | 5.2.2 | ☐ |
+| 5.2.5 | Readiness after a fresh start: the app does not report ready, and tells the user why, until every pre-aggregation partition has been built. Today queries return partial totals with no error for a short time while the first build runs **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | M | 5.2.1 | ☐ |
 
 ### 5.3 Health
 
@@ -44,7 +44,7 @@ a review and a safe path to production. **5C** connects lakehouse data sources.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.4.1 | `cubebi-gitea` with the model and `agents/` folder as a repository; the platform reads from it | M | 1.2.1 | ☐ |
+| 5.4.1 | `cubebi-gitea` with the model and `agents/` folder as a repository; the platform reads from it **On hold 2026-12-08:** depends on where shared measures are defined, being agreed with DataMesh. | M | 1.2.1 | ☐ |
 | 5.4.2 | `repositoryFactory` and `schemaVersion` so Cube serves the production branch, and a chosen branch for a developer's session (`contextToAppId`), without restarts | L | 5.4.1, 1.4.1 | ☐ |
 | 5.4.3 | Separate pre-aggregation schema per branch so development builds never overwrite production | S | 5.4.2 | ☐ |
 
@@ -52,11 +52,11 @@ a review and a safe path to production. **5C** connects lakehouse data sources.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.5.1 | In-app model editor: file tree, YAML editor, compile and show errors, try a query on the branch | L | 5.4.2 | ☐ |
+| 5.5.1 | In-app model editor: file tree, YAML editor, compile and show errors, try a query on the branch **On hold 2026-12-08:** depends on where shared measures are defined, being agreed with DataMesh. | L | 5.4.2 | ☐ |
 | 5.5.2 | Commit, open a merge request, merge to production; who changed what in the audit log | M | 5.5.1 | ☐ |
 | 5.5.3 | Model checks on every merge request: compile, certified queries still run, evals (manual) | M | 5.5.2, 3.5.3 | ☐ |
 | 5.5.4 | Content validator: list reports, dashboards, alerts and certified queries that a change would break | M | 5.5.2 | ☐ |
-| 5.5.5 | Catalogue and lineage page from `/v1/meta?extended`: members, their SQL, joins, where they are used | M | | ☐ |
+| 5.5.5 | Catalogue and lineage page from `/v1/meta?extended`: members, their SQL, joins, where they are used **Reworked 2026-12-08 (O10):** CubeBI's own layer only (measures, views, where used); tables and lineage link to DataMesh's catalogue. | M | | ☐ |
 
 ## Track 5C: Data-lake integrations (2–3 weeks for the first engine)
 
@@ -67,27 +67,27 @@ isolation rules: its own `cubebi-` containers, no dependence on other stacks on 
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.6.1 | Decide O4 (first engines) and record the ADR | S | | ☐ |
-| 5.6.2 | Multiple data sources in Cube (`CUBEJS_DATASOURCES`, per-source settings, `data_source` on cubes); the sample warehouse stays the default | M | | ☐ |
-| 5.6.3 | Connection settings stored encrypted in the platform, with a test-connection action and a `driverFactory` that reads them | M | 5.6.2, 1.5.1 | ☐ |
+| 5.6.1 | Decide O4 (first engines) and record the ADR **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | S | | ☐ |
+| 5.6.2 | Multiple data sources in Cube (`CUBEJS_DATASOURCES`, per-source settings, `data_source` on cubes); the sample warehouse stays the default **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | M | | ☐ |
+| 5.6.3 | Connection settings stored encrypted in the platform, with a test-connection action and a `driverFactory` that reads them **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | M | 5.6.2, 1.5.1 | ☐ |
 
 ### 5.7 First lakehouse
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.7.1 | Isolated test lakehouse in the stack: `cubebi-minio` plus sample Iceberg or Parquet tables generated from the sample warehouse | M | 5.6.1 | ☐ |
-| 5.7.2 | Query engine for it (default: `cubebi-trino` with an Iceberg catalogue) and the Cube driver configuration | M | 5.7.1, 5.6.2 | ☐ |
-| 5.7.3 | Cubes and a view over the lake tables; the same dashboards work against it | M | 5.7.2 | ☐ |
-| 5.7.4 | Pre-aggregations for lake sources: partitioned rollups, export bucket where the engine supports it, `rollup_join` across the lake and Postgres | M | 5.7.3 | ☐ |
-| 5.7.5 | Guide: connecting your own lakehouse (network, credentials, catalogue, performance) | S | 5.7.4 | ☐ |
+| 5.7.1 | Isolated test lakehouse in the stack: `cubebi-minio` plus sample Iceberg or Parquet tables generated from the sample warehouse **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | M | 5.6.1 | ☐ |
+| 5.7.2 | Query engine for it (default: `cubebi-trino` with an Iceberg catalogue) and the Cube driver configuration **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | M | 5.7.1, 5.6.2 | ☐ |
+| 5.7.3 | Cubes and a view over the lake tables; the same dashboards work against it **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | M | 5.7.2 | ☐ |
+| 5.7.4 | Pre-aggregations for lake sources: partitioned rollups, export bucket where the engine supports it, `rollup_join` across the lake and Postgres **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | M | 5.7.3 | ☐ |
+| 5.7.5 | Guide: connecting your own lakehouse (network, credentials, catalogue, performance) **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | S | 5.7.4 | ☐ |
 
 ### 5.8 Further engines (each optional)
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.8.1 | DuckDB over Parquet/Iceberg on object storage (no separate engine to run) | M | 5.6.2 | ☐ |
-| 5.8.2 | JDBC-based sources: a `-jdk` Cube image variant, pinned, for Databricks and others | M | 5.6.2 | ☐ |
-| 5.8.3 | dbt: custom Cube image with `cube_dbt`; generate cubes from a dbt manifest | M | 5.6.2 | ☐ |
+| 5.8.1 | DuckDB over Parquet/Iceberg on object storage (no separate engine to run) **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | M | 5.6.2 | ☐ |
+| 5.8.2 | JDBC-based sources: a `-jdk` Cube image variant, pinned, for Databricks and others **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | M | 5.6.2 | ☐ |
+| 5.8.3 | dbt: custom Cube image with `cube_dbt`; generate cubes from a dbt manifest **Dropped 2026-12-08 (O14: CubeBI runs on DataMesh).** | M | 5.6.2 | ☐ |
 
 ### 5.9 Documentation and close-out
 
@@ -118,3 +118,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
   proceed after the rehearsal failed, the owner chose the option that included adding this task. Found by the
   rebuild rehearsal: for about ten
   seconds after first start, queries were answered from a pre-aggregation with only some partitions built.
+- 2026-12-08: Scope cut on the owner's word after O10 ("cubebi will always run on Datamesh") and O11–O15 (defaults): track 5C (5.6–5.8) and the pre-aggregation console (5.2) dropped; 5.5.5 reworked; track 5B on hold until CubeBI and DataMesh agree where shared measures are defined. Tasks are marked, not deleted, so the record stays.
