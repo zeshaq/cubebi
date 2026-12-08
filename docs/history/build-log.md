@@ -3883,3 +3883,40 @@ driver. No numbered realm script and no migration were added.
 - The orchestrator's independent fresh `./scripts/rehearse-rebuild.sh --worktree` passed: 125 of 125 verification checks,
   69 of 69 Node API tests, 59 of 59 session cases, 327 of 327 restore checks and zero deployed-configuration refusal
   failures. The content hash was unchanged and the rehearsal copy was removed.
+
+**Completed resume evidence (Kimi k3.1 Pro)**
+
+- A new kept copy was needed for the browser run: `KEEP=1 TMPDIR=<resume-scratch> ./scripts/rehearse-rebuild.sh
+  --worktree` exited 0 with 125 of 125 verification checks, 69 of 69 Node API tests, 59 of 59 session cases, 327 of 327
+  restore checks and zero refusal failures. The previous builder's helpers were copied into the new scratch folder. The
+  chart-save helper now waits for the dynamic `#/explore/<id>` route and reads the new chart back by that id, rather than
+  depending on the transient `Saved.` label.
+- Chrome light and dark each passed the standard sign-in, every app page, the display-name user menu, UI sign-out and
+  signed-out view, the dynamic dashboard deep-link round-trip, and the `localhost` browser redirect to the signed-in public
+  address. Light also passed the automatic session-service 503 retry and chart save/read-back/dynamic-URL/cleanup. The loop
+  run passed the second-redirect prevention view and all four sign-in error views. All three Chrome runs captured no CSP or
+  browser-console violation.
+- Firefox 162.0 with geckodriver 0.37.1 was available and passed the same light/dark page, menu, sign-out, deep-link and
+  localhost flows. Its helper had to name the Snap's actual Firefox executable; `/usr/bin/firefox` is a desktop wrapper that
+  WebDriver rejects. The failed wrapper attempts created no app content.
+- Harness failures fixed in scratch, not product failures: the first light retry needed rule 12's next-whole-second wait
+  after sign-out; loop polling needed to survive Chrome's navigation-context replacement; and each sign-in error view needed
+  a full reload after the intentional unsupported state. The successful final runs followed those fixes.
+- A fresh rule-11 marker and per-user pre-marker/before/after process listings were kept. Every real-home entry after every
+  run was confined to `.config/google-chrome` or `.cache/google-chrome`; the same qualifying non-headless owner Chrome ran
+  before the marker and throughout, and every Chrome command/profile positive control held. Thus every entry met rule 11's
+  written exception; `.cache/chromium` and `.cache/mesa_shader_cache_db` were missing and the other listed paths had no new
+  entry. The scratch auditor initially omitted the allowed directory's own root path and was corrected; no entry outside the
+  exception was found.
+- Forty-five new screenshots were inspected in five contact sheets under `/tmp/cubebi-kimi-20261208-sexupO/p4-resume/`:
+  `contact-chrome-light.png` (11), `contact-chrome-dark.png` (10), `contact-chrome-loop.png` (6),
+  `contact-firefox-light.png` (9) and `contact-firefox-dark.png` (9). The expected views were readable and the light/dark
+  themes rendered correctly. Three sessions left by the deliberately intercepted loop attempts were deleted from the copy;
+  the saved-content hash and zero session count matched their pre-browser values afterwards.
+- For plan rule 8, a kept copy of open-routes `main` at `cce4851ad9eb6e33f6945a7668035a428f6f5c9d` first passed its own
+  rehearsal (120 of 120 verification checks, 62 of 62 Node API tests, 53 of 53 session cases, 327 of 327 restore checks,
+  zero refusal failures). The branch's `verify.sh`, with all six copy variables, then exited 1 with exactly the five expected
+  failures: four new default-deny assertions and the absent first-administrator marker. The ordered saved-content hash and
+  `sessions` row count (zero) were byte-for-byte identical before and after, so every non-GET probe was harmless on the open
+  stack. Both resume copies and their volumes were removed through `rehearse-rebuild.sh --remove`. The committed-head-to-main
+  way-back rehearsal remains assigned to the orchestrator and was not run by this builder.
