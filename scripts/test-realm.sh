@@ -88,8 +88,8 @@ DB="$PFX-db"; KC="$PFX-keycloak"; REALM="$PFX-realm"; SETUP="$PFX-db-setup"; NOD
 IMG_SETUP="$PFX-db-setup:local"; IMG_KC="$PFX-keycloak:local"; IMG_REALM="$PFX-realm:local"
 IMG_EDITED="$PFX-realm-edited:local"; IMG_FAIL="$PFX-realm-failing:local"; IMG_S6="$PFX-realm-s6:local"
 IMG_REPLACE="$PFX-realm-replace:local"; IMG_HIGH="$PFX-realm-high:local"; IMG_LOW="$PFX-realm-low:local"
-IMG_PRE4="$PFX-realm-pre0004:local"
-TEST_IMAGES=("$PFX-realm-low-step:local" "$PFX-realm-s6-step:local" "$IMG_EDITED" "$IMG_FAIL" "$IMG_S6" "$IMG_REPLACE" "$IMG_HIGH" "$IMG_LOW" "$IMG_PRE4" "$IMG_SETUP" "$IMG_KC" "$IMG_REALM")
+IMG_PRE4="$PFX-realm-pre0004:local"; IMG_SECRET_ENV="$PFX-realm-secret-env:local"
+TEST_IMAGES=("$PFX-realm-low-step:local" "$PFX-realm-s6-step:local" "$IMG_EDITED" "$IMG_FAIL" "$IMG_S6" "$IMG_REPLACE" "$IMG_HIGH" "$IMG_LOW" "$IMG_PRE4" "$IMG_SECRET_ENV" "$IMG_SETUP" "$IMG_KC" "$IMG_REALM")
 PG_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' docker-compose.yml | head -n 1)"
 NODE_IMAGE="$(sed -n 's/^NODE_IMAGE="\(node:[^"]*@sha256:[0-9a-f]\{64\}\)"$/\1/p' scripts/test-api.sh | head -n 1)"
 KC_HEAP="$(sed -n 's/^ *JAVA_OPTS_KC_HEAP: //p' docker-compose.yml | head -n 1)"
@@ -146,13 +146,13 @@ trap cleanup EXIT
 # Made-up secrets for this run only (exported: containers get them by name).
 rand() { openssl rand -hex "${1:-18}"; }
 export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
-export KEYCLOAK_PLATFORM_CLIENT_SECRET OIDC_PASSWORD OIDC_CLIENT_SECRET DEMO_USERS_PASSWORD OIDC_NEW_PASSWORD
+export KEYCLOAK_PLATFORM_CLIENT_SECRET OIDC_PASSWORD OIDC_CLIENT_SECRET DEMO_USERS_PASSWORD OIDC_NEW_PASSWORD CUBEBI_FIRST_ADMIN_PASSWORD
 POSTGRES_PASSWORD="$(rand)"; KEYCLOAK_DB_PASSWORD="$(rand)"; KEYCLOAK_ADMIN_PASSWORD="$(rand)"
 KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(rand 32)"; OIDC_PASSWORD="$(rand)"
-DEMO_USERS_PASSWORD="$(rand 24)"; OIDC_NEW_PASSWORD="$(rand)"
+DEMO_USERS_PASSWORD="$(rand 24)"; OIDC_NEW_PASSWORD="$(rand)"; CUBEBI_FIRST_ADMIN_PASSWORD="$(rand 24)"
 OIDC_CLIENT_SECRET=""
 SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
-  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$OIDC_PASSWORD" "$DEMO_USERS_PASSWORD" "$OIDC_NEW_PASSWORD")
+  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$OIDC_PASSWORD" "$DEMO_USERS_PASSWORD" "$OIDC_NEW_PASSWORD" "$CUBEBI_FIRST_ADMIN_PASSWORD")
 remember() { SECRETS+=("$1"); }
 
 passes=0; failures=0
@@ -214,6 +214,11 @@ docker image rm "$PFX-realm-s6-step:local" >/dev/null
 # J: a script that replaces realm cubebi's attributes with a plain update (what realm_update exists to prevent).
 derived "$IMG_REPLACE" "$IMG_REALM" "$R/0005_test_replace.sh" '# realm: cubebi
 printf "%s" "{\"attributes\":{\"cubebiTestAttribute\":\"replaced\"}}" | kc_in update "realms/$REALM" -f - >/dev/null'
+# Revision 11 S4: a script above this tree's numbers fails if any driver secret reaches its environment.
+derived "$IMG_SECRET_ENV" "$IMG_REALM" "$R/0008_test_secret_environment.sh" '# realm: cubebi
+for v in KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD; do
+  [ -z "${!v:-}" ] || die "$v reached a versioned realm script"
+done'
 docker network create --internal --subnet "$SUBNET" "$NET" >/dev/null || die "could not create $NET"
 
 # Postgres logs as cubebi-db does (the image's defaults: no statement is logged, and no parameter of a failed one).
@@ -246,7 +251,7 @@ echo "  ....  $KC ready after $((SECONDS - t0)) s"
 # The driver's environment; every secret goes by name only.
 REALM_ENV=(-e KEYCLOAK_URL=http://keycloak:8080/auth -e KEYCLOAK_ADMIN_URL="$KC_ADMIN" -e CUBEBI_PUBLIC_URL="$APP_URL"
   -e KEYCLOAK_ADMIN_USERNAME="$ADMIN_USER" -e KEYCLOAK_ADMIN_PASSWORD -e KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER"
-  -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD -e KEYCLOAK_PLATFORM_CLIENT_SECRET)
+  -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD -e KEYCLOAK_PLATFORM_CLIENT_SECRET -e CUBEBI_FIRST_ADMIN_PASSWORD)
 TMPFS=(--tmpfs /run/cubebi-kcadm:uid=1000,gid=0,mode=0700)
 # run_driver [image] [extra docker run options...]: one run of the realm driver; sets OUT and RC.
 run_driver() {
@@ -275,6 +280,9 @@ def norm(x):
     if isinstance(x, dict):
         out = {}
         for k, v in x.items():
+            if noids and k == "cubebi_first_admin":
+                out[k] = "present (generated time and user id omitted)"
+                continue
             if noids and k in ("id", "containerId", "parentId", "_id", "client.secret.creation.time"):
                 continue
             if noids and k == "components" and isinstance(v, dict):
@@ -343,6 +351,37 @@ a = json.load(sys.stdin).get("attributes") or {}
 a.pop(sys.argv[1], None)
 print(json.dumps({"attributes": a}))' "$2" | kcq update "realms/$1" -f - >/dev/null
 }
+# First-administrator proof helpers. Credentials are read as metadata only (id, type and creation time), never a value.
+first_admin_id() { kcq get users -r cubebi -q username=owner -q exact=true --fields id --format csv --noquotes </dev/null; }
+first_admin_marker() { kcq get realms/cubebi --fields 'attributes(cubebi_first_admin)' --format csv --noquotes </dev/null; }
+first_admin_roles() { kcq get "users/$(first_admin_id)/role-mappings/realm" -r cubebi --fields name --format csv --noquotes </dev/null | LC_ALL=C sort | paste -sd, -; }
+first_admin_account_state() {
+  local id out
+  id="$(first_admin_id)"; [ -n "$id" ] || { echo "unreadable $(rand 8)"; return 1; }
+  out="$(kcq get "users/$id" -r cubebi </dev/null)" || return 1
+  out+=$'\n----\n'"$(kcq get "users/$id/credentials" -r cubebi </dev/null)" || return 1
+  printf '%s' "$out" | python3 -c '
+import hashlib,json,sys
+parts=[json.loads(p) for p in sys.stdin.read().split("\n----\n")]
+print(hashlib.sha256(json.dumps(parts,sort_keys=True).encode()).hexdigest())' 2>/dev/null
+}
+first_admin_summary() {
+  local id
+  id="$(first_admin_id)"; [ -n "$id" ] || { echo missing; return; }
+  kcq get "users/$id" -r cubebi </dev/null | python3 -c '
+import json,sys
+u=json.load(sys.stdin)
+print(u.get("enabled"), u.get("email"), u.get("firstName"), u.get("lastName"), u.get("attributes"), sorted(u.get("requiredActions") or []))'
+}
+reset_first_admin() {
+  local id
+  id="$(first_admin_id)"; [ -z "$id" ] || kcq delete "users/$id" -r cubebi </dev/null >/dev/null
+  drop_attribute cubebi cubebi_first_admin
+}
+make_beforehand_owner() { # make_beforehand_owner <true|false enabled>
+  printf '{"username":"owner","enabled":%s,"credentials":[{"type":"password","temporary":false,"value":"%s"}],"requiredActions":[]}' \
+    "$1" "$OIDC_NEW_PASSWORD" | kcq create users -r cubebi -f - >/dev/null
+}
 # cmdlines <container>: the command lines of every process in the container, one per line (read inside it).
 cmdlines() { docker exec "$1" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' 2>/dev/null; }
 # oidc <options as JSON>: tests/realm/oidc-flow.mjs in a throwaway Node container on the test network; the user's
@@ -398,6 +437,24 @@ test_user() {
     "$TEST_USER" "$TEST_USER" "$OIDC_PASSWORD" | kcq create users -r cubebi -f - >/dev/null
   kcq get users -r cubebi -q username="$TEST_USER" -q exact=true --fields id --format csv --noquotes </dev/null
 }
+
+echo "Case FA0: invalid CUBEBI_FIRST_ADMIN_PASSWORD values stop before Keycloak is asked, changing nothing"
+cubebi_db_count() { docker exec "$DB" psql -X -U cubebi_admin -d keycloak -Atc "select count(*) from realm where name = 'cubebi'" 2>/dev/null; }
+RC=0; OUT="$(env -u CUBEBI_FIRST_ADMIN_PASSWORD docker run --rm --name "$REALM" --network "$NET" --memory 512m "${TMPFS[@]}" "${REALM_ENV[@]}" "$IMG_REALM" 2>&1)" || RC=$?
+ALL_OUTPUT+="$OUT"$'\n'; show "$OUT"
+check "the key missing: exit 2, no realm or user created" "$RC $(has "$OUT" "CUBEBI_FIRST_ADMIN_PASSWORD is empty or unset") $(cubebi_db_count)" "2 yes 0"
+for bad_kind in short control long username; do
+  case "$bad_kind" in
+    short) bad_value="made-up-short-admin" ;;
+    control) bad_value=$'made-up-control\ncharacter-password' ;;
+    long) printf -v bad_value 'a%.0s' {1..129} ;;
+    username) bad_value=owner ;;
+  esac
+  [ "$bad_kind" = username ] || remember "$bad_value"
+  CUBEBI_FIRST_ADMIN_PASSWORD="$bad_value" run_driver "$IMG_REALM"; show "$OUT"
+  check "a $bad_kind value: exit 2, nothing created" "$RC $(cubebi_db_count)" "2 0"
+done
+unset bad_value
 
 echo "Case 0: the control of 0004: without it, bi-platform gets an offline token for scope=openid offline_access (plan 1.3, D-1.3-l)"
 run_driver "$IMG_PRE4"; show "$OUT"
@@ -498,12 +555,25 @@ check "0004: bi-platform's default client scopes acr, basic, email, profile, rol
   "acr,basic,email,profile,roles,web-origins | address,microprofile-jwt,organization,phone"
 check "  ... and the realm's own offline_access (role and client scope) left in place" \
   "$(kcq get roles -r cubebi --fields name --format csv --noquotes </dev/null | grep -cx offline_access) $(kcq get client-scopes -r cubebi --fields name --format csv --noquotes </dev/null | grep -cx offline_access)" "1 1"
+echo "Case FA1: the first run creates the once-only owner, enabled, with a temporary password, UPDATE_PASSWORD and VERIFY_PROFILE"
+check "owner: enabled, no e-mail, name, attributes or group; both required actions" \
+  "$(first_admin_summary) $(kcq get "users/$(first_admin_id)/groups" -r cubebi --fields name --format csv --noquotes </dev/null | grep -c . || true)" \
+  "True None None None None ['UPDATE_PASSWORD', 'VERIFY_PROFILE'] 0"
+check "owner's realm roles are exactly admin and default-roles-cubebi; no client role was assigned" \
+  "$(first_admin_roles) $(kcq get "users/$(first_admin_id)/role-mappings" -r cubebi </dev/null | python3 -c 'import json,sys; print(sorted((json.load(sys.stdin).get("clientMappings") or {}).keys()))')" \
+  "admin,default-roles-cubebi []"
+check "the temporary credential and once-only marker (creation time and the same user id) read back" \
+  "$(kcq get "users/$(first_admin_id)/credentials" -r cubebi </dev/null | python3 -c 'import json,sys; c=json.load(sys.stdin); print(len(c), c[0].get("type"), bool(c[0].get("id")), bool(c[0].get("createdDate")))') $(first_admin_marker | python3 -c 'import re,sys; m=sys.stdin.read().strip().split(); print(len(m)==2 and bool(re.fullmatch(r"[0-9T:Z-]+",m[0])), m[-1]==sys.argv[1])' "$(first_admin_id)")" \
+  "1 password True True True True"
+OWNER_ACCOUNT="$(first_admin_account_state)"; OWNER_ROLES="$(first_admin_roles)"; OWNER_MARKER="$(first_admin_marker)"
 S_IDS="$(state ids)"; S_NOIDS="$(state noids)"
 
 echo "Case B: a second run changes nothing"
 run_driver; show "$OUT"
 check "it exits 0 with nothing pending" "$RC $(has "$OUT" "pending: 0")" "0 yes"
 check "the export, settings, records, user profile, master's attributes and the secret's hash are unchanged (ids included)" "$(state ids)" "$S_IDS"
+check "owner's representation, credential creation time, role mappings and marker are identical on the second run" \
+  "$(first_admin_account_state) $(first_admin_roles) $(first_admin_marker)" "$OWNER_ACCOUNT $OWNER_ROLES $OWNER_MARKER"
 
 echo "Case C: a changed KEYCLOAK_PLATFORM_CLIENT_SECRET reaches the realm on the next run"
 OLD_SECRET="$KEYCLOAK_PLATFORM_CLIENT_SECRET"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(rand 32)"; remember "$KEYCLOAK_PLATFORM_CLIENT_SECRET"
@@ -619,8 +689,8 @@ check "  ... and nothing changed" "$(state ids)" "$S_IDS"
 echo "Case J: a script that replaces the attributes stops the run"
 drop_attribute cubebi cubebi_script_0005; drop_attribute master cubebi_script_0006
 run_driver "$IMG_REPLACE"; show "$OUT"
-check "non-zero, naming a record that 0005 removed" \
-  "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "0005_test_replace.sh removed the record")" "non-zero yes"
+check "non-zero, naming the first-administrator marker that 0005 removed" \
+  "$([ "$RC" -ne 0 ] && echo non-zero) $(has "$OUT" "0005_test_replace.sh changed the first-administrator marker")" "non-zero yes"
 check "  ... and 0005 is not recorded (the realm holds no record at all: the plain update replaced them)" "$(rec_count '^cubebi ')" 0
 run_driver "$IMG_REPLACE"; show "$OUT"
 check "the next run is not stuck (not exit 3): 0001 applied again to the existing realm and recorded, 0002 to 0004 too, then it stops on 0005 again, unrecorded" \
@@ -682,6 +752,82 @@ DEMO="\"base\":\"http://keycloak:8080/auth\",\"realm\":\"cubebi\""
 BI="\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"S256\""
 ACCOUNT="\"clientId\":\"account-console\",\"redirectUri\":\"$KC_PUBLIC/realms/cubebi/account/\",\"pkce\":\"S256\""
 OIDC_PASSWORD="$DEMO_USERS_PASSWORD"; OIDC_CLIENT_SECRET="$KEYCLOAK_PLATFORM_CLIENT_SECRET"
+
+echo "Case FA2: a marker is never undone; owner2 is not owner; stopped runs resume at the missing role or marker"
+owner_id="$(first_admin_id)"; CURRENT_MARKER="$(first_admin_marker)"; kcq delete "users/$owner_id" -r cubebi </dev/null >/dev/null
+run_driver; show "$OUT"
+check "owner deleted after creation, then a run: not re-created, marker unchanged" \
+  "$RC $(first_admin_id | grep -c . || true) $(first_admin_marker)" "0 0 $CURRENT_MARKER"
+drop_attribute cubebi cubebi_first_admin
+printf '{"username":"owner2","enabled":true}' | kcq create users -r cubebi -f - >/dev/null
+run_driver; show "$OUT"
+check "a user whose name only contains owner does not count: owner is created beside owner2" \
+  "$RC $(first_admin_id | grep -c .) $(uid_of owner2 | grep -c .) $(first_admin_summary)" \
+  "0 1 1 True None None None None ['UPDATE_PASSWORD', 'VERIFY_PROFILE']"
+OWNER_ACCOUNT="$(first_admin_account_state)"
+kcq remove-roles -r cubebi --uid "$(first_admin_id)" --rolename admin </dev/null >/dev/null
+drop_attribute cubebi cubebi_first_admin
+run_driver; show "$OUT"
+check "stopped after user creation and before the role: the role is given, representation and credential unchanged" \
+  "$RC $(first_admin_account_state) $(first_admin_roles) $(first_admin_marker | grep -c .)" "0 $OWNER_ACCOUNT admin,default-roles-cubebi 1"
+OWNER_ROLES="$(first_admin_roles)"; drop_attribute cubebi cubebi_first_admin
+run_driver; show "$OUT"
+check "stopped after the role and before the marker: only the marker is written" \
+  "$RC $(first_admin_account_state) $(first_admin_roles) $(first_admin_marker | grep -c .)" "0 $OWNER_ACCOUNT $OWNER_ROLES 1"
+
+echo "Case FA3: a pre-existing owner is never reset, enabled or given required actions"
+reset_first_admin; make_beforehand_owner false
+beforehand="$(first_admin_account_state)"; run_driver; show "$OUT"
+check "beforehand and disabled: representation and credential id/creation time unchanged, still disabled, role and marker added" \
+  "$RC $(first_admin_account_state) $(first_admin_summary) $(first_admin_roles) $(first_admin_marker | grep -c .)" \
+  "0 $beforehand False None None None None [] admin,default-roles-cubebi 1"
+reset_first_admin; make_beforehand_owner true
+beforehand="$(first_admin_account_state)"; run_driver; show "$OUT"
+check "beforehand and enabled: representation and credential unchanged, role and marker added" \
+  "$RC $(first_admin_account_state) $(first_admin_roles) $(first_admin_marker | grep -c .)" "0 $beforehand admin,default-roles-cubebi 1"
+OIDC_PASSWORD="$OIDC_NEW_PASSWORD"
+flow "{$DEMO,$BI,\"username\":\"owner\",\"profile\":{\"email\":\"owner@example.invalid\",\"firstName\":\"CubeBI\",\"lastName\":\"Owner\"}}"; r="$R_OUT"
+check "the beforehand user's own password still signs in through the standard flow" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status)" "true 200"
+sleep 1.2
+OIDC_PASSWORD="$CUBEBI_FIRST_ADMIN_PASSWORD"
+flow "{$DEMO,$BI,\"username\":\"owner\",\"token\":false}"; r="$R_OUT"
+check "the test value is refused once (more than a second later), because the driver did not reset it" \
+  "$(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget login.page.loginForm)" "null true"
+
+echo "Case FA4: a failed marker read is never taken for absent"
+kcq delete "users/$(first_admin_id)" -r cubebi </dev/null >/dev/null
+run_driver "$IMG_FAIL" -e "KCADM_FAIL_ON=attributes(cubebi_first_admin)"; show "$OUT"
+check "marker set, user deleted, marker read fails: non-zero and no user created" \
+  "$([ "$RC" -ne 0 ] && echo non-zero) $(first_admin_id | grep -c . || true) $(first_admin_marker | grep -c .)" "non-zero 0 1"
+
+echo "Case FA5: a finished first sign-in changes the password, answers VERIFY_PROFILE, and returns roles [admin]"
+drop_attribute cubebi cubebi_first_admin
+run_driver; show "$OUT"
+check "with no marker and no owner, a fresh temporary owner is created" "$RC $(first_admin_summary)" \
+  "0 True None None None None ['UPDATE_PASSWORD', 'VERIFY_PROFILE']"
+OWNER_ACCOUNT="$(first_admin_account_state)"; OWNER_ROLES="$(first_admin_roles)"; OWNER_MARKER="$(first_admin_marker)"
+run_driver; show "$OUT"
+check "its second run changes neither account, credential, roles nor marker" \
+  "$(first_admin_account_state) $(first_admin_roles) $(first_admin_marker)" "$OWNER_ACCOUNT $OWNER_ROLES $OWNER_MARKER"
+OIDC_PASSWORD="$CUBEBI_FIRST_ADMIN_PASSWORD"
+flow "{$DEMO,$BI,\"username\":\"owner\",\"newPasswords\":[\"new\"],\"profile\":{\"email\":\"owner@example.invalid\",\"firstName\":\"CubeBI\",\"lastName\":\"Owner\"}}"; r="$R_OUT"
+check "the first password reaches update-password; the combined page asks for the missing profile field, which is then answered" \
+  "$(printf '%s' "$r" | jget login.passwordUpdate) $(printf '%s' "$r" | jget login.profileUpdate.done) $(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status)" \
+  '[{"answer": "new", "status": 200, "messages": ["Please specify this field."], "done": false}] true true 200'
+check "the completed sign-in's ID token has exactly roles [admin]" "$(printf '%s' "$r" | jget token.idToken.roles)" '["admin"]'
+check "the marker and user id survive the completed sign-in" "$(first_admin_marker)" "$OWNER_MARKER"
+OIDC_PASSWORD="$OIDC_NEW_PASSWORD"
+flow "{$DEMO,$BI,\"username\":\"owner\"}"; r="$R_OUT"
+check "the new password really replaced the first one: a fresh standard flow needs no update/profile and redeems a code" \
+  "$(printf '%s' "$r" | jget login.passwordUpdate) $(printf '%s' "$r" | jget login.profileUpdate) $(printf '%s' "$r" | jget login.redirect.code) $(printf '%s' "$r" | jget token.status)" \
+  "null null true 200"
+
+echo "Case FA6: no name in the driver's SECRET_VARS reaches a versioned script"
+run_driver "$IMG_SECRET_ENV"; show "$OUT"
+check "0008's guard fails on any secret variable; the driver exits 0 because it unsets every one" \
+  "$RC $(has "$OUT" "0008_test_secret_environment.sh: recorded") $(first_admin_marker)" "0 yes $OWNER_MARKER"
+OIDC_PASSWORD="$DEMO_USERS_PASSWORD"
 
 echo "Case K: the demo users (scripts/seed-users.sh, unforced, as on a copy and in CI); a second run changes nothing"
 check "before the seed, no demo user exists" "$(kcq get users -r cubebi -q search=demo- --fields username --format csv --noquotes </dev/null | grep -c . || true)" 0

@@ -3,7 +3,7 @@
 How to recreate CubeBI on this host or a new one, from the repository alone.
 
 - **Sections 2–4 are tested end to end.** `scripts/rehearse-rebuild.sh` runs them against a temporary copy; it
-  last passed on 2026-12-02.
+  last passed on 2026-12-08.
 - **Section 6** records how the GitHub and Cloudflare side was set up in session 1, with account names replaced by
   placeholders. The lookups were re-checked on 2026-12-02; the create commands were run once, when the project
   was set up.
@@ -91,9 +91,39 @@ publishes the app on `127.0.0.1:18450`. Expect one to three minutes on first run
 Keycloak ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)) comes up in the same `up`: the one-shot
 `cubebi-db-setup` creates its role and database `keycloak` in `cubebi-db`, `cubebi-keycloak` starts (about 20 seconds;
 it publishes no port), the one-shot `cubebi-realm` creates the permanent administrator `admin` of realm `master`,
-removes the temporary bootstrap admin and points `master` at the admin listener; only then does `cubebi-proxy` start,
+removes the temporary bootstrap admin and points `master` at the admin listener; it also creates the once-only `owner`
+of realm `cubebi` as described below. Only then does `cubebi-proxy` start,
 with the app on 18450 and Keycloak's admin console on `http://127.0.0.1:18456/auth/admin/` (sign in as `admin` with
 `KEYCLOAK_ADMIN_PASSWORD` from `.env`). Both one-shot containers stay "exited" like `cubebi-migrate`.
+
+### The first administrator
+
+The realm driver creates `owner` in realm `cubebi` only while the realm attribute `cubebi_first_admin` is absent. It
+uses `CUBEBI_FIRST_ADMIN_PASSWORD` from `.env` (20–128 characters, not `owner`) as a **temporary** password and adds
+`UPDATE_PASSWORD` and `VERIFY_PROFILE`; the realm role is exactly `admin` plus Keycloak's default roles, with no group,
+client role or user attributes. Read that first password once from `.env`, open `http://127.0.0.1:18450` in Chrome and
+sign in as `owner`. Keycloak asks for a new password first, then an e-mail address and name. Abandoning the password
+update leaves the first password valid. You may add a one-time code to this account; it is not required.
+
+The marker holds the creation time and user id and is written last. Later deploys change nothing once it exists:
+deleting, disabling or renaming `owner` is never undone. If an `owner` already existed before the marker, the driver
+never resets its password, enables it or changes its required actions; it only adds the missing `admin` role and marker.
+`verify.sh` fails for an unreadable marker, a failed account read or more than one exact `owner`, but reports a missing,
+disabled or first-password-pending account as information rather than failing.
+
+The first password remains in `.env` and the env copy of each backup after first use. It is dead once the password is
+changed, but an older `keycloak` restore can bring back the temporary credential and make it valid again; use the env
+copy belonging to that backup. See [Backup and restore](/runbooks/backup-restore#secrets-in-a-restored-keycloak-database).
+
+**Recovery after a lockout.** The public user name and local sign-in page mean 20 wrong passwords can disable `owner`.
+Open `http://127.0.0.1:18456/auth/admin/`, sign in to realm `master` as `admin` with `KEYCLOAK_ADMIN_PASSWORD`, select
+realm `cubebi` → Users → `owner`, and enable the account (clear its brute-force failures if the console offers that
+action). The next realm driver run leaves this recovery alone. `verify.sh` reports a disabled owner without failing.
+
+**Upgrading an existing install to this flow:** run `./scripts/init-env.sh --add-missing`; on a tree that already has
+`CUBEBI_SESSION_KEY`, it adds `CUBEBI_FIRST_ADMIN_PASSWORD` alone. The usual deploy creates the owner on the existing
+realm, adds no numbered realm script and needs no Keycloak restore to roll back. The live deploy does not wait for a
+hand-created user.
 
 **Upgrading an existing install to a commit that adds `.env` keys** (from epic 1.2 on, for example the three
 `KEYCLOAK_…` passwords): first `./scripts/init-env.sh --add-missing`, which appends only the keys `.env` lacks, with
@@ -195,7 +225,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 116 checks (120 on a copy, 118 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 121 checks (125 on a copy, 123 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -222,8 +252,8 @@ says why). From another machine: `ssh -L 18450:127.0.0.1:18450 <host>` with the 
 
 To bring back charts and dashboards from an earlier install, follow
 [Backup and restore](/runbooks/backup-restore) after section 3 and before section 4. A rebuilt install has new realms
-with no user in them: Keycloak's users, their passwords and one-time-code set-ups, and the realms' signing keys come
-back only from the `keycloak` dump of a backup, restored the same way
+with only the once-only `owner` created by the driver. Other Keycloak users, their passwords and one-time-code set-ups,
+and the realms' signing keys come back only from the `keycloak` dump of a backup, restored the same way
 ([Restore the Keycloak database](/runbooks/backup-restore#restore-the-keycloak-database)). Demo users are not
 created by a rebuild; see [Demo users](/guide/demo-users).
 

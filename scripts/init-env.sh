@@ -29,7 +29,7 @@ set -euo pipefail
 # The keys and how a value is made, in the order a new .env lists them. .env.example must list the same keys.
 KEYS=(POSTGRES_PASSWORD CUBE_READER_PASSWORD APP_DB_PASSWORD CUBEJS_API_SECRET CUBEBI_INTERNAL_TOKEN CUBEJS_SQL_PASSWORD
   SEED_ANCHOR_DATE CUBEBI_ALLOWED_HOSTS KEYCLOAK_DB_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_ADMIN_PASSWORD
-  KEYCLOAK_PLATFORM_CLIENT_SECRET DEMO_USERS_PASSWORD CUBEBI_SESSION_KEY)
+  KEYCLOAK_PLATFORM_CLIENT_SECRET DEMO_USERS_PASSWORD CUBEBI_SESSION_KEY CUBEBI_FIRST_ADMIN_PASSWORD)
 rand() { openssl rand -hex "$1"; }
 # value_for <key>: a new value for the key (a secret is random; the two settings are empty unless given).
 value_for() {
@@ -230,16 +230,18 @@ self_test() {
   unset k1 k2
   expect "the script's keys are exactly those of this repository's .env.example" yes \
     "$([ "$(printf '%s\n' "${KEYS[@]}" | sort -u)" = "$(keys "$ST_EXAMPLE")" ] && echo yes || echo no)"
-  grep -vE '^CUBEBI_SESSION_KEY=' "$ST_EXAMPLE" | sed 's/^\([A-Z][A-Z0-9_]*\)=$/\1=made-up/' >"$tmp/env13"
+  grep -vE '^(CUBEBI_SESSION_KEY|CUBEBI_FIRST_ADMIN_PASSWORD)=' "$ST_EXAMPLE" | sed 's/^\([A-Z][A-Z0-9_]*\)=$/\1=made-up/' >"$tmp/env13"
   chmod 600 "$tmp/env13"; before="$(cat "$tmp/env13"; echo x)"; local lines; lines="$(wc -l <"$tmp/env13")"
   rc=0; out="$(add_missing "$tmp/env13" "$ST_EXAMPLE" 2>&1)" || rc=$?
-  expect "--add-missing on a .env from before plan 1.3 package 1 adds CUBEBI_SESSION_KEY alone" \
-    "0 Added to $tmp/env13: CUBEBI_SESSION_KEY" "$rc $out"
-  expect "  ... as one line of 64 lower-case hexadecimal characters" 1 "$(grep -cE '^CUBEBI_SESSION_KEY=[0-9a-f]{64}$' "$tmp/env13")"
+  expect "--add-missing on a .env from before plan 1.3 adds CUBEBI_FIRST_ADMIN_PASSWORD and CUBEBI_SESSION_KEY" \
+    "0 Added to $tmp/env13: CUBEBI_FIRST_ADMIN_PASSWORD CUBEBI_SESSION_KEY" "$rc $out"
+  expect "  ... the session key is one line of 64 lower-case hexadecimal characters" 1 "$(grep -cE '^CUBEBI_SESSION_KEY=[0-9a-f]{64}$' "$tmp/env13")"
+  expect "  ... and the first-admin value is one line of 48 hexadecimal characters (20 to 128 are accepted)" 1 \
+    "$(grep -cE '^CUBEBI_FIRST_ADMIN_PASSWORD=[0-9a-f]{48}$' "$tmp/env13")"
   expect "  ... after the lines that were there, unchanged" yes \
     "$([ "$(head -n "$lines" "$tmp/env13"; echo x)" = "$before" ] && echo yes || echo no)"
-  expect "  ... and its output holds no value" no \
-    "$(case "$out" in *"$(grep -E '^CUBEBI_SESSION_KEY=' "$tmp/env13" | cut -d= -f2-)"*) echo yes ;; *) echo no ;; esac)"
+  expect "  ... and its output holds neither value" no \
+    "$(case "$out" in *"$(grep -E '^CUBEBI_SESSION_KEY=' "$tmp/env13" | cut -d= -f2-)"* | *"$(grep -E '^CUBEBI_FIRST_ADMIN_PASSWORD=' "$tmp/env13" | cut -d= -f2-)"*) echo yes ;; *) echo no ;; esac)"
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ]

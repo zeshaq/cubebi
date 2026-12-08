@@ -1,9 +1,8 @@
 // The Express application: the sign-in routes, the API for charts, dashboards and the query log, and the Cube proxy.
 // The client's files are served by cubebi-proxy (ADR 0021), which forwards only /api and /cubejs-api here;
 // /internal/query-log is reached inside the network only. The order of the middleware and routes is part of the
-// behaviour: the host guard first, the sign-in routes before the body parser (plan 1.3 package 2; package 4 puts the
-// session middleware and default deny there too), the query-cancel route before the general Cube route, then the 404s
-// and the error handler.
+// behaviour: the host guard first, then the session middleware, default deny and CSRF before the sign-in routes and
+// body parser (plan 1.3 package 4), the query-cancel route before the general Cube route, then the 404s and error handler.
 import express, { type Express } from 'express';
 import type pg from 'pg';
 import { consoleSink } from './authLog.js';
@@ -17,7 +16,8 @@ import { registerCharts } from './routes/charts.js';
 import { registerDashboards } from './routes/dashboards.js';
 import { registerQueryLog } from './routes/queryLog.js';
 import { Sealer } from './seal.js';
-import { poolStore, realClock, SessionChecker } from './session.js';
+import { csrfGuard } from './csrf.js';
+import { defaultDeny, poolStore, realClock, requireSession, SessionChecker, sessionOf } from './session.js';
 
 /** The parts of the sign-in that the unit tests replace (a stand-in Keycloak, store, clock or log). */
 export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl'>> & { oidc?: Oidc };
@@ -25,6 +25,8 @@ export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl'>> & {
 export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverrides = {}): Express {
   const app = express();
   app.disable('x-powered-by');
+  app.set('case sensitive routing', true);
+  app.set('strict routing', true);
 
   // The host guard comes first, so it covers every path. The proxy checks the Host header too and passes it on
   // unchanged; this guard stays for requests from inside the network.
@@ -42,6 +44,20 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   const sealer = overrides.sealer ?? new Sealer(config.sessionKey);
   const clock = overrides.clock ?? realClock;
   const checker = new SessionChecker({ store, sealer, oidc, clock, log });
+
+  // Default deny before the body parser: an unauthenticated malformed or oversized body is still 401. Logout is the
+  // one route whose session load deliberately skips the Keycloak check; the gate and CSRF check still apply to it.
+  app.use(requireSession(checker));
+  app.use(defaultDeny);
+  const csrf = csrfGuard(new URL(config.publicUrl).origin, (_req, res) => sessionOf(res)?.csrfToken);
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && req.path === '/internal/query-log') {
+      next();
+      return;
+    }
+    csrf(req, res, next);
+  });
+
   registerAuth(app, { publicUrl: config.publicUrl, store, sealer, oidc, checker, clock, log });
 
   app.use(express.json({ limit: '1mb' }));

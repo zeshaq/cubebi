@@ -295,7 +295,7 @@ SQL
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
   CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (116 checks, 120 on a copy), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (121 checks, 125 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://127.0.0.1:18450`) and at the counts (step 3).
@@ -692,14 +692,23 @@ the realms' signing keys, `bi-platform`'s client secret, `master`'s `frontendUrl
 they were at the time of the backup. The `up` at the end of the restore block runs `cubebi-realm`, which sets
 `bi-platform`'s secret and redirect URIs and `master`'s `frontendUrl` from this `.env` and this folder again, so a dump
 taken with older `.env` values, or on another install, is brought back in line. The signing keys stay those of the
-dump: tokens signed before the backup are valid again, and tokens signed since are not.
+dump: tokens signed before the backup are valid again, and tokens signed since are not. CubeBI sessions are not restored
+(the `bi_app` restore empties them), so everyone signs in again.
+
+**The first administrator after an older restore.** The env copy also retains `CUBEBI_FIRST_ADMIN_PASSWORD`. If the dump
+holds `cubebi_first_admin`, the driver leaves the restored `owner` entirely alone, even if it is missing or disabled. If
+the dump predates that marker and has no `owner`, the driver creates one with the current env value as a temporary
+password; if an `owner` exists, it preserves that account's password, enabled state and required actions and only adds
+the role and marker. Thus the initial password can work again when a dump restores the temporary credential from before
+the first password change, but it never replaces a different pre-existing owner's password. An abandoned password update
+leaves a restored temporary credential valid too. See [The first administrator](/runbooks/rebuild#the-first-administrator).
 
 The driver signs in with `KEYCLOAK_ADMIN_PASSWORD`, so it cannot fix the administrator's password: when the dump
 holds another one (it was changed in `.env` or in the console after the backup), `up` stops at `cubebi-realm` ("the
 bootstrap admin temp-admin could not sign in either"; the realms are restored). A failed `up` leaves the running
 `cubebi-proxy` alone, so from then on the sign-in pages on `/auth` serve the restored realms with the dump's
-per-install values (its `bi-platform` redirect URIs and secret, `master`'s `frontendUrl`), not yet reconciled: nothing
-signs in to CubeBI before epic 1.3, but do not leave it so. Either put
+per-install values (its `bi-platform` redirect URIs and secret, `master`'s `frontendUrl`), not yet reconciled, so do not
+leave it so. Either put
 the old value back into `.env` (the `env-…` file of the same backup has it, unless it was changed in the console),
 or create a temporary admin with Keycloak stopped and let the driver set the password from `.env`
 ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password)):
@@ -726,7 +735,8 @@ docker compose down -v      # DELETES both data volumes: warehouse, charts, dash
 
 Take a backup first (it holds both databases). After this, the next `docker compose up` seeds the warehouse again
 from scratch, the migrations create the tables of `bi_app` again, and `cubebi-realm` creates realm `cubebi` again from
-its scripts, with no user in it: the realms' users (the demo users and everyone added in the console), their passwords
-and one-time-code set-ups, and the signing keys are gone, and only the `keycloak` dump of a backup brings them back.
+its scripts and creates the once-only `owner`; every other realm user (the demo users and everyone added in the
+console), their passwords and one-time-code set-ups, and the signing keys are gone, and only the `keycloak` dump of a
+backup brings them back.
 After a clean start, figures can be partial for a short while; see
 [Rebuild from scratch, section 4](/runbooks/rebuild#_4-seed-the-demo-and-verify).

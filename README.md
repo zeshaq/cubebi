@@ -26,7 +26,7 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 116 checks of the whole stack (120 on a copy, 118 in CI)
+./scripts/verify.sh             # 121 checks of the whole stack (125 on a copy, 123 in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run
@@ -38,11 +38,15 @@ the stack does not listen and another user of the machine could; see
 [getting started](docs/guide/getting-started.md)). A page load on any other accepted name is redirected there, and
 Keycloak's sign-in pages answer only there. From another machine: `ssh -L 18450:127.0.0.1:18450 <this-host>`, with
 the local port 18450 (a tunnel on another local port is redirected to 18450 and stops working), then open
-http://127.0.0.1:18450 there. Keycloak's admin console is at http://127.0.0.1:18456/auth/admin/ (user `admin`,
+http://127.0.0.1:18450 there. The app redirects to Keycloak and back; no data route is usable without the resulting
+server-side session, and every write also requires the session's CSRF token and exact public Origin. The first deploy
+creates `owner` once with a temporary password from `CUBEBI_FIRST_ADMIN_PASSWORD` in `.env`; sign in, change it, and
+complete the requested e-mail and name. Chrome is the supported browser until HTTPS. Keycloak's admin console is at
+http://127.0.0.1:18456/auth/admin/ (user `admin`,
 password `KEYCLOAK_ADMIN_PASSWORD` in `.env`); it answers only to that exact address.
 
-Upgrading an install to a commit that adds `.env` keys (Keycloak added three): run `./scripts/init-env.sh
---add-missing` first; it appends only the missing keys and prints their names.
+Upgrading an install to a commit that adds `.env` keys (the first administrator adds `CUBEBI_FIRST_ADMIN_PASSWORD`):
+run `./scripts/init-env.sh --add-missing` first; it appends only the missing keys and prints their names.
 
 Stop with `docker compose down`. **`docker compose down -v` deletes the data volumes** (sample
 warehouse, saved charts and dashboards) and re-seeds from scratch on next start.
@@ -91,7 +95,7 @@ change to `cube/model/` or `cube/cube.js`, run `docker compose up -d --build`. T
 and serves.
 
 ```sh
-cd web && npm install && npm run dev   # http://127.0.0.1:18453, proxies to the running stack
+cd web && npm install && npm run dev   # http://127.0.0.1:18453 (writes refused: another Origin)
 cd platform && npm install && npm test # unit tests; also npm run lint, typecheck, format:check
 docker compose up -d --build platform proxy  # ship it
 ```
@@ -103,10 +107,9 @@ Port 18451 is Cube's REST API. It needs a JWT signed with `CUBEJS_API_SECRET` fr
 
 ## Not included yet
 
-No login: the app is bound to `127.0.0.1` and trusts anyone who can reach it (it does check the `Host`
-header, see above; a name in `CUBEBI_ALLOWED_HOSTS` now gets only the redirect to `http://127.0.0.1:18450`). Before exposing it,
-add auth in front (e.g. an OIDC proxy) and pass user claims into the Cube JWT for row-level
-security.
+Roles, per-user content and per-user Cube tokens are still ahead: every signed-in user currently has the same access,
+including the full query log. Plain HTTP keeps the loopback-cookie risks recorded in ADR 0025 until HTTPS (task 6.1.5);
+do not expose the app beyond its documented address.
 
 ## Project records
 

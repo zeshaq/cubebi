@@ -27,6 +27,7 @@ made-up files.
 | `KEYCLOAK_PLATFORM_CLIENT_SECRET` | `cubebi-realm`, `cubebi-platform`, `verify.sh` | The secret of the client `bi-platform` of realm `cubebi` ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)). The platform authenticates with it (HTTP Basic) when it redeems a sign-in's code, refreshes a session and revokes one at sign-out ([ADR 0025](/decisions/0025-sign-in-and-sessions)). `cubebi-realm` sets it in Keycloak on every `up` when it differs (on stdin, never on a command line) and reads it back, so changing it in `.env` and deploying rotates it in both. At least 32 letters, digits or `. _ ~ -` (`init-env.sh` makes 64 hex digits). `verify.sh` compares it with the client's secret in memory |
 | `DEMO_USERS_PASSWORD` | `scripts/seed-users.sh` | The password of the demo users of realm `cubebi` ([Demo users](/guide/demo-users)). Read by the seed from `.env` (never a command line) and sent to Keycloak only in a JSON body on stdin; a user created by the default (forced) seed must change it at the first sign-in. The realm's password policy applies (12 to 128 characters; `init-env.sh` makes 48 hexadecimal characters). Changing it later changes no existing user: the seed sets a password only when it creates a user. Not used by any container; `verify.sh` checks the logs for it like every other value |
 | `CUBEBI_SESSION_KEY` | `cubebi-platform` | The session key ([ADR 0025](/decisions/0025-sign-in-and-sessions)): exactly 64 hexadecimal characters (32 bytes; `init-env.sh` makes it with `openssl rand -hex 32`, also under `--add-missing`). HKDF-SHA256 derives from it one key per use (the refresh token in `sessions`, and from package 2 the sign-in cookie and the signed-out marker). Compose refuses to start without it (`${CUBEBI_SESSION_KEY:?…}`), and the platform refuses any other shape. Changing it ends every session at its next request and every sign-in in progress: that is the rotation. `verify.sh` fails when the env file has none, and searches the logs for it like every other value |
+| `CUBEBI_FIRST_ADMIN_PASSWORD` | `cubebi-realm` | Temporary password of the once-only `owner` in realm `cubebi` (plan 1.3 package 4): 20–128 characters, no control character, not `owner`; `init-env.sh` makes 48 hexadecimal characters. Used only when `cubebi_first_admin` is absent and no exact owner exists; sent in JSON on stdin. It stays in `.env` and backup env copies as a dead value after the password change, but an older dump can restore the temporary credential and make it valid again |
 | `CUBEBI_ALLOWED_HOSTS` | `cubebi-proxy`, `cubebi-platform` | Not a secret. Extra host names the app answers to, comma-separated, without ports (for example a name that points at `127.0.0.1`). Plain host names only: the proxy refuses to start on an entry with a port, a wildcard or any character other than letters, digits, dots and hyphens. Empty by default; see [Host check](#host-check) |
 
 Changing a database password in `.env` after the first start does not change it in Postgres; alter the role too
@@ -131,9 +132,9 @@ images.
 |---|---|---|
 | Image | `cubebi-db-setup:local`: the pinned Postgres image with `db/setup/setup.sh` (build context `db/setup/`, allow-list `db/setup/.dockerignore`) | `cubebi-realm:local`: the pinned Keycloak image (`keycloak/Dockerfile`, target `realm`) with `keycloak/realm/` in `/opt/cubebi/realm/` |
 | Runs | After `cubebi-db` is healthy, as `cubebi_admin` (user `postgres` in the container). A `tmpfs` at `/var/lib/postgresql/data`, the base image's declared volume, so no anonymous volume is created | After `cubebi-keycloak` is healthy, as user 1000; `cubebi-proxy` starts only after it exited 0 |
-| Environment | `PGHOST=db`, `PGUSER=cubebi_admin`, `PGDATABASE=postgres`, `PGPASSWORD` (`POSTGRES_PASSWORD`), `KEYCLOAK_DB_PASSWORD` | `KEYCLOAK_URL=http://keycloak:8080/auth`, `KEYCLOAK_ADMIN_URL`, `CUBEBI_PUBLIC_URL` (`http://127.0.0.1:18450`, the anchor `app-public-url` in `docker-compose.yml`), `KEYCLOAK_ADMIN_USERNAME=admin`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME=temp-admin`, `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD`, `KEYCLOAK_PLATFORM_CLIENT_SECRET`, `KCADM_CONFIG_DIR=/run/cubebi-kcadm` (a `tmpfs`, owned by 1000, mode 0700) |
-| Does | Role `keycloak` (LOGIN only) created if missing; its password set from `KEYCLOAK_DB_PASSWORD` when it cannot sign in with it (in a transaction with statement, error-statement and slow-statement logging off); database `keycloak` owned by `keycloak` created if missing; every privilege on `keycloak` revoked from `PUBLIC`, on `bi_app` and `warehouse` from `keycloak` | Signs in to `master` as `admin` (on the first run, or after `kc.sh bootstrap-admin`, as `temp-admin`, then creates `admin`, sets its password from `.env` and gives it `master`'s `admin` role); checks the records of every realm against the scripts; removes every temporary admin (a failed search for them fails the run: exit 1, never "none left"); applies the [realm scripts](#realm-cubebi) not yet applied and records each; sets `master`'s `frontendUrl` to `KEYCLOAK_ADMIN_URL`, and `bi-platform`'s redirect URI, post-logout redirect and secret (each only when it differs), and reads them back |
-| Refuses | Exit 3, nothing created or changed: a `keycloak_saved_…` database exists and `keycloak` is missing, has no `realm` table, or an empty one (an unfinished restore of the `keycloak` database; the message names the restore runbook). Exit 2: a password variable is empty | Exit 1: neither `admin` nor `temp-admin` can sign in (the message names the rotation path), or a script failed or removed a record of its realm (it is not recorded and runs again next time, and the scripts whose records it removed run again with it), or a realm's records could not be read before a script (nothing applied). Exit 2, before signing in: a variable is missing or malformed, `KCADM_CONFIG_DIR` is not a writable `tmpfs` mount, or the scripts break a rule (a file that is not a script, two with one version, a header missing, a `.json` script that is not its realm's first or names `master`, a script naming `cubebi_script_`). Exit 3, nothing changed: an applied script changed, a realm records a version the image lacks, or a pending script is numbered below the newest applied one |
+| Environment | `PGHOST=db`, `PGUSER=cubebi_admin`, `PGDATABASE=postgres`, `PGPASSWORD` (`POSTGRES_PASSWORD`), `KEYCLOAK_DB_PASSWORD` | `KEYCLOAK_URL=http://keycloak:8080/auth`, `KEYCLOAK_ADMIN_URL`, `CUBEBI_PUBLIC_URL` (`http://127.0.0.1:18450`, the anchor `app-public-url` in `docker-compose.yml`), `KEYCLOAK_ADMIN_USERNAME=admin`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME=temp-admin`, `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD`, `KEYCLOAK_PLATFORM_CLIENT_SECRET`, `CUBEBI_FIRST_ADMIN_PASSWORD`, `KCADM_CONFIG_DIR=/run/cubebi-kcadm` (a `tmpfs`, owned by 1000, mode 0700) |
+| Does | Role `keycloak` (LOGIN only) created if missing; its password set from `KEYCLOAK_DB_PASSWORD` when it cannot sign in with it (in a transaction with statement, error-statement and slow-statement logging off); database `keycloak` owned by `keycloak` created if missing; every privilege on `keycloak` revoked from `PUBLIC`, on `bi_app` and `warehouse` from `keycloak` | Signs in to `master` as `admin` (on the first run, or after `kc.sh bootstrap-admin`, as `temp-admin`, then creates `admin`, sets its password from `.env` and gives it `master`'s `admin` role); checks the records of every realm against the scripts; removes every temporary admin (a failed search for them fails the run: exit 1, never "none left"); applies the [realm scripts](#realm-cubebi) not yet applied and records each; sets `master`'s `frontendUrl` to `KEYCLOAK_ADMIN_URL`, and `bi-platform`'s redirect URI, post-logout redirect and secret (each only when it differs), and reads them back; creates realm `cubebi`'s `owner` once, preserving any pre-existing account as described below, with `cubebi_first_admin` written last |
+| Refuses | Exit 3, nothing created or changed: a `keycloak_saved_…` database exists and `keycloak` is missing, has no `realm` table, or an empty one (an unfinished restore of the `keycloak` database; the message names the restore runbook). Exit 2: a password variable is empty | Exit 1: neither `admin` nor `temp-admin` can sign in (the message names the rotation path), or a script failed or removed a record of its realm (it is not recorded and runs again next time, and the scripts whose records it removed run again with it), or a realm's records could not be read before a script (nothing applied), or a first-admin marker/user/role/account read failed. Exit 2, before signing in: a variable is missing or malformed (the first-admin value must be 20–128 characters, contain no control character and differ from `owner`), `KCADM_CONFIG_DIR` is not a writable `tmpfs` mount, or the scripts break a rule (a file that is not a script, two with one version, a header missing, a `.json` script that is not its realm's first or names `master`, a script naming `cubebi_script_`). Exit 3, nothing changed: an applied script changed, a realm records a version the image lacks, or a pending script is numbered below the newest applied one |
 | Secrets | psql reads the password with `\getenv`; nothing printed | `kcadm.sh` signs in with `KC_CLI_PASSWORD` in its environment; a password reaches Keycloak only in a JSON body on stdin (`-f -`); its token file is on the `tmpfs` and removed at exit |
 
 ### Realm `cubebi`
@@ -142,7 +143,7 @@ Created and changed only by the versioned scripts in `keycloak/realm/`
 ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)). To add a change, see
 [the workflow guide](/guide/workflow#a-change-to-the-realm).
 
-`verify.sh` (its drift check, seven checks, and an eighth on a copy) compares exactly this, and nothing else of the realm,
+`verify.sh` (its drift check, seven checks, and an eighth on a copy, plus a separate first-administrator check) compares exactly this, and nothing else of the realm,
 with the values written in `verify.sh` itself: the records (`cubebi_script_NNNN` of every realm script of the tree, with its SHA-256, on realm
 `cubebi`, and none on `master`); of realm `cubebi`, `enabled` (`true`), `sslRequired` (`external`),
 `registrationAllowed`, `resetPasswordAllowed`, `editUsernameAllowed`, `verifyEmail`, `rememberMe`,
@@ -160,12 +161,15 @@ in its name on `bi-platform`, its default client scopes exactly `acr`, `basic`, 
 `web-origins` and its optional ones exactly `address`,
 `microprofile-jwt`, `organization`, `phone` (so `offline_access` back among them fails), and its offline-session count 0
 (plan 1.3 package 2); and on a copy only (any prefix but `cubebi`), the seventeen demo users of
-`scripts/seed-users.sh`, each enabled, with its country, its group and exactly its role. Other groups and roles, the
+`scripts/seed-users.sh`, each enabled, with its country, its group and exactly its role. The separate first-admin check
+requires `cubebi_first_admin` to hold a readable creation time and user id and at most one exact `owner`; a failed read
+fails, while missing, disabled and `UPDATE_PASSWORD`-pending states are information. Other groups and roles, the
 users on the live stack and the remaining realm settings (themes, token lifetimes and so on) are not compared.
 
 | Item | Value |
 |---|---|
 | Scripts | `0001_realm.json` (creates the realm), `0002_user_profile.sh` (the user profile), `0003_security.sh` (the security settings below, task 1.2.4), `0004_no_offline_access.sh` (no offline tokens for `bi-platform`, plan 1.3 D-1.3-l). Each is recorded on the realm it applies to as the attribute `cubebi_script_NNNN` = `sha256:<SHA-256 of the file> <file name>` |
+| First administrator | Driver reconciliation, not a script. Marker `cubebi_first_admin` = creation time and user id, written last. Marker absent/no exact `owner`: enabled `owner`, temporary `CUBEBI_FIRST_ADMIN_PASSWORD`, required actions `UPDATE_PASSWORD` and `VERIFY_PROFILE`, realm role `admin` plus `default-roles-cubebi`, no group, client role or attributes. Marker absent/existing owner: preserve representation and credential, add only missing admin role and marker. Marker present: never re-create, enable, rename or reset the account. No e-mail or name initially; `VERIFY_PROFILE` asks for them after the password change |
 | Realm settings | `sslRequired` `external`; registration, e-mail verification, password reset, user-name edits, "remember me", e-mail as user name and duplicate e-mails off; sign-in with the e-mail address on; no identity provider |
 | Group | `finance` (top level, path `/finance`) |
 | Realm roles | `admin`, `developer`, `explorer`, `viewer` (and Keycloak's own defaults) |
@@ -337,16 +341,18 @@ CI.
 
 **Sign-in** (plan 1.3 package 2). `test-api.sh` finds the stack's own `.env` from the working-directory label of
 `<prefix>-db` (as `verify.sh` does): the copy's, or CI's. It refuses (exit 2) when that file is missing or unreadable
-or has no `KEYCLOAK_ADMIN_PASSWORD`, and (exit 1) when an `apitest-user-…` user already exists in realm `cubebi`. It
+or has no `KEYCLOAK_ADMIN_PASSWORD` or `CUBEBI_FIRST_ADMIN_PASSWORD`, and (exit 1) when an `apitest-user-…` user already exists in realm `cubebi`. It
 creates four users `apitest-user-<random>` with random passwords through `docker exec -i <prefix>-keycloak kcadm.sh
 --no-config` (the administrator's password by name, each user's in a JSON body on stdin), hands their names and
 passwords to the Node containers by name only (`APITEST_USER_<n>`, `APITEST_PASSWORD_<n>`), deletes them on every exit
 path, and fails if one is left. The tests sign in only through the standard flow, through the copy's proxy, as a
 browser does (`tests/api/lib.mjs`: a cookie jar in memory, `signIn`, `atKeycloak`); `tests/api/auth.test.mjs` holds
-the cases that need nothing else. After the Node tests, `tests/api/sessions.mjs` runs in a second container
+the cases that need nothing else. `tests/api/first-admin.test.mjs` uses the copy's first-admin value, passed by name,
+for the standard flow as `owner` and stops at `UPDATE_PASSWORD`, without completing it or creating a platform session.
+After the Node tests, `tests/api/sessions.mjs` runs in a second container
 (`cubebi-apitest-sessions`) as a coprocess of `test-api.sh`: the cases that need `psql` or `kcadm.sh` (a session's row,
 Keycloak's sessions of a user, disabling, deleting or signing out a test user, setting a session's last check back
-through SQL, the platform's log since a moment). It keeps the cookies, codes and passwords in its own memory and asks
+through SQL, the platform's log since a moment, and direct requests to the unpublished platform port). It keeps the cookies, codes and passwords in its own memory and asks
 `test-api.sh` for each operation by a line on stdout, naming a session only by its `id_hash` and a user only by name;
 `test-api.sh` checks each argument against a fixed pattern before it reaches SQL or `kcadm.sh`. No cookie, code or
 password is on a command line or in a file.
@@ -361,6 +367,16 @@ and CSRF check change nothing the tests assert. The checks of the proxy path tha
 routes before (an unlisted Cube endpoint answers 404, also `GET pre-aggregations/jobs`; the query-cancel route reaches
 Cube; its id check; the request id the proxy mints, a UUID with the caller's id as a suffix, one per request, signed as
 `cubebi-web`) are in `tests/api/cube-proxy.test.mjs`.
+
+**Package 4's route matrix.** `tests/api/access-control.test.mjs` checks every listed data method/path without a cookie,
+with a made-up one and with a deleted session; strict spellings without and with a session (including an uppercase
+DELETE naming a chart the test created); malformed and 2 MB unauthenticated bodies; every unsafe route with no, wrong or
+another session's CSRF token, missing/foreign/other-port Origin and cross-site Fetch Metadata; a cross-site form POST;
+and successful writes with the right headers. `tests/api/sessions.mjs` adds an expired session on every proxy route,
+all missing/made-up/expired variants on the platform port, valid-session 404 spellings there, and the public health and
+internal-token exceptions. Refused objects are adopted for cleanup if a server wrongly creates one; the outer content
+hash proves no saved content changed. `platform/test/accessControl.test.ts` walks the Express router against the four
+public pairs and covers the same middleware ordering with made-up sessions.
 
 ### Demo dashboard (`seed-demo.sh`)
 
@@ -488,8 +504,31 @@ a person who comes in through an SSH tunnel, and not a listener that appears lat
 ## Web app HTTP API
 
 Served by `cubebi-platform` (the platform service, `platform/`), reached through `cubebi-proxy` at
-`http://127.0.0.1:18450`, which forwards `/api/…` and `/cubejs-api/…` only. Sign-in exists since plan 1.3 package 2
-([Sign-in](#sign-in)); until package 4 the routes below the sign-in routes are still open (no session needed).
+`http://127.0.0.1:18450`, which forwards `/api/…` and `/cubejs-api/…` only. Since plan 1.3 package 4, every route needs
+a session except the four exact pairs below, and every unsafe route except the internal receiver needs CSRF.
+
+### Session and CSRF gate
+
+After the Host guard and before `express.json`: session resolution, default deny, then CSRF. Routing is case-sensitive
+and strict. The only public method-and-path pairs are `GET /api/health`, `GET /api/auth/login`, `GET
+/api/auth/callback` and `POST /internal/query-log`; the last keeps its own `X-Cubebi-Internal` check and skips CSRF.
+Everything else without a valid, unexpired session is `401 {"error":"Not signed in"}`. This includes `/cubejs-api`,
+misspellings, trailing slashes and extra segments. With a session those spelling variants are 404. An unauthenticated
+malformed or 2 MB body is 401 before the parser, not 400 or 413.
+
+For every method but GET, HEAD and OPTIONS (apart from that internal POST), `X-CSRF-Token` must equal the session's
+token, `Origin` must equal `CUBEBI_PUBLIC_URL` exactly, and `Sec-Fetch-Site`, when present, must be `same-origin`;
+otherwise `403 {"error":"Request refused"}`. Exactly `POST /api/auth/logout` loads even an overdue row without the
+Keycloak refresh check, but still needs the session and CSRF. A Keycloak check failure is 503 `{"error":"Sign-in service
+unavailable"}`; a session-store failure is 503 `{"error":"Session store unavailable"}`. Until roles (1.5.1), every
+signed-in person may use all current routes, including the whole query log.
+
+The public client files render nothing until `GET /api/me` succeeds. A 401 sends the current hash route through
+`/api/auth/login`; 403 is shown as an error. Only the exact session-service 503 body keeps the page and retries once
+after 10 seconds, with one shared "The sign-in service is not answering" / "Try again" message. Other 503s do not retry.
+Two automatic sign-in redirects within a minute without a session stop with browser and cookie recovery guidance. The
+user menu signs out through the API and shows a local signed-out view. The Vite dev server's Origin is port 18453, so
+its state-changing requests are refused by CSRF; use the built app on 18450 for write testing.
 
 ### Host check
 
@@ -553,7 +592,7 @@ strict (no trailing slash), mounted before the JSON body parser, and every answe
 | `GET /api/auth/callback` | On any `Host` but the one address: 302 to `CUBEBI_PUBLIC_URL/#/sign-in?error=failed`, no cookie read or set. The sign-in cookie named for the query's `state` must be there once, open, hold that same `state` and be younger than 10 minutes. The callback URL is rebuilt from `CUBEBI_PUBLIC_URL` and the query, and the library redeems the code. The earliest acceptable `auth_time` is the later of the sign-in cookie's and the signed-out marker's that comes with the callback (a marker that does not open, or two, count as now); an ID token whose `auth_time` is not later is refused, and one new sign-in with `prompt=login` is started; a second refusal ends at the sign-in page. Success: the sign-in cookie removed, the marker expired, the row of a session cookie that came with the request deleted, the session created in a transaction holding the user's advisory lock, the session cookie set, 302 to the return address. Failure (a failure of the session store included): no session, the sign-in cookie removed when there was one, the marker left as it is, 302 to `#/sign-in?error=` `state`, `expired`, `denied` or `failed` |
 | The sign-in cookie | `cubebi_signin_<first 8 hexadecimal characters of the SHA-256 of state>`, sealed `{state, nonce, verifier, return_to, issued_at, min_auth_time, retried}` with its name as associated data; `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600` |
 | The signed-out marker | `cubebi_signed_out`, sealed `{signed_out_at}` with its name as associated data, set by every sign-out; `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=36000`; expired only by a callback that succeeded. At the login route one that does not open (a rotated key, a damaged or planted value) is replaced by one that holds now |
-| The check (`platform/src/session.ts`, on `GET /api/me` in package 2) | **fresh**: served; **due**: the request that wins the claim refreshes at the internal token endpoint before it is served, the others are served at once; **overdue**: the winner refreshes, every other request waits for the outcome (an in-process promise, or the row re-read every 250 ms, claiming the next check itself once `next_check_at` has passed), at most 7 seconds: served when the session is fresh again, 401 when the row is gone, 503 `{"error":"Sign-in service unavailable"}` otherwise. A refresh answered `invalid_grant`, or an ID token with another `sub`, or none, ends the session (row deleted, 401); any other failure keeps the row, and the next attempt waits 10 seconds. A failure of the database answers 503 `{"error":"Session store unavailable"}` |
+| The check (`platform/src/session.ts`, mounted globally in package 4) | **fresh**: served; **due**: the request that wins the claim refreshes at the internal token endpoint before it is served, the others are served at once; **overdue**: the winner refreshes, every other request waits for the outcome (an in-process promise, or the row re-read every 250 ms, claiming the next check itself once `next_check_at` has passed), at most 7 seconds: served when the session is fresh again, 401 when the row is gone, 503 `{"error":"Sign-in service unavailable"}` otherwise. A refresh answered `invalid_grant`, or an ID token with another `sub`, or none, ends the session (row deleted, 401); any other failure keeps the row, and the next attempt waits 10 seconds. A failure of the database answers 503 `{"error":"Session store unavailable"}` |
 | `GET /api/me` | `sub`, `username`, `displayName`, `email`, `groups`, `roles`, `csrfToken` |
 | `POST /api/auth/logout` | The row found by its cookie (no check with Keycloak, so it works while Keycloak hangs) and the CSRF check; then the row deleted, its refresh token revoked at the internal revocation endpoint (5 seconds at most), the session cookie removed, the signed-out marker set, every sign-in cookie that came with the request removed; 200 `{}`, whatever the revocation's outcome. 401 without a session, 403 on a CSRF refusal. No URL of Keycloak's, no token, no end-session page |
 | Log lines | Only these, by code (`platform/src/authLog.ts`; any other line is replaced by `auth log: a line was withheld`): `session check ok`, `session check ended: <code>`, `session check failed: <code>`, `sign-out revocation ok`, `sign-out revocation failed: <code>`, `sign-out revocation skipped: unreadable`, `sign-in failed: <state, expired, denied or failed> (<code>)`, `sign-in retried: auth_time`, `session store failed: <SQLSTATE or system code, else unknown>` (also for a connection lost while the sign-in's transaction holds a client of the pool, which is then dropped from the pool). A code from Keycloak or the callback's query is written only when it matches `^[a-z_]{1,40}$`, else `other` |

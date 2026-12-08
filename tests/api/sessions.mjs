@@ -57,6 +57,24 @@ const setsCookie = (r, name) => cookieNamed(r, name) !== undefined;
 /** Whether a jar holds a cookie of that name (a boolean, for the same reason). */
 const holds = (jar, name) => jar.get(name) !== undefined;
 
+async function direct(method, path, { cookie = '', csrf, origin, body } = {}) {
+  const headers = {};
+  if (cookie) headers.cookie = cookie;
+  if (csrf !== undefined) headers['x-csrf-token'] = csrf;
+  if (origin !== undefined) headers.origin = origin;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const encoded = Buffer.from(JSON.stringify({ method, path, headers, body: body === undefined ? undefined : JSON.stringify(body) })).toString('base64');
+  const answer = JSON.parse(await ask('direct', encoded));
+  return { status: answer.status, body: answer.body };
+}
+
+async function withoutSession(method, path, cookie, body) {
+  const headers = { cookie };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: response.status, body: await response.text() };
+}
+
 async function main() {
   section('Sessions at rest, and the log');
   {
@@ -131,6 +149,49 @@ async function main() {
     await ask('expire', hashOf(jar));
     check('expires_at in the past: 401', (await me(jar)).status, 401);
     check('  ... the purge statement removes the row', [Number(await ask('purge')) >= 1, await hasRow(hashOf(jar))], [true, false]);
+  }
+
+  section('Default deny with an expired session, and the same paths on the platform port (package 4)');
+  {
+    const expired = (await signIn(U1)).jar;
+    const expiredCookie = `cubebi_session=${expired.get('cubebi_session')}`;
+    await ask('expire', hashOf(expired));
+    const harmless = [
+      ['GET', '/api/charts'], ['GET', '/api/charts/0'], ['POST', '/api/charts', {}],
+      ['PUT', '/api/charts/0', {}], ['DELETE', '/api/charts/0'], ['GET', '/api/dashboards'],
+      ['GET', '/api/dashboards/0'], ['POST', '/api/dashboards', {}], ['PUT', '/api/dashboards/0', {}],
+      ['DELETE', '/api/dashboards/0'], ['POST', '/api/dashboards/0/items', {}],
+      ['PUT', '/api/dashboards/0/items/0', {}], ['DELETE', '/api/dashboards/0/items/0'],
+      ['PUT', '/api/dashboards/0/order', {}], ['GET', '/api/query-log'], ['GET', '/cubejs-api/v1/meta'],
+      ['GET', '/cubejs-api/v1/load'], ['DELETE', '/cubejs-api/v1/running-query/verify-no-such-query'],
+    ];
+    const proxyStatuses = [];
+    const directStatuses = [];
+    for (const [method, path, body] of harmless) {
+      proxyStatuses.push((await withoutSession(method, path, expiredCookie, body)).status);
+      for (const cookie of ['', `cubebi_session=${'x'.repeat(43)}`, expiredCookie]) {
+        const answer = await direct(method, path, { cookie, body });
+        directStatuses.push(answer.status);
+      }
+    }
+    check('an expired session: every listed proxy route 401', proxyStatuses, Array(harmless.length).fill(401));
+    check('without, with a made-up and with the expired cookie: every route on the platform port 401', directStatuses, Array(harmless.length * 3).fill(401));
+    const spellings = ['/Api/Charts', '/API/CHARTS/0', '/api/charts/', '/Cubejs-Api/v1/meta', '/api/auth/callback/x', '/api/health/x', '/API/me'];
+    const spellingStatuses = [];
+    for (const path of spellings) {
+      for (const cookie of ['', expiredCookie]) spellingStatuses.push((await direct('GET', path, { cookie })).status);
+    }
+    check('the hostile spellings on the platform port are 401 too', spellingStatuses, Array(spellings.length * 2).fill(401));
+    const valid = (await signIn(U1)).jar;
+    const csrf = (await me(valid)).body.csrfToken;
+    const validCookie = `cubebi_session=${valid.get('cubebi_session')}`;
+    const validStatuses = [];
+    for (const path of spellings) validStatuses.push((await direct('GET', path, { cookie: validCookie })).status);
+    check('with a valid session the same spellings are 404 on the platform port', validStatuses, Array(spellings.length).fill(404));
+    check('POST /internal/query-log needs no session but still refuses a missing internal token',
+      (await direct('POST', '/internal/query-log', { body: { records: [] } })).status, 403);
+    check('GET /api/health remains public on the platform port', (await direct('GET', '/api/health')).status, 200);
+    await ask('purge');
   }
 
   section('Sign-out (D-1.3-k (d)): CSRF refusals revoke nothing; one user signed in twice, sign-out ends one');

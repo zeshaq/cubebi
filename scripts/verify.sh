@@ -83,6 +83,13 @@
 # token, no row holds a JWT-shaped value in them, and every refresh_enc is a sealed value of version 1. Only column
 # names and a count are read out, never a value.
 #
+# Default deny (plan 1.3 package 4): every data method/path pair (18 harmless requests), without a cookie and with a
+# made-up one, is 401 Not signed in; strict/case variants are 401 through the proxy and directly on the platform port;
+# malformed and 2 MB unauthenticated bodies are 401 before the parser. Every non-GET uses id 0, {} or a made-up running
+# query id, so it is harmless on an older open stack too (rule 8). The once-only owner check reads cubebi_first_admin
+# (creation time and user id), the exact owner search and the marker's account: unreadable marker/read failure or two
+# exact owners fails; missing, disabled or UPDATE_PASSWORD-pending is an information line.
+#
 # Variables (defaults describe the live stack): CUBEBI_PREFIX (container prefix, cubebi), CUBEBI_URL, CUBE_URL,
 # CUBEBI_ADMIN_URL (the proxy's admin listener, http://127.0.0.1:18456), CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the SQL API password is read from), CUBEBI_EXPECT_REFERENCE,
 # CUBEBI_EXPECT_TREE and CUBEBI_EXPECT_HOSTS. CUBEBI_EXPECT_HOSTS=1 (set by the rehearsal and CI, which write two made-up names into the
@@ -115,7 +122,7 @@
 # /api/auth/logout without a session, which the platform answers 401 before anything else; plan 1.3 rule 8), one
 # token request to Keycloak with a made-up code from inside <prefix>-platform (refused with invalid_grant; Keycloak
 # stores nothing for it, realm events being off, and may write one WARN line to its log per run), sign-ins to master
-# as the administrator (nineteen per run on the live stack, twenty-nine on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
+# as the administrator (twenty-two per run on the live stack, thirty-two on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
 # password passed by name only, so no token is written and no container is started, and each leaves a short-lived
 # session in Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
 # nothing (through the proxy, where it is 404 with the stack's own token and without one, and from inside the network,
@@ -738,10 +745,11 @@ print(" ".join(out[:10]) + (" and %d more" % (len(out) - 10) if len(out) > 10 el
 #   clients                       documents: every client of realm cubebi
 #   demo                          documents: the users named demo-…, the members of finance, the users of each of the
 #                                 roles admin, developer, explorer and viewer
+#   firstadmin                    documents: realm cubebi, the users named exactly owner (plan 1.3 package 4)
 #   sessions                      documents: realm cubebi, the clients named bi-platform, its default client scopes,
 #                                 its optional client scopes, its offline-session count (plan 1.3 package 2 step 10)
 REALM_DRIFT_PY='
-import json, os, sys
+import json, os, re, sys
 mode = sys.argv[1]
 try:
     docs = [json.loads(p) for p in sys.stdin.read().split("\n----\n")]
@@ -894,6 +902,13 @@ try:
         want("optional client scopes of bi-platform", sorted(x.get("name") for x in optional),
              ["address", "microprofile-jwt", "organization", "phone"])
         want("offline sessions of bi-platform", offline.get("count") if isinstance(offline, dict) else offline, 0)
+    elif mode == "firstadmin":
+        realm, users = docs
+        marker = (realm.get("attributes") or {}).get("cubebi_first_admin")
+        if not isinstance(marker, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z [0-9a-f-]{36}", marker):
+            bad.append("cubebi_first_admin is missing or unreadable (wanted creation time and user id)")
+        if len(users) > 1:
+            bad.append("%d users named exactly owner, wanted at most one" % len(users))
     elif mode == "demo":
         # The demo users of scripts/seed-users.sh: name -> (country, in finance, role).
         if len(docs) != 6:
@@ -964,6 +979,35 @@ drift_check() {
   if ! docs="$(joined "$@")"; then bad "$label" "a read through kcadm.sh in $P-keycloak failed, so nothing was compared"; return; fi
   got="$(printf '%s' "$docs" | realm_drift "$mode" ${arg:+"$arg"})"
   if [ "$got" = OK ]; then ok "$label"; else bad "$label" "$got"; fi
+}
+# The deploy guarantees only a readable marker and at most one exact owner. Disabled, deleted and password-pending are
+# information, never failures. The marker's id lets the information follow an account whose name was changed.
+first_admin_check() {
+  local pw="$1" label="$2" realm users got id account rc summary
+  realm="$(kc_get "$pw" realms/cubebi)" || { bad "$label" "realm cubebi could not be read"; return; }
+  users="$(kc_get "$pw" users -r cubebi -q username=owner -q exact=true)" || { bad "$label" "the exact owner search failed"; return; }
+  got="$(printf '%s\n----\n%s' "$realm" "$users" | realm_drift firstadmin)"
+  [ "$got" = OK ] || { bad "$label" "$got"; return; }
+  id="$(printf '%s' "$realm" | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["cubebi_first_admin"].split()[-1])' 2>/dev/null)"
+  [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { bad "$label" "the marker's user id could not be read"; return; }
+  rc=0
+  account="$(KC_CLI_PASSWORD="$pw" docker exec -e KC_CLI_PASSWORD "$P-keycloak" /opt/keycloak/bin/kcadm.sh get "users/$id" -r cubebi \
+    --no-config --server http://localhost:8080/auth --realm master --user "$KC_ADMIN_USER" </dev/null 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$account" in
+      *"User not found"* | *"Not Found"* | *"404"*) ok "$label"; info "first administrator: the marker's account is missing; the driver will not re-create it" ;;
+      *) bad "$label" "the marker's account could not be read" ;;
+    esac
+    return
+  fi
+  summary="$(printf '%s' "$account" | sed -n '/^{/,$p' | python3 -c '
+import json,sys
+u=json.load(sys.stdin)
+if not u.get("enabled"): print("disabled; enable it in the master administrator console if this was a lockout")
+elif "UPDATE_PASSWORD" in (u.get("requiredActions") or []): print("enabled; the first password has not yet been changed (UPDATE_PASSWORD pending)")
+else: print("enabled; no first-password change is pending")' 2>/dev/null)" || { bad "$label" "the marker's account was not readable JSON"; return; }
+  ok "$label"
+  info "first administrator: $summary"
 }
 # realm_env <container> <key>: one environment value of a container's configuration (docker inspect, nothing else of it
 # printed); empty when it is not set.
@@ -1607,6 +1651,17 @@ $h3  model/views/sales.yml"
     case "$(rd profile "" "$(mut "$good_profile" "$mut_spec")")" in OK) ;; *) fails=$((fails + 1)) ;; esac
   done
   expect "profile: country editable by the user, missing, multivalued, unmanaged attributes on, an odd viewer: each fails" 5 "$fails"
+  local good_fa
+  good_fa="$(mut "$good_realm" 'd["attributes"]["cubebi_first_admin"]="2026-12-08T00:00:00Z 12345678-1234-1234-1234-123456789abc"')"
+  expect "first administrator: marker and one exact owner OK; a missing account is information, not a failure" \
+    "OK OK" "$(rd firstadmin "" "$good_fa" '[{"username":"owner"}]') $(rd firstadmin "" "$good_fa" '[]')"
+  fails=0
+  for docs in "$(mut "$good_fa" 'del d["attributes"]["cubebi_first_admin"]')|[]" \
+    "$(mut "$good_fa" 'd["attributes"]["cubebi_first_admin"]="unreadable"')|[]" \
+    "$good_fa|[{\"username\":\"owner\"},{\"username\":\"owner\"}]"; do
+    case "$(rd firstadmin "" "${docs%%|*}" "${docs#*|}")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  done
+  expect "first administrator: a missing or unreadable marker and two exact owners each fail" 3 "$fails"
   fails=0
   for m in records realm client profile; do
     case "$(rd "$m" x "not json")" in "a read failed or was not JSON"*) fails=$((fails + 1)) ;; esac
@@ -1970,6 +2025,59 @@ convert=$(cube_inside POST convert-query '{"input":"sql","output":"rest","query"
 check "SQL converts to a REST query (convert-query)" "$convert" "ok"
 
 echo "Access controls"
+# Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
+# without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
+ACCESS_SPECS=(
+  'GET /api/charts -' 'GET /api/charts/0 -' 'POST /api/charts {}' 'PUT /api/charts/0 {}' 'DELETE /api/charts/0 -'
+  'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
+  'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
+  'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -'
+  'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'
+)
+access_answer() { # access_answer <method> <path> <body or -> <cookie>
+  local method="$1" path="$2" body="$3" cookie="$4"
+  if [ "$body" = - ]; then
+    curl -s --max-time 30 -w ' %{http_code}' -X "$method" -H "Cookie: $cookie" "$B$path" 2>/dev/null
+  else
+    printf '%s' "$body" | curl -s --max-time 30 -w ' %{http_code}' -X "$method" -H "Cookie: $cookie" \
+      -H 'Content-Type: application/json' --data-binary @- "$B$path" 2>/dev/null
+  fi
+}
+wrong=""
+for spec in "${ACCESS_SPECS[@]}"; do
+  read -r method path body <<<"$spec"
+  for cookie in '' "cubebi_session=$ME_MADE_UP_1"; do
+    got="$(access_answer "$method" "$path" "$body" "$cookie")"
+    [ "$got" = '{"error":"Not signed in"} 401' ] || wrong="$wrong [$method $path: $got]"
+  done
+done
+check "every data route (${#ACCESS_SPECS[@]} method/path pairs) is 401 Not signed in without a cookie and with a made-up one" "$wrong" ""
+# Strict, case-sensitive routing does not turn a misspelling into an open route. Both proxy and platform are walked.
+ACCESS_SPELLINGS=(/Api/Charts /API/CHARTS/0 /api/charts/ /Cubejs-Api/v1/meta /api/auth/callback/x /api/health/x /API/me)
+wrong=""
+for path in "${ACCESS_SPELLINGS[@]}"; do
+  for cookie in '' "cubebi_session=$ME_MADE_UP_1"; do
+    got="$(access_answer GET "$path" - "$cookie")"; [ "$got" = '{"error":"Not signed in"} 401' ] || wrong="$wrong [$path: $got]"
+  done
+done
+check "case, trailing-slash and extra-segment spellings through the proxy are 401 without and with a made-up session" "$wrong" ""
+INSIDE_ACCESS_JS='
+const paths = ["/Api/Charts", "/API/CHARTS/0", "/api/charts/", "/Cubejs-Api/v1/meta", "/api/auth/callback/x", "/api/health/x", "/API/me"];
+(async () => { const out = []; for (const path of paths) for (const cookie of ["", "cubebi_session=" + "x".repeat(43)]) {
+  const r = await fetch("http://127.0.0.1:8080" + path, { headers: { cookie } }); out.push(r.status + ":" + await r.text());
+} console.log(out.join(" ")); })().catch(() => process.exit(1));
+'
+expected=""; for _ in "${ACCESS_SPELLINGS[@]}"; do expected="$expected 401:{\"error\":\"Not signed in\"} 401:{\"error\":\"Not signed in\"}"; done; expected="${expected# }"
+check "the same spellings on the platform port inside the network are 401 without and with a made-up session" \
+  "$(docker exec "$P-platform" node -e "$INSIDE_ACCESS_JS" 2>/dev/null)" "$expected"
+printf -v big_body '%*s' 2097152 ''; big_body="{\"x\":\"$big_body\"}"
+wrong=""
+for body in '{malformed' "$big_body"; do
+  got="$(access_answer POST /api/charts "$body" '')"; [ "$got" = '{"error":"Not signed in"} 401' ] || wrong="$wrong [$got]"
+done
+unset big_body
+check "an unauthenticated malformed or 2 MB JSON body is 401 before the body parser, not 400 or 413" "$wrong" ""
+
 # The proxy path's own checks (an unlisted Cube endpoint 404, the query-cancel route and its id check) need the
 # platform's routes, which need a session from package 4 on: tests/api/cube-proxy.test.mjs makes them (plan 1.3
 # package 3).
@@ -2162,8 +2270,9 @@ KR5="realm cubebi's security settings (0003): password policy, brute-force detec
 KR6="the clients of realm cubebi are Keycloak's built-ins and bi-platform, and none allows a direct access grant"
 KR7="the copy's demo users (scripts/seed-users.sh): each exists, enabled, with its country, its group and its role"
 KR8="realm cubebi's sessions: SSO idle 1800 s and maximum 36000 s, remember-me off, refresh-token revocation off, no session setting on bi-platform, its client scopes without offline_access (0004), no offline session (plan 1.3 package 2)"
+KR9="the once-only first administrator: cubebi_first_admin holds a readable creation time and user id, and at most one user is named exactly owner"
 # The realm checks; the demo users only on a copy (they are not seeded on the live stack without the owner's word).
-KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
+KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8" "$KR9"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
 if ! why="$(env_refusal)"; then
   bad "$KC1" "$why"; bad "$KC2" "$why"; bad "$KC3" "$why"
   [ "$P" = cubebi ] || bad "$KC4" "$why"
@@ -2228,6 +2337,7 @@ else
     # Package 4 of the 1.2 plan: the security settings, the clients (no direct grant), and on a copy the demo users.
     drift_check "$KR5" security "" 'kc_get "$KCPW" realms/cubebi' 'kc_get "$KCPW" authentication/flows/browser/executions -r cubebi'
     drift_check "$KR6" clients "" 'kc_get "$KCPW" clients -r cubebi'
+    first_admin_check "$KCPW" "$KR9"
     if [ "$P" != cubebi ]; then
       if ! fid="$(kc_get "$KCPW" groups -r cubebi -q search=finance -q exact=true --fields id --format csv --noquotes)" ||
         [ -z "$fid" ] || [ "$(printf '%s\n' "$fid" | wc -l)" -ne 1 ]; then

@@ -35,6 +35,9 @@
 #      admin console's public base URL (KEYCLOAK_ADMIN_URL); the client bi-platform of realm cubebi gets its redirect
 #      URI (CUBEBI_PUBLIC_URL/api/auth/callback), its post-logout redirect (CUBEBI_PUBLIC_URL/) and its secret
 #      (KEYCLOAK_PLATFORM_CLIENT_SECRET). Each is read back.
+#   6. Creates realm cubebi's first administrator owner once, when cubebi_first_admin is absent. An existing owner is
+#      never reset or enabled; the admin role is added if missing and the marker (time and user id) is written last.
+#      Once the marker exists the account is never changed, even if deleted, disabled or renamed.
 #
 # Secrets (rule 1 of the 1.2 plan): kcadm.sh signs in with KC_CLI_PASSWORD in its environment (never --password), and a
 # password or secret reaches the server only in a JSON body read from stdin (-f -), built with shell builtins; no
@@ -44,19 +47,20 @@
 # Environment: KEYCLOAK_URL (inside the network, http://keycloak:8080/auth), KEYCLOAK_ADMIN_URL, CUBEBI_PUBLIC_URL (the
 # app's public base URL, http://127.0.0.1:18450 on the live stack), KEYCLOAK_ADMIN_USERNAME, KEYCLOAK_ADMIN_PASSWORD,
 # KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME, KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD, KEYCLOAK_PLATFORM_CLIENT_SECRET,
-# KCADM_CONFIG_DIR (default /run/cubebi-kcadm, which must be a tmpfs mount).
+# CUBEBI_FIRST_ADMIN_PASSWORD (the once-only owner of realm cubebi), KCADM_CONFIG_DIR (default /run/cubebi-kcadm,
+# which must be a tmpfs mount).
 set -euo pipefail
 umask 077
 
 KCADM=/opt/keycloak/bin/kcadm.sh
 SCRIPTS_DIR=/opt/cubebi/realm
-SECRET_VARS=(KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_PLATFORM_CLIENT_SECRET)
+SECRET_VARS=(KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD)
 say() { printf 'cubebi-realm: %s\n' "$*"; }
 die() { printf 'cubebi-realm: %s\n' "$1" >&2; exit "${2:-1}"; }
 
 # ---- Inputs ----------------------------------------------------------------------------------------------------------
 for v in KEYCLOAK_URL KEYCLOAK_ADMIN_URL CUBEBI_PUBLIC_URL KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD \
-  KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_PLATFORM_CLIENT_SECRET; do
+  KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD; do
   [ -n "${!v:-}" ] || die "$v is empty or unset; nothing was changed." 2
 done
 for v in "${SECRET_VARS[@]}"; do
@@ -64,6 +68,10 @@ for v in "${SECRET_VARS[@]}"; do
 done
 [[ "$KEYCLOAK_PLATFORM_CLIENT_SECRET" =~ ^[A-Za-z0-9._~-]{32,}$ ]] ||
   die "KEYCLOAK_PLATFORM_CLIENT_SECRET must be at least 32 letters, digits or . _ ~ - (scripts/init-env.sh makes one); nothing was changed." 2
+[ "${#CUBEBI_FIRST_ADMIN_PASSWORD}" -ge 20 ] && [ "${#CUBEBI_FIRST_ADMIN_PASSWORD}" -le 128 ] ||
+  die "CUBEBI_FIRST_ADMIN_PASSWORD must hold 20 to 128 characters; nothing was changed." 2
+[ "$CUBEBI_FIRST_ADMIN_PASSWORD" != owner ] ||
+  die "CUBEBI_FIRST_ADMIN_PASSWORD must not equal the user name owner; nothing was changed." 2
 [[ "$KEYCLOAK_URL" =~ ^http://[a-z0-9.-]+:[0-9]+/auth$ ]] || die "KEYCLOAK_URL must look like http://<host>:<port>/auth." 2
 [[ "$KEYCLOAK_ADMIN_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?/auth$ ]] ||
   die "KEYCLOAK_ADMIN_URL must look like http://<host>:<port>/auth (the admin console's public base URL)." 2
@@ -168,6 +176,10 @@ records() {
   printf '%s\n' "$out" | grep -oE '"cubebi_script_[0-9]{4}" *: *"[^"]*"' |
     sed -E 's/^"cubebi_script_([0-9]{4})" *: *"([^"]*)"$/\1 \2/' | LC_ALL=C sort || true
 }
+# The once-only first-administrator marker. Empty means absent; a failed read is never that answer.
+first_admin_marker() { kc get realms/cubebi --fields 'attributes(cubebi_first_admin)' --format csv --noquotes; }
+first_admin_ids() { kc get users -r cubebi -q username=owner -q exact=true --fields id --format csv --noquotes; }
+first_admin_roles() { kc get "users/$1/role-mappings/realm" -r cubebi --fields name --format csv --noquotes | LC_ALL=C sort; }
 # realm_exists <realm>: 0 it exists, 1 it does not, 2 it could not be read.
 realm_exists() {
   local out
@@ -274,8 +286,11 @@ for i in "${pending[@]}"; do
   # review of package 2).
   ex=0; realm_exists "$r" || ex=$?
   case "$ex" in
-    0) before="$(records "$r")" || die "the records of realm $r could not be read before $f; $f is not applied." ;;
-    1) before="" ;;
+    0) before="$(records "$r")" || die "the records of realm $r could not be read before $f; $f is not applied."
+       if [ "$r" = cubebi ]; then
+         before_first="$(first_admin_marker)" || die "the first-administrator marker of realm $r could not be read before $f; $f is not applied."
+       else before_first=""; fi ;;
+    1) before=""; before_first="" ;;
     *) die "realm $r could not be read; $f is not applied." ;;
   esac
   if [ "${S_KIND[$i]}" = json ]; then
@@ -304,12 +319,21 @@ for i in "${pending[@]}"; do
   # the G1 review of package 2): a script that removed one is not recorded, so the next run finds the lost scripts
   # pending and applies them again (each is idempotent) instead of refusing on a gap below a recorded version.
   now="$(records "$r")" || die "the records of realm $r could not be read after $f; $f is not recorded and runs again next time."
+  if [ "$r" = cubebi ]; then
+    now_first="$(first_admin_marker)" || die "the first-administrator marker of realm $r could not be read after $f; $f is not recorded."
+    [ "$now_first" = "$before_first" ] ||
+      die "$f changed the first-administrator marker of realm $r (only the driver's reconciliation may change it); $f is not recorded."
+  fi
   while read -r line; do
     [ -z "$line" ] || printf '%s\n' "$now" | grep -qxF -- "$line" ||
       die "$f removed the record '$line' of realm $r (a script must change attributes with realm_update, never replace them); $f is not recorded. The next run applies again the scripts whose records are gone, and $f with them: take $f out or fix it first."
   done <<<"$before"
   kc update "realms/$r" -s "attributes.cubebi_script_${S_VER[$i]}=${S_SUM[$i]} $f" >/dev/null
   after="$(records "$r")" || die "the records of realm $r could not be read back after $f."
+  if [ "$r" = cubebi ]; then
+    now_first="$(first_admin_marker)" || die "the first-administrator marker of realm $r could not be read back after $f."
+    [ "$now_first" = "$before_first" ] || die "recording $f changed the first-administrator marker of realm $r."
+  fi
   printf '%s\n' "$after" | grep -qxF -- "${S_VER[$i]} ${S_SUM[$i]} $f" || die "the record of $f did not reach realm $r."
   while read -r line; do
     [ -z "$line" ] || printf '%s\n' "$after" | grep -qxF -- "$line" ||
@@ -364,4 +388,41 @@ now="$(client_state)" || die "the client bi-platform could not be read back."
 [ "$now" = "$REDIRECT yes yes" ] ||
   die "bi-platform reads back as redirect URIs '${now%% *}', post-logout redirect and secret as expected: ${now#* } (wanted '$REDIRECT yes yes')."
 say "bi-platform: redirect URI $REDIRECT, post-logout redirect $POST_LOGOUT, secret from KEYCLOAK_PLATFORM_CLIENT_SECRET (changed: ${changed[*]:-nothing})."
+
+# ---- 6. The once-only first administrator of realm cubebi (plan 1.3 package 4, revision 10/11) -------------------------
+# The marker is written last and holds the creation time and user id. Once present, deleting, disabling or renaming the
+# account is never undone. With no marker, an existing owner is never reset or enabled: only its missing admin role and
+# the marker are added. Every failed read stops rather than being mistaken for an absent marker, user or role.
+marker="$(first_admin_marker)" || die "the first-administrator marker of realm cubebi could not be read; nothing was changed by this step."
+if [ -n "$marker" ]; then
+  say "the first administrator of realm cubebi was already created; the account is left as it is."
+else
+  ids="$(first_admin_ids)" || die "the exact search for user owner in realm cubebi failed; nothing was changed by this step."
+  [ "$(printf '%s\n' "$ids" | grep -c .)" -le 1 ] || die "realm cubebi has more than one user named exactly owner; nothing was changed by this step."
+  existed=no
+  if [ -z "$ids" ]; then
+    printf '{"username":"owner","enabled":true,"credentials":[{"type":"password","temporary":true,"value":%s}],"requiredActions":["UPDATE_PASSWORD","VERIFY_PROFILE"]}' \
+      "$(json_str "$CUBEBI_FIRST_ADMIN_PASSWORD")" | kc_in create users -r cubebi -f - >/dev/null ||
+      die "the first administrator owner could not be created."
+    ids="$(first_admin_ids)" || die "the first administrator was created, but its id could not be read back."
+    [ "$(printf '%s\n' "$ids" | grep -c .)" -eq 1 ] || die "the exact user owner did not read back once after creation."
+    say "created the first administrator owner in realm cubebi, with a temporary password and profile completion required."
+  else
+    existed=yes
+    say "user owner already existed in realm cubebi; its password, enabled state and required actions are left unchanged."
+  fi
+  roles="$(first_admin_roles "$ids")" || die "the realm role mappings of user owner could not be read; no role or marker was written."
+  if ! printf '%s\n' "$roles" | grep -qx admin; then
+    kc add-roles -r cubebi --uid "$ids" --rolename admin >/dev/null || die "the admin role could not be given to user owner; the marker was not written."
+  fi
+  roles="$(first_admin_roles "$ids")" || die "the realm role mappings of user owner could not be read back; the marker was not written."
+  printf '%s\n' "$roles" | grep -qx admin || die "the admin role of user owner did not read back; the marker was not written."
+  marker="$(date -u +%Y-%m-%dT%H:%M:%SZ) $ids"
+  printf '{"attributes":{"cubebi_first_admin":%s}}' "$(json_str "$marker")" | realm_update cubebi >/dev/null ||
+    die "the first-administrator marker could not be written."
+  got="$(first_admin_marker)" || die "the first-administrator marker could not be read back."
+  [ "$got" = "$marker" ] || die "the first-administrator marker did not read back as written."
+  say "first administrator owner: role admin present (user existed: $existed); the once-only marker was written and read back."
+fi
+unset marker ids roles got existed
 say "done."

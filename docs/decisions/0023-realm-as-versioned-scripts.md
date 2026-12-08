@@ -143,6 +143,31 @@ offline token (its control), the image with it does not. Once applied, the previ
 (exit 3), so the way back from a deploy of it is a restore of the `keycloak` database
 ([ADR 0025](/decisions/0025-sign-in-and-sessions), consequences).
 
+**Amendment, 2026-12-08: the once-only first administrator** (package 4 of the 1.3 plan, tasks 1.3.2 and 1.3.3).
+After the numbered scripts and per-install reconciliation, the driver reconciles a user named exactly `owner` in realm
+`cubebi`. This is deliberately a driver step, not a numbered script: the password must stay out of frozen `.sh` scripts,
+and package 4 adds no realm record, so redeploying `main` remains its way back. `CUBEBI_FIRST_ADMIN_PASSWORD` is passed
+only to the driver, is in its `SECRET_VARS` (scripts see no secret), and must contain 20–128 characters, no control
+character and not the user name; invalid input exits 2 before Keycloak is asked.
+
+The realm attribute `cubebi_first_admin` holds the creation time and user id and is written last, then read back. With
+no marker and no exact owner, the driver creates an enabled user with a temporary password, `UPDATE_PASSWORD` and
+`VERIFY_PROFILE`, gives realm role `admin`, and leaves Keycloak's default roles; no group, client role or attribute is
+added. With no marker but an existing owner (including a run stopped half-way), it never changes the password, enabled
+state or required actions: only a missing admin role and the marker are added. With a marker it changes nothing whether
+the user exists, was renamed or is disabled. Failed marker, user-search and role-mapping reads stop rather than being
+treated as absence; the attribute is also protected by the driver's after-script attribute-preservation check.
+
+The first password remains in `.env` and backup env copies. It works until the forced password change completes, after
+an abandoned change, and again if an older dump restores that temporary credential. An older dump without the marker
+can therefore create the owner again; one with an existing owner never has its password replaced. The public user name
+and sign-in page allow a local denial of service under the permanent-lockout policy above: 20 wrong passwords disable
+`owner`. Recovery is enabling it in the master administrator console; `verify.sh` reports disabled, missing or
+password-pending states as information, not failure. The owner initially has only a password; adding OTP is optional.
+`tests/realm/oidc-flow.mjs` and `scripts/test-realm.sh` prove creation, all stop points, pre-existing enabled/disabled
+users, failed reads, non-recreation, and one completed standard-flow sign-in whose ID token has exactly `roles:
+["admin"]`.
+
 The demo users are not part of the realm scripts: `scripts/seed-users.sh` creates them (forced password change by
 default; `--unforced`, refused for the prefix `cubebi`, on copies and in tests; the prefix `cubebi` needs `--live`), on
 the live install only with the owner's word ([Demo users](/guide/demo-users)). Directory federation (LDAP, Active Directory) is a runbook, not built

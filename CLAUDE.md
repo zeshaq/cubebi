@@ -15,7 +15,7 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh                      # 116 checks of the running stack (120 on a copy, 118 in CI); run after every change
+./scripts/verify.sh             # 121 checks of the running stack (125 on a copy, 123 in CI); run after every change
 ./scripts/verify.sh --sockets-only       # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no request,
                                          # writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2
@@ -27,7 +27,8 @@ KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/r
 CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh   # a kept copy: all six variables KEEP=1 prints
 CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
-                                         # signs in with apitest-user-… users it creates and deletes in realm cubebi
+                                         # signs in with apitest-user-… users it creates and deletes in realm cubebi; also checks owner's
+                                         # first password against the copy's own CUBEBI_FIRST_ADMIN_PASSWORD, stopping at UPDATE_PASSWORD
 (cd <copy> && TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the backup and
                                          # restore runbook's blocks as written, on a copy (the rehearsal runs it); refuses 18450
 TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
@@ -46,7 +47,8 @@ CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --un
 ./scripts/agent-fingerprint.sh compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]
 ./scripts/check-secrets.sh [files...]    # before a commit: changes vs HEAD + untracked files (+ named files)
 ./scripts/check-secrets.sh --range <base>..<head> [files...]   # before a push: added lines and commit messages
-cd web  && npm run dev                   # UI dev server on :18453
+cd web  && npm run dev                   # UI dev server on :18453 (read-only pages work; unsafe requests carry Origin
+                                         # http://127.0.0.1:18453 and are refused by CSRF: develop through 18450 for writes)
 cd platform && npm test                  # platform unit tests (also: npm run lint, typecheck, format:check)
 node --test 'tests/cube/*.test.mjs'      # cube.js hook tests (in a throwaway container on the pinned Node image)
 cd docs && npm run dev                   # docs dev server on :18455

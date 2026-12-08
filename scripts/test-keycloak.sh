@@ -102,11 +102,12 @@ trap cleanup EXIT
 # Made-up passwords for this run only (exported: containers get them by name). OLD_* keep earlier values for the checks.
 rand() { openssl rand -hex 18; }
 export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
-export KEYCLOAK_PLATFORM_CLIENT_SECRET
+export KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD
 POSTGRES_PASSWORD="$(rand)"; KEYCLOAK_DB_PASSWORD="$(rand)"; KEYCLOAK_ADMIN_PASSWORD="$(rand)"
 KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(openssl rand -hex 32)"
+CUBEBI_FIRST_ADMIN_PASSWORD="$(openssl rand -hex 24)"
 SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
-  "$KEYCLOAK_PLATFORM_CLIENT_SECRET")
+  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$CUBEBI_FIRST_ADMIN_PASSWORD")
 remember() { SECRETS+=("$1"); }
 
 passes=0; failures=0
@@ -239,7 +240,7 @@ start_keycloak
 # tests that part); it needs the app's public URL and the client secret.
 REALM_ENV=(-e KEYCLOAK_URL=http://keycloak:8080/auth -e KEYCLOAK_ADMIN_URL="$KC_ADMIN" -e KEYCLOAK_ADMIN_USERNAME="$ADMIN_USER"
   -e KEYCLOAK_ADMIN_PASSWORD -e KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER" -e KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
-  -e CUBEBI_PUBLIC_URL="${KC_PUBLIC%/auth}" -e KEYCLOAK_PLATFORM_CLIENT_SECRET)
+  -e CUBEBI_PUBLIC_URL="${KC_PUBLIC%/auth}" -e KEYCLOAK_PLATFORM_CLIENT_SECRET -e CUBEBI_FIRST_ADMIN_PASSWORD)
 TMPFS=(--tmpfs /run/cubebi-kcadm:uid=1000,gid=0,mode=0700)
 # run_driver [extra docker run options...]: one run of the realm driver, in the foreground; sets OUT and RC.
 run_driver() {
