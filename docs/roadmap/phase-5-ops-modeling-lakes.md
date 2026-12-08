@@ -44,7 +44,7 @@ a review and a safe path to production. **5C** connects lakehouse data sources.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.4.1 | `cubebi-gitea` with the model and `agents/` folder as a repository; the platform reads from it **On hold 2026-12-08:** depends on where shared measures are defined, being agreed with DataMesh. | M | 1.2.1 | ☐ |
+| 5.4.1 | `cubebi-gitea` with the model and `agents/` folder as a repository; the platform reads from it **Reworked 2026-12-08 (O12):** governed measures are defined in DataMesh; CubeBI's editor proposes them through DataMesh's API as the person, and a measure keeper publishes them there. CubeBI's own repository holds only its ungoverned model. | M | 1.2.1 | ☐ |
 | 5.4.2 | `repositoryFactory` and `schemaVersion` so Cube serves the production branch, and a chosen branch for a developer's session (`contextToAppId`), without restarts | L | 5.4.1, 1.4.1 | ☐ |
 | 5.4.3 | Separate pre-aggregation schema per branch so development builds never overwrite production | S | 5.4.2 | ☐ |
 
@@ -52,7 +52,7 @@ a review and a safe path to production. **5C** connects lakehouse data sources.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.5.1 | In-app model editor: file tree, YAML editor, compile and show errors, try a query on the branch **On hold 2026-12-08:** depends on where shared measures are defined, being agreed with DataMesh. | L | 5.4.2 | ☐ |
+| 5.5.1 | In-app model editor: file tree, YAML editor, compile and show errors, try a query on the branch **Reworked 2026-12-08 (O12):** governed measures are defined in DataMesh; CubeBI's editor proposes them through DataMesh's API as the person, and a measure keeper publishes them there. CubeBI's own repository holds only its ungoverned model. | L | 5.4.2 | ☐ |
 | 5.5.2 | Commit, open a merge request, merge to production; who changed what in the audit log | M | 5.5.1 | ☐ |
 | 5.5.3 | Model checks on every merge request: compile, certified queries still run, evals (manual) | M | 5.5.2, 3.5.3 | ☐ |
 | 5.5.4 | Content validator: list reports, dashboards, alerts and certified queries that a change would break | M | 5.5.2 | ☐ |
@@ -118,4 +118,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
   proceed after the rehearsal failed, the owner chose the option that included adding this task. Found by the
   rebuild rehearsal: for about ten
   seconds after first start, queries were answered from a pre-aggregation with only some partitions built.
-- 2026-12-08: Scope cut on the owner's word after O10 ("cubebi will always run on Datamesh") and O11–O15 (defaults): track 5C (5.6–5.8) and the pre-aggregation console (5.2) dropped; 5.5.5 reworked; track 5B on hold until CubeBI and DataMesh agree where shared measures are defined. Tasks are marked, not deleted, so the record stays.
+- 2026-12-08: Scope cut on the owner's word after O10 ("cubebi will always run on Datamesh") and O11–O15 (defaults): track 5C (5.6–5.8) and the pre-aggregation console (5.2) dropped; 5.5.5 reworked; track 5B reworked: the model editor proposes governed measures to DataMesh, which computes them in one place. Tasks are marked, not deleted, so the record stays.
