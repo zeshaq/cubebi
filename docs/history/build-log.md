@@ -3948,3 +3948,12 @@ driver. No numbered realm script and no migration were added.
   the root-owned remnant aside with a networkless throwaway `cubebi-…` container; the approved
   `TMPDIR=<persistent-resume-scratch> ./scripts/rehearse-rebuild.sh --remove` then exited 0 and removed every `cubebi-rb-…`
   container, image, network and volume. The empty remnant was removed afterward. No live resource was touched.
+
+**Review outcome**
+
+- Gate G1 pass 1 (security) required changes for B1, the signed-out re-entry loop; the unchanged report is
+  `docs/history/reviews/2026-12-08-g1-1.3.3-package-4.md`. Fix round 1 above closed it. Scoped pass 2 approved
+  `0fd57f7` with no blockers, should-fix items or notes; the unchanged report is
+  `docs/history/reviews/2026-12-09-g1-1.3.3-package-4-pass-2.md`. Both passes used the owner-substituted Kimi k3.1 Pro
+  general-purpose fallback. Both reviewer fingerprint comparisons held; other-project warnings were Digidoc's own test
+  lifecycle changes, left untouched.
