@@ -30,9 +30,9 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
 | `cubebi-proxy` | built from `proxy/` on `caddy:2.11.9-alpine` (and the client from `web/`) | The single entry ([ADR 0021](/decisions/0021-caddy-single-entry)): serves the built React app, forwards `/api` and `/cubejs-api` to the platform, answers `/internal/…` with 404, refuses unknown `Host` names on every path and sets the four security headers. The app's one address is `http://127.0.0.1:18450`: a page load on any other accepted name is redirected there (307) and `/auth` answers only there. Plain HTTP on `127.0.0.1` until task 6.1.5. |
 | `cubebi-platform` | built from `platform/` | The platform service: sign-in and sessions ([ADR 0025](/decisions/0025-sign-in-and-sessions)), the API, the Cube proxy and the query-log receiver. It publishes no port; it reaches Keycloak's token, keys and revocation endpoints inside the network. |
 | `cubebi-migrate` | the platform image | One-shot: applies the migrations of `bi_app` (`platform/migrations/`) as `bi_app`, then exits; `cubebi-platform` starts only after it exited with status 0 ([ADR 0020](/decisions/0020-versioned-migrations)). |
-| `cubebi-keycloak` | `cubebi-keycloak:local`, built from `keycloak/` on `quay.io/keycloak/keycloak:26.8.2` | Identity provider in production mode (plain HTTP until task 6.1.5), with its own database `keycloak`. Publishes no port: its sign-in pages are reached through the proxy at `/auth` on 18450, its admin console on the proxy's second listener `127.0.0.1:18456` ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). People sign in to CubeBI through it ([sign-in](#sign-in)); until task 1.3.2 is closed the app's other routes do not yet need a session. |
+| `cubebi-keycloak` | `cubebi-keycloak:local`, built from `keycloak/` on `quay.io/keycloak/keycloak:26.8.2` | Identity provider in production mode (plain HTTP until task 6.1.5), with its own database `keycloak`. Publishes no port: its sign-in pages are reached through the proxy at `/auth` on 18450, its admin console on the proxy's second listener `127.0.0.1:18456` ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). People sign in to CubeBI through it ([sign-in](#sign-in)); the realm driver also creates the once-only `owner` account. |
 | `cubebi-db-setup` | `cubebi-db-setup:local`, built from `db/setup/` on the Postgres image | One-shot: creates Keycloak's role and database in `cubebi-db` if missing and reconciles the role's password, on every `up`, before Keycloak starts; refuses while an unfinished restore of `keycloak` is visible. |
-| `cubebi-realm` | `cubebi-realm:local`, built from `keycloak/` (the driver in `keycloak/realm/`) | One-shot realm driver: after Keycloak is healthy, signs in to `master`, keeps the permanent administrator and removes the temporary one, and sets `master`'s `frontendUrl` to the admin URL; the proxy starts only after it exited with status 0. |
+| `cubebi-realm` | `cubebi-realm:local`, built from `keycloak/` (the driver in `keycloak/realm/`) | One-shot realm driver: after Keycloak is healthy, signs in to `master`, keeps the permanent administrator and removes the temporary one, applies and checks the numbered scripts, sets per-install values, and creates realm `cubebi`'s `owner` once (marker `cubebi_first_admin`, temporary password, admin role). The proxy starts only after it exited with status 0. |
 
 ## Sign-in
 
@@ -48,6 +48,20 @@ Since plan 1.3 package 2 ([ADR 0025](/decisions/0025-sign-in-and-sessions)):
    a user disabled or signed out in Keycloak loses the app within about 70 seconds.
 4. `POST /api/auth/logout` deletes the row and revokes the refresh token at Keycloak, which ends that browser's Keycloak
    session; a sealed marker cookie makes the next sign-in from that browser ask for the password.
+5. The client loads `GET /api/me` before showing data, keeps the current hash route across sign-in, displays the user
+   menu, and ends on a local signed-out view. A 401 redirects to sign-in; a 403 is shown as an error. Only the exact
+   session-check 503 body gets one automatic retry after 10 seconds and a shared "Try again" message, without dropping
+   the page. Two automatic sign-in redirects in a minute without a session stop with browser/cookie recovery guidance.
+
+## Default deny and CSRF
+
+After the Host guard and before `express.json`, the platform resolves a session, applies default deny, then CSRF. Only
+`GET /api/health`, `GET /api/auth/login`, `GET /api/auth/callback` and `POST /internal/query-log` are public; the last
+keeps its own internal token check. Every other route, Cube proxy routes included, needs a session. Every method other
+than GET, HEAD and OPTIONS except that internal POST needs `X-CSRF-Token`, the exact public `Origin` and, if sent,
+`Sec-Fetch-Site: same-origin`. Sign-out alone loads an overdue row without the Keycloak check but still requires CSRF.
+Routing is case-sensitive and strict. The built client remains public code; it renders no data without `/api/me`.
+Until roles (1.5.1), a session grants the same access to every current route, including all query-log rows.
 
 ## Request flow
 
@@ -69,9 +83,9 @@ Since plan 1.3 package 2 ([ADR 0025](/decisions/0025-sign-in-and-sessions)):
 
 - **Platform service** (`platform/src`, TypeScript with `strict` on, [ADR 0018](/decisions/0018-platform-service)
   and [ADR 0019](/decisions/0019-typescript-for-new-code)): Express 5, `pg`, `jsonwebtoken`. Provides the REST
-  API for charts and dashboards, the Cube proxy, the query-log receiver, and static hosting of the built client.
+  API for charts and dashboards, the Cube proxy and the query-log receiver. The proxy serves the built client.
   `index.html` is never cached; hashed assets are cached permanently. A `Host` allow-list applies to every
-  request. Unexpected errors return a generic 500. It checks its environment variables at start and stops with a
+  request, followed by session default deny and CSRF before body parsing. Unexpected errors return a generic 500. It checks its environment variables at start and stops with a
   message that names a missing or malformed one, without its value. It shuts down cleanly on `SIGTERM`. Split by
   concern: `config.ts`, `db.ts`, `hostGuard.ts`, `cubeProxy.ts`, `errors.ts`, `validate.ts`, `app.ts` (the order
   of the middleware and routes), `routes/` and `server.ts` (the entry point). `migrate.ts` is the migration runner

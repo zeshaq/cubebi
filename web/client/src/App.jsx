@@ -4,6 +4,8 @@ import Charts from './pages/Charts.jsx';
 import Dashboards from './pages/Dashboards.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Model from './pages/Model.jsx';
+import { api, redirectToSignIn, setSession } from './api.js';
+import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
 import { setThemePref } from './theme.js';
 
 function useHash() {
@@ -20,9 +22,60 @@ const NAV = [['#/dashboards', 'Dashboards'], ['#/explore', 'Explore'], ['#/chart
 
 export default function App() {
   const hash = useHash();
-  const [, section, id] = hash.split('/');
+  const path = hash.split('?')[0];
+  const [, section, id] = path.split('/');
   const navigate = (h) => { window.location.hash = h; };
   const [pref, setPref] = useState(() => localStorage.getItem('cubebi-theme') || 'system');
+  const [user, setUser] = useState(null);
+  const [startupError, setStartupError] = useState('');
+  const [signedOut, setSignedOut] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    const retry = (event) => setRetryCount(event.detail.count);
+    const stopped = () => setUnsupported(true);
+    window.addEventListener('cubebi-session-retry', retry);
+    window.addEventListener('cubebi-sign-in-unsupported', stopped);
+    return () => {
+      window.removeEventListener('cubebi-session-retry', retry);
+      window.removeEventListener('cubebi-sign-in-unsupported', stopped);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (user || signedOut || unsupported || path === '#/sign-in' || path === '#/signed-out') return;
+    let live = true;
+    setStartupError('');
+    api.get('/api/me', { redirect401: false }).then((me) => {
+      if (!live) return;
+      setSession(me);
+      setUser(me);
+    }).catch((e) => {
+      if (!live) return;
+      if (e.message === 'Not signed in') redirectToSignIn();
+      else setStartupError(e.message);
+    });
+    return () => { live = false; };
+  }, [hash, path, signedOut, unsupported, user]);
+
+  useEffect(() => {
+    if (path !== '#/signed-out') setSignedOut(false);
+  }, [path]);
+
+  if (unsupported) return <UnsupportedView />;
+  if (signedOut || path === '#/signed-out') return <SignedOutView />;
+  if (path === '#/sign-in') return <SignInView hash={hash} />;
+  if (!user) {
+    return (
+      <main className="auth-page">
+        <SessionServiceBanner count={retryCount} />
+        {startupError
+          ? <section className="card auth-card"><h1>CubeBI could not open</h1><p className="error">{startupError}</p></section>
+          : <p className="muted">Loading CubeBI…</p>}
+      </main>
+    );
+  }
 
   let page;
   if (section === 'explore') page = <Explore key={id || 'new'} chartId={id} navigate={navigate} />;
@@ -30,6 +83,12 @@ export default function App() {
   else if (section === 'model') page = <Model />;
   else if (section === 'dashboards' && id) page = <Dashboard key={id} id={id} navigate={navigate} />;
   else page = <Dashboards navigate={navigate} />;
+
+  const onSignedOut = () => {
+    setSignedOut(true);
+    setUser(null);
+    window.location.hash = '#/signed-out';
+  };
 
   return (
     <div className="app">
@@ -45,7 +104,9 @@ export default function App() {
           <option value="light">Light</option>
           <option value="dark">Dark</option>
         </select>
+        <UserMenu user={user} onSignedOut={onSignedOut} />
       </header>
+      <SessionServiceBanner count={retryCount} />
       <main>{page}</main>
     </div>
   );

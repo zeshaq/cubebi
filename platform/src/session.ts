@@ -1,6 +1,6 @@
 // The session middleware (plan 1.3, package 2 step 7; ADR 0025): finds the session of a request by its cookie and
 // decides, by the age of its last successful check with Keycloak, whether to serve it, check it first, or wait for a
-// check in flight. In package 2 it is attached to GET /api/me only; package 4 puts every route behind it.
+// check in flight. Package 4 mounts it before the body parser and every route, with only the four public pairs below.
 //
 // The states come from the store (src/sessionStore.ts, decided in SQL with now()):
 //   - fresh (checked at most 60 s ago): served;
@@ -175,6 +175,18 @@ export class SessionChecker {
     }
   }
 
+  /** Loads the row for sign-out without asking Keycloak, including one overdue for its check. */
+  async resolveForLogout(cookieValue: string): Promise<Resolution> {
+    try {
+      const loaded = await this.#store.load(sessionIdHash(cookieValue));
+      return loaded ? { kind: 'session', row: loaded.row } : { kind: 'none' };
+    } catch (e) {
+      const code = failureCode(e);
+      writeAuthLog(this.#log, `session store failed: ${code}`);
+      return { kind: 'store-failed', code };
+    }
+  }
+
   async #resolve(idHash: Buffer): Promise<Resolution> {
     const deadline = this.#clock.now() + CHECK_LIMITS.waitLimitMs;
     const loaded = await this.#store.load(idHash);
@@ -304,15 +316,44 @@ export function sessionOf(res: Response): SessionRow | undefined {
   return (res.locals as { session?: SessionRow }).session;
 }
 
+/** The only method-and-path pairs that may reach a handler without a session (plan 1.3 package 4). */
+export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
+  'GET /api/health',
+  'GET /api/auth/login',
+  'GET /api/auth/callback',
+  'POST /internal/query-log',
+]);
+
+export function isPublicRoute(req: Request): boolean {
+  return PUBLIC_ROUTES.has(`${req.method} ${req.path}`);
+}
+
+/** The default-deny gate behind the session middleware. Public means these four pairs, never a path prefix. */
+export function defaultDeny(req: Request, res: Response, next: NextFunction): void {
+  if (isPublicRoute(req) || sessionOf(res)) {
+    next();
+    return;
+  }
+  res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
+}
+
 /** The middleware: a session, or 401, or 503 with a fixed body. Every answer it gives is marked no-store. */
 export function requireSession(checker: SessionChecker): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
+    if (isPublicRoute(req)) {
+      next();
+      return;
+    }
     const value = sessionCookieValue(req.headers.cookie);
     if (!value) {
       res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
       return;
     }
-    void checker.resolve(value).then((r) => {
+    const resolving =
+      req.method === 'POST' && req.path === '/api/auth/logout'
+        ? checker.resolveForLogout(value)
+        : checker.resolve(value);
+    void resolving.then((r) => {
       if (r.kind === 'session') {
         (res.locals as { session?: SessionRow }).session = r.row;
         next();

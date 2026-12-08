@@ -17,6 +17,7 @@
 //   newPasswords   the answers to Keycloak's forced password change, in order, by name: "short" (a made-up 10
 //                  characters), "username" (the user name), "email" (opts.email), "current" (OIDC_PASSWORD, which the
 //                  history refuses) and "new" (OIDC_NEW_PASSWORD). The message Keycloak shows after each is reported.
+//   profile        answer Keycloak's VERIFY_PROFILE page with { email, firstName, lastName } after the password.
 //   otp            "setup": when Keycloak asks the user to set up a one-time code, read the secret from the page, send
 //                  a code made from it, and after the sign-in completes sign in again with a fresh browser (no cookie):
 //                  the user must be asked for a code; a wrong code is refused, the right one completes the sign-in.
@@ -187,9 +188,26 @@ async function pages(step, record) {
       const name = newPasswords.shift();
       if (name === undefined) return null;
       const value = newPassword(name);
-      res = await postForm(action, { "password-new": value, "password-confirm": value });
+      const fields = { "password-new": value, "password-confirm": value, "logout-sessions": "on" };
+      if (opts.profile) {
+        fields.username = opts.username;
+        fields.email = opts.profile.email;
+        fields.firstName = opts.profile.firstName;
+        fields.lastName = opts.profile.lastName;
+      }
+      res = await postForm(action, fields);
       body = await res.text();
       record.passwordUpdate.push({ answer: name, status: res.status, messages: messages(body), done: res.status === 302 });
+    } else if ((action = formAction(body, "kc-update-profile-form"))) {
+      if (!opts.profile) return null;
+      res = await postForm(action, {
+        username: opts.username,
+        email: opts.profile.email,
+        firstName: opts.profile.firstName,
+        lastName: opts.profile.lastName,
+      });
+      body = await res.text();
+      record.profileUpdate = { status: res.status, messages: messages(body), done: res.status === 302 };
     } else if ((action = formAction(body, "kc-totp-settings-form"))) {
       record.otpSetupForm = true;
       if (opts.otp !== "setup") return null;

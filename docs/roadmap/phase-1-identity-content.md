@@ -39,8 +39,8 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 1.3.1 | OIDC authorization-code flow with PKCE in the platform; callback, logout, token refresh | M | 1.2.2 | ✅ |
-| 1.3.2 | Server-side sessions in Postgres; HTTP-only, SameSite cookies; CSRF protection on state-changing requests | M | 1.3.1 | ☐ |
-| 1.3.3 | Every platform route requires a session; the UI redirects to sign-in and shows the user menu | S | 1.3.2 | ☐ |
+| 1.3.2 | Server-side sessions in Postgres; HTTP-only, SameSite cookies; CSRF protection on state-changing requests | M | 1.3.1 | ✅ |
+| 1.3.3 | Every platform route requires a session; the UI redirects to sign-in and shows the user menu | S | 1.3.2 | ✅ |
 | 1.3.4 | Session expiry, idle timeout and "sign out everywhere" | S | 1.3.2 | ☐ |
 
 ### 1.4 Per-user data security
@@ -139,3 +139,7 @@ providers. See the [backlog](backlog).
 - 2026-12-06: Task 1.8.5 added on the owner's word ("can you keep that table in the site, with a little more
   detail", about a table of how much of the roadmap is done): a progress page generated from the phase pages, beside
   the tree. Plan: `docs/plans/1.8-documentation.md`, package 2.
+- 2026-12-08: Tasks 1.3.2 and 1.3.3 completed by package 4 of `docs/plans/1.3-sign-in.md`. The owner answered
+  "dont wait for me deploy" (replacing the old wait for a hand-created live user) and "yes" to the once-only realm-driver
+  first administrator. Every route is now behind a session except the four public pairs; CSRF applies throughout, the
+  client signs in/out, and `cubebi-realm` creates `owner` once with a temporary password.

@@ -1,9 +1,9 @@
 # ADR 0025: Sign-in and sessions
 
 **Status:** Accepted, being completed (package 1 of plan 1.3, `docs/plans/1.3-sign-in.md` in the repository,
-wrote the session store, sealing, the cookie and the CSRF check; package 2 adds sign-in, the session check and
-sign-out, "Sign-in" below; packages 4 and 5 add default deny and the idle timeout to this record) · **Date:** 2026-12-05,
-sign-in 2026-12-06 · **Applies from:** Phase 1 (epic 1.3, tasks 1.3.1 and 1.3.2)
+wrote the session store, sealing, the cookie and the CSRF check; package 2 added sign-in, the session check and
+sign-out, "Sign-in" below; package 4 added default deny and the client; package 5 adds the idle timeout to this record) · **Date:** 2026-12-05,
+sign-in 2026-12-06, default deny 2026-12-08 · **Applies from:** Phase 1 (epic 1.3, tasks 1.3.1, 1.3.2 and 1.3.3)
 
 ## Context
 
@@ -75,7 +75,7 @@ The `Cookie` header is parsed by hand: a request with two cookies named `cubebi_
 For every method but `GET`, `HEAD` and `OPTIONS`: the header `X-CSRF-Token` must equal the session's token (compared in
 constant time), `Origin` must be present and equal the origin of `CUBEBI_PUBLIC_URL` exactly, and `Sec-Fetch-Site`, when
 sent, must be `same-origin`. Otherwise `403 {"error":"Request refused"}`, the same answer for every reason
-(`platform/src/csrf.ts`; packages 2 and 4 mount it). The token is 32 random bytes per session, kept in the row and given
+(`platform/src/csrf.ts`; package 2 mounts it on sign-out and package 4 on every route except the internal receiver). The token is 32 random bytes per session, kept in the row and given
 to the page by `GET /api/me` (package 2).
 
 The platform accepts `CUBEBI_PUBLIC_URL` only as exactly `http://127.0.0.1:<port>` (a port from 1 to 65535, not 80, no
@@ -173,6 +173,36 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   Keycloak's, a little later than the platform's 401 (package 5), because Keycloak allows a short window past its idle
   time.
 
+### Default deny and the client (package 4, tasks 1.3.2 and 1.3.3)
+
+- **Four public method-and-path pairs.** After the Host guard and before `express.json`, `requireSession`, `defaultDeny`
+  and `csrfGuard` run in that order. Only `GET /api/health`, `GET /api/auth/login`, `GET /api/auth/callback` and
+  `POST /internal/query-log` need no session; the internal POST keeps its own token and skips CSRF. Every other route,
+  including every forwarded Cube method, requires a session and, for a method other than GET, HEAD or OPTIONS, the
+  session CSRF token, exact public Origin and `Sec-Fetch-Site: same-origin` when sent. Case-sensitive strict routing
+  closes spelling and trailing-slash variants. An unauthenticated malformed or over-limit body is therefore 401 before
+  the parser can answer 400 or 413. Exactly `POST /api/auth/logout` loads its row without the Keycloak check, even when
+  overdue, but still passes the gate and CSRF.
+- **What a session grants.** Until roles (1.5.1) and content permissions (1.6), every signed-in person has the same
+  access as before, including every row of `GET /api/query-log`. Cube still gets the one shared `cubebi-web` token until
+  task 1.4.1.
+- **The client.** It fetches `/api/me` before rendering data, sends the current hash route as `return_to`, and keeps the
+  display name and sign-out in a user menu. Its API and custom Cube transport read the same in-memory CSRF token; the
+  Cube transport supplies it on every call, including unsafe POST/PATCH/DELETE calls. A 401 during use redirects to
+  sign-in; a 403 is only an error. Sign-out ends on a local signed-out view, never Keycloak's page. Callback error codes
+  have distinct messages and a fresh Sign in button, including recovery by deleting `127.0.0.1` cookies for the planted
+  duplicate-cookie lockout in consequence 3.
+- **Session-service 503, not a redirect.** Only status 503 with exactly `{"error":"Sign-in service unavailable"}` is
+  deferred: the current page stays, one shared message says "The sign-in service is not answering" with "Try again",
+  and each failed request retries once automatically after 10 seconds. Other 503s are ordinary errors and are not
+  retried. Concurrent dashboard tile failures produce one message. Two automatic sign-in redirects within a minute
+  without a session stop with Chrome/plain-HTTP and cookie recovery guidance instead of looping.
+- **Reload during a Keycloak outage.** The CSRF token is held in JavaScript, not a double-submit cookie. A page already
+  open can sign out with it even during the outage; after a reload there is no token until `/api/me` succeeds. If the
+  last successful Keycloak check is still inside the 60/70-second bound, that fetch can supply it and sign-out works.
+  Once the bound has passed and Keycloak remains unavailable, `/api/me` answers the session-service 503 and the reloaded
+  page cannot sign out until Keycloak recovers. CSRF is not weakened to avoid this.
+
 ## Consequences
 
 - Good: a database dump, a backup or a log line holds no usable session and no token in clear; the refresh token opens
@@ -182,6 +212,12 @@ waits for task 6.1.5, which changes the proxy and the platform together.
 - Bad: every request of a signed-in person reads one row, and one in every 60 seconds of use writes one and waits for
   Keycloak. A lost `CUBEBI_SESSION_KEY` ends every session (people sign in again); it is in `.env`, so in every backup's
   env copy. A restore ends every session too.
+- **The first administrator's initial password.** `CUBEBI_FIRST_ADMIN_PASSWORD` also stays in `.env` and backup env
+  copies. It works until the forced password change completes (including while that page is abandoned), and an older
+  `keycloak` restore can make a restored temporary credential valid again. The public `owner` name can be permanently
+  locked by 20 wrong local attempts; recovery is the master admin console. The first factor is only a password unless
+  the owner adds OTP. The once-only marker and non-reset behavior are recorded in
+  [ADR 0023](/decisions/0023-realm-as-versioned-scripts).
 - **The shared-loopback cookie risk (D-1.3-j), accepted until task 6.1.5.** Browsers send a host's cookies to every
   port of that host, and treat `http://127.0.0.1` as a secure context. So a listener that another user of the same
   machine runs on any other port of `127.0.0.1`, once the owner's browser is led there (a link, a redirect, an image):

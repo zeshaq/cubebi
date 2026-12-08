@@ -290,7 +290,7 @@ describe('GET /api/auth/login (step 4)', () => {
 
   it('only on its exact path: case-sensitive and strict (no trailing slash)', async () => {
     for (const p of ['/API/AUTH/LOGIN', '/api/auth/Login', '/api/auth/login/']) {
-      expect((await send('GET', p)).status, p).toBe(404);
+      expect((await send('GET', p)).status, p).toBe(401);
     }
   });
 });

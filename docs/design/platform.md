@@ -65,7 +65,12 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    `cubebi-platform` keeps the session on the server (table `sessions`, the refresh token sealed) and gives the browser
    only an opaque HTTP-only cookie and the session's CSRF token; it checks the session with Keycloak after every 60
    seconds of use and signs out by revoking the refresh token. Identity is the token's `sub`
-   ([ADR 0025](/decisions/0025-sign-in-and-sessions)).
+   ([ADR 0025](/decisions/0025-sign-in-and-sessions)). Before body parsing, default deny leaves only health, the two
+   sign-in GETs and the token-protected internal query-log POST public; every unsafe app or Cube-proxy request also
+   requires CSRF and the exact public Origin. The React client redirects with its hash route preserved, propagates CSRF
+   to Cube calls, offers sign-out from the user menu, and handles session-check outages without a redirect loop.
+   `cubebi-realm` creates the once-only `owner` with a temporary password and admin role; the runbook covers first
+   sign-in and recovery.
 2. For every Cube call, the platform mints a short-lived JWT:
    `{ sub, cubeCloud: { groups: [...], userAttributes: {...} } }`.
 3. Cube's `contextToGroups` reads the groups, and access policies in the model enforce row- and member-level

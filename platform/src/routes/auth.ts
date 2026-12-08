@@ -23,7 +23,6 @@ import {
   CHECK_LIMITS,
   guarded,
   NOT_SIGNED_IN,
-  requireSession,
   sessionOf,
   type Clock,
   type SessionChecker,
@@ -257,7 +256,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
   );
 
   // ---- GET /api/me (step 8) ------------------------------------------------------------------------------------------
-  router.get('/api/me', requireSession(d.checker), (_req, res) => {
+  router.get('/api/me', (_req, res) => {
     const s = sessionOf(res);
     if (!s) {
       res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);

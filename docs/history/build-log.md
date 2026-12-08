@@ -3756,3 +3756,204 @@ The findings of `docs/history/reviews/2026-12-07-g1-1.3.3-package-3.md`, on Clau
   charts with seven distinct `updated_at` and seven distinct `created_at`, `created_at` equal to `updated_at` in each
   row, and `updated_at` rising with `id`. The copy was then removed (`--remove`, exit 0).
 - `./scripts/check-secrets.sh`: see the build report.
+
+## 2026-12-08 · Phase 1, epic 1.3, package 4: default deny, CSRF everywhere and sign-in in the UI
+
+Plan: `docs/plans/1.3-sign-in.md` revision 11, package 4, closing tasks 1.3.2 and 1.3.3; revisions 10/11 take
+precedence where they differ from the package fields. Branch `p1-1.3-4-every-route`, from `cce4851`. Built with Kimi
+Code CLI on Kimi's current model (the owner explicitly approved Kimi instead of Opus on 2026-12-08; the exact deployment
+model identifier is not exposed to the builder). The owner's answers are recorded: "dont wait for me deploy" replaces
+D-1.3-h's wait for a hand-created live user, and "yes" approves the once-only first administrator created by the realm
+driver. No numbered realm script and no migration were added.
+
+**What was done**
+
+- **Default deny before the body parser.** `platform/src/app.ts` enables case-sensitive strict routing and mounts session
+  resolution, default deny and CSRF after the Host guard and before `express.json`. `PUBLIC_ROUTES` in `session.ts` is
+  exactly `GET /api/health`, `GET /api/auth/login`, `GET /api/auth/callback` and `POST /internal/query-log`; the last
+  keeps its own token and skips CSRF. Everything else needs a session, Cube methods included. Unsafe methods need the
+  session token, exact public Origin and same-origin Fetch Metadata. Exactly logout loads an overdue row without a
+  Keycloak check while still passing the gate and CSRF. The duplicate `/api/me` middleware was removed so the global
+  checker runs once.
+- **The client.** `web/client/src/api.js` now has one session-aware API/Cube transport. It propagates the in-memory CSRF
+  token to Cube calls and unsafe API calls; redirects 401 with the current hash route; shows 403 as an error; defers only
+  the exact session-service 503, keeps the page, shows one shared message and retries each failed request once after ten
+  seconds. Other 503s are not retried. `App.jsx` and `AuthViews.jsx` add signed-in loading, sign-in error and signed-out
+  views, the display-name user menu and sign-out, cookie/browser recovery after two automatic redirects, and light/dark
+  styling. Explicit sign-in buttons start a fresh attempt without weakening automatic loop prevention.
+- **Once-only owner.** `keycloak/realm/driver.sh` validates `CUBEBI_FIRST_ADMIN_PASSWORD` (20–128 characters, no control
+  character, not the user name) before signing in and adds it to `SECRET_VARS`. After the scripts and per-install values,
+  it reads `cubebi_first_admin` fail-closed. With no marker it finds exactly `owner`; creates an enabled temporary-password
+  user with `UPDATE_PASSWORD` and `VERIFY_PROFILE` if absent; never resets, enables or changes required actions of an
+  existing owner; adds only a missing realm `admin` role; and writes the time-and-user-id marker last and reads it back.
+  A present marker makes deletion, disablement and renaming sticky. Script attribute-preservation checks also protect
+  the marker. Compose, `.env.example` and `init-env.sh` carry the new key; the live `.env` was not changed.
+- **Proof and records.** The Express router walk, unit refusal matrix, proxy and direct-platform API matrices cover
+  missing/made-up/deleted/expired sessions, every listed route and spelling, malformed/2 MB bodies, every CSRF refusal,
+  successful writes and internal-token exceptions. `test-api.sh` passes the copy's first-admin value by name and stops
+  its standard-flow owner sign-in at `UPDATE_PASSWORD`. `test-realm.sh` covers invalid values, exact creation and roles,
+  second-run stability, deletion, owner2, both stop points, pre-existing enabled/disabled users, own-password versus env
+  password, failed marker reads, secret isolation and a completed password/profile sign-in with exactly `roles:
+  ["admin"]`. `verify.sh` adds four read-only default-deny checks and one fail-closed owner check (125 on a copy, 121 live,
+  123 inferred in CI), with missing/disabled/password-pending owner states informational. The roadmap, configuration,
+  architecture, rebuild/restore runbooks, ADR 0023 and ADR 0025 were updated. ADR 0025 also records the reloaded-page
+  CSRF limitation during a Keycloak outage and full query-log visibility until roles.
+
+**Problems and fixes**
+
+- Host Node 18 could not run the web toolchain and the host platform modules predated package 2. Static checks and web
+  builds were run on the pinned Node 22 image instead; no host packages were installed.
+- The new router walk initially tried Node's special CONNECT request path and stopped with a socket hangup. HTTP route
+  methods are walked over real requests; the existing CSRF unit matrix retains CONNECT/other-verb coverage. DELETE test
+  requests gained explicit content length.
+- Realm test oracles were corrected for Keycloak's `None` absent attributes, credential metadata location, generated
+  marker normalization and combined password/profile form. The public name `owner` had mistakenly been added to the
+  made-up secret patterns and caused false leak reports; it was removed from those patterns. Invalid-value cases read the
+  Keycloak database directly because no master administrator exists yet on a correct exit-2 refusal.
+- The first rehearsal found three harness/verifier issues: direct-request JSON needed base64 decoding, a Cube HTML error
+  had to remain text in the success-path API helper, and successful kcadm stderr had to be separated from the owner JSON.
+  These were fixed before the final runs. A React sign-out/hash timing edge was also fixed with an explicit signed-out
+  state so it cannot issue another `/api/me` redirect.
+- On the owner-accepted resume, the fingerprint explanation for refs `plan-1.1-kimi-roles` and `roadmap-on-datamesh` was
+  that the owner's separate Claude orchestrator created them with `git worktree add`; the datamesh warnings were accepted
+  too. The builder did not create, modify or remove those refs or worktrees. A fresh before fingerprint was supplied at
+  the session scratch path `before-owner-accepted-resume.json`.
+
+**Checks already run**
+
+- Pinned Node 22: platform `npm test` 598 of 598 in 19 files; `npm run lint`, `typecheck`, `format:check` all exit 0.
+  Production web build exit 0 (1,025 modules).
+- `./scripts/verify.sh --self-test`: 168 of 168. `scripts/init-env.sh --self-test`: 37 of 37. Shell/Node syntax checks and
+  `git diff --check` exit 0.
+- `./scripts/test-migrations.sh`: 81 of 81, all resources removed. `./scripts/test-proxy.sh`: 98 of 98, all resources
+  removed. `./scripts/test-keycloak.sh`: 52 of 52, all resources removed. VitePress production docs build exit 0.
+- On the stable preliminary copy, the corrected `verify.sh` passed 125 of 125 and reported `UPDATE_PASSWORD` pending as
+  information; `test-api.sh` passed 69 of 69 Node tests and 59 of 59 session cases, with the content hash unchanged and
+  no `apitest-` object or user left. That copy was then removed through `rehearse-rebuild.sh --remove`. The preliminary
+  full rehearsal itself was not counted: its early owner/direct/API harness failures were fixed, and one intermediate API
+  wrapper run was invalidated by editing the running shell script (all its assertions passed, but the wrapper exited on
+  the resulting read-offset syntax error). Final fresh and upgrade rehearsals are recorded separately below when run.
+
+**Completed realm and fresh-copy evidence**
+
+- `TMPDIR=<scratch> ./scripts/test-realm.sh`: exit 0, **129 of 129**, all throwaway resources removed. This includes the
+  completed owner sign-in: the combined page's 200 asks for the missing profile field; after answering it, a fresh
+  standard flow with the new password needs no update/profile action and redeems a code. The ID token has exactly
+  `roles: ["admin"]`. Earlier runs that stopped before completion or had the broken state-normalizer/oracle were not
+  counted.
+- `KEEP=1 TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --worktree`: exit 0, **REHEARSAL PASSED**. `verify.sh` passed
+  **125 of 125** initially and at every logged restore point; API tests passed **69 of 69** Node tests and **59 of 59**
+  session cases with content unchanged and no test object/user left; `test-restore-runbook.sh` passed **327 of 327**;
+  deployed-configuration refusal cases **0 failed**. Earlier interrupted/failed preliminary rehearsals were not counted.
+
+**Upgrade and browser evidence; rule-11 stop**
+
+- `KEEP=1 TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: exit 0,
+  **REHEARSAL PASSED**. `--add-missing` added exactly `CUBEBI_FIRST_ADMIN_PASSWORD`; the content hash was unchanged
+  across the upgrade; the upgrade recreated five containers and the unchanged second deploy recreated none. The target
+  passed `verify.sh` **125 of 125**, API **69 of 69** Node and **59 of 59** session cases, restore **327 of 327**, and
+  deployed-configuration refusals **0 failed**. The owner marker check and copy-env owner standard-flow test passed.
+- One Chrome light run used the required marker, isolated HOME/XDG/TMPDIR, relative short TMPDIR, throwaway profile and
+  debugging pipe. It proved the automatic session-service 503 retry, the Keycloak form, signed-in dashboards with the
+  user's name, Explore, and a chart save reaching its new dynamic URL. The helper then waited for a transient "Saved."
+  label that the Explore remount clears; the chart was deleted by the failure-path cleanup. Content hashes before/after
+  were equal and no `apitest-` chart remained. Four screenshots (session-service, Keycloak, dashboards, Explore) were
+  inspected and were readable.
+- **Rule 11 stop:** the post-run real-home read found new entries only under `.cache/google-chrome` and
+  `.config/google-chrome` (`.cache/chromium` and `.cache/mesa_shader_cache_db` were reported missing; no other listed
+  path had an entry). The pre-marker, before and after process listings contained no qualifying owner-Chrome process,
+  so the owner-Chrome exception's conditions do not hold. The builder did not renew the marker and made no further
+  browser run. Consequently **not verified:** dark screenshots, Firefox, UI sign-out/signed-out view, dynamic deep-link
+  round-trip, localhost browser redirect, the remaining pages/user menu/loop-prevention view, and a complete CSP-free
+  browser run. The separate main-open-stack branch-verify harmlessness run and committed-head-to-main way-back rehearsal
+  were not run. The upgraded copy was removed through `rehearse-rebuild.sh --remove`; no `cubebi-rb` copy remains.
+
+**Orchestrator resume decisions**
+
+- The owner asked to finish the outstanding work and explicitly substituted Kimi k3.1 Pro for both the Opus builder and
+  Fable reviewer roles. The general-purpose fallback and model substitution are recorded in the gate log and reports.
+- Under the owner's standing approval of recommended answers, the rule-11 stop above was accepted for the resume: the
+  reported real-home entries were confined to Chrome's own configuration and cache folders. This does not waive any of
+  the outstanding browser acceptance checks.
+- The recovered `before-owner-accepted-resume.json` to `after-final.json` builder comparison reported two failures: the
+  approved final `rehearse-rebuild.sh --remove` had removed the `cubebi-rb` copy's volumes after the before capture. The
+  explanation was accepted under the same standing approval; no live volume was affected. Its Datamesh/Digidoc warnings
+  were other projects' test lifecycle activity, left untouched, and the previously accepted Datamesh explanation remains
+  recorded above.
+- The orchestrator's independent fresh `./scripts/rehearse-rebuild.sh --worktree` passed: 125 of 125 verification checks,
+  69 of 69 Node API tests, 59 of 59 session cases, 327 of 327 restore checks and zero deployed-configuration refusal
+  failures. The content hash was unchanged and the rehearsal copy was removed.
+
+**Completed resume evidence (Kimi k3.1 Pro)**
+
+- A new kept copy was needed for the browser run: `KEEP=1 TMPDIR=<resume-scratch> ./scripts/rehearse-rebuild.sh
+  --worktree` exited 0 with 125 of 125 verification checks, 69 of 69 Node API tests, 59 of 59 session cases, 327 of 327
+  restore checks and zero refusal failures. The previous builder's helpers were copied into the new scratch folder. The
+  chart-save helper now waits for the dynamic `#/explore/<id>` route and reads the new chart back by that id, rather than
+  depending on the transient `Saved.` label.
+- Chrome light and dark each passed the standard sign-in, every app page, the display-name user menu, UI sign-out and
+  signed-out view, the dynamic dashboard deep-link round-trip, and the `localhost` browser redirect to the signed-in public
+  address. Light also passed the automatic session-service 503 retry and chart save/read-back/dynamic-URL/cleanup. The loop
+  run passed the second-redirect prevention view and all four sign-in error views. All three Chrome runs captured no CSP or
+  browser-console violation.
+- Firefox 162.0 with geckodriver 0.37.1 was available and passed the same light/dark page, menu, sign-out, deep-link and
+  localhost flows. Its helper had to name the Snap's actual Firefox executable; `/usr/bin/firefox` is a desktop wrapper that
+  WebDriver rejects. The failed wrapper attempts created no app content.
+- Harness failures fixed in scratch, not product failures: the first light retry needed rule 12's next-whole-second wait
+  after sign-out; loop polling needed to survive Chrome's navigation-context replacement; and each sign-in error view needed
+  a full reload after the intentional unsupported state. The successful final runs followed those fixes.
+- A fresh rule-11 marker and per-user pre-marker/before/after process listings were kept. Every real-home entry after every
+  run was confined to `.config/google-chrome` or `.cache/google-chrome`; the same qualifying non-headless owner Chrome ran
+  before the marker and throughout, and every Chrome command/profile positive control held. Thus every entry met rule 11's
+  written exception; `.cache/chromium` and `.cache/mesa_shader_cache_db` were missing and the other listed paths had no new
+  entry. The scratch auditor initially omitted the allowed directory's own root path and was corrected; no entry outside the
+  exception was found.
+- Forty-five new screenshots were inspected in five contact sheets under `/tmp/cubebi-kimi-20261208-sexupO/p4-resume/`:
+  `contact-chrome-light.png` (11), `contact-chrome-dark.png` (10), `contact-chrome-loop.png` (6),
+  `contact-firefox-light.png` (9) and `contact-firefox-dark.png` (9). The expected views were readable and the light/dark
+  themes rendered correctly. Three sessions left by the deliberately intercepted loop attempts were deleted from the copy;
+  the saved-content hash and zero session count matched their pre-browser values afterwards.
+- For plan rule 8, a kept copy of open-routes `main` at `cce4851ad9eb6e33f6945a7668035a428f6f5c9d` first passed its own
+  rehearsal (120 of 120 verification checks, 62 of 62 Node API tests, 53 of 53 session cases, 327 of 327 restore checks,
+  zero refusal failures). The branch's `verify.sh`, with all six copy variables, then exited 1 with exactly the five expected
+  failures: four new default-deny assertions and the absent first-administrator marker. The ordered saved-content hash and
+  `sessions` row count (zero) were byte-for-byte identical before and after, so every non-GET probe was harmless on the open
+  stack. Both resume copies and their volumes were removed through `rehearse-rebuild.sh --remove`. The committed-head-to-main
+  way-back rehearsal remains assigned to the orchestrator and was not run by this builder.
+
+**Fix round 1 (2026-12-09): signed-out re-entry (G1 B1)**
+
+- `web/client/src/api.js` makes `restartSignIn()` use the safe application destination `#/dashboards`; the optional
+  `redirectToSignIn()` destination defaults to `currentRoute()`, so automatic 401/deep-link behavior is unchanged. Both the
+  signed-out and sign-in-error buttons share this fixed restart action. The web client has no committed unit-test suite or
+  runner, so the automated regression lives in the scratch browser evidence rather than adding new test scaffolding.
+- Before the restart, the pinned Node 22 production build passed with 1,025 modules and produced `index-DowFGL_Z.js`. An
+  initial read-only-mount attempt stopped at Vite's temporary-config write (`EROFS`); giving that cache a scratch mount fixed
+  the harness. `KEEP=1 TMPDIR=<old-resume-scratch> ./scripts/rehearse-rebuild.sh --worktree` then exited 0: 125 of 125
+  verification checks, 69 of 69 Node API tests, 59 of 59 session cases, 327 of 327 restore checks and zero refusal failures.
+- After the restart the surviving copy was healthy and its proxy served the same `index-DowFGL_Z.js` asset. Its folder had
+  been reduced to `db/`, so the browser helpers were recreated in the new persistent scratch folder with a fresh rule-11
+  marker and current process listings. One disposable `apitest-…` browser user was created and removed without printing a
+  credential. Chrome light and dark both exited 0: from the signed-out view, **Sign in** completed authentication and reached
+  `#/dashboards` with `/api/me` 200 and a visible application page. Every-page navigation, the dynamic dashboard deep-link
+  round-trip, localhost redirect and final sign-out still passed, with no captured CSP violation.
+- Each post-restart run's real-home audit found 387 entries, all inside the owner-Chrome exception folders, with the same
+  qualifying owner Chrome before the marker and in the before/after listings; isolation, relative `TMPDIR=t`, throwaway
+  profile, debugging-pipe command and profile positive controls held. Zero entries were outside the exception. All 24 new
+  screenshots were inspected in `contact-fix1-light.png` and `contact-fix1-dark.png` under
+  `/home/system/.kimi-code/scratch/session_52e82286-61e3-4c3c-865b-113f29e350ca/p4-resume/`; both themes show the fixed
+  signed-out-to-application transition.
+- The browser user, its sessions and credential files were removed. The first `--remove` then refused the partially erased
+  copy folder because `docker-compose.yml` was missing, and the builder stopped without typed cleanup. The orchestrator moved
+  the root-owned remnant aside with a networkless throwaway `cubebi-…` container; the approved
+  `TMPDIR=<persistent-resume-scratch> ./scripts/rehearse-rebuild.sh --remove` then exited 0 and removed every `cubebi-rb-…`
+  container, image, network and volume. The empty remnant was removed afterward. No live resource was touched.
+
+**Review outcome**
+
+- Gate G1 pass 1 (security) required changes for B1, the signed-out re-entry loop; the unchanged report is
+  `docs/history/reviews/2026-12-08-g1-1.3.3-package-4.md`. Fix round 1 above closed it. Scoped pass 2 approved
+  `0fd57f7` with no blockers, should-fix items or notes; the unchanged report is
+  `docs/history/reviews/2026-12-09-g1-1.3.3-package-4-pass-2.md`. Both passes used the owner-substituted Kimi k3.1 Pro
+  general-purpose fallback. Both reviewer fingerprint comparisons held; other-project warnings were Digidoc's own test
+  lifecycle changes, left untouched.

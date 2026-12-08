@@ -1,14 +1,138 @@
 import cube from '@cubejs-client/core';
 
-// The token is a placeholder: cubebi-platform replaces it with a server-signed JWT.
-export const cubeApi = cube('via-proxy', { apiUrl: '/cubejs-api/v1' });
+const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const LOOP_KEY = 'cubebi-sign-in-redirects';
+const LOOP_WINDOW_MS = 60_000;
+let csrfToken = '';
+let memoryLoop = null;
+const pending = new Set();
 
-async function req(method, url, body) {
-  const res = await fetch(url, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
+const emit = (name, detail = {}) => window.dispatchEvent(new CustomEvent(name, { detail }));
+
+export function currentRoute() {
+  return window.location.hash || '#/dashboards';
+}
+
+export function setSession(user) {
+  csrfToken = user?.csrfToken || '';
+  memoryLoop = null;
+  try { sessionStorage.removeItem(LOOP_KEY); } catch { /* Storage may be unavailable. */ }
+}
+
+export function clearSession() {
+  csrfToken = '';
+}
+
+export function restartSignIn() {
+  setSession(null);
+  return redirectToSignIn('#/dashboards');
+}
+
+export function redirectToSignIn(returnTo = currentRoute()) {
+  const now = Date.now();
+  let previous = memoryLoop;
+  try {
+    previous = JSON.parse(sessionStorage.getItem(LOOP_KEY) || 'null');
+  } catch { /* The in-memory fallback still stops a loop in this page. */ }
+  if (previous && now - previous.at < LOOP_WINDOW_MS) {
+    emit('cubebi-sign-in-unsupported');
+    return false;
+  }
+  previous = { at: now };
+  memoryLoop = previous;
+  try { sessionStorage.setItem(LOOP_KEY, JSON.stringify(previous)); } catch { /* The fallback is enough for this page. */ }
+  window.location.assign(`/api/auth/login?return_to=${encodeURIComponent(returnTo)}`);
+  return true;
+}
+
+const retryChanged = () => emit('cubebi-session-retry', { count: pending.size });
+
+function waitForSignInService(retry, state) {
+  return new Promise((resolve, reject) => {
+    const entry = { timer: null, running: false, run: null };
+    entry.run = () => {
+      if (entry.running || !pending.has(entry)) return;
+      entry.running = true;
+      if (entry.timer) clearTimeout(entry.timer);
+      pending.delete(entry);
+      retryChanged();
+      state.automaticDone = true;
+      retry().then(resolve, reject);
+    };
+    pending.add(entry);
+    retryChanged();
+    if (!state.automaticDone) entry.timer = setTimeout(entry.run, 10_000);
   });
+}
+
+export function retrySessionRequests() {
+  for (const entry of [...pending]) entry.run();
+}
+
+async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDone: false }) {
+  const retry = () => fetchWithAuth(url, init, options, state);
+  let res;
+  try {
+    res = await fetch(url, init);
+  } catch (e) {
+    throw e;
+  }
+  if (res.status === 401 && options.redirect401 !== false) redirectToSignIn();
+  if (res.status === 503) {
+    const sessionUnavailable = await res.clone().json()
+      .then((body) => body?.error === 'Sign-in service unavailable')
+      .catch(() => false);
+    if (sessionUnavailable) return waitForSignInService(retry, state);
+  }
+  return res;
+}
+
+class SessionTransport {
+  constructor(apiUrl) {
+    this.apiUrl = apiUrl;
+    this.authorization = 'via-proxy';
+  }
+
+  request(apiMethod, { method, fetchTimeout, baseRequestId, signal, ...params } = {}) {
+    const search = new URLSearchParams(Object.entries(params).map(([key, value]) => [
+      key,
+      typeof value === 'object' ? JSON.stringify(value) : value,
+    ]));
+    let url = `${this.apiUrl}/${apiMethod}${search.size ? `?${search}` : ''}`;
+    const requestMethod = method ?? (url.length < 2000 ? 'GET' : 'POST');
+    if (requestMethod === 'POST') url = `${this.apiUrl}/${apiMethod}`;
+    const init = {
+      method: requestMethod,
+      credentials: 'same-origin',
+      headers: {
+        Authorization: this.authorization,
+        'X-CSRF-Token': csrfToken,
+        'x-request-id': baseRequestId || undefined,
+        ...(requestMethod === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: requestMethod === 'POST' ? JSON.stringify(params) : null,
+      signal: signal || (fetchTimeout ? AbortSignal.timeout(fetchTimeout) : undefined),
+    };
+    const subscribe = (callback) => fetchWithAuth(url, init)
+      .then((response) => callback(response, () => subscribe(callback)));
+    return { subscribe };
+  }
+}
+
+export const cubeApi = cube('via-proxy', {
+  apiUrl: '/cubejs-api/v1',
+  transport: new SessionTransport('/cubejs-api/v1'),
+});
+
+async function req(method, url, body, options = {}) {
+  const headers = body !== undefined ? { 'Content-Type': 'application/json' } : {};
+  if (UNSAFE.has(method)) headers['X-CSRF-Token'] = csrfToken;
+  const res = await fetchWithAuth(url, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  }, { redirect401: options.redirect401 });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`);
@@ -16,10 +140,10 @@ async function req(method, url, body) {
 }
 
 export const api = {
-  get: (u) => req('GET', u),
-  post: (u, b) => req('POST', u, b),
-  put: (u, b) => req('PUT', u, b),
-  del: (u) => req('DELETE', u),
+  get: (u, options) => req('GET', u, undefined, options),
+  post: (u, b, options) => req('POST', u, b, options),
+  put: (u, b, options) => req('PUT', u, b, options),
+  del: (u, options) => req('DELETE', u, undefined, options),
 };
 
 let metaPromise;

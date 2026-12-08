@@ -17,7 +17,7 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 116 checks of the whole stack; should end with "All 116 checks passed."
+./scripts/verify.sh             # 121 checks of the whole stack; should end with "All 121 checks passed."
 ```
 
 For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no
@@ -56,6 +56,23 @@ A tunnel on another local port (for example `ssh -L 9000:127.0.0.1:18450`) no lo
 `127.0.0.1:18450` on your machine. Through a tunnel the `[::1]` risk above belongs to your own machine, which
 `verify.sh` cannot see: if `[::1]:18450` is taken there, `ssh` goes on with `127.0.0.1` alone, so open
 `http://127.0.0.1:18450`, never `localhost`.
+
+**Sign in.** The first deploy creates `owner` in realm `cubebi` once, with a temporary password from
+`CUBEBI_FIRST_ADMIN_PASSWORD` in `.env`. Open the app, sign in as `owner`, choose a new password, then enter the
+e-mail address and name Keycloak asks for. See [The first administrator](/runbooks/rebuild#the-first-administrator)
+for the once-only rule and lockout recovery. Later users are managed in Keycloak; demo users are not created on the
+live install without the owner's word.
+
+Until HTTPS (task 6.1.5), Chrome at `http://127.0.0.1:18450` is the tested, supported browser path. Safari does not
+keep the required Secure cookies on plain HTTP. If two automatic trips to sign-in produce no session, the client stops
+rather than looping and explains this; deleting site data for `127.0.0.1` also recovers from a duplicate planted
+session cookie.
+
+The client's files are public, but they show no data until `GET /api/me` succeeds. Every platform route then needs
+the session except `GET /api/health`, the two sign-in GET routes and the internal query-log POST (which has its own
+token). Every unsafe method also needs the session's CSRF token, the exact public `Origin` and, when the browser sends
+it, `Sec-Fetch-Site: same-origin`. The client supplies these for its API and Cube calls. A session-check outage keeps
+the current page and retries once after 10 seconds with a single "Try again" message; it does not redirect to sign-in.
 
 On first start Postgres seeds a sample retail warehouse: two years of orders, about 71k orders and 179k line items.
 For the full procedure, including an exact copy of the original data, see the [rebuild runbook](/runbooks/rebuild).
@@ -102,7 +119,7 @@ needed again only by an install that still runs `cubebi-web`.
 ## Developing
 
 ```sh
-cd web && npm install && npm run dev     # UI on :18453, proxies to the running stack
+cd web && npm install && npm run dev     # UI on :18453; writes are CSRF-refused (its Origin is not 18450)
 cd platform && npm install && npm test   # the platform service's unit tests (also: lint, typecheck, format:check)
 cd docs && npm install && npm run dev    # this docs site on :18455
 ```
@@ -125,12 +142,10 @@ too, one row per request. Recent entries are at
 
 ## Limitations today
 
-There is no login. The app is bound to `127.0.0.1`, serves plain HTTP and trusts anyone who can reach it: do not
-expose it beyond the loopback address before HTTPS arrives with task 6.1.5
-([ADR 0021](/decisions/0021-caddy-single-entry)). It accepts only requests addressed to `localhost`, `127.0.0.1`,
-`[::1]` or a name listed in `CUBEBI_ALLOWED_HOSTS` in `.env` (host names only, without ports), which stops other web
-pages from reaching it through your browser; on any of them but `127.0.0.1:18450`, a page load gets only the redirect
-to that address.
-The SQL API uses one shared
-user. Identity is Phase 1 of the
-[build plan](/cloud-vs-core/#_5-recommended-build-order-for-cubebi).
+Sign-in and server-side sessions are in place, but authorization is still single-tenant: every signed-in person can
+use every current app route, including the whole query log, until roles (1.5.1) and content permissions (1.6). Cube
+still receives one shared service token until per-user tokens (1.4.1). The app is bound to `127.0.0.1`, serves plain
+HTTP and must not be exposed beyond the loopback address before HTTPS arrives with task 6.1.5
+([ADR 0021](/decisions/0021-caddy-single-entry)). Another local user's loopback listener can receive or replace the
+session cookie until then ([ADR 0025](/decisions/0025-sign-in-and-sessions)).
+The SQL API uses one shared user.

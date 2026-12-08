@@ -118,6 +118,9 @@ env_file="$db_dir/.env"
 env_value() { grep -E "^$1=" "$env_file" 2>/dev/null | head -n 1 | cut -d= -f2-; }
 KC_PW="$(env_value KEYCLOAK_ADMIN_PASSWORD)" || true   # a missing key: the refusal below, not a silent exit
 [ -n "$KC_PW" ] || refuse "$env_file holds no KEYCLOAK_ADMIN_PASSWORD; the session tests cannot run."
+CUBEBI_FIRST_ADMIN_PASSWORD="$(env_value CUBEBI_FIRST_ADMIN_PASSWORD)" || true
+[ -n "$CUBEBI_FIRST_ADMIN_PASSWORD" ] || refuse "$env_file holds no CUBEBI_FIRST_ADMIN_PASSWORD; the first-administrator sign-in test cannot run."
+export CUBEBI_FIRST_ADMIN_PASSWORD
 # kc <kcadm arguments...>: kcadm.sh in <prefix>-keycloak as the administrator, signed in on the fly (--no-config: no
 # file), the password passed by name; stdin is passed on (for -f -).
 kc() {
@@ -157,7 +160,7 @@ echo "Created four test users in realm cubebi (apitest-user-…)."
 rc=0
 docker run --rm --name "$CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests \
-  -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" \
+  -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD \
   -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
   -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
   "$NODE_IMAGE" node --test --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
@@ -167,11 +170,20 @@ docker run --rm --name "$CONTAINER" --network host --read-only --user node \
 # argument is checked against a fixed pattern before it reaches SQL or kcadm.sh.
 admin_sql() { docker exec "$prefix-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At -c "$1" 2>/dev/null; }
 MARKS=()
+# A direct request to the platform's unpublished port, for package 4's internal-path refusals. The JSON request (which
+# may hold a session cookie) is passed by environment name only; only the status and fixed JSON error body come back.
+DIRECT_JS='
+const request = JSON.parse(Buffer.from(process.env.DIRECT_REQUEST || "", "base64").toString("utf8"));
+fetch("http://127.0.0.1:8080" + request.path, { method: request.method, headers: request.headers, body: request.body })
+  .then(async (r) => { console.log(JSON.stringify({ status: r.status, body: await r.text() })); process.exit(0); })
+  .catch(() => process.exit(1));
+'
 answer() {
   local op="$1" a="${2:-}" b="${3:-}" id out
   case "$op" in
     setback | expire | unseal | row | rowscan) [[ "$a" =~ ^[0-9a-f]{64}$ ]] || { echo "error bad id_hash"; return; } ;;
     count | kcsessions | disable | delete | adminlogout | group | ungroup) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
+    direct) [[ "$a" =~ ^[A-Za-z0-9+/=]{20,20000}$ ]] || { echo "error bad direct request"; return; } ;;
   esac
   case "$op" in
     setback)
@@ -183,6 +195,9 @@ answer() {
     unseal) out="$(admin_sql "update public.sessions set refresh_enc = '\\x01'::bytea || decode(md5(random()::text) || md5(random()::text), 'hex') where id_hash = decode('$a', 'hex')")" &&
         echo "ok ${out#UPDATE }" || echo "error psql" ;;
     purge) out="$(admin_sql "delete from public.sessions where expires_at <= now()")" && echo "ok ${out#DELETE }" || echo "error psql" ;;
+    direct)
+      out="$(DIRECT_REQUEST="$a" docker exec -e DIRECT_REQUEST "$prefix-platform" node -e "$DIRECT_JS" 2>/dev/null)" &&
+        echo "ok $out" || echo "error direct request" ;;
     row)
       out="$(admin_sql "select row_to_json(t) from (select encode(id_hash, 'hex') as id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, encode(refresh_enc, 'hex') as refresh_enc, auth_time, expires_at from public.sessions where id_hash = decode('$a', 'hex')) t")" ||
         { echo "error psql"; return; }

@@ -286,6 +286,8 @@ services:
       KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME: temp-admin
       KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
       KEYCLOAK_PLATFORM_CLIENT_SECRET: ${KEYCLOAK_PLATFORM_CLIENT_SECRET:?set in .env (scripts/init-env.sh --add-missing)}
+      # Once-only owner of realm cubebi; used only until cubebi_first_admin is written (plan 1.3 package 4).
+      CUBEBI_FIRST_ADMIN_PASSWORD: ${CUBEBI_FIRST_ADMIN_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
       KCADM_CONFIG_DIR: /run/cubebi-kcadm
     tmpfs:
       - /run/cubebi-kcadm:uid=1000,gid=0,mode=0700
