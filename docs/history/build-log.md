@@ -4102,3 +4102,23 @@ already covered this package; its final review is gate G2 at security depth. No 
   The VitePress production build passed. The existing isolated copy was not rebuilt, replaced
   or removed, so the changed source could not be exercised there. The supported API run and full rehearsal remain for the
   orchestrator after committing this correction. No live resource, backup or fingerprint capture was touched.
+
+
+**Fix round 1 harness correction (2026-12-09): shared users and sign-out cut-offs**
+
+- The second committed-head rehearsal passed 127 verify checks, all 75 session cases (including the corrected same-second
+  flow), 327 restore checks and refusal checks, but its parallel Node suite failed **53 of 69**. Test files share the four
+  `apitest-user-…` accounts; one file's after-hook plain sign-out writes a per-user cut-off that can correctly reject another
+  file's first callback. The earlier 69/69 run was timing-dependent.
+- The first harness correction serialized test files with Node's `--test-concurrency=1`. Its run improved the result to
+  **38 failures**, but was still invalid: even a completed sequential sign-out can share the next file's sign-in whole second,
+  so the fresh callback's `auth_time` legitimately equals the cut-off and receives the one password retry. All 75 session
+  cases passed in that run.
+- Final harness: test files remain serialized, and `signIn()` follows only the exact same-origin `prompt=login` authorization
+  redirect **once**, after waiting for the next whole second. Any second refusal, error or unexpected redirect fails; no loop
+  or repeated retry is accepted. The session suite shares that `nextSecond` helper. Production cut-off/lock/prompt behavior
+  and the dedicated retry/error assertions did not change.
+- Two complete runs of `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` on the existing, unmodified copy each passed
+  **69 of 69 Node tests and 75 of 75 session cases**, with unchanged content and no `apitest-` object or user left. Shell and
+  Node syntax checks and `git diff --check` passed. No rehearsal, copy rebuild/replacement/removal, live/backup operation or
+  fingerprint capture was performed. The orchestrator's full rehearsal remains after this harness commit.

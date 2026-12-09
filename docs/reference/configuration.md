@@ -361,7 +361,11 @@ password is on a command line or in a file.
 (`tests/api/lib.mjs`) once at its top: before its first test it signs in through the standard flow as the first test
 user and reads the session's CSRF token from `GET /api/me`; `api()` then sends the session cookie, `X-CSRF-Token` and
 `Origin: CUBEBI_URL` on every request (a test may override or drop one header), and refuses to run without a session;
-the clean-up of the test objects uses the same session; after the file's last test it signs out. `rawRequest()` (the
+the clean-up of the test objects uses the same session; after the file's last test it signs out. Node runs test files with
+`--test-concurrency=1`: they share the four users, and one file's sign-out cut-off must not reject another file's concurrent
+callback. `signIn()` follows only the expected `prompt=login` redirect once, after the next whole second, so even a
+sequential sign-out in that second cannot make the helper flaky; a second refusal fails. Deliberate concurrent/racing cases
+remain in the session and unit suites. `rawRequest()` (the
 `Host` cases) sends no cookie. So no test relies on a route being open without a session, and package 4's default deny
 and CSRF check change nothing the tests assert. The checks of the proxy path that `verify.sh` made through the open
 routes before (an unlisted Cube endpoint answers 404, also `GET pre-aggregations/jobs`; the query-cancel route reaches

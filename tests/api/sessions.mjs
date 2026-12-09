@@ -8,7 +8,7 @@
 // "@done <passed> <failed>".
 import { createHash } from 'node:crypto';
 import readline from 'node:readline';
-import { BASE, Jar, atKeycloak, browse, logout, logoutEverywhere, me, signIn, startLogin, testUser } from './lib.mjs';
+import { BASE, Jar, atKeycloak, browse, logout, logoutEverywhere, me, nextSecond, signIn, startLogin, testUser } from './lib.mjs';
 
 const U1 = testUser(1);
 const U2 = testUser(2);
@@ -47,8 +47,6 @@ const kcSessions = async (user) => Number(await ask('kcsessions', user.name));
 const mark = () => ask('mark');
 const logSince = async (m) => Buffer.from(await ask('log', m), 'base64').toString('utf8');
 const lines = (text, line) => text.split('\n').filter((l) => l.trim() === line).length;
-/** Waits for the next whole second (rule 12: a sign-in with the password after a sign-out, compared strictly). */
-const nextSecond = () => new Promise((r) => setTimeout(r, 1000 - (Date.now() % 1000) + 100));
 const withoutPrompt = (url) => { const u = new URL(url); u.searchParams.delete('prompt'); return u.href; };
 const promptOf = (url) => new URL(url).searchParams.get('prompt');
 const cookieNamed = (r, name) => r.setCookies.find((c) => c.startsWith(`${name}=`));

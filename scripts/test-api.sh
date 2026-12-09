@@ -164,13 +164,17 @@ done
 unset name pw
 echo "Created four test users in realm cubebi (apitest-user-…)."
 
+# Test files share their four apitest users. A plain sign-out in one file's after hook records that user's cut-off, which
+# can correctly reject another file's concurrent callback. Serialize test files so each after hook finishes before the next
+# file signs in; signIn's one next-second retry handles a sequential sign-out in that second. The session suite and unit
+# tests retain the deliberate concurrent/racing cases.
 rc=0
 docker run --rm --name "$CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests \
   -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD \
   -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
   -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
-  "$NODE_IMAGE" node --test --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
+  "$NODE_IMAGE" node --test --test-concurrency=1 --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
 
 # ---- 4. The session cases that need psql or kcadm.sh (tests/api/sessions.mjs, as a coprocess) --------------------
 # answer <operation> <arguments...>: one operation for sessions.mjs; prints "ok <answer>" or "error <why>". Every

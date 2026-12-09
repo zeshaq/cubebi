@@ -280,12 +280,30 @@ export async function atKeycloak(jar, authUrl, user) {
   throw new Error('Keycloak did not redirect to the callback');
 }
 
+/** Waits for the next whole second before a password sign-in following a sign-out cut-off (rule 12). */
+export const nextSecond = () => new Promise((resolve) => setTimeout(resolve, 1000 - (Date.now() % 1000) + 100));
+
+function isPromptLoginRetry(answer) {
+  if (answer.status !== 302 || !answer.location) return false;
+  const url = new URL(answer.location, BASE);
+  return url.origin === BASE && url.pathname === '/auth/realms/cubebi/protocol/openid-connect/auth' &&
+    url.searchParams.get('prompt') === 'login';
+}
+
 /** A whole sign-in in the jar (new by default); returns { jar, answer } where answer is the callback's. */
 export async function signIn(user, { jar = new Jar(), returnTo } = {}) {
   const login = await startLogin(jar, returnTo);
   if (login.status !== 302) throw new Error(`GET /api/auth/login answered ${login.status}`);
-  const kc = await atKeycloak(jar, login.location, user);
-  const answer = await browse(jar, kc.callback);
+  let kc = await atKeycloak(jar, login.location, user);
+  let answer = await browse(jar, kc.callback);
+  // A sign-out by another test file, even an already-finished sequential one, can make this callback's auth_time equal
+  // the user's new cut-off. Follow only the expected prompt=login authorization redirect, once, after the next whole
+  // second. Any second refusal, error or unexpected redirect fails below; there is no loop.
+  if (!jar.get('cubebi_session') && isPromptLoginRetry(answer)) {
+    await nextSecond();
+    kc = await atKeycloak(jar, answer.location, user);
+    answer = await browse(jar, kc.callback);
+  }
   if (answer.status !== 302 || !jar.get('cubebi_session')) throw new Error(`the callback answered ${answer.status} ${answer.location}`);
   return { jar, answer };
 }
