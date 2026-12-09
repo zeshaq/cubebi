@@ -41,7 +41,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.3.1 | OIDC authorization-code flow with PKCE in the platform; callback, logout, token refresh | M | 1.2.2 | ✅ |
 | 1.3.2 | Server-side sessions in Postgres; HTTP-only, SameSite cookies; CSRF protection on state-changing requests | M | 1.3.1 | ✅ |
 | 1.3.3 | Every platform route requires a session; the UI redirects to sign-in and shows the user menu | S | 1.3.2 | ✅ |
-| 1.3.4 | Session expiry, idle timeout and "sign out everywhere" | S | 1.3.2 | ☐ |
+| 1.3.4 | Session expiry, idle timeout and "sign out everywhere" | S | 1.3.2 | ✅ |
 
 ### 1.4 Per-user data security
 
@@ -143,3 +143,6 @@ providers. See the [backlog](backlog).
   "dont wait for me deploy" (replacing the old wait for a hand-created live user) and "yes" to the once-only realm-driver
   first administrator. Every route is now behind a session except the four public pairs; CSRF applies throughout, the
   client signs in/out, and `cubebi-realm` creates `owner` once with a temporary password.
+- 2026-12-09: Task 1.3.4 completed by package 5 of `docs/plans/1.3-sign-in.md`. Sessions now end after 30 minutes idle;
+  "Sign out everywhere" deletes and revokes every session of the user, and a per-user cut-off makes later sign-ins require
+  a fresh password. Migration `0003_sign_out_everywhere.sql` was added; its live rollback requires the owner-decided restore.

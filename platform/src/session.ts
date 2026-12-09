@@ -12,7 +12,7 @@
 //     check, tries the claim itself). It waits at most 7 seconds (the 5-second call limit and a margin), and no lock
 //     is held over the network. Then it is served if the session is now fresh, answered 401 if the row is gone, and
 //     503 if no check succeeded in that time;
-//   - none (no row, or expired): 401.
+//   - none (no row, expired, or more than 30 minutes idle): 401.
 // The rule (D-1.3-c): a request is never served on a last check more than 70 seconds old without waiting.
 //
 // The check is a refresh at the internal token endpoint. Success records the new refresh token (sealed), the claims
@@ -32,18 +32,23 @@ import { sessionCookieValue, sessionIdHash } from './cookies.js';
 import { classifyCallError, type Tokens } from './oidc.js';
 import type { Sealer } from './seal.js';
 import {
+  AuthTimeBeforeCutoff,
   claimCheck,
   createSession,
   deleteSession,
   failureCode,
   loadSession,
   lockUser,
+  readSignOutCutoff,
   recordCheck,
+  takeUserSessions,
   touchSession,
+  upsertSignOutEverywhere,
   type CheckRecord,
   type CreatedSession,
   type LoadedSession,
   type NewSession,
+  type SealedSessionToken,
   type SessionRow,
 } from './sessionStore.js';
 
@@ -87,6 +92,8 @@ export interface SessionStoreApi {
    * of the session cookie that came with the callback, if any (no fixation).
    */
   createExclusive(session: NewSession, replaced: Buffer | null): Promise<CreatedSession>;
+  /** Records the cut-off and deletes all of the user's rows under the same advisory lock used by createExclusive. */
+  signOutEverywhere(userSub: string): Promise<SealedSessionToken[]>;
 }
 
 /**
@@ -114,10 +121,38 @@ export function poolStore(pool: pg.Pool, log: AuthLogSink = consoleSink): Sessio
       try {
         await db.query('BEGIN');
         await lockUser(db, session.userSub);
+        const cutOff = await readSignOutCutoff(db, session.userSub);
+        const authTime = Math.floor(session.authTime.getTime() / 1000);
+        if (cutOff !== null && !(authTime > cutOff)) throw new AuthTimeBeforeCutoff(cutOff);
         if (replaced) await deleteSession(db, replaced);
         const created = await createSession(db, session);
         await db.query('COMMIT');
         return created;
+      } catch (e) {
+        await db.query('ROLLBACK').catch(() => {
+          broken = true;
+        });
+        throw e;
+      } finally {
+        db.off('error', onError);
+        db.release(broken);
+      }
+    },
+    signOutEverywhere: async (userSub) => {
+      const db = await pool.connect();
+      let broken = false;
+      const onError = (e: unknown): void => {
+        broken = true;
+        writeAuthLog(log, `session store failed: ${failureCode(e)}`);
+      };
+      db.on('error', onError);
+      try {
+        await db.query('BEGIN');
+        await lockUser(db, userSub);
+        await upsertSignOutEverywhere(db, userSub);
+        const tokens = await takeUserSessions(db, userSub);
+        await db.query('COMMIT');
+        return tokens;
       } catch (e) {
         await db.query('ROLLBACK').catch(() => {
           broken = true;

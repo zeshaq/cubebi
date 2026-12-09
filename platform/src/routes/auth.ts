@@ -3,6 +3,7 @@
 //   GET  /api/auth/callback                         Keycloak's redirect: redeems the code, creates the session
 //   GET  /api/me                                    the signed-in person and the session's CSRF token
 //   POST /api/auth/logout                           ends this session and this browser's Keycloak session
+//   POST /api/auth/logout-everywhere                ends every session of this user, then revokes each in parallel
 // They are mounted on their own router, case-sensitive and strict, before the JSON body parser, so their behaviour does
 // not depend on either. Errors are answered with fixed bodies or fixed codes and logged through src/authLog.ts only
 // (rule 3), never through wrap() or the last error handler. Every answer is marked Cache-Control: no-store. Every URL
@@ -28,7 +29,7 @@ import {
   type SessionChecker,
   type SessionStoreApi,
 } from '../session.js';
-import { failureCode, type CreatedSession } from '../sessionStore.js';
+import { AuthTimeBeforeCutoff, failureCode, type CreatedSession } from '../sessionStore.js';
 import {
   expireHeader,
   isYoung,
@@ -77,6 +78,24 @@ export function registerAuth(app: Express, d: AuthDeps): void {
     res.set('Cache-Control', 'no-store').redirect(302, location);
   };
   const failedNavigation = (res: Response): void => redirect(res, toSignInPage('failed'));
+
+  const revokeOpened = async (opened: Buffer): Promise<void> => {
+    try {
+      const outcome = await Promise.race([
+        d.oidc.revoke(opened.toString('utf8')).then(() => 'ok' as const),
+        d.clock.sleep(CHECK_LIMITS.callLimitMs).then(() => 'timeout' as const),
+      ]);
+      writeAuthLog(d.log, outcome === 'ok' ? 'sign-out revocation ok' : 'sign-out revocation failed: timeout');
+    } catch (e) {
+      writeAuthLog(d.log, `sign-out revocation failed: ${classifyCallError(e).code}`);
+    }
+  };
+
+  const finishSignOut = (req: Request, res: Response): void => {
+    const cookies = [clearSessionCookieHeader(), markerHeader(d.sealer, seconds(d.clock.now()))];
+    for (const name of signinCookies(req.headers.cookie).keys()) cookies.push(expireHeader(name));
+    res.append('Set-Cookie', cookies).status(200).json({});
+  };
 
   /** A new sign-in: its cookie and the authorization URL (step 4). */
   const startSignin = async (
@@ -240,6 +259,14 @@ export function registerAuth(app: Express, d: AuthDeps): void {
             previous ? sessionIdHash(previous) : null,
           );
         } catch (e) {
+          if (e instanceof AuthTimeBeforeCutoff) {
+            const floor = minAuthTime === null ? e.minAuthTime : Math.max(minAuthTime, e.minAuthTime);
+            if (signin.retried) return fail('failed', 'auth_time', name);
+            writeAuthLog(d.log, 'sign-in retried: auth_time');
+            const retry = await startSignin(signin.return_to, floor, true, true);
+            redirect(res, retry.location, [expireHeader(name), retry.cookie]);
+            return;
+          }
           // A failure of the store is a failure like any other here (step 6): no session, the sign-in cookie deleted,
           // the marker left as it is; logged by its code only (G1 of package 2, note 6).
           writeAuthLog(d.log, `session store failed: ${failureCode(e)}`);
@@ -295,24 +322,38 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       const idHash = loaded.row.idHash;
       const opened = d.sealer.open('refresh-token', loaded.row.refreshEnc, idHash);
       await d.store.deleteOne(idHash);
-      if (!opened) {
-        writeAuthLog(d.log, 'sign-out revocation skipped: unreadable');
-      } else {
-        try {
-          const outcome = await Promise.race([
-            d.oidc.revoke(opened.toString('utf8')).then(() => 'ok' as const),
-            d.clock.sleep(CHECK_LIMITS.callLimitMs).then(() => 'timeout' as const),
-          ]);
-          writeAuthLog(d.log, outcome === 'ok' ? 'sign-out revocation ok' : 'sign-out revocation failed: timeout');
-        } catch (e) {
-          writeAuthLog(d.log, `sign-out revocation failed: ${classifyCallError(e).code}`);
-        }
-      }
+      if (!opened) writeAuthLog(d.log, 'sign-out revocation skipped: unreadable');
+      else await revokeOpened(opened);
       // On every sign-out, whatever the revocation's outcome: the session cookie removed, the marker set, and every
       // sign-in of this browser still in progress ended (gate P pass 7 S1).
-      const cookies = [clearSessionCookieHeader(), markerHeader(d.sealer, seconds(d.clock.now()))];
-      for (const name of signinCookies(req.headers.cookie).keys()) cookies.push(expireHeader(name));
-      res.append('Set-Cookie', cookies).status(200).json({});
+      finishSignOut(req, res);
+    }),
+  );
+
+  // ---- POST /api/auth/logout-everywhere (package 5 step 3) ----------------------------------------------------------
+  // Unlike plain sign-out, the global middleware keeps its Keycloak check on purpose (gate P pass 5 note 5).
+  router.post(
+    '/api/auth/logout-everywhere',
+    guarded(d.log, async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      const session = sessionOf(res);
+      if (!session) {
+        res.status(401).json(NOT_SIGNED_IN);
+        return;
+      }
+      if (!csrfAllows(req, session.csrfToken, publicOrigin)) {
+        res.status(403).json(CSRF_REFUSAL);
+        return;
+      }
+      const sealed = await d.store.signOutEverywhere(session.userSub);
+      const opened: Buffer[] = [];
+      for (const token of sealed) {
+        const value = d.sealer.open('refresh-token', token.refreshEnc, token.idHash);
+        if (value) opened.push(value);
+        else writeAuthLog(d.log, 'sign-out revocation skipped: unreadable');
+      }
+      await Promise.all(opened.map((value) => revokeOpened(value)));
+      finishSignOut(req, res);
     }),
   );
 

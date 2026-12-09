@@ -32,8 +32,8 @@
 # package 3), so the tests do not rely on routes that are open without a session. After the Node tests,
 # tests/api/sessions.mjs runs in a second container (cubebi-apitest-sessions) as a coprocess: the session cases that
 # need psql or kcadm.sh. It keeps the cookies, codes and passwords in its own memory and asks this script,
-# one line at a time, for the operations it needs (set a session's last check back, read its row, disable, delete or
-# sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
+# one line at a time, for the operations it needs (set a session's last check or last request back, read its row, set a
+# sign-out-everywhere cut-off, disable, delete or sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
 # of its cookie) and a user only by name. No cookie, code or password is ever on a command line or in a file here.
 #
 # Variables: CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
@@ -137,7 +137,14 @@ uid_of() { kc get users -r cubebi -q username="$1" -q exact=true --fields id --f
 remove_users() {
   local u id
   for u in $(test_users 2>/dev/null); do
-    case "$u" in apitest-user-*) id="$(uid_of "$u")"; [ -z "$id" ] || kc delete "users/$id" -r cubebi </dev/null >/dev/null || true ;; esac
+    case "$u" in apitest-user-*)
+      id="$(uid_of "$u")"
+      if [ -n "$id" ]; then
+        psql_q -c "delete from public.sessions where user_sub = '$id'" \
+          -c "delete from public.signed_out_everywhere where user_sub = '$id'" >/dev/null 2>&1 || true
+        kc delete "users/$id" -r cubebi </dev/null >/dev/null || true
+      fi ;;
+    esac
   done
 }
 cleanup() {
@@ -174,15 +181,15 @@ MARKS=()
 # may hold a session cookie) is passed by environment name only; only the status and fixed JSON error body come back.
 DIRECT_JS='
 const request = JSON.parse(Buffer.from(process.env.DIRECT_REQUEST || "", "base64").toString("utf8"));
-fetch("http://127.0.0.1:8080" + request.path, { method: request.method, headers: request.headers, body: request.body })
+fetch("http://127.0.0.1:8080" + request.path, { method: request.method, headers: request.headers, body: request.body, signal: AbortSignal.timeout(10000) })
   .then(async (r) => { console.log(JSON.stringify({ status: r.status, body: await r.text() })); process.exit(0); })
   .catch(() => process.exit(1));
 '
 answer() {
   local op="$1" a="${2:-}" b="${3:-}" id out
   case "$op" in
-    setback | expire | unseal | row | rowscan) [[ "$a" =~ ^[0-9a-f]{64}$ ]] || { echo "error bad id_hash"; return; } ;;
-    count | kcsessions | disable | delete | adminlogout | group | ungroup) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
+    setback | expire | unseal | idle | aftercutoff | row | rowscan) [[ "$a" =~ ^[0-9a-f]{64}$ ]] || { echo "error bad id_hash"; return; } ;;
+    count | kcsessions | disable | delete | adminlogout | group | ungroup | clearrows | cutoff) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
     direct) [[ "$a" =~ ^[A-Za-z0-9+/=]{20,20000}$ ]] || { echo "error bad direct request"; return; } ;;
   esac
   case "$op" in
@@ -194,12 +201,19 @@ answer() {
         echo "ok ${out#UPDATE }" || echo "error psql" ;;
     unseal) out="$(admin_sql "update public.sessions set refresh_enc = '\\x01'::bytea || decode(md5(random()::text) || md5(random()::text), 'hex') where id_hash = decode('$a', 'hex')")" &&
         echo "ok ${out#UPDATE }" || echo "error psql" ;;
-    purge) out="$(admin_sql "delete from public.sessions where expires_at <= now()")" && echo "ok ${out#DELETE }" || echo "error psql" ;;
+    idle)
+      [[ "$b" =~ ^[0-9]{1,5}$ ]] || { echo "error bad seconds"; return; }
+      out="$(admin_sql "update public.sessions set last_seen_at = now() - interval '$b seconds' where id_hash = decode('$a', 'hex')")" &&
+        echo "ok ${out#UPDATE }" || echo "error psql" ;;
+    aftercutoff)
+      out="$(admin_sql "select (auth_time > (select at from public.signed_out_everywhere where user_sub = sessions.user_sub))::int from public.sessions where id_hash = decode('$a', 'hex')")" &&
+        echo "ok $out" || echo "error psql" ;;
+    purge) out="$(admin_sql "delete from public.sessions where expires_at <= now() or last_seen_at <= now() - interval '30 minutes'")" && echo "ok ${out#DELETE }" || echo "error psql" ;;
     direct)
       out="$(DIRECT_REQUEST="$a" docker exec -e DIRECT_REQUEST "$prefix-platform" node -e "$DIRECT_JS" 2>/dev/null)" &&
         echo "ok $out" || echo "error direct request" ;;
     row)
-      out="$(admin_sql "select row_to_json(t) from (select encode(id_hash, 'hex') as id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, encode(refresh_enc, 'hex') as refresh_enc, auth_time, expires_at from public.sessions where id_hash = decode('$a', 'hex')) t")" ||
+      out="$(admin_sql "select row_to_json(t) from (select encode(id_hash, 'hex') as id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, encode(refresh_enc, 'hex') as refresh_enc, auth_time, last_seen_at, expires_at from public.sessions where id_hash = decode('$a', 'hex')) t")" ||
         { echo "error psql"; return; }
       if [ -z "$out" ]; then echo "ok none"; else echo "ok $(printf '%s' "$out" | base64 -w0)"; fi ;;
     rowscan)
@@ -218,6 +232,13 @@ answer() {
     count)
       id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
       out="$(admin_sql "select count(*) from public.sessions where user_sub = '$id'")" && echo "ok $out" || echo "error psql" ;;
+    clearrows)
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      out="$(admin_sql "delete from public.sessions where user_sub = '$id'")" && echo "ok ${out#DELETE }" || echo "error psql" ;;
+    cutoff)
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      out="$(admin_sql "insert into public.signed_out_everywhere (user_sub, at) values ('$id', now()) on conflict (user_sub) do update set at = now() returning floor(extract(epoch from at))::bigint")" &&
+        out="${out%%$'\n'*}" && echo "ok $out" || echo "error psql" ;;
     kcsessions)
       id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
       out="$(kc get "users/$id/sessions" -r cubebi </dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" &&

@@ -1,9 +1,9 @@
 # ADR 0025: Sign-in and sessions
 
-**Status:** Accepted, being completed (package 1 of plan 1.3, `docs/plans/1.3-sign-in.md` in the repository,
-wrote the session store, sealing, the cookie and the CSRF check; package 2 added sign-in, the session check and
-sign-out, "Sign-in" below; package 4 added default deny and the client; package 5 adds the idle timeout to this record) · **Date:** 2026-12-05,
-sign-in 2026-12-06, default deny 2026-12-08 · **Applies from:** Phase 1 (epic 1.3, tasks 1.3.1, 1.3.2 and 1.3.3)
+**Status:** Accepted (completed by plan 1.3: package 1 wrote the session store, sealing, cookie and CSRF check;
+package 2 added sign-in, the session check and sign-out; package 4 added default deny and the client; package 5 added idle
+timeout and sign-out everywhere) · **Date:** 2026-12-05,
+sign-in 2026-12-06, default deny 2026-12-08, idle and sign-out everywhere 2026-12-09 · **Applies from:** Phase 1 (epic 1.3, tasks 1.3.1 to 1.3.4)
 
 ## Context
 
@@ -25,7 +25,8 @@ name. Package 1 builds those parts as tested modules, with no way yet to create 
   stored; the refresh token is stored sealed (below). There is no `users` table: content ownership (1.6.1) and audit
   (1.7.1) choose theirs, keyed on `sub`.
 - **Lifetimes (D-1.3-c).** A session lasts at most 10 hours from the password (`auth_time`) or its creation, whichever
-  is earlier (`expires_at = least(created_at, auth_time) + 10 hours`); package 5 adds 30 minutes idle. A session
+  is earlier (`expires_at = least(created_at, auth_time) + 10 hours`), and at most 30 minutes after `last_seen_at`.
+  Loading requires `last_seen_at > now() - interval '30 minutes'`; touch, claim and record also refuse an idle row. A session
   whose last successful check with Keycloak (`validated_at`) is at most 60 seconds old is **fresh** and served; 60 to
   70 seconds old it is **due**: served, and a check is claimed; older than 70 seconds it is **overdue**: never served
   before a check has succeeded. An expired or missing row is **none**. The reasons: 60 seconds carries a change made in
@@ -39,8 +40,9 @@ name. Package 1 builds those parts as tested modules, with no way yet to create 
   once a minute. `scripts/test-migrations.sh` runs these exact statements, read from the built module, on a throwaway
   Postgres: the three states at 0, 61, 69 and 71 seconds, a claim won once, and two connections that claim at once
   (both seen waiting, exactly one wins).
-- **Housekeeping.** The platform deletes expired rows once when it starts and then every 10 minutes; a failure is
-  logged by its error code only.
+- **Housekeeping.** The platform deletes expired or 30-minute-idle rows once when it starts and then every 10 minutes;
+  a failure is logged by its error code only. `verify.sh` allows the purge interval plus five minutes when checking for
+  stale rows, and the startup purge prevents a deploy-time false failure.
 - **Backups and restores.** No backup holds a session row (the backup block dumps `bi_app` with
   `--exclude-table-data=public.sessions`), and no restore brings one back: the restore block empties the table after
   the dump is restored and before the stack starts, and the put-back block empties it in the transaction that puts the
@@ -155,6 +157,21 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   strict and lets a person whose marker stopped opening (after a key rotation) sign in with the password instead of
   being refused for 10 hours. Two markers, one planted with another path, cannot be replaced from the app: such a
   browser cannot sign in until the planted cookie is gone, the lock-out of point 3 below.
+- **Sign out everywhere (package 5).** `POST /api/auth/logout-everywhere` requires the session and CSRF and, unlike plain
+  sign-out, deliberately keeps the middleware's Keycloak check. One transaction takes the same per-sub advisory lock as
+  session creation, upserts `signed_out_everywhere (user_sub, at)` with `at = now()`, and deletes every session of that
+  user while returning the sealed refresh tokens. Only after commit are they opened in memory; every readable token is
+  revoked at the internal endpoint in parallel, each bounded by five seconds and logged by outcome code. This is necessary
+  because Q5 showed that one revocation ends only its own browser's Keycloak session. The route then answers like plain
+  sign-out: 200 `{}`, the session cookie removed and this browser's signed-out marker set, whatever the revocation outcomes.
+- **The per-user cut-off at sign-in.** Keycloak sessions could survive failed revocations, so the callback's transaction
+  reads the user's cut-off under the advisory lock before inserting the session. The earliest acceptable `auth_time` is the
+  later of this cut-off and the signed-out markers already used by package 2. The platform compares integer seconds itself,
+  strictly and with no tolerance. An equal or older token gets one new authorization request with `prompt=login`; a second
+  refusal ends at `#/sign-in?error=failed`, never a loop. Holding one lock across both the cut-off check and insert, and
+  across the sign-out's upsert and deletes, means their race cannot leave a session authenticated before the cut-off.
+- **The user menu** offers "Sign out everywhere" behind an explicit confirmation and ends on a signed-out-everywhere view.
+
 - **No offline tokens** (D-1.3-l). Realm script `0004_no_offline_access.sh` removes `offline_access` from `bi-platform`'s
   optional client scopes; Keycloak 26.8.2 then refuses an authorization request that asks for it (`invalid_scope`,
   before any login page). The platform asks for `scope=openid` only and alone holds the client secret, so this is
@@ -271,9 +288,13 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   on a realm that records a script it does not have ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)), so the way
   back is the backup runbook's `restore-keycloak` block with the backup taken before the deploy, which the owner decides;
   it is not rehearsed end to end.
-- **Roll-back after migration `0002`.** Once it is applied, the previous version's `cubebi-migrate` refuses the database
-  ([ADR 0020](/decisions/0020-versioned-migrations)), so the way back is a restore of `bi_app` from the backup taken
-  before the deploy, which the owner decides (plan 1.3, "The way back after a migration or a realm script").
+- **A restore can lose a later sign-out-everywhere cut-off.** Restoring an older `bi_app` dump restores the older
+  `signed_out_everywhere` row. Sessions are still emptied, but a browser with a surviving Keycloak session could then sign
+  in without a password; the runbook says to repeat "Sign out everywhere" for anyone who used it after the backup.
+- **Roll-back after migrations `0002` and `0003`.** Once either is applied, the previous version's `cubebi-migrate` refuses
+  the database ([ADR 0020](/decisions/0020-versioned-migrations)), so the way back is a restore of `bi_app` from the backup
+  taken before the deploy, which the owner decides (plan 1.3, "The way back after a migration or a realm script"). It is
+  not rehearsed end to end.
 
 ## Alternatives considered
 

@@ -26,7 +26,7 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 121 checks of the whole stack (125 on a copy, 123 in CI)
+./scripts/verify.sh             # 123 checks of the whole stack (127 on a copy, 125 in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run

@@ -110,10 +110,11 @@ describe('readMigrations', () => {
     expect(f?.checksum).toBe(sum);
   });
 
-  it('reads the real migrations folder: 0001_baseline and 0002_sessions, in that order', () => {
+  it('reads the real migrations folder: baseline, sessions and sign_out_everywhere, in that order', () => {
     expect(readMigrations(MIGRATIONS_DIR).map((m) => `${m.version}_${m.name}.sql`)).toEqual([
       '0001_baseline.sql',
       '0002_sessions.sql',
+      '0003_sign_out_everywhere.sql',
     ]);
   });
 

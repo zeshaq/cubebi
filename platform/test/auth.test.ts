@@ -590,6 +590,21 @@ describe('GET /api/me (step 8)', () => {
     expect((await me(jar)).status).toBe(401);
   });
 
+  it('an idle session: 31 minutes is 401; 29 minutes is valid and moves last_seen_at forward', async () => {
+    const idle = new Jar();
+    await signIn(idle);
+    const idleRow = store.get(sessionIdHash(idle.get('cubebi_session') ?? ''));
+    if (idleRow) idleRow.lastSeenAt = clock.now() - 31 * 60_000;
+    expect((await me(idle)).status).toBe(401);
+
+    const active = new Jar();
+    await signIn(active);
+    const activeRow = store.get(sessionIdHash(active.get('cubebi_session') ?? ''));
+    if (activeRow) activeRow.lastSeenAt = clock.now() - 29 * 60_000;
+    expect((await me(active)).status).toBe(200);
+    expect(activeRow?.lastSeenAt).toBe(clock.now());
+  });
+
   it('a failure of the store: 503 with a fixed body, not the error text', async () => {
     const jar = new Jar();
     await signIn(jar);
@@ -751,6 +766,112 @@ describe('POST /api/auth/logout (step 9)', () => {
     const a = await unsafe(jar, csrf);
     expect(a.status).toBe(503);
     expect(JSON.parse(a.body)).toEqual(STORE_UNAVAILABLE);
+  });
+});
+
+describe('POST /api/auth/logout-everywhere (package 5)', () => {
+  const everywhere = (jar: Jar, csrf: string, extra: Record<string, string> = {}): Promise<Answer> =>
+    jar.go('POST', '/api/auth/logout-everywhere', {
+      'x-csrf-token': csrf,
+      origin: PUBLIC,
+      'sec-fetch-site': 'same-origin',
+      ...extra,
+    });
+
+  it('requires a session and CSRF; a refusal ends and revokes nothing', async () => {
+    expect((await send('POST', '/api/auth/logout-everywhere')).status).toBe(401);
+    const a = new Jar();
+    const b = new Jar();
+    await signIn(a);
+    await signIn(b);
+    const csrf = String((await meJson(a)).csrfToken);
+    const refusals: Record<string, string>[] = [
+      { origin: PUBLIC },
+      { 'x-csrf-token': csrf, origin: 'http://evil.example' },
+      { 'x-csrf-token': csrf, origin: PUBLIC, 'sec-fetch-site': 'cross-site' },
+    ];
+    for (const headers of refusals) {
+      const answer = await jarAwareRequest(a, headers);
+      expect(answer.status).toBe(403);
+    }
+    expect(store.rows.size).toBe(2);
+    expect(store.cutoffs.size).toBe(0);
+    expect(kc.requests.filter((r) => r.url === ENDPOINTS.revocation)).toEqual([]);
+
+    async function jarAwareRequest(jar: Jar, headers: Record<string, string>): Promise<Answer> {
+      return jar.go('POST', '/api/auth/logout-everywhere', headers);
+    }
+  });
+
+  it('deletes both sessions, revokes both in parallel, and leaves a signed-out marker', async () => {
+    const a = new Jar();
+    const b = new Jar();
+    await signIn(a);
+    await signIn(b);
+    const oldA = a.get('cubebi_session') ?? '';
+    const oldB = b.get('cubebi_session') ?? '';
+    const csrf = String((await meJson(a)).csrfToken);
+    const answer = await everywhere(a, csrf);
+    expect(answer.status).toBe(200);
+    expect(answer.body).toBe('{}');
+    expect(cookieNamed(answer, 'cubebi_session')).toMatch(/Max-Age=0$/);
+    expect(cookieNamed(answer, 'cubebi_signed_out')).toMatch(/Max-Age=36000$/);
+    expect(store.rows.size).toBe(0);
+    expect(store.cutoffs.get(ALICE.sub)).toBe(Math.floor(clock.now() / 1000));
+    expect(kc.requests.filter((r) => r.url === ENDPOINTS.revocation)).toHaveLength(2);
+    expect(lines).toEqual(['sign-out revocation ok', 'sign-out revocation ok']);
+    expect((await send('GET', '/api/me', { cookie: `cubebi_session=${oldA}` })).status).toBe(401);
+    expect((await send('GET', '/api/me', { cookie: `cubebi_session=${oldB}` })).status).toBe(401);
+  });
+
+  it('bounds two hung revocations together by five seconds and still answers 200', async () => {
+    const a = new Jar();
+    const b = new Jar();
+    await signIn(a);
+    await signIn(b);
+    const csrf = String((await meJson(a)).csrfToken);
+    kc.onRevoke = (signal) => hang(signal);
+    const pending = everywhere(a, csrf);
+    const started = clock.now();
+    expect(await clock.runUntil(pending, 6000, 100)).toBe(true);
+    const answer = await pending;
+    expect(answer.status).toBe(200);
+    expect(clock.now() - started).toBeLessThanOrEqual(5200);
+    expect(lines).toEqual(['sign-out revocation failed: timeout', 'sign-out revocation failed: timeout']);
+  });
+});
+
+describe('the sign-out-everywhere cut-off (package 5 step 4)', () => {
+  it('refuses an auth_time equal to the cut-off, retries once with prompt=login, then fails without a row', async () => {
+    const jar = new Jar();
+    const cutOff = Math.floor(clock.now() / 1000);
+    store.cutoffs.set(ALICE.sub, cutOff);
+    const login = await jar.go('GET', '/api/auth/login');
+    expect(new URL(login.location).searchParams.get('prompt')).toBeNull();
+    const first = await jar.go('GET', keycloakCallback(login.location, cutOff));
+    expect(new URL(first.location).searchParams.get('prompt')).toBe('login');
+    expect(store.rows.size).toBe(0);
+    const second = await jar.go('GET', keycloakCallback(first.location, cutOff));
+    expect(second.location).toBe(`${PUBLIC}/#/sign-in?error=failed`);
+    expect(store.rows.size).toBe(0);
+    expect(lines).toEqual(['sign-in retried: auth_time', 'sign-in failed: failed (auth_time)']);
+  });
+
+  it('uses the later of the browser marker and database cut-off; a strictly later whole second succeeds', async () => {
+    const jar = new Jar();
+    await signIn(jar, undefined, Math.floor(clock.now() / 1000) - 30);
+    const csrf = String((await meJson(jar)).csrfToken);
+    await jar.go('POST', '/api/auth/logout', { 'x-csrf-token': csrf, origin: PUBLIC });
+    const markerTime = Math.floor(clock.now() / 1000);
+    const cutOff = markerTime + 10;
+    store.cutoffs.set(ALICE.sub, cutOff);
+    const login = await jar.go('GET', '/api/auth/login');
+    const retry = await jar.go('GET', keycloakCallback(login.location, markerTime + 1));
+    expect(new URL(retry.location).searchParams.get('prompt')).toBe('login');
+    const success = await jar.go('GET', keycloakCallback(retry.location, cutOff + 1));
+    expect(success.location).toBe(`${PUBLIC}/#/dashboards`);
+    const row = store.get(sessionIdHash(jar.get('cubebi_session') ?? ''));
+    expect(row?.authTime).toBe((cutOff + 1) * 1000);
   });
 });
 

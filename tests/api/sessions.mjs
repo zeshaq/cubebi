@@ -1,5 +1,5 @@
-// The session cases that need the database or Keycloak's administration (plan 1.3 package 2, step 12 and its
-// acceptance list): run by scripts/test-api.sh after the Node tests, never by `node --test` (the name does not end in
+// The session cases that need the database or Keycloak's administration (plan 1.3 package 2 and package 5's idle,
+// sign-out-everywhere and cut-off acceptance lists): run by scripts/test-api.sh after the Node tests, never by `node --test` (the name does not end in
 // .test.mjs). Everything that holds a secret of the sign-in stays in this process: the session cookies, the codes and
 // the users' passwords (from the environment, passed by name). What needs psql or kcadm.sh is asked of
 // scripts/test-api.sh, which runs this script as a coprocess: a line "@ask <operation> <arguments>" on stdout, one line
@@ -8,7 +8,7 @@
 // "@done <passed> <failed>".
 import { createHash } from 'node:crypto';
 import readline from 'node:readline';
-import { BASE, Jar, atKeycloak, browse, logout, me, signIn, startLogin, testUser } from './lib.mjs';
+import { BASE, Jar, atKeycloak, browse, logout, logoutEverywhere, me, signIn, startLogin, testUser } from './lib.mjs';
 
 const U1 = testUser(1);
 const U2 = testUser(2);
@@ -151,6 +151,23 @@ async function main() {
     check('  ... the purge statement removes the row', [Number(await ask('purge')) >= 1, await hasRow(hashOf(jar))], [true, false]);
   }
 
+  section('Idle timeout (package 5): 31 minutes ends; 29 minutes remains active');
+  {
+    const idle = (await signIn(U1)).jar;
+    const idleHash = hashOf(idle);
+    await ask('idle', idleHash, 31 * 60);
+    check('last_seen_at 31 minutes back: 401', (await me(idle)).status, 401);
+    await ask('purge');
+    check('  ... the idle purge removes the row', await hasRow(idleHash), false);
+
+    const active = (await signIn(U1)).jar;
+    await ask('idle', hashOf(active), 29 * 60);
+    check('last_seen_at 29 minutes back: still valid', (await me(active)).status, 200);
+    const activeRow = await row(hashOf(active));
+    const touched = activeRow && Math.abs(Date.now() - Date.parse(activeRow.last_seen_at)) < 60_000;
+    check('  ... and last_seen_at moved forward', touched, true);
+  }
+
   section('Default deny with an expired session, and the same paths on the platform port (package 4)');
   {
     const expired = (await signIn(U1)).jar;
@@ -221,6 +238,62 @@ async function main() {
     const page = await browse(a, again.location);
     const full = /<input[^>]*name="username"/.test(page.body) && /id="kc-form-login"/.test(page.body);
     check("  ... and Keycloak shows its full form (a user-name field): jar A's Keycloak session is gone", full, true);
+  }
+
+  section('Sign out everywhere (package 5): two browsers, CSRF refusals, another user untouched');
+  {
+    await ask('adminlogout', U2.name);
+    await ask('clearrows', U2.name);
+    const a = (await signIn(U2)).jar;
+    const b = (await signIn(U2)).jar;
+    const other = (await signIn(U1)).jar;
+    const otherRows = await rowsOf(U1);
+    const oldA = a.copy();
+    const oldB = b.copy();
+    const csrf = (await me(a)).body.csrfToken;
+    const noCsrf = await logoutEverywhere(a, csrf, { 'x-csrf-token': undefined });
+    const foreign = await logoutEverywhere(a, csrf, { origin: 'http://evil.example' });
+    check('without CSRF and with a foreign Origin: 403, both sessions and Keycloak sessions remain',
+      [noCsrf.status, foreign.status, (await me(a)).status, (await me(b)).status, await kcSessions(U2)],
+      [403, 403, 200, 200, 2]);
+    const m = await mark();
+    const out = await logoutEverywhere(a, csrf);
+    check('with session and CSRF: 200 {}, both rows gone, both old cookies 401',
+      [out.status, out.body, await rowsOf(U2), (await me(oldA)).status, (await me(oldB)).status],
+      [200, '{}', 0, 401, 401]);
+    check('  ... two parallel per-session revocations, and no Keycloak session remains',
+      [lines(await logSince(m), 'sign-out revocation ok'), await kcSessions(U2)], [2, 0]);
+    check("  ... another user's platform session and rows are untouched",
+      [(await me(other)).status, await rowsOf(U1)], [200, otherRows]);
+    await nextSecond();
+    const again = await startLogin(b);
+    const kc = await atKeycloak(b, again.location, U2);
+    const answer = await browse(b, kc.callback);
+    check('jar B with its old Keycloak cookies gets the full password form, then signs in',
+      [kc.form?.asksUsername, answer.location, (await me(b)).status], [true, `${BASE}/#/dashboards`, 200]);
+  }
+
+  section('The sign-out-everywhere cut-off alone (no revocation): one prompt=login retry, then the password works');
+  {
+    const jar = (await signIn(U2)).jar;
+    jar.delete('cubebi_session');
+    const base = await rowsOf(U2);
+    const m = await mark();
+    const cutOff = Number(await ask('cutoff', U2.name));
+    const login = await startLogin(jar);
+    const firstKc = await atKeycloak(jar, login.location, U2);
+    check('the live Keycloak session answers without a form before the callback', firstKc.form, null);
+    const first = await browse(jar, firstKc.callback);
+    check('the callback refuses the old auth_time and starts one prompt=login retry, with no new row',
+      [promptOf(first.location), await rowsOf(U2)], ['login', base]);
+    check('  ... the direct cut-off setup made no revocation', lines(await logSince(m), 'sign-out revocation ok'), 0);
+    await nextSecond();
+    const secondKc = await atKeycloak(jar, first.location, U2);
+    const second = await browse(jar, secondKc.callback);
+    check('after the next whole second, Keycloak asks for the password and the new session succeeds',
+      [secondKc.form !== null, second.location, (await me(jar)).status], [true, `${BASE}/#/dashboards`, 200]);
+    check("  ... the new row's auth_time is strictly later than the cut-off", await ask('aftercutoff', hashOf(jar)), '1');
+    check('  ... and the cut-off was recorded at a whole second', Number.isInteger(cutOff), true);
   }
 
   section('Sign-out of a session overdue for its check: no check (pass 4 S1; pass 5 S2)');

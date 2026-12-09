@@ -81,7 +81,8 @@
 # Sessions (plan 1.3 package 1, ADR 0025): bi_app has the table sessions, owned by bi_app, with exactly the columns of
 # migration 0002 (written here); its only text or JSON columns are the identity, the names, the claims and the CSRF
 # token, no row holds a JWT-shaped value in them, and every refresh_enc is a sealed value of version 1. Only column
-# names and a count are read out, never a value.
+# names and a count are read out, never a value. Package 5 adds signed_out_everywhere (owner and exact columns), the
+# 30-minute idle limit, and a fail-closed count of rows more than 15 minutes past absolute expiry or 45 minutes idle.
 #
 # Default deny (plan 1.3 package 4): every data method/path pair (18 harmless requests), without a cookie and with a
 # made-up one, is 401 Not signed in; strict/case variants are 401 through the proxy and directly on the platform port;
@@ -1947,6 +1948,19 @@ check "sessions can hold no token in clear: text and JSON columns are only the i
                ~ 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.'
           or octet_length(refresh_enc) < 29 or get_byte(refresh_enc, 0) <> 1)" 2>/dev/null)" \
   "claims,csrf_token,display_name,email,idp_sid,user_sub,username|0"
+# Migration 0003 (plan 1.3 package 5): one cut-off per user sub, with the database's timestamp of sign-out everywhere.
+check "bi_app has signed_out_everywhere, owned by bi_app, with exactly user_sub and at" \
+  "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||
+      (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
+         case when a.attnotnull then ' not null' else ' null' end, ',' order by a.attnum)
+       from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped)
+    from pg_class c where c.oid = to_regclass('public.signed_out_everywhere')" 2>/dev/null)" \
+  "bi_app|user_sub text not null,at timestamp with time zone not null"
+# The purge runs at start and every 10 minutes. Allow that interval plus five minutes; an unreadable count fails too.
+check "no session is more than 15 minutes past absolute expiry or 45 minutes idle (30-minute limit, purge and margin)" \
+  "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select count(*) from public.sessions
+    where expires_at <= now() - interval '15 minutes'
+       or last_seen_at <= now() - interval '45 minutes'" 2>/dev/null)" 0
 
 echo "Proxy and platform"
 check "$P-proxy publishes the app's address ($B_HOSTPORT)" \

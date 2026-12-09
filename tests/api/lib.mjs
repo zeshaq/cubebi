@@ -302,3 +302,10 @@ export function logout(jar, csrfToken, headers = {}) {
   for (const [k, v] of Object.entries(h)) if (v === undefined) delete h[k];
   return browse(jar, '/api/auth/logout', { method: 'POST', headers: h });
 }
+
+/** POST /api/auth/logout-everywhere in the jar, with the same session and CSRF rules. */
+export function logoutEverywhere(jar, csrfToken, headers = {}) {
+  const h = { 'x-csrf-token': csrfToken, origin: BASE, ...headers };
+  for (const [k, v] of Object.entries(h)) if (v === undefined) delete h[k];
+  return browse(jar, '/api/auth/logout-everywhere', { method: 'POST', headers: h });
+}

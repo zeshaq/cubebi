@@ -3957,3 +3957,88 @@ driver. No numbered realm script and no migration were added.
   `docs/history/reviews/2026-12-09-g1-1.3.3-package-4-pass-2.md`. Both passes used the owner-substituted Kimi k3.1 Pro
   general-purpose fallback. Both reviewer fingerprint comparisons held; other-project warnings were Digidoc's own test
   lifecycle changes, left untouched.
+
+
+## 2026-12-09 · Phase 1, epic 1.3, package 5: idle timeout and sign out everywhere
+
+Plan: `docs/plans/1.3-sign-in.md` revision 11, package 5, closing task 1.3.4 and epic 1.3. Branch
+`p1-1.3-5-expiry`, from `efe185887696c99e91df036294c13ef724da1848`. Built by Kimi k3.1 Pro through the documented
+general-purpose fallback; the owner explicitly substituted Kimi k3.1 Pro for the unavailable named Opus builder. Gate P
+already covered this package; its final review is gate G2 at security depth. No `.env` key or live stack resource changed.
+
+**What was done**
+
+- **Idle and absolute expiry.** `sessionStore.ts` adds the 30-minute idle predicate to load, touch, claim and check
+  recording, using SQL `now()` throughout. Startup/ten-minute purge now removes both idle and absolutely expired rows.
+  The memory test store follows the same rules. `verify.sh` checks the `signed_out_everywhere` schema and fails on a row
+  more than 15 minutes past absolute expiry or 45 minutes idle (the idle limit, purge interval and five-minute margin).
+- **Migration and transactions.** New `0003_sign_out_everywhere.sql` creates `signed_out_everywhere (user_sub text primary
+  key, at timestamptz not null)` as `bi_app`; no applied migration was edited. `poolStore.createExclusive` takes the
+  existing per-sub advisory lock, reads the cut-off, and inserts only when the ID token's whole-second `auth_time` is
+  strictly later. Its typed cut-off refusal feeds the existing marker retry: the later of the database cut-off and browser
+  marker, one `prompt=login` retry, then `error=failed`. The check and insert stay inside the transaction.
+- **Sign out everywhere.** The new POST endpoint keeps the global Keycloak check on purpose and still requires CSRF. One
+  transaction locks the user, upserts `at = now()`, and deletes all of that user's sessions while returning their sealed
+  tokens. After commit the platform opens them in memory and revokes every readable token in parallel, each bounded by
+  five seconds and logged only by the existing sign-out outcome codes. The response is 200 `{}`, with the session cookie
+  removed, the signed-out marker set and in-progress sign-in cookies ended. The user menu adds an explicit confirmation,
+  cancellation, and a signed-out-everywhere result.
+- **Tests and records.** Unit coverage includes idle boundaries, purge with a moving clock, lock/query ordering, strict
+  cut-off refusal and retry, two sessions and parallel hung revocations. The migration harness runs every production
+  statement and holds callback/sign-out behind a third advisory lock to prove the race. The API coprocess adds validated
+  idle/cut-off operations and proves two-browser revocation, another user's isolation, CSRF refusals and a deterministic
+  no-revocation cut-off followed by password sign-in. The roadmap, configuration, architecture/design, getting-started,
+  rebuild/restore runbooks and ADR 0025 are updated. The restore runbook warns that an older dump can lose a later cut-off
+  and says to repeat sign-out everywhere for anyone who used it after the backup.
+
+**Problems and fixes**
+
+- The first unit run found the old exact `claimCheck` assertion lacked the new idle predicate. A later added route test
+  needed an explicit header-record type. Vitest's temporary config could not be written through a read-only mount, so its
+  `.vite-temp` directory was mounted from session scratch. Final static runs are clean.
+- The first migration run had three bad oracles: the runner lists all pending files before applying them, an empty
+  prepared SELECT prints no command tag here, and its one-column result has no pipe delimiter. The corrected run passed;
+  no product SQL changed.
+- Two preliminary rehearsals were stopped during the quiet default-deny matrix and are not counted. Instrumentation showed
+  that its many sequential fresh Node processes were progressing, not deadlocked. The direct-platform fetch gained a
+  10-second failure bound. The instrumented run then exposed a real coprocess bug: the cut-off INSERT RETURNING printed a
+  timestamp and an INSERT tag on separate lines, so the tag was consumed as the next reply. The operation now returns only
+  the timestamp line. Cleanup also deletes session and cut-off rows belonging to removed API/browser test users.
+- The first complete fresh rehearsal passed verification and API tests but failed older-dump restore cases: fixtures for
+  "before 0002" dropped only `sessions`, leaving `signed_out_everywhere` present after its migration record was removed.
+  The runner therefore met an already-existing table at `0003`; later failures were the cascade. The older/pre-sessions
+  fixtures now drop both later tables and the 0002/0003 records as appropriate, and assert both tables and both migration
+  applications. The corrected full fresh and upgrade runs below passed. Their failed/stopped predecessors' copies were
+  removed through `rehearse-rebuild.sh --remove` or the rehearsal's own cleanup.
+
+**How it was verified**
+
+- Pinned Node 22: platform **608 of 608 tests in 19 files**; lint, type-check and Prettier check all exit 0. The production
+  web build exits 0 after transforming **1,025 modules**. `git diff --check`, shell syntax and Node syntax checks exit 0.
+- `./scripts/verify.sh --self-test`: **168 of 168**. `./scripts/test-restore-runbook.sh --self-test`: **288 of 288**.
+  `TMPDIR=<session-scratch>/p5 ./scripts/test-migrations.sh`: **93 of 93**, including the 29/31-minute SQL boundaries,
+  cut-off statements and advisory-lock race; every throwaway resource was removed.
+- The standing owner-dump migration proof used a read-only `bi_app` dump into an isolated throwaway Postgres with made-up
+  credentials. Applying the current runner reached **0003**, created the table owned by `bi_app`, changed the schema only
+  as expected and left the ordered content SHA-256 unchanged. Its container, network, image and dump were removed.
+- On a kept copy, `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` passed **69 of 69 Node tests and 74 of 74
+  session cases**, with unchanged content and no `apitest-` object or user left. An explicit `verify.sh` with all six copy
+  variables passed **127 of 127**, including the new table and stale-session checks.
+- Final `TMPDIR=<session-scratch>/p5 ./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED**, with 127 verification
+  checks, 69 Node tests, 74 session cases, **327 of 327 restore checks**, and zero unexpected deployed-configuration
+  refusal failures. The older/pre-0002 restore cases passed after their fixture correction.
+- Final `TMPDIR=<session-scratch>/p5 ./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: **REHEARSAL PASSED**.
+  The content hash was unchanged across the upgrade and API run; the target again passed 127 verification checks, 69 Node
+  tests, 74 session cases, 327 restore checks and zero unexpected refusal failures. Both rehearsals removed their copies.
+- Headless Chrome on the copy, light and dark, each passed the menu item, confirmation, cancel-with-session-preserved,
+  confirmed sign-out everywhere, signed-out-everywhere result, subsequent `/api/me` 401 and no captured CSP error. All six
+  screenshots were inspected and were readable: `browser/screenshots/{light,dark}-{menu,confirmation,signed-out-everywhere}.png`
+  under `<session-scratch>/p5/`. Each run used the fresh package marker, current process listings, isolated HOME/XDG
+  directories, relative `TMPDIR=t`, a throwaway profile and `--remote-debugging-pipe`; the profile positive control held.
+  Each real-home audit found 1,299 entries, all inside `.config/google-chrome` or `.cache/google-chrome`, with the same
+  qualifying non-headless owner Chrome before the marker and throughout; **zero entries were outside rule 11's written
+  exception**. `.cache/chromium` and `.cache/mesa_shader_cache_db` were missing; the other listed paths had no new entry.
+  The browser user, sessions, cut-off and credential files were removed.
+- The VitePress production build exits 0. No committed-head-to-main way-back rehearsal, G2 review, backup, live deploy or
+  restore was performed by the builder: those belong to the orchestrator/owner. After live `0003`, the way back requires
+  the owner-decided restore described in the plan and runbooks.
