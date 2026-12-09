@@ -83,7 +83,7 @@ export class MemoryStore implements SessionStoreApi {
   failing = false;
   /** The locks taken by createExclusive, in order (the user's sub). */
   locks: string[] = [];
-  /** Whole-second sign-out-everywhere cut-offs, keyed by sub. */
+  /** Whole-second latest sign-out cut-offs, keyed by sub. */
   cutoffs = new Map<string, number>();
 
   constructor(readonly clock: Clock) {}
@@ -170,6 +170,15 @@ export class MemoryStore implements SessionStoreApi {
     return Promise.resolve().then(() => {
       this.#go('deleteOne');
       return this.rows.delete(idHash.toString('hex'));
+    });
+  }
+
+  signOut(idHash: Buffer, userSub: string): Promise<void> {
+    return Promise.resolve().then(() => {
+      this.#go('signOut');
+      this.locks.push(userSub);
+      this.cutoffs.set(userSub, Math.floor(this.clock.now() / 1000));
+      this.rows.delete(idHash.toString('hex'));
     });
   }
 

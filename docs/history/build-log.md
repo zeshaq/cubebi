@@ -4042,3 +4042,40 @@ already covered this package; its final review is gate G2 at security depth. No 
 - The VitePress production build exits 0. No committed-head-to-main way-back rehearsal, G2 review, backup, live deploy or
   restore was performed by the builder: those belong to the orchestrator/owner. After live `0003`, the way back requires
   the owner-decided restore described in the plan and runbooks.
+
+**Review outcome**
+
+- Gate G2 pass 1 (security over `edb2063..88d5422`) required changes for B1: a plain sign-out could be overtaken by
+  an in-flight callback, leaving a new session after sign-out. The unchanged report is
+  `docs/history/reviews/2026-12-09-g2-1.3.md`. The reviewer found no other concrete security defect. Its independent
+  copy verification passed 127 of 127, and the reviewer fingerprint held; other-project warnings were Datamesh and
+  Digidoc lifecycle changes, left untouched. Fix round 1 follows.
+
+
+**Fix round 1 (2026-12-09): B1, plain sign-out racing sign-in**
+
+- Plain sign-out now uses `poolStore.signOut`: one transaction takes the same per-sub advisory lock as
+  `createExclusive`, upserts `signed_out_everywhere.at = now()` and deletes only the current browser's row. Revocation
+  remains outside the transaction. The callback's existing strict whole-second check and one `prompt=login` retry now
+  therefore apply to every sign-out. Sign-out everywhere still deletes and revokes every session.
+- The login route distinguishes a live row from a session cookie whose row was just deleted. The latter starts with
+  `prompt=login` and the current whole-second minimum even while revocation is pending, hanging or failed. This needs no
+  global lock, in-memory tombstone or database transaction across a network call. A callback carrying an already-authorized
+  older `auth_time` is independently refused by the server cut-off.
+- Deterministic tests pause code redemption, complete another sign-in and plain sign-out, fail revocation, then release the
+  old callback: it produces only the password retry/second refusal and no session row. Another test starts login while
+  revocation is deliberately pending and checks `prompt=login` before releasing a failed response. The pool test pins
+  BEGIN/lock/upsert/delete-one/COMMIT order. The API harness now reads back the cut-off after plain sign-out while proving
+  the other browser remains signed in.
+- ADR 0025, the configuration, architecture/design and restore guidance now describe every sign-out writing the cut-off.
+  The old marker-deletion consequence was corrected: the server cut-off closes it. The build-log review paragraph and
+  unchanged G2 report were preserved.
+- Verification: **611 of 611 unit tests in 19 files** passed; lint, type-check, Prettier, shell/Node syntax and
+  `git diff --check` passed. The VitePress production build passed. No migration bytes or storage semantics changed, so an
+  upgrade rehearsal is not required by the fix-round brief.
+- Not verified in this round: the new API assertion on a fresh stack and a fresh worktree rehearsal could not run without
+  replacing the orchestrator's existing `cubebi-rb` review copy, which the brief explicitly forbids removing. The fixed
+  rehearsal script has no second project name, so no compliant replacement was attempted. `test-migrations.sh` was attempted
+  twice and exited 1 before Postgres started because Docker reported `all predefined address pools have been fully
+  subnetted`; its own cleanup succeeded both times. No unrelated network was removed or changed. These checks remain for the
+  orchestrator once a fresh copy is available and the host's address-pool exhaustion clears.

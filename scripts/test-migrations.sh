@@ -34,7 +34,7 @@
 #           expires_at from the earlier of now and auth_time, the CHECK constraints, two connections claiming the same
 #           check while a third session holds the row (both seen waiting at once in pg_stat_activity, then exactly one
 #           wins), the user's advisory lock (lockUser: a second transaction for the same sub waits until the first ends,
-#           one for another sub does not), the delete of one and of a user's sessions, the sign-out-everywhere cut-off,
+#           one for another sub does not), the delete of one and of a user's sessions, the latest sign-out cut-off,
 #           the callback/sign-out race under the same advisory lock, and the purge (only expired or idle rows go).
 #           Times are set
 #           back through SQL (rule 12 of plan 1.3: validated_at and next_check_at by the same amount), never by
@@ -356,7 +356,7 @@ while IFS=$'\t' read -r name text; do [ -z "$name" ] || SQL[$name]="$text"; done
   --name cubebi-migtest-sql --network none "$TAG" node -e \
   "import('/app/dist/sessionStore.js').then((m) => { for (const [k, v] of Object.entries(m.SESSION_SQL)) console.log(k + '\t' + v.replace(/\s+/g, ' ')); })")
 check "the built module has the eleven statements of the store" \
-  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteOne,load,lockUser,purgeExpired,readSignOutCutoff,recordCheck,touch,upsertSignOutEverywhere"
+  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteOne,load,lockUser,purgeExpired,readSignOutCutoff,recordCheck,touch,upsertSignOutCutoff"
 # store <name> [EXECUTE arguments]: one statement of the store as bi_app (PREPARE of the module's SQL, then EXECUTE),
 # in migtest_s. Prints the rows it returns and its command tag (UPDATE n, DELETE n, INSERT 0 n), not PREPARE's.
 store() {
@@ -490,11 +490,11 @@ check "  ... and goes on once the first transaction has ended (no error)" "$ls_r
 
 echo "Case S: the sign-out-everywhere cut-off, and its race with a callback"
 check "no cut-off yet: readSignOutCutoff returns no row" "$(store readSignOutCutoff "'migtest-sub-race'")" ""
-check "upsertSignOutEverywhere inserts one row" "$(store upsertSignOutEverywhere "'migtest-sub-race'")" "INSERT 0 1"
+check "upsertSignOutCutoff inserts one row" "$(store upsertSignOutCutoff "'migtest-sub-race'")" "INSERT 0 1"
 check "readSignOutCutoff returns its whole-second timestamp" \
   "$(store readSignOutCutoff "'migtest-sub-race'" | awk 'NF == 1 { print ($1 ~ /^[0-9]+$/) ? "whole seconds" : "bad"; found = 1 } END { if (!found) print "none" }')" \
   "whole seconds"
-store upsertSignOutEverywhere "'migtest-sub-race'" >/dev/null
+store upsertSignOutCutoff "'migtest-sub-race'" >/dev/null
 check "a second upsert keeps one row for the user" \
   "$(sql migtest_s "select count(*) from public.signed_out_everywhere where user_sub = 'migtest-sub-race'")" 1
 sql migtest_s "delete from public.signed_out_everywhere" >/dev/null
@@ -513,7 +513,7 @@ cat >"$WORK/signout-race.sql" <<SQL
 BEGIN;
 PREPARE lk AS ${SQL[lockUser]};
 EXECUTE lk('migtest-sub-race');
-PREPARE up AS ${SQL[upsertSignOutEverywhere]};
+PREPARE up AS ${SQL[upsertSignOutCutoff]};
 EXECUTE up('migtest-sub-race');
 PREPARE del AS ${SQL[deleteByUser]};
 EXECUTE del('migtest-sub-race');

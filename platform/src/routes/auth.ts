@@ -138,10 +138,14 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         // Already signed in (any unexpired row, no check with Keycloak): back to the app, no new sign-in, so other
         // tabs keep their CSRF token.
         const current = sessionCookieValue(req.headers.cookie);
-        if (current && (await d.store.load(sessionIdHash(current)))) {
+        const currentSession = current ? await d.store.load(sessionIdHash(current)) : null;
+        if (currentSession) {
           redirect(res, `${d.publicUrl}/${back}`);
           return;
         }
+        // A cookie whose row has just been deleted can belong to a plain sign-out still waiting for revocation. Do not
+        // let this request reuse the old Keycloak authentication: require a fresh password even if revocation fails.
+        const staleSessionCookie = current !== null && currentSession === null;
         const cookies: string[] = [];
         // The earlier sign-ins of this browser: drop those that do not open or are older than 10 minutes, and any
         // name sent twice; keep the newest three besides the new one (S10).
@@ -166,7 +170,11 @@ export function registerAuth(app: Express, d: AuthDeps): void {
           minAuthTime = seconds(now);
           cookies.push(markerHeader(d.sealer, minAuthTime));
         }
-        const started = await startSignin(back, minAuthTime, false, marker !== 'absent');
+        if (staleSessionCookie) {
+          const staleFloor = seconds(now);
+          minAuthTime = minAuthTime === null ? staleFloor : Math.max(minAuthTime, staleFloor);
+        }
+        const started = await startSignin(back, minAuthTime, false, marker !== 'absent' || staleSessionCookie);
         cookies.push(started.cookie);
         redirect(res, started.location, cookies);
       },
@@ -304,7 +312,9 @@ export function registerAuth(app: Express, d: AuthDeps): void {
 
   // ---- POST /api/auth/logout (step 9) --------------------------------------------------------------------------------
   // The row found by its cookie and CSRF required, without the middleware's Keycloak check: sign-out only ends things,
-  // so it works while Keycloak hangs (gate P pass 4 S1).
+  // so it works while Keycloak hangs (gate P pass 4 S1). The transaction records the user's cut-off and deletes only
+  // this row under the callback's per-user lock. Revocation stays outside that transaction; a login carrying the deleted
+  // row's cookie is already forced through prompt=login while revocation is pending or failed.
   router.post(
     '/api/auth/logout',
     guarded(d.log, async (req, res) => {
@@ -321,7 +331,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       }
       const idHash = loaded.row.idHash;
       const opened = d.sealer.open('refresh-token', loaded.row.refreshEnc, idHash);
-      await d.store.deleteOne(idHash);
+      await d.store.signOut(idHash, loaded.row.userSub);
       if (!opened) writeAuthLog(d.log, 'sign-out revocation skipped: unreadable');
       else await revokeOpened(opened);
       // On every sign-out, whatever the revocation's outcome: the session cookie removed, the marker set, and every

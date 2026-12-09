@@ -33,7 +33,7 @@
 # tests/api/sessions.mjs runs in a second container (cubebi-apitest-sessions) as a coprocess: the session cases that
 # need psql or kcadm.sh. It keeps the cookies, codes and passwords in its own memory and asks this script,
 # one line at a time, for the operations it needs (set a session's last check or last request back, read its row, set a
-# sign-out-everywhere cut-off, disable, delete or sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
+# sign-out cut-off, disable, delete or sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
 # of its cookie) and a user only by name. No cookie, code or password is ever on a command line or in a file here.
 #
 # Variables: CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
@@ -189,7 +189,7 @@ answer() {
   local op="$1" a="${2:-}" b="${3:-}" id out
   case "$op" in
     setback | expire | unseal | idle | aftercutoff | row | rowscan) [[ "$a" =~ ^[0-9a-f]{64}$ ]] || { echo "error bad id_hash"; return; } ;;
-    count | kcsessions | disable | delete | adminlogout | group | ungroup | clearrows | cutoff) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
+    count | kcsessions | disable | delete | adminlogout | group | ungroup | clearrows | cutoff | readcutoff) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
     direct) [[ "$a" =~ ^[A-Za-z0-9+/=]{20,20000}$ ]] || { echo "error bad direct request"; return; } ;;
   esac
   case "$op" in
@@ -239,6 +239,10 @@ answer() {
       id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
       out="$(admin_sql "insert into public.signed_out_everywhere (user_sub, at) values ('$id', now()) on conflict (user_sub) do update set at = now() returning floor(extract(epoch from at))::bigint")" &&
         out="${out%%$'\n'*}" && echo "ok $out" || echo "error psql" ;;
+    readcutoff)
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      out="$(admin_sql "select floor(extract(epoch from at))::bigint from public.signed_out_everywhere where user_sub = '$id'")" &&
+        echo "ok $out" || echo "error psql" ;;
     kcsessions)
       id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
       out="$(kc get "users/$id/sessions" -r cubebi </dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" &&

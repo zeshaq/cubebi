@@ -230,6 +230,8 @@ async function main() {
       [await hasRow(oldHex), oldAnswer.status, Boolean(a.get('cubebi_signed_out'))], [false, 401, true]);
     check('  ... one line "sign-out revocation ok"', lines(await logSince(m), 'sign-out revocation ok'), 1);
     check("  ... the user's Keycloak sessions: 1 (jar A's only, Q5)", await kcSessions(U2), 1);
+    const plainCutoff = Number(await ask('readcutoff', U2.name));
+    check('  ... plain sign-out recorded a whole-second server cut-off', Number.isInteger(plainCutoff) && plainCutoff > 0, true);
     await setback(b, 61);
     check('jar B still works after a check', (await me(b)).status, 200);
     await nextSecond();

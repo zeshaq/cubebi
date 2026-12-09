@@ -16,7 +16,7 @@ import {
   startSessionPurge,
   takeUserSessions,
   touchSession,
-  upsertSignOutEverywhere,
+  upsertSignOutCutoff,
   USER_LOCK_NAMESPACE,
   type Queryable,
 } from '../src/sessionStore.js';
@@ -225,15 +225,15 @@ describe('the functions', () => {
     expect(SESSION_SQL.purgeExpired).toContain("last_seen_at <= now() - interval '30 minutes'");
   });
 
-  it('reads and upserts the whole-second sign-out-everywhere cut-off by sub', async () => {
+  it('reads and upserts the whole-second latest sign-out cut-off by sub', async () => {
     const read = fakeDb({ rows: [{ at: '1780000000' }] });
     expect(await readSignOutCutoff(read.db, 'made-up-sub')).toBe(1780000000);
     expect(read.calls[0]).toEqual({ text: SESSION_SQL.readSignOutCutoff, values: ['made-up-sub'] });
     expect(await readSignOutCutoff(fakeDb({ rows: [] }).db, 'made-up-sub')).toBeNull();
     const upsert = fakeDb({ rowCount: 1 });
-    await upsertSignOutEverywhere(upsert.db, 'made-up-sub');
-    expect(upsert.calls[0]).toEqual({ text: SESSION_SQL.upsertSignOutEverywhere, values: ['made-up-sub'] });
-    expect(SESSION_SQL.upsertSignOutEverywhere).toContain('ON CONFLICT (user_sub) DO UPDATE SET at = now()');
+    await upsertSignOutCutoff(upsert.db, 'made-up-sub');
+    expect(upsert.calls[0]).toEqual({ text: SESSION_SQL.upsertSignOutCutoff, values: ['made-up-sub'] });
+    expect(SESSION_SQL.upsertSignOutCutoff).toContain('ON CONFLICT (user_sub) DO UPDATE SET at = now()');
   });
 });
 

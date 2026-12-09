@@ -29,7 +29,7 @@ a manual procedure.
 |---|---|---|
 | Saved charts, dashboards, query log | Database `bi_app` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes** |
 | Sign-in sessions | Table `sessions` in `bi_app` ([ADR 0025](/decisions/0025-sign-in-and-sessions)) | **No.** The backup keeps the table but never a row, and a restore empties it: everyone signs in again |
-| Sign-out-everywhere cut-offs | Table `signed_out_everywhere` in `bi_app` | **Yes.** An older restore loses later cut-offs; repeat "Sign out everywhere" for anyone who used it after the backup |
+| Sign-out cut-offs | Table `signed_out_everywhere` in `bi_app` | **Yes.** Every sign-out writes one. An older restore loses later cut-offs; repeat "Sign out everywhere" for anyone who signed out after the backup |
 | Realms, users, the administrator, the realms' signing keys, the client secret | Database `keycloak` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes**, and it holds secrets: keep it like `.env` |
 | Secrets | `.env` in the repository folder (not in git) | **Yes**, somewhere safe and separate |
 | Sample warehouse | Database `warehouse` in `cubebi-db` | No. Recreate it with the same `SEED_ANCHOR_DATE` |
@@ -287,9 +287,9 @@ SQL
 - **No session comes back.** Right after `pg_restore`, and before anything starts, the block empties `sessions` if the
   restored schema has it, so a dump taken some other way (with session rows) brings none back; a dump from before the
   table existed has none, and `cubebi-migrate` then creates it empty. Everyone signs in again after a restore.
-- **A restore can bring back an older sign-out-everywhere cut-off.** A cut-off made after the backup is then lost. Sessions
-  are emptied, but a browser whose Keycloak session survived could otherwise sign in without a password. After restoring an
-  older dump, use **Sign out everywhere** again for anyone who used it since that backup.
+- **A restore can bring back an older sign-out cut-off.** Every sign-out writes one, and a cut-off made after the backup
+  is then lost. Sessions are emptied, but a browser whose Keycloak session survived could otherwise sign in without a
+  password. After restoring an older dump, use **Sign out everywhere** again for anyone who signed out since that backup.
 - **The set-aside schema keeps the sessions from before the restore.** Its `sessions` table still holds the rows that
   were live then (sealed refresh tokens, CSRF tokens) until step 6 drops the schema, or the put-back block empties them
   as it puts the content back. Nothing reads them there, and no backup holds them (the backup leaves set-aside schemas

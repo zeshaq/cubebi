@@ -46,9 +46,10 @@ Since plan 1.3 package 2 ([ADR 0025](/decisions/0025-sign-in-and-sessions)):
    only that cookie (and the session's CSRF token from `GET /api/me`), never a token.
 3. A session last checked more than 60 seconds ago is checked again with a refresh at Keycloak before it is served, so
    a user disabled or signed out in Keycloak loses the app within about 70 seconds.
-4. `POST /api/auth/logout` deletes the row and revokes the refresh token at Keycloak, which ends that browser's Keycloak
-   session; a sealed marker cookie makes the next sign-in from that browser ask for the password. Sessions also end after
-   30 minutes idle or 10 hours after the password.
+4. `POST /api/auth/logout` records the user's cut-off and deletes only that row under the callback's advisory lock, then
+   revokes the refresh token at Keycloak after commit. A sealed marker cookie—and a deleted-row cookie during the
+   revocation window—makes the next sign-in ask for the password. Sessions also end after 30 minutes idle or 10 hours
+   after the password.
 5. `POST /api/auth/logout-everywhere` upserts the user's cut-off and deletes every session under one advisory lock, then
    revokes every sealed refresh token in parallel. A later callback must have a strictly newer whole-second `auth_time`,
    with one `prompt=login` retry; the user menu confirms the action first.

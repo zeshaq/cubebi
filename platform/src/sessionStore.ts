@@ -71,7 +71,7 @@ export class AuthTimeBeforeCutoff extends Error {
   readonly minAuthTime: number;
 
   constructor(minAuthTime: number) {
-    super('auth_time is not later than the sign-out-everywhere cut-off');
+    super('auth_time is not later than the sign-out cut-off');
     this.name = 'AuthTimeBeforeCutoff';
     this.minAuthTime = minAuthTime;
   }
@@ -153,7 +153,7 @@ export const SESSION_SQL = {
     `OR last_seen_at <= now() - interval '${SESSION_LIMITS.idleAfter}'`,
   readSignOutCutoff:
     'SELECT floor(extract(epoch from at))::bigint AS at FROM public.signed_out_everywhere WHERE user_sub = $1',
-  upsertSignOutEverywhere:
+  upsertSignOutCutoff:
     'INSERT INTO public.signed_out_everywhere (user_sub, at) VALUES ($1, now()) ' +
     'ON CONFLICT (user_sub) DO UPDATE SET at = now()',
   // Serialises the sign-ins of one user (by sub) inside a transaction, until it ends (plan 1.3 package 2 step 6;
@@ -264,15 +264,15 @@ export async function takeUserSessions(db: Queryable, userSub: string): Promise<
   return rows.map((r) => ({ idHash: r.id_hash, refreshEnc: r.refresh_enc }));
 }
 
-/** The user's whole-second sign-out-everywhere cut-off, or null when none is recorded. */
+/** The user's whole-second latest sign-out cut-off, or null when none is recorded. */
 export async function readSignOutCutoff(db: Queryable, userSub: string): Promise<number | null> {
   const { rows } = await db.query<{ at: string }>(SESSION_SQL.readSignOutCutoff, [userSub]);
   return rows[0] ? Number(rows[0].at) : null;
 }
 
-/** Records the user's sign-out-everywhere time from the database clock. */
-export async function upsertSignOutEverywhere(db: Queryable, userSub: string): Promise<void> {
-  await db.query(SESSION_SQL.upsertSignOutEverywhere, [userSub]);
+/** Records the user's latest sign-out time from the database clock. */
+export async function upsertSignOutCutoff(db: Queryable, userSub: string): Promise<void> {
+  await db.query(SESSION_SQL.upsertSignOutCutoff, [userSub]);
 }
 
 /** Deletes every expired or idle session. Answers how many. */

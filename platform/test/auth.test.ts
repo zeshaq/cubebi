@@ -758,6 +758,61 @@ describe('POST /api/auth/logout (step 9)', () => {
     expect(lines.filter((l) => l.startsWith('session check'))).toEqual([]);
   });
 
+  it('B1: a callback paused during code redemption cannot overtake plain sign-out, even when revocation fails', async () => {
+    const jar = new Jar();
+    const authTime = Math.floor(clock.now() / 1000);
+    const login = await jar.go('GET', '/api/auth/login');
+    let codeStarted!: () => void;
+    const started = new Promise<void>((resolve) => (codeStarted = resolve));
+    let releaseCode!: () => void;
+    const codeGate = new Promise<void>((resolve) => (releaseCode = resolve));
+    kc.onCode = ({ normal }) => {
+      codeStarted();
+      return codeGate.then(() => normal());
+    };
+    const callback = jar.go('GET', keycloakCallback(login.location, authTime));
+    await started;
+    kc.onCode = null;
+
+    await signIn(jar, undefined, authTime);
+    const csrf = String((await meJson(jar)).csrfToken);
+    kc.onRevoke = () => jsonAnswer(503, { error: 'invalid_client' });
+    const signedOut = await unsafe(jar, csrf);
+    expect(signedOut.status).toBe(200);
+    expect(store.rows.size).toBe(0);
+    expect(store.cutoffs.get(ALICE.sub)).toBe(authTime);
+
+    releaseCode();
+    const raced = await callback;
+    expect(new URL(raced.location).searchParams.get('prompt')).toBe('login');
+    expect(cookieNamed(raced, 'cubebi_session')).toBeUndefined();
+    expect(store.rows.size).toBe(0);
+    const refused = await jar.go('GET', keycloakCallback(raced.location, authTime));
+    expect(refused.location).toBe(`${PUBLIC}/#/sign-in?error=failed`);
+    expect(store.rows.size).toBe(0);
+  });
+
+  it('B1: login started while revocation is pending carries prompt=login, including when revocation then fails', async () => {
+    const jar = new Jar();
+    await signIn(jar);
+    const csrf = String((await meJson(jar)).csrfToken);
+    let revocationStarted!: () => void;
+    const started = new Promise<void>((resolve) => (revocationStarted = resolve));
+    let releaseRevocation!: () => void;
+    const revocationGate = new Promise<void>((resolve) => (releaseRevocation = resolve));
+    kc.onRevoke = () => {
+      revocationStarted();
+      return revocationGate.then(() => jsonAnswer(503, { error: 'invalid_client' }));
+    };
+    const signingOut = unsafe(jar, csrf);
+    await started;
+    expect(store.rows.size).toBe(0);
+    const login = await jar.go('GET', '/api/auth/login');
+    expect(new URL(login.location).searchParams.get('prompt')).toBe('login');
+    releaseRevocation();
+    expect((await signingOut).status).toBe(200);
+  });
+
   it('a failure of the store: 503 with a fixed body', async () => {
     const jar = new Jar();
     await signIn(jar);

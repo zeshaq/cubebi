@@ -43,7 +43,7 @@ import {
   recordCheck,
   takeUserSessions,
   touchSession,
-  upsertSignOutEverywhere,
+  upsertSignOutCutoff,
   type CheckRecord,
   type CreatedSession,
   type LoadedSession,
@@ -87,6 +87,8 @@ export interface SessionStoreApi {
   claimCheck(idHash: Buffer): Promise<Buffer | null>;
   recordCheck(idHash: Buffer, record: CheckRecord): Promise<boolean>;
   deleteOne(idHash: Buffer): Promise<boolean>;
+  /** Records a sign-out cut-off and deletes only this browser's row under the user's advisory lock. */
+  signOut(idHash: Buffer, userSub: string): Promise<void>;
   /**
    * Creates a session in one transaction that holds the advisory lock of its user (step 6), first deleting the row
    * of the session cookie that came with the callback, if any (no fixation).
@@ -110,6 +112,30 @@ export function poolStore(pool: pg.Pool, log: AuthLogSink = consoleSink): Sessio
     claimCheck: (idHash) => claimCheck(pool, idHash),
     recordCheck: (idHash, record) => recordCheck(pool, idHash, record),
     deleteOne: (idHash) => deleteSession(pool, idHash),
+    signOut: async (idHash, userSub) => {
+      const db = await pool.connect();
+      let broken = false;
+      const onError = (e: unknown): void => {
+        broken = true;
+        writeAuthLog(log, `session store failed: ${failureCode(e)}`);
+      };
+      db.on('error', onError);
+      try {
+        await db.query('BEGIN');
+        await lockUser(db, userSub);
+        await upsertSignOutCutoff(db, userSub);
+        await deleteSession(db, idHash);
+        await db.query('COMMIT');
+      } catch (e) {
+        await db.query('ROLLBACK').catch(() => {
+          broken = true;
+        });
+        throw e;
+      } finally {
+        db.off('error', onError);
+        db.release(broken);
+      }
+    },
     createExclusive: async (session, replaced) => {
       const db = await pool.connect();
       let broken = false;
@@ -149,7 +175,7 @@ export function poolStore(pool: pg.Pool, log: AuthLogSink = consoleSink): Sessio
       try {
         await db.query('BEGIN');
         await lockUser(db, userSub);
-        await upsertSignOutEverywhere(db, userSub);
+        await upsertSignOutCutoff(db, userSub);
         const tokens = await takeUserSessions(db, userSub);
         await db.query('COMMIT');
         return tokens;

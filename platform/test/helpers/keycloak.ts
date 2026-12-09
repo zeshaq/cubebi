@@ -114,6 +114,8 @@ export class FakeKeycloak {
   claims: (c: Record<string, unknown>) => void = () => undefined;
   /** Replaces the refresh answer. */
   onRefresh: RefreshBehaviour | null = null;
+  /** Pauses or replaces a valid code redemption. */
+  onCode: ((r: { normal: () => Response }) => Answer) | null = null;
   /** Replaces the revocation answer. */
   onRevoke: ((signal?: AbortSignal | null) => Answer) | null = null;
   /** Drops the ID token from refresh answers. */
@@ -202,10 +204,13 @@ export class FakeKeycloak {
         return json(400, { error: 'invalid_grant', error_description: 'PKCE verification failed' });
       }
       if (form.get('redirect_uri') !== ENDPOINTS.redirectUri) return json(400, { error: 'invalid_grant' });
-      return this.#tokens(
-        { account: pending.account, authTime: pending.authTime, nonce: pending.nonce, revoked: false },
-        true,
-      );
+      const normal = (): Response =>
+        this.#tokens(
+          { account: pending.account, authTime: pending.authTime, nonce: pending.nonce, revoked: false },
+          true,
+        );
+      if (this.onCode) return this.onCode({ normal });
+      return normal();
     }
     if (grant === 'refresh_token') {
       const token = form.get('refresh_token') ?? '';

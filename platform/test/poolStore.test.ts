@@ -194,13 +194,29 @@ describe('poolStore.createExclusive', () => {
     await expect(poolStore(later.pool).createExclusive(s, null)).resolves.toMatchObject({ maxAgeSeconds: 35999 });
   });
 
+  it('signOut: BEGIN, user lock, cut-off upsert, delete only this row, COMMIT, on one client', async () => {
+    const f = fakePool();
+    const id = randomBytes(32);
+    await poolStore(f.pool).signOut(id, 'made-up-sub');
+    expect(f.queries.map((q) => q.text)).toEqual([
+      'BEGIN',
+      SESSION_SQL.lockUser,
+      SESSION_SQL.upsertSignOutCutoff,
+      SESSION_SQL.deleteOne,
+      'COMMIT',
+    ]);
+    expect(f.queries.map((q) => q.values)).toEqual([undefined, ['made-up-sub'], ['made-up-sub'], [id], undefined]);
+    expect(f.queries.map((q) => q.text)).not.toContain(SESSION_SQL.deleteByUser);
+    expect(f.released).toEqual([false]);
+  });
+
   it('signOutEverywhere: BEGIN, lock, upsert, delete returning sealed tokens, COMMIT, on one client', async () => {
     const f = fakePool();
     const tokens = await poolStore(f.pool).signOutEverywhere('made-up-sub');
     expect(f.queries.map((q) => q.text)).toEqual([
       'BEGIN',
       SESSION_SQL.lockUser,
-      SESSION_SQL.upsertSignOutEverywhere,
+      SESSION_SQL.upsertSignOutCutoff,
       SESSION_SQL.deleteByUser,
       'COMMIT',
     ]);
