@@ -4059,9 +4059,9 @@ already covered this package; its final review is gate G2 at security depth. No 
   remains outside the transaction. The callback's existing strict whole-second check and one `prompt=login` retry now
   therefore apply to every sign-out. Sign-out everywhere still deletes and revokes every session.
 - The login route distinguishes a live row from a session cookie whose row was just deleted. The latter starts with
-  `prompt=login` and the current whole-second minimum even while revocation is pending, hanging or failed. This needs no
-  global lock, in-memory tombstone or database transaction across a network call. A callback carrying an already-authorized
-  older `auth_time` is independently refused by the server cut-off.
+  `prompt=login` even while revocation is pending, hanging or failed. The already-committed server cut-off supplies the
+  callback's minimum; no later login-start floor is added. This needs no global lock, in-memory tombstone or database
+  transaction across a network call. A callback carrying an already-authorized older `auth_time` is independently refused.
 - Deterministic tests pause code redemption, complete another sign-in and plain sign-out, fail revocation, then release the
   old callback: it produces only the password retry/second refusal and no session row. Another test starts login while
   revocation is deliberately pending and checks `prompt=login` before releasing a failed response. The pool test pins
@@ -4079,3 +4079,26 @@ already covered this package; its final review is gate G2 at security depth. No 
   twice and exited 1 before Postgres started because Docker reported `all predefined address pools have been fully
   subnetted`; its own cleanup succeeded both times. No unrelated network was removed or changed. These checks remain for the
   orchestrator once a fresh copy is available and the host's address-pool exhaustion clears.
+
+
+**Fix round 1 integration correction (2026-12-09): same-second fresh password**
+
+- The orchestrator's committed-head rehearsal passed all 69 Node API tests, 127 verify checks, 327 restore checks and the
+  refusal checks, but one session case failed (74 passed, 1 failed): after sign-out everywhere, jar B reached the full
+  username/password form, then its callback unexpectedly issued another `prompt=login` redirect and `/api/me` was 401.
+  Evidence: `p5/fix1-committed-head.log` lines 612–655.
+- Cause: the first B1 fix added a new minimum equal to the whole second when login started with a deleted-row cookie.
+  Keycloak can issue the fresh password's `auth_time` in that same second, so strict `auth_time > minimum` rejected a valid
+  re-authentication. The correct minimum is the earlier, committed per-user sign-out cut-off. `prompt=login` at login start
+  remains mandatory, and the locked callback still rejects an already-authorized old token.
+- Fix: removed only the extra login-start floor. The pending-revocation unit test records the cut-off, advances the fake
+  clock by one whole second, then starts login with the stale cookie. Equality with the actual cut-off gets the single retry
+  and no row; the fresh callback's `auth_time` then equals that later login-start second and is strictly greater than the
+  committed cut-off. It fails with the removed login-start floor and passes without it. Revocation remains pending through
+  those callback assertions, so the later marker-cookie response does not introduce a different ordering.
+- Verification after the corrected proof: **611 of 611 unit tests in 19 files**, lint, type-check, Prettier and
+  `git diff --check` passed. A scratch negative control with the old login-start floor restored failed the new regression
+  as expected (66 other auth tests passed): the fresh callback ended at `#/sign-in?error=failed` instead of `#/dashboards`.
+  The VitePress production build passed. The existing isolated copy was not rebuilt, replaced
+  or removed, so the changed source could not be exercised there. The supported API run and full rehearsal remain for the
+  orchestrator after committing this correction. No live resource, backup or fingerprint capture was touched.

@@ -145,8 +145,10 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   sign-in cookie, and returns 200 `{}` whatever the revocation's outcome. Revoking one browser's refresh token ends that
   browser's Keycloak sign-in session and no other (Q5, observed with one client in the sign-in session; Keycloak may keep
   a session that other clients still share, and the two-browser test in `tests/api/sessions.mjs` shows any change after a
-  Keycloak upgrade). A login that carries the just-deleted row's cookie is also forced to `prompt=login` with the current
-  whole-second floor, closing the revocation-pending window even when revocation hangs or fails. Revision 3's reason for
+  Keycloak upgrade). A login that carries the just-deleted row's cookie is also forced to `prompt=login`, closing the
+  revocation-pending window even when revocation hangs or fails. The committed sign-out cut-off supplies the callback's
+  minimum; adding a later login-start floor would wrongly reject a fresh password entered in that same whole second.
+  Revision 3's reason for
   not revoking (that it would end every session of the user) did not hold (Q5).
 - **The signed-out marker** (`cubebi_signed_out`, sealed `{signed_out_at}`, `Path=/api/auth`, `Max-Age=36000`), set by
   every sign-out: a revocation can fail, and RFC 7009 has a server answer 200 for a token it no longer knows. Its time

@@ -792,7 +792,7 @@ describe('POST /api/auth/logout (step 9)', () => {
     expect(store.rows.size).toBe(0);
   });
 
-  it('B1: login started while revocation is pending carries prompt=login, including when revocation then fails', async () => {
+  it('B1: pending/failed revocation requires prompt=login; the committed cut-off, not login start, sets the strict boundary', async () => {
     const jar = new Jar();
     await signIn(jar);
     const csrf = String((await meJson(jar)).csrfToken);
@@ -807,8 +807,23 @@ describe('POST /api/auth/logout (step 9)', () => {
     const signingOut = unsafe(jar, csrf);
     await started;
     expect(store.rows.size).toBe(0);
+    const cutOff = store.cutoffs.get(ALICE.sub);
+    if (cutOff === undefined) throw new Error('plain sign-out recorded no cut-off');
+    expect(Number.isInteger(cutOff)).toBe(true);
+    await clock.advance(1000);
+    const loginAt = Math.floor(clock.now() / 1000);
+    expect(loginAt).toBe(cutOff + 1);
     const login = await jar.go('GET', '/api/auth/login');
     expect(new URL(login.location).searchParams.get('prompt')).toBe('login');
+
+    const equal = await jar.go('GET', keycloakCallback(login.location, cutOff));
+    expect(new URL(equal.location).searchParams.get('prompt')).toBe('login');
+    expect(store.rows.size).toBe(0);
+    // The fresh password's auth_time equals the later login-start second and is strictly after the committed cut-off.
+    // The removed login-start floor rejects this equality; the committed cut-off alone accepts it.
+    const success = await jar.go('GET', keycloakCallback(equal.location, loginAt));
+    expect(success.location).toBe(`${PUBLIC}/#/dashboards`);
+    expect((await me(jar)).status).toBe(200);
     releaseRevocation();
     expect((await signingOut).status).toBe(200);
   });

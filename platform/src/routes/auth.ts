@@ -143,8 +143,9 @@ export function registerAuth(app: Express, d: AuthDeps): void {
           redirect(res, `${d.publicUrl}/${back}`);
           return;
         }
-        // A cookie whose row has just been deleted can belong to a plain sign-out still waiting for revocation. Do not
-        // let this request reuse the old Keycloak authentication: require a fresh password even if revocation fails.
+        // A cookie whose row has just been deleted can belong to a plain sign-out still waiting for revocation. Require
+        // a fresh password even if revocation fails. The committed sign-out cut-off, not a later login-start timestamp,
+        // supplies the callback's minimum: a password entered in the same second as login start remains valid.
         const staleSessionCookie = current !== null && currentSession === null;
         const cookies: string[] = [];
         // The earlier sign-ins of this browser: drop those that do not open or are older than 10 minutes, and any
@@ -169,10 +170,6 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         else if (marker === 'unreadable') {
           minAuthTime = seconds(now);
           cookies.push(markerHeader(d.sealer, minAuthTime));
-        }
-        if (staleSessionCookie) {
-          const staleFloor = seconds(now);
-          minAuthTime = minAuthTime === null ? staleFloor : Math.max(minAuthTime, staleFloor);
         }
         const started = await startSignin(back, minAuthTime, false, marker !== 'absent' || staleSessionCookie);
         cookies.push(started.cookie);
