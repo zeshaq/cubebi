@@ -119,7 +119,7 @@ export function buildConfiguration(
 /** The claims of an ID token the platform keeps (rule 2: identity is sub; the rest is shown or used by epic 1.4). */
 export interface IdClaims {
   sub: string;
-  /** Keycloak's session id (sid), for diagnosis and epic 1.5; null when absent. */
+  /** Keycloak's session id: required for new callback sessions; null remains possible on legacy/refresh paths. */
   sid: string | null;
   /** auth_time in whole seconds; null when absent (a refresh may leave it out). */
   authTime: number | null;

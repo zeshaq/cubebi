@@ -142,7 +142,10 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   takes the callback's per-user advisory lock, upserts the server-side cut-off, and deletes the current row plus every
   replacement with the same non-null Keycloak `sid` and an `auth_time` at or before that cut-off. This covers both lock
   orders: a later callback is refused by the cut-off; one that committed first is deleted here. A different browser's `sid`
-  survives. The originally loaded sealed token is included even when a replacement already deleted its row, and all unique
+  survives. Every new callback session must have a non-empty, non-blank `sid` (Q3); missing, null, empty or blank values
+  take the existing safe `failed` path and create no row. This prevents an unmatchable null-sid replacement without treating
+  all null-sid rows as one browser. A pre-upgrade null-sid row can still be deleted by its current `id_hash`, and refresh
+  remains valid when a refreshed ID token has no `sid`. The originally loaded sealed token is included even when a replacement already deleted its row, and all unique
   returned tokens are collected for revocation. The transaction commits before any refresh token is revoked at the internal
   endpoint (5 seconds at most per token, in parallel), so no network call holds a database transaction. The answer removes
   the session cookie, sets the signed-out marker and every in-progress sign-in cookie, and returns 200 `{}` whatever the
@@ -182,7 +185,8 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   Deterministic G2 regression tests pause code redemption until plain sign-out commits (with revocation failing), and start
   login while revocation is pending; no new session survives and the fresh-password path is enforced. The reverse-order test
   commits replacement B immediately before sign-out: A and B are deleted and each token revoked once, while another browser
-  with a different `sid` remains signed in. Unreadable and failed revocation cases retain their existing tests.
+  with a different `sid` remains signed in. Separate cases prove missing/null/empty/blank `sid` refusal and a legacy
+  null-sid row's successful refresh without `sid`. Unreadable and failed revocation cases retain their existing tests.
 - **The user menu** offers "Sign out everywhere" behind an explicit confirmation and ends on a signed-out-everywhere view.
 
 - **No offline tokens** (D-1.3-l). Realm script `0004_no_offline_access.sh` removes `offline_access` from `bi-platform`'s

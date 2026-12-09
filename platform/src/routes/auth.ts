@@ -239,6 +239,9 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         }
         const claims = tokens.claims;
         if (!claims || claims.authTime === null) return fail('failed', 'no_id_token', name);
+        // Q3 requires sid for bi-platform. It identifies this browser's replacements during plain sign-out; fail closed
+        // rather than creating an unmatchable null-sid session. Refresh of a legacy null-sid row is deliberately unchanged.
+        if (typeof claims.sid !== 'string' || claims.sid.trim() === '') return fail('failed', 'no_sid', name);
         if (!tokens.refreshToken) return fail('failed', 'no_refresh_token', name);
 
         // Compared by the platform itself, strictly and with no tolerance (rule 12).

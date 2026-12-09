@@ -4164,3 +4164,20 @@ already covered this package; its final review is gate G2 at security depth. No 
   been fully subnetted`; its cleanup succeeded. No API run was used as evidence because the kept copy runs the committed
   code and could not be rebuilt under the brief. Full rehearsal, migration execution and scoped G2 review remain for the
   orchestrator. No copy, live resource, backup, git history or fingerprint capture was changed.
+
+
+**Fix round 2 follow-up (2026-12-10): require a session id for new callback sessions**
+
+- The orchestrator identified the remaining null-sid case: `idClaims` allowed a missing `sid`, and the reverse-order
+  deletion predicate intentionally matched only non-null sids, so a null-sid replacement B could survive. Q3 requires `sid`
+  for `bi-platform`.
+- The callback now requires a string `sid` that is not empty or whitespace-only. Missing, null, empty and blank values take
+  the existing `failed` redirect, log only the fixed `no_sid` code and create no session. This is a creation-time rule only:
+  `idClaims` still permits null on refresh, and a legacy null-sid row can be refreshed and deleted by its current `id_hash`.
+  The different-sid survivor and sign-out-everywhere behavior are unchanged.
+- Parameterized tests cover all four refusal shapes. A separate test sets an existing row's sid to null, removes sid from
+  the refreshed ID token and proves the refresh still returns 200 with the row intact. No SQL or migration changed.
+- Verification: **618 of 618 unit tests in 19 files** passed; lint, type-check, Prettier and `git diff --check` passed; the
+  VitePress production build passed. The secret scan passed. No rehearsal, API run against a stale copy, commit, push,
+  deployment, live/backup operation or fingerprint capture was performed. The orchestrator retains the remaining rehearsal
+  and review checks.

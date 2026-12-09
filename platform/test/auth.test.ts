@@ -430,6 +430,22 @@ describe('GET /api/auth/callback (step 6)', () => {
       expect(store.rows.size).toBe(0);
     };
 
+    it.each([
+      ['missing', 'missing'],
+      ['null', 'null'],
+      ['empty', ''],
+      ['blank', '   '],
+    ])('a %s sid is refused with no session row', async (_label, sid) => {
+      const jar = new Jar();
+      kc.claims = (claims) => {
+        if (sid === 'missing') delete claims.sid;
+        else claims.sid = sid === 'null' ? null : sid;
+      };
+      const login = await jar.go('GET', '/api/auth/login');
+      refused(await jar.go('GET', keycloakCallback(login.location)), 'failed');
+      expect(lines).toEqual(['sign-in failed: failed (no_sid)']);
+    });
+
     it('no sign-in cookie (a callback URL opened in another browser), or made-up code and state', async () => {
       const login = await new Jar().go('GET', '/api/auth/login');
       refused(await new Jar().go('GET', keycloakCallback(login.location)), 'state');
@@ -622,6 +638,19 @@ describe('GET /api/me (step 8)', () => {
     store.checkedAgo(sessionIdHash(jar.get('cubebi_session') ?? ''), 61);
     kc.claims = (c) => delete c.groups;
     expect((await meJson(jar)).groups).toEqual([]);
+    expect(lines).toEqual(['session check ok']);
+  });
+  it('a legacy null-sid row can still refresh when the refreshed ID token also omits sid', async () => {
+    const jar = new Jar();
+    await signIn(jar);
+    const hash = sessionIdHash(jar.get('cubebi_session') ?? '');
+    const legacy = store.get(hash);
+    if (!legacy) throw new Error('no legacy session');
+    legacy.row.idpSid = null;
+    store.checkedAgo(hash, 61);
+    kc.claims = (claims) => delete claims.sid;
+    expect((await me(jar)).status).toBe(200);
+    expect(store.get(hash)?.row.idpSid).toBeNull();
     expect(lines).toEqual(['session check ok']);
   });
 });
