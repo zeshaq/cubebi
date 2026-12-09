@@ -4137,3 +4137,30 @@ already covered this package; its final review is gate G2 at security depth. No 
   deleted replacement token without ending unrelated browsers. This is the second and final permitted fix round.
 - Both reviewer fingerprint comparisons held; unrelated Datamesh lifecycle warnings were left untouched. The reviewer's
   independent verification of the kept `3ec57f1` copy passed 127 of 127.
+
+
+**Fix round 2 (2026-12-10): reverse lock ordering of plain sign-out (G2 pass 2 B1)**
+
+- Pass 2 found that callback B could acquire the user lock first, delete A as `previous`, create B and commit; plain
+  sign-out then wrote its cut-off but deleted only the already-missing A, leaving B alive and unrevoked. The opposite
+  ordering was already covered by the paused-callback regression.
+- `SESSION_SQL.deleteForPlainSignOut` now deletes and returns the current `id_hash` plus rows of the same user whose
+  non-null Keycloak `idp_sid` equals the loaded row's and whose `auth_time` is at or before the committed transaction
+  cut-off. A different browser's `sid` is untouched. A null sid never matches other null-sid rows. This uses the existing
+  migration 0002 columns; no schema or migration bytes changed.
+- The route includes the originally loaded sealed token even when B already deleted A, merges it with returned tokens by
+  `id_hash` (a returned row wins if its token changed), and opens/revokes every unique token in parallel after commit.
+  Existing unreadable-token and failed-revocation handling is shared with sign-out everywhere, whose delete/revoke-all
+  behavior is unchanged. Strict `auth_time`, one prompt=login retry, stale-cookie login and the bounded API helper stay.
+- The deterministic route regression intercepts sign-out after A was loaded, commits B as its replacement immediately
+  before the real sign-out, then asserts A and B are gone, A and B are each revoked once, and another browser C with a
+  different sid still answers 200. Pool coverage pins BEGIN/lock/upsert/delete-for-plain-sign-out/COMMIT and its parameters;
+  the store test pins the non-null sid/cut-off predicate. The migration harness inventory gains the twelfth statement and a
+  real-Postgres case for current+same-sid deletion versus different/null sid survivors. The existing API two-browser
+  assertion remains unchanged.
+- Verification: **613 of 613 unit tests in 19 files** passed, including the reverse-order regression. Lint, type-check,
+  Prettier, shell/Node syntax and `git diff --check` passed; the VitePress production build passed. The supported migration
+  run was attempted and exited 1 before Postgres started because Docker again reported `all predefined address pools have
+  been fully subnetted`; its cleanup succeeded. No API run was used as evidence because the kept copy runs the committed
+  code and could not be rebuilt under the brief. Full rehearsal, migration execution and scoped G2 review remain for the
+  orchestrator. No copy, live resource, backup, git history or fingerprint capture was changed.

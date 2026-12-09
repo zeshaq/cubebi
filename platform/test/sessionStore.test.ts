@@ -14,6 +14,7 @@ import {
   readSignOutCutoff,
   recordCheck,
   startSessionPurge,
+  takePlainSignOutSessions,
   takeUserSessions,
   touchSession,
   upsertSignOutCutoff,
@@ -223,6 +224,19 @@ describe('the functions', () => {
     expect(await purgeExpiredSessions(purge.db)).toBe(2);
     expect(purge.calls[0]?.text).toBe(SESSION_SQL.purgeExpired);
     expect(SESSION_SQL.purgeExpired).toContain("last_seen_at <= now() - interval '30 minutes'");
+  });
+
+  it('takePlainSignOutSessions targets the current hash and non-null same-sid pre-cut-off replacements', async () => {
+    const db = fakeDb({ rows: [{ id_hash: ID, refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
+    expect(await takePlainSignOutSessions(db.db, ID, 'made-up-sub', 'made-up-sid')).toEqual([
+      { idHash: ID, refreshEnc: Buffer.from([1, 2]) },
+    ]);
+    expect(db.calls[0]).toEqual({
+      text: SESSION_SQL.deleteForPlainSignOut,
+      values: [ID, 'made-up-sub', 'made-up-sid'],
+    });
+    expect(SESSION_SQL.deleteForPlainSignOut).toContain('$3::text IS NOT NULL AND idp_sid = $3 AND auth_time <=');
+    expect(SESSION_SQL.deleteForPlainSignOut).toContain('RETURNING id_hash, refresh_enc');
   });
 
   it('reads and upserts the whole-second latest sign-out cut-off by sub', async () => {

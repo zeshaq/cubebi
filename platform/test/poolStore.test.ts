@@ -71,7 +71,7 @@ function fakePool(
     if (text === SESSION_SQL.create) {
       return Promise.resolve({ rows: [{ expires_at: new Date(), max_age: 35999 }], rowCount: 1 });
     }
-    if (text === SESSION_SQL.deleteByUser) {
+    if (text === SESSION_SQL.deleteByUser || text === SESSION_SQL.deleteForPlainSignOut) {
       return Promise.resolve({ rows: [{ id_hash: randomBytes(32), refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
     }
     return Promise.resolve({ rows: [], rowCount: 1 });
@@ -194,19 +194,26 @@ describe('poolStore.createExclusive', () => {
     await expect(poolStore(later.pool).createExclusive(s, null)).resolves.toMatchObject({ maxAgeSeconds: 35999 });
   });
 
-  it('signOut: BEGIN, user lock, cut-off upsert, delete only this row, COMMIT, on one client', async () => {
+  it('signOut: BEGIN, user lock, cut-off upsert, same-browser delete returning tokens, COMMIT, on one client', async () => {
     const f = fakePool();
     const id = randomBytes(32);
-    await poolStore(f.pool).signOut(id, 'made-up-sub');
+    const tokens = await poolStore(f.pool).signOut(id, 'made-up-sub', 'made-up-sid');
     expect(f.queries.map((q) => q.text)).toEqual([
       'BEGIN',
       SESSION_SQL.lockUser,
       SESSION_SQL.upsertSignOutCutoff,
-      SESSION_SQL.deleteOne,
+      SESSION_SQL.deleteForPlainSignOut,
       'COMMIT',
     ]);
-    expect(f.queries.map((q) => q.values)).toEqual([undefined, ['made-up-sub'], ['made-up-sub'], [id], undefined]);
+    expect(f.queries.map((q) => q.values)).toEqual([
+      undefined,
+      ['made-up-sub'],
+      ['made-up-sub'],
+      [id, 'made-up-sub', 'made-up-sid'],
+      undefined,
+    ]);
     expect(f.queries.map((q) => q.text)).not.toContain(SESSION_SQL.deleteByUser);
+    expect(tokens).toHaveLength(1);
     expect(f.released).toEqual([false]);
   });
 

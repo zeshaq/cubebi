@@ -41,6 +41,7 @@ import {
   lockUser,
   readSignOutCutoff,
   recordCheck,
+  takePlainSignOutSessions,
   takeUserSessions,
   touchSession,
   upsertSignOutCutoff,
@@ -87,8 +88,8 @@ export interface SessionStoreApi {
   claimCheck(idHash: Buffer): Promise<Buffer | null>;
   recordCheck(idHash: Buffer, record: CheckRecord): Promise<boolean>;
   deleteOne(idHash: Buffer): Promise<boolean>;
-  /** Records a sign-out cut-off and deletes only this browser's row under the user's advisory lock. */
-  signOut(idHash: Buffer, userSub: string): Promise<void>;
+  /** Records a cut-off and returns this browser's current and same-sid pre-cut-off replacement tokens. */
+  signOut(idHash: Buffer, userSub: string, idpSid: string | null): Promise<SealedSessionToken[]>;
   /**
    * Creates a session in one transaction that holds the advisory lock of its user (step 6), first deleting the row
    * of the session cookie that came with the callback, if any (no fixation).
@@ -112,7 +113,7 @@ export function poolStore(pool: pg.Pool, log: AuthLogSink = consoleSink): Sessio
     claimCheck: (idHash) => claimCheck(pool, idHash),
     recordCheck: (idHash, record) => recordCheck(pool, idHash, record),
     deleteOne: (idHash) => deleteSession(pool, idHash),
-    signOut: async (idHash, userSub) => {
+    signOut: async (idHash, userSub, idpSid) => {
       const db = await pool.connect();
       let broken = false;
       const onError = (e: unknown): void => {
@@ -124,8 +125,9 @@ export function poolStore(pool: pg.Pool, log: AuthLogSink = consoleSink): Sessio
         await db.query('BEGIN');
         await lockUser(db, userSub);
         await upsertSignOutCutoff(db, userSub);
-        await deleteSession(db, idHash);
+        const tokens = await takePlainSignOutSessions(db, idHash, userSub, idpSid);
         await db.query('COMMIT');
+        return tokens;
       } catch (e) {
         await db.query('ROLLBACK').catch(() => {
           broken = true;

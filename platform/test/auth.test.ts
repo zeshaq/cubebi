@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { isAllowedAuthLine, WITHHELD_LINE } from '../src/authLog.js';
 import { loadConfig } from '../src/config.js';
-import { sessionIdHash } from '../src/cookies.js';
+import { newToken, sessionIdHash } from '../src/cookies.js';
 import { Oidc } from '../src/oidc.js';
 import { Sealer } from '../src/seal.js';
 import { STORE_UNAVAILABLE } from '../src/session.js';
@@ -790,6 +790,75 @@ describe('POST /api/auth/logout (step 9)', () => {
     const refused = await jar.go('GET', keycloakCallback(raced.location, authTime));
     expect(refused.location).toBe(`${PUBLIC}/#/sign-in?error=failed`);
     expect(store.rows.size).toBe(0);
+  });
+
+  it('B1 reverse ordering: callback B commits immediately before plain sign-out; A/B are revoked, another sid survives', async () => {
+    const jar = new Jar();
+    await signIn(jar);
+    const aValue = jar.get('cubebi_session') ?? '';
+    const aHash = sessionIdHash(aValue);
+    const a = store.get(aHash);
+    if (!a) throw new Error('no session A');
+    const aRefresh = [...kc.refreshTokens.keys()][0];
+    if (!aRefresh) throw new Error('no refresh token A');
+    const csrf = String((await meJson(jar)).csrfToken);
+
+    const cValue = newToken();
+    const cHash = sessionIdHash(cValue);
+    const cRefresh = 'made-up-refresh-c-other-browser';
+    await store.createExclusive(
+      {
+        idHash: cHash,
+        userSub: ALICE.sub,
+        idpSid: 'made-up-sid-c-other-browser',
+        username: ALICE.username,
+        displayName: ALICE.name,
+        email: ALICE.email,
+        claims: {},
+        csrfToken: newToken(),
+        refreshEnc: sealer.seal('refresh-token', Buffer.from(cRefresh), cHash),
+        authTime: new Date(a.authTime),
+      },
+      null,
+    );
+
+    const bValue = newToken();
+    const bHash = sessionIdHash(bValue);
+    const bRefresh = 'made-up-refresh-b-replacement';
+    const realSignOut = store.signOut.bind(store);
+    store.signOut = async (idHash, userSub, idpSid) => {
+      // The route has already loaded A. B wins the per-user lock, deletes A as previous and commits immediately before it.
+      await store.createExclusive(
+        {
+          idHash: bHash,
+          userSub: ALICE.sub,
+          idpSid: a.row.idpSid,
+          username: ALICE.username,
+          displayName: ALICE.name,
+          email: ALICE.email,
+          claims: {},
+          csrfToken: newToken(),
+          refreshEnc: sealer.seal('refresh-token', Buffer.from(bRefresh), bHash),
+          authTime: new Date(a.authTime),
+        },
+        aHash,
+      );
+      expect(store.get(aHash)).toBeUndefined();
+      expect(store.get(bHash)).toBeDefined();
+      return realSignOut(idHash, userSub, idpSid);
+    };
+    const out = await unsafe(jar, csrf);
+    expect(out.status).toBe(200);
+    expect(store.get(aHash)).toBeUndefined();
+    expect(store.get(bHash)).toBeUndefined();
+    const revoked = kc.requests.filter((r) => r.url === ENDPOINTS.revocation).map((r) => r.form.get('token'));
+    expect(revoked).toHaveLength(2);
+    expect(new Set(revoked)).toEqual(new Set([aRefresh, bRefresh]));
+    expect(revoked).not.toContain(cRefresh);
+
+    const other = new Jar();
+    other.set('cubebi_session', cValue, '/');
+    expect((await me(other)).status).toBe(200);
   });
 
   it('B1: pending/failed revocation requires prompt=login; the committed cut-off, not login start, sets the strict boundary', async () => {

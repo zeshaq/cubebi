@@ -60,7 +60,7 @@ export interface CreatedSession {
   maxAgeSeconds: number;
 }
 
-/** A deleted session's sealed refresh token, opened only after the sign-out-everywhere transaction has committed. */
+/** A deleted session's sealed refresh token, opened only after its sign-out transaction has committed. */
 export interface SealedSessionToken {
   idHash: Buffer;
   refreshEnc: Buffer;
@@ -147,6 +147,12 @@ export const SESSION_SQL = {
     'username = $4, display_name = $5, email = $6 WHERE id_hash = $1 AND expires_at > now() ' +
     `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}'`,
   deleteOne: 'DELETE FROM public.sessions WHERE id_hash = $1',
+  deleteForPlainSignOut:
+    'DELETE FROM public.sessions WHERE user_sub = $2 AND (' +
+    'id_hash = $1 OR (' +
+    '$3::text IS NOT NULL AND idp_sid = $3 AND auth_time <= ' +
+    '(SELECT at FROM public.signed_out_everywhere WHERE user_sub = $2)' +
+    ')) RETURNING id_hash, refresh_enc',
   deleteByUser: 'DELETE FROM public.sessions WHERE user_sub = $1 RETURNING id_hash, refresh_enc',
   purgeExpired:
     'DELETE FROM public.sessions WHERE expires_at <= now() ' +
@@ -251,6 +257,21 @@ export async function recordCheck(db: Queryable, idHash: Buffer, r: CheckRecord)
 /** Deletes one session. True when there was one. */
 export async function deleteSession(db: Queryable, idHash: Buffer): Promise<boolean> {
   return ((await db.query(SESSION_SQL.deleteOne, [idHash])).rowCount ?? 0) === 1;
+}
+
+/** Deletes this browser's current and same-sid pre-cut-off replacement rows, returning their sealed tokens. */
+export async function takePlainSignOutSessions(
+  db: Queryable,
+  idHash: Buffer,
+  userSub: string,
+  idpSid: string | null,
+): Promise<SealedSessionToken[]> {
+  const { rows } = await db.query<{ id_hash: Buffer; refresh_enc: Buffer }>(SESSION_SQL.deleteForPlainSignOut, [
+    idHash,
+    userSub,
+    idpSid,
+  ]);
+  return rows.map((r) => ({ idHash: r.id_hash, refreshEnc: r.refresh_enc }));
 }
 
 /** Deletes every session of a user (by sub). Answers how many. */

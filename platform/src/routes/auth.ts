@@ -29,7 +29,7 @@ import {
   type SessionChecker,
   type SessionStoreApi,
 } from '../session.js';
-import { AuthTimeBeforeCutoff, failureCode, type CreatedSession } from '../sessionStore.js';
+import { AuthTimeBeforeCutoff, failureCode, type CreatedSession, type SealedSessionToken } from '../sessionStore.js';
 import {
   expireHeader,
   isYoung,
@@ -89,6 +89,16 @@ export function registerAuth(app: Express, d: AuthDeps): void {
     } catch (e) {
       writeAuthLog(d.log, `sign-out revocation failed: ${classifyCallError(e).code}`);
     }
+  };
+
+  const revokeSealed = async (sealed: SealedSessionToken[]): Promise<void> => {
+    const opened: Buffer[] = [];
+    for (const token of sealed) {
+      const value = d.sealer.open('refresh-token', token.refreshEnc, token.idHash);
+      if (value) opened.push(value);
+      else writeAuthLog(d.log, 'sign-out revocation skipped: unreadable');
+    }
+    await Promise.all(opened.map((value) => revokeOpened(value)));
   };
 
   const finishSignOut = (req: Request, res: Response): void => {
@@ -309,9 +319,9 @@ export function registerAuth(app: Express, d: AuthDeps): void {
 
   // ---- POST /api/auth/logout (step 9) --------------------------------------------------------------------------------
   // The row found by its cookie and CSRF required, without the middleware's Keycloak check: sign-out only ends things,
-  // so it works while Keycloak hangs (gate P pass 4 S1). The transaction records the user's cut-off and deletes only
-  // this row under the callback's per-user lock. Revocation stays outside that transaction; a login carrying the deleted
-  // row's cookie is already forced through prompt=login while revocation is pending or failed.
+  // so it works while Keycloak hangs (gate P pass 4 S1). The transaction records the user's cut-off and deletes this
+  // browser's current and same-sid pre-cut-off replacements under the callback's per-user lock. Different sids survive.
+  // Revocation stays outside that transaction; a login carrying a deleted row's cookie gets prompt=login while pending/failed.
   router.post(
     '/api/auth/logout',
     guarded(d.log, async (req, res) => {
@@ -327,10 +337,13 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         return;
       }
       const idHash = loaded.row.idHash;
-      const opened = d.sealer.open('refresh-token', loaded.row.refreshEnc, idHash);
-      await d.store.signOut(idHash, loaded.row.userSub);
-      if (!opened) writeAuthLog(d.log, 'sign-out revocation skipped: unreadable');
-      else await revokeOpened(opened);
+      const returned = await d.store.signOut(idHash, loaded.row.userSub, loaded.row.idpSid);
+      const sealed = new Map<string, SealedSessionToken>();
+      // The callback may already have deleted the loaded row as `previous`; include its token as well as every replacement
+      // token returned by the locked transaction. A returned row wins if its sealed token changed after the initial load.
+      sealed.set(idHash.toString('hex'), { idHash, refreshEnc: loaded.row.refreshEnc });
+      for (const token of returned) sealed.set(token.idHash.toString('hex'), token);
+      await revokeSealed([...sealed.values()]);
       // On every sign-out, whatever the revocation's outcome: the session cookie removed, the marker set, and every
       // sign-in of this browser still in progress ended (gate P pass 7 S1).
       finishSignOut(req, res);
@@ -353,13 +366,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         return;
       }
       const sealed = await d.store.signOutEverywhere(session.userSub);
-      const opened: Buffer[] = [];
-      for (const token of sealed) {
-        const value = d.sealer.open('refresh-token', token.refreshEnc, token.idHash);
-        if (value) opened.push(value);
-        else writeAuthLog(d.log, 'sign-out revocation skipped: unreadable');
-      }
-      await Promise.all(opened.map((value) => revokeOpened(value)));
+      await revokeSealed(sealed);
       finishSignOut(req, res);
     }),
   );

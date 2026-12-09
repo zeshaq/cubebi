@@ -65,8 +65,9 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    `cubebi-platform` keeps the session on the server (table `sessions`, the refresh token sealed) and gives the browser
    only an opaque HTTP-only cookie and the session's CSRF token; it checks the session with Keycloak after every 60
    seconds of use, expires sessions after 30 minutes idle or 10 hours after the password, and signs out by revoking the
-   refresh token. Every sign-out records a per-user cut-off under the callback's advisory lock; plain sign-out deletes only
-   its own row, while sign-out everywhere deletes and revokes every session.
+   refresh token. Every sign-out records a per-user cut-off under the callback's advisory lock; plain sign-out deletes its
+   current row and same-Keycloak-`sid` pre-cut-off replacements, leaving other browsers' different `sid` rows usable, while
+   sign-out everywhere deletes and revokes every session.
    Identity is the token's `sub`
    ([ADR 0025](/decisions/0025-sign-in-and-sessions)). Before body parsing, default deny leaves only health, the two
    sign-in GETs and the token-protected internal query-log POST public; every unsafe app or Cube-proxy request also

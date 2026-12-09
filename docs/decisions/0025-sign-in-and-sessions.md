@@ -139,10 +139,14 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   Keycloak returns is stored, sealed.
 - **Sign-out revokes, with no token in the browser and no Keycloak page** (D-1.3-k (d)). `POST /api/auth/logout` finds
   the row by its cookie and checks CSRF, without the middleware's check (so it works while Keycloak hangs). One transaction
-  takes the callback's per-user advisory lock, upserts the server-side cut-off and deletes **only this browser's row**.
-  The transaction commits before the refresh token is revoked at the internal endpoint (5 seconds at most), so no network
-  call holds a database transaction. The answer removes the session cookie, sets the signed-out marker and every in-progress
-  sign-in cookie, and returns 200 `{}` whatever the revocation's outcome. Revoking one browser's refresh token ends that
+  takes the callback's per-user advisory lock, upserts the server-side cut-off, and deletes the current row plus every
+  replacement with the same non-null Keycloak `sid` and an `auth_time` at or before that cut-off. This covers both lock
+  orders: a later callback is refused by the cut-off; one that committed first is deleted here. A different browser's `sid`
+  survives. The originally loaded sealed token is included even when a replacement already deleted its row, and all unique
+  returned tokens are collected for revocation. The transaction commits before any refresh token is revoked at the internal
+  endpoint (5 seconds at most per token, in parallel), so no network call holds a database transaction. The answer removes
+  the session cookie, sets the signed-out marker and every in-progress sign-in cookie, and returns 200 `{}` whatever the
+  revocation outcomes. Revoking one browser's refresh token ends that
   browser's Keycloak sign-in session and no other (Q5, observed with one client in the sign-in session; Keycloak may keep
   a session that other clients still share, and the two-browser test in `tests/api/sessions.mjs` shows any change after a
   Keycloak upgrade). A login that carries the just-deleted row's cookie is also forced to `prompt=login`, closing the
@@ -176,7 +180,9 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   refusal ends at `#/sign-in?error=failed`, never a loop. Holding one lock across both the cut-off check and insert, and
   across the sign-out's upsert and deletes, means their race cannot leave a session authenticated before the cut-off.
   Deterministic G2 regression tests pause code redemption until plain sign-out commits (with revocation failing), and start
-  login while revocation is pending; no new session survives and the fresh-password path is enforced.
+  login while revocation is pending; no new session survives and the fresh-password path is enforced. The reverse-order test
+  commits replacement B immediately before sign-out: A and B are deleted and each token revoked once, while another browser
+  with a different `sid` remains signed in. Unreadable and failed revocation cases retain their existing tests.
 - **The user menu** offers "Sign out everywhere" behind an explicit confirmation and ends on a signed-out-everywhere view.
 
 - **No offline tokens** (D-1.3-l). Realm script `0004_no_offline_access.sh` removes `offline_access` from `bi-platform`'s

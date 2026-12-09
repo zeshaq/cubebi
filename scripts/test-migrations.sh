@@ -355,8 +355,8 @@ declare -A SQL=()
 while IFS=$'\t' read -r name text; do [ -z "$name" ] || SQL[$name]="$text"; done < <(docker run --rm \
   --name cubebi-migtest-sql --network none "$TAG" node -e \
   "import('/app/dist/sessionStore.js').then((m) => { for (const [k, v] of Object.entries(m.SESSION_SQL)) console.log(k + '\t' + v.replace(/\s+/g, ' ')); })")
-check "the built module has the eleven statements of the store" \
-  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteOne,load,lockUser,purgeExpired,readSignOutCutoff,recordCheck,touch,upsertSignOutCutoff"
+check "the built module has the twelve statements of the store" \
+  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteForPlainSignOut,deleteOne,load,lockUser,purgeExpired,readSignOutCutoff,recordCheck,touch,upsertSignOutCutoff"
 # store <name> [EXECUTE arguments]: one statement of the store as bi_app (PREPARE of the module's SQL, then EXECUTE),
 # in migtest_s. Prints the rows it returns and its command tag (UPDATE n, DELETE n, INSERT 0 n), not PREPARE's.
 store() {
@@ -554,6 +554,15 @@ check "both transactions finish without an error" "$signout_rc $callback_rc" "0 
 check "no session whose auth_time is before the cut-off remains after the race" \
   "$(sql migtest_s "select count(*) from public.sessions s where s.user_sub = 'migtest-sub-race' and floor(extract(epoch from s.auth_time)) <= (select floor(extract(epoch from at)) from public.signed_out_everywhere o where o.user_sub = s.user_sub)")" 0
 check "the callback output contains no INSERT (the cut-off refused it)" "$(grep -c 'INSERT 0' "$WORK/callback-race.out" || true)" 0
+
+echo "Case S: plain sign-out deletes current and same-sid pre-cut-off replacements, never other browsers"
+for n in 21 22 23 24; do create "$n" migtest-sub-plain >/dev/null; done
+sql migtest_s "update public.sessions set idp_sid = 'migtest-sid-shared' where id_hash in ($(id 21), $(id 22))" >/dev/null
+sql migtest_s "update public.sessions set idp_sid = null where id_hash = $(id 24)" >/dev/null
+store upsertSignOutCutoff "'migtest-sub-plain'" >/dev/null
+check "current A and same-sid B go (DELETE 2); a different sid and a null sid stay" \
+  "$(store deleteForPlainSignOut "$(id 21), 'migtest-sub-plain', 'migtest-sid-shared'" | tail -n 1) $(sql migtest_s "select string_agg(encode(id_hash, 'hex'), ',' order by encode(id_hash, 'hex')) from public.sessions")" \
+  "DELETE 2 $(for n in 23 24; do printf 'migtest-session-%s' "$n" | sha256sum | cut -c1-64; done | LC_ALL=C sort | paste -sd, -)"
 
 echo "Case S: delete one, delete a user's sessions, purge expired and idle rows"
 check "delete one: DELETE 1, then DELETE 0" "$(store deleteOne "$(id 6)") $(store deleteOne "$(id 6)")" "DELETE 1 DELETE 0"

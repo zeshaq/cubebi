@@ -173,12 +173,21 @@ export class MemoryStore implements SessionStoreApi {
     });
   }
 
-  signOut(idHash: Buffer, userSub: string): Promise<void> {
+  signOut(idHash: Buffer, userSub: string, idpSid: string | null): Promise<SealedSessionToken[]> {
     return Promise.resolve().then(() => {
       this.#go('signOut');
       this.locks.push(userSub);
-      this.cutoffs.set(userSub, Math.floor(this.clock.now() / 1000));
-      this.rows.delete(idHash.toString('hex'));
+      const cutOff = Math.floor(this.clock.now() / 1000);
+      this.cutoffs.set(userSub, cutOff);
+      const deleted: SealedSessionToken[] = [];
+      for (const [key, stored] of this.rows) {
+        const sameBrowserReplacement =
+          idpSid !== null && stored.row.idpSid === idpSid && stored.authTime <= cutOff * 1000;
+        if (stored.row.userSub !== userSub || (key !== idHash.toString('hex') && !sameBrowserReplacement)) continue;
+        deleted.push({ idHash: stored.row.idHash, refreshEnc: stored.row.refreshEnc });
+        this.rows.delete(key);
+      }
+      return deleted;
     });
   }
 
