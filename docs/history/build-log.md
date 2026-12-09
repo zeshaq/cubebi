@@ -4122,3 +4122,18 @@ already covered this package; its final review is gate G2 at security depth. No 
   **69 of 69 Node tests and 75 of 75 session cases**, with unchanged content and no `apitest-` object or user left. Shell and
   Node syntax checks and `git diff --check` passed. No rehearsal, copy rebuild/replacement/removal, live/backup operation or
   fingerprint capture was performed. The orchestrator's full rehearsal remains after this harness commit.
+
+
+**Review outcome, pass 2 (2026-12-10)**
+
+- The orchestrator's full committed-head rehearsal of `3ec57f1` passed **127 of 127 verification checks, 69 of 69 Node
+  tests, 75 of 75 session cases, 327 of 327 restore checks** and every refusal case. The separate migration harness remained
+  blocked before Postgres by Docker's host-wide address-pool exhaustion and cleaned its resources; no unrelated network was
+  changed.
+- Scoped gate G2 pass 2 approved the same-second and harness corrections but found B1 only partly closed. Its unchanged report
+  is `docs/history/reviews/2026-12-10-g2-1.3-pass-2.md`. If callback B takes the user lock just before plain sign-out, it can
+  replace row A and commit; sign-out then writes the cut-off but deletes only A, leaving B alive and unrevoked. The existing
+  paused-callback regression covers only the opposite ordering. Fix round 2 must cover this reverse ordering and revoke every
+  deleted replacement token without ending unrelated browsers. This is the second and final permitted fix round.
+- Both reviewer fingerprint comparisons held; unrelated Datamesh lifecycle warnings were left untouched. The reviewer's
+  independent verification of the kept `3ec57f1` copy passed 127 of 127.
