@@ -153,8 +153,9 @@ export function registerAuth(app: Express, d: AuthDeps): void {
           redirect(res, `${d.publicUrl}/${back}`);
           return;
         }
-        // A cookie whose row has just been deleted can belong to a plain sign-out still waiting for revocation. Require
-        // a fresh password even if revocation fails. The committed sign-out cut-off, not a later login-start timestamp,
+        // A session cookie without a loadable row (deleted by a sign-out still waiting for revocation, or idle, expired,
+        // ended by a check, emptied by a restore): require a fresh password, so a sign-out holds even if its revocation
+        // fails. The committed sign-out cut-off, not a later login-start timestamp,
         // supplies the callback's minimum: a password entered in the same second as login start remains valid.
         const staleSessionCookie = current !== null && currentSession === null;
         const cookies: string[] = [];

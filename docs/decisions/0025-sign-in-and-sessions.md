@@ -141,8 +141,15 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   the row by its cookie and checks CSRF, without the middleware's check (so it works while Keycloak hangs). One transaction
   takes the callback's per-user advisory lock, upserts the server-side cut-off, and deletes the current row plus every
   replacement with the same non-null Keycloak `sid` and an `auth_time` at or before that cut-off. This covers both lock
-  orders: a later callback is refused by the cut-off; one that committed first is deleted here. A different browser's `sid`
-  survives. Every new callback session must have a non-empty, non-blank `sid` (Q3); missing, null, empty or blank values
+  orders once the handler has loaded the row: a later callback is refused by the cut-off; one that committed first is
+  deleted here. It does not cover a callback in another tab that commits **before** the sign-out request loads the row
+  (in the middleware or in the handler): the row of the cookie the request carries is gone, so the server answers 401
+  and records nothing, and the replacement stays valid. The client closes that window (G2 pass 3 S2): on a 401 from
+  either sign-out it asks `GET /api/me` once with the cookie the browser now holds, signs that session out with its own
+  CSRF token when there is one, and otherwise shows the signed-out view (the plain one: nothing everywhere was ended);
+  it never sends the person to sign-in from there. What remains is a client other than this one, which gets the 401 and
+  must retry itself; it needs the person's own sign-in to complete in another tab in the same instant, and nobody else
+  gains from it. A different browser's `sid` survives. Every new callback session must have a non-empty, non-blank `sid` (Q3); missing, null, empty or blank values
   take the existing safe `failed` path and create no row. This prevents an unmatchable null-sid replacement without treating
   all null-sid rows as one browser. A pre-upgrade null-sid row can still be deleted by its current `id_hash`, and refresh
   remains valid when a refreshed ID token has no `sid`. The originally loaded sealed token is included even when a replacement already deleted its row, and all unique
@@ -152,7 +159,8 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   revocation outcomes. Revoking one browser's refresh token ends that
   browser's Keycloak sign-in session and no other (Q5, observed with one client in the sign-in session; Keycloak may keep
   a session that other clients still share, and the two-browser test in `tests/api/sessions.mjs` shows any change after a
-  Keycloak upgrade). A login that carries the just-deleted row's cookie is also forced to `prompt=login`, closing the
+  Keycloak upgrade). A login that carries a session cookie without a loadable row (the just-deleted row's among them, but
+  also one idle, expired, ended by a check or emptied by a restore) is also forced to `prompt=login`, closing the
   revocation-pending window even when revocation hangs or fails. The committed sign-out cut-off supplies the callback's
   minimum; adding a later login-start floor would wrongly reject a fresh password entered in that same whole second.
   Revision 3's reason for
@@ -176,7 +184,12 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   because Q5 showed that one revocation ends only its own browser's Keycloak session. The route then answers like plain
   sign-out: 200 `{}`, the session cookie removed and this browser's signed-out marker set, whatever the revocation outcomes.
 - **The per-user cut-off at sign-in.** Every plain or everywhere sign-out records it under the same advisory lock used by
-  the callback. Keycloak sessions could survive failed revocations, so the callback's transaction reads the user's cut-off
+  the callback. The cut-off is per user, not per browser, so plain sign-out also reaches the person's other browsers,
+  though only at their next sign-in: their sessions stay valid (their rows are not deleted), but a sign-in there whose
+  Keycloak session (and so `auth_time`) is from before that sign-out is answered with `prompt=login`, and the person
+  types the password again. This was accepted by the owner on 2026-12-10 (G2 pass 3 S1): it is stricter, never weaker,
+  and costs at most one extra password prompt. The table keeps the name `signed_out_everywhere` from the plan, although
+  it now holds the latest sign-out of either kind. Keycloak sessions could survive failed revocations, so the callback's transaction reads the user's cut-off
   under that lock before inserting the session. The earliest acceptable `auth_time` is the
   later of this cut-off and the signed-out markers already used by package 2. The platform compares integer seconds itself,
   strictly and with no tolerance. An equal or older token gets one new authorization request with `prompt=login`; a second
@@ -245,7 +258,9 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   platform process changes nothing. The statements are tested against Postgres as the platform sends them.
 - Bad: every request of a signed-in person reads one row, and one in every 60 seconds of use writes one and waits for
   Keycloak. A lost `CUBEBI_SESSION_KEY` ends every session (people sign in again); it is in `.env`, so in every backup's
-  env copy. A restore ends every session too.
+  env copy. A restore ends every session too. Plain sign-out in one browser makes the next sign-in in the person's other
+  browsers ask for the password again when it rides a Keycloak session from before that sign-out (the per-user cut-off
+  above; their current sessions are not ended).
 - **The first administrator's initial password.** `CUBEBI_FIRST_ADMIN_PASSWORD` also stays in `.env` and backup env
   copies. It works until the forced password change completes (including while that page is abandoned), and an older
   `keycloak` restore can make a restored temporary credential valid again. The public `owner` name can be permanently

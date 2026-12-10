@@ -75,8 +75,10 @@ it, `Sec-Fetch-Site: same-origin`. The client supplies these for its API and Cub
 the current page and retries once after 10 seconds with a single "Try again" message; it does not redirect to sign-in.
 
 A session ends after **30 minutes without a request**, and at most 10 hours after the password was given. The user menu's
-**Sign out** ends this browser's session. **Sign out everywhere** asks for confirmation, ends every CubeBI session of that
-user, revokes each browser's Keycloak session, and makes the next sign-in in every browser require the password again.
+**Sign out** ends this browser's session and makes its next sign-in require the password. Your sessions in other browsers
+go on, but a later sign-in there that would reuse a Keycloak sign-in from before this sign-out also asks for the password
+again. **Sign out everywhere** asks for confirmation, ends every CubeBI session of that user, revokes each browser's
+Keycloak session, and makes the next sign-in in every browser require the password again.
 
 On first start Postgres seeds a sample retail warehouse: two years of orders, about 71k orders and 179k line items.
 For the full procedure, including an exact copy of the original data, see the [rebuild runbook](/runbooks/rebuild).

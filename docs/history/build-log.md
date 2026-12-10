@@ -4181,3 +4181,69 @@ already covered this package; its final review is gate G2 at security depth. No 
   VitePress production build passed. The secret scan passed. No rehearsal, API run against a stale copy, commit, push,
   deployment, live/backup operation or fingerprint capture was performed. The orchestrator retains the remaining rehearsal
   and review checks.
+
+
+**Fix round 3 (2026-12-10): Fable's G2 pass 3 (B1, S1 accepted by the owner, S2, S3, notes)**
+
+Past the two-round limit by the owner's decision; the findings of `docs/history/reviews/2026-12-10-g2-1.3-pass-3-fable.md`
+were the brief.
+
+- **B1, the plain-sign-out case of `test-migrations.sh` could not pass.** Its read covered the whole of `sessions`, which
+  still held rows of earlier cases. The read is now limited to the case's own users, and the case gained rows that must
+  survive (a same-`sid` row whose `auth_time` is after the cut-off, another user's row with the same `sid`) and a second
+  check (with a null `sid`, only the current row goes). Why it had never run: every earlier attempt stopped before
+  Postgres because Docker's predefined address pools on this host are used up. `cubebi-migtest-net` now gets a subnet of
+  its own, `10.246.12.0/24`, as the Keycloak and proxy tests already have (`10.246.13.0/24`, `10.246.14.0/24`); this is
+  the only change beyond the finding. The script then ran to its end: **95 of 95 checks**, exit 0, everything removed.
+- **S1, accepted by the owner:** plain sign-out writes the user-wide cut-off. The plan (end state and a new package 5
+  step 4a), ADR 0025 (the cut-off bullet and the consequences), `docs/reference/configuration.md`, getting-started,
+  architecture and the platform design now say what happens: the person's other browsers keep their sessions, and
+  their next sign-in on a Keycloak session from before the sign-out asks for the password once. The table keeps its
+  name `signed_out_everywhere` (renaming it touches every statement, script and page; it was not trivially safe). A new
+  session case in `tests/api/sessions.mjs` pins the accepted behaviour: after jar A's plain sign-out, a sign-in that rides
+  jar B's Keycloak session is refused once with `prompt=login`, Keycloak then asks for the password, the sign-in
+  succeeds, and jar B's own session was never ended.
+- **S2, the sign-out that races a callback in another tab.** ADR 0025 no longer says both lock orders are covered: it
+  states the ordering the server leaves open (a callback that commits before the sign-out loads its row: 401, nothing
+  recorded). The client closes it: `signOutSession` in `web/client/src/api.js` answers a 401 from either sign-out route
+  with one `GET /api/me`, signs out the session the browser now holds with that session's CSRF token, and otherwise shows
+  the plain signed-out view; it never sends the person to sign-in from there. Errors now carry their HTTP status.
+- **S3, the first-administrator API test.** `scripts/test-api.sh` reads the account the realm marker names, its required
+  actions and Keycloak's brute-force status, and passes the `.env` first password only while the account is `owner`,
+  enabled, with `UPDATE_PASSWORD` pending and no failed sign-in counted; otherwise it prints the reason and the test is
+  skipped (`CUBEBI_FIRST_ADMIN_SKIP`), so no attempt is counted against a real administrator.
+- **Notes acted on:** the sign-in error view looks a code up only among its own keys (`#/sign-in?error=__proto__` showed a
+  blank page); `remove_users` in `test-api.sh` checks the user id's shape before it reaches SQL; `verify.sh`'s
+  first-administrator check treats only kcadm's own not-found answer as "account missing"; the `prompt=login` wording
+  (route comment, ADR, reference) now covers every session cookie without a loadable row. **Left:** the live stack's
+  first-password line (the orchestrator's, plan item 2.6); `signIn()`'s silent retry (the explicit cases in
+  `sessions.mjs` still see a doubled prompt, and the retry is what lets serialised files share users under the accepted
+  cut-off); the loop guard's view without a button (a UI choice beyond this round).
+- Verification (all on throwaway containers; nothing on the live stack):
+  - `TMPDIR=<scratch> ./scripts/test-migrations.sh`: **95 of 95**, exit 0, everything removed. The first run of this round, before the subnet
+    was pinned, stopped at the network's creation with the address-pool error, as in the earlier rounds.
+  - Platform, in a throwaway container on the pinned Node 22 image without network: `npm test` **618 of 618** in 19
+    files; `lint`, `typecheck` and `format:check` pass. The client's `signOutSession` was checked by a scratch Node test
+    with a stubbed `fetch` (7 of 7: success; 401 then a session in `/api/me` then success with the new CSRF token, plain
+    and everywhere; 401 with no session; a second 401; 403 and a failed `/api/me` thrown); the client has no test runner
+    in the repository or CI, so that test was not added.
+  - `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED** (127 verification checks, 69 Node tests,
+    75 session cases, 327 restore checks). On that copy, this tree's `verify.sh` with the six variables: 127 of 127, and
+    `test-api.sh`: 69 Node tests, **78 session cases** (the three new ones included), content hash unchanged. Refusal
+    cases on the copy: with `UPDATE_PASSWORD` removed from `owner`, `test-api.sh` printed the reason, skipped the
+    first-administrator test (68 passed, 1 skipped, 78 session cases) and `owner` afterwards had 0 failed sign-ins and 0
+    Keycloak sessions; with `owner` deleted, `verify.sh` reported the account as missing through kcadm's not-found line
+    (127 of 127). kcadm's answer for a missing user was read on the copy first (`Resource not found for url: …`).
+  - Headless Chrome on the copy (rule 11), light and dark: `#/sign-in?error=__proto__` shows the "could not complete
+    sign-in" message and the Sign in button (both screenshots inspected). New entries in the real home only under
+    `.config/google-chrome` and `.cache/google-chrome`, with the owner's own non-headless Chrome running before the marker
+    and throughout, so rule 11's exception; the profile held the run's entries; the check's folder was removed.
+  - The copy was removed with `--remove`. A new `./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED** (127
+    checks, 69 Node tests, 78 session cases, 327 restore checks, the deployed-configuration refusals as expected).
+  - The VitePress production build passes.
+  - `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: **REHEARSAL PASSED**. `main` (at `0002`) was started
+    and seeded; the upgrade recreated the database, migrate, platform and proxy containers (Cube Store kept), migrate
+    exited 0 before the platform started and `bi_app` is at `0003`; a second unchanged deploy recreated nothing; the
+    content hash was the same after seeding, after the upgrade and after the API tests. The target's `verify.sh` 127 of
+    127, 69 Node tests, 78 session cases, 327 restore checks, 0 unexpected refusal failures. The copy was removed.
+  - `./scripts/check-secrets.sh`: exit 0, no secrets found.

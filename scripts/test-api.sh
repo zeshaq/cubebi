@@ -120,7 +120,6 @@ KC_PW="$(env_value KEYCLOAK_ADMIN_PASSWORD)" || true   # a missing key: the refu
 [ -n "$KC_PW" ] || refuse "$env_file holds no KEYCLOAK_ADMIN_PASSWORD; the session tests cannot run."
 CUBEBI_FIRST_ADMIN_PASSWORD="$(env_value CUBEBI_FIRST_ADMIN_PASSWORD)" || true
 [ -n "$CUBEBI_FIRST_ADMIN_PASSWORD" ] || refuse "$env_file holds no CUBEBI_FIRST_ADMIN_PASSWORD; the first-administrator sign-in test cannot run."
-export CUBEBI_FIRST_ADMIN_PASSWORD
 # kc <kcadm arguments...>: kcadm.sh in <prefix>-keycloak as the administrator, signed in on the fly (--no-config: no
 # file), the password passed by name; stdin is passed on (for -f -).
 kc() {
@@ -128,7 +127,56 @@ kc() {
     --no-config --server http://localhost:8080/auth --realm master --user admin 2>/dev/null
 }
 test_users() { kc get users -r cubebi -q search=apitest-user- -q max=1000 --fields username --format csv --noquotes </dev/null; }
+# The first-administrator test (tests/api/first-admin.test.mjs) types the .env's first password as owner. It is sent
+# only while that can still be the account's password (G2 pass 3 of epic 1.3, S3; plan rule 13: wrong passwords only for
+# the tests' own users): the marker's account (realm attribute cubebi_first_admin, as verify.sh reads it) is named owner,
+# is enabled, still has UPDATE_PASSWORD pending, and has no failed sign-in counted against it. Otherwise (the owner
+# changed the password, an administrator reset it, a lockout, a failed attempt) the password stays in this script, the
+# test is skipped with the reason (a fixed text, no identifier), and no attempt is counted against the administrator.
+# FIRST_ADMIN_PY <mode>: "marker" reads the realm on stdin and prints the marker's user id; "state" reads the account and
+# its brute-force status (separated by a line "----") and prints "pending" or the reason to skip.
+FIRST_ADMIN_PY='
+import json, sys
+mode = sys.argv[1]
+text = sys.stdin.read()
+try:
+    if mode == "marker":
+        print(json.loads(text)["attributes"]["cubebi_first_admin"].split()[-1])
+    else:
+        account, brute = (json.loads(part) for part in text.split("\n----\n"))
+        if account.get("username") != "owner":
+            print("the marker account is no longer named owner")
+        elif not account.get("enabled"):
+            print("the first administrator is disabled")
+        elif "UPDATE_PASSWORD" not in (account.get("requiredActions") or []):
+            print("the first password has already been changed (no UPDATE_PASSWORD pending)")
+        elif brute.get("disabled") or int(brute.get("numFailures") or 0) != 0:
+            print("failed sign-ins are already counted against the first administrator")
+        else:
+            print("pending")
+except Exception:
+    print("the first administrator could not be read")
+'
+first_admin_state() {
+  local realm id account brute
+  realm="$(kc get realms/cubebi </dev/null)" || { echo "realm cubebi could not be read"; return; }
+  id="$(printf '%s' "$realm" | python3 -c "$FIRST_ADMIN_PY" marker)"
+  [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "the first-administrator marker could not be read"; return; }
+  account="$(kc get "users/$id" -r cubebi </dev/null)" || { echo "the marker account could not be read (deleted?)"; return; }
+  brute="$(kc get "attack-detection/brute-force/users/$id" -r cubebi </dev/null)" ||
+    { echo "the brute-force status of the first administrator could not be read"; return; }
+  printf '%s\n----\n%s' "$account" "$brute" | python3 -c "$FIRST_ADMIN_PY" state
+}
 existing="$(test_users)" || refuse "could not list the users of realm cubebi through $prefix-keycloak"
+first_admin="$(first_admin_state)"
+if [ "$first_admin" = pending ]; then
+  export CUBEBI_FIRST_ADMIN_PASSWORD
+  echo "First administrator: UPDATE_PASSWORD pending and no failed sign-in; its sign-in test sends the .env first password."
+else
+  unset CUBEBI_FIRST_ADMIN_PASSWORD
+  export CUBEBI_FIRST_ADMIN_SKIP="$first_admin"
+  echo "First administrator: $first_admin; its sign-in test is skipped and no password is sent for owner."
+fi
 [ -z "$existing" ] || {
   echo "test-api: $(printf '%s\n' "$existing" | grep -c .) apitest-user- user(s) already exist in realm cubebi; refusing to run." >&2
   exit 1
@@ -138,8 +186,8 @@ remove_users() {
   local u id
   for u in $(test_users 2>/dev/null); do
     case "$u" in apitest-user-*)
-      id="$(uid_of "$u")"
-      if [ -n "$id" ]; then
+      id="$(uid_of "$u")" || id=""
+      if [[ "$id" =~ ^[0-9a-f-]{36}$ ]]; then
         psql_q -c "delete from public.sessions where user_sub = '$id'" \
           -c "delete from public.signed_out_everywhere where user_sub = '$id'" >/dev/null 2>&1 || true
         kc delete "users/$id" -r cubebi </dev/null >/dev/null || true
@@ -171,7 +219,7 @@ echo "Created four test users in realm cubebi (apitest-user-…)."
 rc=0
 docker run --rm --name "$CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests \
-  -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD \
+  -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
   -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
   -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
   "$NODE_IMAGE" node --test --test-concurrency=1 --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?

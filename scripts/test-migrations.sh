@@ -7,7 +7,7 @@
 # What it does:
 #   1. Builds the platform image from this tree under its own tag, cubebi-migtest-platform:local.
 #   2. Starts a throwaway Postgres (the image pinned in docker-compose.yml) named cubebi-migtest-db on its own
-#      internal network cubebi-migtest-net, with made-up passwords generated for this run and db/init mounted, so
+#      internal network cubebi-migtest-net (10.246.12.0/24), with made-up passwords generated for this run and db/init mounted, so
 #      the roles and the empty bi_app database are exactly what the first-start script makes.
 #   3. Runs the runner (in the image, as bi_app, given only APP_DB_URL) against the cases below, with test-only
 #      migration files mounted over /app/migrations where a case needs them:
@@ -59,6 +59,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 TAG="cubebi-migtest-platform:local"
 NET="cubebi-migtest-net"
+# A subnet of its own, as test-keycloak.sh, test-realm.sh (10.246.13.0/24) and test-proxy.sh (10.246.14.0/24) have: on a
+# host whose Docker address pools are used up, a network without one cannot be created.
+SUBNET="10.246.12.0/24"
 DB="cubebi-migtest-db"
 PG_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' docker-compose.yml | head -n 1)"
 
@@ -166,7 +169,7 @@ if ! docker build -q -t "$TAG" -f platform/Dockerfile . >"$WORK/build.log" 2>&1;
 fi
 
 echo "== Start $DB ($PG_IMAGE) with db/init, on the internal network $NET"
-docker network create --internal "$NET" >/dev/null
+docker network create --internal --subnet "$SUBNET" "$NET" >/dev/null || die "could not create $NET ($SUBNET)"
 docker run -d --name "$DB" --network "$NET" \
   -e POSTGRES_USER=cubebi_admin -e POSTGRES_PASSWORD -e POSTGRES_DB=postgres \
   -e CUBE_READER_PASSWORD -e APP_DB_PASSWORD -e SEED_ANCHOR_DATE=2026-12-02 \
@@ -556,13 +559,20 @@ check "no session whose auth_time is before the cut-off remains after the race" 
 check "the callback output contains no INSERT (the cut-off refused it)" "$(grep -c 'INSERT 0' "$WORK/callback-race.out" || true)" 0
 
 echo "Case S: plain sign-out deletes current and same-sid pre-cut-off replacements, never other browsers"
+# Rows 1, 1i, 2, 3 and 6 of the cases above are still in the table (another user each), so every read here is limited to
+# the two users of this case.
 for n in 21 22 23 24; do create "$n" migtest-sub-plain >/dev/null; done
-sql migtest_s "update public.sessions set idp_sid = 'migtest-sid-shared' where id_hash in ($(id 21), $(id 22))" >/dev/null
+create 25 migtest-sub-plain "now() + interval '1 hour'" >/dev/null
+create 26 migtest-sub-plain-other >/dev/null
+sql migtest_s "update public.sessions set idp_sid = 'migtest-sid-shared' where id_hash in ($(id 21), $(id 22), $(id 25), $(id 26))" >/dev/null
 sql migtest_s "update public.sessions set idp_sid = null where id_hash = $(id 24)" >/dev/null
 store upsertSignOutCutoff "'migtest-sub-plain'" >/dev/null
-check "current A and same-sid B go (DELETE 2); a different sid and a null sid stay" \
-  "$(store deleteForPlainSignOut "$(id 21), 'migtest-sub-plain', 'migtest-sid-shared'" | tail -n 1) $(sql migtest_s "select string_agg(encode(id_hash, 'hex'), ',' order by encode(id_hash, 'hex')) from public.sessions")" \
-  "DELETE 2 $(for n in 23 24; do printf 'migtest-session-%s' "$n" | sha256sum | cut -c1-64; done | LC_ALL=C sort | paste -sd, -)"
+check "current A and same-sid B go (DELETE 2); a different sid, a null sid, a same-sid row after the cut-off and another user's same-sid row stay" \
+  "$(store deleteForPlainSignOut "$(id 21), 'migtest-sub-plain', 'migtest-sid-shared'" | tail -n 1) $(sql migtest_s "select string_agg(encode(id_hash, 'hex'), ',' order by encode(id_hash, 'hex')) from public.sessions where user_sub in ('migtest-sub-plain', 'migtest-sub-plain-other')")" \
+  "DELETE 2 $(for n in 23 24 25 26; do printf 'migtest-session-%s' "$n" | sha256sum | cut -c1-64; done | LC_ALL=C sort | paste -sd, -)"
+check "  ... with a null sid only the current row goes (DELETE 1)" \
+  "$(store deleteForPlainSignOut "$(id 24), 'migtest-sub-plain', null" | tail -n 1) $(sql migtest_s "select count(*) from public.sessions where user_sub = 'migtest-sub-plain'")" \
+  "DELETE 1 2"
 
 echo "Case S: delete one, delete a user's sessions, purge expired and idle rows"
 check "delete one: DELETE 1, then DELETE 0" "$(store deleteOne "$(id 6)") $(store deleteOne "$(id 6)")" "DELETE 1 DELETE 0"

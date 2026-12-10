@@ -48,7 +48,8 @@ Since plan 1.3 package 2 ([ADR 0025](/decisions/0025-sign-in-and-sessions)):
    a user disabled or signed out in Keycloak loses the app within about 70 seconds.
 4. `POST /api/auth/logout` records the user's cut-off and deletes the current row plus same-Keycloak-`sid` replacements
    at or before it under the callback's advisory lock, then revokes the original and replacement tokens after commit.
-   Different `sid` browsers survive. A sealed marker cookie—and a deleted-row cookie during the revocation window—makes
+   Different `sid` browsers survive; the cut-off is the user's, so their next sign-in on an older Keycloak session asks
+   for the password. A sealed marker cookie—and a deleted-row cookie during the revocation window—makes
    the next sign-in ask for the password. Sessions also end after 30 minutes idle or 10 hours after the password.
 5. `POST /api/auth/logout-everywhere` upserts the user's cut-off and deletes every session under one advisory lock, then
    revokes every sealed refresh token in parallel. A later callback must have a strictly newer whole-second `auth_time`,

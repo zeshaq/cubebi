@@ -238,6 +238,22 @@ async function main() {
     const page = await browse(a, again.location);
     const full = /<input[^>]*name="username"/.test(page.body) && /id="kc-form-login"/.test(page.body);
     check("  ... and Keycloak shows its full form (a user-name field): jar A's Keycloak session is gone", full, true);
+    // The cut-off is the user's (accepted by the owner, G2 pass 3 S1): jar B's session stays valid, but a new sign-in
+    // that rides jar B's Keycloak session, which is from before the sign-out, is refused once and asks for the password.
+    const bk = b.copy();
+    bk.delete('cubebi_session');
+    const rowsBefore = await rowsOf(U2);
+    const fromB = await startLogin(bk);
+    const bKc = await atKeycloak(bk, fromB.location, U2);
+    const bFirst = await browse(bk, bKc.callback);
+    check("jar B's Keycloak cookies (no platform cookie): Keycloak answers at once, and the callback refuses the old auth_time with one prompt=login retry and no new row",
+      [promptOf(fromB.location), bKc.form, promptOf(new URL(bFirst.location, BASE).href), await rowsOf(U2)], [null, null, 'login', rowsBefore]);
+    await nextSecond();
+    const bKc2 = await atKeycloak(bk, bFirst.location, U2);
+    const bSecond = await browse(bk, bKc2.callback);
+    check('  ... Keycloak asks for the password, then the sign-in succeeds',
+      [bKc2.form !== null, bSecond.location, (await me(bk)).status], [true, `${BASE}/#/dashboards`, 200]);
+    check("  ... and jar B's own session was never ended", (await me(b)).status, 200);
   }
 
   section('Sign out everywhere (package 5): two browsers, CSRF refusals, another user untouched');

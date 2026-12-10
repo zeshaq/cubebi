@@ -995,10 +995,13 @@ first_admin_check() {
   account="$(KC_CLI_PASSWORD="$pw" docker exec -e KC_CLI_PASSWORD "$P-keycloak" /opt/keycloak/bin/kcadm.sh get "users/$id" -r cubebi \
     --no-config --server http://localhost:8080/auth --realm master --user "$KC_ADMIN_USER" </dev/null 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ]; then
-    case "$account" in
-      *"User not found"* | *"Not Found"* | *"404"*) ok "$label"; info "first administrator: the marker's account is missing; the driver will not re-create it" ;;
-      *) bad "$label" "the marker's account could not be read" ;;
-    esac
+    # Only kcadm's own not-found line for exactly this account means "missing" (G2 pass 3 of epic 1.3, note): any other
+    # failure, whatever its text holds, is a failed read.
+    if printf '%s\n' "$account" | grep -qxF "Resource not found for url: http://localhost:8080/auth/admin/realms/cubebi/users/$id"; then
+      ok "$label"; info "first administrator: the marker's account is missing; the driver will not re-create it"
+    else
+      bad "$label" "the marker's account could not be read"
+    fi
     return
   fi
   summary="$(printf '%s' "$account" | sed -n '/^{/,$p' | python3 -c '
