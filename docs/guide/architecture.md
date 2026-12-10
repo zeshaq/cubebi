@@ -23,7 +23,7 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
 
 | Service | Image | Role |
 |---|---|---|
-| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, the `query_log` and the signed-in `sessions`; its schema comes only from the migrations (`schema_migrations` records which are applied). |
+| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, the `query_log`, signed-in `sessions` and `signed_out_everywhere` cut-offs; its schema comes only from the migrations (`schema_migrations` records which are applied). |
 | `cubebi-cube` | `cubebi-cube:local`, built from `cube/` on `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles the model built into its image (`cube/cube.js` and `cube/model/`, [ADR 0024](/decisions/0024-cube-configuration-in-an-image)), plans SQL, serves REST and the SQL API. Does not build pre-aggregations. |
 | `cubebi-cube-refresh` | `cubebi-cube:local`, the same image | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | Stores and serves pre-aggregation rollups. |
@@ -46,9 +46,15 @@ Since plan 1.3 package 2 ([ADR 0025](/decisions/0025-sign-in-and-sessions)):
    only that cookie (and the session's CSRF token from `GET /api/me`), never a token.
 3. A session last checked more than 60 seconds ago is checked again with a refresh at Keycloak before it is served, so
    a user disabled or signed out in Keycloak loses the app within about 70 seconds.
-4. `POST /api/auth/logout` deletes the row and revokes the refresh token at Keycloak, which ends that browser's Keycloak
-   session; a sealed marker cookie makes the next sign-in from that browser ask for the password.
-5. The client loads `GET /api/me` before showing data, keeps the current hash route across sign-in, displays the user
+4. `POST /api/auth/logout` records the user's cut-off and deletes the current row plus same-Keycloak-`sid` replacements
+   at or before it under the callback's advisory lock, then revokes the original and replacement tokens after commit.
+   Different `sid` browsers survive; the cut-off is the user's, so their next sign-in on an older Keycloak session asks
+   for the password. A sealed marker cookie—and a deleted-row cookie during the revocation window—makes
+   the next sign-in ask for the password. Sessions also end after 30 minutes idle or 10 hours after the password.
+5. `POST /api/auth/logout-everywhere` upserts the user's cut-off and deletes every session under one advisory lock, then
+   revokes every sealed refresh token in parallel. A later callback must have a strictly newer whole-second `auth_time`,
+   with one `prompt=login` retry; the user menu confirms the action first.
+6. The client loads `GET /api/me` before showing data, keeps the current hash route across sign-in, displays the user
    menu, and ends on a local signed-out view. A 401 redirects to sign-in; a 403 is shown as an error. Only the exact
    session-check 503 body gets one automatic retry after 10 seconds and a shared "Try again" message, without dropping
    the page. Two automatic sign-in redirects in a minute without a session stop with browser/cookie recovery guidance.

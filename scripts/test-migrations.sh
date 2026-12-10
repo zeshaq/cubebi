@@ -7,7 +7,7 @@
 # What it does:
 #   1. Builds the platform image from this tree under its own tag, cubebi-migtest-platform:local.
 #   2. Starts a throwaway Postgres (the image pinned in docker-compose.yml) named cubebi-migtest-db on its own
-#      internal network cubebi-migtest-net, with made-up passwords generated for this run and db/init mounted, so
+#      internal network cubebi-migtest-net (10.246.12.0/24), with made-up passwords generated for this run and db/init mounted, so
 #      the roles and the empty bi_app database are exactly what the first-start script makes.
 #   3. Runs the runner (in the image, as bi_app, given only APP_DB_URL) against the cases below, with test-only
 #      migration files mounted over /app/migrations where a case needs them:
@@ -23,8 +23,8 @@
 #           tables the file made, no schema_migrations row for it);
 #        H. `node dist/migrate.js` (the module, not the entry file) exits 2 and says to use the entry file;
 #           `node dist/migrate-main.js` without APP_DB_URL still runs the runner (a configuration error, exit 1);
-#        S. the real 0002_sessions.sql on a bi_app at 0001 (as the live install is before plan 1.3 package 1): the
-#           table, its owner, columns and indexes; then every statement of the session store (SESSION_SQL, read from
+#        S. the real 0002_sessions.sql and 0003_sign_out_everywhere.sql on a bi_app at 0001: the
+#           tables, their owners, columns and indexes; then every statement of the session store (SESSION_SQL, read from
 #           the built module dist/sessionStore.js, so these are the statements the platform runs), each run as bi_app
 #           with PREPARE and EXECUTE and made-up values: create (with the expires_at and Max-Age it returns, plan 1.3
 #           package 2) and load ("fresh"), load 61 and 69 seconds after the
@@ -34,8 +34,9 @@
 #           expires_at from the earlier of now and auth_time, the CHECK constraints, two connections claiming the same
 #           check while a third session holds the row (both seen waiting at once in pg_stat_activity, then exactly one
 #           wins), the user's advisory lock (lockUser: a second transaction for the same sub waits until the first ends,
-#           one for another sub does not), the delete of one and of a user's sessions, and the purge (only expired rows
-#           go). Times are set
+#           one for another sub does not), the delete of one and of a user's sessions, the latest sign-out cut-off,
+#           the callback/sign-out race under the same advisory lock, and the purge (only expired or idle rows go).
+#           Times are set
 #           back through SQL (rule 12 of plan 1.3: validated_at and next_check_at by the same amount), never by
 #           sleeping.
 #      In every case the runner's output must not contain the made-up password.
@@ -58,6 +59,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 TAG="cubebi-migtest-platform:local"
 NET="cubebi-migtest-net"
+# A subnet of its own, as test-keycloak.sh, test-realm.sh (10.246.13.0/24) and test-proxy.sh (10.246.14.0/24) have: on a
+# host whose Docker address pools are used up, a network without one cannot be created.
+SUBNET="10.246.12.0/24"
 DB="cubebi-migtest-db"
 PG_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' docker-compose.yml | head -n 1)"
 
@@ -165,7 +169,7 @@ if ! docker build -q -t "$TAG" -f platform/Dockerfile . >"$WORK/build.log" 2>&1;
 fi
 
 echo "== Start $DB ($PG_IMAGE) with db/init, on the internal network $NET"
-docker network create --internal "$NET" >/dev/null
+docker network create --internal --subnet "$SUBNET" "$NET" >/dev/null || die "could not create $NET ($SUBNET)"
 docker run -d --name "$DB" --network "$NET" \
   -e POSTGRES_USER=cubebi_admin -e POSTGRES_PASSWORD -e POSTGRES_DB=postgres \
   -e CUBE_READER_PASSWORD -e APP_DB_PASSWORD -e SEED_ANCHOR_DATE=2026-12-02 \
@@ -325,33 +329,37 @@ check "node dist/migrate-main.js still runs the runner (without APP_DB_URL: a co
 check "  ... and does not say the module was started directly" \
   "$(case "$OUT" in *"only exports the runner"*) echo yes ;; *) echo no ;; esac)" no
 
-echo "Case S: the real 0002_sessions.sql, and every statement of the session store"
-M12S="$(migdir m12s "$BASE" "$ROOT/platform/migrations/0002_sessions.sql")"
+echo "Case S: the real session and sign-out-everywhere migrations, and every store statement"
+M123S="$(migdir m123s "$BASE" "$ROOT/platform/migrations/0002_sessions.sql" "$ROOT/platform/migrations/0003_sign_out_everywhere.sql")"
 SUM2="$(sha256sum "$ROOT/platform/migrations/0002_sessions.sql" | cut -c1-64)"
+SUM3="$(sha256sum "$ROOT/platform/migrations/0003_sign_out_everywhere.sql" | cut -c1-64)"
 newdb migtest_s
 runner migtest_s "$M1" s1
-runner migtest_s "$M12S" s2
-check "on a bi_app at 0001, the runner applies 0002_sessions.sql and exits 0" \
-  "$RC $(case "$OUT" in *"applying 0002_sessions.sql"*"applied 0002_sessions.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
-check "schema_migrations holds 0001 and 0002 with the checksums of the files' bytes" \
+runner migtest_s "$M123S" s2
+check "on a bi_app at 0001, the runner applies 0002_sessions.sql and 0003_sign_out_everywhere.sql and exits 0" \
+  "$RC $(case "$OUT" in *"applying 0002_sessions.sql, 0003_sign_out_everywhere.sql"*"applied 0002_sessions.sql"*"applied 0003_sign_out_everywhere.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
+check "schema_migrations holds 0001, 0002 and 0003 with the checksums of the files' bytes" \
   "$(sql migtest_s "select string_agg(version || ' ' || name || ' ' || checksum, ',' order by version) from schema_migrations")" \
-  "0001 baseline $SUM1,0002 sessions $SUM2"
-check "the table sessions is owned by bi_app, beside the others" "$(owners migtest_s)" \
-  "schema public pg_database_owner,sequence charts_id_seq bi_app,sequence dashboard_items_id_seq bi_app,sequence dashboards_id_seq bi_app,sequence query_log_id_seq bi_app,table charts bi_app,table dashboard_items bi_app,table dashboards bi_app,table query_log bi_app,table schema_migrations bi_app,table sessions bi_app"
+  "0001 baseline $SUM1,0002 sessions $SUM2,0003 sign_out_everywhere $SUM3"
+check "the tables sessions and signed_out_everywhere are owned by bi_app, beside the others" "$(owners migtest_s)" \
+  "schema public pg_database_owner,sequence charts_id_seq bi_app,sequence dashboard_items_id_seq bi_app,sequence dashboards_id_seq bi_app,sequence query_log_id_seq bi_app,table charts bi_app,table dashboard_items bi_app,table dashboards bi_app,table query_log bi_app,table schema_migrations bi_app,table sessions bi_app,table signed_out_everywhere bi_app"
 check "its columns are those of plan 1.3 package 1 step 1 (name, type, NOT NULL)" \
   "$(sql migtest_s "select string_agg(attname || ' ' || format_type(atttypid, atttypmod) || case when attnotnull then ' nn' else '' end, ',' order by attnum) from pg_attribute where attrelid = 'public.sessions'::regclass and attnum > 0 and not attisdropped")" \
   "id_hash bytea nn,user_sub text nn,idp_sid text,username text nn,display_name text nn,email text nn,claims jsonb nn,csrf_token text nn,refresh_enc bytea nn,auth_time timestamp with time zone nn,created_at timestamp with time zone nn,last_seen_at timestamp with time zone nn,validated_at timestamp with time zone nn,next_check_at timestamp with time zone nn,expires_at timestamp with time zone nn"
 check "its indexes: the primary key, user_sub and expires_at" \
   "$(sql migtest_s "select string_agg(indexname, ',' order by indexname) from pg_indexes where tablename = 'sessions'")" \
   "sessions_expires_at_idx,sessions_pkey,sessions_user_sub_idx"
+check "signed_out_everywhere has exactly user_sub (text primary key) and at (timestamptz not null)" \
+  "$(sql migtest_s "select string_agg(attname || ' ' || format_type(atttypid, atttypmod) || case when attnotnull then ' nn' else '' end, ',' order by attnum) from pg_attribute where attrelid = 'public.signed_out_everywhere'::regclass and attnum > 0 and not attisdropped")" \
+  "user_sub text nn,at timestamp with time zone nn"
 
 # The statements, from the built module: one line per statement, "name<TAB>SQL" (each statement is one line).
 declare -A SQL=()
 while IFS=$'\t' read -r name text; do [ -z "$name" ] || SQL[$name]="$text"; done < <(docker run --rm \
   --name cubebi-migtest-sql --network none "$TAG" node -e \
   "import('/app/dist/sessionStore.js').then((m) => { for (const [k, v] of Object.entries(m.SESSION_SQL)) console.log(k + '\t' + v.replace(/\s+/g, ' ')); })")
-check "the built module has the nine statements of the store" \
-  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteOne,load,lockUser,purgeExpired,recordCheck,touch"
+check "the built module has the twelve statements of the store" \
+  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteForPlainSignOut,deleteOne,load,lockUser,purgeExpired,readSignOutCutoff,recordCheck,touch,upsertSignOutCutoff"
 # store <name> [EXECUTE arguments]: one statement of the store as bi_app (PREPARE of the module's SQL, then EXECUTE),
 # in migtest_s. Prints the rows it returns and its command tag (UPDATE n, DELETE n, INSERT 0 n), not PREPARE's.
 store() {
@@ -402,7 +410,15 @@ sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 se
 check "a minute later, load says a touch is due" "$(state 1)" "fresh t"
 check "  ... touch writes once (UPDATE 1), then not again (UPDATE 0), and load no longer asks" \
   "$(store touch "$(id 1)") $(store touch "$(id 1)") $(state 1)" "UPDATE 1 UPDATE 0 fresh f"
-sql migtest_s "update public.sessions set expires_at = now() - interval '1 second' where id_hash = $(id 1)" >/dev/null
+create 1i migtest-sub-idle >/dev/null
+sql migtest_s "update public.sessions set last_seen_at = now() - interval '29 minutes' where id_hash = $(id 1i)" >/dev/null
+check "idle at 29 minutes: load is fresh with a touch due, and touch moves it forward" \
+  "$(state 1i) $(store touch "$(id 1i)") $(state 1i)" "fresh t UPDATE 1 fresh f"
+sql migtest_s "update public.sessions set last_seen_at = now() - interval '31 minutes' where id_hash in ($(id 1), $(id 1i))" >/dev/null
+check "idle at 31 minutes: load is none; claim, record and touch all refuse the rows" \
+  "$(state 1) $(state 1i) $(checked_ago 1 71; store claimCheck "$(id 1)") $(store recordCheck "$(id 1), $(enc 1c), '{}', 'u', '', ''") $(store touch "$(id 1)")" \
+  "none none UPDATE 0 UPDATE 0 UPDATE 0"
+sql migtest_s "update public.sessions set last_seen_at = now(), expires_at = now() - interval '1 second' where id_hash = $(id 1)" >/dev/null
 check "an expired row loads as none, and cannot be claimed, recorded or touched" \
   "$(state 1) $(checked_ago 1 71; store claimCheck "$(id 1)") $(store recordCheck "$(id 1), $(enc 1c), '{}', 'u', '', ''") $(sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 1)" >/dev/null; store touch "$(id 1)")" \
   "none UPDATE 0 UPDATE 0 UPDATE 0"
@@ -475,19 +491,103 @@ sql migtest_s "select pg_terminate_backend(pid) from pg_stat_activity where appl
 ls_rc=0; wait "$ls_pid" || ls_rc=$?
 check "  ... and goes on once the first transaction has ended (no error)" "$ls_rc $(grep -c ERROR "$WORK/lock-same.out" || true)" "0 0"
 
-echo "Case S: delete one, delete a user's sessions, purge expired rows"
+echo "Case S: the sign-out-everywhere cut-off, and its race with a callback"
+check "no cut-off yet: readSignOutCutoff returns no row" "$(store readSignOutCutoff "'migtest-sub-race'")" ""
+check "upsertSignOutCutoff inserts one row" "$(store upsertSignOutCutoff "'migtest-sub-race'")" "INSERT 0 1"
+check "readSignOutCutoff returns its whole-second timestamp" \
+  "$(store readSignOutCutoff "'migtest-sub-race'" | awk 'NF == 1 { print ($1 ~ /^[0-9]+$/) ? "whole seconds" : "bad"; found = 1 } END { if (!found) print "none" }')" \
+  "whole seconds"
+store upsertSignOutCutoff "'migtest-sub-race'" >/dev/null
+check "a second upsert keeps one row for the user" \
+  "$(sql migtest_s "select count(*) from public.signed_out_everywhere where user_sub = 'migtest-sub-race'")" 1
+sql migtest_s "delete from public.signed_out_everywhere" >/dev/null
+
+# Both transactions wait behind a third session holding the user's lock. Sign-out wins first; the callback then reads
+# the committed cut-off under that lock and must not insert its older auth_time.
+docker exec -d -e PGAPPNAME=migtest-race-holder "$DB" psql -X -U bi_app -d migtest_s -c "BEGIN" \
+  -c "PREPARE lk AS ${SQL[lockUser]}" -c "EXECUTE lk('migtest-sub-race')" -c "SELECT pg_sleep(120)"
+held=no
+for _ in $(seq 1 50); do
+  [ "$(sql migtest_s "select count(*) from pg_stat_activity where application_name = 'migtest-race-holder' and state = 'active' and query like '%pg_sleep%'")" = 1 ] && { held=yes; break; }
+  sleep 0.2
+done
+check "a third transaction holds the callback/sign-out user's advisory lock" "$held" yes
+cat >"$WORK/signout-race.sql" <<SQL
+BEGIN;
+PREPARE lk AS ${SQL[lockUser]};
+EXECUTE lk('migtest-sub-race');
+PREPARE up AS ${SQL[upsertSignOutCutoff]};
+EXECUTE up('migtest-sub-race');
+PREPARE del AS ${SQL[deleteByUser]};
+EXECUTE del('migtest-sub-race');
+COMMIT;
+SQL
+cat >"$WORK/callback-race.sql" <<SQL
+BEGIN;
+PREPARE lk AS ${SQL[lockUser]};
+EXECUTE lk('migtest-sub-race');
+PREPARE cutoff AS ${SQL[readSignOutCutoff]};
+EXECUTE cutoff('migtest-sub-race');
+SELECT NOT EXISTS (SELECT 1 FROM public.signed_out_everywhere
+  WHERE user_sub = 'migtest-sub-race'
+    AND floor(extract(epoch from at)) >= floor(extract(epoch from now() - interval '5 minutes'))) AS allowed \\gset
+\\if :allowed
+PREPARE ins AS ${SQL[create]};
+EXECUTE ins($(id 20), 'migtest-sub-race', 'migtest-sid-20', 'migtest-user-20', 'Migtest 20', 'migtest-20@example.invalid', '{}', 't', $(enc 20), now() - interval '5 minutes');
+\\endif
+COMMIT;
+SQL
+docker exec -i -e PGAPPNAME=migtest-race-signout "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_s -At \
+  <"$WORK/signout-race.sql" >"$WORK/signout-race.out" 2>&1 &
+signout_pid=$!
+sleep 0.5
+docker exec -i -e PGAPPNAME=migtest-race-callback "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_s -At \
+  <"$WORK/callback-race.sql" >"$WORK/callback-race.out" 2>&1 &
+callback_pid=$!
+waiting=0
+for _ in $(seq 1 100); do
+  waiting="$(sql migtest_s "select count(*) from pg_stat_activity where application_name in ('migtest-race-signout', 'migtest-race-callback') and wait_event_type = 'Lock' and wait_event = 'advisory'")"
+  [ "$waiting" = 2 ] && break
+  sleep 0.2
+done
+check "sign-out and callback wait together on that advisory lock" "$waiting" 2
+sql migtest_s "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'migtest-race-holder'" >/dev/null
+signout_rc=0; callback_rc=0; wait "$signout_pid" || signout_rc=$?; wait "$callback_pid" || callback_rc=$?
+check "both transactions finish without an error" "$signout_rc $callback_rc" "0 0"
+check "no session whose auth_time is before the cut-off remains after the race" \
+  "$(sql migtest_s "select count(*) from public.sessions s where s.user_sub = 'migtest-sub-race' and floor(extract(epoch from s.auth_time)) <= (select floor(extract(epoch from at)) from public.signed_out_everywhere o where o.user_sub = s.user_sub)")" 0
+check "the callback output contains no INSERT (the cut-off refused it)" "$(grep -c 'INSERT 0' "$WORK/callback-race.out" || true)" 0
+
+echo "Case S: plain sign-out deletes current and same-sid pre-cut-off replacements, never other browsers"
+# Rows 1, 1i, 2, 3 and 6 of the cases above are still in the table (another user each), so every read here is limited to
+# the two users of this case.
+for n in 21 22 23 24; do create "$n" migtest-sub-plain >/dev/null; done
+create 25 migtest-sub-plain "now() + interval '1 hour'" >/dev/null
+create 26 migtest-sub-plain-other >/dev/null
+sql migtest_s "update public.sessions set idp_sid = 'migtest-sid-shared' where id_hash in ($(id 21), $(id 22), $(id 25), $(id 26))" >/dev/null
+sql migtest_s "update public.sessions set idp_sid = null where id_hash = $(id 24)" >/dev/null
+store upsertSignOutCutoff "'migtest-sub-plain'" >/dev/null
+check "current A and same-sid B go (DELETE 2); a different sid, a null sid, a same-sid row after the cut-off and another user's same-sid row stay" \
+  "$(store deleteForPlainSignOut "$(id 21), 'migtest-sub-plain', 'migtest-sid-shared'" | tail -n 1) $(sql migtest_s "select string_agg(encode(id_hash, 'hex'), ',' order by encode(id_hash, 'hex')) from public.sessions where user_sub in ('migtest-sub-plain', 'migtest-sub-plain-other')")" \
+  "DELETE 2 $(for n in 23 24 25 26; do printf 'migtest-session-%s' "$n" | sha256sum | cut -c1-64; done | LC_ALL=C sort | paste -sd, -)"
+check "  ... with a null sid only the current row goes (DELETE 1)" \
+  "$(store deleteForPlainSignOut "$(id 24), 'migtest-sub-plain', null" | tail -n 1) $(sql migtest_s "select count(*) from public.sessions where user_sub = 'migtest-sub-plain'")" \
+  "DELETE 1 2"
+
+echo "Case S: delete one, delete a user's sessions, purge expired and idle rows"
 check "delete one: DELETE 1, then DELETE 0" "$(store deleteOne "$(id 6)") $(store deleteOne "$(id 6)")" "DELETE 1 DELETE 0"
 check "  ... and a check recorded for it afterwards finds no row (UPDATE 0)" "$(store recordCheck "$(id 6), $(enc 6), '{}', 'u', '', ''")" "UPDATE 0"
 sql migtest_s "delete from public.sessions" >/dev/null
 for n in 7 8; do create "$n" migtest-sub-d >/dev/null; done
 create 9 migtest-sub-e >/dev/null
 check "delete a user's sessions: both of that user (DELETE 2), the other user's stays" \
-  "$(store deleteByUser "'migtest-sub-d'") $(sql migtest_s "select string_agg(user_sub, ',') from public.sessions")" "DELETE 2 migtest-sub-e"
-for n in 10 11 12; do create "$n" migtest-sub-f >/dev/null; done
+  "$(store deleteByUser "'migtest-sub-d'" | tail -n 1) $(sql migtest_s "select string_agg(user_sub, ',') from public.sessions")" "DELETE 2 migtest-sub-e"
+for n in 10 11 12 13; do create "$n" migtest-sub-f >/dev/null; done
 sql migtest_s "update public.sessions set expires_at = now() - interval '1 second' where id_hash = $(id 10)" >/dev/null
 sql migtest_s "update public.sessions set expires_at = now() - interval '1 hour' where id_hash = $(id 11)" >/dev/null
 sql migtest_s "update public.sessions set expires_at = now() + interval '30 seconds' where id_hash = $(id 12)" >/dev/null
-check "purge: only the two expired rows go (DELETE 2)" "$(store purgeExpired)" "DELETE 2"
+sql migtest_s "update public.sessions set last_seen_at = now() - interval '31 minutes' where id_hash = $(id 13)" >/dev/null
+check "purge: only the two expired rows and one idle row go (DELETE 3)" "$(store purgeExpired)" "DELETE 3"
 check "  ... the unexpired ones stay, the one expiring in 30 seconds among them" \
   "$(sql migtest_s "select string_agg(encode(id_hash, 'hex'), ',' order by encode(id_hash, 'hex')) from public.sessions")" \
   "$(for n in 9 12; do printf 'migtest-session-%s' "$n" | sha256sum | cut -c1-64; done | LC_ALL=C sort | paste -sd, -)"

@@ -3957,3 +3957,384 @@ driver. No numbered realm script and no migration were added.
   `docs/history/reviews/2026-12-09-g1-1.3.3-package-4-pass-2.md`. Both passes used the owner-substituted Kimi k3.1 Pro
   general-purpose fallback. Both reviewer fingerprint comparisons held; other-project warnings were Digidoc's own test
   lifecycle changes, left untouched.
+
+
+## 2026-12-09 · Phase 1, epic 1.3, package 5: idle timeout and sign out everywhere
+
+Plan: `docs/plans/1.3-sign-in.md` revision 11, package 5, closing task 1.3.4 and epic 1.3. Branch
+`p1-1.3-5-expiry`, from `efe185887696c99e91df036294c13ef724da1848`. Built by Kimi k3.1 Pro through the documented
+general-purpose fallback; the owner explicitly substituted Kimi k3.1 Pro for the unavailable named Opus builder. Gate P
+already covered this package; its final review is gate G2 at security depth. No `.env` key or live stack resource changed.
+
+**What was done**
+
+- **Idle and absolute expiry.** `sessionStore.ts` adds the 30-minute idle predicate to load, touch, claim and check
+  recording, using SQL `now()` throughout. Startup/ten-minute purge now removes both idle and absolutely expired rows.
+  The memory test store follows the same rules. `verify.sh` checks the `signed_out_everywhere` schema and fails on a row
+  more than 15 minutes past absolute expiry or 45 minutes idle (the idle limit, purge interval and five-minute margin).
+- **Migration and transactions.** New `0003_sign_out_everywhere.sql` creates `signed_out_everywhere (user_sub text primary
+  key, at timestamptz not null)` as `bi_app`; no applied migration was edited. `poolStore.createExclusive` takes the
+  existing per-sub advisory lock, reads the cut-off, and inserts only when the ID token's whole-second `auth_time` is
+  strictly later. Its typed cut-off refusal feeds the existing marker retry: the later of the database cut-off and browser
+  marker, one `prompt=login` retry, then `error=failed`. The check and insert stay inside the transaction.
+- **Sign out everywhere.** The new POST endpoint keeps the global Keycloak check on purpose and still requires CSRF. One
+  transaction locks the user, upserts `at = now()`, and deletes all of that user's sessions while returning their sealed
+  tokens. After commit the platform opens them in memory and revokes every readable token in parallel, each bounded by
+  five seconds and logged only by the existing sign-out outcome codes. The response is 200 `{}`, with the session cookie
+  removed, the signed-out marker set and in-progress sign-in cookies ended. The user menu adds an explicit confirmation,
+  cancellation, and a signed-out-everywhere result.
+- **Tests and records.** Unit coverage includes idle boundaries, purge with a moving clock, lock/query ordering, strict
+  cut-off refusal and retry, two sessions and parallel hung revocations. The migration harness runs every production
+  statement and holds callback/sign-out behind a third advisory lock to prove the race. The API coprocess adds validated
+  idle/cut-off operations and proves two-browser revocation, another user's isolation, CSRF refusals and a deterministic
+  no-revocation cut-off followed by password sign-in. The roadmap, configuration, architecture/design, getting-started,
+  rebuild/restore runbooks and ADR 0025 are updated. The restore runbook warns that an older dump can lose a later cut-off
+  and says to repeat sign-out everywhere for anyone who used it after the backup.
+
+**Problems and fixes**
+
+- The first unit run found the old exact `claimCheck` assertion lacked the new idle predicate. A later added route test
+  needed an explicit header-record type. Vitest's temporary config could not be written through a read-only mount, so its
+  `.vite-temp` directory was mounted from session scratch. Final static runs are clean.
+- The first migration run had three bad oracles: the runner lists all pending files before applying them, an empty
+  prepared SELECT prints no command tag here, and its one-column result has no pipe delimiter. The corrected run passed;
+  no product SQL changed.
+- Two preliminary rehearsals were stopped during the quiet default-deny matrix and are not counted. Instrumentation showed
+  that its many sequential fresh Node processes were progressing, not deadlocked. The direct-platform fetch gained a
+  10-second failure bound. The instrumented run then exposed a real coprocess bug: the cut-off INSERT RETURNING printed a
+  timestamp and an INSERT tag on separate lines, so the tag was consumed as the next reply. The operation now returns only
+  the timestamp line. Cleanup also deletes session and cut-off rows belonging to removed API/browser test users.
+- The first complete fresh rehearsal passed verification and API tests but failed older-dump restore cases: fixtures for
+  "before 0002" dropped only `sessions`, leaving `signed_out_everywhere` present after its migration record was removed.
+  The runner therefore met an already-existing table at `0003`; later failures were the cascade. The older/pre-sessions
+  fixtures now drop both later tables and the 0002/0003 records as appropriate, and assert both tables and both migration
+  applications. The corrected full fresh and upgrade runs below passed. Their failed/stopped predecessors' copies were
+  removed through `rehearse-rebuild.sh --remove` or the rehearsal's own cleanup.
+
+**How it was verified**
+
+- Pinned Node 22: platform **608 of 608 tests in 19 files**; lint, type-check and Prettier check all exit 0. The production
+  web build exits 0 after transforming **1,025 modules**. `git diff --check`, shell syntax and Node syntax checks exit 0.
+- `./scripts/verify.sh --self-test`: **168 of 168**. `./scripts/test-restore-runbook.sh --self-test`: **288 of 288**.
+  `TMPDIR=<session-scratch>/p5 ./scripts/test-migrations.sh`: **93 of 93**, including the 29/31-minute SQL boundaries,
+  cut-off statements and advisory-lock race; every throwaway resource was removed.
+- The standing owner-dump migration proof used a read-only `bi_app` dump into an isolated throwaway Postgres with made-up
+  credentials. Applying the current runner reached **0003**, created the table owned by `bi_app`, changed the schema only
+  as expected and left the ordered content SHA-256 unchanged. Its container, network, image and dump were removed.
+- On a kept copy, `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` passed **69 of 69 Node tests and 74 of 74
+  session cases**, with unchanged content and no `apitest-` object or user left. An explicit `verify.sh` with all six copy
+  variables passed **127 of 127**, including the new table and stale-session checks.
+- Final `TMPDIR=<session-scratch>/p5 ./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED**, with 127 verification
+  checks, 69 Node tests, 74 session cases, **327 of 327 restore checks**, and zero unexpected deployed-configuration
+  refusal failures. The older/pre-0002 restore cases passed after their fixture correction.
+- Final `TMPDIR=<session-scratch>/p5 ./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: **REHEARSAL PASSED**.
+  The content hash was unchanged across the upgrade and API run; the target again passed 127 verification checks, 69 Node
+  tests, 74 session cases, 327 restore checks and zero unexpected refusal failures. Both rehearsals removed their copies.
+- Headless Chrome on the copy, light and dark, each passed the menu item, confirmation, cancel-with-session-preserved,
+  confirmed sign-out everywhere, signed-out-everywhere result, subsequent `/api/me` 401 and no captured CSP error. All six
+  screenshots were inspected and were readable: `browser/screenshots/{light,dark}-{menu,confirmation,signed-out-everywhere}.png`
+  under `<session-scratch>/p5/`. Each run used the fresh package marker, current process listings, isolated HOME/XDG
+  directories, relative `TMPDIR=t`, a throwaway profile and `--remote-debugging-pipe`; the profile positive control held.
+  Each real-home audit found 1,299 entries, all inside `.config/google-chrome` or `.cache/google-chrome`, with the same
+  qualifying non-headless owner Chrome before the marker and throughout; **zero entries were outside rule 11's written
+  exception**. `.cache/chromium` and `.cache/mesa_shader_cache_db` were missing; the other listed paths had no new entry.
+  The browser user, sessions, cut-off and credential files were removed.
+- The VitePress production build exits 0. No committed-head-to-main way-back rehearsal, G2 review, backup, live deploy or
+  restore was performed by the builder: those belong to the orchestrator/owner. After live `0003`, the way back requires
+  the owner-decided restore described in the plan and runbooks.
+
+**Review outcome**
+
+- Gate G2 pass 1 (security over `edb2063..88d5422`) required changes for B1: a plain sign-out could be overtaken by
+  an in-flight callback, leaving a new session after sign-out. The unchanged report is
+  `docs/history/reviews/2026-12-09-g2-1.3.md`. The reviewer found no other concrete security defect. Its independent
+  copy verification passed 127 of 127, and the reviewer fingerprint held; other-project warnings were Datamesh and
+  Digidoc lifecycle changes, left untouched. Fix round 1 follows.
+
+
+**Fix round 1 (2026-12-09): B1, plain sign-out racing sign-in**
+
+- Plain sign-out now uses `poolStore.signOut`: one transaction takes the same per-sub advisory lock as
+  `createExclusive`, upserts `signed_out_everywhere.at = now()` and deletes only the current browser's row. Revocation
+  remains outside the transaction. The callback's existing strict whole-second check and one `prompt=login` retry now
+  therefore apply to every sign-out. Sign-out everywhere still deletes and revokes every session.
+- The login route distinguishes a live row from a session cookie whose row was just deleted. The latter starts with
+  `prompt=login` even while revocation is pending, hanging or failed. The already-committed server cut-off supplies the
+  callback's minimum; no later login-start floor is added. This needs no global lock, in-memory tombstone or database
+  transaction across a network call. A callback carrying an already-authorized older `auth_time` is independently refused.
+- Deterministic tests pause code redemption, complete another sign-in and plain sign-out, fail revocation, then release the
+  old callback: it produces only the password retry/second refusal and no session row. Another test starts login while
+  revocation is deliberately pending and checks `prompt=login` before releasing a failed response. The pool test pins
+  BEGIN/lock/upsert/delete-one/COMMIT order. The API harness now reads back the cut-off after plain sign-out while proving
+  the other browser remains signed in.
+- ADR 0025, the configuration, architecture/design and restore guidance now describe every sign-out writing the cut-off.
+  The old marker-deletion consequence was corrected: the server cut-off closes it. The build-log review paragraph and
+  unchanged G2 report were preserved.
+- Verification: **611 of 611 unit tests in 19 files** passed; lint, type-check, Prettier, shell/Node syntax and
+  `git diff --check` passed. The VitePress production build passed. No migration bytes or storage semantics changed, so an
+  upgrade rehearsal is not required by the fix-round brief.
+- Not verified in this round: the new API assertion on a fresh stack and a fresh worktree rehearsal could not run without
+  replacing the orchestrator's existing `cubebi-rb` review copy, which the brief explicitly forbids removing. The fixed
+  rehearsal script has no second project name, so no compliant replacement was attempted. `test-migrations.sh` was attempted
+  twice and exited 1 before Postgres started because Docker reported `all predefined address pools have been fully
+  subnetted`; its own cleanup succeeded both times. No unrelated network was removed or changed. These checks remain for the
+  orchestrator once a fresh copy is available and the host's address-pool exhaustion clears.
+
+
+**Fix round 1 integration correction (2026-12-09): same-second fresh password**
+
+- The orchestrator's committed-head rehearsal passed all 69 Node API tests, 127 verify checks, 327 restore checks and the
+  refusal checks, but one session case failed (74 passed, 1 failed): after sign-out everywhere, jar B reached the full
+  username/password form, then its callback unexpectedly issued another `prompt=login` redirect and `/api/me` was 401.
+  Evidence: `p5/fix1-committed-head.log` lines 612–655.
+- Cause: the first B1 fix added a new minimum equal to the whole second when login started with a deleted-row cookie.
+  Keycloak can issue the fresh password's `auth_time` in that same second, so strict `auth_time > minimum` rejected a valid
+  re-authentication. The correct minimum is the earlier, committed per-user sign-out cut-off. `prompt=login` at login start
+  remains mandatory, and the locked callback still rejects an already-authorized old token.
+- Fix: removed only the extra login-start floor. The pending-revocation unit test records the cut-off, advances the fake
+  clock by one whole second, then starts login with the stale cookie. Equality with the actual cut-off gets the single retry
+  and no row; the fresh callback's `auth_time` then equals that later login-start second and is strictly greater than the
+  committed cut-off. It fails with the removed login-start floor and passes without it. Revocation remains pending through
+  those callback assertions, so the later marker-cookie response does not introduce a different ordering.
+- Verification after the corrected proof: **611 of 611 unit tests in 19 files**, lint, type-check, Prettier and
+  `git diff --check` passed. A scratch negative control with the old login-start floor restored failed the new regression
+  as expected (66 other auth tests passed): the fresh callback ended at `#/sign-in?error=failed` instead of `#/dashboards`.
+  The VitePress production build passed. The existing isolated copy was not rebuilt, replaced
+  or removed, so the changed source could not be exercised there. The supported API run and full rehearsal remain for the
+  orchestrator after committing this correction. No live resource, backup or fingerprint capture was touched.
+
+
+**Fix round 1 harness correction (2026-12-09): shared users and sign-out cut-offs**
+
+- The second committed-head rehearsal passed 127 verify checks, all 75 session cases (including the corrected same-second
+  flow), 327 restore checks and refusal checks, but its parallel Node suite failed **53 of 69**. Test files share the four
+  `apitest-user-…` accounts; one file's after-hook plain sign-out writes a per-user cut-off that can correctly reject another
+  file's first callback. The earlier 69/69 run was timing-dependent.
+- The first harness correction serialized test files with Node's `--test-concurrency=1`. Its run improved the result to
+  **38 failures**, but was still invalid: even a completed sequential sign-out can share the next file's sign-in whole second,
+  so the fresh callback's `auth_time` legitimately equals the cut-off and receives the one password retry. All 75 session
+  cases passed in that run.
+- Final harness: test files remain serialized, and `signIn()` follows only the exact same-origin `prompt=login` authorization
+  redirect **once**, after waiting for the next whole second. Any second refusal, error or unexpected redirect fails; no loop
+  or repeated retry is accepted. The session suite shares that `nextSecond` helper. Production cut-off/lock/prompt behavior
+  and the dedicated retry/error assertions did not change.
+- Two complete runs of `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` on the existing, unmodified copy each passed
+  **69 of 69 Node tests and 75 of 75 session cases**, with unchanged content and no `apitest-` object or user left. Shell and
+  Node syntax checks and `git diff --check` passed. No rehearsal, copy rebuild/replacement/removal, live/backup operation or
+  fingerprint capture was performed. The orchestrator's full rehearsal remains after this harness commit.
+
+
+**Review outcome, pass 2 (2026-12-10)**
+
+- The orchestrator's full committed-head rehearsal of `3ec57f1` passed **127 of 127 verification checks, 69 of 69 Node
+  tests, 75 of 75 session cases, 327 of 327 restore checks** and every refusal case. The separate migration harness remained
+  blocked before Postgres by Docker's host-wide address-pool exhaustion and cleaned its resources; no unrelated network was
+  changed.
+- Scoped gate G2 pass 2 approved the same-second and harness corrections but found B1 only partly closed. Its unchanged report
+  is `docs/history/reviews/2026-12-10-g2-1.3-pass-2.md`. If callback B takes the user lock just before plain sign-out, it can
+  replace row A and commit; sign-out then writes the cut-off but deletes only A, leaving B alive and unrevoked. The existing
+  paused-callback regression covers only the opposite ordering. Fix round 2 must cover this reverse ordering and revoke every
+  deleted replacement token without ending unrelated browsers. This is the second and final permitted fix round.
+- Both reviewer fingerprint comparisons held; unrelated Datamesh lifecycle warnings were left untouched. The reviewer's
+  independent verification of the kept `3ec57f1` copy passed 127 of 127.
+
+
+**Fix round 2 (2026-12-10): reverse lock ordering of plain sign-out (G2 pass 2 B1)**
+
+- Pass 2 found that callback B could acquire the user lock first, delete A as `previous`, create B and commit; plain
+  sign-out then wrote its cut-off but deleted only the already-missing A, leaving B alive and unrevoked. The opposite
+  ordering was already covered by the paused-callback regression.
+- `SESSION_SQL.deleteForPlainSignOut` now deletes and returns the current `id_hash` plus rows of the same user whose
+  non-null Keycloak `idp_sid` equals the loaded row's and whose `auth_time` is at or before the committed transaction
+  cut-off. A different browser's `sid` is untouched. A null sid never matches other null-sid rows. This uses the existing
+  migration 0002 columns; no schema or migration bytes changed.
+- The route includes the originally loaded sealed token even when B already deleted A, merges it with returned tokens by
+  `id_hash` (a returned row wins if its token changed), and opens/revokes every unique token in parallel after commit.
+  Existing unreadable-token and failed-revocation handling is shared with sign-out everywhere, whose delete/revoke-all
+  behavior is unchanged. Strict `auth_time`, one prompt=login retry, stale-cookie login and the bounded API helper stay.
+- The deterministic route regression intercepts sign-out after A was loaded, commits B as its replacement immediately
+  before the real sign-out, then asserts A and B are gone, A and B are each revoked once, and another browser C with a
+  different sid still answers 200. Pool coverage pins BEGIN/lock/upsert/delete-for-plain-sign-out/COMMIT and its parameters;
+  the store test pins the non-null sid/cut-off predicate. The migration harness inventory gains the twelfth statement and a
+  real-Postgres case for current+same-sid deletion versus different/null sid survivors. The existing API two-browser
+  assertion remains unchanged.
+- Verification: **613 of 613 unit tests in 19 files** passed, including the reverse-order regression. Lint, type-check,
+  Prettier, shell/Node syntax and `git diff --check` passed; the VitePress production build passed. The supported migration
+  run was attempted and exited 1 before Postgres started because Docker again reported `all predefined address pools have
+  been fully subnetted`; its cleanup succeeded. No API run was used as evidence because the kept copy runs the committed
+  code and could not be rebuilt under the brief. Full rehearsal, migration execution and scoped G2 review remain for the
+  orchestrator. No copy, live resource, backup, git history or fingerprint capture was changed.
+
+
+**Fix round 2 follow-up (2026-12-10): require a session id for new callback sessions**
+
+- The orchestrator identified the remaining null-sid case: `idClaims` allowed a missing `sid`, and the reverse-order
+  deletion predicate intentionally matched only non-null sids, so a null-sid replacement B could survive. Q3 requires `sid`
+  for `bi-platform`.
+- The callback now requires a string `sid` that is not empty or whitespace-only. Missing, null, empty and blank values take
+  the existing `failed` redirect, log only the fixed `no_sid` code and create no session. This is a creation-time rule only:
+  `idClaims` still permits null on refresh, and a legacy null-sid row can be refreshed and deleted by its current `id_hash`.
+  The different-sid survivor and sign-out-everywhere behavior are unchanged.
+- Parameterized tests cover all four refusal shapes. A separate test sets an existing row's sid to null, removes sid from
+  the refreshed ID token and proves the refresh still returns 200 with the row intact. No SQL or migration changed.
+- Verification: **618 of 618 unit tests in 19 files** passed; lint, type-check, Prettier and `git diff --check` passed; the
+  VitePress production build passed. The secret scan passed. No rehearsal, API run against a stale copy, commit, push,
+  deployment, live/backup operation or fingerprint capture was performed. The orchestrator retains the remaining rehearsal
+  and review checks.
+
+
+**Fix round 3 (2026-12-10): Fable's G2 pass 3 (B1, S1 accepted by the owner, S2, S3, notes)**
+
+Past the two-round limit by the owner's decision; the findings of `docs/history/reviews/2026-12-10-g2-1.3-pass-3-fable.md`
+were the brief.
+
+- **B1, the plain-sign-out case of `test-migrations.sh` could not pass.** Its read covered the whole of `sessions`, which
+  still held rows of earlier cases. The read is now limited to the case's own users, and the case gained rows that must
+  survive (a same-`sid` row whose `auth_time` is after the cut-off, another user's row with the same `sid`) and a second
+  check (with a null `sid`, only the current row goes). Why it had never run: every earlier attempt stopped before
+  Postgres because Docker's predefined address pools on this host are used up. `cubebi-migtest-net` now gets a subnet of
+  its own, `10.246.12.0/24`, as the Keycloak and proxy tests already have (`10.246.13.0/24`, `10.246.14.0/24`); this is
+  the only change beyond the finding. The script then ran to its end: **95 of 95 checks**, exit 0, everything removed.
+- **S1, accepted by the owner:** plain sign-out writes the user-wide cut-off. The plan (end state and a new package 5
+  step 4a), ADR 0025 (the cut-off bullet and the consequences), `docs/reference/configuration.md`, getting-started,
+  architecture and the platform design now say what happens: the person's other browsers keep their sessions, and
+  their next sign-in on a Keycloak session from before the sign-out asks for the password once. The table keeps its
+  name `signed_out_everywhere` (renaming it touches every statement, script and page; it was not trivially safe). A new
+  session case in `tests/api/sessions.mjs` pins the accepted behaviour: after jar A's plain sign-out, a sign-in that rides
+  jar B's Keycloak session is refused once with `prompt=login`, Keycloak then asks for the password, the sign-in
+  succeeds, and jar B's own session was never ended.
+- **S2, the sign-out that races a callback in another tab.** ADR 0025 no longer says both lock orders are covered: it
+  states the ordering the server leaves open (a callback that commits before the sign-out loads its row: 401, nothing
+  recorded). The client closes it: `signOutSession` in `web/client/src/api.js` answers a 401 from either sign-out route
+  with one `GET /api/me`, signs out the session the browser now holds with that session's CSRF token, and otherwise shows
+  the plain signed-out view; it never sends the person to sign-in from there. Errors now carry their HTTP status.
+- **S3, the first-administrator API test.** `scripts/test-api.sh` reads the account the realm marker names, its required
+  actions and Keycloak's brute-force status, and passes the `.env` first password only while the account is `owner`,
+  enabled, with `UPDATE_PASSWORD` pending and no failed sign-in counted; otherwise it prints the reason and the test is
+  skipped (`CUBEBI_FIRST_ADMIN_SKIP`), so no attempt is counted against a real administrator.
+- **Notes acted on:** the sign-in error view looks a code up only among its own keys (`#/sign-in?error=__proto__` showed a
+  blank page); `remove_users` in `test-api.sh` checks the user id's shape before it reaches SQL; `verify.sh`'s
+  first-administrator check treats only kcadm's own not-found answer as "account missing"; the `prompt=login` wording
+  (route comment, ADR, reference) now covers every session cookie without a loadable row. **Left:** the live stack's
+  first-password line (the orchestrator's, plan item 2.6); `signIn()`'s silent retry (the explicit cases in
+  `sessions.mjs` still see a doubled prompt, and the retry is what lets serialised files share users under the accepted
+  cut-off); the loop guard's view without a button (a UI choice beyond this round).
+- Verification (all on throwaway containers; nothing on the live stack):
+  - `TMPDIR=<scratch> ./scripts/test-migrations.sh`: **95 of 95**, exit 0, everything removed. The first run of this round, before the subnet
+    was pinned, stopped at the network's creation with the address-pool error, as in the earlier rounds.
+  - Platform, in a throwaway container on the pinned Node 22 image without network: `npm test` **618 of 618** in 19
+    files; `lint`, `typecheck` and `format:check` pass. The client's `signOutSession` was checked by a scratch Node test
+    with a stubbed `fetch` (7 of 7: success; 401 then a session in `/api/me` then success with the new CSRF token, plain
+    and everywhere; 401 with no session; a second 401; 403 and a failed `/api/me` thrown); the client has no test runner
+    in the repository or CI, so that test was not added.
+  - `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED** (127 verification checks, 69 Node tests,
+    75 session cases, 327 restore checks). On that copy, this tree's `verify.sh` with the six variables: 127 of 127, and
+    `test-api.sh`: 69 Node tests, **78 session cases** (the three new ones included), content hash unchanged. Refusal
+    cases on the copy: with `UPDATE_PASSWORD` removed from `owner`, `test-api.sh` printed the reason, skipped the
+    first-administrator test (68 passed, 1 skipped, 78 session cases) and `owner` afterwards had 0 failed sign-ins and 0
+    Keycloak sessions; with `owner` deleted, `verify.sh` reported the account as missing through kcadm's not-found line
+    (127 of 127). kcadm's answer for a missing user was read on the copy first (`Resource not found for url: …`).
+  - Headless Chrome on the copy (rule 11), light and dark: `#/sign-in?error=__proto__` shows the "could not complete
+    sign-in" message and the Sign in button (both screenshots inspected). New entries in the real home only under
+    `.config/google-chrome` and `.cache/google-chrome`, with the owner's own non-headless Chrome running before the marker
+    and throughout, so rule 11's exception; the profile held the run's entries; the check's folder was removed.
+  - The copy was removed with `--remove`. A new `./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED** (127
+    checks, 69 Node tests, 78 session cases, 327 restore checks, the deployed-configuration refusals as expected).
+  - The VitePress production build passes.
+  - `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: **REHEARSAL PASSED**. `main` (at `0002`) was started
+    and seeded; the upgrade recreated the database, migrate, platform and proxy containers (Cube Store kept), migrate
+    exited 0 before the platform started and `bi_app` is at `0003`; a second unchanged deploy recreated nothing; the
+    content hash was the same after seeding, after the upgrade and after the API tests. The target's `verify.sh` 127 of
+    127, 69 Node tests, 78 session cases, 327 restore checks, 0 unexpected refusal failures. The copy was removed.
+  - `./scripts/check-secrets.sh`: exit 0, no secrets found.
+
+**Fix round 4 (2026-12-10): Fable's G2 pass 4 (S1, notes)**
+
+The brief named S1 and three notes of `docs/history/reviews/2026-12-10-g2-1.3-pass-4-fable.md`; S2 (the plan's revision
+and gate log) was the orchestrator's, answered in plan revision 12, and this round did not touch the plan.
+
+- **S1, a failed read skipped the first-administrator test.** `first_admin_state` in `scripts/test-api.sh` now answers
+  `pending`, `skip: <reason>` or `unreadable: <what>`. Only states it read are reasons to skip: the account renamed,
+  disabled or deleted (kcadm's exact not-found line for the marker's id, as in `verify.sh`), the first password changed,
+  or a failed sign-in or lockout counted. Everything else (the realm, the marker, any other failure reading the account,
+  the brute-force status, or an answer that is not the expected JSON) refuses the run with exit 2 before any test user is
+  created, as every other unreadable input of the script does. The pending branch now unsets `CUBEBI_FIRST_ADMIN_SKIP`,
+  so a value in the caller's environment cannot skip the test. `tests/api/first-admin.test.mjs`'s header and
+  `docs/reference/configuration.md` say so. The optional part (CI and the rehearsal demanding `pending`) was not done: it
+  changes `ci.yml` and `rehearse-rebuild.sh`, beyond the finding as worded.
+- **Notes acted on:** the gate's comment no longer claims an administrator's reset is detected (a reset to a new
+  temporary password leaves `UPDATE_PASSWORD` pending; the comment and `configuration.md` now name that blind spot);
+  `CLAUDE.md`'s `test-api.sh` line names the skip condition and the refusal (that line only); ADR 0025 says the client
+  narrows the sign-out window instead of closing it, and names the two retry residuals (the `GET /api/me` that leaves
+  before the replacement's cookie is stored; the replacement's cookie with this tab's old CSRF token, a 403). **Left:**
+  the "everywhere" retry not comparing `me.sub` (reaching another user needs a different Keycloak sign-in in the same
+  browser at that instant; the reviewer recorded it as a note, not a defect); the plain signed-out view after an
+  "everywhere" with no session (the wording is honest, and changing the view is beyond this round); no committed test
+  for `signOutSession` (the client has no test runner; adding one is not in the plan).
+- Verification (throwaway containers only; nothing on the live stack):
+  - The gate's code, cut out of `test-api.sh` unchanged and run in the scratch folder with `kc` and `docker` stubbed by
+    made-up answers, 16 scenarios, each with `CUBEBI_FIRST_ADMIN_SKIP` set by the caller: pending sends the password and
+    clears the caller's skip; renamed, disabled, password changed, a failure counted, locked and deleted skip with their
+    reason (exit 0, no password); realm unreadable, marker missing, marker malformed, account read failing, a not-found
+    line for another id, a non-JSON account, brute-force read failing, non-JSON or non-object brute-force status all
+    refuse with exit 2.
+  - `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED** (127 verification checks; API tests 69 of
+    69 with the first-administrator test run, 78 session cases; 327 restore checks; refusal cases 0 failed).
+  - On that copy: `test-api.sh` with `CUBEBI_FIRST_ADMIN_SKIP` set by the caller while `owner` was pending: the test
+    ran and passed (69 of 69, 78 session cases). With the realm's marker set to a made-up unreadable value: **exit 2**,
+    the refusal line, no `apitest-user-…` user and no `cubebi-apitest` container left; the marker was put back and read
+    back equal. With `owner` disabled: the test was skipped with the reason (68 passed, 1 skipped, 78 session cases,
+    exit 0), `owner` had 0 failed sign-ins afterwards, and was enabled again (still pending). This tree's `verify.sh`
+    with the six variables afterwards: 127 of 127. The copy was removed with `--remove`.
+  - **The way back, `--upgrade-from <head> main`** (the plan's "The way back"; open since G2 pass 3). The script takes a
+    commit for the starting tree only (`--upgrade-from <ref>`; `--worktree` is accepted as the target, not as the
+    start), so the run was `KEEP=1 ./scripts/rehearse-rebuild.sh --upgrade-from 948722e main` (`main` at `efe1858`). The
+    working tree differed from `948722e` only in `scripts/test-api.sh`, `tests/api/first-admin.test.mjs` and
+    documentation, none of which the starting tree's containers use (in this mode the starting tree is only started and
+    seeded). Result: **exit 1, the expected refusal**, recorded against the plan's three conditions:
+    - the head's own install passed: its `cubebi-rb-migrate` exited 0 before the platform started, the demo was seeded and
+      the content hash taken (this mode runs no `verify.sh` of the starting tree, so "its checks" are that start and the
+      seed); the failing `up` was the second tree's;
+    - `cubebi-rb-migrate` (main's) exited **1** (as read by <code v-pre>docker inspect -f '{{.State.ExitCode}}'</code>); `cubebi-rb-realm` (main's
+      driver) exited 0, since package 5 adds no realm script; `cubebi-rb-platform` and `cubebi-rb-proxy` stayed
+      `Created`, never started on `main`'s code;
+    - its log holds the fixed text: `migrate: refused: the database holds migration 0003_sign_out_everywhere.sql, which
+      this version of CubeBI does not know`, followed by "Nothing was changed".
+    Afterwards `bi_app` still recorded `0001` to `0003` and the content hash, taken the script's way, equalled the one
+    after seeding. The copy was removed with `--remove` (no `cubebi-rb-…` container, volume, network or folder left).
+    As the plan says, this proves the refusal only, not a restore.
+
+**Fix round 5 (2026-12-10): CI's `stack` job, the first session case**
+
+CI's `stack` job failed on `c96293f` (run 48512868489); the other four jobs passed. The 69 Node API tests passed, then
+`tests/api/sessions.mjs` stopped in its first case, "Sessions at rest, and the log", with Node's `The "data" argument
+must be of type string ... Received undefined`. The same cases had passed in every local rehearsal.
+
+- **Root cause: the sign-out cut-off of the Node tests' last file, in the same second.** Every test file signs test user
+  1 out in its `after` hook (`useSession` in `tests/api/lib.mjs`), and since package 5 a plain sign-out records that
+  user's whole-second cut-off. A callback whose `auth_time` is not later than the cut-off is refused with one
+  `prompt=login` retry and sets no session cookie. `signIn` follows that retry once, after the next whole second, but
+  the first session case signs user 1 in through the separate steps (`startLogin`, `atKeycloak`, `browse`), so the
+  jar held no `cubebi_session`, and `createHash('sha256').update(cookie)` threw on `undefined`. On CI the last file's
+  sign-out (`tiles.test.mjs`, about 09:21:41.46) and that callback (before 09:21:41.96) fell in one second; locally the
+  session container's start took long enough to pass into the next second. Nothing in `.env`, the environment or the
+  workflow differs: it is timing only, so the case was flaky, not broken by CI.
+- **Fix (`tests/api/sessions.mjs` only, no product code):** `main()` waits for the next whole second (`nextSecond()`,
+  as the later cases already do after their own sign-outs) before its first case, with a comment naming the reason.
+  The first case also stops with a readable error when the callback set no session cookie (its status, and the path,
+  hash and `prompt` of its redirect; never a cookie or the redirect's other parameters), instead of Node's type error.
+  `docs/reference/configuration.md` says why the session cases start after the next whole second. No other case is
+  exposed: the later sign-ins of user 1 after a sign-out go through `signIn` or wait with `nextSecond()` first.
+- Verification (a throwaway copy only; nothing on the live stack):
+  - `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED** (127 verification checks, 69 Node tests,
+    78 session cases, 327 restore checks, the deployed-configuration refusals as expected).
+  - The race reproduced on that copy with `test-api.sh` and a scratch test folder (`CUBEBI_TESTS_DIR`, one Node test
+    file), whose `sessions.mjs` first signs user 1 in and, just after a whole second, out again (what the last test
+    file's `after` hook does): with `c96293f`'s `sessions.mjs`, **exit 1 with CI's exact message** (`The "data" argument
+    ... Received undefined`, 0 passed, 1 failed); with this round's `sessions.mjs` (the same sign-out before the new
+    wait), exit 0, 78 session cases passed. With the sign-out moved after the wait, so the race still happens, the
+    new stop line reads `the first sign-in set no session cookie: the callback answered 302 to
+    /auth/realms/cubebi/protocol/openid-connect/auth (prompt=login)`, which confirms the cut-off's retry as the cause.
+    The content hash was unchanged and no `apitest-` object or user was left in all three runs.
+  - On the same copy, this tree's `test-api.sh` (as CI's step runs it, against the copy's address): 69 of 69, 78
+    session cases, exit 0; `verify.sh` with the six variables: 127 of 127. The copy was removed with `--remove`.

@@ -154,7 +154,8 @@ key, `up` stops at once with `required variable CUBEBI_SESSION_KEY is missing a 
 cubebi-migrate` names it), which creates the empty table `sessions` in `bi_app`, and `cubebi-platform` starts with the
 key and the public address. Once `0002` is applied, the previous version's `cubebi-migrate` refuses the database, so going
 back to an older commit needs a restore of `bi_app` from the backup taken before the upgrade
-([Backup and restore](/runbooks/backup-restore)).
+([Backup and restore](/runbooks/backup-restore)). The same rule applies once package 5's `0003_sign_out_everywhere.sql`
+has been applied: after the live deploy, the way back is an owner-decided restore, not a redeploy of older code.
 
 **Which containers an upgrade recreates.** Compose recreates a container when its configuration or its image id
 differs. `cubebi-db` and `cubebi-cubestore` run pulled images pinned by digest and are recreated only when their own
@@ -225,7 +226,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 121 checks (125 on a copy, 123 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 123 checks (127 on a copy, 125 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the

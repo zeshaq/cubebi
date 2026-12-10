@@ -64,7 +64,7 @@ export default function App() {
   }, [path]);
 
   if (unsupported) return <UnsupportedView />;
-  if (signedOut || path === '#/signed-out') return <SignedOutView />;
+  if (signedOut || path === '#/signed-out') return <SignedOutView everywhere={signedOut === 'everywhere'} />;
   if (path === '#/sign-in') return <SignInView hash={hash} />;
   if (!user) {
     return (
@@ -84,8 +84,8 @@ export default function App() {
   else if (section === 'dashboards' && id) page = <Dashboard key={id} id={id} navigate={navigate} />;
   else page = <Dashboards navigate={navigate} />;
 
-  const onSignedOut = () => {
-    setSignedOut(true);
+  const onSignedOut = (everywhere = false) => {
+    setSignedOut(everywhere ? 'everywhere' : 'one');
     setUser(null);
     window.location.hash = '#/signed-out';
   };

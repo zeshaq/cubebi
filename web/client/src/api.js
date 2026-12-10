@@ -135,7 +135,11 @@ async function req(method, url, body, options = {}) {
   }, { redirect401: options.redirect401 });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`);
+  if (!res.ok) {
+    const error = new Error(data.error || `${res.status} ${res.statusText}`);
+    error.status = res.status;
+    throw error;
+  }
   return data;
 }
 
@@ -145,6 +149,32 @@ export const api = {
   put: (u, b, options) => req('PUT', u, b, options),
   del: (u, options) => req('DELETE', u, undefined, options),
 };
+
+// Sign-out from the user menu (plain or everywhere). A 401 is not always "not signed in": a sign-in that completes in
+// another tab at the same moment replaces this browser's session (its callback deletes the old row), and a request sent
+// with the old cookie then finds no row (G2 pass 3 of epic 1.3, S2). So on a 401 the client asks GET /api/me once with
+// whatever cookie the browser now holds: a session there is signed out with a second request, carrying that session's
+// CSRF token; no session means the browser is already signed out. Answers true when the sign-out the person asked for
+// was made, false when this browser simply had no session left (nothing everywhere was ended then). Never sends the
+// browser to sign-in. Any other failure is thrown, as before.
+export async function signOutSession(everywhere) {
+  const path = everywhere ? '/api/auth/logout-everywhere' : '/api/auth/logout';
+  const notSignedIn = (e) => {
+    if (e?.status !== 401) throw e;
+    return false;
+  };
+  const attempt = () => api.post(path, {}, { redirect401: false }).then(() => true, notSignedIn);
+  let done = await attempt();
+  if (!done) {
+    const me = await api.get('/api/me', { redirect401: false }).catch(notSignedIn);
+    if (me) {
+      setSession(me);
+      done = await attempt();
+    }
+  }
+  clearSession();
+  return done;
+}
 
 let metaPromise;
 export function loadMeta(force = false) {

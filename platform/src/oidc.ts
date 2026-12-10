@@ -12,7 +12,7 @@
 // - id_token_signed_response_alg RS256 (the realm also advertises HS256, HS384 and HS512), the iss parameter of the
 //   authorization response required, max_age 36000 at sign-in, and the clock tolerance 0 seconds: Keycloak and the
 //   platform read the same clock (one host), so there is no skew to allow for, and every time limit is exact. The
-//   earliest acceptable auth_time (the signed-out marker) is never handed to the library: src/routes/auth.ts
+//   earliest acceptable auth_time (the signed-out marker or per-user cut-off) is never handed to the library: src/routes/auth.ts
 //   compares it itself, strictly.
 // - allowInsecureRequests: the whole stack is plain HTTP on loopback until task 6.1.5 (ADR 0021); it goes with HTTPS.
 // - Every call has a time limit of 5 seconds; the platform starts without Keycloak (nothing is fetched at start).
@@ -119,7 +119,7 @@ export function buildConfiguration(
 /** The claims of an ID token the platform keeps (rule 2: identity is sub; the rest is shown or used by epic 1.4). */
 export interface IdClaims {
   sub: string;
-  /** Keycloak's session id (sid), for diagnosis and epic 1.5; null when absent. */
+  /** Keycloak's session id: required for new callback sessions; null remains possible on legacy/refresh paths. */
   sid: string | null;
   /** auth_time in whole seconds; null when absent (a refresh may leave it out). */
   authTime: number | null;

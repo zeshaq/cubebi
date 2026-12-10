@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { isAllowedAuthLine, WITHHELD_LINE } from '../src/authLog.js';
 import { loadConfig } from '../src/config.js';
-import { sessionIdHash } from '../src/cookies.js';
+import { newToken, sessionIdHash } from '../src/cookies.js';
 import { Oidc } from '../src/oidc.js';
 import { Sealer } from '../src/seal.js';
 import { STORE_UNAVAILABLE } from '../src/session.js';
@@ -430,6 +430,22 @@ describe('GET /api/auth/callback (step 6)', () => {
       expect(store.rows.size).toBe(0);
     };
 
+    it.each([
+      ['missing', 'missing'],
+      ['null', 'null'],
+      ['empty', ''],
+      ['blank', '   '],
+    ])('a %s sid is refused with no session row', async (_label, sid) => {
+      const jar = new Jar();
+      kc.claims = (claims) => {
+        if (sid === 'missing') delete claims.sid;
+        else claims.sid = sid === 'null' ? null : sid;
+      };
+      const login = await jar.go('GET', '/api/auth/login');
+      refused(await jar.go('GET', keycloakCallback(login.location)), 'failed');
+      expect(lines).toEqual(['sign-in failed: failed (no_sid)']);
+    });
+
     it('no sign-in cookie (a callback URL opened in another browser), or made-up code and state', async () => {
       const login = await new Jar().go('GET', '/api/auth/login');
       refused(await new Jar().go('GET', keycloakCallback(login.location)), 'state');
@@ -590,6 +606,21 @@ describe('GET /api/me (step 8)', () => {
     expect((await me(jar)).status).toBe(401);
   });
 
+  it('an idle session: 31 minutes is 401; 29 minutes is valid and moves last_seen_at forward', async () => {
+    const idle = new Jar();
+    await signIn(idle);
+    const idleRow = store.get(sessionIdHash(idle.get('cubebi_session') ?? ''));
+    if (idleRow) idleRow.lastSeenAt = clock.now() - 31 * 60_000;
+    expect((await me(idle)).status).toBe(401);
+
+    const active = new Jar();
+    await signIn(active);
+    const activeRow = store.get(sessionIdHash(active.get('cubebi_session') ?? ''));
+    if (activeRow) activeRow.lastSeenAt = clock.now() - 29 * 60_000;
+    expect((await me(active)).status).toBe(200);
+    expect(activeRow?.lastSeenAt).toBe(clock.now());
+  });
+
   it('a failure of the store: 503 with a fixed body, not the error text', async () => {
     const jar = new Jar();
     await signIn(jar);
@@ -607,6 +638,19 @@ describe('GET /api/me (step 8)', () => {
     store.checkedAgo(sessionIdHash(jar.get('cubebi_session') ?? ''), 61);
     kc.claims = (c) => delete c.groups;
     expect((await meJson(jar)).groups).toEqual([]);
+    expect(lines).toEqual(['session check ok']);
+  });
+  it('a legacy null-sid row can still refresh when the refreshed ID token also omits sid', async () => {
+    const jar = new Jar();
+    await signIn(jar);
+    const hash = sessionIdHash(jar.get('cubebi_session') ?? '');
+    const legacy = store.get(hash);
+    if (!legacy) throw new Error('no legacy session');
+    legacy.row.idpSid = null;
+    store.checkedAgo(hash, 61);
+    kc.claims = (claims) => delete claims.sid;
+    expect((await me(jar)).status).toBe(200);
+    expect(store.get(hash)?.row.idpSid).toBeNull();
     expect(lines).toEqual(['session check ok']);
   });
 });
@@ -743,6 +787,145 @@ describe('POST /api/auth/logout (step 9)', () => {
     expect(lines.filter((l) => l.startsWith('session check'))).toEqual([]);
   });
 
+  it('B1: a callback paused during code redemption cannot overtake plain sign-out, even when revocation fails', async () => {
+    const jar = new Jar();
+    const authTime = Math.floor(clock.now() / 1000);
+    const login = await jar.go('GET', '/api/auth/login');
+    let codeStarted!: () => void;
+    const started = new Promise<void>((resolve) => (codeStarted = resolve));
+    let releaseCode!: () => void;
+    const codeGate = new Promise<void>((resolve) => (releaseCode = resolve));
+    kc.onCode = ({ normal }) => {
+      codeStarted();
+      return codeGate.then(() => normal());
+    };
+    const callback = jar.go('GET', keycloakCallback(login.location, authTime));
+    await started;
+    kc.onCode = null;
+
+    await signIn(jar, undefined, authTime);
+    const csrf = String((await meJson(jar)).csrfToken);
+    kc.onRevoke = () => jsonAnswer(503, { error: 'invalid_client' });
+    const signedOut = await unsafe(jar, csrf);
+    expect(signedOut.status).toBe(200);
+    expect(store.rows.size).toBe(0);
+    expect(store.cutoffs.get(ALICE.sub)).toBe(authTime);
+
+    releaseCode();
+    const raced = await callback;
+    expect(new URL(raced.location).searchParams.get('prompt')).toBe('login');
+    expect(cookieNamed(raced, 'cubebi_session')).toBeUndefined();
+    expect(store.rows.size).toBe(0);
+    const refused = await jar.go('GET', keycloakCallback(raced.location, authTime));
+    expect(refused.location).toBe(`${PUBLIC}/#/sign-in?error=failed`);
+    expect(store.rows.size).toBe(0);
+  });
+
+  it('B1 reverse ordering: callback B commits immediately before plain sign-out; A/B are revoked, another sid survives', async () => {
+    const jar = new Jar();
+    await signIn(jar);
+    const aValue = jar.get('cubebi_session') ?? '';
+    const aHash = sessionIdHash(aValue);
+    const a = store.get(aHash);
+    if (!a) throw new Error('no session A');
+    const aRefresh = [...kc.refreshTokens.keys()][0];
+    if (!aRefresh) throw new Error('no refresh token A');
+    const csrf = String((await meJson(jar)).csrfToken);
+
+    const cValue = newToken();
+    const cHash = sessionIdHash(cValue);
+    const cRefresh = 'made-up-refresh-c-other-browser';
+    await store.createExclusive(
+      {
+        idHash: cHash,
+        userSub: ALICE.sub,
+        idpSid: 'made-up-sid-c-other-browser',
+        username: ALICE.username,
+        displayName: ALICE.name,
+        email: ALICE.email,
+        claims: {},
+        csrfToken: newToken(),
+        refreshEnc: sealer.seal('refresh-token', Buffer.from(cRefresh), cHash),
+        authTime: new Date(a.authTime),
+      },
+      null,
+    );
+
+    const bValue = newToken();
+    const bHash = sessionIdHash(bValue);
+    const bRefresh = 'made-up-refresh-b-replacement';
+    const realSignOut = store.signOut.bind(store);
+    store.signOut = async (idHash, userSub, idpSid) => {
+      // The route has already loaded A. B wins the per-user lock, deletes A as previous and commits immediately before it.
+      await store.createExclusive(
+        {
+          idHash: bHash,
+          userSub: ALICE.sub,
+          idpSid: a.row.idpSid,
+          username: ALICE.username,
+          displayName: ALICE.name,
+          email: ALICE.email,
+          claims: {},
+          csrfToken: newToken(),
+          refreshEnc: sealer.seal('refresh-token', Buffer.from(bRefresh), bHash),
+          authTime: new Date(a.authTime),
+        },
+        aHash,
+      );
+      expect(store.get(aHash)).toBeUndefined();
+      expect(store.get(bHash)).toBeDefined();
+      return realSignOut(idHash, userSub, idpSid);
+    };
+    const out = await unsafe(jar, csrf);
+    expect(out.status).toBe(200);
+    expect(store.get(aHash)).toBeUndefined();
+    expect(store.get(bHash)).toBeUndefined();
+    const revoked = kc.requests.filter((r) => r.url === ENDPOINTS.revocation).map((r) => r.form.get('token'));
+    expect(revoked).toHaveLength(2);
+    expect(new Set(revoked)).toEqual(new Set([aRefresh, bRefresh]));
+    expect(revoked).not.toContain(cRefresh);
+
+    const other = new Jar();
+    other.set('cubebi_session', cValue, '/');
+    expect((await me(other)).status).toBe(200);
+  });
+
+  it('B1: pending/failed revocation requires prompt=login; the committed cut-off, not login start, sets the strict boundary', async () => {
+    const jar = new Jar();
+    await signIn(jar);
+    const csrf = String((await meJson(jar)).csrfToken);
+    let revocationStarted!: () => void;
+    const started = new Promise<void>((resolve) => (revocationStarted = resolve));
+    let releaseRevocation!: () => void;
+    const revocationGate = new Promise<void>((resolve) => (releaseRevocation = resolve));
+    kc.onRevoke = () => {
+      revocationStarted();
+      return revocationGate.then(() => jsonAnswer(503, { error: 'invalid_client' }));
+    };
+    const signingOut = unsafe(jar, csrf);
+    await started;
+    expect(store.rows.size).toBe(0);
+    const cutOff = store.cutoffs.get(ALICE.sub);
+    if (cutOff === undefined) throw new Error('plain sign-out recorded no cut-off');
+    expect(Number.isInteger(cutOff)).toBe(true);
+    await clock.advance(1000);
+    const loginAt = Math.floor(clock.now() / 1000);
+    expect(loginAt).toBe(cutOff + 1);
+    const login = await jar.go('GET', '/api/auth/login');
+    expect(new URL(login.location).searchParams.get('prompt')).toBe('login');
+
+    const equal = await jar.go('GET', keycloakCallback(login.location, cutOff));
+    expect(new URL(equal.location).searchParams.get('prompt')).toBe('login');
+    expect(store.rows.size).toBe(0);
+    // The fresh password's auth_time equals the later login-start second and is strictly after the committed cut-off.
+    // The removed login-start floor rejects this equality; the committed cut-off alone accepts it.
+    const success = await jar.go('GET', keycloakCallback(equal.location, loginAt));
+    expect(success.location).toBe(`${PUBLIC}/#/dashboards`);
+    expect((await me(jar)).status).toBe(200);
+    releaseRevocation();
+    expect((await signingOut).status).toBe(200);
+  });
+
   it('a failure of the store: 503 with a fixed body', async () => {
     const jar = new Jar();
     await signIn(jar);
@@ -751,6 +934,112 @@ describe('POST /api/auth/logout (step 9)', () => {
     const a = await unsafe(jar, csrf);
     expect(a.status).toBe(503);
     expect(JSON.parse(a.body)).toEqual(STORE_UNAVAILABLE);
+  });
+});
+
+describe('POST /api/auth/logout-everywhere (package 5)', () => {
+  const everywhere = (jar: Jar, csrf: string, extra: Record<string, string> = {}): Promise<Answer> =>
+    jar.go('POST', '/api/auth/logout-everywhere', {
+      'x-csrf-token': csrf,
+      origin: PUBLIC,
+      'sec-fetch-site': 'same-origin',
+      ...extra,
+    });
+
+  it('requires a session and CSRF; a refusal ends and revokes nothing', async () => {
+    expect((await send('POST', '/api/auth/logout-everywhere')).status).toBe(401);
+    const a = new Jar();
+    const b = new Jar();
+    await signIn(a);
+    await signIn(b);
+    const csrf = String((await meJson(a)).csrfToken);
+    const refusals: Record<string, string>[] = [
+      { origin: PUBLIC },
+      { 'x-csrf-token': csrf, origin: 'http://evil.example' },
+      { 'x-csrf-token': csrf, origin: PUBLIC, 'sec-fetch-site': 'cross-site' },
+    ];
+    for (const headers of refusals) {
+      const answer = await jarAwareRequest(a, headers);
+      expect(answer.status).toBe(403);
+    }
+    expect(store.rows.size).toBe(2);
+    expect(store.cutoffs.size).toBe(0);
+    expect(kc.requests.filter((r) => r.url === ENDPOINTS.revocation)).toEqual([]);
+
+    async function jarAwareRequest(jar: Jar, headers: Record<string, string>): Promise<Answer> {
+      return jar.go('POST', '/api/auth/logout-everywhere', headers);
+    }
+  });
+
+  it('deletes both sessions, revokes both in parallel, and leaves a signed-out marker', async () => {
+    const a = new Jar();
+    const b = new Jar();
+    await signIn(a);
+    await signIn(b);
+    const oldA = a.get('cubebi_session') ?? '';
+    const oldB = b.get('cubebi_session') ?? '';
+    const csrf = String((await meJson(a)).csrfToken);
+    const answer = await everywhere(a, csrf);
+    expect(answer.status).toBe(200);
+    expect(answer.body).toBe('{}');
+    expect(cookieNamed(answer, 'cubebi_session')).toMatch(/Max-Age=0$/);
+    expect(cookieNamed(answer, 'cubebi_signed_out')).toMatch(/Max-Age=36000$/);
+    expect(store.rows.size).toBe(0);
+    expect(store.cutoffs.get(ALICE.sub)).toBe(Math.floor(clock.now() / 1000));
+    expect(kc.requests.filter((r) => r.url === ENDPOINTS.revocation)).toHaveLength(2);
+    expect(lines).toEqual(['sign-out revocation ok', 'sign-out revocation ok']);
+    expect((await send('GET', '/api/me', { cookie: `cubebi_session=${oldA}` })).status).toBe(401);
+    expect((await send('GET', '/api/me', { cookie: `cubebi_session=${oldB}` })).status).toBe(401);
+  });
+
+  it('bounds two hung revocations together by five seconds and still answers 200', async () => {
+    const a = new Jar();
+    const b = new Jar();
+    await signIn(a);
+    await signIn(b);
+    const csrf = String((await meJson(a)).csrfToken);
+    kc.onRevoke = (signal) => hang(signal);
+    const pending = everywhere(a, csrf);
+    const started = clock.now();
+    expect(await clock.runUntil(pending, 6000, 100)).toBe(true);
+    const answer = await pending;
+    expect(answer.status).toBe(200);
+    expect(clock.now() - started).toBeLessThanOrEqual(5200);
+    expect(lines).toEqual(['sign-out revocation failed: timeout', 'sign-out revocation failed: timeout']);
+  });
+});
+
+describe('the sign-out-everywhere cut-off (package 5 step 4)', () => {
+  it('refuses an auth_time equal to the cut-off, retries once with prompt=login, then fails without a row', async () => {
+    const jar = new Jar();
+    const cutOff = Math.floor(clock.now() / 1000);
+    store.cutoffs.set(ALICE.sub, cutOff);
+    const login = await jar.go('GET', '/api/auth/login');
+    expect(new URL(login.location).searchParams.get('prompt')).toBeNull();
+    const first = await jar.go('GET', keycloakCallback(login.location, cutOff));
+    expect(new URL(first.location).searchParams.get('prompt')).toBe('login');
+    expect(store.rows.size).toBe(0);
+    const second = await jar.go('GET', keycloakCallback(first.location, cutOff));
+    expect(second.location).toBe(`${PUBLIC}/#/sign-in?error=failed`);
+    expect(store.rows.size).toBe(0);
+    expect(lines).toEqual(['sign-in retried: auth_time', 'sign-in failed: failed (auth_time)']);
+  });
+
+  it('uses the later of the browser marker and database cut-off; a strictly later whole second succeeds', async () => {
+    const jar = new Jar();
+    await signIn(jar, undefined, Math.floor(clock.now() / 1000) - 30);
+    const csrf = String((await meJson(jar)).csrfToken);
+    await jar.go('POST', '/api/auth/logout', { 'x-csrf-token': csrf, origin: PUBLIC });
+    const markerTime = Math.floor(clock.now() / 1000);
+    const cutOff = markerTime + 10;
+    store.cutoffs.set(ALICE.sub, cutOff);
+    const login = await jar.go('GET', '/api/auth/login');
+    const retry = await jar.go('GET', keycloakCallback(login.location, markerTime + 1));
+    expect(new URL(retry.location).searchParams.get('prompt')).toBe('login');
+    const success = await jar.go('GET', keycloakCallback(retry.location, cutOff + 1));
+    expect(success.location).toBe(`${PUBLIC}/#/dashboards`);
+    const row = store.get(sessionIdHash(jar.get('cubebi_session') ?? ''));
+    expect(row?.authTime).toBe((cutOff + 1) * 1000);
   });
 });
 

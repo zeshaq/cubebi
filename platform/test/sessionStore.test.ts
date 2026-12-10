@@ -11,9 +11,13 @@ import {
   loadSession,
   lockUser,
   purgeExpiredSessions,
+  readSignOutCutoff,
   recordCheck,
   startSessionPurge,
+  takePlainSignOutSessions,
+  takeUserSessions,
   touchSession,
+  upsertSignOutCutoff,
   USER_LOCK_NAMESPACE,
   type Queryable,
 } from '../src/sessionStore.js';
@@ -58,16 +62,18 @@ describe('the statements', () => {
     expect(SESSION_SQL.create).toContain("least(now(), $10) + interval '10 hours'");
   });
 
-  it('claim a check exactly as plan 1.3 package 1 step 2 says, and never an unexpired-check row', () => {
+  it('claims a check only for an unexpired, non-idle row whose check is due', () => {
     expect(SESSION_SQL.claimCheck).toBe(
       "UPDATE public.sessions SET next_check_at = now() + interval '10 seconds' WHERE id_hash = $1 AND expires_at > " +
-        "now() AND next_check_at <= now() AND validated_at <= now() - interval '60 seconds' RETURNING refresh_enc",
+        "now() AND next_check_at <= now() AND last_seen_at > now() - interval '30 minutes' " +
+        "AND validated_at <= now() - interval '60 seconds' RETURNING refresh_enc",
     );
   });
 
   it('have the limits of D-1.3-c', () => {
     expect(SESSION_LIMITS).toMatchObject({
       maxLifetime: '10 hours',
+      idleAfter: '30 minutes',
       checkAfter: '60 seconds',
       serveWithoutCheckFor: '70 seconds',
       claimFor: '10 seconds',
@@ -207,13 +213,41 @@ describe('the functions', () => {
     expect(await deleteSession(fakeDb({ rowCount: null }).db, ID)).toBe(false);
   });
 
-  it('deleteUserSessions and purgeExpiredSessions answer how many rows went', async () => {
+  it('deleteUserSessions answers how many went; takeUserSessions returns their sealed tokens', async () => {
     const byUser = fakeDb({ rowCount: 3 });
     expect(await deleteUserSessions(byUser.db, 'made-up-sub')).toBe(3);
     expect(byUser.calls[0]).toEqual({ text: SESSION_SQL.deleteByUser, values: ['made-up-sub'] });
+    const taken = fakeDb({ rows: [{ id_hash: ID, refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
+    expect(await takeUserSessions(taken.db, 'made-up-sub')).toEqual([{ idHash: ID, refreshEnc: Buffer.from([1, 2]) }]);
+    expect(taken.calls[0]).toEqual({ text: SESSION_SQL.deleteByUser, values: ['made-up-sub'] });
     const purge = fakeDb({ rowCount: 2 });
     expect(await purgeExpiredSessions(purge.db)).toBe(2);
     expect(purge.calls[0]?.text).toBe(SESSION_SQL.purgeExpired);
+    expect(SESSION_SQL.purgeExpired).toContain("last_seen_at <= now() - interval '30 minutes'");
+  });
+
+  it('takePlainSignOutSessions targets the current hash and non-null same-sid pre-cut-off replacements', async () => {
+    const db = fakeDb({ rows: [{ id_hash: ID, refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
+    expect(await takePlainSignOutSessions(db.db, ID, 'made-up-sub', 'made-up-sid')).toEqual([
+      { idHash: ID, refreshEnc: Buffer.from([1, 2]) },
+    ]);
+    expect(db.calls[0]).toEqual({
+      text: SESSION_SQL.deleteForPlainSignOut,
+      values: [ID, 'made-up-sub', 'made-up-sid'],
+    });
+    expect(SESSION_SQL.deleteForPlainSignOut).toContain('$3::text IS NOT NULL AND idp_sid = $3 AND auth_time <=');
+    expect(SESSION_SQL.deleteForPlainSignOut).toContain('RETURNING id_hash, refresh_enc');
+  });
+
+  it('reads and upserts the whole-second latest sign-out cut-off by sub', async () => {
+    const read = fakeDb({ rows: [{ at: '1780000000' }] });
+    expect(await readSignOutCutoff(read.db, 'made-up-sub')).toBe(1780000000);
+    expect(read.calls[0]).toEqual({ text: SESSION_SQL.readSignOutCutoff, values: ['made-up-sub'] });
+    expect(await readSignOutCutoff(fakeDb({ rows: [] }).db, 'made-up-sub')).toBeNull();
+    const upsert = fakeDb({ rowCount: 1 });
+    await upsertSignOutCutoff(upsert.db, 'made-up-sub');
+    expect(upsert.calls[0]).toEqual({ text: SESSION_SQL.upsertSignOutCutoff, values: ['made-up-sub'] });
+    expect(SESSION_SQL.upsertSignOutCutoff).toContain('ON CONFLICT (user_sub) DO UPDATE SET at = now()');
   });
 });
 
@@ -237,6 +271,37 @@ describe('the housekeeping', () => {
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     expect(calls.length).toBe(4);
     expect(calls.every((c) => c.text === SESSION_SQL.purgeExpired)).toBe(true);
+  });
+
+  it('deletes idle and expired rows and nothing else as the clock moves', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime('2026-12-09T20:00:00Z');
+    const rows = new Map([
+      ['expired', { lastSeenAt: Date.now(), expiresAt: Date.now() - 1 }],
+      ['idle', { lastSeenAt: Date.now() - 31 * 60_000, expiresAt: Date.now() + 60_000_000 }],
+      ['active', { lastSeenAt: Date.now() - 29 * 60_000, expiresAt: Date.now() + 60_000_000 }],
+    ]);
+    const db = {
+      query: (text: string) => {
+        expect(text).toBe(SESSION_SQL.purgeExpired);
+        const now = Date.now();
+        for (const [key, row] of rows) {
+          if (row.expiresAt <= now || row.lastSeenAt <= now - 30 * 60_000) rows.delete(key);
+        }
+        return Promise.resolve({ rows: [], rowCount: 0 });
+      },
+    } as unknown as Queryable;
+    const stop = startSessionPurge(db, () => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([...rows.keys()]).toEqual(['active']);
+    vi.setSystemTime(Date.now() + 2 * 60_000);
+    rows.set('fresh', { lastSeenAt: Date.now(), expiresAt: Date.now() + 60_000_000 });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect([...rows.keys()]).toEqual(['fresh']);
+    rows.get('fresh')!.expiresAt = Date.now() - 1;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(rows.size).toBe(0);
+    stop();
   });
 
   it('logs a failure by its code only, never the message, and keeps running', async () => {

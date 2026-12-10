@@ -10,7 +10,7 @@ import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { newToken } from '../src/cookies.js';
 import { poolStore } from '../src/session.js';
-import { SESSION_SQL, type NewSession } from '../src/sessionStore.js';
+import { AuthTimeBeforeCutoff, SESSION_SQL, type NewSession } from '../src/sessionStore.js';
 import { CLIENT_SECRET } from './helpers/keycloak.js';
 
 interface Recorded {
@@ -30,6 +30,7 @@ function fakePool(
   fail: (text: string) => boolean = () => false,
   lose: (text: string) => boolean = () => false,
   emitOnly: (text: string) => boolean = () => false,
+  cutoff: number | null = null,
 ): {
   pool: pg.Pool;
   client: EventEmitter;
@@ -61,8 +62,17 @@ function fakePool(
         Object.assign(new Error('made-up failure postgres://bi_app:made-up@db/bi_app'), { code: '57P01' }),
       );
     }
+    if (text === SESSION_SQL.readSignOutCutoff) {
+      return Promise.resolve({
+        rows: cutoff === null ? [] : [{ at: String(cutoff) }],
+        rowCount: cutoff === null ? 0 : 1,
+      });
+    }
     if (text === SESSION_SQL.create) {
       return Promise.resolve({ rows: [{ expires_at: new Date(), max_age: 35999 }], rowCount: 1 });
+    }
+    if (text === SESSION_SQL.deleteByUser || text === SESSION_SQL.deleteForPlainSignOut) {
+      return Promise.resolve({ rows: [{ id_hash: randomBytes(32), refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
     }
     return Promise.resolve({ rows: [], rowCount: 1 });
   };
@@ -99,19 +109,27 @@ describe('poolStore.createExclusive', () => {
     expect(queries.map((q) => q.text)).toEqual([
       'BEGIN',
       SESSION_SQL.lockUser,
+      SESSION_SQL.readSignOutCutoff,
       SESSION_SQL.deleteOne,
       SESSION_SQL.create,
       'COMMIT',
     ]);
     expect(queries[1]?.values).toEqual(['made-up-sub']);
-    expect(queries[2]?.values).toEqual([old]);
+    expect(queries[2]?.values).toEqual(['made-up-sub']);
+    expect(queries[3]?.values).toEqual([old]);
     expect(released).toEqual([false]);
   });
 
   it('without an old cookie, no delete', async () => {
     const { pool, queries } = fakePool();
     await poolStore(pool).createExclusive(session(), null);
-    expect(queries.map((q) => q.text)).toEqual(['BEGIN', SESSION_SQL.lockUser, SESSION_SQL.create, 'COMMIT']);
+    expect(queries.map((q) => q.text)).toEqual([
+      'BEGIN',
+      SESSION_SQL.lockUser,
+      SESSION_SQL.readSignOutCutoff,
+      SESSION_SQL.create,
+      'COMMIT',
+    ]);
   });
 
   it('a failure rolls back and releases the client; a failed ROLLBACK releases it as broken', async () => {
@@ -153,6 +171,65 @@ describe('poolStore.createExclusive', () => {
   it('without the listener, the same stand-in client would throw (the test can see a missing listener)', () => {
     const f = fakePool();
     expect(() => f.client.emit('error', lostConnection())).toThrow('Connection terminated');
+  });
+
+  it('refuses auth_time equal to or before the cut-off, strictly in whole seconds, and creates nothing', async () => {
+    const s = session();
+    const at = Math.floor(s.authTime.getTime() / 1000);
+    const f = fakePool(undefined, undefined, undefined, at);
+    const error = await poolStore(f.pool)
+      .createExclusive(s, null)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AuthTimeBeforeCutoff);
+    expect(error).toMatchObject({ minAuthTime: at });
+    expect(f.queries.map((q) => q.text)).toEqual([
+      'BEGIN',
+      SESSION_SQL.lockUser,
+      SESSION_SQL.readSignOutCutoff,
+      'ROLLBACK',
+    ]);
+    expect(f.queries.map((q) => q.text)).not.toContain(SESSION_SQL.create);
+    s.authTime = new Date((at + 1) * 1000);
+    const later = fakePool(undefined, undefined, undefined, at);
+    await expect(poolStore(later.pool).createExclusive(s, null)).resolves.toMatchObject({ maxAgeSeconds: 35999 });
+  });
+
+  it('signOut: BEGIN, user lock, cut-off upsert, same-browser delete returning tokens, COMMIT, on one client', async () => {
+    const f = fakePool();
+    const id = randomBytes(32);
+    const tokens = await poolStore(f.pool).signOut(id, 'made-up-sub', 'made-up-sid');
+    expect(f.queries.map((q) => q.text)).toEqual([
+      'BEGIN',
+      SESSION_SQL.lockUser,
+      SESSION_SQL.upsertSignOutCutoff,
+      SESSION_SQL.deleteForPlainSignOut,
+      'COMMIT',
+    ]);
+    expect(f.queries.map((q) => q.values)).toEqual([
+      undefined,
+      ['made-up-sub'],
+      ['made-up-sub'],
+      [id, 'made-up-sub', 'made-up-sid'],
+      undefined,
+    ]);
+    expect(f.queries.map((q) => q.text)).not.toContain(SESSION_SQL.deleteByUser);
+    expect(tokens).toHaveLength(1);
+    expect(f.released).toEqual([false]);
+  });
+
+  it('signOutEverywhere: BEGIN, lock, upsert, delete returning sealed tokens, COMMIT, on one client', async () => {
+    const f = fakePool();
+    const tokens = await poolStore(f.pool).signOutEverywhere('made-up-sub');
+    expect(f.queries.map((q) => q.text)).toEqual([
+      'BEGIN',
+      SESSION_SQL.lockUser,
+      SESSION_SQL.upsertSignOutCutoff,
+      SESSION_SQL.deleteByUser,
+      'COMMIT',
+    ]);
+    expect(tokens).toHaveLength(1);
+    expect(tokens[0]?.refreshEnc).toEqual(Buffer.from([1, 2]));
+    expect(f.released).toEqual([false]);
   });
 });
 

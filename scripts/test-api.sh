@@ -32,8 +32,8 @@
 # package 3), so the tests do not rely on routes that are open without a session. After the Node tests,
 # tests/api/sessions.mjs runs in a second container (cubebi-apitest-sessions) as a coprocess: the session cases that
 # need psql or kcadm.sh. It keeps the cookies, codes and passwords in its own memory and asks this script,
-# one line at a time, for the operations it needs (set a session's last check back, read its row, disable, delete or
-# sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
+# one line at a time, for the operations it needs (set a session's last check or last request back, read its row, set a
+# sign-out cut-off, disable, delete or sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
 # of its cookie) and a user only by name. No cookie, code or password is ever on a command line or in a file here.
 #
 # Variables: CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
@@ -120,7 +120,6 @@ KC_PW="$(env_value KEYCLOAK_ADMIN_PASSWORD)" || true   # a missing key: the refu
 [ -n "$KC_PW" ] || refuse "$env_file holds no KEYCLOAK_ADMIN_PASSWORD; the session tests cannot run."
 CUBEBI_FIRST_ADMIN_PASSWORD="$(env_value CUBEBI_FIRST_ADMIN_PASSWORD)" || true
 [ -n "$CUBEBI_FIRST_ADMIN_PASSWORD" ] || refuse "$env_file holds no CUBEBI_FIRST_ADMIN_PASSWORD; the first-administrator sign-in test cannot run."
-export CUBEBI_FIRST_ADMIN_PASSWORD
 # kc <kcadm arguments...>: kcadm.sh in <prefix>-keycloak as the administrator, signed in on the fly (--no-config: no
 # file), the password passed by name; stdin is passed on (for -f -).
 kc() {
@@ -128,7 +127,83 @@ kc() {
     --no-config --server http://localhost:8080/auth --realm master --user admin 2>/dev/null
 }
 test_users() { kc get users -r cubebi -q search=apitest-user- -q max=1000 --fields username --format csv --noquotes </dev/null; }
+# The first-administrator test (tests/api/first-admin.test.mjs) types the .env's first password as owner. It is sent
+# only while the account's state still allows it (G2 pass 3 of epic 1.3, S3; plan rule 13: wrong passwords only for the
+# tests' own users): the marker's account (realm attribute cubebi_first_admin, as verify.sh reads it) is named owner, is
+# enabled, still has UPDATE_PASSWORD pending, and has no failed sign-in counted against it. Those are the states this
+# can see: the owner changed the password, the account was renamed, disabled, deleted or locked, or a failure is counted.
+# For each of them the password stays in this script, the test is skipped with the reason (a fixed text, no
+# identifier), and no attempt is counted against the administrator. What it cannot see: an administrator's reset to a
+# new temporary password leaves UPDATE_PASSWORD pending, so the .env value would be sent once and one failure counted;
+# on the live stack that needs CUBEBI_TESTS_ALLOW_LIVE=1 (the owner's word) in the first place.
+# A state that could not be read (the realm, the marker, the account, its brute-force status, or an answer that is not
+# the expected JSON) is not a reason to skip: the run refuses with exit 2, as for every other unreadable input here
+# (G2 pass 4 of epic 1.3, S1), so CI and a fresh copy cannot lose this test to a failed read.
+# FIRST_ADMIN_PY <mode>: "marker" reads the realm on stdin and prints the marker's user id; "state" reads the account and
+# its brute-force status (separated by a line "----") and prints "pending", "skip: <reason>" or "unreadable: <what>".
+FIRST_ADMIN_PY='
+import json, sys
+mode = sys.argv[1]
+text = sys.stdin.read()
+try:
+    if mode == "marker":
+        print(json.loads(text)["attributes"]["cubebi_first_admin"].split()[-1])
+    else:
+        account, brute = (json.loads(part) for part in text.split("\n----\n"))
+        if not isinstance(account, dict) or not isinstance(brute, dict) or not account.get("id"):
+            raise ValueError("not an account and a brute-force status")
+        if account.get("username") != "owner":
+            print("skip: the marker account is no longer named owner")
+        elif not account.get("enabled"):
+            print("skip: the first administrator is disabled")
+        elif "UPDATE_PASSWORD" not in (account.get("requiredActions") or []):
+            print("skip: the first password has already been changed (no UPDATE_PASSWORD pending)")
+        elif brute.get("disabled") or int(brute.get("numFailures") or 0) != 0:
+            print("skip: failed sign-ins are already counted against the first administrator")
+        else:
+            print("pending")
+except Exception:
+    print("unreadable: the answers for the first administrator are not the expected JSON")
+'
+# first_admin_state: prints "pending", "skip: <reason>" or "unreadable: <what>". Only kcadm's own not-found line for
+# exactly the marker's account counts as "deleted" (a state, as in verify.sh's first_admin_check); any other failed read
+# is "unreadable".
+first_admin_state() {
+  local realm id account brute rc=0
+  realm="$(kc get realms/cubebi </dev/null)" || { echo "unreadable: realm cubebi could not be read"; return; }
+  id="$(printf '%s' "$realm" | python3 -c "$FIRST_ADMIN_PY" marker)"
+  [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "unreadable: the first-administrator marker could not be read"; return; }
+  account="$(KC_CLI_PASSWORD="$KC_PW" docker exec -i -e KC_CLI_PASSWORD "$prefix-keycloak" /opt/keycloak/bin/kcadm.sh \
+    get "users/$id" -r cubebi --no-config --server http://localhost:8080/auth --realm master --user admin </dev/null 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if printf '%s\n' "$account" | grep -qxF "Resource not found for url: http://localhost:8080/auth/admin/realms/cubebi/users/$id"; then
+      echo "skip: the marker account no longer exists"
+    else
+      echo "unreadable: the marker account could not be read"
+    fi
+    return
+  fi
+  account="$(printf '%s' "$account" | sed -n '/^{/,$p')"   # without kcadm's "Logging into ..." line
+  brute="$(kc get "attack-detection/brute-force/users/$id" -r cubebi </dev/null)" ||
+    { echo "unreadable: the brute-force status of the first administrator could not be read"; return; }
+  printf '%s\n----\n%s' "$account" "$brute" | python3 -c "$FIRST_ADMIN_PY" state
+}
 existing="$(test_users)" || refuse "could not list the users of realm cubebi through $prefix-keycloak"
+first_admin="$(first_admin_state)"
+case "$first_admin" in
+  pending)
+    export CUBEBI_FIRST_ADMIN_PASSWORD
+    unset CUBEBI_FIRST_ADMIN_SKIP   # a value from the caller's environment must not skip the test
+    echo "First administrator: UPDATE_PASSWORD pending and no failed sign-in; its sign-in test sends the .env first password." ;;
+  "skip: "*)
+    unset CUBEBI_FIRST_ADMIN_PASSWORD
+    export CUBEBI_FIRST_ADMIN_SKIP="${first_admin#skip: }"
+    echo "First administrator: $CUBEBI_FIRST_ADMIN_SKIP; its sign-in test is skipped and no password is sent for owner." ;;
+  *)
+    unset CUBEBI_FIRST_ADMIN_PASSWORD CUBEBI_FIRST_ADMIN_SKIP
+    refuse "${first_admin#unreadable: } through $prefix-keycloak, so the first-administrator test can neither run nor be" \
+      "skipped for a known reason; nothing was created." ;;
+esac
 [ -z "$existing" ] || {
   echo "test-api: $(printf '%s\n' "$existing" | grep -c .) apitest-user- user(s) already exist in realm cubebi; refusing to run." >&2
   exit 1
@@ -137,7 +212,14 @@ uid_of() { kc get users -r cubebi -q username="$1" -q exact=true --fields id --f
 remove_users() {
   local u id
   for u in $(test_users 2>/dev/null); do
-    case "$u" in apitest-user-*) id="$(uid_of "$u")"; [ -z "$id" ] || kc delete "users/$id" -r cubebi </dev/null >/dev/null || true ;; esac
+    case "$u" in apitest-user-*)
+      id="$(uid_of "$u")" || id=""
+      if [[ "$id" =~ ^[0-9a-f-]{36}$ ]]; then
+        psql_q -c "delete from public.sessions where user_sub = '$id'" \
+          -c "delete from public.signed_out_everywhere where user_sub = '$id'" >/dev/null 2>&1 || true
+        kc delete "users/$id" -r cubebi </dev/null >/dev/null || true
+      fi ;;
+    esac
   done
 }
 cleanup() {
@@ -157,13 +239,17 @@ done
 unset name pw
 echo "Created four test users in realm cubebi (apitest-user-…)."
 
+# Test files share their four apitest users. A plain sign-out in one file's after hook records that user's cut-off, which
+# can correctly reject another file's concurrent callback. Serialize test files so each after hook finishes before the next
+# file signs in; signIn's one next-second retry handles a sequential sign-out in that second. The session suite and unit
+# tests retain the deliberate concurrent/racing cases.
 rc=0
 docker run --rm --name "$CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests \
-  -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD \
+  -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
   -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
   -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
-  "$NODE_IMAGE" node --test --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
+  "$NODE_IMAGE" node --test --test-concurrency=1 --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
 
 # ---- 4. The session cases that need psql or kcadm.sh (tests/api/sessions.mjs, as a coprocess) --------------------
 # answer <operation> <arguments...>: one operation for sessions.mjs; prints "ok <answer>" or "error <why>". Every
@@ -174,15 +260,15 @@ MARKS=()
 # may hold a session cookie) is passed by environment name only; only the status and fixed JSON error body come back.
 DIRECT_JS='
 const request = JSON.parse(Buffer.from(process.env.DIRECT_REQUEST || "", "base64").toString("utf8"));
-fetch("http://127.0.0.1:8080" + request.path, { method: request.method, headers: request.headers, body: request.body })
+fetch("http://127.0.0.1:8080" + request.path, { method: request.method, headers: request.headers, body: request.body, signal: AbortSignal.timeout(10000) })
   .then(async (r) => { console.log(JSON.stringify({ status: r.status, body: await r.text() })); process.exit(0); })
   .catch(() => process.exit(1));
 '
 answer() {
   local op="$1" a="${2:-}" b="${3:-}" id out
   case "$op" in
-    setback | expire | unseal | row | rowscan) [[ "$a" =~ ^[0-9a-f]{64}$ ]] || { echo "error bad id_hash"; return; } ;;
-    count | kcsessions | disable | delete | adminlogout | group | ungroup) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
+    setback | expire | unseal | idle | aftercutoff | row | rowscan) [[ "$a" =~ ^[0-9a-f]{64}$ ]] || { echo "error bad id_hash"; return; } ;;
+    count | kcsessions | disable | delete | adminlogout | group | ungroup | clearrows | cutoff | readcutoff) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
     direct) [[ "$a" =~ ^[A-Za-z0-9+/=]{20,20000}$ ]] || { echo "error bad direct request"; return; } ;;
   esac
   case "$op" in
@@ -194,12 +280,19 @@ answer() {
         echo "ok ${out#UPDATE }" || echo "error psql" ;;
     unseal) out="$(admin_sql "update public.sessions set refresh_enc = '\\x01'::bytea || decode(md5(random()::text) || md5(random()::text), 'hex') where id_hash = decode('$a', 'hex')")" &&
         echo "ok ${out#UPDATE }" || echo "error psql" ;;
-    purge) out="$(admin_sql "delete from public.sessions where expires_at <= now()")" && echo "ok ${out#DELETE }" || echo "error psql" ;;
+    idle)
+      [[ "$b" =~ ^[0-9]{1,5}$ ]] || { echo "error bad seconds"; return; }
+      out="$(admin_sql "update public.sessions set last_seen_at = now() - interval '$b seconds' where id_hash = decode('$a', 'hex')")" &&
+        echo "ok ${out#UPDATE }" || echo "error psql" ;;
+    aftercutoff)
+      out="$(admin_sql "select (auth_time > (select at from public.signed_out_everywhere where user_sub = sessions.user_sub))::int from public.sessions where id_hash = decode('$a', 'hex')")" &&
+        echo "ok $out" || echo "error psql" ;;
+    purge) out="$(admin_sql "delete from public.sessions where expires_at <= now() or last_seen_at <= now() - interval '30 minutes'")" && echo "ok ${out#DELETE }" || echo "error psql" ;;
     direct)
       out="$(DIRECT_REQUEST="$a" docker exec -e DIRECT_REQUEST "$prefix-platform" node -e "$DIRECT_JS" 2>/dev/null)" &&
         echo "ok $out" || echo "error direct request" ;;
     row)
-      out="$(admin_sql "select row_to_json(t) from (select encode(id_hash, 'hex') as id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, encode(refresh_enc, 'hex') as refresh_enc, auth_time, expires_at from public.sessions where id_hash = decode('$a', 'hex')) t")" ||
+      out="$(admin_sql "select row_to_json(t) from (select encode(id_hash, 'hex') as id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, encode(refresh_enc, 'hex') as refresh_enc, auth_time, last_seen_at, expires_at from public.sessions where id_hash = decode('$a', 'hex')) t")" ||
         { echo "error psql"; return; }
       if [ -z "$out" ]; then echo "ok none"; else echo "ok $(printf '%s' "$out" | base64 -w0)"; fi ;;
     rowscan)
@@ -218,6 +311,17 @@ answer() {
     count)
       id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
       out="$(admin_sql "select count(*) from public.sessions where user_sub = '$id'")" && echo "ok $out" || echo "error psql" ;;
+    clearrows)
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      out="$(admin_sql "delete from public.sessions where user_sub = '$id'")" && echo "ok ${out#DELETE }" || echo "error psql" ;;
+    cutoff)
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      out="$(admin_sql "insert into public.signed_out_everywhere (user_sub, at) values ('$id', now()) on conflict (user_sub) do update set at = now() returning floor(extract(epoch from at))::bigint")" &&
+        out="${out%%$'\n'*}" && echo "ok $out" || echo "error psql" ;;
+    readcutoff)
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      out="$(admin_sql "select floor(extract(epoch from at))::bigint from public.signed_out_everywhere where user_sub = '$id'")" &&
+        echo "ok $out" || echo "error psql" ;;
     kcsessions)
       id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
       out="$(kc get "users/$id/sessions" -r cubebi </dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" &&

@@ -1,7 +1,15 @@
 // A stand-in session store with the semantics of src/sessionStore.ts's SQL (which scripts/test-migrations.sh runs on
 // Postgres), on a clock the test controls, and a clock whose sleeps the test moves forward.
 import type { Clock, SessionStoreApi } from '../../src/session.js';
-import type { CheckRecord, CreatedSession, LoadedSession, NewSession, SessionRow } from '../../src/sessionStore.js';
+import {
+  AuthTimeBeforeCutoff,
+  type CheckRecord,
+  type CreatedSession,
+  type LoadedSession,
+  type NewSession,
+  type SealedSessionToken,
+  type SessionRow,
+} from '../../src/sessionStore.js';
 
 /** A clock whose time moves only when the test says; sleeps resolve when it passes their time. */
 export class FakeClock implements Clock {
@@ -75,6 +83,8 @@ export class MemoryStore implements SessionStoreApi {
   failing = false;
   /** The locks taken by createExclusive, in order (the user's sub). */
   locks: string[] = [];
+  /** Whole-second latest sign-out cut-offs, keyed by sub. */
+  cutoffs = new Map<string, number>();
 
   constructor(readonly clock: Clock) {}
 
@@ -100,7 +110,7 @@ export class MemoryStore implements SessionStoreApi {
       this.#go('load');
       const s = this.get(idHash);
       const now = this.clock.now();
-      if (!s || s.expiresAt <= now) return null;
+      if (!s || s.expiresAt <= now || s.lastSeenAt <= now - 30 * 60_000) return null;
       const age = now - s.validatedAt;
       const state = age <= 60_000 ? 'fresh' : age <= 70_000 ? 'due' : 'overdue';
       return { row: { ...s.row }, state, touchDue: s.lastSeenAt <= now - 60_000 };
@@ -112,7 +122,7 @@ export class MemoryStore implements SessionStoreApi {
       this.#go('touch');
       const s = this.get(idHash);
       const now = this.clock.now();
-      if (!s || s.expiresAt <= now || s.lastSeenAt > now - 60_000) return false;
+      if (!s || s.expiresAt <= now || s.lastSeenAt <= now - 30 * 60_000 || s.lastSeenAt > now - 60_000) return false;
       s.lastSeenAt = now;
       return true;
     });
@@ -123,7 +133,14 @@ export class MemoryStore implements SessionStoreApi {
       this.#go('claimCheck');
       const s = this.get(idHash);
       const now = this.clock.now();
-      if (!s || s.expiresAt <= now || s.nextCheckAt > now || s.validatedAt > now - 60_000) return null;
+      if (
+        !s ||
+        s.expiresAt <= now ||
+        s.lastSeenAt <= now - 30 * 60_000 ||
+        s.nextCheckAt > now ||
+        s.validatedAt > now - 60_000
+      )
+        return null;
       s.nextCheckAt = now + 10_000;
       return s.row.refreshEnc;
     });
@@ -134,7 +151,7 @@ export class MemoryStore implements SessionStoreApi {
       this.#go('recordCheck');
       const s = this.get(idHash);
       const now = this.clock.now();
-      if (!s || s.expiresAt <= now) return false;
+      if (!s || s.expiresAt <= now || s.lastSeenAt <= now - 30 * 60_000) return false;
       s.validatedAt = now;
       s.nextCheckAt = now + 60_000;
       s.row = {
@@ -156,10 +173,31 @@ export class MemoryStore implements SessionStoreApi {
     });
   }
 
+  signOut(idHash: Buffer, userSub: string, idpSid: string | null): Promise<SealedSessionToken[]> {
+    return Promise.resolve().then(() => {
+      this.#go('signOut');
+      this.locks.push(userSub);
+      const cutOff = Math.floor(this.clock.now() / 1000);
+      this.cutoffs.set(userSub, cutOff);
+      const deleted: SealedSessionToken[] = [];
+      for (const [key, stored] of this.rows) {
+        const sameBrowserReplacement =
+          idpSid !== null && stored.row.idpSid === idpSid && stored.authTime <= cutOff * 1000;
+        if (stored.row.userSub !== userSub || (key !== idHash.toString('hex') && !sameBrowserReplacement)) continue;
+        deleted.push({ idHash: stored.row.idHash, refreshEnc: stored.row.refreshEnc });
+        this.rows.delete(key);
+      }
+      return deleted;
+    });
+  }
+
   createExclusive(n: NewSession, replaced: Buffer | null): Promise<CreatedSession> {
     return Promise.resolve().then(() => {
       this.#go('createExclusive');
       this.locks.push(n.userSub);
+      const cutOff = this.cutoffs.get(n.userSub);
+      const authTime = Math.floor(n.authTime.getTime() / 1000);
+      if (cutOff !== undefined && !(authTime > cutOff)) throw new AuthTimeBeforeCutoff(cutOff);
       if (replaced) this.rows.delete(replaced.toString('hex'));
       const now = this.clock.now();
       const key = n.idHash.toString('hex');
@@ -185,6 +223,21 @@ export class MemoryStore implements SessionStoreApi {
         expiresAt,
       });
       return { expiresAt: new Date(expiresAt), maxAgeSeconds: Math.max(0, Math.floor((expiresAt - now) / 1000)) };
+    });
+  }
+
+  signOutEverywhere(userSub: string): Promise<SealedSessionToken[]> {
+    return Promise.resolve().then(() => {
+      this.#go('signOutEverywhere');
+      this.locks.push(userSub);
+      this.cutoffs.set(userSub, Math.floor(this.clock.now() / 1000));
+      const deleted: SealedSessionToken[] = [];
+      for (const [key, stored] of this.rows) {
+        if (stored.row.userSub !== userSub) continue;
+        deleted.push({ idHash: stored.row.idHash, refreshEnc: stored.row.refreshEnc });
+        this.rows.delete(key);
+      }
+      return deleted;
     });
   }
 }

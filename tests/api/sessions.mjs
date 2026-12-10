@@ -1,5 +1,5 @@
-// The session cases that need the database or Keycloak's administration (plan 1.3 package 2, step 12 and its
-// acceptance list): run by scripts/test-api.sh after the Node tests, never by `node --test` (the name does not end in
+// The session cases that need the database or Keycloak's administration (plan 1.3 package 2 and package 5's idle,
+// sign-out-everywhere and cut-off acceptance lists): run by scripts/test-api.sh after the Node tests, never by `node --test` (the name does not end in
 // .test.mjs). Everything that holds a secret of the sign-in stays in this process: the session cookies, the codes and
 // the users' passwords (from the environment, passed by name). What needs psql or kcadm.sh is asked of
 // scripts/test-api.sh, which runs this script as a coprocess: a line "@ask <operation> <arguments>" on stdout, one line
@@ -8,7 +8,7 @@
 // "@done <passed> <failed>".
 import { createHash } from 'node:crypto';
 import readline from 'node:readline';
-import { BASE, Jar, atKeycloak, browse, logout, me, signIn, startLogin, testUser } from './lib.mjs';
+import { BASE, Jar, atKeycloak, browse, logout, logoutEverywhere, me, nextSecond, signIn, startLogin, testUser } from './lib.mjs';
 
 const U1 = testUser(1);
 const U2 = testUser(2);
@@ -47,8 +47,6 @@ const kcSessions = async (user) => Number(await ask('kcsessions', user.name));
 const mark = () => ask('mark');
 const logSince = async (m) => Buffer.from(await ask('log', m), 'base64').toString('utf8');
 const lines = (text, line) => text.split('\n').filter((l) => l.trim() === line).length;
-/** Waits for the next whole second (rule 12: a sign-in with the password after a sign-out, compared strictly). */
-const nextSecond = () => new Promise((r) => setTimeout(r, 1000 - (Date.now() % 1000) + 100));
 const withoutPrompt = (url) => { const u = new URL(url); u.searchParams.delete('prompt'); return u.href; };
 const promptOf = (url) => new URL(url).searchParams.get('prompt');
 const cookieNamed = (r, name) => r.setCookies.find((c) => c.startsWith(`${name}=`));
@@ -76,14 +74,28 @@ async function withoutSession(method, path, cookie, body) {
 }
 
 async function main() {
+  // scripts/test-api.sh starts this script right after the Node tests, whose last test file signs test user 1 out in
+  // its after hook (useSession in lib.mjs). That plain sign-out records the user's whole-second cut-off, and a callback
+  // whose auth_time falls in the same second is refused with a prompt=login retry. The first case below signs in
+  // through the separate steps (not signIn, which retries once), so it starts after the next whole second. Without
+  // this wait, CI's stack job (run 48512868489) reached that callback in the same second as the sign-out.
+  await nextSecond();
+
   section('Sessions at rest, and the log');
   {
     const jar = new Jar();
     const login = await startLogin(jar);
     const kc = await atKeycloak(jar, login.location, U1);
     const code = new URL(kc.callback, BASE).searchParams.get('code');
-    await browse(jar, kc.callback);
+    const callback = await browse(jar, kc.callback);
     const cookie = jar.get('cubebi_session');
+    // Without a session cookie nothing below can be checked: stop with what the callback answered (its status, and
+    // the path, hash and prompt of its redirect; never the redirect's other parameters or a cookie).
+    if (cookie === undefined) {
+      const to = callback.location ? new URL(callback.location, BASE) : null;
+      throw new Error(`the first sign-in set no session cookie: the callback answered ${callback.status}` +
+        (to ? ` to ${to.pathname}${to.hash} (prompt=${to.searchParams.get('prompt')})` : ''));
+    }
     const r = await row(hashOf(jar));
     check("the row's id_hash is the SHA-256 of the cookie", r?.id_hash, createHash('sha256').update(cookie).digest('hex'));
     const text = JSON.stringify(r);
@@ -151,6 +163,23 @@ async function main() {
     check('  ... the purge statement removes the row', [Number(await ask('purge')) >= 1, await hasRow(hashOf(jar))], [true, false]);
   }
 
+  section('Idle timeout (package 5): 31 minutes ends; 29 minutes remains active');
+  {
+    const idle = (await signIn(U1)).jar;
+    const idleHash = hashOf(idle);
+    await ask('idle', idleHash, 31 * 60);
+    check('last_seen_at 31 minutes back: 401', (await me(idle)).status, 401);
+    await ask('purge');
+    check('  ... the idle purge removes the row', await hasRow(idleHash), false);
+
+    const active = (await signIn(U1)).jar;
+    await ask('idle', hashOf(active), 29 * 60);
+    check('last_seen_at 29 minutes back: still valid', (await me(active)).status, 200);
+    const activeRow = await row(hashOf(active));
+    const touched = activeRow && Math.abs(Date.now() - Date.parse(activeRow.last_seen_at)) < 60_000;
+    check('  ... and last_seen_at moved forward', touched, true);
+  }
+
   section('Default deny with an expired session, and the same paths on the platform port (package 4)');
   {
     const expired = (await signIn(U1)).jar;
@@ -213,6 +242,8 @@ async function main() {
       [await hasRow(oldHex), oldAnswer.status, Boolean(a.get('cubebi_signed_out'))], [false, 401, true]);
     check('  ... one line "sign-out revocation ok"', lines(await logSince(m), 'sign-out revocation ok'), 1);
     check("  ... the user's Keycloak sessions: 1 (jar A's only, Q5)", await kcSessions(U2), 1);
+    const plainCutoff = Number(await ask('readcutoff', U2.name));
+    check('  ... plain sign-out recorded a whole-second server cut-off', Number.isInteger(plainCutoff) && plainCutoff > 0, true);
     await setback(b, 61);
     check('jar B still works after a check', (await me(b)).status, 200);
     await nextSecond();
@@ -221,6 +252,78 @@ async function main() {
     const page = await browse(a, again.location);
     const full = /<input[^>]*name="username"/.test(page.body) && /id="kc-form-login"/.test(page.body);
     check("  ... and Keycloak shows its full form (a user-name field): jar A's Keycloak session is gone", full, true);
+    // The cut-off is the user's (accepted by the owner, G2 pass 3 S1): jar B's session stays valid, but a new sign-in
+    // that rides jar B's Keycloak session, which is from before the sign-out, is refused once and asks for the password.
+    const bk = b.copy();
+    bk.delete('cubebi_session');
+    const rowsBefore = await rowsOf(U2);
+    const fromB = await startLogin(bk);
+    const bKc = await atKeycloak(bk, fromB.location, U2);
+    const bFirst = await browse(bk, bKc.callback);
+    check("jar B's Keycloak cookies (no platform cookie): Keycloak answers at once, and the callback refuses the old auth_time with one prompt=login retry and no new row",
+      [promptOf(fromB.location), bKc.form, promptOf(new URL(bFirst.location, BASE).href), await rowsOf(U2)], [null, null, 'login', rowsBefore]);
+    await nextSecond();
+    const bKc2 = await atKeycloak(bk, bFirst.location, U2);
+    const bSecond = await browse(bk, bKc2.callback);
+    check('  ... Keycloak asks for the password, then the sign-in succeeds',
+      [bKc2.form !== null, bSecond.location, (await me(bk)).status], [true, `${BASE}/#/dashboards`, 200]);
+    check("  ... and jar B's own session was never ended", (await me(b)).status, 200);
+  }
+
+  section('Sign out everywhere (package 5): two browsers, CSRF refusals, another user untouched');
+  {
+    await ask('adminlogout', U2.name);
+    await ask('clearrows', U2.name);
+    const a = (await signIn(U2)).jar;
+    const b = (await signIn(U2)).jar;
+    const other = (await signIn(U1)).jar;
+    const otherRows = await rowsOf(U1);
+    const oldA = a.copy();
+    const oldB = b.copy();
+    const csrf = (await me(a)).body.csrfToken;
+    const noCsrf = await logoutEverywhere(a, csrf, { 'x-csrf-token': undefined });
+    const foreign = await logoutEverywhere(a, csrf, { origin: 'http://evil.example' });
+    check('without CSRF and with a foreign Origin: 403, both sessions and Keycloak sessions remain',
+      [noCsrf.status, foreign.status, (await me(a)).status, (await me(b)).status, await kcSessions(U2)],
+      [403, 403, 200, 200, 2]);
+    const m = await mark();
+    const out = await logoutEverywhere(a, csrf);
+    check('with session and CSRF: 200 {}, both rows gone, both old cookies 401',
+      [out.status, out.body, await rowsOf(U2), (await me(oldA)).status, (await me(oldB)).status],
+      [200, '{}', 0, 401, 401]);
+    check('  ... two parallel per-session revocations, and no Keycloak session remains',
+      [lines(await logSince(m), 'sign-out revocation ok'), await kcSessions(U2)], [2, 0]);
+    check("  ... another user's platform session and rows are untouched",
+      [(await me(other)).status, await rowsOf(U1)], [200, otherRows]);
+    await nextSecond();
+    const again = await startLogin(b);
+    const kc = await atKeycloak(b, again.location, U2);
+    const answer = await browse(b, kc.callback);
+    check('jar B with its old Keycloak cookies gets the full password form, then signs in',
+      [kc.form?.asksUsername, answer.location, (await me(b)).status], [true, `${BASE}/#/dashboards`, 200]);
+  }
+
+  section('The sign-out-everywhere cut-off alone (no revocation): one prompt=login retry, then the password works');
+  {
+    const jar = (await signIn(U2)).jar;
+    jar.delete('cubebi_session');
+    const base = await rowsOf(U2);
+    const m = await mark();
+    const cutOff = Number(await ask('cutoff', U2.name));
+    const login = await startLogin(jar);
+    const firstKc = await atKeycloak(jar, login.location, U2);
+    check('the live Keycloak session answers without a form before the callback', firstKc.form, null);
+    const first = await browse(jar, firstKc.callback);
+    check('the callback refuses the old auth_time and starts one prompt=login retry, with no new row',
+      [promptOf(first.location), await rowsOf(U2)], ['login', base]);
+    check('  ... the direct cut-off setup made no revocation', lines(await logSince(m), 'sign-out revocation ok'), 0);
+    await nextSecond();
+    const secondKc = await atKeycloak(jar, first.location, U2);
+    const second = await browse(jar, secondKc.callback);
+    check('after the next whole second, Keycloak asks for the password and the new session succeeds',
+      [secondKc.form !== null, second.location, (await me(jar)).status], [true, `${BASE}/#/dashboards`, 200]);
+    check("  ... the new row's auth_time is strictly later than the cut-off", await ask('aftercutoff', hashOf(jar)), '1');
+    check('  ... and the cut-off was recorded at a whole second', Number.isInteger(cutOff), true);
   }
 
   section('Sign-out of a session overdue for its check: no check (pass 4 S1; pass 5 S2)');

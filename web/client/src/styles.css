@@ -155,6 +155,8 @@ button.link:hover { text-decoration: underline; background: none; }
 .user-menu { position: relative; }
 .user-popover { position: absolute; right: 0; top: calc(100% + 8px); min-width: 220px; display: flex; flex-direction: column; align-items: stretch; gap: 10px; z-index: 20; box-shadow: 0 8px 30px rgba(0, 0, 0, .18); }
 .user-popover button { justify-content: center; }
+.signout-confirm { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--hairline); padding-top: 10px; }
+.signout-confirm p { margin: 0; line-height: 1.45; }
 .session-service { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; padding: 10px 20px; background: var(--wash); border-bottom: 1px solid var(--border); }
 @media (max-width: 800px) {
   .topbar { height: auto; min-height: 52px; flex-wrap: wrap; gap: 8px; padding: 8px 12px; }

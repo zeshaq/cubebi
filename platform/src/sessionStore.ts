@@ -1,5 +1,5 @@
-// The session store: every statement on public.sessions (migration 0002) that the later packages of plan 1.3 need,
-// and the housekeeping that removes expired rows. Plan 1.3, package 1 steps 2 and 6; ADR 0025.
+// The session store: the statements on public.sessions (migration 0002) and public.signed_out_everywhere (0003),
+// and the housekeeping that removes expired or idle rows. Plan 1.3, packages 1 and 5; ADR 0025.
 //
 // Each operation is exactly one SQL statement, and every comparison with the time is made in SQL with now() (the
 // database's clock), never with the platform's: two platform processes, or a platform whose clock is off, still agree
@@ -60,6 +60,23 @@ export interface CreatedSession {
   maxAgeSeconds: number;
 }
 
+/** A deleted session's sealed refresh token, opened only after its sign-out transaction has committed. */
+export interface SealedSessionToken {
+  idHash: Buffer;
+  refreshEnc: Buffer;
+}
+
+/** The transaction rejected a sign-in whose whole-second auth_time was not later than this cut-off. */
+export class AuthTimeBeforeCutoff extends Error {
+  readonly minAuthTime: number;
+
+  constructor(minAuthTime: number) {
+    super('auth_time is not later than the sign-out cut-off');
+    this.name = 'AuthTimeBeforeCutoff';
+    this.minAuthTime = minAuthTime;
+  }
+}
+
 /** What a successful check records: the new sealed refresh token, and the claims and names of the new ID token. */
 export interface CheckRecord {
   refreshEnc: Buffer;
@@ -76,6 +93,8 @@ export type Queryable = Pick<pg.Pool, 'query'>;
 export const SESSION_LIMITS = {
   /** A session lasts at most this long from the password (auth_time) or its creation, whichever is earlier (S7). */
   maxLifetime: '10 hours',
+  /** A session ends when no request has touched it for this long. */
+  idleAfter: '30 minutes',
   /** A check is due once the last one is this old. */
   checkAfter: '60 seconds',
   /** Past this, a request is never served without waiting for a check (D-1.3-c's rule). */
@@ -84,7 +103,7 @@ export const SESSION_LIMITS = {
   claimFor: '10 seconds',
   /** last_seen_at is written at most this often. */
   touchEvery: '1 minute',
-  /** The purge of expired rows runs this often, and once at start. */
+  /** The purge of expired and idle rows runs this often, and once at start. */
   purgeEveryMs: 10 * 60 * 1000,
 } as const;
 
@@ -111,21 +130,38 @@ export const SESSION_SQL = {
     `WHEN validated_at >= now() - interval '${SESSION_LIMITS.serveWithoutCheckFor}' THEN 'due' ` +
     "ELSE 'overdue' END AS state, " +
     `last_seen_at <= now() - interval '${SESSION_LIMITS.touchEvery}' AS touch_due ` +
-    'FROM public.sessions WHERE id_hash = $1 AND expires_at > now()',
+    'FROM public.sessions WHERE id_hash = $1 AND expires_at > now() ' +
+    `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}'`,
   touch:
     'UPDATE public.sessions SET last_seen_at = now() WHERE id_hash = $1 AND expires_at > now() ' +
+    `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}' ` +
     `AND last_seen_at <= now() - interval '${SESSION_LIMITS.touchEvery}'`,
   claimCheck:
     `UPDATE public.sessions SET next_check_at = now() + interval '${SESSION_LIMITS.claimFor}' ` +
     'WHERE id_hash = $1 AND expires_at > now() AND next_check_at <= now() ' +
+    `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}' ` +
     `AND validated_at <= now() - interval '${SESSION_LIMITS.checkAfter}' RETURNING refresh_enc`,
   recordCheck:
     'UPDATE public.sessions SET validated_at = now(), ' +
     `next_check_at = now() + interval '${SESSION_LIMITS.checkAfter}', refresh_enc = $2, claims = $3, ` +
-    'username = $4, display_name = $5, email = $6 WHERE id_hash = $1 AND expires_at > now()',
+    'username = $4, display_name = $5, email = $6 WHERE id_hash = $1 AND expires_at > now() ' +
+    `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}'`,
   deleteOne: 'DELETE FROM public.sessions WHERE id_hash = $1',
-  deleteByUser: 'DELETE FROM public.sessions WHERE user_sub = $1',
-  purgeExpired: 'DELETE FROM public.sessions WHERE expires_at <= now()',
+  deleteForPlainSignOut:
+    'DELETE FROM public.sessions WHERE user_sub = $2 AND (' +
+    'id_hash = $1 OR (' +
+    '$3::text IS NOT NULL AND idp_sid = $3 AND auth_time <= ' +
+    '(SELECT at FROM public.signed_out_everywhere WHERE user_sub = $2)' +
+    ')) RETURNING id_hash, refresh_enc',
+  deleteByUser: 'DELETE FROM public.sessions WHERE user_sub = $1 RETURNING id_hash, refresh_enc',
+  purgeExpired:
+    'DELETE FROM public.sessions WHERE expires_at <= now() ' +
+    `OR last_seen_at <= now() - interval '${SESSION_LIMITS.idleAfter}'`,
+  readSignOutCutoff:
+    'SELECT floor(extract(epoch from at))::bigint AS at FROM public.signed_out_everywhere WHERE user_sub = $1',
+  upsertSignOutCutoff:
+    'INSERT INTO public.signed_out_everywhere (user_sub, at) VALUES ($1, now()) ' +
+    'ON CONFLICT (user_sub) DO UPDATE SET at = now()',
   // Serialises the sign-ins of one user (by sub) inside a transaction, until it ends (plan 1.3 package 2 step 6;
   // package 5 checks the cut-off under it). The two-key form, whose first key names this use, never meets the
   // migration runner's one-key lock (src/migrate.ts). A hash collision only makes two users wait for each other.
@@ -173,7 +209,7 @@ export async function lockUser(db: Queryable, userSub: string): Promise<void> {
   await db.query(SESSION_SQL.lockUser, [userSub]);
 }
 
-/** Loads an unexpired session with its state; null ("none") when the row is missing or has expired. */
+/** Loads an unexpired, non-idle session with its state; null ("none") otherwise. */
 export async function loadSession(db: Queryable, idHash: Buffer): Promise<LoadedSession | null> {
   const { rows } = await db.query<DbRow>(SESSION_SQL.load, [idHash]);
   const r = rows[0];
@@ -211,7 +247,7 @@ export async function claimCheck(db: Queryable, idHash: Buffer): Promise<Buffer 
 
 /**
  * Records a successful check: validated now, the next one due in 60 seconds, the new sealed refresh token, and the
- * claims and names of the new ID token. False when the row is gone (a sign-out meanwhile) or expired.
+ * claims and names of the new ID token. False when the row is gone (a sign-out meanwhile), expired or idle.
  */
 export async function recordCheck(db: Queryable, idHash: Buffer, r: CheckRecord): Promise<boolean> {
   const values = [idHash, r.refreshEnc, JSON.stringify(r.claims), r.username, r.displayName, r.email];
@@ -223,12 +259,44 @@ export async function deleteSession(db: Queryable, idHash: Buffer): Promise<bool
   return ((await db.query(SESSION_SQL.deleteOne, [idHash])).rowCount ?? 0) === 1;
 }
 
+/** Deletes this browser's current and same-sid pre-cut-off replacement rows, returning their sealed tokens. */
+export async function takePlainSignOutSessions(
+  db: Queryable,
+  idHash: Buffer,
+  userSub: string,
+  idpSid: string | null,
+): Promise<SealedSessionToken[]> {
+  const { rows } = await db.query<{ id_hash: Buffer; refresh_enc: Buffer }>(SESSION_SQL.deleteForPlainSignOut, [
+    idHash,
+    userSub,
+    idpSid,
+  ]);
+  return rows.map((r) => ({ idHash: r.id_hash, refreshEnc: r.refresh_enc }));
+}
+
 /** Deletes every session of a user (by sub). Answers how many. */
 export async function deleteUserSessions(db: Queryable, userSub: string): Promise<number> {
   return (await db.query(SESSION_SQL.deleteByUser, [userSub])).rowCount ?? 0;
 }
 
-/** Deletes every expired session. Answers how many. */
+/** Deletes every session of a user and returns their sealed refresh tokens. */
+export async function takeUserSessions(db: Queryable, userSub: string): Promise<SealedSessionToken[]> {
+  const { rows } = await db.query<{ id_hash: Buffer; refresh_enc: Buffer }>(SESSION_SQL.deleteByUser, [userSub]);
+  return rows.map((r) => ({ idHash: r.id_hash, refreshEnc: r.refresh_enc }));
+}
+
+/** The user's whole-second latest sign-out cut-off, or null when none is recorded. */
+export async function readSignOutCutoff(db: Queryable, userSub: string): Promise<number | null> {
+  const { rows } = await db.query<{ at: string }>(SESSION_SQL.readSignOutCutoff, [userSub]);
+  return rows[0] ? Number(rows[0].at) : null;
+}
+
+/** Records the user's latest sign-out time from the database clock. */
+export async function upsertSignOutCutoff(db: Queryable, userSub: string): Promise<void> {
+  await db.query(SESSION_SQL.upsertSignOutCutoff, [userSub]);
+}
+
+/** Deletes every expired or idle session. Answers how many. */
 export async function purgeExpiredSessions(db: Queryable): Promise<number> {
   return (await db.query(SESSION_SQL.purgeExpired)).rowCount ?? 0;
 }
@@ -241,7 +309,7 @@ export function failureCode(e: unknown): string {
 
 /**
  * Starts the housekeeping: the purge runs once now and then every 10 minutes (pass 2 note 7: a restart must not
- * leave expired rows for a whole interval). A failure is logged by its code only. Answers a function that stops it.
+ * leave expired or idle rows for a whole interval). A failure is logged by its code only. Answers a function that stops it.
  */
 export function startSessionPurge(
   db: Queryable,

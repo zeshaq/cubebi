@@ -1,9 +1,9 @@
 # ADR 0025: Sign-in and sessions
 
-**Status:** Accepted, being completed (package 1 of plan 1.3, `docs/plans/1.3-sign-in.md` in the repository,
-wrote the session store, sealing, the cookie and the CSRF check; package 2 added sign-in, the session check and
-sign-out, "Sign-in" below; package 4 added default deny and the client; package 5 adds the idle timeout to this record) · **Date:** 2026-12-05,
-sign-in 2026-12-06, default deny 2026-12-08 · **Applies from:** Phase 1 (epic 1.3, tasks 1.3.1, 1.3.2 and 1.3.3)
+**Status:** Accepted (completed by plan 1.3: package 1 wrote the session store, sealing, cookie and CSRF check;
+package 2 added sign-in, the session check and sign-out; package 4 added default deny and the client; package 5 added idle
+timeout and sign-out everywhere) · **Date:** 2026-12-05,
+sign-in 2026-12-06, default deny 2026-12-08, idle and sign-out everywhere 2026-12-09 · **Applies from:** Phase 1 (epic 1.3, tasks 1.3.1 to 1.3.4)
 
 ## Context
 
@@ -25,7 +25,8 @@ name. Package 1 builds those parts as tested modules, with no way yet to create 
   stored; the refresh token is stored sealed (below). There is no `users` table: content ownership (1.6.1) and audit
   (1.7.1) choose theirs, keyed on `sub`.
 - **Lifetimes (D-1.3-c).** A session lasts at most 10 hours from the password (`auth_time`) or its creation, whichever
-  is earlier (`expires_at = least(created_at, auth_time) + 10 hours`); package 5 adds 30 minutes idle. A session
+  is earlier (`expires_at = least(created_at, auth_time) + 10 hours`), and at most 30 minutes after `last_seen_at`.
+  Loading requires `last_seen_at > now() - interval '30 minutes'`; touch, claim and record also refuse an idle row. A session
   whose last successful check with Keycloak (`validated_at`) is at most 60 seconds old is **fresh** and served; 60 to
   70 seconds old it is **due**: served, and a check is claimed; older than 70 seconds it is **overdue**: never served
   before a check has succeeded. An expired or missing row is **none**. The reasons: 60 seconds carries a change made in
@@ -39,8 +40,9 @@ name. Package 1 builds those parts as tested modules, with no way yet to create 
   once a minute. `scripts/test-migrations.sh` runs these exact statements, read from the built module, on a throwaway
   Postgres: the three states at 0, 61, 69 and 71 seconds, a claim won once, and two connections that claim at once
   (both seen waiting, exactly one wins).
-- **Housekeeping.** The platform deletes expired rows once when it starts and then every 10 minutes; a failure is
-  logged by its error code only.
+- **Housekeeping.** The platform deletes expired or 30-minute-idle rows once when it starts and then every 10 minutes;
+  a failure is logged by its error code only. `verify.sh` allows the purge interval plus five minutes when checking for
+  stale rows, and the startup purge prevents a deploy-time false failure.
 - **Backups and restores.** No backup holds a session row (the backup block dumps `bi_app` with
   `--exclude-table-data=public.sessions`), and no restore brings one back: the restore block empties the table after
   the dump is restored and before the stack starts, and the put-back block empties it in the transaction that puts the
@@ -136,14 +138,36 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   refresh-token rotation stays off: the client is confidential and authenticates every refresh; whatever refresh token
   Keycloak returns is stored, sealed.
 - **Sign-out revokes, with no token in the browser and no Keycloak page** (D-1.3-k (d)). `POST /api/auth/logout` finds
-  the row by its cookie and checks CSRF, without the middleware's check (so it works while Keycloak hangs), deletes the
-  row, revokes its refresh token at the internal revocation endpoint (5 seconds at most), removes the session cookie,
-  sets the signed-out marker and removes every sign-in cookie that came with it, and answers 200 `{}` whatever the
-  revocation's outcome. Revoking one browser's refresh token ends that browser's Keycloak sign-in session and no other
-  (Q5, observed with one client in the sign-in session; Keycloak may keep a session that other clients still share, and
-  the two-browser test in `tests/api/sessions.mjs` shows any change after a Keycloak upgrade). The answer waits for the
-  revocation, so a sign-in started right after it finds Keycloak's session gone and shows the full form. Revision 3's
-  reason for not revoking (that it would end every session of the user) did not hold (Q5).
+  the row by its cookie and checks CSRF, without the middleware's check (so it works while Keycloak hangs). One transaction
+  takes the callback's per-user advisory lock, upserts the server-side cut-off, and deletes the current row plus every
+  replacement with the same non-null Keycloak `sid` and an `auth_time` at or before that cut-off. This covers both lock
+  orders once the handler has loaded the row: a later callback is refused by the cut-off; one that committed first is
+  deleted here. It does not cover a callback in another tab that commits **before** the sign-out request loads the row
+  (in the middleware or in the handler): the row of the cookie the request carries is gone, so the server answers 401
+  and records nothing, and the replacement stays valid. The client narrows that window (G2 pass 3 S2): on a 401 from
+  either sign-out it asks `GET /api/me` once with the cookie the browser now holds, signs that session out with its own
+  CSRF token when there is one, and otherwise shows the signed-out view (the plain one: nothing everywhere was ended);
+  it never sends the person to sign-in from there. It does not close it entirely (G2 pass 4, notes): if `GET /api/me`
+  leaves before the browser has stored the replacement's cookie, this tab shows the signed-out view while the other tab
+  stays signed in; and if the sign-out request already carries the replacement's cookie with this tab's old CSRF token,
+  the answer is 403, shown as an error and not retried (this predates the retry). A client other than this one gets the
+  401 and must retry itself. Each case needs the person's own sign-in to complete in another tab of the same browser in
+  the same instant, and nobody else gains from it. A different browser's `sid` survives. Every new callback session must have a non-empty, non-blank `sid` (Q3); missing, null, empty or blank values
+  take the existing safe `failed` path and create no row. This prevents an unmatchable null-sid replacement without treating
+  all null-sid rows as one browser. A pre-upgrade null-sid row can still be deleted by its current `id_hash`, and refresh
+  remains valid when a refreshed ID token has no `sid`. The originally loaded sealed token is included even when a replacement already deleted its row, and all unique
+  returned tokens are collected for revocation. The transaction commits before any refresh token is revoked at the internal
+  endpoint (5 seconds at most per token, in parallel), so no network call holds a database transaction. The answer removes
+  the session cookie, sets the signed-out marker and every in-progress sign-in cookie, and returns 200 `{}` whatever the
+  revocation outcomes. Revoking one browser's refresh token ends that
+  browser's Keycloak sign-in session and no other (Q5, observed with one client in the sign-in session; Keycloak may keep
+  a session that other clients still share, and the two-browser test in `tests/api/sessions.mjs` shows any change after a
+  Keycloak upgrade). A login that carries a session cookie without a loadable row (the just-deleted row's among them, but
+  also one idle, expired, ended by a check or emptied by a restore) is also forced to `prompt=login`, closing the
+  revocation-pending window even when revocation hangs or fails. The committed sign-out cut-off supplies the callback's
+  minimum; adding a later login-start floor would wrongly reject a fresh password entered in that same whole second.
+  Revision 3's reason for
+  not revoking (that it would end every session of the user) did not hold (Q5).
 - **The signed-out marker** (`cubebi_signed_out`, sealed `{signed_out_at}`, `Path=/api/auth`, `Max-Age=36000`), set by
   every sign-out: a revocation can fail, and RFC 7009 has a server answer 200 for a token it no longer knows. Its time
   is **the earliest acceptable `auth_time`**: the login route seals it into the sign-in cookie and sends `prompt=login`;
@@ -155,6 +179,32 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   strict and lets a person whose marker stopped opening (after a key rotation) sign in with the password instead of
   being refused for 10 hours. Two markers, one planted with another path, cannot be replaced from the app: such a
   browser cannot sign in until the planted cookie is gone, the lock-out of point 3 below.
+- **Sign out everywhere (package 5).** `POST /api/auth/logout-everywhere` requires the session and CSRF and, unlike plain
+  sign-out, deliberately keeps the middleware's Keycloak check. One transaction takes the same per-sub advisory lock as
+  session creation, upserts `signed_out_everywhere (user_sub, at)` with `at = now()`, and deletes every session of that
+  user while returning the sealed refresh tokens. Only after commit are they opened in memory; every readable token is
+  revoked at the internal endpoint in parallel, each bounded by five seconds and logged by outcome code. This is necessary
+  because Q5 showed that one revocation ends only its own browser's Keycloak session. The route then answers like plain
+  sign-out: 200 `{}`, the session cookie removed and this browser's signed-out marker set, whatever the revocation outcomes.
+- **The per-user cut-off at sign-in.** Every plain or everywhere sign-out records it under the same advisory lock used by
+  the callback. The cut-off is per user, not per browser, so plain sign-out also reaches the person's other browsers,
+  though only at their next sign-in: their sessions stay valid (their rows are not deleted), but a sign-in there whose
+  Keycloak session (and so `auth_time`) is from before that sign-out is answered with `prompt=login`, and the person
+  types the password again. This was accepted by the owner on 2026-12-10 (G2 pass 3 S1): it is stricter, never weaker,
+  and costs at most one extra password prompt. The table keeps the name `signed_out_everywhere` from the plan, although
+  it now holds the latest sign-out of either kind. Keycloak sessions could survive failed revocations, so the callback's transaction reads the user's cut-off
+  under that lock before inserting the session. The earliest acceptable `auth_time` is the
+  later of this cut-off and the signed-out markers already used by package 2. The platform compares integer seconds itself,
+  strictly and with no tolerance. An equal or older token gets one new authorization request with `prompt=login`; a second
+  refusal ends at `#/sign-in?error=failed`, never a loop. Holding one lock across both the cut-off check and insert, and
+  across the sign-out's upsert and deletes, means their race cannot leave a session authenticated before the cut-off.
+  Deterministic G2 regression tests pause code redemption until plain sign-out commits (with revocation failing), and start
+  login while revocation is pending; no new session survives and the fresh-password path is enforced. The reverse-order test
+  commits replacement B immediately before sign-out: A and B are deleted and each token revoked once, while another browser
+  with a different `sid` remains signed in. Separate cases prove missing/null/empty/blank `sid` refusal and a legacy
+  null-sid row's successful refresh without `sid`. Unreadable and failed revocation cases retain their existing tests.
+- **The user menu** offers "Sign out everywhere" behind an explicit confirmation and ends on a signed-out-everywhere view.
+
 - **No offline tokens** (D-1.3-l). Realm script `0004_no_offline_access.sh` removes `offline_access` from `bi-platform`'s
   optional client scopes; Keycloak 26.8.2 then refuses an authorization request that asks for it (`invalid_scope`,
   before any login page). The platform asks for `scope=openid` only and alone holds the client secret, so this is
@@ -211,7 +261,9 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   platform process changes nothing. The statements are tested against Postgres as the platform sends them.
 - Bad: every request of a signed-in person reads one row, and one in every 60 seconds of use writes one and waits for
   Keycloak. A lost `CUBEBI_SESSION_KEY` ends every session (people sign in again); it is in `.env`, so in every backup's
-  env copy. A restore ends every session too.
+  env copy. A restore ends every session too. Plain sign-out in one browser makes the next sign-in in the person's other
+  browsers ask for the password again when it rides a Keycloak session from before that sign-out (the per-user cut-off
+  above; their current sessions are not ended).
 - **The first administrator's initial password.** `CUBEBI_FIRST_ADMIN_PASSWORD` also stays in `.env` and backup env
   copies. It works until the forced password change completes (including while that page is abandoned), and an older
   `keycloak` restore can make a restored temporary credential valid again. The public `owner` name can be permanently
@@ -251,13 +303,13 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   already sets ("must not be exposed beyond localhost before task 6.1.5"), stated for other local users too. Task 6.1.5
   carries "re-check after HTTPS": HTTPS with `Secure` cookies stops plain-HTTP listeners on other ports, but not an
   HTTPS listener on another port of the same name.
-- **What the signed-out marker cannot cover** (D-1.3-k). A revocation that failed **and** a person who deleted that one
-  cookie but not Keycloak's cookies for the same host (deliberate effort in the browser's settings; deleting all the
-  host's cookies also deletes Keycloak's sign-in session cookie, and then a password is needed anyway). And, after a
-  failed revocation only, a shared browser shows the previous person's re-authentication page (Keycloak's page with no
-  user-name field) until Keycloak's session ends (30 minutes idle) or the host's cookies are deleted; a password typed
-  there by someone else counts as a failure against the previous person (the 5th in a row locks that user for 60 s, two
-  less than a second apart lock at once; `0003_security.sh`).
+- **What failed revocation still leaves** (D-1.3-k). The server-side cut-off requires a fresh password even when someone
+  deliberately deletes only the signed-out marker while keeping Keycloak's cookies; deleting all of the host's cookies
+  also deletes Keycloak's sign-in session cookie, so a password is needed anyway. After a failed revocation only, a shared
+  browser can show the previous person's re-authentication page (Keycloak's page with no user-name field) until Keycloak's
+  session ends (30 minutes idle) or the host's cookies are deleted; a password typed there by someone else counts as a
+  failure against the previous person (the 5th in a row locks that user for 60 s, two less than a second apart lock at
+  once; `0003_security.sh`).
 - **The residual `[::1]` risk** (D-1.3-i). A person who types `localhost:18450` or `localhost:18456`, or uses an old
   bookmark, reaches whatever listens on `[::1]` at that port before any redirect can run; a squatter there can show a
   look-alike or relay the real sign-in page (or the admin console) and so capture the password. It receives no CubeBI
@@ -271,9 +323,13 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   on a realm that records a script it does not have ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)), so the way
   back is the backup runbook's `restore-keycloak` block with the backup taken before the deploy, which the owner decides;
   it is not rehearsed end to end.
-- **Roll-back after migration `0002`.** Once it is applied, the previous version's `cubebi-migrate` refuses the database
-  ([ADR 0020](/decisions/0020-versioned-migrations)), so the way back is a restore of `bi_app` from the backup taken
-  before the deploy, which the owner decides (plan 1.3, "The way back after a migration or a realm script").
+- **A restore can lose a later sign-out cut-off.** Restoring an older `bi_app` dump restores the older
+  `signed_out_everywhere` row. Sessions are still emptied, but a browser with a surviving Keycloak session could then sign
+  in without a password; the runbook says to repeat "Sign out everywhere" for anyone who signed out after the backup.
+- **Roll-back after migrations `0002` and `0003`.** Once either is applied, the previous version's `cubebi-migrate` refuses
+  the database ([ADR 0020](/decisions/0020-versioned-migrations)), so the way back is a restore of `bi_app` from the backup
+  taken before the deploy, which the owner decides (plan 1.3, "The way back after a migration or a realm script"). It is
+  not rehearsed end to end.
 
 ## Alternatives considered
 
