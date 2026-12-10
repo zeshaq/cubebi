@@ -4338,3 +4338,18 @@ must be of type string ... Received undefined`. The same cases had passed in eve
     The content hash was unchanged and no `apitest-` object or user was left in all three runs.
   - On the same copy, this tree's `test-api.sh` (as CI's step runs it, against the copy's address): 69 of 69, 78
     session cases, exit 0; `verify.sh` with the six variables: 127 of 127. The copy was removed with `--remove`.
+
+### Outcome (2026-12-10): epic 1.3 closed
+
+- G2 of epic 1.3: passes 1 and 2 by Kimi K3.1 Pro (changes required each time), then, at the owner's request, a full
+  Fable pass 3 (changes required: one blocker, three should-fix) and scoped Fable passes 4, 5 and 6, each approving.
+  The approved head is `0061ef7`; reports in `docs/history/reviews/2026-12-10-g2-1.3-pass-3-fable.md` to
+  `…-pass-6-fable.md`. The owner accepted the per-user sign-out cut-off (pass 3 S1; plan revision 12).
+- CI failed once after the fixes (`stack`, the first session case signed in within the second of the previous file's
+  sign-out); fix round 5 waits for the next whole second. CI then passed all jobs on `2c2baae`.
+- Backup `*-20261210T111615Z-2c2baae` taken; deployed with `up -d --build --wait --remove-orphans`; live
+  `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` 123 of 123. Pull request #24 merged as `aa204d5`.
+- The way back after migration 0003 is a restore the owner decides; an older version refuses to start (rehearsed).
+- The owner changed the first administrator's password the same day; `verify.sh` reports no change pending. The
+  first sign-in attempts failed with `state (no_cookie)` at the callback (the sign-in cookie had gone stale while the
+  password was fetched), not with a wrong password.

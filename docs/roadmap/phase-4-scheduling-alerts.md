@@ -15,10 +15,10 @@ anything on screen can be downloaded as an image or PDF.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 4.1.1 | Decide O6. `worker/` service (`cubebi-worker`) with a Postgres-backed job queue: retries with back-off, timeouts, concurrency limits | M | 1.1.4 | ☐ |
+| 4.1.1 | Decide O6. `worker/` service (`cubebi-worker`) with a Postgres-backed job queue: retries with back-off, timeouts, concurrency limits **Reworked 2026-12-08 (O14):** a small job runner for CubeBI's own jobs only; no channel or queue design beyond that. | M | 1.1.4 | ☐ |
 | 4.1.2 | Schedules: cron expression plus time zone, next-run preview, pause and resume, missed-run policy after downtime | M | 4.1.1 | ☐ |
 | 4.1.3 | Run history with status, duration and error; admin page; failed-run notification to the owner | M | 4.1.2 | ☐ |
-| 4.1.4 | Every job runs as its owner: the worker asks the platform for the owner's Cube token; a disabled owner stops the job | M | 4.1.1, 1.4.1 | ☐ |
+| 4.1.4 | Every job runs as its owner: the worker asks the platform for the owner's Cube token; a disabled owner stops the job **Reworked 2026-12-08 (O12):** the job reaches governed data through DataMesh as its named person; a person losing access stops the job. | M | 4.1.1, 1.4.1 | ☐ |
 
 ### 4.2 Renderer
 
@@ -34,9 +34,9 @@ anything on screen can be downloaded as an image or PDF.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 4.3.1 | Email over SMTP; `cubebi-mailpit` as the development mail catcher; HTML template with inline images | M | 4.1.1 | ☐ |
-| 4.3.2 | Webhook channel (works with Teams, Mattermost and Slack-style incoming webhooks); file-drop channel to a mounted folder | M | 4.1.1 | ☐ |
-| 4.3.3 | Channel settings in the admin area; test-send | S | 4.3.1 | ☐ |
+| 4.3.1 | Email over SMTP; `cubebi-mailpit` as the development mail catcher; HTML template with inline images **Replaced 2026-12-08 (O14):** deliveries and alerts are sent through DataMesh; CubeBI keeps only the request to it. | M | 4.1.1 | ☐ |
+| 4.3.2 | Webhook channel (works with Teams, Mattermost and Slack-style incoming webhooks); file-drop channel to a mounted folder **Replaced 2026-12-08 (O14):** deliveries and alerts are sent through DataMesh; CubeBI keeps only the request to it. | M | 4.1.1 | ☐ |
+| 4.3.3 | Channel settings in the admin area; test-send **Replaced 2026-12-08 (O14):** deliveries and alerts are sent through DataMesh; CubeBI keeps only the request to it. | S | 4.3.1 | ☐ |
 
 ### 4.4 Dashboard deliveries
 
@@ -44,7 +44,7 @@ anything on screen can be downloaded as an image or PDF.
 |---|---|---|---|---|
 | 4.4.1 | A delivery: dashboard, saved control values, schedule, recipients, format (PDF, PNG, CSV per tile, or link only) | M | 4.1.2, 4.2.2, 4.3.1 | ☐ |
 | 4.4.2 | "Send now"; recipients limited to people who can view the dashboard, unless an admin allows external addresses | S | 4.4.1, 1.6.3 | ☐ |
-| 4.4.3 | Scheduled refresh without sending (keeps caches and pre-aggregations warm before the working day) using Cube's Orchestration API with the `jobs` scope, server-side only | S | 4.1.2 | ☐ |
+| 4.4.3 | Scheduled refresh without sending (keeps caches and pre-aggregations warm before the working day) using Cube's Orchestration API with the `jobs` scope, server-side only **Dropped 2026-12-08 (O13: CubeBI runs on DataMesh).** | S | 4.1.2 | ☐ |
 
 ### 4.5 Alerts
 
@@ -96,3 +96,4 @@ Deliveries to Google Sheets, a native Slack app, per-recipient data ("bursting")
 ## Change log
 
 - 2026-12-02: Page created.
+- 2026-12-08: Scope changed on the owner's word after O10 ("cubebi will always run on Datamesh") and O11–O15 (defaults): channels (4.3) replaced by DataMesh's; 4.4.3 dropped (no pre-aggregations on DataMesh data); 4.1 reduced to CubeBI's own jobs, run as the person through DataMesh. Rendering, deliveries, alert rules, the inbox and scheduled AI tasks stay.
