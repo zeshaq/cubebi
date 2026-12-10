@@ -4303,3 +4303,38 @@ and gate log) was the orchestrator's, answered in plan revision 12, and this rou
     Afterwards `bi_app` still recorded `0001` to `0003` and the content hash, taken the script's way, equalled the one
     after seeding. The copy was removed with `--remove` (no `cubebi-rb-…` container, volume, network or folder left).
     As the plan says, this proves the refusal only, not a restore.
+
+**Fix round 5 (2026-12-10): CI's `stack` job, the first session case**
+
+CI's `stack` job failed on `c96293f` (run 48512868489); the other four jobs passed. The 69 Node API tests passed, then
+`tests/api/sessions.mjs` stopped in its first case, "Sessions at rest, and the log", with Node's `The "data" argument
+must be of type string ... Received undefined`. The same cases had passed in every local rehearsal.
+
+- **Root cause: the sign-out cut-off of the Node tests' last file, in the same second.** Every test file signs test user
+  1 out in its `after` hook (`useSession` in `tests/api/lib.mjs`), and since package 5 a plain sign-out records that
+  user's whole-second cut-off. A callback whose `auth_time` is not later than the cut-off is refused with one
+  `prompt=login` retry and sets no session cookie. `signIn` follows that retry once, after the next whole second, but
+  the first session case signs user 1 in through the separate steps (`startLogin`, `atKeycloak`, `browse`), so the
+  jar held no `cubebi_session`, and `createHash('sha256').update(cookie)` threw on `undefined`. On CI the last file's
+  sign-out (`tiles.test.mjs`, about 09:21:41.46) and that callback (before 09:21:41.96) fell in one second; locally the
+  session container's start took long enough to pass into the next second. Nothing in `.env`, the environment or the
+  workflow differs: it is timing only, so the case was flaky, not broken by CI.
+- **Fix (`tests/api/sessions.mjs` only, no product code):** `main()` waits for the next whole second (`nextSecond()`,
+  as the later cases already do after their own sign-outs) before its first case, with a comment naming the reason.
+  The first case also stops with a readable error when the callback set no session cookie (its status, and the path,
+  hash and `prompt` of its redirect; never a cookie or the redirect's other parameters), instead of Node's type error.
+  `docs/reference/configuration.md` says why the session cases start after the next whole second. No other case is
+  exposed: the later sign-ins of user 1 after a sign-out go through `signIn` or wait with `nextSecond()` first.
+- Verification (a throwaway copy only; nothing on the live stack):
+  - `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED** (127 verification checks, 69 Node tests,
+    78 session cases, 327 restore checks, the deployed-configuration refusals as expected).
+  - The race reproduced on that copy with `test-api.sh` and a scratch test folder (`CUBEBI_TESTS_DIR`, one Node test
+    file), whose `sessions.mjs` first signs user 1 in and, just after a whole second, out again (what the last test
+    file's `after` hook does): with `c96293f`'s `sessions.mjs`, **exit 1 with CI's exact message** (`The "data" argument
+    ... Received undefined`, 0 passed, 1 failed); with this round's `sessions.mjs` (the same sign-out before the new
+    wait), exit 0, 78 session cases passed. With the sign-out moved after the wait, so the race still happens, the
+    new stop line reads `the first sign-in set no session cookie: the callback answered 302 to
+    /auth/realms/cubebi/protocol/openid-connect/auth (prompt=login)`, which confirms the cut-off's retry as the cause.
+    The content hash was unchanged and no `apitest-` object or user was left in all three runs.
+  - On the same copy, this tree's `test-api.sh` (as CI's step runs it, against the copy's address): 69 of 69, 78
+    session cases, exit 0; `verify.sh` with the six variables: 127 of 127. The copy was removed with `--remove`.

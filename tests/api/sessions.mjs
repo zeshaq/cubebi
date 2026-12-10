@@ -74,14 +74,28 @@ async function withoutSession(method, path, cookie, body) {
 }
 
 async function main() {
+  // scripts/test-api.sh starts this script right after the Node tests, whose last test file signs test user 1 out in
+  // its after hook (useSession in lib.mjs). That plain sign-out records the user's whole-second cut-off, and a callback
+  // whose auth_time falls in the same second is refused with a prompt=login retry. The first case below signs in
+  // through the separate steps (not signIn, which retries once), so it starts after the next whole second. Without
+  // this wait, CI's stack job (run 48512868489) reached that callback in the same second as the sign-out.
+  await nextSecond();
+
   section('Sessions at rest, and the log');
   {
     const jar = new Jar();
     const login = await startLogin(jar);
     const kc = await atKeycloak(jar, login.location, U1);
     const code = new URL(kc.callback, BASE).searchParams.get('code');
-    await browse(jar, kc.callback);
+    const callback = await browse(jar, kc.callback);
     const cookie = jar.get('cubebi_session');
+    // Without a session cookie nothing below can be checked: stop with what the callback answered (its status, and
+    // the path, hash and prompt of its redirect; never the redirect's other parameters or a cookie).
+    if (cookie === undefined) {
+      const to = callback.location ? new URL(callback.location, BASE) : null;
+      throw new Error(`the first sign-in set no session cookie: the callback answered ${callback.status}` +
+        (to ? ` to ${to.pathname}${to.hash} (prompt=${to.searchParams.get('prompt')})` : ''));
+    }
     const r = await row(hashOf(jar));
     check("the row's id_hash is the SHA-256 of the cookie", r?.id_hash, createHash('sha256').update(cookie).digest('hex'));
     const text = JSON.stringify(r);

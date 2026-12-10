@@ -366,7 +366,9 @@ Keycloak's sessions of a user, disabling, deleting or signing out a test user, s
 through SQL, idle timestamps and sign-out cut-offs, the platform's log since a moment, and direct requests to the unpublished platform port). It keeps the cookies, codes and passwords in its own memory and asks
 `test-api.sh` for each operation by a line on stdout, naming a session only by its `id_hash` and a user only by name;
 `test-api.sh` checks each argument against a fixed pattern before it reaches SQL or `kcadm.sh`. No cookie, code or
-password is on a command line or in a file.
+password is on a command line or in a file. It waits for the next whole second before its first case: the last Node test
+file's sign-out has just recorded the first test user's cut-off, and that case signs the same user in through the
+separate steps, without `signIn`'s one retry.
 
 **Every test file signs in** (plan 1.3 package 3). A test file that calls a route through `api()` calls `useSession()`
 (`tests/api/lib.mjs`) once at its top: before its first test it signs in through the standard flow as the first test
