@@ -28,7 +28,9 @@ CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_F
 CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
                                          # signs in with apitest-user-… users it creates and deletes in realm cubebi; also checks owner's
-                                         # first password against the copy's own CUBEBI_FIRST_ADMIN_PASSWORD, stopping at UPDATE_PASSWORD
+                                         # first password against the copy's own CUBEBI_FIRST_ADMIN_PASSWORD, stopping at UPDATE_PASSWORD,
+                                         # only while owner is enabled with UPDATE_PASSWORD pending and no failed sign-in (else that
+                                         # test is skipped with the reason; a state it cannot read refuses the run, exit 2)
 (cd <copy> && TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the backup and
                                          # restore runbook's blocks as written, on a copy (the rehearsal runs it); refuses 18450
 TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)

@@ -144,12 +144,15 @@ waits for task 6.1.5, which changes the proxy and the platform together.
   orders once the handler has loaded the row: a later callback is refused by the cut-off; one that committed first is
   deleted here. It does not cover a callback in another tab that commits **before** the sign-out request loads the row
   (in the middleware or in the handler): the row of the cookie the request carries is gone, so the server answers 401
-  and records nothing, and the replacement stays valid. The client closes that window (G2 pass 3 S2): on a 401 from
+  and records nothing, and the replacement stays valid. The client narrows that window (G2 pass 3 S2): on a 401 from
   either sign-out it asks `GET /api/me` once with the cookie the browser now holds, signs that session out with its own
   CSRF token when there is one, and otherwise shows the signed-out view (the plain one: nothing everywhere was ended);
-  it never sends the person to sign-in from there. What remains is a client other than this one, which gets the 401 and
-  must retry itself; it needs the person's own sign-in to complete in another tab in the same instant, and nobody else
-  gains from it. A different browser's `sid` survives. Every new callback session must have a non-empty, non-blank `sid` (Q3); missing, null, empty or blank values
+  it never sends the person to sign-in from there. It does not close it entirely (G2 pass 4, notes): if `GET /api/me`
+  leaves before the browser has stored the replacement's cookie, this tab shows the signed-out view while the other tab
+  stays signed in; and if the sign-out request already carries the replacement's cookie with this tab's old CSRF token,
+  the answer is 403, shown as an error and not retried (this predates the retry). A client other than this one gets the
+  401 and must retry itself. Each case needs the person's own sign-in to complete in another tab of the same browser in
+  the same instant, and nobody else gains from it. A different browser's `sid` survives. Every new callback session must have a non-empty, non-blank `sid` (Q3); missing, null, empty or blank values
   take the existing safe `failed` path and create no row. This prevents an unmatchable null-sid replacement without treating
   all null-sid rows as one browser. A pre-upgrade null-sid row can still be deleted by its current `id_hash`, and refresh
   remains valid when a refreshed ID token has no `sid`. The originally loaded sealed token is included even when a replacement already deleted its row, and all unique

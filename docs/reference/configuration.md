@@ -351,9 +351,15 @@ the cases that need nothing else. `tests/api/first-admin.test.mjs` uses the copy
 for the standard flow as `owner` and stops at `UPDATE_PASSWORD`, without completing it or creating a platform session.
 `test-api.sh` passes that value only while it can still be the account's password: the account the realm's
 `cubebi_first_admin` marker names is called `owner`, is enabled, still has `UPDATE_PASSWORD` pending and has no failed
-sign-in counted against it (Keycloak's brute-force status). Otherwise (the owner changed the password, an administrator
-reset it, a lockout) it prints the reason, passes `CUBEBI_FIRST_ADMIN_SKIP` instead, and the test is skipped, so a dead
-password is never typed for the real administrator.
+sign-in counted against it (Keycloak's brute-force status). When the state it read rules that out (the owner changed
+the password, the account was renamed, disabled, deleted or locked, or a failure is counted) it prints the reason,
+passes `CUBEBI_FIRST_ADMIN_SKIP` instead, and the test is skipped, so a dead password is never typed for the real
+administrator; while the state is pending it clears any `CUBEBI_FIRST_ADMIN_SKIP` from the caller's environment. A
+state it could not read (the realm, the marker, the account other than kcadm's exact not-found line, the brute-force
+status, or an answer that is not the expected JSON) refuses the run (exit 2) before any test user is created, so CI
+and a fresh copy cannot lose the test to a failed read. It cannot see an administrator's reset to a new temporary
+password, which leaves `UPDATE_PASSWORD` pending: the `.env` value would then be sent once and one failure counted (on
+the live stack only with `CUBEBI_TESTS_ALLOW_LIVE=1`).
 After the Node tests, `tests/api/sessions.mjs` runs in a second container
 (`cubebi-apitest-sessions`) as a coprocess of `test-api.sh`: the cases that need `psql` or `kcadm.sh` (a session's row,
 Keycloak's sessions of a user, disabling, deleting or signing out a test user, setting a session's last check back

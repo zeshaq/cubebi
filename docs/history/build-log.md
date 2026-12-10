@@ -4247,3 +4247,59 @@ were the brief.
     content hash was the same after seeding, after the upgrade and after the API tests. The target's `verify.sh` 127 of
     127, 69 Node tests, 78 session cases, 327 restore checks, 0 unexpected refusal failures. The copy was removed.
   - `./scripts/check-secrets.sh`: exit 0, no secrets found.
+
+**Fix round 4 (2026-12-10): Fable's G2 pass 4 (S1, notes)**
+
+The brief named S1 and three notes of `docs/history/reviews/2026-12-10-g2-1.3-pass-4-fable.md`; S2 (the plan's revision
+and gate log) was the orchestrator's, answered in plan revision 12, and this round did not touch the plan.
+
+- **S1, a failed read skipped the first-administrator test.** `first_admin_state` in `scripts/test-api.sh` now answers
+  `pending`, `skip: <reason>` or `unreadable: <what>`. Only states it read are reasons to skip: the account renamed,
+  disabled or deleted (kcadm's exact not-found line for the marker's id, as in `verify.sh`), the first password changed,
+  or a failed sign-in or lockout counted. Everything else (the realm, the marker, any other failure reading the account,
+  the brute-force status, or an answer that is not the expected JSON) refuses the run with exit 2 before any test user is
+  created, as every other unreadable input of the script does. The pending branch now unsets `CUBEBI_FIRST_ADMIN_SKIP`,
+  so a value in the caller's environment cannot skip the test. `tests/api/first-admin.test.mjs`'s header and
+  `docs/reference/configuration.md` say so. The optional part (CI and the rehearsal demanding `pending`) was not done: it
+  changes `ci.yml` and `rehearse-rebuild.sh`, beyond the finding as worded.
+- **Notes acted on:** the gate's comment no longer claims an administrator's reset is detected (a reset to a new
+  temporary password leaves `UPDATE_PASSWORD` pending; the comment and `configuration.md` now name that blind spot);
+  `CLAUDE.md`'s `test-api.sh` line names the skip condition and the refusal (that line only); ADR 0025 says the client
+  narrows the sign-out window instead of closing it, and names the two retry residuals (the `GET /api/me` that leaves
+  before the replacement's cookie is stored; the replacement's cookie with this tab's old CSRF token, a 403). **Left:**
+  the "everywhere" retry not comparing `me.sub` (reaching another user needs a different Keycloak sign-in in the same
+  browser at that instant; the reviewer recorded it as a note, not a defect); the plain signed-out view after an
+  "everywhere" with no session (the wording is honest, and changing the view is beyond this round); no committed test
+  for `signOutSession` (the client has no test runner; adding one is not in the plan).
+- Verification (throwaway containers only; nothing on the live stack):
+  - The gate's code, cut out of `test-api.sh` unchanged and run in the scratch folder with `kc` and `docker` stubbed by
+    made-up answers, 16 scenarios, each with `CUBEBI_FIRST_ADMIN_SKIP` set by the caller: pending sends the password and
+    clears the caller's skip; renamed, disabled, password changed, a failure counted, locked and deleted skip with their
+    reason (exit 0, no password); realm unreadable, marker missing, marker malformed, account read failing, a not-found
+    line for another id, a non-JSON account, brute-force read failing, non-JSON or non-object brute-force status all
+    refuse with exit 2.
+  - `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: **REHEARSAL PASSED** (127 verification checks; API tests 69 of
+    69 with the first-administrator test run, 78 session cases; 327 restore checks; refusal cases 0 failed).
+  - On that copy: `test-api.sh` with `CUBEBI_FIRST_ADMIN_SKIP` set by the caller while `owner` was pending: the test
+    ran and passed (69 of 69, 78 session cases). With the realm's marker set to a made-up unreadable value: **exit 2**,
+    the refusal line, no `apitest-user-…` user and no `cubebi-apitest` container left; the marker was put back and read
+    back equal. With `owner` disabled: the test was skipped with the reason (68 passed, 1 skipped, 78 session cases,
+    exit 0), `owner` had 0 failed sign-ins afterwards, and was enabled again (still pending). This tree's `verify.sh`
+    with the six variables afterwards: 127 of 127. The copy was removed with `--remove`.
+  - **The way back, `--upgrade-from <head> main`** (the plan's "The way back"; open since G2 pass 3). The script takes a
+    commit for the starting tree only (`--upgrade-from <ref>`; `--worktree` is accepted as the target, not as the
+    start), so the run was `KEEP=1 ./scripts/rehearse-rebuild.sh --upgrade-from 948722e main` (`main` at `efe1858`). The
+    working tree differed from `948722e` only in `scripts/test-api.sh`, `tests/api/first-admin.test.mjs` and
+    documentation, none of which the starting tree's containers use (in this mode the starting tree is only started and
+    seeded). Result: **exit 1, the expected refusal**, recorded against the plan's three conditions:
+    - the head's own install passed: its `cubebi-rb-migrate` exited 0 before the platform started, the demo was seeded and
+      the content hash taken (this mode runs no `verify.sh` of the starting tree, so "its checks" are that start and the
+      seed); the failing `up` was the second tree's;
+    - `cubebi-rb-migrate` (main's) exited **1** (as read by <code v-pre>docker inspect -f '{{.State.ExitCode}}'</code>); `cubebi-rb-realm` (main's
+      driver) exited 0, since package 5 adds no realm script; `cubebi-rb-platform` and `cubebi-rb-proxy` stayed
+      `Created`, never started on `main`'s code;
+    - its log holds the fixed text: `migrate: refused: the database holds migration 0003_sign_out_everywhere.sql, which
+      this version of CubeBI does not know`, followed by "Nothing was changed".
+    Afterwards `bi_app` still recorded `0001` to `0003` and the content hash, taken the script's way, equalled the one
+    after seeding. The copy was removed with `--remove` (no `cubebi-rb-…` container, volume, network or folder left).
+    As the plan says, this proves the refusal only, not a restore.

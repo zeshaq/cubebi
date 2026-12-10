@@ -128,13 +128,19 @@ kc() {
 }
 test_users() { kc get users -r cubebi -q search=apitest-user- -q max=1000 --fields username --format csv --noquotes </dev/null; }
 # The first-administrator test (tests/api/first-admin.test.mjs) types the .env's first password as owner. It is sent
-# only while that can still be the account's password (G2 pass 3 of epic 1.3, S3; plan rule 13: wrong passwords only for
-# the tests' own users): the marker's account (realm attribute cubebi_first_admin, as verify.sh reads it) is named owner,
-# is enabled, still has UPDATE_PASSWORD pending, and has no failed sign-in counted against it. Otherwise (the owner
-# changed the password, an administrator reset it, a lockout, a failed attempt) the password stays in this script, the
-# test is skipped with the reason (a fixed text, no identifier), and no attempt is counted against the administrator.
+# only while the account's state still allows it (G2 pass 3 of epic 1.3, S3; plan rule 13: wrong passwords only for the
+# tests' own users): the marker's account (realm attribute cubebi_first_admin, as verify.sh reads it) is named owner, is
+# enabled, still has UPDATE_PASSWORD pending, and has no failed sign-in counted against it. Those are the states this
+# can see: the owner changed the password, the account was renamed, disabled, deleted or locked, or a failure is counted.
+# For each of them the password stays in this script, the test is skipped with the reason (a fixed text, no
+# identifier), and no attempt is counted against the administrator. What it cannot see: an administrator's reset to a
+# new temporary password leaves UPDATE_PASSWORD pending, so the .env value would be sent once and one failure counted;
+# on the live stack that needs CUBEBI_TESTS_ALLOW_LIVE=1 (the owner's word) in the first place.
+# A state that could not be read (the realm, the marker, the account, its brute-force status, or an answer that is not
+# the expected JSON) is not a reason to skip: the run refuses with exit 2, as for every other unreadable input here
+# (G2 pass 4 of epic 1.3, S1), so CI and a fresh copy cannot lose this test to a failed read.
 # FIRST_ADMIN_PY <mode>: "marker" reads the realm on stdin and prints the marker's user id; "state" reads the account and
-# its brute-force status (separated by a line "----") and prints "pending" or the reason to skip.
+# its brute-force status (separated by a line "----") and prints "pending", "skip: <reason>" or "unreadable: <what>".
 FIRST_ADMIN_PY='
 import json, sys
 mode = sys.argv[1]
@@ -144,39 +150,60 @@ try:
         print(json.loads(text)["attributes"]["cubebi_first_admin"].split()[-1])
     else:
         account, brute = (json.loads(part) for part in text.split("\n----\n"))
+        if not isinstance(account, dict) or not isinstance(brute, dict) or not account.get("id"):
+            raise ValueError("not an account and a brute-force status")
         if account.get("username") != "owner":
-            print("the marker account is no longer named owner")
+            print("skip: the marker account is no longer named owner")
         elif not account.get("enabled"):
-            print("the first administrator is disabled")
+            print("skip: the first administrator is disabled")
         elif "UPDATE_PASSWORD" not in (account.get("requiredActions") or []):
-            print("the first password has already been changed (no UPDATE_PASSWORD pending)")
+            print("skip: the first password has already been changed (no UPDATE_PASSWORD pending)")
         elif brute.get("disabled") or int(brute.get("numFailures") or 0) != 0:
-            print("failed sign-ins are already counted against the first administrator")
+            print("skip: failed sign-ins are already counted against the first administrator")
         else:
             print("pending")
 except Exception:
-    print("the first administrator could not be read")
+    print("unreadable: the answers for the first administrator are not the expected JSON")
 '
+# first_admin_state: prints "pending", "skip: <reason>" or "unreadable: <what>". Only kcadm's own not-found line for
+# exactly the marker's account counts as "deleted" (a state, as in verify.sh's first_admin_check); any other failed read
+# is "unreadable".
 first_admin_state() {
-  local realm id account brute
-  realm="$(kc get realms/cubebi </dev/null)" || { echo "realm cubebi could not be read"; return; }
+  local realm id account brute rc=0
+  realm="$(kc get realms/cubebi </dev/null)" || { echo "unreadable: realm cubebi could not be read"; return; }
   id="$(printf '%s' "$realm" | python3 -c "$FIRST_ADMIN_PY" marker)"
-  [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "the first-administrator marker could not be read"; return; }
-  account="$(kc get "users/$id" -r cubebi </dev/null)" || { echo "the marker account could not be read (deleted?)"; return; }
+  [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "unreadable: the first-administrator marker could not be read"; return; }
+  account="$(KC_CLI_PASSWORD="$KC_PW" docker exec -i -e KC_CLI_PASSWORD "$prefix-keycloak" /opt/keycloak/bin/kcadm.sh \
+    get "users/$id" -r cubebi --no-config --server http://localhost:8080/auth --realm master --user admin </dev/null 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if printf '%s\n' "$account" | grep -qxF "Resource not found for url: http://localhost:8080/auth/admin/realms/cubebi/users/$id"; then
+      echo "skip: the marker account no longer exists"
+    else
+      echo "unreadable: the marker account could not be read"
+    fi
+    return
+  fi
+  account="$(printf '%s' "$account" | sed -n '/^{/,$p')"   # without kcadm's "Logging into ..." line
   brute="$(kc get "attack-detection/brute-force/users/$id" -r cubebi </dev/null)" ||
-    { echo "the brute-force status of the first administrator could not be read"; return; }
+    { echo "unreadable: the brute-force status of the first administrator could not be read"; return; }
   printf '%s\n----\n%s' "$account" "$brute" | python3 -c "$FIRST_ADMIN_PY" state
 }
 existing="$(test_users)" || refuse "could not list the users of realm cubebi through $prefix-keycloak"
 first_admin="$(first_admin_state)"
-if [ "$first_admin" = pending ]; then
-  export CUBEBI_FIRST_ADMIN_PASSWORD
-  echo "First administrator: UPDATE_PASSWORD pending and no failed sign-in; its sign-in test sends the .env first password."
-else
-  unset CUBEBI_FIRST_ADMIN_PASSWORD
-  export CUBEBI_FIRST_ADMIN_SKIP="$first_admin"
-  echo "First administrator: $first_admin; its sign-in test is skipped and no password is sent for owner."
-fi
+case "$first_admin" in
+  pending)
+    export CUBEBI_FIRST_ADMIN_PASSWORD
+    unset CUBEBI_FIRST_ADMIN_SKIP   # a value from the caller's environment must not skip the test
+    echo "First administrator: UPDATE_PASSWORD pending and no failed sign-in; its sign-in test sends the .env first password." ;;
+  "skip: "*)
+    unset CUBEBI_FIRST_ADMIN_PASSWORD
+    export CUBEBI_FIRST_ADMIN_SKIP="${first_admin#skip: }"
+    echo "First administrator: $CUBEBI_FIRST_ADMIN_SKIP; its sign-in test is skipped and no password is sent for owner." ;;
+  *)
+    unset CUBEBI_FIRST_ADMIN_PASSWORD CUBEBI_FIRST_ADMIN_SKIP
+    refuse "${first_admin#unreadable: } through $prefix-keycloak, so the first-administrator test can neither run nor be" \
+      "skipped for a known reason; nothing was created." ;;
+esac
 [ -z "$existing" ] || {
   echo "test-api: $(printf '%s\n' "$existing" | grep -c .) apitest-user- user(s) already exist in realm cubebi; refusing to run." >&2
   exit 1
