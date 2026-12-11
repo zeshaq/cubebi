@@ -35,13 +35,20 @@
 # token on a tmpfs; the password reaches Keycloak only in the JSON body on stdin (-f -). Nothing is written to a file.
 # The output is printed only after it was checked to hold neither value.
 #
-# Variables: CUBEBI_PREFIX (default cubebi), CUBEBI_ENV_FILE.
+# Slots (plan 1.1 package 8): CUBEBI_SLOT must be the slot of the tree this script lies in (the slot binding of
+# scripts/slots.sh); --live is refused in a linked worktree (the live .env and the live stack belong to the main
+# checkout).
+#
+# Variables: CUBEBI_SLOT, CUBEBI_PREFIX (default cubebi), CUBEBI_ENV_FILE.
 # Exit status: 0 the demo users are as listed; 1 a step failed or a user differs; 2 refused before anything was asked.
 # Needs: bash, docker, python3.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 SELF="$ROOT/scripts/$(basename "$0")"
+# shellcheck source=scripts/slots.sh
+. "$ROOT/scripts/slots.sh"
+slot_bind "$ROOT" seed-users.sh || exit 2
 REALM=cubebi
 ADMIN_USER=admin
 
@@ -303,6 +310,8 @@ while [ $# -gt 0 ]; do
 done
 P="${CUBEBI_PREFIX-cubebi}"
 why="$(seed_refusal "$P" "$mode" "$live")" || refuse "$why"
+[ "$live" != 1 ] || [ "$SLOT_KIND" = main ] ||
+  refuse "--live is refused in a linked worktree or a copy folder ($SLOT_TREE): the live stack is seeded from the main checkout only. Nothing was asked or changed."
 command -v python3 >/dev/null || refuse "python3 not found."
 
 # ---- The two secrets (never printed) ------------------------------------------------------------------------------

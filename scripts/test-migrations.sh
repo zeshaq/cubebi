@@ -46,8 +46,11 @@
 # The backup and restore runbook is tested by scripts/test-restore-runbook.sh, which runs its blocks as written
 # against a whole stack (a rehearsal copy, or CI's own stack); a bare Postgres has no Compose services to run them on.
 #
-# Every Docker object it creates is named cubebi-migtest-...; it is never attached to cubebi-net. It refuses to start
-# (exit 2) if any such object exists already. No live container, volume or file is touched. Its folder of test-only
+# Every Docker object it creates is named cubebi-migtest-... (in slot N, cubebi-migtestN-... on 10.246.(12+20N).0/24;
+# CUBEBI_SLOT and the slot binding of scripts/slots.sh, plan 1.1 package 8); it is never attached to cubebi-net. It
+# refuses to start (exit 2) if any such object of its own slot exists already, and its cleanup touches only its own
+# slot's names. --cleanup-only (the self-test of scripts/slots.sh, in test-prefix mode only) lists and removes its
+# slot's objects and exits. No live container, volume or file is touched. Its folder of test-only
 # migration files is made under $TMPDIR (default /tmp): set TMPDIR to the session's scratch folder.
 #
 # Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up.
@@ -56,13 +59,17 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/slots.sh
+. "$ROOT/scripts/slots.sh"
+slot_bind "$ROOT" test-migrations.sh || exit 2
 cd "$ROOT"
-TAG="cubebi-migtest-platform:local"
-NET="cubebi-migtest-net"
+PFX="$(slot_family "$SLOT" migtest)"
+TAG="$PFX-platform:local"
+NET="$PFX-net"
 # A subnet of its own, as test-keycloak.sh, test-realm.sh (10.246.13.0/24) and test-proxy.sh (10.246.14.0/24) have: on a
 # host whose Docker address pools are used up, a network without one cannot be created.
-SUBNET="10.246.12.0/24"
-DB="cubebi-migtest-db"
+SUBNET="$(slot_test_subnet "$SLOT" 12)"
+DB="$PFX-db"
 PG_IMAGE="$(sed -n 's/^ *image: \(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' docker-compose.yml | head -n 1)"
 
 die() { echo "test-migrations: $*" >&2; exit 2; }
@@ -71,23 +78,31 @@ command -v openssl >/dev/null || die "openssl not found"
 
 leftovers() {
   {
-    docker ps -a --filter name=^cubebi-migtest- --format 'container {{.Names}}'
-    docker network ls --filter name=^cubebi-migtest- --format 'network {{.Name}}'
-    docker images --format 'image {{.Repository}}:{{.Tag}}' | grep -E '^image cubebi-migtest' || true
-  } | grep -E '^(container|network|image) cubebi-migtest' || true
+    docker ps -a --filter "name=^$PFX-" --format 'container {{.Names}}'
+    docker network ls --filter "name=^$PFX-" --format 'network {{.Name}}'
+    docker images --format 'image {{.Repository}}:{{.Tag}}' | grep -E "^image $PFX-" || true
+  } | grep -E "^(container|network|image) $PFX-" || true
 }
-left="$(leftovers)"
-[ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
-
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/cubebi-migtest.XXXXXX")"
-cleanup() {
-  local rc=$? c
-  trap - EXIT
-  for c in $(docker ps -a --filter name=^cubebi-migtest- --format '{{.Names}}'); do
-    case "$c" in cubebi-migtest-*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
+remove_objects() {
+  local c
+  for c in $(docker ps -a --filter "name=^$PFX-" --format '{{.Names}}'); do
+    case "$c" in "$PFX"-*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
   done
   docker network rm "$NET" >/dev/null 2>&1 || true
   docker image rm "$TAG" >/dev/null 2>&1 || true
+}
+if [ "${1:-}" = --cleanup-only ]; then
+  [ -n "$SLOT_TEST_PREFIX" ] || die "--cleanup-only is for the self-test of scripts/slots.sh (test-prefix mode) only"
+  echo "objects of slot $SLOT: $(leftovers | paste -sd, -)"; remove_objects; echo "left: $(leftovers | paste -sd, -)"; exit 0
+fi
+left="$(leftovers)"
+[ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/$PFX.XXXXXX")"
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  remove_objects
   rm -rf -- "$WORK"
   left="$(leftovers)"
   if [ -n "$left" ]; then
@@ -147,7 +162,7 @@ migdir() { # migdir <name> <file>...: copies the given files into $WORK/<name>
 # runner <database> <migrations folder> [name]: runs the runner once, in the foreground. Sets OUT and RC, and fails
 # a check if the output holds the made-up password.
 runner() {
-  local name="cubebi-migtest-run-${3:-1}"
+  local name="$PFX-run-${3:-1}"
   RC=0
   OUT="$(APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@$DB:5432/$1" docker run --rm --name "$name" --network "$NET" \
     -e APP_DB_URL -v "$2:/app/migrations:ro" "$TAG" node dist/migrate-main.js 2>&1)" || RC=$?
@@ -260,7 +275,7 @@ for _ in $(seq 1 50); do
 done
 check "a third session holds the runner's advisory lock" "$held" yes
 for n in 1 2; do
-  APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@$DB:5432/migtest_e" docker run -d --name "cubebi-migtest-run-e$n" \
+  APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@$DB:5432/migtest_e" docker run -d --name "$PFX-run-e$n" \
     --network "$NET" -e APP_DB_URL -v "$M12SLOW:/app/migrations:ro" "$TAG" node dist/migrate-main.js >/dev/null
 done
 waiting=0
@@ -273,9 +288,9 @@ check "both runners wait for the lock at the same moment (two ungranted advisory
 sql migtest_e "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'migtest-holder'" >/dev/null
 codes=""; logs=""
 for n in 1 2; do
-  codes+="$(docker wait "cubebi-migtest-run-e$n")"
-  logs+="$(docker logs "cubebi-migtest-run-e$n" 2>&1)"$'\n'
-  docker rm -fv "cubebi-migtest-run-e$n" >/dev/null
+  codes+="$(docker wait "$PFX-run-e$n")"
+  logs+="$(docker logs "$PFX-run-e$n" 2>&1)"$'\n'
+  docker rm -fv "$PFX-run-e$n" >/dev/null
 done
 printf '%s' "$logs" | sed 's/^/        | /'
 check "both runners exit 0" "$codes" 00
@@ -316,13 +331,13 @@ check "  ... and schema_migrations holds 0001 only" \
 
 echo "Case H: the runner's module started directly, and the entry file without configuration"
 RC=0
-OUT="$(docker run --rm --name cubebi-migtest-run-h1 --network "$NET" "$TAG" node dist/migrate.js 2>&1)" || RC=$?
+OUT="$(docker run --rm --name "$PFX-run-h1" --network "$NET" "$TAG" node dist/migrate.js 2>&1)" || RC=$?
 printf '%s\n' "$OUT" | sed 's/^/        | /'
 check "node dist/migrate.js exits 2 (not 0 having done nothing)" "$RC" 2
 check "  ... saying to start the entry file, dist/migrate-main.js" \
   "$(case "$OUT" in *"Start it with its entry file: node dist/migrate-main.js. Nothing was done."*) echo yes ;; *) echo no ;; esac)" yes
 RC=0
-OUT="$(docker run --rm --name cubebi-migtest-run-h2 --network "$NET" "$TAG" node dist/migrate-main.js 2>&1)" || RC=$?
+OUT="$(docker run --rm --name "$PFX-run-h2" --network "$NET" "$TAG" node dist/migrate-main.js 2>&1)" || RC=$?
 printf '%s\n' "$OUT" | sed 's/^/        | /'
 check "node dist/migrate-main.js still runs the runner (without APP_DB_URL: a configuration error, exit 1)" \
   "$RC $(case "$OUT" in *"migrate: Configuration error"*) echo yes ;; *) echo no ;; esac)" "1 yes"
@@ -356,7 +371,7 @@ check "signed_out_everywhere has exactly user_sub (text primary key) and at (tim
 # The statements, from the built module: one line per statement, "name<TAB>SQL" (each statement is one line).
 declare -A SQL=()
 while IFS=$'\t' read -r name text; do [ -z "$name" ] || SQL[$name]="$text"; done < <(docker run --rm \
-  --name cubebi-migtest-sql --network none "$TAG" node -e \
+  --name "$PFX-sql" --network none "$TAG" node -e \
   "import('/app/dist/sessionStore.js').then((m) => { for (const [k, v] of Object.entries(m.SESSION_SQL)) console.log(k + '\t' + v.replace(/\s+/g, ' ')); })")
 check "the built module has the twelve statements of the store" \
   "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteForPlainSignOut,deleteOne,load,lockUser,purgeExpired,readSignOutCutoff,recordCheck,touch,upsertSignOutCutoff"

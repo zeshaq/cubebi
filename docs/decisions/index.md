@@ -22,7 +22,7 @@ one's status is updated to say so.
 | [0014](0014-reproducible-builds) | Reproducible builds: pinned images, anchored data, a verify script | Accepted | 2026-12-02 |
 | [0015](0015-research-method-and-cube-docs) | How the Cloud-vs-Core research was done, and how Cube's docs are handled | Accepted | 2026-12-02 |
 | [0016](0016-independent-review-gates) | Independent review by the most capable model at fixed gates | Accepted, amended by 0017 | 2026-12-02 |
-| [0017](0017-orchestrator-builder-reviewer) | Orchestrator, Opus builders and a Fable reviewer | Accepted, amended by 0026 | 2026-12-02 |
+| [0017](0017-orchestrator-builder-reviewer) | Orchestrator, Opus builders and a Fable reviewer | Accepted, amended by 0026 and 0027 | 2026-12-02 |
 | [0018](0018-platform-service) | A separate platform service | Accepted | 2026-12-03 |
 | [0019](0019-typescript-for-new-code) | TypeScript for new code | Accepted | 2026-12-03 |
 | [0020](0020-versioned-migrations) | Versioned migrations with our own runner | Accepted | 2026-12-03 |
@@ -31,7 +31,8 @@ one's status is updated to say so.
 | [0023](0023-realm-as-versioned-scripts) | The realm as versioned scripts | Accepted | 2026-12-04 |
 | [0024](0024-cube-configuration-in-an-image) | Cube's configuration and model built into an image | Accepted | 2026-12-03 |
 | [0025](0025-sign-in-and-sessions) | Sign-in and sessions | Accepted, being completed by epic 1.3 (package 1: sessions, sealing, cookie, CSRF) | 2026-12-05 |
-| [0026](0026-kimi-second-builder) | Kimi as a second builder, in a container, through one launcher | Accepted | 2026-12-11 |
+| [0026](0026-kimi-second-builder) | Kimi as a second builder, in a container, through one launcher | Accepted, amended by 0027 | 2026-12-11 |
+| [0027](0027-parallel-builders) | Parallel builders: up to three slots, the main checkout the orchestrator's | Accepted | 2026-12-11 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

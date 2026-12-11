@@ -4587,3 +4587,121 @@ Recorded by the orchestrator (on Claude Opus 5.5).
   package's code, run in a copy during the rehearsal, reaches what D-1.1-k6 lists for the Kimi container; and the k2
   count (security-tier packages stay with `opus-builder` until Kimi has passed two standard-tier first-pass G1
   reviews without a blocker).
+
+## 2026-12-11 · Phase 1, epic 1.1, package 8: parallel builders
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 8 (task 1.1.8), revision 4, approved at gate P pass 3 on
+`c07b943`, with the brief additions for package 8 from that pass (S1 to S4 and the notes) and the owner's decisions
+D-1.1-p1 to p10. Branch `p1-1.1-8-parallel`; the orchestrator's part (operating model and plan template) is `922e35d`.
+Built on Claude Opus 5.5 (`opus-builder`) in the main checkout, as slot 0, under the rules of before (no slot existed
+yet). The builder created no real slot's object (no worktree of this repository, no `<repo>-slotN`, no `cubebi-rbN-…`,
+no `cubebi-kimi-…N`) and ran no real `kimi`: the slot cases run in test-prefix mode on throwaway repositories and
+worktrees in the scratch folder. The real slots, their copies and the Kimi slot objects are the orchestrator's
+acceptance run, after the checkpoint commit.
+
+**What was done**
+
+- **`scripts/slots.sh`** (new): the closed table of names, ports and subnets per slot (copy `cubebi-rbN` on
+  `18550+10N` to `18556+10N` and `10.246.(11+20N).0/24`; test families `cubebi-<family>N-…` on the third octet plus
+  20N; Kimi's `cubebi-kimi-runN`, `-netN` on `10.246.(16+20N).0/24`, `-homeN`, `-guardN`, `cubebi-kimiN:local`), the
+  closed-table lookup `slot_of_name` the fingerprint uses, and the **slot binding** `slot_bind`: the tree a script lies
+  in decides its slot (main checkout 0, `<main>-slotN` N, a copy folder by its name, which in slot N must lie in a
+  folder `slotN`), `CUBEBI_SLOT` must equal it, and unset is refused in a slot worktree, a copy folder, and the main
+  checkout while any slot worktree exists. `--table` prints the table; `--self-test` is the slot self-test of every
+  changed script (below). One file, sourced by every slot-aware script, so the table and the binding exist once.
+- **Slot-aware scripts**, each binding first: `rehearse-rebuild.sh` (`--slot N`; every name, port, subnet and folder
+  pattern by slot; in slot N `TMPDIR` must be the folder `slotN`; a name, subnet or port of another slot in a compose
+  file, or another slot's copy address in an environment value, fails the guards like a live one; the resource filter
+  and stray-folder search take only the slot's own; the trees' own scripts get `CUBEBI_SLOT`; `KEEP=1` prints the slot
+  with the six variables), `verify.sh` (the prefix and the four addresses must be exactly the live stack's or exactly
+  the slot's copy's, else exit 2 before anything is read; the live `.env` is the main checkout's), `test-api.sh` and
+  `tests/api/lib.mjs` (the slot's copy ports only; containers `cubebi-apitestN`; `lib.mjs` refuses a missing or
+  foreign `CUBEBI_SLOT`), `seed-demo.sh`, `seed-users.sh` (`--live` refused outside the main checkout),
+  `test-restore-runbook.sh` (the slot's copy only; the live address refused in a linked worktree; the compose-text
+  check knows each slot's subnet and ports; the blocks' `verify.sh` gets the slot), `test-migrations.sh`,
+  `test-keycloak.sh`, `test-realm.sh`, `test-proxy.sh` (names and subnets by slot; their filters were anchored with
+  the dash already, but `test-migrations.sh`'s listing matched `cubebi-migtest` without it, which would have taken
+  `cubebi-migtest1-…` for its own; fixed), each with `--cleanup-only` for the slot self-test (test-prefix mode only).
+  `check-secrets.sh` reads the main checkout's `.env` in a linked worktree (self-test case 15). The hook tests'
+  runner names `cubebi-hooktestN` (a comment). The docs build command of `CLAUDE.md` mounts the common `.git`
+  read-only and the checkout's `docs/` at their host paths (and a worktree's `.git` file), runs as
+  `cubebi-docs-buildN`, and refuses outside a clone, in a worktree of no slot, or with the wrong `CUBEBI_SLOT`.
+- **`scripts/agent-fingerprint.sh`, format v8:** `capture --slot N --slot-log <log>` (bound to `--repo`); every
+  worktree recorded with its slot label (HEAD, branch, status, diff hash, untracked hashes, index); `.env`,
+  `backups/`, the research snapshot and the live compose file from the main checkout; each `cubebi-…` Docker object
+  with its slot; the slot log's length, hash and lines. `slot-event` appends one event and refuses a start while one
+  is open, an end with no matching start, a malformed log. `compare` prints both event counts, each other slot's state
+  at "before" and the window's events; it applies v7's rules to its own slot, fails any change of a quiet slot and lists
+  a non-quiet slot's changes as CHECK items with old and new values (refs with ids, worktrees, throwaway volumes: L3, L9,
+  L10), ties a branch to the slot that has it checked out in either capture, fails `main`, `origin/main`, tags, refs of
+  no slot, worktrees of no slot, non-throwaway volumes and a rewritten log, and refuses a v7 capture. A container
+  that disappears between the listing and the inspect no longer splits a record across two lines (seen in this
+  package's own captures: it came out as an "unknown record"; the v7 code had the same flaw).
+- **`scripts/check-clean-merge.sh`** (new): merge condition 1's second limb, read-only, with the five conditions of
+  step 6 and pass 3 S1 (the head contains the `origin/main` tip, also without a merge), and a `--self-test`.
+- **`scripts/run-kimi.sh`:** `--slot N` and `--slot-log` on every form; the slot's image, network, volumes, run and
+  helper names; `--build`, `--seed-login`, `--smoke` and `--package` refused in slot 0 (D-1.1-p10); the run refused
+  only while its own slot's copy exists; the probe also covers every slot's copy ports at the gateway, every existing
+  copy network's gateway and every running copy container, and runs again at the end of a run (a listener that answers
+  rejects the run); the guard copies include `slots.sh`, the captures pass `--slot` and `--slot-log`, the scans use the
+  main checkout's `.env`; `run.txt` records `slot`, `worktree`, `slot_log` and the end probe. Test mode emulates slots
+  0 to 2 with throwaway worktrees and carries the slot the self-test runs in (`cubebi-kimitestS-…`,
+  `10.246.(17+20S)` and `.(18+20S)`).
+- **`.gitattributes`**: `merge=union` for the build log, the phase pages and the plan files. **CI**: the `keycloak` job
+  runs `slots.sh --self-test` and `check-clean-merge.sh --self-test`.
+- **Rules**, with the agreed wording, the replaced sentences and the texts in full of the additions: `CLAUDE.md`
+  (commands, roles, the builder limits with "Its slot" and the copy text, hard rule 1, clean start, the review and
+  freeze sentences, the guards, merge conditions 1 and 2, the docs build), both builder definitions' marked block
+  (byte-identical; "Your slot", the copy, `.env` and "where you write" texts), `kimi/builder.md`'s container name,
+  `AGENTS.md`, the reviewer definition ("Slots", "Without a slot", the comparison sentence, the tier list), and
+  `docs/guide/workflow.md` (merge conditions, builder limits, rules for tests, loop steps 3, 4, 7 and 10, order and
+  conflicts, "Up to three builders", the Kimi run, the tier row, how a review runs, the fingerprint v8 and the
+  clean-merge check under Guards, isolation, and the new section "Parallel packages").
+- **Records and reference:** ADR 0027 "Parallel builders" (with pointers from ADR 0017 and 0026, the ADR list and the
+  sidebar), the configuration reference (ports, the new "Slots" section with the table and `CUBEBI_SLOT`, script
+  variables, the guard script options, the API, restore and Kimi launcher sections), the rebuild runbook (a slot note),
+  the backup runbook's prose (`CUBEBI_SLOT=0` before pasting a block that runs `verify.sh`), and the tick of 1.1.8.
+
+**Problems and fixes**
+
+- The first runs of the two new Docker self-tests left their objects behind: their EXIT traps used the self-test's
+  name prefix as a `local` variable, which was gone when the trap ran after the function returned; `set -u` stopped the
+  cleanup at its first use. The dangerous half of this was that, without `set -u`, an empty prefix would have made the
+  filter `name=^` match every container on the host. Both cleanups now take the prefix from a global and refuse to run
+  unless it is exactly the test prefix. The leftovers (only `cubebi-slottest-…` and `cubebi-kimitest-…` dummies,
+  networks, volumes and images of these runs) were removed by name; nothing of the live stack or another project was
+  touched (checked).
+- The Kimi self-test's "CHECK item" case planted a file in the research snapshot of the slot's worktree; in v8 the
+  snapshot is read from the main checkout, so the case now plants it there. A probe-target check missed the first
+  target of the sorted list (it begins after `=`, not a space).
+- `RESOLVED_PY` in `rehearse-rebuild.sh` is a single-quoted shell string, so its new comment had to be written without
+  an apostrophe (the note in the code warns of this).
+
+**How it was verified**
+
+All on the host, in the main checkout as slot 0 (no slot worktree exists), `TMPDIR` the session's scratch folder:
+
+- Self-tests: `slots.sh` 186 of 186 (the table; the binding in a throwaway repository with worktrees for slots 1 and
+  2; twelve scripts each refused in six wrong cases, exit 2 with no Docker call; one slot's prefix with another's
+  ports refused by `verify.sh`, `test-api.sh` and `seed-demo.sh`; `seed-users.sh --unforced` for `cubebi` and `--live`
+  in a worktree; `test-restore-runbook.sh` against the live address in a worktree; `tests/api/lib.mjs` in the pinned
+  Node image; the cleanups of `test-keycloak.sh`, `test-realm.sh`, `test-proxy.sh` and `test-migrations.sh` in slots 1
+  and 0 removing their own planted dummy and leaving slot 2's and 3's; the docs build command outside a clone, with
+  and without the right slot), `agent-fingerprint.sh` 211 of 211 (cases 30 to 38 for v8), `check-clean-merge.sh` 23
+  of 23, `rehearse-rebuild.sh` 104 of 104, `check-secrets.sh` 58 of 58, `verify.sh` 168 of 168, `seed-users.sh` 29 of
+  29, `test-restore-runbook.sh` 306 of 306, `init-env.sh` 37 of 37, `run-kimi.sh --self-test` 288 of 288 (the third
+  run; the first two found the two self-test mistakes above and a docs page the docs build refused, see below).
+- Docker tests: `test-proxy.sh` 98 of 98, `test-migrations.sh` 95 of 95, `test-keycloak.sh` 52 of 52, `test-realm.sh`
+  129 of 129.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` (slot 0): REHEARSAL PASSED (`verify.sh` 127 of 127, API tests 69
+  of 69 and session cases 78 of 78 with the content hash unchanged, restore runbook test 327 of 327, refusal cases 0
+  failed); then `verify.sh` from the checkout with `CUBEBI_SLOT=0` and the six printed variables: 127 of 127; the same
+  with slot 1's port and slot 0's prefix: refused, exit 2; `--remove`, then "No rehearsal copy found".
+- Live `./scripts/verify.sh` (read-only): 123 of 123; with `CUBEBI_SLOT=1` in the main checkout, and with the copy's
+  prefix on the live addresses: refused, exit 2. A v8 capture pair of the real repository: one worktree recorded, the
+  Docker objects with their slots.
+- Hook tests (`cubebi-hooktest`, pinned Node image, no network): 13 of 13. The docs build with the new command of
+  `CLAUDE.md` (`cubebi-docs-build`): built. Its first run failed on `docs/guide/workflow.md`: two inline-code spans of
+  the new section broke across a line, and Vue read the placeholder that began the next line as a tag ("Element is
+  missing end tag"); each span now stays on one line. The Kimi self-test's `--check` case had caught the same.
+- The marked builder-limit blocks of `.claude/agents/opus-builder.md` and `kimi/builder.md`: byte-identical.

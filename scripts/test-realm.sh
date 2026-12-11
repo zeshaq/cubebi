@@ -67,10 +67,13 @@
 #        R. no secret in the log of Keycloak or Postgres, or in any output of the driver, the seed or the sign-ins.
 #   4. Removes everything it created (containers with their volumes, the network, the images), also on failure.
 #
-# Every Docker object it creates is named cubebi-kctest-...; it is never attached to cubebi-net, and the network is
-# internal (no way out). It refuses to start (exit 2) if any such object exists already, so it cannot run at the same
-# time as scripts/test-keycloak.sh. No live container, volume or file is touched. It writes one file: the stderr of the
-# oidc runs (cases D and K to Q) goes to $TMPDIR/cubebi-kctest-oidc-stderr.XXXXXX (default TMPDIR /tmp; mode 0600, emptied after
+# Every Docker object it creates is named cubebi-kctest-... (in slot N, cubebi-kctestN-... on 10.246.(13+20N).0/24;
+# CUBEBI_SLOT and the slot binding of scripts/slots.sh, plan 1.1 package 8); it is never attached to cubebi-net, and the
+# network is internal (no way out). It refuses to start (exit 2) if any such object of its own slot exists already, so
+# it cannot run at the same time as scripts/test-keycloak.sh in the same slot, and its cleanup touches only its own
+# slot's names. --cleanup-only (the self-test of scripts/slots.sh, in test-prefix mode only) lists and removes its
+# slot's objects and exits. No live container, volume or file is touched. It writes one file: the stderr of the
+# oidc runs (cases D and K to Q) goes to $TMPDIR/<prefix>-oidc-stderr.XXXXXX (cubebi-kctest-oidc-stderr in slot 0) (default TMPDIR /tmp; mode 0600, emptied after
 # each read, removed when the script exits, also on failure); every other output is kept in shell variables. A secret
 # reaches a container only through its environment, passed by name (-e NAME), or on stdin; outputs are printed only
 # after they were checked to hold no secret.
@@ -80,10 +83,13 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/slots.sh
+. "$ROOT/scripts/slots.sh"
+slot_bind "$ROOT" test-realm.sh || exit 2
 cd "$ROOT"
-PFX="cubebi-kctest"
+PFX="$(slot_family "$SLOT" kctest)"
 NET="$PFX-net"
-SUBNET="10.246.13.0/24"
+SUBNET="$(slot_test_subnet "$SLOT" 13)"
 DB="$PFX-db"; KC="$PFX-keycloak"; REALM="$PFX-realm"; SETUP="$PFX-db-setup"; NODE_C="$PFX-oidc"
 IMG_SETUP="$PFX-db-setup:local"; IMG_KC="$PFX-keycloak:local"; IMG_REALM="$PFX-realm:local"
 IMG_EDITED="$PFX-realm-edited:local"; IMG_FAIL="$PFX-realm-failing:local"; IMG_S6="$PFX-realm-s6:local"
@@ -119,17 +125,25 @@ leftovers() {
     docker images --format 'image {{.Repository}}:{{.Tag}}' | grep -E "^image $PFX-" || true
   } | grep -E "^(container|network|volume|image) $PFX-" || true
 }
-left="$(leftovers)"
-[ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
-
-cleanup() {
-  local rc=$? c
-  trap - EXIT
+remove_objects() {
+  local c
   for c in $(docker ps -a --filter "name=^$PFX-" --format '{{.Names}}'); do
     case "$c" in "$PFX"-*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
   done
   docker network rm "$NET" >/dev/null 2>&1 || true
   docker image rm "${TEST_IMAGES[@]}" >/dev/null 2>&1 || true
+}
+if [ "${1:-}" = --cleanup-only ]; then
+  [ -n "$SLOT_TEST_PREFIX" ] || die "--cleanup-only is for the self-test of scripts/slots.sh (test-prefix mode) only"
+  echo "objects of slot $SLOT: $(leftovers | paste -sd, -)"; remove_objects; echo "left: $(leftovers | paste -sd, -)"; exit 0
+fi
+left="$(leftovers)"
+[ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
+
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  remove_objects
   [ -z "${OIDC_ERR:-}" ] || rm -f "$OIDC_ERR"
   left="$(leftovers)"
   if [ -n "$left" ]; then
@@ -393,7 +407,7 @@ oidc() {
 }
 # The oidc run's stderr goes to one temporary file in $TMPDIR, named cubebi-kctest-oidc-stderr.XXXXXX (mode 0600),
 # emptied after each read and removed by cleanup (G1 review of package 2, pass 4, S1).
-OIDC_ERR="$(mktemp "${TMPDIR:-/tmp}/cubebi-kctest-oidc-stderr.XXXXXX")" || die "could not create a temporary file in ${TMPDIR:-/tmp}"
+OIDC_ERR="$(mktemp "${TMPDIR:-/tmp}/$PFX-oidc-stderr.XXXXXX")" || die "could not create a temporary file in ${TMPDIR:-/tmp}"
 # flow <options as JSON>: one oidc run. R_OUT is its stdout alone (what jget parses), so a message from Docker (a pull,
 # a warning) cannot blank a check; its stderr is shown apart, after the output, and kept with it for case K (both
 # withheld if they hold a secret), and a non-zero exit is said.

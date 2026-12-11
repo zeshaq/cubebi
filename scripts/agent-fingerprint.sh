@@ -2,76 +2,105 @@
 # Fingerprint of the repository and the stack, taken by the orchestrator before and after every sub-agent, so
 # that what a sub-agent changed is checked rather than trusted (docs/design/operating-model.md, "Guards").
 #
-#   ./scripts/agent-fingerprint.sh capture <file>
+#   ./scripts/agent-fingerprint.sh capture <file> [--slot N] [--slot-log <log>]
 #   ./scripts/agent-fingerprint.sh compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]
+#   ./scripts/agent-fingerprint.sh slot-event <log> <slot> agent-start|agent-end|orch-start|orch-end <what>
 #   ./scripts/agent-fingerprint.sh --self-test
 #
-# Options for capture: --repo <path> (default: this repository), --env-file <path> (default: <repo>/.env),
+# Options for capture: --repo <path> (default: this tree), --env-file <path> (default: the main checkout's .env),
 # --no-docker (leave out the Docker sections; both captures must then use it, and compare says Docker was not
-# compared). The capture file must be outside the work tree (use the session's scratch folder); a path inside it
-# is refused. A capture ends with a marker line; compare rejects a file without it (a capture that stopped).
+# compared), --slot N (the slot of the sub-agent being watched, plan 1.1 package 8; the same as CUBEBI_SLOT=N, and it
+# must be the slot of the --repo folder: the slot binding of scripts/slots.sh, no default while a slot worktree exists),
+# --slot-log <log> (the orchestrator's slot state log; without it every other slot counts as quiet). The capture file
+# must be outside every work tree (use the scratch folder); a path inside one is refused. A capture ends with a marker
+# line; compare rejects a file without it (a capture that stopped). --allow-env is for the orchestrator's own capture
+# pairs around a deploy; a builder comparison is run without it.
 #
-# A capture records:
-#   git      HEAD and the current branch, every ref with its object id, the stash list,
-#            git status --porcelain -uall, a SHA-256 of git diff HEAD, a SHA-256 of each untracked file, and
-#            SHA-256s of .git/config, .git/info/exclude and every hook file that is not a .sample file;
-#   index    whether anything is staged against HEAD ("(none)", or a SHA-256 of git diff --cached), and each staged
-#            path with its status (format v7);
-#   .env     the key names with a SHA-256 per key (never a value). Only KEY=value lines start a key; the further
-#            lines of a quoted value that spans lines belong to that key;
-#   ignored  a listing of the git-ignored docs/cloud-vs-core/source/ and backups/;
-#   live     the names of the live containers: the union of a positive list read from <repo>/docker-compose.yml at
-#            that moment (container_name, or <project>-<service>-1 for a service without one) and, when Docker is
-#            captured, every existing container whose Compose project label is cubebi (a daemon-side filter, so no
-#            other project's labels are read). "(none)" if both are empty. A service-level line or a container_name
-#            value the parser cannot read (an anchor, a quoted or flow-style service, a variable in the name, a merge
-#            key, a tab in the indentation, no project name for a service without container_name) is recorded as
-#            "live-unreadable" with its line number. Each name the label query returned is also recorded as
-#            "live-label" (format v6);
+# The slot state log (format v8, plan 1.1 package 8): slot-event appends one line "<UTC time> TAB <slot> TAB <event>
+# TAB <what>" and prints the log's event count. It refuses an event that does not fit the slot's last one (a start
+# while a start is open, an end with no matching start) and a log with a line it cannot read. A slot is quiet during a
+# capture pair when it was idle at the "before" capture (no event, or its last event an end) and the "after" log has
+# no event for it beyond the "before" log.
+#
+# A capture records (format v8):
+#   git      every ref with its object id, the stash list, and SHA-256s of .git/config, .git/info/exclude and every
+#            hook file that is not a .sample file (the repository's common .git);
+#   worktree for EVERY worktree of the repository (git worktree list), labelled with its slot (0 the main checkout,
+#            N for <main>-slotN, x-<hash> for any other): its path, HEAD and branch, git status --porcelain -uall, a
+#            SHA-256 of git diff HEAD, a SHA-256 of each untracked file, and the index (whether anything is staged
+#            against HEAD, and each staged path with its status);
+#   .env     the key names with a SHA-256 per key (never a value), from the main checkout's .env. Only KEY=value lines
+#            start a key; the further lines of a quoted value that spans lines belong to that key;
+#   ignored  a listing of the main checkout's git-ignored docs/cloud-vs-core/source/ and backups/;
+#   live     the names of the live containers: the union of a positive list read from the main checkout's
+#            docker-compose.yml at that moment (container_name, or <project>-<service>-1 for a service without one)
+#            and, when Docker is captured, every existing container whose Compose project label is cubebi (a
+#            daemon-side filter, so no other project's labels are read). "(none)" if both are empty. A service-level
+#            line or a container_name value the parser cannot read (an anchor, a quoted or flow-style service, a
+#            variable in the name, a merge key, a tab in the indentation, no project name for a service without
+#            container_name) is recorded as "live-unreadable" with its line number. Each name the label query returned
+#            is also recorded as "live-label";
+#   slotlog  the slot log's path, length and SHA-256, and each of its lines;
 #   docker   the cubebi-... containers (ID, start time, state, attached networks), volumes (creation time) and
-#            networks (ID, and the names of the containers attached to each); every other container by ID with its
-#            name and state, and the names of every other volume and network. For other projects nothing else is
-#            read: no environment, no labels, no inspect (a cubebi-... network's member list names them only).
+#            networks (ID, and the names of the containers attached to each), each with the slot the closed table of
+#            scripts/slots.sh gives its name; every other container by ID with its name and state, and the names of
+#            every other volume and network. For other projects nothing else is read: no environment, no labels, no
+#            inspect (a cubebi-... network's member list names them only).
 #
-# compare prints each difference in plain words, then a verdict. Rules:
-#   both      HEAD, refs, stash and the .git/ files (config, info/exclude, hooks) must be identical. A container
-#             that is not a cubebi-... container and joined a cubebi-... network is a failure.
-#             Other projects' containers, volumes and networks that appeared, disappeared, were renamed or changed
-#             state are a WARN that lists their names, never a failure: other projects on this host start and stop
-#             their own containers, so the orchestrator attributes the change before accepting the result.
-#   reviewer  everything belonging to this project must be identical.
-#   builder   env keys may change only if named in --allow-env. Working-tree changes are the builder's work and
-#             are listed (a changed live list included). A staged change where the "before" capture had none (the
-#             index differs from HEAD: git add, git rm or git mv) is a failure, and so is a path staged that was
-#             not staged before when something was; any other change to what was already staged (the same paths,
-#             or fewer) is listed under CHECK. A cubebi-... volume removed or recreated, a file removed or
-#             changed under backups/, and a live container (one named in the "before" capture's live list) that
-#             appeared, changed, was recreated, stopped or was removed, or whose networks changed, is a failure, and
-#             so is a live-label record that appeared or disappeared (a container of Compose project cubebi that
-#             appeared between the captures, even one the "before" list did not name).
-#             Other cubebi-... container (the cubebi-rb-... copy, throwaway containers), network and network-member
-#             changes and other ignored-folder changes are listed under CHECK; when there are any, the verdict says
-#             how many need the orchestrator's judgement against the plan instead of saying that the rule holds.
-#   both      a one-shot container of the live stack (cubebi-migrate, which applies the migrations at every deploy,
-#             and cubebi-db-setup and cubebi-realm, Keycloak's database and realm driver; each runs at a deploy and
-#             then stays exited) found in the "after" capture in any state other than "exited" is a failure.
-#             That it is not running is never a difference; like every live container, a builder that changed,
-#             recreated or removed it fails by the rule above.
+# compare prints each difference in plain words, then a verdict. Its own slot (S) is the slot of both captures. Rules:
+#   both      the refs, the stash and the .git/ files must be identical, except a branch of another slot (L3, L10): a
+#             branch belongs to the slot whose worktree has it checked out in the before or the after capture, and
+#             refs/remotes/origin/<that branch> with it (the main checkout's branches are slot 0's); such a ref that
+#             moved, appeared or disappeared while that slot was not quiet is a CHECK item with its old and new id,
+#             and a failure while it was quiet. main, origin/main, origin/HEAD, every tag and a ref of no slot are
+#             always failures. A container that is not a cubebi-... container and joined a cubebi-... network is a
+#             failure. Other projects' containers, volumes and networks that appeared, disappeared, were renamed or
+#             changed state are a WARN that lists their names, never a failure.
+#   both      the "after" slot log must begin with the "before" log byte for byte, and every line of it must be well
+#             formed; otherwise a failure. compare prints both event counts, each other slot's state at the "before"
+#             capture with the time of the event that set it, and the events of the window between the captures.
+#   both      another slot (not S): quiet, any change to its worktree, index, branch refs, copy or test objects, or a
+#             worktree of it added or removed, is a failure; not quiet, each is a CHECK item with its old and new
+#             value. A worktree that is no slot's, added, removed or changed, is a failure.
+#   both      a volume that is not throwaway (a live one, or Kimi's cubebi-kimi-home… and cubebi-kimi-guard…) removed or
+#             recreated is a failure whatever the slot; a throwaway copy or test volume of another slot that was not
+#             quiet is a CHECK item (L9).
+#   reviewer  everything of slot S, of the live stack and of every quiet slot must be identical.
+#   builder   in slot S: env keys may change only if named in --allow-env. Working-tree changes are the builder's
+#             work and are listed (a changed live list included). A staged change where the "before" capture had
+#             none (the index differs from HEAD: git add, git rm or git mv) is a failure, and so is a path staged that
+#             was not staged before when something was; any other change to what was already staged (the same paths,
+#             or fewer) is listed under CHECK. HEAD or the branch of slot S changed is a failure. A cubebi-... volume
+#             of slot S or of no slot removed or recreated, a file removed or changed under backups/, and a live
+#             container (one named in the "before" capture's live list) that appeared, changed, was recreated,
+#             stopped or was removed, or whose networks changed, is a failure, and so is a live-label record that
+#             appeared or disappeared. Other cubebi-... container (slot S's copy, throwaway containers), network and
+#             network-member changes and other ignored-folder changes are listed under CHECK; when there are any, the
+#             verdict says how many need the orchestrator's judgement against the plan instead of saying that the
+#             rule holds.
+#   both      a one-shot container of the live stack (cubebi-migrate, cubebi-db-setup and cubebi-realm) found in the
+#             "after" capture in any state other than "exited" is a failure.
 #   both      when Docker is compared, an empty or unreadable live list in the "before" capture is a failure, and so
 #             is any live-unreadable record in the "before" capture (whether or not Docker is compared); a
 #             live-unreadable record that appears in the "after" capture is listed under CHECK for a builder.
-# compare refuses (exit 2) two paths that are the same file, and a capture of another format version.
+# compare refuses (exit 2) two paths that are the same file, and a capture of another format version (v7 included).
 # Exit codes: 0 no rule broken (read the verdict line), 1 the rule is broken, 2 usage or capture error.
-# Needs: bash, git, python3, sha256sum, realpath, docker (unless --no-docker). Writes only the capture file.
+# Needs: bash, git, python3, sha256sum, realpath, base64, docker (unless --no-docker). Writes only the capture file (and,
+# for slot-event, one line of the slot log).
 set -euo pipefail
 
-usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
+# shellcheck source=scripts/slots.sh
+. "$SCRIPT_DIR/slots.sh"
+repo="$(cd "$SCRIPT_DIR/.." && pwd)"
 env_file=""
 docker_on=1
 role=""
 allow_env=""
+slot_opt=""
+slot_log=""
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -80,65 +109,108 @@ while [ $# -gt 0 ]; do
     --no-docker) docker_on=0; shift ;;
     --role) [ $# -ge 2 ] || usage; role="$2"; shift 2 ;;
     --allow-env) [ $# -ge 2 ] || usage; allow_env="$2"; shift 2 ;;
+    --slot) [ $# -ge 2 ] || usage; slot_opt="$2"; shift 2 ;;
+    --slot-log) [ $# -ge 2 ] || usage; slot_log="$2"; shift 2 ;;
     --self-test) args=(self-test); shift ;;
     -h | --help) usage ;;
     -*) echo "agent-fingerprint: unknown option $1" >&2; usage ;;
     *) args+=("$1"); shift ;;
   esac
 done
-[ -n "$env_file" ] || env_file="$repo/.env"
 
-FORMAT=v7
+FORMAT=v8
 # Containers of the live stack that run once and then stay in state "exited" by design (docker-compose.yml).
 ONE_SHOT="cubebi-migrate cubebi-db-setup cubebi-realm"
 END_MARKER=$'end\tcapture\tcomplete'
+EVENT_RE=$'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\t[0-3]\t(agent|orch)-(start|end)\t[^\t]+$'
 # One record per line: section <TAB> key <TAB> value. Lines starting with # are comments and are not compared.
 rec() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
 sha() { sha256sum | cut -c1-64; }
 die() { echo "agent-fingerprint: $*" >&2; exit 2; }
+EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+
+# bind_capture: the slot binding of the --repo folder (scripts/slots.sh), with --slot taking the place of CUBEBI_SLOT.
+bind_capture() {
+  if [ -n "$slot_opt" ]; then
+    [[ "$slot_opt" =~ ^[0-3]$ ]] || die "--slot takes 0, 1, 2 or 3"
+    if [ -n "${CUBEBI_SLOT:-}" ] && [ "$CUBEBI_SLOT" != "$slot_opt" ]; then die "--slot $slot_opt and CUBEBI_SLOT=$CUBEBI_SLOT differ"; fi
+    export CUBEBI_SLOT="$slot_opt"
+  fi
+  slot_bind "$repo" agent-fingerprint.sh || exit 2
+  [ "$SLOT_KIND" != copy ] || die "$repo is a copy folder, not a checkout"
+  repo="$SLOT_TREE"; MAIN="$SLOT_MAIN"
+  [ -n "$env_file" ] || env_file="$MAIN/.env"
+}
+
+# wt_label <path>: the slot label of a worktree path: 0 (the main checkout), N (<main>-slotN), or x-<hash>.
+wt_label() {
+  case "$1" in
+    "$MAIN") echo 0 ;;
+    "$MAIN"-slot[123]) echo "${1##*-slot}" ;;
+    *) echo "x-$(printf '%s' "$1" | sha | cut -c1-12)" ;;
+  esac
+}
+
+# worktree_records <label> <path>: v7's records of one work tree, each key starting with the label.
+worktree_records() {
+  local l="$1" w="$2" g head diff_sha staged staged_sha
+  g=(git -C "$w" --no-optional-locks)
+  head="$("${g[@]}" rev-parse --verify -q HEAD || true)"
+  rec head "$l" "${head:-none}"
+  rec branch "$l" "$("${g[@]}" symbolic-ref -q HEAD || echo detached)"
+  "${g[@]}" status --porcelain -uall | while IFS= read -r line; do rec status "$l $line" ""; done
+  # A diff that cannot be read is an error, never hashed as empty.
+  diff_sha="$("${g[@]}" diff "${head:-$EMPTY_TREE}" --binary --no-color --no-ext-diff --no-textconv | sha)" ||
+    die "git diff HEAD failed in $w"
+  rec diff "$l" "$diff_sha"
+  # The index: what is staged against HEAD, one record per path and one hash over the staged diff. A builder never
+  # stages (no git add, git rm or git mv), so a staged change where there was none is a failure.
+  staged="$("${g[@]}" diff --cached --name-status --no-renames -z "${head:-$EMPTY_TREE}" | tr '\0' '\n')" ||
+    die "git diff --cached failed in $w"
+  if [ -z "$staged" ]; then
+    rec index "$l" "(none)"
+  else
+    staged_sha="$("${g[@]}" diff --cached --binary --no-color --no-ext-diff --no-textconv "${head:-$EMPTY_TREE}" | sha)" ||
+      die "git diff --cached failed in $w"
+    rec index "$l" "$staged_sha"
+    printf '%s\n' "$staged" | paste - - | while IFS=$'\t' read -r st f; do rec staged "$l $f" "$st"; done
+  fi
+  "${g[@]}" ls-files --others --exclude-standard -z | while IFS= read -r -d '' f; do
+    if [ -L "$w/$f" ]; then rec untracked "$l $f" "symlink:$(readlink "$w/$f" | sha)"
+    elif [ -f "$w/$f" ]; then rec untracked "$l $f" "$(sha <"$w/$f")"
+    else rec untracked "$l $f" "unreadable"; fi
+  done
+}
 
 capture_records() {
   local g
-  g=(git -C "$repo" --no-optional-locks)
+  g=(git -C "$MAIN" --no-optional-locks)
   echo "# cubebi agent fingerprint $FORMAT, taken $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   rec meta format "$FORMAT"
-  rec meta repo "$(cd "$repo" && pwd)"
+  rec meta repo "$repo"
+  rec meta slot "$SLOT"
+  rec meta main "$MAIN"
   rec meta env-file "$env_file"
   rec meta docker "$([ "$docker_on" = 1 ] && echo on || echo off)"
+  rec meta slot-log "${slot_log:-(none)}"
 
-  local head
-  head="$("${g[@]}" rev-parse --verify -q HEAD || true)"
-  rec head commit "${head:-none}"
-  rec head branch "$("${g[@]}" symbolic-ref -q HEAD || echo detached)"
   "${g[@]}" for-each-ref --format='ref%09%(refname)%09%(objectname)'
   if "${g[@]}" rev-parse --verify -q refs/stash >/dev/null; then
     "${g[@]}" stash list --format='stash%09%gd%09%H'
   fi
 
-  "${g[@]}" status --porcelain -uall | while IFS= read -r line; do rec status "$line" ""; done
-  # A diff that cannot be read is an error, never hashed as empty.
-  local diff_sha
-  diff_sha="$("${g[@]}" diff "${head:-4b825dc642cb6eb9a060e54bf8d69288fbee4904}" --binary --no-color --no-ext-diff \
-    --no-textconv | sha)" || die "git diff HEAD failed in $repo"
-  rec diff "git diff HEAD" "$diff_sha"
-  # The index: what is staged against HEAD, one record per path and one hash over the staged diff (format v7). A
-  # builder never stages (no git add, git rm or git mv), so a staged change where there was none is a failure.
-  local staged staged_sha
-  staged="$("${g[@]}" diff --cached --name-status --no-renames -z "${head:-4b825dc642cb6eb9a060e54bf8d69288fbee4904}" |
-    tr '\0' '\n')" || die "git diff --cached failed in $repo"
-  if [ -z "$staged" ]; then
-    rec index staged "(none)"
-  else
-    staged_sha="$("${g[@]}" diff --cached --binary --no-color --no-ext-diff --no-textconv \
-      "${head:-4b825dc642cb6eb9a060e54bf8d69288fbee4904}" | sha)" || die "git diff --cached failed in $repo"
-    rec index staged "$staged_sha"
-    printf '%s\n' "$staged" | paste - - | while IFS=$'\t' read -r st f; do rec staged "$f" "$st"; done
-  fi
-  "${g[@]}" ls-files --others --exclude-standard -z | while IFS= read -r -d '' f; do
-    if [ -L "$repo/$f" ]; then rec untracked "$f" "symlink:$(readlink "$repo/$f" | sha)"
-    elif [ -f "$repo/$f" ]; then rec untracked "$f" "$(sha <"$repo/$f")"
-    else rec untracked "$f" "unreadable"; fi
-  done
+  # Every worktree (plan 1.1 package 8, pass 1 B3.3), each labelled with its slot.
+  local line w l
+  while IFS= read -r -d '' line; do
+    case "$line" in worktree\ *) ;; *) continue ;; esac
+    w="${line#worktree }"; l="$(wt_label "$w")"
+    if [ -d "$w" ]; then
+      rec wt "$l" "$w"
+      worktree_records "$l" "$w"
+    else
+      rec wt "$l" "$w (missing)"
+    fi
+  done < <("${g[@]}" worktree list --porcelain -z)
 
   # The .git/ files that change what the next git command does: config (remotes, core.hooksPath), the local
   # ignore list, and hooks. Hooks are listed from the default directory and from core.hooksPath if it is set.
@@ -201,7 +273,8 @@ while i < len(lines):
     print(f"env\t{name}\t{digest}")
 PY
 
-  # The live containers: a positive list of names from the compose file, not everything outside a name pattern,
+  # The live containers: a positive list of names from the main checkout's compose file (the live stack is deployed
+  # from there), not everything outside a name pattern,
   # joined with the containers Docker labels as Compose project cubebi (the live stack runs main until the deploy,
   # so a branch's compose file can name a container that is not the running one). compare uses the list in the
   # "before" capture, so a service renamed during a builder's run still counts.
@@ -306,28 +379,45 @@ for nm in sorted(labels):
     print("live-label\t" + nm + "\tcompose project cubebi")
 for ln, why in unreadable:
     print("live-unreadable\t" + ln + "\t" + why)
-' "$repo/docker-compose.yml"
+' "$MAIN/docker-compose.yml"
 
   for d in docs/cloud-vs-core/source backups; do
-    if [ -d "$repo/$d" ]; then
-      (cd "$repo" && find "$d" -type f -printf 'ignored\t%p\t%s bytes, modified %TY-%Tm-%Td %TH:%TM:%TS\n' | LC_ALL=C sort)
+    if [ -d "$MAIN/$d" ]; then
+      (cd "$MAIN" && find "$d" -type f -printf 'ignored\t%p\t%s bytes, modified %TY-%Tm-%Td %TH:%TM:%TS\n' | LC_ALL=C sort)
     else
       rec ignored "$d" "(absent)"
     fi
   done
 
+  # The slot state log: its length and hash, and each line (base64, so a tab or anything else in it stays one value).
+  if [ -n "$slot_log" ] && [ -f "$slot_log" ]; then
+    local n=0 ln tail_nl
+    rec slotlog sha "$(sha <"$slot_log")"
+    tail_nl=yes; if [ -s "$slot_log" ] && [ "$(tail -c 1 "$slot_log" | od -An -c | tr -d ' ')" != '\n' ]; then tail_nl=no; fi
+    rec slotlog ends-with-newline "$tail_nl"
+    while IFS= read -r ln || [ -n "$ln" ]; do
+      n=$((n + 1))
+      rec slotlog-line "$(printf '%06d' "$n")" "$(printf '%s' "$ln" | base64 -w0)"
+    done <"$slot_log"
+    rec slotlog length "$n"
+  else
+    rec slotlog sha "(no log)"; rec slotlog ends-with-newline yes; rec slotlog length 0
+  fi
+
   if [ "$docker_on" = 1 ]; then
-    local v id name state n info
+    local v id name state n info cls
+    # objslot <name>: "slot N <class>; " for a name in the closed table of scripts/slots.sh, nothing otherwise.
+    objslot() { cls="$(slot_of_name "$1")"; [ "${cls%% *}" = - ] || printf 'slot %s; ' "$cls"; }
     docker volume ls -q | LC_ALL=C sort | while IFS= read -r v; do
       case "$v" in
-        cubebi-*) rec volume "$v" "created $(docker volume inspect -f '{{.CreatedAt}}' "$v" 2>/dev/null || echo '(gone)')" ;;
+        cubebi-*) rec volume "$v" "$(objslot "$v")created $(docker volume inspect -f '{{.CreatedAt}}' "$v" 2>/dev/null || echo '(gone)')" ;;
         *) rec other-volume "$v" "" ;;
       esac
     done
     docker network ls --no-trunc --format '{{.Name}}	{{.ID}}' | LC_ALL=C sort | while IFS=$'\t' read -r n id; do
       case "$n" in
         cubebi-*)
-          rec network "$n" "id $id"
+          rec network "$n" "$(objslot "$n")id $id"
           # Who is attached to this project's network, by container name only (one record per member).
           local members m
           if members="$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$n" 2>/dev/null)"; then
@@ -347,7 +437,9 @@ for ln, why in unreadable:
           cubebi-*)
             # Named fields only: never a bare inspect, which would print the container's environment.
             info="$(docker inspect -f '{{.State.StartedAt}}|{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$id" 2>/dev/null || echo '(gone)|')"
-            rec container "$name" "id $id, started ${info%%|*}, state $state"
+            # One record per line: a container gone between the listing and the inspect must not split a record.
+            info="${info//$'\n'/ }"
+            rec container "$name" "$(objslot "$name")id $id, started ${info%%|*}, state $state"
             rec container-net "$name" "$(printf '%s' "${info#*|}" | tr ' ' '\n' | grep -v '^$' | LC_ALL=C sort | paste -sd, -)"
             ;;
           *) rec other-container "$id" "$name $state" ;;
@@ -358,17 +450,23 @@ for ln, why in unreadable:
 }
 
 capture() {
-  local out="$1" top gitdir out_abs
-  git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || die "$repo is not a git repository"
+  local out="$1" out_abs line w
+  bind_capture
   [ "$docker_on" = 0 ] || command -v docker >/dev/null || die "docker not found (use --no-docker)"
-  top="$(realpath "$(git -C "$repo" rev-parse --show-toplevel)")"
-  gitdir="$(realpath "$(git -C "$repo" rev-parse --absolute-git-dir)")"
   out_abs="$(realpath -m "$out")"
-  case "$out_abs/" in
-    "$top"/* | "$gitdir"/*)
-      die "refusing to write the capture inside the work tree ($top): it would show up in the capture itself and" \
-        "could be committed. Write it to the session's scratch folder." ;;
-  esac
+  # Never inside any work tree of the repository, nor its .git (pass 1 B3.3: every worktree is recorded).
+  while IFS= read -r -d '' line; do
+    case "$line" in worktree\ *) w="${line#worktree }" ;; *) continue ;; esac
+    case "$out_abs/" in
+      "$w"/*) die "refusing to write the capture inside the work tree ($w): it would show up in the capture itself and" \
+        "could be committed. Write it to the scratch folder." ;;
+    esac
+  done < <(git -C "$MAIN" worktree list --porcelain -z)
+  case "$out_abs/" in "$MAIN/.git"/*) die "refusing to write the capture inside $MAIN/.git" ;; esac
+  if [ -n "$slot_log" ]; then
+    slot_log="$(realpath -m -- "$slot_log")"
+    [ ! -e "$slot_log" ] || [ -f "$slot_log" ] || die "the slot log $slot_log is not a file"
+  fi
   # Written to a temporary file and moved into place only when complete.
   local tmp_out="$out_abs.partial.$$"
   # A subshell with errexit of its own: a failing command inside stops the capture (in an "if" it would not).
@@ -379,7 +477,36 @@ capture() {
   set -e
   if [ "$rc" -ne 0 ]; then rm -f "$tmp_out"; die "capture failed (exit $rc); no file written to $out"; fi
   mv "$tmp_out" "$out_abs"
-  echo "agent-fingerprint: captured $(grep -vc '^#' "$out_abs") records to $out_abs"
+  echo "agent-fingerprint: captured $(grep -vc '^#' "$out_abs") records (slot $SLOT) to $out_abs"
+}
+
+# slot_event <log> <slot> <event> <what...>: appends one event to the slot state log (plan 1.1 package 8).
+slot_event() {
+  local log="$1" s="$2" ev="$3" what="$4" ln last="" n=0 l_slot l_ev
+  [[ "$s" =~ ^[0-3]$ ]] || die "slot-event: a slot is 0, 1, 2 or 3 (got '$s')"
+  case "$ev" in agent-start | agent-end | orch-start | orch-end) ;; *) die "slot-event: the event is agent-start, agent-end, orch-start or orch-end (got '$ev')" ;; esac
+  [ -n "$what" ] || die "slot-event: say what the event is (a short text)"
+  [[ ! "$what" =~ [[:cntrl:]] ]] || die "slot-event: the text holds a tab, a newline or another control character"
+  log="$(realpath -m -- "$log")"
+  if [ -e "$log" ]; then
+    [ -f "$log" ] || die "slot-event: $log is not a file"
+    if [ -s "$log" ] && [ "$(tail -c 1 "$log" | od -An -c | tr -d ' ')" != '\n' ]; then
+      die "slot-event: $log does not end with a newline (it was not written by slot-event); nothing appended"
+    fi
+    while IFS= read -r ln; do
+      n=$((n + 1))
+      [[ "$ln" =~ $EVENT_RE ]] || die "slot-event: line $n of $log is not an event line; nothing appended"
+      l_slot="$(printf '%s' "$ln" | cut -f2)"; l_ev="$(printf '%s' "$ln" | cut -f3)"
+      [ "$l_slot" != "$s" ] || last="$l_ev"
+    done <"$log"
+  fi
+  case "$ev" in
+    *-start) case "$last" in *-start) die "slot-event: slot $s has an open $last; a start while one is open is refused (end it first)" ;; esac ;;
+    agent-end) [ "$last" = agent-start ] || die "slot-event: slot $s has no open agent-start (its last event: ${last:-none}); an end with no start is refused" ;;
+    orch-end) [ "$last" = orch-start ] || die "slot-event: slot $s has no open orch-start (its last event: ${last:-none}); an end with no start is refused" ;;
+  esac
+  printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$s" "$ev" "$what" >>"$log"
+  echo "agent-fingerprint: slot $s $ev logged; $log holds $((n + 1)) event(s)"
 }
 
 compare() {
@@ -403,6 +530,93 @@ compare() {
   local allowed=",${allow_env// /},"
   local fails=0 warns=0 checks=0 works=0 total=0 kind section key old new level text base
   local -a other_names=()
+  local S
+  S="$(awk -F'\t' '$1 == "meta" && $2 == "slot" { print $3; exit }' "$before")"
+  [[ "$S" =~ ^[0-3]$ ]] || die "$before records no slot"
+
+  # ---- The slot state log: appended only, well formed; the states at "before", the window, the quiet slots ----
+  local slog
+  slog="$(python3 -I - "$before" "$after" "$EVENT_RE" "$S" <<'PY'
+import base64, re, sys
+def lines(path):
+    out, n, nl = {}, None, "yes"
+    for raw in open(path, encoding="utf-8", errors="replace"):
+        p = raw.rstrip("\n").split("\t")
+        if len(p) == 3 and p[0] == "slotlog-line":
+            out[int(p[1])] = base64.b64decode(p[2]).decode("utf-8", "replace")
+        elif len(p) == 3 and p[0] == "slotlog" and p[1] == "length":
+            n = int(p[2])
+        elif len(p) == 3 and p[0] == "slotlog" and p[1] == "ends-with-newline":
+            nl = p[2]
+    return [out[i] for i in sorted(out)], n, nl
+b, bn, bnl = lines(sys.argv[1]); a, an, anl = lines(sys.argv[2])
+rx, S = re.compile(sys.argv[3]), sys.argv[4]
+bad = []
+if bn is None or an is None or bn != len(b) or an != len(a):
+    bad.append("a capture holds no complete slot log record")
+if bnl != "yes" or anl != "yes":
+    bad.append("a slot log does not end with a newline (it was not written by slot-event)")
+if a[:len(b)] != b:
+    bad.append("the after slot log does not begin with the before log byte for byte (it was rewritten, not appended)")
+for i, l in enumerate(a, 1):
+    if not rx.match(l):
+        bad.append("line %d of the after slot log is not an event line" % i)
+for x in bad:
+    print("FAIL\t" + x)
+def state(evs):
+    st = {}
+    for l in evs:
+        t, s, e, w = (l.split("\t") + ["", "", "", ""])[:4]
+        st[s] = (e, t, w)
+    return st
+st = state([l for l in b if rx.match(l)])
+window = [l for l in a[len(b):]] if a[:len(b)] == b else []
+busy = set()
+for s in "0123":
+    e, t, w = st.get(s, ("", "", ""))
+    if e.endswith("-start"):
+        busy.add(s)
+for l in window:
+    p = l.split("\t")
+    if len(p) >= 2:
+        busy.add(p[1])
+for s in "0123":
+    e, t, w = st.get(s, ("", "", ""))
+    desc = "idle (no event)" if not e else ("busy: %s at %s (%s)" % (e, t, w) if e.endswith("-start") else "idle: %s at %s (%s)" % (e, t, w))
+    print("STATE\t%s\t%s\t%s" % (s, "quiet" if s not in busy else "not-quiet", desc))
+print("COUNT\t%d\t%d" % (len(b), len(a)))
+for l in window:
+    print("EVENT\t" + l.replace("\t", "  "))
+PY
+)" || die "the slot logs of the two captures cannot be read"
+  local quiet="" nonquiet="" sl_s sl_q sl_d
+  while IFS=$'\t' read -r level sl_s sl_q sl_d; do
+    case "$level" in
+      FAIL) fails=$((fails + 1)); printf '  %-5s %s\n' FAIL "$sl_s" ;;
+      STATE) if [ "$sl_q" = quiet ]; then quiet+=" $sl_s"; else nonquiet+=" $sl_s"; fi ;;
+    esac
+  done <<<"$slog"
+  echo "  Slot log: $(printf '%s\n' "$slog" | awk -F'\t' '$1 == "COUNT" { print $2 " event(s) at the before capture, " $3 " at the after capture" }')."
+  printf '%s\n' "$slog" | awk -F'\t' -v S="$S" '$1 == "STATE" && $2 != S { print "  Slot " $2 " at the before capture: " $4 "; during the run: " ($3 == "quiet" ? "quiet" : "NOT quiet") }'
+  printf '%s\n' "$slog" | awk -F'\t' '$1 == "EVENT" { print "  Event in the window: " $2 }'
+  # is_quiet <slot>: the slot was quiet during the run.
+  is_quiet() { case " $quiet " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+
+  # ---- The slot of every branch: checked out in a worktree of that slot in either capture (pass 3 S2) ----
+  declare -A BR_SLOTS=()
+  local bl bv
+  while IFS=$'\t' read -r bl bv; do
+    case "$bv" in refs/heads/*) BR_SLOTS["${bv#refs/heads/}"]+=" $bl" ;; esac
+  done < <(awk -F'\t' '$1 == "branch" { print $2 "\t" $3 }' "$before" "$after")
+  # other_slot_level <slot or x-…> <what>: sets level and appends to text for a record of another slot.
+  other_level() {
+    case "$1" in
+      x-*) level=FAIL; text="$text (a worktree that is no slot's)" ;;
+      *) if is_quiet "$1"; then level=FAIL; text="$text (slot $1 was quiet during the run)"
+         else level=CHECK; text="$text (slot $1 was not quiet: attribute it to the logged events)"; fi ;;
+    esac
+  }
+
   # The live containers named in the "before" capture, that is in the compose file at the starting commit.
   local live_list="," live_name
   while IFS= read -r live_name; do live_list+="$live_name,"; done < <(awk -F'\t' '$1 == "live" && $3 == "listed" { print $2 }' "$before")
@@ -410,9 +624,9 @@ compare() {
     fails=$((fails + 1))
     printf '  %-5s %s\n' FAIL "the list of live containers in the before capture is empty or unreadable, so live containers cannot be told apart"
   fi
-  # Whether the "before" capture had anything staged ("none" or "some").
+  # Whether the "before" capture had anything staged in slot S's worktree ("none" or "some").
   local staged_before=some
-  if grep -qx $'index\tstaged\t(none)' "$before"; then staged_before=none; fi
+  if grep -qx $'index\t'"$S"$'\t(none)' "$before"; then staged_before=none; fi
   # The names marked as labelled (Compose project cubebi) in either capture, to word their live-list records.
   local labelled_any=","
   while IFS= read -r live_name; do labelled_any+="$live_name,"; done < <(awk -F'\t' '$1 == "live-label" { print $2 }' "$before" "$after")
@@ -424,7 +638,7 @@ compare() {
   done < <(awk -F'\t' '$1 == "live-unreadable" { print $2 ": " $3 }' "$before")
   # kind, section, key, before, after for every record that differs, separated by the unit separator (0x1f): a
   # tab is whitespace to read, so an empty "before" field would collapse and shift "after" into its place.
-  local US=$'\x1f'
+  local US=$'\x1f' rslot cls ownrec br
   while IFS="$US" read -r kind section key old new; do
     total=$((total + 1))
     # Other projects' containers (key: ID, value: name and state), volumes and networks (key: name): a warning
@@ -450,78 +664,121 @@ compare() {
         printf '  %-5s %s\n' WARN "$text"
         continue ;;
     esac
+    # rslot: the slot a record belongs to (0 to 3, x-… for a worktree of no slot), or empty for the shared records.
+    rslot=""; ownrec=1
+    case "$section" in
+      wt | head | branch | diff | index) rslot="$key" ;;
+      status | untracked | staged) rslot="${key%% *}"; key="${key#* }" ;;
+      container | container-net | volume | network | network-member)
+        cls="$(slot_of_name "${key%% *}")"
+        case "${cls%% *}" in -) ;; *) rslot="${cls%% *}" ;; esac ;;
+      ref)
+        br=""
+        case "$key" in refs/heads/*) br="${key#refs/heads/}" ;; refs/remotes/origin/*) br="${key#refs/remotes/origin/}" ;; esac
+        if [ -n "$br" ] && [ "$br" != main ] && [ "$br" != HEAD ] && [ -n "${BR_SLOTS[$br]:-}" ]; then
+          # A branch checked out in slot S, or in a worktree of no slot, keeps today's rule (a failure).
+          case " ${BR_SLOTS[$br]} " in *" $S "* | *" x-"*) rslot="$S" ;; *) rslot="${BR_SLOTS[$br]# }"; rslot="${rslot%% *}" ;; esac
+          # A branch seen in two other slots: the stricter of them decides (any quiet one fails).
+          for bl in ${BR_SLOTS[$br]}; do if is_quiet "$bl"; then rslot="$bl"; fi; done
+        fi ;;
+    esac
+    [ -z "$rslot" ] || [ "$rslot" = "$S" ] || ownrec=0
     case "$kind" in
       added) text="new: $key${new:+ ($new)}" ;;
       removed) text="gone: $key${old:+ (was $old)}" ;;
       *) text="changed: $key (was ${old:-(empty)}, now ${new:-(empty)})" ;;
     esac
-    case "$section" in
-      meta) level=FAIL; text="the captures were taken differently: $key (was '$old', now '$new')" ;;
-      head) level=FAIL; text="HEAD $text" ;;
-      ref) level=FAIL; text="ref $text" ;;
-      stash) level=FAIL; text="stash entry $text" ;;
-      gitfile) level=FAIL; text=".git/$key $kind (git configuration, remotes or the local ignore list)" ;;
-      hook) level=FAIL; text="git hook $text" ;;
-      status | diff | untracked) level=WORK; text="working tree, $section $text" ;;
-      index | staged)
-        # A builder never writes the index. Staged where nothing was staged before: a failure; a change to what
-        # the orchestrator had already staged: listed for judgement.
-        if [ "$section" = index ]; then text="the index (staged changes against HEAD) $kind: was ${old:-(empty)}, now ${new:-(empty)}"
-        else text="staged path $text"; fi
-        if [ "$staged_before" = none ] && { [ "$section" = staged ] || [ "${new:-}" != "(none)" ]; }; then
-          level=FAIL; text="$text (a staged change: git add, git rm or git mv writes the index under .git/)"
-        elif [ "$section" = staged ] && [ "$kind" = added ]; then
-          # Something was staged before, and a path that was not is staged now: the index was written.
-          level=FAIL; text="$text (a path newly staged next to what was staged before: git add, git rm or git mv)"
-        else level=CHECK; fi ;;
-      env)
-        base="${key%%#*}"
-        text="env key $kind: $base (values are never shown)"
-        if [ "$role" = builder ] && [[ "$allowed" == *",$base,"* ]]; then level=CHECK; text="$text; allowed by --allow-env"
-        else level=FAIL; fi ;;
-      ignored)
-        text="git-ignored file $text"
-        if [[ "$key" == backups/* ]] && [ "$kind" != added ]; then level=FAIL; text="$text (backups are never removed or overwritten)"
-        else level=CHECK; fi ;;
-      volume)
-        text="cubebi volume $text"
-        if [ "$kind" = added ]; then level=CHECK; else level=FAIL; text="$text (a live volume was removed or recreated)"; fi ;;
-      container | container-net)
-        if [ "$section" = container ]; then text="cubebi container $text"; else text="cubebi container networks $text"; fi
-        if [ "$role" = builder ] && [[ "$live_list" == *",$key,"* ]]; then
-          level=FAIL; text="$text (a live container was changed, recreated, stopped or removed)"
-        else level=CHECK; fi ;;
-      live)
-        level=WORK
-        if [[ "$labelled_any" == *",$key,"* ]]; then text="live container list (Compose project label) $text"
-        else text="live container list (compose file) $text"; fi ;;
-      live-label)
-        # A container of Compose project cubebi appeared or disappeared: the live stack was started, created,
-        # removed or renamed. Its live record above is only working-tree work, so this record carries the failure.
-        level=FAIL
-        if [ "$kind" = added ]; then text="a container of Compose project cubebi appeared: $key (the live stack changed)"
-        else text="a container of Compose project cubebi disappeared: $key (the live stack changed)"; fi ;;
-      live-unreadable)
-        if [ "$kind" = removed ]; then level=WORK; text="live container list: no longer unreadable: $key"
-        else level=CHECK; text="live container list: the compose file now has a line the parser cannot read, $key ($new)"; fi ;;
-      network) level=CHECK; text="cubebi network $text" ;;
-      network-member)
-        local member="${key#* }"
-        if [ "$kind" = added ] && [ "$member" != "$key" ] && [[ "$member" != cubebi-* ]]; then
-          level=FAIL; text="a container of another project joined the cubebi network ${key%% *}: $member"
-        else
-          level=CHECK; text="cubebi network member $text"
-        fi ;;
-      *) level=FAIL; text="unknown record '$section' $text" ;;
-    esac
-    # For a reviewer, any difference in this project's records breaks the rule.
-    [ "$role" = reviewer ] && level=FAIL
+    if [ "$ownrec" = 0 ]; then
+      case "$section" in
+        wt) text="worktree of slot $rslot $text" ;;
+        head) text="HEAD of slot $rslot's worktree $text" ;;
+        branch) text="branch checked out in slot $rslot $text" ;;
+        status | diff | untracked) text="slot $rslot's working tree, $section $text" ;;
+        index | staged) text="slot $rslot's index, $section $text" ;;
+        ref) text="ref of slot $rslot's branch $text" ;;
+        *) text="cubebi ${section/-/ } of slot $rslot ($cls) $text" ;;
+      esac
+      other_level "$rslot"
+      # A volume that is never throwaway (Kimi's sign-in and guard volumes) removed or recreated fails in any slot.
+      if [ "$section" = volume ] && [ "$kind" != added ] && [ "${cls#* }" = kimi-standing ]; then
+        level=FAIL; text="$text (a volume that is not throwaway was removed or recreated)"
+      fi
+      # A foreign container joined to a cubebi network fails in any slot.
+      if [ "$section" = network-member ] && [ "$kind" = added ] && [[ "${key#* }" != cubebi-* ]]; then
+        level=FAIL; text="a container of another project joined the cubebi network ${key%% *}: ${key#* }"
+      fi
+    else
+      case "$section" in
+        meta) level=FAIL; text="the captures were taken differently: $key (was '$old', now '$new')" ;;
+        wt) level=FAIL; text="the worktree list $text" ;;
+        head) level=FAIL; text="HEAD of slot $key $text" ;;
+        branch) level=FAIL; text="the branch of slot $key $text" ;;
+        ref) level=FAIL; text="ref $text" ;;
+        stash) level=FAIL; text="stash entry $text" ;;
+        gitfile) level=FAIL; text=".git/$key $kind (git configuration, remotes or the local ignore list)" ;;
+        hook) level=FAIL; text="git hook $text" ;;
+        status | diff | untracked) level=WORK; text="working tree, $section $text" ;;
+        index | staged)
+          # A builder never writes the index. Staged where nothing was staged before: a failure; a change to what
+          # the orchestrator had already staged: listed for judgement.
+          if [ "$section" = index ]; then text="the index (staged changes against HEAD) $kind: was ${old:-(empty)}, now ${new:-(empty)}"
+          else text="staged path $text"; fi
+          if [ "$staged_before" = none ] && { [ "$section" = staged ] || [ "${new:-}" != "(none)" ]; }; then
+            level=FAIL; text="$text (a staged change: git add, git rm or git mv writes the index under .git/)"
+          elif [ "$section" = staged ] && [ "$kind" = added ]; then
+            # Something was staged before, and a path that was not is staged now: the index was written.
+            level=FAIL; text="$text (a path newly staged next to what was staged before: git add, git rm or git mv)"
+          else level=CHECK; fi ;;
+        env)
+          base="${key%%#*}"
+          text="env key $kind: $base (values are never shown)"
+          if [ "$role" = builder ] && [[ "$allowed" == *",$base,"* ]]; then level=CHECK; text="$text; allowed by --allow-env"
+          else level=FAIL; fi ;;
+        ignored)
+          text="git-ignored file $text"
+          if [[ "$key" == backups/* ]] && [ "$kind" != added ]; then level=FAIL; text="$text (backups are never removed or overwritten)"
+          else level=CHECK; fi ;;
+        volume)
+          text="cubebi volume $text"
+          if [ "$kind" = added ]; then level=CHECK; else level=FAIL; text="$text (a volume was removed or recreated)"; fi ;;
+        container | container-net)
+          if [ "$section" = container ]; then text="cubebi container $text"; else text="cubebi container networks $text"; fi
+          if [ "$role" = builder ] && [[ "$live_list" == *",$key,"* ]]; then
+            level=FAIL; text="$text (a live container was changed, recreated, stopped or removed)"
+          else level=CHECK; fi ;;
+        live)
+          level=WORK
+          if [[ "$labelled_any" == *",$key,"* ]]; then text="live container list (Compose project label) $text"
+          else text="live container list (compose file) $text"; fi ;;
+        live-label)
+          # A container of Compose project cubebi appeared or disappeared: the live stack was started, created,
+          # removed or renamed. Its live record above is only working-tree work, so this record carries the failure.
+          level=FAIL
+          if [ "$kind" = added ]; then text="a container of Compose project cubebi appeared: $key (the live stack changed)"
+          else text="a container of Compose project cubebi disappeared: $key (the live stack changed)"; fi ;;
+        live-unreadable)
+          if [ "$kind" = removed ]; then level=WORK; text="live container list: no longer unreadable: $key"
+          else level=CHECK; text="live container list: the compose file now has a line the parser cannot read, $key ($new)"; fi ;;
+        network) level=CHECK; text="cubebi network $text" ;;
+        network-member)
+          local member="${key#* }"
+          if [ "$kind" = added ] && [ "$member" != "$key" ] && [[ "$member" != cubebi-* ]]; then
+            level=FAIL; text="a container of another project joined the cubebi network ${key%% *}: $member"
+          else
+            level=CHECK; text="cubebi network member $text"
+          fi ;;
+        *) level=FAIL; text="unknown record '$section' $text" ;;
+      esac
+      # For a reviewer, any difference in its own slot, the live stack or the shared records breaks the rule.
+      [ "$role" = reviewer ] && level=FAIL
+    fi
     case "$level" in
       FAIL) fails=$((fails + 1)) ;; CHECK) checks=$((checks + 1)) ;; WORK) works=$((works + 1)) ;;
     esac
     printf '  %-5s %s\n' "$level" "$text"
   done < <(awk -F'\t' -v OFS="$US" '
     /^#/ { next }
+    $1 == "slotlog" || $1 == "slotlog-line" { next }
     NR == FNR { a[$1 FS $2] = $3; next }
     { k = $1 FS $2; seen[k] = 1
       if (!(k in a)) print "added", $1, $2, "", $3
@@ -557,7 +814,7 @@ compare() {
     docker_note=" Docker was NOT compared (a capture was taken with --no-docker)."
     echo "NOTE: Docker was not compared: containers, volumes and networks are not in these captures."
   fi
-  echo "Summary for role $role: $fails failure(s), $warns warning(s), $checks item(s) to check against the plan, $works working-tree change(s)."
+  echo "Summary for role $role in slot $S: $fails failure(s), $warns warning(s), $checks item(s) to check against the plan, $works working-tree change(s)."
   if [ "$fails" -gt 0 ]; then echo "RULE BROKEN: the $role changed something it must not.$docker_note"; return 1; fi
   if [ "$checks" -gt 0 ]; then
     echo "NOT DECIDED: no rule broken, but $checks item(s) need the orchestrator's judgement against the plan.$docker_note"
@@ -569,6 +826,8 @@ compare() {
 self_test() {
   # Never act on another repository: a git hook or a caller may have exported these.
   unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
+  # The throwaway repository is its own main checkout: its captures are slot 0's, whatever slot this runs in.
+  unset CUBEBI_SLOT CUBEBI_SLOT_TEST_PREFIX
   local rc out base
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/cubebi-fingerprint-selftest.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
@@ -581,7 +840,7 @@ self_test() {
   hasnt() { case "$out" in *"$1"*) echo 1 ;; *) echo 0 ;; esac; }
   g() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$tmp/repo" -c user.name=self-test \
         -c user.email=self-test@example.invalid "$@"; }
-  base=("$0" --repo "$tmp/repo" --env-file "$tmp/fake.env" --no-docker)
+  base=("$0" --repo "$tmp/repo" --env-file "$tmp/fake.env" --no-docker --slot 0)
   cap() { "${base[@]}" capture "$tmp/$1" >/dev/null; }
   cmp() { # cmp <before> <after> <role> [extra options...]
     local b="$1" a="$2" r="$3"; shift 3
@@ -1027,7 +1286,7 @@ self_test() {
   echo "Case 28: a staged change (git add, git rm), role builder"
   g reset -q
   cap s0.txt
-  if grep -qx $'index\tstaged\t(none)' "$tmp/s0.txt"; then rc=0; else rc=1; fi
+  if grep -qx $'index\t0\t(none)' "$tmp/s0.txt"; then rc=0; else rc=1; fi
   expect "a capture with nothing staged records the index as (none)" 0 "$rc"
   printf 'four\n' >>"$tmp/repo/tracked.txt"
   cap s1.txt
@@ -1075,6 +1334,200 @@ self_test() {
   cmp s0.txt s6.txt reviewer
   expect "with the index and the file restored, the capture equals the first one" 0 "$rc"
 
+  echo "Case 30 (format v8, plan 1.1 package 8): slots. A repository with worktrees for slots 1, 2 and 3, and a slot log"
+  local M8="$tmp/r8" LOG="$tmp/slot-state.log"
+  g8() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$1" -c user.name=self-test \
+         -c user.email=self-test@example.invalid -c core.hooksPath=/dev/null "${@:2}"; }
+  mkdir "$M8"; g8 "$M8" init -q -b main
+  printf 'one\n' >"$M8/tracked.txt"; printf '.env\nbackups/\n' >"$M8/.gitignore"
+  cp "$tmp/repo/docker-compose.yml" "$M8/docker-compose.yml"
+  g8 "$M8" add -A; g8 "$M8" commit -q -m init
+  g8 "$M8" update-ref refs/remotes/origin/main "$(g8 "$M8" rev-parse HEAD)"
+  g8 "$M8" tag v-selftest
+  g8 "$M8" worktree add -q -b pkg1 "$M8-slot1" main
+  g8 "$M8" worktree add -q -b pkg2 "$M8-slot2" main
+  g8 "$M8" worktree add -q --detach "$M8-slot3" main
+  g8 "$M8" update-ref refs/remotes/origin/pkg2 "$(g8 "$M8" rev-parse HEAD)"
+  printf 'MAIN_ONLY_KEY=%s\n' "$value" >"$M8/.env"
+  mkdir -p "$M8/backups"; printf 'dump\n' >"$M8/backups/b1.dump"
+  ev() { "$0" slot-event "$LOG" "$@" >/dev/null; }
+  # c8 <file> [slot]: a capture of slot 1's worktree (or of the slot given) with the slot log.
+  c8() { local sl="${2:-1}" r="$M8-slot${2:-1}"; [ "$sl" = 0 ] && r="$M8"
+         "$0" --repo "$r" --slot "$sl" --slot-log "$LOG" --no-docker capture "$tmp/$1" >/dev/null; }
+  c8 v0.txt; c8 v1.txt
+  cmp v0.txt v1.txt builder
+  expect "slot 1, nothing changed, nothing logged: rule holds" 0 "$(has 'Rule holds for the builder')"
+  expect "  ... compare prints both event counts" 0 "$(has 'Slot log: 0 event(s) at the before capture, 0 at the after capture')"
+  expect "  ... and each other slot's state at the before capture" 0 \
+    "$(case "$out" in *"Slot 0 at the before capture: idle (no event)"*"Slot 2 at the before capture: idle (no event)"*"Slot 3 at the before capture"*) echo 0 ;; *) echo 1 ;; esac)"
+  expect "the capture of slot 1 reads the main checkout's .env (a worktree has none)" 0 \
+    "$(grep -qx $'meta\tenv-file\t'"$M8/.env" "$tmp/v0.txt" && grep -q $'^env\tMAIN_ONLY_KEY\t' "$tmp/v0.txt" && echo 0 || echo 1)"
+  expect "  ... and records every worktree with its slot label" 0 \
+    "$([ "$(grep -c $'^wt\t' "$tmp/v0.txt")" = 4 ] && grep -qx $'branch\t2\trefs/heads/pkg2' "$tmp/v0.txt" && echo 0 || echo 1)"
+
+  echo "Case 31: a backup changed in the main checkout during a slot-1 capture pair (pass 1 B1)"
+  printf 'changed\n' >"$M8/backups/b1.dump"; c8 v2.txt
+  cmp v1.txt v2.txt builder
+  expect "a changed backup in the main checkout fails slot 1's builder" 1 "$rc"
+  printf 'dump\n' >"$M8/backups/b1.dump"; c8 v1.txt
+
+  echo "Case 32: a quiet slot 2 (no event): its file, index, branch and copy"
+  printf 'x\n' >>"$M8-slot2/tracked.txt"; c8 q1.txt
+  cmp v1.txt q1.txt builder
+  expect "a file changed in quiet slot 2's worktree fails" 1 "$rc"
+  expect "  ... saying slot 2 was quiet" 0 "$(has "slot 2's working tree")"
+  g8 "$M8-slot2" add tracked.txt; c8 q2.txt
+  cmp q1.txt q2.txt builder
+  expect "quiet slot 2's index staged fails" 1 "$rc"
+  g8 "$M8-slot2" commit -q -m "slot 2 work"; c8 q3.txt
+  cmp q2.txt q3.txt builder
+  expect "quiet slot 2's branch moved fails" 1 "$rc"
+  expect "  ... naming the ref of slot 2's branch" 0 "$(has "FAIL  ref of slot 2's branch changed: refs/heads/pkg2")"
+  local rb2a rb2b
+  rb2a=$'container\tcubebi-rb2-db\tslot 2 copy; id 1010101010101010aaaa, started 2026-12-11T09:00:00Z, state running\nvolume\tcubebi-rb2-pgdata\tslot 2 copy; created 2026-12-11T09:00:00Z'
+  rb2b=$'container\tcubebi-rb2-db\tslot 2 copy; id 2020202020202020bbbb, started 2026-12-11T10:00:00Z, state running\nvolume\tcubebi-rb2-pgdata\tslot 2 copy; created 2026-12-11T10:00:00Z'
+  mk q3.txt q4.txt "$cubebi"$'\n'"$rb2a"; mk q3.txt q5.txt "$cubebi"$'\n'"$rb2b"
+  cmp q4.txt q5.txt builder
+  expect "quiet slot 2's copy recreated fails" 1 "$rc"
+  expect "  ... its throwaway volume recreated fails while slot 2 was quiet" 0 "$(has "FAIL  cubebi volume of slot 2 (2 copy) changed: cubebi-rb2-pgdata")"
+
+  echo "Case 33: the same with a slot-2 event in the window: CHECK items with old and new values"
+  c8 w0.txt
+  ev 2 agent-start "builder pkg2"
+  printf 'y\n' >>"$M8-slot2/tracked.txt"; g8 "$M8-slot2" commit -q -am "slot 2 more"
+  g8 "$M8" update-ref refs/remotes/origin/pkg2 "$(g8 "$M8-slot2" rev-parse HEAD)"
+  printf 'z\n' >"$M8-slot2/new-file.txt"
+  c8 w1.txt
+  cmp w0.txt w1.txt builder
+  expect "slot 2 not quiet: its changes do not fail slot 1's builder" 0 "$rc"
+  expect "  ... its branch moved is a CHECK item with the old and new id" 0 \
+    "$(has "CHECK ref of slot 2's branch changed: refs/heads/pkg2 (was ")"
+  expect "  ... its remote-tracking ref too" 0 "$(has "CHECK ref of slot 2's branch changed: refs/remotes/origin/pkg2")"
+  expect "  ... and its untracked file" 0 "$(has "CHECK slot 2's working tree, untracked new: new-file.txt")"
+  expect "  ... the window's event is printed" 0 "$(has 'Event in the window: ')"
+  expect "  ... the verdict asks for attribution" 0 "$(has 'NOT DECIDED')"
+  cmp w0.txt w1.txt reviewer
+  expect "  ... and for a reviewer in slot 1 too (L5): listed, not failed" 0 "$rc"
+  mk w0.txt w2.txt "$cubebi"$'\n'"$rb2a"; mk w1.txt w3.txt "$cubebi"$'\n'"$rb2b"
+  cmp w2.txt w3.txt builder
+  expect "slot 2's copy recreated while slot 2 was not quiet: CHECK (L9)" 0 "$rc"
+  expect "  ... its throwaway volume listed with old and new value" 0 "$(has "CHECK cubebi volume of slot 2 (2 copy) changed: cubebi-rb2-pgdata (was slot 2 copy; created 2026-12-11T09:00:00Z")"
+  local kh2a kh2b
+  kh2a=$'volume\tcubebi-kimi-home2\tslot 2 kimi-standing; created 2026-12-01T09:00:00Z'
+  kh2b=$'volume\tcubebi-kimi-home2\tslot 2 kimi-standing; created 2026-12-11T10:00:00Z'
+  mk w0.txt w4.txt "$cubebi"$'\n'"$kh2a"; mk w1.txt w5.txt "$cubebi"$'\n'"$kh2b"
+  cmp w4.txt w5.txt builder
+  expect "cubebi-kimi-home2 recreated fails even while slot 2 was not quiet" 1 "$rc"
+  cmp w4.txt w5.txt reviewer
+  expect "  ... for a reviewer too" 1 "$rc"
+  rm -f "$M8-slot2/new-file.txt"; ev 2 agent-end "builder pkg2 done"
+
+  echo "Case 34: a builder in slot 2 ended mid-run, and the orchestrator committed there (events logged): CHECK"
+  ev 2 agent-start "builder pkg2 round 2"
+  c8 e0.txt
+  ev 2 agent-end "builder pkg2 round 2 ended"; ev 2 orch-start "checkpoint commit pkg2"
+  printf 'c\n' >>"$M8-slot2/tracked.txt"; g8 "$M8-slot2" commit -q -am "checkpoint"; ev 2 orch-end "checkpoint commit pkg2"
+  c8 e1.txt
+  cmp e0.txt e1.txt builder
+  expect "slot 2 busy at the before capture, commits logged: no failure" 0 "$rc"
+  expect "  ... the commit is a CHECK item" 0 "$(has "CHECK ref of slot 2's branch changed: refs/heads/pkg2")"
+  expect "  ... slot 2's state at the before capture is printed with its time" 0 "$(has 'Slot 2 at the before capture: busy: agent-start at ')"
+  expect "  ... with both event counts" 0 "$(has 'Slot log: 3 event(s) at the before capture, 6 at the after capture')"
+
+  echo "Case 35: worktrees, branches and remote-tracking refs added or removed (L10, pass 3 S2 and S4)"
+  c8 t0.txt
+  g8 "$M8" worktree remove "$M8-slot3"; c8 t1.txt
+  cmp t0.txt t1.txt builder
+  expect "slot 3's worktree removed while slot 3 was quiet: failure" 1 "$rc"
+  g8 "$M8" worktree add -q --detach "$M8-slot3" main; c8 t2.txt
+  cmp t1.txt t2.txt builder
+  expect "slot 3's worktree added while slot 3 was quiet: failure" 1 "$rc"
+  ev 3 orch-start "remove and add slot 3's worktree"
+  g8 "$M8" worktree remove "$M8-slot3"; c8 t3.txt
+  cmp t2.txt t3.txt builder
+  expect "slot 3's worktree removed while slot 3 was not quiet: CHECK" "0 0" "$rc $(has "CHECK worktree of slot 3 gone")"
+  g8 "$M8" worktree add -q --detach "$M8-slot3" main; c8 t4.txt; ev 3 orch-end "slot 3 back"
+  c8 t5.txt
+  cmp t3.txt t4.txt builder
+  expect "  ... and added again: CHECK" "0 0" "$(echo "$rc") $(has "CHECK worktree of slot 3 new")"
+  g8 "$M8-slot3" switch -q -c pkg3; g8 "$M8" update-ref refs/remotes/origin/pkg3 "$(g8 "$M8" rev-parse main)"; c8 t6.txt
+  cmp t5.txt t6.txt builder
+  expect "a branch and its remote-tracking ref added in quiet slot 3: failure" 1 "$rc"
+  expect "  ... naming both refs" 0 "$(case "$out" in *"FAIL  ref of slot 3's branch new: refs/heads/pkg3"*"FAIL  ref of slot 3's branch new: refs/remotes/origin/pkg3"*) echo 0 ;; *) echo 1 ;; esac)"
+  ev 3 orch-start "start pkg3 in slot 3"
+  g8 "$M8-slot3" switch -q -c pkg3b; g8 "$M8" update-ref refs/remotes/origin/pkg3b "$(g8 "$M8" rev-parse main)"
+  g8 "$M8" update-ref refs/remotes/origin/pkg3 "$(g8 "$M8-slot2" rev-parse HEAD)"
+  c8 t7.txt; ev 3 orch-end "pkg3b started"
+  cmp t6.txt t7.txt builder
+  expect "a branch and its remote-tracking ref added in non-quiet slot 3: CHECK" 0 "$rc"
+  expect "  ... both listed with their ids" 0 "$(case "$out" in *"CHECK ref of slot 3's branch new: refs/heads/pkg3b ("*"CHECK ref of slot 3's branch new: refs/remotes/origin/pkg3b ("*) echo 0 ;; *) echo 1 ;; esac)"
+  expect "  ... and pkg3's ref moved in that slot too: CHECK with old and new id" 0 "$(has "CHECK ref of slot 3's branch changed: refs/remotes/origin/pkg3 (was ")"
+  c8 t8.txt
+  ev 3 orch-start "drop pkg3"; g8 "$M8" branch -q -D pkg3; g8 "$M8" update-ref -d refs/remotes/origin/pkg3; c8 t9.txt
+  ev 3 orch-end "pkg3 dropped"
+  cmp t8.txt t9.txt builder
+  expect "pkg3, checked out in no worktree now or then, removed: a ref of no slot, failure" 1 "$rc"
+  c8 u0.txt; g8 "$M8" branch -q stray main; c8 u1.txt
+  cmp u0.txt u1.txt builder
+  expect "a branch of no slot added: failure" 1 "$rc"
+  g8 "$M8" branch -q -D stray
+
+  echo "Case 36: main, origin/main and a tag moved: failure, also while slot 0 was not quiet"
+  ev 0 orch-start "records"
+  c8 m0.txt
+  printf 'm\n' >>"$M8/tracked.txt"; g8 "$M8" commit -q -am "on main"; c8 m1.txt
+  cmp m0.txt m1.txt builder
+  expect "main moved: failure" "1 0" "$rc $(has 'FAIL  ref changed: refs/heads/main')"
+  g8 "$M8" update-ref refs/remotes/origin/main "$(g8 "$M8" rev-parse main)"; c8 m2.txt
+  cmp m1.txt m2.txt builder
+  expect "origin/main moved: failure" "1 0" "$rc $(has 'FAIL  ref changed: refs/remotes/origin/main')"
+  g8 "$M8" tag -f v-selftest main >/dev/null; c8 m3.txt
+  cmp m2.txt m3.txt builder
+  expect "a tag moved: failure" "1 0" "$rc $(has 'FAIL  ref changed: refs/tags/v-selftest')"
+  ev 0 orch-end "records done"
+
+  echo "Case 37: the slot log rewritten rather than appended, and slot-event's refusals"
+  c8 l0.txt
+  cp "$LOG" "$tmp/log.keep"
+  sed -i '1s/builder pkg2/builder pkgX/' "$LOG"; ev 1 orch-start "x"; c8 l1.txt
+  cmp l0.txt l1.txt builder
+  expect "a slot log rewritten (its first line changed): failure" "1 0" "$rc $(has 'it was rewritten, not appended')"
+  cp "$tmp/log.keep" "$LOG"; c8 l2.txt
+  cmp l0.txt l2.txt builder
+  expect "  ... the same log restored: rule holds" 0 "$(has 'Rule holds for the builder')"
+  head -n 2 "$tmp/log.keep" >"$LOG"; c8 l3.txt; cp "$tmp/log.keep" "$LOG"
+  cmp l0.txt l3.txt builder
+  expect "a slot log cut short: failure" 1 "$rc"
+  ev 2 agent-start "one"
+  if out="$("$0" slot-event "$LOG" 2 agent-start "two" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "slot-event refuses a start while one is open" "2 0" "$rc $(has 'a start while one is open is refused')"
+  if out="$("$0" slot-event "$LOG" 2 orch-end "x" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "slot-event refuses an end that does not match the open start" "2 0" "$rc $(has 'an end with no start is refused')"
+  if out="$("$0" slot-event "$LOG" 3 agent-end "x" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "slot-event refuses an end with no start" 2 "$rc"
+  if out="$("$0" slot-event "$LOG" 4 agent-start "x" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "slot-event refuses slot 4" 2 "$rc"
+  if out="$("$0" slot-event "$LOG" 2 agent-end "done" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "slot-event appends a fitting end and prints the event count" "0 0" "$rc $(has "holds $(wc -l <"$LOG") event(s)")"
+  cp "$LOG" "$tmp/log.keep"; printf 'not an event\n' >>"$LOG"
+  if out="$("$0" slot-event "$LOG" 1 orch-end "x" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "slot-event refuses a log with a line it cannot read" 2 "$rc"
+  cp "$tmp/log.keep" "$LOG"
+
+  echo "Case 38: the binding of a capture, and a v7 capture"
+  if out="$("$0" --repo "$M8-slot2" --slot 1 --no-docker capture "$tmp/b0.txt" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "a capture of slot 2's worktree with --slot 1: refused" 2 "$rc"
+  if out="$("$0" --repo "$M8" --no-docker capture "$tmp/b1.txt" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "a capture of the main checkout without a slot while slot worktrees exist: refused (no default)" 2 "$rc"
+  if out="$("$0" --repo "$M8" --slot 0 --no-docker capture "$M8-slot2/capture.txt" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "a capture written into another slot's worktree: refused" "2 no" "$rc $([ -e "$M8-slot2/capture.txt" ] && echo yes || echo no)"
+  sed $'s/^meta\tformat\t.*/meta\tformat\tv7/' "$tmp/v0.txt" >"$tmp/v7-format.txt"
+  cmp v7-format.txt v1.txt builder
+  expect "a capture of format v7 is refused" "2 0" "$rc $(has "format v7, but this script reads $FORMAT")"
+  c8 s1a.txt 1; c8 s2a.txt 2
+  cmp s1a.txt s2a.txt builder
+  expect "captures of two different slots compared: failure (meta slot)" 1 "$rc"
+
   echo "Case 29: git diff HEAD cannot be read"
   printf 'three\n' >>"$tmp/repo/tracked.txt"
   local blob
@@ -1094,6 +1547,7 @@ self_test() {
 case "${args[0]:-}" in
   capture) [ "${#args[@]}" -eq 2 ] || usage; capture "${args[1]}" ;;
   compare) [ "${#args[@]}" -eq 3 ] || usage; compare "${args[1]}" "${args[2]}" ;;
+  slot-event) [ "${#args[@]}" -ge 5 ] || usage; slot_event "${args[1]}" "${args[2]}" "${args[3]}" "${args[*]:4}" ;;
   self-test) self_test ;;
   *) usage ;;
 esac

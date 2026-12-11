@@ -8,17 +8,25 @@ import http from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before } from 'node:test';
 
-// Only 127.0.0.1, never localhost: the one address (plan 1.3 package 0, rule 6 of that plan).
-const COPY_URL = /^http:\/\/127\.0\.0\.1:1855[0-9]$/;
+// Only 127.0.0.1, never localhost: the one address (plan 1.3 package 0, rule 6 of that plan). A copy's ports depend on
+// the slot (plan 1.1 package 8): slot N's copy is on 18550+10N to 18559+10N (1855x, 1856x, 1857x, 1858x), and
+// test-api.sh passes CUBEBI_SLOT; another slot's ports, or no slot, are refused.
 const LIVE_URL = /^http:\/\/127\.0\.0\.1:18450$/;
 
 function baseUrl() {
   const raw = process.env.CUBEBI_URL;
   if (!raw) throw new Error('CUBEBI_URL is not set; run the tests through ./scripts/test-api.sh');
+  const slot = process.env.CUBEBI_SLOT;
+  if (!/^[0-3]$/.test(slot ?? '')) {
+    throw new Error(`CUBEBI_SLOT ${JSON.stringify(slot ?? null)} is not 0, 1, 2 or 3; run the tests through ./scripts/test-api.sh`);
+  }
+  const copyUrl = new RegExp(`^http://127\\.0\\.0\\.1:${1855 + Number(slot)}[0-9]$`);
   const url = raw.replace(/\/$/, '');
-  if (COPY_URL.test(url)) return url;
+  if (copyUrl.test(url)) return url;
   if (LIVE_URL.test(url) && process.env.CUBEBI_TESTS_ALLOW_LIVE === '1') return url;
-  throw new Error(`CUBEBI_URL ${JSON.stringify(raw)} is not a copy's address (http://127.0.0.1:1855x); refusing to run`);
+  throw new Error(
+    `CUBEBI_URL ${JSON.stringify(raw)} is not slot ${slot}'s copy's address (http://127.0.0.1:${1855 + Number(slot)}x); refusing to run`,
+  );
 }
 
 export const BASE = baseUrl();

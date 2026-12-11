@@ -16,22 +16,22 @@
 #
 # The container prefix comes from CUBEBI_URL as scripts/test-api.sh chooses it: http://127.0.0.1:1855x (one optional
 # trailing slash) is a copy (cubebi-rb), http://127.0.0.1:18450 is the stack itself (cubebi; the default), anything
-# else is refused. A CUBEBI_PREFIX that disagrees with that choice is refused too.
+# else is refused. A CUBEBI_PREFIX that disagrees with that choice is refused too. In slot N (plan 1.1 package 8,
+# CUBEBI_SLOT and the slot binding of scripts/slots.sh) the copy is that slot's only: 18550+10N to 18559+10N, prefix
+# cubebi-rbN; another slot's ports or prefix are refused.
 # Exit status: 0 created or skipped; 1 the write failed (nothing is kept: one transaction); 2 refused.
 # Needs: bash, docker.
 set -euo pipefail
 
 refuse() { printf 'seed-demo: %s\n' "$*" >&2; exit 2; }
 
+# shellcheck source=scripts/slots.sh
+. "$(dirname "$0")/slots.sh"
+slot_bind "$(cd "$(dirname "$0")/.." && pwd -P)" seed-demo.sh || exit 2
 url="${CUBEBI_URL:-http://127.0.0.1:18450}"
 url="${url%/}"
-if [[ "$url" =~ ^http://127\.0\.0\.1:1855[0-9]$ ]]; then
-  prefix="cubebi-rb"
-elif [[ "$url" =~ ^http://127\.0\.0\.1:18450$ ]]; then
-  prefix="cubebi"
-else
-  refuse "refusing CUBEBI_URL=$url: only http://127.0.0.1:18450 (the stack) or http://127.0.0.1:1855x (a copy) is accepted."
-fi
+prefix="$(slot_url_prefix "$url" "$SLOT")" ||
+  refuse "refusing CUBEBI_URL=$url: in slot $SLOT only http://127.0.0.1:18450 (the stack) or http://127.0.0.1:$(slot_port4 "$SLOT")x (its copy) is accepted."
 if [ -n "${CUBEBI_PREFIX:-}" ] && [ "$CUBEBI_PREFIX" != "$prefix" ]; then
   refuse "CUBEBI_PREFIX=$CUBEBI_PREFIX does not match $url (container prefix $prefix)."
 fi
