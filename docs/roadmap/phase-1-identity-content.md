@@ -24,6 +24,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak, on plain HTTP on localhost; security headers. HTTPS, a public host name and `Strict-Transport-Security` are part of task 6.1.5 | M | 1.1.4 | ✅ |
 | 1.1.6 | Close the items deferred from the Phase 0 review: a `verify.sh` check with a time dimension, accurate wording on when partial totals occur, and no docs deploy on tag pushes | S | | ✅ |
 | 1.1.7 | Kimi Code (Kimi K3.1 Pro) as a second builder: ADR, builder definition, `AGENTS.md`, `scripts/run-kimi.sh` with the fingerprint guard built in | S | 1.1.3 | ✅ |
+| 1.1.8 | Parallel builders: one git worktree per independent package, numbered throwaway copies (`rehearse-rebuild.sh --slot N`), the fingerprint guard per worktree and the push/fetch freeze limited to branches with an agent running; Kimi runs included. Merges, deploys and G3 stay serial | M | 1.1.7 | |
 
 ### 1.2 Keycloak
 
@@ -149,3 +150,6 @@ providers. See the [backlog](backlog).
   a fresh password. Migration `0003_sign_out_everywhere.sql` was added; its live rollback requires the owner-decided restore.
 - 2026-12-08: Task 1.1.7 added on the owner's word ("yes", to using Kimi Code as a builder with Fable keeping every
   review, to save Claude usage). Plan: `docs/plans/1.1-engineering-baseline.md`, package 7.
+- 2026-12-11: Task 1.1.8 added on the owner's word ("yes add the task and plan it after package 7", to running
+  builders in parallel on independent packages). It loosens the builder limits and the fingerprint guard, so its plan
+  is security tier and states that agreement. Planned after package 7 of `docs/plans/1.1-engineering-baseline.md` merges.
