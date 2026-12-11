@@ -25,7 +25,7 @@ reviewed by a sub-agent running Claude Fable.
 
 | Role | Runs on | Does | Does not |
 |---|---|---|---|
-| **Orchestrator** (the main session) | Whatever model the owner starts the session with | Plans, briefs, gates, evidence checks, git integration and records (listed below) | Write or change product code, configuration, scripts or documentation content |
+| **Orchestrator** (the main session) | Whatever model the owner starts the session with | Plans, briefs, gates, evidence checks, git integration and records (listed below; for a Kimi package also its roadmap tick and full build-log entry) | Write or change product code, configuration, scripts or documentation content |
 | **Builder** (`opus-builder`) | Claude Opus | Implements one work package from an approved plan. Proves it. Updates the docs the change affects. Reports | Anything in "Builder limits" below |
 | **Builder** (Kimi, `kimi/builder.md`, through `scripts/run-kimi.sh`) | Kimi K3.1 Pro (Kimi Code) | The same, for a light- or standard-tier package whose plan names it, on a clone inside the container `cubebi-kimi-run`; its work comes back as a patch the launcher checks and applies | The same, and also: review, run Docker or the stack, touch a path in `kimi/protected-paths.txt`, push, open a pull request or watch CI |
 | **Reviewer** (`fable-reviewer`) | Claude Fable | Reviews plans before building and code before merging. Read-only. Returns ranked findings and a verdict | Edit anything. Receive the author's conclusions |
@@ -93,6 +93,10 @@ Under automatic merging, a pull request that targets another unmerged branch is 
   this page.
 - **Record files:** filing a reviewer's report unchanged under `docs/history/reviews/`, and adding the review
   outcome to the package's entry in `docs/history/build-log.md`.
+- **A Kimi package's records** (the one exception to "records only"): the roadmap tick and the **full** build-log
+  entry, written from Kimi's report, because Kimi cannot write `docs/roadmap/` or `docs/history/`. They are committed
+  before the second pass, so they are inside its range and a Fable pass reads them before they reach the docs site
+  ([workflow](/guide/workflow), "A Kimi package").
 - **Git and GitHub:** creating the branch, checkpoint commits, starting a merge from `main`, pushing, opening and
   updating pull requests, watching CI and the docs deploy, and merging and tagging under the standing instruction
   above.
