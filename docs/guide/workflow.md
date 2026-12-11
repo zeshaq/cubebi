@@ -311,12 +311,14 @@ The order of a Kimi package takes the place of loop steps 4 to 8; it is the one 
    the pass of step 3 has ended: `npm run dev` in `web/` (18453) or `docs/` (18455) restarts on a changed config file
    and runs it, and an editor's ESLint or TypeScript server runs `eslint.config.js` or a plugin the patch named, all
    as the host user. The launcher refuses a run while anything listens on 18453 or 18455 and does not apply the patch
-   if something does when it ends; an editor it cannot see, so the orchestrator closes it.
+   if something does when it ends. That check is only a backstop (a dev server started while its port is taken moves
+   to another port, and an editor it cannot see at all): the rule is what holds, so the orchestrator stops any dev
+   server and closes any editor on the repository first.
    **Kimi's report** is the last assistant message of `<run>/out/stream.jsonl` (the session export in
    `guard/export/` holds the same conversation). The run folder's record is `guard/` and `out/`: the launcher removes
    `repo/` (the clone, whose `.git` Kimi could have written) before it exits, and `--check` removes `check/`; **no tool
-   is ever run with `<run>/repo` or `<run>/check` as its folder** (no `git status` or `git diff` there either), should
-   either be left after a removal that failed.
+   is ever run in or below `<run>/repo` or `<run>/check`** (no `git status` or `git diff` there or in a subfolder,
+   where git finds the same `.git`), should either be left after a removal that failed.
    **A rejected run** (`KIMI-RUN: REJECTED (…)`, exit 3) comes before any G1 pass and, like a failed `--check`, does
    not count against the gate's two rounds: the orchestrator reads the reason in `guard/run.txt`, takes nothing from
    the patch, and starts the next run at step 1 (with a corrected brief if the reason was the brief's). After two

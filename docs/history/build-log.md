@@ -4521,3 +4521,44 @@ with `--seed-login --replace`, since the seed now writes a different `config.tom
 - `./scripts/verify.sh` against the live stack (read-only): 123 of 123.
 - Not run by the builder: the real `kimi`, `--build`, `--seed-login`, `--smoke` and `--package` (the orchestrator's),
   and CI. No case makes `docker ps` fail in the probe.
+
+### Fix round 2 (G1, security tier)
+
+From Fable's scoped pass 2 (`docs/history/reviews/2026-12-11-g1-1.1.7-package-7-pass-2.md`: approve, one "should
+fix", notes). Built on Claude Opus 5.5 (`opus-builder`); the real `kimi`, `--build`, `--seed-login`, `--smoke` and
+`--package` were not run by the builder.
+
+- **S1, the builder's part.** `CLAUDE.md`'s condition-5 sentence now names, beside the restore runbook, the files the
+  launcher's self-test reads (`kimi/**`, `AGENTS.md`, `.claude/agents/**`, `CLAUDE.md`, `docs/guide/workflow.md`,
+  `docs/reference/versions.md`) as the Markdown changes that run `ci.yml`. The operating model was the orchestrator's
+  (`9ff6d6c`).
+- **`rm_tree` in one pass.** It now repeats the "make every folder the owner's" pass until a pass reads every folder
+  (at most 64), so mode-000 folders nested any depth up to that are opened one level per pass; what is left still
+  fails closed. New self-test case: a fake that leaves `.git/locked/l1/l2/l3/f` with the three folders at mode 000
+  (the old single pass, called twice, left `l3`); the run is applied and `repo_removed=yes`, `repo/` gone.
+- **"As its folder".** The rule now reads "in or below `<run>/repo` or `<run>/check`" on the workflow page, the
+  configuration reference, the reviewer definition and ADR 0026 (git in a subfolder finds the same `.git`).
+- **Token counts.** The token reader counts the sign-in's values (`credentials/`, `oauth/`) apart from `config.toml`'s
+  `api_key` values; the refusal before a run and the rejection after it look at the sign-in count only, and
+  `run.txt` records `token_values_before`/`_after` (sign-in) and `api_key_values_before`/`_after`. New self-test case:
+  a sign-in with no token and a made-up `api_key` in the provider's entry is refused, with both counts recorded.
+- **The clone's three "no remote" checks** fail closed: a failing `git remote`, `git config --list` or `grep` refuses,
+  as a match does.
+- **Ports.** The configuration reference says the self-test briefly takes two ephemeral loopback ports outside 1845x
+  (the listener container's published port and the host Python listener), each picked by the kernel.
+- **Left as is:** the dev-server note. The workflow page now calls the launcher's check "only a backstop" in so many
+  words, with the reason (a dev server moves to another port when its own is taken).
+
+**The owner's rule changes (2026-12-11).** The owner accepted two rule changes from fix round 1: hard rule 1's
+exception now covers the launcher's probe and `--check` helper containers on `cubebi-kimi-net`, and a REJECTED Kimi
+run does not count as a G1 round, with the orchestrator stopping to ask the owner after two rejected runs of one
+package in a row.
+
+**Verification (fix round 2).** By the builder, on this host; nothing on the live stack but the read-only `verify.sh`.
+
+- `./scripts/run-kimi.sh --self-test` (full, toolchain cases included) on the working tree: **268 of 268, exit 0**
+  (264 before, plus the `api_key` case's three checks and the nested mode-000 case). No `cubebi-kimitest-…`
+  container, network, volume or image was left.
+- The docs build the way CI does (the command in `CLAUDE.md`): exit 0.
+- `./scripts/verify.sh` against the live stack (read-only): 123 of 123.
+- Not run by the builder: the real `kimi`, `--build`, `--seed-login`, `--smoke` and `--package`, and CI.

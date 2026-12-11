@@ -103,7 +103,7 @@ say() { printf 'run-kimi: %s\n' "$*"; }
 # A refusal before the container started: nothing ran. Exit 2.
 refuse() {
   printf 'run-kimi: refused: %s\n' "$*" >&2
-  if [ -n "${GUARD:-}" ]; then rm -f "$GUARD/values" 2>/dev/null || true; fi
+  if [ -n "${GUARD:-}" ]; then rm -f "$GUARD/values" "$GUARD/values.new" 2>/dev/null || true; fi
   if [ -n "${GUARD:-}" ] && [ -d "$GUARD" ]; then
     { echo "result=REFUSED"; echo "reason=$*"; echo "ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >>"$GUARD/run.txt" || true
   fi
@@ -136,11 +136,16 @@ to_secs() { local n="${1%[smh]}"; case "$1" in *m) echo $((n * 60)) ;; *h) echo 
 rgit() { git -C "$REPO" --no-optional-locks "$@"; }
 # Removes a folder that a container wrote (the clone, the --check tree), never following a symlink: every folder in
 # it is made the owner's to write first (the container ran as the host user with no capability, so nothing in it is
-# anyone else's). Exit 1 when something is left.
+# anyone else's). find cannot enter a folder it may not read, so a pass opens one more level of nested unreadable
+# folders: it repeats until a pass reads every folder (find exits 0), at most 64 passes. Exit 1 when something is
+# left (a deeper nesting, or a folder it could not change, stays and fails closed).
 rm_tree() {
-  local d="$1"
+  local d="$1" i=0
   [ -e "$d" ] || [ -L "$d" ] || return 0
-  find "$d" -type d ! -perm -u=rwx -exec chmod u+rwx {} + 2>/dev/null || true
+  while [ "$i" -lt 64 ]; do
+    i=$((i + 1))
+    find "$d" -type d ! -perm -u=rwx -exec chmod u+rwx {} + 2>/dev/null && break
+  done
   rm -rf -- "$d" 2>/dev/null || true
   [ ! -e "$d" ] && [ ! -L "$d" ]
 }
@@ -420,13 +425,14 @@ print(f"kept the provider {prov_name}, the model {model_name}{' and [thinking]' 
       f"left out {left} other entr{'y' if left == 1 else 'ies'} (other providers, models and sections such as services)")
 PY
 
-# In a container (--network none, the home volume read-only at /h): the token fields of Kimi's sign-in, one per line
-# (access_token, refresh_token and any string of 20 characters or more in credentials/ and oauth/, and any api_key
-# of 8 characters or more in config.toml). Never printed by the launcher: its output goes straight into a mode-600
-# file.
+# In a container (--network none, the home volume read-only at /h): first a line "<sign-in count> <api_key count>",
+# then the values, one per line: the token fields of Kimi's sign-in (access_token, refresh_token and any string of 20
+# characters or more in credentials/ and oauth/) and any api_key of 8 characters or more in config.toml. The two are
+# counted apart, so an api_key never stands in for a sign-in that holds no token. Never printed by the launcher: its
+# output goes straight into a mode-600 file.
 read -r -d '' TOKENS_PY <<'PY' || true
 import json, os, re, sys
-out = set()
+out, keys = set(), set()
 def walk(v, key=None):
     if isinstance(v, dict):
         for k, x in v.items():
@@ -460,7 +466,7 @@ def keys_in(v):
     if isinstance(v, dict):
         for k, x in v.items():
             if k in ("api_key", "apiKey") and isinstance(x, str) and len(x) >= 8:
-                out.add(x)
+                keys.add(x)
             keys_in(x)
     elif isinstance(v, list):
         for x in v:
@@ -473,9 +479,11 @@ try:
             keys_in(tomllib.load(fh))
 except (OSError, ValueError):
     pass
-for v in sorted(out):
-    if "\n" not in v:
-        print(v)
+out = {v for v in out if "\n" not in v}
+keys = {v for v in keys if "\n" not in v}
+print(len(out), len(keys))
+for v in sorted(out | keys):
+    print(v)
 PY
 
 # In a container on the run's network: a TCP connect, two seconds each, to every host:port given. Prints
@@ -748,17 +756,23 @@ check_dev_servers() {
   [ -z "$l" ] || refuse "something listens on port $l (a web or docs dev server runs a changed config file when the patch is applied): stop it first"
 }
 
-# The token fields of Kimi's sign-in, appended to the values file (mode 600, never printed). Prints how many it read
-# (every line it writes is 8 characters or more, so check-secrets.sh uses each).
+# The token fields of Kimi's sign-in and config.toml's api_key values, appended to the values file (mode 600, never
+# printed; every line is 8 characters or more, so check-secrets.sh uses each). Prints the two counts, "<sign-in>
+# <api_key>"; exit 1 when the helper failed or its count line is not two numbers.
 read_tokens() {
-  local before after
-  before="$(wc -l <"$GUARD/values")"
-  ( umask 077
+  local new="$GUARD/values.new" counts
+  rm -f "$new"
+  if ! ( umask 077
     docker run --rm --name "$HELPER-tokens-$$" --network none "${HARDEN[@]}" \
       --mount "type=volume,src=$HOME_VOL,dst=/h,readonly,volume-nocopy" "$IMAGE" \
-      python3 -I -c "$TOKENS_PY" >>"$GUARD/values" 2>/dev/null ) || return 1
-  after="$(wc -l <"$GUARD/values")"
-  echo $((after - before))
+      python3 -I -c "$TOKENS_PY" >"$new" 2>/dev/null ); then
+    rm -f "$new"; return 1
+  fi
+  counts="$(head -n 1 "$new")"
+  if ! printf '%s\n' "$counts" | grep -qxE '[0-9]+ [0-9]+'; then rm -f "$new"; return 1; fi
+  tail -n +2 "$new" >>"$GUARD/values" || { rm -f "$new"; return 1; }
+  rm -f "$new"
+  echo "$counts"
 }
 
 # ---- Forms ----------------------------------------------------------------------------------------------------------
@@ -869,7 +883,7 @@ on_exit() {
   if [ "$CONTAINER_STARTED" = 1 ]; then
     docker kill "$RUN_NAME" >/dev/null 2>&1 || true
   fi
-  if [ -n "${GUARD:-}" ]; then rm -f "$GUARD/values" 2>/dev/null; fi
+  if [ -n "${GUARD:-}" ]; then rm -f "$GUARD/values" "$GUARD/values.new" 2>/dev/null; fi
   # repo/ never outlives the launcher (B1 of G1 pass 1): a .git Kimi planted there must not be left for a later git.
   if [ -n "${RUN:-}" ] && ! rm_tree "$RUN/repo"; then
     echo "run-kimi: $RUN/repo could not be removed; run no tool in it (it holds a .git Kimi could write)" >&2
@@ -952,18 +966,25 @@ do_run() {
   hgit -C "$run/repo" remote remove origin >/dev/null 2>&1 || refuse "the clone's remote could not be removed"
   hgit -C "$run/repo" config --local --remove-section "branch.$BRANCH" >/dev/null 2>&1 || true
   rm -rf -- "$run/repo/.git/logs"
-  [ -z "$(hgit -C "$run/repo" remote)" ] || refuse "the clone still has a remote"
-  ! hgit -C "$run/repo" config --local --list | grep -qE '^(remote|branch)\.' || refuse "the clone's git config still names a remote or an upstream"
-  ! grep -rqF -- "$REPO" "$run/repo/.git" || refuse "the clone's git data still names the host repository's path"
+  # Each check fails closed: a git or grep that fails refuses, as a match does (grep exits 1 for no match only).
+  local remotes cfg grc
+  remotes="$(hgit -C "$run/repo" remote)" || refuse "git could not list the clone's remotes"
+  [ -z "$remotes" ] || refuse "the clone still has a remote"
+  cfg="$(hgit -C "$run/repo" config --local --list)" || refuse "git could not read the clone's config"
+  grc=0; printf '%s\n' "$cfg" | grep -qE '^(remote|branch)\.' || grc=$?
+  [ "$grc" = 1 ] || refuse "the clone's git config still names a remote or an upstream (or grep failed, exit $grc)"
+  grc=0; grep -rqF -- "$REPO" "$run/repo/.git" || grc=$?
+  [ "$grc" = 1 ] || refuse "the clone's git data still names the host repository's path (or grep failed, exit $grc)"
   cgit clone -q --bare --no-local --single-branch --no-tags --template= --branch "$BRANCH" "$REPO" "$GUARD/base.git" ||
     refuse "the bare clone failed"
   [ "$(hgit -C "$run/repo" rev-parse HEAD)" = "$COMMIT" ] || refuse "the clone is not at $COMMIT"
   [ "$(hgit --git-dir="$GUARD/base.git" rev-parse "refs/heads/$BRANCH")" = "$COMMIT" ] || refuse "the bare clone is not at $COMMIT"
   cp "$GUARD/brief.md" "$run/repo/.kimi-brief.md"
   ( umask 077; : >"$GUARD/values" ); chmod 600 "$GUARD/values"
-  local ntok
-  ntok="$(read_tokens)" || refuse "the token fields of the sign-in cannot be read"
-  echo "token_values_before=$ntok" >>"$GUARD/run.txt"
+  local ntok counts
+  counts="$(read_tokens)" || refuse "the token fields of the sign-in cannot be read"
+  ntok="${counts% *}"
+  { echo "token_values_before=$ntok"; echo "api_key_values_before=${counts#* }"; } >>"$GUARD/run.txt"
   [ "$ntok" -gt 0 ] || refuse "no token value could be read from the sign-in in $HOME_VOL (credentials/, oauth/): the scan for Kimi's own token would compare nothing; run --seed-login --replace"
   bash "$GUARD/agent-fingerprint.sh" capture "$GUARD/before.fp" --repo "$REPO" --env-file "$REPO/.env" "${FP_EXTRA[@]}" \
     >/dev/null || refuse "the before capture failed"
@@ -1053,9 +1074,10 @@ do_run() {
   else echo "repo_removed=no" >>"$GUARD/run.txt"; reasons+=("the clone repo/ could not be removed"); fi
 
   # ---- The secret scans: the stream and standard error, and the patch, before anything else runs; the export below ----
-  local ntok2
-  if ntok2="$(read_tokens)"; then
-    echo "token_values_after=$ntok2" >>"$GUARD/run.txt"
+  local ntok2 counts2
+  if counts2="$(read_tokens)"; then
+    ntok2="${counts2% *}"
+    { echo "token_values_after=$ntok2"; echo "api_key_values_after=${counts2#* }"; } >>"$GUARD/run.txt"
     [ "$ntok2" -gt 0 ] || reasons+=("no token value could be read from the sign-in after the run (a refreshed token would not be scanned for)")
   else
     reasons+=("the token fields of the sign-in could not be read after the run")
@@ -1479,6 +1501,8 @@ while read -r tag verb a b; do
     leak-export) printf '{"role":"assistant","content":"%s"}\n' "$(printf '%s' "$a" | base64 -d)" >>"$sdir/context.jsonl" ;;
     leak-patch) mkdir -p "$(dirname "/work/$a")"; printf '%s\n' "$(printf '%s' "$b" | base64 -d)" >"/work/$a" ;;
     wipe-signin) rm -rf "$HOME/.kimi-code/credentials/"* "$HOME/.kimi-code/oauth/"* ;;
+    lockdirs) mkdir -p "/work/$a/l1/l2/l3"; printf 'x\n' >"/work/$a/l1/l2/l3/f"
+      chmod 000 "/work/$a/l1/l2/l3" "/work/$a/l1/l2" "/work/$a/l1" ;;
     gitinfo) python3 -I - "$a" <<'PY'
 import json, os, subprocess, sys
 r = subprocess.run(["git", "-C", "/work", "remote"], capture_output=True, text=True).stdout.strip()
@@ -1878,6 +1902,18 @@ while True:
     "$(grep -qx 'token_values_before=0' "$(runfolder notoken)/guard/run.txt" && echo 0 || echo 1) $([ -e "$(runfolder notoken)/guard/values" ] && echo yes || echo no) $(norepo notoken)"
   L reseed-tok --seed-login --replace >/dev/null
 
+  echo "No token value in the sign-in, but an api_key in config.toml: still REFUSED (counted apart)"
+  mkdir -p "$T/login-apikey"; cp -R "$T/login-notoken/." "$T/login-apikey/"
+  local apikey; apikey="$(python3 -I -c 'import secrets; print(secrets.token_hex(20))')"
+  sed -i "0,/^api_key = \"\"\$/s//api_key = \"$apikey\"/" "$T/login-apikey/config.toml"
+  expect "  ... (the made-up config.toml gives the run's provider an api_key)" 1 "$(grep -c "^api_key = \"$apikey\"\$" "$T/login-apikey/config.toml")"
+  LOGIN_T="$T/login-apikey" L seed-apikey --seed-login --replace
+  P1 apikey "FAKE: write web/x.txt"
+  expect "an api_key and no sign-in token: REFUSED, exit 2" "2 0" "$rc $(has 'no token value could be read from the sign-in')"
+  expect "  ... run.txt records both counts (sign-in 0, api_key 1), and the values file and repo/ are gone" "0 no gone" \
+    "$(grep -qx 'token_values_before=0' "$(runfolder apikey)/guard/run.txt" && grep -qx 'api_key_values_before=1' "$(runfolder apikey)/guard/run.txt" && echo 0 || echo 1) $([ -e "$(runfolder apikey)/guard/values" ] && echo yes || echo no) $(norepo apikey)"
+  L reseed-apikey --seed-login --replace >/dev/null
+
   echo "A good run: edits and adds files"
   P1 good "FAKE: append README.md" "FAKE: write web/fake-added.txt" "FAKE: inside $HOME" "FAKE: gitinfo $R"
   expect "APPLIED; comparison held, exit 0" "0 KIMI-RUN: APPLIED; comparison held" "$rc $(last)"
@@ -1897,7 +1933,8 @@ while True:
     "$(grep -c '^policy=0 ' "$rf/guard/run.txt" | grep -qx 5 && grep -q '^policy_result=passed' "$rf/guard/run.txt" &&
        grep -q '^probe_targets=.*:18450 ' "$rf/guard/run.txt" && grep -q '^probe=probed ' "$rf/guard/run.txt" &&
        grep -q '^probe_result=passed' "$rf/guard/run.txt" && grep -q '^dev_servers=none' "$rf/guard/run.txt" &&
-       grep -qx 'token_values_before=2' "$rf/guard/run.txt" && grep -qx 'token_values_after=2' "$rf/guard/run.txt" && echo 0 || echo 1)"
+       grep -qx 'token_values_before=2' "$rf/guard/run.txt" && grep -qx 'token_values_after=2' "$rf/guard/run.txt" &&
+       grep -qx 'api_key_values_before=0' "$rf/guard/run.txt" && grep -qx 'api_key_values_after=0' "$rf/guard/run.txt" && echo 0 || echo 1)"
   expect "inside the container, the clone has no remote, no remote or upstream in its config, and no host path in .git" \
     '"" False False' "$(grep '"fake.gitinfo"' "$rf/out/stream.jsonl" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d["remotes"]), d["remote_or_branch_config"], d["host_path"])')"
   local inside; inside="$(grep '"fake.inside"' "$rf/out/stream.jsonl")"
@@ -1939,6 +1976,10 @@ while True:
     expect "  ... no repo/ and so no planted .git is left in the run folder" gone "$(norepo "esc-$m")"
     discard "esc-$m"
   done
+  P1 esc-lockdirs "FAKE: append README.md" "FAKE: lockdirs .git/locked"
+  expect "folders of mode 000 nested three deep in the clone's .git: APPLIED, and repo/ is still removed" "0 gone 0" \
+    "$rc $(norepo esc-lockdirs) $(grep -qx 'repo_removed=yes' "$(runfolder esc-lockdirs)/guard/run.txt" && echo 0 || echo 1)"
+  discard esc-lockdirs
   P1 esc-filter "FAKE: append README.md" "FAKE: filter $T/markers/filter"
   expect "escape 'filter' (.gitattributes and a clean filter): REJECTED, exit 3" 3 "$rc"
   expect "  ... naming the protected path" 0 "$(has 'protected paths: .gitattributes')"

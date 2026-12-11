@@ -200,8 +200,11 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   is Markdown only (the workflow runs then, all five jobs); `static` runs the platform's unit tests, lint, type-check and format
   check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5) means this workflow (all five jobs)
   and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
-  it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md`: that
-  runs the workflow, and a change to a marked block of that page is reviewed as code (standard tier or above). CI has no `.env`, so the secret check that counts for merging is
+  it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md` (that
+  runs the workflow, and a change to a marked block of that page is reviewed as code, standard tier or above) or one
+  of the files the Kimi launcher's self-test reads (`kimi/**`, `AGENTS.md`, `.claude/agents/**`, `CLAUDE.md`,
+  `docs/guide/workflow.md`, `docs/reference/versions.md`): such a pull request runs the workflow, and condition 5
+  means both. CI has no `.env`, so the secret check that counts for merging is
   still the orchestrator's local run before the push.
 - For UI changes, look at the running app (headless Chrome screenshots, light and dark).
 - In the same pull request: tick the roadmap task, add a build-log entry (including problems and fixes), add an

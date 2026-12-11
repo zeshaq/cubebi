@@ -591,16 +591,20 @@ removed** once the patch is built, and on every other exit of the launcher (a re
 Kimi could have written its `.git` (a hook, `core.fsmonitor`, a `gitdir:` file naming another repository), and a later
 `git` in it would run that as the host user. `--check` likewise removes its `check/` tree (with the `node_modules` the
 patch's scripts installed) when it ends. The record is `guard/` and `out/`, kept also on failure; it is what a reviewer
-reads. **No tool is run with `<run>/repo` or `<run>/check` as its folder**, by anyone, should either be left after a
-removal that failed (`repo_removed=no`, which also rejects the run).
+reads. **No tool is run in or below `<run>/repo` or `<run>/check`**, by anyone (git in a subfolder finds the same
+`.git`), should either be left after a removal that failed (`repo_removed=no`, which also rejects the run). The
+removal makes every folder in the tree the owner's to write first, pass by pass (a pass opens one more level of
+unreadable folders), until a pass reads every folder, at most 64 passes; what is left fails closed.
 
 **`guard/run.txt`** (key=value lines): `started`, `form`, `commit`, `branch`, `plan`, `package`, `tier`, `model`,
 `kimi_sha256`, `kimi_version`, `policy` (one line per path the policy check read: uid, mode, path) and
 `policy_result`, `provider_model_sha256`, `probe_targets` (every address and port probed), `probe` (the probe's own
 lines: each `reachable …` and `probed <n> address(es)`) and `probe_result`, `dev_servers`, `token_values_before` (how
-many token values the scan for Kimi's own token uses; never a value), `kimi_exit`, `tree_after_patch` (`git
+many token values of the sign-in, in `credentials/` and `oauth/`, the scan for Kimi's own token uses; never a value;
+zero refuses the run) and `api_key_values_before` (how many `api_key` values of `config.toml` it also uses, counted
+apart so that one never stands in for a sign-in with no token), `kimi_exit`, `tree_after_patch` (`git
 write-tree` of the launcher's index: the tree a commit of the patch alone must have), `patch_sha256`, `repo_removed`,
-`token_values_after`, `session`, `ended` (UTC), `result` (`APPLIED`, `REJECTED` or `REFUSED`), `comparison`
+`token_values_after` and `api_key_values_after` (the same after the run; a sign-in count of zero rejects it), `session`, `ended` (UTC), `result` (`APPLIED`, `REJECTED` or `REFUSED`), `comparison`
 (`held`, `attribution` or `failed`), `last_line`, and later `check_probe_targets`, `check_probe`,
 `check_probe_result`, `check=…` and `discarded=…`. A refusal writes `result=REFUSED` and `reason`.
 
@@ -645,7 +649,10 @@ A run that started the container and ends without one of these lines prints
 **The self-test** (`--self-test`, in CI's `keycloak` job) uses a fake `kimi`, the image built from `kimi/Dockerfile`
 under the name `cubebi-kimitest-image:local`, the bridge `cubebi-kimitest-net` (`10.246.17.0/24`), the volumes
 `cubebi-kimitest-home` and `cubebi-kimitest-guard`, a copy of this tree committed in `$TMPDIR/cubebi-kimitest.XXXXXX`,
-a made-up `.env` value and a made-up sign-in. It refuses to start while a `cubebi-kimitest-…` object or a
+a made-up `.env` value and a made-up sign-in. For its reachability and dev-server cases it briefly takes two
+ephemeral loopback ports outside the `1845x` range, each picked by the kernel and so free by construction: the
+listener container publishes its port 8080 on `127.0.0.1` with no host port named, and a host Python listener binds
+`127.0.0.1` on port 0; both are stopped within their case. It refuses to start while a `cubebi-kimitest-…` object or a
 `cubebi-rb-…` container exists, and removes everything it made. Static cases: the marked builder-limit blocks of
 `.claude/agents/opus-builder.md` and `kimi/builder.md` are byte-identical and the precedence sentence stands before
 and after; `kimi/kimi-version.txt` matches `docs/reference/versions.md`; every line of `kimi/protected-paths.txt` has
@@ -657,11 +664,12 @@ the one provider and model of a fake `config.toml` that also holds another provi
 `api_key` values (neither reaches the volume) and refusing one whose model names another provider; the policy check on
 an image with a group-writable `config.toml`; the probe reporting its own listener, and recording the gateway with
 the port that listener publishes; a listener on a dev-server port before the run (refused) and one started during it
-(rejected); a sign-in with no token value (refused, `guard/values` gone) and one emptied during the run (rejected, the
-next run refused); a good run (applied unstaged, `run.txt` complete with the policy, probe, dev-server and token-count
+(rejected); a sign-in with no token value (refused, `guard/values` gone), the same with a made-up `api_key` in the provider's
+entry (still refused, both counts recorded) and one emptied during the run (rejected, the next run refused); a good run (applied unstaged, `run.txt` complete with the policy, probe, dev-server and token-count
 lines, `repo/` removed, the tree id equal to the patch committed alone, the container's limits seen from inside, and
 no remote, upstream or host path in the clone's git data); work committed in the clone; `core.fsmonitor`, hooks, a
-`gitdir:` file and a clean filter in the clone (a marker on the host stays unwritten, and no `repo/` is left); a
+`gitdir:` file and a clean filter in the clone (a marker on the host stays unwritten, and no `repo/` is left);
+folders of mode 000 nested three deep in the clone's `.git` (`repo/` still removed); a
 symlink, a nested repository, a 6 MB file, protected paths, a rename out of one, `.kimi-code/`, a binary file
 (rejected) and an ignored 6 MB file under `node_modules/` (not read); the made-up value in the stream, standard error,
 export and the patch alone, and the fake token, and with a timeout (exit 6, never printed); no export, a bad session

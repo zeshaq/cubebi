@@ -168,7 +168,7 @@ server (it runs `eslint.config.js` and the plugins it names). Guarded by the lau
 anything listens on 18453 or 18455 and does not apply the patch if something does when the run ends, and by the rule
 that no dev server or editor runs on the repository from the run until the pass has ended (an editor the launcher
 cannot see). Kimi's clone keeps a `.git` Kimi could write (a hook, `core.fsmonitor`, a `gitdir:` file); guarded by the
-launcher removing `repo/` before it exits, and by the rule that no tool runs in a run folder's `repo/` or `check/`. The
+launcher removing `repo/` before it exits, and by the rule that no tool runs in or below a run folder's `repo/` or `check/`. The
 policy fails open if its files are mis-owned; guarded by the check before every run. The CLI's behaviour belongs to one
 version; guarded by the checksum pin and a smoke run on every version change. Two builder definitions could drift;
 guarded by the byte-identical block, the self-test and CI.

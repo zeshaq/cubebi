@@ -151,7 +151,8 @@ before that commit's evidence: the first pass of the package, and the pass on th
 - Check that the commit holds Kimi's patch alone (its tree should equal `tree_after_patch` in the run's
   `guard/run.txt`, which the orchestrator names in the brief), and that no path in `kimi/protected-paths.txt` changed.
 - **In a run folder, read only `guard/` and `out/`**, with `cat`, `grep`, `ls` and the like. Run no tool, `git`
-  included, with `<run>/repo` or `<run>/check` as its folder (or `-C` or `--git-dir` naming them): the launcher removes
+  included, in or below `<run>/repo` or `<run>/check` (nor with `-C` or `--git-dir` naming them or a folder in them,
+  where git finds the same `.git`): the launcher removes
   both, and should either be left, its `.git` may be Kimi's (a hook, `core.fsmonitor`, a `gitdir:` file) and would run
   as the host user. A `repo/` or `check/` that is still there, or `repo_removed=no` in `guard/run.txt`, is a finding.
 
