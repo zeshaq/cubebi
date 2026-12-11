@@ -48,10 +48,12 @@ The orchestrator merges only when **all** of these hold:
 4. Every fingerprint comparison for the package held.
 5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
    builds, starts and verifies the stack and runs the API tests. A pull request that changes only `docs/` or
-   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. The one exception is the
-   restore runbook, `docs/runbooks/backup-restore.md`: its marked blocks are executed by a test, so a change to
-   that page runs `ci.yml` and is reviewed as code. A run that has not
-   started or not finished is not green.)
+   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. The exceptions are the
+   restore runbook, `docs/runbooks/backup-restore.md` (its marked blocks are executed by a test, so a change to
+   that page runs `ci.yml` and is reviewed as code), and the files the Kimi launcher's self-test reads, which run
+   `ci.yml` even when they are Markdown: `kimi/**`, `AGENTS.md`, `.claude/agents/**`, `CLAUDE.md`,
+   `docs/guide/workflow.md` and `docs/reference/versions.md`. A run that has not started or not finished is not
+   green.)
 
 The orchestrator **stops and asks the owner** when:
 
@@ -133,7 +135,9 @@ Written into the builder definition and every brief:
 - **Other throwaway containers** are named `cubebi-…`, are never attached to `cubebi-net` or to any network shared
   with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
-  network. Never the live volumes.
+  network. Never the live volumes. A throwaway container runs only from an image already pinned by digest in this
+  repository, or a `cubebi-…` image the test itself builds; never pull or run an unpinned image (agreed by the
+  owner on 2026-12-11).
 - No `git config`, no `git remote`, and nothing written under `.git/`. That includes the index: no `git add`,
   `git rm` or `git mv`; a builder deletes and moves files with `rm` and `mv`, and the orchestrator stages. The
   fingerprint fails a builder comparison on a staged change.
