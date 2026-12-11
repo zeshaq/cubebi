@@ -1,0 +1,73 @@
+# Paths no Kimi patch may touch (ADR 0026). scripts/run-kimi.sh reads this file from HEAD and rejects the whole patch
+# when any path it adds, changes, deletes or renames (renames are read as a delete plus an add) matches. This is the
+# launcher's floor, not the review-tier list: the security tier is in docs/guide/workflow.md, and the self-test fails
+# when a path of that list is not matched here.
+#
+# Syntax (one rule, applied by the launcher's matcher in python3 -I, no third-party module):
+#   - every pattern is anchored at the repository root;
+#   - `**/` matches zero or more folders, `**` at the end matches everything below, `*` matches within one name (dot
+#     names included); any other `**` is an error, and so the whole check fails;
+#   - a line starting with `!` takes back a path a line above it matched (the last matching line wins);
+#   - blank lines and lines starting with `#` are ignored.
+# Any-depth names are written with `**/`.
+
+# Kimi's own fence and state, and other agents' instruction files.
+kimi/**
+**/.kimi-code/**
+**/.kimi/**
+**/AGENTS.md
+**/CLAUDE.md
+**/CLAUDE.local.md
+**/.claude/**
+**/.mcp.json
+
+# Git and build metadata that changes what git, Docker or Compose read.
+**/.gitignore
+.gitmodules
+**/.gitattributes
+**/.dockerignore
+compose.yaml
+compose.yml
+docker-compose.yaml
+**/compose.override.yaml
+**/compose.override.yml
+**/docker-compose.override.yaml
+**/docker-compose.override.yml
+
+# The docs site's build (package files and configuration run on the host and in CI). VitePress hands Vite the docs
+# folder as its root, so Vite also loads and runs docs/vite.config.* and a PostCSS configuration there (postcss.config.*,
+# .postcssrc*, .config/postcssrc*).
+docs/package*.json
+docs/.vitepress/**
+docs/vite.config.*
+docs/postcss.config.*
+docs/.postcssrc*
+docs/.config/**
+
+# CI, scripts, and what the scripts run on the host or mount into a container with host networking.
+.github/**
+scripts/**
+tests/api/**
+docs/runbooks/backup-restore.md
+
+# The stack's security-relevant configuration.
+cube/cube.js
+.env.example
+docker-compose.yml
+keycloak/**
+proxy/**
+db/**
+platform/migrations/**
+
+# The rules, decisions, plans and records (the orchestrator writes a Kimi package's roadmap tick and build log).
+docs/guide/workflow.md
+docs/design/operating-model.md
+docs/reference/versions.md
+docs/decisions/**
+docs/plans/**
+docs/roadmap/**
+docs/history/**
+
+# Every file directly in the repository root, except README.md.
+*
+!README.md

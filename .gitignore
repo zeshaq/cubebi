@@ -10,3 +10,4 @@ docs/.vitepress/.temp/
 backups/
 platform/dist/
 platform/coverage/
+.kimi-brief.md

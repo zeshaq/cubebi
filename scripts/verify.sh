@@ -236,7 +236,7 @@ check_sql_api() {
 }
 
 # same_cents A B: exit 0 if the two amounts agree to the cent (within 0.01), 1 if they differ, 2 if unreadable.
-same_cents() { python3 -c "
+same_cents() { python3 -I -c "
 import sys
 from decimal import Decimal, InvalidOperation
 try:
@@ -244,12 +244,12 @@ try:
 except (InvalidOperation, IndexError):
     sys.exit(2)
 sys.exit(0 if abs(a - b) <= Decimal('0.01') else 1)" "$1" "$2" 2>/dev/null; }
-used_preaggs() { python3 -c "import json,sys; print(','.join(json.load(sys.stdin).get('usedPreAggregations', {}).keys()))" 2>/dev/null; }
+used_preaggs() { python3 -I -c "import json,sys; print(','.join(json.load(sys.stdin).get('usedPreAggregations', {}).keys()))" 2>/dev/null; }
 PREAGG="prod_pre_aggregations.line_items_revenue_by_day"
 # monthly_sum TOTAL < answer: prints the exact sum of the rows' revenue (decimal arithmetic, never floats) and
 # exits 0 if, rounded to the cent, it equals TOTAL, 1 if it differs, 2 if the answer or TOTAL is unreadable or
 # has no rows.
-monthly_sum() { python3 -c "
+monthly_sum() { python3 -I -c "
 import json, sys
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 try:
@@ -319,7 +319,7 @@ check_category() { # check_category <answer>: two checks
   if is_continue_wait "$answer"; then
     bad "$C1" "$STILL_WAITING"; bad "$C2" "$STILL_WAITING"; return
   fi
-  rows=$(echo "$answer" | python3 -c "import json,sys; print(len(json.load(sys.stdin).get('data', [])))" 2>/dev/null || echo 0)
+  rows=$(echo "$answer" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin).get('data', [])))" 2>/dev/null || echo 0)
   if [ "$rows" = 8 ]; then ok "$C1"
   else bad "$C1" "got $rows rows: $(echo "$answer" | head -c 200)"; fi
   check "$C2" "$(echo "$answer" | used_preaggs)" "$PREAGG"
@@ -385,7 +385,7 @@ print("; ".join(out) if out else "OK")
 '
 header_problems() {
   local out
-  out="$(python3 -c "$HEADER_PY" "${SECURITY_HEADERS[@]}" 2>/dev/null)" || out=""
+  out="$(python3 -I -c "$HEADER_PY" "${SECURITY_HEADERS[@]}" 2>/dev/null)" || out=""
   case "$out" in
     OK) ;;
     "") echo "the response headers could not be read" ;;
@@ -534,7 +534,7 @@ for p in sorted(set(have) | set(want)):
         out.append(p + " differs (SHA-256)")
 print("; ".join(out) if out else "same")
 '
-tree_diff() { python3 -c "$TREE_DIFF_PY" "$1" "$2" 2>/dev/null || true; }
+tree_diff() { python3 -I -c "$TREE_DIFF_PY" "$1" "$2" 2>/dev/null || true; }
 expect_tree() { [ "${CUBEBI_EXPECT_TREE:-0}" = 1 ]; }
 D1="no container of the stack mounts a host folder, except $P-db's db/init, or a volume not named $P-…"
 D2="$P-cube and $P-cube-refresh run the image $P-cube:local"
@@ -677,7 +677,7 @@ if proxy.get("strict-transport-security"):
     out.append("Strict-Transport-Security is present")
 print("; ".join(out) if out else "OK")
 '
-header_rules() { python3 -c "$HEADER_RULES_PY" "$1" "$2" "$KC_DEFAULT_CSP" 2>/dev/null || echo "the header rules could not be checked"; }
+header_rules() { python3 -I -c "$HEADER_RULES_PY" "$1" "$2" "$KC_DEFAULT_CSP" 2>/dev/null || echo "the header rules could not be checked"; }
 # kc_direct <path> [header line]: Keycloak's own response (headers and body) to a GET of the path, asked inside its
 # container on its own port with bash's /dev/tcp, never through the proxy. The path is handed over in the environment.
 kc_direct() {
@@ -945,7 +945,7 @@ except Exception as e:
     bad.append("the documents were not what was expected (%s)" % type(e).__name__)
 print("; ".join(bad) if bad else "OK")
 '
-realm_drift() { python3 -c "$REALM_DRIFT_PY" "$@" 2>/dev/null || echo "the comparison could not run"; }
+realm_drift() { python3 -I -c "$REALM_DRIFT_PY" "$@" 2>/dev/null || echo "the comparison could not run"; }
 # tree_records: the records this tree's realm scripts (keycloak/realm/NNNN_*.json|sh) must have left, as REALM_DRIFT_PY
 # records expects them ("realm version sha256:<hex> file;..."); the realm comes from each script's header, as the driver
 # reads it. Prints nothing and returns 1 when a script's header cannot be read.
@@ -989,7 +989,7 @@ first_admin_check() {
   users="$(kc_get "$pw" users -r cubebi -q username=owner -q exact=true)" || { bad "$label" "the exact owner search failed"; return; }
   got="$(printf '%s\n----\n%s' "$realm" "$users" | realm_drift firstadmin)"
   [ "$got" = OK ] || { bad "$label" "$got"; return; }
-  id="$(printf '%s' "$realm" | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["cubebi_first_admin"].split()[-1])' 2>/dev/null)"
+  id="$(printf '%s' "$realm" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["cubebi_first_admin"].split()[-1])' 2>/dev/null)"
   [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { bad "$label" "the marker's user id could not be read"; return; }
   rc=0
   account="$(KC_CLI_PASSWORD="$pw" docker exec -e KC_CLI_PASSWORD "$P-keycloak" /opt/keycloak/bin/kcadm.sh get "users/$id" -r cubebi \
@@ -1004,7 +1004,7 @@ first_admin_check() {
     fi
     return
   fi
-  summary="$(printf '%s' "$account" | sed -n '/^{/,$p' | python3 -c '
+  summary="$(printf '%s' "$account" | sed -n '/^{/,$p' | python3 -I -c '
 import json,sys
 u=json.load(sys.stdin)
 if not u.get("enabled"): print("disabled; enable it in the master administrator console if this was a lockout")
@@ -1104,7 +1104,7 @@ else:
     bad.append("unknown mode " + mode)
 print("; ".join(bad) if bad else "OK")
 '
-signin_answer() { python3 -c "$SIGNIN_PY" "$@" 2>/dev/null || echo "the analysis could not run"; }
+signin_answer() { python3 -I -c "$SIGNIN_PY" "$@" 2>/dev/null || echo "the analysis could not run"; }
 
 # INSIDE_JS: run in <prefix>-platform with node (read-only; the client secret is read there from the container's own
 # environment and never leaves it). With argument "discovery" it compares realm cubebi's discovery document, read
@@ -1553,11 +1553,11 @@ $h3  model/views/sales.yml"
   expect "a made-up secret in a log line is counted" 1 "$(printf 'a\nx made-up-secret-1 y\nb\n' | leak_count $'made-up-secret-1\nmade-up-secret-2')"
   expect "a log without one counts 0" 0 "$(printf 'a\nb\n' | leak_count $'made-up-secret-1')"
   expect "a realm naming localhost:18450 is found, by its JSON path only" ".attributes.frontendUrl" \
-    "$(printf '{"attributes":{"frontendUrl":"http://localhost:18450/auth","n":"a18450"}}' | python3 -c "$LIVE_ADDRESS_PY")"
+    "$(printf '{"attributes":{"frontendUrl":"http://localhost:18450/auth","n":"a18450"}}' | python3 -I -c "$LIVE_ADDRESS_PY")"
   expect "  ... also URL-encoded (127.0.0.1%3A18456)" "[0].redirectUris[0]" \
-    "$(printf '[{"redirectUris":["http%%3A%%2F%%2F127.0.0.1%%3A18456%%2F"]}]' | python3 -c "$LIVE_ADDRESS_PY")"
+    "$(printf '[{"redirectUris":["http%%3A%%2F%%2F127.0.0.1%%3A18456%%2F"]}]' | python3 -I -c "$LIVE_ADDRESS_PY")"
   expect "the copy's own addresses and digits that merely contain 1845 are not" "" \
-    "$(printf '{"a":"http://127.0.0.1:18556/auth","b":"deadbeef18450"}' | python3 -c "$LIVE_ADDRESS_PY")"
+    "$(printf '{"a":"http://127.0.0.1:18556/auth","b":"deadbeef18450"}' | python3 -I -c "$LIVE_ADDRESS_PY")"
   pass=0; fail=0; check_migrate "exited 1" cubebi-x-realm >/dev/null
   expect "a one-shot container of Keycloak that exited 1 fails" "0/1" "$pass/$fail"
   expect "  ... and the failure names it" yes "$(case "$(check_migrate "exited 1" cubebi-x-realm)" in *"cubebi-x-realm exited with code 0"*"docker logs cubebi-x-realm"*) echo yes ;; *) echo no ;; esac)"
@@ -1593,10 +1593,10 @@ $h3  model/views/sales.yml"
   good_profile='{"attributes":[{"name":"username","permissions":{"view":["admin","user"],"edit":["admin","user"]}},{"name":"country","multivalued":false,"permissions":{"view":["admin","user"],"edit":["admin"]}}]}'
   local recs="cubebi 0001 sha256:aa 0001_realm.json;cubebi 0002 sha256:bb 0002_user_profile.sh;"
   # mut <JSON> <python expression on d>: the document changed by one statement.
-  mut() { python3 -c 'import json,sys; d=json.loads(sys.argv[1]); exec(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
+  mut() { python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); exec(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
   rd() { local mode="$1" arg="$2" first=1 x; shift 2
     { for x in "$@"; do [ "$first" = 1 ] || printf '\n----\n'; printf '%s' "$x"; first=0; done; } |
-      python3 -c "$REALM_DRIFT_PY" "$mode" ${arg:+"$arg"} 2>/dev/null || echo "could not run"; }
+      python3 -I -c "$REALM_DRIFT_PY" "$mode" ${arg:+"$arg"} 2>/dev/null || echo "could not run"; }
   export VERIFY_CLIENT_SECRET="made-up-secret-0123456789abcdef0123456789"
   expect "records: the tree's scripts recorded in cubebi, none in master: OK" OK "$(rd records "$recs" "$good_realm" "$good_master")"
   expect "records: a changed checksum fails" yes "$(case "$(rd records "${recs/sha256:aa/sha256:ab}" "$good_realm" "$good_master")" in *"not a script of this tree"*"not recorded"*) echo yes ;; *) echo no ;; esac)"
@@ -1705,7 +1705,7 @@ $h3  model/views/sales.yml"
   case "$(rd clients "" "$(mut "$good_clients" 'd[2]["directAccessGrantsEnabled"]=True')")" in *"admin-cli"*) ;; *) fails=$((fails - 1)) ;; esac
   expect "clients: each of $n differences (admin-cli or another client with a direct grant, or none said, a client added by hand, bi-platform missing or renamed) fails, naming the client" "$n" "$fails"
   # The demo users as seed-users.sh leaves them (documents built from its list).
-  demo_docs="$(python3 -c '
+  demo_docs="$(python3 -I -c '
 import json
 uae = "United Arab Emirates"
 t = [("demo-ae", uae, 0, "viewer"), ("demo-sa", "Saudi Arabia", 0, "viewer"), ("demo-qa", "Qatar", 0, "viewer"),
@@ -1718,9 +1718,9 @@ docs = [[{"username": u, "enabled": True, "attributes": {"country": [c]}} for u,
         [{"username": u} for u, c, f, r in t if f]]
 docs += [[{"username": u} for u, c, f, r in t if r == role] for role in ("admin", "developer", "explorer", "viewer")]
 print("\n----\n".join(json.dumps(d) for d in docs))')"
-  rdd() { printf '%s' "$1" | python3 -c "$REALM_DRIFT_PY" demo 2>/dev/null || echo "could not run"; }
+  rdd() { printf '%s' "$1" | python3 -I -c "$REALM_DRIFT_PY" demo 2>/dev/null || echo "could not run"; }
   # mutd <python statement on docs>: the demo documents changed by one statement.
-  mutd() { printf '%s' "$demo_docs" | python3 -c 'import json,sys; docs=[json.loads(p) for p in sys.stdin.read().split("\n----\n")]; exec(sys.argv[1]); print("\n----\n".join(json.dumps(d) for d in docs))' "$1"; }
+  mutd() { printf '%s' "$demo_docs" | python3 -I -c 'import json,sys; docs=[json.loads(p) for p in sys.stdin.read().split("\n----\n")]; exec(sys.argv[1]); print("\n----\n".join(json.dumps(d) for d in docs))' "$1"; }
   expect "demo: the seventeen demo users with their countries, finance and roles: OK" OK "$(rdd "$demo_docs")"
   fails=0; n=0
   for mut_spec in 'docs[0].pop(3)' 'docs[0][10]["attributes"]["country"]=["Germany"]' 'docs[0][0]["enabled"]=False' \
@@ -1857,8 +1857,8 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   s_def='[{"name":"acr"},{"name":"basic"},{"name":"email"},{"name":"profile"},{"name":"roles"},{"name":"web-origins"}]'
   s_opt='[{"name":"address"},{"name":"microprofile-jwt"},{"name":"organization"},{"name":"phone"}]'
   rds() { local first=1 x; { for x in "$@"; do [ "$first" = 1 ] || printf '\n----\n'; printf '%s' "$x"; first=0; done; } |
-    python3 -c "$REALM_DRIFT_PY" sessions 2>/dev/null || echo "could not run"; }
-  mutd2() { python3 -c 'import json,sys; d=json.loads(sys.argv[1]); exec(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
+    python3 -I -c "$REALM_DRIFT_PY" sessions 2>/dev/null || echo "could not run"; }
+  mutd2() { python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); exec(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
   expect "sessions: idle 1800, maximum 36000, remember-me off, refresh-token revocation off, no override, the scopes without offline_access, no offline session: OK" \
     OK "$(rds "$s_realm" "$s_clients" "$s_def" "$s_opt" '{"count":0}')"
   fails=0; n=0
@@ -1977,7 +1977,7 @@ echo "Semantic layer (queried from inside $P-platform, plan 1.3 package 3)"
 # These data checks query Cube from inside the network with a token signed in $P-platform (cube_inside above): the
 # platform's own routes need a session from package 4 on, and this script never signs in. The proxy path to Cube
 # (/cubejs-api through the proxy and the platform) is proven by the API tests (tests/api/cube-proxy.test.mjs).
-views=$(cube_inside GET meta | python3 -c "import json,sys; print(','.join(sorted(c['name'] for c in json.load(sys.stdin)['cubes'])))" 2>/dev/null)
+views=$(cube_inside GET meta | python3 -I -c "import json,sys; print(','.join(sorted(c['name'] for c in json.load(sys.stdin)['cubes'])))" 2>/dev/null)
 check "model exposes exactly the two public views" "$views" "orders_overview,sales"
 
 # The newest query-log id before this script's queries (read through psql), or nothing when it cannot be read.
@@ -1999,7 +1999,7 @@ total_result=""; cube_total=""; waiting=no; wait_start=$SECONDS
 wait_over() { [ $((SECONDS - wait_start)) -ge "$WAIT_LIMIT" ]; }
 while :; do
   total_result=$(cube_inside GET load "$TQ")
-  cube_total=$(echo "$total_result" | python3 -c "
+  cube_total=$(echo "$total_result" | python3 -I -c "
 import json, sys
 d = json.load(sys.stdin)['data']
 print(d[0].get('sales.revenue') or 0 if d else 0)" 2>/dev/null)
@@ -2038,7 +2038,7 @@ load_retry "$Q"; check_category "$LOAD_ANSWER"
 sql_rows=$(cube_inside POST cubesql '{"query":"SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1"}' | grep -c '"data"')
 if [ "$sql_rows" -gt 0 ]; then ok "Semantic SQL over HTTP (cubesql) returns data"; else bad "Semantic SQL over HTTP (cubesql) returns data"; fi
 convert=$(cube_inside POST convert-query '{"input":"sql","output":"rest","query":"SELECT category, MEASURE(revenue) FROM sales GROUP BY 1"}' |
-  python3 -c "import json,sys; print(json.load(sys.stdin).get('status'))" 2>/dev/null)
+  python3 -I -c "import json,sys; print(json.load(sys.stdin).get('status'))" 2>/dev/null)
 check "SQL converts to a REST query (convert-query)" "$convert" "ok"
 
 echo "Access controls"
@@ -2135,7 +2135,7 @@ check "in the network, the platform refuses a wrong token of another length" "$i
 check "in the network, the platform's own host guard refuses a foreign Host" "$in_host" 403
 # Cube's own port must verify token signatures, not just the presence of a token.
 CUBE="${CUBE_URL:-http://127.0.0.1:18451}/cubejs-api/v1"
-forged=$(python3 -c "
+forged=$(python3 -I -c "
 import base64, hashlib, hmac, json, time
 b = lambda o: base64.urlsafe_b64encode(json.dumps(o).encode()).rstrip(b'=').decode()
 head = b({'alg': 'HS256', 'typ': 'JWT'}) + '.' + b({'sub': 'verify', 'exp': int(time.time()) + 300})
@@ -2228,7 +2228,7 @@ for spec in "${SECURITY_HEADERS[@]}"; do
   check "${spec%%|*} on / is exactly the set value" "$(hv root "${spec%%|*}")" "${spec#*|}"
 done
 asset="$(printf '%s' "$ROOT_BODY" | grep -oE '/assets/[A-Za-z0-9_.-]+\.js' | head -n 1)"
-inline="$(printf '%s' "$ROOT_BODY" | python3 -c "
+inline="$(printf '%s' "$ROOT_BODY" | python3 -I -c "
 import re, sys
 html = sys.stdin.read()
 tags = re.findall(r'<script\b([^>]*)>(.*?)</script>', html, re.S | re.I)
@@ -2264,7 +2264,7 @@ check "$P-proxy publishes the admin listener ($A_HOSTPORT)" "$(docker port "$P-p
 # master's issuer comes from its frontendUrl (set by $P-realm) whatever the request's host, so it is read inside the
 # network (review pass 2, S3).
 issuer="$(kc_direct /auth/realms/master/.well-known/openid-configuration | sed '1,/^\r\{0,1\}$/d' |
-  python3 -c "import json,sys; print(json.load(sys.stdin)['issuer'])" 2>/dev/null)"
+  python3 -I -c "import json,sys; print(json.load(sys.stdin)['issuer'])" 2>/dev/null)"
 check "master's issuer (read inside the network) is the admin URL" "$issuer" "$A/auth/realms/master"
 # Realm cubebi's issuer comes from KC_HOSTNAME, the one address (plan 1.3 package 0): read inside the network from
 # $P-platform (a GET of the discovery document), and compared with the address this run checks, which is also what
@@ -2309,9 +2309,9 @@ else
     else ok "$KC1"; fi
     # Rule 3: after the realm driver has run on a copy, no realm (nor master's clients) names a live address.
     if [ "$P" != cubebi ]; then
-      where="$( { kc_get "$KCPW" realms; } | python3 -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc=$?
-      where2="$(kc_get "$KCPW" clients -r master | python3 -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc2=$?
-      where3="$(kc_get "$KCPW" clients -r cubebi | python3 -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc3=$?
+      where="$( { kc_get "$KCPW" realms; } | python3 -I -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc=$?
+      where2="$(kc_get "$KCPW" clients -r master | python3 -I -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc2=$?
+      where3="$(kc_get "$KCPW" clients -r cubebi | python3 -I -c "$LIVE_ADDRESS_PY" 2>/dev/null)"; rc3=$?
       if [ "$rc" -ne 0 ] || [ "$rc2" -ne 0 ] || [ "$rc3" -ne 0 ]; then bad "$KC4" "the realms or the clients of master or cubebi could not be read"
       elif [ -n "$where$where2$where3" ]; then bad "$KC4" "at:${where:+ realms$where}${where2:+ clients of master$where2}${where3:+ clients of cubebi$where3}"
       else ok "$KC4"; fi
@@ -2330,7 +2330,7 @@ else
     elif [ -z "$secret" ]; then bad "$KR3" "no KEYCLOAK_PLATFORM_CLIENT_SECRET in $ENV_FILE; nothing was compared"
     elif ! clients="$(kc_get "$KCPW" clients -r cubebi -q clientId=bi-platform)"; then bad "$KR3" "the client bi-platform could not be read"
     else
-      cid="$(printf '%s' "$clients" | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c[0]["id"] if len(c) == 1 else "")' 2>/dev/null)"
+      cid="$(printf '%s' "$clients" | python3 -I -c 'import json,sys; c=json.load(sys.stdin); print(c[0]["id"] if len(c) == 1 else "")' 2>/dev/null)"
       KR8_CID="$cid"; KR8_CLIENTS="$clients"
       if [ -z "$cid" ]; then
         check "$KR3" "$(printf '%s\n----\n[]' "$clients" | VERIFY_CLIENT_SECRET="$secret" realm_drift client "$app")" OK
@@ -2434,7 +2434,7 @@ if [ -z "$wrong" ]; then ok "$AU"; else bad "$AU" "got:$wrong"; fi
 # authz <redirect_uri>: "<status> <redirect or -> <invalid?>" of one authorization request of bi-platform.
 authz() {
   local ru out
-  ru="$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "$1" 2>/dev/null)"
+  ru="$(python3 -I -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "$1" 2>/dev/null)"
   out="$(curl -s --max-time 30 -w '\n%{http_code} %{redirect_url}' "$B/auth/realms/cubebi/protocol/openid-connect/auth?client_id=bi-platform&response_type=code&scope=openid&redirect_uri=$ru&code_challenge=verify-sh-code-challenge-0123456789abcdefghijkl&code_challenge_method=S256&state=verify-sh&nonce=verify-sh" 2>/dev/null)"
   printf '%s %s' "$(printf '%s' "$out" | tail -n 1 | awk '{ print $1, ($2 == "" ? "-" : $2) }')" \
     "$(case "$out" in *"Invalid parameter: redirect_uri"*) echo invalid ;; *) echo - ;; esac)"
@@ -2506,7 +2506,7 @@ else bad "both listeners speak HTTP/1.1 only (HTTP/2 prior knowledge and an h2c 
 # master's login page through the admin listener; a login resource it names must answer 200 on the sign-in listener
 # with the same content (review pass 2, S4: Caddy's matching is checked, not assumed).
 CHALLENGE="verify-sh-code-challenge-0123456789abcdefghijkl"
-LOGIN="/auth/realms/master/protocol/openid-connect/auth?client_id=security-admin-console&redirect_uri=$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "$A/auth/admin/master/console/")&response_type=code&scope=openid&code_challenge=$CHALLENGE&code_challenge_method=S256&state=verify-sh&nonce=verify-sh"
+LOGIN="/auth/realms/master/protocol/openid-connect/auth?client_id=security-admin-console&redirect_uri=$(python3 -I -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "$A/auth/admin/master/console/")&response_type=code&scope=openid&code_challenge=$CHALLENGE&code_challenge_method=S256&state=verify-sh&nonce=verify-sh"
 login_body="$(curl -s --max-time 30 "$A$LOGIN")"
 heads login "$A$LOGIN"
 resource="$(printf '%s' "$login_body" | grep -oE '/auth/resources/[A-Za-z0-9._-]+/login/[A-Za-z0-9._/-]+\.css' | head -n 1)"
@@ -2626,7 +2626,7 @@ for c in "$P-cube" "$P-cube-refresh"; do
 done
 check "$P-cubestore telemetry is off" "$(docker exec "$P-cubestore" printenv CUBESTORE_TELEMETRY 2>/dev/null)" false
 for c in $CONTAINERS; do
-  out=$(docker exec "$c" cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | python3 -c "
+  out=$(docker exec "$c" cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | python3 -I -c "
 import sys, ipaddress, socket, struct
 lines = sys.stdin.read().splitlines()
 if not lines:

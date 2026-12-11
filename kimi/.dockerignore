@@ -1,0 +1,5 @@
+# The build context of kimi/Dockerfile is an export of HEAD:kimi; only these three files reach the build.
+*
+!managed-config.toml
+!policy.toml
+!builder.md

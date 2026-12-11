@@ -1,0 +1,6 @@
+# The Kimi Code CLI that scripts/run-kimi.sh runs (ADR 0026): its version as `kimi --version` prints it, and the
+# SHA-256 of the binary (KIMI_BIN). The launcher refuses a run when either differs; docs/reference/versions.md
+# mirrors both lines, and `run-kimi.sh --self-test` fails when they differ. A new version is pinned here only after a
+# real run (`--smoke`) on it.
+version=2.9.1
+sha256=238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee

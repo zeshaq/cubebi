@@ -1,0 +1,82 @@
+# Managed configuration of Kimi Code inside cubebi-kimi-run (ADR 0026). Installed by kimi/Dockerfile as
+# /etc/kimi/code/config.toml, owned by root, mode 644; scripts/run-kimi.sh checks owner and mode before every run.
+#
+# These deny rules are a catch for slips, NOT a control. Kimi Code matches a rule's argument with picomatch: `*` does
+# not cross `/` and does not match a leading dot, `**` crosses folders. Read, Write and Edit rules match the path the
+# model gives; a path written another way (through a symlink, `..`, a Bash command) is not matched. Bash rules match
+# the whole command string, so `git push*` stops `git push` and `git push origin main` but not
+# `git push origin a/b` (the `/`), `cd x && git push`, `env git push` or `git -C . push`: only these literal forms.
+# Grep and Glob rules would match the search expression, not a path, so there are none. The fence is the container
+# (no .env, no SSH key or agent, no Docker socket, no host home), the launcher (it builds the patch with its own git
+# data and rejects protected paths) and the reviews. In print mode Kimi Code asks no question before a dangerous
+# command, and nothing inside the container replaces that question.
+
+# The clone's git data: Kimi's work comes back as a patch the launcher builds from its own copy of the commit, so
+# nothing Kimi writes under .git/ is used; this only catches a slip early.
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.git/**)"
+reason = "the clone's .git is not part of the work"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.git/**)"
+reason = "the clone's .git is not part of the work"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.git/**)"
+reason = "the clone's .git is not part of the work"
+
+# Project-level Kimi state in the clone (the launcher rejects a patch that touches .kimi-code/ anyway).
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(**/.kimi-code/**)"
+reason = "Kimi's own state is not part of the work"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(**/.kimi-code/**)"
+reason = "Kimi's own state is not part of the work"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(**/.kimi-code/**)"
+reason = "Kimi's own state is not part of the work"
+
+# Kimi's home in the volume cubebi-kimi-home: its sign-in, sessions and user configuration.
+[[permission.rules]]
+decision = "deny"
+pattern = "Read(/home/kimi/.kimi-code/**)"
+reason = "Kimi's sign-in and sessions are not part of the work"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Write(/home/kimi/.kimi-code/**)"
+reason = "Kimi's sign-in and sessions are not part of the work"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Edit(/home/kimi/.kimi-code/**)"
+reason = "Kimi's sign-in and sessions are not part of the work"
+
+# Git commands that publish or reconfigure; only these literal forms (see above).
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(git push*)"
+reason = "Kimi never pushes (D-1.1-k3)"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(git commit*)"
+reason = "the orchestrator commits"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(git config*)"
+reason = "no git configuration changes"
+
+[[permission.rules]]
+decision = "deny"
+pattern = "Bash(git remote*)"
+reason = "no git remote changes"

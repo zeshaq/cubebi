@@ -220,7 +220,7 @@ for kind in ("secrets", "configs"):
 if bad:
     print("; ".join(bad)); sys.exit(1)
 '
-resolved_problems() { python3 -c "$RESOLVED_PY" "$1" "$PROJECT" "$COPY_SUBNET"; }
+resolved_problems() { python3 -I -c "$RESOLVED_PY" "$1" "$PROJECT" "$COPY_SUBNET"; }
 
 # check_resolved <tree>: the guard on what Compose will actually use. Compose resolves the file with the tree's
 # .env (read-only `config`), and every name, port, subnet, mount and environment value is checked. Prints why and
@@ -481,7 +481,7 @@ check_one_shot() {
     echo "$m is '$state', expected 'exited 0'. Its last lines:"; docker logs --tail 15 "$m" 2>&1; return 1
   fi
   times="$(docker inspect -f '{{.State.FinishedAt}}' "$m") $(docker inspect -f '{{.State.StartedAt}}' "$p" 2>/dev/null)"
-  python3 - "$1" $times <<'PY'
+  python3 -I - "$1" $times <<'PY'
 import re, sys
 from datetime import datetime
 def t(s):  # RFC 3339 with up to nine fractional digits, in UTC

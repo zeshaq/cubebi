@@ -172,9 +172,22 @@ check_compose_text() {
   return 0
 }
 
+# other_compose_files <folder>: the folder holds no Compose file but docker-compose.yml. Compose would read
+# compose.yaml or compose.yml in its place, and merge an override file into it (the blocks run plain
+# `docker compose`); the test's own environment pins COMPOSE_FILE as well (plan 1.1 package 7). Reads names only.
+other_compose_files() {
+  local d="$1" n found=""
+  for n in compose.yaml compose.yml docker-compose.yaml compose.override.yaml compose.override.yml \
+    docker-compose.override.yaml docker-compose.override.yml; do
+    if [ -e "$d/$n" ] || [ -L "$d/$n" ]; then found+=" $n"; fi
+  done
+  [ -z "$found" ] || { echo "$d holds another Compose file name besides docker-compose.yml:$found; Compose would read it."; return 1; }
+  return 0
+}
+
 # extract_blocks <runbook>: prints the blocks as JSON {name: text}, or the reason and returns 1.
 extract_blocks() {
-  python3 - "$1" "$BLOCK_NAMES" <<'PY'
+  python3 -I - "$1" "$BLOCK_NAMES" <<'PY'
 import json, re, sys
 try:
     lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
@@ -449,7 +462,7 @@ PY
 # command, and prints the JSON again. Prints the reason and returns 1 if a block could reach anything but the chosen
 # stack and folder.
 adapt_blocks() {
-  python3 -c "$COMMAND_GUARD_PY"'
+  python3 -I -c "$COMMAND_GUARD_PY"'
 import json, re, sys
 prefix = sys.argv[1]
 blocks = json.load(sys.stdin)
@@ -486,7 +499,7 @@ print(json.dumps(blocks))
 
 # check_resolved <prefix>: the JSON of `docker compose config` on stdin resolves to that project and container names.
 check_resolved() {
-  python3 -c '
+  python3 -I -c '
 import json, sys
 prefix = sys.argv[1]
 try:
@@ -528,7 +541,7 @@ expand_cases() {
 # block_order <block> <regex 1> <regex 2> <regex 3>: "yes" when the block's lines matching the three appear once each,
 # in that order.
 block_order() {
-  printf '%s' "$1" | python3 -c '
+  printf '%s' "$1" | python3 -I -c '
 import re, sys
 lines = sys.stdin.read().split("\n")
 idx = []
@@ -613,6 +626,26 @@ self_test() {
   rc=0; check_compose_text "$tmp/r2.yml" cubebi-rb >/dev/null || rc=$?; expect "a copy's file that still names a live volume is refused" 1 "$rc"
   { cat "$tmp/r.yml"; printf 'name: cubebi\n'; } >"$tmp/r3.yml"
   rc=0; check_compose_text "$tmp/r3.yml" cubebi-rb >/dev/null || rc=$?; expect "a second project name is refused" 1 "$rc"
+  echo "Another Compose file name in the folder (plan 1.1 package 7)"
+  rc=0; other_compose_files "$ROOT" >/dev/null || rc=$?; expect "this tree holds no Compose file but docker-compose.yml" 0 "$rc"
+  local n
+  for n in compose.override.yaml compose.yaml docker-compose.override.yml; do
+    mkdir -p "$tmp/cf-$n/scripts"
+    cp "$tmp/r.yml" "$tmp/cf-$n/docker-compose.yml"
+    cp "$SELF" "$tmp/cf-$n/scripts/test-restore-runbook.sh"
+    printf 'services: {}\n' >"$tmp/cf-$n/$n"
+    rm -f "$tmp/docker-calls"; rc=0
+    out="$(env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL=http://127.0.0.1:18550 \
+      bash "$tmp/cf-$n/scripts/test-restore-runbook.sh" 2>&1)" || rc=$?
+    expect "a copy's folder holding $n is refused" 2 "$rc"
+    expect "  ... naming the file" 0 "$(case "$out" in *"Compose file name besides docker-compose.yml: $n"*) echo 0 ;; *) echo 1 ;; esac)"
+    expect "  ... before any docker command" no "$([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+  done
+  rm -f "$tmp/cf-compose.yaml/compose.yaml"; rc=0
+  out="$(env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL=http://127.0.0.1:18550 \
+    bash "$tmp/cf-compose.yaml/scripts/test-restore-runbook.sh" 2>&1)" || rc=$?
+  expect "  ... and the same folder without it gets past that check (to the next refusal: no .env)" 0 \
+    "$(case "$out" in *"has no .env"*) echo 0 ;; *) echo 1 ;; esac)"
   rc=0; printf '{"name":"cubebi","services":{"db":{"container_name":"cubebi-db"}}}' | check_resolved cubebi-rb >/dev/null || rc=$?
   expect "a folder Compose resolves to project cubebi is refused for a copy (for example COMPOSE_PROJECT_NAME in .env)" 1 "$rc"
   rc=0; printf '{"name":"cubebi-rb","services":{"db":{"container_name":"cubebi-db"}}}' | check_resolved cubebi-rb >/dev/null || rc=$?
@@ -630,13 +663,13 @@ self_test() {
   for t in 'docker compose -p cubebi up -d --wait' 'docker compose down -v' 'docker exec -i cubebi-platform true' \
     'docker rm -f cubebi-db' 'COMPOSE_PROJECT_NAME=cubebi docker compose up -d --wait' 'docker exec cubebi-rb-db true' \
     'docker compose up -d --wait --project-name cubebi'; do
-    rc=0; python3 -c 'import json,sys; print(json.dumps({"x": sys.argv[1]}))' "$t" | adapt_blocks cubebi-rb >/dev/null || rc=$?
+    rc=0; python3 -I -c 'import json,sys; print(json.dumps({"x": sys.argv[1]}))' "$t" | adapt_blocks cubebi-rb >/dev/null || rc=$?
     case "$t" in
       'docker exec cubebi-rb-db true') expect "a copy's block 'docker exec cubebi-rb-db true' passes" 0 "$rc" ;;
       *) expect "a block with '$t' is refused" 1 "$rc" ;;
     esac
   done
-  rc=0; python3 -c 'import json; print(json.dumps({"x": "docker exec cubebi-rb-db true"}))' | adapt_blocks cubebi >/dev/null || rc=$?
+  rc=0; python3 -I -c 'import json; print(json.dumps({"x": "docker exec cubebi-rb-db true"}))' | adapt_blocks cubebi >/dev/null || rc=$?
   expect "a copy's container name in a block for the stack on 18450 is refused" 1 "$rc"
   printf '# t\n\n```sh\n# runbook-block: backup\necho\n```\n' >"$tmp/rb.md"
   rc=0; extract_blocks "$tmp/rb.md" >/dev/null || rc=$?; expect "a runbook with a block missing is refused" 1 "$rc"
@@ -645,7 +678,7 @@ self_test() {
   # guard_one <block text>: the exit status of adapt_blocks for a copy; the reason is kept in $tmp/why.
   guard_one() {
     local rc=0
-    python3 -c 'import json,sys; print(json.dumps({"x": sys.argv[1]}))' "$1" | adapt_blocks cubebi-rb >"$tmp/why" || rc=$?
+    python3 -I -c 'import json,sys; print(json.dumps({"x": sys.argv[1]}))' "$1" | adapt_blocks cubebi-rb >"$tmp/why" || rc=$?
     return "$rc"
   }
   local t
@@ -714,9 +747,9 @@ STUB
   # The blocks under test: this tree's restore blocks, unchanged but for the container names (cubebi-selftest-…, which
   # no stack has), so even a call that missed the stand-in would find nothing.
   local restore_text kc_restore_text
-  restore_text="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["restore"])' |
+  restore_text="$(printf '%s' "$json" | python3 -I -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["restore"])' |
     sed 's/cubebi-/cubebi-selftest-/g')"
-  kc_restore_text="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["restore-keycloak"])' |
+  kc_restore_text="$(printf '%s' "$json" | python3 -I -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["restore-keycloak"])' |
     sed 's/cubebi-/cubebi-selftest-/g')"
   local resolved_docker
   resolved_docker="$(env -i PATH="$tmp/stub:$PATH" bash --noprofile --norc -c 'command -v docker')"
@@ -798,8 +831,8 @@ STUB
 
   echo "The blocks and the session store (plan 1.3 package 1): no backup holds a session row, no restore brings one back"
   local backup_text putback_text
-  backup_text="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["backup"])')"
-  putback_text="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["put-back"])')"
+  backup_text="$(printf '%s' "$json" | python3 -I -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["backup"])')"
+  putback_text="$(printf '%s' "$json" | python3 -I -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)["put-back"])')"
   expect "the backup block dumps bi_app with --exclude-table-data=public.sessions" yes \
     "$(printf '%s' "$backup_text" | grep -qE '^ +--exclude-table-data=public\.sessions bi_app > "backups/bi_app-' && echo yes || echo no)"
   expect "the restore block empties sessions after pg_restore and before docker compose up" yes \
@@ -825,16 +858,18 @@ target="$(choose_target "${CUBEBI_URL:-http://127.0.0.1:18450}" "${CUBEBI_TESTS_
 read -r prefix project url <<<"$target"
 cases="$(expand_cases "${CUBEBI_RESTORE_CASES:-$ALL_CASES}")" || refuse "$cases"
 why="$(check_compose_text "$ROOT/docker-compose.yml" "$prefix")" || refuse "$why"
+why="$(other_compose_files "$ROOT")" || refuse "$why"
 [ -f "$ROOT/.env" ] || refuse "$ROOT has no .env; the blocks run where the stack's .env is."
 json="$(extract_blocks "$RUNBOOK")" || refuse "$json"
 json="$(printf '%s' "$json" | adapt_blocks "$prefix")" || refuse "$json"
 declare -A BLOCK
 for n in $BLOCK_NAMES; do
-  BLOCK[$n]="$(printf '%s' "$json" | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)[sys.argv[1]])' "$n")"
+  BLOCK[$n]="$(printf '%s' "$json" | python3 -I -c 'import json,sys; sys.stdout.write(json.load(sys.stdin)[sys.argv[1]])' "$n")"
 done
 
 # The clean environment every block runs in (and the read-only Compose check below).
-CLEAN=(env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG=C.UTF-8)
+# COMPOSE_FILE is pinned to the folder's docker-compose.yml, so no other Compose file in the folder is read.
+CLEAN=(env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG=C.UTF-8 COMPOSE_FILE="$ROOT/docker-compose.yml")
 for v in DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_VERIFY; do
   if [ -n "${!v:-}" ]; then CLEAN+=("$v=${!v}"); fi
 done

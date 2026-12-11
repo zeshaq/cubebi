@@ -6,7 +6,7 @@ request as any version change.
 ## Container images
 
 Pinned by digest in `docker-compose.yml`, `cube/Dockerfile`, `platform/Dockerfile`, `proxy/Dockerfile`,
-`keycloak/Dockerfile` and `db/setup/Dockerfile`.
+`keycloak/Dockerfile`, `db/setup/Dockerfile` and `kimi/Dockerfile`.
 
 | Used for | Image and tag | Digest |
 |---|---|---|
@@ -21,6 +21,7 @@ Pinned by digest in `docker-compose.yml`, `cube/Dockerfile`, `platform/Dockerfil
 | `cubebi-keycloak` and `cubebi-realm` (base of `cubebi-keycloak:local` and `cubebi-realm:local`, in `keycloak/Dockerfile`) | `quay.io/keycloak/keycloak:26.8.2` (Keycloak 26.8.2 on OpenJDK 21.0.13; the tag's rebuild `26.8.2-3`, image created 2026-11-19, source revision `26018f2a4c61`) | `sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3` |
 | `cubebi-db-setup` (base of `cubebi-db-setup:local`, in `db/setup/Dockerfile`) | `postgres:16-alpine`, the image of `cubebi-db` | as `cubebi-db` |
 | `cubebi-kctest-…` (`scripts/test-keycloak.sh`) | `postgres:16-alpine` as `cubebi-db` (read from `docker-compose.yml`), and the three images above built as `cubebi-kctest-…:local` | as above |
+| `cubebi-kimi:local` (Kimi's container, `kimi/Dockerfile`; `scripts/run-kimi.sh`, ADR 0026), and `cubebi-kimitest-image:local` (its self-test) | `node:22.23.5-bookworm-slim` (Node 22.23.5, the platform's Node, on Debian bookworm with glibc 2.36; the Kimi binary needs glibc 2.28 or later), plus Debian's `git`, `ca-certificates` and `python3` (3.11) | `sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb` |
 | `cubebi-migtest-…` (`scripts/test-migrations.sh`) | `postgres:16-alpine` as `cubebi-db` (read from `docker-compose.yml`), and the platform image built as `cubebi-migtest-platform:local` | as above |
 
 `cubebi-platform:local` and `cubebi-proxy:local` are built on the host from `platform/Dockerfile` and
@@ -52,7 +53,8 @@ locally the way CI does", which names the image by digest) and the `node-version
 
 2. Change tag and digest together in `docker-compose.yml` (for Cube, in `cube/Dockerfile`, and Cube Store, which
    stays on the same version, in `docker-compose.yml`; for Node, in `platform/Dockerfile`, `proxy/Dockerfile`,
-   `scripts/test-api.sh`, the docs-build command in `CLAUDE.md` and the `node-version` in `.github/workflows/ci.yml`;
+   `scripts/test-api.sh`, the docs-build command in `CLAUDE.md` and the `node-version` in `.github/workflows/ci.yml`,
+   and the same Node version's `bookworm-slim` image in `kimi/Dockerfile` (a security-tier change);
    for Caddy, in `proxy/Dockerfile`; for
    Keycloak, the three `FROM` lines of `keycloak/Dockerfile`; for Postgres, also `db/setup/Dockerfile`).
 3. `docker compose up -d --build`, then `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh`.
@@ -64,6 +66,21 @@ Upgrading **Cube** needs extra care: the project relies on Core behaviour that i
 fingerprint and needs a dump and restore of `bi_app` and `keycloak`. Upgrading **Keycloak** migrates its database
 on the first start; a `keycloak` dump taken after that is refused by the restore of an older Keycloak
 ([Backup and restore](/runbooks/backup-restore)), so take the backup before the upgrade.
+
+## Kimi Code (the second builder)
+
+The `kimi` CLI that `scripts/run-kimi.sh` runs inside `cubebi-kimi-run` ([ADR 0026](/decisions/0026-kimi-second-builder)).
+It is not in the image: the launcher mounts the binary (`KIMI_BIN`, default `~/.kimi-code/bin/kimi`) read-only and
+refuses a run when its SHA-256 or the version `kimi --version` prints is not the one pinned in `kimi/kimi-version.txt`
+at `HEAD`. This row mirrors that file; `./scripts/run-kimi.sh --self-test` fails when the two differ.
+
+| Item | Version | SHA-256 of the binary |
+|---|---|---|
+| Kimi Code CLI (model `kimi-code/k3.1-pro`, Kimi K3.1 Pro) | 2.9.1 | `238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee` |
+
+To pin a new version: install it, change both lines of `kimi/kimi-version.txt` and this row together, and run
+`./scripts/run-kimi.sh --build` and `--smoke` on it before any package is built with it. A change under `kimi/` is a
+security-tier package. The image's Node base is upgraded with the platform's (see above), in `kimi/Dockerfile`.
 
 ## Platform service dependencies
 

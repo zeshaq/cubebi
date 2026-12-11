@@ -98,7 +98,7 @@ Output for gate P:
 |---|---|
 | **Light** (documentation only, or trivial with no behaviour) | Read the diff; check that the docs are true against the code they describe; check that no link, path or command in them is wrong. If you find code or behaviour that is not trivial, raise the tier and say so |
 | **Standard** (everything else) | The full method below |
-| **Security** (sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools; and the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/verify.sh`, `.github/workflows/`) | The full method, with the security pass ("What to look for", security part) done first and in full. A scoped pass follows each fix round |
+| **Security** (sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools; and the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/verify.sh`, `.github/workflows/`; and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`) | The full method, with the security pass ("What to look for", security part) done first and in full. A scoped pass follows each fix round |
 
 G2 and G3 use at least the standard depth across their whole range, and the security depth for any part of the
 range that falls in the security tier.
@@ -127,6 +127,41 @@ and check that each blocker and each "should fix" the orchestrator said was fixe
 fixes broke nothing nearby. Do not reopen findings that were accepted, and do not re-review the rest of the range.
 For a "should fix" that was declined with a reason, say whether you accept the reason; you may object, and an
 objection is recorded. A new problem introduced by a fix is a new finding.
+
+### Kimi pre-evidence pass
+
+A package built by Kimi (its plan says `**Builder:** Kimi`; its commits carry the trailer `Built-by: Kimi K3.1 Pro`;
+ADR 0026 and "A Kimi package" in `docs/guide/workflow.md`) is reviewed **before** its evidence exists, because nothing
+from a Kimi patch may be executed or loaded on the host or in a copy until a Fable pass has read the commit that holds
+it (D-1.1-k8). The brief names such a pass a **Kimi pre-evidence pass**. It is every pass on a Kimi commit that comes
+before that commit's evidence: the first pass of the package, and the pass on the commit of each later Kimi run
+(whether that run followed a finding, a failed evidence check or a second-pass finding). In such a pass:
+
+- Missing rehearsal, `verify.sh`, screenshot or test results are **not a finding**: they come after your pass. Review
+  the commit's tree and the launcher's `--check` output the orchestrator gives you, if any.
+- **Run nothing from the patch**, in any form: no script, test, build, `npm`, `node`, docs build or browser of the
+  tree under review. `./scripts/verify.sh` against the live stack stays allowed: `scripts/` is on Kimi's protected
+  floor, so a Kimi patch cannot have changed it (check that it did not).
+- **Read as code**, because it runs when the evidence is taken: `package.json` scripts and every lockfile change,
+  `.npmrc`, `.nvmrc`, `.envrc`, `.vscode/**`, Dockerfiles (including a `# syntax=` line), new or changed files under
+  `tests/cube/` and `tests/realm/`, and under `docs/` any `<script setup>` block, data loader (`*.data.*`),
+  `@include` comment and `<<<` snippet import (they read files by path at build time).
+- Any finding on Kimi's files (blocker or should fix) goes back to a Kimi round; say which file. A pass that ends with
+  an open blocker on Kimi's files does not release the commit.
+- Check that the commit holds Kimi's patch alone (its tree should equal `tree_after_patch` in the run's
+  `guard/run.txt`, which the orchestrator names in the brief), and that no path in `kimi/protected-paths.txt` changed.
+- **In a run folder, read only `guard/` and `out/`**, with `cat`, `grep`, `ls` and the like. Run no tool, `git`
+  included, in or below `<run>/repo` or `<run>/check` (nor with `-C` or `--git-dir` naming them or a folder in them,
+  where git finds the same `.git`): the launcher removes
+  both, and should either be left, its `.git` may be Kimi's (a hook, `core.fsmonitor`, a `gitdir:` file) and would run
+  as the host user. A `repo/` or `check/` that is still there, or `repo_removed=no` in `guard/run.txt`, is a finding.
+
+The **second pass** of a Kimi package (after step two and the evidence) always happens, at the package's full depth
+over step two's commits, and also checks the first pass's findings, the evidence, and the order: every Kimi commit of
+the package was named in a filed report before any evidence for it. Its sources are the gate log, each run's
+`guard/run.txt` (end time, held commit, tree of commit plus patch) and the times the orchestrator records in the pull
+request (when each pass returned; when each rehearsal, `verify.sh` run and screenshot started). A source you cannot
+read is a finding, not a pass.
 
 ## What to look for
 

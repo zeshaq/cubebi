@@ -215,7 +215,7 @@ except Exception:
 print("|".join([status, ",".join(h.get("cache-control", [])), ",".join(h.get("location", [])),
                 "csp" if h.get("content-security-policy") else "nocsp", stub]))
 '
-resp() { req "$@" | python3 -c "$PY_RESP"; }
+resp() { req "$@" | python3 -I -c "$PY_RESP"; }
 # PY_COOKIES: from a stub answer, the cookies it received, "name=value" joined with "|" (every Cookie line, split at
 # semicolons, empty pieces dropped), then ";lines=<number of Cookie lines>".
 PY_COOKIES='
@@ -228,7 +228,7 @@ except Exception:
     print("not the stub"); sys.exit()
 print("|".join(p.strip() for l in lines for p in l.split(";") if p.strip()))
 '
-cookies() { req "$@" | python3 -c "$PY_COOKIES"; }
+cookies() { req "$@" | python3 -I -c "$PY_COOKIES"; }
 
 echo "Case B: a page load on another accepted name is redirected to the one address (307, no-store)"
 P="http://proxy:8080"
@@ -303,7 +303,7 @@ for lst in "8080|localhost:$PUB_PORT" "8080|127.0.0.1:$PUB_PORT" "8081|127.0.0.1
   for t in 'http:@evil.example/x' 'x:.evil.example/y'; do
     out="$(req --request-target "$t" -H "Host: $host" "http://proxy:$port/")"
     check "listener $port, Host $host, target '$t': the proxy's 400 {\"error\":\"Bad request\"} with the security headers, no Location" \
-      "$(printf '%s' "$out" | python3 -c "$PY_RESP") $(has "$out" '{"error":"Bad request"}') $(has "$(printf '%s' "$out" | tr 'A-Z' 'a-z')" 'location:')" \
+      "$(printf '%s' "$out" | python3 -I -c "$PY_RESP") $(has "$out" '{"error":"Bad request"}') $(has "$(printf '%s' "$out" | tr 'A-Z' 'a-z')" 'location:')" \
       "400|||csp|other yes no"
   done
 done
@@ -314,7 +314,7 @@ check "  ... and such a target never reaches Keycloak or the platform (the stub)
 for port in 8080 8081; do
   out="$(req -X OPTIONS --request-target '*' "http://proxy:$port/")"
   check "listener $port: OPTIONS * is answered by Go's server itself (200, empty body, no Location), before Caddy" \
-    "$(printf '%s' "$out" | python3 -c "$PY_RESP") $(printf '%s' "$out" | sed -n '/^\r$/,$p' | tr -d '\r\n' | wc -c)" "200|||nocsp|other 0"
+    "$(printf '%s' "$out" | python3 -I -c "$PY_RESP") $(printf '%s' "$out" | sed -n '/^\r$/,$p' | tr -d '\r\n' | wc -c)" "200|||nocsp|other 0"
 done
 check "absolute form on the public authority: its {uri} is its path, so / is served (200, index.html)" \
   "$(resp --request-target "http://127.0.0.1:$PUB_PORT/" -H "Host: localhost:$PUB_PORT" "$P/" | cut -d'|' -f1,3)" "200|"
@@ -324,7 +324,7 @@ check "absolute form on the admin listener reaches Keycloak (the stub)" \
   "$(resp --request-target "http://127.0.0.1:$ADM_PORT/auth/admin/" "http://proxy:8081/" | cut -d'|' -f1,5)" "200|stub"
 
 echo "Case F: the image's health check sends the public Host"
-HC="$(docker inspect -f '{{json .Config.Healthcheck.Test}}' "$IMG" | python3 -c 'import json,sys; t=json.load(sys.stdin); print(t[1] if t and t[0] == "CMD-SHELL" and len(t) == 2 else "")')"
+HC="$(docker inspect -f '{{json .Config.Healthcheck.Test}}' "$IMG" | python3 -I -c 'import json,sys; t=json.load(sys.stdin); print(t[1] if t and t[0] == "CMD-SHELL" and len(t) == 2 else "")')"
 check "the image's health check is one shell command that names CUBEBI_PUBLIC_URL" "$(has "$HC" 'CUBEBI_PUBLIC_URL')" yes
 rc=0; docker exec "$PROXY" sh -c "$HC" >/dev/null 2>&1 || rc=$?
 check "it passes on the proxy" "$rc" 0
