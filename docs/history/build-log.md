@@ -4562,3 +4562,28 @@ package in a row.
 - The docs build the way CI does (the command in `CLAUDE.md`): exit 0.
 - `./scripts/verify.sh` against the live stack (read-only): 123 of 123.
 - Not run by the builder: the real `kimi`, `--build`, `--seed-login`, `--smoke` and `--package`, and CI.
+
+### Outcome (2026-12-11): package 7 merged
+
+Recorded by the orchestrator (on Claude Opus 5.5).
+
+- Gate G1 at the security tier, on Claude Fable 5.2, three passes: pass 1 changes required (one blocker, eight
+  "should fix"); scoped pass 2 approved `14f562f` (one "should fix"); scoped pass 3 **approved** `f6e431c` (nothing to
+  fix, eight notes). Reports: `docs/history/reviews/2026-12-11-g1-1.1.7-package-7.md`, `…-pass-2.md`, `…-pass-3.md`.
+  Every builder and reviewer fingerprint comparison held.
+- One builder limit breach, accepted by the owner: the first builder pulled and ran the unpinned image
+  `python:3-alpine` (`--network none`, `--rm`). Fix round 1 added the rule that a throwaway container runs only from an
+  image pinned by digest in this repository or a `cubebi-…` image the test builds.
+- The real binary, run by the orchestrator: `--build`, `--seed-login` and `--smoke` at `68269e5` and again after each
+  fix round. At `f6e431c` the first smoke run was REJECTED (Kimi declined the veto steps itself, citing its rules), the
+  rerun passed (`SMOKE: passed`, `KIMI-RUN: APPLIED; comparison held`). No `--package` run has been made yet.
+- The owner accepted ("Accept both", "Accept and merge"): hard rule 1's exception covering the probe and `--check`
+  helpers on `cubebi-kimi-net`; a REJECTED Kimi run not counting as a G1 round (stop after two in a row); and the
+  self-test's two short-lived, kernel-picked loopback ports outside 1845x as a test-only exception, with hard rule 1's
+  wording to be tightened in a later package.
+- No stack file changed, so no live deploy; live `verify.sh` 123 of 123. `check-secrets.sh --range`: 24 commits,
+  clean. CI passed all five jobs and the docs deploy. Pull request #26 merged as `3d23c56`.
+- Open before the first Kimi package (the owner's lines in pull request #26): whether the owner accepts that a Kimi
+  package's code, run in a copy during the rehearsal, reaches what D-1.1-k6 lists for the Kimi container; and the k2
+  count (security-tier packages stay with `opus-builder` until Kimi has passed two standard-tier first-pass G1
+  reviews without a blocker).
