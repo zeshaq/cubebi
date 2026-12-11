@@ -279,7 +279,7 @@ G1 has three tiers. The orchestrator proposes the tier in the plan; the reviewer
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/verify.sh`, `.github/workflows/`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh` | The full method with the security pass first, and a confirming pass after fixes |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh` | The full method with the security pass first, and a confirming pass after fixes |
 
 A scoped pass follows every fix round (loop step 8). A review whose fingerprint comparison failed is discarded
 and run again.
@@ -289,7 +289,11 @@ and run again.
 Instructions to sub-agents are not technical locks, so the orchestrator checks rather than trusts:
 
 - **Fingerprint** (`scripts/agent-fingerprint.sh`, taken by the orchestrator before and after every sub-agent,
-  written to the session's scratch folder and never inside the work tree). It records:
+  written to the orchestrator's scratch folder and never inside a work tree). The orchestrator never runs the copy in
+  the watched slot's worktree, which that slot's builder may change: at the clean start it exports
+  `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from the slot's committed `HEAD` into a folder of its own
+  scratch folder, and takes both captures, the comparison and the slot-log events with those copies
+  (`capture <file> --repo <the slot's worktree> --slot N --slot-log <log>`; G1 pass 1 of package 8, S1). It records:
   - git: `HEAD`, a hash of every ref (branches, tags, remotes), the stash list, `git status --porcelain -uall`, a
     hash of `git diff HEAD`, hashes of untracked files, and hashes of `.git/config`, `.git/info/exclude` and any
     hook files;
@@ -342,9 +346,9 @@ owner agreed on 2026-12-08 that Kimi builds, Fable keeps every review and Claude
   without a blocker on at least two standard-tier packages built through the launcher; then opening that tier is the
   owner's word again (D-1.1-k2). A tier a reviewer raises to security, and any merge-conflict round, go to
   `opus-builder`.
-- **Where.** In the container `cubebi-kimi-run`, on a clone of one commit, as the host user with no capabilities, a
+- **Where.** In its slot's container `cubebi-kimi-runN`, on a clone of one commit, as the host user with no capabilities, a
   read-only root and a time limit; no `.env`, `backups/`, host home, SSH key or agent, Docker socket or live volume.
-  The network `cubebi-kimi-net` is a bridge with outbound internet; the owner accepts that a run can reach this
+  The slot's network `cubebi-kimi-netN` is a bridge with outbound internet; the owner accepts that a run can reach this
   host's services bound to all addresses, other projects' ports published on all addresses, and the host's LAN
   (D-1.1-k6). The launcher refuses a run when a probe from that network reaches the live stack.
 - **What leaves the host.** What Kimi reads and runs (the clone's tracked files and the history of one branch, the
