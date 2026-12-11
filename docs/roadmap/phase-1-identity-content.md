@@ -1,6 +1,6 @@
 # Phase 1: Identity and the content model
 
-**Milestone M1: Secure multi-user BI · Status: In progress (started 2026-12-03; epics 1.1 and 1.2 done, epic 1.3 in progress) · Rough effort: 5–7 weeks**
+**Milestone M1: Secure multi-user BI · Status: In progress (started 2026-12-03; epics 1.2 and 1.3 done; epic 1.1 done but for task 1.1.8) · Rough effort: 5–7 weeks**
 
 People sign in. What they can open is governed by folders and sharing; what data they see is governed by their
 groups and attributes, enforced by Cube on every query. This phase blocks all later ones.
@@ -153,3 +153,4 @@ providers. See the [backlog](backlog).
 - 2026-12-11: Task 1.1.8 added on the owner's word ("yes add the task and plan it after package 7", to running
   builders in parallel on independent packages). It loosens the builder limits and the fingerprint guard, so its plan
   is security tier and states that agreement. Planned after package 7 of `docs/plans/1.1-engineering-baseline.md` merges.
+- 2026-12-11: Task 1.1.7 completed by package 7 of `docs/plans/1.1-engineering-baseline.md` (pull request #26).
