@@ -243,7 +243,9 @@ All published on `127.0.0.1` only.
 | 18456 | `cubebi-proxy` (its second listener, port 8081) | HTTP: Keycloak's admin console only, `Host: 127.0.0.1:18456` only ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). Keycloak itself publishes no port |
 | 1855x | Temporary copy made by `scripts/rehearse-rebuild.sh` | |
 
-Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
+Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`). Kimi's network `cubebi-kimi-net`:
+`10.246.16.0/24`, a bridge with outbound internet and no published port (its self-test uses `10.246.17.0/24`; see
+[Kimi launcher](#kimi-launcher-run-kimi-sh)).
 
 ## Script environment variables
 
@@ -264,7 +266,7 @@ Network `cubebi-net`: `10.246.10.0/24` (the rehearsal uses `10.246.11.0/24`).
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
 | `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the six variables above for it, `CUBEBI_URL` to `CUBEBI_ENV_FILE`; `rehearse-rebuild.sh --remove` removes it) |
-| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged, newer and other-install dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards), `test-realm.sh` (one file `cubebi-kctest-oidc-stderr.XXXXXX`, the stderr of case D's runs; removed when it exits). `verify.sh` uses none: it creates no file or folder anywhere, also with `--self-test` |
+| `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX` is made; `--worktree` refuses to run when it is unset, and every mode refuses, before making a folder, a `TMPDIR` that is the repository, one of its parents or inside it), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged, newer and other-install dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards), `test-realm.sh` (one file `cubebi-kctest-oidc-stderr.XXXXXX`, the stderr of case D's runs; removed when it exits), `run-kimi.sh` (required, never the repository, inside it or a parent of it: the run folder `kimi-<UTC time>-XXXX`, kept; `--build`'s export `cubebi-kimi-build.XXXXXX`, removed; the self-test's `cubebi-kimitest.XXXXXX`, removed). `verify.sh` uses none: it creates no file or folder anywhere, also with `--self-test` |
 
 ### Guard script options
 
@@ -283,6 +285,7 @@ environment variables. Both read `.env` but never print or store a value.
 | | `[files...]` | none | Also scan whole files, such as pull-request text or review records, in either mode |
 | | `--repo <path>`, `--env-file <path>` | this repository, its `.env` | Where to read changes and secret values |
 | | `--allow-no-env` | off | Check token shapes only when the env file is missing or yields no secret value. Without it, that is exit 2 |
+| | `--values-file <path>` | none | More secret values besides the env file's, one per line (lines shorter than 8 characters skipped); a file that cannot be read is exit 2. `scripts/run-kimi.sh` fills one (mode 600, deleted after the scan) with the token fields of Kimi's own sign-in |
 | both | `--self-test` | | Prove the script on a throwaway repository and a fake env file |
 
 `check-secrets.sh` treats every `.env` key as secret except the non-secret keys `SEED_ANCHOR_DATE` and
@@ -521,6 +524,126 @@ Keycloak cookie whose value contains `cubebi_` kept whole; and the image's healt
 failing on one without `index.html`. It refuses to start (exit 2) while a `cubebi-proxytest-…` object exists, writes no
 file, and removes its containers, network and images on every exit. Exit 0 all passed, 1 a case failed, 2 set-up
 failed.
+
+### Kimi launcher (`run-kimi.sh`)
+
+`scripts/run-kimi.sh` is the only way a Kimi build starts ([ADR 0026](/decisions/0026-kimi-second-builder),
+[A Kimi package](/guide/workflow#a-kimi-package)). Every python3 call in it, as in every script under `scripts/`, runs
+isolated (`python3 -I`).
+
+| Form | What it does |
+|---|---|
+| `--build` | Builds `cubebi-kimi:local` from an export of `HEAD:kimi` (refused when `kimi/` differs from `HEAD`), labelled `cubebi.kimi-tree=<git rev-parse HEAD:kimi>`, and creates the network `cubebi-kimi-net` (bridge, `10.246.16.0/24`) if it is missing; a network of that name with another subnet is refused, never changed |
+| `--seed-login [--replace]` | Copies `config.toml`, `credentials/`, `oauth/`, `device_id` and `region` (each checked to exist, mounted read-only one by one) from `CUBEBI_KIMI_LOGIN_DIR` into the volume `cubebi-kimi-home` (as `.kimi-code/`), in a container with no network, and writes the SHA-256 of the provider `managed:kimi-code`'s type and address and of the alias entry `kimi-code/k3.1-pro` into the volume `cubebi-kimi-guard`. Both volumes are created if missing and made the host user's by one `chown` in a root helper with only `CHOWN`. Refused when the home volume already holds state, unless `--replace`, which empties both first |
+| `--package <plan> <n> <brief>` | A Kimi build of package `<n>` of `<plan>` as read at `HEAD`; the brief is a file outside the repository. See below |
+| `--smoke` | The same run with a fixed brief instead of a package: a nonce the output must repeat, `git status` and a listing of `docs/plans/`, a sub-agent, a web search, a fetch and a skill, and a matching and a non-matching form of each deny-rule type (`git push` and `git push origin a/b`; a `Write` to `.git/hooks/cubebi-smoke` and to `/tmp/cubebi-smoke/x`; a `Read` of a missing file under `/home/kimi/.kimi-code/credentials/` and of `/work/README.md`). The launcher reads the tool calls and results from the stream itself: it requires the vetoes ("Blocked by managed policy") of the three matching forms, and for `Agent`, `AgentSwarm`, `WebSearch`, `FetchURL` and `Skill` either a veto or no call at all ("no call of this name occurred; its absence rests on the source reading of 2.9.1"); it records what the non-matching forms did, in `guard/smoke.txt`. Any file change rejects it |
+| `--check <run folder>` | Only for a run whose `guard/run.txt` says `result=APPLIED`. Builds a fresh tree in `<run>/check/` from `git archive` of the held commit (from `guard/base.git`) plus `git apply` of the kept patch, probes again, and runs a fixed list in a container from the image on `cubebi-kimi-net` with the run's hardening, mounting only that tree: `npm ci`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format:check` in `platform/`; `npm ci`, `npm run build` in `web/`; `npm ci`, `npx vitepress build` in `docs/`. Every step runs and prints its exit code (`CHECK <folder>: <command>: exit <n>`); `npm_config_cache` and `HOME` are under `/tmp`. It reads nothing from the brief or `repo/`. Time limit `--timeout` (default 30 minutes). Last line `KIMI-CHECK: PASSED` (exit 0) or `KIMI-CHECK: FAILED` (exit 1); the result is appended to `guard/run.txt` |
+| `--discard <run folder>` | Takes an applied patch back out of the working tree (`git apply -R` of the kept patch, after `--check` of the same), when `HEAD` is still the run's commit and nothing is staged; the tree must then be clean. Used after a failed `--check`, before the next Kimi run |
+| `--self-test` | The cases below on throwaway objects (needs `TMPDIR`) |
+
+| Variable or option | Default | Meaning |
+|---|---|---|
+| `TMPDIR` | none (required) | The session's scratch folder. Refused when unset, when it is the repository, inside it, or a parent of it. The run folder `$TMPDIR/kimi-<UTC time>-XXXX/` is made there |
+| `KIMI_BIN` | `~/.kimi-code/bin/kimi` | The `kimi` binary, mounted read-only at `/usr/local/bin/kimi`. Its SHA-256 and the version `kimi --version` prints (in a container with no network) must be those of `kimi/kimi-version.txt` at `HEAD` |
+| `CUBEBI_KIMI_LOGIN_DIR` | `~/.kimi-code` | What `--seed-login` copies |
+| `--timeout <n>[s\|m\|h]` | `3h` (`--package`, `--smoke`), `30m` (`--check`) | A watchdog kills the container when it is reached |
+| `CUBEBI_KIMI_TEST`, `CUBEBI_KIMI_SELFTEST_TOOLCHAIN` | unset, `1` | The self-test's own. `CUBEBI_KIMI_TEST=1` is refused unless the script runs from the self-test's copy of the tree (a folder `cubebi-kimitest.XXXXXX` holding a marker file); it switches every name to `cubebi-kimitest-…` and leaves Docker out of the fingerprint. `CUBEBI_KIMI_SELFTEST_TOOLCHAIN=0` skips the two `--check` toolchain cases |
+
+**Docker objects** (none is in `docker-compose.yml` or on `cubebi-net`, and none publishes a port): the image
+`cubebi-kimi:local`; the network `cubebi-kimi-net`; the volumes `cubebi-kimi-home` (Kimi's home: the sign-in,
+sessions, logs, the `fd` and ripgrep it downloads, its user configuration) and `cubebi-kimi-guard` (the provider and
+model hash; mounted only by the launcher's helpers, never by the run); the container `cubebi-kimi-run`; and
+short-lived helpers `cubebi-kimi-helper-<role>-<pid>` (version, policy, hash, tokens, probe, export, check, seed),
+each started with `--rm`. Every container runs as the host user (the one `chown` helper excepted) with
+`--cap-drop ALL`, `--security-opt no-new-privileges`, `--read-only`, `--tmpfs /tmp:exec`, `--memory 8g` and
+`--pids-limit 512`; only the run, the probe and `--check` are on `cubebi-kimi-net`, every other helper has no network.
+The run: `-e HOME=/home/kimi -e KIMI_CODE_NO_AUTO_UPDATE=1 -e KIMI_DISABLE_TELEMETRY=1`, the home volume at
+`/home/kimi`, the clone at `/work`, the binary read-only, and
+`kimi -m kimi-code/k3.1-pro --agent-file /opt/cubebi/builder.md -p "Read /work/.kimi-brief.md and follow it." --output-format stream-json`.
+
+**Refusals before anything runs** (`KIMI-RUN: REFUSED (<reason>); nothing ran`, exit 2): the tree is not clean or
+something is staged; `HEAD` is detached; `TMPDIR` as above; the brief is missing or inside the repository; for
+`--package`, the section `## Package <n>` of the plan at `HEAD` does not exist exactly once, or does not hold exactly
+one `**Builder:**` line saying Kimi and exactly one `**Review tier:**` line whose first word is `light` or `standard`
+and which does not say "security"; a `cubebi-kimi-run` container or a `cubebi-rb-…` container (a kept copy) exists;
+the image is missing or not labelled `HEAD:kimi`; the network is missing or not that bridge subnet; the binary is
+missing, or its SHA-256 or version differs from the pin; the brief fails the secret scan; the **policy check**
+(`stat` in a container with no network) finds `/etc/kimi`, `/etc/kimi/code`, either policy file or
+`/opt/cubebi/builder.md` not owned by uid 0 or with a group- or other-write bit; the volumes are not seeded or the
+provider and model hash differs from the one in `cubebi-kimi-guard`; the **reachability probe** (a container on
+`cubebi-kimi-net`, a two-second TCP connect to each address) reaches any exposed TCP port of a running container on
+`cubebi-net` or of Compose project `cubebi`, or the network gateway's 18450 or 18456, or a running live container's
+address or ports cannot be read; `python3` or another tool is missing.
+
+**The run folder** `$TMPDIR/kimi-<UTC time>-XXXX/`: `repo/` (a `git clone --no-local --single-branch` of the branch at
+`HEAD`, the brief copied in as `.kimi-brief.md`; the only mount of the run), `out/` (`stream.jsonl`, `stderr.txt`,
+`session.zip`, `export.log`, `check.log`), `guard/` (`commit`, `base.git` (a bare clone of the same commit) and its own
+`index`, `before.fp` and `after.fp`, copies of `agent-fingerprint.sh` and `check-secrets.sh` from `HEAD`,
+`protected-paths.txt` from `HEAD`, `brief.md`, `patch.diff`, `raw`, `numstat`, `paths`, `export/` (every member of the
+session export, read with `zipfile` as `member-NNNN`, no symlink restored, 50 MB at most) and `run.txt`). The folder
+is kept, also on failure; it is the record a reviewer reads.
+
+**`guard/run.txt`** (key=value lines): `started`, `form`, `commit`, `branch`, `plan`, `package`, `tier`, `model`,
+`kimi_sha256`, `kimi_version`, `provider_model_sha256`, `kimi_exit`, `tree_after_patch` (`git write-tree` of the
+launcher's index: the tree a commit of the patch alone must have), `patch_sha256`, `session`, `ended` (UTC),
+`result` (`APPLIED`, `REJECTED` or `REFUSED`), `comparison` (`held`, `attribution` or `failed`), `last_line`, and
+later `check=…` and `discarded=…`.
+
+**The patch.** The launcher never uses `repo/.git`. Its git runs with no global or system configuration, `GIT_DIR`
+on `guard/base.git`, `GIT_WORK_TREE` on `repo/`, its own `GIT_INDEX_FILE`, `core.fsmonitor=false`,
+`core.hooksPath=/dev/null`, no attributes or excludes file, and `--attr-source=<commit>` (so the work tree's
+`.gitattributes` are never read). It lists the candidates (`ls-files --others --modified --exclude-standard`, so
+ignored files such as `node_modules/` are not read) and rejects one over 5 MB, then `add -A` (the brief is removed
+first), `diff --cached --binary --no-renames` against the held commit. It rejects the patch for an entry of mode
+120000 (symlink) or 160000 (nested repository), a binary file as git classifies it, a total over 20 MB, or any path
+the matcher finds in `kimi/protected-paths.txt` at `HEAD` (anchored at the root; `**/` zero or more folders, `**` at
+the end everything below, `*` within one name; `!` takes a path back; a path with a `.kimi-code` or `.kimi` segment is
+always rejected). Work Kimi committed in the clone is still in the patch.
+
+**After the run, on every path:** the watchdog and the container are killed; the patch is built (kept in `guard/`);
+the session is exported (`kimi export <id> -y -o /out/session.zip --no-include-global-log`, no network) when the
+stream's last `session.resume_hint` holds an id matching `session_` and 36 characters of hex digits and dashes; a
+missing, empty, unreadable or oversized export rejects the run. The stream, standard error, the patch and every
+export member are scanned with the `check-secrets.sh` copy and `--values-file` (the token fields of `credentials/` and
+`oauth/` in the home volume, read before and after the run). The provider and model hash is taken again (a change
+rejects the run). `HEAD`, `git status` and the index must be as they were. Only then is the patch applied with
+`git apply`, unstaged (an empty patch is not applied). The "after" capture and `compare --role builder` run on every
+path, and the comparison is printed in full.
+
+**The last line and the exit code** (when several hold: 6 over 5 over 3 over 4 over 0):
+
+| Last line | Exit | The orchestrator |
+|---|---|---|
+| `KIMI-RUN: REFUSED (<reason>); nothing ran` | 2 | A usage matter; never a failed comparison |
+| `KIMI-RUN: REJECTED; secret found (<which scan>)` | 6 | Stops, tells the owner, rotates the secret |
+| `KIMI-RUN: APPLIED; comparison failed` or `KIMI-RUN: REJECTED (<reason>); comparison failed` | 5 | Stops and tells the owner |
+| `KIMI-RUN: REJECTED (<reason>); comparison held` or `… needs attribution` | 3 | A rejected run: `kimi` failed or timed out (the partial patch is kept, never applied), the launcher received a signal, the export failed, a protected path, mode, size or binary file, a secret scan that could not run, the provider entry changed, or `HEAD` or the tree changed |
+| `KIMI-RUN: APPLIED; comparison needs attribution` | 4 | Attributes the CHECK items or other projects' changes, as for any builder |
+| `KIMI-RUN: APPLIED; comparison held` | 0 | Goes on with `--check` |
+
+A run that started the container and ends without one of these lines prints
+`KIMI-RUN: REJECTED (the launcher stopped unexpectedly); comparison failed` and exits 5.
+
+**The self-test** (`--self-test`, in CI's `keycloak` job) uses a fake `kimi`, the image built from `kimi/Dockerfile`
+under the name `cubebi-kimitest-image:local`, the bridge `cubebi-kimitest-net` (`10.246.17.0/24`), the volumes
+`cubebi-kimitest-home` and `cubebi-kimitest-guard`, a copy of this tree committed in `$TMPDIR/cubebi-kimitest.XXXXXX`,
+a made-up `.env` value and a made-up sign-in. It refuses to start while a `cubebi-kimitest-…` object or a
+`cubebi-rb-…` container exists, and removes everything it made. Static cases: the marked builder-limit blocks of
+`.claude/agents/opus-builder.md` and `kimi/builder.md` are byte-identical and the precedence sentence stands before
+and after; `kimi/kimi-version.txt` matches `docs/reference/versions.md`; every line of `kimi/protected-paths.txt` has
+a row in its table, denies its sample and passes the sample beside it; every path in the security row of
+[How we work](/guide/workflow) and every path a script runs on the host or mounts with host networking is protected;
+no `python3` call under `scripts/` lacks `-I`. Docker cases: every refusal above; the policy check on an image with a
+group-writable `config.toml`; the probe reporting its own listener; a good run (applied unstaged, `run.txt` complete,
+the tree id equal to the patch committed alone, the container's limits seen from inside); work committed in the
+clone; `core.fsmonitor`, hooks, a `gitdir:` file and a clean filter in the clone (a marker on the host stays
+unwritten); a symlink, a nested repository, a 6 MB file, protected paths, a rename out of one, `.kimi-code/`, a binary
+file (rejected) and an ignored 6 MB file under `node_modules/` (not read); the made-up value in the stream, standard
+error and export and the fake token, and with a timeout (exit 6, never printed); no export, a bad session id, a
+non-zero exit, a timeout and `TERM` (rejected, killed, partial patch kept); `HEAD` moved (exit 5); a CHECK item
+(exit 4); a rewritten provider address (the next run refused); the smoke run with and without a veto; and `--check`
+passing on a clean docs patch and failing on a dead docs link and a test that needs an ignored file. Exit 0 all
+passed, 1 a case failed, 2 set-up refused.
 
 ### The listener check (`verify.sh --sockets-only`)
 

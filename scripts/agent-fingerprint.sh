@@ -158,7 +158,7 @@ capture_records() {
   done < <(printf '%s\n' "${hooks_dirs[@]}" | LC_ALL=C sort -u)
 
   # Key names and one hash per key. The value is hashed inside python and never leaves it.
-  python3 - "$env_file" <<'PY'
+  python3 -I - "$env_file" <<'PY'
 import hashlib, os, re, sys
 path = sys.argv[1]
 if not os.path.isfile(path):
@@ -210,7 +210,7 @@ PY
     labelled="$(docker ps -a --filter label=com.docker.compose.project=cubebi --format '{{.Names}}')" || {
       echo "agent-fingerprint: could not list the containers of Compose project cubebi" >&2; return 1; }
   fi
-  printf '%s\n' "$labelled" | python3 -c '
+  printf '%s\n' "$labelled" | python3 -I -c '
 import re, sys
 NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]*"
 names, unreadable = set(), []
@@ -595,8 +595,8 @@ self_test() {
 
   # A throwaway repository and a fake env file. The secret is generated now, so this script holds none.
   local value value2
-  value="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
-  value2="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+  value="$(python3 -I -c 'import secrets; print(secrets.token_hex(24))')"
+  value2="$(python3 -I -c 'import secrets; print(secrets.token_hex(24))')"
   printf 'FAKE_DB_PASSWORD=%s\nFAKE_PORT=18450\nFAKE_PEM="first-%s\nQUJDREVGR0hJSktMTU5PUA=\nlast"\nFAKE_AFTER=1\n' \
     "$value" "$value2" >"$tmp/fake.env"
   mkdir "$tmp/repo"

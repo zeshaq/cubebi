@@ -275,7 +275,7 @@ self_test() {
     body="$(SEED_MODE=$m SEED_USERS="$DEMO_USERS" DEMO_USERS_PASSWORD='made-up "quoted" \ value 0123' bash -c "$BUILD"'build_body')"
     expect "$m: the partial import request (17 users, skip if they exist, the password as given, temporary and required action as the mode says)" \
       "SKIP 17 1 $([ $m = forced ] && echo "True UPDATE_PASSWORD" || echo "False -") /finance demo-finance" \
-      "$(printf '%s' "$body" | python3 -c '
+      "$(printf '%s' "$body" | python3 -I -c '
 import json, sys
 d = json.load(sys.stdin); us = d["users"]
 c = {u["credentials"][0]["temporary"] for u in us}; a = {",".join(u["requiredActions"]) or "-" for u in us}
@@ -356,4 +356,4 @@ if [ "$rc" -ne 0 ]; then
   printf '%s\n' "$OUT" | grep '^seed-users:' >&2 || printf '%s\n' "$OUT" | tail -n 5 >&2
   fail "the seed stopped (exit $rc)."
 fi
-SEED_USERS="$DEMO_USERS" python3 -c "$CHECK_PY" "$mode" <<<"$OUT" || fail "the demo users are not as listed (see above)."
+SEED_USERS="$DEMO_USERS" python3 -I -c "$CHECK_PY" "$mode" <<<"$OUT" || fail "the demo users are not as listed (see above)."

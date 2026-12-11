@@ -5,16 +5,19 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # guard and stack scripts. `restore` and `restore-keycloak`: each builds and starts a throwaway stack of its own and
 # runs scripts/test-restore-runbook.sh on it, the app database's cases in the first and the Keycloak database's in the
 # second (package 3 of the 1.2 plan moved the test out of `stack`, which it would have taken past its time limit).
-# `keycloak`: scripts/test-keycloak.sh, scripts/test-realm.sh and scripts/test-proxy.sh, which
-# need no running stack (each builds its own images from this tree and starts its own cubebi-kctest-... or
-# cubebi-proxytest-... containers); a job of their own because together they take over 20 minutes on a hosted runner. `static`: the platform
+# `keycloak`: scripts/test-keycloak.sh, scripts/test-realm.sh, scripts/test-proxy.sh and scripts/run-kimi.sh
+# --self-test, which need no running stack (each builds its own images from this tree and starts its own
+# cubebi-kctest-..., cubebi-proxytest-... or cubebi-kimitest-... containers); a job of their own because together they
+# take over 20 minutes on a hosted runner. `static`: the platform
 # service's static checks (unit tests, lint, type-check, format check) and the hook tests of tests/cube/.
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
 # one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
 # this workflow, and a change to a marked block of it is reviewed as code, at the standard tier or above
 # (docs/guide/workflow.md). The `paths` lists below are read in order: '**' takes every file, the two negations drop
-# docs/ and Markdown files, and the last line takes that page back.
+# docs/ and Markdown files, and the lines after them take back that page and the files of the rules and of Kimi's fence
+# (kimi/**, AGENTS.md, .claude/agents/**, CLAUDE.md; plan 1.1 package 7), which run this workflow even when they are
+# Markdown: the run-kimi.sh self-test reads them (the byte-identical builder limits, the security tier's paths).
 # It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
 # Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
 on:
@@ -24,6 +27,10 @@ on:
       - '!docs/**'
       - '!**.md'
       - 'docs/runbooks/backup-restore.md'
+      - 'kimi/**'
+      - 'AGENTS.md'
+      - '.claude/agents/**'
+      - 'CLAUDE.md'
   push:
     branches:
       - main
@@ -32,6 +39,10 @@ on:
       - '!docs/**'
       - '!**.md'
       - 'docs/runbooks/backup-restore.md'
+      - 'kimi/**'
+      - 'AGENTS.md'
+      - '.claude/agents/**'
+      - 'CLAUDE.md'
   workflow_dispatch:
 
 # One run per ref: a newer run for the same pull request or branch cancels the one it supersedes. On main a run in
@@ -347,7 +358,10 @@ jobs:
     # for a higher limit. Plan 1.3 package 2 adds test-realm.sh's case 0 (the realm made again without 0004, a sign-in,
     # the realm deleted) and the 0004 checks: test-realm.sh took 16m49s on the host (104 of 104, 2026-12-06, beside a
     # rehearsal; 13m06s for 95 before), so about 30 to 33 minutes are expected for the job on a runner, still under 40.
-    timeout-minutes: 45
+    # Plan 1.1 package 7 adds scripts/run-kimi.sh --self-test: 6 to 7 minutes on the host (2026-12-11), most of it the
+    # three npm installs and builds of its two --check cases; perhaps twice that on a runner, so about 45 minutes in all.
+    # 60 leaves a third again for the variance of shared runners.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -383,16 +397,30 @@ jobs:
       - name: Proxy tests (test-proxy.sh)
         run: ./scripts/test-proxy.sh
 
+      # Kimi's launcher (plan 1.1 package 7, ADR 0026) on throwaway objects of its own: the cubebi-kimitest-image built
+      # from kimi/Dockerfile (it pulls the pinned node:22.23.5-bookworm-slim and Debian's git, ca-certificates and
+      # python3), the bridge cubebi-kimitest-net (10.246.17.0/24) and two volumes, with a fake kimi in place of the
+      # binary, a made-up .env and a made-up sign-in: the refusals, the policy check, the reachability probe, the patch
+      # and its rejections, the escape attempts, the secret scans, the exit codes, and --check's toolchain (npm ci, the
+      # platform's tests, lint, type-check and format check, web's build and the docs build, which need the network).
+      # It never runs the real kimi and sends nothing to Moonshot. It removes everything it made. TMPDIR is the
+      # runner's temporary folder (outside the checkout, as the launcher requires).
+      - name: Kimi launcher self-test (run-kimi.sh --self-test)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: ./scripts/run-kimi.sh --self-test
+
       # Each script removes its containers when it exits, so this shows only what was left behind (a clean-up that
-      # failed, or a step that did not get to its own); names are filtered to cubebi-kctest-... or cubebi-proxytest-...
-      # twice.
-      - name: On failure, show the cubebi-kctest and cubebi-proxytest containers and their last log lines
+      # failed, or a step that did not get to its own); names are filtered to cubebi-kctest-..., cubebi-proxytest-...
+      # or cubebi-kimitest-... twice.
+      - name: On failure, show the cubebi-kctest, cubebi-proxytest and cubebi-kimitest containers and their last log lines
         if: failure() || cancelled()  # also when the job hits its time limit
         run: |
           docker ps -a --filter 'name=^cubebi-kctest-' || true
           docker ps -a --filter 'name=^cubebi-proxytest-' || true
-          for c in $(docker ps -a --filter 'name=^cubebi-kctest-' --filter 'name=^cubebi-proxytest-' --format '{{.Names}}' 2>/dev/null); do
-            case "$c" in cubebi-kctest-* | cubebi-proxytest-*) ;; *) continue ;; esac
+          docker ps -a --filter 'name=^cubebi-kimitest-' || true
+          for c in $(docker ps -a --filter 'name=^cubebi-kctest-' --filter 'name=^cubebi-proxytest-' --filter 'name=^cubebi-kimitest-' --format '{{.Names}}' 2>/dev/null); do
+            case "$c" in cubebi-kctest-* | cubebi-proxytest-* | cubebi-kimitest-*) ;; *) continue ;; esac
             echo "::group::$c (last 80 lines)"
             docker logs --tail 80 "$c" 2>&1 || true
             echo "::endgroup::"

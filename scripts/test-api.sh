@@ -171,7 +171,7 @@ except Exception:
 first_admin_state() {
   local realm id account brute rc=0
   realm="$(kc get realms/cubebi </dev/null)" || { echo "unreadable: realm cubebi could not be read"; return; }
-  id="$(printf '%s' "$realm" | python3 -c "$FIRST_ADMIN_PY" marker)"
+  id="$(printf '%s' "$realm" | python3 -I -c "$FIRST_ADMIN_PY" marker)"
   [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "unreadable: the first-administrator marker could not be read"; return; }
   account="$(KC_CLI_PASSWORD="$KC_PW" docker exec -i -e KC_CLI_PASSWORD "$prefix-keycloak" /opt/keycloak/bin/kcadm.sh \
     get "users/$id" -r cubebi --no-config --server http://localhost:8080/auth --realm master --user admin </dev/null 2>&1)" || rc=$?
@@ -186,7 +186,7 @@ first_admin_state() {
   account="$(printf '%s' "$account" | sed -n '/^{/,$p')"   # without kcadm's "Logging into ..." line
   brute="$(kc get "attack-detection/brute-force/users/$id" -r cubebi </dev/null)" ||
     { echo "unreadable: the brute-force status of the first administrator could not be read"; return; }
-  printf '%s\n----\n%s' "$account" "$brute" | python3 -c "$FIRST_ADMIN_PY" state
+  printf '%s\n----\n%s' "$account" "$brute" | python3 -I -c "$FIRST_ADMIN_PY" state
 }
 existing="$(test_users)" || refuse "could not list the users of realm cubebi through $prefix-keycloak"
 first_admin="$(first_admin_state)"
@@ -324,7 +324,7 @@ answer() {
         echo "ok $out" || echo "error psql" ;;
     kcsessions)
       id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
-      out="$(kc get "users/$id/sessions" -r cubebi </dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" &&
+      out="$(kc get "users/$id/sessions" -r cubebi </dev/null | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null)" &&
         echo "ok $out" || echo "error kcadm" ;;
     disable | delete | adminlogout | group | ungroup)
       id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }

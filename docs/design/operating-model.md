@@ -10,11 +10,16 @@ fingerprint comparison; loop step 5 says so; the fingerprint also records who is
 networks. Revision 8 (2026-12-03, reviewed at gate P as part of the plan for epic 1.1, revisions 3 to 5) records
 two limit changes the owner agreed on 2026-12-03 (builders work on a throwaway copy and never on the live stack; a
 reviewer may probe a kept copy read-only) and one stricter order: an approved head is deployed to the live stack
-and verified there before it is merged. The text of the merge conditions is unchanged. · **Requested by:**
+and verified there before it is merged. The text of the merge conditions is unchanged. Revision 9 (2026-12-11, task
+1.1.7, reviewed at gate P as package 7 of the plan for epic 1.1 and at G1 with it) adds Kimi Code as a second builder
+for light- and standard-tier packages, inside a container and through one launcher, with its own order of review
+before run ([ADR 0026](/decisions/0026-kimi-second-builder), owner decisions D-1.1-k1 to k8). · **Requested by:**
 the project owner
 
-How work on CubeBI is carried out from now on. One orchestrating session plans and coordinates. All building is
-done by sub-agents running Claude Opus. All plans and all code are reviewed by a sub-agent running Claude Fable.
+How work on CubeBI is carried out from now on. One orchestrating session plans and coordinates. Building is done by
+sub-agents running Claude Opus, or, for a light- or standard-tier package whose plan names it, by Kimi Code (Kimi
+K3.1 Pro) in a container through `scripts/run-kimi.sh` ("Kimi as a second builder" below). All plans and all code are
+reviewed by a sub-agent running Claude Fable.
 
 ## Roles
 
@@ -22,6 +27,7 @@ done by sub-agents running Claude Opus. All plans and all code are reviewed by a
 |---|---|---|---|
 | **Orchestrator** (the main session) | Whatever model the owner starts the session with | Plans, briefs, gates, evidence checks, git integration and records (listed below) | Write or change product code, configuration, scripts or documentation content |
 | **Builder** (`opus-builder`) | Claude Opus | Implements one work package from an approved plan. Proves it. Updates the docs the change affects. Reports | Anything in "Builder limits" below |
+| **Builder** (Kimi, `kimi/builder.md`, through `scripts/run-kimi.sh`) | Kimi K3.1 Pro (Kimi Code) | The same, for a light- or standard-tier package whose plan names it, on a clone inside the container `cubebi-kimi-run`; its work comes back as a patch the launcher checks and applies | The same, and also: review, run Docker or the stack, touch a path in `kimi/protected-paths.txt`, push, open a pull request or watch CI |
 | **Reviewer** (`fable-reviewer`) | Claude Fable | Reviews plans before building and code before merging. Read-only. Returns ranked findings and a verdict | Edit anything. Receive the author's conclusions |
 
 The owner decides scope and priorities, answers open decisions and settles disputed findings.
@@ -58,7 +64,8 @@ The orchestrator **stops and asks the owner** when:
   or in history on the remote (a force-push, deleting a branch or a tag);
 - a sub-agent broke a limit, however it came to light (a failed fingerprint comparison, the sub-agent's own
   report, a reviewer's finding or anything else), or a secret reached a pushed commit, a pull request
-  or the docs site. The owner is told at once, because a secret then needs rotating;
+  or the docs site, or a third-party model host (a Kimi run that ends `REJECTED; secret found`). The owner is told
+  at once, because a secret then needs rotating;
 - another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
   project's own activity;
 - a change would **remove or weaken** this instruction, its conditions, the hard rules in `CLAUDE.md`, the builder
@@ -242,7 +249,7 @@ G1 has three tiers. The orchestrator proposes the tier in the plan; the reviewer
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/verify.sh`, `.github/workflows/` | The full method with the security pass first, and a confirming pass after fixes |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/verify.sh`, `.github/workflows/`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh` | The full method with the security pass first, and a confirming pass after fixes |
 
 A scoped pass follows every fix round (loop step 8). A review whose fingerprint comparison failed is discarded
 and run again.
@@ -278,13 +285,54 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   range, covering added lines and commit messages. It treats every key in `.env` as secret unless the key is on a
   short list of non-secret keys, also matches common token shapes, prints names and never values, and **fails if
   it could not load any secret value**, so a pass always means something was compared.
-- **Model check:** every sub-agent report names the model it ran on. A reviewer report that does not say Fable, or
-  a builder report that does not say Opus, is not accepted. The orchestrator also records, in the gate log, the
-  agent type and model it started.
+- **Model check:** every sub-agent report names the model it ran on. A reviewer report that does not say Fable is
+  not accepted, and neither is a builder report that does not name the model of the plan's "Builder" field (Opus, or
+  for step two of a Kimi package Opus; Kimi K3.1 Pro for Kimi). A Kimi report is accepted only from a
+  `scripts/run-kimi.sh` run, with the version and model it recorded; there is no general-purpose fallback for Kimi.
+  The orchestrator also records, in the gate log, the agent type and model it started.
+- **A Kimi run** takes its own fingerprint before and after (copies of both guard scripts from `HEAD`), compares
+  with the builder's rule, and scans the stream, standard error, the patch and the exported session for secrets,
+  Kimi's own token fields included. The orchestrator's own fingerprint around the run is taken as for any builder.
 - **Where sessions start:** the orchestrator is started in the repository folder, so the named agent definitions
   and their tool restrictions load. The fallback (a general-purpose sub-agent with the model set explicitly and
   told to follow the definition file) loses the tool restriction; it is used only when the named agent is not
   available, and the report says so.
+
+## Kimi as a second builder
+
+Added by task 1.1.7 on the owner's decisions D-1.1-k1 to k8 ([ADR 0026](/decisions/0026-kimi-second-builder)). The
+owner agreed on 2026-12-08 that Kimi builds, Fable keeps every review and Claude orchestrates, to save Claude usage.
+
+- **Which packages.** Only light- and standard-tier packages whose plan says `**Builder:** Kimi`, and never one that
+  touches the security tier. Security-tier packages stay with `opus-builder` until Kimi has passed a first-pass G1
+  without a blocker on at least two standard-tier packages built through the launcher; then opening that tier is the
+  owner's word again (D-1.1-k2). A tier a reviewer raises to security, and any merge-conflict round, go to
+  `opus-builder`.
+- **Where.** In the container `cubebi-kimi-run`, on a clone of one commit, as the host user with no capabilities, a
+  read-only root and a time limit; no `.env`, `backups/`, host home, SSH key or agent, Docker socket or live volume.
+  The network `cubebi-kimi-net` is a bridge with outbound internet; the owner accepts that a run can reach this
+  host's services bound to all addresses, other projects' ports published on all addresses, and the host's LAN
+  (D-1.1-k6). The launcher refuses a run when a probe from that network reaches the live stack.
+- **What leaves the host.** What Kimi reads and runs (the clone's tracked files and the history of one branch, the
+  brief, command output) goes to Moonshot's hosted API (D-1.1-k4). A secret found in the stream, standard error, the
+  patch or the exported session stops the run, and is rotated.
+- **How the work comes back.** As a patch the launcher builds with its own git data, rejects if it touches a path in
+  `kimi/protected-paths.txt` (or holds a symlink, nested repository, binary file or oversized file), and otherwise
+  applies unstaged, followed by the builder fingerprint comparison. Kimi never writes `tests/api/` (D-1.1-k7): the API
+  tests of a Kimi package are written by `opus-builder` in a second step. The orchestrator writes a Kimi package's
+  roadmap tick and build-log entry from Kimi's report.
+- **Review before run** (D-1.1-k8). Nothing from a Kimi patch is executed or loaded by any tool on the host or in a
+  copy until a Fable G1 pass, the **Kimi pre-evidence pass**, has read the commit that holds it, for every Kimi patch
+  of a package. A pass that ends with an open blocker on Kimi's files does not release the commit. The order (run,
+  `--check`, commit, pre-evidence pass, step two, evidence, second pass) is in
+  [How we work](/guide/workflow#a-kimi-package); it is the one exception to the loop above. Each later Kimi run of a
+  package is one fix round of the G1 gate; a failed `--check` is fixed before G1 and does not count.
+- **What this loosens**, each with the owner's agreement: ADR 0017's rule change 4 gains a second builder (k1, k2); a
+  third-party data flow (k4); a second standing `cubebi-…` network with outbound internet and a container outside
+  `docker-compose.yml` (hard rule 1's wording, k6); the rehearsal of a Kimi package runs Kimi's code in the copy's
+  containers and Docker builds, with the same reach, after a Fable pass has read it (k6, k8); the owner's Moonshot
+  sign-in is copied into a Docker volume (`--seed-login`). Kimi Code's managed deny rules are a catch for slips, not
+  a control; the fence is the container, the launcher and the reviews.
 
 ## Parallel work
 
@@ -308,7 +356,8 @@ their own plan.
 2. G2 was required at the last task of every epic, skipped for documentation-only epics; it now applies when an
    epic spanned more than one pull request, and replaces that epic's last G1.
 3. G4 keeps "on request" and "stuck or unsure".
-4. ADR 0016 allowed implementation on any model; building is now done by Opus sub-agents.
+4. ADR 0016 allowed implementation on any model; building is now done by Opus sub-agents. (Since task 1.1.7, ADR
+   0026: also by Kimi through `scripts/run-kimi.sh`, for light- and standard-tier packages.)
 5. A new gate P reviews plans.
 6. The reviewer is given a commit range or a plan path. Reviews of uncommitted work stop.
 7. The "working session" in the old text is split into orchestrator and builder.

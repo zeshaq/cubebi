@@ -41,12 +41,17 @@ a field out.
   input). Name the new `verify.sh` checks.
 - **Risks:** what could go wrong, and how the plan guards against it.
 - **Out of scope:** what this package deliberately does not do, and where it goes instead.
-- **Review tier:** light | standard | security, with the reason.
+- **Builder:** `opus-builder` | Kimi. Kimi (through `scripts/run-kimi.sh`, ADR 0026) only for a light- or
+  standard-tier package that touches no security-tier path; write exactly one such line per package, because the
+  launcher reads it at `HEAD`.
+- **Step two:** none | `opus-builder` (what): for a Kimi package, what `opus-builder` adds after the Kimi
+  pre-evidence pass (the API tests, and anything else in `kimi/protected-paths.txt` that is not security tier).
+- **Review tier:** light | standard | security, with the reason. Exactly one such line per package.
 
 ## Gate log
 
-| Date | Gate | Pass | Verdict | Commit range or plan commit | Approved head | Reviewer started as | Findings (B / S / N) | Report |
-|---|---|---|---|---|---|---|---|---|
+| Date | Gate | Pass | Verdict | Commit range or plan commit | Approved head | Reviewer started as | Findings (B / S / N) | Report | Built by |
+|---|---|---|---|---|---|---|---|---|---|
 ```
 
 ---
@@ -68,6 +73,10 @@ One row per gate pass, added by the orchestrator when the pass returns:
   model line is checked against it.
 - **Findings:** blockers / should fix / notes.
 - **Report:** the repository path of the filed report under `docs/history/reviews/`.
+- **Built by** (gate logs started after task 1.1.7; older logs keep nine columns): for a G1 pass, who built the
+  reviewed range: `opus-builder` (Opus), or Kimi with the version, the run folder and the `tree_after_patch` of its
+  `guard/run.txt` (for example `Kimi 2.9.1, kimi-20270301T101500Z-ab12, tree 3f2a…`), or both; for a Kimi
+  pre-evidence pass, also the UTC time the pass returned. "-" for gate P.
 
 ## Example
 
@@ -91,14 +100,17 @@ A filled-in package section and gate log, for illustration only:
   message.
 - **Risks:** a wrong comparison deletes recent rows. Guarded by the check that today's row stays.
 - **Out of scope:** redacting stored SQL (the other half of 5.1.5).
+- **Builder:** `opus-builder` (it changes `docker-compose.yml`, `.env.example` and `scripts/`, which are on Kimi's
+  protected floor)
+- **Step two:** none
 - **Review tier:** standard (no authentication, secrets or ports involved).
 
 ## Gate log
 
-| Date | Gate | Pass | Verdict | Commit range or plan commit | Approved head | Reviewer started as | Findings (B / S / N) | Report |
-|---|---|---|---|---|---|---|---|---|
-| 2027-03-01 | P | 1 | changes required | plan at `a1b2c3d` | - | `fable-reviewer` (Fable) | 1 / 2 / 3 | `docs/history/reviews/2027-03-01-p-5.1-pass-1.md` |
-| 2027-03-01 | P | 2 | approve | plan at `d4e5f6a` | `d4e5f6a` | `fable-reviewer` (Fable) | 0 / 0 / 1 | `docs/history/reviews/2027-03-01-p-5.1-pass-2.md` |
-| 2027-03-02 | G1 standard | 1 | approve | `e7f8a9b..0c1d2e3` | `0c1d2e3` | `fable-reviewer` (Fable) | 0 / 1 / 2 | `docs/history/reviews/2027-03-02-g1-5.1.5.md` |
-| 2027-03-02 | G1 standard | 2 | approve | `0c1d2e3..4f5a6b7` | `4f5a6b7` | `fable-reviewer` (Fable) | 0 / 0 / 0 | `docs/history/reviews/2027-03-02-g1-5.1.5-pass-2.md` |
+| Date | Gate | Pass | Verdict | Commit range or plan commit | Approved head | Reviewer started as | Findings (B / S / N) | Report | Built by |
+|---|---|---|---|---|---|---|---|---|---|
+| 2027-03-01 | P | 1 | changes required | plan at `a1b2c3d` | - | `fable-reviewer` (Fable) | 1 / 2 / 3 | `docs/history/reviews/2027-03-01-p-5.1-pass-1.md` | - |
+| 2027-03-01 | P | 2 | approve | plan at `d4e5f6a` | `d4e5f6a` | `fable-reviewer` (Fable) | 0 / 0 / 1 | `docs/history/reviews/2027-03-01-p-5.1-pass-2.md` | - |
+| 2027-03-02 | G1 standard | 1 | approve | `e7f8a9b..0c1d2e3` | `0c1d2e3` | `fable-reviewer` (Fable) | 0 / 1 / 2 | `docs/history/reviews/2027-03-02-g1-5.1.5.md` | `opus-builder` (Opus) |
+| 2027-03-02 | G1 standard | 2 | approve | `0c1d2e3..4f5a6b7` | `4f5a6b7` | `fable-reviewer` (Fable) | 0 / 0 / 0 | `docs/history/reviews/2027-03-02-g1-5.1.5-pass-2.md` | `opus-builder` (Opus) |
 ```

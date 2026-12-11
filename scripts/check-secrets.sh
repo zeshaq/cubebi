@@ -7,7 +7,10 @@
 #   ./scripts/check-secrets.sh --self-test            # prove the check on a throwaway repository
 #
 # Options: --repo <path> (default: this repository), --env-file <path> (default: <repo>/.env),
-# --allow-no-env (check token shapes only when the env file is missing or yields no secret value).
+# --allow-no-env (check token shapes only when the env file is missing or yields no secret value),
+# --values-file <path> (more secret values, one per line, besides the env file's; scripts/run-kimi.sh fills one with
+# the token fields of Kimi's own sign-in; lines shorter than 8 characters are skipped, and a file that cannot be read
+# is an error).
 #
 # What is scanned:
 #   default   the added lines of git diff --cached and git diff HEAD (staged and unstaged changes against HEAD),
@@ -17,7 +20,7 @@
 #             (base and head swapped, HEAD..HEAD) is an error (exit 2) unless files are named.
 #   files     named files are scanned in full in either mode.
 # What is looked for:
-#   - the values of the keys in the env file. Every key is secret except the non-secret keys SEED_ANCHOR_DATE
+#   - the values of the keys in the env file, and every line of the --values-file. Every key is secret except the non-secret keys SEED_ANCHOR_DATE
 #     and CUBEBI_ALLOWED_HOSTS. Values shorter than 8 characters are skipped (too short to match without false
 #     hits). An inline comment (" # ...") after an unquoted value and the quotes around a quoted value are
 #     removed first; a quoted value that spans lines is matched line by line (PEM armour lines excepted), and
@@ -30,13 +33,15 @@
 # It prints how many secret values were loaded and how much was scanned, and on a hit the file, the line number
 # and the key or pattern name, never the value.
 # Exit codes: 0 nothing found, 1 at least one hit, 2 usage or runtime error, or no secret value could be loaded
-# (missing env file, or no usable value) without --allow-no-env. Needs: bash, git, python3.
+# (missing env file, or no usable value) without --allow-no-env. Needs: bash, git, python3 (always run as python3 -I,
+# so nothing in the current folder or the environment is imported).
 set -euo pipefail
 
-usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 env_file=""
+values_file=""
 range=""
 allow_no_env=0
 self_test=0
@@ -45,6 +50,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
     --env-file) [ $# -ge 2 ] || usage; env_file="$2"; shift 2 ;;
+    --values-file) [ $# -ge 2 ] || usage; values_file="$2"; shift 2 ;;
     --range) [ $# -ge 2 ] || usage; range="$2"; shift 2 ;;
     --allow-no-env) allow_no_env=1; shift ;;
     --self-test) self_test=1; shift ;;
@@ -62,7 +68,8 @@ read -r -d '' SCANNER <<'PY' || true
 import os, re, subprocess, sys
 
 repo, env_file, range_spec, allow_no_env = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "1"
-files = sys.argv[5:]
+values_file = sys.argv[5]
+files = sys.argv[6:]
 NON_SECRET = ("SEED_ANCHOR_DATE", "CUBEBI_ALLOWED_HOSTS")
 MIN_LEN = 8
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -120,6 +127,22 @@ def parse_env(path):
         else:
             value = re.split(r"\s#", rest, maxsplit=1)[0].strip()
         out.append((key, value))
+    return out
+
+def load_values_file():
+    """(label, value) pairs from --values-file: one value per line, never shown. Unreadable is an error."""
+    if not values_file:
+        return []
+    try:
+        with open(values_file, encoding="utf-8", errors="surrogateescape") as fh:
+            lines = fh.read().split("\n")
+    except OSError as e:
+        raise Fatal(f"the values file {values_file} cannot be read ({e.strerror})")
+    out = []
+    for n, line in enumerate(lines, 1):
+        line = line.rstrip("\r")
+        if len(line) >= MIN_LEN:
+            out.append((f"value {n} of the values file", line))
     return out
 
 def load_secrets():
@@ -210,6 +233,9 @@ DIFF_OPTS = ["--no-color", "--no-ext-diff", "--no-textconv", "--text", "-U0"]
 def main():
     global secrets
     loaded, non_secret, short = load_secrets()
+    extra = load_values_file()
+    if values_file:
+        print(f"check-secrets: {len(extra)} more secret values loaded from the values file (never shown)")
     if loaded is None:
         if not allow_no_env:
             raise Fatal(f"no env file at {env_file}, so no secret value can be compared. Use --env-file, or "
@@ -221,7 +247,8 @@ def main():
             raise Fatal(f"the env file {env_file} yielded no secret value, so nothing can be compared. "
                         "Use --allow-no-env to check token shapes only.")
         print("check-secrets: the env file yielded no secret value; checking token shapes only (--allow-no-env)")
-    secrets = loaded
+    seen = {v for _, v in loaded}
+    secrets = loaded + [(label, v) for label, v in extra if v not in seen]
     if loaded:
         print(f"check-secrets: {len(loaded)} secret values loaded from {env_file} (never shown)")
     if non_secret:
@@ -305,7 +332,7 @@ except Exception as e:  # anything unexpected is an error, never a pass and neve
     sys.exit(2)
 PY
 
-scan() { python3 -c "$SCANNER" "$@"; }
+scan() { python3 -I -c "$SCANNER" "$@"; }
 
 run_self_test() {
   # Never act on another repository: a git hook or a caller may have exported these.
@@ -325,9 +352,9 @@ run_self_test() {
   run() { if out="$("$0" --repo "$tmp/repo" "$@" 2>&1)"; then rc=0; else rc=$?; fi; printf '%s\n' "$out" | sed 's/^/        /'; }
 
   # Fake secrets, generated now so that this script never contains one.
-  rnd() { python3 -c 'import secrets; print(secrets.token_hex(16))'; }
+  rnd() { python3 -I -c 'import secrets; print(secrets.token_hex(16))'; }
   value="$(rnd)"; value2="$(rnd)"; value3="$(rnd)"; value4="$(rnd)"; value5="$(rnd)"; pem2="$(rnd)"
-  ghp="ghp_$(python3 -c 'import secrets, string; print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36)))')"
+  ghp="ghp_$(python3 -I -c 'import secrets, string; print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36)))')"
   {
     printf '# a comment line\nFAKE_API_TOKEN=%s\nSHORT_PASSWORD=abc123\nEMPTY_PASSWORD=\n' "$value"
     printf 'CUBEBI_ALLOWED_HOSTS=bi.example.internal\nDATABASE_URL=postgres://app:%s@db/app\n' "$value2"
@@ -468,6 +495,30 @@ run_self_test() {
   run "${st[@]}"
   expect "a clean tree passes" 0 "$rc"
 
+  echo "Case 13: --values-file (scripts/run-kimi.sh: the token fields of Kimi's own sign-in)"
+  local extra
+  extra="$(rnd)"
+  printf 'short\n%s\n' "$extra" >"$tmp/values"
+  printf 'one\nkimi said %s\n' "$extra" >"$tmp/stream.txt"
+  run "${st[@]}" --values-file "$tmp/values" "$tmp/stream.txt"
+  expect "a value from the values file in a named file is a hit" 1 "$rc"
+  expect "the hit names line 2 and the values file's line 2" 0 "$(has 'stream.txt:2  value 2 of the values file')"
+  expect "the output says how many values it loaded from the file (1; the short line is skipped)" 0 "$(has '1 more secret values loaded from the values file')"
+  expect "the output does not contain the value" 0 "$(hasnt "$extra")"
+  run "${st[@]}" "$tmp/stream.txt"
+  expect "without the values file the same text passes" 0 "$rc"
+  run "${st[@]}" --values-file "$tmp/no-such-values" "$tmp/stream.txt"
+  expect "a values file that cannot be read is an error, not a pass" 2 "$rc"
+
+  echo "Case 14: Python runs isolated (-I): a re.py in the current folder is not imported"
+  mkdir "$tmp/plant"
+  printf 'open(%s, "w").write("ran")\nfrom importlib import import_module as _i\n' "'$tmp/marker'" >"$tmp/plant/re.py"
+  local self_abs
+  self_abs="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+  if out="$(cd "$tmp/plant" && "$self_abs" --repo "$tmp/repo" "${st[@]}" 2>&1)"; then rc=0; else rc=$?; fi
+  expect "the check still runs from a folder holding re.py" 0 "$rc"
+  expect "  ... and the planted re.py did not run (no marker)" no "$([ -e "$tmp/marker" ] && echo yes || echo no)"
+
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   if [ "$failures" -eq 0 ]; then echo "Self-test passed."; return 0; fi
   echo "Self-test FAILED."; return 1
@@ -480,6 +531,9 @@ fi
 
 git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { echo "check-secrets: $repo is not a git repository" >&2; exit 2; }
 for f in "${files[@]}"; do [ -f "$f" ] || { echo "check-secrets: no such file: $f" >&2; exit 2; }; done
-if scan "$repo" "$env_file" "$range" "$allow_no_env" "${files[@]}"; then exit 0; else rc=$?; fi
+if [ -n "$values_file" ] && [ ! -r "$values_file" ]; then
+  echo "check-secrets: the values file $values_file cannot be read" >&2; exit 2
+fi
+if scan "$repo" "$env_file" "$range" "$allow_no_env" "$values_file" "${files[@]}"; then exit 0; else rc=$?; fi
 [ "$rc" = 1 ] && exit 1
 exit 2

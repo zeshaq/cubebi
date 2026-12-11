@@ -1,0 +1,30 @@
+# The managed policy of Kimi Code inside cubebi-kimi-run (ADR 0026). Installed by kimi/Dockerfile as
+# /etc/kimi/code/policy.toml, owned by root, mode 644 (Kimi Code ignores a policy file that is not root's or is group-
+# or other-writable; scripts/run-kimi.sh checks owner and mode before every run).
+
+# Tools the run must not have: sub-agents (Agent, AgentSwarm), the web (WebSearch, FetchURL) and skills. The agent
+# file kimi/builder.md also lists them under disallowedTools.
+[tools]
+disabled = ["Agent", "AgentSwarm", "WebSearch", "FetchURL", "Skill"]
+
+# Only the managed permission rules (kimi/managed-config.toml) apply; rules from the user's or the project's
+# configuration are ignored.
+[permission]
+allow_managed_rules_only = true
+
+# No hooks, MCP servers or plugins other than managed ones (there are none).
+[hooks]
+allow_managed_only = true
+
+[mcp]
+allow_managed_only = true
+
+[plugins]
+allow_managed_only = true
+
+# Only the Kimi Code provider and the one model the launcher names (-m kimi-code/k3.1-pro). Kimi Code compares
+# the provider's name or type and the model's alias or id only; the provider's address is guarded by the hash the
+# launcher keeps in the volume cubebi-kimi-guard.
+[models]
+allowed_providers = ["managed:kimi-code"]
+allowed_models = ["kimi-code/k3.1-pro"]

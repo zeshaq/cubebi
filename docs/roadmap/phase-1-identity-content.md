@@ -23,7 +23,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.4 | Create `platform/` (control-plane service) from `web/server`; `web/` keeps the React client. Lint, format and type-check in CI | M | 1.1.1 | ✅ |
 | 1.1.5 | `cubebi-proxy` (Caddy): one origin for UI, API and Keycloak, on plain HTTP on localhost; security headers. HTTPS, a public host name and `Strict-Transport-Security` are part of task 6.1.5 | M | 1.1.4 | ✅ |
 | 1.1.6 | Close the items deferred from the Phase 0 review: a `verify.sh` check with a time dimension, accurate wording on when partial totals occur, and no docs deploy on tag pushes | S | | ✅ |
-| 1.1.7 | Kimi Code (Kimi K3.1 Pro) as a second builder: ADR, builder definition, `AGENTS.md`, `scripts/run-kimi.sh` with the fingerprint guard built in | S | 1.1.3 | |
+| 1.1.7 | Kimi Code (Kimi K3.1 Pro) as a second builder: ADR, builder definition, `AGENTS.md`, `scripts/run-kimi.sh` with the fingerprint guard built in | S | 1.1.3 | ✅ |
 
 ### 1.2 Keycloak
 

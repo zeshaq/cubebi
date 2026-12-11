@@ -49,6 +49,16 @@ CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --un
 ./scripts/agent-fingerprint.sh compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]
 ./scripts/check-secrets.sh [files...]    # before a commit: changes vs HEAD + untracked files (+ named files)
 ./scripts/check-secrets.sh --range <base>..<head> [files...]   # before a push: added lines and commit messages
+./scripts/check-secrets.sh --values-file <file> [files...]     # also these values (one per line; run-kimi.sh: Kimi's token)
+TMPDIR=<scratch> ./scripts/run-kimi.sh --build           # orchestrator: cubebi-kimi:local from HEAD:kimi, cubebi-kimi-net
+TMPDIR=<scratch> ./scripts/run-kimi.sh --seed-login [--replace]   # orchestrator: copy the owner's Kimi sign-in into the volume
+TMPDIR=<scratch> ./scripts/run-kimi.sh --package <plan> <n> <brief>   # a Kimi build (light/standard tier; ADR 0026); last
+                                         # line KIMI-RUN: …, exit 0 applied and held, 4 attribute, 3 rejected,
+                                         # 5 comparison failed (stop), 6 secret found (stop, rotate), 2 refused
+TMPDIR=<scratch> ./scripts/run-kimi.sh --smoke           # the real-binary smoke run (vetoes, disabled tools, no change)
+./scripts/run-kimi.sh --check <run folder>   # npm ci, tests, lint, types, format, web and docs builds on commit + patch
+./scripts/run-kimi.sh --discard <run folder> # take an applied Kimi patch back out (a failed --check)
+TMPDIR=<scratch> ./scripts/run-kimi.sh --self-test   # fake kimi, cubebi-kimitest-… image, network, volumes (CI: keycloak)
 cd web  && npm run dev                   # UI dev server on :18453 (read-only pages work; unsafe requests carry Origin
                                          # http://127.0.0.1:18453 and are refused by CSRF: develop through 18450 for writes)
 cd platform && npm test                  # platform unit tests (also: npm run lint, typecheck, format:check)
@@ -88,7 +98,13 @@ Work runs in three roles ([operating model](docs/design/operating-model.md), ADR
   `docs/design/operating-model.md`) and records (filed review reports in `docs/history/reviews/`, the review
   outcome in the build log). Everything else, including a one-line fix, goes to a builder.
 - **Builder** (`.claude/agents/opus-builder.md`, Claude Opus): implements one work package from an approved plan
-  in the working tree, proves it, updates the docs, reports. Never commits.
+  in the working tree, proves it, updates the docs, reports. Never commits. **Or Kimi** (Kimi K3.1 Pro, Kimi Code;
+  `kimi/builder.md`), for a light- or standard-tier package whose plan says `**Builder:** Kimi`, and only through
+  `scripts/run-kimi.sh` (ADR 0026): in the container `cubebi-kimi-run` on a clone, its work returned as a patch the
+  launcher checks and applies. Kimi never reviews, pushes or touches a path in `kimi/protected-paths.txt`; the
+  orchestrator writes a Kimi package's roadmap tick and build-log entry from Kimi's report, and `opus-builder` writes
+  its API tests and anything else on that floor in step two. A builder is `opus-builder` or Kimi through the
+  launcher, nothing else.
 - **Reviewer** (`.claude/agents/fable-reviewer.md`, Claude Fable): reviews plans and committed code. Read-only.
 
 **Builder limits** (in the builder definition and every brief): no `git commit`, `push`, `merge`, `tag`,
@@ -122,6 +138,8 @@ entry on `127.0.0.1:18450`, the app's one address `http://127.0.0.1:18450` (neve
 accepted name are redirected there, `/auth` answers only there; plan 1.3), serves the built client, forwards `/api` and `/cubejs-api`, 404 for `/internal`, the
 `Host` allow-list and the security headers; Keycloak's sign-in pages under `/auth` and, on a second listener
 `127.0.0.1:18456`, its admin console (ADR 0022; Keycloak publishes no port) ·
+`kimi/` Kimi's container image, managed policy, agent file (`builder.md`), protected paths and version pin (ADR 0026;
+not in `docker-compose.yml`) · `AGENTS.md` the note for other coding agents ·
 `tests/api/` API tests · `scripts/` operations · `docs/` documentation site · `docker-compose.yml` the whole stack
 (an install from before the platform service upgrades once with `--remove-orphans`).
 New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integrations/<name>/`).
@@ -129,7 +147,9 @@ New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integra
 ## Hard rules
 
 1. **Isolation.** The host is shared with unrelated projects. Everything is named `cubebi-…`, on network
-   `cubebi-net` (`10.246.10.0/24`), with ports on `127.0.0.1` from the `1845x` range. Never touch other
+   `cubebi-net` (`10.246.10.0/24`), with ports on `127.0.0.1` from the `1845x` range. The one standing exception is
+   Kimi's container `cubebi-kimi-run` (outside `docker-compose.yml`, no published port) on its own bridge
+   `cubebi-kimi-net` (`10.246.16.0/24`, outbound internet; ADR 0026, D-1.1-k6), never on `cubebi-net`. Never touch other
    projects' containers, networks, volumes or databases. Check a port is free before taking it.
 2. **Secrets.** Only in `.env` (git-ignored). Never print secret values; pass them through files or stdin. New
    keys go into `.env.example` and `scripts/init-env.sh` together.
@@ -148,7 +168,11 @@ New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integra
 Every change follows the loop in `docs/guide/workflow.md`: plan in `docs/plans/` (template in
 `docs/plans/README.md`), gate P, clean start (the orchestrator confirms that no throwaway copy exists, since a
 builder's first run would replace a copy kept for a review) and fingerprint, build, evidence check, checkpoint
-commit, G1, fix rounds, integrate, merge.
+commit, G1, fix rounds, integrate, merge. **The one exception is a Kimi package** ("A Kimi package" in
+`docs/guide/workflow.md`): run, `--check`, commit Kimi's patch alone, the Kimi pre-evidence pass by Fable, step two by
+`opus-builder`, and only then the evidence and the second pass. Nothing from a Kimi patch is executed or loaded on
+the host or in a copy until a Fable pass has read the commit that holds it (D-1.1-k8), and every later Kimi run of the
+package repeats run, `--check`, commit and pass before step two or the evidence runs again.
 
 - Prove it: `./scripts/verify.sh`, plus a new check for new behaviour (in `verify.sh` or `tests/api/`). Test the
   refusal case, not only success.
@@ -163,8 +187,10 @@ commit, G1, fix rounds, integrate, merge.
   `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
   self-tests; `restore` and `restore-keycloak` each build and start a stack of their own and run
   `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`) and the Keycloak database's (`kc`);
-  `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-realm.sh` and `./scripts/test-proxy.sh` (no stack: they
-  build their own `cubebi-kctest-…` and `cubebi-proxytest-…` images and containers); `static` runs the platform's unit tests, lint, type-check and format
+  `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-realm.sh`, `./scripts/test-proxy.sh` and
+  `./scripts/run-kimi.sh --self-test` (no stack: they build their own `cubebi-kctest-…`, `cubebi-proxytest-…` and
+  `cubebi-kimitest-…` images and containers); it also runs on a change to `kimi/**`, `AGENTS.md`, `.claude/agents/**`
+  or `CLAUDE.md`, even one that is Markdown only (the workflow runs then, all five jobs); `static` runs the platform's unit tests, lint, type-check and format
   check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5) means this workflow (all five jobs)
   and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md`: that
@@ -197,8 +223,11 @@ commit, G1, fix rounds, integrate, merge.
   before accepting; what cannot be attributed goes to the owner. Another project's container attached to a
   `cubebi-…` network is a failure for both roles. Run `./scripts/check-secrets.sh` (default mode) right before
   every commit and `./scripts/check-secrets.sh --range <base>..HEAD` before every push; it fails if it could not
-  load the `.env` secret values or the range selects no commits. Reject a reviewer report that does not name Fable
-  or a builder report that does not name Opus.
+  load the `.env` secret values or the range selects no commits. Reject a reviewer report that does not name Fable,
+  and a builder report that does not name the model of the plan's "Builder" field (Opus for `opus-builder` and for
+  step two of a Kimi package; Kimi K3.1 Pro for Kimi, accepted only from a `run-kimi.sh` run with the version and
+  model its `guard/run.txt` recorded; no general-purpose fallback for Kimi). A `run-kimi.sh` run counts as a
+  running sub-agent.
 - Start Claude Code from this repository's folder, so this file and `.claude/agents/` are loaded. Only if a named
   agent is not available, start a general-purpose agent with the model set explicitly (`fable` or `opus`), tell
   it to follow the definition file, and say in the record that the fallback (which loses the tool restriction)
@@ -218,7 +247,7 @@ commit, G1, fix rounds, integrate, merge.
   a change to be merged would remove or overwrite data in the live volumes, `backups/` or remote history
   (force-push, deleting a branch or tag); a sub-agent broke a limit, however it came to light (a failed fingerprint
   comparison, its own report, a reviewer's finding or anything else), or a secret reached a pushed commit, a pull
-  request or the docs site; another project's container or volume disappeared and cannot be attributed; a change would remove or weaken this instruction, its conditions, the hard rules, the
+  request or the docs site, or a third-party model host (a Kimi run's `secret found`, exit 6: rotate it); another project's container or volume disappeared and cannot be attributed; a change would remove or weaken this instruction, its conditions, the hard rules, the
   builder or reviewer limits, or what the guard scripts fail on (that needs the owner's explicit agreement). A
   change that only adds a restriction to these rules or guards goes through the security tier and is reported to
   the owner afterwards. Builders and the reviewer never commit, push, merge or tag.

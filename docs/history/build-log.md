@@ -4353,3 +4353,102 @@ must be of type string ... Received undefined`. The same cases had passed in eve
 - The owner changed the first administrator's password the same day; `verify.sh` reports no change pending. The
   first sign-in attempts failed with `state (no_cookie)` at the callback (the sign-in cookie had gone stale while the
   password was fetched), not with a wrong password.
+
+## 2026-12-11 · Phase 1, epic 1.1, package 7: Kimi as a second builder
+
+Plan: `docs/plans/1.1-engineering-baseline.md`, package 7 (task 1.1.7), approved at gate P pass 7 on `3a9e856`, with the
+brief additions for package 7 from that pass (S1a, S1b, S1c, S2, S3, notes 1 to 6) and the owner's decisions D-1.1-k1
+to k8. Branch `plan-1.1-kimi-builder`, from `977e4f8`. Built on Claude Opus 5.5 (`opus-builder`). G1 at the security
+tier. The builder did not run the real `kimi` binary, send anything to Moonshot, copy the owner's sign-in or run
+`--seed-login` against it: the real run (`--build`, `--seed-login`, `--smoke`) is the orchestrator's, after the
+checkpoint commit and before G1.
+
+**What was done**
+
+- **ADR 0026** "Kimi as a second builder" (`docs/decisions/0026-kimi-second-builder.md`): the decision, the four options
+  weighed, the reason, and the consequences in plain words (what leaves the host, what the container can reach with
+  D-1.1-k6 verbatim, what persists in the home volume, the deny rules as a catch for slips with pass 3's table, print
+  mode's missing question, Kimi's own token). ADR 0017 points to it; the ADR index and the sidebar list it.
+- **`kimi/`**, a new top-level folder: `Dockerfile` (`node:22.23.5-bookworm-slim` by digest, the platform's Node on
+  glibc, plus `git`, `ca-certificates`, `python3`; the two policy files and the agent file copied root-owned, 644, the
+  folders 755; no binary in the image), `.dockerignore` (allow-list of the three files), `managed-config.toml` (the
+  deny rules in forms that match, the four literal `Bash` rules, a comment saying they are a catch for slips),
+  `policy.toml` (`tools.disabled`, the managed-only switches, one provider and one model), `builder.md` (the agent
+  `cubebi-builder`: the common limits block byte-identical to the one now marked in `.claude/agents/opus-builder.md`,
+  the precedence sentence before and after it, and the container limits), `protected-paths.txt` (the plan's list, the
+  root rule written as `*` and `!README.md`, with the matcher's syntax in its header) and `kimi-version.txt` (2.9.1 and
+  the binary's SHA-256, mirrored in `docs/reference/versions.md`).
+- **`AGENTS.md`**: a session that is not `cubebi-builder` inside `cubebi-kimi-run` is not a builder. `.gitignore`
+  ignores `.kimi-brief.md`.
+- **`scripts/run-kimi.sh`**: `--build`, `--seed-login [--replace]`, `--package`, `--smoke`, `--check`, `--discard` and
+  `--self-test`, as the plan's approach 4 describes them, with the refusals, the policy check, the reachability
+  probe, the run folder, the patch built with the launcher's own git data, the export and the scans, the last lines
+  and exit codes. The reference is in `docs/reference/configuration.md` ("Kimi launcher").
+- **`scripts/check-secrets.sh`** gains `--values-file` (with self-test cases 13 and 14). **Python isolation:** every
+  `python3` call under `scripts/` now runs as `python3 -I` (95 calls in nine scripts, and every call in `run-kimi.sh`).
+  **`scripts/test-restore-runbook.sh`** pins `COMPOSE_FILE` to the folder's `docker-compose.yml` in its clean
+  environment and refuses a folder holding another Compose file name (self-test cases for `compose.override.yaml`,
+  `compose.yaml` and `docker-compose.override.yml`).
+- **Rules:** `CLAUDE.md` (roles, commands, layout, hard rule 1's wording for `cubebi-kimi-net`, the Kimi exception in
+  "Every change", the model check, the new stop condition, the CI note), `docs/guide/workflow.md` (the builder row,
+  Kimi's limits, the security tier's new paths, the stop condition, the model check and the Kimi run in the guards,
+  and the new section "A Kimi package" with the order of steps 1 to 6, the later runs, the round counting and the
+  records), `docs/design/operating-model.md` (revision 9: a second builder row, the tier list, the guards, and the
+  section "Kimi as a second builder"), `.claude/agents/fable-reviewer.md` (the tier list, and "Kimi pre-evidence
+  pass": every pass on a Kimi commit before its evidence, nothing run from the patch, what is read as code including
+  `@include` comments and `<<<` snippet imports, and the second pass's order check), `.claude/agents/opus-builder.md`
+  (the marked block, and step two of a Kimi package), `docs/plans/README.md` (the fields "Builder" and "Step two", and
+  the gate log's "Built by" column).
+- **CI** (`.github/workflows/ci.yml`): the workflow also runs on `kimi/**`, `AGENTS.md`, `.claude/agents/**` and
+  `CLAUDE.md`; the `keycloak` job runs `./scripts/run-kimi.sh --self-test`.
+
+**Departures from the plan, and why**
+
+- **`AgentSwarm`** is disabled too (`policy.toml`, `disallowedTools`, the smoke run's list): Kimi Code 2.9.1 has a
+  second sub-agent tool of that name besides `Agent`. `disallowedTools` in `kimi/builder.md` also names the web tools.
+  Both are stricter than the plan.
+- **`--discard <run folder>`** is a seventh form: note 1 says the launcher discards an applied patch (`git apply -R` of
+  the patch it kept) after a failed `--check`; the plan's list of forms had no form for it.
+- **The run folder** is `kimi-<UTC time>-XXXX` (a random suffix): two runs within one second (the self-test) would
+  otherwise collide.
+- **The provider and model hash is also taken after the run**, and a change rejects that run (the plan only refuses
+  the next one).
+- **Test mode.** The self-test runs a copy of the tree with `CUBEBI_KIMI_TEST=1`, which the launcher honours only in a
+  folder the self-test made; it switches every name to `cubebi-kimitest-…` and takes the fingerprint with
+  `--no-docker`, so other projects' containers on this host cannot make a case flaky. The exit-4 case therefore uses
+  a CHECK item (a new git-ignored file) rather than another project's change; the production path compares Docker.
+- **The time limit** is a watchdog in the launcher, not `timeout(1)`: `timeout` would leave the container running
+  while it waited for the Docker client.
+- **The `cubebi-rb-…` refusal** cannot be shown with a real `cubebi-rb-…` container (a builder makes those only through
+  the rehearsal script); in test mode the launcher also refuses `cubebi-kimitest-rb-…`, and the self-test shows that.
+
+**Problems met and fixed**
+
+- The self-test's own plan said "standard (no security-tier path)", which the section check rightly refused (the tier
+  line must not say "security").
+- The first watchdog was a background subshell whose `sleep` kept the launcher's output pipe open, so a caller that
+  read the output waited three hours; the watchdog now closes its output and kills its own `sleep` when it is killed.
+- `git add -A -- . ':(exclude).kimi-brief.md'` fails once `.kimi-brief.md` is git-ignored (git refuses a pathspec that
+  names an ignored file); the launcher now deletes the brief from the clone before it builds the patch.
+
+**Verification**
+
+All on this host, by the builder; nothing on the live stack but the read-only `verify.sh`.
+
+- `./scripts/run-kimi.sh --self-test` (`TMPDIR` the session's scratch folder): **229 of 229, exit 0**, twice in a row
+  (6m07s and 6m34s), with the `--check` toolchain cases. An earlier full run passed 224 of 226: the clean docs patch's
+  `--check` failed once, at the docs step, and passed in both later runs; the self-test removed its folder before the
+  step's log could be read, so the cause is not known (a failed `npm ci` download is the likeliest). The self-test now
+  prints a failing `--check` step's last lines. No `cubebi-kimitest-…` container, network, volume or image was left.
+- The other guard and stack self-tests with the `-I` change: `agent-fingerprint.sh` 155, `check-secrets.sh` 54 (with the
+  new cases 13 and 14), `seed-users.sh` 29, `rehearse-rebuild.sh` 84, `verify.sh` 168, `test-restore-runbook.sh` 299
+  (with the new Compose-file cases), `init-env.sh` 37, all passing; `./scripts/test-proxy.sh` 98 of 98 and
+  `./scripts/test-realm.sh` 129 of 129 (both scripts carry the `-I` change).
+- `./scripts/verify.sh` against the live stack (read-only): 123 of 123.
+- The docs build the way CI does (the command in `CLAUDE.md`): exit 0.
+- `./scripts/rehearse-rebuild.sh --worktree` (a copy built from the working tree, so the `-I` change of `verify.sh`,
+  `test-api.sh`, `seed-users.sh`, `rehearse-rebuild.sh` and the restore test ran on a stack): **REHEARSAL PASSED**
+  (127 verification checks, 69 Node API tests, 78 session cases, 327 restore checks, the deployed-configuration
+  refusals as expected). The copy was removed by the script; no `cubebi-rb-…` object was left.
+- Not run by the builder: the real `kimi` binary, `--build`, `--seed-login` and `--smoke` against the owner's sign-in
+  (the orchestrator's real run, after the checkpoint commit and before G1), and CI.

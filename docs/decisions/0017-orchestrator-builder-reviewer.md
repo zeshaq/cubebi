@@ -1,7 +1,8 @@
 # ADR 0017: Orchestrator, Opus builders and a Fable reviewer
 
-**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 1 · **Amends:**
-[ADR 0016](/decisions/0016-independent-review-gates)
+**Status:** Accepted, amended by [ADR 0026](/decisions/0026-kimi-second-builder) (2026-12-11: Kimi through
+`scripts/run-kimi.sh` as a second builder for light- and standard-tier packages; rule change 4) · **Date:** 2026-12-02
+· **Applies from:** Phase 1 · **Amends:** [ADR 0016](/decisions/0016-independent-review-gates)
 
 ## Context
 

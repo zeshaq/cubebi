@@ -318,7 +318,7 @@ state() {
     out+="$part"$'\n----\n'
   done
   out+="\"$sec\""
-  printf '%s\n' "$out" | python3 -c "$STATE_PY" "$1" 2>/dev/null || { unreadable "a part that is not JSON"; return 1; }
+  printf '%s\n' "$out" | python3 -I -c "$STATE_PY" "$1" 2>/dev/null || { unreadable "a part that is not JSON"; return 1; }
 }
 # records: realm cubebi's and master's records, "realm NNNN value" per line. A realm that cannot be read (a failed
 # kcadm.sh run, or output that is not JSON) prints "UNREADABLE <realm>" and returns 1, so a check never takes a failed
@@ -327,7 +327,7 @@ records() {
   local r doc
   for r in cubebi master; do
     doc="$(kcq get "realms/$r" </dev/null)" && [ -n "$doc" ] || { echo "UNREADABLE $r"; return 1; }
-    printf '%s' "$doc" | python3 -c '
+    printf '%s' "$doc" | python3 -I -c '
 import json, sys
 a = json.load(sys.stdin).get("attributes") or {}
 for k in sorted(a):
@@ -345,7 +345,7 @@ realm_count() {
 }
 # drop_attribute <realm> <key>: removes one attribute (a plain update with the whole map minus that key).
 drop_attribute() {
-  kcq get "realms/$1" </dev/null | python3 -c '
+  kcq get "realms/$1" </dev/null | python3 -I -c '
 import json, sys
 a = json.load(sys.stdin).get("attributes") or {}
 a.pop(sys.argv[1], None)
@@ -360,7 +360,7 @@ first_admin_account_state() {
   id="$(first_admin_id)"; [ -n "$id" ] || { echo "unreadable $(rand 8)"; return 1; }
   out="$(kcq get "users/$id" -r cubebi </dev/null)" || return 1
   out+=$'\n----\n'"$(kcq get "users/$id/credentials" -r cubebi </dev/null)" || return 1
-  printf '%s' "$out" | python3 -c '
+  printf '%s' "$out" | python3 -I -c '
 import hashlib,json,sys
 parts=[json.loads(p) for p in sys.stdin.read().split("\n----\n")]
 print(hashlib.sha256(json.dumps(parts,sort_keys=True).encode()).hexdigest())' 2>/dev/null
@@ -368,7 +368,7 @@ print(hashlib.sha256(json.dumps(parts,sort_keys=True).encode()).hexdigest())' 2>
 first_admin_summary() {
   local id
   id="$(first_admin_id)"; [ -n "$id" ] || { echo missing; return; }
-  kcq get "users/$id" -r cubebi </dev/null | python3 -c '
+  kcq get "users/$id" -r cubebi </dev/null | python3 -I -c '
 import json,sys
 u=json.load(sys.stdin)
 print(u.get("enabled"), u.get("email"), u.get("firstName"), u.get("lastName"), u.get("attributes"), sorted(u.get("requiredActions") or []))'
@@ -408,7 +408,7 @@ flow() {
 }
 # jget <dotted path>: one field of the JSON on stdin (null when absent). Input that is not one JSON document, empty
 # input included, prints NOT-JSON and the reason on stderr, so a check that reads it fails visibly.
-jget() { python3 -c 'import json,sys
+jget() { python3 -I -c 'import json,sys
 try:
     d = json.loads(sys.stdin.read())
 except ValueError as e:
@@ -423,7 +423,7 @@ print(json.dumps(d) if not isinstance(d, str) else d)' "$1"; }
 offline_count() {
   local c
   c="$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)" && [ -n "$c" ] || { echo unreadable; return; }
-  kcq get "clients/$c/offline-session-count" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["count"])' 2>/dev/null || echo unreadable
+  kcq get "clients/$c/offline-session-count" -r cubebi </dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["count"])' 2>/dev/null || echo unreadable
 }
 # client_scopes <default|optional>: bi-platform's client scopes of that kind, by name, sorted and comma-separated.
 client_scopes() {
@@ -498,18 +498,18 @@ check "the records are 0001, 0002, 0003 and 0004 in realm cubebi, none in master
   "$(for f in keycloak/realm/0001_realm.json keycloak/realm/0002_user_profile.sh keycloak/realm/0003_security.sh keycloak/realm/0004_no_offline_access.sh; do n="${f##*/}"; echo "cubebi ${n:0:4} sha256:$(sha256sum <"$f" | cut -c1-64) $n"; done)"
 realm_json="$(kcq get realms/cubebi </dev/null)"
 check "realm cubebi: enabled, sslRequired external, registration off" \
-  "$(printf '%s' "$realm_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["enabled"], d["sslRequired"], d["registrationAllowed"])')" "True external False"
-check "no identity provider" "$(kcq get identity-provider/instances -r cubebi </dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" 0
+  "$(printf '%s' "$realm_json" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d["enabled"], d["sslRequired"], d["registrationAllowed"])')" "True external False"
+check "no identity provider" "$(kcq get identity-provider/instances -r cubebi </dev/null | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" 0
 check "group finance (top level) and realm roles admin, developer, explorer, viewer" \
   "$(kcq get groups -r cubebi --fields path --format csv --noquotes </dev/null | paste -sd, -) $(kcq get roles -r cubebi --fields name --format csv --noquotes </dev/null | grep -vE '^(offline_access|uma_authorization|default-roles-cubebi)$' | LC_ALL=C sort | paste -sd, -)" \
   "/finance admin,developer,explorer,viewer"
 check "the user profile: country, one value, viewed by admin and user, edited by admin only; unmanaged attributes off" \
-  "$(kcq get users/profile -r cubebi </dev/null | python3 -c '
+  "$(kcq get users/profile -r cubebi </dev/null | python3 -I -c '
 import json,sys
 d=json.load(sys.stdin); a=[x for x in d["attributes"] if x["name"]=="country"]
 print(len(a), a[0].get("multivalued"), sorted(a[0]["permissions"]["view"]), a[0]["permissions"]["edit"], d.get("unmanagedAttributePolicy"))')" \
   "1 False ['admin', 'user'] ['admin'] None"
-client="$(kcq get clients -r cubebi -q clientId=bi-platform </dev/null | python3 -c '
+client="$(kcq get clients -r cubebi -q clientId=bi-platform </dev/null | python3 -I -c '
 import json,sys
 cs=json.load(sys.stdin); c=cs[0]; a=c.get("attributes") or {}
 print(len(cs), c["publicClient"], c["bearerOnly"], c["clientAuthenticatorType"], c["standardFlowEnabled"], c["implicitFlowEnabled"],
@@ -529,13 +529,13 @@ check "the scope of bi-platform is the four roles" \
   "$(kcq get "clients/$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)/scope-mappings/realm" -r cubebi --fields name --format csv --noquotes </dev/null | LC_ALL=C sort | paste -sd, -)" \
   "admin,developer,explorer,viewer"
 cid="$(kcq get clients -r cubebi -q clientId=bi-platform --fields id --format csv --noquotes </dev/null)"
-secret_ok() { kcq get "clients/$cid/client-secret" -r cubebi </dev/null | python3 -c 'import json,os,sys; print("yes" if json.load(sys.stdin)["value"] == os.environ["KEYCLOAK_PLATFORM_CLIENT_SECRET"] else "no")' 2>/dev/null; }
+secret_ok() { kcq get "clients/$cid/client-secret" -r cubebi </dev/null | python3 -I -c 'import json,os,sys; print("yes" if json.load(sys.stdin)["value"] == os.environ["KEYCLOAK_PLATFORM_CLIENT_SECRET"] else "no")' 2>/dev/null; }
 check "bi-platform's secret is KEYCLOAK_PLATFORM_CLIENT_SECRET (compared in memory)" "$(secret_ok)" yes
 check "master's frontendUrl is the admin URL" "$(kcq get realms/master --fields 'attributes(frontendUrl)' --format csv --noquotes </dev/null)" "$KC_ADMIN"
 # Package 4 of the 1.2 plan: 0003_security.sh (task 1.2.3), and the session settings it must leave as they are (epic
 # 1.3 pins them: SSO idle 1800 s, maximum 36000 s, remember-me off, no session override on bi-platform).
 check "0003: password policy, brute-force detection (5 failures, 60 s per 5, permanent after 15 temporary lockouts), OTP policy, browser flow" \
-  "$(printf '%s' "$realm_json" | python3 -c '
+  "$(printf '%s' "$realm_json" | python3 -I -c '
 import json,sys; d=json.load(sys.stdin)
 print(d.get("passwordPolicy"), "|", d.get("bruteForceProtected"), d.get("bruteForceStrategy"), d.get("failureFactor"), d.get("waitIncrementSeconds"),
       d.get("maxFailureWaitSeconds"), d.get("quickLoginCheckMilliSeconds"), d.get("minimumQuickLoginWaitSeconds"), d.get("maxDeltaTimeSeconds"),
@@ -543,7 +543,7 @@ print(d.get("passwordPolicy"), "|", d.get("bruteForceProtected"), d.get("bruteFo
       d.get("otpPolicyPeriod"), d.get("otpPolicyLookAheadWindow"), d.get("otpPolicyCodeReusable"), d.get("browserFlow"))')" \
   "length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3) | True MULTIPLE 5 60 900 1000 60 43200 True 15 | totp HmacSHA1 6 30 1 False browser"
 check "  ... and the session settings as Keycloak made them: SSO idle 1800 s, maximum 36000 s, remember-me off, none on bi-platform" \
-  "$(printf '%s' "$realm_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["ssoSessionIdleTimeout"], d["ssoSessionMaxLifespan"], d["rememberMe"], d.get("ssoSessionIdleTimeoutRememberMe"), d.get("ssoSessionMaxLifespanRememberMe"))') $(kcq get clients -r cubebi -q clientId=bi-platform </dev/null | python3 -c '
+  "$(printf '%s' "$realm_json" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d["ssoSessionIdleTimeout"], d["ssoSessionMaxLifespan"], d["rememberMe"], d.get("ssoSessionIdleTimeoutRememberMe"), d.get("ssoSessionMaxLifespanRememberMe"))') $(kcq get clients -r cubebi -q clientId=bi-platform </dev/null | python3 -I -c '
 import json,sys; a=json.load(sys.stdin)[0].get("attributes") or {}
 print(sorted(k for k in a if "session" in k and a[k] not in ("", None)))')" \
   "1800 36000 False 0 0 []"
@@ -560,10 +560,10 @@ check "owner: enabled, no e-mail, name, attributes or group; both required actio
   "$(first_admin_summary) $(kcq get "users/$(first_admin_id)/groups" -r cubebi --fields name --format csv --noquotes </dev/null | grep -c . || true)" \
   "True None None None None ['UPDATE_PASSWORD', 'VERIFY_PROFILE'] 0"
 check "owner's realm roles are exactly admin and default-roles-cubebi; no client role was assigned" \
-  "$(first_admin_roles) $(kcq get "users/$(first_admin_id)/role-mappings" -r cubebi </dev/null | python3 -c 'import json,sys; print(sorted((json.load(sys.stdin).get("clientMappings") or {}).keys()))')" \
+  "$(first_admin_roles) $(kcq get "users/$(first_admin_id)/role-mappings" -r cubebi </dev/null | python3 -I -c 'import json,sys; print(sorted((json.load(sys.stdin).get("clientMappings") or {}).keys()))')" \
   "admin,default-roles-cubebi []"
 check "the temporary credential and once-only marker (creation time and the same user id) read back" \
-  "$(kcq get "users/$(first_admin_id)/credentials" -r cubebi </dev/null | python3 -c 'import json,sys; c=json.load(sys.stdin); print(len(c), c[0].get("type"), bool(c[0].get("id")), bool(c[0].get("createdDate")))') $(first_admin_marker | python3 -c 'import re,sys; m=sys.stdin.read().strip().split(); print(len(m)==2 and bool(re.fullmatch(r"[0-9T:Z-]+",m[0])), m[-1]==sys.argv[1])' "$(first_admin_id)")" \
+  "$(kcq get "users/$(first_admin_id)/credentials" -r cubebi </dev/null | python3 -I -c 'import json,sys; c=json.load(sys.stdin); print(len(c), c[0].get("type"), bool(c[0].get("id")), bool(c[0].get("createdDate")))') $(first_admin_marker | python3 -I -c 'import re,sys; m=sys.stdin.read().strip().split(); print(len(m)==2 and bool(re.fullmatch(r"[0-9T:Z-]+",m[0])), m[-1]==sys.argv[1])' "$(first_admin_id)")" \
   "1 password True True True True"
 OWNER_ACCOUNT="$(first_admin_account_state)"; OWNER_ROLES="$(first_admin_roles)"; OWNER_MARKER="$(first_admin_marker)"
 S_IDS="$(state ids)"; S_NOIDS="$(state noids)"
@@ -621,7 +621,7 @@ check "the account API with the user's own token: reads country France, refuses 
   "$(printf '%s' "$r" | jget account.read) $(printf '%s' "$r" | jget account.countryBefore) $(printf '%s' "$r" | jget account.update) $(has "$(printf '%s' "$r" | jget account.updateError)" error-user-attribute-read-only) $(printf '%s' "$r" | jget account.countryAfter)" \
   "200 [\"France\"] 400 yes [\"France\"]"
 check "  ... and the administrator reads country France" \
-  "$(kcq get "users/$uid" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["country"])')" "['France']"
+  "$(kcq get "users/$uid" -r cubebi </dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["country"])')" "['France']"
 # 0004 (plan 1.3, D-1.3-l): the same request as case 0's control now gets no offline token and makes no offline session.
 OIDC_CLIENT_SECRET="$KEYCLOAK_PLATFORM_CLIENT_SECRET"
 flow "{$BASE,\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"S256\",\"scope\":\"openid offline_access\"}"; r="$R_OUT"
@@ -675,7 +675,7 @@ check "exit 0, both test scripts applied and recorded" \
 check "every record is in place (0001 to 0005 in cubebi, 0006 in master)" \
   "$(records | cut -d' ' -f1,2 | paste -sd, -)" "cubebi 0001,cubebi 0002,cubebi 0003,cubebi 0004,cubebi 0005,master 0006"
 check "the attribute 0005 set is there, beside the records" \
-  "$(kcq get realms/cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"].get("cubebiTestAttribute"))')" "set by 0005"
+  "$(kcq get realms/cubebi </dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["attributes"].get("cubebiTestAttribute"))')" "set by 0005"
 check "master's frontendUrl is the admin URL again (0006 set another; the reconciliation runs after the scripts)" \
   "$(kcq get realms/master --fields 'attributes(frontendUrl)' --format csv --noquotes </dev/null)" "$KC_ADMIN"
 
@@ -723,7 +723,7 @@ users_state() {
   local out part id gid r
   out="$(kcq get users -r cubebi -q search=demo- -q briefRepresentation=false -q max=1000 </dev/null)" && [ -n "$out" ] ||
     { echo "unreadable $(rand 8)"; return 1; }
-  for id in $(printf '%s' "$out" | python3 -c 'import json,sys; [print(u["id"]) for u in json.load(sys.stdin)]'); do
+  for id in $(printf '%s' "$out" | python3 -I -c 'import json,sys; [print(u["id"]) for u in json.load(sys.stdin)]'); do
     part="$(kcq get "users/$id/credentials" -r cubebi </dev/null)" || { echo "unreadable $(rand 8)"; return 1; }
     out+=$'\n----\n'"$part"
   done
@@ -733,7 +733,7 @@ users_state() {
     part="$(kcq get "roles/$r/users" -r cubebi -q max=1000 --fields username </dev/null)" || { echo "unreadable $(rand 8)"; return 1; }
     out+=$'\n----\n'"$part"
   done
-  printf '%s' "$out" | python3 -c '
+  printf '%s' "$out" | python3 -I -c '
 import hashlib, json, sys
 parts = [json.loads(p) for p in sys.stdin.read().split("\n----\n")]
 print(hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest())' 2>/dev/null || { echo "unreadable $(rand 8)"; return 1; }
@@ -746,7 +746,7 @@ seed() {
 }
 uid_of() { kcq get users -r cubebi -q username="$1" -q exact=true --fields id --format csv --noquotes </dev/null; }
 # brute <user>: "<disabled> <failures>" from Keycloak's brute-force detection.
-brute() { kcq get "attack-detection/brute-force/users/$(uid_of "$1")" -r cubebi </dev/null | python3 -c '
+brute() { kcq get "attack-detection/brute-force/users/$(uid_of "$1")" -r cubebi </dev/null | python3 -I -c '
 import json,sys; d=json.load(sys.stdin); print(d.get("disabled"), d.get("numFailures"))' 2>/dev/null || echo unreadable; }
 DEMO="\"base\":\"http://keycloak:8080/auth\",\"realm\":\"cubebi\""
 BI="\"clientId\":\"bi-platform\",\"redirectUri\":\"$APP_URL/api/auth/callback\",\"pkce\":\"S256\""
@@ -876,7 +876,7 @@ for i in 1 2 3 4; do sleep 1.2; flow "{$DEMO,$BI,\"username\":\"demo-ae\",\"wron
 check "after 4 wrong passwords demo-ae is not locked out (disabled, failures)" "$(brute demo-ae)" "False 4"
 sleep 1.2; flow "{$DEMO,$BI,\"username\":\"demo-ae\",\"wrongPassword\":true,\"token\":false}"; t5=$SECONDS
 check "after the 5th: locked out (disabled, 5 failures), until 60 s after the last failure" \
-  "$(brute demo-ae) $(kcq get "attack-detection/brute-force/users/$(uid_of demo-ae)" -r cubebi </dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["failedLoginNotBefore"] - d["lastFailure"] // 1000)')" "True 5 60"
+  "$(brute demo-ae) $(kcq get "attack-detection/brute-force/users/$(uid_of demo-ae)" -r cubebi </dev/null | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d["failedLoginNotBefore"] - d["lastFailure"] // 1000)')" "True 5 60"
 flow "{$DEMO,$BI,\"username\":\"demo-ae\",\"token\":false}"; r="$R_OUT"
 check "  ... the right password is refused while locked out: no code, the login page says only 'Invalid username or password.'" \
   "$(printf '%s' "$r" | jget login.redirect) $(printf '%s' "$r" | jget login.page.loginForm) $(printf '%s' "$r" | jget login.page.messages)" \
@@ -899,7 +899,7 @@ check "  (on this test realm only, waitIncrementSeconds lowered to 1 s)" \
 # lockouts <user>: "<enabled> <failures> <temporary lockouts>": the user's own enabled flag and Keycloak's counts.
 lockouts() {
   printf '%s %s' "$(kcq get "users/$(uid_of "$1")" -r cubebi --fields enabled --format csv --noquotes </dev/null)" \
-    "$(kcq get "attack-detection/brute-force/users/$(uid_of "$1")" -r cubebi </dev/null | python3 -c '
+    "$(kcq get "attack-detection/brute-force/users/$(uid_of "$1")" -r cubebi </dev/null | python3 -I -c '
 import json,sys; d=json.load(sys.stdin); print(d.get("numFailures"), d.get("numTemporaryLockouts"))' 2>/dev/null || echo unreadable)"
 }
 # wrong_once <user>: one sign-in with a wrong password; its output is kept for case R and checked to bring no code.
@@ -947,11 +947,11 @@ check "  ... and the password is unchanged (demo-developer still signs in with i
 kcq delete "users/$(uid_of demo-viewer)" -r cubebi </dev/null >/dev/null
 seed; show "$OUT"
 check "the seed without options (forced) creates the missing demo-viewer with a forced password change, and changes no other user" \
-  "$RC $(has "$OUT" "created now: 1 (with a forced password change") $(has "$OUT" "there already: 16 (not changed)") $(kcq get "users/$(uid_of demo-viewer)" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["requiredActions"])')" \
+  "$RC $(has "$OUT" "created now: 1 (with a forced password change") $(has "$OUT" "there already: 16 (not changed)") $(kcq get "users/$(uid_of demo-viewer)" -r cubebi </dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["requiredActions"])')" \
   "0 yes yes ['UPDATE_PASSWORD']"
 flow "{$DEMO,$BI,\"username\":\"demo-viewer\",\"email\":\"demo-viewer@example.invalid\",\"newPasswords\":[\"short\",\"email\",\"current\",\"new\"]}"; r="$R_OUT"
 check "demo-viewer signs in and must change the password: 10 characters, the e-mail and the current one are refused with the policy's messages" \
-  "$(printf '%s' "$r" | python3 -c '
+  "$(printf '%s' "$r" | python3 -I -c '
 import json,sys; d=json.load(sys.stdin)["login"].get("passwordUpdate") or []
 print(" | ".join("%s: %s" % (a["answer"], ", ".join(a["messages"]) or "-") for a in d))')" \
   "short: Invalid password: minimum length 12. | email: Invalid password: must not be equal to the email. | current: Invalid password: must not be equal to any of last 3 passwords. | new: -"
@@ -974,7 +974,7 @@ check "  ... signing in again (a new browser): after the password it is asked fo
 check "  ... and the right one completes the sign-in (a code, redeemed)" \
   "$(printf '%s' "$r" | jget second.login.redirect.code) $(printf '%s' "$r" | jget second.token.status)" "true 200"
 check "  ... the administrator sees an otp credential for demo-explorer" \
-  "$(kcq get "users/$(uid_of demo-explorer)/credentials" -r cubebi </dev/null | python3 -c 'import json,sys; print(sorted(c["type"] for c in json.load(sys.stdin)))')" "['otp', 'password']"
+  "$(kcq get "users/$(uid_of demo-explorer)/credentials" -r cubebi </dev/null | python3 -I -c 'import json,sys; print(sorted(c["type"] for c in json.load(sys.stdin)))')" "['otp', 'password']"
 
 echo "Case Q: a user cannot change country or leave finance through the account API"
 flow "{$DEMO,$ACCOUNT,\"username\":\"demo-finance\",\"account\":{\"country\":\"Elsewhere\",\"leaveGroups\":true}}"; r="$R_OUT"
@@ -982,10 +982,10 @@ check "demo-finance, with its own token: country read, the change refused (400, 
   "$(printf '%s' "$r" | jget account.read) $(printf '%s' "$r" | jget account.countryBefore) $(printf '%s' "$r" | jget account.update) $(has "$(printf '%s' "$r" | jget account.updateError)" error-user-attribute-read-only) $(printf '%s' "$r" | jget account.countryAfter)" \
   "200 [\"United Arab Emirates\"] 400 yes [\"United Arab Emirates\"]"
 check "  ... its groups [/finance]; leaving it is refused (no such endpoint, not a success), still in finance" \
-  "$(printf '%s' "$r" | jget account.groupsBefore) $(printf '%s' "$r" | python3 -c 'import json,sys; l=(json.load(sys.stdin).get("account") or {}).get("leave"); print("refused" if l and all(s >= 400 for s in l) else "not refused %s" % l)') $(printf '%s' "$r" | jget account.groupsAfter)" \
+  "$(printf '%s' "$r" | jget account.groupsBefore) $(printf '%s' "$r" | python3 -I -c 'import json,sys; l=(json.load(sys.stdin).get("account") or {}).get("leave"); print("refused" if l and all(s >= 400 for s in l) else "not refused %s" % l)') $(printf '%s' "$r" | jget account.groupsAfter)" \
   "[\"/finance\"] refused [\"/finance\"]"
 check "  ... and the administrator reads demo-finance in finance with country United Arab Emirates" \
-  "$(kcq get "users/$(uid_of demo-finance)/groups" -r cubebi --fields name --format csv --noquotes </dev/null) $(kcq get "users/$(uid_of demo-finance)" -r cubebi </dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["country"])')" \
+  "$(kcq get "users/$(uid_of demo-finance)/groups" -r cubebi --fields name --format csv --noquotes </dev/null) $(kcq get "users/$(uid_of demo-finance)" -r cubebi </dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["country"])')" \
   "finance ['United Arab Emirates']"
 
 echo "Case R: no secret in any log or output"
