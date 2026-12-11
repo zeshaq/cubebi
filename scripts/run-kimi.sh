@@ -19,18 +19,23 @@
 #
 # Slots (plan 1.1 package 8, ADR 0027; D-1.1-p9, p10). CUBEBI_SLOT (or --slot) must be the slot of the tree this script
 # lies in (the slot binding of scripts/slots.sh). Real runs, builds and sign-ins happen in slots 1 to 3 only: --build,
-# --seed-login, --smoke and --package are refused in slot 0 (the main checkout), so the owner's refresh token is held
-# three times at most. Slot N's objects: image cubebi-kimiN:local (labelled with that slot's HEAD:kimi), network
+# --seed-login, --smoke, --package, --check and --discard are refused in slot 0 (the main checkout), so the owner's
+# refresh token is held three times at most; --check and --discard also refuse a run folder whose guard/run.txt does
+# not record exactly this slot and this worktree (G1 pass 1 of package 8, notes). Slot N's objects: image cubebi-kimiN:local (labelled with that slot's HEAD:kimi), network
 # cubebi-kimi-netN (a bridge with outbound internet, 10.246.(16+20N).0/24), volumes cubebi-kimi-homeN and
 # cubebi-kimi-guardN, the run cubebi-kimi-runN and helpers cubebi-kimi-helperN-…; the clone is taken from the slot
 # worktree's HEAD. A run is refused while its own slot's copy (cubebi-rbN-…) exists, not because another slot's does.
 # The reachability probe covers, besides the live stack, every slot's copy ports (18550+10N to 18556+10N) at the run
 # network's gateway and at each copy subnet's gateway, and every running copy container at its copy-network address
 # with its exposed ports and the host ports it publishes; it runs at the start and again at the end of a run (a
-# listener that answers the end probe rejects the run). The .env the secret scans compare is the main checkout's (a
-# worktree has none). A clone without slot worktrees cannot run Kimi.
-# Environment: TMPDIR (required: the session's scratch folder; never the repository, inside it or a parent of it;
-# the run folder $TMPDIR/kimi-<UTC time>-XXXX is made there), KIMI_BIN (the kimi binary; default
+# listener that answers the end probe rejects the run). A listed copy container whose address or ports cannot be read
+# is dropped from the targets (and named in guard/run.txt as <probe>_dropped) only when Docker says it is no longer
+# running or no longer exists (another slot's copy starting or being removed); a running one, a live one, or a Docker
+# that cannot answer keeps the failure (G1 pass 1 of package 8, S4). The .env the secret scans compare is the main
+# checkout's (a worktree has none). A clone without slot worktrees cannot run Kimi.
+# Environment: TMPDIR (required: the session's scratch folder; never the repository, inside it or a parent of it,
+# nor the main checkout or any slot worktree or inside one; the run folder $TMPDIR/kimi-<UTC time>-XXXX is made
+# there), KIMI_BIN (the kimi binary; default
 # ~/.kimi-code/bin/kimi), CUBEBI_KIMI_LOGIN_DIR (what --seed-login copies; default ~/.kimi-code).
 #
 # Names (slot N; slot 0's were package 7's and are retired, D-1.1-p10): image cubebi-kimiN:local (label
@@ -655,6 +660,11 @@ check_tmpdir() {
   case "$REPO/" in "$t/"*) refuse "TMPDIR ($t) is a parent of the repository" ;; esac
   if [ -n "${SLOT_MAIN:-}" ]; then
     case "$t/" in "$SLOT_MAIN/"*) refuse "TMPDIR ($t) is the main checkout or inside it" ;; esac
+    # Nor any slot worktree, whether it exists or not (G1 pass 1 of package 8, notes).
+    local n
+    for n in 1 2 3; do
+      case "$t/" in "$SLOT_MAIN-slot$n/"*) refuse "TMPDIR ($t) is slot $n's worktree or inside it" ;; esac
+    done
   fi
   # A real run in slot N writes its run folder into that slot's scratch folder (plan 1.1 package 8).
   if [ "$TEST_MODE" = 0 ] && [ "$SLOT" != 0 ] && [ "$(basename -- "$t")" != "slot$SLOT" ]; then
@@ -796,18 +806,40 @@ probe() {
       { pfail "docker ps failed, so the running copy containers cannot be listed for the probe"; return 0; }
     names="$names"$'\n'"$(printf '%s\n' "$lst" | grep -v '^$' | sed "s/\$/ $proj-net/" || true)"
   done
+  # copy_gone <container> <network>: a copy container (not one of the live network) that stopped or was removed
+  # between the listing and the inspect: another slot's rehearsal starts and removes containers all the time (G1
+  # pass 1 of package 8, S4). True only when Docker says so: the container is listed as not running, or no longer
+  # exists at all; a container still running, or a Docker that cannot answer, keeps the failure.
+  copy_gone() {
+    local st
+    [ "$2" != "$LIVE_NET" ] || return 1
+    if st="$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)"; then
+      [ "$st" = false ]; return
+    fi
+    st="$(docker ps -a --filter "name=^$1\$" --format '{{.Names}}' 2>/dev/null)" || return 1
+    [ -z "$st" ]
+  }
+  local dropped=()
   while read -r n cnet; do
     [ -n "$n" ] || continue
     ip="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$cnet\"}}{{.IPAddress}}{{end}}" "$n" 2>/dev/null || true)"
-    [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { pfail "the $cnet address of the running container $n cannot be read"; return 0; }
+    if ! [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      if copy_gone "$n" "$cnet"; then dropped+=("$n"); continue; fi
+      pfail "the $cnet address of the running container $n cannot be read"; return 0
+    fi
     ports="$(docker inspect -f '{{range $p, $_ := .Config.ExposedPorts}}{{$p}} {{end}}' "$n" 2>/dev/null || true)"
     any=0
     for p in $ports; do
       case "$p" in */tcp) targets+=("$ip:${p%/tcp}"); any=1 ;; esac
     done
-    [ "$any" = 1 ] || { pfail "the TCP ports of the running container $n cannot be read"; return 0; }
-    ports="$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostPort}} {{end}}{{end}}' "$n" 2>/dev/null)" ||
-      { pfail "the published ports of the running container $n cannot be read"; return 0; }
+    if [ "$any" != 1 ]; then
+      if copy_gone "$n" "$cnet"; then dropped+=("$n"); continue; fi
+      pfail "the TCP ports of the running container $n cannot be read"; return 0
+    fi
+    if ! ports="$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostPort}} {{end}}{{end}}' "$n" 2>/dev/null)"; then
+      if copy_gone "$n" "$cnet"; then dropped+=("$n"); continue; fi
+      pfail "the published ports of the running container $n cannot be read"; return 0
+    fi
     for p in $ports; do
       [[ "$p" =~ ^[0-9]+$ ]] || { pfail "the running container $n publishes a port that is not a number ($p)"; return 0; }
       targets+=("$gw:$p")
@@ -820,6 +852,7 @@ probe() {
   printf '%s\n' "$out" | sed 's/^/  probe: /'
   {
     echo "${key}_targets=${targets[*]}"
+    [ "${#dropped[@]}" = 0 ] || echo "${key}_dropped=${dropped[*]} (copy containers that stopped or were removed between the listing and the inspect)"
     printf '%s\n' "$out" | head -n 200 | sed "s/^/${key}=/"
     echo "${key}_result=$([ "$rc" = 0 ] && echo "passed (nothing answered)" || echo "reached (exit $rc)")"
   } >>"$rec"
@@ -1282,13 +1315,26 @@ do_run() {
   exit "$code"
 }
 
+# run_slot_ok <run.txt>: the run folder's recorded slot and worktree (one slot= and one worktree= line) are this
+# launcher's (G1 pass 1 of package 8, notes); prints why and returns 1 otherwise.
+run_slot_ok() {
+  local f="$1" rs rw
+  rs="$(grep -c '^slot=' "$f" || true)"; rw="$(grep -c '^worktree=' "$f" || true)"
+  [ "$rs" = 1 ] && [ "$rw" = 1 ] || { echo "guard/run.txt does not record exactly one slot and one worktree (a run from before task 1.1.8, or not this launcher's)"; return 1; }
+  rs="$(sed -n 's/^slot=//p' "$f")"; rw="$(sed -n 's/^worktree=//p' "$f")"
+  [ "$rs" = "$SLOT" ] || { echo "the run's recorded slot is $rs, but this launcher runs in slot $SLOT"; return 1; }
+  [ "$rw" = "$REPO" ] || { echo "the run's recorded worktree is $rw, but this launcher lies in $REPO"; return 1; }
+}
+
 do_check() {
-  local run="$1" tmo="$2"
+  local run="$1" tmo="$2" why
+  refuse_slot0 --check
   need_tools
   run="$(realpath -e "$run" 2>/dev/null)" || refuse "no such run folder"
   local cg="$run/guard"
   [ -f "$cg/run.txt" ] && [ -d "$cg/base.git" ] && [ -f "$cg/commit" ] && [ -f "$cg/patch.diff" ] ||
     refuse "$run is not a run folder of this launcher"
+  why="$(run_slot_ok "$cg/run.txt")" || refuse "$why"
   grep -qx 'result=APPLIED' "$cg/run.txt" || refuse "the run in $run was not APPLIED (guard/run.txt)"
   local commit
   commit="$(cat "$cg/commit")"
@@ -1349,9 +1395,11 @@ SH
 }
 
 do_discard() {
-  local run
+  local run why
+  [ "$SLOT" != 0 ] || die "--discard is refused in slot 0 (the main checkout): Kimi runs, and their patches, are only in slots 1 to 3 (D-1.1-p10); run it from the run's slot worktree with --slot N"
   run="$(realpath -e "$1" 2>/dev/null)" || die "no such run folder"
   [ -f "$run/guard/run.txt" ] && [ -f "$run/guard/patch.diff" ] && [ -f "$run/guard/commit" ] || die "$run is not a run folder of this launcher"
+  why="$(run_slot_ok "$run/guard/run.txt")" || die "$why; nothing was changed"
   grep -qx 'result=APPLIED' "$run/guard/run.txt" || die "the run in $run was not APPLIED; there is nothing to take back"
   [ "$(rgit rev-parse --verify -q HEAD)" = "$(cat "$run/guard/commit")" ] || die "HEAD is not the run's commit"
   rgit diff --cached --quiet || die "something is staged"
@@ -1904,6 +1952,8 @@ print(0 if got == want else 1)' "$LOGIN/config.toml")"
   expect "TMPDIR inside the repository: REFUSED" 0 "$(has 'is the repository or inside it')"
   rc=0; out="$(cd "$R" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT=1 TMPDIR="$T" KIMI_BIN="$T/fake-kimi" bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief partmp x)" 2>&1)" || rc=$?
   expect "TMPDIR a parent of the repository: REFUSED" 0 "$(has 'is a parent of the repository')"
+  rc=0; out="$(cd "$R" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT=1 TMPDIR="$R2/web" KIMI_BIN="$T/fake-kimi" bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief s2tmp x)" 2>&1)" || rc=$?
+  expect "TMPDIR inside another slot's worktree (slot 2's, from slot 1): REFUSED" "2 0" "$rc $(has "is slot 2's worktree or inside it")"
   L nobrief --package docs/plans/kimitest.md 1 "$T/briefs/no-such-brief.md"
   expect "the brief missing: REFUSED" 0 "$(has 'is missing')"
   printf '# Brief\n' >"$R/web/brief.md"; tg add web/brief.md; tg commit -qm "a brief inside"
@@ -2218,11 +2268,16 @@ while True:
   expect "  ... and the end probe ran too, and nothing answered" 0 \
     "$(grep -q '^end_probe_result=passed' "$(runfolder good)/guard/run.txt" && echo 0 || echo 1)"
   local f0
-  for f0 in --build --seed-login --smoke "--package docs/plans/kimitest.md 1 $(brief slot0 'FAKE: write web/x.txt')"; do
+  for f0 in --build --seed-login --smoke "--package docs/plans/kimitest.md 1 $(brief slot0 'FAKE: write web/x.txt')" \
+    "--check $(runfolder good)" "--discard $(runfolder good)"; do
     # shellcheck disable=SC2086 # the form and its arguments, split on purpose
     RT="$M" ST=0 L "slot0${f0%% *}" $f0
     expect "emulated slot 0 (the main checkout): ${f0%% *} REFUSED, exit 2 (D-1.1-p10)" "2 0" "$rc $(has 'is refused in slot 0')"
   done
+  RT="$R2" ST=2 L s2-check-s1 --check "$(runfolder good)"
+  expect "--check in slot 2 of a run folder slot 1 recorded: REFUSED, exit 2" "2 0" "$rc $(has 'recorded slot is 1, but this launcher runs in slot 2')"
+  RT="$R2" ST=2 L s2-discard-s1 --discard "$(runfolder good)"
+  expect "--discard in slot 2 of a run folder slot 1 recorded: refused, exit 2" "2 0" "$rc $(has 'recorded slot is 1, but this launcher runs in slot 2')"
   RT="$R2" ST=2 L build-s2 --build
   expect "slot 2's --build: exit 0, its own network on 10.246.$T18.0/24" "0 bridge 10.246.$T18.0/24" \
     "$rc $(docker network inspect -f '{{.Driver}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' "${TB}net2" 2>/dev/null)"
@@ -2266,6 +2321,28 @@ while True:
   expect "  ... saying the end probe reached it" 0 "$(has 'the end probe: the reachability probe (end_probe) reached')"
   expect "  ... and guard/run.txt records it" 0 "$(grep -q '^end_probe_result=reached' "$(runfolder endprobe)/guard/run.txt" && echo 0 || echo 1)"
   docker rm -f "${TB}listener" >/dev/null; docker image rm "${TB}image1:listener" >/dev/null
+  # A copy container listed by the probe that is gone when its address is read (G1 pass 1 of package 8, S4): a docker
+  # in front of the real one removes the planted container right before the launcher reads its address.
+  mkdir -p "$T/dbin"
+  cat >"$T/dbin/docker" <<'SH'
+#!/bin/sh
+for a in "$@"; do last="$a"; done
+case "$*" in *IPAddress*) [ "$last" != "$VANISH" ] || "$REAL_DOCKER" rm -f "$VANISH" >/dev/null 2>&1 ;; esac
+exec "$REAL_DOCKER" "$@"
+SH
+  chmod +x "$T/dbin/docker"
+  docker run -d --name "${TB}rb2-vanish" --label "com.docker.compose.project=${TB}rb2" --network none "${TB}image1:local" sleep 120 >/dev/null
+  REAL_DOCKER="$(command -v docker)" VANISH="${TB}rb2-vanish" PATH="$T/dbin:$PATH" P1 vanish "FAKE: append README.md"
+  expect "a listed copy container gone before its address is read: dropped, the run APPLIED (exit 0)" "0 gone" \
+    "$rc $(docker container inspect "${TB}rb2-vanish" >/dev/null 2>&1 && echo present || echo gone)"
+  expect "  ... guard/run.txt names it as dropped" 0 \
+    "$(grep -q "^probe_dropped=${TB}rb2-vanish " "$(runfolder vanish)/guard/run.txt" && echo 0 || echo 1)"
+  discard vanish
+  docker run -d --name "${TB}rb2-stays" --label "com.docker.compose.project=${TB}rb2" --network none "${TB}image1:local" sleep 120 >/dev/null
+  P1 stays "FAKE: append README.md"
+  expect "a listed copy container still running whose address cannot be read: REFUSED, exit 2 (the failure is kept)" "2 0 clean" \
+    "$rc $(has "address of the running container ${TB}rb2-stays cannot be read") $(clean_repo)"
+  docker rm -f "${TB}rb2-stays" >/dev/null
 
   if [ "${CUBEBI_KIMI_SELFTEST_TOOLCHAIN:-1}" = 1 ]; then
     echo "--check: the toolchain in the image (npm ci, tests, lint, type-check, format, web build, docs build)"

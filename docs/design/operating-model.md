@@ -296,8 +296,12 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   (`capture <file> --repo <the slot's worktree> --slot N --slot-log <log>`; G1 pass 1 of package 8, S1). It records:
   - git: `HEAD`, a hash of every ref (branches, tags, remotes), the stash list, `git status --porcelain -uall`, a
     hash of `git diff HEAD`, hashes of untracked files, and hashes of `.git/config`, `.git/info/exclude` and any
-    hook files;
-  - `.env`: the key names with a hash per key, never a value;
+    hook files; for every worktree (labelled with its slot) its path, `HEAD`, branch, status and a hash of its `.git`
+    file (`folder` for the main checkout);
+  - the capture itself: a hash of the `agent-fingerprint.sh` and `slots.sh` that took it, so that a pair taken by
+    different code fails the comparison;
+  - the slot state log: its length, hash and lines;
+  - `.env` (the main checkout's): the key names with a hash per key, never a value;
   - git-ignored folders: a listing of `docs/cloud-vs-core/source/` and `backups/`;
   - this project in Docker: the `cubebi-…` containers (ID, start time), volumes (creation time), the networks
     each container is attached to, and the members of each `cubebi-…` network (so another project's container

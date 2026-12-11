@@ -203,7 +203,9 @@ fixed.
 3. **Clean start.** The slot's worktree is clean and committed, on the package's branch, before a builder starts, and
    the orchestrator confirms that the slot's throwaway copy does not exist (a builder's first run would replace a copy
    kept for a review) and that the slot's last logged event is an end (a slot with no event in the log, as in a new
-   session, is idle). The orchestrator writes a `slot-event` and takes the slot's fingerprint into the scratch folder.
+   session, is idle). The orchestrator writes a `slot-event`, exports `scripts/agent-fingerprint.sh` and
+   `scripts/slots.sh` from the slot's committed `HEAD` into a folder of its own scratch folder, and takes the slot's
+   fingerprint with those copies into the scratch folder (see [Guards](#guards)).
 4. **Build.** One builder implements the package in its slot's worktree, following the isolation and secret rules
    below, then:
    - proves container changes on its slot's throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`) and runs
@@ -316,7 +318,8 @@ floor (`kimi/protected-paths.txt`, which the launcher enforces) is a second line
 The order of a Kimi package takes the place of loop steps 4 to 8; it is the one exception to the loop's order:
 
 1. **Run.** Before every Kimi run the orchestrator removes the slot's kept copy (the clean-start rule of step 3; the
-   launcher refuses while a container of its own slot's copy exists, `cubebi-rbN-…`) and takes its fingerprint. Then,
+   launcher refuses while a container of its own slot's copy exists, `cubebi-rbN-…`) and takes its fingerprint, with
+   the copies of the guard scripts exported from the slot's committed `HEAD` (step 3 of the loop). Then,
    in the slot's worktree, `./scripts/run-kimi.sh --package <plan> <n> <brief> --slot N --slot-log <log>`, with
    `TMPDIR` set to the slot's scratch folder and the brief outside the repository. Kimi runs only in slots 1 to 3
    (D-1.1-p10). The brief is a file in the slot's scratch folder (Kimi reads it as
@@ -344,12 +347,13 @@ The order of a Kimi package takes the place of loop steps 4 to 8; it is the one 
    the patch, and starts the next run at step 1 (with a corrected brief if the reason was the brief's). After two
    rejected runs of one package in a row it asks the owner before a third. A rejected run in a later Kimi round
    belongs to that round and does not add one.
-2. **`--check`.** `./scripts/run-kimi.sh --check <run folder>` (only a run whose `guard/run.txt` says `APPLIED`) runs a
+2. **`--check`.** `./scripts/run-kimi.sh --check <run folder> --slot N`, in the run's slot worktree (only a run whose
+   `guard/run.txt` says `APPLIED` and records that slot and worktree; refused in slot 0, like every Kimi form) runs a
    fixed list in the image, on the commit plus the patch and nothing else: `npm ci`, `npm test`, `npm run lint`,
    `npm run typecheck` and `npm run format:check` in `platform/`, `npm ci` and `npm run build` in `web/`, and `npm ci`
    and `npx vitepress build` in `docs/`. A failure is fixed before G1 and does not count against the gate's two
-   rounds: `./scripts/run-kimi.sh --discard <run folder>` takes the applied patch back out (`git apply -R` of the patch
-   the launcher kept), and the next Kimi run starts at step 1.
+   rounds: `./scripts/run-kimi.sh --discard <run folder> --slot N`, with the same refusals, takes the applied patch
+   back out (`git apply -R` of the patch the launcher kept), and the next Kimi run starts at step 1.
 3. **Commit, then the Kimi pre-evidence pass.** The orchestrator commits Kimi's patch alone, as a checkpoint commit
    with the trailer `Built-by: Kimi K3.1 Pro`, and checks that the commit's tree equals `tree_after_patch` in the run's
    `guard/run.txt` (`git rev-parse HEAD^{tree}`). It pushes nothing and starts Fable's G1 pass on that commit before
@@ -448,7 +452,8 @@ builder anywhere.
 
 **Clean start per slot:** the worktree is clean and on its branch, the slot's copy and test objects are absent, the
 slot's last logged event is an end (a slot with no event in the log, as in a new session, is idle), a `slot-event` is
-written and the slot's fingerprint is taken. At most one agent runs in a slot; a review of a slot's range runs only
+written, the fingerprint copies are exported from the slot's committed `HEAD` (see [Guards](#guards)) and the slot's
+fingerprint is taken with them. At most one agent runs in a slot; a review of a slot's range runs only
 while that slot has no builder.
 
 **The freeze.** While any agent runs, in any slot, the orchestrator does not fetch, pull, merge into `main`, tag or
@@ -509,7 +514,7 @@ it without a gate P review of that change.
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour. Not a change to a marked block (`# runbook-block: …`) of `docs/runbooks/backup-restore.md`: that is code, reviewed at standard or above | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/verify.sh`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
 
 A **scoped pass** follows every fix round that changed code, configuration, scripts or documentation content
 (loop step 8), at every tier. It is scoped to the earlier report and the fix commits; it does not reopen what was
@@ -559,12 +564,22 @@ at the points where a mistake is most expensive.
 
 Instructions to sub-agents are not technical locks, so the orchestrator checks rather than trusts.
 
-- **Fingerprint** (format v8; `./scripts/agent-fingerprint.sh capture <file> --slot N --slot-log <log>` before and
-  after every sub-agent, then `compare <before> <after> --role reviewer|builder`). Captures go to the scratch folder;
-  the script refuses a path inside any work tree. `--slot` is the slot of the sub-agent being watched and must be the
-  slot of the `--repo` folder (the slot binding; no default while a slot worktree exists). The **slot state log**
-  (`<scratch>/slot-state.log`) is written only by
-  `./scripts/agent-fingerprint.sh slot-event <log> <slot> agent-start|agent-end|orch-start|orch-end <what>`: one line
+- **Fingerprint** (format v8; `capture <file> --repo <the slot's worktree> --slot N --slot-log <log>` before and
+  after every sub-agent, then `compare <before> <after> --role reviewer|builder`). **Which copy runs:** never the
+  script in the watched slot's worktree, which that slot's builder may change. At the slot's clean start the
+  orchestrator exports `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from the slot's committed `HEAD` side by
+  side into a folder of its own scratch folder (never a work tree, never a slot's scratch folder `<scratch>/slotN`),
+  for example
+  `F=<scratch>/fp-slotN; mkdir -p "$F"; for f in agent-fingerprint.sh slots.sh; do git -C <worktree> show "HEAD:scripts/$f" >"$F/$f"; done`,
+  and takes both captures, the comparison and the slot-log events with those copies
+  (`bash "$F/agent-fingerprint.sh" capture …`; the main checkout is `--repo` for slot 0). Such a copy lies in no
+  repository and binds to the slot of `--repo`; each capture records a hash of the script and of the `slots.sh` that
+  took it, so a pair taken by different code fails the comparison (G1 pass 1 of package 8, S1). Captures go to the
+  scratch folder; the script refuses a path inside any work tree. `--slot` is the slot of the sub-agent being watched
+  and must be the slot of the `--repo` folder (the slot binding; `CUBEBI_SLOT`, if set, must equal it; no default while
+  a slot worktree exists). The **slot state log**
+  (`<scratch>/slot-state.log`) is written only by those copies'
+  `bash "$F/agent-fingerprint.sh" slot-event <log> <slot> agent-start|agent-end|orch-start|orch-end <what>`: one line
   per change of a slot's state (UTC time, slot, event, text); `orch-start` and `orch-end` bracket the orchestrator's own
   work in a slot (a commit, a push, a rehearsal, an evidence check), and the main checkout is slot 0 in it. It refuses
   an event that does not fit the slot's last one (a start while one is open, an end with no start) and prints the
@@ -575,8 +590,9 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
     `.sample`;
   - **every worktree** (`git worktree list`), labelled with its slot (0 the main checkout, N `<repo>-slotN`, anything
     else a worktree of no slot): its path, HEAD and branch, the working tree (status, a hash of the diff, hashes of
-    untracked files), and the index (whether anything is staged against `HEAD`, a hash of `git diff --cached`, and each
-    staged path);
+    untracked files), the index (whether anything is staged against `HEAD`, a hash of `git diff --cached`, and each
+    staged path), and its `.git` entry (a linked worktree's `.git` file by hash, which names the git folder every git
+    command there uses; the main checkout's `.git` folder as such);
   - `.env`: the main checkout's (a worktree has none), the key names with a hash per key, never a value;
   - the main checkout's git-ignored research snapshot and `backups/`;
   - the slot log: its length, its hash and each of its lines;
@@ -593,7 +609,8 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
 
   After a **reviewer**, everything of its slot, of the live stack and of every quiet slot must be identical; another
   slot that was not quiet is listed for the orchestrator to attribute (L5). After a **builder**, in its own slot: the
-  refs, the stash and the `.git/` files must be identical, and so must HEAD and the branch of its worktree; a staged
+  refs, the stash and the `.git/` files must be identical, and so must HEAD, the branch and the `.git` entry of its
+  worktree; a staged
   change where the "before" capture had nothing staged is a
   failure, because a builder never writes the index (no `git add`, `git rm` or `git mv`; it deletes and moves files
   with `rm` and `mv`, and the orchestrator stages), and so is a path newly staged next to what the orchestrator had
@@ -608,7 +625,7 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   changes of its slot (its copy, throwaway containers), network and network-member changes are listed for the
   orchestrator to judge against the plan, and the verdict then says how many items need its judgement instead of
   saying that the rule holds. **Another slot**, for both roles: while it was quiet, any change to its worktree, index,
-  branch refs, copy or test objects, or a worktree, branch or remote-tracking ref of it added or removed, is a
+  `.git` entry, branch refs, copy or test objects, or a worktree, branch or remote-tracking ref of it added or removed, is a
   failure; while it was not quiet, each is listed as a CHECK item with its old and new value (refs with their ids),
   and the window's slot-log events are printed, so the orchestrator matches each item against what it did and what
   that slot's agent did (L3, L9, L10). A branch belongs to the slot whose worktree has it checked out in the "before"
@@ -654,7 +671,8 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   scans the stream, standard error, the patch and the exported session with the secret check (`--values-file` adds
   the token fields of Kimi's own sign-in; a run is refused before, and rejected after, when none could be read, so
   the scan never compares nothing). The orchestrator still takes its own fingerprint before and after the run,
-  as for any builder; a run counts as a running sub-agent.
+  as for any builder, with its own copies exported from the slot's committed `HEAD`; a run counts as a running
+  sub-agent.
 - **Where sessions start:** the orchestrator is started in the repository folder, so the named agent definitions
   and their tool restrictions load. The fallback (a general-purpose sub-agent with the model set explicitly and
   told to follow the definition file) loses the tool restriction; it is used only when the named agent is not

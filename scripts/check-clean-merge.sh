@@ -14,7 +14,7 @@
 #      a. its tree equals the tree `git merge-tree --write-tree` computes for its two parents, with no conflict, the
 #         attributes read from the second parent's tree (--attr-source), so nothing was edited by hand;
 #      b. the paths changed on the branch's side since the merge base and those changed on main's side share none
-#         except the record paths;
+#         except the record paths (a git diff that fails there fails the condition);
 #      c. its second parent is a commit of main (an ancestor of the origin/main tip).
 #   4. The newest merge's second parent is the origin/main tip.
 #   5. <head> contains the origin/main tip (also when the walk holds no merge: a branch behind main fails).
@@ -78,10 +78,16 @@ check() {
     tree="$("${G[@]}" rev-parse "$c^{tree}")"
     [ "$want" = "$tree" ] ||
       fail "condition 3a: the tree of merge ${c:0:12} is not the tree git merge-tree computes for its parents (something was edited by hand)"
-    # 3b. The two sides share no path but the record paths.
+    # 3b. The two sides share no path but the record paths. Each list is read on its own first, so a git diff that
+    # fails is a failure, never an empty list (G1 pass 1 of package 8, notes).
     base="$("${G[@]}" merge-base "$p1" "$p2")" || fail "condition 3b: merge ${c:0:12} has no merge base"
-    shared="$(LC_ALL=C comm -12 <("${G[@]}" diff --name-only --no-renames "$base" "$p1" | LC_ALL=C sort -u) \
-      <("${G[@]}" diff --name-only --no-renames "$base" "$p2" | LC_ALL=C sort -u) | not_records)"
+    local side1 side2
+    side1="$("${G[@]}" diff --name-only --no-renames "$base" "$p1")" ||
+      fail "condition 3b: merge ${c:0:12}: git diff of the branch's side since the merge base failed"
+    side2="$("${G[@]}" diff --name-only --no-renames "$base" "$p2")" ||
+      fail "condition 3b: merge ${c:0:12}: git diff of main's side since the merge base failed"
+    shared="$(LC_ALL=C comm -12 <(printf '%s\n' "$side1" | grep -v '^$' | LC_ALL=C sort -u) \
+      <(printf '%s\n' "$side2" | grep -v '^$' | LC_ALL=C sort -u) | not_records)"
     [ -z "$shared" ] ||
       fail "condition 3b: merge ${c:0:12}: the branch and main both changed $(printf '%s' "$shared" | paste -sd' ' -)"
     newest_p2="$p2"
@@ -129,6 +135,15 @@ self_test() {
   t switch -q b1; H="$(mergemain)"
   chk "$A" "$H"; expect "a clean merge of disjoint files: exit 0" 0 "$rc"
   chk "$A" "$A"; expect "the approved head behind main, no merge: exit 1 (condition 5, pass 3 S1)" "1 yes" "$rc $(why 'condition 5')"
+  # Condition 3b reads both path lists; a git diff that fails there is a failure, never "no shared path" (G1 pass 1 of
+  # package 8, notes). A git in front of the real one fails exactly those two calls.
+  mkdir -p "$tmp/gitbin"
+  printf '#!/bin/sh\ncase " $* " in *" diff --name-only --no-renames "*) echo "self-test: this git diff fails" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' \
+    "$(command -v git)" >"$tmp/gitbin/git"
+  chmod +x "$tmp/gitbin/git"
+  if out="$(cd "$R" && PATH="$tmp/gitbin:$PATH" bash "$SELF" "$A" "$H" 2>&1)"; then rc=0; else rc=$?; fi
+  printf '%s\n' "$out" | sed 's/^/        /'
+  expect "the same clean merge, with the git diff of condition 3b failing: exit 1 (condition 3b)" "1 yes" "$rc $(why 'condition 3b')"
 
   echo "2. Disjoint apart from two build-log appends and two gate-log rows (union)"
   t switch -q -c b2 "$base1"; w web/b.ts "b2"; w docs/history/build-log.md "branch entry"; w docs/plans/p.md "| branch row |"

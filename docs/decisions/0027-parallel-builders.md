@@ -41,7 +41,11 @@ The main checkout is the orchestrator's (D-1.1-p6). Merges, live deploys, G2 and
   run when it was idle at the "before" capture and no event for it was logged until the "after" capture. Another slot
   that was quiet must be unchanged; one that was not quiet has its changes listed as items for the orchestrator to
   attribute against the logged events, with old and new values. Live volumes and Kimi's sign-in and guard volumes
-  removed or recreated always fail; a log that was rewritten rather than appended fails.
+  removed or recreated always fail; a log that was rewritten rather than appended fails. The orchestrator never runs
+  the copy of the script in the watched slot's worktree, which that slot's builder may change: it exports the script
+  and `scripts/slots.sh` from the slot's committed `HEAD` into its own scratch folder and runs those, with `--repo`
+  naming the worktree; each capture records a hash of both files, so a pair taken by different code fails, and a hash
+  of each worktree's `.git` file (G1 pass 1 of package 8, S1 and notes).
 - **Clean merges of `main`.** When `main` moves under an approved branch, the orchestrator merges `main` into it.
   `scripts/check-clean-merge.sh` decides whether the merge is clean: only record commits and two-parent merges of
   commits of `main` after the approval, each merge's tree exactly the one git computes (attributes from `main`'s side),

@@ -66,7 +66,8 @@
 # kept copy was started from no longer exists (a reboot cleared it), --remove uses a fresh renamed export of HEAD,
 # as it does when no container names a folder. A folder whose `docker compose down` failed is kept while parts of
 # the copy remain, so --remove can use it again. TMPDIR must be neither the repository, nor one of its parents,
-# nor inside it; that is checked before any folder is made.
+# nor inside it, nor (in any slot) the main checkout, a slot worktree, one of their parents or inside one; that is
+# checked before anything else runs.
 #
 # Exit status: 0 when the copy passed; non-zero otherwise. KEEP=1 leaves the copy running and prints the six
 # variables that point verify.sh at it (CUBEBI_ADMIN_URL is the copy's admin listener, 127.0.0.1:18556; the last,
@@ -300,12 +301,21 @@ compose() {
 }
 
 # tmp_base_ok <dir>: the folder copy folders are made in must be neither the repository, nor one of its parents,
-# nor inside it. Prints why and returns 1 otherwise. new_tree checks it before mktemp, so a refused TMPDIR leaves
-# no empty folder behind.
+# nor inside it; nor, in any slot, the main checkout or a slot worktree (<main>-slot1 to -slot3, whether it exists or
+# not), one of their parents or inside one (G1 pass 1 of package 8, notes). Prints why and returns 1 otherwise.
+# Every mode but --self-test checks it at the start, and new_tree again before mktemp, so a refused TMPDIR leaves no
+# empty folder behind.
 tmp_base_ok() {
-  local b="${1%/}/"
+  local b="${1%/}/" t n
   case "$ROOT/" in "$b"*) echo "TMPDIR ($1) is the repository or one of its parents"; return 1 ;; esac
   case "$b" in "$ROOT"/*) echo "TMPDIR ($1) is inside the repository"; return 1 ;; esac
+  if [ -n "${SLOT_MAIN:-}" ]; then
+    for n in 0 1 2 3; do
+      if [ "$n" = 0 ]; then t="$SLOT_MAIN"; else t="$SLOT_MAIN-slot$n"; fi
+      case "$t/" in "$b"*) echo "TMPDIR ($1) is $([ "$n" = 0 ] && echo "the main checkout" || echo "slot $n's worktree") or one of its parents"; return 1 ;; esac
+      case "$b" in "$t"/*) echo "TMPDIR ($1) is inside $([ "$n" = 0 ] && echo "the main checkout" || echo "slot $n's worktree")"; return 1 ;; esac
+    done
+  fi
   return 0
 }
 
@@ -318,6 +328,11 @@ new_tree() {
   why="$(dir_shape_ok "$d")" || die "the new folder fails the folder test: $why"
   NEW_TREE="$d"
 }
+
+# The folder copies are made and looked for in is checked before anything else runs (every mode but --self-test).
+if [ "$mode" != self-test ]; then
+  why="$(tmp_base_ok "$TMP_BASE")" || die "$why; set TMPDIR to the slot's scratch folder. Nothing was done."
+fi
 
 # worktree_list <repo>: NUL-separated paths of the tracked files plus the untracked files that are not ignored,
 # minus tracked files deleted in the working tree.
@@ -949,6 +964,16 @@ self_test() {
   run tmp_base_ok /; expect "TMPDIR = / is refused" 1 "$rc"
   run tmp_base_ok "$ROOT-sibling"; expect "a sibling folder whose name starts with the repository's passes" 0 "$rc"
   run tmp_base_ok "$tmp"; expect "a scratch folder outside the repository passes" 0 "$rc"
+  # Inside the main checkout or any slot worktree, from any slot (G1 pass 1 of package 8, notes): SLOT_MAIN is set
+  # by the binding; a made-up main checkout stands for it here.
+  local sm_keep="${SLOT_MAIN:-}"
+  SLOT_MAIN="$tmp/mainco"
+  run tmp_base_ok "$tmp/mainco/slot1"; expect "TMPDIR inside the main checkout (a folder named slot1 there) is refused" 1 "$rc"
+  run tmp_base_ok "$tmp/mainco-slot2/x/slot1"; expect "TMPDIR inside another slot's worktree is refused" 1 "$rc"
+  run tmp_base_ok "$tmp/mainco-slot3"; expect "TMPDIR = a slot worktree is refused" 1 "$rc"
+  run tmp_base_ok "$tmp/mainco-slot4/slot1"; expect "a folder beside them that is no slot's (mainco-slot4) passes" 0 "$rc"
+  run tmp_base_ok "$tmp/scratch/slot1"; expect "a slot's scratch folder outside every checkout passes" 0 "$rc"
+  SLOT_MAIN="$sm_keep"
 
   echo "Working-tree file list"
   local g=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$tmp/repo" -c user.name=self-test

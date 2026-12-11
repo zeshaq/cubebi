@@ -15,53 +15,71 @@ layer (dashboards, AI agent, scheduling, administration) as our own services. Do
 
 ```sh
 docker compose up -d --build --wait --remove-orphans   # orchestrator only: deploy an approved head (loop step 10)
-./scripts/verify.sh             # 123 checks of the running stack (127 on a copy, 125 in CI); run after every change
-./scripts/verify.sh --sockets-only       # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no request,
-                                         # writes nothing; fails while the proxy is down); before every live deploy.
-                                         # Its "All 1 checks passed" is not merge condition 2
-CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh # also fail when the running Cube does not hold this tree's cube.js and model
-./scripts/rehearse-rebuild.sh [ref]      # rebuild a renamed copy from a commit (default HEAD), verify, remove
-./scripts/rehearse-rebuild.sh --worktree # the same from the working tree (needs TMPDIR = the slot's scratch folder)
-./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy, compare content
-KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; ./scripts/rehearse-rebuild.sh --remove removes it
-CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh   # a kept copy: all six variables KEEP=1 prints
 CUBEBI_SLOT=N ./scripts/…                # slot N (plan 1.1 package 8, ADR 0027): every slot-aware script takes its slot from
                                          # CUBEBI_SLOT and refuses one that is not the slot of the tree it lies in (the main
-                                         # checkout is 0, <repo>-slotN is N); no default while a slot worktree exists. Slot N's
-                                         # copy is cubebi-rbN on 18550+10N to 18556+10N (rehearse-rebuild.sh also takes --slot N)
-./scripts/slots.sh --table               # the closed table of names, ports and subnets per slot; --self-test: the binding,
-                                         # every slot-aware script's refusals and cleanups (TMPDIR; cubebi-slottest… dummies)
-CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses 18450 and localhost;
+                                         # checkout is 0, <repo>-slotN is N); no default while a slot worktree exists, and
+                                         # here they always exist (fixed), so every line below that runs a slot-aware script
+                                         # carries it. Slot N's copy is cubebi-rbN on 18550+10N to 18556+10N
+CUBEBI_SLOT=N ./scripts/verify.sh        # 123 checks of the running stack (127 on a copy, 125 in CI); run after every change
+CUBEBI_SLOT=0 ./scripts/verify.sh --sockets-only   # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no
+                                         # request, writes nothing; fails while the proxy is down); before every live deploy.
+                                         # Its "All 1 checks passed" is not merge condition 2
+CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh   # also fail when the running Cube does not hold this tree's
+                                         # cube.js and model (the main checkout, at the deploy)
+CUBEBI_SLOT=N ./scripts/rehearse-rebuild.sh [ref]   # rebuild a renamed copy from a commit (default HEAD), verify, remove
+CUBEBI_SLOT=N TMPDIR=<slot's scratch> ./scripts/rehearse-rebuild.sh --worktree   # the same from the working tree (TMPDIR:
+                                         # the slot's scratch folder, <scratch>/slotN in slot N; never inside the main
+                                         # checkout or a slot worktree)
+CUBEBI_SLOT=N ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy,
+                                         # compare content
+CUBEBI_SLOT=N KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; CUBEBI_SLOT=N ./scripts/rehearse-rebuild.sh
+                                         # --remove (same TMPDIR) removes it
+CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh
+                                         # a kept copy: all six variables KEEP=1 prints (slot 0's names shown)
+./scripts/slots.sh --table               # the closed table of names, ports and subnets per slot; CUBEBI_SLOT=N TMPDIR=<scratch>
+                                         # ./scripts/slots.sh --self-test: the binding, every slot-aware script's refusals and
+                                         # cleanups (cubebi-slottest… dummies, in a throwaway repository only)
+CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses
+                                         # 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
                                          # signs in with apitest-user-… users it creates and deletes in realm cubebi; also checks owner's
                                          # first password against the copy's own CUBEBI_FIRST_ADMIN_PASSWORD, stopping at UPDATE_PASSWORD,
                                          # only while owner is enabled with UPDATE_PASSWORD pending and no failed sign-in (else that
                                          # test is skipped with the reason; a state it cannot read refuses the run, exit 2)
-(cd <copy> && TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the backup and
-                                         # restore runbook's blocks as written, on a copy (the rehearsal runs it); refuses 18450
-TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
-./scripts/test-keycloak.sh               # cubebi-db-setup and the realm driver on throwaway containers (cubebi-kctest-…)
-TMPDIR=<scratch> ./scripts/test-realm.sh   # the realm scripts and driver: refusals, standard flow, PKCE (cubebi-kctest-…;
-                                         # one temporary file, cubebi-kctest-oidc-stderr.XXXXXX, in TMPDIR)
-./scripts/test-proxy.sh                  # the proxy's entry point and the one address on throwaway containers
+(cd <copy> && CUBEBI_SLOT=N TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the
+                                         # backup and restore runbook's blocks as written, on a copy (the rehearsal runs it);
+                                         # refuses 18450; the copy folder's slot is the one its name says
+CUBEBI_SLOT=N TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
+CUBEBI_SLOT=N ./scripts/test-keycloak.sh # cubebi-db-setup and the realm driver on throwaway containers (cubebi-kctest-…)
+CUBEBI_SLOT=N TMPDIR=<scratch> ./scripts/test-realm.sh   # the realm scripts and driver: refusals, standard flow, PKCE
+                                         # (cubebi-kctest-…; one temporary file, cubebi-kctest-oidc-stderr.XXXXXX, in TMPDIR)
+CUBEBI_SLOT=N ./scripts/test-proxy.sh    # the proxy's entry point and the one address on throwaway containers
                                          # (cubebi-proxytest-…, internal network, no published port)
-./scripts/seed-demo.sh                   # demo dashboard (skips if one exists)
-CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --unforced   # demo users of realm cubebi on a
-                                         # copy (the rehearsal does it); forced password change without --unforced; the
-                                         # prefix cubebi (the default) is refused without --live, which needs the owner
+CUBEBI_SLOT=0 ./scripts/seed-demo.sh     # demo dashboard on the live stack (skips if one exists); refused outside the main
+                                         # checkout, where CUBEBI_SLOT=N CUBEBI_URL=<the slot's copy> seeds the copy
+CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh --unforced   # demo users of
+                                         # realm cubebi on a copy (the rehearsal does it); forced password change without
+                                         # --unforced; the prefix cubebi (the default) is refused without --live, which needs
+                                         # the owner and the main checkout
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/init-env.sh --add-missing      # append only the keys an existing .env lacks (names printed, never values)
-./scripts/agent-fingerprint.sh capture <file> --slot N --slot-log <log>   # repo and stack fingerprint of slot N (file
-                                         # in the scratch folder; every worktree, the main checkout's .env and backups/)
-./scripts/agent-fingerprint.sh compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]
-./scripts/agent-fingerprint.sh slot-event <log> <slot> agent-start|agent-end|orch-start|orch-end <what>   # the slot log
+F=<scratch>/fp-slotN; mkdir -p "$F"; for f in agent-fingerprint.sh slots.sh; do git -C <slot's worktree> show "HEAD:scripts/$f" >"$F/$f"; done
+                                         # orchestrator, at a slot's clean start: copies of both guard scripts from the slot's
+                                         # committed HEAD, in its own scratch folder (never a slot's scratch folder <scratch>/slotN)
+bash "$F/agent-fingerprint.sh" capture <file> --repo <slot's worktree> --slot N --slot-log <log>   # repo and stack
+                                         # fingerprint of slot N with those copies (never the script in the slot's worktree;
+                                         # file in the scratch folder; every worktree, the main checkout's .env and backups/)
+bash "$F/agent-fingerprint.sh" compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]
+bash "$F/agent-fingerprint.sh" slot-event <log> <slot> agent-start|agent-end|orch-start|orch-end <what>   # the slot log
 ./scripts/check-clean-merge.sh <approved head> HEAD   # merge condition 1's second limb: record commits and clean merges of
                                          # main only, and HEAD contains origin/main (after the orchestrator's own fetch)
 ./scripts/check-secrets.sh [files...]    # before a commit: changes vs HEAD + untracked files (+ named files)
 ./scripts/check-secrets.sh --range <base>..<head> [files...]   # before a push: added lines and commit messages
 ./scripts/check-secrets.sh --values-file <file> [files...]     # also these values (one per line; run-kimi.sh: Kimi's token)
 TMPDIR=<scratch>/slotN ./scripts/run-kimi.sh --build --slot N   # orchestrator: cubebi-kimiN:local from the slot's HEAD:kimi,
-                                         # cubebi-kimi-netN (every Kimi form takes --slot N; slots 1 to 3 only, D-1.1-p10)
+                                         # cubebi-kimi-netN (every Kimi form takes --slot N; slots 1 to 3 only, D-1.1-p10;
+                                         # --build, --seed-login, --smoke, --package and --check need a branch checked
+                                         # out in the slot: a detached HEAD is refused)
 TMPDIR=<scratch>/slotN ./scripts/run-kimi.sh --seed-login --slot N [--replace]   # orchestrator: the owner's Kimi sign-in
                                          # into cubebi-kimi-homeN
 TMPDIR=<scratch>/slotN ./scripts/run-kimi.sh --package <plan> <n> <brief> --slot N --slot-log <log>   # a Kimi build
@@ -69,9 +87,11 @@ TMPDIR=<scratch>/slotN ./scripts/run-kimi.sh --package <plan> <n> <brief> --slot
                                          # line KIMI-RUN: …, exit 0 applied and held, 4 attribute, 3 rejected,
                                          # 5 comparison failed (stop), 6 secret found (stop, rotate), 2 refused
 TMPDIR=<scratch>/slotN ./scripts/run-kimi.sh --smoke --slot N   # the real-binary smoke run (vetoes, disabled tools, no change)
-./scripts/run-kimi.sh --check <run folder>   # npm ci, tests, lint, types, format, web and docs builds on commit + patch
-./scripts/run-kimi.sh --discard <run folder> # take an applied Kimi patch back out (a failed --check)
-TMPDIR=<scratch> ./scripts/run-kimi.sh --self-test   # fake kimi, cubebi-kimitest-… image, network, volumes (CI: keycloak)
+./scripts/run-kimi.sh --check <run folder> --slot N   # npm ci, tests, lint, types, format, web and docs builds on commit +
+                                         # patch, in the run's slot worktree (refused in slot 0 and for another slot's run)
+./scripts/run-kimi.sh --discard <run folder> --slot N # take an applied Kimi patch back out (a failed --check); the same refusals
+CUBEBI_SLOT=N TMPDIR=<scratch> ./scripts/run-kimi.sh --self-test   # fake kimi, cubebi-kimitest-… image, network, volumes
+                                         # (CI: keycloak)
 cd web  && npm run dev                   # UI dev server on :18453 (read-only pages work; unsafe requests carry Origin
                                          # http://127.0.0.1:18453 and are refused by CSRF: develop through 18450 for writes)
 cd platform && npm test                  # platform unit tests (also: npm run lint, typecheck, format:check)
@@ -92,7 +112,7 @@ checkout or a slot worktree, when `CUBEBI_SLOT` is not that slot, or when it hol
 R="$(git rev-parse --show-toplevel 2>/dev/null)"; G="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
 M="${G%/.git}"; N=x; case "$R" in "$M") N=0 ;; "$M"-slot[123]) N="${R##*-slot}" ;; esac
 W="$(ls -d "$M"-slot[123] 2>/dev/null)"; S="${CUBEBI_SLOT:-${W:+unset}}"; S="${S:-0}"
-if [ -z "$R" ] || [ "${R#/}" = "$R" ] || [ "$G" != "$M/.git" ] || [ ! -d "$G" ] || [ "$S" != "$N" ] ||
+if [ -z "$R" ] || [ "${R#/}" = "$R" ] || [ "$G" != "$M/.git" ] || [ ! -d "$G" ] || [ "$N" = x ] || [ "$S" != "$N" ] ||
    [ ! -d "$R/docs" ] || ! grep -qs '"name": "cubebi-docs"' "$R/docs/package.json"; then
   echo "refused: run this in the main checkout or a slot worktree of a cubebi clone (with docs/package.json), with CUBEBI_SLOT set to its slot; R='$R'" >&2; false
 else
@@ -203,9 +223,10 @@ New areas get a new top-level folder (`platform/`, `agent/`, `worker/`, `integra
 ## Every change
 
 Every change follows the loop in `docs/guide/workflow.md`: plan in `docs/plans/` (template in
-`docs/plans/README.md`), gate P, clean start (the orchestrator confirms that the slot's throwaway copy does not exist
-and that the slot's last logged event is an end, since a builder's first run would replace a copy kept for a review)
-and fingerprint, build, evidence check, checkpoint
+`docs/plans/README.md`), gate P, clean start (the orchestrator confirms that the slot's throwaway copy does not exist,
+since a builder's first run would replace a copy kept for a review, and that the slot's last logged event is an end; a
+slot with no event in the log is idle) and fingerprint (with copies of the guard scripts exported from the slot's
+committed `HEAD`, see "Guards" below), build, evidence check, checkpoint
 commit, G1, fix rounds, integrate, merge. **The one exception is a Kimi package** ("A Kimi package" in
 `docs/guide/workflow.md`): run, `--check`, commit Kimi's patch alone, the Kimi pre-evidence pass by Fable, step two by
 `opus-builder`, and only then the evidence and the second pass. Nothing from a Kimi patch is executed or loaded on
@@ -259,9 +280,13 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   followed by a scoped reviewer pass**, at every tier. A review whose fingerprint comparison failed is discarded
   and run again. Record the review in the pull request, the plan's gate log (with the approved head commit and the
   agent type and model you started) and `docs/history/reviews/`.
-- **Guards:** take `./scripts/agent-fingerprint.sh capture --slot N --slot-log <log>` into the scratch folder
-  (never inside a work tree) before and after every sub-agent and `compare` with its role, and log every change of a
-  slot's state with `slot-event`; after a reviewer, everything of its slot, of the live stack and of every quiet slot
+- **Guards:** never run the fingerprint script in the watched slot's worktree, which that slot's builder may change:
+  at the clean start export `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from the slot's committed `HEAD`
+  side by side into a folder of your own scratch folder (never a work tree, never a slot's scratch folder
+  `<scratch>/slotN`), and take every capture, the comparison and the slot-log events with those copies:
+  `capture <file> --repo <the slot's worktree> --slot N --slot-log <log>` (the main checkout for slot 0) into the
+  scratch folder (never inside a work tree) before and after every sub-agent, `compare` with its role, and every change
+  of a slot's state logged with `slot-event`; after a reviewer, everything of its slot, of the live stack and of every quiet slot
   must be identical; another slot that was not quiet is listed for the orchestrator to attribute. A builder
   comparison runs without `--allow-env`. For a builder it fails on a staged change
   (the index differs from `HEAD` where the "before" capture had nothing staged, or a path is staged that was not when

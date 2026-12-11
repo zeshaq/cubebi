@@ -4705,3 +4705,61 @@ All on the host, in the main checkout as slot 0 (no slot worktree exists), `TMPD
   the new section broke across a line, and Vue read the placeholder that began the next line as a tag ("Element is
   missing end tag"); each span now stays on one line. The Kimi self-test's `--check` case had caught the same.
 - The marked builder-limit blocks of `.claude/agents/opus-builder.md` and `kimi/builder.md`: byte-identical.
+
+### Fix round 1 (G1, security tier)
+
+From Fable's G1 security pass 1 (`docs/history/reviews/2026-12-11-g1-1.1.8-package-8.md`: approve, should fix S1 to
+S4 and seven notes). Built on Claude Opus 5.5 (`opus-builder`) in the main checkout as slot 0 (`CUBEBI_SLOT=0`; the
+slot worktrees exist, so every script needed it), from `d29b334`, which holds the orchestrator's own part (the
+operating model's "Fingerprint" bullet and its security-tier row). Every rules change of this round adds a
+restriction or brings the wording in line with the operating model; none loosens a rule or a guard.
+
+- **S1, which copy of the fingerprint script runs.** `CLAUDE.md` (the commands block, the clean-start sentence and the
+  "Guards" bullet), the workflow page (loop step 3, the Kimi run, "Clean start per slot" and the fingerprint under
+  Guards), ADR 0027 and the configuration reference now say what the operating model says: the orchestrator never runs
+  the script in the watched slot's worktree, but copies of `agent-fingerprint.sh` and `slots.sh` exported side by side
+  from the slot's committed `HEAD` into its own scratch folder (not a slot's scratch folder), as
+  `capture <file> --repo <the slot's worktree> --slot N --slot-log <log>`, and takes the comparison and the slot-log
+  events with the same copies. The script already bound such a copy to `--repo`'s slot; the self-test now proves it
+  (case 39: a copy outside any repository captures slot 1's worktree and the main checkout as slots 1 and 0, and that
+  capture equals one by the script in the tree; `CUBEBI_SLOT` or `--slot` that differs from `--repo`'s slot, the two
+  that differ from each other, and no `--repo` are refused with no file written). **Beyond the finding:** each capture
+  now records a SHA-256 of the script file and of the `slots.sh` it sourced (`meta tool-fingerprint`, `meta
+  tool-slots`), so an "after" capture taken by other code than the "before" fails the comparison (case 39 also: a copy
+  changed by one line, and a changed `slots.sh`).
+- **S2.** `scripts/slots.sh` and `scripts/rehearse-rebuild.sh` added to the security-tier rows of the workflow page and
+  the reviewer definition; the three lists (with the operating model's) now name the same files in the same order.
+- **S3.** Case 40 of the fingerprint self-test: slot 3 on a branch, then switched to a detached `main` with the branch
+  and its `origin/` ref deleted: with a slot-3 event in the window both refs are CHECK items with their old ids; with
+  none (slot 3 quiet), both fail.
+- **S4.** The Kimi probe drops a listed copy container whose address or ports cannot be read only when Docker then says
+  it is not running or no longer exists (`<probe>_dropped` in `guard/run.txt`); a running one, a live one, or a Docker
+  that cannot answer keeps the refusal or rejection. Self-test: a stand-in `docker` in front of the real one removes a
+  planted copy container right before its address is read (dropped, the run applied), and a running copy container
+  without an address on its copy network is still refused.
+- **Notes.** The docs-build command in `CLAUDE.md` refuses the no-slot marker (`[ "$N" = x ]`, so `CUBEBI_SLOT=x` no
+  longer runs it in a worktree of no slot; two new cases in `slots.sh --self-test`). `check-clean-merge.sh` reads each
+  side's path list of condition 3b on its own, so a failing `git diff` fails the condition (a self-test case with a
+  `git` that fails those calls). The capture records each worktree's `.git` entry (`gitentry`: a linked worktree's
+  `.git` file by hash, `folder` for the main checkout); a change fails in the own slot and in a quiet slot and is a
+  CHECK item in a busy one (case 41). The format name stays **v8**: the new records add to what is compared and change
+  the meaning of no existing record; a pair taken by the old and the new script differs in the new records and fails
+  (it does not pass silently). `rehearse-rebuild.sh` and `run-kimi.sh` refuse, in every slot and before anything else
+  runs, a `TMPDIR` that is the main checkout, a slot worktree, one of their parents or inside one (self-test cases in
+  both, and in `slots.sh`). `seed-demo.sh` refuses the live stack, its default, unless it lies in the main checkout.
+  `run-kimi.sh --check` and `--discard` are refused in slot 0 like the other forms and refuse a run folder whose
+  `guard/run.txt` does not record exactly this slot and worktree. `CUBEBI_SLOT_TEST_PREFIX` is refused by the binding
+  unless the script lies in the slot self-test's throwaway repository. The `CLAUDE.md` commands block carries
+  `CUBEBI_SLOT` on every line that runs a slot-aware script (the copy-folder line of `test-restore-runbook.sh`
+  included), and the configuration reference says that the `run-kimi.sh` forms that read `HEAD` (`--build`,
+  `--seed-login`, `--smoke`, `--package`, `--check`) need a branch checked out in the slot.
+
+**How it was verified** (main checkout, `CUBEBI_SLOT=0`, `TMPDIR` the round's scratch folder): self-tests
+`agent-fingerprint.sh` 231 of 231, `slots.sh` 198 of 198, `check-clean-merge.sh` 24 of 24, `rehearse-rebuild.sh` 109
+of 109, `check-secrets.sh` 58 of 58, `verify.sh` 168 of 168, `seed-users.sh` 29 of 29, `test-restore-runbook.sh` 306
+of 306, `run-kimi.sh --self-test` 296 of 296 with the toolchain cases (started before the last workflow-page edits, so run
+again on the final tree with `CUBEBI_KIMI_SELFTEST_TOOLCHAIN=0`: 286 of 286); `KEEP=1 ./scripts/rehearse-rebuild.sh
+--worktree`: REHEARSAL PASSED (`verify.sh` 127 of 127, API tests 69 of 69, restore runbook test 327 of 327, the
+refusal cases passed), then `verify.sh` from the checkout with the six printed variables 127 of 127, and `--remove`
+("No rehearsal copy found" on a second call); the live `./scripts/verify.sh` 123 of 123; the docs build with the command of
+`CLAUDE.md`: built. The marked builder-limit blocks of both builder definitions are unchanged and byte-identical.

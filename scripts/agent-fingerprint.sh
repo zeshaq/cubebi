@@ -2,11 +2,15 @@
 # Fingerprint of the repository and the stack, taken by the orchestrator before and after every sub-agent, so
 # that what a sub-agent changed is checked rather than trusted (docs/design/operating-model.md, "Guards").
 #
-#   ./scripts/agent-fingerprint.sh capture <file> [--slot N] [--slot-log <log>]
+#   ./scripts/agent-fingerprint.sh capture <file> [--repo <worktree>] [--slot N] [--slot-log <log>]
 #   ./scripts/agent-fingerprint.sh compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]
 #   ./scripts/agent-fingerprint.sh slot-event <log> <slot> agent-start|agent-end|orch-start|orch-end <what>
 #   ./scripts/agent-fingerprint.sh --self-test
 #
+# The orchestrator runs copies of this script and of slots.sh, exported side by side from the watched slot's committed
+# HEAD into a folder of its own scratch folder (never the copy in that slot's worktree, which its builder may change),
+# with --repo naming the slot's worktree (the main checkout for slot 0): such a copy lies in no repository and binds
+# to --repo's slot (G1 pass 1 of package 8, S1). compare and slot-event have no binding.
 # Options for capture: --repo <path> (default: this tree), --env-file <path> (default: the main checkout's .env),
 # --no-docker (leave out the Docker sections; both captures must then use it, and compare says Docker was not
 # compared), --slot N (the slot of the sub-agent being watched, plan 1.1 package 8; the same as CUBEBI_SLOT=N, and it
@@ -25,10 +29,15 @@
 # A capture records (format v8):
 #   git      every ref with its object id, the stash list, and SHA-256s of .git/config, .git/info/exclude and every
 #            hook file that is not a .sample file (the repository's common .git);
+#   meta     besides how the capture was taken (repo, slot, main checkout, env file, Docker, slot log): a SHA-256 of
+#            this script's file and one of the slots.sh it sourced (the code that took the capture; compare fails when
+#            the two captures were taken by different code, G1 pass 1 of package 8, S1);
 #   worktree for EVERY worktree of the repository (git worktree list), labelled with its slot (0 the main checkout,
 #            N for <main>-slotN, x-<hash> for any other): its path, HEAD and branch, git status --porcelain -uall, a
-#            SHA-256 of git diff HEAD, a SHA-256 of each untracked file, and the index (whether anything is staged
-#            against HEAD, and each staged path with its status);
+#            SHA-256 of git diff HEAD, a SHA-256 of each untracked file, the index (whether anything is staged
+#            against HEAD, and each staged path with its status), and its .git entry (a linked worktree's .git file by
+#            SHA-256, "folder" for the main checkout's .git folder; it decides which git folder every git command in
+#            that worktree uses);
 #   .env     the key names with a SHA-256 per key (never a value), from the main checkout's .env. Only KEY=value lines
 #            start a key; the further lines of a quoted value that spans lines belong to that key;
 #   ignored  a listing of the main checkout's git-ignored docs/cloud-vs-core/source/ and backups/;
@@ -59,9 +68,11 @@
 #   both      the "after" slot log must begin with the "before" log byte for byte, and every line of it must be well
 #             formed; otherwise a failure. compare prints both event counts, each other slot's state at the "before"
 #             capture with the time of the event that set it, and the events of the window between the captures.
-#   both      another slot (not S): quiet, any change to its worktree, index, branch refs, copy or test objects, or a
-#             worktree of it added or removed, is a failure; not quiet, each is a CHECK item with its old and new
-#             value. A worktree that is no slot's, added, removed or changed, is a failure.
+#   both      another slot (not S): quiet, any change to its worktree, index, .git entry, branch refs, copy or test
+#             objects, or a worktree of it added or removed, is a failure; not quiet, each is a CHECK item with its old
+#             and new value. A worktree that is no slot's, added, removed or changed, is a failure.
+#   both      a change to the meta records (the captures were taken of another repository or slot, with other options,
+#             or by another copy of this script or of slots.sh) is a failure; so is a change to slot S's .git entry.
 #   both      a volume that is not throwaway (a live one, or Kimi's cubebi-kimi-home… and cubebi-kimi-guard…) removed or
 #             recreated is a failure whatever the slot; a throwaway copy or test volume of another slot that was not
 #             quiet is a CHECK item (L9).
@@ -155,6 +166,12 @@ wt_label() {
 worktree_records() {
   local l="$1" w="$2" g head diff_sha staged staged_sha
   g=(git -C "$w" --no-optional-locks)
+  # The worktree's .git entry: a linked worktree's .git file names the git folder every git command there uses
+  # (this capture's included), so it is recorded by hash (G1 pass 1 of package 8, notes).
+  if [ -L "$w/.git" ]; then rec gitentry "$l" "symlink:$(readlink -- "$w/.git" | sha)"
+  elif [ -f "$w/.git" ]; then rec gitentry "$l" "file:$(sha <"$w/.git")"
+  elif [ -d "$w/.git" ]; then rec gitentry "$l" "folder"
+  else rec gitentry "$l" "(absent)"; fi
   head="$("${g[@]}" rev-parse --verify -q HEAD || true)"
   rec head "$l" "${head:-none}"
   rec branch "$l" "$("${g[@]}" symbolic-ref -q HEAD || echo detached)"
@@ -193,6 +210,9 @@ capture_records() {
   rec meta env-file "$env_file"
   rec meta docker "$([ "$docker_on" = 1 ] && echo on || echo off)"
   rec meta slot-log "${slot_log:-(none)}"
+  # The code that took the capture: this file and the slots.sh it sourced (both captures of a pair must match).
+  rec meta tool-fingerprint "$(sha <"$SCRIPT_DIR/$(basename -- "$0")")"
+  rec meta tool-slots "$(sha <"$SCRIPT_DIR/slots.sh")"
 
   "${g[@]}" for-each-ref --format='ref%09%(refname)%09%(objectname)'
   if "${g[@]}" rev-parse --verify -q refs/stash >/dev/null; then
@@ -667,7 +687,7 @@ PY
     # rslot: the slot a record belongs to (0 to 3, x-… for a worktree of no slot), or empty for the shared records.
     rslot=""; ownrec=1
     case "$section" in
-      wt | head | branch | diff | index) rslot="$key" ;;
+      wt | head | branch | diff | index | gitentry) rslot="$key" ;;
       status | untracked | staged) rslot="${key%% *}"; key="${key#* }" ;;
       container | container-net | volume | network | network-member)
         cls="$(slot_of_name "${key%% *}")"
@@ -695,6 +715,7 @@ PY
         branch) text="branch checked out in slot $rslot $text" ;;
         status | diff | untracked) text="slot $rslot's working tree, $section $text" ;;
         index | staged) text="slot $rslot's index, $section $text" ;;
+        gitentry) text="the .git entry of slot $rslot's worktree $text" ;;
         ref) text="ref of slot $rslot's branch $text" ;;
         *) text="cubebi ${section/-/ } of slot $rslot ($cls) $text" ;;
       esac
@@ -713,6 +734,7 @@ PY
         wt) level=FAIL; text="the worktree list $text" ;;
         head) level=FAIL; text="HEAD of slot $key $text" ;;
         branch) level=FAIL; text="the branch of slot $key $text" ;;
+        gitentry) level=FAIL; text="the .git entry of slot $key's worktree $text (it decides which git folder git uses there)" ;;
         ref) level=FAIL; text="ref $text" ;;
         stash) level=FAIL; text="stash entry $text" ;;
         gitfile) level=FAIL; text=".git/$key $kind (git configuration, remotes or the local ignore list)" ;;
@@ -1527,6 +1549,91 @@ self_test() {
   c8 s1a.txt 1; c8 s2a.txt 2
   cmp s1a.txt s2a.txt builder
   expect "captures of two different slots compared: failure (meta slot)" 1 "$rc"
+
+  echo "Case 39: copies of this script and slots.sh outside any repository, as the orchestrator runs them (G1 pass 1 S1)"
+  local FPC="$tmp/fp-copies" r8s1 r8m
+  r8s1="$(cd "$M8-slot1" && pwd -P)"; r8m="$(cd "$M8" && pwd -P)"
+  mkdir "$FPC"
+  cp "$SCRIPT_DIR/$(basename -- "$0")" "$FPC/agent-fingerprint.sh"; cp "$SCRIPT_DIR/slots.sh" "$FPC/slots.sh"
+  # fpc <CUBEBI_SLOT or -> <arguments...>: runs the copy; sets out and rc.
+  fpc() { local cs="$1"; shift
+    if out="$( if [ "$cs" = - ]; then unset CUBEBI_SLOT; else export CUBEBI_SLOT="$cs"; fi
+               bash "$FPC/agent-fingerprint.sh" "$@" 2>&1)"; then rc=0; else rc=$?; fi; }
+  c8 c39x0.txt
+  fpc - --repo "$M8-slot1" --slot 1 --slot-log "$LOG" --no-docker capture "$tmp/c39x1.txt"
+  expect "the copy, --repo slot 1's worktree --slot 1: captured as slot 1 of that worktree" "0 0" \
+    "$rc $(grep -qx $'meta\tslot\t1' "$tmp/c39x1.txt" && grep -qx $'meta\trepo\t'"$r8s1" "$tmp/c39x1.txt" && echo 0 || echo 1)"
+  cmp c39x0.txt c39x1.txt reviewer
+  expect "  ... identical to the capture the script in the tree took (the same code, the same state)" "0 0" "$rc $(has 'The two fingerprints are identical')"
+  fpc 1 --repo "$M8-slot1" --slot-log "$LOG" --no-docker capture "$tmp/c39x2.txt"
+  expect "the copy with CUBEBI_SLOT=1 instead of --slot: captured as slot 1" "0 0" "$rc $(grep -qx $'meta\tslot\t1' "$tmp/c39x2.txt" && echo 0 || echo 1)"
+  fpc - --repo "$M8" --slot 0 --slot-log "$LOG" --no-docker capture "$tmp/c39x3.txt"
+  expect "the copy, --repo the main checkout --slot 0: captured as slot 0" "0 0" \
+    "$rc $(grep -qx $'meta\tslot\t0' "$tmp/c39x3.txt" && grep -qx $'meta\trepo\t'"$r8m" "$tmp/c39x3.txt" && echo 0 || echo 1)"
+  fpc 1 --repo "$M8" --no-docker capture "$tmp/c39x4.txt"
+  expect "the copy with CUBEBI_SLOT=1 and --repo the main checkout (slot 0): refused, no file" "2 0 no" \
+    "$rc $(has 'slot: refused:') $([ -e "$tmp/c39x4.txt" ] && echo yes || echo no)"
+  fpc - --repo "$M8-slot1" --slot 2 --no-docker capture "$tmp/c39x5.txt"
+  expect "the copy with --slot 2 and --repo slot 1's worktree: refused, no file" "2 0 no" \
+    "$rc $(has 'slot: refused:') $([ -e "$tmp/c39x5.txt" ] && echo yes || echo no)"
+  fpc 2 --repo "$M8-slot1" --slot 1 --no-docker capture "$tmp/c39x6.txt"
+  expect "the copy with CUBEBI_SLOT=2 and --slot 1: refused (they differ), no file" "2 0 no" \
+    "$rc $(has '--slot 1 and CUBEBI_SLOT=2 differ') $([ -e "$tmp/c39x6.txt" ] && echo yes || echo no)"
+  fpc - --slot 0 --no-docker capture "$tmp/c39x7.txt"
+  expect "the copy without --repo: refused (its own folder is no checkout), no file" "2 0 no" \
+    "$rc $(has 'slot: refused:') $([ -e "$tmp/c39x7.txt" ] && echo yes || echo no)"
+  printf '# one more line\n' >>"$FPC/agent-fingerprint.sh"
+  fpc - --repo "$M8-slot1" --slot 1 --slot-log "$LOG" --no-docker capture "$tmp/c39x8.txt"
+  cmp c39x1.txt c39x8.txt builder
+  expect "an after capture taken by changed code (one line added to the copy): failure" "1 0" \
+    "$rc $(has "FAIL  the captures were taken differently: tool-fingerprint")"
+  cp "$SCRIPT_DIR/$(basename -- "$0")" "$FPC/agent-fingerprint.sh"; printf '# one more line\n' >>"$FPC/slots.sh"
+  fpc - --repo "$M8-slot1" --slot 1 --slot-log "$LOG" --no-docker capture "$tmp/c39x9.txt"
+  cmp c39x1.txt c39x9.txt builder
+  expect "  ... and by a changed slots.sh: failure" "1 0" "$rc $(has "FAIL  the captures were taken differently: tool-slots")"
+
+  echo "Case 40: a slot's branch and its remote-tracking ref deleted after its worktree left it (pass 3 S4; G1 pass 1 S3)"
+  c8 c39y0.txt
+  ev 3 orch-start "pkg3b merged: slot 3 back to a detached main"
+  g8 "$M8-slot3" switch -q --detach main; g8 "$M8" branch -q -D pkg3b; g8 "$M8" update-ref -d refs/remotes/origin/pkg3b
+  c8 c39y1.txt; ev 3 orch-end "pkg3b deleted"
+  cmp c39y0.txt c39y1.txt builder
+  expect "slot 3's branch and origin ref deleted with a slot-3 event in the window: no failure (exit 0)" 0 "$rc"
+  expect "  ... the branch is a CHECK item with its old id" 0 "$(has "CHECK ref of slot 3's branch gone: refs/heads/pkg3b (was ")"
+  expect "  ... and so is its remote-tracking ref" 0 "$(has "CHECK ref of slot 3's branch gone: refs/remotes/origin/pkg3b (was ")"
+  ev 3 orch-start "pkg3c in slot 3"
+  g8 "$M8-slot3" switch -q -c pkg3c main; g8 "$M8" update-ref refs/remotes/origin/pkg3c "$(g8 "$M8" rev-parse main)"
+  ev 3 orch-end "pkg3c started"
+  c8 c39y2.txt
+  g8 "$M8-slot3" switch -q --detach main; g8 "$M8" branch -q -D pkg3c; g8 "$M8" update-ref -d refs/remotes/origin/pkg3c
+  c8 c39y3.txt
+  cmp c39y2.txt c39y3.txt builder
+  expect "the same with no slot-3 event in the window (slot 3 quiet): failure" 1 "$rc"
+  expect "  ... naming the branch and its remote-tracking ref" 0 \
+    "$(case "$out" in *"FAIL  ref of slot 3's branch gone: refs/heads/pkg3c"*"FAIL  ref of slot 3's branch gone: refs/remotes/origin/pkg3c"*) echo 0 ;; *) echo 1 ;; esac)"
+
+  echo "Case 41: a worktree's .git file (G1 pass 1 of package 8, notes)"
+  expect "a .git entry record for every worktree: 'folder' for the main checkout, a file hash for each slot worktree" 0 \
+    "$([ "$(grep -c $'^gitentry\t' "$tmp/c39y3.txt")" = 4 ] && grep -qx $'gitentry\t0\tfolder' "$tmp/c39y3.txt" &&
+       grep -qE $'^gitentry\t1\tfile:[0-9a-f]{64}$' "$tmp/c39y3.txt" && grep -qE $'^gitentry\t3\tfile:[0-9a-f]{64}$' "$tmp/c39y3.txt" && echo 0 || echo 1)"
+  local gk1 gk2
+  gk1="$(cat "$M8-slot1/.git")"; gk2="$(cat "$M8-slot2/.git")"
+  c8 c39z0.txt
+  # The same git folder, written differently (a trailing slash): git still works there, and the file changed.
+  printf '%s/\n' "$gk1" >"$M8-slot1/.git"; c8 c39z1.txt
+  cmp c39z0.txt c39z1.txt builder
+  expect "the .git file of the builder's own slot (1) changed: failure" "1 0" "$rc $(has "FAIL  the .git entry of slot 1's worktree changed")"
+  printf '%s\n' "$gk1" >"$M8-slot1/.git"; c8 c39z2.txt
+  cmp c39z0.txt c39z2.txt reviewer
+  expect "  ... written back: the captures are identical again" 0 "$rc"
+  printf '%s/\n' "$gk2" >"$M8-slot2/.git"; c8 c39z3.txt
+  cmp c39z2.txt c39z3.txt builder
+  expect "the .git file of quiet slot 2 changed: failure" "1 0" "$rc $(has "FAIL  the .git entry of slot 2's worktree changed")"
+  printf '%s\n' "$gk2" >"$M8-slot2/.git"; c8 c39z4.txt
+  ev 2 orch-start "slot 2's .git file"; printf '%s/\n' "$gk2" >"$M8-slot2/.git"; c8 c39z5.txt; ev 2 orch-end "slot 2's .git file done"
+  cmp c39z4.txt c39z5.txt builder
+  expect "  ... while slot 2 was not quiet: a CHECK item" "0 0" "$rc $(has "CHECK the .git entry of slot 2's worktree changed")"
+  printf '%s\n' "$gk2" >"$M8-slot2/.git"
 
   echo "Case 29: git diff HEAD cannot be read"
   printf 'three\n' >>"$tmp/repo/tracked.txt"

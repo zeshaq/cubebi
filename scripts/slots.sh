@@ -24,7 +24,8 @@
 #
 # Test-prefix mode (the self-tests only): CUBEBI_SLOT_TEST_PREFIX=cubebi-slottest- (or cubebi-slottestN-, the slot the
 # self-test runs in) replaces "cubebi-" at the start of every test-family and copy name, so a self-test can plant and
-# remove dummies of every slot without touching a real slot's names.
+# remove dummies of every slot without touching a real slot's names. The binding refuses it outside the self-test's
+# throwaway repository (<TMPDIR>/cubebi-slottest.XXXXXX/repo and its worktrees repo-slotN).
 
 # ---- The table ------------------------------------------------------------------------------------------------------
 
@@ -143,6 +144,13 @@ slot_bind() {
     _slot_refuse "CUBEBI_SLOT=$want: a slot is 0, 1, 2 or 3"; return 2
   fi
   slot_tree_info "$1" || return 2
+  # Test-prefix mode only in a self-test's throwaway repository (<TMPDIR>/cubebi-slottest.XXXXXX/repo and its
+  # worktrees), never in a real checkout or a copy folder (G1 pass 1 of package 8, notes): with the prefix a real copy
+  # would be built under cubebi-slottest… names, and run-kimi.sh would no longer see its slot's real copy.
+  if [ -n "$SLOT_TEST_PREFIX" ]; then
+    [ "$SLOT_KIND" != copy ] && [[ "$SLOT_MAIN" =~ /cubebi-slottest\.[A-Za-z0-9]{6}/repo$ ]] ||
+      { _slot_refuse "CUBEBI_SLOT_TEST_PREFIX is set, but $SLOT_TREE is not in a self-test's throwaway repository (<TMPDIR>/cubebi-slottest.XXXXXX/repo); unset it"; return 2; }
+  fi
   if [ -z "$want" ]; then
     case "$SLOT_KIND" in
       copy) _slot_refuse "CUBEBI_SLOT is unset in the copy folder $SLOT_TREE (slot $SLOT_TREE_SLOT): set it to that slot"; return 2 ;;
@@ -333,6 +341,17 @@ EOF
     "$( (export CUBEBI_SLOT=2; slot_bind "$M-slot2" 2>/dev/null; slot_main_env); echo -n ' '; (export CUBEBI_SLOT=0; slot_bind "$M" 2>/dev/null; slot_main_env))"
   expect "a test prefix that is not cubebi-slottest[N]-: refused" refused \
     "$( (export CUBEBI_SLOT=0 CUBEBI_SLOT_TEST_PREFIX=cubebi-rb-; slot_bind "$M" 2>/dev/null && echo "$SLOT" || echo refused) )"
+  # The test prefix only in the self-test's throwaway repository (G1 pass 1 of package 8, notes).
+  pbind() { # pbind <tree> <CUBEBI_SLOT>: binds with this self-test's prefix; prints the slot or "refused"
+    ( export CUBEBI_SLOT="$2" CUBEBI_SLOT_TEST_PREFIX="$TP"; if slot_bind "$1" 2>/dev/null; then echo "$SLOT"; else echo refused; fi )
+  }
+  expect "the test prefix in the self-test's throwaway repository (main checkout, slot 2's worktree): bound" "0 2" \
+    "$(pbind "$M" 0) $(pbind "$M-slot2" 2)"
+  expect "the test prefix in this real checkout: refused" refused "$(pbind "$here" "$SLOT")"
+  "${g[@]}" init -q -b main "$tmp/other"
+  expect "the test prefix in another repository's main checkout: refused (unset there: slot 0)" "refused 0" \
+    "$(pbind "$tmp/other" 0) $(bind "$tmp/other" 0)"
+  expect "the test prefix in a copy folder: refused" refused "$(pbind "$tmp/x/cubebi-rehearsal-Ij56Kl" 0)"
 
   echo "Every slot-aware script refuses before it does anything (a stub docker records any call)"
   mkdir -p "$tmp/bin"
@@ -373,6 +392,19 @@ EOF
     "$([ -e "$tmp/docker-calls" ] && grep -q 'cubebi-rb1-db' "$tmp/docker-calls" && echo yes || echo no)"
 
   echo "Slot-specific refusals"
+  rm -f "$tmp/docker-calls"
+  out="$(cd "$M-slot1" && env -u CUBEBI_URL CUBEBI_SLOT=1 TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash "$M-slot1/scripts/seed-demo.sh" 2>&1)" &&
+    rc=0 || rc=$?
+  expect "seed-demo.sh in slot 1 with no CUBEBI_URL (the live stack by default): refused, no docker call" "2 yes no" \
+    "$rc $(case "$out" in *"seeded only from the main checkout"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+  out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 CUBEBI_URL=http://127.0.0.1:18450 CUBEBI_PREFIX=cubebi TMPDIR="$tmp" PATH="$tmp/bin:$PATH" \
+    bash "$M-slot1/scripts/seed-demo.sh" 2>&1)" && rc=0 || rc=$?
+  expect "  ... and with CUBEBI_URL=http://127.0.0.1:18450 named: refused, no docker call" "2 no" \
+    "$rc $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+  out="$(cd "$M" && env -u CUBEBI_URL CUBEBI_SLOT=0 TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash "$M/scripts/seed-demo.sh" 2>&1)" &&
+    rc=0 || rc=$?
+  expect "seed-demo.sh in the main checkout with no CUBEBI_URL gets past the checks (to the stub docker, cubebi-db)" yes \
+    "$([ -e "$tmp/docker-calls" ] && grep -q 'cubebi-db' "$tmp/docker-calls" && echo yes || echo no)"
   out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 CUBEBI_PREFIX=cubebi TMPDIR="$tmp" PATH="$tmp/bin:$PATH" \
     bash "$M-slot1/scripts/seed-users.sh" --unforced 2>&1)" && rc=0 || rc=$?
   expect "seed-users.sh --unforced for the prefix cubebi: refused" 2 "$rc"
@@ -390,6 +422,15 @@ EOF
     rc=0 || rc=$?
   expect "rehearse-rebuild.sh in slot 1 with a TMPDIR that is not a folder named slot1: refused" "1 yes" \
     "$rc $(case "$out" in *"slot1"*) echo yes ;; *) echo no ;; esac)"
+  local tdir
+  for tdir in "$M/slot1" "$M-slot2/slot1" "$M-slot1/slot1"; do
+    mkdir -p "$tdir"; rm -f "$tmp/docker-calls"
+    out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 TMPDIR="$tdir" PATH="$tmp/bin:$PATH" bash "$M-slot1/scripts/rehearse-rebuild.sh" --remove 2>&1)" &&
+      rc=0 || rc=$?
+    expect "rehearse-rebuild.sh in slot 1 with TMPDIR ${tdir#"$tmp"/} (named slot1, inside a checkout): refused, no docker call" "1 yes no" \
+      "$rc $(case "$out" in *"TMPDIR ("*") is inside"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+    rmdir "$tdir"
+  done
 
   echo "tests/api/lib.mjs: the slot's copy ports only (in the pinned Node image, no network)"
   local node_image
@@ -481,6 +522,8 @@ PY
   expect "in slot 2's worktree with CUBEBI_SLOT=1: refused" refused "$(docs_case "$M-slot2" 1)"
   expect "in a sub-folder of slot 2's worktree with CUBEBI_SLOT=2: runs for that worktree" "ran cubebi-docs-build2" "$(docs_case "$M-slot2/docs" 2)"
   expect "in a worktree that is not a slot's: refused" refused "$(docs_case "$tmp/elsewhere" 0)"
+  expect "in a worktree that is not a slot's with CUBEBI_SLOT=x (the no-slot marker): refused" refused "$(docs_case "$tmp/elsewhere" x)"
+  expect "in a folder outside any clone with CUBEBI_SLOT=x: refused" refused "$(docs_case "$tmp/plain" x)"
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }
