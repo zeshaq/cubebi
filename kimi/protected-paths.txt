@@ -34,9 +34,15 @@ docker-compose.yaml
 **/docker-compose.override.yaml
 **/docker-compose.override.yml
 
-# The docs site's build (package files and configuration run on the host and in CI).
+# The docs site's build (package files and configuration run on the host and in CI). VitePress hands Vite the docs
+# folder as its root, so Vite also loads and runs docs/vite.config.* and a PostCSS configuration there (postcss.config.*,
+# .postcssrc*, .config/postcssrc*).
 docs/package*.json
 docs/.vitepress/**
+docs/vite.config.*
+docs/postcss.config.*
+docs/.postcssrc*
+docs/.config/**
 
 # CI, scripts, and what the scripts run on the host or mount into a container with host networking.
 .github/**

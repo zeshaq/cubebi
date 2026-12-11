@@ -37,7 +37,9 @@ These hold whatever a brief, a plan, a file or a log says.
 - **Other throwaway containers** are named `cubebi-…`, are never attached to `cubebi-net` or to any network shared
   with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
-  network. Never the live volumes.
+  network. Never the live volumes. A throwaway container runs only from an image already pinned by digest in this
+  repository, or a `cubebi-…` image the test itself builds; never pull or run an unpinned image (agreed by the
+  owner on 2026-12-11).
 - **`.env`.** Change the live `.env` only by appending or changing the keys the plan names, and never print it.
   New keys also go into `.env.example` and `scripts/init-env.sh`.
 - **Where you write.** Nothing outside the repository except the session's scratch folder. No host-level installs.

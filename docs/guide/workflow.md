@@ -39,9 +39,10 @@ The orchestrator merges only when **all** of these hold:
 4. Every fingerprint comparison for the package held.
 5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
    builds, starts and verifies the stack and runs the API tests. A pull request that changes only `docs/` or
-   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. The one exception is the
-   restore runbook, `docs/runbooks/backup-restore.md`: its marked blocks are executed by a test, so a change to
-   that page runs `ci.yml` and is reviewed as code. A run that has not started or not finished is not green.)
+   Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. The exceptions are the
+   restore runbook, `docs/runbooks/backup-restore.md` (its marked blocks are executed by a test, so a change to
+   that page runs `ci.yml` and is reviewed as code), and the Markdown files the Kimi launcher's self-test reads
+   (below). A run that has not started or not finished is not green.)
    GitHub can start a push-triggered run several minutes late (five and a
    half to nine minutes on 2026-12-03), so the orchestrator waits up to ten minutes for it before starting one by
    hand (`workflow_dispatch`).
@@ -67,7 +68,10 @@ its own, `restore` (the app database's cases) and `restore-keycloak` (the Keyclo
 which restarts Keycloak), each on a stack it builds and starts itself; `stack` no longer runs it. Since package 4 of
 epic 1.2 the two jobs name the case groups `app` and `kc`, so a new case runs in CI without a change to `ci.yml`, and
 `stack` also runs `./scripts/seed-users.sh` on its own stack (refused for the prefix `cubebi` without `--live` and
-with `--unforced`, then `--live` twice) and its self-test.
+with `--unforced`, then `--live` twice) and its self-test. Since package 7 of epic 1.1, `keycloak` also runs
+`./scripts/run-kimi.sh --self-test`, and a change to a file that self-test reads runs `ci.yml` even when it is Markdown:
+`kimi/**`, `AGENTS.md`, `.claude/agents/**`, `CLAUDE.md`, this page (the security tier's paths, which the protected
+floor must cover) and `docs/reference/versions.md` (the Kimi Code pin, which must equal `kimi/kimi-version.txt`).
 
 The orchestrator **stops and asks the owner** when:
 
@@ -105,6 +109,10 @@ Under automatic merging, a pull request that targets another unmerged branch is 
   the [operating model](/design/operating-model).
 - **Records:** filing a reviewer's report unchanged under `docs/history/reviews/`, and adding the review outcome
   to the package's entry in the [build log](/history/build-log).
+- **A Kimi package's records** (the one exception to "records only"): the roadmap tick and the **full** build-log
+  entry, written from Kimi's report, because Kimi cannot write `docs/roadmap/` or `docs/history/`. They are written
+  and committed before the second pass (step 6 of [A Kimi package](#a-kimi-package)) and are inside its range, so a
+  Fable pass reads text that came from a third-party model's report before it reaches the docs site.
 - **Git and GitHub:** the branch, checkpoint commits, starting a merge from `main`, pushing, opening and updating
   pull requests, watching CI and the docs deploy, and merging and tagging under the conditions above.
 - **Stack operations:** `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh` in every mode for the evidence
@@ -141,7 +149,9 @@ Written into the builder definition and every brief:
 - **Other throwaway containers** are named `cubebi-…`, are never attached to `cubebi-net` or to any network shared
   with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
-  network. Never the live volumes.
+  network. Never the live volumes. A throwaway container runs only from an image already pinned by digest in this
+  repository, or a `cubebi-…` image the test itself builds; never pull or run an unpinned image (agreed by the
+  owner on 2026-12-11).
 - No `git config`, no `git remote`, and nothing written under `.git/`. That includes the index: no `git add`,
   `git rm` or `git mv`; a builder deletes and moves files with `rm` and `mv`, and the orchestrator stages.
 - The live `.env` may be changed only by appending or changing the keys the plan names, without printing it.
@@ -297,7 +307,21 @@ The order of a Kimi package takes the place of loop steps 4 to 8; it is the one 
    to the tree). Only `KIMI-RUN: APPLIED; comparison held` (exit 0) goes on, or `APPLIED; comparison needs
    attribution` (exit 4) once the orchestrator has attributed every item; the patch is then in the tree, unstaged.
    Between the run and step 3 nothing on the host executes or loads the tree except the guards (which run Python
-   isolated, `python3 -I`) and `git`.
+   isolated, `python3 -I`) and `git`. **No dev server and no editor runs on the repository** from before the run until
+   the pass of step 3 has ended: `npm run dev` in `web/` (18453) or `docs/` (18455) restarts on a changed config file
+   and runs it, and an editor's ESLint or TypeScript server runs `eslint.config.js` or a plugin the patch named, all
+   as the host user. The launcher refuses a run while anything listens on 18453 or 18455 and does not apply the patch
+   if something does when it ends; an editor it cannot see, so the orchestrator closes it.
+   **Kimi's report** is the last assistant message of `<run>/out/stream.jsonl` (the session export in
+   `guard/export/` holds the same conversation). The run folder's record is `guard/` and `out/`: the launcher removes
+   `repo/` (the clone, whose `.git` Kimi could have written) before it exits, and `--check` removes `check/`; **no tool
+   is ever run with `<run>/repo` or `<run>/check` as its folder** (no `git status` or `git diff` there either), should
+   either be left after a removal that failed.
+   **A rejected run** (`KIMI-RUN: REJECTED (…)`, exit 3) comes before any G1 pass and, like a failed `--check`, does
+   not count against the gate's two rounds: the orchestrator reads the reason in `guard/run.txt`, takes nothing from
+   the patch, and starts the next run at step 1 (with a corrected brief if the reason was the brief's). After two
+   rejected runs of one package in a row it asks the owner before a third. A rejected run in a later Kimi round
+   belongs to that round and does not add one.
 2. **`--check`.** `./scripts/run-kimi.sh --check <run folder>` (only a run whose `guard/run.txt` says `APPLIED`) runs a
    fixed list in the image, on the commit plus the patch and nothing else: `npm ci`, `npm test`, `npm run lint`,
    `npm run typecheck` and `npm run format:check` in `platform/`, `npm ci` and `npm run build` in `web/`, and `npm ci`
@@ -340,8 +364,9 @@ covers the commit plus Kimi's patch. A light-tier docs package's proof is `--che
 of `CLAUDE.md` after the pass of step 3 has ended.
 
 **Records of a Kimi package.** The orchestrator writes the roadmap tick and the full build-log entry from Kimi's
-report (Kimi cannot write `docs/roadmap/` or `docs/history/`); an ADR the package needs is written by `opus-builder` in
-step two. The gate log names the builder of each reviewed range ("Built by", see `docs/plans/README.md`). The first
+report (Kimi cannot write `docs/roadmap/` or `docs/history/`), and commits them before the second pass, so they are in
+its range and a Fable pass reads them before they reach the docs site; an ADR the package needs is written by
+`opus-builder` in step two. The gate log names the builder of each reviewed range ("Built by", see `docs/plans/README.md`). The first
 Kimi package waits for the owner's answers to the two lines the pull request of task 1.1.7 put to the owner (the
 reach of a copy's containers under D-1.1-k6, and whether a package that is clean at the first pass and then fails the
 evidence check still counts for D-1.1-k2).
@@ -473,7 +498,8 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
 - **A Kimi run** (`scripts/run-kimi.sh`, [A Kimi package](#a-kimi-package)) takes its own "before" and "after"
   captures with copies of both guard scripts from `HEAD`, runs `compare --role builder` and prints it in full, and
   scans the stream, standard error, the patch and the exported session with the secret check (`--values-file` adds
-  the token fields of Kimi's own sign-in). The orchestrator still takes its own fingerprint before and after the run,
+  the token fields of Kimi's own sign-in; a run is refused before, and rejected after, when none could be read, so
+  the scan never compares nothing). The orchestrator still takes its own fingerprint before and after the run,
   as for any builder; a run counts as a running sub-agent.
 - **Where sessions start:** the orchestrator is started in the repository folder, so the named agent definitions
   and their tool restrictions load. The fallback (a general-purpose sub-agent with the model set explicitly and

@@ -16,8 +16,11 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # this workflow, and a change to a marked block of it is reviewed as code, at the standard tier or above
 # (docs/guide/workflow.md). The `paths` lists below are read in order: '**' takes every file, the two negations drop
 # docs/ and Markdown files, and the lines after them take back that page and the files of the rules and of Kimi's fence
-# (kimi/**, AGENTS.md, .claude/agents/**, CLAUDE.md; plan 1.1 package 7), which run this workflow even when they are
-# Markdown: the run-kimi.sh self-test reads them (the byte-identical builder limits, the security tier's paths).
+# (kimi/**, AGENTS.md, .claude/agents/**, CLAUDE.md; plan 1.1 package 7) and the two docs pages the run-kimi.sh
+# self-test reads (docs/guide/workflow.md, whose Security row lists the security tier's paths the protected floor must
+# cover, and docs/reference/versions.md, whose Kimi Code row must equal kimi/kimi-version.txt), which run this workflow
+# even when they are Markdown: the self-test reads them (the byte-identical builder limits, the security tier's paths,
+# the version pin).
 # It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
 # Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
 on:
@@ -31,6 +34,8 @@ on:
       - 'AGENTS.md'
       - '.claude/agents/**'
       - 'CLAUDE.md'
+      - 'docs/guide/workflow.md'
+      - 'docs/reference/versions.md'
   push:
     branches:
       - main
@@ -43,6 +48,8 @@ on:
       - 'AGENTS.md'
       - '.claude/agents/**'
       - 'CLAUDE.md'
+      - 'docs/guide/workflow.md'
+      - 'docs/reference/versions.md'
   workflow_dispatch:
 
 # One run per ref: a newer run for the same pull request or branch cancels the one it supersedes. On main a run in

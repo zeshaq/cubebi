@@ -79,11 +79,16 @@ container or the gateway's ports 18450 and 18456. The same reach applies to the 
 that run a Kimi package's code during its rehearsal, after a Fable pass has read that code; the orchestrator puts that
 reading to the owner as its own line in the pull request of this package.
 
-**What persists in the home volume** `cubebi-kimi-home`: Kimi's sign-in (copied from the owner's `~/.kimi-code/` by
-`--seed-login`), its sessions and logs, the `fd` and ripgrep binaries it downloads from Moonshot's CDN, and its user
-configuration. The user configuration cannot widen the managed policy. The provider's address and type and the model
-alias entry are hashed into a second volume, `cubebi-kimi-guard`, which the run never mounts; a run is refused when the
-hash no longer matches, and rejected when it changed during the run. Kimi's own sign-in token is readable by Kimi;
+**What persists in the home volume** `cubebi-kimi-home`: Kimi's sign-in (`credentials/`, `oauth/`, `device_id` and
+`region`, copied from the owner's `~/.kimi-code/` by `--seed-login`), its sessions and logs, the `fd` and ripgrep
+binaries it downloads from Moonshot's CDN, and its user configuration. The owner's `config.toml` is **not** copied: the
+seed writes a minimal one with only the provider `managed:kimi-code` (with its `oauth` subsection), the model
+`kimi-code/k3.1-pro` (with its overrides) and `[thinking]`, because the owner's file also names other models and the
+search and fetch services, each with its own `api_key` and `oauth` fields, which a run could read through `Bash` and
+which no scan would recognise (G1 pass 1, S1). The user configuration cannot widen the managed policy. The provider's
+address, type and `oauth` subsection and the model alias entry are hashed into a second volume, `cubebi-kimi-guard`,
+which the run never mounts; a run is refused when the hash no longer matches, and rejected when it changed during the
+run. Kimi's own sign-in token is readable by Kimi;
 the managed `Read` rule on `/home/kimi/.kimi-code/**` is only a catch for slips. The owner's own CLI and the volume
 hold one refresh token; signing in again rotates it.
 
@@ -108,7 +113,24 @@ of an earlier draft matched (gate P pass 3, `picomatch` 4.0.7):
 So the rules now use forms that match (`Read`, `Write` and `Edit` on `**/.git/**`, `**/.kimi-code/**` and
 `/home/kimi/.kimi-code/**`), keep four `Bash` rules for their literal forms only, and have no `Grep` or `Glob` rule.
 The smoke run (`run-kimi.sh --smoke`) checks a matching and a non-matching form of each rule type and reads the vetoes
-from the stream itself. **In print mode Kimi Code asks no question before a "dangerous" command, and nothing inside the
+from the stream itself.
+
+**The tools that remain** (seen in the smoke run of 2026-12-11 on Kimi Code 2.9.1: the export lists 26 built-in tools
+when the tool selection starts and 21 once it has settled, without the five disabled ones):
+
+| Tools | What they reach |
+|---|---|
+| `Bash` | Everything the container reaches: `/work`, the home volume, the network (D-1.1-k6). The main reach; the fence is the container and the launcher |
+| `Read`, `Write`, `Edit`, `Glob`, `Grep`, `ReadMediaFile` | Files in the container, as `Bash` can; the deny rules catch slips on `.git/` and Kimi's state |
+| `TaskList`, `TaskOutput`, `TaskStop` | `Bash` commands started in the background; they end with the container |
+| `CronCreate`, `CronDelete`, `CronList` | Prompts scheduled later **in the same session** (their own description: tasks never carry over to a new session). Print mode ends the session and the launcher removes the container, so a scheduled prompt cannot fire in a later run |
+| `CreateGoal`, `GetGoal`, `SetGoalBudget`, `UpdateGoal` | A goal the runtime pursues over several turns of the session; the run's time limit still ends it |
+| `TodoList` | The session's own list |
+| `AskUserQuestion`, `ExitPlanMode` | Questions to a user; print mode has none to answer |
+| `select_tools` | Loads tools announced to the session; the five disabled tools were absent from the settled list, so it has nothing more to load (the source reading of 2.9.1) |
+
+Each is session state in the home volume at most; none reaches the host beyond what `Bash` already reaches. A new
+version is checked for new tools by the smoke run before it is pinned. **In print mode Kimi Code asks no question before a "dangerous" command, and nothing inside the
 container replaces that question.** The fence is the container, the launcher and the reviews.
 
 **Facts this rests on** (Kimi Code 2.9.1, checked on this host on 2026-12-10 and from the binary's embedded source):
@@ -133,12 +155,21 @@ smoke run on it.
   the second pass), the one exception to the loop's order.
 - New stop condition: a secret reached a third-party model host (stop, tell the owner, rotate it).
 - Two new standing objects: the network `cubebi-kimi-net` (`10.246.16.0/24`, a bridge with outbound internet) and
-  the container `cubebi-kimi-run`, outside `docker-compose.yml` (hard rule 1's wording).
+  the container `cubebi-kimi-run`, outside `docker-compose.yml`; the launcher's probe and `--check` helpers join the
+  same network for the length of their task (hard rule 1's wording).
 
 **Risks.** A misled run can reach host services, other projects' published ports and the LAN (accepted, D-1.1-k6), and
 could read and send Kimi's own token (rotated by signing in again). Outbound internet is open, so a run could put
-fetched content in a patch; guarded by the protected floor, the scan, Fable's pass and the evidence check. The policy
-fails open if its files are mis-owned; guarded by the check before every run. The CLI's behaviour belongs to one
+fetched content in a patch; guarded by the protected floor, the scan, Fable's pass and the evidence check. A patch is
+applied to the working tree before any review (that is what the pre-evidence pass reads), so **anything on the host
+that loads the tree on a change** would run Kimi's code before that pass: a dev server (`npm run dev` in `web/` on
+18453 or `docs/` on 18455 restarts on a changed `vite.config.js` and runs it) or an editor's ESLint or TypeScript
+server (it runs `eslint.config.js` and the plugins it names). Guarded by the launcher, which refuses a run while
+anything listens on 18453 or 18455 and does not apply the patch if something does when the run ends, and by the rule
+that no dev server or editor runs on the repository from the run until the pass has ended (an editor the launcher
+cannot see). Kimi's clone keeps a `.git` Kimi could write (a hook, `core.fsmonitor`, a `gitdir:` file); guarded by the
+launcher removing `repo/` before it exits, and by the rule that no tool runs in a run folder's `repo/` or `check/`. The
+policy fails open if its files are mis-owned; guarded by the check before every run. The CLI's behaviour belongs to one
 version; guarded by the checksum pin and a smoke run on every version change. Two builder definitions could drift;
 guarded by the byte-identical block, the self-test and CI.
 

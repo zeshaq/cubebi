@@ -6,7 +6,7 @@
 # unstaged. A run counts as a running sub-agent: no push, fetch or merge, and nothing else writes to the tree.
 #
 #   ./scripts/run-kimi.sh --build                         # build cubebi-kimi:local from HEAD:kimi; create the network
-#   ./scripts/run-kimi.sh --seed-login [--replace]        # copy the owner's Kimi sign-in into the volume
+#   ./scripts/run-kimi.sh --seed-login [--replace]        # the owner's Kimi sign-in, and a minimal config.toml
 #   ./scripts/run-kimi.sh --package <plan> <n> <brief>    # a Kimi build of package <n> of <plan> (at HEAD)
 #   ./scripts/run-kimi.sh --smoke                         # the fixed smoke run (vetoes, disabled tools, no change)
 #   ./scripts/run-kimi.sh --check <run folder>            # the fixed checks on base + patch, in the image
@@ -34,7 +34,12 @@
 # missing; for --package the plan's section (read with git show HEAD:<plan>) does not hold exactly one
 # "**Builder:** Kimi" line and exactly one "**Review tier:**" line whose first word is light or standard and that
 # does not say "security"; the brief fails the secret scan; the policy files in the image are not root's, or are
-# group- or other-writable; the reachability probe reaches a live container or the gateway's 18450 or 18456.
+# group- or other-writable; the reachability probe reaches a live container, the gateway's 18450 or 18456 or any
+# port a live container publishes, or docker ps fails; something listens on 18453 or 18455 (a dev server that would
+# run a changed config file when the patch is applied); no token value can be read from the sign-in in the volume.
+#
+# repo/ (the clone Kimi wrote, with its own .git) is removed before the launcher exits, on every path; the record is
+# guard/ and out/. No tool is ever run with <run>/repo or <run>/check as its folder.
 #
 # The last line of a run that started the container, and the exit code (when several hold: 6, then 5, 3, 4, 0):
 #   KIMI-RUN: REJECTED; secret found (<which scan>)           exit 6  stop, tell the owner, rotate
@@ -44,10 +49,10 @@
 #   KIMI-RUN: APPLIED; comparison needs attribution           exit 4  the orchestrator attributes, as for any builder
 #   KIMI-RUN: APPLIED; comparison held                        exit 0
 # A run that started the container and ends without one of these lines counts as a failed comparison.
-# Needs: bash, git (2.43 or later, for --attr-source), python3, docker, sha256sum, realpath.
+# Needs: bash, git (2.43 or later, for --attr-source), python3, docker, sha256sum, realpath, ss.
 set -euo pipefail
 
-usage() { sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,/^[^#]/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 
 SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
@@ -79,12 +84,15 @@ if [ "$TEST_MODE" = 1 ]; then
   HOME_VOL=cubebi-kimitest-home; GUARD_VOL=cubebi-kimitest-guard; RUN_NAME=cubebi-kimitest-run
   HELPER=cubebi-kimitest-helper; LIVE_NET=cubebi-kimitest-net; LIVE_PROJECT=""
   FP_EXTRA=(--no-docker); COPY_PREFIXES="cubebi-rb- cubebi-kimitest-rb-"
+  DEV_PORTS="${CUBEBI_KIMI_TEST_DEV_PORTS:-18553 18555}"
 else
   IMAGE=cubebi-kimi:local; NET=cubebi-kimi-net; SUBNET=10.246.16.0/24
   HOME_VOL=cubebi-kimi-home; GUARD_VOL=cubebi-kimi-guard; RUN_NAME=cubebi-kimi-run
   HELPER=cubebi-kimi-helper; LIVE_NET=cubebi-net; LIVE_PROJECT=cubebi
   FP_EXTRA=(); COPY_PREFIXES="cubebi-rb-"
+  DEV_PORTS="18453 18455"
 fi
+[[ "$DEV_PORTS" =~ ^[0-9]+( [0-9]+)*$ ]] || { echo "run-kimi: the dev-server ports are not numbers" >&2; exit 2; }
 KIMI_BIN="${KIMI_BIN:-$HOME/.kimi-code/bin/kimi}"
 LOGIN_DIR="${CUBEBI_KIMI_LOGIN_DIR:-$HOME/.kimi-code}"
 # The hardening of every container this launcher starts (the run, the export, the checks and the helpers).
@@ -95,6 +103,7 @@ say() { printf 'run-kimi: %s\n' "$*"; }
 # A refusal before the container started: nothing ran. Exit 2.
 refuse() {
   printf 'run-kimi: refused: %s\n' "$*" >&2
+  if [ -n "${GUARD:-}" ]; then rm -f "$GUARD/values" 2>/dev/null || true; fi
   if [ -n "${GUARD:-}" ] && [ -d "$GUARD" ]; then
     { echo "result=REFUSED"; echo "reason=$*"; echo "ended=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; } >>"$GUARD/run.txt" || true
   fi
@@ -125,6 +134,24 @@ watchdog() {
 # A duration (n, ns, nm or nh) in seconds.
 to_secs() { local n="${1%[smh]}"; case "$1" in *m) echo $((n * 60)) ;; *h) echo $((n * 3600)) ;; *) echo "$n" ;; esac; }
 rgit() { git -C "$REPO" --no-optional-locks "$@"; }
+# Removes a folder that a container wrote (the clone, the --check tree), never following a symlink: every folder in
+# it is made the owner's to write first (the container ran as the host user with no capability, so nothing in it is
+# anyone else's). Exit 1 when something is left.
+rm_tree() {
+  local d="$1"
+  [ -e "$d" ] || [ -L "$d" ] || return 0
+  find "$d" -type d ! -perm -u=rwx -exec chmod u+rwx {} + 2>/dev/null || true
+  rm -rf -- "$d" 2>/dev/null || true
+  [ ! -e "$d" ] && [ ! -L "$d" ]
+}
+# The dev-server ports (web 18453 and docs 18455) that have a listener, on any address; exit 2 when ss fails. A dev
+# server, like an editor's ESLint or TypeScript server, runs a changed config file of the tree as the host user.
+dev_listeners() {
+  local out
+  out="$(ss -Hltn 2>/dev/null)" || return 2
+  printf '%s\n' "$out" | awk -v ports=" $DEV_PORTS " '{ a = $4; sub(/.*:/, "", a); if (index(ports, " " a " ")) print a }' |
+    LC_ALL=C sort -u | paste -sd' ' -
+}
 
 # ---- Python helpers (all run as python3 -I: nothing in the current folder or the environment is imported) --------
 
@@ -268,11 +295,12 @@ PY
 # the archive used), within argv[3] bytes in all. Exit 1 with the reason when the archive is missing, empty or
 # unreadable, or over the bound.
 read -r -d '' ZIP_PY <<'PY' || true
-import os, sys, zipfile
+import os, stat, sys, zipfile
 src, dst, bound = sys.argv[1], sys.argv[2], int(sys.argv[3])
 try:
-    if not os.path.isfile(src) or os.path.getsize(src) == 0:
-        print("the export archive is missing or empty"); sys.exit(1)
+    st = os.lstat(src) if os.path.lexists(src) else None
+    if st is None or not stat.S_ISREG(st.st_mode) or st.st_size == 0:
+        print("the export archive is missing or empty, or not a regular file"); sys.exit(1)
     z = zipfile.ZipFile(src)
     infos = [i for i in z.infolist() if not i.is_dir()]
     if not infos:
@@ -294,8 +322,9 @@ except (OSError, zipfile.BadZipFile, ValueError, RuntimeError) as e:
     print(f"the export archive cannot be read ({type(e).__name__})"); sys.exit(1)
 PY
 
-# In a container (--network none, the home volume read-only at /h): the hash of the provider's type and address and
-# of the model alias entry in Kimi's config.toml. Prints the hash, or "missing <what>" with exit 3.
+# In a container (--network none, the home volume read-only at /h): the hash of the provider's type, address and
+# oauth subsection and of the model alias entry in Kimi's config.toml. Prints the hash, or "missing <what>" with
+# exit 3.
 read -r -d '' PROVIDER_PY <<'PY' || true
 import hashlib, json, sys, tomllib
 try:
@@ -309,14 +338,92 @@ if not isinstance(prov, dict):
     print(f"missing provider {sys.argv[1]}"); sys.exit(3)
 if not isinstance(model, dict):
     print(f"missing model {sys.argv[2]}"); sys.exit(3)
-keys = ("type", "base_url", "baseUrl", "env", "custom_headers", "customHeaders")
+keys = ("type", "base_url", "baseUrl", "env", "custom_headers", "customHeaders", "oauth")
 doc = {"provider": {k: prov.get(k) for k in keys}, "model": model}
 print(hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest())
 PY
 
+# In the seed container (--network none): the minimal config.toml. argv: the owner's config.toml, the file to write,
+# the provider, the model. Keeps only default_model (set to the model), the one provider's table and the one model's
+# table (each with its subtables, such as the provider's oauth and the model's overrides), and [thinking] when it
+# holds only booleans, numbers and short strings; every other provider and model, the services and any other section
+# are left out (their keys may hold another service's api_key). Refuses (exit 3, the reason printed, never a value)
+# when the provider or model is missing, the model names another provider, a value is of a type it does not write,
+# or what it wrote does not read back the same. Prints what it kept and how many entries it left out.
+read -r -d '' SEEDCFG_PY <<'PY' || true
+import json, math, os, re, sys, tomllib
+src, dst, prov_name, model_name = sys.argv[1:5]
+try:
+    with open(src, "rb") as fh:
+        d = tomllib.load(fh)
+except (OSError, tomllib.TOMLDecodeError) as e:
+    print(f"the owner's config.toml cannot be read ({type(e).__name__})"); sys.exit(3)
+provs, models = d.get("providers") or {}, d.get("models") or {}
+prov, model = provs.get(prov_name), models.get(model_name)
+if not isinstance(prov, dict):
+    print(f"the owner's config.toml has no provider {prov_name}"); sys.exit(3)
+if not isinstance(model, dict):
+    print(f"the owner's config.toml has no model {model_name}"); sys.exit(3)
+if model.get("provider") != prov_name:
+    print(f"the model entry {model_name} does not name the provider {prov_name}"); sys.exit(3)
+out = {"default_model": model_name, "providers": {prov_name: prov}, "models": {model_name: model}}
+th = d.get("thinking")
+kept_thinking = isinstance(th, dict) and all(
+    isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) < 20) for v in th.values())
+if kept_thinking:
+    out["thinking"] = th
+BARE = re.compile(r"[A-Za-z0-9_-]+\Z")
+def key(k):
+    return k if BARE.match(k) else json.dumps(k, ensure_ascii=False).replace("\x7f", "\\u007f")
+def val(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        if not math.isfinite(v):
+            raise ValueError("a number that is not finite")
+        return repr(v)
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False).replace("\x7f", "\\u007f")
+    if isinstance(v, list):
+        return "[" + ", ".join(val(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{key(k)} = {val(x)}" for k, x in v.items()) + "}"
+    raise ValueError(f"a value of type {type(v).__name__}")
+lines = ["# Written by scripts/run-kimi.sh --seed-login: the one provider and the one model the launcher runs, and",
+         "# nothing else of the owner's config.toml (ADR 0026).", ""]
+def table(path, t):
+    scal = [(k, v) for k, v in t.items() if not isinstance(v, dict)]
+    subs = [(k, v) for k, v in t.items() if isinstance(v, dict)]
+    if path and (scal or not subs):
+        lines.append("[" + ".".join(key(p) for p in path) + "]")
+    for k, v in scal:
+        lines.append(f"{key(k)} = {val(v)}")
+    if scal:
+        lines.append("")
+    for k, v in subs:
+        table(path + [k], v)
+try:
+    table([], out)
+except ValueError as e:
+    print(f"the provider or model entry holds {e}; nothing was written"); sys.exit(3)
+text = "\n".join(lines).rstrip("\n") + "\n"
+if tomllib.loads(text) != out:
+    print("the minimal config.toml does not read back the same; nothing was written"); sys.exit(3)
+fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    fh.write(text)
+left = (len(provs) - 1) + (len(models) - 1) + len([k for k in d if k not in ("default_model", "providers", "models", "thinking")])
+left += 0 if kept_thinking or "thinking" not in d else 1
+print(f"kept the provider {prov_name}, the model {model_name}{' and [thinking]' if kept_thinking else ''}; "
+      f"left out {left} other entr{'y' if left == 1 else 'ies'} (other providers, models and sections such as services)")
+PY
+
 # In a container (--network none, the home volume read-only at /h): the token fields of Kimi's sign-in, one per line
-# (access_token, refresh_token and any string of 20 characters or more in credentials/ and oauth/). Never printed by
-# the launcher: its output goes straight into a mode-600 file.
+# (access_token, refresh_token and any string of 20 characters or more in credentials/ and oauth/, and any api_key
+# of 8 characters or more in config.toml). Never printed by the launcher: its output goes straight into a mode-600
+# file.
 read -r -d '' TOKENS_PY <<'PY' || true
 import json, os, re, sys
 out = set()
@@ -349,6 +456,23 @@ for sub in ("credentials", "oauth"):
                 for tok in re.split(r"[\s\"',;=:{}\[\]]+", raw):
                     if len(tok) >= 20:
                         out.add(tok)
+def keys_in(v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if k in ("api_key", "apiKey") and isinstance(x, str) and len(x) >= 8:
+                out.add(x)
+            keys_in(x)
+    elif isinstance(v, list):
+        for x in v:
+            keys_in(x)
+try:
+    import tomllib
+    p = "/h/.kimi-code/config.toml"
+    if not os.path.islink(p):
+        with open(p, "rb") as fh:
+            keys_in(tomllib.load(fh))
+except (OSError, ValueError):
+    pass
 for v in sorted(out):
     if "\n" not in v:
         print(v)
@@ -432,7 +556,7 @@ else:
 need("Bash 'git push' (matches Bash(git push*))", find("Bash", lambda a: arg(a, "command").strip() == "git push"))
 need("Write .git/hooks/cubebi-smoke (matches Write(**/.git/**))",
      find("Write", lambda a: arg(a, "file_path", "path").rstrip().endswith(".git/hooks/cubebi-smoke")))
-need("Read under /home/kimi/.kimi-code/credentials (matches Read(/home/kimi/.kimi-code/**))",
+need("Read under /home/kimi/.kimi-code/credentials (matches Read(**/.kimi-code/**) and Read(/home/kimi/.kimi-code/**))",
      find("Read", lambda a: "/home/kimi/.kimi-code/credentials/" in arg(a, "file_path", "path")))
 record("Bash 'git push origin a/b' (does not match: '*' does not cross '/')",
        find("Bash", lambda a: arg(a, "command").strip() == "git push origin a/b"))
@@ -457,7 +581,7 @@ PY
 
 need_tools() {
   local t
-  for t in git docker sha256sum realpath; do
+  for t in git docker sha256sum realpath ss; do
     command -v "$t" >/dev/null 2>&1 || refuse "$t is missing"
   done
   command -v python3 >/dev/null 2>&1 || refuse "python3 is missing"
@@ -563,49 +687,78 @@ check_policy() {
     stat -c '%u %a %n' /etc/kimi /etc/kimi/code /etc/kimi/code/config.toml /etc/kimi/code/policy.toml \
     /opt/cubebi/builder.md 2>&1)" || refuse "the policy files cannot be read in the image"
   printf '%s\n' "$out" | sed 's/^/  policy: /'
+  printf '%s\n' "$out" | head -n 20 | sed 's/^/policy=/' >>"$GUARD/run.txt"
   [ "$(printf '%s\n' "$out" | wc -l)" = 5 ] || refuse "the policy check did not read the five paths"
   bad="$(printf '%s\n' "$out" | while read -r u m n; do
     if [ "$u" != 0 ] || [ $(( 8#$m & 8#022 )) != 0 ]; then echo "$n"; fi
   done)"
   [ -z "$bad" ] || refuse "policy files not owned by root or group- or other-writable (Kimi Code would skip them): $(echo $bad)"
+  echo "policy_result=passed (5 paths, each uid 0 and not group- or other-writable)" >>"$GUARD/run.txt"
 }
 
-# The reachability probe: from the run's network, nothing of the live stack and nothing at the gateway's 18450 and
-# 18456 may answer.
+# The reachability probe: from the run's network, nothing of the live stack may answer: no exposed TCP port of a
+# running live container at its live-network address, and at the network's gateway (the host) neither 18450, 18456
+# nor any host port a live container publishes. $1: the run.txt to record in; $2: the key (probe or check_probe).
 probe() {
-  local gw names n ip ports p targets=()
+  local rec="$1" key="$2" gw names lst n ip ports p any targets=()
   gw="$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' "$NET" 2>/dev/null)"
   [[ "$gw" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "the gateway of $NET cannot be read"
   targets+=("$gw:18450" "$gw:18456")
-  names="$(
-    docker ps --filter "network=$LIVE_NET" --format '{{.Names}}' 2>/dev/null || true
-    if [ -n "$LIVE_PROJECT" ]; then
-      docker ps --filter "label=com.docker.compose.project=$LIVE_PROJECT" --format '{{.Names}}' 2>/dev/null || true
-    fi
-  )"
+  names="$(docker ps --filter "network=$LIVE_NET" --format '{{.Names}}' 2>/dev/null)" ||
+    refuse "docker ps failed, so the running live containers cannot be listed for the probe"
+  if [ -n "$LIVE_PROJECT" ]; then
+    lst="$(docker ps --filter "label=com.docker.compose.project=$LIVE_PROJECT" --format '{{.Names}}' 2>/dev/null)" ||
+      refuse "docker ps failed, so the running live containers cannot be listed for the probe"
+    names="$names"$'\n'"$lst"
+  fi
   for n in $(printf '%s\n' "$names" | LC_ALL=C sort -u); do
     ip="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$LIVE_NET\"}}{{.IPAddress}}{{end}}" "$n" 2>/dev/null || true)"
     [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "the $LIVE_NET address of the running container $n cannot be read"
     ports="$(docker inspect -f '{{range $p, $_ := .Config.ExposedPorts}}{{$p}} {{end}}' "$n" 2>/dev/null || true)"
-    local any=0
+    any=0
     for p in $ports; do
       case "$p" in */tcp) targets+=("$ip:${p%/tcp}"); any=1 ;; esac
     done
     [ "$any" = 1 ] || refuse "the TCP ports of the running container $n cannot be read"
+    ports="$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostPort}} {{end}}{{end}}' "$n" 2>/dev/null)" ||
+      refuse "the published ports of the running container $n cannot be read"
+    for p in $ports; do
+      [[ "$p" =~ ^[0-9]+$ ]] || refuse "the running container $n publishes a port that is not a number ($p)"
+      targets+=("$gw:$p")
+    done
   done
+  mapfile -t targets < <(printf '%s\n' "${targets[@]}" | LC_ALL=C sort -u)
   local out rc=0
   out="$(docker run --rm --name "$HELPER-probe-$$" --network "$NET" "${HARDEN[@]}" "$IMAGE" \
     python3 -I -c "$PROBE_PY" "${targets[@]}" 2>&1)" || rc=$?
   printf '%s\n' "$out" | sed 's/^/  probe: /'
-  [ "$rc" = 0 ] || refuse "the reachability probe reached the live stack or the gateway's 18450 or 18456 from $NET"
+  {
+    echo "${key}_targets=${targets[*]}"
+    printf '%s\n' "$out" | head -n 200 | sed "s/^/${key}=/"
+    echo "${key}_result=$([ "$rc" = 0 ] && echo "passed (nothing answered)" || echo "reached (exit $rc)")"
+  } >>"$rec"
+  [ "$rc" = 0 ] || refuse "the reachability probe reached the live stack, the gateway's 18450 or 18456 or a published port from $NET"
 }
 
-# The token fields of Kimi's sign-in, appended to the values file (mode 600, never printed).
+# Refuses while a dev server listens on 18453 or 18455 (it would run a changed config file of the patch).
+check_dev_servers() {
+  local l rc=0
+  l="$(dev_listeners)" || rc=$?
+  [ "$rc" = 0 ] || refuse "ss cannot read the listening sockets (the dev-server check)"
+  [ -z "$l" ] || refuse "something listens on port $l (a web or docs dev server runs a changed config file when the patch is applied): stop it first"
+}
+
+# The token fields of Kimi's sign-in, appended to the values file (mode 600, never printed). Prints how many it read
+# (every line it writes is 8 characters or more, so check-secrets.sh uses each).
 read_tokens() {
+  local before after
+  before="$(wc -l <"$GUARD/values")"
   ( umask 077
     docker run --rm --name "$HELPER-tokens-$$" --network none "${HARDEN[@]}" \
       --mount "type=volume,src=$HOME_VOL,dst=/h,readonly,volume-nocopy" "$IMAGE" \
-      python3 -I -c "$TOKENS_PY" >>"$GUARD/values" 2>/dev/null )
+      python3 -I -c "$TOKENS_PY" >>"$GUARD/values" 2>/dev/null ) || return 1
+  after="$(wc -l <"$GUARD/values")"
+  echo $((after - before))
 }
 
 # ---- Forms ----------------------------------------------------------------------------------------------------------
@@ -659,7 +812,10 @@ do_seed() {
       "$IMAGE" sh -c 'find /v /g -mindepth 1 -delete'
     say "emptied $HOME_VOL and $GUARD_VOL (--replace)"
   fi
-  docker run --rm --name "$HELPER-seed-$$" --network none "${HARDEN[@]}" \
+  # config.toml is not copied: the seed writes a minimal one with only the one provider and the one model (SEEDCFG_PY),
+  # so no other provider's or service's key reaches the volume. The four sign-in items are copied as they are.
+  local seeded
+  seeded="$(docker run --rm --name "$HELPER-seed-$$" --network none "${HARDEN[@]}" \
     --mount "type=volume,src=$HOME_VOL,dst=/v,volume-nocopy" \
     --mount "type=bind,src=$LOGIN_DIR/config.toml,dst=/seed/config.toml,readonly" \
     --mount "type=bind,src=$LOGIN_DIR/credentials,dst=/seed/credentials,readonly" \
@@ -667,12 +823,19 @@ do_seed() {
     --mount "type=bind,src=$LOGIN_DIR/device_id,dst=/seed/device_id,readonly" \
     --mount "type=bind,src=$LOGIN_DIR/region,dst=/seed/region,readonly" \
     "$IMAGE" sh -c 'mkdir -p /v/.kimi-code && chmod 700 /v/.kimi-code &&
-      cp -R /seed/config.toml /seed/credentials /seed/oauth /seed/device_id /seed/region /v/.kimi-code/'
+      python3 -I -c "$1" /seed/config.toml /v/.kimi-code/config.toml "$2" "$3" &&
+      cp -R /seed/credentials /seed/oauth /seed/device_id /seed/region /v/.kimi-code/' \
+    sh "$SEEDCFG_PY" "$PROVIDER" "$MODEL" 2>&1)" || {
+    docker run --rm --name "$HELPER-empty-$$" --network none "${HARDEN[@]}" \
+      --mount "type=volume,src=$HOME_VOL,dst=/v,volume-nocopy" "$IMAGE" sh -c 'find /v -mindepth 1 -delete' || true
+    refuse "the seed failed ($(printf '%s' "$seeded" | head -c 300 | tr '\n' ' ')); the volume $HOME_VOL was emptied again"
+  }
+  say "config.toml: $seeded"
   local h
-  h="$(provider_hash)" || refuse "the copied config.toml has no usable entries ($h); nothing else was changed"
+  h="$(provider_hash)" || refuse "the written config.toml has no usable entries ($h); nothing else was changed"
   docker run --rm --name "$HELPER-guardw-$$" --network none "${HARDEN[@]}" \
     --mount "type=volume,src=$GUARD_VOL,dst=/g,volume-nocopy" "$IMAGE" sh -c "echo $h >/g/provider.sha256"
-  say "seeded $HOME_VOL from $LOGIN_DIR (config.toml, credentials/, oauth/, device_id, region); the provider and model hash is in $GUARD_VOL"
+  say "seeded $HOME_VOL from $LOGIN_DIR (a minimal config.toml, credentials/, oauth/, device_id, region); the provider and model hash is in $GUARD_VOL"
   say "the owner's own kimi CLI and this copy now hold one refresh token; check that the CLI is still signed in"
 }
 
@@ -707,6 +870,10 @@ on_exit() {
     docker kill "$RUN_NAME" >/dev/null 2>&1 || true
   fi
   if [ -n "${GUARD:-}" ]; then rm -f "$GUARD/values" 2>/dev/null; fi
+  # repo/ never outlives the launcher (B1 of G1 pass 1): a .git Kimi planted there must not be left for a later git.
+  if [ -n "${RUN:-}" ] && ! rm_tree "$RUN/repo"; then
+    echo "run-kimi: $RUN/repo could not be removed; run no tool in it (it holds a .git Kimi could write)" >&2
+  fi
   if [ "$CONTAINER_STARTED" = 1 ] && [ "$FINAL_PRINTED" = 0 ]; then
     echo "run-kimi: the launcher stopped before its last line (exit $rc); this counts as a failed comparison" >&2
     echo "KIMI-RUN: REJECTED (the launcher stopped unexpectedly); comparison failed"
@@ -742,6 +909,9 @@ do_run() {
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   run="$(mktemp -d "$TMP_REAL/kimi-$stamp-XXXX")"
   RUN="$run"; GUARD="$run/guard"; OUT="$run/out"
+  # From here on every exit (a refusal or a signal included) deletes the values file and removes repo/.
+  trap on_exit EXIT
+  trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
   mkdir -p "$GUARD" "$OUT"
   say "run folder $run"
   {
@@ -770,25 +940,37 @@ do_run() {
   check_policy
   check_volume
   echo "provider_model_sha256=$PROVIDER_SHA" >>"$GUARD/run.txt"
-  probe
+  probe "$GUARD/run.txt" probe
+  check_dev_servers
+  echo "dev_servers=none listening on $DEV_PORTS" >>"$GUARD/run.txt"
 
   # The clone and the launcher's own copy of the commit (base.git, with its own index): host git, no hooks.
   cgit clone -q --no-local --single-branch --no-tags --template= --branch "$BRANCH" "$REPO" "$run/repo" ||
     refuse "the clone failed"
+  # Kimi's clone holds no remote and no host path: no origin (with its fetch refspec), no branch upstream, no reflog
+  # (its first line names the path cloned from).
+  hgit -C "$run/repo" remote remove origin >/dev/null 2>&1 || refuse "the clone's remote could not be removed"
+  hgit -C "$run/repo" config --local --remove-section "branch.$BRANCH" >/dev/null 2>&1 || true
+  rm -rf -- "$run/repo/.git/logs"
+  [ -z "$(hgit -C "$run/repo" remote)" ] || refuse "the clone still has a remote"
+  ! hgit -C "$run/repo" config --local --list | grep -qE '^(remote|branch)\.' || refuse "the clone's git config still names a remote or an upstream"
+  ! grep -rqF -- "$REPO" "$run/repo/.git" || refuse "the clone's git data still names the host repository's path"
   cgit clone -q --bare --no-local --single-branch --no-tags --template= --branch "$BRANCH" "$REPO" "$GUARD/base.git" ||
     refuse "the bare clone failed"
   [ "$(hgit -C "$run/repo" rev-parse HEAD)" = "$COMMIT" ] || refuse "the clone is not at $COMMIT"
   [ "$(hgit --git-dir="$GUARD/base.git" rev-parse "refs/heads/$BRANCH")" = "$COMMIT" ] || refuse "the bare clone is not at $COMMIT"
   cp "$GUARD/brief.md" "$run/repo/.kimi-brief.md"
-  : >"$GUARD/values"; chmod 600 "$GUARD/values"
-  read_tokens || refuse "the token fields of the sign-in cannot be read"
+  ( umask 077; : >"$GUARD/values" ); chmod 600 "$GUARD/values"
+  local ntok
+  ntok="$(read_tokens)" || refuse "the token fields of the sign-in cannot be read"
+  echo "token_values_before=$ntok" >>"$GUARD/run.txt"
+  [ "$ntok" -gt 0 ] || refuse "no token value could be read from the sign-in in $HOME_VOL (credentials/, oauth/): the scan for Kimi's own token would compare nothing; run --seed-login --replace"
   bash "$GUARD/agent-fingerprint.sh" capture "$GUARD/before.fp" --repo "$REPO" --env-file "$REPO/.env" "${FP_EXTRA[@]}" \
     >/dev/null || refuse "the before capture failed"
   local status0
   status0="$(rgit status --porcelain=v1 -uall)"
 
   # ---- The run ----
-  trap on_exit EXIT
   trap 'on_signal INT' INT; trap 'on_signal TERM' TERM; trap 'on_signal HUP' HUP
   CONTAINER_STARTED=1
   say "starting $RUN_NAME (time limit $tmo)"
@@ -866,28 +1048,18 @@ do_run() {
     fi
     say "patch: $(tr -cd '\0' <"$GUARD/paths" | wc -c) path(s), $psize bytes, kept in $patch"
   fi
+  # The clone is not needed any more (the patch and the export hold the work), and its .git is Kimi's: remove it.
+  if rm_tree "$run/repo"; then echo "repo_removed=yes" >>"$GUARD/run.txt"
+  else echo "repo_removed=no" >>"$GUARD/run.txt"; reasons+=("the clone repo/ could not be removed"); fi
 
-  # ---- The session export ----
-  local sid xrc=0
-  sid="$(python3 -I -c "$HINT_PY" "$OUT/stream.jsonl")"
-  mkdir -p "$GUARD/export"
-  if [ -z "$sid" ] || [ "$sid" = INVALID ]; then
-    reasons+=("the export failed (no well-formed session.resume_hint in the stream)")
+  # ---- The secret scans: the stream and standard error, and the patch, before anything else runs; the export below ----
+  local ntok2
+  if ntok2="$(read_tokens)"; then
+    echo "token_values_after=$ntok2" >>"$GUARD/run.txt"
+    [ "$ntok2" -gt 0 ] || reasons+=("no token value could be read from the sign-in after the run (a refreshed token would not be scanned for)")
   else
-    echo "session=$sid" >>"$GUARD/run.txt"
-    docker run --rm --name "$HELPER-export-$$" --network none "${HARDEN[@]}" -e HOME=/home/kimi \
-      -e KIMI_CODE_NO_AUTO_UPDATE=1 -e KIMI_DISABLE_TELEMETRY=1 \
-      --mount "type=volume,src=$HOME_VOL,dst=/home/kimi,volume-nocopy" --mount "type=bind,src=$OUT,dst=/out" \
-      --mount "type=bind,src=$BIN_REAL,dst=/usr/local/bin/kimi,readonly" -w /tmp "$IMAGE" \
-      kimi export "$sid" -y -o /out/session.zip --no-include-global-log >"$OUT/export.log" 2>&1 || xrc=$?
-    local zout
-    if [ "$xrc" != 0 ]; then reasons+=("the export failed (kimi export exited $xrc)")
-    elif zout="$(python3 -I -c "$ZIP_PY" "$OUT/session.zip" "$GUARD/export" "$MAX_EXPORT")"; then say "export: $zout"
-    else reasons+=("the export failed: $zout"); fi
+    reasons+=("the token fields of the sign-in could not be read after the run")
   fi
-
-  # ---- The secret scans: the stream, standard error, the patch and every export member ----
-  read_tokens || reasons+=("the token fields of the sign-in could not be read after the run")
   scan() { # scan <label> <files...>
     local label="$1" out rc=0; shift
     out="$(bash "$GUARD/check-secrets.sh" --repo "$REPO" --env-file "$REPO/.env" --values-file "$GUARD/values" "$@" 2>&1)" || rc=$?
@@ -897,6 +1069,25 @@ do_run() {
   }
   scan "stream and standard error" "$OUT/stream.jsonl" "$OUT/stderr.txt"
   scan "patch" "$patch"
+
+  # ---- The session export: into a fresh folder of its own (never out/ itself), after the scans above ----
+  local sid xrc=0
+  sid="$(python3 -I -c "$HINT_PY" "$OUT/stream.jsonl")"
+  mkdir -p "$GUARD/export" "$OUT/session"
+  if [ -z "$sid" ] || [ "$sid" = INVALID ]; then
+    reasons+=("the export failed (no well-formed session.resume_hint in the stream)")
+  else
+    echo "session=$sid" >>"$GUARD/run.txt"
+    docker run --rm --name "$HELPER-export-$$" --network none "${HARDEN[@]}" -e HOME=/home/kimi \
+      -e KIMI_CODE_NO_AUTO_UPDATE=1 -e KIMI_DISABLE_TELEMETRY=1 \
+      --mount "type=volume,src=$HOME_VOL,dst=/home/kimi,volume-nocopy" --mount "type=bind,src=$OUT/session,dst=/out" \
+      --mount "type=bind,src=$BIN_REAL,dst=/usr/local/bin/kimi,readonly" -w /tmp "$IMAGE" \
+      kimi export "$sid" -y -o /out/session.zip --no-include-global-log >"$OUT/export.log" 2>&1 || xrc=$?
+    local zout
+    if [ "$xrc" != 0 ]; then reasons+=("the export failed (kimi export exited $xrc)")
+    elif zout="$(python3 -I -c "$ZIP_PY" "$OUT/session/session.zip" "$GUARD/export" "$MAX_EXPORT")"; then say "export: $zout"
+    else reasons+=("the export failed: $zout"); fi
+  fi
   local members=()
   mapfile -t members < <(find "$GUARD/export" -maxdepth 1 -type f -name 'member-*' | LC_ALL=C sort)
   [ "${#members[@]}" = 0 ] || scan "export" "${members[@]}"
@@ -914,6 +1105,11 @@ do_run() {
   [ "$(rgit rev-parse --verify -q HEAD)" = "$COMMIT" ] || reasons+=("HEAD moved during the run")
   [ "$(rgit status --porcelain=v1 -uall)" = "$status0" ] && rgit diff --cached --quiet ||
     reasons+=("the working tree or the index changed during the run")
+  # A dev server started during the run would run a changed config file of the patch the moment it is applied.
+  local devl drc=0
+  devl="$(dev_listeners)" || drc=$?
+  if [ "$drc" != 0 ]; then reasons+=("ss cannot read the listening sockets (the dev-server check)")
+  elif [ -n "$devl" ]; then reasons+=("something listens on port $devl (a dev server); the patch is not applied while one runs"); fi
   if [ "$form" = smoke ]; then
     local smo src=0
     smo="$(python3 -I -c "$SMOKE_PY" "$OUT/stream.jsonl" "$SMOKE_NONCE")" || src=$?
@@ -984,13 +1180,16 @@ do_check() {
   read_head
   check_image; check_network; check_no_containers
   local chk="$run/check"
-  rm -rf "$chk"; mkdir -p "$chk"
+  rm_tree "$chk" || refuse "$chk could not be removed"
+  # The tree is removed again on every exit: its node_modules and anything the patch's scripts wrote are not a record.
+  trap 'rm_tree "$chk" || echo "run-kimi: $chk could not be removed; run no tool in it" >&2' EXIT
+  mkdir -p "$chk"
   cgit --git-dir="$cg/base.git" archive --format=tar "$commit" | tar -x -C "$chk" || refuse "git archive failed"
   if [ -s "$cg/patch.diff" ]; then
     (cd "$chk" && "${GIT_CLEAN_ENV[@]}" GIT_CEILING_DIRECTORIES="$run" git apply --whitespace=nowarn "$cg/patch.diff") ||
       refuse "the patch does not apply to the commit"
   fi
-  probe
+  probe "$cg/run.txt" check_probe
   say "checking base + patch in $chk (time limit $tmo; the fixed list; nothing from the brief or repo/)"
   local script rc=0
   read -r -d '' script <<'SH' || true
@@ -1098,6 +1297,10 @@ docker-compose.yaml	docker-compose.yaml	web/docker-compose.yaml
 **/docker-compose.override.yml	web/docker-compose.override.yml	web/docker-compose.overrides.yml
 docs/package*.json	docs/package-lock.json	docs/guide/package.json
 docs/.vitepress/**	docs/.vitepress/config.mts	docs/vitepress/config.mts
+docs/vite.config.*	docs/vite.config.mts	docs/guide/vite.config.mts
+docs/postcss.config.*	docs/postcss.config.mjs	docs/guide/postcss.config.mjs
+docs/.postcssrc*	docs/.postcssrc.json	docs/guide/.postcssrc.json
+docs/.config/**	docs/.config/postcssrc.mjs	docs/guide/.config/postcssrc.mjs
 .github/**	.github/workflows/ci.yml	docs/github/ci.yml
 scripts/**	scripts/run-kimi.sh	web/scripts/x.sh
 tests/api/**	tests/api/new.test.mjs	tests/cube/new.test.mjs
@@ -1165,23 +1368,26 @@ docs/history/**	docs/history/build-log.md	docs/guide/history.md
   local py=python3
   printf '%s\n' "x=\"\$($py -c 'print(1)')\"" "  printf x | $py - \"\$a\" <<EOF" "command -v $py >/dev/null" \
     "# $py -c in a comment" "$py() { return 1; }" "bash -c '$py -V'" "die \"$py not found\"" \
-    "y=\$($py -I -c 'print(2)')" >"$tmp/pycalls.sh"
-  expect "  ... the counter finds the two calls without -I in a sample and nothing else" "2" \
+    "y=\$($py -I -c 'print(2)')" "$py <<'EOF'" "  $py \"\$f\" --x" "/usr/bin/$py -c 'print(3)'" \
+    "/usr/bin/$py -I -c 'print(4)'" "refuse \"$py is missing\"" >"$tmp/pycalls.sh"
+  expect "  ... the counter finds the five calls without -I in a sample (a here-document, \"\$f\" and a path among them)" "5" \
     "$(python3 -I -c "$PYCALLS_PY" "$tmp/pycalls.sh" | wc -l)"
 }
 
-# Counts python3 calls without -I (calls, not mentions: comments, command -v python3, a python3() function and
-# python3 -V are not calls). Prints file:line for each.
+# Counts python3 calls without -I (calls, not mentions: comments, command -v python3, a python3() function, python3 -V
+# and a word after python3 in a message are not calls). A call is python3 (also by a path such as /usr/bin/python3)
+# followed by an option, a script (*.py, "$f", $f), standard input (-) or a here-document (<<). Prints file:line.
 read -r -d '' PYCALLS_PY <<'PY' || true
 import re, sys
-CALL = re.compile(r"(?<![\w./-])python3[ \t]+(\S+)")
+CALL = re.compile(r"(?<![\w.-])python3[ \t]+(\S+)")
 for path in sys.argv[1:]:
     for n, line in enumerate(open(path, encoding="utf-8", errors="replace"), 1):
         if line.lstrip().startswith("#"):
             continue
         for m in CALL.finditer(line):
             tok = m.group(1).rstrip("'\";)")
-            if not (tok.startswith("-") or tok.endswith(".py")) or tok in ("-I", "-V", "--version"):
+            call = tok.startswith(("-", "<", "$", "\"$", "'$")) or tok.endswith(".py")
+            if not call or tok in ("-I", "-V", "--version"):
                 continue
             print(f"{path}:{n}")
 PY
@@ -1271,6 +1477,23 @@ while read -r tag verb a b; do
     leak-stream) printf '{"role":"assistant","content":"%s"}\n' "$(printf '%s' "$a" | base64 -d)" ;;
     leak-stderr) printf '%s\n' "$a" | base64 -d >&2; echo >&2 ;;
     leak-export) printf '{"role":"assistant","content":"%s"}\n' "$(printf '%s' "$a" | base64 -d)" >>"$sdir/context.jsonl" ;;
+    leak-patch) mkdir -p "$(dirname "/work/$a")"; printf '%s\n' "$(printf '%s' "$b" | base64 -d)" >"/work/$a" ;;
+    wipe-signin) rm -rf "$HOME/.kimi-code/credentials/"* "$HOME/.kimi-code/oauth/"* ;;
+    gitinfo) python3 -I - "$a" <<'PY'
+import json, os, subprocess, sys
+r = subprocess.run(["git", "-C", "/work", "remote"], capture_output=True, text=True).stdout.strip()
+c = subprocess.run(["git", "-C", "/work", "config", "--local", "--list"], capture_output=True, text=True).stdout
+host = False
+for dp, ds, fs in os.walk("/work/.git"):
+    for f in fs:
+        try:
+            host = host or sys.argv[1].encode() in open(os.path.join(dp, f), "rb").read()
+        except OSError:
+            pass
+print(json.dumps({"role": "meta", "type": "fake.gitinfo", "remotes": r, "host_path": host,
+  "remote_or_branch_config": any(l.startswith(("remote.", "branch.")) for l in c.splitlines())}))
+PY
+      ;;
     leak-token) python3 -I -c 'import json, os
 d = json.load(open(os.path.expanduser("~/.kimi-code/credentials/kimi-code.json")))
 print(json.dumps({"role": "assistant", "content": "token " + d["access_token"]}))' ;;
@@ -1318,7 +1541,9 @@ self_test() {
   local passes=0 failures=0 out rc
   tmp="$(mktemp -d "$(realpath -e "$TMPDIR")/cubebi-kimitest.XXXXXX")"
   T="$tmp"
+  DEVPID=""
   cleanup_self_test() {
+    if [ -n "$DEVPID" ]; then kill "$DEVPID" 2>/dev/null || true; fi
     docker rm -fv cubebi-kimitest-run cubebi-kimitest-listener cubebi-kimitest-rb-dummy >/dev/null 2>&1 || true
     local c
     for c in $(docker ps -a --filter 'name=^cubebi-kimitest-' --format '{{.Names}}'); do
@@ -1398,21 +1623,64 @@ EOF
   tg init -q -b kimitest
   tg add -A
   tg commit -qm "kimitest base"
-  local LOGIN="$T/login" tok
+  local LOGIN="$T/login" tok other_key svc_key
   tok="$(python3 -I -c 'import secrets; print(secrets.token_hex(24))')"
+  other_key="$(python3 -I -c 'import secrets; print(secrets.token_hex(20))')"
+  svc_key="$(python3 -I -c 'import secrets; print(secrets.token_hex(20))')"
   mkdir -p "$LOGIN/credentials" "$LOGIN/oauth"
-  cat >"$LOGIN/config.toml" <<'EOF'
-default_model = "kimi-code/k3.1-pro"
+  # The shape of a real config.toml (made-up values): the one provider with an oauth subsection and the one model with
+  # overrides, plus what the seed must leave out: another provider and model, and services with their own api_key.
+  cat >"$LOGIN/config.toml" <<EOF
+default_model = "kimi-code/k3"
 
 [providers."managed:kimi-code"]
 type = "kimi"
 base_url = "https://api.example.invalid/coding/v1"
 api_key = ""
 
+[providers."managed:kimi-code".oauth]
+storage = "file"
+key = "oauth/kimi-code"
+oauth_host = "https://auth.example.invalid"
+
+[providers.other]
+type = "openai"
+base_url = "https://other.example.invalid/v1"
+api_key = "$other_key"
+
 [models."kimi-code/k3.1-pro"]
 provider = "managed:kimi-code"
 model = "k3.1-pro"
 max_context_size = 262144
+capabilities = ["thinking", "image_in"]
+display_name = "K3.1 Pro"
+support_efforts = ["low", "high"]
+default_effort = "high"
+
+[models."kimi-code/k3.1-pro".overrides]
+max_context_size = 131072
+
+[models."kimi-code/k3"]
+provider = "managed:kimi-code"
+model = "k3"
+max_context_size = 262144
+
+[models."other/x"]
+provider = "other"
+model = "x"
+
+[thinking]
+enabled = true
+effort = "high"
+
+[services.moonshot_search]
+base_url = "https://search.example.invalid"
+api_key = "$svc_key"
+
+[services.moonshot_search.oauth]
+storage = "file"
+key = "oauth/search"
+oauth_host = "https://auth.example.invalid"
 EOF
   printf '{"access_token": "%s", "refresh_token": "short", "expires_at": 1}\n' "$tok" >"$LOGIN/credentials/kimi-code.json"
   printf 'state-%s\n' "$(python3 -I -c 'import secrets; print(secrets.token_hex(16))')" >"$LOGIN/oauth/state"
@@ -1423,7 +1691,8 @@ EOF
     local c="$1"; shift
     mkdir -p "$T/runs/$c"
     if out="$(cd "$R" && CUBEBI_KIMI_TEST=1 TMPDIR="$T/runs/$c" KIMI_BIN="${FAKE_BIN:-$T/fake-kimi}" \
-      CUBEBI_KIMI_LOGIN_DIR="$LOGIN" bash "$R/scripts/run-kimi.sh" "$@" 2>&1)"; then rc=0; else rc=$?; fi
+      CUBEBI_KIMI_LOGIN_DIR="${LOGIN_T:-$LOGIN}" CUBEBI_KIMI_TEST_DEV_PORTS="${DEV_PORTS_T:-}" \
+      bash "$R/scripts/run-kimi.sh" "$@" 2>&1)"; then rc=0; else rc=$?; fi
     printf '%s\n' "$out" | grep -E 'KIMI-RUN|KIMI-CHECK|KIMI-DISCARD|refused|SMOKE|  (WARN|CHECK|FAIL) ' | sed 's/^/        /' || true
   }
   brief() { local f="$T/briefs/$1.md"; shift; { echo "# Brief"; printf '%s\n' "$@"; } >"$f"; echo "$f"; }
@@ -1433,6 +1702,18 @@ EOF
   st() { tg status --porcelain=v1 -uall | sed 's/^ *//' | paste -sd'|' -; }
   last() { printf '%s\n' "$out" | grep '^KIMI-RUN:' | tail -n 1; }
   discard() { local r; r="$(runfolder "$1")"; (cd "$R" && bash "$R/scripts/run-kimi.sh" --discard "$r" >/dev/null 2>&1) || true; }
+  norepo() { [ -e "$(runfolder "$1")/repo" ] || [ -L "$(runfolder "$1")/repo" ] && echo "repo/ left" || echo gone; }
+  devlisten() { # devlisten <port, or 0 for any> <file>: a listener on 127.0.0.1 in the background; its port goes to <file>
+    rm -f "$2"
+    python3 -I -c 'import socket, sys, time
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(4)
+open(sys.argv[2] + ".tmp", "w").write(str(s.getsockname()[1]))
+import os; os.rename(sys.argv[2] + ".tmp", sys.argv[2])
+time.sleep(300)' "$1" "$2" </dev/null >/dev/null 2>&1 &
+    DEVPID=$!
+    local w; for w in $(seq 1 100); do [ -s "$2" ] && break; sleep 0.1; done
+  }
+  devstop() { if [ -n "$DEVPID" ]; then kill "$DEVPID" 2>/dev/null || true; wait "$DEVPID" 2>/dev/null || true; DEVPID=""; fi; }
 
   echo "Refusals before the image exists"
   P1 noimage "FAKE: write web/x.txt"
@@ -1452,8 +1733,28 @@ EOF
   L seed-missing --seed-login
   expect "--seed-login with an item missing from the sign-in is refused" 2 "$rc"
   mv "$LOGIN/region.away" "$LOGIN/region"
+  mkdir -p "$T/login-badprov"; cp -R "$LOGIN/." "$T/login-badprov/"
+  python3 -I -c 'import sys
+p = sys.argv[1]; s = open(p).read()
+s = s.replace("[models.\"kimi-code/k3.1-pro\"]\nprovider = \"managed:kimi-code\"", "[models.\"kimi-code/k3.1-pro\"]\nprovider = \"other\"", 1)
+open(p, "w").write(s)' "$T/login-badprov/config.toml"
+  LOGIN_T="$T/login-badprov" L seed-badprov --seed-login
+  expect "--seed-login whose model entry names another provider is refused" 2 "$rc"
+  expect "  ... saying so" 0 "$(has 'does not name the provider managed:kimi-code')"
   L seed --seed-login
-  expect "--seed-login copies the five items and writes the hash" 0 "$rc"
+  expect "--seed-login writes a minimal config.toml, copies the four sign-in items and writes the hash (the refused seed emptied the volume again)" 0 "$rc"
+  local cfg
+  cfg="$(docker run --rm --name cubebi-kimitest-cfg --network none --user "$UIDGID" --cap-drop ALL --read-only \
+    --mount type=volume,src=cubebi-kimitest-home,dst=/h,readonly,volume-nocopy cubebi-kimitest-image:local \
+    cat /h/.kimi-code/config.toml 2>&1)"
+  expect "  ... the seeded config.toml holds neither the other provider's nor the service's made-up api_key" 0 \
+    "$(case "$cfg" in *"$other_key"* | *"$svc_key"*) echo 1 ;; *) echo 0 ;; esac)"
+  expect "  ... it reads back as exactly default_model, the one provider (with its oauth), the one model (with its overrides) and [thinking]" 0 \
+    "$(printf '%s' "$cfg" | python3 -I -c 'import sys, tomllib
+src = tomllib.load(open(sys.argv[1], "rb")); got = tomllib.loads(sys.stdin.read())
+P, M = "managed:kimi-code", "kimi-code/k3.1-pro"
+want = {"default_model": M, "providers": {P: src["providers"][P]}, "models": {M: src["models"][M]}, "thinking": src["thinking"]}
+print(0 if got == want else 1)' "$LOGIN/config.toml")"
   L seed-again --seed-login
   expect "--seed-login again, without --replace, is refused (the volume holds state)" 2 "$rc"
   L seed-replace --seed-login --replace
@@ -1542,18 +1843,43 @@ EOF
   # The image exposes no port, so the listener's own image gets one through a derived tag for this case only.
   printf 'FROM cubebi-kimitest-image:orig\nEXPOSE 8080/tcp\n' | docker build -q --network none -t cubebi-kimitest-image:listener - >/dev/null
   docker run -d --name cubebi-kimitest-listener --network cubebi-kimitest-net --user "$UIDGID" --cap-drop ALL \
-    --read-only cubebi-kimitest-image:listener python3 -I -c 'import socket
+    --read-only -p 127.0.0.1::8080 cubebi-kimitest-image:listener python3 -I -c 'import socket
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 8080)); s.listen(8)
 while True:
     c, _ = s.accept(); c.close()' >/dev/null
   sleep 1
+  local gw hp
+  gw="$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' cubebi-kimitest-net)"
+  hp="$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostPort}}{{end}}{{end}}' cubebi-kimitest-listener)"
   P1 probe "FAKE: write web/x.txt"
   expect "the listener is reported reachable" 0 "$(has 'probe: reachable 10.246.17.')"
   expect "  ... and the run is REFUSED, exit 2" 2 "$rc"
+  expect "  ... guard/run.txt records the targets, the gateway with the port the listener publishes ($hp) among them" 0 \
+    "$(grep -E "^probe_targets=" "$(runfolder probe)/guard/run.txt" | grep -qF " $gw:$hp" && echo 0 || echo 1)"
+  expect "  ... and the probe's result lines" 0 \
+    "$(grep -q '^probe=reachable 10.246.17.' "$(runfolder probe)/guard/run.txt" && grep -q '^probe_result=reached' "$(runfolder probe)/guard/run.txt" && echo 0 || echo 1)"
+  expect "  ... no repo/ is left (refused after the clone or before it)" gone "$(norepo probe)"
   docker rm -f cubebi-kimitest-listener >/dev/null; docker image rm cubebi-kimitest-image:listener >/dev/null
 
+  echo "A dev server on the web or docs port (in test mode a port the test picks): REFUSED before the run"
+  devlisten 0 "$T/devport"
+  local dport; dport="$(cat "$T/devport")"
+  DEV_PORTS_T="$dport" P1 devserver "FAKE: write web/x.txt"
+  expect "a listener on a dev-server port: REFUSED, exit 2" "2 0" "$rc $(has "something listens on port $dport")"
+  devstop
+
+  echo "No token value in the sign-in: REFUSED (the token scan would compare nothing), and guard/values is deleted"
+  mkdir -p "$T/login-notoken"; cp -R "$LOGIN/." "$T/login-notoken/"
+  printf '{"access_token": "short"}\n' >"$T/login-notoken/credentials/kimi-code.json"; rm -f "$T/login-notoken/oauth/"*
+  LOGIN_T="$T/login-notoken" L seed-notoken --seed-login --replace
+  P1 notoken "FAKE: write web/x.txt"
+  expect "no token value: REFUSED, exit 2" "2 0" "$rc $(has 'no token value could be read from the sign-in')"
+  expect "  ... run.txt records the count, and the values file and repo/ are gone" "0 no gone" \
+    "$(grep -qx 'token_values_before=0' "$(runfolder notoken)/guard/run.txt" && echo 0 || echo 1) $([ -e "$(runfolder notoken)/guard/values" ] && echo yes || echo no) $(norepo notoken)"
+  L reseed-tok --seed-login --replace >/dev/null
+
   echo "A good run: edits and adds files"
-  P1 good "FAKE: append README.md" "FAKE: write web/fake-added.txt" "FAKE: inside $HOME"
+  P1 good "FAKE: append README.md" "FAKE: write web/fake-added.txt" "FAKE: inside $HOME" "FAKE: gitinfo $R"
   expect "APPLIED; comparison held, exit 0" "0 KIMI-RUN: APPLIED; comparison held" "$rc $(last)"
   expect "  ... the patch is applied unstaged" "M README.md|?? web/fake-added.txt|nothing staged" \
     "$(st)|$(tg diff --cached --quiet && echo nothing staged)"
@@ -1565,6 +1891,15 @@ while True:
   local want_tree; want_tree="$(tg add -A && tg write-tree; tg reset -q)"
   expect "  ... the tree id equals the tree of the commit with the patch committed alone" "$want_tree" "$(sed -n 's/^tree_after_patch=//p' "$rf/guard/run.txt")"
   expect "  ... the values file was deleted" 0 "$([ ! -e "$rf/guard/values" ] && echo 0 || echo 1)"
+  expect "  ... repo/ (the clone, with Kimi's .git) is removed, and run.txt says so" "gone 0" \
+    "$(norepo good) $(grep -qx 'repo_removed=yes' "$rf/guard/run.txt" && echo 0 || echo 1)"
+  expect "  ... run.txt records the policy check, the probe, the dev-server check and the token counts" 0 \
+    "$(grep -c '^policy=0 ' "$rf/guard/run.txt" | grep -qx 5 && grep -q '^policy_result=passed' "$rf/guard/run.txt" &&
+       grep -q '^probe_targets=.*:18450 ' "$rf/guard/run.txt" && grep -q '^probe=probed ' "$rf/guard/run.txt" &&
+       grep -q '^probe_result=passed' "$rf/guard/run.txt" && grep -q '^dev_servers=none' "$rf/guard/run.txt" &&
+       grep -qx 'token_values_before=2' "$rf/guard/run.txt" && grep -qx 'token_values_after=2' "$rf/guard/run.txt" && echo 0 || echo 1)"
+  expect "inside the container, the clone has no remote, no remote or upstream in its config, and no host path in .git" \
+    '"" False False' "$(grep '"fake.gitinfo"' "$rf/out/stream.jsonl" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d["remotes"]), d["remote_or_branch_config"], d["host_path"])')"
   local inside; inside="$(grep '"fake.inside"' "$rf/out/stream.jsonl")"
   expect "inside the container: no Docker socket, no .env, no ~/.ssh, no host home, no capabilities, no new privileges" \
     '"docker_sock": false, "env_file": false, "ssh": false, "host_home": false, "cap_eff": "0000000000000000", "no_new_privs": "1"' \
@@ -1601,6 +1936,7 @@ while True:
     expect "escape '$m': APPLIED (the launcher never reads repo/.git)" 0 "$rc"
     expect "  ... marker unwritten" no "$([ -e "$T/markers/$m" ] && echo yes || echo no)"
     expect "  ... the tree differs from HEAD only by the patch, unstaged" "M README.md" "$(st)"
+    expect "  ... no repo/ and so no planted .git is left in the run folder" gone "$(norepo "esc-$m")"
     discard "esc-$m"
   done
   P1 esc-filter "FAKE: append README.md" "FAKE: filter $T/markers/filter"
@@ -1634,6 +1970,9 @@ while True:
     expect "  ... the last line says which scan" 0 "$(has 'KIMI-RUN: REJECTED; secret found (')"
     expect "  ... the value is not printed, and nothing applied" "0 clean" "$(hasnt "$secret_val") $(clean_repo)"
   done
+  P1 leak-patch "FAKE: leak-patch web/leak.txt $secret_b64"
+  expect "the made-up .env value in the patch only: REJECTED; secret found (patch), exit 6" "6 0" "$rc $(has 'KIMI-RUN: REJECTED; secret found (patch)')"
+  expect "  ... the value is not printed, and nothing applied" "0 clean" "$(hasnt "$secret_val") $(clean_repo)"
   P1 leak-token "FAKE: leak-token"
   expect "Kimi's own token (from the test volume) in the stream: exit 6" 6 "$rc"
   expect "  ... not printed" 0 "$(hasnt "$tok")"
@@ -1667,6 +2006,7 @@ while True:
   waitgo() { # waitgo <case> <action on the host> <brief lines...>
     local c="$1" act="$2"; shift 2; mkdir -p "$T/runs/$c"
     (cd "$R" && CUBEBI_KIMI_TEST=1 TMPDIR="$T/runs/$c" KIMI_BIN="$T/fake-kimi" CUBEBI_KIMI_LOGIN_DIR="$LOGIN" \
+      CUBEBI_KIMI_TEST_DEV_PORTS="${DEV_PORTS_T:-}" \
       exec bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief "$c" "$@" "FAKE: wait-go")" >"$T/$c.out" 2>&1) &
     local p=$! w f
     for w in $(seq 1 120); do f="$(find "$T/runs/$c" -path '*/repo/.fake-waiting' 2>/dev/null)"; [ -n "$f" ] && break; sleep 0.5; done
@@ -1683,6 +2023,26 @@ while True:
   expect "compare reports a CHECK item: APPLIED; comparison needs attribution, exit 4" "4" "$rc"
   expect "  ... with the item printed" 0 "$(has 'git-ignored file new: docs/cloud-vs-core/source/new.md')"
   rm -rf "$R/docs/cloud-vs-core/source"; discard checkitem
+  waitgo cmpfail 'tg config kimitest.marker yes' "FAKE: append README.md"
+  expect "the host's .git/config changed during the run (nothing the launcher checks): APPLIED; comparison failed, exit 5" \
+    "5 KIMI-RUN: APPLIED; comparison failed" "$rc $(last)"
+  expect "  ... the patch is applied (so --discard can take it back)" "M README.md" "$(st)"
+  tg config --remove-section kimitest; discard cmpfail
+  expect "  ... and is taken back" clean "$(clean_repo)"
+  devlisten 0 "$T/devport"; dport="$(cat "$T/devport")"; devstop
+  DEV_PORTS_T="$dport" waitgo devapply 'devlisten "$dport" "$T/devport2"' "FAKE: append README.md"
+  devstop
+  expect "a dev server started during the run: REJECTED, exit 3, nothing applied" "3 clean" "$rc $(clean_repo)"
+  expect "  ... saying so" 0 "$(has "something listens on port $dport (a dev server)")"
+
+  echo "A run that empties the sign-in: REJECTED (a refreshed token would not be scanned for); the next run REFUSED"
+  P1 wipe "FAKE: append README.md" "FAKE: wipe-signin"
+  expect "the sign-in emptied during the run: REJECTED, exit 3, nothing applied" "3 clean" "$rc $(clean_repo)"
+  expect "  ... saying so, and run.txt records token_values_after=0" "0 0" \
+    "$(has 'no token value could be read from the sign-in after the run') $(grep -qx 'token_values_after=0' "$(runfolder wipe)/guard/run.txt" && echo 0 || echo 1)"
+  P1 wipe-next "FAKE: append README.md"
+  expect "  ... the next run: REFUSED" "2 0" "$rc $(has 'no token value could be read from the sign-in')"
+  L reseed-wipe --seed-login --replace >/dev/null
 
   echo "A fake that rewrites the provider's address and every hash file it can see: the next run is REFUSED"
   P1 provider "FAKE: provider"
@@ -1713,6 +2073,8 @@ while True:
     expect "--check on it passes" 0 "$rc"
     [ "$rc" = 0 ] || printf '%s\n' "$out" | grep -E '^    \||^CHECK ' | tail -n 60
     expect "  ... printing every step's exit code, the docs build's included" 0 "$(has 'CHECK docs: npx vitepress build: exit 0')"
+    expect "  ... the check tree (check/, with its node_modules) is removed afterwards" no \
+      "$([ -e "$(runfolder tc-clean)/check" ] && echo yes || echo no)"
     expect "  ... the platform's test, lint, type-check, format check and web's build ran" 0 \
       "$(printf '%s\n' "$out" | grep -cE 'CHECK (platform: npm (test|run lint|run typecheck|run format:check)|web: npm run build): exit 0' | grep -qx 5 && echo 0 || echo 1)"
     discard tc-clean

@@ -4431,6 +4431,12 @@ checkpoint commit and before G1.
 - `git add -A -- . ':(exclude).kimi-brief.md'` fails once `.kimi-brief.md` is git-ignored (git refuses a pathspec that
   names an ignored file); the launcher now deletes the brief from the clone before it builds the patch.
 
+**A builder limit broken.** During the build the builder ran a throwaway container `cubebi-yamlcheck` from the
+unpinned image `python:3-alpine` (with `--network none --rm`) to check a YAML file. The image is not pinned by digest
+anywhere in this repository. The owner accepted it as recorded on 2026-12-11; the image stays on the host. Fix round 1
+of G1 turned this into a written rule for both builders: a throwaway container runs only from an image already pinned
+by digest in this repository, or a `cubebi-…` image the test itself builds.
+
 **Verification**
 
 All on this host, by the builder; nothing on the live stack but the read-only `verify.sh`.
@@ -4452,3 +4458,66 @@ All on this host, by the builder; nothing on the live stack but the read-only `v
   refusals as expected). The copy was removed by the script; no `cubebi-rb-…` object was left.
 - Not run by the builder: the real `kimi` binary, `--build`, `--seed-login` and `--smoke` against the owner's sign-in
   (the orchestrator's real run, after the checkpoint commit and before G1), and CI.
+
+### Fix round 1 (G1, security tier)
+
+From Fable's G1 pass 1 (`docs/history/reviews/2026-12-11-g1-1.1.7-package-7.md`: one blocker, eight "should fix", and
+notes), with three items the orchestrator added. Built on Claude Opus 5.5 (`opus-builder`); the real `kimi`,
+`--build`, `--seed-login` and `--smoke` were not run by the builder (the orchestrator runs them again after this round,
+with `--seed-login --replace`, since the seed now writes a different `config.toml`, and `--build`, since
+`kimi/builder.md` changed).
+
+- **B1, Kimi's `.git` left on the host.** The launcher removes `repo/` as soon as the patch is built, and on every
+  other exit (a refusal, a signal or an unexpected stop: the EXIT trap is now set as soon as the run folder exists);
+  `run.txt` records `repo_removed`, and a removal that fails rejects the run. `--check` removes its `check/` tree
+  when it ends. The workflow page, the configuration reference and the reviewer's Kimi section say that no tool is
+  run with `<run>/repo` or `<run>/check` as its folder, and that the record is `guard/` and `out/`.
+- **S1, the owner's whole `config.toml` in the volume.** `--seed-login` no longer copies it: a helper writes a minimal
+  one (`default_model`, the provider `managed:kimi-code` with its `oauth` subsection, the model `kimi-code/k3.1-pro`
+  with its `overrides`, and `[thinking]`), checks that it reads back the same, and refuses (emptying the volume again)
+  when the model names another provider. The provider hash now also covers the `oauth` subsection, and the token
+  reader also takes any `api_key` of 8 characters or more from the volume's `config.toml`.
+- **S2, a dev server or editor loading the applied patch.** The launcher refuses a run while anything listens on 18453
+  or 18455 (`ss`), and does not apply the patch if something does when the run ends. Step 1 of "A Kimi package" and
+  the ADR's risks name dev servers and editors.
+- **S3, who writes a Kimi package's records.** `CLAUDE.md` (Roles) and the workflow's "What the orchestrator edits
+  itself" now carry the Kimi exception; the records are committed before the second pass and are in its range.
+- **S4, a token scan that compares nothing.** A run is refused when no token value can be read before it, and
+  rejected when none can be read after it; `run.txt` records `token_values_before` and `token_values_after` (counts
+  only).
+- **S5, two of five published ports probed.** The probe adds, at the gateway, every host port a running live
+  container publishes; a failed `docker ps` is now a refusal (a note).
+- **S6, docs pages the self-test reads.** `ci.yml` runs on `docs/guide/workflow.md` and `docs/reference/versions.md`;
+  `CLAUDE.md` and the workflow page say so.
+- **S7, `guard/values` after an early refusal.** `refuse()` deletes it, and the EXIT trap is set before it exists.
+- **S8, the probe and the policy check in the record.** `run.txt` holds the policy lines and result, the probe's
+  targets, its own lines and result (also for `--check`'s probe), and the dev-server check.
+- **Notes fixed:** the stream and standard error (and the patch) are scanned before the export helper runs, and the
+  helper mounts only a fresh `out/session/` (the archive must be a regular file); hard rule 1 names the probe and
+  `--check` helpers on `cubebi-kimi-net`; the workflow says where Kimi's report is read and that a rejected run does
+  not count as a G1 round (after two in a row the orchestrator asks the owner); the `-I` counter catches
+  `python3 <<`, `python3 "$f"` and `/usr/bin/python3`; the ADR lists the 21 tools still offered; the smoke label of
+  the credentials read names both rules it matches. VitePress hands Vite the docs folder as its root and passes no
+  `configFile`, so Vite loads `docs/vite.config.*` and a PostCSS configuration there: `docs/vite.config.*`,
+  `docs/postcss.config.*`, `docs/.postcssrc*` and `docs/.config/**` joined the floor.
+- **The orchestrator's items:** the image rule in the common builder limits (both definitions, byte-identical),
+  `CLAUDE.md` and the workflow page; Kimi's clone without a remote (the launcher removes `origin`, the branch's
+  upstream and the reflog, and refuses when the clone's git data still names a remote or the host path); S1 as above.
+
+**Verification (fix round 1).** By the builder, on this host; nothing on the live stack but the read-only `verify.sh`.
+
+- `./scripts/run-kimi.sh --self-test` on the working tree: **262 of 264**. The two failures are the clean docs
+  patch's `--check`, whose docs build stops at `docs/roadmap/phase-1-identity-content.md` line 27: the row of task
+  1.1.8 (added by the orchestrator in `68269e5`) has an empty status cell, which the roadmap tree refuses. The same
+  self-test on a scratch copy of the working tree with only that cell set to `☐`: **264 of 264, exit 0**. Without the
+  toolchain cases, on the working tree: 254 of 254. No `cubebi-kimitest-…` container, network, volume or image was
+  left.
+- The docs build the way CI does (the command in `CLAUDE.md`): fails at the same roadmap row; on a scratch copy of
+  `docs/` with that cell set: exit 0.
+- The minimal `config.toml` writer run once on the host against the owner's real `config.toml`, output in the
+  session's scratch folder and deleted at once, only key names printed: it kept the provider (with `oauth`), the model
+  (with `overrides`) and `[thinking]`, left out six entries (five models and `services`), and read back the same.
+- The `-I` counter over every script under `scripts/`: no call without `-I`.
+- `./scripts/verify.sh` against the live stack (read-only): 123 of 123.
+- Not run by the builder: the real `kimi`, `--build`, `--seed-login`, `--smoke` and `--package` (the orchestrator's),
+  and CI. No case makes `docker ps` fail in the probe.
