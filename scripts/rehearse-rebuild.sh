@@ -8,6 +8,17 @@
 #                                                        # the working tree) up over the same containers and volumes
 #   ./scripts/rehearse-rebuild.sh --remove               # remove a copy left running by KEEP=1
 #   ./scripts/rehearse-rebuild.sh --self-test            # the guards and the file list, on made-up files; no Docker
+#   --slot N (any form): the slot (plan 1.1 package 8); the same as CUBEBI_SLOT=N, and refused when the two differ
+#
+# Slots (plan 1.1 package 8, ADR 0027; the table and the binding are in scripts/slots.sh). CUBEBI_SLOT (or --slot) must
+# be the slot of the tree this script lies in (unset means slot 0 only in the main checkout while no slot worktree
+# exists). Slot 0 is the copy described below (cubebi-rb, 1855x, 10.246.11.0/24, folders cubebi-rehearsal-XXXXXX). Slot N
+# (1 to 3) is the copy cubebi-rbN on 127.0.0.1:18550+10N to 18556+10N and 10.246.(11+20N).0/24, its folders
+# cubebi-rehearsalN-XXXXXX, and TMPDIR must be set and be that slot's scratch folder (a folder named slotN). Every name,
+# port, subnet and folder pattern below is the slot's; a name, subnet or port of another slot left in a compose file
+# fails the guards like a live one, and the cleanup and --remove touch only the slot's own objects and folders. The
+# trees' own scripts run with CUBEBI_SLOT set. A tree from before package 8 cannot run in slot 1 to 3 (its scripts
+# know only 1855x): rehearse such a tree, or --upgrade-from it, in slot 0.
 #
 # What a run does:
 #   1. Exports the tree into a new folder named cubebi-rehearsal-XXXXXX under $TMPDIR (default /tmp). A commit is
@@ -55,7 +66,8 @@
 # kept copy was started from no longer exists (a reboot cleared it), --remove uses a fresh renamed export of HEAD,
 # as it does when no container names a folder. A folder whose `docker compose down` failed is kept while parts of
 # the copy remain, so --remove can use it again. TMPDIR must be neither the repository, nor one of its parents,
-# nor inside it; that is checked before any folder is made.
+# nor inside it, nor (in any slot) the main checkout, a slot worktree, one of their parents or inside one; that is
+# checked before anything else runs.
 #
 # Exit status: 0 when the copy passed; non-zero otherwise. KEEP=1 leaves the copy running and prints the six
 # variables that point verify.sh at it (CUBEBI_ADMIN_URL is the copy's admin listener, 127.0.0.1:18556; the last,
@@ -63,19 +75,43 @@
 # Needs: bash, git, tar, docker with compose, curl, python3, openssl, ss. Takes a few minutes.
 set -euo pipefail
 
-PROJECT="cubebi-rb"
-COPY_PORTS="18550 18551 18552 18554 18556"
-COPY_SUBNET="10.246.11.0/24"
-DIR_PREFIX="cubebi-rehearsal-"
-DIR_RE='^cubebi-rehearsal-[A-Za-z0-9]{6}$'
 ROOT="$(realpath "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)")"
+# shellcheck source=scripts/slots.sh
+. "$ROOT/scripts/slots.sh"
+# --slot N is read before anything else, so that the binding sees it.
+for ((i = 1; i <= $#; i++)); do
+  if [ "${!i}" = --slot ]; then
+    j=$((i + 1)); want="${!j:-}"
+    [[ "$want" =~ ^[0-3]$ ]] || { echo "rehearse-rebuild: --slot takes 0, 1, 2 or 3" >&2; exit 2; }
+    if [ -n "${CUBEBI_SLOT:-}" ] && [ "$CUBEBI_SLOT" != "$want" ]; then
+      echo "rehearse-rebuild: --slot $want and CUBEBI_SLOT=$CUBEBI_SLOT differ" >&2; exit 2
+    fi
+    export CUBEBI_SLOT="$want"
+  fi
+done
+slot_bind "$ROOT" rehearse-rebuild.sh || exit 2
+# slot_names <N>: the copy's names, ports, subnet and folder pattern of slot N (the self-test switches between slots).
+slot_names() {
+  local n="$1" p
+  PROJECT="$(slot_copy_project "$n")"
+  PORT4="$(slot_port4 "$n")"                        # 1855, 1856, 1857 or 1858
+  OCTET="$(slot_octet "$n" 11)"                     # 11, 31, 51 or 71
+  P_URL="http://127.0.0.1:$(slot_port "$n" 18550)"
+  P_CUBE="http://127.0.0.1:$(slot_port "$n" 18551)"
+  P_ADMIN="http://127.0.0.1:$(slot_port "$n" 18556)"
+  COPY_PORTS="$(for p in 18550 18551 18552 18554 18556; do printf '%s ' "$(slot_port "$n" "$p")"; done)"
+  COPY_SUBNET="$(slot_copy_subnet "$n")"
+  DIR_PREFIX="cubebi-rehearsal$(slot_sfx "$n")-"
+  DIR_RE="^cubebi-rehearsal$(slot_sfx "$n")-[A-Za-z0-9]{6}\$"
+}
+slot_names "$SLOT"
 KEEP="${KEEP:-0}"
 ANCHOR="${SEED_ANCHOR_DATE:-2026-12-02}"
 # Two made-up names for CUBEBI_ALLOWED_HOSTS in every new copy's .env (CI writes the same two). verify.sh checks
 # that each is accepted and that near misses are refused; with CUBEBI_EXPECT_HOSTS=1 an empty list fails there.
 COPY_ALLOWED_HOSTS="alpha.rehearsal.example,beta.rehearsal.example"
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die() { printf 'rehearse-rebuild: %s\n' "$*" >&2; exit 1; }
 
 mode=run; worktree=0; ref=""; from=""
@@ -85,6 +121,7 @@ while [ $# -gt 0 ]; do
     --remove) [ "$mode" = run ] || usage; mode=remove ;;
     --upgrade-from) { [ "$mode" = run ] && [ $# -ge 2 ]; } || usage; mode=upgrade; from="$2"; shift ;;
     --self-test) [ "$mode" = run ] || usage; mode=self-test ;;
+    --slot) shift ;;   # read above
     -h | --help) usage ;;
     -*) echo "rehearse-rebuild: unknown option $1" >&2; usage ;;
     *) [ -z "$ref" ] || usage; ref="$1" ;;
@@ -98,6 +135,12 @@ if [ "$worktree" = 1 ]; then
   [ -d "$TMPDIR" ] || die "TMPDIR ($TMPDIR) is not a directory."
 fi
 TMP_BASE="$(realpath "${TMPDIR:-/tmp}")"
+# In slot N the copy's folders are made, and looked for, only in that slot's scratch folder (plan 1.1 package 8).
+if [ "$SLOT" != 0 ] && [ "$mode" != self-test ]; then
+  [ -n "${TMPDIR:-}" ] || die "slot $SLOT needs TMPDIR set to the slot's scratch folder (<scratch>/slot$SLOT); TMPDIR is unset."
+  [ "$(basename -- "$TMP_BASE")" = "slot$SLOT" ] ||
+    die "slot $SLOT needs TMPDIR to be the slot's scratch folder, a folder named slot$SLOT (<scratch>/slot$SLOT); it is $TMP_BASE."
+fi
 
 # ---------------------------------------------------------------------------------------------------------------
 # Folders and guards
@@ -125,9 +168,9 @@ rename_tree() {
   sed -i -E \
     -e "s/cubebi-/$PROJECT-/g" \
     -e "s/^name: cubebi\$/name: $PROJECT/" \
-    -e 's/10\.246\.10\./10.246.11./g' \
-    -e 's/127\.0\.0\.1:1845/127.0.0.1:1855/g' \
-    -e 's/localhost:1845/localhost:1855/g' \
+    -e "s/10\.246\.10\./10.246.$OCTET./g" \
+    -e "s/127\.0\.0\.1:1845/127.0.0.1:$PORT4/g" \
+    -e "s/localhost:1845/localhost:$PORT4/g" \
     "$1/docker-compose.yml"
 }
 
@@ -141,6 +184,10 @@ check_text() {
   leftover="$(grep -oE 'cubebi-[a-z0-9-]*' "$f" | grep -vE "^$PROJECT(-|\$)" | sort -u | tr '\n' ' ' || true)"
   [ -z "$leftover" ] || { echo "real resource names remain in the compose file: $leftover"; return 1; }
   if grep -qE '10\.246\.10\.|127\.0\.0\.1:1845|localhost:1845' "$f"; then echo "the real subnet or ports remain in the compose file"; return 1; fi
+  # Another slot's subnet or ports (plan 1.1 package 8): every 10.246.x. is this slot's, every 1855x to 1858x port too.
+  leftover="$( { grep -oE '10\.246\.[0-9]+\.' "$f" | grep -vx "10\.246\.$OCTET\." || true
+    grep -oE '(127\.0\.0\.1|localhost):185[5-8][0-9]' "$f" | grep -vE ":$PORT4[0-9]\$" || true; } | sort -u | tr '\n' ' ')"
+  [ -z "$leftover" ] || { echo "another slot's subnet or ports are in the compose file: $leftover"; return 1; }
   return 0
 }
 
@@ -148,8 +195,10 @@ check_text() {
 # self-test feeds it made-up JSON). Prints why and returns 1 on failure.
 RESOLVED_PY='
 import json, os, re, sys
-tree, project, subnet = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3]
+tree, project, subnet, port4 = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
 pre = project + "-"
+# Another slot copy address (plan 1.1 package 8): a host and a port of 18550-18589 outside the ten of this slot.
+OTHER_SLOT = re.compile(r"(?<![A-Za-z0-9.-])(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):(185[5-8])[0-9](?![0-9])")
 # A host (a name, an IPv4 address or a bracketed IPv6 address) followed by a port of the live range 18450-18459, not
 # part of a longer word or number; digits that merely contain 1845 (a hex secret) do not match.
 LIVE_ADDRESS = re.compile(r"(?<![A-Za-z0-9.-])(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):1845[0-9](?![0-9])")
@@ -183,7 +232,7 @@ for name, s in services.items():
     if s.get("volumes_from"):
         bad.append("service %s: volumes_from" % name)
     for p in s.get("ports") or []:
-        if p.get("host_ip") != "127.0.0.1" or not re.fullmatch(r"1855[0-9]", str(p.get("published") or "")):
+        if p.get("host_ip") != "127.0.0.1" or not re.fullmatch(port4 + r"[0-9]", str(p.get("published") or "")):
             bad.append("service %s: published port %s:%s" % (name, p.get("host_ip"), p.get("published")))
     for v in s.get("volumes") or []:
         t = v.get("type")
@@ -203,6 +252,8 @@ for name, s in services.items():
     for key, value in env.items():
         if value is not None and LIVE_ADDRESS.search(str(value)):
             bad.append("service %s: environment %s names a 1845x address of the live stack" % (name, key))
+        if value is not None and any(m.group(1) != port4 for m in OTHER_SLOT.finditer(str(value))):
+            bad.append("service %s: environment %s names another slot%ss copy address" % (name, key, chr(39)))
 for kind in ("volumes", "networks"):
     for key, v in (cfg.get(kind) or {}).items():
         v = v or {}
@@ -220,7 +271,7 @@ for kind in ("secrets", "configs"):
 if bad:
     print("; ".join(bad)); sys.exit(1)
 '
-resolved_problems() { python3 -I -c "$RESOLVED_PY" "$1" "$PROJECT" "$COPY_SUBNET"; }
+resolved_problems() { python3 -I -c "$RESOLVED_PY" "$1" "$PROJECT" "$COPY_SUBNET" "$PORT4"; }
 
 # check_resolved <tree>: the guard on what Compose will actually use. Compose resolves the file with the tree's
 # .env (read-only `config`), and every name, port, subnet, mount and environment value is checked. Prints why and
@@ -250,12 +301,21 @@ compose() {
 }
 
 # tmp_base_ok <dir>: the folder copy folders are made in must be neither the repository, nor one of its parents,
-# nor inside it. Prints why and returns 1 otherwise. new_tree checks it before mktemp, so a refused TMPDIR leaves
-# no empty folder behind.
+# nor inside it; nor, in any slot, the main checkout or a slot worktree (<main>-slot1 to -slot3, whether it exists or
+# not), one of their parents or inside one (G1 pass 1 of package 8, notes). Prints why and returns 1 otherwise.
+# Every mode but --self-test checks it at the start, and new_tree again before mktemp, so a refused TMPDIR leaves no
+# empty folder behind.
 tmp_base_ok() {
-  local b="${1%/}/"
+  local b="${1%/}/" t n
   case "$ROOT/" in "$b"*) echo "TMPDIR ($1) is the repository or one of its parents"; return 1 ;; esac
   case "$b" in "$ROOT"/*) echo "TMPDIR ($1) is inside the repository"; return 1 ;; esac
+  if [ -n "${SLOT_MAIN:-}" ]; then
+    for n in 0 1 2 3; do
+      if [ "$n" = 0 ]; then t="$SLOT_MAIN"; else t="$SLOT_MAIN-slot$n"; fi
+      case "$t/" in "$b"*) echo "TMPDIR ($1) is $([ "$n" = 0 ] && echo "the main checkout" || echo "slot $n's worktree") or one of its parents"; return 1 ;; esac
+      case "$b" in "$t"/*) echo "TMPDIR ($1) is inside $([ "$n" = 0 ] && echo "the main checkout" || echo "slot $n's worktree")"; return 1 ;; esac
+    done
+  fi
   return 0
 }
 
@@ -268,6 +328,11 @@ new_tree() {
   why="$(dir_shape_ok "$d")" || die "the new folder fails the folder test: $why"
   NEW_TREE="$d"
 }
+
+# The folder copies are made and looked for in is checked before anything else runs (every mode but --self-test).
+if [ "$mode" != self-test ]; then
+  why="$(tmp_base_ok "$TMP_BASE")" || die "$why; set TMPDIR to the slot's scratch folder. Nothing was done."
+fi
 
 # worktree_list <repo>: NUL-separated paths of the tracked files plus the untracked files that are not ignored,
 # minus tracked files deleted in the working tree.
@@ -327,8 +392,11 @@ copy_resources() {
     docker volume ls --format 'volume {{.Name}} {{.Label "com.docker.compose.project"}}'
     docker network ls --format 'network {{.Name}} {{.Label "com.docker.compose.project"}}'
     docker images --format 'image {{.Repository}}:{{.Tag}} -'
-  } | awk -v p="$PROJECT" '$3 == p || index($2, p "-") == 1 { print $1, $2 }' | LC_ALL=C sort -u
+  } | filter_copy_resources
 }
+# filter_copy_resources: of "kind name project" lines on stdin, the copy's own: Compose project label exactly $PROJECT,
+# or a name starting with "$PROJECT-" (so cubebi-rb never takes cubebi-rb1-…, nor cubebi-rb1 cubebi-rb2-…).
+filter_copy_resources() { awk -v p="$PROJECT" '$3 == p || index($2, p "-") == 1 { print $1, $2 }' | LC_ALL=C sort -u; }
 # copy_dirs: the folders the copy's containers were started from (Compose's working_dir label).
 copy_dirs() {
   docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
@@ -556,7 +624,7 @@ recreation_report() {
   return "$rc"
 }
 
-COPY_VARS="CUBEBI_PREFIX=$PROJECT CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 CUBEBI_SUBNET=$COPY_SUBNET CUBEBI_ADMIN_URL=http://127.0.0.1:18556"
+COPY_VARS="CUBEBI_PREFIX=$PROJECT CUBEBI_URL=$P_URL CUBE_URL=$P_CUBE CUBEBI_SUBNET=$COPY_SUBNET CUBEBI_ADMIN_URL=$P_ADMIN"
 
 cleanup() {
   local rc=$? t d i in_use keep_dir="" vars
@@ -576,22 +644,22 @@ cleanup() {
     if [ -n "$keep_dir" ]; then
       vars="$COPY_VARS CUBEBI_ENV_FILE=$keep_dir/.env"
       echo "Point verify.sh at it with these six variables (CUBEBI_ENV_FILE names the copy's own .env, so no live"
-      echo "secret is sent to the copy):"
+      echo "secret is sent to the copy), with CUBEBI_SLOT=$SLOT (slot $SLOT, plan 1.1 package 8):"
       echo "  $vars"
-      echo "for example from the repository:"
-      echo "  $vars ./scripts/verify.sh"
+      echo "for example from this slot's checkout ($ROOT):"
+      echo "  CUBEBI_SLOT=$SLOT $vars ./scripts/verify.sh"
       echo "or with the copy's own verify.sh (the target tree's after --upgrade-from):"
-      echo "  (cd $keep_dir && $vars ./scripts/verify.sh)"
+      echo "  (cd $keep_dir && CUBEBI_SLOT=$SLOT $vars ./scripts/verify.sh)"
     else
       echo "No folder this run made is in use by the copy, so no env file can be named for verify.sh."
     fi
     echo "Run the API tests against it (they create and delete apitest- objects on the copy only):"
-    echo "  CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh"
+    echo "  CUBEBI_SLOT=$SLOT CUBEBI_URL=$P_URL ./scripts/test-api.sh"
     if [ -n "$keep_dir" ] && [ -f "$keep_dir/scripts/test-restore-runbook.sh" ]; then
       echo "Run the restore runbook test against it (from the copy's folder; it stops and starts the copy's platform):"
-      echo "  (cd $keep_dir && CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)"
+      echo "  (cd $keep_dir && CUBEBI_SLOT=$SLOT CUBEBI_URL=$P_URL ./scripts/test-restore-runbook.sh)"
     fi
-    echo "Remove it with: ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it)"
+    echo "Remove it with: CUBEBI_SLOT=$SLOT ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it; TMPDIR as now)"
     exit "$rc"
   fi
   if [ "$STARTED" = 1 ]; then
@@ -627,8 +695,8 @@ resolve_commit() { git -C "$ROOT" rev-parse --verify -q "$1^{commit}" || die "no
 verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy (CUBEBI_EXPECT_HOSTS=1: the list
   local expect=0  # of made-up host names must reach the proxy; an older tree's verify.sh ignores the variable)
   [ "$ANCHOR" = "2026-12-02" ] && expect=1
-  (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
-    CUBEBI_ADMIN_URL=http://127.0.0.1:18556 \
+  (cd "$1" && env CUBEBI_SLOT="$SLOT" CUBEBI_PREFIX="$PROJECT" CUBEBI_URL="$P_URL" CUBE_URL="$P_CUBE" \
+    CUBEBI_ADMIN_URL="$P_ADMIN" \
     CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_ENV_FILE="$1/.env" CUBEBI_EXPECT_REFERENCE="$expect" CUBEBI_EXPECT_HOSTS=1 \
     CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh)
 }
@@ -636,8 +704,8 @@ verify_tree() { # verify_tree <tree>: the tree's own verify.sh against the copy 
 # deploy_only <tree> <CUBEBI_EXPECT_TREE>: the tree's verify.sh --deploy-only (the five deployed-configuration checks)
 # against the copy, its output without colours; returns its exit status.
 deploy_only() {
-  (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 CUBE_URL=http://127.0.0.1:18551 \
-    CUBEBI_ADMIN_URL=http://127.0.0.1:18556 \
+  (cd "$1" && env CUBEBI_SLOT="$SLOT" CUBEBI_PREFIX="$PROJECT" CUBEBI_URL="$P_URL" CUBE_URL="$P_CUBE" \
+    CUBEBI_ADMIN_URL="$P_ADMIN" \
     CUBEBI_SUBNET="$COPY_SUBNET" CUBEBI_ENV_FILE="$1/.env" CUBEBI_EXPECT_TREE="$2" ./scripts/verify.sh --deploy-only) 2>&1 |
     sed 's/\x1b\[[0-9;]*m//g'
   return "${PIPESTATUS[0]}"
@@ -718,20 +786,20 @@ api_test_tree() { # api_test_tree <tree>: the tree's own test-api.sh against the
     echo "This tree has no scripts/test-api.sh (an older commit); the API tests are skipped."
     return 0
   fi
-  (cd "$1" && env -u CUBEBI_TESTS_ALLOW_LIVE -u CUBEBI_TESTS_DIR CUBEBI_PREFIX="$PROJECT" \
-    CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh)
+  (cd "$1" && env -u CUBEBI_TESTS_ALLOW_LIVE -u CUBEBI_TESTS_DIR CUBEBI_SLOT="$SLOT" CUBEBI_PREFIX="$PROJECT" \
+    CUBEBI_URL="$P_URL" ./scripts/test-api.sh)
 }
 
 seed_users_tree() { # seed_users_tree <tree>: the tree's own scripts/seed-users.sh on the copy, if it has one: the demo
-  # users without the forced password change (--unforced, allowed for the prefix cubebi-rb only, never cubebi), the
+  # users without the forced password change (--unforced, allowed for a copy's prefix, never cubebi), the
   # copy's own .env; then a second run, which must create nothing (package 4 of the 1.2 plan).
   local out rc=0
   if [ ! -f "$1/scripts/seed-users.sh" ]; then
     echo "This tree has no scripts/seed-users.sh (an older commit); the demo users are not seeded."
     return 0
   fi
-  (cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_ENV_FILE="$1/.env" ./scripts/seed-users.sh --unforced) || return 1
-  out="$(cd "$1" && env CUBEBI_PREFIX="$PROJECT" CUBEBI_ENV_FILE="$1/.env" ./scripts/seed-users.sh --unforced)" || rc=$?
+  (cd "$1" && env CUBEBI_SLOT="$SLOT" CUBEBI_PREFIX="$PROJECT" CUBEBI_ENV_FILE="$1/.env" ./scripts/seed-users.sh --unforced) || return 1
+  out="$(cd "$1" && env CUBEBI_SLOT="$SLOT" CUBEBI_PREFIX="$PROJECT" CUBEBI_ENV_FILE="$1/.env" ./scripts/seed-users.sh --unforced)" || rc=$?
   printf '%s\n' "$out"
   [ "$rc" -eq 0 ] || return 1
   case "$out" in
@@ -745,7 +813,7 @@ restore_test_tree() { # restore_test_tree <tree>: the tree's own test-restore-ru
     echo "This tree has no scripts/test-restore-runbook.sh (an older commit); the restore runbook test is skipped."
     return 0
   fi
-  (cd "$1" && env -u CUBEBI_TESTS_ALLOW_LIVE CUBEBI_PREFIX="$PROJECT" CUBEBI_URL=http://127.0.0.1:18550 \
+  (cd "$1" && env -u CUBEBI_TESTS_ALLOW_LIVE CUBEBI_SLOT="$SLOT" CUBEBI_PREFIX="$PROJECT" CUBEBI_URL="$P_URL" \
     ./scripts/test-restore-runbook.sh)
 }
 
@@ -756,6 +824,8 @@ self_test() {
   unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
   local passes=0 failures=0 rc out
   tmp="$(realpath "$(mktemp -d "$TMP_BASE/cubebi-rehearsal-selftest.XXXXXX")")"
+  # The cases below are written for slot 0's names; the slot cases at the end switch to slots 1 and 2 (functions only).
+  slot_names 0
   trap 'rm -rf -- "$tmp"' EXIT
   expect() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; passes=$((passes + 1));
              else printf '  FAIL  %s (wanted %s, got %s)\n' "$1" "$2" "$3"; failures=$((failures + 1)); fi; }
@@ -894,6 +964,16 @@ self_test() {
   run tmp_base_ok /; expect "TMPDIR = / is refused" 1 "$rc"
   run tmp_base_ok "$ROOT-sibling"; expect "a sibling folder whose name starts with the repository's passes" 0 "$rc"
   run tmp_base_ok "$tmp"; expect "a scratch folder outside the repository passes" 0 "$rc"
+  # Inside the main checkout or any slot worktree, from any slot (G1 pass 1 of package 8, notes): SLOT_MAIN is set
+  # by the binding; a made-up main checkout stands for it here.
+  local sm_keep="${SLOT_MAIN:-}"
+  SLOT_MAIN="$tmp/mainco"
+  run tmp_base_ok "$tmp/mainco/slot1"; expect "TMPDIR inside the main checkout (a folder named slot1 there) is refused" 1 "$rc"
+  run tmp_base_ok "$tmp/mainco-slot2/x/slot1"; expect "TMPDIR inside another slot's worktree is refused" 1 "$rc"
+  run tmp_base_ok "$tmp/mainco-slot3"; expect "TMPDIR = a slot worktree is refused" 1 "$rc"
+  run tmp_base_ok "$tmp/mainco-slot4/slot1"; expect "a folder beside them that is no slot's (mainco-slot4) passes" 0 "$rc"
+  run tmp_base_ok "$tmp/scratch/slot1"; expect "a slot's scratch folder outside every checkout passes" 0 "$rc"
+  SLOT_MAIN="$sm_keep"
 
   echo "Working-tree file list"
   local g=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$tmp/repo" -c user.name=self-test
@@ -938,6 +1018,58 @@ $PROJECT-realm id7 h7 sha256:i7 /b"
   expect "a recreated Cube Store fails" 1 "$rc"
   rc=0; recreation_report "$before" "$after" "$PROJECT-db $PROJECT-cubestore" >/dev/null 2>&1 || rc=1
   expect "in the redeploy step, a recreated database fails too" 1 "$rc"
+
+  echo "Slots (plan 1.1 package 8): slot 1's and slot 2's copies, and what each must refuse"
+  slot_names 1
+  mkdir "$tmp/s1"; cp "$ROOT/docker-compose.yml" "$tmp/s1/docker-compose.yml"; rename_tree "$tmp/s1"
+  run check_text "$tmp/s1/docker-compose.yml"; expect "slot 1's renamed compose file passes for slot 1" 0 "$rc"
+  expect "  ... it is project cubebi-rb1 on 10.246.31. and 1856x, with no cubebi-rb- name" "name: cubebi-rb1|1|2|0" \
+    "$(grep -x 'name: cubebi-rb1' "$tmp/s1/docker-compose.yml")|$(grep -c 'ipv4_address: 10\.246\.31\.250$' "$tmp/s1/docker-compose.yml")|$(grep -cE '"127\.0\.0\.1:1856[06]:808[01]"' "$tmp/s1/docker-compose.yml")|$(grep -c 'cubebi-rb-' "$tmp/s1/docker-compose.yml" || true)"
+  run check_text "$tmp/t/docker-compose.yml"; expect "slot 0's renamed compose file is refused in slot 1" 1 "$rc"
+  sed 's/10\.246\.31\./10.246.51./' "$tmp/s1/docker-compose.yml" >"$tmp/s1-subnet.yml"
+  run check_text "$tmp/s1-subnet.yml"; expect "slot 1's file with slot 2's subnet is refused" "1 yes" \
+    "$rc $(case "$out" in *"another slot"*) echo yes ;; *) echo no ;; esac)"
+  sed 's/127\.0\.0\.1:18560/127.0.0.1:18570/' "$tmp/s1/docker-compose.yml" >"$tmp/s1-port.yml"
+  run check_text "$tmp/s1-port.yml"; expect "slot 1's file with slot 2's port is refused" 1 "$rc"
+  sed 's/127\.0\.0\.1:18560/127.0.0.1:18550/' "$tmp/s1/docker-compose.yml" >"$tmp/s1-port0.yml"
+  run check_text "$tmp/s1-port0.yml"; expect "slot 1's file with slot 0's port is refused" 1 "$rc"
+  { cat "$tmp/s1/docker-compose.yml"; printf '  extra:\n    name: cubebi-rb2-pgdata\n'; } >"$tmp/s1-name.yml"
+  run check_text "$tmp/s1-name.yml"; expect "slot 1's file naming a volume of slot 2's copy is refused" 1 "$rc"
+  run resolved_problems "$tmp" < <(resolved_json '{"KC_URL":"http://127.0.0.1:18560/auth"}')
+  expect "a resolved configuration of slot 1 with its own address passes" 0 "$rc"
+  for value in "http://127.0.0.1:18570/auth" "http://localhost:18550" "http://[::1]:18586"; do
+    run resolved_problems "$tmp" < <(resolved_json "{\"KC_URL\":\"$value\"}")
+    expect "an environment value naming another slot's copy address ($value) is refused in slot 1" "1 yes" \
+      "$rc $(case "$out" in *"names another slot"*) echo yes ;; *) echo no ;; esac)"
+  done
+  run resolved_problems "$tmp" < <(printf '{"name":"cubebi-rb1","services":{"p":{"container_name":"cubebi-rb1-p","ports":[{"host_ip":"127.0.0.1","published":"18550"}]}}}')
+  expect "slot 1 publishing slot 0's port is refused" 1 "$rc"
+  expect "slot 1's resource filter takes only cubebi-rb1-… and project cubebi-rb1" \
+    "container cubebi-rb1-db|volume cubebi-rb1-pgdata|volume x" \
+    "$(printf '%s\n' 'container cubebi-rb-db cubebi-rb' 'container cubebi-rb1-db cubebi-rb1' 'container cubebi-rb2-db cubebi-rb2' \
+      'volume cubebi-rb1-pgdata -' 'volume cubebi-rb10-x -' 'volume x cubebi-rb1' 'image cubebi-rb12-cube:local -' 'network cubebi-rb-net cubebi-rb' |
+      filter_copy_resources | paste -sd'|' -)"
+  slot_names 0
+  expect "slot 0's resource filter takes no cubebi-rb1-… or cubebi-rb2-… object" "container cubebi-rb-db|network cubebi-rb-net" \
+    "$(printf '%s\n' 'container cubebi-rb-db cubebi-rb' 'container cubebi-rb1-db cubebi-rb1' 'volume cubebi-rb2-pgdata -' \
+      'network cubebi-rb-net cubebi-rb' 'network cubebi-rbx-net -' | filter_copy_resources | paste -sd'|' -)"
+  # Planted folders of other slots in one scratch folder: each slot's stray-folder search finds only its own.
+  local sb="$tmp/strays" d k
+  mkdir "$sb"
+  for k in 0 1 2; do
+    d="$sb/cubebi-rehearsal$(slot_sfx "$k")-Pl000$k"; mkdir "$d"
+    slot_names "$k"; cp "$ROOT/docker-compose.yml" "$d/docker-compose.yml"; rename_tree "$d"
+  done
+  for k in 0 1 2; do
+    slot_names "$k"
+    expect "slot $k's stray-folder search finds only its own planted folder" "cubebi-rehearsal$(slot_sfx "$k")-Pl000$k" \
+      "$(TMP_BASE="$sb"; OWN_DIRS=(); stray_dirs | xargs -r -n1 basename | paste -sd' ' -)"
+  done
+  slot_names 2
+  run dir_shape_ok "$sb/cubebi-rehearsal1-Pl0001"; expect "slot 2's folder test refuses slot 1's folder" 1 "$rc"
+  run remove_dir "$sb/cubebi-rehearsal1-Pl0001" found; expect "  ... and slot 2 never deletes it" 1 "$rc"
+  [ -d "$sb/cubebi-rehearsal1-Pl0001" ] && rc=0 || rc=1; expect "  ... it still exists" 0 "$rc"
+  slot_names "$SLOT"
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }
@@ -985,7 +1117,7 @@ check_ports
 echo "== 3. Build and start ($([ "$mode" = upgrade ] && echo "commit ${A_COMMIT:0:7}" || echo "$A_SRC"))"
 start_tree "$A"
 echo "== 4. Seed the demo dashboard"
-(cd "$A" && CUBEBI_URL=http://127.0.0.1:18550 ./scripts/seed-demo.sh)
+(cd "$A" && CUBEBI_SLOT="$SLOT" CUBEBI_URL="$P_URL" ./scripts/seed-demo.sh)
 
 status=0
 if [ "$mode" = upgrade ]; then

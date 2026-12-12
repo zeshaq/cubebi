@@ -7,8 +7,10 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # second (package 3 of the 1.2 plan moved the test out of `stack`, which it would have taken past its time limit).
 # `keycloak`: scripts/test-keycloak.sh, scripts/test-realm.sh, scripts/test-proxy.sh and scripts/run-kimi.sh
 # --self-test, which need no running stack (each builds its own images from this tree and starts its own
-# cubebi-kctest-..., cubebi-proxytest-... or cubebi-kimitest-... containers); a job of their own because together they
-# take over 20 minutes on a hosted runner. `static`: the platform
+# cubebi-kctest-..., cubebi-proxytest-... or cubebi-kimitest-... containers), and the self-tests of scripts/slots.sh and
+# scripts/check-clean-merge.sh (plan 1.1 package 8; cubebi-slottest-... dummies and throwaway repositories); a job of
+# their own because together they take over 20 minutes on a hosted runner. CI always runs in slot 0 (no slot worktree
+# exists in a checkout of the runner, so CUBEBI_SLOT needs no value). `static`: the platform
 # service's static checks (unit tests, lint, type-check, format check) and the hook tests of tests/cube/.
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
 # one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
@@ -416,6 +418,25 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: ./scripts/run-kimi.sh --self-test
+
+      # The slot table, the slot binding and every slot-aware script's refusals (plan 1.1 package 8) in a throwaway
+      # repository with throwaway worktrees for slots 1 and 2, with a stub docker; tests/api/lib.mjs's allow-list in the
+      # pinned Node image (--network none); and the start-of-run cleanups of test-keycloak.sh, test-realm.sh,
+      # test-proxy.sh and test-migrations.sh on planted cubebi-slottest-... dummies (created from the pinned Postgres
+      # image, never started, removed again): each slot's cleanup removes its own dummy and leaves the other slots'.
+      # It also runs the docs build command of CLAUDE.md with a stub docker. TMPDIR is the runner's temporary folder.
+      - name: Slot self-test (slots.sh --self-test)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: ./scripts/slots.sh --self-test
+
+      # The clean-merge check of merge condition 1 (plan 1.1 package 8, L8) in a throwaway repository: clean merges of
+      # main pass; a hand edit, a conflict, a shared path, an octopus, a merge of a branch that is not main's, a head
+      # behind main and the attributes of the folder rather than the second parent's all fail.
+      - name: Clean-merge check self-test (check-clean-merge.sh --self-test)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: ./scripts/check-clean-merge.sh --self-test
 
       # Each script removes its containers when it exits, so this shows only what was left behind (a clean-up that
       # failed, or a step that did not get to its own); names are filtered to cubebi-kctest-..., cubebi-proxytest-...

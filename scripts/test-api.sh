@@ -7,7 +7,9 @@
 #
 # The tests create and delete their own objects (names start with apitest-). So that they never write to the live
 # stack by accident, the address is checked against an allow-list before anything else is done:
-#   - a copy:  http://127.0.0.1:1855x (one optional trailing slash), container prefix cubebi-rb;
+#   - a copy:  http://127.0.0.1:1855x (one optional trailing slash), container prefix cubebi-rb; in slot N (plan 1.1
+#              package 8: CUBEBI_SLOT and the slot binding of scripts/slots.sh) only that slot's copy, 18550+10N to
+#              18559+10N, prefix cubebi-rbN (another slot's ports, or its prefix, are refused);
 #   - the live address http://127.0.0.1:18450, only with CUBEBI_TESTS_ALLOW_LIVE=1, container prefix cubebi;
 #   - anything else (localhost since plan 1.3 package 0: the one address is 127.0.0.1, rule 6 of that plan; other
 #              hosts, ports, user info, paths, upper case, IPv6, a trailing dot, ...) is refused.
@@ -36,7 +38,10 @@
 # sign-out cut-off, disable, delete or sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
 # of its cookie) and a user only by name. No cookie, code or password is ever on a command line or in a file here.
 #
-# Variables: CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
+# The two Node containers are cubebi-apitest and cubebi-apitest-sessions (in slot N cubebi-apitestN and
+# cubebi-apitestN-sessions); they get CUBEBI_SLOT, and tests/api/lib.mjs repeats the slot's allow-list.
+#
+# Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
 # this tree's tests/api; a scratch copy of the tests for trying a deliberately broken one).
 # Exit status: 0 all passed; 1 a test failed, the content changed or apitest- objects (or users) exist; 2 refused or
 # unusable.
@@ -44,16 +49,22 @@
 set -euo pipefail
 
 NODE_IMAGE="node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a"
-CONTAINER="cubebi-apitest"
-SESSIONS_CONTAINER="cubebi-apitest-sessions"
 
 refuse() { printf 'test-api: %s\n' "$*" >&2; exit 2; }
+
+# ---- 0. The slot binding (plan 1.1 package 8) --------------------------------------------------------------------
+# shellcheck source=scripts/slots.sh
+. "$(dirname "$0")/slots.sh"
+slot_bind "$(cd "$(dirname "$0")/.." && pwd -P)" test-api.sh || exit 2
+CONTAINER="cubebi-apitest$SLOT_SFX"
+SESSIONS_CONTAINER="cubebi-apitest$SLOT_SFX-sessions"
+COPY_PORT4="$(slot_port4 "$SLOT")"
 
 # ---- 1. The allow-list. Nothing above this block sends a request or runs docker. -------------------------------
 url="${CUBEBI_URL:-http://127.0.0.1:18450}"
 url="${url%/}"
-if [[ "$url" =~ ^http://127\.0\.0\.1:1855[0-9]$ ]]; then
-  prefix="cubebi-rb"; target="the throwaway copy"
+if [[ "$url" =~ ^http://127\.0\.0\.1:${COPY_PORT4}[0-9]$ ]]; then
+  prefix="$(slot_copy_project "$SLOT")"; target="the throwaway copy of slot $SLOT"
 elif [[ "$url" =~ ^http://127\.0\.0\.1:18450$ ]]; then
   [ "${CUBEBI_TESTS_ALLOW_LIVE:-}" = 1 ] ||
     refuse "refusing $url: that is the live stack, and the tests write. Point CUBEBI_URL at a copy" \
@@ -61,7 +72,7 @@ elif [[ "$url" =~ ^http://127\.0\.0\.1:18450$ ]]; then
       "CUBEBI_TESTS_ALLOW_LIVE=1 (CI sets it for its own throwaway stack)."
   prefix="cubebi"; target="the stack on 18450 (CUBEBI_TESTS_ALLOW_LIVE=1)"
 else
-  refuse "refusing CUBEBI_URL=$url: only http://127.0.0.1:1855x (a copy) is accepted; never localhost (the one address is 127.0.0.1)."
+  refuse "refusing CUBEBI_URL=$url: in slot $SLOT only http://127.0.0.1:${COPY_PORT4}x (its copy) is accepted; never localhost (the one address is 127.0.0.1)."
 fi
 if [ -n "${CUBEBI_PREFIX:-}" ] && [ "$CUBEBI_PREFIX" != "$prefix" ]; then
   refuse "CUBEBI_PREFIX=$CUBEBI_PREFIX does not match $url (container prefix $prefix)."
@@ -246,7 +257,7 @@ echo "Created four test users in realm cubebi (apitest-user-…)."
 rc=0
 docker run --rm --name "$CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests \
-  -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
+  -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
   -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
   -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
   "$NODE_IMAGE" node --test --test-concurrency=1 --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
@@ -352,7 +363,7 @@ answer() {
 echo "Session cases (tests/api/sessions.mjs; psql and kcadm.sh asked of this script):"
 s_passed=0; s_failed=1
 coproc SESSIONS { docker run -i --rm --name "$SESSIONS_CONTAINER" --network host --read-only --user node \
-  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
+  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
   -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
   -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
   "$NODE_IMAGE" node api/sessions.mjs; }

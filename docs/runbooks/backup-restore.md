@@ -16,6 +16,10 @@ on an empty `keycloak` beside a set-aside one; after every failure the realms, t
 what they were. The restore blocks' check of the stack's images, and the Keycloak restore's version check, are also
 tested with a stand-in `docker` (`./scripts/test-restore-runbook.sh --self-test`).
 
+The blocks run in the main checkout (slot 0). While slot worktrees exist (plan 1.1 package 8,
+[ADR 0027](/decisions/0027-parallel-builders)) the scripts have no default slot, so export `CUBEBI_SLOT=0` in the shell
+before pasting a block that runs `./scripts/verify.sh`; the test passes the slot to the blocks itself.
+
 The test refuses a block that starts a command it does not know, or that could leave the folder or the stack it was
 given (`cd`, `pushd`, `eval`, `source`, another shell, a `-C` option): keep the blocks to the commands they use now. A
 change to a marked block is reviewed as code, at the standard tier or above.

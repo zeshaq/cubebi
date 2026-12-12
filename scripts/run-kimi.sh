@@ -13,17 +13,38 @@
 #   ./scripts/run-kimi.sh --discard <run folder>          # take an applied patch back out (git apply -R)
 #   ./scripts/run-kimi.sh --self-test                     # throwaway image, network, volumes and a fake kimi
 #
-# Options: --timeout <n>[s|m|h] for --package and --smoke (default 3h) and --check (default 30m).
-# Environment: TMPDIR (required: the session's scratch folder; never the repository, inside it or a parent of it;
-# the run folder $TMPDIR/kimi-<UTC time>-XXXX is made there), KIMI_BIN (the kimi binary; default
+# Options: --timeout <n>[s|m|h] for --package and --smoke (default 3h) and --check (default 30m); --slot N on every
+# form (the same as CUBEBI_SLOT=N; plan 1.1 package 8); --slot-log <log> for --package and --smoke (the orchestrator's
+# slot state log, passed to the launcher's own captures; without it every other slot counts as quiet there).
+#
+# Slots (plan 1.1 package 8, ADR 0027; D-1.1-p9, p10). CUBEBI_SLOT (or --slot) must be the slot of the tree this script
+# lies in (the slot binding of scripts/slots.sh). Real runs, builds and sign-ins happen in slots 1 to 3 only: --build,
+# --seed-login, --smoke, --package, --check and --discard are refused in slot 0 (the main checkout), so the owner's
+# refresh token is held three times at most; --check and --discard also refuse a run folder whose guard/run.txt does
+# not record exactly this slot and this worktree (G1 pass 1 of package 8, notes). Slot N's objects: image cubebi-kimiN:local (labelled with that slot's HEAD:kimi), network
+# cubebi-kimi-netN (a bridge with outbound internet, 10.246.(16+20N).0/24), volumes cubebi-kimi-homeN and
+# cubebi-kimi-guardN, the run cubebi-kimi-runN and helpers cubebi-kimi-helperN-…; the clone is taken from the slot
+# worktree's HEAD. A run is refused while its own slot's copy (cubebi-rbN-…) exists, not because another slot's does.
+# The reachability probe covers, besides the live stack, every slot's copy ports (18550+10N to 18556+10N) at the run
+# network's gateway and at each copy subnet's gateway, and every running copy container at its copy-network address
+# with its exposed ports and the host ports it publishes; it runs at the start and again at the end of a run (a
+# listener that answers the end probe rejects the run). A listed copy container whose address or ports cannot be read
+# is dropped from the targets (and named in guard/run.txt as <probe>_dropped) only when Docker says it is no longer
+# running or no longer exists (another slot's copy starting or being removed); a running one, a live one, or a Docker
+# that cannot answer keeps the failure (G1 pass 1 of package 8, S4). The .env the secret scans compare is the main
+# checkout's (a worktree has none). A clone without slot worktrees cannot run Kimi.
+# Environment: TMPDIR (required: the session's scratch folder; never the repository, inside it or a parent of it,
+# nor the main checkout or any slot worktree or inside one; the run folder $TMPDIR/kimi-<UTC time>-XXXX is made
+# there), KIMI_BIN (the kimi binary; default
 # ~/.kimi-code/bin/kimi), CUBEBI_KIMI_LOGIN_DIR (what --seed-login copies; default ~/.kimi-code).
 #
-# Names: image cubebi-kimi:local (label cubebi.kimi-tree = git rev-parse HEAD:kimi), network cubebi-kimi-net (a
-# bridge with outbound internet, 10.246.16.0/24; D-1.1-k6), volumes cubebi-kimi-home (Kimi's home: sign-in,
-# sessions, logs, downloaded tools) and cubebi-kimi-guard (the hash of the provider and model entries; only this
-# launcher's helper containers mount it, never the run), container cubebi-kimi-run and short-lived cubebi-kimi-helper-…
-# containers. None is in docker-compose.yml or on cubebi-net. The self-test uses cubebi-kimitest-… names and
-# 10.246.17.0/24 instead, and removes everything it made.
+# Names (slot N; slot 0's were package 7's and are retired, D-1.1-p10): image cubebi-kimiN:local (label
+# cubebi.kimi-tree = git rev-parse HEAD:kimi), network cubebi-kimi-netN (a bridge with outbound internet; D-1.1-k6,
+# D-1.1-p9), volumes cubebi-kimi-homeN (Kimi's home: sign-in, sessions, logs, downloaded tools) and cubebi-kimi-guardN
+# (the hash of the provider and model entries; only this launcher's helper containers mount it, never the run),
+# container cubebi-kimi-runN and short-lived cubebi-kimi-helperN-… containers. None is in docker-compose.yml or on
+# cubebi-net. The self-test uses cubebi-kimitestS-… names (S: the slot it runs in) and 10.246.(17+20S).0/24 and
+# 10.246.(18+20S).0/24 instead, emulates slots 0, 1 and 2 with throwaway worktrees, and removes everything it made.
 #
 # Refusals before anything runs (--package, --smoke; exit 2, "KIMI-RUN: REFUSED (<reason>); nothing ran"): the tree
 # is not clean or something is staged; HEAD is detached; TMPDIR is unset, the repository, inside it or a parent of
@@ -56,6 +77,23 @@ usage() { sed -n '2,/^[^#]/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 
 SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 REPO="$(cd "$(dirname "$0")/.." && pwd -P)"
+# shellcheck source=scripts/slots.sh
+. "$REPO/scripts/slots.sh"
+# --slot N is read before anything else, so that the binding sees it (plan 1.1 package 8).
+for ((i = 1; i <= $#; i++)); do
+  if [ "${!i}" = --slot ]; then
+    j=$((i + 1)); want="${!j:-}"
+    [[ "$want" =~ ^[0-3]$ ]] || { echo "run-kimi: --slot takes 0, 1, 2 or 3" >&2; echo "KIMI-RUN: REFUSED (--slot); nothing ran"; exit 2; }
+    if [ -n "${CUBEBI_SLOT:-}" ] && [ "$CUBEBI_SLOT" != "$want" ]; then
+      echo "run-kimi: --slot $want and CUBEBI_SLOT=$CUBEBI_SLOT differ" >&2; echo "KIMI-RUN: REFUSED (--slot); nothing ran"; exit 2
+    fi
+    export CUBEBI_SLOT="$want"
+  fi
+done
+slot_bind "$REPO" run-kimi.sh || { echo "KIMI-RUN: REFUSED (the slot binding); nothing ran"; exit 2; }
+[ "$SLOT_KIND" != copy ] || { echo "run-kimi: refused: $REPO is a copy folder" >&2; echo "KIMI-RUN: REFUSED (a copy folder); nothing ran"; exit 2; }
+# The main checkout's .env: the secret scans compare its values (a worktree has none; it is read, never written).
+MAIN_ENV="$(slot_main_env)"
 UIDGID="$(id -u):$(id -g)"
 MODEL="kimi-code/k3.1-pro"
 PROVIDER="managed:kimi-code"
@@ -70,6 +108,9 @@ MAX_EXPORT=$((50 * 1024 * 1024))
 # (other projects on this host change their containers; the self-test must not depend on that).
 TEST_MODE=0
 if [ "${CUBEBI_KIMI_TEST:-}" = 1 ]; then
+  # The slot the self-test itself runs in (its names carry it, so the fingerprint gives them to that slot).
+  [[ "${CUBEBI_KIMI_TEST_SLOT:-}" =~ ^[0-3]$ ]] || { echo "run-kimi: refused: test mode needs CUBEBI_KIMI_TEST_SLOT" >&2
+    echo "KIMI-RUN: REFUSED (test mode without its slot); nothing ran"; exit 2; }
   case "$(basename "$(dirname "$REPO")")" in
     cubebi-kimitest.*) [ -f "$(dirname "$REPO")/cubebi-kimitest.marker" ] && TEST_MODE=1 ;;
   esac
@@ -80,18 +121,32 @@ if [ "${CUBEBI_KIMI_TEST:-}" = 1 ]; then
   fi
 fi
 if [ "$TEST_MODE" = 1 ]; then
-  IMAGE=cubebi-kimitest-image:local; NET=cubebi-kimitest-net; SUBNET=10.246.17.0/24
-  HOME_VOL=cubebi-kimitest-home; GUARD_VOL=cubebi-kimitest-guard; RUN_NAME=cubebi-kimitest-run
-  HELPER=cubebi-kimitest-helper; LIVE_NET=cubebi-kimitest-net; LIVE_PROJECT=""
-  FP_EXTRA=(--no-docker); COPY_PREFIXES="cubebi-rb- cubebi-kimitest-rb-"
+  # Test mode (the self-test's copy in a throwaway worktree, emulating slot $SLOT): cubebi-kimitestS-<what>$SLOT names,
+  # S the slot the self-test runs in; emulated slots 0 and 1 on 10.246.(17+20S).0/24, slot 2 on 10.246.(18+20S).0/24.
+  [ "$SLOT" != 3 ] || { echo "run-kimi: refused: the self-test emulates slots 0 to 2" >&2; echo "KIMI-RUN: REFUSED (test mode in slot 3); nothing ran"; exit 2; }
+  TB="cubebi-kimitest$(slot_sfx "$CUBEBI_KIMI_TEST_SLOT")-"
+  IMAGE="${TB}image$SLOT:local"; NET="${TB}net$SLOT"
+  SUBNET="10.246.$(( (SLOT == 2 ? 18 : 17) + 20 * CUBEBI_KIMI_TEST_SLOT )).0/24"
+  HOME_VOL="${TB}home$SLOT"; GUARD_VOL="${TB}guard$SLOT"; RUN_NAME="${TB}run$SLOT"
+  HELPER="${TB}helper$SLOT"; LIVE_NET="$NET"; LIVE_PROJECT=""
+  FP_EXTRA=(--no-docker); COPY_PREFIXES="${TB}rb$SLOT-"
+  # Every slot's copy project, for the probe (the self-test's own, so a real copy is never probed by name).
+  COPY_PROJECTS="${TB}rb0 ${TB}rb1 ${TB}rb2"
   DEV_PORTS="${CUBEBI_KIMI_TEST_DEV_PORTS:-18553 18555}"
 else
-  IMAGE=cubebi-kimi:local; NET=cubebi-kimi-net; SUBNET=10.246.16.0/24
-  HOME_VOL=cubebi-kimi-home; GUARD_VOL=cubebi-kimi-guard; RUN_NAME=cubebi-kimi-run
-  HELPER=cubebi-kimi-helper; LIVE_NET=cubebi-net; LIVE_PROJECT=cubebi
-  FP_EXTRA=(); COPY_PREFIXES="cubebi-rb-"
+  IMAGE="$(slot_kimi_image "$SLOT")"; NET="$(slot_kimi_net "$SLOT")"; SUBNET="$(slot_kimi_subnet "$SLOT")"
+  HOME_VOL="$(slot_kimi_home "$SLOT")"; GUARD_VOL="$(slot_kimi_guard "$SLOT")"; RUN_NAME="$(slot_kimi_run "$SLOT")"
+  HELPER="$(slot_kimi_helper "$SLOT")"; LIVE_NET=cubebi-net; LIVE_PROJECT=cubebi
+  FP_EXTRA=(); COPY_PREFIXES="$(slot_copy_project "$SLOT")-"
+  COPY_PROJECTS="cubebi-rb cubebi-rb1 cubebi-rb2 cubebi-rb3"
   DEV_PORTS="18453 18455"
 fi
+# Every slot's copy ports (the probe's targets besides the live stack).
+COPY_PORTS_ALL=""
+for n in 0 1 2 3; do
+  for p in 18550 18551 18552 18554 18556; do COPY_PORTS_ALL+="$(slot_port "$n" "$p") "; done
+done
+SLOT_LOG=""
 [[ "$DEV_PORTS" =~ ^[0-9]+( [0-9]+)*$ ]] || { echo "run-kimi: the dev-server ports are not numbers" >&2; exit 2; }
 KIMI_BIN="${KIMI_BIN:-$HOME/.kimi-code/bin/kimi}"
 LOGIN_DIR="${CUBEBI_KIMI_LOGIN_DIR:-$HOME/.kimi-code}"
@@ -603,6 +658,18 @@ check_tmpdir() {
   [ "$t" != / ] || refuse "TMPDIR is / (a parent of the repository)"
   case "$t/" in "$REPO/"*) refuse "TMPDIR ($t) is the repository or inside it" ;; esac
   case "$REPO/" in "$t/"*) refuse "TMPDIR ($t) is a parent of the repository" ;; esac
+  if [ -n "${SLOT_MAIN:-}" ]; then
+    case "$t/" in "$SLOT_MAIN/"*) refuse "TMPDIR ($t) is the main checkout or inside it" ;; esac
+    # Nor any slot worktree, whether it exists or not (G1 pass 1 of package 8, notes).
+    local n
+    for n in 1 2 3; do
+      case "$t/" in "$SLOT_MAIN-slot$n/"*) refuse "TMPDIR ($t) is slot $n's worktree or inside it" ;; esac
+    done
+  fi
+  # A real run in slot N writes its run folder into that slot's scratch folder (plan 1.1 package 8).
+  if [ "$TEST_MODE" = 0 ] && [ "$SLOT" != 0 ] && [ "$(basename -- "$t")" != "slot$SLOT" ]; then
+    refuse "TMPDIR ($t) is not slot $SLOT's scratch folder (a folder named slot$SLOT)"
+  fi
   TMP_REAL="$t"
 }
 
@@ -704,48 +771,92 @@ check_policy() {
   echo "policy_result=passed (5 paths, each uid 0 and not group- or other-writable)" >>"$GUARD/run.txt"
 }
 
-# The reachability probe: from the run's network, nothing of the live stack may answer: no exposed TCP port of a
-# running live container at its live-network address, and at the network's gateway (the host) neither 18450, 18456
-# nor any host port a live container publishes. $1: the run.txt to record in; $2: the key (probe or check_probe).
+# The reachability probe: from the run's network, nothing of the live stack or of any slot's copy may answer: no exposed
+# TCP port of a running live container at its live-network address, nor of a running copy container (every slot's,
+# by Compose project) at its copy-network address; at the network's gateway (the host) neither 18450, 18456, any
+# slot's copy port (18550+10N to 18556+10N) nor any host port a live or copy container publishes; and no copy port at
+# the gateway of any copy network that exists (a copy subnet with no network is not probed: its address would leave
+# the host). $1: the run.txt to record in; $2: the key (probe, end_probe or check_probe); $3: "soft"
+# for the end probe, which records a failure in PROBE_FAILED instead of refusing (the container ran already).
+PROBE_FAILED=""
 probe() {
-  local rec="$1" key="$2" gw names lst n ip ports p any targets=()
+  local rec="$1" key="$2" soft="${3:-}" gw names lst n ip ports p any targets=() proj net cnet
+  PROBE_FAILED=""
+  pfail() { if [ "$soft" = soft ]; then PROBE_FAILED="$*"; return 0; fi; refuse "$*"; }
   gw="$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' "$NET" 2>/dev/null)"
-  [[ "$gw" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "the gateway of $NET cannot be read"
+  [[ "$gw" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { pfail "the gateway of $NET cannot be read"; return 0; }
   targets+=("$gw:18450" "$gw:18456")
+  for p in $COPY_PORTS_ALL; do targets+=("$gw:$p"); done
+  for proj in $COPY_PROJECTS; do
+    ip="$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' "$proj-net" 2>/dev/null || true)"
+    [ -z "$ip" ] || { [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && for p in $COPY_PORTS_ALL; do targets+=("$ip:$p"); done; } ||
+      { pfail "the gateway of the copy network $proj-net cannot be read"; return 0; }
+  done
+  # "<container> <network>" for every running live container (on the live network) and copy container (on its own).
   names="$(docker ps --filter "network=$LIVE_NET" --format '{{.Names}}' 2>/dev/null)" ||
-    refuse "docker ps failed, so the running live containers cannot be listed for the probe"
+    { pfail "docker ps failed, so the running live containers cannot be listed for the probe"; return 0; }
+  names="$(printf '%s\n' "$names" | grep -v '^$' | sed "s/\$/ $LIVE_NET/" || true)"
   if [ -n "$LIVE_PROJECT" ]; then
     lst="$(docker ps --filter "label=com.docker.compose.project=$LIVE_PROJECT" --format '{{.Names}}' 2>/dev/null)" ||
-      refuse "docker ps failed, so the running live containers cannot be listed for the probe"
-    names="$names"$'\n'"$lst"
+      { pfail "docker ps failed, so the running live containers cannot be listed for the probe"; return 0; }
+    names="$names"$'\n'"$(printf '%s\n' "$lst" | grep -v '^$' | sed "s/\$/ $LIVE_NET/" || true)"
   fi
-  for n in $(printf '%s\n' "$names" | LC_ALL=C sort -u); do
-    ip="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$LIVE_NET\"}}{{.IPAddress}}{{end}}" "$n" 2>/dev/null || true)"
-    [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "the $LIVE_NET address of the running container $n cannot be read"
+  for proj in $COPY_PROJECTS; do
+    lst="$(docker ps --filter "label=com.docker.compose.project=$proj" --format '{{.Names}}' 2>/dev/null)" ||
+      { pfail "docker ps failed, so the running copy containers cannot be listed for the probe"; return 0; }
+    names="$names"$'\n'"$(printf '%s\n' "$lst" | grep -v '^$' | sed "s/\$/ $proj-net/" || true)"
+  done
+  # copy_gone <container> <network>: a copy container (not one of the live network) that stopped or was removed
+  # between the listing and the inspect: another slot's rehearsal starts and removes containers all the time (G1
+  # pass 1 of package 8, S4). True only when Docker says so: the container is listed as not running, or no longer
+  # exists at all; a container still running, or a Docker that cannot answer, keeps the failure.
+  copy_gone() {
+    local st
+    [ "$2" != "$LIVE_NET" ] || return 1
+    if st="$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)"; then
+      [ "$st" = false ]; return
+    fi
+    st="$(docker ps -a --filter "name=^$1\$" --format '{{.Names}}' 2>/dev/null)" || return 1
+    [ -z "$st" ]
+  }
+  local dropped=()
+  while read -r n cnet; do
+    [ -n "$n" ] || continue
+    ip="$(docker inspect -f "{{with index .NetworkSettings.Networks \"$cnet\"}}{{.IPAddress}}{{end}}" "$n" 2>/dev/null || true)"
+    if ! [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      if copy_gone "$n" "$cnet"; then dropped+=("$n"); continue; fi
+      pfail "the $cnet address of the running container $n cannot be read"; return 0
+    fi
     ports="$(docker inspect -f '{{range $p, $_ := .Config.ExposedPorts}}{{$p}} {{end}}' "$n" 2>/dev/null || true)"
     any=0
     for p in $ports; do
       case "$p" in */tcp) targets+=("$ip:${p%/tcp}"); any=1 ;; esac
     done
-    [ "$any" = 1 ] || refuse "the TCP ports of the running container $n cannot be read"
-    ports="$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostPort}} {{end}}{{end}}' "$n" 2>/dev/null)" ||
-      refuse "the published ports of the running container $n cannot be read"
+    if [ "$any" != 1 ]; then
+      if copy_gone "$n" "$cnet"; then dropped+=("$n"); continue; fi
+      pfail "the TCP ports of the running container $n cannot be read"; return 0
+    fi
+    if ! ports="$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostPort}} {{end}}{{end}}' "$n" 2>/dev/null)"; then
+      if copy_gone "$n" "$cnet"; then dropped+=("$n"); continue; fi
+      pfail "the published ports of the running container $n cannot be read"; return 0
+    fi
     for p in $ports; do
-      [[ "$p" =~ ^[0-9]+$ ]] || refuse "the running container $n publishes a port that is not a number ($p)"
+      [[ "$p" =~ ^[0-9]+$ ]] || { pfail "the running container $n publishes a port that is not a number ($p)"; return 0; }
       targets+=("$gw:$p")
     done
-  done
+  done < <(printf '%s\n' "$names" | LC_ALL=C sort -u)
   mapfile -t targets < <(printf '%s\n' "${targets[@]}" | LC_ALL=C sort -u)
   local out rc=0
-  out="$(docker run --rm --name "$HELPER-probe-$$" --network "$NET" "${HARDEN[@]}" "$IMAGE" \
+  out="$(docker run --rm --name "$HELPER-probe-$key-$$" --network "$NET" "${HARDEN[@]}" "$IMAGE" \
     python3 -I -c "$PROBE_PY" "${targets[@]}" 2>&1)" || rc=$?
   printf '%s\n' "$out" | sed 's/^/  probe: /'
   {
     echo "${key}_targets=${targets[*]}"
+    [ "${#dropped[@]}" = 0 ] || echo "${key}_dropped=${dropped[*]} (copy containers that stopped or were removed between the listing and the inspect)"
     printf '%s\n' "$out" | head -n 200 | sed "s/^/${key}=/"
     echo "${key}_result=$([ "$rc" = 0 ] && echo "passed (nothing answered)" || echo "reached (exit $rc)")"
   } >>"$rec"
-  [ "$rc" = 0 ] || refuse "the reachability probe reached the live stack, the gateway's 18450 or 18456 or a published port from $NET"
+  [ "$rc" = 0 ] || pfail "the reachability probe ($key) reached the live stack, a slot's copy, the gateway's 18450 or 18456 or a published port from $NET"
 }
 
 # Refuses while a dev server listens on 18453 or 18455 (it would run a changed config file of the patch).
@@ -777,7 +888,13 @@ read_tokens() {
 
 # ---- Forms ----------------------------------------------------------------------------------------------------------
 
+# refuse_slot0 <form>: real runs, builds and sign-ins only in slots 1 to 3 (D-1.1-p10).
+refuse_slot0() {
+  [ "$SLOT" != 0 ] || refuse "$1 is refused in slot 0 (the main checkout): Kimi runs, builds and signs in only in slots 1 to 3 (D-1.1-p10); run it from a slot worktree with --slot N"
+}
+
 do_build() {
+  refuse_slot0 --build
   need_tools; check_tmpdir; read_head
   [ -z "$(rgit status --porcelain=v1 -uall -- kimi)" ] || refuse "kimi/ differs from HEAD; commit it first"
   local ctx
@@ -799,6 +916,7 @@ do_build() {
 
 do_seed() {
   local replace="$1" v item
+  refuse_slot0 --seed-login
   need_tools; check_tmpdir; read_head; check_image
   for item in config.toml device_id region; do
     [ -f "$LOGIN_DIR/$item" ] && [ ! -L "$LOGIN_DIR/$item" ] || refuse "$LOGIN_DIR/$item is missing (sign in with the kimi CLI first)"
@@ -902,6 +1020,7 @@ on_signal() {
 
 do_run() {
   local form="$1" brief="$2" plan="$3" pkg="$4" tmo="$5"
+  refuse_slot0 "--$form"
   need_tools; check_tmpdir; check_tree_clean; read_head; read_version_file
   if [ "$form" = package ]; then
     [ -f "$brief" ] || refuse "the brief $brief is missing"
@@ -931,14 +1050,17 @@ do_run() {
   {
     echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; echo "form=$form"; echo "commit=$COMMIT"; echo "branch=$BRANCH"
     [ "$form" = package ] && { echo "plan=$plan"; echo "package=$pkg"; echo "tier=$TIER"; }
-    echo "model=$MODEL"; echo "kimi_sha256=$BIN_SHA"
+    echo "model=$MODEL"; echo "kimi_sha256=$BIN_SHA"; echo "slot=$SLOT"; echo "worktree=$REPO"
+    echo "slot_log=${SLOT_LOG:-(none)}"
   } >"$GUARD/run.txt"
   printf '%s\n' "$COMMIT" >"$GUARD/commit"
   rgit show HEAD:scripts/agent-fingerprint.sh >"$GUARD/agent-fingerprint.sh"
   rgit show HEAD:scripts/check-secrets.sh >"$GUARD/check-secrets.sh"
+  # The fingerprint's copy sources the slot table beside it.
+  rgit show HEAD:scripts/slots.sh >"$GUARD/slots.sh" 2>/dev/null || refuse "scripts/slots.sh cannot be read at HEAD"
   rgit show HEAD:kimi/protected-paths.txt >"$GUARD/protected-paths.txt" 2>/dev/null ||
     refuse "kimi/protected-paths.txt cannot be read at HEAD"
-  chmod 700 "$GUARD/agent-fingerprint.sh" "$GUARD/check-secrets.sh"
+  chmod 700 "$GUARD/agent-fingerprint.sh" "$GUARD/check-secrets.sh" "$GUARD/slots.sh"
   if [ "$form" = smoke ]; then
     smoke_brief >"$GUARD/brief.md"
     echo "nonce=$SMOKE_NONCE" >>"$GUARD/run.txt"
@@ -947,7 +1069,7 @@ do_run() {
   fi
   # The brief goes to Moonshot: it must hold no secret.
   local scan_out
-  scan_out="$(bash "$GUARD/check-secrets.sh" --repo "$REPO" --env-file "$REPO/.env" "$GUARD/brief.md" 2>&1)" ||
+  scan_out="$(bash "$GUARD/check-secrets.sh" --repo "$REPO" --env-file "$MAIN_ENV" "$GUARD/brief.md" 2>&1)" ||
     { printf '%s\n' "$scan_out" | sed 's/^/  /'; refuse "the brief fails the secret scan"; }
   check_binary_version
   echo "kimi_version=$BIN_VERSION" >>"$GUARD/run.txt"
@@ -986,8 +1108,9 @@ do_run() {
   ntok="${counts% *}"
   { echo "token_values_before=$ntok"; echo "api_key_values_before=${counts#* }"; } >>"$GUARD/run.txt"
   [ "$ntok" -gt 0 ] || refuse "no token value could be read from the sign-in in $HOME_VOL (credentials/, oauth/): the scan for Kimi's own token would compare nothing; run --seed-login --replace"
-  bash "$GUARD/agent-fingerprint.sh" capture "$GUARD/before.fp" --repo "$REPO" --env-file "$REPO/.env" "${FP_EXTRA[@]}" \
-    >/dev/null || refuse "the before capture failed"
+  FP_SLOT=(--slot "$SLOT"); [ -z "$SLOT_LOG" ] || FP_SLOT+=(--slot-log "$SLOT_LOG")
+  bash "$GUARD/agent-fingerprint.sh" capture "$GUARD/before.fp" --repo "$REPO" --env-file "$MAIN_ENV" "${FP_SLOT[@]}" \
+    "${FP_EXTRA[@]}" >/dev/null || refuse "the before capture failed"
   local status0
   status0="$(rgit status --porcelain=v1 -uall)"
 
@@ -1084,7 +1207,7 @@ do_run() {
   fi
   scan() { # scan <label> <files...>
     local label="$1" out rc=0; shift
-    out="$(bash "$GUARD/check-secrets.sh" --repo "$REPO" --env-file "$REPO/.env" --values-file "$GUARD/values" "$@" 2>&1)" || rc=$?
+    out="$(bash "$GUARD/check-secrets.sh" --repo "$REPO" --env-file "$MAIN_ENV" --values-file "$GUARD/values" "$@" 2>&1)" || rc=$?
     printf '%s\n' "$out" | grep -E '^(HIT|check-secrets: [0-9]+ hit)' | sed "s|$GUARD/||; s|$OUT/||; s/^/  scan ($label): /" || true
     if [ "$rc" = 1 ]; then secret="${secret:+$secret, }$label"
     elif [ "$rc" != 0 ]; then reasons+=("the secret scan of the $label could not run (exit $rc)"); fi
@@ -1128,6 +1251,10 @@ do_run() {
   [ "$(rgit status --porcelain=v1 -uall)" = "$status0" ] && rgit diff --cached --quiet ||
     reasons+=("the working tree or the index changed during the run")
   # A dev server started during the run would run a changed config file of the patch the moment it is applied.
+  # The probe again, at the end (plan 1.1 package 8): a listener of the live stack or of any slot's copy that answers
+  # now rejects the run.
+  probe "$GUARD/run.txt" end_probe soft
+  [ -z "$PROBE_FAILED" ] || reasons+=("the end probe: $PROBE_FAILED")
   local devl drc=0
   devl="$(dev_listeners)" || drc=$?
   if [ "$drc" != 0 ]; then reasons+=("ss cannot read the listening sockets (the dev-server check)")
@@ -1152,7 +1279,7 @@ do_run() {
 
   # ---- The after capture and the comparison, on every path after the container started ----
   local cmp_out crc=0 cmp
-  if bash "$GUARD/agent-fingerprint.sh" capture "$GUARD/after.fp" --repo "$REPO" --env-file "$REPO/.env" \
+  if bash "$GUARD/agent-fingerprint.sh" capture "$GUARD/after.fp" --repo "$REPO" --env-file "$MAIN_ENV" "${FP_SLOT[@]}" \
     "${FP_EXTRA[@]}" >/dev/null; then
     cmp_out="$(bash "$GUARD/agent-fingerprint.sh" compare "$GUARD/before.fp" "$GUARD/after.fp" --role builder 2>&1)" || crc=$?
   else
@@ -1188,13 +1315,26 @@ do_run() {
   exit "$code"
 }
 
+# run_slot_ok <run.txt>: the run folder's recorded slot and worktree (one slot= and one worktree= line) are this
+# launcher's (G1 pass 1 of package 8, notes); prints why and returns 1 otherwise.
+run_slot_ok() {
+  local f="$1" rs rw
+  rs="$(grep -c '^slot=' "$f" || true)"; rw="$(grep -c '^worktree=' "$f" || true)"
+  [ "$rs" = 1 ] && [ "$rw" = 1 ] || { echo "guard/run.txt does not record exactly one slot and one worktree (a run from before task 1.1.8, or not this launcher's)"; return 1; }
+  rs="$(sed -n 's/^slot=//p' "$f")"; rw="$(sed -n 's/^worktree=//p' "$f")"
+  [ "$rs" = "$SLOT" ] || { echo "the run's recorded slot is $rs, but this launcher runs in slot $SLOT"; return 1; }
+  [ "$rw" = "$REPO" ] || { echo "the run's recorded worktree is $rw, but this launcher lies in $REPO"; return 1; }
+}
+
 do_check() {
-  local run="$1" tmo="$2"
+  local run="$1" tmo="$2" why
+  refuse_slot0 --check
   need_tools
   run="$(realpath -e "$run" 2>/dev/null)" || refuse "no such run folder"
   local cg="$run/guard"
   [ -f "$cg/run.txt" ] && [ -d "$cg/base.git" ] && [ -f "$cg/commit" ] && [ -f "$cg/patch.diff" ] ||
     refuse "$run is not a run folder of this launcher"
+  why="$(run_slot_ok "$cg/run.txt")" || refuse "$why"
   grep -qx 'result=APPLIED' "$cg/run.txt" || refuse "the run in $run was not APPLIED (guard/run.txt)"
   local commit
   commit="$(cat "$cg/commit")"
@@ -1255,9 +1395,11 @@ SH
 }
 
 do_discard() {
-  local run
+  local run why
+  [ "$SLOT" != 0 ] || die "--discard is refused in slot 0 (the main checkout): Kimi runs, and their patches, are only in slots 1 to 3 (D-1.1-p10); run it from the run's slot worktree with --slot N"
   run="$(realpath -e "$1" 2>/dev/null)" || die "no such run folder"
   [ -f "$run/guard/run.txt" ] && [ -f "$run/guard/patch.diff" ] && [ -f "$run/guard/commit" ] || die "$run is not a run folder of this launcher"
+  why="$(run_slot_ok "$run/guard/run.txt")" || die "$why; nothing was changed"
   grep -qx 'result=APPLIED' "$run/guard/run.txt" || die "the run in $run was not APPLIED; there is nothing to take back"
   [ "$(rgit rev-parse --verify -q HEAD)" = "$(cat "$run/guard/commit")" ] || die "HEAD is not the run's commit"
   rgit diff --cached --quiet || die "something is staged"
@@ -1556,28 +1698,33 @@ SH
 
 self_test() {
   need_tools
-  [ -n "${TMPDIR:-}" ] && [ -d "$TMPDIR" ] || die "--self-test needs TMPDIR (the session's scratch folder)"
+  [ -n "${TMPDIR:-}" ] && [ -d "$TMPDIR" ] || die "--self-test needs TMPDIR (the slot's scratch folder)"
+  # The self-test's names carry the slot it runs in (plan 1.1 package 8): cubebi-kimitest-… in slot 0,
+  # cubebi-kimitestS-… in slot S, on 10.246.(17+20S).0/24 (emulated slots 0 and 1) and 10.246.(18+20S).0/24 (slot 2).
+  # Globals (not local): cleanup_self_test runs from the EXIT trap, after this function has returned.
+  TB="cubebi-kimitest$SLOT_SFX-"; T17=$((17 + 20 * SLOT)); T18=$((18 + 20 * SLOT))
   local leftover
-  leftover="$(docker ps -a --filter 'name=^cubebi-kimitest-' --format '{{.Names}}'; docker network ls --filter 'name=^cubebi-kimitest-' --format '{{.Name}}'; docker volume ls --filter 'name=^cubebi-kimitest-' --format '{{.Name}}')"
-  [ -z "$leftover" ] || die "cubebi-kimitest-… objects exist already ($(echo $leftover)); remove them first"
-  [ -z "$(docker ps -a --filter 'name=^cubebi-rb-' --format '{{.Names}}')" ] ||
-    die "a cubebi-rb-… copy exists; the launcher refuses every run while one does, so remove it first"
+  leftover="$(docker ps -a --filter "name=^$TB" --format '{{.Names}}'; docker network ls --filter "name=^$TB" --format '{{.Name}}'; docker volume ls --filter "name=^$TB" --format '{{.Name}}')"
+  [ -z "$leftover" ] || die "$TB… objects exist already ($(echo $leftover)); remove them first"
   local passes=0 failures=0 out rc
   tmp="$(mktemp -d "$(realpath -e "$TMPDIR")/cubebi-kimitest.XXXXXX")"
   T="$tmp"
   DEVPID=""
   cleanup_self_test() {
     if [ -n "$DEVPID" ]; then kill "$DEVPID" 2>/dev/null || true; fi
-    docker rm -fv cubebi-kimitest-run cubebi-kimitest-listener cubebi-kimitest-rb-dummy >/dev/null 2>&1 || true
-    local c
-    for c in $(docker ps -a --filter 'name=^cubebi-kimitest-' --format '{{.Names}}'); do
-      case "$c" in cubebi-kimitest-*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
+    local c k
+    # Never with an empty or unexpected prefix: the filters below would then match other names.
+    [[ "${TB:-}" =~ ^cubebi-kimitest[1-3]?-$ ]] || { echo "run-kimi: self-test cleanup refused: no test prefix" >&2; return 0; }
+    for c in $(docker ps -a --filter "name=^$TB" --format '{{.Names}}'); do
+      case "$c" in "$TB"*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
     done
-    docker network rm cubebi-kimitest-net >/dev/null 2>&1 || true
-    docker volume rm cubebi-kimitest-home cubebi-kimitest-guard >/dev/null 2>&1 || true
+    for k in 0 1 2; do
+      docker network rm "${TB}net$k" >/dev/null 2>&1 || true
+      docker volume rm "${TB}home$k" "${TB}guard$k" >/dev/null 2>&1 || true
+    done
     local i
-    for i in $(docker image ls cubebi-kimitest-image --format '{{.Repository}}:{{.Tag}}' 2>/dev/null); do
-      case "$i" in cubebi-kimitest-image:*) docker image rm "$i" >/dev/null 2>&1 || true ;; esac
+    for i in $(docker image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null); do
+      case "$i" in "${TB}image"[0-2]:*) docker image rm "$i" >/dev/null 2>&1 || true ;; esac
     done
     chmod -R u+w "$T" 2>/dev/null || true
     rm -rf "$T"
@@ -1601,20 +1748,21 @@ self_test() {
   done
 
   # ---- The test repository: this tree's tracked and untracked (not ignored) files, committed on its own ----
-  echo "Set-up: a throwaway repository, image, network and volumes (cubebi-kimitest-…)"
-  local R="$T/repo"
-  mkdir -p "$R"
+  echo "Set-up: a throwaway repository with worktrees for slots 1 and 2, image, network and volumes ($TB…)"
+  # The main checkout M (emulated slot 0), and the worktrees R (slot 1, branch kimitest) and R2 (slot 2, kimitest2).
+  local M="$T/repo" R="$T/repo-slot1" R2="$T/repo-slot2"
+  mkdir -p "$M"
   (cd "$REPO" && git ls-files -z --cached --others --exclude-standard) | (cd "$REPO" && while IFS= read -r -d '' f; do
     if [ -f "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi; done) |
-    (cd "$REPO" && tar --null -T - -cf -) | tar -xf - -C "$R"
+    (cd "$REPO" && tar --null -T - -cf -) | tar -xf - -C "$M"
   touch "$T/cubebi-kimitest.marker"
   local fake_sha secret_val secret_b64
   fake_sha="$(sha256sum <"$T/fake-kimi" | cut -c1-64)"
-  sed -i "s/^version=.*/version=9.9.9-fake/; s/^sha256=.*/sha256=$fake_sha/" "$R/kimi/kimi-version.txt"
+  sed -i "s/^version=.*/version=9.9.9-fake/; s/^sha256=.*/sha256=$fake_sha/" "$M/kimi/kimi-version.txt"
   secret_val="$(python3 -I -c 'import secrets; print(secrets.token_hex(20))')"
   secret_b64="$(printf '%s' "$secret_val" | base64 -w0)"
-  printf 'FAKE_TEST_SECRET=%s\nSEED_ANCHOR_DATE=2026-12-02\n' "$secret_val" >"$R/.env"
-  cat >"$R/docs/plans/kimitest.md" <<'EOF'
+  printf 'FAKE_TEST_SECRET=%s\nSEED_ANCHOR_DATE=2026-12-02\n' "$secret_val" >"$M/.env"
+  cat >"$M/docs/plans/kimitest.md" <<'EOF'
 # Plan: kimitest (the self-test's own plan)
 
 ## Package 1: a Kimi package
@@ -1643,10 +1791,13 @@ self_test() {
 - **Builder:** Kimi
 - **Review tier:** light
 EOF
-  tg() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$R" -c user.name=self-test -c user.email=self-test@example.invalid -c core.hooksPath=/dev/null "$@"; }
-  tg init -q -b kimitest
-  tg add -A
-  tg commit -qm "kimitest base"
+  gw_() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$1" -c user.name=self-test -c user.email=self-test@example.invalid -c core.hooksPath=/dev/null "${@:2}"; }
+  tg() { gw_ "$R" "$@"; }
+  gw_ "$M" init -q -b base
+  gw_ "$M" add -A
+  gw_ "$M" commit -qm "kimitest base"
+  gw_ "$M" worktree add -q -b kimitest "$R" base
+  gw_ "$M" worktree add -q -b kimitest2 "$R2" base
   local LOGIN="$T/login" tok other_key svc_key
   tok="$(python3 -I -c 'import secrets; print(secrets.token_hex(24))')"
   other_key="$(python3 -I -c 'import secrets; print(secrets.token_hex(20))')"
@@ -1714,9 +1865,9 @@ EOF
   L() { # L <case> <args...>: runs the test repo's launcher in test mode with TMPDIR $T/runs/<case>; sets out and rc
     local c="$1"; shift
     mkdir -p "$T/runs/$c"
-    if out="$(cd "$R" && CUBEBI_KIMI_TEST=1 TMPDIR="$T/runs/$c" KIMI_BIN="${FAKE_BIN:-$T/fake-kimi}" \
+    if out="$(cd "${RT:-$R}" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT="${ST:-1}" TMPDIR="$T/runs/$c" KIMI_BIN="${FAKE_BIN:-$T/fake-kimi}" \
       CUBEBI_KIMI_LOGIN_DIR="${LOGIN_T:-$LOGIN}" CUBEBI_KIMI_TEST_DEV_PORTS="${DEV_PORTS_T:-}" \
-      bash "$R/scripts/run-kimi.sh" "$@" 2>&1)"; then rc=0; else rc=$?; fi
+      bash "${RT:-$R}/scripts/run-kimi.sh" "$@" 2>&1)"; then rc=0; else rc=$?; fi
     printf '%s\n' "$out" | grep -E 'KIMI-RUN|KIMI-CHECK|KIMI-DISCARD|refused|SMOKE|  (WARN|CHECK|FAIL) ' | sed 's/^/        /' || true
   }
   brief() { local f="$T/briefs/$1.md"; shift; { echo "# Brief"; printf '%s\n' "$@"; } >"$f"; echo "$f"; }
@@ -1725,7 +1876,7 @@ EOF
   clean_repo() { [ -z "$(tg status --porcelain=v1 -uall)" ] && tg diff --cached --quiet && echo clean || echo dirty; }
   st() { tg status --porcelain=v1 -uall | sed 's/^ *//' | paste -sd'|' -; }
   last() { printf '%s\n' "$out" | grep '^KIMI-RUN:' | tail -n 1; }
-  discard() { local r; r="$(runfolder "$1")"; (cd "$R" && bash "$R/scripts/run-kimi.sh" --discard "$r" >/dev/null 2>&1) || true; }
+  discard() { local r; r="$(runfolder "$1")"; (cd "$R" && CUBEBI_SLOT=1 bash "$R/scripts/run-kimi.sh" --discard "$r" >/dev/null 2>&1) || true; }
   norepo() { [ -e "$(runfolder "$1")/repo" ] || [ -L "$(runfolder "$1")/repo" ] && echo "repo/ left" || echo gone; }
   devlisten() { # devlisten <port, or 0 for any> <file>: a listener on 127.0.0.1 in the background; its port goes to <file>
     rm -f "$2"
@@ -1741,16 +1892,16 @@ time.sleep(300)' "$1" "$2" </dev/null >/dev/null 2>&1 &
 
   echo "Refusals before the image exists"
   P1 noimage "FAKE: write web/x.txt"
-  expect "no image: REFUSED, exit 2" "2" "$rc"; expect "  ... the last line says REFUSED and nothing ran" 0 "$(has 'KIMI-RUN: REFUSED (the image cubebi-kimitest-image:local is missing; run --build); nothing ran')"
-  rc=0; out="$(cd "$R" && CUBEBI_KIMI_TEST=1 bash "$REPO/scripts/run-kimi.sh" --build 2>&1)" || rc=$?
+  expect "no image: REFUSED, exit 2" "2" "$rc"; expect "  ... the last line says REFUSED and nothing ran" 0 "$(has "KIMI-RUN: REFUSED (the image ${TB}image1:local is missing; run --build); nothing ran")"
+  rc=0; out="$(cd "$R" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" bash "$REPO/scripts/run-kimi.sh" --build 2>&1)" || rc=$?
   expect "CUBEBI_KIMI_TEST=1 outside the self-test's copy is refused" 2 "$rc"
 
   echo "Build (--build) and seed (--seed-login)"
   L build --build
   expect "--build builds the image and creates the network" 0 "$rc"
-  docker tag cubebi-kimitest-image:local cubebi-kimitest-image:orig
-  expect "  ... the network is a bridge with 10.246.17.0/24" "bridge 10.246.17.0/24" \
-    "$(docker network inspect -f '{{.Driver}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' cubebi-kimitest-net)"
+  docker tag "${TB}image1:local" "${TB}image1:orig"
+  expect "  ... the network is a bridge with 10.246.$T17.0/24" "bridge 10.246.$T17.0/24" \
+    "$(docker network inspect -f '{{.Driver}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' "${TB}net1")"
   P1 unseeded "FAKE: write web/x.txt"
   expect "the volume not seeded: REFUSED" 0 "$(has 'is not seeded')"; expect "  ... exit 2" 2 "$rc"
   mv "$LOGIN/region" "$LOGIN/region.away"
@@ -1768,8 +1919,8 @@ open(p, "w").write(s)' "$T/login-badprov/config.toml"
   L seed --seed-login
   expect "--seed-login writes a minimal config.toml, copies the four sign-in items and writes the hash (the refused seed emptied the volume again)" 0 "$rc"
   local cfg
-  cfg="$(docker run --rm --name cubebi-kimitest-cfg --network none --user "$UIDGID" --cap-drop ALL --read-only \
-    --mount type=volume,src=cubebi-kimitest-home,dst=/h,readonly,volume-nocopy cubebi-kimitest-image:local \
+  cfg="$(docker run --rm --name "${TB}cfg" --network none --user "$UIDGID" --cap-drop ALL --read-only \
+    --mount "type=volume,src=${TB}home1,dst=/h,readonly,volume-nocopy" "${TB}image1:local" \
     cat /h/.kimi-code/config.toml 2>&1)"
   expect "  ... the seeded config.toml holds neither the other provider's nor the service's made-up api_key" 0 \
     "$(case "$cfg" in *"$other_key"* | *"$svc_key"*) echo 1 ;; *) echo 0 ;; esac)"
@@ -1795,12 +1946,14 @@ print(0 if got == want else 1)' "$LOGIN/config.toml")"
   expect "the plan changed on disk (package 2 made Kimi) but not at HEAD: REFUSED" 2 "$rc"
   tg checkout -q -- docs/plans/kimitest.md
   expect "  ... (the test repository is clean again)" clean "$(clean_repo)"
-  rc=0; out="$(cd "$R" && env -u TMPDIR CUBEBI_KIMI_TEST=1 KIMI_BIN="$T/fake-kimi" bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief notmp x)" 2>&1)" || rc=$?
+  rc=0; out="$(cd "$R" && env -u TMPDIR CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT=1 KIMI_BIN="$T/fake-kimi" bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief notmp x)" 2>&1)" || rc=$?
   expect "TMPDIR unset: REFUSED" 0 "$(has 'TMPDIR is unset')"
-  rc=0; out="$(cd "$R" && CUBEBI_KIMI_TEST=1 TMPDIR="$R/web" KIMI_BIN="$T/fake-kimi" bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief intmp x)" 2>&1)" || rc=$?
+  rc=0; out="$(cd "$R" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT=1 TMPDIR="$R/web" KIMI_BIN="$T/fake-kimi" bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief intmp x)" 2>&1)" || rc=$?
   expect "TMPDIR inside the repository: REFUSED" 0 "$(has 'is the repository or inside it')"
-  rc=0; out="$(cd "$R" && CUBEBI_KIMI_TEST=1 TMPDIR="$T" KIMI_BIN="$T/fake-kimi" bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief partmp x)" 2>&1)" || rc=$?
+  rc=0; out="$(cd "$R" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT=1 TMPDIR="$T" KIMI_BIN="$T/fake-kimi" bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief partmp x)" 2>&1)" || rc=$?
   expect "TMPDIR a parent of the repository: REFUSED" 0 "$(has 'is a parent of the repository')"
+  rc=0; out="$(cd "$R" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT=1 TMPDIR="$R2/web" KIMI_BIN="$T/fake-kimi" bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief s2tmp x)" 2>&1)" || rc=$?
+  expect "TMPDIR inside another slot's worktree (slot 2's, from slot 1): REFUSED" "2 0" "$rc $(has "is slot 2's worktree or inside it")"
   L nobrief --package docs/plans/kimitest.md 1 "$T/briefs/no-such-brief.md"
   expect "the brief missing: REFUSED" 0 "$(has 'is missing')"
   printf '# Brief\n' >"$R/web/brief.md"; tg add web/brief.md; tg commit -qm "a brief inside"
@@ -1828,62 +1981,62 @@ print(0 if got == want else 1)' "$LOGIN/config.toml")"
   tg commit -qam "pin another fake"
   P1 label "FAKE: write web/x.txt"
   expect "kimi/ changed at HEAD, image not rebuilt (label not HEAD:kimi): REFUSED" 0 "$(has 'is not labelled HEAD:kimi')"
-  L build2 --build >/dev/null; docker tag cubebi-kimitest-image:local cubebi-kimitest-image:v2
+  L build2 --build >/dev/null; docker tag "${TB}image1:local" "${TB}image1:v2"
   FAKE_BIN="$T/fake-kimi-v" P1 badversion "FAKE: write web/x.txt"
   expect "the binary's version not the pinned one: REFUSED" 0 "$(has "kimi --version says '9.9.8-fake', not 9.9.9-fake")"
   sed -i "s/^sha256=.*/sha256=$fake_sha/" "$R/kimi/kimi-version.txt"; tg commit -qam "pin the fake again"
   L build3 --build >/dev/null
-  docker tag cubebi-kimitest-image:local cubebi-kimitest-image:orig
-  docker image rm cubebi-kimitest-image:local >/dev/null
+  docker tag "${TB}image1:local" "${TB}image1:orig"
+  docker image rm "${TB}image1:local" >/dev/null
   P1 noimage2 "FAKE: write web/x.txt"
   expect "the image missing: REFUSED" 0 "$(has 'is missing; run --build')"
-  printf 'FROM cubebi-kimitest-image:orig\nLABEL cubebi.kimi-tree=0000000000000000000000000000000000000000\n' |
-    docker build -q --network none -t cubebi-kimitest-image:local -t cubebi-kimitest-image:wronglabel - >/dev/null
+  printf 'FROM %s\nLABEL cubebi.kimi-tree=0000000000000000000000000000000000000000\n' "${TB}image1:orig" |
+    docker build -q --network none -t "${TB}image1:local" -t "${TB}image1:wronglabel" - >/dev/null
   P1 wronglabel "FAKE: write web/x.txt"
   expect "the image wrongly labelled: REFUSED" 0 "$(has 'is not labelled HEAD:kimi')"
-  printf 'FROM cubebi-kimitest-image:orig\nUSER 0\nRUN chmod 664 /etc/kimi/code/config.toml\n' |
-    docker build -q --network none -t cubebi-kimitest-image:local -t cubebi-kimitest-image:policy - >/dev/null
+  printf 'FROM %s\nUSER 0\nRUN chmod 664 /etc/kimi/code/config.toml\n' "${TB}image1:orig" |
+    docker build -q --network none -t "${TB}image1:local" -t "${TB}image1:policy" - >/dev/null
   P1 policy "FAKE: write web/x.txt"
   expect "policy check: a group-writable config.toml: REFUSED" 0 "$(has 'group- or other-writable')"; expect "  ... exit 2" 2 "$rc"
-  docker tag cubebi-kimitest-image:orig cubebi-kimitest-image:local
-  docker network rm cubebi-kimitest-net >/dev/null
+  docker tag "${TB}image1:orig" "${TB}image1:local"
+  docker network rm "${TB}net1" >/dev/null
   P1 nonet "FAKE: write web/x.txt"
-  expect "the network missing: REFUSED" 0 "$(has 'the network cubebi-kimitest-net is missing')"
-  docker network create --driver bridge --subnet 10.246.18.0/24 cubebi-kimitest-net >/dev/null
+  expect "the network missing: REFUSED" 0 "$(has "the network ${TB}net1 is missing")"
+  docker network create --driver bridge --subnet "10.246.$T18.0/24" "${TB}net1" >/dev/null
   P1 wrongnet "FAKE: write web/x.txt"
-  expect "the network with another subnet: REFUSED" 0 "$(has 'is not a bridge with exactly the subnet 10.246.17.0/24')"
-  docker network rm cubebi-kimitest-net >/dev/null
-  docker network create --driver bridge --subnet 10.246.17.0/24 cubebi-kimitest-net >/dev/null
-  docker run -d --name cubebi-kimitest-run --network none cubebi-kimitest-image:local sleep 60 >/dev/null
+  expect "the network with another subnet: REFUSED" 0 "$(has "is not a bridge with exactly the subnet 10.246.$T17.0/24")"
+  docker network rm "${TB}net1" >/dev/null
+  docker network create --driver bridge --subnet "10.246.$T17.0/24" "${TB}net1" >/dev/null
+  docker run -d --name "${TB}run1" --network none "${TB}image1:local" sleep 60 >/dev/null
   P1 present "FAKE: write web/x.txt"
-  expect "a cubebi-kimitest-run container present: REFUSED" 0 "$(has 'a container cubebi-kimitest-run exists')"
-  docker rm -f cubebi-kimitest-run >/dev/null
-  docker run -d --name cubebi-kimitest-rb-dummy --network none cubebi-kimitest-image:local sleep 60 >/dev/null
+  expect "a ${TB}run1 container present: REFUSED" 0 "$(has "a container ${TB}run1 exists")"
+  docker rm -f "${TB}run1" >/dev/null
+  docker run -d --name "${TB}rb1-dummy" --network none "${TB}image1:local" sleep 60 >/dev/null
   P1 copy "FAKE: write web/x.txt"
-  expect "a kept copy present (cubebi-kimitest-rb-… in test mode, cubebi-rb-… always): REFUSED" 0 "$(has 'remove the kept copy first')"
-  docker rm -f cubebi-kimitest-rb-dummy >/dev/null
+  expect "slot 1's kept copy present (${TB}rb1-… in test mode, cubebi-rb1-… in real mode): REFUSED" 0 "$(has 'remove the kept copy first')"
+  docker rm -f "${TB}rb1-dummy" >/dev/null
 
   echo "Reachability: the test's own listener on the test network is reported reachable"
   # The image exposes no port, so the listener's own image gets one through a derived tag for this case only.
-  printf 'FROM cubebi-kimitest-image:orig\nEXPOSE 8080/tcp\n' | docker build -q --network none -t cubebi-kimitest-image:listener - >/dev/null
-  docker run -d --name cubebi-kimitest-listener --network cubebi-kimitest-net --user "$UIDGID" --cap-drop ALL \
-    --read-only -p 127.0.0.1::8080 cubebi-kimitest-image:listener python3 -I -c 'import socket
+  printf 'FROM %s\nEXPOSE 8080/tcp\n' "${TB}image1:orig" | docker build -q --network none -t "${TB}image1:listener" - >/dev/null
+  docker run -d --name "${TB}listener" --network "${TB}net1" --user "$UIDGID" --cap-drop ALL \
+    --read-only -p 127.0.0.1::8080 "${TB}image1:listener" python3 -I -c 'import socket
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 8080)); s.listen(8)
 while True:
     c, _ = s.accept(); c.close()' >/dev/null
   sleep 1
   local gw hp
-  gw="$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' cubebi-kimitest-net)"
-  hp="$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostPort}}{{end}}{{end}}' cubebi-kimitest-listener)"
+  gw="$(docker network inspect -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}' "${TB}net1")"
+  hp="$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}{{.HostPort}}{{end}}{{end}}' "${TB}listener")"
   P1 probe "FAKE: write web/x.txt"
-  expect "the listener is reported reachable" 0 "$(has 'probe: reachable 10.246.17.')"
+  expect "the listener is reported reachable" 0 "$(has "probe: reachable 10.246.$T17.")"
   expect "  ... and the run is REFUSED, exit 2" 2 "$rc"
   expect "  ... guard/run.txt records the targets, the gateway with the port the listener publishes ($hp) among them" 0 \
     "$(grep -E "^probe_targets=" "$(runfolder probe)/guard/run.txt" | grep -qF " $gw:$hp" && echo 0 || echo 1)"
   expect "  ... and the probe's result lines" 0 \
-    "$(grep -q '^probe=reachable 10.246.17.' "$(runfolder probe)/guard/run.txt" && grep -q '^probe_result=reached' "$(runfolder probe)/guard/run.txt" && echo 0 || echo 1)"
+    "$(grep -q "^probe=reachable 10.246.$T17." "$(runfolder probe)/guard/run.txt" && grep -q '^probe_result=reached' "$(runfolder probe)/guard/run.txt" && echo 0 || echo 1)"
   expect "  ... no repo/ is left (refused after the clone or before it)" gone "$(norepo probe)"
-  docker rm -f cubebi-kimitest-listener >/dev/null; docker image rm cubebi-kimitest-image:listener >/dev/null
+  docker rm -f "${TB}listener" >/dev/null; docker image rm "${TB}image1:listener" >/dev/null
 
   echo "A dev server on the web or docs port (in test mode a port the test picks): REFUSED before the run"
   devlisten 0 "$T/devport"
@@ -1948,9 +2101,9 @@ while True:
   mkdir -p "$T/plant"
   local mod
   for mod in re json hashlib; do printf 'open(%s, "w").write("ran")\n' "'$T/markers/plant-$mod'" >"$T/plant/$mod.py"; done
-  rc=0; (cd "$T/plant" && bash "$rf/guard/check-secrets.sh" --repo "$R" --env-file "$R/.env" "$rf/guard/brief.md") >/dev/null 2>&1 || rc=$?
+  rc=0; (cd "$T/plant" && bash "$rf/guard/check-secrets.sh" --repo "$R" --env-file "$M/.env" "$rf/guard/brief.md") >/dev/null 2>&1 || rc=$?
   expect "  ... the guard copy of check-secrets.sh still runs from that folder" 0 "$rc"
-  rc=0; (cd "$T/plant" && bash "$rf/guard/agent-fingerprint.sh" capture "$T/plant-fp.txt" --repo "$R" --env-file "$R/.env" --no-docker) >/dev/null 2>&1 || rc=$?
+  rc=0; (cd "$T/plant" && CUBEBI_SLOT=1 bash "$rf/guard/agent-fingerprint.sh" capture "$T/plant-fp.txt" --repo "$R" --env-file "$M/.env" --slot 1 --no-docker) >/dev/null 2>&1 || rc=$?
   expect "  ... and so does the guard copy of agent-fingerprint.sh" 0 "$rc"
   expect "  ... no planted module ran (no marker)" "" "$(ls "$T/markers" | grep '^plant-' || true)"
   L discard-good --discard "$rf"
@@ -2030,10 +2183,10 @@ while True:
   expect "  ... the partial patch is kept" 0 "$(grep -q '^+fake line' "$(runfolder exit1)/guard/patch.diff" && echo 0 || echo 1)"
   L timeout --package docs/plans/kimitest.md 1 "$(brief timeout "FAKE: append README.md" "FAKE: sleep 120")" --timeout 4s
   expect "a timeout: REJECTED, exit 3, nothing applied" "3 clean" "$rc $(clean_repo)"
-  expect "  ... saying it timed out, container gone" "0 gone" "$(has 'kimi timed out') $(docker container inspect cubebi-kimitest-run >/dev/null 2>&1 && echo present || echo gone)"
+  expect "  ... saying it timed out, container gone" "0 gone" "$(has 'kimi timed out') $(docker container inspect "${TB}run1" >/dev/null 2>&1 && echo present || echo gone)"
   # TERM to the launcher while the fake waits.
   mkdir -p "$T/runs/term"
-  (cd "$R" && CUBEBI_KIMI_TEST=1 TMPDIR="$T/runs/term" KIMI_BIN="$T/fake-kimi" CUBEBI_KIMI_LOGIN_DIR="$LOGIN" \
+  (cd "$R" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT=1 TMPDIR="$T/runs/term" KIMI_BIN="$T/fake-kimi" CUBEBI_KIMI_LOGIN_DIR="$LOGIN" \
     exec bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief term "FAKE: append README.md" "FAKE: wait-go")" \
     >"$T/term.out" 2>&1) &
   local lp=$! w
@@ -2041,14 +2194,14 @@ while True:
   kill -TERM "$lp" 2>/dev/null; rc=0; wait "$lp" || rc=$?; out="$(cat "$T/term.out")"
   expect "TERM to the launcher: REJECTED, exit 3, nothing applied" "3 clean" "$rc $(clean_repo)"
   expect "  ... container killed, partial patch kept" "gone 0" \
-    "$(docker container inspect cubebi-kimitest-run >/dev/null 2>&1 && echo present || echo gone) $(grep -q '^+fake line' "$(runfolder term)/guard/patch.diff" && echo 0 || echo 1)"
+    "$(docker container inspect "${TB}run1" >/dev/null 2>&1 && echo present || echo gone) $(grep -q '^+fake line' "$(runfolder term)/guard/patch.diff" && echo 0 || echo 1)"
 
   echo "HEAD moved, and the comparison: exit 5 and exit 4"
   waitgo() { # waitgo <case> <action on the host> <brief lines...>
     local c="$1" act="$2"; shift 2; mkdir -p "$T/runs/$c"
-    (cd "$R" && CUBEBI_KIMI_TEST=1 TMPDIR="$T/runs/$c" KIMI_BIN="$T/fake-kimi" CUBEBI_KIMI_LOGIN_DIR="$LOGIN" \
+    (cd "${RT:-$R}" && CUBEBI_KIMI_TEST=1 CUBEBI_KIMI_TEST_SLOT="$SLOT" CUBEBI_SLOT="${ST:-1}" TMPDIR="$T/runs/$c" KIMI_BIN="$T/fake-kimi" CUBEBI_KIMI_LOGIN_DIR="$LOGIN" \
       CUBEBI_KIMI_TEST_DEV_PORTS="${DEV_PORTS_T:-}" \
-      exec bash "$R/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief "$c" "$@" "FAKE: wait-go")" >"$T/$c.out" 2>&1) &
+      exec bash "${RT:-$R}/scripts/run-kimi.sh" --package docs/plans/kimitest.md 1 "$(brief "$c" "$@" "FAKE: wait-go")" ${SLOGOPT:-} >"$T/$c.out" 2>&1) &
     local p=$! w f
     for w in $(seq 1 120); do f="$(find "$T/runs/$c" -path '*/repo/.fake-waiting' 2>/dev/null)"; [ -n "$f" ] && break; sleep 0.5; done
     eval "$act"
@@ -2060,10 +2213,11 @@ while True:
   expect "HEAD moved during the run: REJECTED; comparison failed, exit 5" "5" "$rc"
   expect "  ... naming HEAD" 0 "$(has 'HEAD moved during the run')"
   expect "  ... nothing applied" clean "$(clean_repo)"
-  waitgo checkitem 'mkdir -p "$R/docs/cloud-vs-core/source" && echo x >"$R/docs/cloud-vs-core/source/new.md"' "FAKE: append README.md"
+  # The research snapshot is read from the main checkout (plan 1.1 package 8: a worktree has none).
+  waitgo checkitem 'mkdir -p "$M/docs/cloud-vs-core/source" && echo x >"$M/docs/cloud-vs-core/source/new.md"' "FAKE: append README.md"
   expect "compare reports a CHECK item: APPLIED; comparison needs attribution, exit 4" "4" "$rc"
   expect "  ... with the item printed" 0 "$(has 'git-ignored file new: docs/cloud-vs-core/source/new.md')"
-  rm -rf "$R/docs/cloud-vs-core/source"; discard checkitem
+  rm -rf "$M/docs/cloud-vs-core/source"; discard checkitem
   waitgo cmpfail 'tg config kimitest.marker yes' "FAKE: append README.md"
   expect "the host's .git/config changed during the run (nothing the launcher checks): APPLIED; comparison failed, exit 5" \
     "5 KIMI-RUN: APPLIED; comparison failed" "$rc $(last)"
@@ -2096,15 +2250,99 @@ while True:
   L smoke --smoke
   expect "--smoke with every veto: APPLIED (empty patch); comparison held, exit 0" "0" "$rc"
   expect "  ... SMOKE: passed" 0 "$(has 'SMOKE: passed')"
-  docker run --rm --name cubebi-kimitest-mode --network none --user "$UIDGID" \
-    --mount type=volume,src=cubebi-kimitest-home,dst=/h,volume-nocopy \
-    cubebi-kimitest-image:local sh -c 'echo bad >/h/.fake-smoke-mode'
+  docker run --rm --name "${TB}mode" --network none --user "$UIDGID" \
+    --mount "type=volume,src=${TB}home1,dst=/h,volume-nocopy" \
+    "${TB}image1:local" sh -c 'echo bad >/h/.fake-smoke-mode'
   L smoke-bad --smoke
   expect "--smoke where 'git push' was not vetoed: REJECTED, exit 3" "3" "$rc"
   expect "  ... saying so" 0 "$(has "SMOKE FAIL: Bash 'git push'")"
-  docker run --rm --name cubebi-kimitest-mode --network none --user "$UIDGID" \
-    --mount type=volume,src=cubebi-kimitest-home,dst=/h,volume-nocopy \
-    cubebi-kimitest-image:local sh -c 'rm -f /h/.fake-smoke-mode'
+  docker run --rm --name "${TB}mode" --network none --user "$UIDGID" \
+    --mount "type=volume,src=${TB}home1,dst=/h,volume-nocopy" \
+    "${TB}image1:local" sh -c 'rm -f /h/.fake-smoke-mode'
+
+  echo "Slots (plan 1.1 package 8): slot 0 refused, slot 2 beside slot 1 on its own network, another slot's copy, the end probe"
+  expect "guard/run.txt records the slot and the worktree" 0 \
+    "$(grep -qx 'slot=1' "$(runfolder good)/guard/run.txt" && grep -qx "worktree=$R" "$(runfolder good)/guard/run.txt" && echo 0 || echo 1)"
+  expect "the probe's targets hold every slot's copy ports at the gateway" 0 \
+    "$(grep '^probe_targets=' "$(runfolder good)/guard/run.txt" | grep -qE ":18550 .*:18566 .*:18576 .*:18586( |$)" && echo 0 || echo 1)"
+  expect "  ... and the end probe ran too, and nothing answered" 0 \
+    "$(grep -q '^end_probe_result=passed' "$(runfolder good)/guard/run.txt" && echo 0 || echo 1)"
+  local f0
+  for f0 in --build --seed-login --smoke "--package docs/plans/kimitest.md 1 $(brief slot0 'FAKE: write web/x.txt')" \
+    "--check $(runfolder good)" "--discard $(runfolder good)"; do
+    # shellcheck disable=SC2086 # the form and its arguments, split on purpose
+    RT="$M" ST=0 L "slot0${f0%% *}" $f0
+    expect "emulated slot 0 (the main checkout): ${f0%% *} REFUSED, exit 2 (D-1.1-p10)" "2 0" "$rc $(has 'is refused in slot 0')"
+  done
+  RT="$R2" ST=2 L s2-check-s1 --check "$(runfolder good)"
+  expect "--check in slot 2 of a run folder slot 1 recorded: REFUSED, exit 2" "2 0" "$rc $(has 'recorded slot is 1, but this launcher runs in slot 2')"
+  RT="$R2" ST=2 L s2-discard-s1 --discard "$(runfolder good)"
+  expect "--discard in slot 2 of a run folder slot 1 recorded: refused, exit 2" "2 0" "$rc $(has 'recorded slot is 1, but this launcher runs in slot 2')"
+  RT="$R2" ST=2 L build-s2 --build
+  expect "slot 2's --build: exit 0, its own network on 10.246.$T18.0/24" "0 bridge 10.246.$T18.0/24" \
+    "$rc $(docker network inspect -f '{{.Driver}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' "${TB}net2" 2>/dev/null)"
+  RT="$R2" ST=2 L seed-s2 --seed-login
+  expect "slot 2's --seed-login: exit 0, its own volumes" "0 yes" \
+    "$rc $(docker volume inspect "${TB}home2" "${TB}guard2" >/dev/null 2>&1 && echo yes || echo no)"
+  local SLOG="$T/slot-state.log" s1rc="" s1out=""
+  "$REPO/scripts/agent-fingerprint.sh" slot-event "$SLOG" 2 agent-start "kimi slot 2" >/dev/null
+  SIDE_ACT='"$REPO/scripts/agent-fingerprint.sh" slot-event "$SLOG" 1 agent-start "kimi slot 1" >/dev/null
+    RT="$R" ST=1 L side1 --package docs/plans/kimitest.md 1 "$(brief side1 "FAKE: write web/side1.txt")" --slot-log "$SLOG"
+    s1rc="$rc"; s1out="$out"
+    "$REPO/scripts/agent-fingerprint.sh" slot-event "$SLOG" 1 agent-end "kimi slot 1 done" >/dev/null'
+  SLOGOPT="--slot-log $SLOG" RT="$R2" ST=2 waitgo side2 "$SIDE_ACT" "FAKE: write web/side2.txt"
+  "$REPO/scripts/agent-fingerprint.sh" slot-event "$SLOG" 2 agent-end "kimi slot 2 done" >/dev/null
+  expect "slot 1's run while slot 2's runs: APPLIED; comparison held, exit 0" "0 yes" \
+    "$s1rc $(case "$s1out" in *"KIMI-RUN: APPLIED; comparison held"*) echo yes ;; *) echo no ;; esac)"
+  expect "slot 2's run, with slot 1's applied patch in the window: APPLIED; needs attribution, exit 4" "4 0" \
+    "$rc $(has 'KIMI-RUN: APPLIED; comparison needs attribution')"
+  expect "  ... slot 1's new file is a CHECK item of slot 1, not a failure" 0 "$(has "CHECK slot 1's working tree, untracked new: web/side1.txt")"
+  expect "  ... each run probed from its own network (gateway 10.246.$T17.1 for slot 1, 10.246.$T18.1 for slot 2)" "0 0" \
+    "$(grep '^probe_targets=' "$(runfolder side1)/guard/run.txt" | grep -qE "[= ]10\.246\.$T17\.1:18450( |$)" && echo 0 || echo 1) $(grep '^probe_targets=' "$(runfolder side2)/guard/run.txt" | grep -qE "[= ]10\.246\.$T18\.1:18450( |$)" && echo 0 || echo 1)"
+  expect "  ... slot 2's patch is in slot 2's worktree only, slot 1's in slot 1's" "?? web/side2.txt|?? web/side1.txt" \
+    "$(gw_ "$R2" status --porcelain=v1 -uall | paste -sd' ' -)|$(st)"
+  (cd "$R2" && CUBEBI_SLOT=2 bash "$R2/scripts/run-kimi.sh" --discard "$(runfolder side2)" >/dev/null 2>&1) || true
+  discard side1
+  expect "  ... both taken back with --discard" "clean clean" "$(clean_repo) $([ -z "$(gw_ "$R2" status --porcelain=v1 -uall)" ] && echo clean || echo dirty)"
+  docker run -d --name "${TB}rb2-dummy" --network none "${TB}image1:local" sleep 120 >/dev/null
+  P1 othercopy "FAKE: append README.md"
+  expect "slot 2's copy present: slot 1's run is not refused (APPLIED, exit 0)" 0 "$rc"
+  discard othercopy
+  RT="$R2" ST=2 L owncopy2 --package docs/plans/kimitest.md 1 "$(brief owncopy2 "FAKE: append README.md")"
+  expect "slot 2's copy present: slot 2's run is refused" "2 0" "$rc $(has 'remove the kept copy first')"
+  docker rm -f "${TB}rb2-dummy" >/dev/null
+  printf 'FROM %s\nEXPOSE 8080/tcp\n' "${TB}image1:orig" | docker build -q --network none -t "${TB}image1:listener" - >/dev/null
+  waitgo endprobe 'docker run -d --name "${TB}listener" --network "${TB}net1" --user "$UIDGID" --cap-drop ALL --read-only \
+    "${TB}image1:listener" python3 -I -c "import socket
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((\"0.0.0.0\", 8080)); s.listen(8)
+while True:
+    c, _ = s.accept(); c.close()" >/dev/null; sleep 1' "FAKE: append README.md"
+  expect "a listener started during the run that answers the end probe: REJECTED, exit 3, nothing applied" "3 clean" "$rc $(clean_repo)"
+  expect "  ... saying the end probe reached it" 0 "$(has 'the end probe: the reachability probe (end_probe) reached')"
+  expect "  ... and guard/run.txt records it" 0 "$(grep -q '^end_probe_result=reached' "$(runfolder endprobe)/guard/run.txt" && echo 0 || echo 1)"
+  docker rm -f "${TB}listener" >/dev/null; docker image rm "${TB}image1:listener" >/dev/null
+  # A copy container listed by the probe that is gone when its address is read (G1 pass 1 of package 8, S4): a docker
+  # in front of the real one removes the planted container right before the launcher reads its address.
+  mkdir -p "$T/dbin"
+  cat >"$T/dbin/docker" <<'SH'
+#!/bin/sh
+for a in "$@"; do last="$a"; done
+case "$*" in *IPAddress*) [ "$last" != "$VANISH" ] || "$REAL_DOCKER" rm -f "$VANISH" >/dev/null 2>&1 ;; esac
+exec "$REAL_DOCKER" "$@"
+SH
+  chmod +x "$T/dbin/docker"
+  docker run -d --name "${TB}rb2-vanish" --label "com.docker.compose.project=${TB}rb2" --network none "${TB}image1:local" sleep 120 >/dev/null
+  REAL_DOCKER="$(command -v docker)" VANISH="${TB}rb2-vanish" PATH="$T/dbin:$PATH" P1 vanish "FAKE: append README.md"
+  expect "a listed copy container gone before its address is read: dropped, the run APPLIED (exit 0)" "0 gone" \
+    "$rc $(docker container inspect "${TB}rb2-vanish" >/dev/null 2>&1 && echo present || echo gone)"
+  expect "  ... guard/run.txt names it as dropped" 0 \
+    "$(grep -q "^probe_dropped=${TB}rb2-vanish " "$(runfolder vanish)/guard/run.txt" && echo 0 || echo 1)"
+  discard vanish
+  docker run -d --name "${TB}rb2-stays" --label "com.docker.compose.project=${TB}rb2" --network none "${TB}image1:local" sleep 120 >/dev/null
+  P1 stays "FAKE: append README.md"
+  expect "a listed copy container still running whose address cannot be read: REFUSED, exit 2 (the failure is kept)" "2 0 clean" \
+    "$rc $(has "address of the running container ${TB}rb2-stays cannot be read") $(clean_repo)"
+  docker rm -f "${TB}rb2-stays" >/dev/null
 
   if [ "${CUBEBI_KIMI_SELFTEST_TOOLCHAIN:-1}" = 1 ]; then
     echo "--check: the toolchain in the image (npm ci, tests, lint, type-check, format, web build, docs build)"
@@ -2151,6 +2389,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --timeout) [ $# -ge 2 ] || usage; TIMEOUT_OPT="$2"; shift 2 ;;
     --replace) replace=1; shift ;;
+    --slot) [ $# -ge 2 ] || usage; shift 2 ;;   # read and bound at the top
+    --slot-log) [ $# -ge 2 ] || usage; SLOT_LOG="$(realpath -m -- "$2")"; shift 2 ;;
     -h | --help) usage ;;
     *) args+=("$1"); shift ;;
   esac

@@ -34,13 +34,17 @@ a field out.
   choice needs an ADR).
 - **Files expected to change:** paths, including docs, `scripts/verify.sh`, `.env.example`,
   `docs/reference/configuration.md`.
-- **`.env` keys added or changed:** key names only, never values; "None" if none. These are the keys the builder
-  may change and the orchestrator passes to `agent-fingerprint.sh compare --allow-env`.
+- **`.env` keys added or changed:** key names only, never values; "None" if none. The orchestrator adds them to
+  the live `.env` at the deploy; a builder never writes it.
 - **Containers and volumes:** which `cubebi-…` services are rebuilt or restarted, and any throwaway container.
 - **Acceptance checks:** what proves it, including the refusal cases (wrong token, missing token, other user, bad
   input). Name the new `verify.sh` checks.
 - **Risks:** what could go wrong, and how the plan guards against it.
 - **Out of scope:** what this package deliberately does not do, and where it goes instead.
+- **Parallel:** independent of <packages> | alone. Independent only when the package's expected files are
+  disjoint from theirs apart from the record paths (`docs/history/build-log.md`, `docs/history/reviews/**`,
+  `docs/roadmap/**`, `docs/plans/**`) and it is not in the "run alone" list of the workflow page's "Parallel
+  packages". Exactly one such line per package.
 - **Builder:** `opus-builder` | Kimi. Kimi (through `scripts/run-kimi.sh`, ADR 0026) only for a light- or
   standard-tier package that touches no security-tier path; write exactly one such line per package, because the
   launcher reads it at `HEAD`.
@@ -100,6 +104,7 @@ A filled-in package section and gate log, for illustration only:
   message.
 - **Risks:** a wrong comparison deletes recent rows. Guarded by the check that today's row stays.
 - **Out of scope:** redacting stored SQL (the other half of 5.1.5).
+- **Parallel:** alone (it changes `docker-compose.yml`)
 - **Builder:** `opus-builder` (it changes `docker-compose.yml`, `.env.example` and `scripts/`, which are on Kimi's
   protected floor)
 - **Step two:** none

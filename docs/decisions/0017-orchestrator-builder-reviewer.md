@@ -1,7 +1,8 @@
 # ADR 0017: Orchestrator, Opus builders and a Fable reviewer
 
 **Status:** Accepted, amended by [ADR 0026](/decisions/0026-kimi-second-builder) (2026-12-11: Kimi through
-`scripts/run-kimi.sh` as a second builder for light- and standard-tier packages; rule change 4) · **Date:** 2026-12-02
+`scripts/run-kimi.sh` as a second builder for light- and standard-tier packages; rule change 4) and by
+[ADR 0027](/decisions/0027-parallel-builders) (2026-12-11: up to three builders, one per slot) · **Date:** 2026-12-02
 · **Applies from:** Phase 1 · **Amends:** [ADR 0016](/decisions/0016-independent-review-gates)
 
 ## Context
@@ -111,6 +112,8 @@ plans and filed review reports stay in git but are not published on the docs sit
 - Most tokens are spent on Opus. Every hand-off loses context, so the plan and the evidence check carry the
   quality; a weak brief produces weak work.
 - Only one builder runs at a time, because there is one working tree, one running stack and one set of ports.
+  **Replaced by [ADR 0027](/decisions/0027-parallel-builders) (2026-12-11):** up to three builders, one per slot
+  ([Parallel packages](/guide/workflow#parallel-packages)); packages that run alone have no other agent beside them.
 - The agent instructions are not technical locks. The guard scripts detect a broken rule after the fact; they do
   not prevent it. The fallback for a missing agent definition loses the tool restriction and must be recorded.
 - The reviewer reads the same documentation as the builder and may share its blind spots. If the owner starts the
@@ -126,6 +129,7 @@ plans and filed review reports stay in git but are not published on the docs sit
 - **Everything on Fable, no sub-agents:** highest quality per step, roughly twice the token price, and no
   independent second look.
 - **Several builders in parallel:** faster in principle, but they would share one working tree, one stack and the
-  same files (roadmap, build log, `verify.sh`). Possible later, with its own plan.
+  same files (roadmap, build log, `verify.sh`). Possible later, with its own plan (done since in
+  [ADR 0027](/decisions/0027-parallel-builders), with one worktree, copy and fingerprint per slot).
 - **Builders commit their own work:** fewer hand-offs, but then the record of what was reviewed depends on the
   party being reviewed, and the fingerprint could no longer insist that refs stay unchanged.

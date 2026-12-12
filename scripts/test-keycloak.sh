@@ -36,8 +36,11 @@
 #        J. no password in the log of Keycloak, Postgres, or any output of the setup and the driver.
 #   5. Removes everything it created (containers with their volumes, the network, the four images), also on failure.
 #
-# Every Docker object it creates is named cubebi-kctest-...; it is never attached to cubebi-net, and the network is
-# internal (no way out). It refuses to start (exit 2) if any such object exists already. No live container, volume or
+# Every Docker object it creates is named cubebi-kctest-... (in slot N, cubebi-kctestN-... on 10.246.(13+20N).0/24;
+# CUBEBI_SLOT and the slot binding of scripts/slots.sh, plan 1.1 package 8); it is never attached to cubebi-net, and the
+# network is internal (no way out). It refuses to start (exit 2) if any such object of its own slot exists already,
+# and its cleanup touches only its own slot's names. --cleanup-only (the self-test of scripts/slots.sh, in test-prefix
+# mode only) lists and removes its slot's objects and exits. No live container, volume or
 # file is touched, and it writes no file: outputs are kept in shell variables. A password reaches a container only
 # through its environment, passed by name (docker run -e NAME), or on stdin; outputs are printed only after they were
 # checked to hold no password.
@@ -47,10 +50,13 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/slots.sh
+. "$ROOT/scripts/slots.sh"
+slot_bind "$ROOT" test-keycloak.sh || exit 2
 cd "$ROOT"
-PFX="cubebi-kctest"
+PFX="$(slot_family "$SLOT" kctest)"
 NET="$PFX-net"
-SUBNET="10.246.13.0/24"
+SUBNET="$(slot_test_subnet "$SLOT" 13)"
 DB="$PFX-db"; KC="$PFX-keycloak"; REALM="$PFX-realm"; SETUP="$PFX-db-setup"
 IMG_SETUP="$PFX-db-setup:local"; IMG_KC="$PFX-keycloak:local"; IMG_REALM="$PFX-realm:local"
 # The realm image with a kcadm.sh that fails every search for a temporary admin (case K), built FROM $IMG_REALM.
@@ -77,17 +83,25 @@ leftovers() {
     docker images --format 'image {{.Repository}}:{{.Tag}}' | grep -E "^image $PFX-" || true
   } | grep -E "^(container|network|volume|image) $PFX-" || true
 }
-left="$(leftovers)"
-[ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
-
-cleanup() {
-  local rc=$? c
-  trap - EXIT
+remove_objects() {
+  local c
   for c in $(docker ps -a --filter "name=^$PFX-" --format '{{.Names}}'); do
     case "$c" in "$PFX"-*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
   done
   docker network rm "$NET" >/dev/null 2>&1 || true
   docker image rm "$IMG_REALM_FAILING" "$IMG_SETUP" "$IMG_KC" "$IMG_REALM" >/dev/null 2>&1 || true
+}
+if [ "${1:-}" = --cleanup-only ]; then
+  [ -n "$SLOT_TEST_PREFIX" ] || die "--cleanup-only is for the self-test of scripts/slots.sh (test-prefix mode) only"
+  echo "objects of slot $SLOT: $(leftovers | paste -sd, -)"; remove_objects; echo "left: $(leftovers | paste -sd, -)"; exit 0
+fi
+left="$(leftovers)"
+[ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
+
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  remove_objects
   left="$(leftovers)"
   if [ -n "$left" ]; then
     echo "test-keycloak: could not remove: $(printf '%s' "$left" | paste -sd, -)" >&2

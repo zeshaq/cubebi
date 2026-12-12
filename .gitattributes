@@ -2,3 +2,10 @@
 platform/migrations/*.sql -text
 # Applied realm scripts are pinned the same way, by the SHA-256 of their bytes (ADR 0023).
 keycloak/realm/[0-9][0-9][0-9][0-9]_* -text
+# Record files merge as a union (plan 1.1 package 8, step 7): two branches append build-log entries, roadmap ticks and
+# gate-log rows at the same place. The orchestrator reads the merged files before pushing (a union keeps both versions
+# of a line both sides changed) and fixes them in a record commit. scripts/check-clean-merge.sh merges with the second
+# parent's attributes (--attr-source).
+docs/history/build-log.md merge=union
+docs/roadmap/phase-*.md merge=union
+docs/plans/*.md merge=union

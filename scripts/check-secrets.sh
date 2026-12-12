@@ -6,7 +6,9 @@
 #   ./scripts/check-secrets.sh --range origin/main..HEAD   # every commit in the range: added lines and messages
 #   ./scripts/check-secrets.sh --self-test            # prove the check on a throwaway repository
 #
-# Options: --repo <path> (default: this repository), --env-file <path> (default: <repo>/.env),
+# Options: --repo <path> (default: this repository), --env-file <path> (default: the main checkout's .env, which is
+# <repo>/.env in the main checkout; in a linked worktree, which has none, the .env of the checkout whose .git holds the
+# worktree, read and never written: plan 1.1 package 8, step 3),
 # --allow-no-env (check token shapes only when the env file is missing or yields no secret value),
 # --values-file <path> (more secret values, one per line, besides the env file's; scripts/run-kimi.sh fills one with
 # the token fields of Kimi's own sign-in; lines shorter than 8 characters are skipped, and a file that cannot be read
@@ -37,7 +39,7 @@
 # so nothing in the current folder or the environment is imported).
 set -euo pipefail
 
-usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 env_file=""
@@ -60,7 +62,15 @@ while [ $# -gt 0 ]; do
     *) files+=("$1"); shift ;;
   esac
 done
-[ -n "$env_file" ] || env_file="$repo/.env"
+# main_env <repo>: the main checkout's .env: the folder holding the repository's common .git (a linked worktree's
+# own folder has no .env), or <repo>/.env when git cannot say.
+main_env() {
+  local common
+  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [ -n "$common" ] && [ "$(basename -- "$common")" = .git ]; then printf '%s/.env' "$(dirname -- "$common")"
+  else printf '%s/.env' "$1"; fi
+}
+[ -n "$env_file" ] || env_file="$(main_env "$repo")"
 
 # The scanner. Secret values are read from the env file inside this process only; they are never passed on a
 # command line, written anywhere or printed.
@@ -518,6 +528,17 @@ run_self_test() {
   if out="$(cd "$tmp/plant" && "$self_abs" --repo "$tmp/repo" "${st[@]}" 2>&1)"; then rc=0; else rc=$?; fi
   expect "the check still runs from a folder holding re.py" 0 "$rc"
   expect "  ... and the planted re.py did not run (no marker)" no "$([ -e "$tmp/marker" ] && echo yes || echo no)"
+
+  echo "Case 15: a linked worktree reads the main checkout's .env (plan 1.1 package 8, step 3)"
+  cp "$tmp/fake.env" "$tmp/repo/.env"
+  g worktree add -q --detach "$tmp/repo-slot1" main
+  printf 'the value %s in a worktree file\n' "$value" >"$tmp/repo-slot1/leak.txt"
+  if out="$("$0" --repo "$tmp/repo-slot1" 2>&1)"; then rc=0; else rc=$?; fi; printf '%s\n' "$out" | sed 's/^/        /'
+  expect "without --env-file, a worktree's scan loads the main checkout's .env and finds the value" 1 "$rc"
+  expect "  ... saying where it loaded the values from" 0 "$(has "loaded from $tmp/repo/.env")"
+  expect "  ... and not printing the value" 0 "$(hasnt "$value")"
+  expect "  ... and no .env was written into the worktree" no "$([ -e "$tmp/repo-slot1/.env" ] && echo yes || echo no)"
+  rm -f "$tmp/repo-slot1/leak.txt" "$tmp/repo/.env"
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   if [ "$failures" -eq 0 ]; then echo "Self-test passed."; return 0; fi

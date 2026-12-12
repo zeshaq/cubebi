@@ -14,6 +14,9 @@
 #   - CUBEBI_URL, with test-api.sh's allow-list: http://127.0.0.1:1855x (one optional trailing slash) is a copy,
 #     container prefix cubebi-rb; http://127.0.0.1:18450 is the stack on 18450, accepted only with
 #     CUBEBI_TESTS_ALLOW_LIVE=1, prefix cubebi; any other spelling is refused, localhost included (plan 1.3 package 0).
+#     Slots (plan 1.1 package 8; CUBEBI_SLOT and the slot binding of scripts/slots.sh): in slot N the copy is that
+#     slot's only (18550+10N to 18559+10N, prefix cubebi-rbN, subnet 10.246.(11+20N).0/24), and the live address is
+#     refused in a linked worktree (as in a folder without .env), whatever CUBEBI_TESTS_ALLOW_LIVE says.
 #     The default is http://127.0.0.1:18450, refused without CUBEBI_TESTS_ALLOW_LIVE=1. A CUBEBI_PREFIX that
 #     disagrees is refused.
 #   - The folder the blocks run in is the tree this script belongs to. Its docker-compose.yml must name the same
@@ -119,6 +122,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 SELF="$ROOT/scripts/$(basename "$0")"
+# shellcheck source=scripts/slots.sh
+. "$ROOT/scripts/slots.sh"
+slot_bind "$ROOT" test-restore-runbook.sh || exit 2
 RUNBOOK="$ROOT/docs/runbooks/backup-restore.md"
 BLOCK_NAMES="backup counts restore drop-saved put-back drop-older restore-keycloak drop-saved-keycloak put-back-keycloak"
 APP_CASES="success,second,unset,unreadable,wrong-dump,damaged,earlier,refused,undo,older,sessions,pre-sessions,two"
@@ -136,9 +142,13 @@ refuse() { printf 'test-restore-runbook: %s\n' "$*" >&2; exit 2; }
 # choose_target <url> <allow-live> <prefix or empty>: prints "<prefix> <project> <url>" or the reason, returns 1.
 choose_target() {
   local url="${1%/}" prefix
-  if [[ "$url" =~ ^http://127\.0\.0\.1:1855[0-9]$ ]]; then
-    prefix="cubebi-rb"
+  if [[ "$url" =~ ^http://127\.0\.0\.1:$(slot_port4 "$SLOT")[0-9]$ ]]; then
+    prefix="$(slot_copy_project "$SLOT")"
   elif [[ "$url" =~ ^http://127\.0\.0\.1:18450$ ]]; then
+    if [ "$SLOT_KIND" = worktree ]; then
+      echo "refusing $url in the linked worktree $ROOT: the live stack is never tested from a slot's worktree."
+      return 1
+    fi
     if [ "$2" != 1 ]; then
       echo "refusing $url: that is the live stack, and the runbook test removes and restores its content. Run it" \
         "on a copy (the rehearsal does). Only the owner may ask for CUBEBI_TESTS_ALLOW_LIVE=1 (CI sets it for its" \
@@ -147,7 +157,7 @@ choose_target() {
     fi
     prefix="cubebi"
   else
-    echo "refusing CUBEBI_URL=$url: only http://127.0.0.1:1855x (a copy) is accepted; never localhost (the one address is 127.0.0.1)."
+    echo "refusing CUBEBI_URL=$url: in slot $SLOT only http://127.0.0.1:$(slot_port4 "$SLOT")x (its copy) is accepted; never localhost (the one address is 127.0.0.1)."
     return 1
   fi
   if [ -n "$3" ] && [ "$3" != "$prefix" ]; then
@@ -158,14 +168,18 @@ choose_target() {
 
 # check_compose_text <compose file> <prefix>: the folder's compose file names the chosen stack. Reads the file only.
 check_compose_text() {
-  local f="$1" p="$2" names leftover
+  local f="$1" p="$2" names leftover n other
   { [ -f "$f" ] && [ ! -L "$f" ]; } || { echo "no compose file at $f"; return 1; }
   names="$(grep -E '^name:' "$f" || true)"
   [ "$names" = "name: $p" ] || { echo "$f does not declare exactly one 'name: $p' (it has: ${names:-none})"; return 1; }
-  if [ "$p" = cubebi-rb ]; then
-    leftover="$(grep -oE 'cubebi-[a-z0-9-]*' "$f" | grep -vE '^cubebi-rb(-|$)' | sort -u | tr '\n' ' ' || true)"
-    [ -z "$leftover" ] || { echo "$f still names the live stack: $leftover"; return 1; }
+  if [[ "$p" =~ ^cubebi-rb([1-3]?)$ ]]; then
+    n="${BASH_REMATCH[1]:-0}"
+    leftover="$(grep -oE 'cubebi-[a-z0-9-]*' "$f" | grep -vE "^$p(-|\$)" | sort -u | tr '\n' ' ' || true)"
+    [ -z "$leftover" ] || { echo "$f still names the live stack or another slot's copy: $leftover"; return 1; }
     if grep -qE '10\.246\.10\.|127\.0\.0\.1:1845' "$f"; then echo "$f has the live subnet or ports"; return 1; fi
+    other="$( { grep -oE '10\.246\.[0-9]+\.' "$f" | grep -vx "10\.246\.$(slot_octet "$n" 11)\." || true
+      grep -oE '127\.0\.0\.1:18[0-9]{2}' "$f" | grep -vx "127\.0\.0\.1:$(slot_port4 "$n")" || true; } | sort -u | tr '\n' ' ')"
+    [ -z "$other" ] || { echo "$f has another slot's subnet or ports: $other"; return 1; }
   else
     if grep -qE 'cubebi-rb' "$f"; then echo "$f names a copy (cubebi-rb-…), not the stack on 18450"; return 1; fi
   fi
@@ -468,8 +482,8 @@ prefix = sys.argv[1]
 blocks = json.load(sys.stdin)
 bad = []
 for name, text in blocks.items():
-    if prefix == "cubebi-rb":
-        text = re.sub(r"\bcubebi-(?!rb-)(?=[a-z])", "cubebi-rb-", text)
+    if prefix != "cubebi":
+        text = re.sub(r"\bcubebi-(?!rb[1-3]?-)(?=[a-z])", prefix + "-", text)
     why = command_guard(text)
     if why:
         bad.append("%s: %s" % (name, why))
@@ -555,7 +569,10 @@ print("yes" if idx == sorted(idx) and len(set(idx)) == len(idx) else "no")' "$2"
 
 self_test() {
   local passes=0 failures=0 rc out url
-  tmp="$(mktemp -d "${TMPDIR:-/tmp}/cubebi-rrtest-selftest.XXXXXX")"
+  # This slot's copy address and prefix (plan 1.1 package 8): cubebi-rb on 18550 in slot 0.
+  local CP="http://127.0.0.1:$(slot_port "$SLOT" 18550)" PX
+  PX="$(slot_copy_project "$SLOT")"
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/$(slot_family "$SLOT" rrtest)-selftest.XXXXXX")"
   trap 'rm -rf -- "$tmp"' EXIT
   expect() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; passes=$((passes + 1));
              else printf '  FAIL  %s (wanted %s, got %s)\n' "$1" "$2" "$3"; failures=$((failures + 1)); fi; }
@@ -563,6 +580,19 @@ self_test() {
   mkdir "$tmp/bin"
   printf '#!/bin/sh\necho "$*" >> "%s/docker-calls"\nexit 0\n' "$tmp" >"$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
+  # The stub must be the docker these cases would run (G1 pass 2 of package 8, notes): if it could not be run (a TMPDIR
+  # on a noexec mount, a failed chmod), bash would fall through to the real docker. It must resolve by name, and a call
+  # through it must land in its record file; otherwise the self-test stops before any case, without calling the real
+  # docker.
+  local stub_got
+  stub_got="$(env PATH="$tmp/bin:$PATH" bash --noprofile --norc -c 'command -v docker' 2>/dev/null || true)"
+  rm -f "$tmp/docker-calls"
+  [ "$stub_got" != "$tmp/bin/docker" ] || env PATH="$tmp/bin:$PATH" bash --noprofile --norc -c 'docker stub-probe' >/dev/null 2>&1 || true
+  if [ "$stub_got" != "$tmp/bin/docker" ] || ! grep -qx 'stub-probe' "$tmp/docker-calls" 2>/dev/null; then
+    echo "test-restore-runbook: --self-test stopped: the stub $tmp/bin/docker is not the docker the cases would run; no case was run" >&2
+    exit 2
+  fi
+  rm -f "$tmp/docker-calls"
   echo "The live stack, by any spelling, without CUBEBI_TESTS_ALLOW_LIVE=1 (stub docker; must exit 2 before any call)"
   for url in "" http://127.0.0.1:18450 http://localhost:18450/ http://127.0.0.1:18450/api HTTP://127.0.0.1:18450 \
     http://LOCALHOST:18450 'http://[::1]:18450' http://127.0.0.1.:18450 http://user@127.0.0.1:18450 \
@@ -579,12 +609,12 @@ self_test() {
   done
   echo "Other refusals before any docker command"
   rm -f "$tmp/docker-calls"; rc=0
-  env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL=http://127.0.0.1:18550 CUBEBI_PREFIX=cubebi \
+  env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL="$CP" CUBEBI_PREFIX=cubebi \
     bash "$SELF" >/dev/null 2>&1 || rc=$?
   expect "a copy's address with CUBEBI_PREFIX=cubebi is refused" 2 "$rc"
   expect "  ... before any docker command" no "$([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
   rm -f "$tmp/docker-calls"; rc=0
-  env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL=http://127.0.0.1:18550 CUBEBI_RESTORE_CASES=nonsense \
+  env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL="$CP" CUBEBI_RESTORE_CASES=nonsense \
     bash "$SELF" >/dev/null 2>&1 || rc=$?
   expect "an unknown case name is refused" 2 "$rc"
   echo "The case groups (G1 review of package 3, S3)"
@@ -599,20 +629,31 @@ self_test() {
   if grep -qx 'name: cubebi' "$ROOT/docker-compose.yml"; then
     # This tree is the repository (not a copy): a copy's address must be refused, because the folder is the live one.
     rm -f "$tmp/docker-calls"; rc=0
-    env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL=http://127.0.0.1:18550 bash "$SELF" >/dev/null 2>&1 || rc=$?
+    env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL="$CP" bash "$SELF" >/dev/null 2>&1 || rc=$?
     expect "a copy's address run from the repository (compose name cubebi) is refused" 2 "$rc"
     expect "  ... before any docker command" no "$([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
   fi
 
   echo "The target choice"
-  out="$(choose_target http://127.0.0.1:18550/ 0 "")"; expect "a copy's address with one trailing slash is the copy" "cubebi-rb cubebi-rb http://127.0.0.1:18550" "$out"
-  out="$(choose_target http://127.0.0.1:18450 1 "")"; expect "the stack on 18450 with CUBEBI_TESTS_ALLOW_LIVE=1" "cubebi cubebi http://127.0.0.1:18450" "$out"
+  out="$(choose_target "$CP/" 0 "")"; expect "a copy's address with one trailing slash is the copy" "$PX $PX $CP" "$out"
+  if [ "$SLOT_KIND" = worktree ]; then
+    rc=0; choose_target http://127.0.0.1:18450 1 "" >/dev/null || rc=$?
+    expect "the stack on 18450 with CUBEBI_TESTS_ALLOW_LIVE=1, in a linked worktree: refused" 1 "$rc"
+  else
+    out="$(choose_target http://127.0.0.1:18450 1 "")"; expect "the stack on 18450 with CUBEBI_TESTS_ALLOW_LIVE=1" "cubebi cubebi http://127.0.0.1:18450" "$out"
+  fi
+  local o
+  for o in 0 1 2 3; do
+    [ "$o" != "$SLOT" ] || continue
+    rc=0; choose_target "http://127.0.0.1:$(slot_port "$o" 18550)" 0 "" >/dev/null || rc=$?
+    expect "slot $o's copy address in slot $SLOT is refused" 1 "$rc"
+  done
   rc=0; choose_target http://localhost:18450 1 "" >/dev/null || rc=$?
   expect "localhost:18450 is refused even with CUBEBI_TESTS_ALLOW_LIVE=1 (the one address is 127.0.0.1)" 1 "$rc"
-  rc=0; choose_target http://localhost:18550 0 "" >/dev/null || rc=$?
-  expect "a copy's port on localhost (http://localhost:18550) is refused" 1 "$rc"
+  rc=0; choose_target "${CP/127.0.0.1/localhost}" 0 "" >/dev/null || rc=$?
+  expect "a copy's port on localhost (${CP/127.0.0.1/localhost}) is refused" 1 "$rc"
   rc=0; choose_target http://127.0.0.1:18450 0 "" >/dev/null || rc=$?; expect "18450 without the allow is refused" 1 "$rc"
-  rc=0; choose_target http://127.0.0.1:18550// 0 "" >/dev/null || rc=$?; expect "two trailing slashes are refused" 1 "$rc"
+  rc=0; choose_target "$CP//" 0 "" >/dev/null || rc=$?; expect "two trailing slashes are refused" 1 "$rc"
 
   echo "The compose file of the folder"
   cp "$ROOT/docker-compose.yml" "$tmp/c.yml"
@@ -626,24 +667,41 @@ self_test() {
   rc=0; check_compose_text "$tmp/r2.yml" cubebi-rb >/dev/null || rc=$?; expect "a copy's file that still names a live volume is refused" 1 "$rc"
   { cat "$tmp/r.yml"; printf 'name: cubebi\n'; } >"$tmp/r3.yml"
   rc=0; check_compose_text "$tmp/r3.yml" cubebi-rb >/dev/null || rc=$?; expect "a second project name is refused" 1 "$rc"
+  # Slots (plan 1.1 package 8): slot 2's renamed file passes for cubebi-rb2 and is refused for cubebi-rb and cubebi-rb1.
+  sed -E 's/^name: cubebi$/name: cubebi-rb2/; s/cubebi-/cubebi-rb2-/g; s/name: cubebi-rb2-rb2/name: cubebi-rb2/; s/10\.246\.10\./10.246.51./g; s/127\.0\.0\.1:1845/127.0.0.1:1857/g' "$tmp/c.yml" >"$tmp/r4.yml"
+  rc=0; check_compose_text "$tmp/r4.yml" cubebi-rb2 >/dev/null || rc=$?; expect "slot 2's renamed compose file passes for cubebi-rb2" 0 "$rc"
+  rc=0; check_compose_text "$tmp/r4.yml" cubebi-rb1 >/dev/null || rc=$?; expect "  ... and is refused for slot 1's prefix" 1 "$rc"
+  sed 's/10\.246\.51\./10.246.31./' "$tmp/r4.yml" >"$tmp/r5.yml"
+  rc=0; check_compose_text "$tmp/r5.yml" cubebi-rb2 >/dev/null || rc=$?; expect "  ... a file with slot 1's subnet is refused for cubebi-rb2" 1 "$rc"
+  sed 's/127\.0\.0\.1:18570/127.0.0.1:18560/' "$tmp/r4.yml" >"$tmp/r6.yml"
+  rc=0; check_compose_text "$tmp/r6.yml" cubebi-rb2 >/dev/null || rc=$?; expect "  ... and one with slot 1's port" 1 "$rc"
   echo "Another Compose file name in the folder (plan 1.1 package 7)"
   rc=0; other_compose_files "$ROOT" >/dev/null || rc=$?; expect "this tree holds no Compose file but docker-compose.yml" 0 "$rc"
-  local n
+  local n i=0 cf
+  # Each made-up copy folder is named as rehearse-rebuild.sh names this slot's (cubebi-rehearsal[N]-XXXXXX, under a folder
+  # named slotN in slot N), so the slot binding accepts it; it holds this slot's renamed compose file.
+  sed -E "s/^name: cubebi\$/name: $PX/; s/cubebi-/$PX-/g; s/name: $PX-${PX#cubebi-}\$/name: $PX/; s/10\.246\.10\./10.246.$(slot_octet "$SLOT" 11)./g; s/127\.0\.0\.1:1845/127.0.0.1:$(slot_port4 "$SLOT")/g" \
+    "$tmp/c.yml" >"$tmp/rs.yml"
+  declare -A CF=()
   for n in compose.override.yaml compose.yaml docker-compose.override.yml; do
-    mkdir -p "$tmp/cf-$n/scripts"
-    cp "$tmp/r.yml" "$tmp/cf-$n/docker-compose.yml"
-    cp "$SELF" "$tmp/cf-$n/scripts/test-restore-runbook.sh"
-    printf 'services: {}\n' >"$tmp/cf-$n/$n"
+    i=$((i + 1))
+    if [ "$SLOT" = 0 ]; then cf="$tmp/cubebi-rehearsal-Cf000$i"; else cf="$tmp/slot$SLOT/cubebi-rehearsal$SLOT-Cf000$i"; fi
+    CF[$n]="$cf"
+    mkdir -p "$cf/scripts"
+    cp "$tmp/rs.yml" "$cf/docker-compose.yml"
+    cp "$SELF" "$cf/scripts/test-restore-runbook.sh"
+    cp "$ROOT/scripts/slots.sh" "$cf/scripts/slots.sh"
+    printf 'services: {}\n' >"$cf/$n"
     rm -f "$tmp/docker-calls"; rc=0
-    out="$(env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL=http://127.0.0.1:18550 \
-      bash "$tmp/cf-$n/scripts/test-restore-runbook.sh" 2>&1)" || rc=$?
+    out="$(env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL="$CP" \
+      bash "$cf/scripts/test-restore-runbook.sh" 2>&1)" || rc=$?
     expect "a copy's folder holding $n is refused" 2 "$rc"
     expect "  ... naming the file" 0 "$(case "$out" in *"Compose file name besides docker-compose.yml: $n"*) echo 0 ;; *) echo 1 ;; esac)"
     expect "  ... before any docker command" no "$([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
   done
-  rm -f "$tmp/cf-compose.yaml/compose.yaml"; rc=0
-  out="$(env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL=http://127.0.0.1:18550 \
-    bash "$tmp/cf-compose.yaml/scripts/test-restore-runbook.sh" 2>&1)" || rc=$?
+  rm -f "${CF[compose.yaml]}/compose.yaml"; rc=0
+  out="$(env -u CUBEBI_TESTS_ALLOW_LIVE PATH="$tmp/bin:$PATH" CUBEBI_URL="$CP" \
+    bash "${CF[compose.yaml]}/scripts/test-restore-runbook.sh" 2>&1)" || rc=$?
   expect "  ... and the same folder without it gets past that check (to the next refusal: no .env)" 0 \
     "$(case "$out" in *"has no .env"*) echo 0 ;; *) echo 1 ;; esac)"
   rc=0; printf '{"name":"cubebi","services":{"db":{"container_name":"cubebi-db"}}}' | check_resolved cubebi-rb >/dev/null || rc=$?
@@ -874,9 +932,11 @@ for v in DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_VE
   if [ -n "${!v:-}" ]; then CLEAN+=("$v=${!v}"); fi
 done
 VERIFY_ENV=()
-if [ "$prefix" = cubebi-rb ]; then
-  VERIFY_ENV=(CUBEBI_PREFIX=cubebi-rb CUBEBI_URL="$url" CUBE_URL=http://127.0.0.1:18551 CUBEBI_SUBNET=10.246.11.0/24
-    CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE="$ROOT/.env")
+if [ "$prefix" != cubebi ]; then
+  VERIFY_ENV=(CUBEBI_SLOT="$SLOT" CUBEBI_PREFIX="$prefix" CUBEBI_URL="$url" CUBE_URL="http://127.0.0.1:$(slot_port "$SLOT" 18551)"
+    CUBEBI_SUBNET="$(slot_copy_subnet "$SLOT")" CUBEBI_ADMIN_URL="http://127.0.0.1:$(slot_port "$SLOT" 18556)" CUBEBI_ENV_FILE="$ROOT/.env")
+else
+  VERIFY_ENV=(CUBEBI_SLOT="$SLOT")
 fi
 
 # ---- 2. What Compose will use: read-only, no container is touched. ----------------------------------------------

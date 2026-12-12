@@ -101,6 +101,11 @@
 # to a copy. For such a prefix CUBEBI_ENV_FILE must also lie in the folder the copy's <prefix>-db container was
 # started from (its Compose working_dir label); any other file is refused in the same way, unread.
 # `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all six variables for its copy.
+# Slots (plan 1.1 package 8): CUBEBI_SLOT must be the slot of the tree this script lies in (scripts/slots.sh; unset means
+# slot 0 only in the main checkout while no slot worktree exists). The prefix and the four addresses must be exactly
+# the live stack's or exactly this slot's copy's (cubebi-rbN on 18550+10N, 18551+10N, 18556+10N and
+# 10.246.(11+20N).0/24); anything else is refused (exit 2) before anything is read or sent. Without CUBEBI_ENV_FILE the
+# live prefix reads the main checkout's .env, also from a slot worktree.
 # Data checks (plan 1.3 package 3, D-1.3-d): the queries of the semantic-layer and query-log checks (the
 # pre-aggregation wait, the revenue total, the month and category queries, the meta read, cubesql, convert-query, and
 # the three deliberately failing queries) are sent from inside <prefix>-platform (docker exec, node) to
@@ -142,6 +147,10 @@ set -uo pipefail
 ENV_FILE="${CUBEBI_ENV_FILE:-}"
 [ -z "$ENV_FILE" ] || ENV_FILE="$(realpath -m -- "$ENV_FILE")"
 cd "$(dirname "$0")/.."
+# The slot binding (plan 1.1 package 8, scripts/slots.sh): CUBEBI_SLOT must be the slot of the tree this script lies in.
+# shellcheck source=scripts/slots.sh
+. scripts/slots.sh
+slot_bind "$PWD" verify.sh || exit 2
 # Defaults describe the standard install. scripts/rehearse-rebuild.sh overrides them for its temporary copy.
 P="${CUBEBI_PREFIX:-cubebi}"
 B="${CUBEBI_URL:-http://127.0.0.1:18450}"
@@ -164,6 +173,30 @@ KC_ONE_SHOTS="$P-db-setup $P-realm"
 # customers/products/orders/order_items/revenue/md5(all orders).
 REFERENCE_FP="6000/240/71480/179308/29432231.17/47b02cc75b56ce712340532b3e8ae846"
 
+# slot_pairing_refusal: prints why and returns 1 unless the prefix and the four addresses are exactly the live stack's
+# (cubebi, 18450, 18451, 18456, 10.246.10.0/24; from any slot's checkout, read-only) or exactly this slot's copy's
+# (cubebi-rbN, 18550+10N, 18551+10N, 18556+10N, 10.246.(11+20N).0/24). One slot's prefix with another slot's ports, or
+# the live prefix with a copy's, is refused before anything is read or sent (plan 1.1 package 8).
+slot_pairing_refusal() {
+  local want got copy
+  copy="$(slot_copy_project "$SLOT")"
+  if [ "$P" = cubebi ]; then
+    [ "$SLOT_KIND" != copy ] || { echo "the live stack (CUBEBI_PREFIX cubebi) is verified from a checkout, not from the copy folder $SLOT_TREE"; return 1; }
+    want="http://127.0.0.1:18450 http://127.0.0.1:18451 http://127.0.0.1:18456 10.246.10.0/24"
+  elif [ "$P" = "$copy" ]; then
+    want="http://127.0.0.1:$(slot_port "$SLOT" 18550) http://127.0.0.1:$(slot_port "$SLOT" 18551) http://127.0.0.1:$(slot_port "$SLOT" 18556) $(slot_copy_subnet "$SLOT")"
+  else
+    echo "CUBEBI_PREFIX=$P is neither the live stack (cubebi) nor slot $SLOT's copy ($copy)"; return 1
+  fi
+  got="${B%/} $(c="${CUBE_URL:-http://127.0.0.1:18451}"; printf '%s' "${c%/}") ${A%/} $SUBNET"
+  [ "$got" = "$want" ] || {
+    echo "CUBEBI_PREFIX=$P in slot $SLOT needs CUBEBI_URL, CUBE_URL, CUBEBI_ADMIN_URL and CUBEBI_SUBNET = $want; got $got"
+    return 1; }
+}
+if [ "${1:-}" != --self-test ] && ! why="$(slot_pairing_refusal)"; then
+  echo "verify.sh: refused: $why. Nothing was read or sent." >&2; exit 2
+fi
+
 # The published address (host:port), its host and its port, from CUBEBI_URL; the proxy publishes it (ADR 0021).
 parse_url() { B_HOSTPORT="${B#*://}"; B_HOSTPORT="${B_HOSTPORT%%/*}"; B_PORT="${B_HOSTPORT##*:}"; B_HOST="${B_HOSTPORT%:*}"; }
 parse_url
@@ -180,7 +213,8 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$
 code() { curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$@"; }
 # The env file for the SQL API password: CUBEBI_ENV_FILE if set; otherwise .env in this tree, for the live prefix
 # cubebi only. For another prefix with no CUBEBI_ENV_FILE there is none, and nothing is read.
-if [ -z "$ENV_FILE" ] && [ "$P" = cubebi ]; then ENV_FILE="$PWD/.env"; fi
+# In a slot worktree the .env is the main checkout's (a worktree has none; plan 1.1 package 8, step 3).
+if [ -z "$ENV_FILE" ] && [ "$P" = cubebi ]; then ENV_FILE="$(slot_main_env)"; fi
 env_value() { [ -n "$ENV_FILE" ] || return 0; grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2-; }
 # db_dir: the folder the copy's database container was started from (Compose's working_dir label), or nothing.
 db_dir() { docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$P-db" 2>/dev/null; }

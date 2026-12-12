@@ -1,7 +1,8 @@
 // Tests of the query-log hook in cube/cube.js without Cube (fix round 2 of package 4, findings S3 and S4 of its G1
 // review; package 6, run B: the summary in a placeholder, the depth bound, a forged placeholder, the log line). The file is loaded as Cube loads it, with made-up values for the receiver's URL and token: the URL points
 // at a server inside this process, which records each batch the hook posts. Run in a throwaway container on the
-// pinned Node image (no network needed):
+// pinned Node image (no network needed), named cubebi-hooktest in slot 0 and cubebi-hooktestN in slot N (plan 1.1
+// package 8, the slot table of scripts/slots.sh):
 //
 //   docker run --rm --name cubebi-hooktest --network none --user "$(id -u):$(id -g)" \
 //     -v "$PWD/cube:/w/cube:ro" -v "$PWD/tests/cube:/w/tests/cube:ro" -w /w <pinned node image> \

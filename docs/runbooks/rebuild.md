@@ -342,6 +342,15 @@ KEEP=1 ./scripts/rehearse-rebuild.sh              # leave the copy running (any 
 ./scripts/rehearse-rebuild.sh --self-test         # the guards and the file list on made-up files; no Docker
 ```
 
+**Slots** (plan 1.1 package 8, [ADR 0027](/decisions/0027-parallel-builders)): the names below are slot 0's, the main
+checkout's. In slot N (1 to 3), run it from the slot's worktree with `CUBEBI_SLOT=N` (or `--slot N`) and `TMPDIR` set to
+the slot's scratch folder (a folder named `slotN`): the copy is then `cubebi-rbN` on `127.0.0.1:18550+10N` to
+`18556+10N` and `10.246.(11+20N).0/24`, its folders `cubebi-rehearsalN-XXXXXX`, and a name, port or subnet of another
+slot fails the guards like a live one. `CUBEBI_SLOT` must be the slot of the tree the script lies in; while any slot
+worktree exists it has no default (the main checkout needs `CUBEBI_SLOT=0`). `KEEP=1` prints the slot with the six
+variables. A tree from before task 1.1.8 knows only `1855x`, so rehearse it (and `--upgrade-from` it) in slot 0. See
+[Slots](/reference/configuration#slots).
+
 It exports the tree to a new folder `cubebi-rehearsal-XXXXXX` under `$TMPDIR` (default `/tmp`), renames every
 resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x (`127.0.0.1:1845x` and `localhost:1845x`
 become `1855x`), generates new secrets, builds and seeds it,

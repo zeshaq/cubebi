@@ -30,8 +30,10 @@
 #           the proxy without index.html (where the same request without the public Host would pass on the 307).
 #   5. Removes everything it created (containers with their volumes, the network, the two images), also on failure.
 #
-# Every Docker object it creates is named cubebi-proxytest-...; it refuses to start (exit 2) if any such object exists
-# already. No secret exists in the proxy; the values here are made up. It writes no file: outputs stay in shell
+# Every Docker object it creates is named cubebi-proxytest-... (in slot N, cubebi-proxytestN-... on 10.246.(14+20N).0/24;
+# CUBEBI_SLOT and the slot binding of scripts/slots.sh, plan 1.1 package 8); it refuses to start (exit 2) if any such
+# object of its own slot exists already, and its cleanup touches only its own slot's names. --cleanup-only (the
+# self-test of scripts/slots.sh, in test-prefix mode only) lists and removes its slot's objects and exits. No secret exists in the proxy; the values here are made up. It writes no file: outputs stay in shell
 # variables.
 #
 # Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up.
@@ -39,10 +41,13 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/slots.sh
+. "$ROOT/scripts/slots.sh"
+slot_bind "$ROOT" test-proxy.sh || exit 2
 cd "$ROOT"
-PFX="cubebi-proxytest"
+PFX="$(slot_family "$SLOT" proxytest)"
 NET="$PFX-net"
-SUBNET="10.246.14.0/24"
+SUBNET="$(slot_test_subnet "$SLOT" 14)"
 IMG="$PFX-proxy:local"; IMG_NOINDEX="$PFX-noindex:local"
 PROXY="$PFX-proxy"; NOINDEX="$PFX-noindex"; STUB="$PFX-stub"; CLIENT="$PFX-client"
 NODE_IMAGE="$(sed -n 's/^NODE_IMAGE="\(node:[^"]*@sha256:[0-9a-f]\{64\}\)"$/\1/p' scripts/test-api.sh | head -n 1)"
@@ -63,17 +68,25 @@ leftovers() {
     docker images --format 'image {{.Repository}}:{{.Tag}}' | grep -E "^image $PFX-" || true
   } | grep -E "^(container|network|volume|image) $PFX-" || true
 }
-left="$(leftovers)"
-[ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
-
-cleanup() {
-  local rc=$? c
-  trap - EXIT
+remove_objects() {
+  local c
   for c in $(docker ps -a --filter "name=^$PFX-" --format '{{.Names}}'); do
     case "$c" in "$PFX"-*) docker rm -fv "$c" >/dev/null 2>&1 || true ;; esac
   done
   docker network rm "$NET" >/dev/null 2>&1 || true
   docker image rm "$IMG_NOINDEX" "$IMG" >/dev/null 2>&1 || true
+}
+if [ "${1:-}" = --cleanup-only ]; then
+  [ -n "$SLOT_TEST_PREFIX" ] || die "--cleanup-only is for the self-test of scripts/slots.sh (test-prefix mode) only"
+  echo "objects of slot $SLOT: $(leftovers | paste -sd, -)"; remove_objects; echo "left: $(leftovers | paste -sd, -)"; exit 0
+fi
+left="$(leftovers)"
+[ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
+
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  remove_objects
   left="$(leftovers)"
   if [ -n "$left" ]; then
     echo "test-proxy: could not remove: $(printf '%s' "$left" | paste -sd, -)" >&2

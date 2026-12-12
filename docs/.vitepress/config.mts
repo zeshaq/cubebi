@@ -48,6 +48,7 @@ const adrs = [
   ['0024-cube-configuration-in-an-image', '0024 Cube configuration in an image'],
   ['0025-sign-in-and-sessions', '0025 Sign-in and sessions'],
   ['0026-kimi-second-builder', '0026 Kimi as a second builder'],
+  ['0027-parallel-builders', '0027 Parallel builders'],
 ]
 
 export default defineConfig({
