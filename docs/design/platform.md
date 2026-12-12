@@ -50,7 +50,7 @@ customer's host. The only outbound connection is the optional Claude API used by
 | `cubebi-cube` + `cubebi-cube-refresh` + `cubebi-cubestore` | Managed semantic layer | API and refresh worker are separate containers. Hooks: `checkAuth`, `checkSqlAuth`, `contextToGroups`, `queryRewrite`, `logger`. |
 | `cubebi-platform` | Users, roles, content, sharing, audit, settings | Backend-for-frontend. The browser never holds a Cube token. **Reports** are the central object (dashboard tiles, deliveries and alerts reference them). Folder permissions are view/edit/full; the closest folder wins, capped by role. |
 | `cubebi-keycloak` | SSO, SCIM | Realm `cubebi`; groups and attributes come through token mappers. Production mode, its own database `keycloak` (set up by the one-shot `cubebi-db-setup`), `master` reconciled by the one-shot `cubebi-realm`; no published port: the sign-in pages are reached at `/auth` on 18450 and the admin console on a second proxy listener, `127.0.0.1:18456` ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). |
-| `cubebi-proxy` | Cloud UI (and its single address) | Caddy, the single entry for browsers (`127.0.0.1:18450`; Cube's API, its SQL API and Postgres also publish ports on `127.0.0.1` for operators and tools): serves the React client built from `web/`, forwards `/api` and `/cubejs-api` to the platform and Keycloak's sign-in pages under `/auth` (a path guard and an allow-list), serves Keycloak's admin console on its second listener (`127.0.0.1:18456`, `Host: 127.0.0.1:18456` only), refuses unknown host names and sets the security headers. Dashboards use Cloud's published file format (grid of widgets, controls, cross-filters). |
+| `cubebi-proxy` | Cloud UI (and its single address) | Caddy, the single entry for browsers (`127.0.0.1:18450`; Cube's API and Postgres also publish ports on `127.0.0.1` for operators and tools; Cube's SQL API no longer does, since task 1.4.10, [ADR 0029](/decisions/0029-sql-protocol-closed)): serves the React client built from `web/`, forwards `/api` and `/cubejs-api` to the platform and Keycloak's sign-in pages under `/auth` (a path guard and an allow-list), serves Keycloak's admin console on its second listener (`127.0.0.1:18456`, `Host: 127.0.0.1:18456` only), refuses unknown host names and sets the security headers. Dashboards use Cloud's published file format (grid of widgets, controls, cross-filters). |
 | `cubebi-agent` | Analytics Chat, Dashboard Agent, rules, certified queries, skills, evals, MCP | See [AI design](#ai-design). |
 | `cubebi-worker` | Deliveries, alerts, scheduled tasks, warm-up | Postgres-backed queue. Uses Cube's Orchestration API. Alert rules follow Cloud's documented semantics. |
 | `cubebi-renderer` | PNG/PDF downloads and exports | Headless Chromium on the web app's print routes. |
@@ -82,6 +82,11 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    the person of the session, with `iat` and `exp` and nothing else (`userAttributes` holds only `country`). Groups and
    country come from the ID token through fail-closed claim rules: a missing or malformed groups claim gives no groups,
    never a guess.
+   Cube's SQL protocol is closed (task 1.4.10, [ADR 0029](/decisions/0029-sql-protocol-closed)): no published port, and
+   `checkSqlAuth` in `cube/cube.js` refuses every sign-in, so the only way into CubeBI's Cube is a token the platform
+   signs for a person (or `verify.sh` signs inside the platform container). Semantic SQL stays per person through the
+   REST routes `cubesql`, `cubesql/params`, `convert-query` and `sql-filters`; SQL tools reach governed data through
+   DataMesh (decision O17).
 3. Cube's `contextToGroups` reads the groups, and access policies in the model enforce row- and member-level
    security for every user, including the AI agent, deliveries and alerts, which run as the owner.
 4. Content permissions (who can open a dashboard) are separate from data permissions (what rows they see). Sharing
@@ -124,7 +129,7 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
 | Phase | Scope | Done when |
 |---|---|---|
 | **0 Foundations** ✅ done | Separate refresh worker; telemetry off everywhere; SQL API (`18454`) with one shared user (per-user `checkSqlAuth` moves to Phase 1); `contextToGroups`; proxy the unused Core endpoints (`cubesql`, `convert-query`, `sql-filters`, `running-query`); query log from Cube events | Telemetry off and no outbound connection observed (enforced by network policy from task 3.1.2); SQL API works and rejects bad credentials; every query lands in `query_log` |
-| **1 Platform + Keycloak** | Login, users/groups/attributes, per-user JWTs and per-user SQL API auth, reports, folders, permissions, audit | A user in group X sees only X's rows in every surface |
+| **1 Platform + Keycloak** | Login, users/groups/attributes, per-user JWTs, the shared SQL login removed (task 1.4.10, [ADR 0029](/decisions/0029-sql-protocol-closed)), reports, folders, permissions, audit | A user in group X sees only X's rows in every surface |
 | **2 Dashboards v2** | Cloud dashboard format, grid builder, controls + URL state, cross-filtering, drill-through, versions | A dashboard round-trips as a file in Git |
 | **3 Agent** | Chat with the tools above, `agents/` config, evals; then the Dashboard Agent | Eval pass rate meets the agreed bar; works with AI off |
 | **4 Worker + renderer** | Deliveries, alerts, PNG/PDF export, scheduled agent tasks | An alert fires exactly once when its condition starts to hold |

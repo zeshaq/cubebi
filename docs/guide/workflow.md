@@ -153,8 +153,8 @@ Written into the builder definition and every brief:
   `cubebi-rbN-…` in slot N). On its slot's copy containers it runs only `docker exec`, `docker logs` and
   `docker inspect -f`. A copy the script cannot remove means stop and report, never typed commands. It proves container changes on this copy
   (`--worktree` builds it from the working tree) and runs `./scripts/verify.sh` against it with all the variables
-  the script prints (the fifth, `CUBEBI_ENV_FILE`, names the copy's own `.env`; without it the SQL API checks fail
-  and no password is sent, so a live secret never reaches a copy).
+  the script prints (the fifth, `CUBEBI_ENV_FILE`, names the copy's own `.env`; without it the checks that read the env file
+  fail and no secret from a file is sent, so a live secret never reaches a copy).
 - **Other throwaway containers** are named `cubebi-…`, are never attached to `cubebi-net` or to any network shared
   with the live stack, receive made-up values in place of secrets, and are removed afterwards together with their
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`

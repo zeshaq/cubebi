@@ -104,16 +104,15 @@ services:
       <<: *cube-env
       # API instance serves queries only; cube-refresh builds pre-aggregations.
       CUBEJS_REFRESH_WORKER: "false"
-      # SQL API (Postgres wire protocol). Phase 1 replaces the shared user with per-user checkSqlAuth.
+      # Cube's SQL interface. The REST routes cubesql, cubesql/params, convert-query and sql-filters run on it, so the
+      # port stays set inside the container; it is not published, and cube/cube.js's checkSqlAuth refuses every
+      # sign-in to the SQL protocol (task 1.4.10, ADR 0029). There is no SQL user or password.
       CUBEJS_PG_SQL_PORT: "15432"
-      CUBEJS_SQL_USER: cubebi
-      CUBEJS_SQL_PASSWORD: ${CUBEJS_SQL_PASSWORD:?set in .env}
       # Query log: cube/cube.js ships request outcomes to cubebi-platform.
       CUBEBI_QUERY_LOG_URL: http://platform:8080/internal/query-log
       CUBEBI_INTERNAL_TOKEN: ${CUBEBI_INTERNAL_TOKEN:?set in .env}
     ports:
       - "127.0.0.1:18451:4000"
-      - "127.0.0.1:18454:15432"
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://localhost:4000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 10s

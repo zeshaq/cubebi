@@ -5065,3 +5065,123 @@ of package 1"); fix round 1 by `opus-builder` (`57979fb`). Scoped pass 2 at `792
 other two are recorded there. Every builder and reviewer fingerprint comparison held; the warnings were other
 projects' own containers, attributed by name and age. The orchestrator's own rehearsal of `7f09a2a` in slot 1 passed
 (129 of 129).
+
+## 2026-12-12 · Phase 1, epic 1.4, package 3: close the shared SQL login
+
+Plan: `docs/plans/1.4-data-security.md`, package 3 (task 1.4.10), approved at gate P on `22f8c70` (pass 3). Branch
+`p1-1.4-10-sql-login`. Built on Claude Opus 5.5 (`opus-builder`) in slot 1 (`<repo>-slot1`), in two stages: the spike
+of approach step 1, reported and accepted by the orchestrator, then the rest. Security tier.
+
+**The spike** (approach step 1, on slot 1's copy built from a working tree with only the hook and the compose change)
+
+- Read first in Cube 1.8.35's source (in a throwaway container of the pinned image, no network):
+  `api-gateway/dist/src/sql-server.js` builds its default SQL check, the one that falls back to user `cube` and prints
+  "Cube has generated it as '…'", only when no `checkSqlAuth` is defined (`buildCheckSqlAuth`). The REST routes
+  `cubesql`, `cubesql/params`, `sql-filters` and `convert-query` (`gateway.js`) call the SQL interface with the
+  security context of Cube's own JWT check and never call `checkSqlAuth`.
+- On the copy: with a `checkSqlAuth` that throws, the four routes answered 200 with a token signed in the platform
+  container for a made-up `apitest-spike-…` subject (cubesql one data line, cubesql/params the placeholder's type,
+  convert-query `status ok`, sql-filters GET and POST the filter), and 403 without a token or with one of another
+  secret; the query log recorded the cubesql call with that subject and `api_type sql`. Every SQL-protocol sign-in at
+  `cube:15432` was refused (28P01): user `cubebi` with the copy's old password, `cube` with a made-up one, `cube` and
+  `cubebi` with an empty one (sent by a hand-written client, since libpq never sends an empty password), an empty user.
+  Cube's log held one hook line per refused sign-in and no generated-password or default-user warning (counts only);
+  the running `cube.js` had `checkSqlAuth` and no `checkAuth`; only `4000/tcp` was published.
+
+**What was done**
+
+- **`cube/cube.js`**: `checkSqlAuth` refuses every sign-in ("The SQL protocol is closed in CubeBI; use the REST API
+  with a token"), with a comment on why: it closes the Postgres protocol and every `__user` switch, keeps Cube's
+  default check (and its generated password) from being built, and the port stays for the REST routes. `checkAuth`
+  stays undefined.
+- **`docker-compose.yml`**: `cubebi-cube` keeps `CUBEJS_PG_SQL_PORT: "15432"`; `CUBEJS_SQL_USER`,
+  `CUBEJS_SQL_PASSWORD` and the published port `127.0.0.1:18454:15432` are gone.
+- **`.env.example`, `scripts/init-env.sh`**: `CUBEJS_SQL_PASSWORD` is no longer created. An existing `.env` keeps the
+  unused key (the live `.env` among them; `--add-missing` never removes a line). Two new self-test assertions: the key
+  is in neither list, and `--add-missing` on a `.env` from before leaves its `CUBEJS_SQL_PASSWORD` line and changes
+  nothing.
+- **`scripts/verify.sh`**: the two SQL API checks (a query with the shared login, a wrong password refused) became a
+  section "Cube's SQL protocol: closed" of eight checks: three refused sign-ins at `cube:15432` from inside
+  `<prefix>-platform` (a small Postgres-protocol client in node, the password handed to `docker exec` through the
+  environment): the old login (user `cubebi` with the env file's `CUBEJS_SQL_PASSWORD`, or a made-up one when the file
+  has none, under the env-file rule), user `cube` with a made-up password, user `cube` with an empty one; Cube's log
+  holds at least three more lines with the hook's text after them; the logs of both Cube containers since their start
+  hold no generated password or default-user warning (`docker logs --since` the container's start, counts only, never a
+  line); nothing listens at the former port (18454 live, `18554+10N` on slot N's copy) and `<prefix>-cube` publishes
+  only `4000/tcp`; its environment sets no `CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD` or `CUBEJS_SQL_SUPER_USER` (names
+  only); the running `cube.js` defines a refusing `checkSqlAuth` and no `checkAuth`. Two more checks: `cubesql/params`
+  and `sql-filters` with a token signed in the platform container (`cubesql` and `convert-query` were checked already).
+  The self-test's case 7 (the env-file rule) follows the new checks (only the first reads the env file; the other two
+  send only made-up and empty passwords; an accepted sign-in or an unreadable answer fails all three), and four new
+  assertions test the log counts on Cube's own warning texts. Header comments updated. Check counts: 133 on the live
+  stack, 137 on a copy, 135 in CI (eight more each), on the five pages of rule 5.
+- **Tests.** `tests/cube/sql-auth-hook.test.mjs` (new): `checkAuth`, `canSwitchSqlUser` and the SQL user settings not
+  defined; `checkSqlAuth` defined and refusing seven user and password pairs with three request shapes, its message
+  naming neither. `tests/api/cube-sql-routes.test.mjs` (new): for a signed-in `apitest-user-…` person, through the
+  proxy, `cubesql` (four rows, recorded once with the person's subject, read back by request id), `cubesql/params`,
+  `convert-query`, `sql-filters` (GET and POST `add`), a `__user` switch refused with no data, and 401
+  `Not signed in` for all five requests without a cookie and with a made-up one.
+- **Docs**: ADR 0029 (new), the ADR index and sidebar, ADR 0013's status and note; the configuration reference
+  (`CUBEJS_SQL_PASSWORD`, `CUBEJS_PG_SQL_PORT`, port 18454, `CUBEBI_ENV_FILE`, the proxy's SQL routes, the query log's
+  `sql` field); `README.md` and `docs/guide/getting-started.md` (ports, the SQL section, the limitation line);
+  `docs/guide/architecture.md`; `docs/design/platform.md`; the runbooks (`rebuild.md`: the port check, the env-file
+  paragraph; `backup-restore.md`, prose only: the old SQL password); the check-count pages of rule 5. The stale line in
+  `docs/guide/workflow.md` and `.claude/agents/opus-builder.md` (outside the marked block) that explained
+  `CUBEBI_ENV_FILE` by "the SQL API checks" now says "the checks that read the env file"; no rule changed. 1.4.10 ticked.
+- No guard script changed: 18454 stays in `rehearse-rebuild.sh`'s and the Kimi probe's port tables.
+
+**Problems and fixes**
+
+- **`cubesql/params` does not take `$1` or `?`.** Cube's planner answers 400 ("Unsupported ast node … Placeholder")
+  for `$1`, and the parser refuses `?`; it takes `:name` placeholders (`{"params":[{"name":"ch","type":"string"}]}`).
+  The 400 comes after authentication. The checks and the API test use `:ch`, and the configuration reference and ADR
+  0029 say so.
+- **The client never sees the hook's text.** Cube answers every refused sign-in with 28P01 "password authentication
+  failed", whatever the hook throws; the hook's text goes only to Cube's log (one `Auth Error` line per refusal, through
+  the logger hook). The checks therefore match 28P01 and count the hook's lines in the log separately, so that a refusal
+  by anything other than the hook would show.
+- **A `__user` switch is refused before the hook.** Through REST `cubesql`, `WHERE __user = '…'` answers "You cannot
+  change security context via __user from unknown to …": Cube's default `canSwitchSqlUser` refuses, since no
+  `CUBEJS_SQL_SUPER_USER` is set, before `checkSqlAuth` is asked. The hook would refuse too; the hook test checks that
+  `canSwitchSqlUser` and the SQL user settings stay undefined, and `verify.sh` that the environment sets none.
+- **libpq cannot send an empty password** (it stops with "fe_sendauth: no password supplied" on its own side), so the
+  empty-password case would have proved nothing with `psql`. `verify.sh` signs in with a small client of its own in
+  `<prefix>-platform`, which also sends the other two.
+- **A new install has no old password.** With `init-env.sh` no longer creating the key, the copies and CI have no
+  `CUBEJS_SQL_PASSWORD`; the first check then sends a made-up password for user `cubebi`. The real old password is
+  sent where the env file still holds it (the live stack, and a copy after `--upgrade-from` an older tree).
+- During the spike the old `verify.sh` failed its query with the shared login (expected), and the restore runbook test
+  failed 21 checks, all from that one `verify.sh` check inside its blocks; the new checks replaced it.
+
+**How it was verified**
+
+- Hook tests in a throwaway container `cubebi-hooktest1` (`--rm`, `--network none`, the Node image pinned in
+  `scripts/test-api.sh`, as the host user, `cube/` and `tests/cube/` read-only): 18 of 18 (13 of the logger hook, 5 new).
+- `./scripts/init-env.sh --self-test`: 39 assertions passed, 0 failed. `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`:
+  175 passed, 0 failed.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` in slot 1 (`cubebi-rb1`): verify.sh "All 137 checks passed" (the
+  ten new checks among them; the copy's `.env` has no old password, so user `cubebi` got a made-up one); the API tests
+  77 of 77 Node tests (the six new among them), "API TESTS PASSED (content unchanged, no apitest- object or user
+  left)"; the restore runbook test 327 passed, 0 failed; the refusal cases 0 failed; "REHEARSAL PASSED", exit 0. Then
+  `verify.sh` from the worktree against the kept copy with the six printed variables and `CUBEBI_EXPECT_TREE=1`: "All
+  137 checks passed", exit 0. Then `--remove`: exit 0, nothing of `cubebi-rb1` left.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` in slot 1: `main` (`5b2a317`) started and seeded
+  (content hash taken), then the working tree brought up over it. The upgrade recreated `cubebi-rb1-cube` and
+  `cubebi-rb1-cube-refresh` (new image) and `cubebi-rb1-db` (started from the target's folder), kept Cube Store; the
+  redeploy recreated nothing; the saved content's hash was unchanged. The target's verify.sh "All 137 checks passed",
+  here with the old `CUBEJS_SQL_PASSWORD` that `main`'s `init-env.sh` had written into the copy's `.env`, so the old
+  login was refused with its real password; API tests 77 of 77, "API TESTS PASSED"; the restore runbook test 327
+  passed, 0 failed; refusal cases 0 failed; "REHEARSAL PASSED", exit 0; the copy removed.
+- The live `CUBEBI_SLOT=1 ./scripts/verify.sh` (read-only): 126 of 131 (two tree checks are information lines while
+  the live Cube runs `main`'s `cube.js`, and the two listed-name checks are skipped there as before; after the deploy,
+  with `CUBEBI_EXPECT_TREE=1`, 133). The five failures are the new checks doing their job on `main`'s stack, which still
+  has the shared login: the old login signs in with the live `.env`'s password ("SIGNED IN"), Cube's log has no hook
+  line, 18454 listens and `cubebi-cube` publishes `15432/tcp`, its environment sets two SQL names, and the running
+  `cube.js` has no `checkSqlAuth`. The other two sign-ins (user `cube`) are refused there already.
+- The docs build of `CLAUDE.md` (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+- `./scripts/check-secrets.sh` (`CUBEBI_SLOT=1`): 13 secret values loaded, 679 lines in 22 files scanned, no secrets
+  found, exit 0 (run before this line was written; the orchestrator runs it again before the commit).
+
+**For the owner** (the plan's risk): any tool of the owner's that connected to `127.0.0.1:18454` stops working at the
+deploy; SQL tools reach governed data through DataMesh (O17). The live `.env` keeps `CUBEJS_SQL_PASSWORD`, unused; it
+may be deleted by hand.

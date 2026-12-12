@@ -27,6 +27,17 @@
 # between runs, nor see the machine of a person who comes in through an SSH tunnel. The positive control also fails
 # when the proxy is down (--sockets-only included).
 #
+# Cube's SQL protocol is closed (plan 1.4 package 3, task 1.4.10, ADR 0029): a sign-in at cube:15432 from inside the
+# network is refused with 28P01 for the old shared login (user cubebi, with the env file's CUBEJS_SQL_PASSWORD when it
+# still has one, else a made-up password), for Cube's default user cube with a made-up password and with an empty one
+# (sent by a small client in <prefix>-platform, since libpq never sends an empty password); Cube's log since its start
+# then holds at least three more lines with the refusal text of cube.js's checkSqlAuth; the logs of both Cube containers
+# since their start hold no generated SQL password and no default SQL user warning (only counts are printed, never a
+# line); nothing listens at the SQL API's former port (18454 live, 18554+10N on slot N's copy) and <prefix>-cube
+# publishes only 4000/tcp; its environment sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUBEJS_SQL_SUPER_USER (names
+# only); and the running cube.js defines a refusing checkSqlAuth and no checkAuth. The REST routes on the same SQL
+# interface (cubesql, cubesql/params, convert-query, sql-filters) are checked with a token this script signs.
+#
 # Deployed configuration (ADR 0024, task 1.2.5): no container of the stack mounts a host folder except <prefix>-db's
 # db/init, nor a volume whose name does not start with <prefix>- (an anonymous one included); <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
 # cubebi-…:local image runs the image id that tag names now (an image rebuilt but not deployed fails); and the file
@@ -99,13 +110,13 @@
 # exact owners fails; missing, disabled or UPDATE_PASSWORD-pending is an information line.
 #
 # Variables (defaults describe the live stack): CUBEBI_PREFIX (container prefix, cubebi), CUBEBI_URL, CUBE_URL,
-# CUBEBI_ADMIN_URL (the proxy's admin listener, http://127.0.0.1:18456), CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the SQL API password is read from), CUBEBI_EXPECT_REFERENCE,
+# CUBEBI_ADMIN_URL (the proxy's admin listener, http://127.0.0.1:18456), CUBEBI_SUBNET, CUBEBI_ENV_FILE (the .env the old SQL password and the Keycloak secrets are read from), CUBEBI_EXPECT_REFERENCE,
 # CUBEBI_EXPECT_TREE and CUBEBI_EXPECT_HOSTS. CUBEBI_EXPECT_HOSTS=1 (set by the rehearsal and CI, which write two made-up names into the
 # .env) says the proxy must have a CUBEBI_ALLOWED_HOSTS list: an empty one then fails the two checks of listed names
 # instead of skipping them. Any prefix other than cubebi (a copy) implies it. Without
-# CUBEBI_ENV_FILE the password comes from the .env beside this script's tree, but only for the prefix cubebi: for
-# any other prefix (a copy) the two SQL API checks fail without sending a password, so a live secret is never sent
-# to a copy. For such a prefix CUBEBI_ENV_FILE must also lie in the folder the copy's <prefix>-db container was
+# CUBEBI_ENV_FILE the env file is the .env beside this script's tree, but only for the prefix cubebi: for any other
+# prefix (a copy) the checks that read it fail without reading it (the first SQL protocol check, which then sends no
+# password from a file, and the Keycloak checks that need a secret), so a live secret is never sent to a copy. For such a prefix CUBEBI_ENV_FILE must also lie in the folder the copy's <prefix>-db container was
 # started from (its Compose working_dir label); any other file is refused in the same way, unread.
 # `KEEP=1 ./scripts/rehearse-rebuild.sh` prints all six variables for its copy.
 # Slots (plan 1.1 package 8): CUBEBI_SLOT must be the slot of the tree this script lies in (scripts/slots.sh; unset means
@@ -114,19 +125,20 @@
 # 10.246.(11+20N).0/24); anything else is refused (exit 2) before anything is read or sent. Without CUBEBI_ENV_FILE the
 # live prefix reads the main checkout's .env, also from a slot worktree.
 # Data checks (plan 1.3 package 3, D-1.3-d): the queries of the semantic-layer and query-log checks (the
-# pre-aggregation wait, the revenue total, the month and category queries, the meta read, cubesql, convert-query, and
+# pre-aggregation wait, the revenue total, the month and category queries, the meta read, cubesql, cubesql/params,
+# convert-query, sql-filters, and
 # the three deliberately failing queries) are sent from inside <prefix>-platform (docker exec, node) to
 # http://cube:4000/cubejs-api/v1/… with a token signed there with the container's own CUBEJS_API_SECRET (subject
 # cubebi-verify, one hour; the secret is read from process.env, never leaves the container and is on no command line;
 # only Cube's answer is printed), never through the platform's routes; Cube's hook records them with user_sub
-# cubebi-verify. The SQL API checks are the exception: psql in <prefix>-db connects to cube:15432 (the Postgres
-# protocol, with the copy's or the stack's CUBEJS_SQL_PASSWORD, and once with a wrong one). The query log is read through
+# cubebi-verify. The SQL protocol checks are the exception: a small client in <prefix>-platform (node) signs in at
+# cube:15432 three times, and is refused each time (above). The query log is read through
 # psql in <prefix>-db. The checks of the proxy path itself (an unlisted
 # Cube endpoint, the query-cancel route and its id check, the request id the proxy mints) and of the charts API are in
 # the API tests (tests/api/cube-proxy.test.mjs, tests/api/charts.test.mjs), which sign in.
 #
 # It only reads, apart from a handful of test queries (some deliberately failing; the REST ones sent from inside
-# <prefix>-platform to Cube as above, the SQL API check's query and refused sign-in from inside <prefix>-db, psql to cube:15432) that are
+# <prefix>-platform to Cube as above, the three refused SQL protocol sign-ins from inside <prefix>-platform at cube:15432) that are
 # written to the query log and the Cube container log, three requests for master's sign-in page and one for realm cubebi's with bi-platform's
 # registered redirect URI (Keycloak keeps a short-lived authentication session for each; no account or setting
 # changes), two authorization requests of bi-platform that Keycloak refuses (no session), the requests of the sign-in
@@ -219,7 +231,7 @@ bad()  { fail=$((fail + 1)); printf '  \033[31mFAIL\033[0m  %s\n' "$1"; [ -n "${
 info() { printf '  ....  %s\n' "$1"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
 code() { curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$@"; }
-# The env file for the SQL API password: CUBEBI_ENV_FILE if set; otherwise .env in this tree, for the live prefix
+# The env file (the old SQL password, the Keycloak secrets): CUBEBI_ENV_FILE if set; otherwise .env in this tree, for the live prefix
 # cubebi only. For another prefix with no CUBEBI_ENV_FILE there is none, and nothing is read.
 # In a slot worktree the .env is the main checkout's (a worktree has none; plan 1.1 package 8, step 3).
 if [ -z "$ENV_FILE" ] && [ "$P" = cubebi ]; then ENV_FILE="$(slot_main_env)"; fi
@@ -250,32 +262,86 @@ env_refusal() {
   fi
   return 0
 }
-# check_sql_api: the two SQL API checks. A refused env file fails both, before anything is read or sent.
-S1="SQL API answers a semantic query (4 channels)"
-S2="SQL API rejects a wrong password"
-check_sql_api() {
-  local why channels refusal
-  if ! why="$(env_refusal)"; then
-    bad "$S1" "$why"; bad "$S2" "$why"
-    return
-  fi
-  SQLPW=$(env_value CUBEJS_SQL_PASSWORD)
-  if [ -z "$SQLPW" ]; then
-    bad "$S1" "no CUBEJS_SQL_PASSWORD in $ENV_FILE; nothing was sent"
-  else
-    # The password is handed to docker through the environment (-e NAME with no value), never as an
-    # argument: command lines are readable by every user on the host.
-    channels=$(PGPASSWORD="$SQLPW" docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc \
-      "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1" 2>/dev/null | wc -l)
-    check "$S1" "$channels" 4
-  fi
-  unset SQLPW
-  refusal=$(PGPASSWORD=wrong-password docker exec -e PGPASSWORD "$P-db" psql -h cube -p 15432 -U cubebi -d db -Atc "SELECT 1" 2>&1)
-  case "$refusal" in
-    *"password authentication failed"*) ok "$S2" ;;
-    *) bad "$S2" "$(echo "$refusal" | head -1)" ;;
-  esac
+# ---- Cube's SQL protocol is closed (plan 1.4 package 3, task 1.4.10, ADR 0029) ------------------------------------
+# cube/cube.js's checkSqlAuth refuses every sign-in to the Postgres wire protocol at cube:15432 (the port stays set
+# inside the container, because the REST routes cubesql, cubesql/params, convert-query and sql-filters run on the same
+# SQL interface; it is not published). Cube answers a refused sign-in with 28P01 "password authentication failed" and
+# writes the hook's text to its own log. PG_SIGNIN_JS signs in once, by hand, so that an empty password can be sent too
+# (libpq never sends one): run in <prefix>-platform with node (inside the network), the user as its argument and the
+# password in the environment variable PW (handed to docker as -e PW, never on a command line). It prints only
+# "refused <SQLSTATE>", "SIGNED IN" or "unreadable: <why>", never the password.
+PG_SIGNIN_JS='
+const net = require("node:net");
+const user = process.argv[2] || "";
+const pw = process.env.PW || "";
+const cstr = (s) => Buffer.concat([Buffer.from(s, "utf8"), Buffer.from([0])]);
+const params = Buffer.concat([cstr("user"), cstr(user), cstr("database"), cstr("db"), Buffer.from([0])]);
+const startup = Buffer.alloc(8 + params.length);
+startup.writeInt32BE(startup.length, 0); startup.writeInt32BE(196608, 4); params.copy(startup, 8);
+let said = false;
+const say = (s) => { if (!said) { said = true; console.log(s); } sock.destroy(); };
+const sock = net.connect(15432, "cube");
+sock.setTimeout(30000, () => say("unreadable: timeout"));
+sock.on("error", (e) => say(`unreadable: ${e.code || e.name}`));
+sock.on("close", () => say("unreadable: closed without an answer"));
+sock.on("connect", () => sock.write(startup));
+let buf = Buffer.alloc(0);
+sock.on("data", (d) => {
+  buf = Buffer.concat([buf, d]);
+  while (buf.length >= 5) {
+    const type = String.fromCharCode(buf[0]); const len = buf.readInt32BE(1);
+    if (buf.length < 1 + len) return;
+    const body = buf.subarray(5, 1 + len); buf = buf.subarray(1 + len);
+    if (type === "R" && body.readInt32BE(0) === 3) {
+      const p = cstr(pw); const m = Buffer.alloc(5 + p.length);
+      m.write("p", 0); m.writeInt32BE(4 + p.length, 1); p.copy(m, 5); sock.write(m);
+    } else if (type === "R" && body.readInt32BE(0) === 0) {
+      return say("SIGNED IN");
+    } else if (type === "R") {
+      return say(`unreadable: authentication request ${body.readInt32BE(0)}`);
+    } else if (type === "E") {
+      const code = body.toString("latin1").split("\0").find((f) => f[0] === "C");
+      return say(`refused ${/^C[0-9A-Z]{5}$/.test(code || "") ? code.slice(1) : "unknown"}`);
+    }
+  }
+});
+'
+# pg_signin <user> <password>: one sign-in at cube:15432 from inside <prefix>-platform; prints PG_SIGNIN_JS's answer.
+pg_signin() {
+  printf '%s' "$PG_SIGNIN_JS" | PW="$2" docker exec -i -e PW "$P-platform" node - "$1" 2>/dev/null ||
+    echo "unreadable: docker exec in $P-platform failed"
 }
+# check_sql_protocol: the three refused sign-ins. The first uses the env file's CUBEJS_SQL_PASSWORD, the shared login's
+# password before task 1.4.10 (an existing .env keeps the unused key; a new one has none, and then a made-up password is
+# sent): under the env-file rule above, so a refused env file fails that check before anything is read or sent. The
+# other two never read the env file and send only made-up or empty passwords.
+S1="the SQL protocol refuses the old shared login (user cubebi, the env file's CUBEJS_SQL_PASSWORD or a made-up one): 28P01"
+S2="the SQL protocol refuses Cube's default user cube with a made-up password: 28P01"
+S3="the SQL protocol refuses user cube with an empty password (sent, not left out): 28P01"
+check_sql_protocol() {
+  local why oldpw
+  if why="$(env_refusal)"; then
+    oldpw="$(env_value CUBEJS_SQL_PASSWORD)"
+    check "$S1" "$(pg_signin cubebi "${oldpw:-verify-sh-made-up-sql-password}")" "refused 28P01"
+    unset oldpw
+  else
+    bad "$S1" "$why (the two sign-ins below send only made-up and empty passwords)"
+  fi
+  check "$S2" "$(pg_signin cube verify-sh-made-up-sql-password)" "refused 28P01"
+  check "$S3" "$(pg_signin cube "")" "refused 28P01"
+}
+# cube_log_count <container> <extended regex>: how many lines of the container's log since its start match (a number
+# only; never a line, which could hold a generated password), or nothing when the log cannot be read.
+cube_log_count() {
+  local started logs
+  started="$(docker inspect -f '{{.State.StartedAt}}' "$1" 2>/dev/null)" && [ -n "$started" ] || return 0
+  logs="$(docker logs --since "$started" "$1" 2>&1)" || return 0
+  printf '%s\n' "$logs" | grep -cE -- "$2"
+}
+# The refusal text of cube/cube.js's checkSqlAuth, as Cube writes it to its log on every refused sign-in.
+HOOK_REFUSAL="The SQL protocol is closed in CubeBI"
+# Cube's start-up warnings when it builds its default SQL check (no checkSqlAuth): a generated password, user cube.
+GENERATED_PW="Cube has generated it|sqlPassword is required|sqlUser is required"
 
 # same_cents A B: exit 0 if the two amounts agree to the cent (within 0.01), 1 if they differ, 2 if unreadable.
 same_cents() { python3 -I -c "
@@ -1334,17 +1400,19 @@ self_test() {
   expect "it stopped within RETRY_LIMIT + 30 s of wall time ($elapsed s, $STUB_CALLS requests)" yes \
     "$([ "$elapsed" -le $((RETRY_LIMIT + 30)) ] && echo yes || echo no)"
 
-  # Case 7: the env-file rule of the SQL API checks, on made-up paths under a folder that does not exist (realpath -m
-  # resolves them without touching the disk), and one real link every Linux process has (/proc/<pid>/exe, which points
-  # at a file outside /proc/<pid>). db_dir (the working_dir label of <prefix>-db), env_value and docker are stubbed;
-  # they report each call on file descriptor 3, which the case reads back, since the checks call them in subshells.
-  # No file is written, no container is asked and nothing is sent.
-  echo "Case 7: the env file for the SQL API password (made-up paths, stubbed docker, nothing written)"
-  local root="/nonexistent-cubebi-verify-selftest-$$" out
+  # Case 7: the env-file rule of the SQL protocol checks (plan 1.4 package 3: three refused sign-ins, of which only the
+  # first reads the env file, for the old CUBEJS_SQL_PASSWORD), on made-up paths under a folder that does not exist
+  # (realpath -m resolves them without touching the disk), and one real link every Linux process has (/proc/<pid>/exe,
+  # which points at a file outside /proc/<pid>). db_dir (the working_dir label of <prefix>-db), env_value and docker are
+  # stubbed; they report each call (and the password docker was handed, all made up here) on file descriptor 3, which
+  # the case reads back, since the checks call them in subshells. No file is written, no container is asked and
+  # nothing is sent.
+  echo "Case 7: the env file for the old SQL password (made-up paths, stubbed docker, nothing written)"
+  local root="/nonexistent-cubebi-verify-selftest-$$" out pws
   expect "the made-up folder does not exist" no "$([ -e "$root" ] && echo yes || echo no)"
   expect "/proc/$$/exe is a link to a file outside /proc/$$" yes \
     "$([ -L "/proc/$$/exe" ] && [ "$(dirname -- "$(realpath -m -- "/proc/$$/exe")")" != "/proc/$$" ] && echo yes || echo no)"
-  STUB_DB_DIR=""
+  STUB_DB_DIR=""; STUB_SIGNIN="refused 28P01"
   db_dir() { printf '%s' "$STUB_DB_DIR"; }
   env_value() {
     echo "@read" >&3
@@ -1354,41 +1422,70 @@ self_test() {
     esac
   }
   docker() {
-    echo "@docker $*" >&3
-    case "$*" in *"SELECT channel"*) printf 'a\nb\nc\nd\n' ;; *) echo 'psql: error: password authentication failed' ;; esac
+    cat >/dev/null   # the sign-in script on stdin
+    echo "@docker $*" >&3; echo "@pw ${PW-unset}" >&3
+    echo "$STUB_SIGNIN"
   }
-  # sql_case <prefix> <env file as given, or empty> <db folder label, or empty>: runs check_sql_api with the counters
-  # reset; sets reads and calls (how often the env file was read and docker was called) and why (its first FAIL text).
+  # sql_case <prefix> <env file as given, or empty> <db folder label, or empty>: runs check_sql_protocol with the
+  # counters reset; sets reads and calls (how often the env file was read and docker was called), pws (the passwords
+  # docker was handed, in order) and why (its first FAIL text).
   sql_case() {
     P="$1"; ENV_FILE="$2"; [ -z "$ENV_FILE" ] || ENV_FILE="$(realpath -m -- "$ENV_FILE")"; STUB_DB_DIR="$3"
     pass=0; fail=0
-    out="$({ check_sql_api; echo "@counts $pass $fail"; } 3>&1)"
+    out="$({ check_sql_protocol; echo "@counts $pass $fail"; } 3>&1)"
     why="$(printf '%s\n' "$out" | sed -n 's/^        //p' | head -1)"
     reads=$(printf '%s\n' "$out" | grep -c '^@read'); calls=$(printf '%s\n' "$out" | grep -c '^@docker')
+    pws="$(printf '%s\n' "$out" | sed -n 's/^@pw //p' | paste -sd'|' -)"
     read -r _ pass fail < <(printf '%s\n' "$out" | grep '^@counts ')
     printf '      %s/%s checks passed/failed, %s read(s), %s docker call(s)%s\n' "$pass" "$fail" "$reads" "$calls" \
       "${why:+: $why}"
   }
   sql_case cubebi-rb "$root/copy/.env" "$root/copy"
-  expect "a copy's own .env (in the folder of <prefix>-db) is used" "2/0 1 2" "$pass/$fail $reads $calls"
+  expect "a copy's own .env (in the folder of <prefix>-db) is used for the old password; the other two send made-up or empty ones" \
+    "3/0 1 3 made-up-copy-value|verify-sh-made-up-sql-password|" "$pass/$fail $reads $calls $pws"
   sql_case cubebi-rb "$root/copy/sub/../.env" "$root/copy/"
-  expect "  ... also written with .. and a trailing slash" "2/0 1 2" "$pass/$fail $reads $calls"
+  expect "  ... also written with .. and a trailing slash" "3/0 1 3" "$pass/$fail $reads $calls"
+  sql_case cubebi-rb "$root/nokey/.env" "$root/nokey"
+  expect "an env file without CUBEJS_SQL_PASSWORD (a new install): user cubebi gets a made-up password" \
+    "3/0 1 3 verify-sh-made-up-sql-password|verify-sh-made-up-sql-password|" "$pass/$fail $reads $calls $pws"
   sql_case cubebi-rb "$root/other/.env" "$root/copy"
-  expect "an env file in another folder (such as the live .env) is refused, unread, nothing sent" "0/2 0 0" \
-    "$pass/$fail $reads $calls"
+  expect "an env file in another folder (such as the live .env) is refused, unread; only made-up and empty passwords are sent" \
+    "2/1 0 2 verify-sh-made-up-sql-password|" "$pass/$fail $reads $calls $pws"
   expect "  ... and the failure says why" yes "$(case "$why" in *"is not in $root/copy"*) echo yes ;; *) echo no ;; esac)"
   sql_case cubebi-rb "$root/copy/sub/.env" "$root/copy"
-  expect "an env file in a subfolder of that folder is refused, unread, nothing sent" "0/2 0 0" "$pass/$fail $reads $calls"
+  expect "an env file in a subfolder of that folder is refused, unread" "2/1 0 2" "$pass/$fail $reads $calls"
   sql_case cubebi-rb "/proc/$$/exe" "/proc/$$"
-  expect "a link in that folder to a file elsewhere is refused, unread, nothing sent" "0/2 0 0" \
-    "$pass/$fail $reads $calls"
+  expect "a link in that folder to a file elsewhere is refused, unread" "2/1 0 2" "$pass/$fail $reads $calls"
   sql_case cubebi-rb "$root/copy/.env" ""
-  expect "an unreadable working_dir label (no <prefix>-db) is refused, unread, nothing sent" "0/2 0 0" \
-    "$pass/$fail $reads $calls"
+  expect "an unreadable working_dir label (no <prefix>-db) is refused, unread" "2/1 0 2" "$pass/$fail $reads $calls"
   sql_case cubebi-rb "" "$root/copy"
-  expect "no env file for a copy: both fail, nothing read or sent (as before)" "0/2 0 0" "$pass/$fail $reads $calls"
+  expect "no env file for a copy: the first check fails, nothing read" "2/1 0 2" "$pass/$fail $reads $calls"
   sql_case cubebi "$root/other/.env" ""
-  expect "the prefix cubebi is unchanged: its env file is used wherever it is" "2/0 1 2" "$pass/$fail $reads $calls"
+  expect "the prefix cubebi is unchanged: its env file is used wherever it is" "3/0 1 3 made-up-other-value" \
+    "$pass/$fail $reads $calls ${pws%%|*}"
+  STUB_SIGNIN="SIGNED IN"
+  sql_case cubebi-rb "$root/copy/.env" "$root/copy"
+  expect "a sign-in Cube accepts fails all three checks" "0/3" "$pass/$fail"
+  STUB_SIGNIN="unreadable: ECONNREFUSED"
+  sql_case cubebi-rb "$root/copy/.env" "$root/copy"
+  expect "an answer that cannot be read (nothing listens at cube:15432) fails all three, never passes as a refusal" "0/3" "$pass/$fail"
+  # The log counts of the SQL protocol section (cube_log_count), on canned logs: Cube's own warning texts of 1.8.35
+  # (api-gateway/dist/src/sql-server.js) with a made-up password, and the hook's refusal line; only a number comes back.
+  docker() {
+    case "$1" in
+      inspect) echo "2026-12-12T00:00:00Z" ;;
+      logs) printf '%s\n' "$STUB_LOG" ;;
+    esac
+  }
+  STUB_LOG="Option sqlUser is required in production mode. Cube will use 'cube' as a default username.
+Option sqlPassword is required in production mode. Cube has generated it as 'made-up-generated-0123'
+{\"message\":\"Auth Error\",\"error\":\"Error: $HOOK_REFUSAL; use the REST API with a token\"}"
+  expect "Cube's two default-check warnings are counted, and only a number is printed" 2 "$(cube_log_count x-cube "$GENERATED_PW")"
+  expect "  ... the hook's refusal line is counted apart" 1 "$(cube_log_count x-cube "$HOOK_REFUSAL")"
+  STUB_LOG="ready"
+  expect "  ... a log without them counts 0" 0 "$(cube_log_count x-cube "$GENERATED_PW")"
+  docker() { return 1; }
+  expect "  ... an unreadable container gives no number (the check then fails as unreadable)" "" "$(cube_log_count x-cube "$GENERATED_PW")"
   unset -f docker
 
   # Case 8: the one-shot migrate container and the schema version, on canned values (no stack needed).
@@ -2082,6 +2179,15 @@ if [ "$sql_rows" -gt 0 ]; then ok "Semantic SQL over HTTP (cubesql) returns data
 convert=$(cube_inside POST convert-query '{"input":"sql","output":"rest","query":"SELECT category, MEASURE(revenue) FROM sales GROUP BY 1"}' |
   python3 -I -c "import json,sys; print(json.load(sys.stdin).get('status'))" 2>/dev/null)
 check "SQL converts to a REST query (convert-query)" "$convert" "ok"
+# The other two REST routes on Cube's SQL interface (they keep working with the SQL protocol closed, task 1.4.10).
+# cubesql/params takes :name placeholders ($1 and ? are refused by Cube's planner).
+params=$(cube_inside POST cubesql/params '{"query":"SELECT channel, MEASURE(revenue) FROM sales WHERE channel = :ch GROUP BY 1"}' |
+  python3 -I -c "import json,sys; print(json.dumps(json.load(sys.stdin).get('params'), sort_keys=True))" 2>/dev/null)
+check "SQL parameters are described (cubesql/params, a :name placeholder)" "$params" '[{"name": "ch", "type": "string"}]'
+sqlfilters=$(cube_inside GET sql-filters "SELECT channel, MEASURE(revenue) FROM sales WHERE channel = 'web' GROUP BY 1" |
+  python3 -I -c "import json,sys; d=json.load(sys.stdin); print(d.get('status'), json.dumps(d.get('filters'), sort_keys=True))" 2>/dev/null)
+check "the filters of a SQL query are read (sql-filters)" "$sqlfilters" \
+  'ok [{"member": "sales.channel", "operator": "equals", "values": ["web"]}]'
 
 echo "Access controls"
 # Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
@@ -2356,7 +2462,7 @@ check "realm cubebi's issuer (read inside the network) is $B/auth/realms/cubebi,
   "$issuer|$(realm_env "$P-proxy" CUBEBI_PUBLIC_URL)|$(realm_env "$P-realm" CUBEBI_PUBLIC_URL)" "$B/auth/realms/cubebi|$B|$B"
 
 # The secrets of the env file (the admin password, the two database passwords, and all of them for the log check),
-# under the same rule as the SQL API checks: for a copy, only the copy's own .env.
+# under the same rule as the first SQL protocol check: for a copy, only the copy's own .env.
 KC1="the temporary bootstrap admin is gone from master, and the administrator signs in"
 KC2="$P-keycloak's role is refused on bi_app, and bi_app on keycloak: 'permission denied for database'"
 KC3="no secret of the env file (CUBEBI_SESSION_KEY among them) is in the logs of $P-db, $P-db-setup, $P-realm, $P-keycloak, $P-proxy and $P-platform"
@@ -2661,8 +2767,42 @@ check "realm cubebi's discovery document (read inside the network) against the p
 check "Keycloak accepts the platform's client secret: a token request with a made-up code answers invalid_grant (not invalid_client)" \
   "$(inside_platform probe "$B")" "400 invalid_grant"
 
-echo "SQL API (Postgres protocol)"
-check_sql_api
+echo "Cube's SQL protocol: closed (plan 1.4 package 3, ADR 0029)"
+# The SQL API's former host port: 18454 on the live stack, 18554+10N on slot N's copy (reserved, unused).
+if [ "$P" = cubebi ]; then SQL_HOST_PORT=18454; else SQL_HOST_PORT="$(slot_port "$SLOT" 18554)"; fi
+hook_before="$(cube_log_count "$P-cube" "$HOOK_REFUSAL")"
+check_sql_protocol
+# Cube writes one line with the hook's text per refused sign-in; allow a moment for the log to catch up.
+HL="Cube's log names cube.js's checkSqlAuth for those refusals (at least 3 more lines with its text since the sign-ins; a count only)"
+if ! [[ "$hook_before" =~ ^[0-9]+$ ]]; then
+  bad "$HL" "the log of $P-cube could not be read before the sign-ins"
+else
+  hook_after=""
+  for _ in $(seq 1 10); do
+    hook_after="$(cube_log_count "$P-cube" "$HOOK_REFUSAL")"
+    [[ "$hook_after" =~ ^[0-9]+$ ]] && [ "$hook_after" -ge $((hook_before + 3)) ] && break
+    sleep 1
+  done
+  if [[ "$hook_after" =~ ^[0-9]+$ ]] && [ "$hook_after" -ge $((hook_before + 3)) ]; then ok "$HL"
+  else bad "$HL" "lines with its text: ${hook_before} before, ${hook_after:-unreadable} after"; fi
+fi
+gen_cube="$(cube_log_count "$P-cube" "$GENERATED_PW")"; gen_refresh="$(cube_log_count "$P-cube-refresh" "$GENERATED_PW")"
+check "the logs of $P-cube and $P-cube-refresh since their start hold no generated SQL password and no default SQL user warning (counts only)" \
+  "${gen_cube:-unreadable}/${gen_refresh:-unreadable}" "0/0"
+unset gen_cube gen_refresh
+if sockets="$(read_sockets)" && [ -n "$sockets" ]; then
+  sql_listeners="$(printf '%s\n' "$sockets" | awk '{print $4}' | grep -cE -- ":$SQL_HOST_PORT\$")"
+else
+  sql_listeners="unreadable (ss -Hltn failed or listed nothing)"
+fi
+unset sockets
+check "nothing listens at the SQL API's former port $SQL_HOST_PORT (any address), and $P-cube publishes only 4000/tcp" \
+  "$sql_listeners|$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{$p}} {{end}}{{end}}' "$P-cube" 2>/dev/null)" "0|4000/tcp "
+check "$P-cube's environment sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUBEJS_SQL_SUPER_USER (names only)" \
+  "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$P-cube" 2>/dev/null | cut -d= -f1 | grep -cE '^CUBEJS_SQL_(USER|PASSWORD|SUPER_USER)$')" 0
+check "the running cube.js of $P-cube defines checkSqlAuth, which refuses, and no checkAuth (hard rule 3)" \
+  "$(docker exec "$P-cube" node -e "const c = require('/cube/conf/cube.js'); Promise.resolve().then(() => c.checkSqlAuth({}, 'cube', 'verify-sh-made-up')).then(() => 'accepted', () => 'refused').then((r) => console.log(typeof c.checkSqlAuth + '/' + typeof c.checkAuth + '/' + r))" 2>/dev/null)" \
+  "function/undefined/refused"
 
 
 echo "Query log (read through psql in $P-db)"
