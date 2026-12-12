@@ -4921,3 +4921,12 @@ Opus 5.5 (`opus-builder`) in slot 1 (`<repo>-slot1`). Light tier.
   (`<footer class="VPFooter">` with the message); a sidebar page holds it with `has-sidebar`, hidden by the theme's CSS.
 - `./scripts/check-secrets.sh` (`CUBEBI_SLOT=1`): clean. No container of the stack changes, so no copy, rehearsal or
   `verify.sh` run. GitHub's licence detection on the pushed branch is the orchestrator's check.
+
+### Review outcome (orchestrator, 2026-12-12)
+
+G1, light tier, by `fable-reviewer` (Fable 5.2) at `429b774..88bf668`, in slot 1: approve, nothing to fix
+(`docs/history/reviews/2026-12-12-g1-1.8.6-licence.md`). The builder's and the reviewer's fingerprint comparisons
+held; the warnings were other projects' own containers, attributed by name. The reviewer ran a read-only `git status`
+and `git worktree list` in the main checkout, outside its slot rule; the owner accepted it (D-1.8-c in plan 1.8).
+Task 6.6.4 is reworded (its licence half is done here) and O20 is recorded as open on the roadmap. This package was
+the first built in a slot worktree other than the main checkout.

@@ -164,3 +164,4 @@ providers. See the [backlog](backlog).
   identity provider), 1.4.9 (governed measures through DataMesh) and 1.4.10 (remove the shared SQL login) added;
   1.4.3 and 1.4.4 retired; 1.4.6 limited to CubeBI's own data; 1.4.7 and exit criterion 2 reworded; task 1.8.6
   (licence, Apache-2.0) added.
+- 2026-12-12: Task 1.8.6 completed by package 3 of `docs/plans/1.8-documentation.md` (the licence, Apache-2.0). Open decision O20 recorded (the live CubeBI as an application package run by DataMesh).
