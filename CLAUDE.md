@@ -20,7 +20,7 @@ CUBEBI_SLOT=N ./scripts/…                # slot N (plan 1.1 package 8, ADR 002
                                          # checkout is 0, <repo>-slotN is N); no default while a slot worktree exists, and
                                          # here they always exist (fixed), so every line below that runs a slot-aware script
                                          # carries it. Slot N's copy is cubebi-rbN on 18550+10N to 18556+10N
-CUBEBI_SLOT=N ./scripts/verify.sh        # 123 checks of the running stack (127 on a copy, 125 in CI); run after every change
+CUBEBI_SLOT=N ./scripts/verify.sh        # 125 checks of the running stack (129 on a copy, 127 in CI); run after every change
 CUBEBI_SLOT=0 ./scripts/verify.sh --sockets-only   # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no
                                          # request, writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2

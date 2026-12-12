@@ -433,8 +433,12 @@ remain in the session and unit suites. `rawRequest()` (the
 `Host` cases) sends no cookie. So no test relies on a route being open without a session, and package 4's default deny
 and CSRF check change nothing the tests assert. The checks of the proxy path that `verify.sh` made through the open
 routes before (an unlisted Cube endpoint answers 404, also `GET pre-aggregations/jobs`; the query-cancel route reaches
-Cube; its id check; the request id the proxy mints, a UUID with the caller's id as a suffix, one per request, signed as
-`cubebi-web`) are in `tests/api/cube-proxy.test.mjs`.
+Cube; its id check; the request id the proxy mints, a UUID with the caller's id as a suffix, one per request) are in
+`tests/api/cube-proxy.test.mjs`. Since task 1.4.1 that file also signs the second test user in and checks, by request id
+in the query log, that each user's `load` reached Cube with that user's own subject (`user_sub` equals the session's
+`sub` from `GET /api/me`), and that a request with a forged `Authorization` header (a JWT for a made-up `apitest-…`
+subject signed with a made-up secret, the same with `Bearer`, and a non-token) is answered by Cube with the person's
+token and recorded with the person's subject.
 
 **Package 4's route matrix.** `tests/api/access-control.test.mjs` checks every listed data method/path without a cookie,
 with a made-up one and with a deleted session; strict spellings without and with a session (including an uppercase
@@ -877,13 +881,35 @@ strict (no trailing slash), mounted before the JSON body parser, and every answe
 | `GET /api/me` | `sub`, `username`, `displayName`, `email`, `groups`, `roles`, `csrfToken` |
 | `POST /api/auth/logout` | The row found by its cookie (no check with Keycloak, so it works while Keycloak hangs) and the CSRF check. One transaction under the user's advisory lock upserts the sign-out cut-off and deletes the current row plus same-non-null-`sid` replacements whose `auth_time` is at or before it. Other browsers' different `sid` rows survive, but the cut-off is the user's: their next sign-in on a Keycloak session from before it gets `prompt=login` (accepted by the owner, G2 pass 3 S1). After commit, the originally loaded and returned sealed tokens are deduplicated, opened and revoked in parallel (5 seconds at most each); the session cookie is removed, the signed-out marker set, every sign-in cookie that came with the request removed; 200 `{}`, whatever the revocation outcomes. A login carrying the deleted row's cookie gets `prompt=login` even during or after a failed revocation. 401 without a session, 403 on a CSRF refusal. A callback in another tab that commits before this request loads its row leaves the request with no row: 401, nothing recorded, the replacement session valid. The client recovers (one `GET /api/me`, then the sign-out again with that session's CSRF token; see the client paragraph under "Session and CSRF gate" above); another client must retry itself. No URL of Keycloak's, no token, no end-session page |
 | `POST /api/auth/logout-everywhere` | The global session middleware keeps its Keycloak check. In one transaction under the user's advisory lock: upsert `signed_out_everywhere.at = now()` and delete every session of that `sub`, returning each sealed refresh token. After commit, open them in memory and revoke each in parallel, each bounded by 5 seconds and logged by outcome code. Then remove this session cookie, set the signed-out marker and answer 200 `{}` like plain sign-out, whatever the revocation outcomes. 401 without a session, 403 on a CSRF refusal |
-| Log lines | Only these, by code (`platform/src/authLog.ts`; any other line is replaced by `auth log: a line was withheld`): `session check ok`, `session check ended: <code>`, `session check failed: <code>`, `sign-out revocation ok`, `sign-out revocation failed: <code>`, `sign-out revocation skipped: unreadable`, `sign-in failed: <state, expired, denied or failed> (<code>)`, `sign-in retried: auth_time`, `session store failed: <SQLSTATE or system code, else unknown>` (also for a connection lost while the sign-in's transaction holds a client of the pool, which is then dropped from the pool). A code from Keycloak or the callback's query is written only when it matches `^[a-z_]{1,40}$`, else `other` |
+| Log lines | Only these, by code (`platform/src/authLog.ts`; any other line is replaced by `auth log: a line was withheld`): `session check ok`, `session check ended: <code>`, `session check failed: <code>`, `sign-out revocation ok`, `sign-out revocation failed: <code>`, `sign-out revocation skipped: unreadable`, `sign-in failed: <state, expired, denied or failed> (<code>)`, `sign-in retried: auth_time`, `session store failed: <SQLSTATE or system code, else unknown>` (also for a connection lost while the sign-in's transaction holds a client of the pool, which is then dropped from the pool), and since task 1.4.1 `cube identity: groups claim <missing or malformed>, no groups (subject <sub, or not shown>)` (the claim rules under "Cube endpoints forwarded by the proxy"). A code from Keycloak or the callback's query is written only when it matches `^[a-z_]{1,40}$`, else `other` |
 
 ### Cube endpoints forwarded by the proxy
 
-Under `/cubejs-api/v1/`, with a server-signed token: an HS256 JWT signed with `CUBEJS_API_SECRET`, subject (`sub`)
-`cubebi-web` (the name the service had before task 1.1.4, kept so that `query_log.user_sub` stays alike for old and
-new rows), valid for one hour and renewed when less than five minutes remain. Anything not listed returns 404.
+Under `/cubejs-api/v1/`, with a token signed for the person of the request's session, a new one for every request
+(task 1.4.1, [ADR 0028](/decisions/0028-per-user-cube-tokens)): an HS256 JWT signed with `CUBEJS_API_SECRET`, valid for
+five minutes, with exactly these claims:
+
+| Claim | Value |
+|---|---|
+| `sub` | The session's subject (the ID token's `sub`); Cube's logger hook writes it to `query_log.user_sub` |
+| `cubeCloud.groups` | The session's groups (below); `contextToGroups` in `cube/cube.js` hands them to Cube's access policies |
+| `cubeCloud.userAttributes` | `{ "country": … }` when the session has a country, else `{}` |
+| `iat`, `exp` | The signing time, and five minutes later |
+
+No name, user name, e-mail address, role or ID token. The proxy writes its own `Authorization` and `x-request-id`
+headers and forwards no header of the caller's; without a session it answers 401 and signs nothing. Rows of the query
+log written before task 1.4.1 keep the shared subject of before, `cubebi-web`. Anything not listed returns 404.
+
+**The claim rules** (`platform/src/cubeIdentity.ts`; applied by `platform/src/oidc.ts` to the ID token's raw claims at
+sign-in and at every session check, and stored in `sessions.claims`; the proxy reads the stored claims through the same
+rules). They fail closed:
+
+| Claim | Kept as |
+|---|---|
+| `groups` | A list of strings, each without one leading `/`, sorted, duplicates dropped. Missing, not a list, or any entry that is not a non-empty string (`["finance", 7]`, `["finance", ""]`): an empty list, and the log line `cube identity: groups claim missing, no groups (subject <sub>)` (`malformed` in place of `missing` when the claim is there but wrong), the subject shown only when it is word characters and dashes, at most 64 (else `subject not shown`). A person in no group has no `groups` claim from Keycloak, so the line is written for such a person too, once per sign-in and session check |
+| `country` | Only one non-empty string; anything else (an empty string, a list, even of one entry, another type) leaves it out |
+
+Group names match without a path: a subgroup with the same name as a group grants the same.
 
 `load` · `meta` · `sql` · `dry-run` · `cubesql` · `cubesql/params` · `convert-query` · `sql-filters` ·
 `DELETE running-query/:id`
@@ -897,8 +923,10 @@ new rows), valid for one hour and renewed when less than five minutes remain. An
 - `verify.sh` does not use this proxy for its data checks (plan 1.3 package 3, D-1.3-d): it queries Cube inside the
   network, from `<prefix>-platform` to `http://cube:4000`, with a token signed in that container with its own
   `CUBEJS_API_SECRET` (subject `cubebi-verify`, one hour), so its queries appear in the query log with `user_sub`
-  `cubebi-verify`. That token has no groups or attributes; task 1.4.1 decides what identity those checks use once access
-  policies apply.
+  `cubebi-verify`. That token has no groups or attributes until access policies apply (task 1.4.2 signs it with the
+  groups those checks need). Since task 1.4.1 `verify.sh` also checks that the platform signs no shared token (the built
+  files in `<prefix>-platform` hold no `cubebi-web`, and no query-log row since the platform container started names
+  it) and that Cube refuses an expired token signed with the right secret.
 - If Cube cannot be reached, the proxy answers `502 {"error":"Cube is unreachable"}`; the underlying error goes to
   the container log only, never to the client.
 
@@ -974,7 +1002,7 @@ callback of a sign-in ([Sign-in](#sign-in)).
 | `user_sub` | `text`, not empty | The user's `sub` from realm `cubebi`: the identity (indexed) |
 | `idp_sid` | `text`, may be null | Keycloak's session id (`sid`), for diagnosis and same-browser replacement deletion. Required and non-blank for every new callback session; null remains only for legacy rows, which can still refresh and be deleted by current `id_hash` |
 | `username`, `display_name`, `email` | `text` | Shown only, never used for a decision |
-| `claims` | `jsonb` | Groups, roles and country from the latest ID token |
+| `claims` | `jsonb` | Groups, roles and country from the latest ID token; groups and country after the claim rules of task 1.4.1 (see "Cube endpoints forwarded by the proxy") |
 | `csrf_token` | `text` | The session's CSRF token: 43 base64url characters (32 random bytes) |
 | `refresh_enc` | `bytea` | The refresh token, sealed: version byte 1, a 96-bit nonce, AES-256-GCM ciphertext and tag; `id_hash` is the associated data |
 | `auth_time` | `timestamptz` | When the password was given (from the ID token, whole seconds) |

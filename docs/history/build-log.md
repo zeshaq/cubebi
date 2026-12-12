@@ -4930,3 +4930,88 @@ held; the warnings were other projects' own containers, attributed by name. The 
 and `git worktree list` in the main checkout, outside its slot rule; the owner accepted it (D-1.8-c in plan 1.8).
 Task 6.6.4 is reworded (its licence half is done here) and O20 is recorded as open on the roadmap. This package was
 the first built in a slot worktree other than the main checkout.
+
+## 2026-12-12 · Phase 1, epic 1.4, package 1: a short-lived Cube token per person
+
+Plan: `docs/plans/1.4-data-security.md`, package 1 (task 1.4.1), approved at gate P on `22f8c70` (pass 3; revision 4
+left package 1 unchanged). Branch `p1-1.4-1-cube-token`. Built on Claude Opus 5.5 (`opus-builder`) in slot 1
+(`<repo>-slot1`). Security tier.
+
+**What was done**
+
+- **`platform/src/cubeIdentity.ts`** (new): the claim rules and the token for Cube in one module. `groupsFromClaim`:
+  a list of strings, one leading `/` dropped, sorted, duplicates dropped; a claim that is missing, not a list, or holds
+  any entry that is not a non-empty string gives an empty list and a problem (`missing` or `malformed`).
+  `countryFromClaim`: one non-empty string, else none. `cubeIdentity` applies both to raw claims (anything that is not
+  an object holds no claim). `groupsWarningLine` writes the warning with the subject only (a subject that is not word
+  characters and dashes, at most 64, is not shown). `cubeTokenPayload` and `signCubeToken`: exactly
+  `{ sub, cubeCloud: { groups, userAttributes }, iat, exp }`, `userAttributes` holding only `country` when there is one,
+  HS256 with `CUBEJS_API_SECRET`, five minutes.
+- **`platform/src/oidc.ts`**: `idClaims` applies the rules where the raw ID-token claims are read, so the session row
+  stores their result, at sign-in (`redeem`) and at every session check (`refresh`); the warning goes through the
+  sign-in log (`Oidc` takes a `log` option; `app.ts` passes the app's log). `platform/src/authLog.ts` allows exactly
+  one new line, `cube identity: groups claim <missing|malformed>, no groups (subject <sub>|subject not shown)`.
+  `session.ts` needed no change (it already stores what `refresh` gives).
+- **`platform/src/cubeProxy.ts`**: `CubeTokenCache` and the shared subject removed. Every forwarded request signs a new
+  token for the session's person (`cubeTokenFor`, which reads the stored claims through the same rules); a request
+  without a session answers 401 and signs nothing (the middleware answers first; the proxy checks again). The proxy
+  still writes only its own `Authorization`, `Content-Type` and `x-request-id` headers. The built platform holds no
+  literal of the old subject (not even in a comment, since `tsc` keeps comments).
+- **Tests.** Unit: `test/cubeIdentity.test.ts` (new; every claim case of the acceptance list on the raw claim, the
+  payload's exact keys, the lifetime, no name or e-mail address), `test/oidc.test.ts` (the same cases through the
+  library at sign-in and at refresh, with the warning lines), `test/cubeProxy.test.ts` (a stand-in Cube that records
+  headers: a new token per request, each signed at its own time; the token follows each request's session; a forged
+  `Authorization` and other headers never reach Cube; 401 without a session; and through `createApp` with the session
+  middleware: two people, their own subjects and groups, nothing else in the payload), `test/authLog.test.ts` (the new
+  line allowed, hostile variants withheld). API (`tests/api/cube-proxy.test.mjs`): the request-id test now expects the
+  session's `sub` as `user_sub`; two `apitest-user-…` users' `load` calls reach Cube with their own subjects, read back
+  from the query log by request id; a forged `Authorization` header (a JWT for a made-up `apitest-forged-…` subject
+  signed with a made-up secret, the same with `Bearer`, a non-token) is still answered by Cube with the person's token
+  and recorded with the person's subject. Signed-out and expired sessions answering 401 on every proxy route were
+  already covered (`access-control.test.mjs`, `sessions.mjs`).
+- **`scripts/verify.sh`**: two checks. "the platform signs no shared Cube token": the built files in
+  `<prefix>-platform` (`/app/dist`, with `cubeProxy.js` and `cubeIdentity.js` present) holding the old subject, and the
+  query-log rows naming it since the platform container started, must both be 0 (only counts come back). "Cube
+  refuses an expired JWT signed with the right secret": signed inside `<prefix>-platform` like the data checks' tokens,
+  next to a valid one as a positive control (`200 403`). The existing refusals (no token, not a JWT, another secret)
+  stay. Check counts: 125 on the live stack, 129 on a copy, 127 in CI (two more each), on the five pages of rule 5.
+- **Docs**: ADR 0028 (new), the ADR index and sidebar, ADR 0004's note (the subject changed), the configuration
+  reference (the token's claims, the claim rules, the log line, the `claims` column, the API tests, `verify.sh`'s
+  checks), the design page (point 2 of "Identity and data security": what is built), `README.md` and
+  `docs/guide/getting-started.md` (no longer "one shared service token"), the check-count pages (rule 5). 1.4.1 ticked.
+
+**Problems and fixes**
+
+- **A `#private` field broke 52 sign-in unit tests.** The first version kept the log sink of `Oidc` in `#log`. The
+  sign-in tests (`test/auth.test.ts`) hand `createApp` an `Oidc` through a `Proxy` whose methods are called with the
+  proxy as `this`, and a `#private` field cannot be read through a proxy, so every code redemption threw and the
+  callback answered `error=failed`. Fixed with a plain `private readonly log` property (commented why).
+- **Keycloak sends no `groups` claim for a person in no group** (its mapper leaves an empty list out; the unit tests'
+  stand-in Keycloak already did the same). Read literally, the plan's rule ("a claim that is missing … gives an empty
+  list and a warning") therefore writes the warning for every such person, once per sign-in and once per session check
+  (every 60 seconds of use): on the copy, the API tests' four group-less test users produced 56 such lines in one
+  rehearsal. The rule was kept as the plan words it; ADR 0028 and the configuration reference say so, and the orchestrator
+  is told (it may want the "missing" case quieter).
+- **Prettier** reformatted four of the new or changed files; nothing else.
+- `verify.sh`'s new check "the platform signs no shared Cube token" fails on the live stack until the deploy (the live
+  platform runs `main`, which has no `cubeIdentity.js` and holds the old subject): `files:unreadable rows:0`. That is
+  the check doing its job on an old build; it passes on the copy built from this tree.
+
+**How it was verified**
+
+- Platform unit tests, lint, type-check and format check, in a throwaway container `cubebi-unit1-platform` (`--rm`,
+  the Node image pinned in `scripts/test-api.sh`, mounting only the worktree's `platform/`, as the host user, on the
+  default bridge, after `npm ci`): `npm test` 20 files, 689 tests passed; `npm run lint`, `npm run typecheck` and
+  `npm run format:check` exit 0.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` in slot 1 (`cubebi-rb1`): verify.sh "All 129 checks passed",
+  both new checks among them; the API tests 71 of 71 Node tests (the three new and changed proxy tests among them) and
+  78 of 78 session cases, "API TESTS PASSED (content unchanged, no apitest- object or user left)"; the restore runbook
+  test 327 checks passed, 0 failed; the refusal cases 0 failed; "REHEARSAL PASSED", exit 0. Then `verify.sh` again
+  against the kept copy with the six printed variables: "All 129 checks passed", exit 0. On the copy, read-only: the
+  built platform holds no file with the old subject (on the live `main` build: one), and the query log held 25 rows
+  under two person subjects (the two test users), none under the old one. Then `--remove`: exit 0, nothing of
+  `cubebi-rb1` left.
+- The live `CUBEBI_SLOT=1 ./scripts/verify.sh` (read-only): 124 of 125; the one failure is the new shared-token check on
+  the live `main` build, as described above.
+- The docs build of `CLAUDE.md` (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0; the ADR page and its sidebar entry are built.
+- `./scripts/check-secrets.sh` (`CUBEBI_SLOT=1`): 13 secret values loaded, 1035 lines in 24 files scanned, no secrets found, exit 0 (run before this line was written; the orchestrator runs it again before the commit).

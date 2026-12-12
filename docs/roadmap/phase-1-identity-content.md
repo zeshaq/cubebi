@@ -49,7 +49,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.4.1 | Mint a short-lived Cube JWT per user: `sub`, `cubeCloud.groups`, `cubeCloud.userAttributes`. Remove the shared service token from the proxy | M | 1.3.2 | ☐ |
+| 1.4.1 | Mint a short-lived Cube JWT per user: `sub`, `cubeCloud.groups`, `cubeCloud.userAttributes`. Remove the shared service token from the proxy | M | 1.3.2 | ✅ |
 | 1.4.2 | Access policies on the sample model: a row filter by user attribute and a masked member for non-finance groups | M | 1.4.1 | ☐ |
 | ~~1.4.3~~ | ~~Per-user SQL API: `checkSqlAuth` validates personal access tokens against the platform; remove the shared user~~ Retired 2026-12-12 (O17): on DataMesh, SQL tools reach governed data through DataMesh; see 1.4.10 | ~~M~~ | | retired |
 | ~~1.4.4~~ | ~~Personal access tokens: create, list, revoke; hashed at rest~~ Retired 2026-12-12 (O17) | ~~S~~ | | retired |

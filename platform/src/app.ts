@@ -7,7 +7,7 @@ import express, { type Express } from 'express';
 import type pg from 'pg';
 import { consoleSink } from './authLog.js';
 import type { Config } from './config.js';
-import { CubeTokenCache, registerCubeProxy } from './cubeProxy.js';
+import { registerCubeProxy } from './cubeProxy.js';
 import { finalErrorHandler, wrap } from './errors.js';
 import { allowedHosts, hostGuard } from './hostGuard.js';
 import { Oidc } from './oidc.js';
@@ -33,13 +33,14 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   app.use(hostGuard(allowedHosts(config.extraAllowedHosts)));
 
   // Sign-in, sign-out and GET /api/me (plan 1.3 package 2). Nothing is asked of Keycloak at start.
+  const log = overrides.log ?? consoleSink;
   const oidc =
     overrides.oidc ??
     new Oidc(
       { keycloakPublicUrl: config.keycloakPublicUrl, keycloakUrl: config.keycloakUrl, publicUrl: config.publicUrl },
       config.platformClientSecret,
+      { log },
     );
-  const log = overrides.log ?? consoleSink;
   const store = overrides.store ?? poolStore(pool, log);
   const sealer = overrides.sealer ?? new Sealer(config.sessionKey);
   const clock = overrides.clock ?? realClock;
@@ -67,7 +68,9 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     next();
   });
 
-  registerCubeProxy(app, { cubeUrl: config.cubeUrl, tokens: new CubeTokenCache(config.cubeApiSecret) });
+  // Every forwarded Cube request carries a token for the person of the session, signed for that request (plan 1.4
+  // package 1, ADR 0028).
+  registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret });
   registerCharts(app, pool);
   registerDashboards(app, pool);
 

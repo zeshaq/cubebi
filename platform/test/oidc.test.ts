@@ -295,6 +295,86 @@ describe('ID tokens refused on refresh (S1)', () => {
   });
 });
 
+describe('the claim rules where the raw claims are read (plan 1.4 package 1, step 2)', () => {
+  type Case = [
+    label: string,
+    change: (c: Record<string, unknown>) => void,
+    groups: string[],
+    country: string | null,
+    warning: string | null,
+  ];
+  const sub = ALICE.sub;
+  const CASES: Case[] = [
+    ['normal', () => undefined, ['finance'], 'France', null],
+    ['/finance', (c) => (c.groups = ['/finance']), ['finance'], 'France', null],
+    [
+      'two groups, unsorted, one twice',
+      (c) => (c.groups = ['sales', 'finance', '/sales']),
+      ['finance', 'sales'],
+      'France',
+      null,
+    ],
+    ['groups missing', (c) => delete c.groups, [], 'France', `missing, no groups (subject ${sub})`],
+    [
+      'groups of the wrong type (a string)',
+      (c) => (c.groups = 'finance'),
+      [],
+      'France',
+      `malformed, no groups (subject ${sub})`,
+    ],
+    [
+      'groups ["finance", 7]: an empty list',
+      (c) => (c.groups = ['finance', 7]),
+      [],
+      'France',
+      `malformed, no groups (subject ${sub})`,
+    ],
+    [
+      'groups ["finance", ""]: an empty list',
+      (c) => (c.groups = ['finance', '']),
+      [],
+      'France',
+      `malformed, no groups (subject ${sub})`,
+    ],
+    ['country an empty string: left out', (c) => (c.country = ''), ['finance'], null, null],
+    ['two countries: left out', (c) => (c.country = ['France', 'Germany']), ['finance'], null, null],
+    ['a one-entry list for country: left out', (c) => (c.country = ['France']), ['finance'], null, null],
+    ['country missing', (c) => delete c.country, ['finance'], null, null],
+  ];
+
+  it.each(CASES)('at sign-in: %s', async (_label, change, groups, country, warning) => {
+    const kc = new FakeKeycloak();
+    kc.claims = change;
+    const lines: string[] = [];
+    const t = await redeemWith(kc, new Oidc(ADDRESSES, CLIENT_SECRET, { fetch: kc.fetch, log: (l) => lines.push(l) }));
+    expect([t.claims?.groups, t.claims?.country]).toEqual([groups, country]);
+    expect(lines).toEqual(warning ? [`cube identity: groups claim ${warning}`] : []);
+  });
+
+  it.each(CASES)('at the session check (refresh): %s', async (_label, change, groups, country, warning) => {
+    const kc = new FakeKeycloak();
+    const lines: string[] = [];
+    const oidc = new Oidc(ADDRESSES, CLIENT_SECRET, { fetch: kc.fetch, log: (l) => lines.push(l) });
+    const first = await redeemWith(kc, oidc);
+    expect(lines).toEqual([]);
+    kc.claims = change;
+    const t = await oidc.refresh(first.refreshToken ?? '');
+    expect([t.claims?.groups, t.claims?.country]).toEqual([groups, country]);
+    expect(lines).toEqual(warning ? [`cube identity: groups claim ${warning}`] : []);
+  });
+
+  it('a subject unfit for the log is not shown in the warning', async () => {
+    const kc = new FakeKeycloak();
+    kc.claims = (c) => {
+      c.sub = 'alice@example.invalid';
+      delete c.groups;
+    };
+    const lines: string[] = [];
+    await redeemWith(kc, new Oidc(ADDRESSES, CLIENT_SECRET, { fetch: kc.fetch, log: (l) => lines.push(l) }));
+    expect(lines).toEqual(['cube identity: groups claim missing, no groups (subject not shown)']);
+  });
+});
+
 describe('classifyCallError and logCode (rule 3; gate P pass 7 S3)', () => {
   it('logs an OAuth error value only when it is lower-case letters and underscores, at most 40', () => {
     expect(logCode('invalid_grant')).toBe('invalid_grant');

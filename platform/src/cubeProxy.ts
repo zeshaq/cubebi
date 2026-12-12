@@ -1,8 +1,12 @@
-// The Cube proxy: the browser never sees the API secret. Only listed Cube endpoints are forwarded, with a token
-// this service signs itself and a request id it mints itself (ADR 0004).
+// The Cube proxy: the browser never sees the API secret. Only listed Cube endpoints are forwarded, with a token this
+// service signs itself for the person of the session, a new one for every request (plan 1.4 package 1, ADR 0028), and a
+// request id it mints itself (ADR 0004). Nothing the caller sends reaches Cube as identity: the proxy writes its own
+// Authorization and x-request-id headers and forwards no other header of the request.
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
+import { cubeIdentity, cubeTokenPayload, signCubeToken } from './cubeIdentity.js';
+import { NOT_SIGNED_IN, sessionOf } from './session.js';
+import type { SessionRow } from './sessionStore.js';
 
 /** Core endpoints the app may call. Anything else under /cubejs-api is refused with 404. */
 export const CUBE_PATHS: ReadonlySet<string> = new Set([
@@ -21,12 +25,6 @@ export const RUNNING_QUERY_ID = /^[\w-]{1,200}$/;
 /** A caller's x-request-id that is kept, as a suffix of the id this service mints. */
 export const CALLER_REQUEST_ID = /^[\w-]{1,64}$/;
 
-/**
- * The subject of the tokens this service signs for Cube. Cube's logger hook writes it to query_log.user_sub for
- * every query, so it keeps the value it had before the service was renamed, and old and new rows stay alike.
- */
-export const CUBE_TOKEN_SUBJECT = 'cubebi-web';
-
 export function isAllowedCubePath(path: string): boolean {
   return CUBE_PATHS.has(path);
 }
@@ -40,36 +38,39 @@ export function mintRequestId(callerId: string | undefined, uuid: () => string =
   return callerId && CALLER_REQUEST_ID.test(callerId) ? `${uuid()}-${callerId}` : uuid();
 }
 
-/** Signs a token for Cube valid for an hour, and reuses it while more than five minutes of that are left. */
-export class CubeTokenCache {
-  private token: string | null = null;
-  private exp = 0;
-
-  constructor(
-    private readonly secret: string,
-    private readonly nowSeconds: () => number = () => Math.floor(Date.now() / 1000),
-  ) {}
-
-  get(): string {
-    const now = this.nowSeconds();
-    if (this.token && this.exp - now > 300) return this.token;
-    const exp = now + 3600;
-    this.token = jwt.sign({ sub: CUBE_TOKEN_SUBJECT, exp }, this.secret);
-    this.exp = exp;
-    return this.token;
-  }
+/**
+ * The token for one request: the session's subject, and its groups and country as the session stores them (the claim
+ * rules are applied again here, so a row written before them is read by the same rules), signed for five minutes.
+ */
+export function cubeTokenFor(
+  session: Pick<SessionRow, 'userSub' | 'claims'>,
+  secret: string,
+  nowSeconds: number,
+): string {
+  return signCubeToken(secret, cubeTokenPayload(session.userSub, cubeIdentity(session.claims), nowSeconds));
 }
 
 export interface CubeProxyOptions {
   cubeUrl: string;
-  tokens: CubeTokenCache;
+  /** CUBEJS_API_SECRET, which Cube verifies the tokens with. */
+  cubeApiSecret: string;
+  /** Seconds since the epoch (the unit tests pass their own). */
+  nowSeconds?: () => number;
 }
+
+const realNowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 async function forwardToCube(req: Request, res: Response, path: string, opts: CubeProxyOptions): Promise<void> {
   const qs = new URL(req.originalUrl, 'http://x').search;
+  // Every route here is behind the session middleware (src/app.ts); without a session nothing is signed.
+  const session = sessionOf(res);
+  if (!session) {
+    res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
+    return;
+  }
   try {
     const headers: Record<string, string> = {
-      Authorization: opts.tokens.get(),
+      Authorization: cubeTokenFor(session, opts.cubeApiSecret, (opts.nowSeconds ?? realNowSeconds)()),
       'Content-Type': 'application/json',
       'x-request-id': mintRequestId(req.get('x-request-id')),
     };

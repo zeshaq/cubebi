@@ -15,11 +15,13 @@ describe('writeAuthLog', () => {
       'sign-in failed: denied (access_denied)',
       'sign-in retried: auth_time',
       'session store failed: 57P01',
+      'cube identity: groups claim missing, no groups (subject 0f8c2a4e-made-up-sub)',
+      'cube identity: groups claim malformed, no groups (subject not shown)',
     ];
     const out: string[] = [];
     for (const l of ok) writeAuthLog((x) => out.push(x), l);
     expect(out).toEqual(ok);
-    expect(AUTH_LOG_PATTERNS.length).toBe(9);
+    expect(AUTH_LOG_PATTERNS.length).toBe(10);
   });
 
   it.each([
@@ -33,6 +35,11 @@ describe('writeAuthLog', () => {
     'Configuration error: postgres://bi_app:made-up@db/bi_app',
     '',
     ' session check ok',
+    'cube identity: groups claim missing, no groups (subject alice@example.invalid)',
+    `cube identity: groups claim missing, no groups (subject ${'a'.repeat(65)})`,
+    'cube identity: groups claim odd, no groups (subject made-up)',
+    'cube identity: groups claim missing, no groups (subject made up)',
+    'cube identity: groups claim malformed, no groups ()',
   ])('withholds %j', (line) => {
     expect(isAllowedAuthLine(line)).toBe(false);
     const out: string[] = [];

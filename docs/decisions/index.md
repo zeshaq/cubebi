@@ -9,7 +9,7 @@ one's status is updated to say so.
 | [0001](0001-cube-core-as-engine) | Cube Core, unmodified, as the engine | Accepted | 2026-12-02 |
 | [0002](0002-isolation-on-shared-host) | Isolation on the shared host | Accepted | 2026-12-02 |
 | [0003](0003-one-postgres-two-databases) | One Postgres server, separate databases and roles | Accepted | 2026-12-02 |
-| [0004](0004-server-side-cube-proxy) | The browser reaches Cube only through our server | Accepted | 2026-12-02 |
+| [0004](0004-server-side-cube-proxy) | The browser reaches Cube only through our server | Accepted (the token's subject changed by 0028) | 2026-12-02 |
 | [0005](0005-web-stack) | Web stack: React, Vite, Express, ECharts | Accepted, amended by 0018 and 0019 | 2026-12-02 |
 | [0006](0006-views-as-public-surface) | Views are the public surface of the model | Accepted | 2026-12-02 |
 | [0007](0007-monorepo-layout) | One repository, one top-level folder per area | Accepted | 2026-12-02 |
@@ -33,6 +33,7 @@ one's status is updated to say so.
 | [0025](0025-sign-in-and-sessions) | Sign-in and sessions | Accepted, being completed by epic 1.3 (package 1: sessions, sealing, cookie, CSRF) | 2026-12-05 |
 | [0026](0026-kimi-second-builder) | Kimi as a second builder, in a container, through one launcher | Accepted, amended by 0027 | 2026-12-11 |
 | [0027](0027-parallel-builders) | Parallel builders: up to three slots, the main checkout the orchestrator's | Accepted | 2026-12-11 |
+| [0028](0028-per-user-cube-tokens) | A short-lived Cube token per person, from fail-closed claim rules | Accepted | 2026-12-12 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 
