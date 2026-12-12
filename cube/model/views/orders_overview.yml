@@ -9,3 +9,41 @@ views:
       - join_path: orders.customers
         prefix: false
         includes: [country, city, segment]
+    # Access policies (plan 1.4 package 2, task 1.4.2, ADR 0030). Groups come from the token's cubeCloud.groups
+    # (contextToGroups in cube/cube.js), the country from cubeCloud.userAttributes.country. Each condition is one
+    # guarded expression (YAML's {…} is a Python subset: no comparison, no `in`; `not not x` makes the boolean Cube
+    # requires), so a token without cubeCloud, or whose groups claim is not a list, reads every condition as false
+    # instead of throwing (a throw would fail every query of that token, on every view). Nothing is masked here; finance
+    # changes nothing.
+    access_policy:
+      # A person with a country: their own country's rows.
+      - group: "*"
+        conditions:
+          - if: "{ not not (securityContext.cubeCloud and Array.isArray(securityContext.cubeCloud.groups) and securityContext.cubeCloud.userAttributes and securityContext.cubeCloud.userAttributes.country) }"
+        member_level:
+          includes: "*"
+        row_level:
+          filters:
+            - member: country
+              operator: equals
+              values: ["{ userAttributes.country }"]
+      # all-countries: every row.
+      - group: all-countries
+        member_level:
+          includes: "*"
+        row_level:
+          allow_all: true
+      # Fail closed (rule 2): no country (or no usable claims) and not all-countries: an empty answer.
+      - group: "*"
+        conditions:
+          - if: "{ not (securityContext.cubeCloud and Array.isArray(securityContext.cubeCloud.groups) and securityContext.cubeCloud.userAttributes and securityContext.cubeCloud.userAttributes.country) }"
+          - if: "{ not (securityContext.cubeCloud and Array.isArray(securityContext.cubeCloud.groups) and securityContext.cubeCloud.groups.includes('all-countries')) }"
+        member_level:
+          includes: "*"
+        row_level:
+          filters:
+            - and:
+                - member: country
+                  operator: set
+                - member: country
+                  operator: notSet

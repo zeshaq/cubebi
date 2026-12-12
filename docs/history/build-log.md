@@ -5277,3 +5277,95 @@ Merged as #34 (`2b4b0dd`), all six CI checks green. Deployed after the owner sai
 missing, the sockets-only check passed, `docker compose up -d --build --wait --remove-orphans` exit 0, then
 `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: 133 of 133. `CUBEJS_SQL_PASSWORD` in the live `.env` is now unused; the
 owner may delete it.
+
+## 2026-12-13 · Phase 1, epic 1.4, package 2: access policies on the sample model
+
+Task 1.4.2, plan `docs/plans/1.4-data-security.md` package 2 (with its section "Spike outcome of package 2"), security
+tier. Built by `opus-builder` (Opus 5.5) in slot 1, from `6ff12c3` (the spike) and `b7d9cd5` (the rest).
+
+**What was done**
+
+- **The spike** (approach step 1, stage 1; reported before the rest was built). On slot 1's copy, four candidate shapes
+  as copies of the views (`spike_naive`, `spike_cond`, `spike_cond_arr`, `spike_orders`, removed afterwards), and a
+  throwaway Cube with no network (`cubebi-spike1-cube`, the pinned image, made-up secret) for `/v1/sql` and `/v1/meta`.
+  Six identities (finance with a country, a country alone, `all-countries`, `all-countries` with finance, finance
+  without a country, nothing) through `load` and `cubesql`, served by `revenue_by_day` and not, against the copy
+  database's sums. The naive shape (a masking policy for everyone with the country filter, an unmasked `finance` policy
+  with the same filter) failed as the plan foresaw: a `finance` person's measures stayed masked unless the query grouped
+  by `country` (Cube renders a conditional mask on an aggregate fully masked), `all-countries` with `finance` stayed
+  masked, and a person without a country got the row filter `country = 'undefined'` (the text). Policy `conditions`
+  that keep the masking policies away from `finance` expressed the target: 32 of 32 judged calls right for two
+  countries, no `queryRewrite`. The spike's four points (a token without `cubeCloud` made every condition throw and
+  every query of that token fail; no-country identities got an HTTP 500 "hidden member" instead of an empty answer;
+  filtering on a masked measure gives no rows; a query of masked measures alone gives null rows or a Cube Store error)
+  were answered by the orchestrator in the plan; stage 2 follows those answers.
+- **Policies** on `cube/model/views/sales.yml` (five) and `orders_overview.yml` (three), with guarded conditions (each
+  one expression that reads `securityContext.cubeCloud` only after checking it, and the groups only when they are a
+  list) and a catch-all policy for people with no usable country and not in `all-countries`: a row filter that holds
+  for no row (`country` set and not set) and, on `sales`, the three measures masked as well. `cube/cube.js` unchanged.
+- **The group `all-countries`**: `keycloak/realm/0005_all_countries.sh` (creates it; adds the account the marker names,
+  by id, and `demo-admin`, when they exist; a failed read stops it unrecorded; reads back); `keycloak/realm/driver.sh`
+  step 6 puts the account it creates or adopts in the group before the marker (a realm without the group stops the
+  step, no marker). `scripts/seed-users.sh` creates `demo-admin` in `all-countries` and its read-back checks both
+  groups; its self-test has the new assertions.
+- **`scripts/verify.sh`**: its own data tokens carry `all-countries` and `finance`; 27 access-policy checks (the six
+  identities through `load` and `cubesql`, served and not, against the database's sums; `orders_overview`'s order
+  counts; the refusals; tokens without usable claims; rule 6 by behaviour) with tokens it signs inside the platform
+  container for made-up `apitest-verify-…` subjects; the realm checks expect both groups, `demo-admin` in
+  `all-countries` on a copy, and (new) the marker's account in `all-countries`. Its self-test has the new cases. The
+  stale header comment on the SQL protocol checks (G1 pass 2 of package 3) is corrected.
+- **`scripts/test-api.sh`** creates ten users (1 to 4 with the country Germany, 5 to 10 the six identities with their
+  groups and countries) and hands the database's sums per country to the tests; **`tests/api/access-policies.test.mjs`**
+  checks the six identities through the proxy, `orders_overview`, and the refusals.
+- **`scripts/test-realm.sh`**: the realm's test scripts renumbered above `0005`; case A checks 0005 on a fresh realm and
+  the owner in the group; cases AC1 to AC5 (0005 with the marker's account and `demo-admin`, a second run, a marker
+  naming a deleted account, a failed read of the account, the driver's step on an adopted owner).
+- **Docs**: ADR 0030 (new), the ADR 0023 amendment, the decisions index and sidebar, the configuration reference (the
+  realm, the API tests, the access policies), the demo users guide, the rebuild runbook (the first administrator,
+  giving people their rows), the directory federation runbook, the check counts (rule 5), the roadmap tick.
+
+**Problems and fixes**
+
+- The Keycloak image has no `awk`: the first realm test run showed 0005 failing ("awk: command not found") and, by its
+  own rule, stopping unrecorded on every run. The group lookups in 0005, the driver and the seed's container script
+  now use bash's `read`. (`awk` on the host, in `verify.sh`, `test-api.sh` and `test-realm.sh`, is fine.)
+- Case 0 of `test-realm.sh` builds the realm image without 0004; removing 0005 with it made the driver's step 6 stop
+  (no group). The image now keeps 0005, and the check expects the records 0001, 0002, 0003 and 0005.
+- The first live run of the new `verify.sh` failed every access check with "the answers were not JSON": the answers
+  (about 137 KiB on the live stack, where nothing is masked) were passed to python as one argument, over Linux's 128 KiB
+  limit for one argument. They now go on pipes (file descriptors 3 and 4); verify still writes no file.
+- `die` inside a command substitution only ends the subshell; 0005's membership helper sets a variable instead, so its
+  `die` stops the script.
+
+**How it was verified**
+
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 188 passed, 0 failed (the realm and demo-user cases extended).
+  `CUBEBI_SLOT=1 ./scripts/seed-users.sh --self-test`: 30 passed, 0 failed.
+- `CUBEBI_SLOT=1 TMPDIR=… ./scripts/test-realm.sh`: 142 passed, 0 failed, everything of `cubebi-kctest1-…` removed
+  (the third run; the first two failed on the problems above: `awk`, and FA6's 0008 record left in place before the
+  AC cases, plus a run that read the script while it was being edited).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` in slot 1: "All 165 checks passed" (the 27 access checks and the
+  first administrator in `all-countries` among them), API tests 88 of 88 (the access-policy file's 11 among them),
+  session cases 78 of 78, restore runbook test 327 passed, 0 failed, "REHEARSAL PASSED". On the kept copy, the final
+  `verify.sh` (after the pipe fix) with the six variables and `CUBEBI_EXPECT_TREE=1`: "All 165 checks passed". Negative
+  controls of the access judge on the copy's own answers: with the real sums 27 of 27 ok; with Germany's cost raised
+  by 1000 the eight checks of the two `finance` identities fail; with Germany's order count raised by one the
+  `orders_overview` check fails.
+- A full `./scripts/rehearse-rebuild.sh --worktree` of the finished tree (the build log excepted): "All 165 checks
+  passed", API tests 88 of 88, session cases 78 of 78, restore runbook test 327 passed, 0 failed, refusal cases as
+  expected, "REHEARSAL PASSED", exit 0, the copy removed.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (main at `2b4b0dd`): the upgrade recreated the two
+  Cube containers, the realm driver and the database (configuration label), not Cube Store; the redeploy recreated
+  nothing; the content hash was the same before and after. The driver applied 0005 on the realm made by `main`'s
+  driver: "group all-countries created; first administrator added; no demo-admin" (the demo users are seeded after the
+  upgrade there, by the target's seed, which creates `demo-admin` in the group). Then "All 165 checks passed" (the
+  first administrator in `all-countries` among them), API tests 88 of 88, session cases 78 of 78, restore runbook test
+  327 passed, 0 failed, "REHEARSAL PASSED", exit 0, the copy removed.
+- The live stack, read-only, with this tree's `verify.sh` (`CUBEBI_SLOT=1`, no `CUBEBI_EXPECT_TREE`): 135 of 159, the
+  24 failures all because the live stack runs `main`: 21 access checks (no policies there: every identity sees every
+  row with true values, so only the six checks that `main` also passes pass: `all-countries` with `finance`, the
+  `__user` refusal and the cube refusal), and the realm's records (0005 not applied), the group `all-countries`
+  missing, and the first administrator not in it. With `CUBEBI_EXPECT_TREE=1` (the deploy) the two tree checks count
+  too: 161.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0. The hook tests were not run: `cube/cube.js` and
+  `tests/cube/` did not change.

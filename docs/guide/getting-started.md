@@ -17,7 +17,7 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 133 checks of the whole stack; should end with "All 133 checks passed."
+./scripts/verify.sh             # 161 checks of the whole stack; should end with "All 161 checks passed."
 ```
 
 For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no

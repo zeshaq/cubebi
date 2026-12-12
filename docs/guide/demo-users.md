@@ -1,8 +1,9 @@
 # Demo users
 
 Seventeen users of realm `cubebi` that match the sample data, for trying out sign-in (epic 1.3) and the access rules of
-epic 1.4: one per country of the sample warehouse, one in the group `finance`, and one per built-in role. They are
-created by `./scripts/seed-users.sh`, never by the realm scripts, so a fresh install has none.
+epic 1.4: one per country of the sample warehouse, one in the group `finance`, and one per built-in role (`demo-admin`
+also in the group `all-countries`). They are created by `./scripts/seed-users.sh`, never by the realm scripts, so a
+fresh install has none.
 
 | User | Country (attribute `country`) | Group | Realm role |
 |---|---|---|---|
@@ -19,21 +20,41 @@ created by `./scripts/seed-users.sh`, never by the realm scripts, so a fresh ins
 | `demo-fr` | France | | `viewer` |
 | `demo-us` | United States | | `viewer` |
 | `demo-finance` | United Arab Emirates | `finance` | `viewer` |
-| `demo-admin` | United Arab Emirates | | `admin` |
+| `demo-admin` | United Arab Emirates | `all-countries` | `admin` |
 | `demo-developer` | United Arab Emirates | | `developer` |
 | `demo-explorer` | United Arab Emirates | | `explorer` |
 | `demo-viewer` | United Arab Emirates | | `viewer` |
 
 Each has the e-mail address `<user>@example.invalid` (marked verified; no mail is ever sent), the first name "Demo" and
 the password in `DEMO_USERS_PASSWORD` of `.env`. The countries are spelled as in the sample warehouse
-(`db/init/sql/warehouse.sql`), because epic 1.4 will match the claim `country` against `customers.country`. The roles
-and the group `finance` come from the realm scripts ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)); the role
-users have a country too, so that they see rows once rows are filtered. Each also has Keycloak's default roles
+(`db/init/sql/warehouse.sql`), because the access policies match the claim `country` against `customers.country`. The
+roles and the groups `finance` and `all-countries` come from the realm scripts
+([ADR 0023](/decisions/0023-realm-as-versioned-scripts)); the role users have a country too, so that they see rows now
+that rows are filtered. Each also has Keycloak's default roles
 (`default-roles-cubebi`), as a user created in the admin console does; they are not in the `roles` claim, which carries
 only the four CubeBI roles.
 
 In the ID token (client `bi-platform`), `demo-finance` carries `"groups": ["finance"]`; a user in no group carries no
-`groups` claim at all, not an empty list, so the access rules of epic 1.4 must read a missing claim as "no group".
+`groups` claim at all, not an empty list, and the platform reads a missing claim as "no group".
+
+## What each one sees
+
+The access policies on the views `sales` and `orders_overview` (task 1.4.2,
+[ADR 0030](/decisions/0030-access-policies)) give each person:
+
+| Who | Rows | `cost`, `gross_profit`, `gross_margin` |
+|---|---|---|
+| a country, not in `finance` (`demo-ae` … `demo-us`, `demo-developer`, `demo-explorer`, `demo-viewer`) | their own country's | masked (null) |
+| a country and `finance` (`demo-finance`) | their own country's | true values |
+| `all-countries`, not in `finance` (`demo-admin`) | every country's | masked |
+| `all-countries` and `finance` | every country's | true values |
+| no country and not in `all-countries` | none (an empty answer) | none |
+
+`demo-admin` sees every row through the group, not through its role: a realm role is not a group in the token Cube
+gets. The first administrator `owner` is in `all-countries` too (the realm script `0005_all_countries.sh` on an existing
+realm, the driver on a new one). Putting a user in `finance` or `all-countries`, or setting their `country`, takes
+effect at their next session check (on the first request once a minute has passed since the last check;
+[ADR 0025](/decisions/0025-sign-in-and-sessions)), when the platform reads the new claims.
 
 A user cannot change their own `country` or leave `finance`: `country` is editable by administrators only (the account
 API answers `400 error-user-attribute-read-only`), and Keycloak's account API has no way to leave a group.
@@ -60,7 +81,8 @@ nothing asked) unless it is given `--live`, and `--unforced` is refused there wh
 ```
 
 Running it again changes nothing: it only creates users that do not exist, never changes an existing one (not its
-password either), and then checks that every demo user has its country, group and role. If one differs it says so
+password either; an existing `demo-admin` is put in `all-countries` once by the realm script
+`0005_all_countries.sh`), and then checks that every demo user has its country, group and role. If one differs it says so
 and exits 1; correct the user in the admin console (`http://127.0.0.1:18456/auth/admin/`, realm `cubebi`, Users), or
 delete it and run the seed again.
 

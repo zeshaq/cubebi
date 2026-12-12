@@ -25,10 +25,15 @@
 # Sign-in (plan 1.3 package 2, step 12). The stack's own .env is found from the working-directory label of <prefix>-db
 # (the folder Compose was started from, as verify.sh finds it): a copy's own .env, or CI's; the run refuses (exit 2)
 # when it is missing or unreadable, or holds no KEYCLOAK_ADMIN_PASSWORD. No apitest-user-… user may exist in realm
-# cubebi before the run. Four users apitest-user-<random> are created through `docker exec -i <prefix>-keycloak
+# cubebi before the run. Ten users apitest-user-<random> are created through `docker exec -i <prefix>-keycloak
 # kcadm.sh --no-config` (the administrator's password by name, KC_CLI_PASSWORD; each user's random password in a JSON
 # body on stdin), and their names and passwords reach the Node container by name only (APITEST_USER_<n>,
-# APITEST_PASSWORD_<n>). They are deleted on every exit path, and the run fails if an apitest- user is left. Every test
+# APITEST_PASSWORD_<n>). Users 1 to 4 have the country Germany and no group (so that the tests that read data through
+# the proxy see rows under the access policies of plan 1.4 package 2); users 5 to 10 are that package's identities
+# (tests/api/access-policies.test.mjs): finance with Germany, Germany alone, all-countries with Germany, all-countries
+# and finance with Germany, finance without a country, and no group and no country. The database's own sums per country
+# (revenue, cost, orders; not secret) are read through psql in <prefix>-db's warehouse and handed over as APITEST_TRUTH.
+# They are deleted on every exit path, and the run fails if an apitest- user is left. Every test
 # file that calls a route signs in once as the first of them, before its first test (useSession in tests/api/lib.mjs),
 # sends the session's cookie, CSRF token and Origin on every request, and signs out after its last test (plan 1.3
 # package 3), so the tests do not rely on routes that are open without a session. After the Node tests,
@@ -239,16 +244,53 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-export APITEST_USER_1 APITEST_USER_2 APITEST_USER_3 APITEST_USER_4
-export APITEST_PASSWORD_1 APITEST_PASSWORD_2 APITEST_PASSWORD_3 APITEST_PASSWORD_4
-for n in 1 2 3 4; do
+# group_id <name>: the id of realm cubebi's top-level group of that name, or nothing.
+group_id() {
+  kc get groups -r cubebi -q search="$1" -q exact=true --fields id,path --format csv --noquotes </dev/null |
+    awk -F, -v p="/$1" '$2 == p { print $1 }'
+}
+fin_gid="$(group_id finance)" || fin_gid=""; all_gid="$(group_id all-countries)" || all_gid=""
+[[ "$fin_gid" =~ ^[0-9a-f-]{36}$ ]] && [[ "$all_gid" =~ ^[0-9a-f-]{36}$ ]] ||
+  refuse "realm cubebi has no single group finance and all-countries (the realm script 0005 makes the second); nothing was created."
+# The users: n | country (or -) | groups (comma-separated, or -). 1 to 4 for the existing tests; 5 to 10 for plan 1.4
+# package 2's identities.
+TEST_USERS='1|Germany|-
+2|Germany|-
+3|Germany|-
+4|Germany|-
+5|Germany|finance
+6|Germany|-
+7|Germany|all-countries
+8|Germany|all-countries,finance
+9|-|finance
+10|-|-'
+export APITEST_TRUTH
+APITEST_TRUTH="$(docker exec "$prefix-db" psql -X -U cubebi_admin -d warehouse -Atc "select json_object_agg(country, json_build_array(rev, cost, orders))
+  from (select c.country, round(coalesce(sum(x.rev), 0), 2) as rev, round(coalesce(sum(x.cost), 0), 2) as cost,
+  (select count(*) from sales.orders o2 join sales.customers c2 on c2.id = o2.customer_id where c2.country = c.country) as orders
+  from sales.customers c left join (select o.customer_id, oi.quantity * oi.unit_price * (1 - oi.discount) as rev,
+  oi.quantity * p.unit_cost as cost from sales.order_items oi join sales.orders o on o.id = oi.order_id join sales.products p
+  on p.id = oi.product_id) x on x.customer_id = c.id group by c.country) t" 2>/dev/null)" || APITEST_TRUTH=""
+[[ "$APITEST_TRUTH" == "{"*"Germany"*"France"*"}" || "$APITEST_TRUTH" == "{"*"France"*"Germany"*"}" ]] ||
+  refuse "the sample data's sums per country could not be read from $prefix-db's warehouse; nothing was created."
+while IFS='|' read -r n country groups; do
   name="apitest-user-$(openssl rand -hex 4)"; pw="$(openssl rand -hex 24)"
+  export "APITEST_USER_$n" "APITEST_PASSWORD_$n"
   printf -v "APITEST_USER_$n" '%s' "$name"; printf -v "APITEST_PASSWORD_$n" '%s' "$pw"
-  printf '{"username":"%s","enabled":true,"email":"%s@example.invalid","emailVerified":true,"firstName":"Api","lastName":"Test %s","credentials":[{"type":"password","temporary":false,"value":"%s"}]}' \
-    "$name" "$name" "$n" "$pw" | kc create users -r cubebi -f - >/dev/null || refuse "could not create the test user $name"
-done
-unset name pw
-echo "Created four test users in realm cubebi (apitest-user-…)."
+  attrs=""; [ "$country" = - ] || attrs=",\"attributes\":{\"country\":[\"$country\"]}"
+  printf '{"username":"%s","enabled":true,"email":"%s@example.invalid","emailVerified":true,"firstName":"Api","lastName":"Test %s"%s,"credentials":[{"type":"password","temporary":false,"value":"%s"}]}' \
+    "$name" "$name" "$n" "$attrs" "$pw" | kc create users -r cubebi -f - >/dev/null || refuse "could not create the test user $name"
+  if [ "$groups" != - ]; then
+    id="$(uid_of "$name")" || id=""
+    [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || refuse "could not read the id of the test user $name"
+    for g in ${groups//,/ }; do
+      gid="$fin_gid"; [ "$g" = finance ] || gid="$all_gid"
+      kc update "users/$id/groups/$gid" -r cubebi -n </dev/null >/dev/null || refuse "could not put the test user $name in $g"
+    done
+  fi
+done <<<"$TEST_USERS"
+unset name pw attrs id gid
+echo "Created ten test users in realm cubebi (apitest-user-…; 5 to 10 with the groups and countries of plan 1.4 package 2)."
 
 # Test files share their four apitest users. A plain sign-out in one file's after hook records that user's cut-off, which
 # can correctly reject another file's concurrent callback. Serialize test files so each after hook finishes before the next
@@ -260,6 +302,9 @@ docker run --rm --name "$CONTAINER" --network host --read-only --user node \
   -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
   -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
   -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
+  -e APITEST_USER_5 -e APITEST_PASSWORD_5 -e APITEST_USER_6 -e APITEST_PASSWORD_6 \
+  -e APITEST_USER_7 -e APITEST_PASSWORD_7 -e APITEST_USER_8 -e APITEST_PASSWORD_8 \
+  -e APITEST_USER_9 -e APITEST_PASSWORD_9 -e APITEST_USER_10 -e APITEST_PASSWORD_10 -e APITEST_TRUTH \
   "$NODE_IMAGE" node --test --test-concurrency=1 --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
 
 # ---- 4. The session cases that need psql or kcadm.sh (tests/api/sessions.mjs, as a coprocess) --------------------
