@@ -580,6 +580,19 @@ self_test() {
   mkdir "$tmp/bin"
   printf '#!/bin/sh\necho "$*" >> "%s/docker-calls"\nexit 0\n' "$tmp" >"$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
+  # The stub must be the docker these cases would run (G1 pass 2 of package 8, notes): if it could not be run (a TMPDIR
+  # on a noexec mount, a failed chmod), bash would fall through to the real docker. It must resolve by name, and a call
+  # through it must land in its record file; otherwise the self-test stops before any case, without calling the real
+  # docker.
+  local stub_got
+  stub_got="$(env PATH="$tmp/bin:$PATH" bash --noprofile --norc -c 'command -v docker' 2>/dev/null || true)"
+  rm -f "$tmp/docker-calls"
+  [ "$stub_got" != "$tmp/bin/docker" ] || env PATH="$tmp/bin:$PATH" bash --noprofile --norc -c 'docker stub-probe' >/dev/null 2>&1 || true
+  if [ "$stub_got" != "$tmp/bin/docker" ] || ! grep -qx 'stub-probe' "$tmp/docker-calls" 2>/dev/null; then
+    echo "test-restore-runbook: --self-test stopped: the stub $tmp/bin/docker is not the docker the cases would run; no case was run" >&2
+    exit 2
+  fi
+  rm -f "$tmp/docker-calls"
   echo "The live stack, by any spelling, without CUBEBI_TESTS_ALLOW_LIVE=1 (stub docker; must exit 2 before any call)"
   for url in "" http://127.0.0.1:18450 http://localhost:18450/ http://127.0.0.1:18450/api HTTP://127.0.0.1:18450 \
     http://LOCALHOST:18450 'http://[::1]:18450' http://127.0.0.1.:18450 http://user@127.0.0.1:18450 \

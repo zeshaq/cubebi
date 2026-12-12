@@ -293,7 +293,13 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   the watched slot's worktree, which that slot's builder may change: at the clean start it exports
   `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from the slot's committed `HEAD` into a folder of its own
   scratch folder, and takes both captures, the comparison and the slot-log events with those copies
-  (`capture <file> --repo <the slot's worktree> --slot N --slot-log <log>`; G1 pass 1 of package 8, S1). It records:
+  (`capture <file> --repo <the slot's worktree> --slot N --slot-log <log>`; G1 pass 1 of package 8, S1). The export is
+  the line in `CLAUDE.md`'s commands block: it stops (exit 1) at a failed export and proves each copy (`git
+  hash-object` of the copy equals `git -C <worktree> rev-parse HEAD:scripts/<file>`); with no "guard copies proved" line
+  there are no copies (G1 pass 2, S5). The copies, the captures and the slot log lie outside every `<scratch>/slotN`,
+  slot 0's `<scratch>/slot0` included. A capture, an event or a comparison counts only with its own output line (a
+  comparison only with its verdict line, "Rule holds", "NOT DECIDED" or "RULE BROKEN"), never by its exit status
+  alone. It records:
   - git: `HEAD`, a hash of every ref (branches, tags, remotes), the stash list, `git status --porcelain -uall`, a
     hash of `git diff HEAD`, hashes of untracked files, and hashes of `.git/config`, `.git/info/exclude` and any
     hook files; for every worktree (labelled with its slot) its path, `HEAD`, branch, status and a hash of its `.git`

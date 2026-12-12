@@ -204,8 +204,8 @@ fixed.
    the orchestrator confirms that the slot's throwaway copy does not exist (a builder's first run would replace a copy
    kept for a review) and that the slot's last logged event is an end (a slot with no event in the log, as in a new
    session, is idle). The orchestrator writes a `slot-event`, exports `scripts/agent-fingerprint.sh` and
-   `scripts/slots.sh` from the slot's committed `HEAD` into a folder of its own scratch folder, and takes the slot's
-   fingerprint with those copies into the scratch folder (see [Guards](#guards)).
+   `scripts/slots.sh` from the slot's committed `HEAD` into a folder of its own scratch folder and proves each copy by
+   its hash, and takes the slot's fingerprint with those copies into the scratch folder (see [Guards](#guards)).
 4. **Build.** One builder implements the package in its slot's worktree, following the isolation and secret rules
    below, then:
    - proves container changes on its slot's throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`) and runs
@@ -319,8 +319,8 @@ The order of a Kimi package takes the place of loop steps 4 to 8; it is the one 
 
 1. **Run.** Before every Kimi run the orchestrator removes the slot's kept copy (the clean-start rule of step 3; the
    launcher refuses while a container of its own slot's copy exists, `cubebi-rbN-…`) and takes its fingerprint, with
-   the copies of the guard scripts exported from the slot's committed `HEAD` (step 3 of the loop). Then,
-   in the slot's worktree, `./scripts/run-kimi.sh --package <plan> <n> <brief> --slot N --slot-log <log>`, with
+   the copies of the guard scripts exported from the slot's committed `HEAD` and proved by hash (step 3 of the loop).
+   Then, in the slot's worktree, `./scripts/run-kimi.sh --package <plan> <n> <brief> --slot N --slot-log <log>`, with
    `TMPDIR` set to the slot's scratch folder and the brief outside the repository. Kimi runs only in slots 1 to 3
    (D-1.1-p10). The brief is a file in the slot's scratch folder (Kimi reads it as
    `/work/.kimi-brief.md`): the package's section of the approved plan and its "Additions for the briefs", the
@@ -404,7 +404,8 @@ p10) up to three builders work at the same time, one per **slot**, on packages t
 live deploys, G2 and G3 stay one at a time.
 
 **Slots.** A slot is 1, 2 or 3 (`CUBEBI_SLOT`). Each has a fixed git worktree beside the repository (`<repo>-slotN`), a
-scratch folder (`<scratch>/slotN`), a throwaway copy on its own ports and subnet (`cubebi-rbN` on `18550+10N` to
+scratch folder (`<scratch>/slotN`; slot 0's is `<scratch>/slot0` in the same way, and a slot-0 builder's `TMPDIR` is that
+folder), a throwaway copy on its own ports and subnet (`cubebi-rbN` on `18550+10N` to
 `18556+10N`, `10.246.(11+20N).0/24`), its own test names and subnets (`cubebi-kctestN-…`, …), its own Kimi run, network
 and volumes, and its own fingerprint; `./scripts/slots.sh --table` prints the closed table, and the
 [configuration reference](/reference/configuration#slots) lists it. **Slot 0** is the main checkout and today's names
@@ -444,7 +445,9 @@ operating model; and every package whose plan does not mark it independent. Shar
 and the configuration reference therefore serialise the packages that touch them.
 
 **Briefs** name the slot, the worktree's absolute path and the slot's scratch folder, and tell the builder to run every
-command there (`cd <worktree> && …`), with `CUBEBI_SLOT=N` and `TMPDIR=<scratch>/slotN`. A reviewer is given the slot
+command there (`cd <worktree> && …`), with `CUBEBI_SLOT=N` and `TMPDIR=<scratch>/slotN` (`<scratch>/slot0` in slot 0).
+The orchestrator's own files (its guard copies `<scratch>/fp-slotN`, the captures and the slot log
+`<scratch>/slot-state.log`) lie outside every `<scratch>/slotN`, slot 0's included. A reviewer is given the slot
 and its worktree's path and reads the range with `git show <head>:<path>` or from that worktree; a reviewer with no
 slot (gate P, G3, G4) runs as slot 0 (`agent-start 0`), reads by `git show`, is captured with `--slot 0`, and nothing
 writes to the main checkout while it runs. G2 runs in the slot of the epic's last package; G2 and G3 run with no
@@ -452,8 +455,8 @@ builder anywhere.
 
 **Clean start per slot:** the worktree is clean and on its branch, the slot's copy and test objects are absent, the
 slot's last logged event is an end (a slot with no event in the log, as in a new session, is idle), a `slot-event` is
-written, the fingerprint copies are exported from the slot's committed `HEAD` (see [Guards](#guards)) and the slot's
-fingerprint is taken with them. At most one agent runs in a slot; a review of a slot's range runs only
+written, the fingerprint copies are exported from the slot's committed `HEAD` and proved by hash (see
+[Guards](#guards)) and the slot's fingerprint is taken with them. At most one agent runs in a slot; a review of a slot's range runs only
 while that slot has no builder.
 
 **The freeze.** While any agent runs, in any slot, the orchestrator does not fetch, pull, merge into `main`, tag or
@@ -568,17 +571,32 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   after every sub-agent, then `compare <before> <after> --role reviewer|builder`). **Which copy runs:** never the
   script in the watched slot's worktree, which that slot's builder may change. At the slot's clean start the
   orchestrator exports `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from the slot's committed `HEAD` side by
-  side into a folder of its own scratch folder (never a work tree, never a slot's scratch folder `<scratch>/slotN`),
-  for example
-  `F=<scratch>/fp-slotN; mkdir -p "$F"; for f in agent-fingerprint.sh slots.sh; do git -C <worktree> show "HEAD:scripts/$f" >"$F/$f"; done`,
-  and takes both captures, the comparison and the slot-log events with those copies
-  (`bash "$F/agent-fingerprint.sh" capture …`; the main checkout is `--repo` for slot 0). Such a copy lies in no
-  repository and binds to the slot of `--repo`; each capture records a hash of the script and of the `slots.sh` that
-  took it, so a pair taken by different code fails the comparison (G1 pass 1 of package 8, S1). Captures go to the
-  scratch folder; the script refuses a path inside any work tree. `--slot` is the slot of the sub-agent being watched
-  and must be the slot of the `--repo` folder (the slot binding; `CUBEBI_SLOT`, if set, must equal it; no default while
-  a slot worktree exists). The **slot state log**
-  (`<scratch>/slot-state.log`) is written only by those copies'
+  side into a folder of its own scratch folder (never a work tree, never a slot's scratch folder `<scratch>/slotN`, slot
+  0's `<scratch>/slot0` included), as a command of its own, with the line of `CLAUDE.md`'s commands block:
+
+  ```sh
+  F=<scratch>/fp-slotN; W=<slot's worktree>; mkdir -p "$F" || exit 1; for f in agent-fingerprint.sh slots.sh; do
+    h="$(git -C "$W" rev-parse --verify -q "HEAD:scripts/$f")" && git -C "$W" show "$h" >"$F/$f" &&
+    [ "$(git hash-object --no-filters -- "$F/$f")" = "$h" ] || { echo "guard copy $f: not exported and proved; stop" >&2; exit 1; }
+  done; echo "guard copies proved: $F"
+  ```
+
+  It stops with exit 1 at the first export that fails (a wrong or removed worktree, a file missing at `HEAD`) and
+  proves each copy: `git hash-object` of the copy must equal `git -C <worktree> rev-parse HEAD:scripts/<file>`. Without
+  its last line, "guard copies proved", there are no copies, and nothing is captured or logged with them (an empty copy
+  would exit 0 and print nothing; the fingerprint script itself refuses, exit 2, when the `slots.sh` beside it is
+  missing, empty or does not define the binding). The orchestrator takes both captures, the comparison and the
+  slot-log events with those copies (`bash "$F/agent-fingerprint.sh" capture …`; the main checkout is `--repo` for slot
+  0). Such a copy lies in no repository and binds to the slot of `--repo`; each capture records a hash of the script
+  and of the `slots.sh` that took it, so a pair taken by different code fails the comparison (G1 pass 1 of package 8,
+  S1). **A result counts only with its own output line, never by its exit status alone:** a capture with
+  "agent-fingerprint: captured N records", a slot-log event with "… holds N event(s)", and a comparison only with its
+  verdict line ("Rule holds", "NOT DECIDED" or "RULE BROKEN"); a comparison that printed none is no comparison, and the
+  run it was to cover counts as not fingerprinted. Captures go to the scratch folder, outside every `<scratch>/slotN`
+  (slot 0's included); the script refuses a path inside any work tree. `--slot` is the slot of the sub-agent being
+  watched and must be the slot of the `--repo` folder (the slot binding; `CUBEBI_SLOT`, if set, must equal it; no
+  default while a slot worktree exists). The **slot state log**
+  (`<scratch>/slot-state.log`, outside every `<scratch>/slotN`) is written only by those copies'
   `bash "$F/agent-fingerprint.sh" slot-event <log> <slot> agent-start|agent-end|orch-start|orch-end <what>`: one line
   per change of a slot's state (UTC time, slot, event, text); `orch-start` and `orch-end` bracket the orchestrator's own
   work in a slot (a commit, a push, a rehearsal, an evidence check), and the main checkout is slot 0 in it. It refuses
@@ -671,8 +689,8 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   scans the stream, standard error, the patch and the exported session with the secret check (`--values-file` adds
   the token fields of Kimi's own sign-in; a run is refused before, and rejected after, when none could be read, so
   the scan never compares nothing). The orchestrator still takes its own fingerprint before and after the run,
-  as for any builder, with its own copies exported from the slot's committed `HEAD`; a run counts as a running
-  sub-agent.
+  as for any builder, with its own copies exported from the slot's committed `HEAD` and proved by hash (above); a run
+  counts as a running sub-agent.
 - **Where sessions start:** the orchestrator is started in the repository folder, so the named agent definitions
   and their tool restrictions load. The fallback (a general-purpose sub-agent with the model set explicitly and
   told to follow the definition file) loses the tool restriction; it is used only when the named agent is not

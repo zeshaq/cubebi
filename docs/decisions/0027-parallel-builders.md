@@ -43,9 +43,12 @@ The main checkout is the orchestrator's (D-1.1-p6). Merges, live deploys, G2 and
   attribute against the logged events, with old and new values. Live volumes and Kimi's sign-in and guard volumes
   removed or recreated always fail; a log that was rewritten rather than appended fails. The orchestrator never runs
   the copy of the script in the watched slot's worktree, which that slot's builder may change: it exports the script
-  and `scripts/slots.sh` from the slot's committed `HEAD` into its own scratch folder and runs those, with `--repo`
-  naming the worktree; each capture records a hash of both files, so a pair taken by different code fails, and a hash
-  of each worktree's `.git` file (G1 pass 1 of package 8, S1 and notes).
+  and `scripts/slots.sh` from the slot's committed `HEAD` into its own scratch folder, outside every slot's scratch
+  folder `<scratch>/slotN` (slot 0's `<scratch>/slot0` included), with a line that stops at a failed export and
+  proves each copy by its blob hash, and runs those, with `--repo` naming the worktree; each capture records a hash of
+  both files, so a pair taken by different code fails, and a hash of each worktree's `.git` file (G1 pass 1 of package
+  8, S1 and notes). A capture, an event or a comparison counts only with its own output line (a comparison only with
+  its verdict line), never by exit status alone (G1 pass 2, S5).
 - **Clean merges of `main`.** When `main` moves under an approved branch, the orchestrator merges `main` into it.
   `scripts/check-clean-merge.sh` decides whether the merge is clean: only record commits and two-parent merges of
   commits of `main` after the approval, each merge's tree exactly the one git computes (attributes from `main`'s side),
@@ -82,8 +85,9 @@ probe at the start and the end of every run, and no Kimi run, build or sign-in i
   merge of `main` after every records pull request merged under it.
 - Two disjoint packages can reach `main` without a reviewer reading their combination (L8). CI, the evidence check and
   `verify.sh` on the merged head, the disjoint-files rule, and G2 and G3 (which read the whole epic and phase) guard it.
-- A builder can append to the slot state log, which lies in the scratch folder. The comparison prints the window's
-  events, the orchestrator checks that it wrote each, and a rewritten log fails.
+- A builder could append to the slot state log, which lies in the orchestrator's scratch folder outside every slot's
+  scratch folder, so the builder limits forbid it. The comparison prints the window's events, the orchestrator checks
+  that it wrote each, and a rewritten log fails.
 - Three copies of one Kimi refresh token: a refresh in one slot may sign the others out, seen as a failed run.
 - A tree from before this package cannot run in slots 1 to 3 (its scripts know only `1855x`); its rehearsal and
   `--upgrade-from` run in slot 0. A clone without slot worktrees cannot run Kimi.

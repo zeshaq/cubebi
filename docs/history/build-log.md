@@ -4712,7 +4712,11 @@ From Fable's G1 security pass 1 (`docs/history/reviews/2026-12-11-g1-1.1.8-packa
 S4 and seven notes). Built on Claude Opus 5.5 (`opus-builder`) in the main checkout as slot 0 (`CUBEBI_SLOT=0`; the
 slot worktrees exist, so every script needed it), from `d29b334`, which holds the orchestrator's own part (the
 operating model's "Fingerprint" bullet and its security-tier row). Every rules change of this round adds a
-restriction or brings the wording in line with the operating model; none loosens a rule or a guard.
+restriction or brings the wording in line with the operating model. One code change loosens a guard against the plan
+approved at gate P (not against `main`, where copy containers were not probed at all): the S4 change to the Kimi probe,
+which now passes a listed copy container that stopped between the listing and the address read, where the probe of
+`74d97f4` failed. G1 pass 2 named it (a note); the owner agreed to keep it as D-1.1-p12 (2026-12-12). (This sentence
+corrects the round's first wording, "none loosens a rule or a guard", in fix round 2.)
 
 - **S1, which copy of the fingerprint script runs.** `CLAUDE.md` (the commands block, the clean-start sentence and the
   "Guards" bullet), the workflow page (loop step 3, the Kimi run, "Clean start per slot" and the fingerprint under
@@ -4763,3 +4767,45 @@ again on the final tree with `CUBEBI_KIMI_SELFTEST_TOOLCHAIN=0`: 286 of 286); `K
 refusal cases passed), then `verify.sh` from the checkout with the six printed variables 127 of 127, and `--remove`
 ("No rehearsal copy found" on a second call); the live `./scripts/verify.sh` 123 of 123; the docs build with the command of
 `CLAUDE.md`: built. The marked builder-limit blocks of both builder definitions are unchanged and byte-identical.
+
+### Fix round 2 (G1, security tier)
+
+From Fable's G1 security scoped pass 2 (`docs/history/reviews/2026-12-11-g1-1.1.8-package-8-pass-2.md`: approve,
+should fix S5 and six notes). Built on Claude Opus 5.5 (`opus-builder`) in the main checkout as slot 0
+(`CUBEBI_SLOT=0`, `TMPDIR` the slot's scratch folder `<scratch>/slot0`), from `99984e9`. Every rules change of this round
+adds a restriction or makes the wording consistent with what is already agreed; none loosens a rule or a guard.
+
+- **S5, the export line of the guard copies.** The line in `CLAUDE.md`'s commands block and under "Guards" on the
+  workflow page (the same four lines in both; the configuration reference's `--repo` row describes it and points
+  there) now stops with exit 1 at the first file that fails (a wrong or removed worktree, a file missing at `HEAD`) and
+  proves each copy: `git hash-object --no-filters` of the copy must equal
+  `git -C <worktree> rev-parse HEAD:scripts/<file>`; it ends with the line `guard copies proved: <folder>`. The
+  "Guards" texts of `CLAUDE.md`, the
+  workflow page and the reference now say that a capture, an event and a comparison count only with their own output
+  line (a comparison only with its verdict line "Rule holds", "NOT DECIDED" or "RULE BROKEN"), never by exit status
+  alone. Loop step 3, the Kimi run, "Clean start per slot" and ADR 0027 say that the copies are proved by hash; ADR 0027
+  also takes over the output-line rule, and its consequence about the slot log now says the log lies outside every
+  slot's scratch folder. **Beyond the finding:** `agent-fingerprint.sh` stops every mode (capture, compare, slot-event, self-test) with
+  exit 2 and a message when the `slots.sh` beside it is missing, unreadable, empty or does not define `slot_bind`,
+  `slot_tree_info` and `slot_of_name`; before, an empty `slots.sh` let `slot-event` append an event and exit 0. An
+  empty `agent-fingerprint.sh` copy still exits 0 with no output (bash runs an empty file); the export line's proof and
+  the output-line rule close that. Self-test case 42 (each of the three broken `slots.sh`: capture, slot-event and
+  compare stop with exit 2, no file written, nothing appended to the log, no verdict line) and case 43 (the export line
+  read from `CLAUDE.md` as written, placeholders filled in: a right worktree gives exit 0, the proved line and copies
+  equal to the blobs, and the next command in the same shell runs; a wrong path and a `HEAD` without
+  `scripts/slots.sh` give exit 1, and the next command does not run; the workflow page holds the same lines).
+- **Notes.** The slots self-test stops (exit 2, before any case) unless `docker` resolves to its stub and a call
+  through the stub lands in the stub's record file (checked again for the docs-build stub); the two `seed-demo.sh`
+  cases that get past every check to a `docker exec` (the main checkout's `cubebi-db`, slot 1's `cubebi-rb1-db`) now
+  run with a sealed `PATH` that holds only the stub and the tools they need (`bash`, `sh`, `env`, `git`, `dirname`,
+  `basename`, `cat`, `tail`, `head`, `sed`, `grep`, `tr`, `cut`), so they cannot reach the real `docker` at all. The
+  same check (resolves to the stub, and the stub answers) now guards the stub-`docker` cases of the
+  `test-restore-runbook.sh` self-test and the stand-in of the fingerprint self-test (case 24). The Kimi self-test's
+  stand-in for the S4 case passes every call to the real `docker` by design and acts only on `cubebi-kimitest…` names,
+  so it is unchanged. Slot 0's scratch folder is `<scratch>/slot0` like the others (`CLAUDE.md`, the workflow page's
+  "Slots" and "Briefs", the reference's slot table), and the orchestrator's guard copies `<scratch>/fp-slotN`, captures
+  and slot log lie outside every `<scratch>/slotN`, slot 0's included; `rehearse-rebuild.sh` and `run-kimi.sh` already
+  accept a `TMPDIR` named `slot0` in slot 0 (proved by this round's rehearsal) and are unchanged. A capture refusal for
+  a file inside a `<scratch>/slotN` was not added: the script cannot tell the orchestrator's scratch folder from any
+  other folder without guessing, and its own self-test writes its captures under the slot's scratch folder. The
+  reference's `--check` row names `cubebi-kimi-netN`. Fix round 1's paragraph above now names the S4 loosening.

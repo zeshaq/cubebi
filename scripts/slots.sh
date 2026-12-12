@@ -356,6 +356,32 @@ EOF
   echo "Every slot-aware script refuses before it does anything (a stub docker records any call)"
   mkdir -p "$tmp/bin"
   printf '#!/bin/sh\necho "$*" >>"%s/docker-calls"\nexit 1\n' "$tmp" >"$tmp/bin/docker"; chmod +x "$tmp/bin/docker"
+  # The stub must be the docker these cases run (G1 pass 2 of package 8, notes): if it could not be run (a TMPDIR on a
+  # noexec mount, a failed chmod), bash would fall through to the real docker. stub_is_docker <PATH> <record file>:
+  # docker resolves to the stub on that PATH, and a call through it lands in its record file. Otherwise the self-test
+  # stops here (exit 2), before any case.
+  stub_is_docker() {
+    local got
+    got="$(env PATH="$1" bash --noprofile --norc -c 'command -v docker' 2>/dev/null)" || return 1
+    case "$got" in "$tmp/bin/docker" | "$tmp/sbin/docker") ;; *) return 1 ;; esac
+    rm -f "$2"
+    env PATH="$1" bash --noprofile --norc -c 'docker stub-probe' >/dev/null 2>&1
+    [ -s "$2" ] && grep -qx 'stub-probe' "$2" || return 1
+    rm -f "$2"
+  }
+  stub_is_docker "$tmp/bin:$PATH" "$tmp/docker-calls" ||
+    { echo "slots: --self-test stopped: the stub $tmp/bin/docker is not the docker the cases would run (cannot be run, or another docker comes first); no case was run" >&2; return 2; }
+  # The cases that get past every check to a docker call (seed-demo.sh) run with a PATH that holds only the stub and the
+  # tools they need, so they cannot reach the real docker at all, stub or not.
+  local t tp
+  mkdir -p "$tmp/sbin"
+  for t in bash sh env git dirname basename cat tail head sed grep tr cut; do
+    tp="$(command -v "$t")" && [ "${tp#/}" != "$tp" ] && ln -s "$tp" "$tmp/sbin/$t" ||
+      { echo "slots: --self-test stopped: $t is not an executable on PATH" >&2; return 2; }
+  done
+  ln -s "$tmp/bin/docker" "$tmp/sbin/docker"
+  expect "the sealed PATH for the cases that reach a docker call holds no docker but the stub" "$tmp/sbin/docker yes" \
+    "$(env PATH="$tmp/sbin" bash --noprofile --norc -c 'command -v docker') $(stub_is_docker "$tmp/sbin" "$tmp/docker-calls" && echo yes || echo no)"
   local line script args tree s what
   while IFS= read -r line; do
     script="${line%% *}"; args="${line#"$script"}"
@@ -387,7 +413,7 @@ EOF
   done
   rm -f "$tmp/docker-calls"
   out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 CUBEBI_URL=http://127.0.0.1:18560 CUBEBI_PREFIX=cubebi-rb1 TMPDIR="$tmp" \
-    PATH="$tmp/bin:$PATH" bash "$M-slot1/scripts/seed-demo.sh" 2>&1)" && rc=0 || rc=$?
+    PATH="$tmp/sbin" bash "$M-slot1/scripts/seed-demo.sh" 2>&1)" && rc=0 || rc=$?
   expect "seed-demo.sh in slot 1 with its own address and prefix gets past the allow-list (to the stub docker)" "yes" \
     "$([ -e "$tmp/docker-calls" ] && grep -q 'cubebi-rb1-db' "$tmp/docker-calls" && echo yes || echo no)"
 
@@ -401,9 +427,10 @@ EOF
     bash "$M-slot1/scripts/seed-demo.sh" 2>&1)" && rc=0 || rc=$?
   expect "  ... and with CUBEBI_URL=http://127.0.0.1:18450 named: refused, no docker call" "2 no" \
     "$rc $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
-  out="$(cd "$M" && env -u CUBEBI_URL CUBEBI_SLOT=0 TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash "$M/scripts/seed-demo.sh" 2>&1)" &&
+  rm -f "$tmp/docker-calls"
+  out="$(cd "$M" && env -u CUBEBI_URL CUBEBI_SLOT=0 TMPDIR="$tmp" PATH="$tmp/sbin" bash "$M/scripts/seed-demo.sh" 2>&1)" &&
     rc=0 || rc=$?
-  expect "seed-demo.sh in the main checkout with no CUBEBI_URL gets past the checks (to the stub docker, cubebi-db)" yes \
+  expect "seed-demo.sh in the main checkout with no CUBEBI_URL gets past the checks (to the stub docker on the sealed PATH, cubebi-db)" yes \
     "$([ -e "$tmp/docker-calls" ] && grep -q 'cubebi-db' "$tmp/docker-calls" && echo yes || echo no)"
   out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 CUBEBI_PREFIX=cubebi TMPDIR="$tmp" PATH="$tmp/bin:$PATH" \
     bash "$M-slot1/scripts/seed-users.sh" --unforced 2>&1)" && rc=0 || rc=$?
@@ -506,6 +533,8 @@ print("\n".join(lines[s + 1:e]))
 PY
 )"
   printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"%s/docs-docker"\n' "$tmp" >"$tmp/bin/docker"; chmod +x "$tmp/bin/docker"
+  stub_is_docker "$tmp/bin:$PATH" "$tmp/docs-docker" ||
+    { echo "slots: --self-test stopped: the docs stub $tmp/bin/docker is not the docker the docs cases would run" >&2; return 2; }
   docs_case() { # docs_case <folder> <CUBEBI_SLOT or -> : "ran <container>" or "refused"
     rm -f "$tmp/docs-docker"
     ( cd "$1" && if [ "$2" = - ]; then unset CUBEBI_SLOT; else export CUBEBI_SLOT="$2"; fi

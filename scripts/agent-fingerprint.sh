@@ -103,8 +103,18 @@ set -euo pipefail
 usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
+# The slots.sh beside this script (G1 pass 2 of package 8, S5): a missing, empty or unreadable one, or one that does not
+# define the functions used here, stops every mode (capture, compare, slot-event, --self-test) with exit 2 and a message
+# before anything is read or written, so a broken export never ends a mode with exit 0.
+slots_broken() { echo "agent-fingerprint: $SCRIPT_DIR/slots.sh $1; export it beside this script from the same commit. Nothing done." >&2; exit 2; }
+[ -f "$SCRIPT_DIR/slots.sh" ] && [ -r "$SCRIPT_DIR/slots.sh" ] || slots_broken "is missing or unreadable"
+[ -s "$SCRIPT_DIR/slots.sh" ] || slots_broken "is empty"
 # shellcheck source=scripts/slots.sh
-. "$SCRIPT_DIR/slots.sh"
+. "$SCRIPT_DIR/slots.sh" || slots_broken "failed to load"
+for _fn in slot_bind slot_tree_info slot_of_name; do
+  declare -F "$_fn" >/dev/null || slots_broken "does not define $_fn"
+done
+unset _fn
 repo="$(cd "$SCRIPT_DIR/.." && pwd)"
 env_file=""
 docker_on=1
@@ -1152,6 +1162,16 @@ self_test() {
     '    [ -z "$STUB_LABELS_FAIL" ] || exit 1; printf "cubebi-platform\ncubebi-legacy\n" ;;' \
     'esac' 'exit 0' >"$tmp/bin/docker"
   chmod +x "$tmp/bin/docker"
+  # The stand-in must be the docker the captures below run (G1 pass 2 of package 8, notes): if it could not be run, bash
+  # would fall through to the real docker. It resolves by name, and its label answer is one no real stack gives.
+  local stub_got stub_ans
+  stub_got="$(env PATH="$tmp/bin:$PATH" bash --noprofile --norc -c 'command -v docker' 2>/dev/null || true)"
+  stub_ans="$(env -u STUB_LABELS_FAIL PATH="$tmp/bin:$PATH" bash --noprofile --norc -c \
+    'docker ps -a --filter label=com.docker.compose.project=cubebi --format "{{.Names}}"' 2>/dev/null | paste -sd' ' - || true)"
+  if [ "$stub_got" != "$tmp/bin/docker" ] || [ "$stub_ans" != "cubebi-platform cubebi-legacy" ]; then
+    echo "agent-fingerprint: --self-test stopped: the stand-in $tmp/bin/docker is not the docker the captures would run" >&2
+    exit 2
+  fi
   if out="$(PATH="$tmp/bin:$PATH" "$0" --repo "$tmp/repo" --env-file "$tmp/fake.env" capture "$tmp/l0.txt" 2>&1)"; then rc=0; else rc=$?; fi
   expect "a capture with Docker (stubbed) succeeds" 0 "$rc"
   if grep -qx $'live\tcubebi-legacy\tlisted' "$tmp/l0.txt" && grep -qx $'live\tcubebi-db\tlisted' "$tmp/l0.txt" &&
@@ -1634,6 +1654,76 @@ self_test() {
   cmp c39z4.txt c39z5.txt builder
   expect "  ... while slot 2 was not quiet: a CHECK item" "0 0" "$rc $(has "CHECK the .git entry of slot 2's worktree changed")"
   printf '%s\n' "$gk2" >"$M8-slot2/.git"
+
+  echo "Case 42: a copy whose slots.sh is missing, empty or defines no binding stops every mode (G1 pass 2 of package 8, S5)"
+  local FPB="$tmp/fp-broken" bwhat log_lines
+  mkdir "$FPB"; cp "$SCRIPT_DIR/$(basename -- "$0")" "$FPB/agent-fingerprint.sh"
+  # fpb <arguments...>: runs the copy beside the broken slots.sh; sets out and rc.
+  fpb() { if out="$(CUBEBI_SLOT=1 bash "$FPB/agent-fingerprint.sh" "$@" 2>&1)"; then rc=0; else rc=$?; fi; }
+  log_lines="$(wc -l <"$LOG")"
+  for bwhat in "missing|is missing or unreadable" "empty|is empty" "nobind|does not define slot_bind"; do
+    case "${bwhat%%|*}" in
+      missing) rm -f "$FPB/slots.sh" ;;
+      empty) : >"$FPB/slots.sh" ;;
+      nobind) printf '%s\n' '# not the slot table' 'slot_sfx() { :; }' >"$FPB/slots.sh" ;;
+    esac
+    fpb --repo "$M8-slot1" --slot 1 --slot-log "$LOG" --no-docker capture "$tmp/c42-${bwhat%%|*}.txt"
+    expect "slots.sh ${bwhat%%|*} beside the copy: capture stops (exit 2, saying so), no file" "2 0 no" \
+      "$rc $(has "slots.sh ${bwhat#*|}") $([ -e "$tmp/c42-${bwhat%%|*}.txt" ] && echo yes || echo no)"
+    fpb slot-event "$LOG" 1 orch-start "never logged"
+    expect "  ... slot-event stops (exit 2), nothing appended to the slot log" "2 0 $log_lines" \
+      "$rc $(has "slots.sh ${bwhat#*|}") $(wc -l <"$LOG")"
+    fpb compare "$tmp/c39x1.txt" "$tmp/c39x2.txt" --role builder
+    expect "  ... compare stops (exit 2) with no verdict line" "2 no" \
+      "$rc $(case "$out" in *"Rule holds"* | *"NOT DECIDED"* | *"RULE BROKEN"*) echo yes ;; *) echo no ;; esac)"
+  done
+
+  echo "Case 43: the export line of CLAUDE.md's commands block, as written (G1 pass 2 of package 8, S5)"
+  local R43="$tmp/r43" xblock xf xrc xout
+  mkdir -p "$R43/scripts"; g8 "$R43" init -q -b main
+  cp "$SCRIPT_DIR/$(basename -- "$0")" "$R43/scripts/agent-fingerprint.sh"; cp "$SCRIPT_DIR/slots.sh" "$R43/scripts/slots.sh"
+  g8 "$R43" add -A; g8 "$R43" commit -q -m "guard scripts"
+  # xline <copy folder> <worktree>: the block from CLAUDE.md with its two placeholders filled in (empty if not found).
+  xline() {
+    python3 -I - "$SCRIPT_DIR/../CLAUDE.md" "$1" "$2" <<'XPY'
+import shlex, sys
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+i = next((n for n, l in enumerate(lines) if l.startswith("F=<scratch>/fp-slotN; W=<slot's worktree>; ")), None)
+j = None if i is None else next((n for n in range(i, len(lines)) if lines[n].startswith('done; echo "guard copies proved')), None)
+if j is not None:
+    block = "\n".join(lines[i:j + 1])
+    print(block.replace("<scratch>/fp-slotN", shlex.quote(sys.argv[2])).replace("<slot's worktree>", shlex.quote(sys.argv[3])))
+XPY
+  }
+  # xrun <copy folder> <worktree>: runs the block, then one more command in the same shell; sets xrc and xout.
+  xrun() { xblock="$(xline "$1" "$2")"; xrc=0
+           xout="$(cd "$tmp" && bash --noprofile --norc -c "$xblock"$'\n''echo "AFTER the export"' 2>&1)" || xrc=$?; }
+  expect "CLAUDE.md holds the export line" yes "$([ -n "$(xline "$tmp/x" "$R43")" ] && echo yes || echo no)"
+  expect "  ... and the workflow page's Guards holds the same lines" yes \
+    "$(python3 -I - "$SCRIPT_DIR/../CLAUDE.md" "$SCRIPT_DIR/../docs/guide/workflow.md" <<'XPY'
+import sys
+c = open(sys.argv[1], encoding="utf-8").read().split("\n")
+w = set(l[2:] for l in open(sys.argv[2], encoding="utf-8").read().split("\n") if l.startswith("  "))
+i = next((n for n, l in enumerate(c) if l.startswith("F=<scratch>/fp-slotN; W=<slot's worktree>; ")), None)
+j = None if i is None else next((n for n in range(i, len(c)) if c[n].startswith('done; echo "guard copies proved')), None)
+print("yes" if j is not None and all(l in w for l in c[i:j + 1]) else "no")
+XPY
+)"
+  xf="$tmp/fp-x43"
+  xrun "$xf" "$R43"
+  expect "a right worktree: exit 0, 'guard copies proved', the next command runs" "0 0 0" \
+    "$xrc $(case "$xout" in *"guard copies proved: $xf"*) echo 0 ;; *) echo 1 ;; esac) $(case "$xout" in *"AFTER the export"*) echo 0 ;; *) echo 1 ;; esac)"
+  expect "  ... each copy is the blob at HEAD, byte for byte" "0 0" \
+    "$(for f in agent-fingerprint.sh slots.sh; do [ "$(git hash-object --no-filters -- "$xf/$f")" = "$(g8 "$R43" rev-parse "HEAD:scripts/$f")" ] && echo 0 || echo 1; done | paste -sd' ' -)"
+  xf="$tmp/fp-x43b"
+  xrun "$xf" "$tmp/no-such-worktree"
+  expect "a wrong worktree path: exit 1, it says stop, the next command does not run, no proved line" "1 0 1 1" \
+    "$xrc $(case "$xout" in *"not exported and proved; stop"*) echo 0 ;; *) echo 1 ;; esac) $(case "$xout" in *"AFTER the export"*) echo 0 ;; *) echo 1 ;; esac) $(case "$xout" in *"guard copies proved"*) echo 0 ;; *) echo 1 ;; esac)"
+  g8 "$R43" rm -q scripts/slots.sh; g8 "$R43" commit -q -m "no slots.sh"
+  xf="$tmp/fp-x43c"
+  xrun "$xf" "$R43"
+  expect "a HEAD without scripts/slots.sh: exit 1, the next command does not run" "1 1" \
+    "$xrc $(case "$xout" in *"AFTER the export"*) echo 0 ;; *) echo 1 ;; esac)"
 
   echo "Case 29: git diff HEAD cannot be read"
   printf 'three\n' >>"$tmp/repo/tracked.txt"

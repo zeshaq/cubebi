@@ -28,8 +28,8 @@ CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh   # also fail when the ru
                                          # cube.js and model (the main checkout, at the deploy)
 CUBEBI_SLOT=N ./scripts/rehearse-rebuild.sh [ref]   # rebuild a renamed copy from a commit (default HEAD), verify, remove
 CUBEBI_SLOT=N TMPDIR=<slot's scratch> ./scripts/rehearse-rebuild.sh --worktree   # the same from the working tree (TMPDIR:
-                                         # the slot's scratch folder, <scratch>/slotN in slot N; never inside the main
-                                         # checkout or a slot worktree)
+                                         # the slot's scratch folder <scratch>/slotN, slot 0's <scratch>/slot0 like the
+                                         # others; never inside the main checkout or a slot worktree)
 CUBEBI_SLOT=N ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree]   # start <ref>, upgrade the copy,
                                          # compare content
 CUBEBI_SLOT=N KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; CUBEBI_SLOT=N ./scripts/rehearse-rebuild.sh
@@ -63,14 +63,24 @@ CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed
                                          # the owner and the main checkout
 ./scripts/init-env.sh                    # create .env (never overwrites)
 ./scripts/init-env.sh --add-missing      # append only the keys an existing .env lacks (names printed, never values)
-F=<scratch>/fp-slotN; mkdir -p "$F"; for f in agent-fingerprint.sh slots.sh; do git -C <slot's worktree> show "HEAD:scripts/$f" >"$F/$f"; done
-                                         # orchestrator, at a slot's clean start: copies of both guard scripts from the slot's
-                                         # committed HEAD, in its own scratch folder (never a slot's scratch folder <scratch>/slotN)
+F=<scratch>/fp-slotN; W=<slot's worktree>; mkdir -p "$F" || exit 1; for f in agent-fingerprint.sh slots.sh; do
+  h="$(git -C "$W" rev-parse --verify -q "HEAD:scripts/$f")" && git -C "$W" show "$h" >"$F/$f" &&
+  [ "$(git hash-object --no-filters -- "$F/$f")" = "$h" ] || { echo "guard copy $f: not exported and proved; stop" >&2; exit 1; }
+done; echo "guard copies proved: $F"
+                                         # orchestrator, at a slot's clean start, as a command of its own: copies of both
+                                         # guard scripts from the slot's committed HEAD, each proved equal to its blob, in its
+                                         # own scratch folder outside every slot's scratch folder <scratch>/slotN (slot 0's
+                                         # <scratch>/slot0 included); a failed export exits 1 and stops; without the line
+                                         # "guard copies proved" there are no copies to run
 bash "$F/agent-fingerprint.sh" capture <file> --repo <slot's worktree> --slot N --slot-log <log>   # repo and stack
                                          # fingerprint of slot N with those copies (never the script in the slot's worktree;
-                                         # file in the scratch folder; every worktree, the main checkout's .env and backups/)
-bash "$F/agent-fingerprint.sh" compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]
+                                         # file in the scratch folder, outside every <scratch>/slotN; every worktree, the main
+                                         # checkout's .env and backups/); it counts only with its line "captured N records"
+bash "$F/agent-fingerprint.sh" compare <before> <after> --role reviewer|builder [--allow-env KEY1,KEY2]   # it counts
+                                         # only with its verdict line (Rule holds, NOT DECIDED or RULE BROKEN), never by
+                                         # its exit status alone
 bash "$F/agent-fingerprint.sh" slot-event <log> <slot> agent-start|agent-end|orch-start|orch-end <what>   # the slot log
+                                         # (<scratch>/slot-state.log); it counts only with its line "… holds N event(s)"
 ./scripts/check-clean-merge.sh <approved head> HEAD   # merge condition 1's second limb: record commits and clean merges of
                                          # main only, and HEAD contains origin/main (after the orchestrator's own fetch)
 ./scripts/check-secrets.sh [files...]    # before a commit: changes vs HEAD + untracked files (+ named files)
@@ -226,7 +236,7 @@ Every change follows the loop in `docs/guide/workflow.md`: plan in `docs/plans/`
 `docs/plans/README.md`), gate P, clean start (the orchestrator confirms that the slot's throwaway copy does not exist,
 since a builder's first run would replace a copy kept for a review, and that the slot's last logged event is an end; a
 slot with no event in the log is idle) and fingerprint (with copies of the guard scripts exported from the slot's
-committed `HEAD`, see "Guards" below), build, evidence check, checkpoint
+committed `HEAD` and proved by hash, see "Guards" below), build, evidence check, checkpoint
 commit, G1, fix rounds, integrate, merge. **The one exception is a Kimi package** ("A Kimi package" in
 `docs/guide/workflow.md`): run, `--check`, commit Kimi's patch alone, the Kimi pre-evidence pass by Fable, step two by
 `opus-builder`, and only then the evidence and the second pass. Nothing from a Kimi patch is executed or loaded on
@@ -283,10 +293,16 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
 - **Guards:** never run the fingerprint script in the watched slot's worktree, which that slot's builder may change:
   at the clean start export `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from the slot's committed `HEAD`
   side by side into a folder of your own scratch folder (never a work tree, never a slot's scratch folder
-  `<scratch>/slotN`), and take every capture, the comparison and the slot-log events with those copies:
+  `<scratch>/slotN`, slot 0's `<scratch>/slot0` included) with the export line of the commands block, which stops
+  (exit 1) at a failed export and proves each copy (`git hash-object` of the copy equals
+  `git -C <worktree> rev-parse HEAD:scripts/<file>`); no line "guard copies proved", no copies. Take every capture, the
+  comparison and the slot-log events with those copies:
   `capture <file> --repo <the slot's worktree> --slot N --slot-log <log>` (the main checkout for slot 0) into the
-  scratch folder (never inside a work tree) before and after every sub-agent, `compare` with its role, and every change
-  of a slot's state logged with `slot-event`; after a reviewer, everything of its slot, of the live stack and of every quiet slot
+  scratch folder (never inside a work tree, never inside a `<scratch>/slotN`, and the slot log neither) before and after
+  every sub-agent, `compare` with its role, and every change of a slot's state logged with `slot-event`. Each counts
+  only with its own output line, never by its exit status alone: a capture with "captured N records", an event with
+  "holds N event(s)", and a comparison only with its verdict line ("Rule holds", "NOT DECIDED" or "RULE BROKEN"); a
+  comparison without one is no comparison. After a reviewer, everything of its slot, of the live stack and of every quiet slot
   must be identical; another slot that was not quiet is listed for the orchestrator to attribute. A builder
   comparison runs without `--allow-env`. For a builder it fails on a staged change
   (the index differs from `HEAD` where the "before" capture had nothing staged, or a path is staged that was not when
