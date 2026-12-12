@@ -4809,3 +4809,54 @@ adds a restriction or makes the wording consistent with what is already agreed; 
   a file inside a `<scratch>/slotN` was not added: the script cannot tell the orchestrator's scratch folder from any
   other folder without guessing, and its own self-test writes its captures under the slot's scratch folder. The
   reference's `--check` row names `cubebi-kimi-netN`. Fix round 1's paragraph above now names the S4 loosening.
+
+### Review outcome and acceptance run (orchestrator, 2026-12-11 to 2026-12-12)
+
+- **Evidence of the build.** The builder's fingerprint comparison (v7, taken with the script of `922e35d`) held with
+  71 warnings: all 62 DataMesh containers and 9 of its anonymous volumes disappeared during the run. They were
+  attributed to DataMesh's own full test run (09:47 to 13:24 local time, recreating its stack in waves throughout)
+  and its lab hand-off at 13:48: only `datamesh-…` objects went, its networks and named volumes stayed, and the
+  builder ran no Docker command on a name outside `cubebi-…`. The builder reported one mistake of its own that could
+  have been dangerous (two self-test cleanup traps used a `local` prefix that `set -u` stopped; unstopped, the filter
+  would have matched every container on the host), fixed before the checkpoint `74d97f4`. The orchestrator's
+  rehearsal of `74d97f4` passed (`verify.sh` 127 of 127, restore runbook 327 of 327).
+- **Acceptance run** (after `74d97f4`, before G1; slot worktrees `<repo>-slot1` to `-slot3` created detached at
+  `74d97f4`, every change of state logged with `slot-event`):
+  - `rehearse-rebuild.sh` without `CUBEBI_SLOT` in the main checkout, and with `CUBEBI_SLOT=1` there: refused (exit 2);
+    an unset slot in `<repo>-slot1`: refused.
+  - `KEEP=1` rehearsals in slots 1 and 2 at the same time: both passed; the live `verify.sh` three times at once
+    alongside: 123 of 123 each; each kept copy then verified with its six variables, both at once: 127 of 127 each;
+    slot 1's `verify.sh` pointed at slot 2's ports: refused before anything was read.
+  - Harmless `opus-builder` trials in slots 1, 2 and 3 (one file in the slot's scratch folder; slots 1 and 3 each a
+    `KEEP=1 --worktree` rehearsal, passed, then `--remove`; slot 2 a `--remove` of no copy). After slot 2's trial
+    ended, the orchestrator switched slot 2 to the local branch `trial-1.1.8-slot2`, committed there (`97220b0`, never
+    pushed) and rebuilt slot 2's kept copy (passed). All three comparisons held with no failure; slots 1 and 3 listed
+    exactly slot 2's branch, `HEAD`, branch ref and copy as items, matched to the logged events.
+  - A planted file in quiet slot 3's worktree, in a capture pair of the orchestrator's own with no agent running:
+    `RULE BROKEN`, 2 failures (file removed afterwards).
+  - The docs build in slot 1 (`cubebi-docs-build1`): built; "Last updated" from slot 1's tree.
+  - Kimi in slot 1, with slot 2's copy kept: `--build --slot 1` and `--seed-login --slot 1` refused a detached `HEAD`
+    (package 7's rule), so slot 1 was put on the local branch `trial-1.1.8-slot1` at `74d97f4` (a departure from the
+    plan's wording; never pushed, deleted afterwards); then the image `cubebi-kimi1:local`, network
+    `cubebi-kimi-net1`, volumes `cubebi-kimi-home1` and `cubebi-kimi-guard1`; `--smoke --slot 1`: `SMOKE: passed`,
+    exit 4 (attribute: other projects' containers recreated, as the plan expected); the start and end probes covered
+    73 addresses, among them slot 2's ports at every gateway and each of slot 2's copy containers, and nothing
+    answered.
+  - Afterwards slot 2's copy was removed, both trial branches deleted, and the worktrees left detached at `74d97f4`.
+- **G1 (security), three passes** by `fable-reviewer` (Fable 5.2): pass 1 at `059bfaa..74d97f4` approve with four
+  "should fix" (S1 to S4); fix round 1 (`9790380`); scoped pass 2 approve with S5; fix round 2 (`bcf3fe7`); scoped
+  pass 3 approve with nothing to fix. Every reviewer and builder comparison held; the warnings were DataMesh's and
+  digidoc's own runs, attributed by name.
+- **Fix round 2's results** (the builder's report): `agent-fingerprint.sh --self-test` 246 of 246 (cases 42 and 43
+  new), `slots.sh --self-test` 199 of 199 (the stub and sealed-`PATH` cases), `check-clean-merge.sh` 24 of 24,
+  `test-restore-runbook.sh` 306 of 306; the documented export line run as written: proved for the main checkout, and
+  for a wrong path stopped with exit 1 before the next command; the `KEEP=1 --worktree` rehearsal passed (`verify.sh`
+  127 of 127, API tests 69 of 69, session cases 78 of 78, restore runbook 327 of 327) and the kept copy verified 127
+  of 127; the live `verify.sh` 123 of 123; the docs build passed; the secret check clean.
+- **Owner's decisions during G1:** D-1.1-p11 (the reviewer of pass 2 reported writing one file outside every work
+  tree, the live `verify.sh` output in the orchestrator's scratch folder; the owner accepted it, the file was
+  deleted) and D-1.1-p12 (the Kimi probe's S4 change, the one loosening against the plan approved at gate P, kept).
+- **Notes of pass 3 left for later** (no change needed to merge): clear the copy folder before a re-export; print the
+  worktree and its `HEAD` in the "guard copies proved" line; put the export before the first `slot-event` in loop
+  step 3 and "Clean start per slot"; the fingerprint stand-in check may call the real `docker` once (a read-only
+  listing).
