@@ -303,7 +303,7 @@ SQL
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
   CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (125 checks, 129 on a copy), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (133 checks, 137 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://127.0.0.1:18450`) and at the counts (step 3).
@@ -413,7 +413,8 @@ instead of seeding the demo.
 
 **Secrets:** a `bi_app` dump does not depend on the old `.env`. A `keycloak` dump does, until the realm driver has
 run: see [Secrets in a restored Keycloak database](#secrets-in-a-restored-keycloak-database). Restoring the old `.env`
-matters only if something outside the stack holds the old SQL API password or tokens signed with the old API secret.
+matters only if something outside the stack holds tokens signed with the old API secret. (Cube's SQL API, whose
+password was in `.env` too, is closed since task 1.4.10; an old `.env` may still hold the unused `CUBEJS_SQL_PASSWORD`.)
 
 ### Two set-aside schemas
 

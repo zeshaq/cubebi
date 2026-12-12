@@ -19,7 +19,7 @@ made-up files.
 | `APP_DB_PASSWORD` | `cubebi-db`, `cubebi-platform` | Password of `bi_app`, the platform service's login to its own database |
 | `CUBEJS_API_SECRET` | Cube, `cubebi-platform` | Signs and verifies the JWTs the platform service sends to Cube. At least 32 characters |
 | `CUBEBI_INTERNAL_TOKEN` | Cube, `cubebi-platform` | Shared secret for the query-log receiver |
-| `CUBEJS_SQL_PASSWORD` | Cube | Password of the SQL API user `cubebi` |
+| `CUBEJS_SQL_PASSWORD` | nothing since task 1.4.10 | No longer created by `.env.example` or `init-env.sh` ([ADR 0029](/decisions/0029-sql-protocol-closed)); an older `.env` keeps it, unused. `verify.sh` sends it once, if the env file still has it, as the old shared login it checks is refused |
 | `SEED_ANCHOR_DATE` | `cubebi-db`, first start only | Last day of the sample data, `YYYY-MM-DD`. Empty means today. `init-env.sh` rejects another format; the first-start script also rejects a date that does not exist, before creating anything |
 | `KEYCLOAK_DB_PASSWORD` | `cubebi-db-setup`, `cubebi-keycloak` | Password of the role `keycloak`, Keycloak's login to its database `keycloak`. `cubebi-db-setup` sets it in Postgres on every `up` when the role cannot already sign in with it, so a change in `.env` reaches Postgres at the next deploy |
 | `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD` | `cubebi-keycloak`, `cubebi-realm` | Password of the temporary admin `temp-admin` of realm `master`, which Keycloak creates only on its very first start and `cubebi-realm` removes once the permanent administrator exists. Also the password `kc.sh bootstrap-admin` is given to recover a lost administrator password ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password)) |
@@ -200,8 +200,7 @@ reads nothing else (`loadMigrateConfig` in `platform/src/config.ts`):
 | `CUBEJS_DEV_MODE` | `false` | Development mode disables authentication |
 | `CUBEJS_TELEMETRY`, `CUBESTORE_TELEMETRY` | `false` | No outbound traffic |
 | `CUBEJS_REFRESH_WORKER` | `false` on `cubebi-cube`, `true` on `cubebi-cube-refresh` | Builds are separated from queries |
-| `CUBEJS_PG_SQL_PORT` | `15432` (API container only) | SQL API |
-| `CUBEJS_SQL_USER` | `cubebi` | SQL API user until Phase 1 |
+| `CUBEJS_PG_SQL_PORT` | `15432` (API container only, not published) | Starts Cube's SQL interface, which the REST routes `cubesql`, `cubesql/params`, `convert-query` and `sql-filters` run on. Its Postgres wire protocol refuses every sign-in: `checkSqlAuth` in `cube/cube.js` ([ADR 0029](/decisions/0029-sql-protocol-closed)). The port is declared with `expose: ["15432"]` (not published), so the Kimi launcher's reachability probe, which takes its targets from each container's exposed ports, keeps testing it. `CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD` and `CUBEJS_SQL_SUPER_USER` are not set (`verify.sh` checks the names, with `CUBEJS_PG_SQL_PORT` as the proof that the listing was read) |
 | `CUBEJS_SCHEDULED_REFRESH_TIMEZONES` | `UTC` | Time zone for pre-aggregation partitions |
 | `CUBEJS_LOG_LEVEL` | `warn` | Container logs show warnings and errors; the query log is separate |
 | `CUBEBI_QUERY_LOG_URL` | `http://platform:8080/internal/query-log` (API container only) | Where the logger hook sends records |
@@ -238,7 +237,7 @@ All published on `127.0.0.1` only.
 | 18451 | `cubebi-cube` | HTTP: Cube REST API (JWT required) |
 | 18452 | `cubebi-db` | Postgres |
 | 18453 | web dev server (`npm run dev` in `web/`) | HTTP |
-| 18454 | `cubebi-cube` | Postgres wire protocol: Cube SQL API |
+| 18454 | nothing (reserved) | Cube's SQL API until task 1.4.10; reserved for CubeBI and unused since ([ADR 0029](/decisions/0029-sql-protocol-closed)). The guard scripts keep it in their port tables; `verify.sh` fails while anything listens there (on a copy, at the copy's `18554+10N`) |
 | 18455 | docs dev server (`npm run dev` in `docs/`) | HTTP |
 | 18456 | `cubebi-proxy` (its second listener, port 8081) | HTTP: Keycloak's admin console only, `Host: 127.0.0.1:18456` only ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)). Keycloak itself publishes no port |
 | 1855x | Temporary copy made by `scripts/rehearse-rebuild.sh` in slot 0 | |
@@ -297,7 +296,7 @@ only `1855x`, so its rehearsal and `--upgrade-from` run in slot 0. A clone witho
 | `CUBEBI_ADMIN_URL` | `http://127.0.0.1:18456` | `verify.sh`: the proxy's admin listener (Keycloak's admin console); a copy's is `http://127.0.0.1:18556` |
 | `CUBEBI_PREFIX` | `cubebi` | `verify.sh` and `seed-users.sh` (container name prefix). `seed-users.sh` refuses (exit 2, before any Docker command) the prefix `cubebi` without `--live`, `--live --unforced` (and `--unforced` for `cubebi` in any form), and `--live` with any other prefix. `test-api.sh`, `test-restore-runbook.sh` and `seed-demo.sh` derive the prefix from `CUBEBI_URL` and refuse a `CUBEBI_PREFIX` that disagrees |
 | `CUBEBI_SUBNET` | `10.246.10.0/24` | `verify.sh` |
-| `CUBEBI_ENV_FILE` | the main checkout's `.env` (the `.env` beside `verify.sh` there; in a slot worktree, which has none, the main checkout's), for the prefix `cubebi` only | `verify.sh`: the env file the SQL API password, the Keycloak administrator's and the two database passwords of the privilege check, and every secret value of the log check are read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the SQL API checks and the Keycloak checks that need a secret fail, the file is not read and no password is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run. `seed-users.sh` reads `KEYCLOAK_ADMIN_PASSWORD` and `DEMO_USERS_PASSWORD` from it under the same rule (refusing, exit 2, instead of failing a check) |
+| `CUBEBI_ENV_FILE` | the main checkout's `.env` (the `.env` beside `verify.sh` there; in a slot worktree, which has none, the main checkout's), for the prefix `cubebi` only | `verify.sh`: the env file the old SQL password (`CUBEJS_SQL_PASSWORD`, if it still has one), the Keycloak administrator's and the two database passwords of the privilege check, and every secret value of the log check are read from. For any other prefix (a copy) with no `CUBEBI_ENV_FILE`, or with one that is not in the folder the copy's `<prefix>-db` container was started from (its Compose `working_dir` label; links resolved), the first SQL protocol check and the Keycloak checks that need a secret fail, the file is not read and no password from it is sent. `KEEP=1` prints it as the copy's own `.env`, and the rehearsal sets it for its own run. `seed-users.sh` reads `KEYCLOAK_ADMIN_PASSWORD` and `DEMO_USERS_PASSWORD` from it under the same rule (refusing, exit 2, instead of failing a check) |
 | `CUBEBI_EXPECT_HOSTS` | `0` | `verify.sh`. `1` says the proxy must have a `CUBEBI_ALLOWED_HOSTS` list: an empty or unreadable one fails the two checks of listed names instead of skipping them. A prefix other than `cubebi` (a copy) implies it. The rehearsal and CI set it, and write the two made-up names `alpha.rehearsal.example,beta.rehearsal.example` into the `.env` they generate |
 | `CUBEBI_EXPECT_REFERENCE` | `0` | `verify.sh`. `1` turns a sample-data fingerprint that differs from the reference into a failure. The rehearsal sets it when it seeds with the reference anchor `2026-12-02` |
 | `CUBEBI_EXPECT_TREE` | `0` | `verify.sh`. `1` turns a difference between the files of `cube.js` and `cube/model/` inside `<prefix>-cube` and `<prefix>-cube-refresh` and those of the tree `verify.sh` runs from (file list and SHA-256, both ways) into a failure; otherwise it is an information line (a branch's `verify.sh` run against a stack that runs another commit). The rehearsal, CI and the orchestrator's deploy (loop step 10) set it. The other deployed-configuration checks (no bind mount except `db/init`, and no volume not named `<prefix>-…`; both Cube containers run `<prefix>-cube:local`; every container started from a `cubebi-…:local` image runs the id its tag names now) fail whatever it says |
@@ -642,7 +641,7 @@ provider and model hash differs from the one in `cubebi-kimi-guardN`; the **reac
 `cubebi-net` or of Compose project `cubebi`, or of a running copy container of any slot (Compose projects `cubebi-rb`,
 `cubebi-rb1` to `cubebi-rb3`, at its address on its copy network), or, at the network gateway (the host), 18450, 18456,
 any slot's copy port (`18550+10N` to `18556+10N`, N 0 to 3) or any host port a running live or copy container
-publishes (on the live stack 18450, 18451, 18452, 18454 and 18456), or any copy port at the gateway of a copy network
+publishes (on the live stack 18450, 18451, 18452 and 18456), or any copy port at the gateway of a copy network
 that exists, or `docker ps` fails, or a running container's address, exposed ports or published ports cannot be read
 (a listed copy container that Docker then reports as no longer running or no longer existing, because another slot's
 copy started or was removed between the listing and the inspect, is dropped from the targets instead and named in
@@ -916,6 +915,11 @@ Group names match without a path: a subgroup with the same name as a group grant
 `load` · `meta` · `sql` · `dry-run` · `cubesql` · `cubesql/params` · `convert-query` · `sql-filters` ·
 `DELETE running-query/:id`
 
+- `cubesql`, `cubesql/params`, `convert-query` and `sql-filters` are semantic SQL over REST, with the person's token
+  like every other route; they are the only SQL way into CubeBI's Cube since its SQL protocol was closed (task 1.4.10,
+  [ADR 0029](/decisions/0029-sql-protocol-closed)). `cubesql` answers with lines of JSON (a schema line, then data
+  lines); `cubesql/params` takes `:name` placeholders; a `__user` filter that names another identity is refused.
+  `tests/api/cube-sql-routes.test.mjs` checks all four through the proxy, and 401 without a session.
 - `DELETE running-query/:id` cancels a running query. The id must match `^[\w-]{1,200}$`, otherwise the proxy
   answers 400 without calling Cube.
 - The proxy gives every request its own id (a random UUID) in the `x-request-id` header it sends to Cube, so two
@@ -1095,7 +1099,7 @@ serialisable"; it is checked again on the serialised copy, since a `toJSON` meth
 | `filters` | `member` (or the older `dimension`) and `operator` of each filter, following nested `and`/`or` up to 8 levels and looking at no more than 1000 entries; never `values` |
 | `limit` | a number, or a short string |
 | `order` | the member names (of an object or of `[member, direction]` pairs) |
-| `sql` | for a SQL API request (Cube passes `{"sql": "<statement>"}`), a prefix of the statement. It can hold literal values the caller wrote into the SQL |
+| `sql` | for a SQL request over REST (`cubesql`; Cube passes `{"sql": "<statement>"}`), a prefix of the statement. It can hold literal values the caller wrote into the SQL |
 | `queries` | for a multi-query request (an array), the summary of each of the first queries |
 | `more` | for a list that was capped, how many entries were left out (for example `{"measures": 20}`) |
 | `truncated` | `true` when anything was cut or left out |

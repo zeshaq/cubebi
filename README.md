@@ -15,7 +15,7 @@ Everything is namespaced so it can't collide with other projects here:
 | Network    | `cubebi-net` — 10.246.10.0/24 (pinned; 172.17–31.x are used by other stacks) |
 | Volumes    | `cubebi-pgdata`, `cubebi-cubestore` |
 | Images built here | `cubebi-platform:local`, `cubebi-proxy:local`, `cubebi-cube:local`, `cubebi-keycloak:local`, `cubebi-realm:local`, `cubebi-db-setup:local` |
-| Ports (localhost only) | 18450 web app and Keycloak's sign-in pages (`cubebi-proxy`) · 18451 Cube API · 18452 Postgres · 18453 Vite dev server · 18454 Cube SQL API · 18455 docs dev server · 18456 Keycloak's admin console (`cubebi-proxy`) |
+| Ports (localhost only) | 18450 web app and Keycloak's sign-in pages (`cubebi-proxy`) · 18451 Cube API · 18452 Postgres · 18453 Vite dev server · 18454 reserved, unused (Cube's SQL API until task 1.4.10, [ADR 0029](docs/decisions/0029-sql-protocol-closed.md)) · 18455 docs dev server · 18456 Keycloak's admin console (`cubebi-proxy`) |
 
 Its Postgres holds its own sample data; nothing points at datamesh, labfordata or datalab.
 
@@ -26,7 +26,7 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 125 checks of the whole stack (129 on a copy, 127 in CI)
+./scripts/verify.sh             # 133 checks of the whole stack (137 on a copy, 135 in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run

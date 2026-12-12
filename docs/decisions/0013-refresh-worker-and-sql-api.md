@@ -1,6 +1,9 @@
 # ADR 0013: Separate refresh worker; SQL API with a shared user for now
 
-**Status:** Accepted · **Date:** 2026-12-02 · **Applies from:** Phase 0
+**Status:** Accepted; its SQL API part superseded by [ADR 0029](/decisions/0029-sql-protocol-closed) · **Date:**
+2026-12-02 · **Applies from:** Phase 0 · **Note (2026-12-12):** the separate refresh worker stands. The shared SQL
+login below is gone: since task 1.4.10 Cube's SQL protocol has no published port and refuses every sign-in, and the
+per-user SQL credentials this record expected (task 1.4.3) were retired (decision O17); see ADR 0029.
 
 ## Context
 
