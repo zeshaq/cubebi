@@ -4814,8 +4814,8 @@ adds a restriction or makes the wording consistent with what is already agreed; 
 
 - **Evidence of the build.** The builder's fingerprint comparison (v7, taken with the script of `922e35d`) held with
   71 warnings: all 62 DataMesh containers and 9 of its anonymous volumes disappeared during the run. They were
-  attributed to DataMesh's own full test run (09:47 to 13:24 local time, recreating its stack in waves throughout)
-  and its lab hand-off at 13:48: only `datamesh-…` objects went, its networks and named volumes stayed, and the
+  attributed to that project's own runs, which recreated and then stopped its stack during the window (seen in the
+  Docker daemon's log): only `datamesh-…` objects went, its networks and named volumes stayed, and the
   builder ran no Docker command on a name outside `cubebi-…`. The builder reported one mistake of its own that could
   have been dangerous (two self-test cleanup traps used a `local` prefix that `set -u` stopped; unstopped, the filter
   would have matched every container on the host), fixed before the checkpoint `74d97f4`. The orchestrator's
