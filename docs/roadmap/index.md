@@ -61,6 +61,8 @@ Everything deliberately left out of 1.0 is listed in the [post-1.0 backlog](back
 - **Phases 2 and 3 can run in parallel** after Phase 1. The Dashboard Agent (epic 3.9) needs Phase 2's dashboard
   state.
 - **Phase 4** needs reports and dashboards (Phases 1–2). Its scheduled agent tasks (epic 4.7) need Phase 3.
+- **Track 5D** (CubeBI on DataMesh, O20 and O21) needs Phase 1's epic 1.4 and DataMesh's side; it is independent of
+  Phases 2 to 4 and starts as soon as DataMesh is ready.
 - **Phase 5** is three independent tracks. 5A (ops console) only needs Phase 0's query log. 5B (model workflow)
   and 5C (data lakes) need Phase 1.
 - **Phase 6** comes last, but its security tasks (dependency scanning, headers, container hardening) should be
@@ -104,7 +106,8 @@ O9 in task 6.1.5).
 | O17 | CubeBI's own SQL API and personal access tokens (1.4.3, 1.4.4)? | 1.4 | **Decided 2026-12-12 on the owner's word ("Retire, close SQL").** Both are retired: on DataMesh, SQL tools reach governed data through DataMesh itself. New task 1.4.10 removes CubeBI's shared SQL login from the live stack |
 | O18 | "View as user" (1.4.6) on DataMesh? | 1.4 | **Decided 2026-12-12 on the owner's word ("Own data only").** Kept, limited to CubeBI's own data (CubeBI cannot act as another person on governed data), after the audit log (1.7.1) |
 | O19 | CubeBI's licence (DataMesh admits an application only with one)? | 1.4.9 | **Decided 2026-12-12 on the owner's word: Apache-2.0** (Cube Core's licence). New task 1.8.6 adds it |
-| O20 | Does the live CubeBI run as an application package that DataMesh starts and runs (on DataMesh's own network, with its secrets), instead of CubeBI's own stack? | 1.4.9 | **Open (recorded 2026-12-12 on the owner's word).** DataMesh's side says so; settled when DataMesh's plan for CubeBI joining arrives. CubeBI's packages 1.4.1, 1.4.10, 1.4.2, 1.4.7 and 1.4.8 go ahead unchanged; the packaging work is planned then |
+| O20 | Does the live CubeBI run as an application package that DataMesh starts and runs (on DataMesh's own network, with its secrets), instead of CubeBI's own stack? | 5.10 | **Decided 2026-12-12 on the owner's word: yes.** DataMesh runs CubeBI's front, platform, database and migration step, built by DataMesh from a CubeBI commit it pins; people sign in through DataMesh's identity provider; governed measures come only through DataMesh's measures service; CubeBI's own Keycloak, Cube and sample data stay in its development stack. A release goes live after DataMesh's acceptance run of that commit |
+| O21 | Where does joining DataMesh go: in Phase 1, or as work of its own? | 5.10 | **Decided 2026-12-12 on the owner's word ("New epic in Phase 5").** Track 5D, epic 5.10 "CubeBI on DataMesh", independent of Phases 2 to 4, starts when DataMesh's side is ready; task 1.4.9 moves there (5.10.3) and Phase 1 closes on CubeBI's own data |
 
 ## Risks
 
