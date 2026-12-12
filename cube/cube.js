@@ -491,6 +491,16 @@ module.exports = {
   // token. The built-in check verifies the signature against CUBEJS_API_SECRET and puts
   // the token's claims in the security context. scripts/verify.sh tests this.
 
+  // Cube's SQL protocol (the Postgres wire protocol on CUBEJS_PG_SQL_PORT) is closed: nobody signs in to it (task
+  // 1.4.10, ADR 0029). This hook refuses every sign-in, and so every `__user` switch, which Cube checks with the same
+  // hook. Defining it also keeps Cube's default check out: without a hook and without CUBEJS_SQL_PASSWORD, Cube would
+  // generate a password and print it in its log. The port itself stays set inside the container, because the REST
+  // routes cubesql, cubesql/params, convert-query and sql-filters run on the same SQL interface; they authenticate
+  // with Cube's own JWT check (no checkAuth here, see above) and carry the token's security context.
+  checkSqlAuth: async () => {
+    throw new Error('The SQL protocol is closed in CubeBI; use the REST API with a token');
+  },
+
   // Access policies with `group:` match against these. Groups arrive in the JWT as
   // cubeCloud.groups (minted by the platform). Without this hook only `group: "*"` matches.
   contextToGroups: ({ securityContext }) => {

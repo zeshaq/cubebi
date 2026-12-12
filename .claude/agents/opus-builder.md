@@ -81,8 +81,8 @@ prove the tests you write.
    `./scripts/rehearse-rebuild.sh --worktree` builds it from your working tree (with `KEEP=1` it stays up for
    further checks; `--remove` removes it). The orchestrator deploys the approved head to the live stack.
 4. Prove it: run `./scripts/verify.sh` against your copy, with all the variables the rehearsal script prints (the
-   last, `CUBEBI_ENV_FILE`, names the copy's own `.env`; without it the SQL API checks fail and no password is
-   sent). Add checks for new behaviour that must keep working, including the refusal case (wrong token, missing
+   last, `CUBEBI_ENV_FILE`, names the copy's own `.env`; without it the checks that read the env file fail and no
+   secret from a file is sent). Add checks for new behaviour that must keep working, including the refusal case (wrong token, missing
    token, other user, bad input), not only success. For user-interface changes, take headless Chrome screenshots
    in light and dark and look at them. Two standing rules for tests (rules 4 and 5 of the 1.1 plan):
    - **Tests never use a literal id.** A "missing" object is one the test created and then deleted itself (serial

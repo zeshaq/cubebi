@@ -17,7 +17,7 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 125 checks of the whole stack; should end with "All 125 checks passed."
+./scripts/verify.sh             # 133 checks of the whole stack; should end with "All 133 checks passed."
 ```
 
 For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no
@@ -94,7 +94,7 @@ For the full procedure, including an exact copy of the original data, see the [r
 | Web app (`cubebi-proxy`, Caddy: the client's files, and the API forwarded to `cubebi-platform`) | `127.0.0.1:18450`, plain HTTP |
 | Cube REST API | `127.0.0.1:18451` (needs a JWT signed with `CUBEJS_API_SECRET`) |
 | Postgres | `127.0.0.1:18452` |
-| Cube SQL API (Postgres protocol) | `127.0.0.1:18454`, user `cubebi`, password `CUBEJS_SQL_PASSWORD` from `.env` |
+| Cube SQL API (Postgres protocol) | closed since task 1.4.10: no published port (`18454` stays reserved, unused) and no sign-in ([ADR 0029](/decisions/0029-sql-protocol-closed)) |
 | Web dev server / docs dev server | `18453` / `18455` |
 
 ## Everyday commands
@@ -132,16 +132,16 @@ cd docs && npm install && npm run dev    # this docs site on :18455
 
 ## Querying with SQL
 
-Any Postgres client or BI tool can query the semantic layer through the SQL API:
-
-```sh
-PGPASSWORD=<CUBEJS_SQL_PASSWORD> psql -h 127.0.0.1 -p 18454 -U cubebi -d db \
-  -c "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1 ORDER BY 2 DESC"
-```
+Cube's SQL API (the Postgres wire protocol) is closed since task 1.4.10
+([ADR 0029](/decisions/0029-sql-protocol-closed)): its port is not published and every sign-in is refused, so no
+Postgres client or BI tool connects to CubeBI's Cube. Semantic SQL still works per person through the REST API, in the
+app's session: `POST /cubejs-api/v1/cubesql` with `{"query": "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1"}`
+(and `cubesql/params`, `convert-query` and `sql-filters`), which the platform forwards with the person's own Cube token.
+SQL tools reach governed data through DataMesh (decision O17).
 
 ## Query log
 
-Every query (REST, SQL API and the web app) is recorded in the `query_log` table of the `bi_app` database: status,
+Every query (REST, SQL over the REST API, and the web app) is recorded in the `query_log` table of the `bi_app` database: status,
 API, duration, whether a pre-aggregation served it, the generated SQL and any error. Failed requests are recorded
 too, one row per request. Recent entries are at
 `GET /api/query-log?limit=100&status=error`.
@@ -156,4 +156,3 @@ still sees every row. The app is bound to `127.0.0.1`, serves plain
 HTTP and must not be exposed beyond the loopback address before HTTPS arrives with task 6.1.5
 ([ADR 0021](/decisions/0021-caddy-single-entry)). Another local user's loopback listener can receive or replace the
 session cookie until then ([ADR 0025](/decisions/0025-sign-in-and-sessions)).
-The SQL API uses one shared user.

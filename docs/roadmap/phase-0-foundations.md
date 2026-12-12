@@ -105,7 +105,7 @@ including the mistakes, is in the [build log](/history/build-log).
 | No automated test suite and no CI for code (only the docs deploy) | 1.1.3 |
 | Schema changes run from the web server at startup, not from versioned migrations | 1.1.2 |
 | No login; the app trusts anyone who can reach it | 1.3 |
-| The SQL API has one shared user | 1.4.3 |
+| The SQL API has one shared user | 1.4.10 (the SQL protocol closed; 1.4.3 retired) |
 | Query-log entries from the SQL API never show pre-aggregation use (Cube omits the field) | 5.1.1 |
 | The query log grows without limit and stores generated SQL unredacted | 5.1.5 |
 | Whenever the pre-aggregation is built from nothing (after the first start, and whenever the Cube Store volume is recreated), queries return partial totals with no error until the build completes (well under a minute on the sample data). `scripts/verify.sh` waits for the build to complete; the app itself does not yet | 5.2.5 |

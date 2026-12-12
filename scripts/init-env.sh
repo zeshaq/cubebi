@@ -27,7 +27,9 @@
 set -euo pipefail
 
 # The keys and how a value is made, in the order a new .env lists them. .env.example must list the same keys.
-KEYS=(POSTGRES_PASSWORD CUBE_READER_PASSWORD APP_DB_PASSWORD CUBEJS_API_SECRET CUBEBI_INTERNAL_TOKEN CUBEJS_SQL_PASSWORD
+# CUBEJS_SQL_PASSWORD is no longer made (plan 1.4 package 3, task 1.4.10, ADR 0029): Cube's SQL protocol has no login.
+# An existing .env keeps the unused key; --add-missing never removes a line.
+KEYS=(POSTGRES_PASSWORD CUBE_READER_PASSWORD APP_DB_PASSWORD CUBEJS_API_SECRET CUBEBI_INTERNAL_TOKEN
   SEED_ANCHOR_DATE CUBEBI_ALLOWED_HOSTS KEYCLOAK_DB_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_ADMIN_PASSWORD
   KEYCLOAK_PLATFORM_CLIENT_SECRET DEMO_USERS_PASSWORD CUBEBI_SESSION_KEY CUBEBI_FIRST_ADMIN_PASSWORD)
 rand() { openssl rand -hex "$1"; }
@@ -242,6 +244,15 @@ self_test() {
     "$([ "$(head -n "$lines" "$tmp/env13"; echo x)" = "$before" ] && echo yes || echo no)"
   expect "  ... and its output holds neither value" no \
     "$(case "$out" in *"$(grep -E '^CUBEBI_SESSION_KEY=' "$tmp/env13" | cut -d= -f2-)"* | *"$(grep -E '^CUBEBI_FIRST_ADMIN_PASSWORD=' "$tmp/env13" | cut -d= -f2-)"*) echo yes ;; *) echo no ;; esac)"
+
+  # Plan 1.4 package 3 (task 1.4.10): CUBEJS_SQL_PASSWORD is no longer made, and an existing one is left alone.
+  expect "CUBEJS_SQL_PASSWORD is neither among the script's keys nor in this repository's .env.example" "0 0" \
+    "$(printf '%s\n' "${KEYS[@]}" | grep -cx CUBEJS_SQL_PASSWORD) $(keys "$ST_EXAMPLE" | grep -cx CUBEJS_SQL_PASSWORD)"
+  { keys "$ST_EXAMPLE" | sed 's/$/=made-up/'; echo 'CUBEJS_SQL_PASSWORD=made-up-old-sql-password'; } >"$tmp/env14"
+  chmod 600 "$tmp/env14"; before="$(sha256sum <"$tmp/env14")"
+  rc=0; out="$(add_missing "$tmp/env14" "$ST_EXAMPLE" 2>&1)" || rc=$?
+  expect "--add-missing on a .env from before task 1.4.10 keeps its CUBEJS_SQL_PASSWORD line and changes nothing" \
+    "0 yes 1" "$rc $([ "$(sha256sum <"$tmp/env14")" = "$before" ] && echo yes || echo no) $(grep -c '^CUBEJS_SQL_PASSWORD=made-up-old-sql-password$' "$tmp/env14")"
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ]

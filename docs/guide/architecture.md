@@ -12,7 +12,7 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
                    │                           token, keys, revocation ──► cubebi-keycloak inside cubebi-net
                    ├─ /api/*                   charts & dashboards ──► Postgres db "bi_app"
                    ├─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,convert-query,sql-filters,running-query}
-                   │    proxied with a server-signed JWT ──► cubebi-cube (Cube Core API, :4000; SQL API :15432)
+                   │    proxied with a per-person JWT ──► cubebi-cube (Cube Core API, :4000; SQL protocol closed)
                    │                                          ├─ Postgres db "warehouse" (read-only role)
                    │                                          └─ cubebi-cubestore (pre-aggregations)
                    └─ /internal/query-log ◄── logger hook in cube/cube.js, inside cubebi-net (batched, token)
@@ -24,7 +24,7 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
 | Service | Image | Role |
 |---|---|---|
 | `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, the `query_log`, signed-in `sessions` and `signed_out_everywhere` cut-offs; its schema comes only from the migrations (`schema_migrations` records which are applied). |
-| `cubebi-cube` | `cubebi-cube:local`, built from `cube/` on `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles the model built into its image (`cube/cube.js` and `cube/model/`, [ADR 0024](/decisions/0024-cube-configuration-in-an-image)), plans SQL, serves REST and the SQL API. Does not build pre-aggregations. |
+| `cubebi-cube` | `cubebi-cube:local`, built from `cube/` on `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles the model built into its image (`cube/cube.js` and `cube/model/`, [ADR 0024](/decisions/0024-cube-configuration-in-an-image)), plans SQL and serves the REST API, including semantic SQL over REST (`cubesql`, `cubesql/params`, `convert-query`, `sql-filters`, which run on Cube's SQL interface inside the container). Its SQL protocol (the Postgres wire protocol on `:15432`) has no published port and refuses every sign-in (`checkSqlAuth` in `cube/cube.js`, [ADR 0029](/decisions/0029-sql-protocol-closed)). Does not build pre-aggregations. |
 | `cubebi-cube-refresh` | `cubebi-cube:local`, the same image | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | Stores and serves pre-aggregation rollups. |
 | `cubebi-proxy` | built from `proxy/` on `caddy:2.11.9-alpine` (and the client from `web/`) | The single entry ([ADR 0021](/decisions/0021-caddy-single-entry)): serves the built React app, forwards `/api` and `/cubejs-api` to the platform, answers `/internal/…` with 404, refuses unknown `Host` names on every path and sets the four security headers. The app's one address is `http://127.0.0.1:18450`: a page load on any other accepted name is redirected there (307) and `/auth` answers only there. Plain HTTP on `127.0.0.1` until task 6.1.5. |

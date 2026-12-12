@@ -18,7 +18,7 @@ one's status is updated to say so.
 | [0010](0010-keycloak-identity) | Keycloak for identity | Accepted, realm configuration amended by 0023 | 2026-12-02 |
 | [0011](0011-claude-api-self-hosted-agent) | AI through the Claude API, with the agent loop on our host | Accepted | 2026-12-02 |
 | [0012](0012-query-log-via-logger-hook) | Query log through Cube's logger hook | Accepted | 2026-12-02 |
-| [0013](0013-refresh-worker-and-sql-api) | Separate refresh worker; SQL API with a shared user for now | Accepted | 2026-12-02 |
+| [0013](0013-refresh-worker-and-sql-api) | Separate refresh worker; SQL API with a shared user for now | Accepted (the SQL API part superseded by 0029) | 2026-12-02 |
 | [0014](0014-reproducible-builds) | Reproducible builds: pinned images, anchored data, a verify script | Accepted | 2026-12-02 |
 | [0015](0015-research-method-and-cube-docs) | How the Cloud-vs-Core research was done, and how Cube's docs are handled | Accepted | 2026-12-02 |
 | [0016](0016-independent-review-gates) | Independent review by the most capable model at fixed gates | Accepted, amended by 0017 | 2026-12-02 |
@@ -34,6 +34,7 @@ one's status is updated to say so.
 | [0026](0026-kimi-second-builder) | Kimi as a second builder, in a container, through one launcher | Accepted, amended by 0027 | 2026-12-11 |
 | [0027](0027-parallel-builders) | Parallel builders: up to three slots, the main checkout the orchestrator's | Accepted | 2026-12-11 |
 | [0028](0028-per-user-cube-tokens) | A short-lived Cube token per person, from fail-closed claim rules | Accepted | 2026-12-12 |
+| [0029](0029-sql-protocol-closed) | Cube's SQL protocol closed; semantic SQL only over the REST API | Accepted | 2026-12-12 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

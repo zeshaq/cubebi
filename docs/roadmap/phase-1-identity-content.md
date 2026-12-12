@@ -58,7 +58,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.4.7 | Authorisation test matrix: users × queries across REST and cubesql on CubeBI's own data, run in CI; the governed path is proven by DataMesh's own journey run against CubeBI | M | 1.4.2, 1.4.10 | ☐ |
 | 1.4.8 | The identity provider as settings, so that CubeBI can sign in through DataMesh's: every endpoint, the client, the certificate authority, the cookie name and the claim and group names are settings; CubeBI's own Keycloak stays the default for development, CI and the copies (O11, O16). The live switch is 5.10.5 | M | 1.3.1 | ☐ |
 | ~~1.4.9~~ | ~~Governed measures through DataMesh's measures service, asked as the person~~ Moved 2026-12-12 to task 5.10.3 (O21) | ~~L~~ | | retired |
-| 1.4.10 | Remove CubeBI's shared SQL login and its published port from the live stack; `cubesql` through the REST API stays, per user (O17) | S | 1.4.1 | ☐ |
+| 1.4.10 | Remove CubeBI's shared SQL login and its published port from the live stack; `cubesql` through the REST API stays, per user (O17) | S | 1.4.1 | ✅ |
 
 ### 1.5 Roles and administration
 

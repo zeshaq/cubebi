@@ -42,7 +42,8 @@ are in.
 The host must be able to pull images from Docker Hub once, or have them loaded already. After that the stack needs
 no internet access.
 
-**Check for conflicts first.** The stack uses subnet `10.246.10.0/24` and localhost ports 18450–18452 and 18454:
+**Check for conflicts first.** The stack uses subnet `10.246.10.0/24` and localhost ports 18450–18452; 18454
+stays reserved for it, unused since Cube's SQL API was closed (task 1.4.10, [ADR 0029](/decisions/0029-sql-protocol-closed)):
 
 ```sh
 ss -tln | grep -E ':1845[0-4] ' ; ip -4 route | grep 10.246.10 ; docker ps -a --format '{{.Names}}' | grep '^cubebi-'
@@ -226,7 +227,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 125 checks (129 on a copy, 127 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 133 checks (137 on a copy, 135 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -385,9 +386,9 @@ The modes:
   (`CUBEBI_PREFIX`, `CUBEBI_URL`, `CUBE_URL`, `CUBEBI_SUBNET`, `CUBEBI_ADMIN_URL`, the copy's admin listener on 18556,
   and `CUBEBI_ENV_FILE`, the copy's own `.env`), with
   the folder of the tree the copy runs (the target tree after `--upgrade-from`). Run `verify.sh` with all six,
-  from the repository or from that folder. Without `CUBEBI_ENV_FILE`, `verify.sh` reads the SQL API password only
-  for the live prefix `cubebi`; for a copy its two SQL API checks fail and no password is sent, so the live
-  password never reaches a copy. The same happens, without reading the file, when `CUBEBI_ENV_FILE` names a file
+  from the repository or from that folder. Without `CUBEBI_ENV_FILE`, `verify.sh` reads the env file only for the
+  live prefix `cubebi`; for a copy the checks that read it fail unread (the first SQL protocol check, which then sends
+  no password from a file, and the Keycloak checks that need a secret), so no live secret reaches a copy. The same happens, without reading the file, when `CUBEBI_ENV_FILE` names a file
   outside the folder the copy's `cubebi-rb-db` container was started from (the live `.env`, for example). Run the
   API tests against it from the repository with
   `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` (they create and delete `apitest-` objects on the copy
