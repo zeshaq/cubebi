@@ -56,8 +56,8 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.4.5 | API scopes per role with `contextToApiScopes` (who may use `meta`, `data`, `sql`, `jobs`) | S | 1.4.1, 1.5.1 | ☐ |
 | 1.4.6 | "View as user" for admins (security-context testing), audited; on CubeBI's own data only (O18) | M | 1.4.1, 1.7.1 | ☐ |
 | 1.4.7 | Authorisation test matrix: users × queries across REST and cubesql on CubeBI's own data, run in CI; the governed path is proven by DataMesh's own journey run against CubeBI | M | 1.4.2, 1.4.10 | ☐ |
-| 1.4.8 | Sign-in through DataMesh's identity provider on the live stack: the issuer, client and the claims for groups and attributes are settings; CubeBI's own Keycloak stays for development, CI and the throwaway copies (O11, O16) | M | 1.3.1 | ☐ |
-| 1.4.9 | Governed measures through DataMesh's measures service, asked as the person with a token for that service alone; no cache; the screens show what that service allows (O12, O13, O16) | L | 1.4.1, 1.4.8 | ☐ |
+| 1.4.8 | The identity provider as settings, so that CubeBI can sign in through DataMesh's: every endpoint, the client, the certificate authority, the cookie name and the claim and group names are settings; CubeBI's own Keycloak stays the default for development, CI and the copies (O11, O16). The live switch is 5.10.5 | M | 1.3.1 | ☐ |
+| ~~1.4.9~~ | ~~Governed measures through DataMesh's measures service, asked as the person~~ Moved 2026-12-12 to task 5.10.3 (O21) | ~~L~~ | | retired |
 | 1.4.10 | Remove CubeBI's shared SQL login and its published port from the live stack; `cubesql` through the REST API stays, per user (O17) | S | 1.4.1 | ☐ |
 
 ### 1.5 Roles and administration
@@ -104,8 +104,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
    same host who can run a listener on a loopback port, because browsers send a host's cookies to every port of it
    (ADR 0025); task 6.1.5 re-checks it.
 2. A demo user limited to one country sees only that country's rows in Explore, on dashboards and through `cubesql`
-   on CubeBI's own data; the test matrix in CI proves it. On governed data the person sees only what DataMesh allows
-   them, proven by DataMesh's journey run against CubeBI (O16, O17).
+   on CubeBI's own data; the test matrix in CI proves it (O17). Governed data on DataMesh is Phase 5's track 5D (O21).
 3. A member masked for a group never appears unmasked for that group through any API.
 4. Sharing a dashboard with a user gives them the dashboard, not more data.
 5. Sign-ins, permission changes and admin actions appear in the audit log.
@@ -165,3 +164,4 @@ providers. See the [backlog](backlog).
   1.4.3 and 1.4.4 retired; 1.4.6 limited to CubeBI's own data; 1.4.7 and exit criterion 2 reworded; task 1.8.6
   (licence, Apache-2.0) added.
 - 2026-12-12: Task 1.8.6 completed by package 3 of `docs/plans/1.8-documentation.md` (the licence, Apache-2.0). Open decision O20 recorded (the live CubeBI as an application package run by DataMesh).
+- 2026-12-12: O20 and O21 decided on the owner's word: the live CubeBI runs as a package DataMesh runs, and joining DataMesh is Phase 5's track 5D (epic 5.10). Task 1.4.9 moved to 5.10.3; 1.4.8 reworded (it closes with the settings; the live switch is 5.10.5); exit criterion 2 keeps CubeBI's own data.

@@ -96,6 +96,24 @@ isolation rules: its own `cubebi-` containers, no dependence on other stacks on 
 | 5.9.1 | Operator guide (console, retention, health); modeler guide (branches, review); integration guides | M | all | ☐ |
 | 5.9.2 | `scripts/verify.sh` extended per track; build-log entry and ADRs; tick this page | S | all | ☐ |
 
+## Track 5D: CubeBI on DataMesh
+
+CubeBI's live install runs as an application package that DataMesh starts and runs (O20, O21): CubeBI's front, its
+platform, its own database and a migration step, built by DataMesh from a CubeBI commit it pins. People sign in
+through DataMesh's identity provider; governed measures come only through DataMesh's measures service, as the person,
+with no cache. CubeBI's own Keycloak, Cube and sample data stay in its development stack. A release goes live after
+DataMesh's acceptance run of that commit. Independent of Phases 2 to 4; it starts when DataMesh's side is ready.
+
+### 5.10 CubeBI on DataMesh
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 5.10.1 | HTTPS front: `cubebi-proxy` serves HTTPS with a certificate and key given as settings, and accepts only its configured host and port (part of 6.1.5) | M | 1.4.8 | ☐ |
+| 5.10.2 | Stand-ins for DataMesh's interfaces in CubeBI's CI: an identity provider with DataMesh's sign-in behaviour, and a measures-service stand-in with its token and query-shape rules | M | 1.4.8 | ☐ |
+| 5.10.3 | Governed measures through DataMesh's measures service, asked as the person with a token for that service alone, fresh for every call; no cache; features that need CubeBI's own SQL are off for governed data (was 1.4.9) | L | 1.4.1, 1.4.8, 5.10.2 | ☐ |
+| 5.10.4 | Releases for DataMesh: build steps and lock files a build at a pinned commit can follow, the list of what the build downloads (for the owner's approval), the package's settings and secrets by name, and a read-only check command CubeBI ships in each release | M | 5.10.1 | ☐ |
+| 5.10.5 | The live switch: DataMesh's acceptance run of a CubeBI release on its lab, its report filed, and the release taken live by DataMesh | S | 5.10.3, 5.10.4 | ☐ |
+
 ## Exit criteria
 
 1. **5A:** from the console alone, an operator can find the slowest query of the day, see its SQL and whether a
@@ -105,6 +123,8 @@ isolation rules: its own `cubebi-` containers, no dependence on other stacks on 
 3. **5C:** a view backed by the lakehouse answers through the same APIs and dashboards, is accelerated by a
    pre-aggregation, and obeys the same access policies.
 4. The query log keeps no more than the configured retention and stores no filter values.
+5. **5D:** on DataMesh, a person sees only the governed measures DataMesh allows them, proven by DataMesh's acceptance
+   run of a CubeBI release, whose report is filed in this repository.
 
 ## Out of scope for this phase
 
@@ -119,3 +139,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
   rebuild rehearsal: for about ten
   seconds after first start, queries were answered from a pre-aggregation with only some partitions built.
 - 2026-12-08: Scope cut on the owner's word after O10 ("cubebi will always run on Datamesh") and O11–O15 (defaults): track 5C (5.6–5.8) and the pre-aggregation console (5.2) dropped; 5.5.5 reworked; track 5B reworked: the model editor proposes governed measures to DataMesh, which computes them in one place. Tasks are marked, not deleted, so the record stays.
+- 2026-12-12: Track 5D (epic 5.10, CubeBI on DataMesh) added on the owner's word (O20, O21).
