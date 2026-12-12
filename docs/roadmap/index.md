@@ -100,6 +100,10 @@ O9 in task 6.1.5).
 | O13 | Pre-aggregations and Cube Store on governed data? | 1.4 | Off for governed data from DataMesh; kept only for CubeBI's own development data. Task 5.2.5 and the "partial totals" notes are reviewed against this **Decided 2026-12-08: the default.** |
 | O14 | Scope that DataMesh already holds: lakehouse engines (track 5C, O4), scheduling and notifications (phase 4)? | 4.1 | Track 5C is dropped (DataMesh is the lake; O4 is superseded). Phase 4's scheduled work and outgoing notifications go through DataMesh's services, run as a named person **Decided 2026-12-08: the default.** |
 | O15 | Audit: CubeBI's own query log or DataMesh's audit trail? | 1.7 | DataMesh's audit trail records governed queries with the person and the application; CubeBI keeps its own query log for its screens **Decided 2026-12-08: the default.** |
+| O16 | Epic 1.4 on DataMesh: which tasks change? | 1.4 | **Decided 2026-12-12 on the owner's word ("Add both").** Two tasks are added: 1.4.8 (sign-in through DataMesh's identity provider on the live stack; CubeBI's own Keycloak stays for development and the throwaway copies) and 1.4.9 (governed measures read through DataMesh's measures service as the person, with no cache) |
+| O17 | CubeBI's own SQL API and personal access tokens (1.4.3, 1.4.4)? | 1.4 | **Decided 2026-12-12 on the owner's word ("Retire, close SQL").** Both are retired: on DataMesh, SQL tools reach governed data through DataMesh itself. New task 1.4.10 removes CubeBI's shared SQL login from the live stack |
+| O18 | "View as user" (1.4.6) on DataMesh? | 1.4 | **Decided 2026-12-12 on the owner's word ("Own data only").** Kept, limited to CubeBI's own data (CubeBI cannot act as another person on governed data), after the audit log (1.7.1) |
+| O19 | CubeBI's licence (DataMesh admits an application only with one)? | 1.4.9 | **Decided 2026-12-12 on the owner's word: Apache-2.0** (Cube Core's licence). New task 1.8.6 adds it |
 
 ## Risks
 

@@ -51,11 +51,14 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 |---|---|---|---|---|
 | 1.4.1 | Mint a short-lived Cube JWT per user: `sub`, `cubeCloud.groups`, `cubeCloud.userAttributes`. Remove the shared service token from the proxy | M | 1.3.2 | ☐ |
 | 1.4.2 | Access policies on the sample model: a row filter by user attribute and a masked member for non-finance groups | M | 1.4.1 | ☐ |
-| 1.4.3 | Per-user SQL API: `checkSqlAuth` validates personal access tokens against the platform; remove the shared user | M | 1.4.1 | ☐ |
-| 1.4.4 | Personal access tokens: create, list, revoke; hashed at rest | S | 1.4.3 | ☐ |
+| ~~1.4.3~~ | ~~Per-user SQL API: `checkSqlAuth` validates personal access tokens against the platform; remove the shared user~~ Retired 2026-12-12 (O17): on DataMesh, SQL tools reach governed data through DataMesh; see 1.4.10 | ~~M~~ | | retired |
+| ~~1.4.4~~ | ~~Personal access tokens: create, list, revoke; hashed at rest~~ Retired 2026-12-12 (O17) | ~~S~~ | | retired |
 | 1.4.5 | API scopes per role with `contextToApiScopes` (who may use `meta`, `data`, `sql`, `jobs`) | S | 1.4.1, 1.5.1 | ☐ |
-| 1.4.6 | "View as user" for admins (security-context testing), audited | M | 1.4.1, 1.7.1 | ☐ |
-| 1.4.7 | Authorisation test matrix: users × queries across REST, cubesql and the SQL API, run in CI | M | 1.4.2, 1.4.3 | ☐ |
+| 1.4.6 | "View as user" for admins (security-context testing), audited; on CubeBI's own data only (O18) | M | 1.4.1, 1.7.1 | ☐ |
+| 1.4.7 | Authorisation test matrix: users × queries across REST and cubesql on CubeBI's own data, run in CI; the governed path is proven by DataMesh's own journey run against CubeBI | M | 1.4.2, 1.4.10 | ☐ |
+| 1.4.8 | Sign-in through DataMesh's identity provider on the live stack: the issuer, client and the claims for groups and attributes are settings; CubeBI's own Keycloak stays for development, CI and the throwaway copies (O11, O16) | M | 1.3.1 | ☐ |
+| 1.4.9 | Governed measures through DataMesh's measures service, asked as the person with a token for that service alone; no cache; the screens show what that service allows (O12, O13, O16) | L | 1.4.1, 1.4.8 | ☐ |
+| 1.4.10 | Remove CubeBI's shared SQL login and its published port from the live stack; `cubesql` through the REST API stays, per user (O17) | S | 1.4.1 | ☐ |
 
 ### 1.5 Roles and administration
 
@@ -91,6 +94,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.8.3 | Build-log entry and ADRs for the phase; tick this page | S | all | ☐ |
 | 1.8.4 | A page on the docs site showing the roadmap as a tree (phase, epic, task) with progress, generated from these pages, and explaining the levels including work packages (added on the owner's word, 2026-12-04) | S | | ✅ |
 | 1.8.5 | A progress page on the docs site: how much of the roadmap is done, by task count and by size-weighted effort, per phase and per epic, generated from these pages (added on the owner's word, 2026-12-06) | S | 1.8.4 | ✅ |
+| 1.8.6 | Licence: Apache-2.0 (`LICENSE`, a short notice in the README and on the docs site) (O19) | S | | ☐ |
 
 ## Exit criteria
 
@@ -99,8 +103,9 @@ Before adding identity, give the codebase the structure it needs to grow safely.
    task 6.1.5 (HTTPS) this keeps out anyone who reaches the app through its address, but not another user of the
    same host who can run a listener on a loopback port, because browsers send a host's cookies to every port of it
    (ADR 0025); task 6.1.5 re-checks it.
-2. A demo user limited to one country sees only that country's rows in Explore, on dashboards, through `cubesql`
-   and through the SQL API. The test matrix in CI proves it.
+2. A demo user limited to one country sees only that country's rows in Explore, on dashboards and through `cubesql`
+   on CubeBI's own data; the test matrix in CI proves it. On governed data the person sees only what DataMesh allows
+   them, proven by DataMesh's journey run against CubeBI (O16, O17).
 3. A member masked for a group never appears unmasked for that group through any API.
 4. Sharing a dashboard with a user gives them the dashboard, not more data.
 5. Sign-ins, permission changes and admin actions appear in the audit log.
@@ -155,3 +160,7 @@ providers. See the [backlog](backlog).
   is security tier and states that agreement. Planned after package 7 of `docs/plans/1.1-engineering-baseline.md` merges.
 - 2026-12-11: Task 1.1.7 completed by package 7 of `docs/plans/1.1-engineering-baseline.md` (pull request #26).
 - 2026-12-12: Task 1.1.8 completed by package 8 of `docs/plans/1.1-engineering-baseline.md` (pull request #28).
+- 2026-12-12: Epic 1.4 reshaped for DataMesh on the owner's word (O16 to O19): tasks 1.4.8 (sign-in through DataMesh's
+  identity provider), 1.4.9 (governed measures through DataMesh) and 1.4.10 (remove the shared SQL login) added;
+  1.4.3 and 1.4.4 retired; 1.4.6 limited to CubeBI's own data; 1.4.7 and exit criterion 2 reworded; task 1.8.6
+  (licence, Apache-2.0) added.
