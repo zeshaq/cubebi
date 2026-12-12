@@ -94,7 +94,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.8.3 | Build-log entry and ADRs for the phase; tick this page | S | all | ☐ |
 | 1.8.4 | A page on the docs site showing the roadmap as a tree (phase, epic, task) with progress, generated from these pages, and explaining the levels including work packages (added on the owner's word, 2026-12-04) | S | | ✅ |
 | 1.8.5 | A progress page on the docs site: how much of the roadmap is done, by task count and by size-weighted effort, per phase and per epic, generated from these pages (added on the owner's word, 2026-12-06) | S | 1.8.4 | ✅ |
-| 1.8.6 | Licence: Apache-2.0 (`LICENSE`, a short notice in the README and on the docs site) (O19) | S | | ☐ |
+| 1.8.6 | Licence: Apache-2.0 (`LICENSE`, a short notice in the README and on the docs site) (O19) | S | | ✅ |
 
 ## Exit criteria
 

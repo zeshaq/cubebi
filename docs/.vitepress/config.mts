@@ -171,5 +171,7 @@ export default defineConfig({
     search: { provider: 'local' },
     editLink: { pattern: 'https://github.com/zeshaq/cubebi/edit/main/docs/:path' },
     socialLinks: [{ icon: 'github', link: 'https://github.com/zeshaq/cubebi' }],
+    // VitePress shows the footer only on pages without a sidebar, so it appears on the home page.
+    footer: { message: 'Released under the Apache-2.0 licence.' },
   },
 })
