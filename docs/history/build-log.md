@@ -4860,3 +4860,25 @@ adds a restriction or makes the wording consistent with what is already agreed; 
   worktree and its `HEAD` in the "guard copies proved" line; put the export before the first `slot-event` in loop
   step 3 and "Clean start per slot"; the fingerprint stand-in check may call the real `docker` once (a read-only
   listing).
+
+### Outcome (2026-12-12): package 8 merged
+
+Pull request #28 merged as `946476b`, with all five merge conditions checked right before the merge and recorded in
+the pull request:
+- the approved head `bcf3fe7` (G1 pass 3), with only record files after it and `origin/main` contained;
+- the rehearsal of `bcf3fe7` in slot 1 passed, run while G1 pass 3 ran in slot 0, so the first real use of two slots
+  side by side; the live `verify.sh` 123 of 123;
+- the secret check over the range clean;
+- every fingerprint comparison held, and the owner accepted the one broken limit (D-1.1-p11);
+- CI: all five jobs and the docs deploy passed.
+
+No deployed file changed, so there was no live redeploy.
+
+After the merge, with no agent running:
+- **Slot 0's Kimi objects removed (D-1.1-p10).** The orchestrator removed `cubebi-kimi-home`, `cubebi-kimi-guard`, the
+  network `cubebi-kimi-net` and the image `cubebi-kimi:local`, inside a capture pair of its own. That comparison
+  reported `RULE BROKEN`, with the two volumes as failures and the network as an item to check. This is the designed
+  result (a Kimi sign-in or guard volume removed fails in any slot): the failures are exactly the removals the owner
+  decided, so the owner-only rule and merge condition 4 do not apply. Slot 1's Kimi objects stay.
+- **The slot worktrees moved.** `<repo>-slot1` to `-slot3` now sit detached at `main` (`946476b`), clean, with no copy
+  in any slot.

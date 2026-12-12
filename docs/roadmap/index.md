@@ -3,10 +3,11 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
-**Last updated:** 2026-12-11 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress: epic 1.1 (engineering
-baseline) complete on 2026-12-03 (six pull requests, #4 to #9, approved at gate G2), and its later task 1.1.7 (Kimi as a
-second builder) merged on 2026-12-11 (#26); epic 1.2 (Keycloak) and epic 1.3 (sign-in and sessions) done and live
-(epic 1.3 closed at gate G2 on 2026-12-10, #24). Next: the plan for task 1.1.8 (parallel builders), then epic 1.4
+**Last updated:** 2026-12-12 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress: epic 1.1 (engineering
+baseline) complete on 2026-12-03 (six pull requests, #4 to #9, approved at gate G2), and its later tasks 1.1.7 (Kimi as a
+second builder, #26) and 1.1.8 (parallel builders: up to three builders in slots, #28) merged on 2026-12-11 and
+2026-12-12; epic 1.2 (Keycloak) and epic 1.3 (sign-in and sessions) done and live (epic 1.3 closed at gate G2 on
+2026-12-10, #24). Next: epic 1.4
 (per-user data security), replanned for DataMesh (O10 to O13).
 
 ## How to read this
@@ -31,7 +32,7 @@ second builder) merged on 2026-12-11 (#26); epic 1.2 (Keycloak) and epic 1.3 (si
 | | Milestone | What the user gets | Phase | Rough effort | Status |
 |---|---|---|---|---|---|
 | M0 | **Foundations** | A working single-user BI tool on Cube Core, a repo, a docs site, and a researched plan | [Phase 0](phase-0-foundations) | done | ✅ Complete |
-| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epics 1.1 to 1.3 done; 1.1.8 and 1.4 next) |
+| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epics 1.1 to 1.3 done; 1.4 next) |
 | M2 | **Dashboards people want to use** | A real dashboard builder: controls, cross-filtering, drill-through, richer charts and tables, dashboards as files | [Phase 2](phase-2-dashboards) | 6–9 weeks | Not started |
 | M3 | **Ask your data** | A governed AI analyst that answers questions with charts, plus an agent on every dashboard | [Phase 3](phase-3-ai-agent) | 5–7 weeks | Not started |
 | M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | Not started |
