@@ -5054,3 +5054,14 @@ package 1")
   them), "API TESTS PASSED (content unchanged, no apitest- object or user left)", the restore runbook test 327 passed,
   0 failed, refusal cases 0 failed, "REHEARSAL PASSED", exit 0; then `--remove`, exit 0, nothing of `cubebi-rb1` left.
   The docs build of `CLAUDE.md` (`CUBEBI_SLOT=1`): exit 0.
+
+### Review outcome (orchestrator, 2026-12-12)
+
+G1, security tier, by `fable-reviewer` (Fable 5.2), in slot 1. Pass 1 at `b3b7d51..7f09a2a`: approve, no blockers, one
+should fix (the `missing` groups warning at every session check) and notes
+(`docs/history/reviews/2026-12-12-g1-1.4.1-cube-token.md`). The orchestrator decided the fix (the plan's "Answers to G1
+of package 1"); fix round 1 by `opus-builder` (`57979fb`). Scoped pass 2 at `7929f4b..57979fb`: approve, three nits
+(`docs/history/reviews/2026-12-12-g1-1.4.1-cube-token-pass-2.md`); the runbook sentence went into package 4's plan, the
+other two are recorded there. Every builder and reviewer fingerprint comparison held; the warnings were other
+projects' own containers, attributed by name and age. The orchestrator's own rehearsal of `7f09a2a` in slot 1 passed
+(129 of 129).
