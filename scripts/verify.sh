@@ -84,6 +84,13 @@
 # names and a count are read out, never a value. Package 5 adds signed_out_everywhere (owner and exact columns), the
 # 30-minute idle limit, and a fail-closed count of rows more than 15 minutes past absolute expiry or 45 minutes idle.
 #
+# Per-person Cube tokens (plan 1.4 package 1, task 1.4.1, ADR 0028): the platform signs no shared Cube token. The built
+# platform in the running container (/app/dist, read with grep inside <prefix>-platform; only a count comes back) holds
+# no literal of the shared token's old subject, and no query_log row whose time is at or after the platform container's
+# start names that subject (read through psql in <prefix>-db; only a count). Cube refuses an expired token signed with
+# the right secret, next to one valid token signed the same way (a positive control): both signed inside
+# <prefix>-platform with its own CUBEJS_API_SECRET, as the data checks' tokens are, and only the two statuses come back.
+#
 # Default deny (plan 1.3 package 4): every data method/path pair (18 harmless requests), without a cookie and with a
 # made-up one, is 401 Not signed in; strict/case variants are 401 through the proxy and directly on the platform port;
 # malformed and 2 MB unauthenticated bodies are 401 before the parser. Every non-GET uses id 0, {} or a made-up running
@@ -127,7 +134,8 @@
 # drops; one with another Host; a GET of the callback with a made-up code and state; three GETs of /api/me; one POST of
 # /api/auth/logout without a session, which the platform answers 401 before anything else; plan 1.3 rule 8), one
 # token request to Keycloak with a made-up code from inside <prefix>-platform (refused with invalid_grant; Keycloak
-# stores nothing for it, realm events being off, and may write one WARN line to its log per run), sign-ins to master
+# stores nothing for it, realm events being off, and may write one WARN line to its log per run), two GETs of Cube's
+# meta from inside <prefix>-platform with a valid and an expired token (plan 1.4 package 1), sign-ins to master
 # as the administrator (twenty-two per run on the live stack, thirty-two on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
 # password passed by name only, so no token is written and no container is started, and each leaves a short-lived
 # session in Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
@@ -2181,6 +2189,46 @@ check "Cube refuses a JWT signed with the wrong secret" "$(code -H "Authorizatio
 sleep 1
 leaked=$(docker logs "$P-cube" --since 60s 2>&1 | grep -cF "$forged")
 check "a rejected token is not written to the Cube container log" "$leaked" 0
+# An expired token signed with the right secret, inside $P-platform (its own CUBEJS_API_SECRET, read from process.env;
+# never printed), next to a valid one signed the same way: "<valid status> <expired status>" comes back, nothing else.
+EXPIRY_JS='
+const crypto = require("node:crypto");
+const secret = process.env.CUBEJS_API_SECRET || "";
+const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const sign = (p) => { const s = `${part({ alg: "HS256", typ: "JWT" })}.${part(p)}`; return `${s}.${crypto.createHmac("sha256", secret).update(s).digest("base64url")}`; };
+const status = (token) => fetch("http://cube:4000/cubejs-api/v1/meta", { headers: { authorization: token }, signal: AbortSignal.timeout(30000) }).then((r) => r.status);
+(async () => {
+  if (!secret) { console.log("unreadable"); return; }
+  const now = Math.floor(Date.now() / 1000);
+  const valid = await status(sign({ sub: "cubebi-verify", iat: now, exp: now + 300 }));
+  const expired = await status(sign({ sub: "cubebi-verify", iat: now - 360, exp: now - 60 }));
+  console.log(`${valid} ${expired}`);
+})().catch(() => console.log("unreadable"));
+'
+expiry="$(printf '%s' "$EXPIRY_JS" | docker exec -i "$P-platform" node - 2>/dev/null || echo unreadable)"
+check "Cube refuses an expired JWT signed with the right secret (a valid one signed the same way: 200)" "$expiry" "200 403"
+# The platform signs no shared Cube token (ADR 0028): the built platform holds no literal of the old shared subject,
+# and no query-log row since the platform container started names it. Only counts come back. Anything under /app/dist
+# that cannot be read gives "unreadable", never a count: grep -r exits 2 for a file it could not read (even when other
+# files matched), and the image's busybox grep exits 1 for a folder it could not open, so find, which exits 1 for one,
+# walks the tree first.
+OLD_SUBJECT=cubebi-web
+LITERAL_SH='test -s /app/dist/cubeProxy.js && test -s /app/dist/cubeIdentity.js || exit 1
+find /app/dist >/dev/null || exit 1
+f="$(grep -rlF "$1" /app/dist)"; s=$?
+[ "$s" -le 1 ] || exit 1
+if [ -z "$f" ]; then echo 0; else printf "%s\n" "$f" | wc -l; fi'
+literal="$(docker exec "$P-platform" sh -c "$LITERAL_SH" - "$OLD_SUBJECT" 2>/dev/null)" || literal=unreadable
+[[ "$literal" =~ ^[[:space:]]*[0-9]+$ ]] || literal=unreadable
+started="$(docker inspect -f '{{.State.StartedAt}}' "$P-platform" 2>/dev/null)" || started=""
+if [[ "$started" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$ ]]; then
+  shared_rows="$(qlog_sql "select count(*) from public.query_log where at >= '$started'::timestamptz and user_sub = '$OLD_SUBJECT'")"
+  [[ "$shared_rows" =~ ^[0-9]+$ ]] || shared_rows=unreadable
+else
+  shared_rows=unreadable
+fi
+check "the platform signs no shared Cube token: built files holding the old subject, query-log rows naming it since the platform started" \
+  "files:$(printf '%s' "$literal" | tr -d ' ') rows:$shared_rows" "files:0 rows:0"
 
 echo "Host allow-list (the proxy, on every path)"
 # A web page can aim its own domain at 127.0.0.1 (DNS rebinding); such requests carry a foreign Host header.

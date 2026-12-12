@@ -4,7 +4,8 @@
 stands, but `cubebi-web` no longer exists. Since [ADR 0018](/decisions/0018-platform-service) the Cube proxy, the
 JWT signing and the host check described below are `cubebi-platform`'s, and since
 [ADR 0021](/decisions/0021-caddy-single-entry) browsers reach it through `cubebi-proxy` (which checks the host name
-again). The tokens it signs still carry the subject `cubebi-web`.
+again). Since [ADR 0028](/decisions/0028-per-user-cube-tokens) (task 1.4.1) it signs a new token for every request,
+for the person of the session, valid for five minutes; until then the tokens carried the subject `cubebi-web`.
 
 ## Context
 

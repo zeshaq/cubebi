@@ -17,7 +17,7 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 123 checks of the whole stack; should end with "All 123 checks passed."
+./scripts/verify.sh             # 125 checks of the whole stack; should end with "All 125 checks passed."
 ```
 
 For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no
@@ -150,7 +150,9 @@ too, one row per request. Recent entries are at
 
 Sign-in and server-side sessions are in place, but authorization is still single-tenant: every signed-in person can
 use every current app route, including the whole query log, until roles (1.5.1) and content permissions (1.6). Cube
-still receives one shared service token until per-user tokens (1.4.1). The app is bound to `127.0.0.1`, serves plain
+receives a short-lived token for each person since task 1.4.1
+([ADR 0028](/decisions/0028-per-user-cube-tokens)), but no access policy uses it until task 1.4.2, so every person
+still sees every row. The app is bound to `127.0.0.1`, serves plain
 HTTP and must not be exposed beyond the loopback address before HTTPS arrives with task 6.1.5
 ([ADR 0021](/decisions/0021-caddy-single-entry)). Another local user's loopback listener can receive or replace the
 session cookie until then ([ADR 0025](/decisions/0025-sign-in-and-sessions)).

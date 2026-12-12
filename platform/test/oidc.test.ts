@@ -9,6 +9,7 @@ import {
   classifyCallError,
   IdTokenRefused,
   logCode,
+  logsGroupsProblem,
   Oidc,
   OIDC_SETTINGS,
   oidcEndpoints,
@@ -292,6 +293,124 @@ describe('ID tokens refused on refresh (S1)', () => {
     const first = await redeemWith(kc, oidc);
     kc.refreshWithoutIdToken = true;
     expect((await oidc.refresh(first.refreshToken ?? '')).claims).toBeNull();
+  });
+});
+
+describe('the claim rules where the raw claims are read (plan 1.4 package 1, step 2)', () => {
+  type Case = [
+    label: string,
+    change: (c: Record<string, unknown>) => void,
+    groups: string[],
+    country: string | null,
+    warning: string | null,
+  ];
+  const sub = ALICE.sub;
+  const CASES: Case[] = [
+    ['normal', () => undefined, ['finance'], 'France', null],
+    ['/finance', (c) => (c.groups = ['/finance']), ['finance'], 'France', null],
+    [
+      'two groups, unsorted, one twice',
+      (c) => (c.groups = ['sales', 'finance', '/sales']),
+      ['finance', 'sales'],
+      'France',
+      null,
+    ],
+    ['groups missing', (c) => delete c.groups, [], 'France', `missing, no groups (subject ${sub})`],
+    [
+      'groups of the wrong type (a string)',
+      (c) => (c.groups = 'finance'),
+      [],
+      'France',
+      `malformed, no groups (subject ${sub})`,
+    ],
+    [
+      'groups ["finance", 7]: an empty list',
+      (c) => (c.groups = ['finance', 7]),
+      [],
+      'France',
+      `malformed, no groups (subject ${sub})`,
+    ],
+    [
+      'groups ["finance", ""]: an empty list',
+      (c) => (c.groups = ['finance', '']),
+      [],
+      'France',
+      `malformed, no groups (subject ${sub})`,
+    ],
+    ['country an empty string: left out', (c) => (c.country = ''), ['finance'], null, null],
+    ['two countries: left out', (c) => (c.country = ['France', 'Germany']), ['finance'], null, null],
+    ['a one-entry list for country: left out', (c) => (c.country = ['France']), ['finance'], null, null],
+    ['country missing', (c) => delete c.country, ['finance'], null, null],
+  ];
+
+  it.each(CASES)('at sign-in: %s', async (_label, change, groups, country, warning) => {
+    const kc = new FakeKeycloak();
+    kc.claims = change;
+    const lines: string[] = [];
+    const t = await redeemWith(kc, new Oidc(ADDRESSES, CLIENT_SECRET, { fetch: kc.fetch, log: (l) => lines.push(l) }));
+    expect([t.claims?.groups, t.claims?.country]).toEqual([groups, country]);
+    expect(lines).toEqual(warning ? [`cube identity: groups claim ${warning}`] : []);
+  });
+
+  // The same claim rules at the session check; only the log differs: a missing claim is written at sign-in only (a
+  // person in no group has none, and the check runs once a minute; G1 fix round 1), a malformed one at every read.
+  it.each(CASES)('at the session check (refresh): %s', async (_label, change, groups, country, warning) => {
+    const kc = new FakeKeycloak();
+    const lines: string[] = [];
+    const oidc = new Oidc(ADDRESSES, CLIENT_SECRET, { fetch: kc.fetch, log: (l) => lines.push(l) });
+    const first = await redeemWith(kc, oidc);
+    expect(lines).toEqual([]);
+    kc.claims = change;
+    const t = await oidc.refresh(first.refreshToken ?? '');
+    expect([t.claims?.groups, t.claims?.country]).toEqual([groups, country]);
+    const atRefresh = warning !== null && warning.startsWith('malformed') ? warning : null;
+    expect(lines).toEqual(atRefresh ? [`cube identity: groups claim ${atRefresh}`] : []);
+  });
+
+  it('a person in no group: one line at sign-in, none at the refreshes after it; a malformed claim at every refresh', async () => {
+    const kc = new FakeKeycloak();
+    kc.claims = (c) => delete c.groups;
+    const lines: string[] = [];
+    const oidc = new Oidc(ADDRESSES, CLIENT_SECRET, { fetch: kc.fetch, log: (l) => lines.push(l) });
+    const first = await redeemWith(kc, oidc);
+    expect(first.claims?.groups).toEqual([]);
+    expect(lines).toEqual([`cube identity: groups claim missing, no groups (subject ${sub})`]);
+    let refreshToken = first.refreshToken ?? '';
+    for (let i = 0; i < 3; i++) {
+      const t = await oidc.refresh(refreshToken);
+      expect(t.claims?.groups).toEqual([]);
+      refreshToken = t.refreshToken ?? '';
+    }
+    expect(lines).toHaveLength(1);
+    kc.claims = (c) => (c.groups = ['finance', 7]);
+    for (let i = 0; i < 2; i++) {
+      const t = await oidc.refresh(refreshToken);
+      expect(t.claims?.groups).toEqual([]);
+      refreshToken = t.refreshToken ?? '';
+    }
+    expect(lines).toEqual([
+      `cube identity: groups claim missing, no groups (subject ${sub})`,
+      `cube identity: groups claim malformed, no groups (subject ${sub})`,
+      `cube identity: groups claim malformed, no groups (subject ${sub})`,
+    ]);
+  });
+
+  it('logsGroupsProblem: malformed at sign-in and at refresh, missing at sign-in only', () => {
+    expect(logsGroupsProblem('malformed', 'sign-in')).toBe(true);
+    expect(logsGroupsProblem('malformed', 'refresh')).toBe(true);
+    expect(logsGroupsProblem('missing', 'sign-in')).toBe(true);
+    expect(logsGroupsProblem('missing', 'refresh')).toBe(false);
+  });
+
+  it('a subject unfit for the log is not shown in the warning', async () => {
+    const kc = new FakeKeycloak();
+    kc.claims = (c) => {
+      c.sub = 'alice@example.invalid';
+      delete c.groups;
+    };
+    const lines: string[] = [];
+    await redeemWith(kc, new Oidc(ADDRESSES, CLIENT_SECRET, { fetch: kc.fetch, log: (l) => lines.push(l) }));
+    expect(lines).toEqual(['cube identity: groups claim missing, no groups (subject not shown)']);
   });
 });
 

@@ -3,8 +3,9 @@
 // is replaced by a fixed one. So no secret, token, code, cookie, URL, request header or error message can reach the
 // log from these paths, whatever an error holds: the dynamic part of a line is a code that is either from a fixed list
 // or an OAuth error value that matches ^[a-z_]{1,40}$ (src/oidc.ts, logCode), or a database error code
-// (src/sessionStore.ts, failureCode). The unit tests check every line written on every error path against this list,
-// with hostile input.
+// (src/sessionStore.ts, failureCode). The one line that names a person is the claim rules' warning (plan 1.4 package
+// 1, src/cubeIdentity.ts): it carries the subject only, and only one of word characters and dashes, at most 64. The
+// unit tests check every line written on every error path against this list, with hostile input.
 
 /** The patterns every line must match. */
 export const AUTH_LOG_PATTERNS: readonly RegExp[] = [
@@ -17,6 +18,7 @@ export const AUTH_LOG_PATTERNS: readonly RegExp[] = [
   /^sign-in failed: (state|expired|denied|failed)( \([a-z_]{1,40}\))?$/,
   /^sign-in retried: auth_time$/,
   /^session store failed: [A-Za-z0-9_]{1,32}$/,
+  /^cube identity: groups claim (missing|malformed), no groups \((subject [A-Za-z0-9_-]{1,64}|subject not shown)\)$/,
 ];
 
 /** What is written instead of a line that matches no pattern. */

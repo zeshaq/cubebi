@@ -21,7 +21,9 @@
 // for a disabled user, a deleted user, sessions ended by an administrator, and a replayed code); only the error value
 // is read, never its description. Anything else (unreachable, the time limit, a 5xx, another error) keeps the row,
 // and the next attempt waits for next_check_at (10 seconds), so a hung Keycloak is called once per session per 10
-// seconds. One log line per check, by outcome code only, never an identifier of the session.
+// seconds. One log line per check, by outcome code only, never an identifier of the session; besides it, a check whose
+// new ID token holds a malformed groups claim writes the claim rules' warning, with the subject only (src/oidc.ts; a
+// missing claim is written at sign-in only).
 //
 // A failure of the database answers 503 with a fixed body (never the error's text, never through the last error
 // handler), and is logged by its code only.

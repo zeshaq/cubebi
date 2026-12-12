@@ -1,0 +1,96 @@
+// The identity the platform hands Cube (plan 1.4 package 1, task 1.4.1; ADR 0028). Two parts, one module, so that a
+// later package can point the claim rules at other claim names in one place:
+//
+// - The claim rules, applied where the ID token's raw claims are read (src/oidc.ts, at sign-in and at every session
+//   check), so the session row stores their result. They fail closed (rule 2 of plan 1.4): groups is a sorted list of
+//   strings, each without a leading "/", duplicates dropped; a groups claim that is missing, not a list, or holds any
+//   entry that is not a non-empty string gives an empty list (never "the entries that remain"), and the caller writes
+//   one warning with the subject only (src/oidc.ts: a malformed claim at every read, a missing one at sign-in only,
+//   since Keycloak leaves the claim out for a person in no group). country is kept only when the claim is one
+//   non-empty string.
+// - The token for Cube: a new one for every forwarded request, HS256 with CUBEJS_API_SECRET (as Cube verifies it), valid
+//   for five minutes, carrying only sub, cubeCloud.groups, cubeCloud.userAttributes (the attributes a policy reads:
+//   country, when the session has one), iat and exp. Never a name, an e-mail address or the ID token (rule 3).
+import jwt from 'jsonwebtoken';
+
+/** The ID-token claim that carries a person's groups (Keycloak's group mapper of bi-platform, full path off). */
+export const GROUPS_CLAIM = 'groups';
+/** The ID-token claim that carries a person's country (the user attribute country of realm cubebi). */
+export const COUNTRY_CLAIM = 'country';
+/** How long a token signed for Cube is valid, in seconds. A new one is signed for every request; none is kept. */
+export const CUBE_TOKEN_LIFETIME_SECONDS = 300;
+
+/** What the session stores for Cube, after the claim rules. */
+export interface CubeIdentity {
+  groups: string[];
+  country: string | null;
+}
+
+/** Why a groups claim gave an empty list: absent, or present but not a list of non-empty strings. */
+export type GroupsProblem = 'missing' | 'malformed';
+
+/** The groups of a raw claim, by the rules above, and the problem that emptied the list (null when there was none). */
+export function groupsFromClaim(value: unknown): { groups: string[]; problem: GroupsProblem | null } {
+  if (value === undefined) return { groups: [], problem: 'missing' };
+  if (!Array.isArray(value)) return { groups: [], problem: 'malformed' };
+  const names: string[] = [];
+  for (const entry of value as unknown[]) {
+    if (typeof entry !== 'string') return { groups: [], problem: 'malformed' };
+    const name = entry.startsWith('/') ? entry.slice(1) : entry;
+    if (name === '') return { groups: [], problem: 'malformed' };
+    names.push(name);
+  }
+  return { groups: [...new Set(names)].sort(), problem: null };
+}
+
+/** The country of a raw claim: one non-empty string, else none. */
+export function countryFromClaim(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/**
+ * The claim rules over an ID token's raw claims (or a session row's stored claims; anything that is not an object holds
+ * no claim). onGroupsProblem is called once when the groups claim gave an empty list because it was missing or
+ * malformed.
+ */
+export function cubeIdentity(claims: unknown, onGroupsProblem?: (problem: GroupsProblem) => void): CubeIdentity {
+  const c: Readonly<Record<string, unknown>> =
+    typeof claims === 'object' && claims !== null && !Array.isArray(claims) ? (claims as Record<string, unknown>) : {};
+  const { groups, problem } = groupsFromClaim(c[GROUPS_CLAIM]);
+  if (problem && onGroupsProblem) onGroupsProblem(problem);
+  return { groups, country: countryFromClaim(c[COUNTRY_CLAIM]) };
+}
+
+/** A subject fit for the log: word characters and dashes, at most 64 (Keycloak's are UUIDs); anything else is not shown. */
+export const LOGGABLE_SUBJECT = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The warning line for a groups claim that gave an empty list, with the subject only (src/authLog.ts allows it). */
+export function groupsWarningLine(sub: unknown, problem: GroupsProblem): string {
+  const who = typeof sub === 'string' && LOGGABLE_SUBJECT.test(sub) ? `subject ${sub}` : 'subject not shown';
+  return `cube identity: groups claim ${problem}, no groups (${who})`;
+}
+
+/** The payload of a token for Cube: exactly sub, cubeCloud.groups, cubeCloud.userAttributes, iat and exp. */
+export interface CubeTokenPayload {
+  sub: string;
+  cubeCloud: { groups: string[]; userAttributes: { country?: string } };
+  iat: number;
+  exp: number;
+}
+
+export function cubeTokenPayload(sub: string, identity: CubeIdentity, nowSeconds: number): CubeTokenPayload {
+  return {
+    sub,
+    cubeCloud: {
+      groups: [...identity.groups],
+      userAttributes: identity.country === null ? {} : { country: identity.country },
+    },
+    iat: nowSeconds,
+    exp: nowSeconds + CUBE_TOKEN_LIFETIME_SECONDS,
+  };
+}
+
+/** Signs a payload for Cube: HS256 with CUBEJS_API_SECRET, iat and exp as the payload gives them. */
+export function signCubeToken(secret: string, payload: CubeTokenPayload): string {
+  return jwt.sign(payload, secret, { algorithm: 'HS256' });
+}

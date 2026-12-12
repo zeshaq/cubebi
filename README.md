@@ -26,7 +26,7 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 123 checks of the whole stack (127 on a copy, 125 in CI)
+./scripts/verify.sh             # 125 checks of the whole stack (129 on a copy, 127 in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run
@@ -107,8 +107,9 @@ Port 18451 is Cube's REST API. It needs a JWT signed with `CUBEJS_API_SECRET` fr
 
 ## Not included yet
 
-Roles, per-user content and per-user Cube tokens are still ahead: every signed-in user currently has the same access,
-including the full query log. Plain HTTP keeps the loopback-cookie risks recorded in ADR 0025 until HTTPS (task 6.1.5);
+Roles, per-user content and access policies on the data are still ahead: every signed-in user currently has the same
+access, including the full query log. Cube already receives a token for each person (task 1.4.1), so the query log
+names who asked. Plain HTTP keeps the loopback-cookie risks recorded in ADR 0025 until HTTPS (task 6.1.5);
 do not expose the app beyond its documented address.
 
 ## Project records

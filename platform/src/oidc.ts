@@ -20,6 +20,8 @@
 // The browser never holds a token (rule 1): this module hands its callers the ID token's claims and the refresh token
 // only. The access token and the ID token itself are dropped here.
 import * as client from 'openid-client';
+import { consoleSink, writeAuthLog, type AuthLogSink } from './authLog.js';
+import { cubeIdentity, groupsWarningLine, type GroupsProblem } from './cubeIdentity.js';
 
 /** The client of realm cubebi that the platform is (keycloak/realm/0001_realm.json). */
 export const CLIENT_ID = 'bi-platform';
@@ -126,8 +128,10 @@ export interface IdClaims {
   username: string;
   displayName: string;
   email: string;
+  /** After the claim rules of src/cubeIdentity.ts: sorted, no leading "/", empty when the claim is missing or malformed. */
   groups: string[];
   roles: string[];
+  /** After the claim rules of src/cubeIdentity.ts: one non-empty string, else null. */
   country: string | null;
 }
 
@@ -142,10 +146,36 @@ export interface Tokens {
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** The claims the platform keeps, from the library's parsed ID token. */
-export function idClaims(c: client.IDToken | undefined): IdClaims | null {
+/** Where an ID token's claims are read: at sign-in (the code grant) or at a session check (the refresh grant). */
+export type ClaimsRead = 'sign-in' | 'refresh';
+
+/**
+ * Whether a groups claim that gave an empty list is written to the log (plan 1.4 package 1, step 2; G1 fix round 1).
+ * A malformed claim is written wherever it is read. A missing one only at sign-in: Keycloak leaves the claim out for a
+ * person in no group, which is normal, and a line at every session check (once a minute) would make the normal case
+ * look like a misconfigured provider and leave a per-minute trace of that person's subject in the log.
+ */
+export function logsGroupsProblem(problem: GroupsProblem, at: ClaimsRead): boolean {
+  return problem === 'malformed' || at === 'sign-in';
+}
+
+/**
+ * The claims the platform keeps, from the library's parsed ID token. groups and country go through the claim rules of
+ * src/cubeIdentity.ts here, where the raw claims are read (plan 1.4 package 1, step 2), so the session row stores their
+ * result; a groups claim that gave an empty list is written to the log once, with the subject only, when
+ * logsGroupsProblem says so (malformed: at every read; missing: at sign-in only). The claim rules are the same at both.
+ */
+export function idClaims(
+  c: client.IDToken | undefined,
+  at: ClaimsRead,
+  log: AuthLogSink = consoleSink,
+): IdClaims | null {
   if (!c || typeof c.sub !== 'string' || c.sub === '') return null;
+  const sub = c.sub;
   const name = text(c.name) || [text(c.given_name), text(c.family_name)].filter(Boolean).join(' ');
+  const identity = cubeIdentity(c, (problem) => {
+    if (logsGroupsProblem(problem, at)) writeAuthLog(log, groupsWarningLine(sub, problem));
+  });
   return {
     sub: c.sub,
     sid: typeof c.sid === 'string' ? c.sid : null,
@@ -153,9 +183,9 @@ export function idClaims(c: client.IDToken | undefined): IdClaims | null {
     username: text(c.preferred_username),
     displayName: name,
     email: text(c.email),
-    groups: strings(c.groups),
+    groups: identity.groups,
     roles: strings(c.roles),
-    country: typeof c.country === 'string' ? c.country : null,
+    country: identity.country,
   };
 }
 
@@ -173,11 +203,15 @@ export class IdTokenRefused extends Error {
   }
 }
 
-function tokensOf(t: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers): Tokens {
+function tokensOf(
+  t: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers,
+  at: ClaimsRead,
+  log: AuthLogSink,
+): Tokens {
   const c = t.claims();
   if (c && c.azp !== undefined && c.azp !== CLIENT_ID) throw new IdTokenRefused('azp');
   return {
-    claims: idClaims(c),
+    claims: idClaims(c, at, log),
     refreshToken: typeof t.refresh_token === 'string' && t.refresh_token !== '' ? t.refresh_token : null,
   };
 }
@@ -196,14 +230,23 @@ export function pkceChallenge(verifier: string): Promise<string> {
   return client.calculatePKCECodeChallenge(verifier);
 }
 
+/** Options of the Oidc class: those of buildConfiguration, and where the claim rules' warnings go. */
+export interface OidcOptions extends BuildOptions {
+  /** The log of the sign-in routes (src/authLog.ts); the container log by default. */
+  log?: AuthLogSink;
+}
+
 /** The platform's calls to Keycloak. */
 export class Oidc {
   readonly config: client.Configuration;
   readonly endpoints: OidcEndpoints;
+  /** A plain property, not a #private field: the unit tests call these methods through a Proxy. */
+  private readonly log: AuthLogSink;
 
-  constructor(addresses: OidcAddresses, clientSecret: string, opts: BuildOptions = {}) {
+  constructor(addresses: OidcAddresses, clientSecret: string, opts: OidcOptions = {}) {
     this.config = buildConfiguration(addresses, clientSecret, opts);
     this.endpoints = oidcEndpoints(addresses);
+    this.log = opts.log ?? consoleSink;
   }
 
   /**
@@ -238,12 +281,12 @@ export class Oidc {
       idTokenExpected: true,
       maxAge: OIDC_SETTINGS.maxAgeSeconds,
     });
-    return tokensOf(t);
+    return tokensOf(t, 'sign-in', this.log);
   }
 
   /** A refresh at the internal token endpoint (step 7). The caller compares sub; the library does not (Q1). */
   async refresh(refreshToken: string): Promise<Tokens> {
-    return tokensOf(await client.refreshTokenGrant(this.config, refreshToken));
+    return tokensOf(await client.refreshTokenGrant(this.config, refreshToken), 'refresh', this.log);
   }
 
   /** Revokes a refresh token at the internal revocation endpoint (step 9, RFC 7009). */

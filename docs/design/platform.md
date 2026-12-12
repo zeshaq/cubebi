@@ -77,7 +77,11 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    `cubebi-realm` creates the once-only `owner` with a temporary password and admin role; the runbook covers first
    sign-in and recovery.
 2. For every Cube call, the platform mints a short-lived JWT:
-   `{ sub, cubeCloud: { groups: [...], userAttributes: {...} } }`.
+   `{ sub, cubeCloud: { groups: [...], userAttributes: {...} } }`. Built in task 1.4.1
+   ([ADR 0028](/decisions/0028-per-user-cube-tokens)): a new token for every forwarded request, HS256, five minutes, for
+   the person of the session, with `iat` and `exp` and nothing else (`userAttributes` holds only `country`). Groups and
+   country come from the ID token through fail-closed claim rules: a missing or malformed groups claim gives no groups,
+   never a guess.
 3. Cube's `contextToGroups` reads the groups, and access policies in the model enforce row- and member-level
    security for every user, including the AI agent, deliveries and alerts, which run as the owner.
 4. Content permissions (who can open a dashboard) are separate from data permissions (what rows they see). Sharing
