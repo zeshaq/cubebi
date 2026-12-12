@@ -5262,3 +5262,18 @@ recorded. Every builder and reviewer fingerprint comparison held or was judged h
 with 32 items that were all the orchestrator's own logged rehearsal copy in slot 2; the warnings were other projects'
 own stacks and test containers, attributed by name and age. The orchestrator's own rehearsal of `7045c02` in slot 2
 passed (137 of 137).
+
+### Merge and deploy (orchestrator, 2026-12-12)
+
+A power outage at about 15:01 UTC cut off the orchestrator's rehearsal of the pull request's head (`5ee7bb0`) in slot
+2. The reboot cleared `/tmp`, and with it the rehearsal's log and folder, the slot log (`slot-state.log`, 93 events),
+the proved guard copies and the fingerprint captures; the comparisons' verdict lines had already been read and are
+recorded above. The copy's containers came back by their restart policy. The orchestrator removed the copy with
+`./scripts/rehearse-rebuild.sh --remove`, which used a fresh renamed export of `HEAD` because the folder the copy had
+started from was gone. It then started a new slot log, exported and proved new guard copies, and ran the rehearsal of
+`5ee7bb0` again: "All 137 checks passed", API tests passed, restore runbook test 327 passed and 0 failed, "REHEARSAL
+PASSED", the copy removed. The live stack, restarted by the outage, passed `verify.sh` 125 of 125 before the deploy.
+Merged as #34 (`2b4b0dd`), all six CI checks green. Deployed after the owner said their demo was done: no `.env` key
+missing, the sockets-only check passed, `docker compose up -d --build --wait --remove-orphans` exit 0, then
+`CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: 133 of 133. `CUBEJS_SQL_PASSWORD` in the live `.env` is now unused; the
+owner may delete it.
