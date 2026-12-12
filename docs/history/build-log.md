@@ -5249,3 +5249,16 @@ Nothing beyond the findings and notes was changed. The generated-password check 
   `checkSqlAuth`.
 - The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0. `./scripts/check-secrets.sh`: no secrets found,
   exit 0. Not run: `init-env.sh --self-test` and the hook tests (neither `scripts/init-env.sh` nor `cube/` changed).
+
+### Review outcome (orchestrator, 2026-12-12)
+
+G1, security tier, by `fable-reviewer` (Fable 5.2), in slot 1. Pass 1 at `5b2a317..7045c02`: approve, no blockers, two
+should fix (the environment check without a positive control; 18454 still listed as published) and notes
+(`docs/history/reviews/2026-12-12-g1-1.4.10-sql-login.md`). The orchestrator answered them in the plan's "Answers to G1
+of package 3"; fix round 1 by `opus-builder` (`065c46d`). Scoped pass 2 at `e0f67b6..065c46d`: approve, five notes
+(`docs/history/reviews/2026-12-12-g1-1.4.10-sql-login-pass-2.md`); the stale header comment of `scripts/verify.sh` was
+carried to package 2 (which changes that file), the plan's wording of the log check was corrected, the rest are
+recorded. Every builder and reviewer fingerprint comparison held or was judged held: two came back NOT DECIDED, each
+with 32 items that were all the orchestrator's own logged rehearsal copy in slot 2; the warnings were other projects'
+own stacks and test containers, attributed by name and age. The orchestrator's own rehearsal of `7045c02` in slot 2
+passed (137 of 137).
