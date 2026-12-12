@@ -63,7 +63,7 @@ touches the same area.
 | 6.6.1 | Complete the guides: user, modeler, administrator, operator; every setting in the configuration reference | L | | ☐ |
 | 6.6.2 | The docs site served from the stack itself, so it is available offline | S | | ☐ |
 | 6.6.3 | Accessibility pass on the main flows (keyboard, contrast, screen reader) | M | | ☐ |
-| 6.6.4 | Licence file and third-party notices; a check that no Cube documentation or branding ships in the product | S | | ☐ |
+| 6.6.4 | Third-party notices (the licence file itself is task 1.8.6); a standing check of `LICENSE`'s hash; a check that no Cube documentation or branding ships in the product | S | | ☐ |
 | 6.6.5 | Release notes, version tag `v1.0.0`, final build-log entry | S | all | ☐ |
 
 ## Exit criteria

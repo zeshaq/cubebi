@@ -104,6 +104,7 @@ O9 in task 6.1.5).
 | O17 | CubeBI's own SQL API and personal access tokens (1.4.3, 1.4.4)? | 1.4 | **Decided 2026-12-12 on the owner's word ("Retire, close SQL").** Both are retired: on DataMesh, SQL tools reach governed data through DataMesh itself. New task 1.4.10 removes CubeBI's shared SQL login from the live stack |
 | O18 | "View as user" (1.4.6) on DataMesh? | 1.4 | **Decided 2026-12-12 on the owner's word ("Own data only").** Kept, limited to CubeBI's own data (CubeBI cannot act as another person on governed data), after the audit log (1.7.1) |
 | O19 | CubeBI's licence (DataMesh admits an application only with one)? | 1.4.9 | **Decided 2026-12-12 on the owner's word: Apache-2.0** (Cube Core's licence). New task 1.8.6 adds it |
+| O20 | Does the live CubeBI run as an application package that DataMesh starts and runs (on DataMesh's own network, with its secrets), instead of CubeBI's own stack? | 1.4.9 | **Open (recorded 2026-12-12 on the owner's word).** DataMesh's side says so; settled when DataMesh's plan for CubeBI joining arrives. CubeBI's packages 1.4.1, 1.4.10, 1.4.2, 1.4.7 and 1.4.8 go ahead unchanged; the packaging work is planned then |
 
 ## Risks
 

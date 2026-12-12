@@ -4882,3 +4882,51 @@ After the merge, with no agent running:
   decided, so the owner-only rule and merge condition 4 do not apply. Slot 1's Kimi objects stay.
 - **The slot worktrees moved.** `<repo>-slot1` to `-slot3` now sit detached at `main` (`946476b`), clean, with no copy
   in any slot.
+
+## 2026-12-12 · Phase 1, epic 1.8, package 3: the licence
+
+Plan: `docs/plans/1.8-documentation.md`, package 3 (task 1.8.6), approved at gate P with plan 1.4 on `22f8c70` (pass
+3, with its note on `npm ci`), after the owner's decision O19 (Apache-2.0). Branch `p1-1.8-6-licence`. Built on Claude
+Opus 5.5 (`opus-builder`) in slot 1 (`<repo>-slot1`). Light tier.
+
+**What was done**
+
+- **`LICENSE`** (new): the Apache License 2.0 as the Apache Software Foundation publishes it (`LICENSE-2.0.txt`),
+  unedited, appendix included and left as the template (no copyright-holder line). It was made, with no download, from
+  the copy in the locked dependency `platform/node_modules/@eslint/core/LICENSE` (`@eslint/core` 1.2.1, 201 lines, LF,
+  no carriage return) with one leading newline: 202 lines, SHA-256
+  `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`, the published file's (gate P pass 1 of plan 1.4,
+  S8). The slot's worktree had no `platform/node_modules`, so `npm ci` ran for its `platform/` in a throwaway
+  container `cubebi-licence-npm1` (`--rm`) from the Node image pinned in `scripts/test-api.sh`, mounting only
+  `platform/`, on the default bridge (not `cubebi-net`), as the host user so that the files stay removable without
+  root. `node_modules/` is git-ignored.
+- **`README.md`**: a "Licence" section: CubeBI's own code and documentation are under Apache-2.0 (`LICENSE`); Cube
+  Core, also Apache-2.0, is used unmodified; the research pages draw on Cube's public documentation, which stays under
+  Cube's own terms (its local snapshot is git-ignored and never published); the licence covers CubeBI's own work only.
+- **Docs site**: the footer "Released under the Apache-2.0 licence." in `docs/.vitepress/config.mts`. VitePress 1.6.4
+  renders the footer on every page but hides it on pages with a sidebar (`.VPFooter.has-sidebar{display:none}`), so
+  it shows on the home page only.
+- No per-file headers and no NOTICE file (out of scope in the plan). 1.8.6 ticked on the phase 1 page.
+
+**Problems and fixes**
+
+- None in the work itself. The worktree had no `platform/node_modules`, as the plan expected; the host's Node is older
+  than `platform/package.json` asks, hence the container.
+
+**How it was verified**
+
+- `sha256sum LICENSE` printed `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
+- The docs build of `CLAUDE.md`, run as written in the slot's worktree with `CUBEBI_SLOT=1` (container
+  `cubebi-docs-build1`): exit 0. `docs/.vitepress/dist/index.html` holds the footer
+  (`<footer class="VPFooter">` with the message); a sidebar page holds it with `has-sidebar`, hidden by the theme's CSS.
+- `./scripts/check-secrets.sh` (`CUBEBI_SLOT=1`): clean. No container of the stack changes, so no copy, rehearsal or
+  `verify.sh` run. GitHub's licence detection on the pushed branch is the orchestrator's check.
+
+### Review outcome (orchestrator, 2026-12-12)
+
+G1, light tier, by `fable-reviewer` (Fable 5.2) at `429b774..88bf668`, in slot 1: approve, nothing to fix
+(`docs/history/reviews/2026-12-12-g1-1.8.6-licence.md`). The builder's and the reviewer's fingerprint comparisons
+held; the warnings were other projects' own containers, attributed by name. The reviewer ran a read-only `git status`
+and `git worktree list` in the main checkout, outside its slot rule; the owner accepted it (D-1.8-c in plan 1.8).
+Task 6.6.4 is reworded (its licence half is done here) and O20 is recorded as open on the roadmap. This package was
+the first built in a slot worktree other than the main checkout.

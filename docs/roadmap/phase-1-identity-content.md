@@ -94,7 +94,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.8.3 | Build-log entry and ADRs for the phase; tick this page | S | all | ☐ |
 | 1.8.4 | A page on the docs site showing the roadmap as a tree (phase, epic, task) with progress, generated from these pages, and explaining the levels including work packages (added on the owner's word, 2026-12-04) | S | | ✅ |
 | 1.8.5 | A progress page on the docs site: how much of the roadmap is done, by task count and by size-weighted effort, per phase and per epic, generated from these pages (added on the owner's word, 2026-12-06) | S | 1.8.4 | ✅ |
-| 1.8.6 | Licence: Apache-2.0 (`LICENSE`, a short notice in the README and on the docs site) (O19) | S | | ☐ |
+| 1.8.6 | Licence: Apache-2.0 (`LICENSE`, a short notice in the README and on the docs site) (O19) | S | | ✅ |
 
 ## Exit criteria
 
@@ -164,3 +164,4 @@ providers. See the [backlog](backlog).
   identity provider), 1.4.9 (governed measures through DataMesh) and 1.4.10 (remove the shared SQL login) added;
   1.4.3 and 1.4.4 retired; 1.4.6 limited to CubeBI's own data; 1.4.7 and exit criterion 2 reworded; task 1.8.6
   (licence, Apache-2.0) added.
+- 2026-12-12: Task 1.8.6 completed by package 3 of `docs/plans/1.8-documentation.md` (the licence, Apache-2.0). Open decision O20 recorded (the live CubeBI as an application package run by DataMesh).

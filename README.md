@@ -129,3 +129,10 @@ Core already provides, what has to be built, effort estimates and a phased build
 Docs site: https://cubebi.pages.dev. It is built from `docs/` with VitePress and redeployed by
 `.github/workflows/deploy-docs.yml` on every push to `main`; other branches get preview URLs, and pushing a tag
 deploys nothing.
+
+## Licence
+
+CubeBI's own code and documentation are released under the Apache License 2.0; the full text is in
+[`LICENSE`](LICENSE). Cube Core, which CubeBI uses unmodified, is also under Apache-2.0. The research pages in
+`docs/cloud-vs-core/` draw on Cube's public documentation, which stays under Cube's own terms; its local snapshot is
+git-ignored and never published. The licence covers CubeBI's own work only.
