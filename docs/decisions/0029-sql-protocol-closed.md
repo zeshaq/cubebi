@@ -35,7 +35,10 @@ Two facts of Cube 1.8.35 shaped the change (gate P pass 1 of the plan, finding B
   the hook is asked. `checkAuth` stays undefined (hard rule 3, [ADR 0004](/decisions/0004-server-side-cube-proxy)):
   the REST API keeps Cube's own JWT check.
 - **The port stays inside, unpublished.** `docker-compose.yml` keeps `CUBEJS_PG_SQL_PORT: "15432"` on `cubebi-cube`,
-  drops `CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD` and the published port `127.0.0.1:18454:15432`. Port 18454 stays
+  drops `CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD` and the published port `127.0.0.1:18454:15432`, and declares the port
+  with `expose: ["15432"]` (published nowhere), so that the Kimi launcher's reachability probe, which takes its
+  targets from each container's exposed ports, keeps testing the SQL interface that still listens on `cubebi-net`.
+  Port 18454 stays
   reserved for CubeBI and unused; the guard scripts keep it in their port tables (`scripts/rehearse-rebuild.sh`, the
   Kimi probe in `scripts/run-kimi.sh`), so a rehearsal of an older tree that still publishes it keeps working.
 - **No SQL password in `.env`.** `.env.example` and `scripts/init-env.sh` no longer create `CUBEJS_SQL_PASSWORD`. An
@@ -45,11 +48,13 @@ Two facts of Cube 1.8.35 shaped the change (gate P pass 1 of the plan, finding B
   1.4.2) the access policies are that person's. `cubesql/params` takes `:name` placeholders (Cube's planner refuses
   `$1` and `?`).
 - **Proof.** `scripts/verify.sh` checks that a sign-in at `cube:15432` from inside the network is refused (28P01) for
-  the old login (user `cubebi` with the env file's old password, or a made-up one when the file has none), for user
+  the old login (user `cubebi` with the env file's old password, or a made-up one when the file has none, and an
+  information line says which of the two was sent, never the value), for user
   `cube` with a made-up password, and with an empty password (sent by a small client, since libpq never sends one);
-  that Cube's log names the hook for those refusals; that the logs of both Cube containers since their start hold no
+  that Cube's log names the hook for those refusals (one line per refusal Cube answered); that the logs of both Cube containers since their start hold no
   generated password (a count only, never a line); that nothing listens at the former port and `cubebi-cube`
-  publishes only 4000; that its environment sets no SQL user, password or super user; that the running `cube.js`
+  publishes only 4000; that its environment sets no SQL user, password or super user (with `CUBEJS_PG_SQL_PORT` as a
+  positive control, so an environment it cannot read fails as unreadable); that the running `cube.js`
   defines a refusing `checkSqlAuth` and no `checkAuth`; and that the four REST routes answer with a token it signs.
   `tests/cube/sql-auth-hook.test.mjs` tests the hook without Cube, and `tests/api/cube-sql-routes.test.mjs` the four
   routes through the proxy for a signed-in test user, a refused `__user` switch, and 401 without a session.

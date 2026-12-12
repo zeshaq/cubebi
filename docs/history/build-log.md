@@ -5185,3 +5185,67 @@ of approach step 1, reported and accepted by the orchestrator, then the rest. Se
 **For the owner** (the plan's risk): any tool of the owner's that connected to `127.0.0.1:18454` stops working at the
 deploy; SQL tools reach governed data through DataMesh (O17). The live `.env` keeps `CUBEJS_SQL_PASSWORD`, unused; it
 may be deleted by hand.
+
+### G1 fix round 1 (security tier)
+
+The findings of `docs/history/reviews/2026-12-12-g1-1.4.10-sql-login.md` (two should fix and four notes), as the plan's
+"Answers to G1 of package 3" settle them. Built by `opus-builder` (Opus 5.5) in slot 1.
+
+**What was done**
+
+- **S1, the environment check.** `scripts/verify.sh` reads `<prefix>-cube`'s environment once, names only, in a new
+  helper `sql_env_answer`, which prints two counts: the SQL user settings (`CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD`,
+  `CUBEJS_SQL_SUPER_USER`) and, as the positive control in the same read, `CUBEJS_PG_SQL_PORT`; expected `0 1`. An
+  empty listing (no container, docker failing, a template Docker no longer fills, only empty lines) prints
+  `unreadable`. Seven new self-test assertions in case 7 on canned listings with made-up values (`0 1`; each of the
+  three names counted, `3 1`; no value printed; a listing without the control `1 0`; empty, empty lines and a failing
+  docker all `unreadable`).
+- **S2.** The configuration reference's Kimi probe paragraph no longer lists 18454 among the live stack's published
+  ports.
+- **The probe note.** `docker-compose.yml` declares `expose: ["15432"]` on the cube service (published nowhere), so
+  the Kimi launcher's reachability probe, which takes its targets from each container's `.Config.ExposedPorts`, keeps
+  testing the SQL interface that still listens on `cubebi-net`. `scripts/run-kimi.sh` is unchanged.
+- **Which password check S1 sent.** `check_sql_protocol` prints an information line before the old-login sign-in:
+  "sends the env file's CUBEJS_SQL_PASSWORD (the value is not shown)" or "sends a made-up password: the env file
+  `<path or (none)>` has no readable CUBEJS_SQL_PASSWORD". Never the value; with a refused env file there is no such
+  line (nothing is read). Five new self-test assertions, one of them the live prefix with no env file found.
+- **The log-lines check** expects one line of the hook's text per sign-in Cube refused (`SQL_REFUSED`, counted from
+  the answers: any `refused <SQLSTATE>`), three normally and two when the env file is refused, so a refused env file
+  gives one failure, not a second one about the log; when Cube refused none, the check fails saying so instead of
+  passing on zero. Self-test: the refusal counts of the existing cases are asserted (3, 2, and 0 for an accepted or
+  unreadable answer), plus a new case, a refusal with another SQLSTATE, which fails all three checks but is counted.
+- **The `__user` API test** asserts the HTTP status: Cube's `cubesql` route has started its streamed answer when the
+  switch is refused, so the refusal comes as one error line in a **200** answer (seen directly at `cube:4000` with a
+  token signed in the copy's platform container, and through the proxy by the test itself). The test now asserts 200,
+  exactly one line, no data line, and the refusal text in that line's `error`.
+- **Stale:** `docs/guide/workflow.md` says "the last" for `CUBEBI_ENV_FILE` among the variables the rehearsal prints
+  (explanation only, no rule changed).
+- ADR 0029 and the configuration reference (`CUBEJS_PG_SQL_PORT`) describe the `expose` line, the control and the
+  information line.
+
+Nothing beyond the findings and notes was changed. The generated-password check is unchanged (answered in the plan).
+
+**How it was verified**
+
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 188 passed, 0 failed (175 before; 13 new assertions in case 7).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` in slot 1: "All 137 checks passed" with the new information line
+  ("sends a made-up password": the copy's `.env` has no old password) and the log check expecting 3; API tests 77 of
+  77; restore runbook test 327 passed, 0 failed; "REHEARSAL PASSED". On the kept copy: `docker inspect` of
+  `cubebi-rb1-cube` with the probe's own template lists `4000/tcp 15432/tcp` as exposed and only `4000/tcp` as
+  published; a `__user` query sent directly to `cube:4000` with a token signed in the platform container answered 200
+  with one error line; `./scripts/test-api.sh` with the new test (status pinned at 200 through the proxy): 77 of 77,
+  "API TESTS PASSED"; `verify.sh` from the worktree with the six variables and `CUBEBI_EXPECT_TREE=1`: "All 137 checks
+  passed"; `verify.sh` with `CUBEBI_ENV_FILE` set to a path outside the copy's folder (never read): the old-login
+  check fails with the env-file rule's reason and no information line, the two other sign-ins are refused and the log
+  check, expecting 2, passes (the other 13 failures are the existing Keycloak checks under the same rule). Then
+  `--remove`: exit 0.
+- `CUBEBI_SLOT=1 ./scripts/run-kimi.sh --self-test`: 296 passed, 0 failed, nothing of `cubebi-kimitest-…` left.
+- A second, full `./scripts/rehearse-rebuild.sh --worktree` of the finished tree: "All 137 checks passed", API tests
+  77 of 77, restore runbook test 327 passed, refusal cases 0 failed, "REHEARSAL PASSED", exit 0, the copy removed.
+- The live `CUBEBI_SLOT=1 ./scripts/verify.sh` (read-only): 126 of 131, the same five failures as before, all because
+  the live stack still runs `main`: the old login signs in (the information line says the env file's password was
+  sent), Cube's log has no hook line (the check now expects 2: Cube's default check refused the two `cube` sign-ins),
+  18454 listens, the environment check reads `2 1` (two SQL names, the control read), and `cube.js` has no
+  `checkSqlAuth`.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0. `./scripts/check-secrets.sh`: no secrets found,
+  exit 0. Not run: `init-env.sh --self-test` and the hook tests (neither `scripts/init-env.sh` nor `cube/` changed).

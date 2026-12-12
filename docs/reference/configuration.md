@@ -200,7 +200,7 @@ reads nothing else (`loadMigrateConfig` in `platform/src/config.ts`):
 | `CUBEJS_DEV_MODE` | `false` | Development mode disables authentication |
 | `CUBEJS_TELEMETRY`, `CUBESTORE_TELEMETRY` | `false` | No outbound traffic |
 | `CUBEJS_REFRESH_WORKER` | `false` on `cubebi-cube`, `true` on `cubebi-cube-refresh` | Builds are separated from queries |
-| `CUBEJS_PG_SQL_PORT` | `15432` (API container only, not published) | Starts Cube's SQL interface, which the REST routes `cubesql`, `cubesql/params`, `convert-query` and `sql-filters` run on. Its Postgres wire protocol refuses every sign-in: `checkSqlAuth` in `cube/cube.js` ([ADR 0029](/decisions/0029-sql-protocol-closed)). `CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD` and `CUBEJS_SQL_SUPER_USER` are not set (`verify.sh` checks the names) |
+| `CUBEJS_PG_SQL_PORT` | `15432` (API container only, not published) | Starts Cube's SQL interface, which the REST routes `cubesql`, `cubesql/params`, `convert-query` and `sql-filters` run on. Its Postgres wire protocol refuses every sign-in: `checkSqlAuth` in `cube/cube.js` ([ADR 0029](/decisions/0029-sql-protocol-closed)). The port is declared with `expose: ["15432"]` (not published), so the Kimi launcher's reachability probe, which takes its targets from each container's exposed ports, keeps testing it. `CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD` and `CUBEJS_SQL_SUPER_USER` are not set (`verify.sh` checks the names, with `CUBEJS_PG_SQL_PORT` as the proof that the listing was read) |
 | `CUBEJS_SCHEDULED_REFRESH_TIMEZONES` | `UTC` | Time zone for pre-aggregation partitions |
 | `CUBEJS_LOG_LEVEL` | `warn` | Container logs show warnings and errors; the query log is separate |
 | `CUBEBI_QUERY_LOG_URL` | `http://platform:8080/internal/query-log` (API container only) | Where the logger hook sends records |
@@ -641,7 +641,7 @@ provider and model hash differs from the one in `cubebi-kimi-guardN`; the **reac
 `cubebi-net` or of Compose project `cubebi`, or of a running copy container of any slot (Compose projects `cubebi-rb`,
 `cubebi-rb1` to `cubebi-rb3`, at its address on its copy network), or, at the network gateway (the host), 18450, 18456,
 any slot's copy port (`18550+10N` to `18556+10N`, N 0 to 3) or any host port a running live or copy container
-publishes (on the live stack 18450, 18451, 18452, 18454 and 18456), or any copy port at the gateway of a copy network
+publishes (on the live stack 18450, 18451, 18452 and 18456), or any copy port at the gateway of a copy network
 that exists, or `docker ps` fails, or a running container's address, exposed ports or published ports cannot be read
 (a listed copy container that Docker then reports as no longer running or no longer existing, because another slot's
 copy started or was removed between the listing and the inspect, is dropped from the targets instead and named in

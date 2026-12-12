@@ -118,8 +118,14 @@ test('cubesql refuses a __user switch to another identity, and returns no data',
   const res = await call('POST', '/cubejs-api/v1/cubesql', {
     body: { query: `SELECT channel, MEASURE(revenue) FROM sales WHERE __user = 'apitest-other-${randomUUID().slice(0, 8)}' GROUP BY 1` },
   });
+  // Cube's cubesql route has started its streamed answer when the switch is refused, so the refusal arrives as an
+  // error line in a 200 answer (seen on the copy through the proxy and directly at cube:4000); the status is pinned so
+  // that any change in how Cube or the proxy answers shows.
+  assert.equal(res.status, 200, 'the refusal comes as an error line in a 200 answer');
   assert.ok(!/"data"/.test(res.text), 'no data line');
-  assert.match(res.text, /cannot change security context via __user/);
+  const answer = lines(res.text);
+  assert.equal(answer.length, 1, 'one line, the error');
+  assert.match(answer[0].error ?? '', /cannot change security context via __user/);
 });
 
 test('each of the four routes answers 401 without a session and with a made-up session cookie', async () => {

@@ -313,22 +313,36 @@ pg_signin() {
 }
 # check_sql_protocol: the three refused sign-ins. The first uses the env file's CUBEJS_SQL_PASSWORD, the shared login's
 # password before task 1.4.10 (an existing .env keeps the unused key; a new one has none, and then a made-up password is
-# sent): under the env-file rule above, so a refused env file fails that check before anything is read or sent. The
-# other two never read the env file and send only made-up or empty passwords.
+# sent): under the env-file rule above, so a refused env file fails that check before anything is read or sent. An
+# information line says which of the two it sent (never the value). The other two never read the env file and send
+# only made-up or empty passwords. SQL_REFUSED is left at the number of sign-ins Cube answered with a refusal, so the
+# log check below expects one line of the hook's text per refusal (a refused env file sends two sign-ins, not three).
 S1="the SQL protocol refuses the old shared login (user cubebi, the env file's CUBEJS_SQL_PASSWORD or a made-up one): 28P01"
 S2="the SQL protocol refuses Cube's default user cube with a made-up password: 28P01"
 S3="the SQL protocol refuses user cube with an empty password (sent, not left out): 28P01"
 check_sql_protocol() {
-  local why oldpw
+  local why oldpw answer
+  SQL_REFUSED=0
+  # sql_answer <title> <answer>: the check, and the refusal counted when Cube refused (any SQLSTATE).
+  sql_answer() {
+    case "$2" in "refused "*) SQL_REFUSED=$((SQL_REFUSED + 1)) ;; esac
+    check "$1" "$2" "refused 28P01"
+  }
   if why="$(env_refusal)"; then
     oldpw="$(env_value CUBEJS_SQL_PASSWORD)"
-    check "$S1" "$(pg_signin cubebi "${oldpw:-verify-sh-made-up-sql-password}")" "refused 28P01"
+    if [ -n "$oldpw" ]; then
+      info "the old-login check sends the env file's CUBEJS_SQL_PASSWORD (the value is not shown)"
+    else
+      info "the old-login check sends a made-up password: the env file ${ENV_FILE:-(none)} has no readable CUBEJS_SQL_PASSWORD"
+    fi
+    answer="$(pg_signin cubebi "${oldpw:-verify-sh-made-up-sql-password}")"
     unset oldpw
+    sql_answer "$S1" "$answer"
   else
     bad "$S1" "$why (the two sign-ins below send only made-up and empty passwords)"
   fi
-  check "$S2" "$(pg_signin cube verify-sh-made-up-sql-password)" "refused 28P01"
-  check "$S3" "$(pg_signin cube "")" "refused 28P01"
+  sql_answer "$S2" "$(pg_signin cube verify-sh-made-up-sql-password)"
+  sql_answer "$S3" "$(pg_signin cube "")"
 }
 # cube_log_count <container> <extended regex>: how many lines of the container's log since its start match (a number
 # only; never a line, which could hold a generated password), or nothing when the log cannot be read.
@@ -337,6 +351,17 @@ cube_log_count() {
   started="$(docker inspect -f '{{.State.StartedAt}}' "$1" 2>/dev/null)" && [ -n "$started" ] || return 0
   logs="$(docker logs --since "$started" "$1" 2>&1)" || return 0
   printf '%s\n' "$logs" | grep -cE -- "$2"
+}
+# sql_env_answer: over the names of <prefix>-cube's environment (never a value), "<how many of CUBEJS_SQL_USER,
+# CUBEJS_SQL_PASSWORD and CUBEJS_SQL_SUPER_USER are set> <how many CUBEJS_PG_SQL_PORT are set>", expected "0 1": the
+# second number is the positive control, proof that the listing was read (G1 of package 3, S1). An empty listing (the
+# container missing, docker failing, a template Docker no longer fills) prints "unreadable".
+sql_env_answer() {
+  local names
+  names="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$P-cube" 2>/dev/null | cut -d= -f1 | grep -v '^$')"
+  if [ -z "$names" ]; then echo unreadable; return 0; fi
+  printf '%s %s\n' "$(printf '%s\n' "$names" | grep -cE '^CUBEJS_SQL_(USER|PASSWORD|SUPER_USER)$')" \
+    "$(printf '%s\n' "$names" | grep -cxF CUBEJS_PG_SQL_PORT)"
 }
 # The refusal text of cube/cube.js's checkSqlAuth, as Cube writes it to its log on every refused sign-in.
 HOOK_REFUSAL="The SQL protocol is closed in CubeBI"
@@ -1428,30 +1453,39 @@ self_test() {
   }
   # sql_case <prefix> <env file as given, or empty> <db folder label, or empty>: runs check_sql_protocol with the
   # counters reset; sets reads and calls (how often the env file was read and docker was called), pws (the passwords
-  # docker was handed, in order) and why (its first FAIL text).
+  # docker was handed, in order), why (its first FAIL text), sent (its information line on the old login's password,
+  # or nothing), shown (yes when a made-up env-file value appears in its printed lines) and refused (SQL_REFUSED).
   sql_case() {
     P="$1"; ENV_FILE="$2"; [ -z "$ENV_FILE" ] || ENV_FILE="$(realpath -m -- "$ENV_FILE")"; STUB_DB_DIR="$3"
     pass=0; fail=0
-    out="$({ check_sql_protocol; echo "@counts $pass $fail"; } 3>&1)"
+    out="$({ check_sql_protocol; echo "@counts $pass $fail $SQL_REFUSED"; } 3>&1)"
     why="$(printf '%s\n' "$out" | sed -n 's/^        //p' | head -1)"
+    sent="$(printf '%s\n' "$out" | sed -n 's/^  ....  the old-login check sends //p' | head -1)"
+    shown="$(printf '%s\n' "$out" | grep -v '^@' | grep -qE 'made-up-(copy|other)-value' && echo yes || echo no)"
     reads=$(printf '%s\n' "$out" | grep -c '^@read'); calls=$(printf '%s\n' "$out" | grep -c '^@docker')
     pws="$(printf '%s\n' "$out" | sed -n 's/^@pw //p' | paste -sd'|' -)"
-    read -r _ pass fail < <(printf '%s\n' "$out" | grep '^@counts ')
+    read -r _ pass fail refused < <(printf '%s\n' "$out" | grep '^@counts ')
     printf '      %s/%s checks passed/failed, %s read(s), %s docker call(s)%s\n' "$pass" "$fail" "$reads" "$calls" \
       "${why:+: $why}"
   }
   sql_case cubebi-rb "$root/copy/.env" "$root/copy"
   expect "a copy's own .env (in the folder of <prefix>-db) is used for the old password; the other two send made-up or empty ones" \
     "3/0 1 3 made-up-copy-value|verify-sh-made-up-sql-password|" "$pass/$fail $reads $calls $pws"
+  expect "  ... an information line says the env file's password was sent, never showing it; three refusals counted" \
+    "the env file's CUBEJS_SQL_PASSWORD (the value is not shown)|no|3" "$sent|$shown|$refused"
   sql_case cubebi-rb "$root/copy/sub/../.env" "$root/copy/"
   expect "  ... also written with .. and a trailing slash" "3/0 1 3" "$pass/$fail $reads $calls"
   sql_case cubebi-rb "$root/nokey/.env" "$root/nokey"
   expect "an env file without CUBEJS_SQL_PASSWORD (a new install): user cubebi gets a made-up password" \
     "3/0 1 3 verify-sh-made-up-sql-password|verify-sh-made-up-sql-password|" "$pass/$fail $reads $calls $pws"
+  expect "  ... and the information line says a made-up password was sent" yes \
+    "$(case "$sent" in "a made-up password: the env file $root/nokey/.env has no readable CUBEJS_SQL_PASSWORD") echo yes ;; *) echo no ;; esac)"
   sql_case cubebi-rb "$root/other/.env" "$root/copy"
   expect "an env file in another folder (such as the live .env) is refused, unread; only made-up and empty passwords are sent" \
     "2/1 0 2 verify-sh-made-up-sql-password|" "$pass/$fail $reads $calls $pws"
   expect "  ... and the failure says why" yes "$(case "$why" in *"is not in $root/copy"*) echo yes ;; *) echo no ;; esac)"
+  expect "  ... with no information line about a password sent, and two refusals counted (the log check then expects two lines)" \
+    "|no|2" "$sent|$shown|$refused"
   sql_case cubebi-rb "$root/copy/sub/.env" "$root/copy"
   expect "an env file in a subfolder of that folder is refused, unread" "2/1 0 2" "$pass/$fail $reads $calls"
   sql_case cubebi-rb "/proc/$$/exe" "/proc/$$"
@@ -1463,12 +1497,20 @@ self_test() {
   sql_case cubebi "$root/other/.env" ""
   expect "the prefix cubebi is unchanged: its env file is used wherever it is" "3/0 1 3 made-up-other-value" \
     "$pass/$fail $reads $calls ${pws%%|*}"
+  expect "  ... the information line names the env file's password, never its value" \
+    "the env file's CUBEJS_SQL_PASSWORD (the value is not shown)|no" "$sent|$shown"
+  sql_case cubebi "" ""
+  expect "the prefix cubebi with no env file found (a missing .env): a made-up password, and the information line says so" \
+    "3/0 a made-up password: the env file (none) has no readable CUBEJS_SQL_PASSWORD" "$pass/$fail $sent"
   STUB_SIGNIN="SIGNED IN"
   sql_case cubebi-rb "$root/copy/.env" "$root/copy"
-  expect "a sign-in Cube accepts fails all three checks" "0/3" "$pass/$fail"
+  expect "a sign-in Cube accepts fails all three checks, and counts no refusal" "0/3 0" "$pass/$fail $refused"
   STUB_SIGNIN="unreadable: ECONNREFUSED"
   sql_case cubebi-rb "$root/copy/.env" "$root/copy"
-  expect "an answer that cannot be read (nothing listens at cube:15432) fails all three, never passes as a refusal" "0/3" "$pass/$fail"
+  expect "an answer that cannot be read (nothing listens at cube:15432) fails all three, never passes as a refusal" "0/3 0" "$pass/$fail $refused"
+  STUB_SIGNIN="refused 28000"
+  sql_case cubebi-rb "$root/copy/.env" "$root/copy"
+  expect "a refusal with another SQLSTATE fails all three, but is counted as a refusal (Cube did answer)" "0/3 3" "$pass/$fail $refused"
   # The log counts of the SQL protocol section (cube_log_count), on canned logs: Cube's own warning texts of 1.8.35
   # (api-gateway/dist/src/sql-server.js) with a made-up password, and the hook's refusal line; only a number comes back.
   docker() {
@@ -1486,7 +1528,24 @@ Option sqlPassword is required in production mode. Cube has generated it as 'mad
   expect "  ... a log without them counts 0" 0 "$(cube_log_count x-cube "$GENERATED_PW")"
   docker() { return 1; }
   expect "  ... an unreadable container gives no number (the check then fails as unreadable)" "" "$(cube_log_count x-cube "$GENERATED_PW")"
-  unset -f docker
+  # The environment check (sql_env_answer, G1 of package 3, S1): names only, with CUBEJS_PG_SQL_PORT as the positive
+  # control; canned listings with made-up values, of which only the counts come back.
+  local p_env_saved="$P"; P=x-env
+  docker() { [ "$1" = inspect ] || return 1; printf '%s' "$STUB_ENV"; }
+  STUB_ENV=$'PATH=/usr/bin\nCUBEJS_DB_TYPE=postgres\nCUBEJS_PG_SQL_PORT=15432\nCUBEJS_API_SECRET=made-up-api-secret\n'
+  expect "the environment check: no SQL user settings, and the control read" "0 1" "$(sql_env_answer)"
+  STUB_ENV=$'PATH=/usr/bin\nCUBEJS_PG_SQL_PORT=15432\nCUBEJS_SQL_USER=cubebi\nCUBEJS_SQL_PASSWORD=made-up-sql-password\nCUBEJS_SQL_SUPER_USER=x\n'
+  expect "  ... each of CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD and CUBEJS_SQL_SUPER_USER is counted" "3 1" "$(sql_env_answer)"
+  expect "  ... and no value is printed" no "$(sql_env_answer | grep -qE 'made-up|cubebi|15432' && echo yes || echo no)"
+  STUB_ENV=$'PATH=/usr/bin\nCUBEJS_SQL_SUPER_USER=x\n'
+  expect "  ... a listing without CUBEJS_PG_SQL_PORT fails (the control is missing)" "1 0" "$(sql_env_answer)"
+  STUB_ENV=""
+  expect "  ... an empty listing reads unreadable, never 0" unreadable "$(sql_env_answer)"
+  STUB_ENV=$'\n\n'
+  expect "  ... a listing of empty lines reads unreadable" unreadable "$(sql_env_answer)"
+  docker() { return 1; }
+  expect "  ... a docker that fails reads unreadable" unreadable "$(sql_env_answer)"
+  unset -f docker; P="$p_env_saved"
 
   # Case 8: the one-shot migrate container and the schema version, on canned values (no stack needed).
   echo "Case 8: the migrate container's state and the schema version (canned values)"
@@ -2772,18 +2831,21 @@ echo "Cube's SQL protocol: closed (plan 1.4 package 3, ADR 0029)"
 if [ "$P" = cubebi ]; then SQL_HOST_PORT=18454; else SQL_HOST_PORT="$(slot_port "$SLOT" 18554)"; fi
 hook_before="$(cube_log_count "$P-cube" "$HOOK_REFUSAL")"
 check_sql_protocol
-# Cube writes one line with the hook's text per refused sign-in; allow a moment for the log to catch up.
-HL="Cube's log names cube.js's checkSqlAuth for those refusals (at least 3 more lines with its text since the sign-ins; a count only)"
+# Cube writes one line with the hook's text per refused sign-in; allow a moment for the log to catch up. The number
+# expected is the number of sign-ins Cube refused above (three, or two when the env file was refused).
+HL="Cube's log names cube.js's checkSqlAuth for those refusals (at least $SQL_REFUSED more lines with its text since the sign-ins, one per refusal; a count only)"
 if ! [[ "$hook_before" =~ ^[0-9]+$ ]]; then
   bad "$HL" "the log of $P-cube could not be read before the sign-ins"
+elif [ "$SQL_REFUSED" = 0 ]; then
+  bad "$HL" "Cube refused none of the sign-ins above, so there is no refusal to find in its log"
 else
   hook_after=""
   for _ in $(seq 1 10); do
     hook_after="$(cube_log_count "$P-cube" "$HOOK_REFUSAL")"
-    [[ "$hook_after" =~ ^[0-9]+$ ]] && [ "$hook_after" -ge $((hook_before + 3)) ] && break
+    [[ "$hook_after" =~ ^[0-9]+$ ]] && [ "$hook_after" -ge $((hook_before + SQL_REFUSED)) ] && break
     sleep 1
   done
-  if [[ "$hook_after" =~ ^[0-9]+$ ]] && [ "$hook_after" -ge $((hook_before + 3)) ]; then ok "$HL"
+  if [[ "$hook_after" =~ ^[0-9]+$ ]] && [ "$hook_after" -ge $((hook_before + SQL_REFUSED)) ]; then ok "$HL"
   else bad "$HL" "lines with its text: ${hook_before} before, ${hook_after:-unreadable} after"; fi
 fi
 gen_cube="$(cube_log_count "$P-cube" "$GENERATED_PW")"; gen_refresh="$(cube_log_count "$P-cube-refresh" "$GENERATED_PW")"
@@ -2798,8 +2860,8 @@ fi
 unset sockets
 check "nothing listens at the SQL API's former port $SQL_HOST_PORT (any address), and $P-cube publishes only 4000/tcp" \
   "$sql_listeners|$(docker inspect -f '{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{$p}} {{end}}{{end}}' "$P-cube" 2>/dev/null)" "0|4000/tcp "
-check "$P-cube's environment sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUBEJS_SQL_SUPER_USER (names only)" \
-  "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$P-cube" 2>/dev/null | cut -d= -f1 | grep -cE '^CUBEJS_SQL_(USER|PASSWORD|SUPER_USER)$')" 0
+check "$P-cube's environment sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUBEJS_SQL_SUPER_USER, and does set CUBEJS_PG_SQL_PORT (the proof it was read; names only)" \
+  "$(sql_env_answer)" "0 1"
 check "the running cube.js of $P-cube defines checkSqlAuth, which refuses, and no checkAuth (hard rule 3)" \
   "$(docker exec "$P-cube" node -e "const c = require('/cube/conf/cube.js'); Promise.resolve().then(() => c.checkSqlAuth({}, 'cube', 'verify-sh-made-up')).then(() => 'accepted', () => 'refused').then((r) => console.log(typeof c.checkSqlAuth + '/' + typeof c.checkAuth + '/' + r))" 2>/dev/null)" \
   "function/undefined/refused"
