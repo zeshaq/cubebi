@@ -4990,8 +4990,8 @@ left package 1 unchanged). Branch `p1-1.4-1-cube-token`. Built on Claude Opus 5.
   stand-in Keycloak already did the same). Read literally, the plan's rule ("a claim that is missing … gives an empty
   list and a warning") therefore writes the warning for every such person, once per sign-in and once per session check
   (every 60 seconds of use): on the copy, the API tests' four group-less test users produced 56 such lines in one
-  rehearsal. The rule was kept as the plan words it; ADR 0028 and the configuration reference say so, and the orchestrator
-  is told (it may want the "missing" case quieter).
+  rehearsal. The build kept the rule as the plan worded it and told the orchestrator; G1 found the same noise (S1), and
+  fix round 1 fixed it (below): `missing` is now written at sign-in only, `malformed` at every read.
 - **Prettier** reformatted four of the new or changed files; nothing else.
 - `verify.sh`'s new check "the platform signs no shared Cube token" fails on the live stack until the deploy (the live
   platform runs `main`, which has no `cubeIdentity.js` and holds the old subject): `files:unreadable rows:0`. That is
@@ -5015,3 +5015,42 @@ left package 1 unchanged). Branch `p1-1.4-1-cube-token`. Built on Claude Opus 5.
   the live `main` build, as described above.
 - The docs build of `CLAUDE.md` (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0; the ADR page and its sidebar entry are built.
 - `./scripts/check-secrets.sh` (`CUBEBI_SLOT=1`): 13 secret values loaded, 1035 lines in 24 files scanned, no secrets found, exit 0 (run before this line was written; the orchestrator runs it again before the commit).
+
+**Risk recorded** (package 1's "Risks" in the plan): Cube's logger hook now writes each person's subject to
+`query_log.user_sub`, and every signed-in person can read the query log (`GET /api/query-log`), so until roles arrive
+(task 1.5.1) every signed-in person sees every other person's subject next to the queries they ran. The subject is an
+opaque identifier (Keycloak's UUID), not a name; ADR 0028 records the same.
+
+**G1 fix round 1** (review `docs/history/reviews/2026-12-12-g1-1.4.1-cube-token.md`; the plan's "Answers to G1 of
+package 1")
+
+- **S1, the `missing` warning at every session check.** `platform/src/oidc.ts`: `idClaims` takes where the claims are
+  read (`sign-in` from `redeem`, `refresh` from `refresh`), and `logsGroupsProblem` decides the line: `malformed` at
+  both, `missing` at sign-in only. The claim rules are unchanged (an empty list in every such case, at both). A person
+  in no group now gives one line per sign-in, with the subject, and none at the once-a-minute checks; a renamed claim
+  also shows as one line per sign-in of each person. Unit tests: the refresh cases expect no line for a missing claim
+  and one for each malformed claim; a new test signs in a person in no group (one line), refreshes three times (no
+  more), then sends `["finance", 7]` on two refreshes (one line each); `logsGroupsProblem`'s four cases. ADR 0028, the
+  configuration reference and the comments of `cubeIdentity.ts` and `session.ts` (the stale "one log line per check,
+  by outcome code only") say so.
+- **Old rows.** The claim that a row written before the rules "gives no more than a new one" was not quite true: the
+  old code kept the strings of a groups claim, so a raw `["finance", 7]` was stored as `["finance"]`, and re-reading it
+  gives `finance`. ADR 0028, the configuration reference and the comment of `cubeTokenFor` now say that such a row is
+  read by the same rules but cannot recover an entry already dropped, until its first session check after the deploy
+  rewrites it. The unit test now holds states an old row could hold (`["finance", ""]` with country `""`: no groups, no
+  country; `["finance"]`: `finance`, the limit stated).
+- **`verify.sh`, a read error read as 0.** The shared-token check counted with `grep -rlF … | wc -l`, whose status is
+  `wc`'s. It now gives `unreadable` when `grep -r` exits 2 (a file it could not read, even when other files matched)
+  and, since the image's busybox `grep` exits 1 for a folder it cannot open (found while testing the fix), when
+  `find /app/dist` fails first; the answer must be a number, else `unreadable`. The rows check is unchanged (answered).
+- The risk record above was added to this entry.
+- **Verified:** platform unit tests (20 files, 691 tests, two more than before), lint, type-check and format check in
+  `cubebi-unit1-platform` as before, all exit 0. The new `verify.sh` text tested in throwaway containers
+  `cubebi-greptest1` (the pinned Node image, as user `node`, no network, a made-up `/app/dist` mounted read-only):
+  a clean tree `0`, one file with the literal `1`, an unreadable file, an unreadable file next to a match, an
+  unreadable folder and a missing `cubeIdentity.js` each `unreadable` (the old pipeline gave `0` for the unreadable
+  file); the same text under the host's `sh` and GNU `grep` gave the same six answers.
+  `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` in slot 1: "All 129 checks passed" (the shared-token check among
+  them), "API TESTS PASSED (content unchanged, no apitest- object or user left)", the restore runbook test 327 passed,
+  0 failed, refusal cases 0 failed, "REHEARSAL PASSED", exit 0; then `--remove`, exit 0, nothing of `cubebi-rb1` left.
+  The docs build of `CLAUDE.md` (`CUBEBI_SLOT=1`): exit 0.

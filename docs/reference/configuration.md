@@ -902,11 +902,13 @@ log written before task 1.4.1 keep the shared subject of before, `cubebi-web`. A
 
 **The claim rules** (`platform/src/cubeIdentity.ts`; applied by `platform/src/oidc.ts` to the ID token's raw claims at
 sign-in and at every session check, and stored in `sessions.claims`; the proxy reads the stored claims through the same
-rules). They fail closed:
+rules, but a row written before task 1.4.1 cannot recover an entry the old code already dropped: a raw `["finance", 7]`
+was stored as `["finance"]` and gives `finance` until the row's first session check after the deploy rewrites it). They
+fail closed:
 
 | Claim | Kept as |
 |---|---|
-| `groups` | A list of strings, each without one leading `/`, sorted, duplicates dropped. Missing, not a list, or any entry that is not a non-empty string (`["finance", 7]`, `["finance", ""]`): an empty list, and the log line `cube identity: groups claim missing, no groups (subject <sub>)` (`malformed` in place of `missing` when the claim is there but wrong), the subject shown only when it is word characters and dashes, at most 64 (else `subject not shown`). A person in no group has no `groups` claim from Keycloak, so the line is written for such a person too, once per sign-in and session check |
+| `groups` | A list of strings, each without one leading `/`, sorted, duplicates dropped. Missing, not a list, or any entry that is not a non-empty string (`["finance", 7]`, `["finance", ""]`): an empty list, and the log line `cube identity: groups claim missing, no groups (subject <sub>)` (`malformed` in place of `missing` when the claim is there but wrong), the subject shown only when it is word characters and dashes, at most 64 (else `subject not shown`). `malformed` is written at sign-in and at every session check; `missing` at sign-in only, since a person in no group has no `groups` claim from Keycloak (the normal case for such a person) |
 | `country` | Only one non-empty string; anything else (an empty string, a list, even of one entry, another type) leaves it out |
 
 Group names match without a path: a subgroup with the same name as a group grants the same.

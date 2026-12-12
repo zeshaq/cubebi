@@ -5,7 +5,9 @@
 //   check), so the session row stores their result. They fail closed (rule 2 of plan 1.4): groups is a sorted list of
 //   strings, each without a leading "/", duplicates dropped; a groups claim that is missing, not a list, or holds any
 //   entry that is not a non-empty string gives an empty list (never "the entries that remain"), and the caller writes
-//   one warning with the subject only. country is kept only when the claim is one non-empty string.
+//   one warning with the subject only (src/oidc.ts: a malformed claim at every read, a missing one at sign-in only,
+//   since Keycloak leaves the claim out for a person in no group). country is kept only when the claim is one
+//   non-empty string.
 // - The token for Cube: a new one for every forwarded request, HS256 with CUBEJS_API_SECRET (as Cube verifies it), valid
 //   for five minutes, carrying only sub, cubeCloud.groups, cubeCloud.userAttributes (the attributes a policy reads:
 //   country, when the session has one), iat and exp. Never a name, an e-mail address or the ID token (rule 3).

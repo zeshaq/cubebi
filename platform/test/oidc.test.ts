@@ -9,6 +9,7 @@ import {
   classifyCallError,
   IdTokenRefused,
   logCode,
+  logsGroupsProblem,
   Oidc,
   OIDC_SETTINGS,
   oidcEndpoints,
@@ -351,6 +352,8 @@ describe('the claim rules where the raw claims are read (plan 1.4 package 1, ste
     expect(lines).toEqual(warning ? [`cube identity: groups claim ${warning}`] : []);
   });
 
+  // The same claim rules at the session check; only the log differs: a missing claim is written at sign-in only (a
+  // person in no group has none, and the check runs once a minute; G1 fix round 1), a malformed one at every read.
   it.each(CASES)('at the session check (refresh): %s', async (_label, change, groups, country, warning) => {
     const kc = new FakeKeycloak();
     const lines: string[] = [];
@@ -360,7 +363,43 @@ describe('the claim rules where the raw claims are read (plan 1.4 package 1, ste
     kc.claims = change;
     const t = await oidc.refresh(first.refreshToken ?? '');
     expect([t.claims?.groups, t.claims?.country]).toEqual([groups, country]);
-    expect(lines).toEqual(warning ? [`cube identity: groups claim ${warning}`] : []);
+    const atRefresh = warning !== null && warning.startsWith('malformed') ? warning : null;
+    expect(lines).toEqual(atRefresh ? [`cube identity: groups claim ${atRefresh}`] : []);
+  });
+
+  it('a person in no group: one line at sign-in, none at the refreshes after it; a malformed claim at every refresh', async () => {
+    const kc = new FakeKeycloak();
+    kc.claims = (c) => delete c.groups;
+    const lines: string[] = [];
+    const oidc = new Oidc(ADDRESSES, CLIENT_SECRET, { fetch: kc.fetch, log: (l) => lines.push(l) });
+    const first = await redeemWith(kc, oidc);
+    expect(first.claims?.groups).toEqual([]);
+    expect(lines).toEqual([`cube identity: groups claim missing, no groups (subject ${sub})`]);
+    let refreshToken = first.refreshToken ?? '';
+    for (let i = 0; i < 3; i++) {
+      const t = await oidc.refresh(refreshToken);
+      expect(t.claims?.groups).toEqual([]);
+      refreshToken = t.refreshToken ?? '';
+    }
+    expect(lines).toHaveLength(1);
+    kc.claims = (c) => (c.groups = ['finance', 7]);
+    for (let i = 0; i < 2; i++) {
+      const t = await oidc.refresh(refreshToken);
+      expect(t.claims?.groups).toEqual([]);
+      refreshToken = t.refreshToken ?? '';
+    }
+    expect(lines).toEqual([
+      `cube identity: groups claim missing, no groups (subject ${sub})`,
+      `cube identity: groups claim malformed, no groups (subject ${sub})`,
+      `cube identity: groups claim malformed, no groups (subject ${sub})`,
+    ]);
+  });
+
+  it('logsGroupsProblem: malformed at sign-in and at refresh, missing at sign-in only', () => {
+    expect(logsGroupsProblem('malformed', 'sign-in')).toBe(true);
+    expect(logsGroupsProblem('malformed', 'refresh')).toBe(true);
+    expect(logsGroupsProblem('missing', 'sign-in')).toBe(true);
+    expect(logsGroupsProblem('missing', 'refresh')).toBe(false);
   });
 
   it('a subject unfit for the log is not shown in the warning', async () => {

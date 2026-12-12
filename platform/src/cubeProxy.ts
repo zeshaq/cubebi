@@ -39,8 +39,11 @@ export function mintRequestId(callerId: string | undefined, uuid: () => string =
 }
 
 /**
- * The token for one request: the session's subject, and its groups and country as the session stores them (the claim
- * rules are applied again here, so a row written before them is read by the same rules), signed for five minutes.
+ * The token for one request: the session's subject, and its groups and country as the session stores them, signed for
+ * five minutes. The claim rules are applied again here, so a row written before them is read by the same rules; but such
+ * a row cannot recover an entry the old code already dropped (it kept the strings of a groups claim, so a raw
+ * ["finance", 7] is stored as ["finance"] and still gives finance). That lasts until the row's first session check
+ * after the deploy, which rewrites it by the rules.
  */
 export function cubeTokenFor(
   session: Pick<SessionRow, 'userSub' | 'claims'>,

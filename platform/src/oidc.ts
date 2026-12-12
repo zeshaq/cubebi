@@ -21,7 +21,7 @@
 // only. The access token and the ID token itself are dropped here.
 import * as client from 'openid-client';
 import { consoleSink, writeAuthLog, type AuthLogSink } from './authLog.js';
-import { cubeIdentity, groupsWarningLine } from './cubeIdentity.js';
+import { cubeIdentity, groupsWarningLine, type GroupsProblem } from './cubeIdentity.js';
 
 /** The client of realm cubebi that the platform is (keycloak/realm/0001_realm.json). */
 export const CLIENT_ID = 'bi-platform';
@@ -146,16 +146,36 @@ export interface Tokens {
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+/** Where an ID token's claims are read: at sign-in (the code grant) or at a session check (the refresh grant). */
+export type ClaimsRead = 'sign-in' | 'refresh';
+
+/**
+ * Whether a groups claim that gave an empty list is written to the log (plan 1.4 package 1, step 2; G1 fix round 1).
+ * A malformed claim is written wherever it is read. A missing one only at sign-in: Keycloak leaves the claim out for a
+ * person in no group, which is normal, and a line at every session check (once a minute) would make the normal case
+ * look like a misconfigured provider and leave a per-minute trace of that person's subject in the log.
+ */
+export function logsGroupsProblem(problem: GroupsProblem, at: ClaimsRead): boolean {
+  return problem === 'malformed' || at === 'sign-in';
+}
+
 /**
  * The claims the platform keeps, from the library's parsed ID token. groups and country go through the claim rules of
  * src/cubeIdentity.ts here, where the raw claims are read (plan 1.4 package 1, step 2), so the session row stores their
- * result; a groups claim that is missing or malformed is written to the log once, with the subject only.
+ * result; a groups claim that gave an empty list is written to the log once, with the subject only, when
+ * logsGroupsProblem says so (malformed: at every read; missing: at sign-in only). The claim rules are the same at both.
  */
-export function idClaims(c: client.IDToken | undefined, log: AuthLogSink = consoleSink): IdClaims | null {
+export function idClaims(
+  c: client.IDToken | undefined,
+  at: ClaimsRead,
+  log: AuthLogSink = consoleSink,
+): IdClaims | null {
   if (!c || typeof c.sub !== 'string' || c.sub === '') return null;
   const sub = c.sub;
   const name = text(c.name) || [text(c.given_name), text(c.family_name)].filter(Boolean).join(' ');
-  const identity = cubeIdentity(c, (problem) => writeAuthLog(log, groupsWarningLine(sub, problem)));
+  const identity = cubeIdentity(c, (problem) => {
+    if (logsGroupsProblem(problem, at)) writeAuthLog(log, groupsWarningLine(sub, problem));
+  });
   return {
     sub: c.sub,
     sid: typeof c.sid === 'string' ? c.sid : null,
@@ -183,11 +203,15 @@ export class IdTokenRefused extends Error {
   }
 }
 
-function tokensOf(t: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers, log: AuthLogSink): Tokens {
+function tokensOf(
+  t: client.TokenEndpointResponse & client.TokenEndpointResponseHelpers,
+  at: ClaimsRead,
+  log: AuthLogSink,
+): Tokens {
   const c = t.claims();
   if (c && c.azp !== undefined && c.azp !== CLIENT_ID) throw new IdTokenRefused('azp');
   return {
-    claims: idClaims(c, log),
+    claims: idClaims(c, at, log),
     refreshToken: typeof t.refresh_token === 'string' && t.refresh_token !== '' ? t.refresh_token : null,
   };
 }
@@ -257,12 +281,12 @@ export class Oidc {
       idTokenExpected: true,
       maxAge: OIDC_SETTINGS.maxAgeSeconds,
     });
-    return tokensOf(t, this.log);
+    return tokensOf(t, 'sign-in', this.log);
   }
 
   /** A refresh at the internal token endpoint (step 7). The caller compares sub; the library does not (Q1). */
   async refresh(refreshToken: string): Promise<Tokens> {
-    return tokensOf(await client.refreshTokenGrant(this.config, refreshToken), this.log);
+    return tokensOf(await client.refreshTokenGrant(this.config, refreshToken), 'refresh', this.log);
   }
 
   /** Revokes a refresh token at the internal revocation endpoint (step 9, RFC 7009). */

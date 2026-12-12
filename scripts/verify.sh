@@ -2208,9 +2208,18 @@ const status = (token) => fetch("http://cube:4000/cubejs-api/v1/meta", { headers
 expiry="$(printf '%s' "$EXPIRY_JS" | docker exec -i "$P-platform" node - 2>/dev/null || echo unreadable)"
 check "Cube refuses an expired JWT signed with the right secret (a valid one signed the same way: 200)" "$expiry" "200 403"
 # The platform signs no shared Cube token (ADR 0028): the built platform holds no literal of the old shared subject,
-# and no query-log row since the platform container started names it. Only counts come back.
+# and no query-log row since the platform container started names it. Only counts come back. Anything under /app/dist
+# that cannot be read gives "unreadable", never a count: grep -r exits 2 for a file it could not read (even when other
+# files matched), and the image's busybox grep exits 1 for a folder it could not open, so find, which exits 1 for one,
+# walks the tree first.
 OLD_SUBJECT=cubebi-web
-literal="$(docker exec "$P-platform" sh -c 'test -s /app/dist/cubeProxy.js && test -s /app/dist/cubeIdentity.js && grep -rlF "$1" /app/dist | wc -l' - "$OLD_SUBJECT" 2>/dev/null)" || literal=unreadable
+LITERAL_SH='test -s /app/dist/cubeProxy.js && test -s /app/dist/cubeIdentity.js || exit 1
+find /app/dist >/dev/null || exit 1
+f="$(grep -rlF "$1" /app/dist)"; s=$?
+[ "$s" -le 1 ] || exit 1
+if [ -z "$f" ]; then echo 0; else printf "%s\n" "$f" | wc -l; fi'
+literal="$(docker exec "$P-platform" sh -c "$LITERAL_SH" - "$OLD_SUBJECT" 2>/dev/null)" || literal=unreadable
+[[ "$literal" =~ ^[[:space:]]*[0-9]+$ ]] || literal=unreadable
 started="$(docker inspect -f '{{.State.StartedAt}}' "$P-platform" 2>/dev/null)" || started=""
 if [[ "$started" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$ ]]; then
   shared_rows="$(qlog_sql "select count(*) from public.query_log where at >= '$started'::timestamptz and user_sub = '$OLD_SUBJECT'")"

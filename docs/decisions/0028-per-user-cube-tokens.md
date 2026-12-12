@@ -36,11 +36,17 @@ and members a person sees. The plan (`docs/plans/1.4-data-security.md`, package 
     missing, not a list, or holds any entry that is not a non-empty string (`["finance", 7]`, `["finance", ""]`) gives
     an **empty list**, never "the entries that remain", and one warning in the platform log with the subject only
     (`cube identity: groups claim missing|malformed, no groups (subject …)`, through the sign-in log's allow-list; a
-    subject that is not word characters and dashes, at most 64, is not shown).
+    subject that is not word characters and dashes, at most 64, is not shown). A `malformed` claim is written wherever
+    it is read, at sign-in and at every session check; a `missing` one at sign-in only, because Keycloak leaves the
+    claim out for a person in no group (below).
   - `country` is kept only when the claim is one non-empty string; an empty string, a list (even of one entry) or any
     other type leaves it out.
-  - The proxy reads the stored claims through the same rules, so a row written before them gives no more than a new
-    one.
+  - The proxy reads the stored claims through the same rules, so a row written before them is read by those rules too.
+    It cannot recover an entry the old code already dropped, though: that code kept the strings of a groups claim, so a
+    raw `["finance", 7]` was stored as `["finance"]`, and re-reading it gives `finance` where a new row gives nothing.
+    Such a row is served on until its first session check after the deploy (at most 70 seconds after its last check),
+    which rewrites it by the rules; it needs a malformed claim from the stack's own Keycloak, and no policy reads
+    groups before task 1.4.2.
 - **Group names match without a path.** Realm `cubebi`'s mapper sends group names without their path (full path off),
   and the rules drop one leading `/`, so a subgroup with the same name as a group grants the same as that group. Group
   names must therefore be unique across the directory wherever a policy names them; after the switch to another
@@ -57,10 +63,13 @@ and members a person sees. The plan (`docs/plans/1.4-data-security.md`, package 
   Until those policies exist, every person still sees every row, as before.
 - A person removed from a group, or whose country changes, keeps the old values until the next session check (at most
   70 seconds of use) and, for a request already signed, until its token's five minutes run out.
-- A misconfigured identity provider (a missing or renamed groups claim) gives people no groups instead of a wider
-  view, and says so in the platform log, once per sign-in and once per session check (every 60 seconds of use). A
-  person without groups in realm `cubebi` has no `groups` claim at all (Keycloak leaves an empty list out), so that
-  line is also written for such a person.
+- A misconfigured identity provider (a missing, renamed or malformed groups claim) gives people no groups instead of a
+  wider view, and says so in the platform log. A person without groups in realm `cubebi` has no `groups` claim at all
+  (Keycloak leaves an empty list out), so a missing claim is also the normal case for such a person: the `missing` line
+  is written once per sign-in only, not at the session checks (every 60 seconds of use), where it would be identical to
+  the misconfigured case and leave a per-minute trace of that person's subject in the log. A `malformed` claim, which
+  Keycloak never sends for a person in no group, is written at sign-in and at every session check. A renamed claim
+  therefore shows as one `missing` line per sign-in of each person, not per minute.
 - Every signed-in person who reads the query log (`GET /api/query-log`) sees every person's subject until roles arrive
   (task 1.5.1); the subject is an opaque identifier, not a name.
 - The token's claims are the design's (`docs/design/platform.md`, "Identity and data security", point 2). Another

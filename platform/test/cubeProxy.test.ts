@@ -140,10 +140,19 @@ describe('the Cube token', () => {
     });
   });
 
-  it('cubeTokenFor reads a stored row by the same rules (a row written before them gives no more)', () => {
-    const old = { userSub: 'made-up-sub', claims: { groups: ['finance', 7], country: '' } };
+  it('cubeTokenFor reads a stored row by the same rules, also one written before them by the old strings()', () => {
+    // The old code stored the strings of a groups claim (an empty one included) and any string country: a row it wrote
+    // from ["finance", ""] and "" holds exactly that, and the rules give no groups and no country.
+    const old = { userSub: 'made-up-sub', claims: { groups: ['finance', ''], roles: [], country: '' } };
     expect(verified(cubeTokenFor(old, SECRET, 1_000_000), 1_000_000).cubeCloud).toEqual({
       groups: [],
+      userAttributes: {},
+    });
+    // What it cannot do: an entry the old code already dropped is not in the row. A raw ["finance", 7] was stored as
+    // ["finance"], and re-reading it gives finance (until the row's first session check after the deploy rewrites it).
+    const dropped = { userSub: 'made-up-sub', claims: { groups: ['finance'], roles: [], country: null } };
+    expect(verified(cubeTokenFor(dropped, SECRET, 1_000_000), 1_000_000).cubeCloud).toEqual({
+      groups: ['finance'],
       userAttributes: {},
     });
     const none = { userSub: 'made-up-sub', claims: null as unknown as Record<string, unknown> };
