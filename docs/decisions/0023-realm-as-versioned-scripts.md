@@ -173,6 +173,23 @@ default; `--unforced`, refused for the prefix `cubebi`, on copies and in tests; 
 the live install only with the owner's word ([Demo users](/guide/demo-users)). Directory federation (LDAP, Active Directory) is a runbook, not built
 ([Directory federation](/runbooks/directory-federation)).
 
+**Amendment, 2026-12-13: the group `all-countries`** (package 2 of the 1.4 plan, task 1.4.2,
+[ADR 0030](/decisions/0030-access-policies)). The sentence above, "no group, client role or attribute is added", no
+longer holds for the group: the first administrator sees every country's rows through the group `all-countries`, not
+through its realm role. The realm script `0005_all_countries.sh` creates the group and, on a realm that already has its
+marker (the live one since 2026-12-08), adds the account the marker names (by its id, never by the name `owner`) and
+`demo-admin` when they exist; like every realm script it runs once per realm and is recorded, and a read that fails is
+never taken for "absent" (only an empty marker, an empty exact search or Keycloak's "not found" for exactly the
+marker's account count), so a failure stops it unrecorded and the next deploy runs it again. On a fresh realm 0005 runs
+before the driver's first-administrator step and finds nobody; that step then puts the account it creates or adopts in
+`all-countries`, before the marker, and reads the membership back (a realm without the group stops the step with no
+marker written). Still no client role or attribute is added, and an existing owner's password, enabled state and
+required actions are never changed. `verify.sh` checks that the marker's account is in `all-countries` (a deleted
+account passes with an information line); `scripts/test-realm.sh` proves 0005 with and without the marker's account and
+`demo-admin`, with a marker naming a deleted account, a second run, a failed read of the account (unrecorded, then
+added), and the driver's step on a fresh realm and on an adopted owner. Once 0005 is recorded, the previous version's
+driver refuses the realm (exit 3), so the way back from this deploy is a restore of the `keycloak` database.
+
 ## Alternatives considered
 
 - **A realm file imported on first start** (`--import-realm`): skipped for an existing realm, so later changes never

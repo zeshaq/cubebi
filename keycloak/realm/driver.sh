@@ -36,8 +36,10 @@
 #      URI (CUBEBI_PUBLIC_URL/api/auth/callback), its post-logout redirect (CUBEBI_PUBLIC_URL/) and its secret
 #      (KEYCLOAK_PLATFORM_CLIENT_SECRET). Each is read back.
 #   6. Creates realm cubebi's first administrator owner once, when cubebi_first_admin is absent. An existing owner is
-#      never reset or enabled; the admin role is added if missing and the marker (time and user id) is written last.
-#      Once the marker exists the account is never changed, even if deleted, disabled or renamed.
+#      never reset or enabled; the admin role is added if missing, the account is put in the group all-countries (made
+#      by the realm script 0005; plan 1.4 package 2, ADR 0030) if it is not there, and the marker (time and user id) is
+#      written last. Once the marker exists the account is never changed, even if deleted, disabled or renamed (on a
+#      realm that had its marker before 0005, 0005 adds the marker's account to all-countries once).
 #
 # Secrets (rule 1 of the 1.2 plan): kcadm.sh signs in with KC_CLI_PASSWORD in its environment (never --password), and a
 # password or secret reaches the server only in a JSON body read from stdin (-f -), built with shell builtins; no
@@ -180,6 +182,14 @@ records() {
 first_admin_marker() { kc get realms/cubebi --fields 'attributes(cubebi_first_admin)' --format csv --noquotes; }
 first_admin_ids() { kc get users -r cubebi -q username=owner -q exact=true --fields id --format csv --noquotes; }
 first_admin_roles() { kc get "users/$1/role-mappings/realm" -r cubebi --fields name --format csv --noquotes | LC_ALL=C sort; }
+# all_countries_id: the id of realm cubebi's top-level group /all-countries (realm script 0005), or nothing.
+all_countries_id() {
+  local out
+  out="$(kc get groups -r cubebi -q search=all-countries -q exact=true --fields id,path --format csv --noquotes)" || return 1
+  local id path
+  while IFS=, read -r id path; do [ "$path" != /all-countries ] || printf '%s\n' "$id"; done <<<"$out"
+}
+first_admin_groups() { kc get "users/$1/groups" -r cubebi --fields id --format csv --noquotes; }
 # realm_exists <realm>: 0 it exists, 1 it does not, 2 it could not be read.
 realm_exists() {
   local out
@@ -417,12 +427,25 @@ else
   fi
   roles="$(first_admin_roles "$ids")" || die "the realm role mappings of user owner could not be read back; the marker was not written."
   printf '%s\n' "$roles" | grep -qx admin || die "the admin role of user owner did not read back; the marker was not written."
+  # The group all-countries (plan 1.4 package 2, ADR 0030): the first administrator sees every country's rows through
+  # it. 0005 created the group before this step; a realm without it stops here, with no marker written.
+  gid="$(all_countries_id)" || die "the groups of realm cubebi could not be read; the marker was not written."
+  [[ "$gid" =~ ^[0-9a-f-]{36}$ ]] ||
+    die "realm cubebi has no single group /all-countries (the realm script 0005 creates it); the marker was not written."
+  groups="$(first_admin_groups "$ids")" || die "the groups of user owner could not be read; the marker was not written."
+  if ! printf '%s\n' "$groups" | grep -qxF -- "$gid"; then
+    kc update "users/$ids/groups/$gid" -r cubebi -n >/dev/null ||
+      die "user owner could not be put in the group all-countries; the marker was not written."
+  fi
+  groups="$(first_admin_groups "$ids")" || die "the groups of user owner could not be read back; the marker was not written."
+  printf '%s\n' "$groups" | grep -qxF -- "$gid" ||
+    die "user owner's membership of all-countries did not read back; the marker was not written."
   marker="$(date -u +%Y-%m-%dT%H:%M:%SZ) $ids"
   printf '{"attributes":{"cubebi_first_admin":%s}}' "$(json_str "$marker")" | realm_update cubebi >/dev/null ||
     die "the first-administrator marker could not be written."
   got="$(first_admin_marker)" || die "the first-administrator marker could not be read back."
   [ "$got" = "$marker" ] || die "the first-administrator marker did not read back as written."
-  say "first administrator owner: role admin present (user existed: $existed); the once-only marker was written and read back."
+  say "first administrator owner: role admin and group all-countries present (user existed: $existed); the once-only marker was written and read back."
 fi
-unset marker ids roles got existed
+unset marker ids roles groups gid got existed
 say "done."

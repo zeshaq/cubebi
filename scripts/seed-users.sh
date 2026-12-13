@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Seeds the demo users of realm cubebi (package 4 of the 1.2 plan, task 1.2.3; docs/guide/demo-users.md): one user per
-# country of the sample warehouse, one in the group finance, and one per built-in role, all with the password
-# DEMO_USERS_PASSWORD.
+# country of the sample warehouse, one in the group finance, and one per built-in role (demo-admin also in the group
+# all-countries, plan 1.4 package 2), all with the password DEMO_USERS_PASSWORD.
 #
 #   CUBEBI_PREFIX=cubebi-rb CUBEBI_ENV_FILE=<copy>/.env ./scripts/seed-users.sh
 #                                               # forced (the default): each new user must change the password at
@@ -18,7 +18,9 @@
 #
 # Idempotent: it creates only the demo users that do not exist (one partial import with "skip if it exists"), never
 # changes an existing user (not its password either), and then reads every demo user back: each must be enabled, with
-# its country, its group (finance or none) and exactly its role of the four. A difference fails (exit 1) and names the
+# its country, its group (finance, all-countries or none; it must be in exactly the one listed of those two) and exactly
+# its role of the four. demo-admin is in all-countries: a new one is created in it; an existing one is never changed
+# here (the realm script 0005_all_countries.sh adds it once, before any seed runs). A difference fails (exit 1) and names the
 # user; fix it in the admin console or delete the user and run this again. A second run therefore changes nothing.
 # Before it creates anyone it refuses (exit 1) when any client of realm cubebi allows a direct access grant (the realm
 # script 0003 turns admin-cli's off; G1 review of package 2, S4).
@@ -52,7 +54,8 @@ slot_bind "$ROOT" seed-users.sh || exit 2
 REALM=cubebi
 ADMIN_USER=admin
 
-# The demo users: user name | country (as in the sample warehouse) | group (finance or -) | realm role | last name.
+# The demo users: user name | country (as in the sample warehouse) | group (finance, all-countries or -) | realm role |
+# last name.
 DEMO_USERS='demo-ae|United Arab Emirates|-|viewer|United Arab Emirates
 demo-sa|Saudi Arabia|-|viewer|Saudi Arabia
 demo-qa|Qatar|-|viewer|Qatar
@@ -66,7 +69,7 @@ demo-de|Germany|-|viewer|Germany
 demo-fr|France|-|viewer|France
 demo-us|United States|-|viewer|United States
 demo-finance|United Arab Emirates|finance|viewer|Finance
-demo-admin|United Arab Emirates|-|admin|Admin
+demo-admin|United Arab Emirates|all-countries|admin|Admin
 demo-developer|United Arab Emirates|-|developer|Developer
 demo-explorer|United Arab Emirates|-|explorer|Explorer
 demo-viewer|United Arab Emirates|-|viewer|Viewer'
@@ -123,7 +126,8 @@ build_body() {
 
 # RUN: the script the container runs (bash -s). It signs in, refuses a realm whose clients allow a direct grant,
 # imports the missing users, and prints the documents the host checks, separated by lines "----": the import result,
-# the demo users, the members of finance, and the users of each of the four roles. No secret is printed.
+# the demo users, the members of finance, the members of all-countries, and the users of each of the four roles. No
+# secret is printed.
 RUN='
 set -euo pipefail
 umask 077
@@ -150,6 +154,12 @@ printf "\n----\n"
 gid="$(kc get groups -r cubebi -q search=finance -q exact=true --fields id --format csv --noquotes)"
 [ -n "$gid" ] && [ "$(printf "%s\n" "$gid" | wc -l)" -eq 1 ] || { echo "seed-users: realm cubebi has no single group finance." >&2; exit 1; }
 kc get "groups/$gid/members" -r cubebi -q max=1000 --fields username
+printf "\n----\n"
+gid=""
+while IFS=, read -r id path; do [ "$path" != /all-countries ] || gid="${gid:+$gid
+}$id"; done <<<"$(kc get groups -r cubebi -q search=all-countries -q exact=true --fields id,path --format csv --noquotes)"
+[ -n "$gid" ] && [ "$(printf "%s\n" "$gid" | wc -l)" -eq 1 ] || { echo "seed-users: realm cubebi has no single group all-countries (the realm script 0005 creates it)." >&2; exit 1; }
+kc get "groups/$gid/members" -r cubebi -q max=1000 --fields username
 for role in admin developer explorer viewer; do
   printf "\n----\n"
   kc get "roles/$role/users" -r cubebi -q max=1000 --fields username
@@ -164,9 +174,9 @@ import json, os, sys
 mode = sys.argv[1]
 try:
     docs = [json.loads(p) for p in sys.stdin.read().split("\n----\n")]
-    result, users, finance = docs[0], docs[1], docs[2]
-    roles = dict(zip(("admin", "developer", "explorer", "viewer"), docs[3:7]))
-    assert len(docs) == 7
+    result, users, finance, everywhere = docs[0], docs[1], docs[2], docs[3]
+    roles = dict(zip(("admin", "developer", "explorer", "viewer"), docs[4:8]))
+    assert len(docs) == 8
 except Exception as e:
     print("the answers from Keycloak were not what was expected (%s)" % type(e).__name__); sys.exit(1)
 expected = [l.split("|") for l in os.environ["SEED_USERS"].splitlines() if l]
@@ -174,6 +184,7 @@ added = sorted(r.get("resourceName") for r in result.get("results") or [] if r.g
 skipped = sorted(r.get("resourceName") for r in result.get("results") or [] if r.get("action") == "SKIPPED")
 by_name = {u.get("username"): u for u in users}
 fin = {m.get("username") for m in finance}
+allc = {m.get("username") for m in everywhere}
 has = {r: {m.get("username") for m in us} for r, us in roles.items()}
 bad = []
 for name, country, group, role, _ in expected:
@@ -187,6 +198,8 @@ for name, country, group, role, _ in expected:
         bad.append("%s: country is %s, wanted %s" % (name, json.dumps(got), json.dumps([country])))
     if (name in fin) != (group == "finance"):
         bad.append("%s: %s group finance" % (name, "in" if name in fin else "not in"))
+    if (name in allc) != (group == "all-countries"):
+        bad.append("%s: %s group all-countries" % (name, "in" if name in allc else "not in"))
     mine = sorted(r for r in has if name in has[r])
     if mine != [role]:
         bad.append("%s: roles %s, wanted [%s]" % (name, ", ".join(mine) or "none", role))
@@ -273,6 +286,7 @@ self_test() {
   expect "one demo user per country of the sample warehouse (db/init/sql/warehouse.sql), and the 12 countries are there" \
     "$countries 12" "$listed $(printf '%s\n' "$DEMO_USERS" | grep -cE '^demo-[a-z]{2}\|')"
   expect "one demo user in finance" 1 "$(printf '%s\n' "$DEMO_USERS" | grep -c '|finance|')"
+  expect "one demo user in all-countries, demo-admin (plan 1.4 package 2)" demo-admin "$(printf '%s\n' "$DEMO_USERS" | grep '|all-countries|' | cut -d'|' -f1)"
   expect "one demo user per built-in role (demo-admin, demo-developer, demo-explorer, demo-viewer)" \
     "demo-admin|admin demo-developer|developer demo-explorer|explorer demo-viewer|viewer" \
     "$(for r in admin developer explorer viewer; do printf '%s\n' "$DEMO_USERS" | grep "^demo-$r|" | cut -d'|' -f1,4; done | paste -sd' ' -)"
@@ -281,14 +295,14 @@ self_test() {
   for m in forced unforced; do
     body="$(SEED_MODE=$m SEED_USERS="$DEMO_USERS" DEMO_USERS_PASSWORD='made-up "quoted" \ value 0123' bash -c "$BUILD"'build_body')"
     expect "$m: the partial import request (17 users, skip if they exist, the password as given, temporary and required action as the mode says)" \
-      "SKIP 17 1 $([ $m = forced ] && echo "True UPDATE_PASSWORD" || echo "False -") /finance demo-finance" \
+      "SKIP 17 1 $([ $m = forced ] && echo "True UPDATE_PASSWORD" || echo "False -") /all-countries /finance demo-admin demo-finance" \
       "$(printf '%s' "$body" | python3 -I -c '
 import json, sys
 d = json.load(sys.stdin); us = d["users"]
 c = {u["credentials"][0]["temporary"] for u in us}; a = {",".join(u["requiredActions"]) or "-" for u in us}
 pw = {u["credentials"][0]["value"] for u in us}
 assert all(len(u["realmRoles"]) == 2 and u["realmRoles"][1] == "default-roles-cubebi" for u in us)
-fin = [u["username"] for u in us if u["groups"]]
+fin = sorted(u["username"] for u in us if u["groups"])
 print(d["ifResourceExists"], len(us), len(pw) if pw == {"made-up \"quoted\" \\ value 0123"} else "wrong", " ".join(str(x) for x in c), " ".join(a), " ".join(sorted({g for u in us for g in u["groups"]})), " ".join(fin))' 2>&1)"
   done
   echo "Self-test: $passes assertion(s) passed, $failures failed."

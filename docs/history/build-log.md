@@ -5262,3 +5262,311 @@ recorded. Every builder and reviewer fingerprint comparison held or was judged h
 with 32 items that were all the orchestrator's own logged rehearsal copy in slot 2; the warnings were other projects'
 own stacks and test containers, attributed by name and age. The orchestrator's own rehearsal of `7045c02` in slot 2
 passed (137 of 137).
+
+### Merge and deploy (orchestrator, 2026-12-12)
+
+A power outage at about 15:01 UTC cut off the orchestrator's rehearsal of the pull request's head (`5ee7bb0`) in slot
+2. The reboot cleared `/tmp`, and with it the rehearsal's log and folder, the slot log (`slot-state.log`, 93 events),
+the proved guard copies and the fingerprint captures; the comparisons' verdict lines had already been read and are
+recorded above. The copy's containers came back by their restart policy. The orchestrator removed the copy with
+`./scripts/rehearse-rebuild.sh --remove`, which used a fresh renamed export of `HEAD` because the folder the copy had
+started from was gone. It then started a new slot log, exported and proved new guard copies, and ran the rehearsal of
+`5ee7bb0` again: "All 137 checks passed", API tests passed, restore runbook test 327 passed and 0 failed, "REHEARSAL
+PASSED", the copy removed. The live stack, restarted by the outage, passed `verify.sh` 125 of 125 before the deploy.
+Merged as #34 (`2b4b0dd`), all six CI checks green. Deployed after the owner said their demo was done: no `.env` key
+missing, the sockets-only check passed, `docker compose up -d --build --wait --remove-orphans` exit 0, then
+`CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: 133 of 133. `CUBEJS_SQL_PASSWORD` in the live `.env` is now unused; the
+owner may delete it.
+
+## 2026-12-13 · Phase 1, epic 1.4, package 2: access policies on the sample model
+
+Task 1.4.2, plan `docs/plans/1.4-data-security.md` package 2 (with its section "Spike outcome of package 2"), security
+tier. Built by `opus-builder` (Opus 5.5) in slot 1, from `6ff12c3` (the spike) and `b7d9cd5` (the rest).
+
+**What was done**
+
+- **The spike** (approach step 1, stage 1; reported before the rest was built). On slot 1's copy, four candidate shapes
+  as copies of the views (`spike_naive`, `spike_cond`, `spike_cond_arr`, `spike_orders`, removed afterwards), and a
+  throwaway Cube with no network (`cubebi-spike1-cube`, the pinned image, made-up secret) for `/v1/sql` and `/v1/meta`.
+  Six identities (finance with a country, a country alone, `all-countries`, `all-countries` with finance, finance
+  without a country, nothing) through `load` and `cubesql`, served by `revenue_by_day` and not, against the copy
+  database's sums. The naive shape (a masking policy for everyone with the country filter, an unmasked `finance` policy
+  with the same filter) failed as the plan foresaw: a `finance` person's measures stayed masked unless the query grouped
+  by `country` (Cube renders a conditional mask on an aggregate fully masked), `all-countries` with `finance` stayed
+  masked, and a person without a country got the row filter `country = 'undefined'` (the text). Policy `conditions`
+  that keep the masking policies away from `finance` expressed the target: 32 of 32 judged calls right for two
+  countries, no `queryRewrite`. The spike's four points (a token without `cubeCloud` made every condition throw and
+  every query of that token fail; no-country identities got an HTTP 500 "hidden member" instead of an empty answer;
+  filtering on a masked measure gives no rows; a query of masked measures alone gives null rows or a Cube Store error)
+  were answered by the orchestrator in the plan; stage 2 follows those answers.
+- **Policies** on `cube/model/views/sales.yml` (five) and `orders_overview.yml` (three), with guarded conditions (each
+  one expression that reads `securityContext.cubeCloud` only after checking it, and the groups only when they are a
+  list) and a catch-all policy for people with no usable country and not in `all-countries`: a row filter that holds
+  for no row (`country` set and not set) and, on `sales`, the three measures masked as well. `cube/cube.js` unchanged.
+- **The group `all-countries`**: `keycloak/realm/0005_all_countries.sh` (creates it; adds the account the marker names,
+  by id, and `demo-admin`, when they exist; a failed read stops it unrecorded; reads back); `keycloak/realm/driver.sh`
+  step 6 puts the account it creates or adopts in the group before the marker (a realm without the group stops the
+  step, no marker). `scripts/seed-users.sh` creates `demo-admin` in `all-countries` and its read-back checks both
+  groups; its self-test has the new assertions.
+- **`scripts/verify.sh`**: its own data tokens carry `all-countries` and `finance`; 27 access-policy checks (the six
+  identities through `load` and `cubesql`, served and not, against the database's sums; `orders_overview`'s order
+  counts; the refusals; tokens without usable claims; rule 6 by behaviour) with tokens it signs inside the platform
+  container for made-up `apitest-verify-…` subjects; the realm checks expect both groups, `demo-admin` in
+  `all-countries` on a copy, and (new) the marker's account in `all-countries`. Its self-test has the new cases. The
+  stale header comment on the SQL protocol checks (G1 pass 2 of package 3) is corrected.
+- **`scripts/test-api.sh`** creates ten users (1 to 4 with the country Germany, 5 to 10 the six identities with their
+  groups and countries) and hands the database's sums per country to the tests; **`tests/api/access-policies.test.mjs`**
+  checks the six identities through the proxy, `orders_overview`, and the refusals.
+- **`scripts/test-realm.sh`**: the realm's test scripts renumbered above `0005`; case A checks 0005 on a fresh realm and
+  the owner in the group; cases AC1 to AC5 (0005 with the marker's account and `demo-admin`, a second run, a marker
+  naming a deleted account, a failed read of the account, the driver's step on an adopted owner).
+- **Docs**: ADR 0030 (new), the ADR 0023 amendment, the decisions index and sidebar, the configuration reference (the
+  realm, the API tests, the access policies), the demo users guide, the rebuild runbook (the first administrator,
+  giving people their rows), the directory federation runbook, the check counts (rule 5), the roadmap tick.
+
+**Problems and fixes**
+
+- The Keycloak image has no `awk`: the first realm test run showed 0005 failing ("awk: command not found") and, by its
+  own rule, stopping unrecorded on every run. The group lookups in 0005, the driver and the seed's container script
+  now use bash's `read`. (`awk` on the host, in `verify.sh`, `test-api.sh` and `test-realm.sh`, is fine.)
+- Case 0 of `test-realm.sh` builds the realm image without 0004; removing 0005 with it made the driver's step 6 stop
+  (no group). The image now keeps 0005, and the check expects the records 0001, 0002, 0003 and 0005.
+- The first live run of the new `verify.sh` failed every access check with "the answers were not JSON": the answers
+  (about 137 KiB on the live stack, where nothing is masked) were passed to python as one argument, over Linux's 128 KiB
+  limit for one argument. They now go on pipes (file descriptors 3 and 4); verify still writes no file.
+- `die` inside a command substitution only ends the subshell; 0005's membership helper sets a variable instead, so its
+  `die` stops the script.
+
+**How it was verified**
+
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 188 passed, 0 failed (the realm and demo-user cases extended).
+  `CUBEBI_SLOT=1 ./scripts/seed-users.sh --self-test`: 30 passed, 0 failed.
+- `CUBEBI_SLOT=1 TMPDIR=… ./scripts/test-realm.sh`: 142 passed, 0 failed, everything of `cubebi-kctest1-…` removed
+  (the third run; the first two failed on the problems above: `awk`, and FA6's 0008 record left in place before the
+  AC cases, plus a run that read the script while it was being edited).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` in slot 1: "All 165 checks passed" (the 27 access checks and the
+  first administrator in `all-countries` among them), API tests 88 of 88 (the access-policy file's 11 among them),
+  session cases 78 of 78, restore runbook test 327 passed, 0 failed, "REHEARSAL PASSED". On the kept copy, the final
+  `verify.sh` (after the pipe fix) with the six variables and `CUBEBI_EXPECT_TREE=1`: "All 165 checks passed". Negative
+  controls of the access judge on the copy's own answers: with the real sums 27 of 27 ok; with Germany's cost raised
+  by 1000 the eight checks of the two `finance` identities fail; with Germany's order count raised by one the
+  `orders_overview` check fails.
+- A full `./scripts/rehearse-rebuild.sh --worktree` of the finished tree (the build log excepted): "All 165 checks
+  passed", API tests 88 of 88, session cases 78 of 78, restore runbook test 327 passed, 0 failed, refusal cases as
+  expected, "REHEARSAL PASSED", exit 0, the copy removed.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (main at `2b4b0dd`): the upgrade recreated the two
+  Cube containers, the realm driver and the database (configuration label), not Cube Store; the redeploy recreated
+  nothing; the content hash was the same before and after. The driver applied 0005 on the realm made by `main`'s
+  driver: "group all-countries created; first administrator added; no demo-admin" (the demo users are seeded after the
+  upgrade there, by the target's seed, which creates `demo-admin` in the group). Then "All 165 checks passed" (the
+  first administrator in `all-countries` among them), API tests 88 of 88, session cases 78 of 78, restore runbook test
+  327 passed, 0 failed, "REHEARSAL PASSED", exit 0, the copy removed.
+- The live stack, read-only, with this tree's `verify.sh` (`CUBEBI_SLOT=1`, no `CUBEBI_EXPECT_TREE`): 135 of 159, the
+  24 failures all because the live stack runs `main`: 21 access checks (no policies there: every identity sees every
+  row with true values, so only the six checks that `main` also passes pass: `all-countries` with `finance`, the
+  `__user` refusal and the cube refusal), and the realm's records (0005 not applied), the group `all-countries`
+  missing, and the first administrator not in it. With `CUBEBI_EXPECT_TREE=1` (the deploy) the two tree checks count
+  too: 161.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0. The hook tests were not run: `cube/cube.js` and
+  `tests/cube/` did not change.
+
+### G1 fix round 1 (security tier)
+
+The G1 review (`docs/history/reviews/2026-12-13-g1-1.4.2-access-policies.md`) found B1 (a masked measure read through a
+patched measure in cubesql) and S1 (a statement that names no member gets no row filter), with notes; the owner's
+answer is D-1.4-b in the plan. Built by `opus-builder` (Opus 5.5) in slot 1, from `18e868f`.
+
+**Confirmation first.** On slot 1's copy of the reviewed tree (`416384d`, no hook), through cubesql, with tokens signed
+in the copy's platform container for made-up `apitest-fr1-…` subjects:
+
+- B1 confirmed for `cost`: `AVG`, `MIN` and `MAX` per channel answered real values for "country A without finance" and
+  for "all-countries without finance" (`MAX` 4505.24, the database's largest line cost), and the same in `HAVING … > 0`
+  kept all 4 rows. `COUNT(DISTINCT cost)` and `SUM(cost) FILTER (…)` were refused by cubesql itself (aggregation type
+  does not match; `FILTER` not supported). Every aggregate of `gross_profit` and `gross_margin` gave null, or no rows in
+  `HAVING`.
+- S1 confirmed for `sales`: `SUM(1)`, `COUNT(1)` and `COUNT(*)` answered 179308, the line count of every country, for
+  "no group and no country" and for "country A". On `orders_overview` they read its measure `count`, so the row filter
+  applied (0 and 4160, the person's own). `SELECT 1 FROM` either view gave 50000 rows of `1` for everyone; cubesql
+  answers that alone (no generated SQL in the query log, and `OFFSET 179000` on `sales` still gave 50000 rows), so it
+  reads no data.
+
+**What was done**
+
+- `cube/cube.js`: a `queryRewrite` hook. It refuses a query holding a member expression whose source is a member the
+  query masks (a `PatchMeasure`'s source, a `${view.member}` in an `SqlFunction`'s SQL or in a patched measure's
+  filters), and a query that names no member; it returns every other query unchanged, so ordinary queries keep their
+  masked nulls and `finance` still gets the true aggregates. Anything it cannot read is refused. No `checkAuth`.
+- `tests/cube/query-rewrite-hook.test.mjs` (new): the refusals, the pass-through, the serialized form, the
+  member-less query, unreadable input, and that a refusal names no member or value.
+- `scripts/verify.sh`: 13 new checks (B1 per masked measure for country A and all-countries without `finance` and for
+  no country, five aggregates in `SELECT` and `HAVING`; S1 per identity; `finance`'s true `MIN`, `MAX` and `AVG` of cost
+  through cubesql, the pass-through). Answers to the notes: ordering by cost now compares ascending with descending,
+  unsorted, with the channel as second key; an empty answer fails an identity that should see rows; the masked-only
+  shape is compared with the rows of the pre-aggregation in the person's own scope. The requests go in batches of 60
+  (an environment variable each), the answers to python on stdin. Header comment updated. Checks 161 → 174 (178 on a
+  copy, 176 in CI).
+- `tests/api/access-policies.test.mjs` and `scripts/test-api.sh`: the same B1 and S1 checks for users 6, 7 and 10, the
+  pass-through for user 5, the ordering, empty-answer and row-count checks; `APITEST_TRUTH` also carries the rows of the
+  pre-aggregation and the smallest and largest line cost. API tests 88 → 95.
+- `keycloak/realm/0005_all_countries.sh` (not applied anywhere live yet, so it could still change): the read of the
+  marker's account is judged by its stdout alone on success; on failure the message is read in a second request and
+  must be exactly Keycloak's "not found". A stderr line on a successful read no longer stops the script (the note).
+- Docs: ADR 0030 (the confirmation table, the hook, the corrected consequences and alternatives), the configuration
+  reference (`queryRewrite`, the access-policy section, the API tests' ten users and truth), the rebuild runbook
+  (KR10 and one top-level group per name for `finance` and `all-countries`), the stale "four users" (`test-api.sh`
+  comment, configuration reference), the check counts (rule 5). The plan's spike-outcome section is the
+  orchestrator's to correct.
+
+**Problems and fixes**
+
+- The new S1 check first included `SELECT 1 FROM <view>`, which still answered 50000 rows with the hook; cubesql answers
+  it without asking Cube (shown above), so it is not a leak and was dropped from the check. On `orders_overview` the
+  member-less statements read the measure `count`, so the check allows exactly the person's own count there.
+- A request list of 214 queries is 86 KiB of base64, close to the 128 KiB one environment variable may hold; it is now
+  sent in batches of 60.
+- A quote in a comment inside `verify.sh`'s single-quoted python broke the script (`bash -n` caught it).
+
+**How it was verified**
+
+- Confirmation on the copy of `416384d` (no hook), as above; then `verify.sh` from this tree against that copy (the
+  negative control with the hook absent): 6 of 176 failed, among them B1 for `cost` for both non-finance identities
+  (`AVG`, `MIN`, `MAX` with values, `HAVING` with 4 rows) and S1 for all three identities (`SUM(1)`, `COUNT(1)`,
+  `COUNT(*)` on `sales` with 179308); the sixth was the realm record of the changed 0005.
+- On a `KEEP=1` copy with the hook: the same statements answered "CubeBI refuses this query: it computes a masked member
+  through an expression" (`AVG`, `MIN`, `MAX` of `cost`, `SELECT` and `HAVING`) and "… it names no member of a view"
+  (`SUM(1)`, `COUNT(1)`, `COUNT(*)` on `sales`); `verify.sh` with `CUBEBI_EXPECT_TREE=1`: "All 178 checks passed";
+  `test-api.sh`: 95 of 95, session cases 78 of 78. Negative controls of the judges: `verify.sh`'s access judge fed a real
+  `AVG(cost)`, `HAVING` rows, a `sales` count, a wrong order count and a refused pass-through fails exactly those five
+  checks; the API tests run from a scratch copy pointed at `finance` (real values) and at a wrong own count fail the B1
+  and S1 tests.
+- Hook tests (`node --test 'tests/cube/*.test.mjs'` in `cubebi-hooktest1`, the pinned Node image, no network): 28 of 28.
+  `verify.sh --self-test`: passed. `seed-users.sh --self-test`: 30 of 30. `test-realm.sh` (with the changed 0005): 142
+  passed, 0 failed.
+- A full `./scripts/rehearse-rebuild.sh --worktree`: "All 178 checks passed", API tests 95 of 95, restore runbook test
+  327 passed, 0 failed, "REHEARSAL PASSED", the copy removed.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: content hash the same before and after, Cube Store kept,
+  the redeploy recreated nothing; "All 178 checks passed", API tests 95 of 95, restore runbook test 327 passed, 0
+  failed, "REHEARSAL PASSED", the copy removed.
+- The docs build (`CUBEBI_SLOT=1`): exit 0. The live `verify.sh` was not run in this round (the live stack runs `main`).
+
+### G1 fix round 2 (security tier)
+
+G1 pass 2 (`docs/history/reviews/2026-12-13-g1-1.4.2-access-policies-pass-2.md`) approved with one should fix, S1: a
+masked member named only in a join condition (`subqueryJoins[].on`) is not in `maskedMembers`, so the hook's check of
+join conditions could not fire where it was needed. The orchestrator's answer is D-1.4-e in the plan: probe first, then
+make the hook refuse such a condition whatever the probe shows, and take the review's first two notes. Built by
+`opus-builder` (Opus 5.5) in slot 1, from `cea4ed0`.
+
+This round was restarted. An earlier run of it was interrupted (its session ended without a report); its uncommitted
+changes were taken out of the worktree by the orchestrator and handed over as material, a patch and a probe script
+with a log of unknown standing. The patch was read hunk by hunk and applied (the hook's join rule, the hook tests,
+`merged()`, the API tests' refusal matcher); the probe was run again from a fresh copy, since whether it had ever run
+was unknown, and everything else below was done in this run.
+
+**Probe first.** On slot 1's copy of `cea4ed0` (`KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`, clean tree: "All 178
+checks passed", API tests passed, restore runbook test 327 passed, "REHEARSAL PASSED"), through cubesql, with tokens
+signed in the copy's platform container for made-up `apitest-fr2b-…` subjects (country A without `finance`,
+`all-countries` without `finance`, `finance` with country A as the control):
+
+- `sales` joined to a grouped subquery of `sales`: every statement, the join on `channel` alone included, inner and
+  left, alone and beside `cost`, with `cost` or `gross_profit` or `MEASURE(cost)` in `ON`: refused by cubesql itself,
+  "Can't detect Cube query" (the left join beside a key: "Unsupported expressions in Left JOIN"). Six more shapes (a
+  `LIMIT` in the subquery, `SUM` for `MEASURE`, the outer side as a derived table, `IS NOT DISTINCT FROM`) were refused
+  the same way or with "Use __cubeJoinField to join Cubes" / "Can not join Cubes".
+- `sales` joined to `(SELECT country, MEASURE(count) AS n FROM orders_overview GROUP BY 1)` is the shape cubesql sends
+  to Cube as a subquery join (the generated SQL holds `INNER JOIN (SELECT … GROUP BY 1) AS "t" ON ("customers".country =
+  "t"."country")`, the row filter inside the subquery as well). On `country` alone: country A gets one row, Germany's
+  revenue; `all-countries` 12 rows. With `cost` alone in `ON`, inner or left: "Can't detect Cube query". With
+  `country = t.country AND cost > t.n` (also `cost > 0`, `cost > 1e12`, `gross_profit`, and with `MEASURE(s.cost)`
+  selected), inner: both identities without `finance` refused by the hook, "it computes a masked member through an
+  expression"; `finance` got an error or 0 rows. Left: "Unsupported expressions in Left JOIN" for all three.
+- **No row reached a person without `finance`: not a leak.** The query log shows why: cubesql 1.8.35 never puts a
+  measure into a join condition. Beside a key it sends an ungrouped scan of every member of the view joined on the key
+  alone and evaluates `cost > n` itself; that scan reads `cost` through member expressions, which the existing rule
+  refuses as masked. The path was closed by cubesql and the first rule, not by a rule for join conditions.
+- No HTTP route takes `subqueryJoins` (`/v1/load` forbids them; only cubesql's own calls set `memberExpressions`), so
+  the new rule cannot be reached through cubesql today. It is proved on the stack by calling the running hook.
+
+**What was done**
+
+- `cube/cube.js`: `queryRewrite` refuses a query whose join condition names a member the query does not also name
+  outside the condition ("CubeBI refuses this query: its join condition names a member the query does not name
+  elsewhere"), masked or not, for every identity; a condition naming a masked member that the query also names is
+  refused as masked, as before. A join without a condition, or whose condition is not a member expression, or that is
+  not an object, is refused as unreadable. Members named only in a condition do not count for the member-less rule.
+- `tests/cube/query-rewrite-hook.test.mjs`: three tests (the join rule, inner and left, alone and beside a key, the
+  second of two joins, the serialized form; the masked rule and the pass-through with joins; a query naming members
+  only in a condition is member-less) and six unreadable joins. 28 → 31 tests.
+- `scripts/verify.sh`, the two notes: every B1 and S1 check now accepts an error only when it holds one of the recorded
+  refusal texts (`refusal_problem`; the hook's three, cubesql's "Measure aggregation type doesn't match" and "This
+  feature is not implemented: FILTER not supported"), so a time-out, "still waiting after 60 tries", a 401 or 403 or
+  any other error fails it; a missing `SELECT` or `HAVING` answer fails on its own (no longer only when both are
+  missing). `merged()` keeps any failed batch (an `error` object or a line that is not JSON) as an error also when other
+  batches answered, and the judge then fails every access check as broken.
+- `scripts/verify.sh`, S1: five checks. For country A and `all-countries` without `finance` and the person without a
+  country, the four join statements above (inner and left, `cost` alone and beside `country`) each give a refusal,
+  never rows: the hook's join or masked text, or cubesql's "Can't detect Cube query" or "Unsupported expressions in
+  Left JOIN" (three checks); the join on `country` answers country A alone with its database revenue, for `finance`
+  with country A and for country A (one check); and the running `queryRewrite` of `<prefix>-cube`, called inside the
+  container on four queries shaped as the gateway hands it subquery joins, answers `join/passed/masked/unreadable`
+  (one check). The self-test gains one assertion that runs 37 assertions of the access judge on canned answers (the
+  matcher, `merged()`, the B1, S1 and join checks failing on a wrong or missing answer). Header comments updated.
+  Checks 174 → 179 (183 on a copy, 181 in CI).
+- `tests/api/access-policies.test.mjs`: the refusal matcher and its negative-control test; the B1 and S1 tests match the
+  refusal texts; the join test for users 6, 7 and 10 and the join pass-through for users 5 and 6. 95 → 100 API tests.
+- Docs: ADR 0030 (the join rule, the refusal texts the checks match, the probe's table and what it shows, the
+  consequences), the configuration reference (`queryRewrite`, the access-policy section), the check counts in
+  `CLAUDE.md`, `README.md`, the getting-started guide and the rebuild and backup-restore runbooks.
+
+**Problems and fixes**
+
+- The join statements first followed the review's wording, `sales` joined to a grouped subquery of `sales`; cubesql
+  refuses every such join, the join on `channel` alone included, so a pass-through and a check of the hook through
+  cubesql were impossible in that shape. The shape cubesql does send (a subquery of `orders_overview`, joined on
+  `country`) was found by trying eleven shapes, and the checks use it.
+- With no way to make cubesql send `cost` in a join condition, the join checks through cubesql cannot tell the new
+  rule from the old (they passed on the copy of `cea4ed0` too); the check of the running hook inside `<prefix>-cube` is
+  the one that does.
+- A quote in a comment inside `verify.sh`'s single-quoted python again ended the string early; caught by extracting
+  `ACCESS_PY` and parsing it before any run, and reworded.
+
+**How it was verified**
+
+- The probe, above, on the copy of `cea4ed0`. Then, on the same copy (the hook without the join rule), this tree's
+  `verify.sh` with the six variables: 180 of 181, the one failure the check of the running hook
+  (`passed/passed/masked/passed`, wanted `join/passed/masked/unreadable`); the join checks through cubesql pass there
+  too, as the probe predicted. The same check script run against this tree's `cube.js` in the pinned Node image (no
+  network): `join/passed/masked/unreadable`.
+- Hook tests (`node --test 'tests/cube/*.test.mjs'` in `cubebi-hooktest1`, the pinned Node image, no network): 31 of 31.
+  The query-rewrite test file against `cea4ed0`'s `cube.js`: 2 of 13 fail (the join rule and the new unreadable joins).
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 189 passed, 0 failed (the access judge's 37 assertions among them).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` of this tree: "All 183 checks passed" (the five new checks among
+  them), API tests 100 of 100 ("API TESTS PASSED", content unchanged), session cases 78 of 78, restore runbook test 327
+  passed, 0 failed, "REHEARSAL PASSED", exit 0. On the kept copy, the final `verify.sh` (comment changes since) with the
+  six variables and `CUBEBI_EXPECT_TREE=1`: "All 183 checks passed". Then `--remove`.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0. `./scripts/check-secrets.sh`: no secrets found. The
+  live stack was not touched and its `verify.sh` was not run (it runs `main`); the platform did not change, so its
+  tests were not run. No `--upgrade-from` rehearsal in this round: no migration, realm script or Compose file changed.
+
+### Review outcome (orchestrator, 2026-12-13)
+
+G1, security tier, by `fable-reviewer` (Fable 5.2), in slot 1. Pass 1 at `2b4b0dd..416384d`: changes required, B1 (a
+masked measure read unmasked through cubesql's patched measures) and S1 (a member-less statement gets no row filter)
+(`docs/history/reviews/2026-12-13-g1-1.4.2-access-policies.md`); the owner chose a `queryRewrite` that refuses those
+queries (D-1.4-b), fix round 1 (`0300b2a`). Scoped pass 2 at `18e868f..0300b2a`: approve with one should fix, a masked
+member named only in a join condition (`docs/history/reviews/2026-12-13-g1-1.4.2-access-policies-pass-2.md`); fix
+round 2 (`eb292cb`) as D-1.4-e set it. Scoped pass 3 at `cea4ed0..eb292cb`: approve, no blocker, no should fix, seven
+notes (`docs/history/reviews/2026-12-13-g1-1.4.2-access-policies-pass-3.md`); five are carried to package 6 (1.4.7)
+in the plan, the rest recorded. The owner accepted each reviewer's steps outside its list (D-1.4-c, D-1.4-d, D-1.4-f),
+all read-only or confined to the reviewer's own processes.
+
+The first run of fix round 2 was cut off when the orchestrator's session ended, after the builder had made changes
+but before it reported. Its builder comparison came back NOT DECIDED with no rule broken: the 30 items were all slot
+1's copy, made by `rehearse-rebuild.sh`, and the warnings were other projects' test containers; the orchestrator
+judged it held and logged the run's end as interrupted. The orchestrator saved the uncommitted diff as a patch in the
+slot's scratch folder (secret check clean), restored the four files to `cea4ed0`, removed the copy with `--remove`,
+and started a new run from a clean start with the patch as unreviewed material. Every other builder and reviewer
+comparison of the package held (rule holds; the warnings were other projects' own stacks and test containers, attributed by name
+and time). The orchestrator's rehearsal of the working tree and then of the commit `eb292cb` in slot 1 both passed:
+"All 183 checks passed", API tests passed, restore runbook test 327 passed and 0 failed, "REHEARSAL PASSED", the copy
+removed.

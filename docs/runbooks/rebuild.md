@@ -101,16 +101,35 @@ with the app on 18450 and Keycloak's admin console on `http://127.0.0.1:18456/au
 
 The realm driver creates `owner` in realm `cubebi` only while the realm attribute `cubebi_first_admin` is absent. It
 uses `CUBEBI_FIRST_ADMIN_PASSWORD` from `.env` (20–128 characters, not `owner`) as a **temporary** password and adds
-`UPDATE_PASSWORD` and `VERIFY_PROFILE`; the realm role is exactly `admin` plus Keycloak's default roles, with no group,
-client role or user attributes. Read that first password once from `.env`, open `http://127.0.0.1:18450` in Chrome and
+`UPDATE_PASSWORD` and `VERIFY_PROFILE`; the realm role is exactly `admin` plus Keycloak's default roles, the one group
+is `all-countries` (through which it sees every country's rows; [ADR 0030](/decisions/0030-access-policies)), and it
+has no client role or user attributes. Read that first password once from `.env`, open `http://127.0.0.1:18450` in Chrome and
 sign in as `owner`. Keycloak asks for a new password first, then an e-mail address and name. Abandoning the password
 update leaves the first password valid. You may add a one-time code to this account; it is not required.
 
 The marker holds the creation time and user id and is written last. Later deploys change nothing once it exists:
 deleting, disabling or renaming `owner` is never undone. If an `owner` already existed before the marker, the driver
-never resets its password, enables it or changes its required actions; it only adds the missing `admin` role and marker.
-`verify.sh` fails for an unreadable marker, a failed account read or more than one exact `owner`, but reports a missing,
-disabled or first-password-pending account as information rather than failing.
+never resets its password, enables it or changes its required actions; it only adds the missing `admin` role, the
+group `all-countries` and the marker. On a realm that had its marker before task 1.4.2, the realm script
+`0005_all_countries.sh` puts the marker's account in `all-countries` once.
+`verify.sh` fails for an unreadable marker, a failed account read or more than one exact `owner`, or when the marker's
+account is not in `all-countries`, but reports a missing, disabled or first-password-pending account as information
+rather than failing.
+
+**Giving people their rows** (task 1.4.2, [ADR 0030](/decisions/0030-access-policies)). The views show a person only
+the rows of their own `country` (a user attribute, editable by administrators only), every row in the group
+`all-countries`, and the true `cost`, `gross_profit` and `gross_margin` only in the group `finance`. A person with no
+country who is not in `all-countries` gets empty answers. In the admin console (`http://127.0.0.1:18456/auth/admin/`,
+realm `cubebi`, Users, the user): set `country` under Attributes (spelled as in the data, for example `United Arab
+Emirates`), or add the group under Groups. The change reaches the person's queries at their next session check, on the
+first request once a minute has passed since the last one ([ADR 0025](/decisions/0025-sign-in-and-sessions)). After the
+deploy of task 1.4.2, every live account without a `country`, other than the first administrator, sees no rows until
+it gets one or a group. Keep exactly one group named `finance` and one named `all-countries`, both at the top level:
+the token carries a group by its name only (the mapper `groups` of `bi-platform` has "full path" off), so a nested group
+of the same name, `/divisions/finance` for example, would grant the same access. `verify.sh` fails (the check "the first
+administrator … is in the group all-countries") while the account the marker `cubebi_first_admin` names is outside
+`all-countries`; a deleted or disabled account is information only. Taking that account out of the group on purpose
+therefore fails merge condition 2 until it is put back, or until a planned change alters the check.
 
 The first password remains in `.env` and the env copy of each backup after first use. It is dead once the password is
 changed, but an older `keycloak` restore can bring back the temporary credential and make it valid again; use the env
@@ -227,7 +246,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 133 checks (137 on a copy, 135 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 179 checks (183 on a copy, 181 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the

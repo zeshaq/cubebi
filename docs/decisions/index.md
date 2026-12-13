@@ -28,13 +28,14 @@ one's status is updated to say so.
 | [0020](0020-versioned-migrations) | Versioned migrations with our own runner | Accepted | 2026-12-03 |
 | [0021](0021-caddy-single-entry) | Caddy as the single entry, on plain HTTP on localhost | Accepted, amended by 0022 | 2026-12-03 |
 | [0022](0022-keycloak-behind-the-proxy) | Keycloak behind the proxy | Accepted (note of 2026-12-05: the sign-in base on `127.0.0.1`) | 2026-12-04 |
-| [0023](0023-realm-as-versioned-scripts) | The realm as versioned scripts | Accepted | 2026-12-04 |
+| [0023](0023-realm-as-versioned-scripts) | The realm as versioned scripts | Accepted, amended by 0030 (the group all-countries) | 2026-12-04 |
 | [0024](0024-cube-configuration-in-an-image) | Cube's configuration and model built into an image | Accepted | 2026-12-03 |
 | [0025](0025-sign-in-and-sessions) | Sign-in and sessions | Accepted, being completed by epic 1.3 (package 1: sessions, sealing, cookie, CSRF) | 2026-12-05 |
 | [0026](0026-kimi-second-builder) | Kimi as a second builder, in a container, through one launcher | Accepted, amended by 0027 | 2026-12-11 |
 | [0027](0027-parallel-builders) | Parallel builders: up to three slots, the main checkout the orchestrator's | Accepted | 2026-12-11 |
 | [0028](0028-per-user-cube-tokens) | A short-lived Cube token per person, from fail-closed claim rules | Accepted | 2026-12-12 |
 | [0029](0029-sql-protocol-closed) | Cube's SQL protocol closed; semantic SQL only over the REST API | Accepted | 2026-12-12 |
+| [0030](0030-access-policies) | Access policies on the sample model: own country's rows, finance's measures | Accepted | 2026-12-13 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

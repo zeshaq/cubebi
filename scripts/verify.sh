@@ -4,7 +4,8 @@
 #   ./scripts/verify.sh
 #   ./scripts/verify.sh --self-test   # the retry on "Continue wait", the env-file rule, the migrate checks, the
 #                                     # proxy's host-list and header rules, where the internal token may be sent,
-#                                     # and the deployed-configuration rules; no stack
+#                                     # the deployed-configuration rules, and the access judge's refusal matcher;
+#                                     # no stack
 #   ./scripts/verify.sh --deploy-only # only the five checks of "Deployed configuration" (below)
 #   ./scripts/verify.sh --sockets-only # only the check of the listeners at the app's and the admin port (below): reads
 #                                     # the host's listening-socket table, sends no request, runs no docker command,
@@ -30,13 +31,48 @@
 # Cube's SQL protocol is closed (plan 1.4 package 3, task 1.4.10, ADR 0029): a sign-in at cube:15432 from inside the
 # network is refused with 28P01 for the old shared login (user cubebi, with the env file's CUBEJS_SQL_PASSWORD when it
 # still has one, else a made-up password), for Cube's default user cube with a made-up password and with an empty one
-# (sent by a small client in <prefix>-platform, since libpq never sends an empty password); Cube's log since its start
-# then holds at least three more lines with the refusal text of cube.js's checkSqlAuth; the logs of both Cube containers
-# since their start hold no generated SQL password and no default SQL user warning (only counts are printed, never a
-# line); nothing listens at the SQL API's former port (18454 live, 18554+10N on slot N's copy) and <prefix>-cube
-# publishes only 4000/tcp; its environment sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUBEJS_SQL_SUPER_USER (names
-# only); and the running cube.js defines a refusing checkSqlAuth and no checkAuth. The REST routes on the same SQL
-# interface (cubesql, cubesql/params, convert-query, sql-filters) are checked with a token this script signs.
+# (sent by a small client in <prefix>-platform, since libpq never sends an empty password; an information line says
+# whether the old-login sign-in sent the env file's password or a made-up one, never the value; a refused env file
+# fails that check before anything is read or sent, and only the other two are sent); Cube's log, counted from before
+# the sign-ins, then holds at least one more line with the refusal text of cube.js's checkSqlAuth for each sign-in Cube
+# refused (three, or two after a refused env file); the logs of both Cube containers since their start hold no
+# generated SQL password and no default SQL user warning (only counts are printed, never a line); nothing listens at
+# the SQL API's former port (18454 live, 18554+10N on slot N's copy) and <prefix>-cube publishes only 4000/tcp; its
+# environment sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUBEJS_SQL_SUPER_USER and does set CUBEJS_PG_SQL_PORT, the
+# positive control that proves the listing was read (names only; an empty listing is "unreadable"); and the running
+# cube.js defines a refusing checkSqlAuth and no checkAuth. The REST routes on the same SQL interface (cubesql,
+# cubesql/params, convert-query, sql-filters) are checked with a token this script signs.
+#
+# Access policies on the sample model (plan 1.4 package 2, task 1.4.2, ADR 0030): with tokens this script signs inside
+# <prefix>-platform for made-up apitest-verify-… subjects (only the subject, cubeCloud.groups and the country), each of
+# six identities (finance with country A, country A alone, all-countries, all-countries with finance, finance without
+# a country, no group and no country; A is Germany) asks the view sales through load and cubesql, in shapes served by
+# the pre-aggregation revenue_by_day and in shapes that are not (usedPreAggregations in the answer), and the answers are
+# compared with the database's own sums for the same rows: only A's rows, or every row, or none; cost, gross_profit and
+# gross_margin true for finance and null (masked) otherwise; a query of the masked measures alone gives nulls or an
+# error, never a value. Also: orders_overview's order counts per identity; filtering on a masked measure gives no rows
+# and ordering on it the same rows with the measure null; a cubesql __user switch is refused; a query naming the cube
+# line_items is refused; filtering on another country (France) gives no rows; a token without cubeCloud, with a groups
+# claim that is not a list or without one gets no rows and no error on either view; and rule 6 of the plan, by
+# behaviour: every view meta lists for all-countries with finance gives no rows to no group and no country. Since the G1
+# fix round (findings B1 and S1, D-1.4-b, the queryRewrite hook in cube.js): through cubesql, AVG, MIN, MAX,
+# COUNT(DISTINCT) and SUM(...) FILTER (...) of each masked measure, in SELECT and HAVING, give null, an error or no rows
+# for country A, all-countries (both without finance) and no country; SUM(1), COUNT(1) and COUNT(*) on each view give an
+# error, nulls or (on orders_overview, where they read its measure count) the person own count. An error counts only
+# when it holds one of the refusal texts ADR 0030 records (the hook's masked or member-less text, cubesql's two for an
+# aggregate it cannot rewrite); a time-out, a 401 or 403 or any other error fails the check (G1 pass 2, a note). Since
+# G1 pass 2 (S1, D-1.4-e): sales joined to a grouped subquery of orders_overview with cost in the join condition,
+# inner and left, alone and beside country, gives the same three a refusal (the hook's join or masked text, or one of
+# cubesql's two for a join it cannot send to Cube), never rows; a join on country alone answers country A with its
+# revenue (finance with country A, country A); and the running queryRewrite in <prefix>-cube, called on four queries
+# shaped as the gateway hands it subquery joins, refuses a condition naming a member the query names nowhere else
+# (cubesql 1.8.35 never sends one, so this is the rule's proof on a stack); finance with country A
+# still gets the database's MIN and MAX of cost; ordering by cost ascending and descending gives the same rows in channel
+# order; an empty answer fails an identity that should see rows; and the masked measures alone give one null row per
+# row of the pre-aggregation in the person's scope. The requests go in batches of 60 (each in one environment variable
+# of the docker exec) and the answers to python on stdin; a batch that failed as a whole fails every access check, also
+# when the other batches answered (G1 pass 2, a note). Only counts, "=" against the database, masks and error texts
+# are printed.
 #
 # Deployed configuration (ADR 0024, task 1.2.5): no container of the stack mounts a host folder except <prefix>-db's
 # db/init, nor a volume whose name does not start with <prefix>- (an anonymous one included); <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
@@ -60,8 +96,8 @@
 #
 # Realm cubebi (ADR 0023, task 1.2.2), the drift check, read with the same kcadm.sh runs: the realm records exactly the
 # realm scripts of this tree (version and SHA-256 of each file, in the realm its header names) and master records none
-# this tree lacks; realm cubebi is enabled, sslRequired external, registration off, no identity provider, group finance
-# and the roles admin, developer, explorer and viewer exist; the client bi-platform is confidential, standard flow only,
+# this tree lacks; realm cubebi is enabled, sslRequired external, registration off, no identity provider, the groups
+# finance and all-countries and the roles admin, developer, explorer and viewer exist; the client bi-platform is confidential, standard flow only,
 # PKCE S256, no implicit flow, direct grant, service account, device or CIBA grant, full scope off with the four roles in
 # its scope, its redirect URIs exactly CUBEBI_PUBLIC_URL/api/auth/callback (the value <prefix>-realm was given) and its
 # post-logout redirect CUBEBI_PUBLIC_URL/, its mappers exactly groups (full path off), country and roles into the ID
@@ -72,7 +108,8 @@
 # disabled; its clients are exactly Keycloak's built-ins (account, account-console, admin-cli, broker,
 # realm-management, security-admin-console) and bi-platform, and none allows a direct access grant; on a copy (any
 # prefix but cubebi) the seventeen demo users of scripts/seed-users.sh exist, enabled, each with its country, its
-# group (finance or none) and exactly its role of the four.
+# group (finance, all-countries for demo-admin alone, or none) and exactly its role of the four. Plan 1.4 package 2: the
+# account the first-administrator marker names is in all-countries (a deleted account passes with an information line).
 # The expected values are written in this script, not read from the realm scripts. A read that fails fails its check.
 #
 # Sign-in (plan 1.3 package 2, ADR 0025; none of these signs in, rule 7 of that plan): GET /api/auth/login answers 302 to
@@ -147,8 +184,10 @@
 # /api/auth/logout without a session, which the platform answers 401 before anything else; plan 1.3 rule 8), one
 # token request to Keycloak with a made-up code from inside <prefix>-platform (refused with invalid_grant; Keycloak
 # stores nothing for it, realm events being off, and may write one WARN line to its log per run), two GETs of Cube's
-# meta from inside <prefix>-platform with a valid and an expired token (plan 1.4 package 1), sign-ins to master
-# as the administrator (twenty-two per run on the live stack, thirty-two on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
+# meta from inside <prefix>-platform with a valid and an expired token (plan 1.4 package 1), the queries of the
+# access-policy checks (plan 1.4 package 2: about a hundred, from inside <prefix>-platform, recorded in the query log
+# with their apitest-verify-… subjects; some refused or answered with an error on purpose), sign-ins to master
+# as the administrator (twenty-six per run on the live stack, thirty-eight on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
 # password passed by name only, so no token is written and no container is started, and each leaves a short-lived
 # session in Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
 # nothing (through the proxy, where it is 404 with the stack's own token and without one, and from inside the network,
@@ -877,8 +916,8 @@ print(" ".join(out[:10]) + (" and %d more" % (len(out) - 10) if len(out) > 10 el
 #   profile                       documents: the user profile of realm cubebi
 #   security                      documents: realm cubebi, the executions of its browser flow
 #   clients                       documents: every client of realm cubebi
-#   demo                          documents: the users named demo-…, the members of finance, the users of each of the
-#                                 roles admin, developer, explorer and viewer
+#   demo                          documents: the users named demo-…, the members of finance, the members of
+#                                 all-countries, the users of each of the roles admin, developer, explorer and viewer
 #   firstadmin                    documents: realm cubebi, the users named exactly owner (plan 1.3 package 4)
 #   sessions                      documents: realm cubebi, the clients named bi-platform, its default client scopes,
 #                                 its optional client scopes, its offline-session count (plan 1.3 package 2 step 10)
@@ -920,8 +959,9 @@ try:
                      ("duplicateEmailsAllowed", False)):
             want(k, realm.get(k), v)
         want("identity providers", [i.get("alias") for i in idps], [])
-        if "/finance" not in [g.get("path") for g in groups]:
-            bad.append("group /finance is missing")
+        for path in ("/finance", "/all-countries"):
+            if path not in [g.get("path") for g in groups]:
+                bad.append("group %s is missing" % path)
         missing = sorted({"admin", "developer", "explorer", "viewer"} - {r.get("name") for r in roles})
         if missing:
             bad.append("realm roles missing: " + ", ".join(missing))
@@ -1044,11 +1084,12 @@ try:
         if len(users) > 1:
             bad.append("%d users named exactly owner, wanted at most one" % len(users))
     elif mode == "demo":
-        # The demo users of scripts/seed-users.sh: name -> (country, in finance, role).
-        if len(docs) != 6:
+        # The demo users of scripts/seed-users.sh: name -> (country, in finance, role); demo-admin alone is in
+        # all-countries (plan 1.4 package 2).
+        if len(docs) != 7:
             raise ValueError("documents")
-        users, finance = docs[0], docs[1]
-        roles = dict(zip(("admin", "developer", "explorer", "viewer"), docs[2:6]))
+        users, finance, everywhere = docs[0], docs[1], docs[2]
+        roles = dict(zip(("admin", "developer", "explorer", "viewer"), docs[3:7]))
         uae = "United Arab Emirates"
         exp = {"demo-ae": (uae, False, "viewer"), "demo-sa": ("Saudi Arabia", False, "viewer"),
                "demo-qa": ("Qatar", False, "viewer"), "demo-kw": ("Kuwait", False, "viewer"),
@@ -1061,6 +1102,7 @@ try:
                "demo-viewer": (uae, False, "viewer")}
         by = {u.get("username"): u for u in users}
         fin = {m.get("username") for m in finance}
+        allc = {m.get("username") for m in everywhere}
         has = {r: {m.get("username") for m in us} for r, us in roles.items()}
         for name, (country, in_fin, role) in sorted(exp.items()):
             u = by.get(name)
@@ -1071,6 +1113,8 @@ try:
             want(name + " country", (u.get("attributes") or {}).get("country"), [country])
             if (name in fin) != in_fin:
                 bad.append("%s is %s group finance" % (name, "in" if name in fin else "not in"))
+            if (name in allc) != (name == "demo-admin"):
+                bad.append("%s is %s group all-countries" % (name, "in" if name in allc else "not in"))
             want(name + " roles", sorted(r for r in has if name in has[r]), [role])
     else:
         bad.append("unknown mode " + mode)
@@ -1145,6 +1189,38 @@ elif "UPDATE_PASSWORD" in (u.get("requiredActions") or []): print("enabled; the 
 else: print("enabled; no first-password change is pending")' 2>/dev/null)" || { bad "$label" "the marker's account was not readable JSON"; return; }
   ok "$label"
   info "first administrator: $summary"
+}
+# all_countries_gid <password>: the id of realm cubebi's top-level group /all-countries (realm script 0005, plan 1.4
+# package 2), or nothing; returns 1 when the read failed.
+all_countries_gid() {
+  local out
+  out="$(kc_get "$1" groups -r cubebi -q search=all-countries -q exact=true --fields id,path --format csv --noquotes)" || return 1
+  printf '%s\n' "$out" | awk -F, '$2 == "/all-countries" { print $1 }'
+}
+# first_admin_group_check <password> <label>: the account the marker cubebi_first_admin names is a member of the group
+# all-countries (plan 1.4 package 2, ADR 0030: the first administrator sees every row through that group, made by 0005
+# on an existing realm and by the driver's step 6 on a fresh one). An account that no longer exists (kcadm's own
+# not-found line for exactly it) passes with an information line, as in first_admin_check; any failed read fails.
+first_admin_group_check() {
+  local pw="$1" label="$2" realm id gid account groups rc=0
+  realm="$(kc_get "$pw" realms/cubebi)" || { bad "$label" "realm cubebi could not be read"; return; }
+  id="$(printf '%s' "$realm" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["cubebi_first_admin"].split()[-1])' 2>/dev/null)"
+  [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { bad "$label" "the marker's user id could not be read"; return; }
+  gid="$(all_countries_gid "$pw")" || { bad "$label" "the groups of realm cubebi could not be read"; return; }
+  [[ "$gid" =~ ^[0-9a-f-]{36}$ ]] || { bad "$label" "realm cubebi has no single group /all-countries"; return; }
+  account="$(KC_CLI_PASSWORD="$pw" docker exec -e KC_CLI_PASSWORD "$P-keycloak" /opt/keycloak/bin/kcadm.sh get "users/$id" -r cubebi \
+    --fields id --format csv --noquotes --no-config --server http://localhost:8080/auth --realm master --user "$KC_ADMIN_USER" </dev/null 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if printf '%s\n' "$account" | grep -qxF "Resource not found for url: http://localhost:8080/auth/admin/realms/cubebi/users/$id"; then
+      ok "$label"; info "first administrator: the marker's account is missing, so it is in no group"
+    else
+      bad "$label" "the marker's account could not be read"
+    fi
+    return
+  fi
+  groups="$(kc_get "$pw" "users/$id/groups" -r cubebi --fields id --format csv --noquotes)" ||
+    { bad "$label" "the groups of the marker's account could not be read"; return; }
+  if printf '%s\n' "$groups" | grep -qxF -- "$gid"; then ok "$label"; else bad "$label" "the marker's account is not in all-countries"; fi
 }
 # realm_env <container> <key>: one environment value of a container's configuration (docker inspect, nothing else of it
 # printed); empty when it is not set.
@@ -1285,7 +1361,9 @@ inside_platform() { printf '%s' "$INSIDE_JS" | docker exec -i "$P-platform" node
 # CUBE_JS: the data checks' requests to Cube (plan 1.3 package 3, D-1.3-d), run in <prefix>-platform with node and sent
 # inside the network to http://cube:4000/cubejs-api/v1/<path>, never through the platform's routes, which need a
 # session from package 4 on (this script never signs in). It signs its own token there, HS256 with the container's
-# CUBEJS_API_SECRET read from process.env (subject cubebi-verify, valid for one hour), so the secret never leaves the
+# CUBEJS_API_SECRET read from process.env (subject cubebi-verify, valid for one hour, with the groups all-countries and
+# finance in cubeCloud.groups, so that the access policies of plan 1.4 package 2 let it see every row and every
+# measure, and no user attribute; rule 3 of that plan), so the secret never leaves the
 # container and is on no command line; it prints only Cube's answer, never the token. Cube's query-log hook records
 # these queries with user_sub cubebi-verify. Arguments: <method> <path> [query or body] [request id]: for GET the third
 # is the query, sent as ?query=…; for POST it is the JSON body. A request id is sent as x-request-id (Cube keeps it, and
@@ -1298,7 +1376,8 @@ const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 (async () => {
   if (!secret) { console.log(JSON.stringify({ error: "unreadable: no CUBEJS_API_SECRET in the platform container" })); return; }
   const now = Math.floor(Date.now() / 1000);
-  const signed = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: "cubebi-verify", iat: now, exp: now + 3600 })}`;
+  const claims = { sub: "cubebi-verify", cubeCloud: { groups: ["all-countries", "finance"], userAttributes: {} }, iat: now, exp: now + 3600 };
+  const signed = `${part({ alg: "HS256", typ: "JWT" })}.${part(claims)}`;
   const token = `${signed}.${crypto.createHmac("sha256", secret).update(signed).digest("base64url")}`;
   let url = `http://cube:4000/cubejs-api/v1/${path}`;
   const headers = { authorization: token };
@@ -1312,6 +1391,510 @@ const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 '
 cube_inside() {
   printf '%s' "$CUBE_JS" | docker exec -i "$P-platform" node - "$@" 2>/dev/null ||
+    echo '{"error":"unreadable: docker exec in the platform container failed"}'
+}
+# ---- Access policies on the sample model (plan 1.4 package 2, task 1.4.2, ADR 0030) ------------------------------------
+# The identities of the acceptance checks are made-up apitest-verify-… subjects in tokens signed inside <prefix>-platform
+# with its own CUBEJS_API_SECRET (rule 4 of plan 1.4), as the data checks' tokens are; only the subject, the groups and
+# the country are in them (rule 3). ACCESS_PY builds the requests (requests), ACCESS_JS sends them from inside
+# <prefix>-platform to http://cube:4000 and prints a summary of each answer (never a token, never the secret), and
+# ACCESS_PY judges the summaries against the database's own sums for the same rows (judge), printing one line per check:
+# "ok<TAB>label" or "bad<TAB>label<TAB>why". Only counts, sums compared as "=", masks and errors are printed.
+ACCESS_A="Germany"; ACCESS_B="France"
+ACCESS_CHECKS=44   # the lines ACCESS_PY judge prints: 16 + 4 for the six identities, 7 more, 9 + 3 + 1 for G1 B1 and S1,
+                   # 3 + 1 for the join condition (G1 pass 2 S1)
+ACCESS_JS='
+const crypto = require("node:crypto");
+const secret = process.env.CUBEJS_API_SECRET || "";
+const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const sign = (p) => { const s = `${part({ alg: "HS256", typ: "JWT" })}.${part(p)}`; return `${s}.${crypto.createHmac("sha256", secret).update(s).digest("base64url")}`; };
+const short = (k) => k.includes(".") ? k.slice(k.lastIndexOf(".") + 1) : k;
+// summary of rows given as objects: per column the number of nulls and of values, the sum of the numbers, and the
+// distinct values (up to 30); the rows themselves when there are at most 20.
+function summarise(rows, preagg) {
+  const cols = {};
+  for (const r of rows) for (const [k, v] of Object.entries(r)) {
+    const c = (cols[short(k)] ||= { nulls: 0, values: 0, sum: 0, distinct: [] });
+    if (v === null || v === undefined) { c.nulls++; continue; }
+    c.values++;
+    const n = Number(v); if (Number.isFinite(n)) c.sum += n;
+    if (c.distinct.length <= 30 && !c.distinct.includes(v)) c.distinct.push(v);
+  }
+  const out = { rows: rows.length, preagg, cols };
+  if (rows.length <= 20) out.data = rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [short(k), v])));
+  return out;
+}
+async function one(q) {
+  if (!q.as || typeof q.as.sub !== "string" || !q.as.sub.startsWith("apitest-")) return { error: "refused: not an apitest- subject" };
+  const now = Math.floor(Date.now() / 1000);
+  const token = sign({ ...q.as, iat: now, exp: now + 600 });
+  for (let i = 0; i < 60; i++) {
+    let url = `http://cube:4000/cubejs-api/v1/${q.path}`;
+    const init = { method: q.method, headers: { authorization: token }, signal: AbortSignal.timeout(30000) };
+    if (q.method === "GET" && q.arg) url += `?query=${encodeURIComponent(q.arg)}`;
+    if (q.method === "POST") { init.headers["content-type"] = "application/json"; init.body = q.arg; }
+    const r = await fetch(url, init);
+    const text = await r.text();
+    if (text.includes("Continue wait")) { await new Promise((s) => setTimeout(s, 1000)); continue; }
+    if (q.path === "cubesql") {
+      const lines = text.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+      const head = lines[0] || {};
+      const err = lines.find((l) => l.error);
+      if (err) return { status: r.status, error: String(err.error).slice(0, 200) };
+      const names = (head.schema || []).map((c) => c.name);
+      const rows = lines.slice(1).flatMap((l) => l.data || []).map((a) => Object.fromEntries(a.map((v, i) => [names[i], v])));
+      return { status: r.status, ...summarise(rows, Object.keys(head.usedPreAggregations || {})) };
+    }
+    const body = JSON.parse(text);
+    if (q.path === "meta") return { status: r.status, views: (body.cubes || []).map((c) => ({ name: c.name, measures: c.measures.map((m) => m.name), dimensions: c.dimensions.map((d) => d.name) })) };
+    if (body.error) return { status: r.status, error: String(body.error).slice(0, 200) };
+    return { status: r.status, ...summarise(body.data || [], Object.keys(body.usedPreAggregations || {})) };
+  }
+  return { error: "still waiting after 60 tries" };
+}
+(async () => {
+  if (!secret) { console.log(JSON.stringify({ error: "no CUBEJS_API_SECRET in the platform container" })); return; }
+  const reqs = JSON.parse(Buffer.from(process.env.CUBEBI_VERIFY_REQUESTS || "", "base64").toString("utf8"));
+  const out = {};
+  for (const q of reqs) {
+    try { out[q.key] = await one(q); } catch (e) { out[q.key] = { error: `unreadable: ${e && e.name ? e.name : "error"}` }; }
+  }
+  console.log(JSON.stringify(out));
+})().catch((e) => console.log(JSON.stringify({ error: `unreadable: ${e && e.name ? e.name : "error"}` })));
+'
+ACCESS_PY='
+import base64, json, os, sys
+A, B = os.environ["ACCESS_A"], os.environ["ACCESS_B"]
+PRE = "prod_pre_aggregations.line_items_revenue_by_day"
+M4 = ["revenue", "cost", "gross_profit", "gross_margin"]
+MASKED = ["cost", "gross_profit", "gross_margin"]
+def who(sub, groups, country):
+    return {"sub": sub, "cubeCloud": {"groups": groups, "userAttributes": {"country": country} if country else {}}}
+# name: (token payload, rows: "own" | "all" | "none", true values: True | False | None)
+IDS = [
+    ("finance + country A", who("apitest-verify-finance-a", ["finance"], A), "own", True),
+    ("country A without finance", who("apitest-verify-country-a", [], A), "own", False),
+    ("all-countries without finance", who("apitest-verify-all-countries", ["all-countries"], A), "all", False),
+    ("all-countries + finance", who("apitest-verify-all-finance", ["all-countries", "finance"], A), "all", True),
+    ("finance without a country", who("apitest-verify-finance-nocountry", ["finance"], None), "none", None),
+    ("no group and no country", who("apitest-verify-nothing", [], None), "none", None),
+]
+CLAIMS = [
+    ("no cubeCloud claim", {"sub": "apitest-verify-no-claims"}),
+    ("groups not a list", {"sub": "apitest-verify-groups-string", "cubeCloud": {"groups": "finance", "userAttributes": {"country": A}}}),
+    ("no groups claim", {"sub": "apitest-verify-no-groups", "cubeCloud": {"userAttributes": {"country": A}}}),
+]
+def load(q): return ("GET", "load", json.dumps(q))
+def sql(stmt): return ("POST", "cubesql", json.dumps({"query": stmt}))
+SM = lambda ms: ["sales." + m for m in ms]
+SEL = ", ".join("MEASURE(%s) AS %s" % (m, m) for m in M4)
+CITY = [{"member": "sales.city", "operator": "set"}]
+SHAPES = {   # key: (request, served by revenue_by_day)
+    "load-total": (load({"measures": SM(M4)}), True),
+    "load-country": (load({"measures": SM(M4), "dimensions": ["sales.country"]}), True),
+    "load-channel": (load({"measures": SM(M4), "dimensions": ["sales.channel"]}), True),
+    "load-masked": (load({"measures": SM(MASKED)}), True),
+    "load-total-raw": (load({"measures": SM(M4), "filters": CITY}), False),
+    "load-city-raw": (load({"measures": SM(M4), "dimensions": ["sales.city", "sales.country"]}), False),
+    "sql-total": (sql("SELECT %s FROM sales" % SEL), True),
+    "sql-country": (sql("SELECT country, %s FROM sales GROUP BY 1" % SEL), True),
+    "sql-masked": (sql("SELECT MEASURE(cost) AS cost, MEASURE(gross_profit) AS gross_profit, MEASURE(gross_margin) AS gross_margin FROM sales"), True),
+    "sql-city-raw": (sql("SELECT city, country, %s FROM sales GROUP BY 1, 2" % SEL), False),
+}
+# G1 B1 and S1: the identities that may not read the masked measures (country A, all-countries) and the one without
+# a country; the statements per masked measure (SELECT, HAVING) and per view.
+B1_IDS = [1, 2, 5]
+B1_FUNS = {"AVG": "AVG({m})", "MIN": "MIN({m})", "MAX": "MAX({m})", "COUNT(DISTINCT)": "COUNT(DISTINCT {m})",
+           "SUM FILTER": "SUM({m}) FILTER (WHERE channel IS NOT NULL)"}
+def b1_statements(m):
+    out = {}
+    for fn, f in B1_FUNS.items():
+        e = f.format(m=m)
+        sel = "SELECT %s AS v FROM sales" % e if fn == "SUM FILTER" else "SELECT channel, %s AS v FROM sales GROUP BY 1" % e
+        out[fn] = (sel, "SELECT channel, MEASURE(revenue) AS r FROM sales GROUP BY 1 HAVING %s > 0" % e)
+    return out
+# (SELECT 1 FROM a view is not among them: cubesql answers it alone, with constant rows up to its limit, and never
+# asks Cube or the database; a large OFFSET changes nothing.)
+def s1_statements(view):
+    return ["SELECT SUM(1) AS v FROM %s" % view, "SELECT COUNT(1) AS v FROM %s" % view, "SELECT COUNT(*) AS v FROM %s" % view]
+# G1 pass 2 S1 (D-1.4-e): sales joined to a grouped subquery of orders_overview (the shape cubesql 1.8.35 sends to
+# Cube as a subquery join; a subquery of sales itself it does not), with cost in the join condition, inner and left,
+# alone and beside the key country. Cube collects no member from a join condition, so a masked one would be compared
+# unmasked there; the hook refuses a condition naming a member the query does not name elsewhere. cubesql 1.8.35 never
+# sends cost in the condition: it refuses these statements itself or keeps cost out of the join and reads every member
+# of an ungrouped scan, which the hook refuses as masked (the probe of fix round 2). JOIN_KEY is the pass-through.
+JOIN_SUB = "(SELECT country, MEASURE(count) AS n FROM orders_overview GROUP BY 1)"
+def join_statement(kind, on):
+    return "SELECT s.country, MEASURE(s.revenue) AS r FROM sales s %s %s t ON %s GROUP BY 1" % (kind, JOIN_SUB, on)
+JOIN_COST = {"inner, cost alone": join_statement("JOIN", "s.cost > t.n"),
+             "left, cost alone": join_statement("LEFT JOIN", "s.cost > t.n"),
+             "inner, country and cost": join_statement("JOIN", "s.country = t.country AND s.cost > t.n"),
+             "left, country and cost": join_statement("LEFT JOIN", "s.country = t.country AND s.cost > t.n")}
+JOIN_KEY = join_statement("JOIN", "s.country = t.country")
+# The refusals a check that allows "an error" accepts (ADR 0030): the texts of the hook, and those of cubesql for an
+# aggregate it cannot rewrite (two) and for a join it cannot send to Cube (two). Any other error (a time-out, a 401 or
+# 403, "still waiting", a broken statement) is not a refusal and fails the check (G1 pass 2, a note).
+REFUSALS = {"masked": "CubeBI refuses this query: it computes a masked member through an expression",
+            "memberless": "CubeBI refuses this query: it names no member of a view",
+            "join": "CubeBI refuses this query: its join condition names a member the query does not name elsewhere",
+            "aggregation": "Measure aggregation type doesn\x27t match",
+            "filter": "This feature is not implemented: FILTER not supported",
+            "undetected": "Can\x27t detect Cube query and it may be not supported yet",
+            "leftjoin": "This feature is not implemented: Unsupported expressions in Left JOIN"}
+B1_REFUSALS = ("masked", "aggregation", "filter")
+JOIN_REFUSALS = ("join", "masked", "undetected", "leftjoin")
+# refusal_problem(r, allowed): None when the answer r is an error holding one of the allowed refusal texts, otherwise
+# what is wrong with it (no answer, an answer that is not an error, another error).
+def refusal_problem(r, allowed):
+    if not r: return "no answer"
+    e = r.get("error")
+    if not isinstance(e, str) or not e: return "not an error"
+    if any(REFUSALS[k] in e for k in allowed): return None
+    return "an error that is not a refusal (%s): %s" % (", ".join(allowed), e[:120])
+GROUPS = [("load, served by revenue_by_day", ["load-total", "load-country", "load-channel", "load-masked"]),
+          ("load, not served by revenue_by_day", ["load-total-raw", "load-city-raw"]),
+          ("cubesql, served by revenue_by_day", ["sql-total", "sql-country", "sql-masked"]),
+          ("cubesql, not served by revenue_by_day", ["sql-city-raw"])]
+def requests():
+    out = []
+    add = lambda key, who, r: out.append({"key": key, "as": who, "method": r[0], "path": r[1], "arg": r[2]})
+    for i, (_, tok, _, _) in enumerate(IDS):
+        for k, (r, _) in SHAPES.items():
+            add("id%d:%s" % (i, k), tok, r)
+        add("id%d:orders-load" % i, tok, load({"measures": ["orders_overview.count"], "dimensions": ["orders_overview.country"]}))
+        add("id%d:orders-sql" % i, tok, sql("SELECT MEASURE(count) AS count FROM orders_overview"))
+    a, fa, n = IDS[1][1], IDS[0][1], IDS[5][1]
+    add("mask-filter", a, load({"measures": ["sales.revenue"], "dimensions": ["sales.channel"], "filters": [{"member": "sales.cost", "operator": "gt", "values": ["0"]}]}))
+    add("mask-plain", a, load({"measures": ["sales.revenue", "sales.cost"], "dimensions": ["sales.channel"]}))
+    # Ordering by the masked measure, ascending and descending, each with the channel as the second key: with cost
+    # null on every row both come back in channel order; were the real value used, the two orders would differ.
+    for d in ("asc", "desc"):
+        add("mask-order-" + d, a, load({"measures": ["sales.revenue", "sales.cost"], "dimensions": ["sales.channel"], "order": {"sales.cost": d, "sales.channel": "asc"}}))
+        add("mask-sql-order-" + d, a, sql("SELECT channel, MEASURE(revenue) AS revenue, MEASURE(cost) AS cost FROM sales GROUP BY 1 ORDER BY 3 %s, 1" % d.upper()))
+    add("mask-sql-having", a, sql("SELECT channel, MEASURE(revenue) AS revenue FROM sales GROUP BY 1 HAVING MEASURE(cost) > 0"))
+    # G1 B1 (plan 1.4 package 2, D-1.4-b): a masked measure aggregated by another function or with a filter, which
+    # cubesql sends as a member expression over it, in SELECT and in HAVING; and G1 S1: statements that name no member.
+    for i in B1_IDS:
+        for m in MASKED:
+            for fn, (sel, hav) in b1_statements(m).items():
+                add("b1:%d:%s:%s:select" % (i, m, fn), IDS[i][1], sql(sel))
+                add("b1:%d:%s:%s:having" % (i, m, fn), IDS[i][1], sql(hav))
+        for view in ("sales", "orders_overview"):
+            for j, stmt in enumerate(s1_statements(view)):
+                add("s1:%d:%s:%d" % (i, view, j), IDS[i][1], sql(stmt))
+        for label, stmt in JOIN_COST.items():
+            add("join:%d:%s" % (i, label), IDS[i][1], sql(stmt))
+    for i in (0, 1):
+        add("join-key:%d" % i, IDS[i][1], sql(JOIN_KEY))
+    add("b1-finance", fa, sql("SELECT MIN(cost) AS v, MAX(cost) AS w, AVG(cost) AS x, MEASURE(line_count) AS n FROM sales"))
+    add("user-switch", a, sql("SELECT MEASURE(revenue) AS revenue FROM sales WHERE __user = \x27apitest-verify-all-finance\x27"))
+    add("cube-load", a, load({"measures": ["line_items.revenue", "line_items.cost"]}))
+    add("cube-sql", a, sql("SELECT MEASURE(cost) AS cost FROM line_items"))
+    for nm, tok in (("a", a), ("fa", fa)):
+        add("other-load-" + nm, tok, load({"measures": ["sales.revenue", "sales.cost"], "dimensions": ["sales.country"], "filters": [{"member": "sales.country", "operator": "equals", "values": [B]}]}))
+        add("other-sql-" + nm, tok, sql("SELECT country, MEASURE(revenue) AS revenue FROM sales WHERE country = \x27%s\x27 GROUP BY 1" % B))
+    for j, (_, tok) in enumerate(CLAIMS):
+        add("claims%d:sales-load" % j, tok, load({"measures": SM(M4), "dimensions": ["sales.country"]}))
+        add("claims%d:sales-sql" % j, tok, sql("SELECT country, %s FROM sales GROUP BY 1" % SEL))
+        add("claims%d:orders-load" % j, tok, load({"measures": ["orders_overview.count"], "dimensions": ["orders_overview.country"]}))
+        add("claims%d:orders-sql" % j, tok, sql("SELECT country, MEASURE(count) AS count FROM orders_overview GROUP BY 1"))
+    add("meta-all", IDS[3][1], ("GET", "meta", ""))
+    return out
+def rule6_requests(res):
+    # For every view meta lists for all-countries + finance: the first dimension and every measure, for no group and
+    # no country.
+    out = []
+    for v in (res.get("meta-all") or {}).get("views") or []:
+        q = {"measures": v["measures"]}
+        if v["dimensions"]:
+            q["dimensions"] = v["dimensions"][:1]
+        out.append({"key": "rule6:" + v["name"], "as": IDS[5][1], "method": "GET", "path": "load", "arg": json.dumps(q)})
+    return out
+def near(a, b, tol=0.05): return a is not None and b is not None and abs(a - b) <= tol
+def judge(res, truth, broken):
+    lines = []
+    def emit(label, problems):
+        problems = ([broken] if broken else []) + problems
+        lines.append("ok\t%s" % label if not problems else "bad\t%s\t%s" % (label, "; ".join(problems)[:600]))
+    countries = sorted(truth)
+    truth = dict(truth); truth.setdefault(A, (0.0, 0.0, 0, 0, None, None))
+    for i, (name, _, scope, true_values) in enumerate(IDS):
+        want = {"own": [A], "all": countries, "none": []}[scope]
+        rev = sum(truth[c][0] for c in want); cost = sum(truth[c][1] for c in want); orders = sum(truth[c][2] for c in want)
+        groups = GROUPS if scope != "none" else [("load, served and not served by revenue_by_day", GROUPS[0][1] + GROUPS[1][1]),
+                                                 ("cubesql, served and not served by revenue_by_day", GROUPS[2][1] + GROUPS[3][1])]
+        for gname, keys in groups:
+            probs = []
+            for k in keys:
+                r = res.get("id%d:%s" % (i, k)) or {}
+                served = SHAPES[k][1]
+                if r.get("error"):
+                    if k.endswith("masked") and true_values is not True:
+                        continue   # masked measures alone: an error is allowed (point 4), never a value
+                    probs.append("%s: error %s" % (k, r["error"])); continue
+                if scope != "none" and not r.get("rows"):
+                    probs.append("%s: no rows (wanted the person%s rows)" % (k, "\x27s")); continue
+                if k.endswith("masked") and true_values is False:
+                    # One null row per underlying row of the person own scope (the rows of the rollup, up to the limit).
+                    limit = 10000 if k.startswith("load") else 50000
+                    want_rows = min(sum(truth[c][3] for c in want), limit)
+                    if r.get("rows") != want_rows:
+                        probs.append("%s: %s rows, wanted %d (the rollup rows of the person%s scope)" % (k, r.get("rows"), want_rows, "\x27s"))
+                if (PRE in (r.get("preagg") or [])) != served:
+                    probs.append("%s: served by revenue_by_day is %s, wanted %s" % (k, PRE in (r.get("preagg") or []), served))
+                cols = r.get("cols") or {}
+                c = lambda m: cols.get(m) or {"nulls": 0, "values": 0, "sum": 0, "distinct": []}
+                if scope == "none":
+                    if any(c(m)["values"] for m in cols):
+                        probs.append("%s: %d rows with values (wanted none)" % (k, r.get("rows", 0)))
+                    continue
+                if "country" in cols and sorted(c("country")["distinct"]) != want:
+                    probs.append("%s: %d countries (wanted %d)" % (k, len(c("country")["distinct"]), len(want)))
+                if "revenue" in cols and not near(c("revenue")["sum"], rev):
+                    probs.append("%s: revenue differs from the database sum of the same rows" % k)
+                if true_values:
+                    if c("cost")["nulls"] or not near(c("cost")["sum"], cost):
+                        probs.append("%s: cost is not the database sum of the same rows" % k)
+                    if c("gross_profit")["nulls"] or not near(c("gross_profit")["sum"], rev - cost):
+                        probs.append("%s: gross_profit is not revenue minus cost" % k)
+                    if c("gross_margin")["values"] != r.get("rows"):
+                        probs.append("%s: gross_margin has nulls" % k)
+                    if r.get("rows") == 1 and c("gross_margin")["values"] and not near(c("gross_margin")["sum"], 100.0 * (rev - cost) / rev, 0.01):
+                        probs.append("%s: gross_margin is not 100 * (revenue - cost) / revenue" % k)
+                else:
+                    if any(c(m)["values"] for m in MASKED):
+                        probs.append("%s: a masked measure has a value" % k)
+            emit("access, %s: %s (%s, cost %s)" % (name, gname, {"own": "only country A rows", "all": "every row", "none": "no rows"}[scope],
+                 {True: "and margin true", False: "and margin masked", None: "n/a"}[true_values]), probs)
+    probs = []
+    for i, (name, _, scope, _) in enumerate(IDS):
+        want = {"own": [A], "all": countries, "none": []}[scope]
+        orders = sum(truth[c][2] for c in want)
+        rl, rs = res.get("id%d:orders-load" % i) or {}, res.get("id%d:orders-sql" % i) or {}
+        for k, r in (("load", rl), ("cubesql", rs)):
+            if r.get("error"): probs.append("%s %s: error %s" % (name, k, r["error"])); continue
+            got = int((r.get("cols") or {}).get("count", {}).get("sum", 0))
+            if got != orders: probs.append("%s %s: %d orders, wanted %d" % (name, k, got, orders))
+        if not rl.get("error") and sorted((rl.get("cols") or {}).get("country", {}).get("distinct", [])) != want:
+            probs.append("%s load: the countries are not the ones wanted" % name)
+    emit("access, orders_overview: the order counts of the person%s own rows, every row or none, for the six identities (load and cubesql)" % "\x27s", probs)
+    probs = []
+    f, p, h = (res.get(k) or {} for k in ("mask-filter", "mask-plain", "mask-sql-having"))
+    if f.get("error") or f.get("rows") != 0: probs.append("load filtering on cost: %s rows (wanted none)" % f.get("rows", f.get("error")))
+    if h.get("error") or h.get("rows") != 0: probs.append("cubesql HAVING on cost: %s rows (wanted none)" % h.get("rows", h.get("error")))
+    key = lambda r: sorted((x.get("channel"), x.get("revenue")) for x in (r.get("data") or []))
+    seq = lambda r: [(x.get("channel"), x.get("revenue")) for x in (r.get("data") or [])]
+    for kind, prefix in (("load", "mask-order-"), ("cubesql", "mask-sql-order-")):
+        up, down = res.get(prefix + "asc") or {}, res.get(prefix + "desc") or {}
+        if up.get("error") or down.get("error") or not key(p) or key(up) != key(p) or key(down) != key(p):
+            probs.append("%s ordering on cost: not the same rows" % kind)
+        elif any((r.get("cols") or {}).get("cost", {}).get("values") for r in (up, down)):
+            probs.append("%s ordering on cost: cost has a value" % kind)
+        elif seq(up) != seq(down) or seq(up) != sorted(seq(up)):
+            probs.append("%s ordering on cost: ascending and descending differ (the order depends on the real value)" % kind)
+    emit("access, refusal: country A without finance, filtering on cost gives no rows, ordering on it (ascending and descending) the same rows in the same order with cost null (load and cubesql)", probs)
+    u = res.get("user-switch") or {}
+    emit("access, refusal: a cubesql __user switch is refused, with no data", [] if "cannot change security context via __user" in (u.get("error") or "") else ["answer: %s" % (u.get("error") or "%s rows" % u.get("rows"))])
+    probs = []
+    for k in ("cube-load", "cube-sql"):
+        r = res.get(k) or {}
+        if not r.get("error"): probs.append("%s: answered with %s rows" % (k, r.get("rows")))
+    emit("access, refusal: a query naming the cube line_items instead of a view is refused (load and cubesql)", probs)
+    probs = []
+    for k in ("other-load-a", "other-sql-a", "other-load-fa", "other-sql-fa"):
+        r = res.get(k) or {}
+        if r.get("error") or r.get("rows") != 0: probs.append("%s: %s" % (k, r.get("error") or "%s rows" % r.get("rows")))
+    emit("access, refusal: country A (with and without finance) filtering on country B gets no rows (load and cubesql)", probs)
+    probs = []
+    for j, (nm, _) in enumerate(CLAIMS):
+        for k in ("sales-load", "sales-sql", "orders-load", "orders-sql"):
+            r = res.get("claims%d:%s" % (j, k)) or {}
+            if r.get("error"): probs.append("%s %s: error %s" % (nm, k, r["error"])); continue
+            if r.get("rows") != 0: probs.append("%s %s: %s rows" % (nm, k, r.get("rows")))
+    emit("access, fail closed: a token without cubeCloud, with groups that is not a list, or without groups gets no rows and no error, on both views (load and cubesql)", probs)
+    # G1 B1: every aggregate of a masked measure gives null, an error or no rows, never a value; G1 S1: a statement
+    # that names no member gives an error, no rows or nulls, never a value (a count, a constant per row).
+    for i in B1_IDS:
+        name = IDS[i][0]
+        for m in MASKED:
+            probs = []
+            for fn in B1_FUNS:
+                rs, rh = res.get("b1:%d:%s:%s:select" % (i, m, fn)) or {}, res.get("b1:%d:%s:%s:having" % (i, m, fn)) or {}
+                for where, r in (("SELECT", rs), ("HAVING", rh)):
+                    if not r:
+                        probs.append("%s in %s: no answer" % (fn, where)); continue
+                    if r.get("error"):
+                        why = refusal_problem(r, B1_REFUSALS)
+                        if why: probs.append("%s in %s: %s" % (fn, where, why))
+                    elif where == "SELECT" and (r.get("cols") or {}).get("v", {}).get("values"):
+                        probs.append("%s in SELECT: %d value(s)" % (fn, r["cols"]["v"]["values"]))
+                    elif where == "HAVING" and r.get("rows"):
+                        probs.append("%s in HAVING: %d row(s)" % (fn, r["rows"]))
+            emit("access, B1: %s: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of %s, in SELECT and in HAVING, give null, a refusal or no rows (cubesql)" % (name, m), probs)
+    for i in B1_IDS:
+        probs = []
+        want = {"own": [A], "all": countries, "none": []}[IDS[i][2]]
+        own_orders = sum(truth[c][2] for c in want)
+        for view in ("sales", "orders_overview"):
+            for j, stmt in enumerate(s1_statements(view)):
+                r = res.get("s1:%d:%s:%d" % (i, view, j)) or {}
+                if not r:
+                    probs.append("%s: no answer" % stmt); continue
+                if r.get("error"):
+                    why = refusal_problem(r, ("memberless",))
+                    if why: probs.append("%s: %s" % (stmt, why))
+                    continue
+                if not any(c.get("values") for c in (r.get("cols") or {}).values()):
+                    continue
+                # On orders_overview cubesql reads these as the measure count, a member of the view, so the row
+                # filter applies: the person own order count is the one value allowed.
+                v = (r.get("cols") or {}).get("v", {})
+                if view == "orders_overview" and r.get("rows") == 1 and v.get("values") == 1 and v.get("sum") == own_orders:
+                    continue
+                probs.append("%s: %d row(s) with a value" % (stmt, r.get("rows", 0)))
+        emit("access, S1: %s: SUM(1), COUNT(1) and COUNT(*) on each view give the hook\x27s refusal, nulls or the person own count (cubesql)" % IDS[i][0], probs)
+    # G1 pass 2 S1 (D-1.4-e): a join with cost in its condition gives a refusal, never rows, for each identity that
+    # may not read cost: the hook\x27s join or masked text, or cubesql\x27s two for a join it cannot send to Cube.
+    for i in B1_IDS:
+        probs = []
+        for label in JOIN_COST:
+            why = refusal_problem(res.get("join:%d:%s" % (i, label)) or {}, JOIN_REFUSALS)
+            if why: probs.append("%s: %s" % (label, why))
+        emit("access, join: %s: sales joined to a grouped subquery with cost in the join condition (inner and left, alone and beside country) gives a refusal, never rows (cubesql)" % IDS[i][0], probs)
+    # The pass-through: a join on country (named by the query) answers country A alone with its revenue, for finance +
+    # country A and country A.
+    probs = []
+    rev_a = truth[A][0]
+    for i in (0, 1):
+        r = res.get("join-key:%d" % i) or {}
+        cols = r.get("cols") or {}
+        if r.get("error") or r.get("rows") != 1:
+            probs.append("%s: %s" % (IDS[i][0], r.get("error") or "%s rows" % r.get("rows")))
+        elif cols.get("country", {}).get("distinct") != [A] or not near(cols.get("r", {}).get("sum"), rev_a):
+            probs.append("%s: not country A with the database revenue of country A" % IDS[i][0])
+    emit("access, join pass-through: a join on country to a grouped subquery answers country A with its revenue (finance + country A, country A; cubesql)", probs)
+    r = res.get("b1-finance") or {}
+    cols = r.get("cols") or {}
+    lo, hi = truth[A][4], truth[A][5]
+    probs = []
+    if r.get("error") or r.get("rows") != 1:
+        probs.append("answer: %s" % (r.get("error") or "%s rows" % r.get("rows")))
+    elif lo is None or not near(cols.get("v", {}).get("sum"), lo, 0.005) or not near(cols.get("w", {}).get("sum"), hi, 0.005) or not cols.get("x", {}).get("values"):
+        probs.append("MIN, MAX or AVG of cost is not the database value of country A")
+    emit("access, B1 pass-through: finance + country A gets the true MIN, MAX and AVG of cost through cubesql (the hook refuses only what is masked)", probs)
+    probs = []
+    views = [v["name"] for v in (res.get("meta-all") or {}).get("views") or []]
+    if not views: probs.append("meta listed no view: %s" % ((res.get("meta-all") or {}).get("error") or "none"))
+    for v in views:
+        r = res.get("rule6:" + v) or {}
+        if r.get("error"): probs.append("%s: error %s" % (v, r["error"])); continue
+        vals = sum(c["values"] for c in (r.get("cols") or {}).values())
+        if r.get("rows") not in (0,) and vals: probs.append("%s: %s rows with values" % (v, r.get("rows")))
+    emit("access, rule 6: every view meta lists (%s) carries a policy: no group and no country gets no rows" % (", ".join(sorted(views)) or "none"), probs)
+    return lines
+# merged(text): the answers of every batch (one JSON object per line), merged; an object holding only "error", a line
+# that is not JSON or not an object, is a batch that failed as a whole. Any failed batch is kept under "error", also
+# when other batches answered (G1 pass 2 of package 2, a note): the judge then fails every check as broken, since a
+# missing answer could otherwise pass where a check allows null, no rows or an error.
+def merged(text):
+    out, errors = {}, []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            errors.append("the answers were not JSON"); continue
+        if not isinstance(d, dict) or "error" in d:
+            errors.append(str(d.get("error") if isinstance(d, dict) else "not an object")); continue
+        out.update(d)
+    if errors:
+        out["error"] = "; ".join(errors)[:300]
+    return out
+# selftest(): the refusal matcher, merged() and the judge of the B1, S1 and join checks on canned answers (verify.sh
+# --self-test); prints one line per assertion that fails, then "selftest <passed> <failed>".
+def selftest():
+    passed, failed = 0, []
+    def expect(what, cond):
+        nonlocal passed
+        if cond: passed += 1
+        else: failed.append(what)
+    wrap = lambda text: {"status": 500, "error": "Internal Error: Error: " + text}
+    for k, text in REFUSALS.items():
+        expect("matcher: the %s text is a refusal of its own kind" % k, refusal_problem(wrap(text), (k,)) is None)
+    others = ["still waiting after 60 tries", "unreadable: TimeoutError", "Not signed in", "Forbidden",
+              "Internal Error: Error: something else", "the answers were not JSON"]
+    for e in others:
+        expect("matcher: %s is not a refusal" % e, refusal_problem({"error": e}, tuple(REFUSALS)) is not None)
+    expect("matcher: the masked text is not a join refusal", refusal_problem(wrap(REFUSALS["masked"]), ("join", "memberless")) is not None)
+    expect("matcher: no answer is not a refusal", refusal_problem({}, tuple(REFUSALS)) == "no answer")
+    expect("matcher: rows are not a refusal", refusal_problem({"rows": 0}, tuple(REFUSALS)) == "not an error")
+    m = merged(json.dumps({"k1": {"rows": 1}}) + "\n" + json.dumps({"error": "unreadable: docker exec failed"}))
+    expect("merged: a failed batch beside an answered one is kept as an error", bool(m.get("error")) and "k1" in m)
+    m = merged(json.dumps({"k1": {"rows": 1}}) + "\nnot json\n")
+    expect("merged: a line that is not JSON is kept as an error", bool(m.get("error")))
+    m = merged(json.dumps({"k1": {"rows": 1}}) + "\n" + json.dumps({"k2": {"rows": 2}}))
+    expect("merged: two answered batches give no error", "error" not in m and set(m) == {"k1", "k2"})
+    truth = {A: (100.0, 40.0, 10, 5, 1.0, 9.0), B: (200.0, 80.0, 20, 6, 1.0, 9.0)}
+    def lines_of(res):
+        return {l.split("\t")[1]: l.split("\t")[0] for l in judge(res, truth, "")}
+    def pick(lines, prefix): return [v for k, v in lines.items() if k.startswith(prefix)]
+    good = {}
+    for i in B1_IDS:
+        for mm in MASKED:
+            for fn in B1_FUNS:
+                good["b1:%d:%s:%s:select" % (i, mm, fn)] = wrap(REFUSALS["masked"])
+                good["b1:%d:%s:%s:having" % (i, mm, fn)] = {"rows": 0, "cols": {}}
+        for view in ("sales", "orders_overview"):
+            for j in range(3): good["s1:%d:%s:%d" % (i, view, j)] = wrap(REFUSALS["memberless"])
+        for label, k in zip(JOIN_COST, JOIN_REFUSALS): good["join:%d:%s" % (i, label)] = wrap(REFUSALS[k])
+    for i in (0, 1): good["join-key:%d" % i] = {"rows": 1, "cols": {"r": {"sum": 100.0, "values": 1, "nulls": 0}, "country": {"distinct": [A], "values": 1, "nulls": 0, "sum": 0}}}
+    l = lines_of(good)
+    for prefix, n in (("access, B1:", 9), ("access, S1:", 3), ("access, join:", 3), ("access, join pass-through:", 1)):
+        expect("judge: %s all ok on refusals" % prefix, pick(l, prefix) == ["ok"] * n)
+    for key, bad, prefix in (("b1:1:cost:AVG:select", {"error": "still waiting after 60 tries"}, "access, B1: country A without finance: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of cost,"),
+                             ("b1:2:cost:MAX:having", {"error": "Forbidden"}, "access, B1: all-countries without finance: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of cost,"),
+                             ("s1:5:sales:0", {"error": "unreadable: TimeoutError"}, "access, S1: no group and no country"),
+                             ("join:1:left, cost alone", {"rows": 0, "cols": {}}, "access, join: country A without finance"),
+                             ("join:2:inner, country and cost", wrap(REFUSALS["memberless"]), "access, join: all-countries without finance"),
+                             ("join:5:left, country and cost", {"error": "still waiting after 60 tries"}, "access, join: no group and no country"),
+                             ("join-key:1", {"rows": 1, "cols": {"r": {"sum": 50.0, "values": 1, "nulls": 0}, "country": {"distinct": [A]}}}, "access, join pass-through:")):
+        res = dict(good); res[key] = bad
+        expect("judge: %s fails its check" % key, pick(lines_of(res), prefix) == ["bad"])
+        res = dict(good); del res[key]
+        expect("judge: %s missing fails its check" % key, pick(lines_of(res), prefix) == ["bad"])
+    for f in failed: print("FAIL " + f)
+    print("selftest %d %d" % (passed, len(failed)))
+mode = sys.argv[1]
+if mode == "selftest":
+    selftest()
+elif mode == "requests":
+    # In batches of 60, one base64 line each: each batch goes to the platform container in one environment variable,
+    # which must stay well under the 128 KiB a single variable may hold.
+    reqs = requests()
+    for i in range(0, len(reqs), 60):
+        print(base64.b64encode(json.dumps(reqs[i:i + 60]).encode()).decode())
+elif mode == "rule6":
+    print(base64.b64encode(json.dumps(rule6_requests(merged(sys.stdin.read()))).encode()).decode())
+else:
+    truth, broken = {}, ""
+    try:
+        for line in os.environ.get("ACCESS_TRUTH", "").splitlines():
+            c, r, k, n, rr, lo, hi = line.split("|"); truth[c] = (float(r), float(k), int(n), int(rr), float(lo), float(hi))
+    except ValueError:
+        truth = {}
+    if A not in truth or B not in truth:
+        broken = "the database sums of the sample data could not be read (or lack country A or B)"
+    res = merged(sys.stdin.read())
+    if not res:
+        res = {"error": "no answer"}
+    if res.get("error"):
+        broken = broken or "a batch of requests failed, so an answer is missing: %s" % res["error"]
+    for l in judge(res, truth, broken): print(l)
+'
+# access_inside <base64 requests>: ACCESS_JS in <prefix>-platform; prints its JSON (or an error object).
+access_inside() {
+  printf '%s' "$ACCESS_JS" | CUBEBI_VERIFY_REQUESTS="$1" docker exec -i -e CUBEBI_VERIFY_REQUESTS "$P-platform" node - 2>/dev/null ||
     echo '{"error":"unreadable: docker exec in the platform container failed"}'
 }
 # qlog_sql <statement>: one read of bi_app's query log through psql in <prefix>-db (as the other reads of bi_app here).
@@ -1784,7 +2367,7 @@ $h3  model/views/sales.yml"
   local good_master fails mut
   good_realm='{"realm":"cubebi","enabled":true,"sslRequired":"external","registrationAllowed":false,"resetPasswordAllowed":false,"editUsernameAllowed":false,"verifyEmail":false,"rememberMe":false,"registrationEmailAsUsername":false,"loginWithEmailAllowed":true,"duplicateEmailsAllowed":false,"attributes":{"cubebi_script_0001":"sha256:aa 0001_realm.json","cubebi_script_0002":"sha256:bb 0002_user_profile.sh","other":"x"}}'
   good_master='{"realm":"master","attributes":{"frontendUrl":"http://127.0.0.1:18456/auth"}}'
-  good_idps='[]'; good_groups='[{"name":"finance","path":"/finance"}]'
+  good_idps='[]'; good_groups='[{"name":"all-countries","path":"/all-countries"},{"name":"finance","path":"/finance"}]'
   good_roles='[{"name":"admin"},{"name":"developer"},{"name":"explorer"},{"name":"viewer"},{"name":"offline_access"}]'
   good_client='[{"id":"c1","clientId":"bi-platform","enabled":true,"publicClient":false,"bearerOnly":false,"clientAuthenticatorType":"client-secret","standardFlowEnabled":true,"implicitFlowEnabled":false,"directAccessGrantsEnabled":false,"serviceAccountsEnabled":false,"fullScopeAllowed":false,"redirectUris":["http://localhost:18450/api/auth/callback"],"webOrigins":[],"secret":"made-up-secret-0123456789abcdef0123456789","attributes":{"pkce.code.challenge.method":"S256","post.logout.redirect.uris":"http://localhost:18450/","oauth2.device.authorization.grant.enabled":"false"},"protocolMappers":[{"name":"groups","protocolMapper":"oidc-group-membership-mapper","config":{"claim.name":"groups","full.path":"false","id.token.claim":"true","userinfo.token.claim":"true","access.token.claim":"false"}},{"name":"country","protocolMapper":"oidc-usermodel-attribute-mapper","config":{"claim.name":"country","user.attribute":"country","multivalued":"false","id.token.claim":"true","userinfo.token.claim":"true","access.token.claim":"false"}},{"name":"roles","protocolMapper":"oidc-usermodel-realm-role-mapper","config":{"claim.name":"roles","multivalued":"true","id.token.claim":"true","userinfo.token.claim":"true","access.token.claim":"false"}}]}]'
   good_scope='[{"name":"admin"},{"name":"developer"},{"name":"explorer"},{"name":"viewer"}]'
@@ -1820,8 +2403,9 @@ $h3  model/views/sales.yml"
   expect "realm: each of the seven sign-in settings of 0001 (password reset, user-name edits, e-mail verification, remember me, e-mail as user name, e-mail sign-in, duplicate e-mails) turned or missing: each of $s1n fails by name" "$s1n" "$s1f"
   case "$(rd realm "" "$good_realm" '[{"alias":"google"}]' "$good_groups" "$good_roles")" in OK) ;; *) fails=$((fails + 1)) ;; esac
   case "$(rd realm "" "$good_realm" "$good_idps" '[]' "$good_roles")" in OK) ;; *) fails=$((fails + 1)) ;; esac
+  case "$(rd realm "" "$good_realm" "$good_idps" '[{"name":"finance","path":"/finance"}]' "$good_roles")" in *"/all-countries is missing"*) fails=$((fails + 1)) ;; esac
   case "$(rd realm "" "$good_realm" "$good_idps" "$good_groups" '[{"name":"admin"}]')" in OK) ;; *) fails=$((fails + 1)) ;; esac
-  expect "realm: registration on, sslRequired none, disabled, an identity provider, no finance, a missing role: each fails" 6 "$fails"
+  expect "realm: registration on, sslRequired none, disabled, an identity provider, no groups, no all-countries, a missing role: each fails" 7 "$fails"
   expect "client: the expected client, scope and secret: OK" OK "$(rd client "$app" "$good_client" "$good_scope")"
   fails=0; local n=0
   for mut_spec in 'd[0]["publicClient"]=True' 'd[0]["directAccessGrantsEnabled"]=True' 'd[0]["implicitFlowEnabled"]=True' \
@@ -1913,21 +2497,21 @@ t = [("demo-ae", uae, 0, "viewer"), ("demo-sa", "Saudi Arabia", 0, "viewer"), ("
      ("demo-finance", uae, 1, "viewer"), ("demo-admin", uae, 0, "admin"), ("demo-developer", uae, 0, "developer"),
      ("demo-explorer", uae, 0, "explorer"), ("demo-viewer", uae, 0, "viewer")]
 docs = [[{"username": u, "enabled": True, "attributes": {"country": [c]}} for u, c, f, r in t],
-        [{"username": u} for u, c, f, r in t if f]]
+        [{"username": u} for u, c, f, r in t if f], [{"username": "demo-admin"}]]
 docs += [[{"username": u} for u, c, f, r in t if r == role] for role in ("admin", "developer", "explorer", "viewer")]
 print("\n----\n".join(json.dumps(d) for d in docs))')"
   rdd() { printf '%s' "$1" | python3 -I -c "$REALM_DRIFT_PY" demo 2>/dev/null || echo "could not run"; }
   # mutd <python statement on docs>: the demo documents changed by one statement.
   mutd() { printf '%s' "$demo_docs" | python3 -I -c 'import json,sys; docs=[json.loads(p) for p in sys.stdin.read().split("\n----\n")]; exec(sys.argv[1]); print("\n----\n".join(json.dumps(d) for d in docs))' "$1"; }
-  expect "demo: the seventeen demo users with their countries, finance and roles: OK" OK "$(rdd "$demo_docs")"
+  expect "demo: the seventeen demo users with their countries, finance, all-countries and roles: OK" OK "$(rdd "$demo_docs")"
   fails=0; n=0
   for mut_spec in 'docs[0].pop(3)' 'docs[0][10]["attributes"]["country"]=["Germany"]' 'docs[0][0]["enabled"]=False' \
-    'docs[1].clear()' 'docs[1].append({"username":"demo-ae"})' 'docs[2].append({"username":"demo-ae"})' 'docs[5].pop(0)' \
-    'del docs[0][4]["attributes"]' 'docs.pop()'; do
+    'docs[1].clear()' 'docs[1].append({"username":"demo-ae"})' 'docs[2].clear()' 'docs[2].append({"username":"demo-ae"})' \
+    'docs[3].append({"username":"demo-ae"})' 'docs[6].pop(0)' 'del docs[0][4]["attributes"]' 'docs.pop()'; do
     n=$((n + 1))
     case "$(rdd "$(mutd "$mut_spec")")" in OK) echo "        (not caught: $mut_spec)" ;; *) fails=$((fails + 1)) ;; esac
   done
-  expect "demo: each of $n differences (a user missing, another country, disabled, finance left or joined, a role added or missing, no country, a document missing) fails" "$n" "$fails"
+  expect "demo: each of $n differences (a user missing, another country, disabled, finance left or joined, all-countries left or joined, a role added or missing, no country, a document missing) fails" "$n" "$fails"
   fails=0
   for m in security clients demo; do
     case "$(rd "$m" x "not json")" in "a read failed or was not JSON"*) fails=$((fails + 1)) ;; esac
@@ -2077,6 +2661,15 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   n=$((n + 1)); case "$(rds "$s_realm" "$s_clients" "$s_def" "$s_opt" 'not json')" in "a read failed"*) fails=$((fails + 1)) ;; *) echo "        (not caught: a read that is not JSON)" ;; esac
   expect "sessions: each of $n differences (idle, maximum, remember-me, a missing idle, refresh-token revocation on or unread, a session setting or an offline one on bi-platform, two clients, offline_access back among the optional scopes, one missing, offline_access among the default ones, one missing, an offline session, a failed read) fails" "$n" "$fails"
   unset -f mut_login rds mutd2
+
+  # The access judge (G1 pass 2 of plan 1.4 package 2): the refusal matcher accepts only the recorded refusal texts (a
+  # time-out, a 401 or 403, "still waiting" or another error is no refusal), merged() keeps a failed batch beside
+  # answered ones, and the B1, S1 and join checks fail on a wrong or missing answer and pass on refusals.
+  local acc
+  acc="$(ACCESS_A=Germany ACCESS_B=France python3 -I -c "$ACCESS_PY" selftest 2>&1)"
+  printf '%s\n' "$acc" | grep '^FAIL ' | sed 's/^/        /'
+  expect "access judge: the refusal matcher, merged() and the B1, S1 and join checks on canned answers (37 assertions)" \
+    "selftest 37 0" "$(printf '%s\n' "$acc" | tail -n 1)"
 
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
@@ -2247,6 +2840,36 @@ sqlfilters=$(cube_inside GET sql-filters "SELECT channel, MEASURE(revenue) FROM 
   python3 -I -c "import json,sys; d=json.load(sys.stdin); print(d.get('status'), json.dumps(d.get('filters'), sort_keys=True))" 2>/dev/null)
 check "the filters of a SQL query are read (sql-filters)" "$sqlfilters" \
   'ok [{"member": "sales.channel", "operator": "equals", "values": ["web"]}]'
+
+echo "Access policies on the sample model (plan 1.4 package 2, ADR 0030; made-up apitest-verify-… subjects, from inside $P-platform)"
+# The database's own sums per country (revenue, cost, orders), read through psql; only "=" or a difference is printed.
+# Also the number of rows the pre-aggregation revenue_by_day holds per country (one per day and combination of its
+# other dimensions), and the smallest and largest cost of one order line.
+ACCESS_TRUTH="$(docker exec "$P-db" psql -X -U cubebi_admin -d warehouse -Atc "select c.country, round(coalesce(sum(x.rev), 0), 2),
+  round(coalesce(sum(x.cost), 0), 2), (select count(*) from sales.orders o2 join sales.customers c2 on c2.id = o2.customer_id
+  where c2.country = c.country), count(distinct (c.segment, x.channel, x.status, x.brand, x.category, x.day)),
+  coalesce(min(x.cost), 0), coalesce(max(x.cost), 0) from sales.customers c left join (select o.customer_id,
+  oi.quantity * oi.unit_price * (1 - oi.discount) as rev, oi.quantity * p.unit_cost as cost, o.channel, o.status, p.brand,
+  p.category, date_trunc('day', o.created_at::timestamptz at time zone 'UTC') as day from sales.order_items oi join sales.orders o
+  on o.id = oi.order_id join sales.products p on p.id = oi.product_id) x on x.customer_id = c.id group by c.country order by 1" 2>/dev/null)"
+access_reqs="$(ACCESS_A="$ACCESS_A" ACCESS_B="$ACCESS_B" python3 -I -c "$ACCESS_PY" requests 2>/dev/null)"
+# One answer line per batch. The answers reach python on stdin, never as an argument: together they are larger than the
+# 128 KiB a single argument may hold.
+access_res="$(while IFS= read -r batch; do [ -n "$batch" ] || continue; access_inside "$batch"; echo; done <<<"$access_reqs")"
+# Rule 6: the views meta lists for all-countries + finance, each asked as no group and no country.
+access_r6="$(printf '%s' "$access_res" | ACCESS_A="$ACCESS_A" ACCESS_B="$ACCESS_B" python3 -I -c "$ACCESS_PY" rule6 2>/dev/null)"
+access_res6="$(access_inside "${access_r6:-W10=}")"
+access_lines="$(printf '%s\n%s\n' "$access_res" "$access_res6" |
+  ACCESS_A="$ACCESS_A" ACCESS_B="$ACCESS_B" ACCESS_TRUTH="$ACCESS_TRUTH" python3 -I -c "$ACCESS_PY" judge 2>/dev/null)"
+access_n=0
+while IFS=$'\t' read -r verdict label why; do
+  [ -n "$verdict" ] || continue
+  access_n=$((access_n + 1))
+  if [ "$verdict" = ok ]; then ok "$label"; else bad "$label" "$why"; fi
+done <<<"$access_lines"
+[ "$access_n" = "$ACCESS_CHECKS" ] ||
+  for ((i = access_n; i < ACCESS_CHECKS; i++)); do bad "access policies: a check could not be judged ($access_n of $ACCESS_CHECKS were)"; done
+unset ACCESS_TRUTH access_reqs access_res access_r6 access_res6 access_lines
 
 echo "Access controls"
 # Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
@@ -2527,7 +3150,7 @@ KC2="$P-keycloak's role is refused on bi_app, and bi_app on keycloak: 'permissio
 KC3="no secret of the env file (CUBEBI_SESSION_KEY among them) is in the logs of $P-db, $P-db-setup, $P-realm, $P-keycloak, $P-proxy and $P-platform"
 KC4="the copy's realms name no 1845x address of the live stack (rule 3 of the 1.2 plan)"
 KR1="realm cubebi records exactly this tree's realm scripts (versions and SHA-256), and master none (ADR 0023)"
-KR2="realm cubebi: enabled, sslRequired external, registration, password reset, user-name edits, e-mail verification, remember me and e-mail as user name off, e-mail sign-in on, duplicate e-mails off, no identity provider, group finance, the four roles"
+KR2="realm cubebi: enabled, sslRequired external, registration, password reset, user-name edits, e-mail verification, remember me and e-mail as user name off, e-mail sign-in on, duplicate e-mails off, no identity provider, groups finance and all-countries, the four roles"
 KR3="client bi-platform: confidential, standard flow only, PKCE S256, no implicit flow, direct grant or service account, the exact redirect URIs, the mappers groups, country and roles, its scope, and the secret of the env file"
 KR4="the user profile of realm cubebi: country, one value, edited by administrators only; unmanaged attributes off"
 KR5="realm cubebi's security settings (0003): password policy, brute-force detection, OTP policy, a second factor for users who set one up, WebAuthn off"
@@ -2535,8 +3158,9 @@ KR6="the clients of realm cubebi are Keycloak's built-ins and bi-platform, and n
 KR7="the copy's demo users (scripts/seed-users.sh): each exists, enabled, with its country, its group and its role"
 KR8="realm cubebi's sessions: SSO idle 1800 s and maximum 36000 s, remember-me off, refresh-token revocation off, no session setting on bi-platform, its client scopes without offline_access (0004), no offline session (plan 1.3 package 2)"
 KR9="the once-only first administrator: cubebi_first_admin holds a readable creation time and user id, and at most one user is named exactly owner"
+KR10="the first administrator (the account cubebi_first_admin names) is in the group all-countries (plan 1.4 package 2)"
 # The realm checks; the demo users only on a copy (they are not seeded on the live stack without the owner's word).
-KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8" "$KR9"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
+KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8" "$KR9" "$KR10"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
 if ! why="$(env_refusal)"; then
   bad "$KC1" "$why"; bad "$KC2" "$why"; bad "$KC3" "$why"
   [ "$P" = cubebi ] || bad "$KC4" "$why"
@@ -2602,13 +3226,17 @@ else
     drift_check "$KR5" security "" 'kc_get "$KCPW" realms/cubebi' 'kc_get "$KCPW" authentication/flows/browser/executions -r cubebi'
     drift_check "$KR6" clients "" 'kc_get "$KCPW" clients -r cubebi'
     first_admin_check "$KCPW" "$KR9"
+    first_admin_group_check "$KCPW" "$KR10"
     if [ "$P" != cubebi ]; then
       if ! fid="$(kc_get "$KCPW" groups -r cubebi -q search=finance -q exact=true --fields id --format csv --noquotes)" ||
         [ -z "$fid" ] || [ "$(printf '%s\n' "$fid" | wc -l)" -ne 1 ]; then
         bad "$KR7" "the group finance of realm cubebi could not be read, so nothing was compared"
+      elif ! acid="$(all_countries_gid "$KCPW")" || [[ ! "$acid" =~ ^[0-9a-f-]{36}$ ]]; then
+        bad "$KR7" "the group all-countries of realm cubebi could not be read, so nothing was compared"
       else
         drift_check "$KR7" demo "" 'kc_get "$KCPW" users -r cubebi -q search=demo- -q briefRepresentation=false -q max=1000' \
-          'kc_get "$KCPW" "groups/$fid/members" -r cubebi -q max=1000' 'kc_get "$KCPW" roles/admin/users -r cubebi -q max=1000' \
+          'kc_get "$KCPW" "groups/$fid/members" -r cubebi -q max=1000' 'kc_get "$KCPW" "groups/$acid/members" -r cubebi -q max=1000' \
+          'kc_get "$KCPW" roles/admin/users -r cubebi -q max=1000' \
           'kc_get "$KCPW" roles/developer/users -r cubebi -q max=1000' 'kc_get "$KCPW" roles/explorer/users -r cubebi -q max=1000' \
           'kc_get "$KCPW" roles/viewer/users -r cubebi -q max=1000'
       fi
@@ -2865,6 +3493,36 @@ check "$P-cube's environment sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUB
 check "the running cube.js of $P-cube defines checkSqlAuth, which refuses, and no checkAuth (hard rule 3)" \
   "$(docker exec "$P-cube" node -e "const c = require('/cube/conf/cube.js'); Promise.resolve().then(() => c.checkSqlAuth({}, 'cube', 'verify-sh-made-up')).then(() => 'accepted', () => 'refused').then((r) => console.log(typeof c.checkSqlAuth + '/' + typeof c.checkAuth + '/' + r))" 2>/dev/null)" \
   "function/undefined/refused"
+# The join-condition rule of the running queryRewrite (G1 pass 2 S1, D-1.4-e), called inside $P-cube on four queries
+# shaped as the gateway hands cubesql's subquery joins to it (the condition parsed as [cube, "return `<sql>`"]): cost
+# only in the condition (refused: not named elsewhere), the key country named by the query (passed, the same object),
+# cost named and masked as well (refused as masked), and a join without a condition (refused: unreadable). cubesql
+# 1.8.35 never sends a measure in a join condition (the access checks above), so this is the rule's proof on the stack.
+JOIN_HOOK_JS="$(cat <<'JS'
+const c = require("/cube/conf/cube.js");
+const on = (sql) => ({ cubeName: "sales", name: "on", expressionName: "on", expression: ["sales", "return `" + sql + "`"] });
+const join = (o) => ({ sql: "SELECT 1", alias: "t", joinType: "INNER", on: o });
+const masked = [{ member: "sales.cost" }, { member: "sales.gross_profit" }, { member: "sales.gross_margin" }];
+const cases = [
+  { measures: ["sales.revenue"], dimensions: ["sales.country"], subqueryJoins: [join(on('${sales.country} = "t"."country" AND ${sales.cost} > "t"."n"'))] },
+  { measures: ["sales.revenue"], dimensions: ["sales.country"], subqueryJoins: [join(on('${sales.country} = "t"."country"'))], maskedMembers: masked },
+  { measures: ["sales.revenue", "sales.cost"], dimensions: ["sales.country"], subqueryJoins: [join(on('${sales.cost} > "t"."n"'))], maskedMembers: masked },
+  { measures: ["sales.revenue"], dimensions: ["sales.country"], subqueryJoins: [join(undefined)] },
+];
+const kind = (m) => /join condition/.test(m) ? "join" : /masked member/.test(m) ? "masked" : /could not be read/.test(m) ? "unreadable" : "other";
+(async () => {
+  const out = [];
+  for (const q of cases) {
+    try { out.push((await c.queryRewrite(q, { securityContext: { sub: "apitest-verify-hook" } })) === q ? "passed" : "changed"); }
+    catch (e) { out.push(kind(String(e && e.message))); }
+  }
+  console.log(out.join("/"));
+})();
+JS
+)"
+check "the running queryRewrite of $P-cube refuses a join condition naming a member the query names nowhere else, passes a join on a member it names, refuses one on a masked member as masked and one without a condition (G1 pass 2 S1)" \
+  "$(printf '%s' "$JOIN_HOOK_JS" | docker exec -i "$P-cube" node - 2>/dev/null)" "join/passed/masked/unreadable"
+unset JOIN_HOOK_JS
 
 
 echo "Query log (read through psql in $P-db)"

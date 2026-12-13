@@ -143,12 +143,12 @@ Created and changed only by the versioned scripts in `keycloak/realm/`
 ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)). To add a change, see
 [the workflow guide](/guide/workflow#a-change-to-the-realm).
 
-`verify.sh` (its drift check, seven checks, and an eighth on a copy, plus a separate first-administrator check) compares exactly this, and nothing else of the realm,
+`verify.sh` (its drift check, seven checks, and an eighth on a copy, plus two separate first-administrator checks) compares exactly this, and nothing else of the realm,
 with the values written in `verify.sh` itself: the records (`cubebi_script_NNNN` of every realm script of the tree, with its SHA-256, on realm
 `cubebi`, and none on `master`); of realm `cubebi`, `enabled` (`true`), `sslRequired` (`external`),
 `registrationAllowed`, `resetPasswordAllowed`, `editUsernameAllowed`, `verifyEmail`, `rememberMe`,
 `registrationEmailAsUsername` and `duplicateEmailsAllowed` (each `false`), `loginWithEmailAllowed` (`true`), no identity
-provider, group `/finance` present and the four realm roles present; of client `bi-platform`, every setting in its row
+provider, the groups `/finance` and `/all-countries` present and the four realm roles present; of client `bi-platform`, every setting in its row
 below, its three mappers and its role scope, and its secret against `.env`; of the user profile, attribute `country`
 (edit `admin` only, view `admin` and `user` at most, one value) and unmanaged attributes off; the security settings
 of `0003_security.sh` (the password policy, every brute-force and OTP value in the table below, the browser flow
@@ -161,21 +161,23 @@ in its name on `bi-platform`, its default client scopes exactly `acr`, `basic`, 
 `web-origins` and its optional ones exactly `address`,
 `microprofile-jwt`, `organization`, `phone` (so `offline_access` back among them fails), and its offline-session count 0
 (plan 1.3 package 2); and on a copy only (any prefix but `cubebi`), the seventeen demo users of
-`scripts/seed-users.sh`, each enabled, with its country, its group and exactly its role. The separate first-admin check
-requires `cubebi_first_admin` to hold a readable creation time and user id and at most one exact `owner`; a failed read
-fails, while missing, disabled and `UPDATE_PASSWORD`-pending states are information. Other groups and roles, the
+`scripts/seed-users.sh`, each enabled, with its country, its group (`demo-admin` alone in `all-countries`) and exactly
+its role. The separate first-admin check requires `cubebi_first_admin` to hold a readable creation time and user id and
+at most one exact `owner`; a failed read fails, while missing, disabled and `UPDATE_PASSWORD`-pending states are
+information. The second (task 1.4.2) requires the marker's account to be in `all-countries`; a deleted account passes
+with an information line, a failed read fails. Other groups and roles, the
 users on the live stack and the remaining realm settings (themes, token lifetimes and so on) are not compared.
 
 | Item | Value |
 |---|---|
-| Scripts | `0001_realm.json` (creates the realm), `0002_user_profile.sh` (the user profile), `0003_security.sh` (the security settings below, task 1.2.4), `0004_no_offline_access.sh` (no offline tokens for `bi-platform`, plan 1.3 D-1.3-l). Each is recorded on the realm it applies to as the attribute `cubebi_script_NNNN` = `sha256:<SHA-256 of the file> <file name>` |
-| First administrator | Driver reconciliation, not a script. Marker `cubebi_first_admin` = creation time and user id, written last. Marker absent/no exact `owner`: enabled `owner`, temporary `CUBEBI_FIRST_ADMIN_PASSWORD`, required actions `UPDATE_PASSWORD` and `VERIFY_PROFILE`, realm role `admin` plus `default-roles-cubebi`, no group, client role or attributes. Marker absent/existing owner: preserve representation and credential, add only missing admin role and marker. Marker present: never re-create, enable, rename or reset the account. No e-mail or name initially; `VERIFY_PROFILE` asks for them after the password change |
+| Scripts | `0001_realm.json` (creates the realm), `0002_user_profile.sh` (the user profile), `0003_security.sh` (the security settings below, task 1.2.4), `0004_no_offline_access.sh` (no offline tokens for `bi-platform`, plan 1.3 D-1.3-l), `0005_all_countries.sh` (the group `all-countries`, and in it the first administrator the marker names and `demo-admin`, when they exist; task 1.4.2, [ADR 0030](/decisions/0030-access-policies)). Each is recorded on the realm it applies to as the attribute `cubebi_script_NNNN` = `sha256:<SHA-256 of the file> <file name>` |
+| First administrator | Driver reconciliation, not a script. Marker `cubebi_first_admin` = creation time and user id, written last. Marker absent/no exact `owner`: enabled `owner`, temporary `CUBEBI_FIRST_ADMIN_PASSWORD`, required actions `UPDATE_PASSWORD` and `VERIFY_PROFILE`, realm role `admin` plus `default-roles-cubebi`, the group `all-countries` (task 1.4.2), no client role or attributes. Marker absent/existing owner: preserve representation and credential, add only the missing admin role, the group `all-countries` and the marker (a realm without the group stops the step, no marker written). Marker present: never re-create, enable, rename or reset the account. No e-mail or name initially; `VERIFY_PROFILE` asks for them after the password change |
 | Realm settings | `sslRequired` `external`; registration, e-mail verification, password reset, user-name edits, "remember me", e-mail as user name and duplicate e-mails off; sign-in with the e-mail address on; no identity provider |
-| Group | `finance` (top level, path `/finance`) |
+| Groups | `finance` (top level, path `/finance`): with a country, the true `cost`, `gross_profit` and `gross_margin` of the person's own rows. `all-countries` (top level, path `/all-countries`, `0005_all_countries.sh`): every country's rows. Neither implies the other ([ADR 0030](/decisions/0030-access-policies)) |
 | Realm roles | `admin`, `developer`, `explorer`, `viewer` (and Keycloak's own defaults) |
 | Client `bi-platform` | Confidential (client secret `KEYCLOAK_PLATFORM_CLIENT_SECRET`); standard flow only; PKCE `S256` required; no implicit flow, direct grant, service account, device, CIBA or token-exchange grant; `fullScopeAllowed` off, scope: the four roles; no web origins. Redirect URI `CUBEBI_PUBLIC_URL/api/auth/callback` (live: `http://127.0.0.1:18450/api/auth/callback`; Keycloak refuses the same path on another port of `127.0.0.1`, without a port, or on `localhost`), post-logout redirect `CUBEBI_PUBLIC_URL/`, both set by `cubebi-realm` |
 | Client scopes of `bi-platform` | Default: `acr`, `basic`, `email`, `profile`, `roles`, `web-origins`. Optional: `address`, `microprofile-jwt`, `organization`, `phone`. `offline_access` was optional on a realm made by `0001` (spike Q11); `0004_no_offline_access.sh` removes it (it first reads both lists and stops, changing nothing, if they differ from these with or without `offline_access`). Keycloak 26.8.2 then refuses an authorization request of `bi-platform` that asks for `scope=openid offline_access` with `invalid_scope`, before any login page (`scripts/test-realm.sh`). The realm's own role and client scope `offline_access` stay |
-| Mappers of `bi-platform` | Into the ID token and userinfo only (not the access token): `groups` (group membership, claim `groups`, full path off: `["finance"]`), `country` (user attribute `country`, claim `country`, one string), `roles` (realm roles in the client's scope, claim `roles`, a list) |
+| Mappers of `bi-platform` | Into the ID token and userinfo only (not the access token): `groups` (group membership, claim `groups`, full path off: `["finance"]`, `["all-countries", "finance"]`), `country` (user attribute `country`, claim `country`, one string), `roles` (realm roles in the client's scope, claim `roles`, a list) |
 | User profile | Keycloak's `username`, `email`, `firstName`, `lastName` as it creates them; `country`: one value, 1 to 64 characters, viewed by the user and administrators, edited by administrators only (the account API answers 400 `error-user-attribute-read-only`). Unmanaged attributes off |
 | Password policy | `length(12) and maxLength(128) and notUsername(undefined) and notEmail(undefined) and passwordHistory(3)`: 12 to 128 characters, not the user name, not the e-mail address, none of the last 3; no rule on character classes. Applies wherever a password is set (the forced change at sign-in, the admin console and API, an import) |
 | Brute-force detection | On, strategy `MULTIPLE` (the wait is `waitIncrementSeconds` 60 times the failures in a row divided by `failureFactor` 5, rounded down): wrong passwords or one-time codes 1 to 4 lock nothing, 5 to 9 each lock the user out for 60 s, 10 to 14 for 120 s, 15 to 19 for 180 s (attempts while locked out are refused and not counted). Each of those 15 waits is a temporary lockout, and the 20th failure, a 16th lockout, more than `maxTemporaryLockouts` 15 (`permanentLockout` on), disables the user until an administrator enables it. Two failures less than 1000 ms apart lock for 60 s without counting as a temporary lockout (`quickLoginCheckMilliSeconds`, `minimumQuickLoginWaitSeconds`). The count resets on a successful sign-in and on a failure more than 12 h after the one before (`maxDeltaTimeSeconds` 43200). `maxFailureWaitSeconds` is Keycloak's default 900 and never reached. While locked out or disabled the login page says only "Invalid username or password." |
@@ -392,10 +394,15 @@ CI.
 **Sign-in** (plan 1.3 package 2). `test-api.sh` finds the stack's own `.env` from the working-directory label of
 `<prefix>-db` (as `verify.sh` does): the copy's, or CI's. It refuses (exit 2) when that file is missing or unreadable
 or has no `KEYCLOAK_ADMIN_PASSWORD` or `CUBEBI_FIRST_ADMIN_PASSWORD`, and (exit 1) when an `apitest-user-…` user already exists in realm `cubebi`. It
-creates four users `apitest-user-<random>` with random passwords through `docker exec -i <prefix>-keycloak kcadm.sh
+creates ten users `apitest-user-<random>` with random passwords through `docker exec -i <prefix>-keycloak kcadm.sh
 --no-config` (the administrator's password by name, each user's in a JSON body on stdin), hands their names and
 passwords to the Node containers by name only (`APITEST_USER_<n>`, `APITEST_PASSWORD_<n>`), deletes them on every exit
-path, and fails if one is left. The tests sign in only through the standard flow, through the copy's proxy, as a
+path, and fails if one is left. Users 1 to 4 have the country Germany and no group; users 5 to 10 are the identities of
+task 1.4.2 (`tests/api/access-policies.test.mjs`): `finance` with Germany, Germany alone, `all-countries` with
+Germany, `all-countries` and `finance` with Germany, `finance` without a country, and neither. It refuses (exit 2) when
+realm `cubebi` lacks either group, or when the sample data's sums per country (revenue, cost, orders; read through
+`docker exec <prefix>-db psql` from `warehouse`, not secret; also the rows of the pre-aggregation and the smallest and
+largest line cost) cannot be read; they reach the tests as `APITEST_TRUTH`. The tests sign in only through the standard flow, through the copy's proxy, as a
 browser does (`tests/api/lib.mjs`: a cookie jar in memory, `signIn`, `atKeycloak`); `tests/api/auth.test.mjs` holds
 the cases that need nothing else. `tests/api/first-admin.test.mjs` uses the copy's first-admin value, passed by name,
 for the standard flow as `owner` and stops at `UPDATE_PASSWORD`, without completing it or creating a platform session.
@@ -425,7 +432,7 @@ separate steps, without `signIn`'s one retry.
 user and reads the session's CSRF token from `GET /api/me`; `api()` then sends the session cookie, `X-CSRF-Token` and
 `Origin: CUBEBI_URL` on every request (a test may override or drop one header), and refuses to run without a session;
 the clean-up of the test objects uses the same session; after the file's last test it signs out. Node runs test files with
-`--test-concurrency=1`: they share the four users, and one file's sign-out cut-off must not reject another file's concurrent
+`--test-concurrency=1`: they share the ten users, and one file's sign-out cut-off must not reject another file's concurrent
 callback. `signIn()` follows only the expected `prompt=login` redirect once, after the next whole second, so even a
 sequential sign-out in that second cannot make the helper flaky; a second refusal fails. Deliberate concurrent/racing cases
 remain in the session and unit suites. `rawRequest()` (the
@@ -1048,9 +1055,44 @@ using the later of this cut-off and the browser's signed-out marker. A refusal g
 
 | Hook | What it does |
 |---|---|
-| `contextToGroups` | Returns `securityContext.cubeCloud.groups`, so `group:` access policies can match |
+| `contextToGroups` | Returns `securityContext.cubeCloud.groups` when it is a list (else no group), so `group:` access policies can match |
+| `queryRewrite` | Runs after the access policies (task 1.4.2, G1 fix round; D-1.4-b, [ADR 0030](/decisions/0030-access-policies)). Refuses a query that holds a member expression whose source is a member the query masks (a `PatchMeasure` over it, which cubesql sends for `AVG`, `MIN` or `MAX` of a measure, or a template naming it as `${view.member}`), a query that names no member of a view (`SELECT COUNT(*) FROM sales`), and a query whose join condition (`subqueryJoins[].on`, cubesql's join of a view to a grouped subquery) names a member the query does not also name outside the condition (G1 pass 2, D-1.4-e: Cube collects no member from a join condition, so a masked one would not be masked there). Every other query comes back unchanged, so an ordinary query keeps its masked nulls. Fail closed: a query whose members it cannot read (a join without a condition, or one that is not a member expression, among them) is refused too. The refusal names no member or value; its four texts are in [ADR 0030](/decisions/0030-access-policies) |
 | `logger` | Builds one query-log record per request and posts it to the platform service in batches (details below). Also writes warnings and errors to the container log, without `securityContext` or `token` |
 | *(no `checkAuth`)* | Deliberately absent: a custom one replaces Cube's JWT verification ([ADR 0004](/decisions/0004-server-side-cube-proxy)) |
+
+### Access policies of the views
+
+Defined in `cube/model/views/sales.yml` and `orders_overview.yml` (task 1.4.2, [ADR 0030](/decisions/0030-access-policies)),
+with one hook beside them: `queryRewrite` in `cube/cube.js` (above) refuses what the policies alone let through. They
+read the token's `cubeCloud.groups` (through `contextToGroups` and, in each policy's `conditions`, directly) and
+`cubeCloud.userAttributes.country`:
+
+| Identity (from the token) | Rows of `sales` and `orders_overview` | `sales.cost`, `gross_profit`, `gross_margin` |
+|---|---|---|
+| a country, not in `finance` | `country` equals the person's | masked (null) |
+| a country and `finance` | `country` equals the person's | true values |
+| `all-countries`, not in `finance` | every row | masked |
+| `all-countries` and `finance` | every row | true values |
+| no country (or no usable claims: no `cubeCloud`, a groups claim that is not a list or none) and not `all-countries` | none (a row filter that holds for no row; an empty answer, not an error) | masked |
+
+Filtering on a masked measure gives no rows; ordering by it, ascending or descending, gives the same rows in the same
+order with the measure null; a query of the masked measures alone gives one null row per row of the pre-aggregation in
+the person's own scope (up to the limit), or an error. Through cubesql, `AVG`, `MIN` or `MAX` of a masked measure
+(sent to Cube as a patched measure, which Cube 1.8.35 would render unmasked) and a statement that names no member
+(`SUM(1)`, `COUNT(1)` or `COUNT(*)` on `sales`, which Cube would run with no row filter) are refused by `queryRewrite`;
+on `orders_overview` the same statements read its measure `count` and give the person's own count, and `SELECT 1 FROM`
+a view is answered by cubesql alone with constant rows, reading no data;
+`COUNT(DISTINCT …)` and `SUM(…) FILTER (…)` of a measure are refused by cubesql itself. A join of `sales` to a
+grouped subquery with `cost` in the condition gives a refusal, never rows, to a person without `finance`: cubesql
+1.8.35 refuses it itself or keeps `cost` out of the join and reads it through an expression, which `queryRewrite`
+refuses as masked; and `queryRewrite` refuses a join condition that names a member the query names nowhere else, for
+everyone, should a later cubesql send one. A join on `country` to a grouped subquery of `orders_overview` is answered. A query naming a cube instead
+of a view is refused (the cubes are `public: false`). `verify.sh` checks all of it (the refusals for the identities
+with a country and without `finance`, and for the one without a country, each by its refusal text: any other error
+fails; and the joins), that `finance` still gets the true `MIN`, `MAX` and `AVG`, that a join on `country` answers
+the person's own revenue, that the running `queryRewrite` in `<prefix>-cube` refuses a join condition naming a member
+the query names nowhere else, and that every view `meta` lists gives no rows to a token with no group and no country (rule 6 of the
+plan).
 
 ### Query-log events
 

@@ -1,7 +1,7 @@
 # Directory federation (LDAP or Active Directory)
 
 How to let the users of an existing LDAP directory or Active Directory sign in to realm `cubebi`, with the attribute
-`country` and the group `finance` the access rules need (the runbook of task 1.2.4; package 4 of the 1.2 plan,
+`country` and the groups `finance` and `all-countries` the access rules need ([ADR 0030](/decisions/0030-access-policies)) (the runbook of task 1.2.4; package 4 of the 1.2 plan,
 approach 3). **This is not built.** No realm script sets up a federation, `verify.sh` expects none (it fails when
 realm `cubebi` has an identity provider, and it does not look at user federation yet), and nothing has been tested
 against a real directory. Follow this when an install needs it, and turn what you set up into a realm script, as
@@ -66,6 +66,9 @@ Then, under the provider's **Mappers**:
   `/divisions/finance` both appear in the ID token as `finance` (G1 review of package 2, note 8). Keep exactly one
   group named `finance` in the realm, at the top level, and make sure no directory mapper can create another one under
   some parent; a "Groups path" other than `/` or "Preserve group inheritance" on can do exactly that.
+- **`all-countries`** (task 1.4.2): the same rules as `finance`, for the one directory group whose members may see
+  every country's rows. Exactly one group of that name, at the top level; a nested `all-countries` would give the same
+  claim.
 - **Roles:** keep CubeBI's realm roles (`admin`, `developer`, `explorer`, `viewer`) assigned in Keycloak, or map
   directory groups onto them with `role-ldap-mapper` in `READ_ONLY` mode. Give no one `admin` from the directory
   without a decision on who administers CubeBI (epic 1.5).
