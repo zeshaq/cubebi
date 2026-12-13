@@ -5547,3 +5547,26 @@ signed in the copy's platform container for made-up `apitest-fr2b-…` subjects 
 - The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0. `./scripts/check-secrets.sh`: no secrets found. The
   live stack was not touched and its `verify.sh` was not run (it runs `main`); the platform did not change, so its
   tests were not run. No `--upgrade-from` rehearsal in this round: no migration, realm script or Compose file changed.
+
+### Review outcome (orchestrator, 2026-12-13)
+
+G1, security tier, by `fable-reviewer` (Fable 5.2), in slot 1. Pass 1 at `2b4b0dd..416384d`: changes required, B1 (a
+masked measure read unmasked through cubesql's patched measures) and S1 (a member-less statement gets no row filter)
+(`docs/history/reviews/2026-12-13-g1-1.4.2-access-policies.md`); the owner chose a `queryRewrite` that refuses those
+queries (D-1.4-b), fix round 1 (`0300b2a`). Scoped pass 2 at `18e868f..0300b2a`: approve with one should fix, a masked
+member named only in a join condition (`docs/history/reviews/2026-12-13-g1-1.4.2-access-policies-pass-2.md`); fix
+round 2 (`eb292cb`) as D-1.4-e set it. Scoped pass 3 at `cea4ed0..eb292cb`: approve, no blocker, no should fix, seven
+notes (`docs/history/reviews/2026-12-13-g1-1.4.2-access-policies-pass-3.md`); five are carried to package 6 (1.4.7)
+in the plan, the rest recorded. The owner accepted each reviewer's steps outside its list (D-1.4-c, D-1.4-d, D-1.4-f),
+all read-only or confined to the reviewer's own processes.
+
+The first run of fix round 2 was cut off when the orchestrator's session ended, after the builder had made changes
+but before it reported. Its builder comparison came back NOT DECIDED with no rule broken: the 30 items were all slot
+1's copy, made by `rehearse-rebuild.sh`, and the warnings were other projects' test containers; the orchestrator
+judged it held and logged the run's end as interrupted. The orchestrator saved the uncommitted diff as a patch in the
+slot's scratch folder (secret check clean), restored the four files to `cea4ed0`, removed the copy with `--remove`,
+and started a new run from a clean start with the patch as unreviewed material. Every other builder and reviewer
+comparison of the package held (rule holds; the warnings were other projects' own stacks and test containers, attributed by name
+and time). The orchestrator's rehearsal of the working tree and then of the commit `eb292cb` in slot 1 both passed:
+"All 183 checks passed", API tests passed, restore runbook test 327 passed and 0 failed, "REHEARSAL PASSED", the copy
+removed.
