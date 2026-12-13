@@ -101,6 +101,36 @@ const SHAPES = [
   ['cubesql by city, not served', 'sql', `SELECT city, country, ${SEL} FROM sales GROUP BY 1, 2`, false],
 ];
 
+// The refusals a statement may answer with (ADR 0030): the hook's texts, which reach cubesql's answer as
+// "Internal Error: Error: <text>", and cubesql's own: two for aggregates it cannot rewrite, two for joins it cannot send to
+// Cube. A check that allows a refusal
+// allows only these: a time-out, a 401 or 403 from the platform, or any other error fails it (G1 pass 2, a note).
+const REFUSALS = {
+  masked: 'CubeBI refuses this query: it computes a masked member through an expression',
+  memberless: 'CubeBI refuses this query: it names no member of a view',
+  join: 'CubeBI refuses this query: its join condition names a member the query does not name elsewhere',
+  aggregation: "Measure aggregation type doesn't match",
+  filter: 'This feature is not implemented: FILTER not supported in',
+  undetected: "Can't detect Cube query and it may be not supported yet",
+  leftjoin: 'This feature is not implemented: Unsupported expressions in Left JOIN',
+};
+// null when the answer is an error with one of the allowed refusal texts; otherwise what is wrong.
+function refusalProblem(r, allowed) {
+  if (!r || typeof r.error !== 'string') return 'not an error';
+  return allowed.some((k) => r.error.includes(REFUSALS[k])) ? null : `an error that is not a refusal (${allowed.join(', ')}): ${r.error.slice(0, 200)}`;
+}
+
+test('the refusal matcher accepts only the recorded refusal texts (the negative control of the B1, S1 and join checks)', () => {
+  for (const [k, text] of Object.entries(REFUSALS)) {
+    assert.equal(refusalProblem({ error: `Internal Error: Error: ${text}` }, [k]), null, k);
+  }
+  for (const error of ['Cube kept answering "Continue wait"', 'Not signed in', 'Forbidden', 'Internal Error: Error: something else', 'Rewrite Error: Can\'t find rewrite']) {
+    assert.notEqual(refusalProblem({ error }, Object.keys(REFUSALS)), null, error);
+  }
+  assert.notEqual(refusalProblem({ error: `Internal Error: Error: ${REFUSALS.masked}` }, ['memberless', 'join']), null, 'another refusal than the one allowed');
+  assert.notEqual(refusalProblem({ rows: [] }, ['masked']), null, 'an answer is not a refusal');
+});
+
 const sum = (rows, m) => rows.reduce((t, r) => t + (r[m] === null || r[m] === undefined ? 0 : Number(r[m])), 0);
 const near = (a, b, tol = 0.05) => Math.abs(a - b) <= tol;
 
@@ -200,34 +230,74 @@ const B1_FUNS = {
   'COUNT(DISTINCT)': (m) => `COUNT(DISTINCT ${m})`,
   'SUM FILTER': (m) => `SUM(${m}) FILTER (WHERE channel IS NOT NULL)`,
 };
+const B1_REFUSALS = ['masked', 'aggregation', 'filter'];
 for (const n of [6, 7, 10]) {
   const id = IDENTITIES.find((x) => x.n === n);
-  test(`B1: ${id.name}: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of each masked measure, in SELECT and HAVING, give null, an error or no rows (cubesql)`, async () => {
+  test(`B1: ${id.name}: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of each masked measure, in SELECT and HAVING, give null, a refusal or no rows (cubesql)`, async () => {
     for (const m of MASKED) {
       for (const [fn, f] of Object.entries(B1_FUNS)) {
         const sel = fn === 'SUM FILTER' ? `SELECT ${f(m)} AS v FROM sales` : `SELECT channel, ${f(m)} AS v FROM sales GROUP BY 1`;
         const s = await cube(n, 'sql', sel);
-        if (!s.error) assert.ok(s.rows.every((x) => x.v === null), `${fn}(${m}) in SELECT: a value`);
+        if (s.error) assert.equal(refusalProblem(s, B1_REFUSALS), null, `${fn}(${m}) in SELECT`);
+        else assert.ok(s.rows.every((x) => x.v === null), `${fn}(${m}) in SELECT: a value`);
         const h = await cube(n, 'sql', `SELECT channel, MEASURE(revenue) AS r FROM sales GROUP BY 1 HAVING ${f(m)} > 0`);
-        if (!h.error) assert.equal(h.rows.length, 0, `${fn}(${m}) in HAVING: rows`);
+        if (h.error) assert.equal(refusalProblem(h, B1_REFUSALS), null, `${fn}(${m}) in HAVING`);
+        else assert.equal(h.rows.length, 0, `${fn}(${m}) in HAVING: rows`);
       }
     }
   });
   // G1 S1: statements that name no member of a view. On orders_overview cubesql reads them as the measure count (a
   // member, so the row filter applies), and the person's own order count is the one value allowed. (SELECT 1 FROM a
   // view is not here: cubesql answers it alone with constant rows, never reading data.)
-  test(`S1: ${id.name}: SUM(1), COUNT(1) and COUNT(*) on each view give an error, nulls or the person's own count (cubesql)`, async () => {
+  test(`S1: ${id.name}: SUM(1), COUNT(1) and COUNT(*) on each view give the hook's refusal, nulls or the person's own count (cubesql)`, async () => {
     const want = id.rows === 'own' ? [A] : id.rows === 'all' ? COUNTRIES : [];
     const ownOrders = want.reduce((t, c) => t + TRUTH[c][2], 0);
     for (const view of ['sales', 'orders_overview']) {
       for (const stmt of [`SELECT SUM(1) AS v FROM ${view}`, `SELECT COUNT(1) AS v FROM ${view}`, `SELECT COUNT(*) AS v FROM ${view}`]) {
         const r = await cube(n, 'sql', stmt);
-        if (r.error || r.rows.every((x) => x.v === null)) continue;
+        if (r.error) {
+          assert.equal(refusalProblem(r, ['memberless']), null, stmt);
+          continue;
+        }
+        if (r.rows.every((x) => x.v === null)) continue;
         assert.ok(view === 'orders_overview' && r.rows.length === 1 && Number(r.rows[0].v) === ownOrders, `${stmt}: ${r.rows.length} rows with a value`);
       }
     }
   });
 }
+
+// G1 pass 2 S1 (D-1.4-e): sales joined to a grouped subquery of orders_overview (the shape cubesql 1.8.35 sends to Cube
+// as a subquery join), with cost in the join condition, inner and left, alone and beside the key country. Cube collects
+// no member from a join condition, so a masked one would be compared unmasked there; the hook refuses a condition that
+// names a member the query does not name elsewhere. cubesql 1.8.35 never sends cost in the condition: it refuses these
+// statements itself, or keeps cost out of the join and reads every member of an ungrouped scan, which the hook refuses
+// as masked. Either way a person who may not read cost gets a refusal, never rows. A join on country is answered.
+const JOIN_SUB = '(SELECT country, MEASURE(count) AS n FROM orders_overview GROUP BY 1)';
+const joinStatement = (kind, on) => `SELECT s.country, MEASURE(s.revenue) AS r FROM sales s ${kind} ${JOIN_SUB} t ON ${on} GROUP BY 1`;
+const JOIN_COST = {
+  'inner, cost alone': joinStatement('JOIN', 's.cost > t.n'),
+  'left, cost alone': joinStatement('LEFT JOIN', 's.cost > t.n'),
+  'inner, country and cost': joinStatement('JOIN', 's.country = t.country AND s.cost > t.n'),
+  'left, country and cost': joinStatement('LEFT JOIN', 's.country = t.country AND s.cost > t.n'),
+};
+const JOIN_REFUSALS = ['join', 'masked', 'undetected', 'leftjoin'];
+for (const n of [6, 7, 10]) {
+  const id = IDENTITIES.find((x) => x.n === n);
+  test(`join: ${id.name}: sales joined to a grouped subquery with cost in the join condition (inner and left, alone and beside country) gives a refusal, never rows (cubesql)`, async () => {
+    for (const [label, stmt] of Object.entries(JOIN_COST)) {
+      assert.equal(refusalProblem(await cube(n, 'sql', stmt), JOIN_REFUSALS), null, label);
+    }
+  });
+}
+
+test('join pass-through: a join on country to a grouped subquery answers country A with its revenue (finance + country A, country A)', async () => {
+  for (const n of [5, 6]) {
+    const r = await cube(n, 'sql', joinStatement('JOIN', 's.country = t.country'));
+    assert.ok(!r.error, `user ${n}: error ${r.error}`);
+    assert.deepEqual(r.rows.map((x) => x.country), [A], `user ${n}: country A alone`);
+    assert.ok(near(sum(r.rows, 'r'), TRUTH[A][0]), `user ${n}: revenue is the database sum of country A`);
+  }
+});
 
 test('B1 pass-through: finance + country A gets the true MIN, MAX and AVG of cost through cubesql', async () => {
   const r = await cube(5, 'sql', 'SELECT MIN(cost) AS v, MAX(cost) AS w, AVG(cost) AS x, MEASURE(line_count) AS n FROM sales');

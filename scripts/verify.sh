@@ -4,7 +4,8 @@
 #   ./scripts/verify.sh
 #   ./scripts/verify.sh --self-test   # the retry on "Continue wait", the env-file rule, the migrate checks, the
 #                                     # proxy's host-list and header rules, where the internal token may be sent,
-#                                     # and the deployed-configuration rules; no stack
+#                                     # the deployed-configuration rules, and the access judge's refusal matcher;
+#                                     # no stack
 #   ./scripts/verify.sh --deploy-only # only the five checks of "Deployed configuration" (below)
 #   ./scripts/verify.sh --sockets-only # only the check of the listeners at the app's and the admin port (below): reads
 #                                     # the host's listening-socket table, sends no request, runs no docker command,
@@ -57,11 +58,20 @@
 # fix round (findings B1 and S1, D-1.4-b, the queryRewrite hook in cube.js): through cubesql, AVG, MIN, MAX,
 # COUNT(DISTINCT) and SUM(...) FILTER (...) of each masked measure, in SELECT and HAVING, give null, an error or no rows
 # for country A, all-countries (both without finance) and no country; SUM(1), COUNT(1) and COUNT(*) on each view give an
-# error, nulls or (on orders_overview, where they read its measure count) the person own count; finance with country A
+# error, nulls or (on orders_overview, where they read its measure count) the person own count. An error counts only
+# when it holds one of the refusal texts ADR 0030 records (the hook's masked or member-less text, cubesql's two for an
+# aggregate it cannot rewrite); a time-out, a 401 or 403 or any other error fails the check (G1 pass 2, a note). Since
+# G1 pass 2 (S1, D-1.4-e): sales joined to a grouped subquery of orders_overview with cost in the join condition,
+# inner and left, alone and beside country, gives the same three a refusal (the hook's join or masked text, or one of
+# cubesql's two for a join it cannot send to Cube), never rows; a join on country alone answers country A with its
+# revenue (finance with country A, country A); and the running queryRewrite in <prefix>-cube, called on four queries
+# shaped as the gateway hands it subquery joins, refuses a condition naming a member the query names nowhere else
+# (cubesql 1.8.35 never sends one, so this is the rule's proof on a stack); finance with country A
 # still gets the database's MIN and MAX of cost; ordering by cost ascending and descending gives the same rows in channel
 # order; an empty answer fails an identity that should see rows; and the masked measures alone give one null row per
 # row of the pre-aggregation in the person's scope. The requests go in batches of 60 (each in one environment variable
-# of the docker exec) and the answers to python on stdin. Only counts, "=" against the database, masks and error texts
+# of the docker exec) and the answers to python on stdin; a batch that failed as a whole fails every access check, also
+# when the other batches answered (G1 pass 2, a note). Only counts, "=" against the database, masks and error texts
 # are printed.
 #
 # Deployed configuration (ADR 0024, task 1.2.5): no container of the stack mounts a host folder except <prefix>-db's
@@ -1391,7 +1401,8 @@ cube_inside() {
 # ACCESS_PY judges the summaries against the database's own sums for the same rows (judge), printing one line per check:
 # "ok<TAB>label" or "bad<TAB>label<TAB>why". Only counts, sums compared as "=", masks and errors are printed.
 ACCESS_A="Germany"; ACCESS_B="France"
-ACCESS_CHECKS=40   # the lines ACCESS_PY judge prints: 16 + 4 for the six identities, 7 more, 9 + 3 + 1 for G1 B1 and S1
+ACCESS_CHECKS=44   # the lines ACCESS_PY judge prints: 16 + 4 for the six identities, 7 more, 9 + 3 + 1 for G1 B1 and S1,
+                   # 3 + 1 for the join condition (G1 pass 2 S1)
 ACCESS_JS='
 const crypto = require("node:crypto");
 const secret = process.env.CUBEJS_API_SECRET || "";
@@ -1506,6 +1517,40 @@ def b1_statements(m):
 # asks Cube or the database; a large OFFSET changes nothing.)
 def s1_statements(view):
     return ["SELECT SUM(1) AS v FROM %s" % view, "SELECT COUNT(1) AS v FROM %s" % view, "SELECT COUNT(*) AS v FROM %s" % view]
+# G1 pass 2 S1 (D-1.4-e): sales joined to a grouped subquery of orders_overview (the shape cubesql 1.8.35 sends to
+# Cube as a subquery join; a subquery of sales itself it does not), with cost in the join condition, inner and left,
+# alone and beside the key country. Cube collects no member from a join condition, so a masked one would be compared
+# unmasked there; the hook refuses a condition naming a member the query does not name elsewhere. cubesql 1.8.35 never
+# sends cost in the condition: it refuses these statements itself or keeps cost out of the join and reads every member
+# of an ungrouped scan, which the hook refuses as masked (the probe of fix round 2). JOIN_KEY is the pass-through.
+JOIN_SUB = "(SELECT country, MEASURE(count) AS n FROM orders_overview GROUP BY 1)"
+def join_statement(kind, on):
+    return "SELECT s.country, MEASURE(s.revenue) AS r FROM sales s %s %s t ON %s GROUP BY 1" % (kind, JOIN_SUB, on)
+JOIN_COST = {"inner, cost alone": join_statement("JOIN", "s.cost > t.n"),
+             "left, cost alone": join_statement("LEFT JOIN", "s.cost > t.n"),
+             "inner, country and cost": join_statement("JOIN", "s.country = t.country AND s.cost > t.n"),
+             "left, country and cost": join_statement("LEFT JOIN", "s.country = t.country AND s.cost > t.n")}
+JOIN_KEY = join_statement("JOIN", "s.country = t.country")
+# The refusals a check that allows "an error" accepts (ADR 0030): the texts of the hook, and those of cubesql for an
+# aggregate it cannot rewrite (two) and for a join it cannot send to Cube (two). Any other error (a time-out, a 401 or
+# 403, "still waiting", a broken statement) is not a refusal and fails the check (G1 pass 2, a note).
+REFUSALS = {"masked": "CubeBI refuses this query: it computes a masked member through an expression",
+            "memberless": "CubeBI refuses this query: it names no member of a view",
+            "join": "CubeBI refuses this query: its join condition names a member the query does not name elsewhere",
+            "aggregation": "Measure aggregation type doesn\x27t match",
+            "filter": "This feature is not implemented: FILTER not supported",
+            "undetected": "Can\x27t detect Cube query and it may be not supported yet",
+            "leftjoin": "This feature is not implemented: Unsupported expressions in Left JOIN"}
+B1_REFUSALS = ("masked", "aggregation", "filter")
+JOIN_REFUSALS = ("join", "masked", "undetected", "leftjoin")
+# refusal_problem(r, allowed): None when the answer r is an error holding one of the allowed refusal texts, otherwise
+# what is wrong with it (no answer, an answer that is not an error, another error).
+def refusal_problem(r, allowed):
+    if not r: return "no answer"
+    e = r.get("error")
+    if not isinstance(e, str) or not e: return "not an error"
+    if any(REFUSALS[k] in e for k in allowed): return None
+    return "an error that is not a refusal (%s): %s" % (", ".join(allowed), e[:120])
 GROUPS = [("load, served by revenue_by_day", ["load-total", "load-country", "load-channel", "load-masked"]),
           ("load, not served by revenue_by_day", ["load-total-raw", "load-city-raw"]),
           ("cubesql, served by revenue_by_day", ["sql-total", "sql-country", "sql-masked"]),
@@ -1537,6 +1582,10 @@ def requests():
         for view in ("sales", "orders_overview"):
             for j, stmt in enumerate(s1_statements(view)):
                 add("s1:%d:%s:%d" % (i, view, j), IDS[i][1], sql(stmt))
+        for label, stmt in JOIN_COST.items():
+            add("join:%d:%s" % (i, label), IDS[i][1], sql(stmt))
+    for i in (0, 1):
+        add("join-key:%d" % i, IDS[i][1], sql(JOIN_KEY))
     add("b1-finance", fa, sql("SELECT MIN(cost) AS v, MAX(cost) AS w, AVG(cost) AS x, MEASURE(line_count) AS n FROM sales"))
     add("user-switch", a, sql("SELECT MEASURE(revenue) AS revenue FROM sales WHERE __user = \x27apitest-verify-all-finance\x27"))
     add("cube-load", a, load({"measures": ["line_items.revenue", "line_items.cost"]}))
@@ -1671,13 +1720,17 @@ def judge(res, truth, broken):
             probs = []
             for fn in B1_FUNS:
                 rs, rh = res.get("b1:%d:%s:%s:select" % (i, m, fn)) or {}, res.get("b1:%d:%s:%s:having" % (i, m, fn)) or {}
-                if not rs and not rh:
-                    probs.append("%s: no answer" % fn); continue
-                if not rs.get("error") and (rs.get("cols") or {}).get("v", {}).get("values"):
-                    probs.append("%s in SELECT: %d value(s)" % (fn, rs["cols"]["v"]["values"]))
-                if not rh.get("error") and rh.get("rows"):
-                    probs.append("%s in HAVING: %d row(s)" % (fn, rh["rows"]))
-            emit("access, B1: %s: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of %s, in SELECT and in HAVING, give null, an error or no rows (cubesql)" % (name, m), probs)
+                for where, r in (("SELECT", rs), ("HAVING", rh)):
+                    if not r:
+                        probs.append("%s in %s: no answer" % (fn, where)); continue
+                    if r.get("error"):
+                        why = refusal_problem(r, B1_REFUSALS)
+                        if why: probs.append("%s in %s: %s" % (fn, where, why))
+                    elif where == "SELECT" and (r.get("cols") or {}).get("v", {}).get("values"):
+                        probs.append("%s in SELECT: %d value(s)" % (fn, r["cols"]["v"]["values"]))
+                    elif where == "HAVING" and r.get("rows"):
+                        probs.append("%s in HAVING: %d row(s)" % (fn, r["rows"]))
+            emit("access, B1: %s: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of %s, in SELECT and in HAVING, give null, a refusal or no rows (cubesql)" % (name, m), probs)
     for i in B1_IDS:
         probs = []
         want = {"own": [A], "all": countries, "none": []}[IDS[i][2]]
@@ -1687,7 +1740,11 @@ def judge(res, truth, broken):
                 r = res.get("s1:%d:%s:%d" % (i, view, j)) or {}
                 if not r:
                     probs.append("%s: no answer" % stmt); continue
-                if r.get("error") or not any(c.get("values") for c in (r.get("cols") or {}).values()):
+                if r.get("error"):
+                    why = refusal_problem(r, ("memberless",))
+                    if why: probs.append("%s: %s" % (stmt, why))
+                    continue
+                if not any(c.get("values") for c in (r.get("cols") or {}).values()):
                     continue
                 # On orders_overview cubesql reads these as the measure count, a member of the view, so the row
                 # filter applies: the person own order count is the one value allowed.
@@ -1695,7 +1752,27 @@ def judge(res, truth, broken):
                 if view == "orders_overview" and r.get("rows") == 1 and v.get("values") == 1 and v.get("sum") == own_orders:
                     continue
                 probs.append("%s: %d row(s) with a value" % (stmt, r.get("rows", 0)))
-        emit("access, S1: %s: SUM(1), COUNT(1) and COUNT(*) on each view give an error, nulls or the person own count (cubesql)" % IDS[i][0], probs)
+        emit("access, S1: %s: SUM(1), COUNT(1) and COUNT(*) on each view give the hook\x27s refusal, nulls or the person own count (cubesql)" % IDS[i][0], probs)
+    # G1 pass 2 S1 (D-1.4-e): a join with cost in its condition gives a refusal, never rows, for each identity that
+    # may not read cost: the hook\x27s join or masked text, or cubesql\x27s two for a join it cannot send to Cube.
+    for i in B1_IDS:
+        probs = []
+        for label in JOIN_COST:
+            why = refusal_problem(res.get("join:%d:%s" % (i, label)) or {}, JOIN_REFUSALS)
+            if why: probs.append("%s: %s" % (label, why))
+        emit("access, join: %s: sales joined to a grouped subquery with cost in the join condition (inner and left, alone and beside country) gives a refusal, never rows (cubesql)" % IDS[i][0], probs)
+    # The pass-through: a join on country (named by the query) answers country A alone with its revenue, for finance +
+    # country A and country A.
+    probs = []
+    rev_a = truth[A][0]
+    for i in (0, 1):
+        r = res.get("join-key:%d" % i) or {}
+        cols = r.get("cols") or {}
+        if r.get("error") or r.get("rows") != 1:
+            probs.append("%s: %s" % (IDS[i][0], r.get("error") or "%s rows" % r.get("rows")))
+        elif cols.get("country", {}).get("distinct") != [A] or not near(cols.get("r", {}).get("sum"), rev_a):
+            probs.append("%s: not country A with the database revenue of country A" % IDS[i][0])
+    emit("access, join pass-through: a join on country to a grouped subquery answers country A with its revenue (finance + country A, country A; cubesql)", probs)
     r = res.get("b1-finance") or {}
     cols = r.get("cols") or {}
     lo, hi = truth[A][4], truth[A][5]
@@ -1715,8 +1792,10 @@ def judge(res, truth, broken):
         if r.get("rows") not in (0,) and vals: probs.append("%s: %s rows with values" % (v, r.get("rows")))
     emit("access, rule 6: every view meta lists (%s) carries a policy: no group and no country gets no rows" % (", ".join(sorted(views)) or "none"), probs)
     return lines
-# merged(text): the answers of every batch (one JSON object per line), merged; an object holding only "error" is a
-# batch that failed as a whole, kept under "error" when no batch answered.
+# merged(text): the answers of every batch (one JSON object per line), merged; an object holding only "error", a line
+# that is not JSON or not an object, is a batch that failed as a whole. Any failed batch is kept under "error", also
+# when other batches answered (G1 pass 2 of package 2, a note): the judge then fails every check as broken, since a
+# missing answer could otherwise pass where a check allows null, no rows or an error.
 def merged(text):
     out, errors = {}, []
     for line in text.splitlines():
@@ -1726,14 +1805,70 @@ def merged(text):
             d = json.loads(line)
         except ValueError:
             errors.append("the answers were not JSON"); continue
-        if not isinstance(d, dict) or set(d) == {"error"}:
+        if not isinstance(d, dict) or "error" in d:
             errors.append(str(d.get("error") if isinstance(d, dict) else "not an object")); continue
         out.update(d)
     if errors:
-        out.setdefault("error", "; ".join(errors)[:300]) if not out else None
+        out["error"] = "; ".join(errors)[:300]
     return out
+# selftest(): the refusal matcher, merged() and the judge of the B1, S1 and join checks on canned answers (verify.sh
+# --self-test); prints one line per assertion that fails, then "selftest <passed> <failed>".
+def selftest():
+    passed, failed = 0, []
+    def expect(what, cond):
+        nonlocal passed
+        if cond: passed += 1
+        else: failed.append(what)
+    wrap = lambda text: {"status": 500, "error": "Internal Error: Error: " + text}
+    for k, text in REFUSALS.items():
+        expect("matcher: the %s text is a refusal of its own kind" % k, refusal_problem(wrap(text), (k,)) is None)
+    others = ["still waiting after 60 tries", "unreadable: TimeoutError", "Not signed in", "Forbidden",
+              "Internal Error: Error: something else", "the answers were not JSON"]
+    for e in others:
+        expect("matcher: %s is not a refusal" % e, refusal_problem({"error": e}, tuple(REFUSALS)) is not None)
+    expect("matcher: the masked text is not a join refusal", refusal_problem(wrap(REFUSALS["masked"]), ("join", "memberless")) is not None)
+    expect("matcher: no answer is not a refusal", refusal_problem({}, tuple(REFUSALS)) == "no answer")
+    expect("matcher: rows are not a refusal", refusal_problem({"rows": 0}, tuple(REFUSALS)) == "not an error")
+    m = merged(json.dumps({"k1": {"rows": 1}}) + "\n" + json.dumps({"error": "unreadable: docker exec failed"}))
+    expect("merged: a failed batch beside an answered one is kept as an error", bool(m.get("error")) and "k1" in m)
+    m = merged(json.dumps({"k1": {"rows": 1}}) + "\nnot json\n")
+    expect("merged: a line that is not JSON is kept as an error", bool(m.get("error")))
+    m = merged(json.dumps({"k1": {"rows": 1}}) + "\n" + json.dumps({"k2": {"rows": 2}}))
+    expect("merged: two answered batches give no error", "error" not in m and set(m) == {"k1", "k2"})
+    truth = {A: (100.0, 40.0, 10, 5, 1.0, 9.0), B: (200.0, 80.0, 20, 6, 1.0, 9.0)}
+    def lines_of(res):
+        return {l.split("\t")[1]: l.split("\t")[0] for l in judge(res, truth, "")}
+    def pick(lines, prefix): return [v for k, v in lines.items() if k.startswith(prefix)]
+    good = {}
+    for i in B1_IDS:
+        for mm in MASKED:
+            for fn in B1_FUNS:
+                good["b1:%d:%s:%s:select" % (i, mm, fn)] = wrap(REFUSALS["masked"])
+                good["b1:%d:%s:%s:having" % (i, mm, fn)] = {"rows": 0, "cols": {}}
+        for view in ("sales", "orders_overview"):
+            for j in range(3): good["s1:%d:%s:%d" % (i, view, j)] = wrap(REFUSALS["memberless"])
+        for label, k in zip(JOIN_COST, JOIN_REFUSALS): good["join:%d:%s" % (i, label)] = wrap(REFUSALS[k])
+    for i in (0, 1): good["join-key:%d" % i] = {"rows": 1, "cols": {"r": {"sum": 100.0, "values": 1, "nulls": 0}, "country": {"distinct": [A], "values": 1, "nulls": 0, "sum": 0}}}
+    l = lines_of(good)
+    for prefix, n in (("access, B1:", 9), ("access, S1:", 3), ("access, join:", 3), ("access, join pass-through:", 1)):
+        expect("judge: %s all ok on refusals" % prefix, pick(l, prefix) == ["ok"] * n)
+    for key, bad, prefix in (("b1:1:cost:AVG:select", {"error": "still waiting after 60 tries"}, "access, B1: country A without finance: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of cost,"),
+                             ("b1:2:cost:MAX:having", {"error": "Forbidden"}, "access, B1: all-countries without finance: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of cost,"),
+                             ("s1:5:sales:0", {"error": "unreadable: TimeoutError"}, "access, S1: no group and no country"),
+                             ("join:1:left, cost alone", {"rows": 0, "cols": {}}, "access, join: country A without finance"),
+                             ("join:2:inner, country and cost", wrap(REFUSALS["memberless"]), "access, join: all-countries without finance"),
+                             ("join:5:left, country and cost", {"error": "still waiting after 60 tries"}, "access, join: no group and no country"),
+                             ("join-key:1", {"rows": 1, "cols": {"r": {"sum": 50.0, "values": 1, "nulls": 0}, "country": {"distinct": [A]}}}, "access, join pass-through:")):
+        res = dict(good); res[key] = bad
+        expect("judge: %s fails its check" % key, pick(lines_of(res), prefix) == ["bad"])
+        res = dict(good); del res[key]
+        expect("judge: %s missing fails its check" % key, pick(lines_of(res), prefix) == ["bad"])
+    for f in failed: print("FAIL " + f)
+    print("selftest %d %d" % (passed, len(failed)))
 mode = sys.argv[1]
-if mode == "requests":
+if mode == "selftest":
+    selftest()
+elif mode == "requests":
     # In batches of 60, one base64 line each: each batch goes to the platform container in one environment variable,
     # which must stay well under the 128 KiB a single variable may hold.
     reqs = requests()
@@ -1753,8 +1888,8 @@ else:
     res = merged(sys.stdin.read())
     if not res:
         res = {"error": "no answer"}
-    if set(res) == {"error"}:
-        broken = broken or "no answer from Cube: %s" % res["error"]
+    if res.get("error"):
+        broken = broken or "a batch of requests failed, so an answer is missing: %s" % res["error"]
     for l in judge(res, truth, broken): print(l)
 '
 # access_inside <base64 requests>: ACCESS_JS in <prefix>-platform; prints its JSON (or an error object).
@@ -2526,6 +2661,15 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   n=$((n + 1)); case "$(rds "$s_realm" "$s_clients" "$s_def" "$s_opt" 'not json')" in "a read failed"*) fails=$((fails + 1)) ;; *) echo "        (not caught: a read that is not JSON)" ;; esac
   expect "sessions: each of $n differences (idle, maximum, remember-me, a missing idle, refresh-token revocation on or unread, a session setting or an offline one on bi-platform, two clients, offline_access back among the optional scopes, one missing, offline_access among the default ones, one missing, an offline session, a failed read) fails" "$n" "$fails"
   unset -f mut_login rds mutd2
+
+  # The access judge (G1 pass 2 of plan 1.4 package 2): the refusal matcher accepts only the recorded refusal texts (a
+  # time-out, a 401 or 403, "still waiting" or another error is no refusal), merged() keeps a failed batch beside
+  # answered ones, and the B1, S1 and join checks fail on a wrong or missing answer and pass on refusals.
+  local acc
+  acc="$(ACCESS_A=Germany ACCESS_B=France python3 -I -c "$ACCESS_PY" selftest 2>&1)"
+  printf '%s\n' "$acc" | grep '^FAIL ' | sed 's/^/        /'
+  expect "access judge: the refusal matcher, merged() and the B1, S1 and join checks on canned answers (37 assertions)" \
+    "selftest 37 0" "$(printf '%s\n' "$acc" | tail -n 1)"
 
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
@@ -3349,6 +3493,36 @@ check "$P-cube's environment sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUB
 check "the running cube.js of $P-cube defines checkSqlAuth, which refuses, and no checkAuth (hard rule 3)" \
   "$(docker exec "$P-cube" node -e "const c = require('/cube/conf/cube.js'); Promise.resolve().then(() => c.checkSqlAuth({}, 'cube', 'verify-sh-made-up')).then(() => 'accepted', () => 'refused').then((r) => console.log(typeof c.checkSqlAuth + '/' + typeof c.checkAuth + '/' + r))" 2>/dev/null)" \
   "function/undefined/refused"
+# The join-condition rule of the running queryRewrite (G1 pass 2 S1, D-1.4-e), called inside $P-cube on four queries
+# shaped as the gateway hands cubesql's subquery joins to it (the condition parsed as [cube, "return `<sql>`"]): cost
+# only in the condition (refused: not named elsewhere), the key country named by the query (passed, the same object),
+# cost named and masked as well (refused as masked), and a join without a condition (refused: unreadable). cubesql
+# 1.8.35 never sends a measure in a join condition (the access checks above), so this is the rule's proof on the stack.
+JOIN_HOOK_JS="$(cat <<'JS'
+const c = require("/cube/conf/cube.js");
+const on = (sql) => ({ cubeName: "sales", name: "on", expressionName: "on", expression: ["sales", "return `" + sql + "`"] });
+const join = (o) => ({ sql: "SELECT 1", alias: "t", joinType: "INNER", on: o });
+const masked = [{ member: "sales.cost" }, { member: "sales.gross_profit" }, { member: "sales.gross_margin" }];
+const cases = [
+  { measures: ["sales.revenue"], dimensions: ["sales.country"], subqueryJoins: [join(on('${sales.country} = "t"."country" AND ${sales.cost} > "t"."n"'))] },
+  { measures: ["sales.revenue"], dimensions: ["sales.country"], subqueryJoins: [join(on('${sales.country} = "t"."country"'))], maskedMembers: masked },
+  { measures: ["sales.revenue", "sales.cost"], dimensions: ["sales.country"], subqueryJoins: [join(on('${sales.cost} > "t"."n"'))], maskedMembers: masked },
+  { measures: ["sales.revenue"], dimensions: ["sales.country"], subqueryJoins: [join(undefined)] },
+];
+const kind = (m) => /join condition/.test(m) ? "join" : /masked member/.test(m) ? "masked" : /could not be read/.test(m) ? "unreadable" : "other";
+(async () => {
+  const out = [];
+  for (const q of cases) {
+    try { out.push((await c.queryRewrite(q, { securityContext: { sub: "apitest-verify-hook" } })) === q ? "passed" : "changed"); }
+    catch (e) { out.push(kind(String(e && e.message))); }
+  }
+  console.log(out.join("/"));
+})();
+JS
+)"
+check "the running queryRewrite of $P-cube refuses a join condition naming a member the query names nowhere else, passes a join on a member it names, refuses one on a masked member as masked and one without a condition (G1 pass 2 S1)" \
+  "$(printf '%s' "$JOIN_HOOK_JS" | docker exec -i "$P-cube" node - 2>/dev/null)" "join/passed/masked/unreadable"
+unset JOIN_HOOK_JS
 
 
 echo "Query log (read through psql in $P-db)"

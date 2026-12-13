@@ -5448,3 +5448,102 @@ in the copy's platform container for made-up `apitest-fr1-…` subjects:
   the redeploy recreated nothing; "All 178 checks passed", API tests 95 of 95, restore runbook test 327 passed, 0
   failed, "REHEARSAL PASSED", the copy removed.
 - The docs build (`CUBEBI_SLOT=1`): exit 0. The live `verify.sh` was not run in this round (the live stack runs `main`).
+
+### G1 fix round 2 (security tier)
+
+G1 pass 2 (`docs/history/reviews/2026-12-13-g1-1.4.2-access-policies-pass-2.md`) approved with one should fix, S1: a
+masked member named only in a join condition (`subqueryJoins[].on`) is not in `maskedMembers`, so the hook's check of
+join conditions could not fire where it was needed. The orchestrator's answer is D-1.4-e in the plan: probe first, then
+make the hook refuse such a condition whatever the probe shows, and take the review's first two notes. Built by
+`opus-builder` (Opus 5.5) in slot 1, from `cea4ed0`.
+
+This round was restarted. An earlier run of it was interrupted (its session ended without a report); its uncommitted
+changes were taken out of the worktree by the orchestrator and handed over as material, a patch and a probe script
+with a log of unknown standing. The patch was read hunk by hunk and applied (the hook's join rule, the hook tests,
+`merged()`, the API tests' refusal matcher); the probe was run again from a fresh copy, since whether it had ever run
+was unknown, and everything else below was done in this run.
+
+**Probe first.** On slot 1's copy of `cea4ed0` (`KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`, clean tree: "All 178
+checks passed", API tests passed, restore runbook test 327 passed, "REHEARSAL PASSED"), through cubesql, with tokens
+signed in the copy's platform container for made-up `apitest-fr2b-…` subjects (country A without `finance`,
+`all-countries` without `finance`, `finance` with country A as the control):
+
+- `sales` joined to a grouped subquery of `sales`: every statement, the join on `channel` alone included, inner and
+  left, alone and beside `cost`, with `cost` or `gross_profit` or `MEASURE(cost)` in `ON`: refused by cubesql itself,
+  "Can't detect Cube query" (the left join beside a key: "Unsupported expressions in Left JOIN"). Six more shapes (a
+  `LIMIT` in the subquery, `SUM` for `MEASURE`, the outer side as a derived table, `IS NOT DISTINCT FROM`) were refused
+  the same way or with "Use __cubeJoinField to join Cubes" / "Can not join Cubes".
+- `sales` joined to `(SELECT country, MEASURE(count) AS n FROM orders_overview GROUP BY 1)` is the shape cubesql sends
+  to Cube as a subquery join (the generated SQL holds `INNER JOIN (SELECT … GROUP BY 1) AS "t" ON ("customers".country =
+  "t"."country")`, the row filter inside the subquery as well). On `country` alone: country A gets one row, Germany's
+  revenue; `all-countries` 12 rows. With `cost` alone in `ON`, inner or left: "Can't detect Cube query". With
+  `country = t.country AND cost > t.n` (also `cost > 0`, `cost > 1e12`, `gross_profit`, and with `MEASURE(s.cost)`
+  selected), inner: both identities without `finance` refused by the hook, "it computes a masked member through an
+  expression"; `finance` got an error or 0 rows. Left: "Unsupported expressions in Left JOIN" for all three.
+- **No row reached a person without `finance`: not a leak.** The query log shows why: cubesql 1.8.35 never puts a
+  measure into a join condition. Beside a key it sends an ungrouped scan of every member of the view joined on the key
+  alone and evaluates `cost > n` itself; that scan reads `cost` through member expressions, which the existing rule
+  refuses as masked. The path was closed by cubesql and the first rule, not by a rule for join conditions.
+- No HTTP route takes `subqueryJoins` (`/v1/load` forbids them; only cubesql's own calls set `memberExpressions`), so
+  the new rule cannot be reached through cubesql today. It is proved on the stack by calling the running hook.
+
+**What was done**
+
+- `cube/cube.js`: `queryRewrite` refuses a query whose join condition names a member the query does not also name
+  outside the condition ("CubeBI refuses this query: its join condition names a member the query does not name
+  elsewhere"), masked or not, for every identity; a condition naming a masked member that the query also names is
+  refused as masked, as before. A join without a condition, or whose condition is not a member expression, or that is
+  not an object, is refused as unreadable. Members named only in a condition do not count for the member-less rule.
+- `tests/cube/query-rewrite-hook.test.mjs`: three tests (the join rule, inner and left, alone and beside a key, the
+  second of two joins, the serialized form; the masked rule and the pass-through with joins; a query naming members
+  only in a condition is member-less) and six unreadable joins. 28 → 31 tests.
+- `scripts/verify.sh`, the two notes: every B1 and S1 check now accepts an error only when it holds one of the recorded
+  refusal texts (`refusal_problem`; the hook's three, cubesql's "Measure aggregation type doesn't match" and "This
+  feature is not implemented: FILTER not supported"), so a time-out, "still waiting after 60 tries", a 401 or 403 or
+  any other error fails it; a missing `SELECT` or `HAVING` answer fails on its own (no longer only when both are
+  missing). `merged()` keeps any failed batch (an `error` object or a line that is not JSON) as an error also when other
+  batches answered, and the judge then fails every access check as broken.
+- `scripts/verify.sh`, S1: five checks. For country A and `all-countries` without `finance` and the person without a
+  country, the four join statements above (inner and left, `cost` alone and beside `country`) each give a refusal,
+  never rows: the hook's join or masked text, or cubesql's "Can't detect Cube query" or "Unsupported expressions in
+  Left JOIN" (three checks); the join on `country` answers country A alone with its database revenue, for `finance`
+  with country A and for country A (one check); and the running `queryRewrite` of `<prefix>-cube`, called inside the
+  container on four queries shaped as the gateway hands it subquery joins, answers `join/passed/masked/unreadable`
+  (one check). The self-test gains one assertion that runs 37 assertions of the access judge on canned answers (the
+  matcher, `merged()`, the B1, S1 and join checks failing on a wrong or missing answer). Header comments updated.
+  Checks 174 → 179 (183 on a copy, 181 in CI).
+- `tests/api/access-policies.test.mjs`: the refusal matcher and its negative-control test; the B1 and S1 tests match the
+  refusal texts; the join test for users 6, 7 and 10 and the join pass-through for users 5 and 6. 95 → 100 API tests.
+- Docs: ADR 0030 (the join rule, the refusal texts the checks match, the probe's table and what it shows, the
+  consequences), the configuration reference (`queryRewrite`, the access-policy section), the check counts in
+  `CLAUDE.md`, `README.md`, the getting-started guide and the rebuild and backup-restore runbooks.
+
+**Problems and fixes**
+
+- The join statements first followed the review's wording, `sales` joined to a grouped subquery of `sales`; cubesql
+  refuses every such join, the join on `channel` alone included, so a pass-through and a check of the hook through
+  cubesql were impossible in that shape. The shape cubesql does send (a subquery of `orders_overview`, joined on
+  `country`) was found by trying eleven shapes, and the checks use it.
+- With no way to make cubesql send `cost` in a join condition, the join checks through cubesql cannot tell the new
+  rule from the old (they passed on the copy of `cea4ed0` too); the check of the running hook inside `<prefix>-cube` is
+  the one that does.
+- A quote in a comment inside `verify.sh`'s single-quoted python again ended the string early; caught by extracting
+  `ACCESS_PY` and parsing it before any run, and reworded.
+
+**How it was verified**
+
+- The probe, above, on the copy of `cea4ed0`. Then, on the same copy (the hook without the join rule), this tree's
+  `verify.sh` with the six variables: 180 of 181, the one failure the check of the running hook
+  (`passed/passed/masked/passed`, wanted `join/passed/masked/unreadable`); the join checks through cubesql pass there
+  too, as the probe predicted. The same check script run against this tree's `cube.js` in the pinned Node image (no
+  network): `join/passed/masked/unreadable`.
+- Hook tests (`node --test 'tests/cube/*.test.mjs'` in `cubebi-hooktest1`, the pinned Node image, no network): 31 of 31.
+  The query-rewrite test file against `cea4ed0`'s `cube.js`: 2 of 13 fail (the join rule and the new unreadable joins).
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 189 passed, 0 failed (the access judge's 37 assertions among them).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` of this tree: "All 183 checks passed" (the five new checks among
+  them), API tests 100 of 100 ("API TESTS PASSED", content unchanged), session cases 78 of 78, restore runbook test 327
+  passed, 0 failed, "REHEARSAL PASSED", exit 0. On the kept copy, the final `verify.sh` (comment changes since) with the
+  six variables and `CUBEBI_EXPECT_TREE=1`: "All 183 checks passed". Then `--remove`.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0. `./scripts/check-secrets.sh`: no secrets found. The
+  live stack was not touched and its `verify.sh` was not run (it runs `main`); the platform did not change, so its
+  tests were not run. No `--upgrade-from` rehearsal in this round: no migration, realm script or Compose file changed.

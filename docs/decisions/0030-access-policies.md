@@ -62,9 +62,28 @@ question whether "true values, but only own rows" for `finance` can be expressed
   query names, so a statement that names none (`SELECT COUNT(*) FROM sales`, `SELECT 1 FROM sales`) runs with no row
   filter. The hook in `cube/cube.js` runs after the policies (the gateway calls it with `maskedMembers` on the query)
   and refuses a query that holds a member expression whose source is a member the query masks (the source of a
-  `PatchMeasure`, or a member a template names as `${view.member}`), and a query that names no member of its own. Every
-  other query comes back unchanged, so an ordinary query keeps its masked nulls, and `finance` (nothing masked) still
-  gets the true `AVG`, `MIN` and `MAX`. Fail closed: a query whose members the hook cannot read is refused. It defines
+  `PatchMeasure`, or a member a template names as `${view.member}`), a query that names no member of its own, and
+  (since G1 pass 2, S1; D-1.4-e) a query whose join condition (`subqueryJoins[].on`, cubesql's join of a view to a
+  grouped subquery) names a member the query does not also name outside the condition: Cube collects a query's members,
+  and so builds `maskedMembers` and the row filter, without the join conditions, and renders a condition from the
+  members' real SQL, so a masked member named only there would be compared unmasked. Named outside as well, the member
+  is collected and, when masked, refused by the first rule. Every other query comes back unchanged, so an ordinary query keeps its masked nulls, and `finance` (nothing masked) still
+  gets the true `AVG`, `MIN` and `MAX`. Fail closed: a query whose members the hook cannot read is refused (a join
+  without a condition, or with one that is not a member expression, among them). The refusals reach a cubesql caller
+  as an error holding one of these texts, which `verify.sh` and the API tests match (any other error fails their
+  checks):
+  - the hook's: "CubeBI refuses this query: it computes a masked member through an expression", "… it names no member
+    of a view", "… its join condition names a member the query does not name elsewhere" and "… its members could not
+    be read";
+  - cubesql's own, for an aggregate it cannot rewrite: "Measure aggregation type doesn't match" (`COUNT(DISTINCT …)` of
+    a measure) and "This feature is not implemented: FILTER not supported" (`SUM(…) FILTER (…)`); and for a join it
+    cannot send to Cube: "Can't detect Cube query and it may be not supported yet" and "This feature is not
+    implemented: Unsupported expressions in Left JOIN".
+
+  The hook's texts reach the caller as `Internal Error: Error: <text>`; cubesql's carry its own prefix (`Rewrite
+  Error: …`, `Planning Error: Initial planning error: …`).
+
+  It defines
   no `checkAuth` (hard rule 3) and patches nothing in Cube. `tests/cube/query-rewrite-hook.test.mjs` tests it without
   Cube.
 - **Proof.** `scripts/verify.sh` signs tokens inside `cubebi-platform` for made-up `apitest-verify-…` subjects and
@@ -79,7 +98,9 @@ question whether "true values, but only own rows" for `finance` can be expressed
   view for the same three (an error, nulls, or on `orders_overview` the person's own count); `finance` with a country still gets the
   database's own `MIN` and `MAX` of cost; ordering by a masked measure ascending and descending gives the same rows in
   the same order; an empty answer fails a person who should see rows; and the masked measures alone give one null row
-  per row of the pre-aggregation in the person's own scope. `tests/api/access-policies.test.mjs` checks the same six
+  per row of the pre-aggregation in the person's own scope. Since G1 pass 2: an error passes these checks only when it
+  holds one of the refusal texts above, and a join of `sales` to a grouped subquery with `cost` in the condition gives
+  a refusal, never rows (section below). `tests/api/access-policies.test.mjs` checks the same six
   identities as `apitest-user-…` users that `scripts/test-api.sh` creates with groups and a country, through the
   proxy, and the same refusals.
 
@@ -123,6 +144,35 @@ statements answer with an error ("CubeBI refuses this query"), and the new check
 50,000 rows). `SUM(1)` and `COUNT(*)` on `orders_overview` are read as its measure `count`, a member, so the row filter
 applies and the person gets only their own order count.
 
+## G1 pass 2 S1, probed on a copy (fix round 2)
+
+The finding: a masked member named only in a join condition (`subqueryJoins[].on`) is not in `maskedMembers`, because
+Cube collects a query's members (`allMembersConcat`: measures, dimensions, segments, filters, time dimensions) without
+the custom subquery joins, and renders the condition from the members' real SQL. Probed through cubesql on slot 1's
+copy of `cea4ed0` (the hook before the join rule), with tokens signed in the copy's platform container for made-up
+`apitest-fr2b-…` subjects, country A without `finance`, `all-countries` without `finance`, and `finance` with country A
+as the control:
+
+| Statement (`sales s` joined to `t`) | Country A, no `finance` | `all-countries`, no `finance` | `finance` + country A |
+|---|---|---|---|
+| `t` a grouped subquery of `sales`, any condition (on `channel` alone included), inner or left | cubesql: "Can't detect Cube query" | the same | the same |
+| `t` = `(SELECT country, MEASURE(count) AS n FROM orders_overview GROUP BY 1)`, `ON s.country = t.country`, inner or left | 1 row, Germany's revenue | 12 rows | 1 row |
+| the same `t`, `ON s.cost > t.n` (inner, left) | cubesql: "Can't detect Cube query" | the same | the same |
+| the same `t`, `ON s.country = t.country AND s.cost > t.n` (also `> 0`, `> 1e12`, `gross_profit`, with `MEASURE(s.cost)` selected), inner | hook: masked member through an expression | the same | an error, or 0 rows |
+| the same, left | cubesql: "Unsupported expressions in Left JOIN" | the same | the same |
+
+No statement answered a person without `finance` a row. The generated SQL in the query log shows why: the join on
+`country` reaches Cube as a subquery join (`INNER JOIN (SELECT … GROUP BY 1) AS "t" ON ("customers".country =
+"t"."country")`, with the row filter inside the subquery too), but cubesql 1.8.35 never puts a measure into the join
+condition: with `cost` beside the key it sends an ungrouped scan of every member of the view joined on `country` alone
+and evaluates `cost > n` itself, and that scan names `cost` (masked) through member expressions, which the first rule
+refuses. So the path was closed by cubesql and the existing rule, not by a rule of CubeBI for join conditions. The hook
+now refuses, whatever cubesql sends, a join condition that names a member the query does not name elsewhere
+(D-1.4-e), so a later cubesql that pushes such a condition is refused instead of answered. It is proved by the hook
+tests, and on the stack by `verify.sh` calling the running `queryRewrite` in the Cube container with queries shaped as
+the gateway hands it subquery joins (cubesql cannot be made to send one today), and through cubesql by the statements
+above: a refusal, never rows, for the three identities without `finance`, and the join on `country` answered.
+
 ## Consequences
 
 - A person without a `country` who is not in `all-countries` sees no rows. On the live stack that is every account
@@ -134,7 +184,8 @@ applies and the person gets only their own order count.
   measures alone returns one null row per row of the pre-aggregation in the person's own scope, up to the limit (Cube
   drops the aggregation once every selected member is a constant), or a Cube Store error for a person who sees every
   row; the row count covers only rows the person may see. Another aggregate of a masked measure through cubesql, and a
-  statement that names no member, are refused (an error, not a null). These hold for Cube 1.8.35: an upgrade of Cube
+  statement that names no member, are refused (an error, not a null), and so is a join condition that names a member
+  the query does not name elsewhere. These hold for Cube 1.8.35: an upgrade of Cube
   must run `verify.sh`'s access checks before it is merged, since a new kind of member expression would be refused (the
   hook fails closed) but a new way to read a member unmasked would need a new check.
 - Group membership is read in two places: by `contextToGroups` (for `group:`) and by the conditions (from the same

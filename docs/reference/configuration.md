@@ -1056,7 +1056,7 @@ using the later of this cut-off and the browser's signed-out marker. A refusal g
 | Hook | What it does |
 |---|---|
 | `contextToGroups` | Returns `securityContext.cubeCloud.groups` when it is a list (else no group), so `group:` access policies can match |
-| `queryRewrite` | Runs after the access policies (task 1.4.2, G1 fix round; D-1.4-b, [ADR 0030](/decisions/0030-access-policies)). Refuses a query that holds a member expression whose source is a member the query masks (a `PatchMeasure` over it, which cubesql sends for `AVG`, `MIN` or `MAX` of a measure, or a template naming it as `${view.member}`), and a query that names no member of a view (`SELECT COUNT(*) FROM sales`). Every other query comes back unchanged, so an ordinary query keeps its masked nulls. Fail closed: a query whose members it cannot read is refused too. The refusal names no member or value |
+| `queryRewrite` | Runs after the access policies (task 1.4.2, G1 fix round; D-1.4-b, [ADR 0030](/decisions/0030-access-policies)). Refuses a query that holds a member expression whose source is a member the query masks (a `PatchMeasure` over it, which cubesql sends for `AVG`, `MIN` or `MAX` of a measure, or a template naming it as `${view.member}`), a query that names no member of a view (`SELECT COUNT(*) FROM sales`), and a query whose join condition (`subqueryJoins[].on`, cubesql's join of a view to a grouped subquery) names a member the query does not also name outside the condition (G1 pass 2, D-1.4-e: Cube collects no member from a join condition, so a masked one would not be masked there). Every other query comes back unchanged, so an ordinary query keeps its masked nulls. Fail closed: a query whose members it cannot read (a join without a condition, or one that is not a member expression, among them) is refused too. The refusal names no member or value; its four texts are in [ADR 0030](/decisions/0030-access-policies) |
 | `logger` | Builds one query-log record per request and posts it to the platform service in batches (details below). Also writes warnings and errors to the container log, without `securityContext` or `token` |
 | *(no `checkAuth`)* | Deliberately absent: a custom one replaces Cube's JWT verification ([ADR 0004](/decisions/0004-server-side-cube-proxy)) |
 
@@ -1082,10 +1082,16 @@ the person's own scope (up to the limit), or an error. Through cubesql, `AVG`, `
 (`SUM(1)`, `COUNT(1)` or `COUNT(*)` on `sales`, which Cube would run with no row filter) are refused by `queryRewrite`;
 on `orders_overview` the same statements read its measure `count` and give the person's own count, and `SELECT 1 FROM`
 a view is answered by cubesql alone with constant rows, reading no data;
-`COUNT(DISTINCT …)` and `SUM(…) FILTER (…)` of a measure are refused by cubesql itself. A query naming a cube instead
+`COUNT(DISTINCT …)` and `SUM(…) FILTER (…)` of a measure are refused by cubesql itself. A join of `sales` to a
+grouped subquery with `cost` in the condition gives a refusal, never rows, to a person without `finance`: cubesql
+1.8.35 refuses it itself or keeps `cost` out of the join and reads it through an expression, which `queryRewrite`
+refuses as masked; and `queryRewrite` refuses a join condition that names a member the query names nowhere else, for
+everyone, should a later cubesql send one. A join on `country` to a grouped subquery of `orders_overview` is answered. A query naming a cube instead
 of a view is refused (the cubes are `public: false`). `verify.sh` checks all of it (the refusals for the identities
-with a country and without `finance`, and for the one without a country), that `finance` still gets the true `MIN`,
-`MAX` and `AVG`, and that every view `meta` lists gives no rows to a token with no group and no country (rule 6 of the
+with a country and without `finance`, and for the one without a country, each by its refusal text: any other error
+fails; and the joins), that `finance` still gets the true `MIN`, `MAX` and `AVG`, that a join on `country` answers
+the person's own revenue, that the running `queryRewrite` in `<prefix>-cube` refuses a join condition naming a member
+the query names nowhere else, and that every view `meta` lists gives no rows to a token with no group and no country (rule 6 of the
 plan).
 
 ### Query-log events

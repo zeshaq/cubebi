@@ -498,13 +498,19 @@ function logger(msg, params = {}) {
 //   - a query holding a member expression whose source is a member the query masks: the source measure of a
 //     PatchMeasure, or a member a template names as ${view.member} (an SqlFunction's SQL, a PatchMeasure's filters);
 //   - a query that names no member of its own: no member in measures, dimensions, segments, timeDimensions or filters,
-//     and no member expression with a source.
+//     and no member expression with a source;
+//   - a query whose join condition (subqueryJoins[].on, cubesql's join of a view to a grouped subquery) names a member
+//     the query does not also name outside the condition. Cube collects a query's members, and so builds maskedMembers,
+//     without the join conditions, and renders a condition from the members' real SQL: a masked member named only there
+//     would be compared unmasked (G1 pass 2, S1; D-1.4-e). Named outside as well, it is collected, listed when masked,
+//     and refused by the first rule.
 // Every other query is returned as it came, so an ordinary query keeps its masked nulls. Fail closed: anything the hook
 // cannot read (maskedMembers that is not a list, a member expression of an unknown kind or one it cannot parse) is
 // refused too. The refusal names no value. Cube Core is not patched; checkAuth stays undefined (hard rule 3).
 const REFUSED_MASKED = 'CubeBI refuses this query: it computes a masked member through an expression';
 const REFUSED_MEMBERLESS = 'CubeBI refuses this query: it names no member of a view';
 const REFUSED_UNREADABLE = 'CubeBI refuses this query: its members could not be read';
+const REFUSED_JOIN = 'CubeBI refuses this query: its join condition names a member the query does not name elsewhere';
 
 class QueryRefused extends Error {}
 
@@ -612,14 +618,22 @@ function checkQuery(query) {
     }
   }
   readFilters(query.filters, named, maskedNames);
+  // The members the join conditions name. A condition is not a member of the query's own: it neither counts as one
+  // for the member-less rule, nor may it name a member the query does not name elsewhere (Cube would not collect it,
+  // so a masked one would not be in maskedMembers and would be rendered from its real SQL).
+  const joinNamed = [];
   if (query.subqueryJoins != null) {
     if (!Array.isArray(query.subqueryJoins)) throw new QueryRefused(REFUSED_UNREADABLE);
     for (const join of query.subqueryJoins) {
-      if (join === null || typeof join !== 'object') throw new QueryRefused(REFUSED_UNREADABLE);
-      if (join.on != null) readItem(join.on, [], maskedNames); // a join condition is not a member of the query's own
+      if (join === null || typeof join !== 'object' || Array.isArray(join)) throw new QueryRefused(REFUSED_UNREADABLE);
+      // A condition is always a member expression (cubesql sends an SqlFunction); a plain name, or none, is unreadable.
+      if (join.on == null || expressionSources(join.on) === null) throw new QueryRefused(REFUSED_UNREADABLE);
+      readItem(join.on, joinNamed, maskedNames);
     }
   }
   if (!named.length) throw new QueryRefused(REFUSED_MEMBERLESS);
+  const namedSet = new Set(named);
+  if (joinNamed.some((m) => !namedSet.has(m))) throw new QueryRefused(REFUSED_JOIN);
 }
 
 // queryRewrite(query, { securityContext }): the query unchanged, or a refusal (an Error Cube answers as a failed query).
@@ -656,7 +670,8 @@ module.exports = {
     return Array.isArray(groups) ? groups : [];
   },
 
-  // Refuses a query that reads a masked member through a member expression, or one that names no member (above).
+  // Refuses a query that reads a masked member through a member expression, one that names no member, and one whose
+  // join condition names a member the query does not name elsewhere (above).
   queryRewrite,
 
   logger,

@@ -1,8 +1,9 @@
 // Tests of the queryRewrite hook in cube/cube.js without Cube (plan 1.4 package 2, G1 findings B1 and S1, the owner's
 // D-1.4-b, ADR 0030). Cube's gateway calls queryRewrite after the access policies, with maskedMembers on the query and
 // the member expressions of cubesql parsed ({ expression: … }); the hook refuses a query that reads a masked member
-// through a member expression (a PatchMeasure over it, or a template naming it), and a query that names no member,
-// and returns every other query unchanged. Anything it cannot read is refused. Run with the other hook tests in a
+// through a member expression (a PatchMeasure over it, or a template naming it), a query that names no member, and a
+// query whose join condition names a member it does not name elsewhere (G1 pass 2, S1; D-1.4-e), and returns every
+// other query unchanged. Anything it cannot read is refused. Run with the other hook tests in a
 // throwaway container on the pinned Node image (no network), as tests/cube/logger-hook.test.mjs shows:
 //
 //   docker run --rm --name cubebi-hooktest --network none --user "$(id -u):$(id -g)" \
@@ -26,6 +27,7 @@ const MASKED = [{ member: 'sales.cost' }, { member: 'sales.gross_profit' }, { me
 const MASKED_REFUSAL = /CubeBI refuses this query: it computes a masked member through an expression/;
 const MEMBERLESS_REFUSAL = /CubeBI refuses this query: it names no member of a view/;
 const UNREADABLE_REFUSAL = /CubeBI refuses this query: its members could not be read/;
+const JOIN_REFUSAL = /CubeBI refuses this query: its join condition names a member the query does not name elsewhere/;
 
 // A PatchMeasure as the gateway hands it to queryRewrite (parseMemberExpression: addFilters still compiled lists).
 const patch = (source, type = 'max', filters = []) => ({
@@ -127,6 +129,59 @@ test('a query that names no member is refused (S1), for every identity', async (
   assert.equal(await rewrite(ok), ok);
 });
 
+// A subquery join as the gateway hands it to queryRewrite (cubesql's join of a view to a grouped subquery): its
+// condition is an SqlFunction whose template names the view's members as ${view.member} and the subquery's columns
+// as plain SQL.
+const join = (sql, joinType = 'INNER') => ({ sql: 'SELECT 1', alias: 't', joinType, on: sqlFn(sql) });
+// Cube collects no member from a join condition, so maskedMembers lists only what the query names elsewhere: here
+// revenue and channel are named, cost is not, and nothing is listed (none of them is masked) unless cost is named.
+test('a join condition naming a member the query does not name elsewhere is refused, masked or not (G1 pass 2, S1)', async () => {
+  for (const type of ['INNER', 'LEFT']) {
+    for (const cond of ['${sales.cost} > "t"."v"', '(${sales.channel} = "t"."channel") AND (${sales.cost} > "t"."v")']) {
+      for (const maskedMembers of [undefined, [], [{ member: 'sales.gross_margin' }]]) {
+        const q = { measures: ['sales.revenue'], dimensions: ['sales.channel'], subqueryJoins: [join(cond, type)], maskedMembers };
+        await assert.rejects(rewrite(q), JOIN_REFUSAL, `${type} ${cond} ${JSON.stringify(maskedMembers)}`);
+      }
+    }
+  }
+  // A member that is not masked at all, named only in the condition: refused all the same (fail closed).
+  await assert.rejects(rewrite({ measures: ['sales.revenue'], subqueryJoins: [join('${sales.country} = "t"."country"')] }), JOIN_REFUSAL);
+  // The second of two joins.
+  await assert.rejects(
+    rewrite({ measures: ['sales.revenue'], dimensions: ['sales.channel'], subqueryJoins: [join('${sales.channel} = "t"."channel"'), join('${sales.cost} > 0', 'LEFT')] }),
+    JOIN_REFUSAL,
+  );
+  // The serialized form of the condition.
+  const on = serialized({ type: 'SqlFunction', cubeParams: ['sales'], sql: '${sales.cost} > 0' });
+  await assert.rejects(rewrite({ measures: ['sales.revenue'], subqueryJoins: [{ sql: 'SELECT 1', alias: 't', on }] }), JOIN_REFUSAL);
+});
+
+test('a join condition naming a masked member that the query also names is refused as masked; one naming only members named elsewhere passes', async () => {
+  // Named outside the condition as well, cost is collected and listed as masked: the masked rule refuses.
+  await assert.rejects(
+    rewrite({ measures: ['sales.revenue', 'sales.cost'], dimensions: ['sales.channel'], subqueryJoins: [join('${sales.cost} > "t"."v"')], maskedMembers: MASKED }),
+    MASKED_REFUSAL,
+  );
+  await assert.rejects(
+    rewrite({ measures: ['sales.revenue'], filters: [{ member: 'sales.cost', operator: 'set' }], subqueryJoins: [join('${sales.cost} > "t"."v"', 'LEFT')], maskedMembers: MASKED }),
+    MASKED_REFUSAL,
+  );
+  // finance: cost named and not masked, so the join passes; and a join on a dimension the query names passes for all.
+  for (const q of [
+    { measures: ['sales.revenue', 'sales.cost'], dimensions: ['sales.channel'], subqueryJoins: [join('${sales.cost} > "t"."v"')] },
+    { measures: ['sales.revenue'], dimensions: ['sales.channel'], subqueryJoins: [join('${sales.channel} = "t"."channel"')], maskedMembers: MASKED },
+    { measures: ['sales.revenue'], dimensions: ['sales.channel'], subqueryJoins: [join('${sales.channel} = "t"."channel"', 'LEFT')] },
+    { measures: ['sales.revenue'], filters: [{ member: 'sales.country', operator: 'set' }], subqueryJoins: [join('${sales.country} = "t"."country"')] },
+  ]) {
+    assert.equal(await rewrite(q), q);
+  }
+});
+
+test('a join condition is not a member of the query: a query naming members only there is member-less', async () => {
+  await assert.rejects(rewrite({ measures: [sqlFn('COUNT(*)')], subqueryJoins: [join('${sales.channel} = "t"."channel"')] }), MEMBERLESS_REFUSAL);
+  await assert.rejects(rewrite({ subqueryJoins: [join('${sales.cost} > 0')] }), MEMBERLESS_REFUSAL);
+});
+
 test('anything the hook cannot read is refused (fail closed)', async () => {
   for (const q of [
     null,
@@ -146,6 +201,12 @@ test('anything the hook cannot read is refused (fail closed)', async () => {
     { measures: ['sales.revenue'], filters: [null] },
     { measures: ['sales.revenue'], timeDimensions: [{ granularity: 'day' }] },
     { measures: ['sales.revenue'], subqueryJoins: [null] },
+    { measures: ['sales.revenue'], subqueryJoins: 'x' },
+    { measures: ['sales.revenue'], subqueryJoins: [[]] },
+    { measures: ['sales.revenue'], subqueryJoins: [{ sql: 'SELECT 1', alias: 't' }] },
+    { measures: ['sales.revenue'], subqueryJoins: [{ sql: 'SELECT 1', alias: 't', on: 'sales.revenue' }] },
+    { measures: ['sales.revenue'], subqueryJoins: [{ sql: 'SELECT 1', alias: 't', on: { expression: () => 'x' } }] },
+    { measures: ['sales.revenue'], subqueryJoins: [{ sql: 'SELECT 1', alias: 't', on: { expression: { type: 'PatchMeasure' } } }] },
   ]) {
     await assert.rejects(rewrite(q), UNREADABLE_REFUSAL, JSON.stringify(q));
   }
