@@ -3,8 +3,10 @@
 // demo user, never a live person). Each identity asks the view sales through load and cubesql, in shapes served by the
 // pre-aggregation revenue_by_day and in shapes that are not (usedPreAggregations in the answer), and the answers are
 // compared with the database's own sums for the same rows (APITEST_TRUTH, read by test-api.sh through psql: per
-// country revenue, cost and orders). Then the refusal cases. Nothing is written but query-log rows; cookies and CSRF
-// tokens are never printed.
+// country revenue, cost, orders, the rows of the pre-aggregation, and the smallest and largest line cost). Then the
+// refusal cases, among them G1's B1 (a masked measure aggregated by another function or with a filter through cubesql)
+// and S1 (statements that name no member), which cube/cube.js's queryRewrite refuses (D-1.4-b). Nothing is written but
+// query-log rows; cookies and CSRF tokens are never printed.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +19,7 @@ const PRE = 'prod_pre_aggregations.line_items_revenue_by_day';
 const M4 = ['revenue', 'cost', 'gross_profit', 'gross_margin'];
 const MASKED = ['cost', 'gross_profit', 'gross_margin'];
 
-const TRUTH = JSON.parse(process.env.APITEST_TRUTH || '{}'); // country -> [revenue, cost, orders]
+const TRUTH = JSON.parse(process.env.APITEST_TRUTH || '{}'); // country -> [revenue, cost, orders, rollup rows, min, max]
 const COUNTRIES = Object.keys(TRUTH).sort();
 
 // user n -> name, rows ("own", "all" or "none") and whether cost, gross_profit and gross_margin are true values.
@@ -123,6 +125,12 @@ for (const id of IDENTITIES) {
         for (const row of r.rows) for (const [k, v] of Object.entries(row)) assert.equal(v, null, `${label}: ${k} has no value`);
         continue;
       }
+      assert.ok(r.rows.length > 0, `${label}: the person's rows, not an empty answer`);
+      if (maskedAlone && id.trueValues === false) {
+        // One null row per underlying row of the person's own scope (the rows of the pre-aggregation, up to the limit).
+        const limit = kind === 'load' ? 10000 : 50000;
+        assert.equal(r.rows.length, Math.min(want.reduce((t, c) => t + TRUTH[c][3], 0), limit), `${label}: rows of the person's own scope`);
+      }
       if (r.rows.length && 'country' in r.rows[0]) {
         assert.deepEqual([...new Set(r.rows.map((x) => x.country))].sort(), want, `${label}: the countries`);
       }
@@ -155,22 +163,78 @@ test('orders_overview: the order counts of the person\'s own rows, every row or 
   }
 });
 
-test('refusal: filtering on a masked measure gives no rows, ordering on it the same rows with the measure null', async () => {
+test('refusal: filtering on a masked measure gives no rows; ordering on it, ascending and descending, the same rows in the same order with the measure null', async () => {
   const plain = await cube(6, 'load', { measures: ['sales.revenue', 'sales.cost'], dimensions: ['sales.channel'] });
   const key = (rows) => rows.map((x) => `${x.channel}|${x.revenue}`).sort();
+  const seq = (rows) => rows.map((x) => `${x.channel}|${x.revenue}`);
   assert.ok(plain.rows.length > 0, 'the plain query has rows');
   const filtered = await cube(6, 'load', {
     measures: ['sales.revenue'], dimensions: ['sales.channel'], filters: [{ member: 'sales.cost', operator: 'gt', values: ['0'] }],
   });
   assert.ok(!filtered.error && filtered.rows.length === 0, 'load filtering on cost: no rows');
-  const ordered = await cube(6, 'load', { measures: ['sales.revenue', 'sales.cost'], dimensions: ['sales.channel'], order: { 'sales.cost': 'desc' } });
-  assert.deepEqual(key(ordered.rows), key(plain.rows), 'load ordering on cost: the same rows');
-  assert.ok(ordered.rows.every((x) => x.cost === null), 'load ordering on cost: cost null');
   const having = await cube(6, 'sql', 'SELECT channel, MEASURE(revenue) AS revenue FROM sales GROUP BY 1 HAVING MEASURE(cost) > 0');
   assert.ok(!having.error && having.rows.length === 0, 'cubesql HAVING on cost: no rows');
-  const sqlOrdered = await cube(6, 'sql', 'SELECT channel, MEASURE(revenue) AS revenue, MEASURE(cost) AS cost FROM sales GROUP BY 1 ORDER BY 3 DESC');
-  assert.deepEqual(key(sqlOrdered.rows), key(plain.rows), 'cubesql ordering on cost: the same rows');
-  assert.ok(sqlOrdered.rows.every((x) => x.cost === null), 'cubesql ordering on cost: cost null');
+  // With the channel as the second key, both directions come back in channel order while cost is null on every row;
+  // were the real value used, ascending and descending would differ.
+  const answers = {};
+  for (const d of ['asc', 'desc']) {
+    answers[`load ${d}`] = await cube(6, 'load', { measures: ['sales.revenue', 'sales.cost'], dimensions: ['sales.channel'], order: { 'sales.cost': d, 'sales.channel': 'asc' } });
+    answers[`cubesql ${d}`] = await cube(6, 'sql', `SELECT channel, MEASURE(revenue) AS revenue, MEASURE(cost) AS cost FROM sales GROUP BY 1 ORDER BY 3 ${d.toUpperCase()}, 1`);
+  }
+  for (const [label, r] of Object.entries(answers)) {
+    assert.ok(!r.error, `${label}: error ${r.error}`);
+    assert.deepEqual(key(r.rows), key(plain.rows), `${label}: the same rows`);
+    assert.ok(r.rows.every((x) => x.cost === null), `${label}: cost null`);
+    assert.deepEqual(seq(r.rows), [...seq(r.rows)].sort(), `${label}: in channel order`);
+  }
+  assert.deepEqual(seq(answers['load asc'].rows), seq(answers['load desc'].rows), 'load: ascending and descending give the same order');
+  assert.deepEqual(seq(answers['cubesql asc'].rows), seq(answers['cubesql desc'].rows), 'cubesql: ascending and descending give the same order');
+});
+
+// G1 B1 (D-1.4-b): every aggregate of a masked measure that cubesql sends as a member expression, in SELECT and in
+// HAVING, for both identities that may not read it and for the one without a country: null, an error or no rows.
+const B1_FUNS = {
+  AVG: (m) => `AVG(${m})`,
+  MIN: (m) => `MIN(${m})`,
+  MAX: (m) => `MAX(${m})`,
+  'COUNT(DISTINCT)': (m) => `COUNT(DISTINCT ${m})`,
+  'SUM FILTER': (m) => `SUM(${m}) FILTER (WHERE channel IS NOT NULL)`,
+};
+for (const n of [6, 7, 10]) {
+  const id = IDENTITIES.find((x) => x.n === n);
+  test(`B1: ${id.name}: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of each masked measure, in SELECT and HAVING, give null, an error or no rows (cubesql)`, async () => {
+    for (const m of MASKED) {
+      for (const [fn, f] of Object.entries(B1_FUNS)) {
+        const sel = fn === 'SUM FILTER' ? `SELECT ${f(m)} AS v FROM sales` : `SELECT channel, ${f(m)} AS v FROM sales GROUP BY 1`;
+        const s = await cube(n, 'sql', sel);
+        if (!s.error) assert.ok(s.rows.every((x) => x.v === null), `${fn}(${m}) in SELECT: a value`);
+        const h = await cube(n, 'sql', `SELECT channel, MEASURE(revenue) AS r FROM sales GROUP BY 1 HAVING ${f(m)} > 0`);
+        if (!h.error) assert.equal(h.rows.length, 0, `${fn}(${m}) in HAVING: rows`);
+      }
+    }
+  });
+  // G1 S1: statements that name no member of a view. On orders_overview cubesql reads them as the measure count (a
+  // member, so the row filter applies), and the person's own order count is the one value allowed. (SELECT 1 FROM a
+  // view is not here: cubesql answers it alone with constant rows, never reading data.)
+  test(`S1: ${id.name}: SUM(1), COUNT(1) and COUNT(*) on each view give an error, nulls or the person's own count (cubesql)`, async () => {
+    const want = id.rows === 'own' ? [A] : id.rows === 'all' ? COUNTRIES : [];
+    const ownOrders = want.reduce((t, c) => t + TRUTH[c][2], 0);
+    for (const view of ['sales', 'orders_overview']) {
+      for (const stmt of [`SELECT SUM(1) AS v FROM ${view}`, `SELECT COUNT(1) AS v FROM ${view}`, `SELECT COUNT(*) AS v FROM ${view}`]) {
+        const r = await cube(n, 'sql', stmt);
+        if (r.error || r.rows.every((x) => x.v === null)) continue;
+        assert.ok(view === 'orders_overview' && r.rows.length === 1 && Number(r.rows[0].v) === ownOrders, `${stmt}: ${r.rows.length} rows with a value`);
+      }
+    }
+  });
+}
+
+test('B1 pass-through: finance + country A gets the true MIN, MAX and AVG of cost through cubesql', async () => {
+  const r = await cube(5, 'sql', 'SELECT MIN(cost) AS v, MAX(cost) AS w, AVG(cost) AS x, MEASURE(line_count) AS n FROM sales');
+  assert.ok(!r.error, `error ${r.error}`);
+  assert.equal(r.rows.length, 1);
+  assert.ok(near(Number(r.rows[0].v), TRUTH[A][4], 0.005) && near(Number(r.rows[0].w), TRUTH[A][5], 0.005), 'MIN and MAX are the database values of country A');
+  assert.ok(r.rows[0].x !== null, 'AVG has a value');
 });
 
 test('refusal: filtering on another country gives no rows, with and without finance (load and cubesql)', async () => {

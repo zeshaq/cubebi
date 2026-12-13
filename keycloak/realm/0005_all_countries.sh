@@ -14,7 +14,8 @@
 #   4. Reads every membership it added back.
 # A read that fails is never taken for "absent": only an empty marker, an empty exact search for demo-admin, or
 # Keycloak's own "Resource not found" for exactly the marker's account counts as absent; any other failure stops the
-# script, unrecorded, so the next deploy runs it again. Running it again changes nothing (it adds only what is missing).
+# script, unrecorded, so the next deploy runs it again. A successful read of the account is judged by its output only,
+# so a line on stderr (a warning of kcadm.sh) neither stops the script nor passes a failed read. Running it again changes nothing (it adds only what is missing).
 # It changes no other user, group, role or setting. Its one line of output goes to stderr (the driver discards a
 # script's stdout).
 GROUP=all-countries
@@ -65,10 +66,13 @@ admin="no marker"
 if [ -n "$marker" ]; then
   id="${marker##* }"
   [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || die "0005: the first-administrator marker does not end with a user id."
-  rc=0; out="$(kc get "users/$id" -r "$REALM" --fields id --format csv --noquotes 2>&1)" || rc=$?
+  # A successful read is judged by its output alone (a line kcadm.sh might write to stderr does not count); a failed
+  # one by its message, read in a second request, which must be exactly Keycloak's "not found" for this account.
+  rc=0; out="$(kc get "users/$id" -r "$REALM" --fields id --format csv --noquotes 2>/dev/null)" || rc=$?
   if [ "$rc" -eq 0 ] && [ "$out" = "$id" ]; then
     add_member "$id" "the first administrator"; admin="first administrator $ADDED"
-  elif [ "$rc" -ne 0 ] && [ "$(printf '%s\n' "$out" | grep -v '^$')" = "Resource not found for url: $KEYCLOAK_URL/admin/realms/$REALM/users/$id" ]; then
+  elif [ "$rc" -ne 0 ] && [ "$(kc get "users/$id" -r "$REALM" --fields id --format csv --noquotes 2>&1 >/dev/null | grep -v '^$')" = \
+    "Resource not found for url: $KEYCLOAK_URL/admin/realms/$REALM/users/$id" ]; then
     admin="the marker's account no longer exists"
   else
     die "0005: the first administrator's account could not be read."

@@ -53,8 +53,16 @@
 # and ordering on it the same rows with the measure null; a cubesql __user switch is refused; a query naming the cube
 # line_items is refused; filtering on another country (France) gives no rows; a token without cubeCloud, with a groups
 # claim that is not a list or without one gets no rows and no error on either view; and rule 6 of the plan, by
-# behaviour: every view meta lists for all-countries with finance gives no rows to no group and no country. Only counts,
-# "=" against the database, masks and error texts are printed.
+# behaviour: every view meta lists for all-countries with finance gives no rows to no group and no country. Since the G1
+# fix round (findings B1 and S1, D-1.4-b, the queryRewrite hook in cube.js): through cubesql, AVG, MIN, MAX,
+# COUNT(DISTINCT) and SUM(...) FILTER (...) of each masked measure, in SELECT and HAVING, give null, an error or no rows
+# for country A, all-countries (both without finance) and no country; SUM(1), COUNT(1) and COUNT(*) on each view give an
+# error, nulls or (on orders_overview, where they read its measure count) the person own count; finance with country A
+# still gets the database's MIN and MAX of cost; ordering by cost ascending and descending gives the same rows in channel
+# order; an empty answer fails an identity that should see rows; and the masked measures alone give one null row per
+# row of the pre-aggregation in the person's scope. The requests go in batches of 60 (each in one environment variable
+# of the docker exec) and the answers to python on stdin. Only counts, "=" against the database, masks and error texts
+# are printed.
 #
 # Deployed configuration (ADR 0024, task 1.2.5): no container of the stack mounts a host folder except <prefix>-db's
 # db/init, nor a volume whose name does not start with <prefix>- (an anonymous one included); <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
@@ -1383,7 +1391,7 @@ cube_inside() {
 # ACCESS_PY judges the summaries against the database's own sums for the same rows (judge), printing one line per check:
 # "ok<TAB>label" or "bad<TAB>label<TAB>why". Only counts, sums compared as "=", masks and errors are printed.
 ACCESS_A="Germany"; ACCESS_B="France"
-ACCESS_CHECKS=27   # the lines ACCESS_PY judge prints: 16 + 4 for the six identities, then 7 more
+ACCESS_CHECKS=40   # the lines ACCESS_PY judge prints: 16 + 4 for the six identities, 7 more, 9 + 3 + 1 for G1 B1 and S1
 ACCESS_JS='
 const crypto = require("node:crypto");
 const secret = process.env.CUBEJS_API_SECRET || "";
@@ -1482,6 +1490,22 @@ SHAPES = {   # key: (request, served by revenue_by_day)
     "sql-masked": (sql("SELECT MEASURE(cost) AS cost, MEASURE(gross_profit) AS gross_profit, MEASURE(gross_margin) AS gross_margin FROM sales"), True),
     "sql-city-raw": (sql("SELECT city, country, %s FROM sales GROUP BY 1, 2" % SEL), False),
 }
+# G1 B1 and S1: the identities that may not read the masked measures (country A, all-countries) and the one without
+# a country; the statements per masked measure (SELECT, HAVING) and per view.
+B1_IDS = [1, 2, 5]
+B1_FUNS = {"AVG": "AVG({m})", "MIN": "MIN({m})", "MAX": "MAX({m})", "COUNT(DISTINCT)": "COUNT(DISTINCT {m})",
+           "SUM FILTER": "SUM({m}) FILTER (WHERE channel IS NOT NULL)"}
+def b1_statements(m):
+    out = {}
+    for fn, f in B1_FUNS.items():
+        e = f.format(m=m)
+        sel = "SELECT %s AS v FROM sales" % e if fn == "SUM FILTER" else "SELECT channel, %s AS v FROM sales GROUP BY 1" % e
+        out[fn] = (sel, "SELECT channel, MEASURE(revenue) AS r FROM sales GROUP BY 1 HAVING %s > 0" % e)
+    return out
+# (SELECT 1 FROM a view is not among them: cubesql answers it alone, with constant rows up to its limit, and never
+# asks Cube or the database; a large OFFSET changes nothing.)
+def s1_statements(view):
+    return ["SELECT SUM(1) AS v FROM %s" % view, "SELECT COUNT(1) AS v FROM %s" % view, "SELECT COUNT(*) AS v FROM %s" % view]
 GROUPS = [("load, served by revenue_by_day", ["load-total", "load-country", "load-channel", "load-masked"]),
           ("load, not served by revenue_by_day", ["load-total-raw", "load-city-raw"]),
           ("cubesql, served by revenue_by_day", ["sql-total", "sql-country", "sql-masked"]),
@@ -1497,9 +1521,23 @@ def requests():
     a, fa, n = IDS[1][1], IDS[0][1], IDS[5][1]
     add("mask-filter", a, load({"measures": ["sales.revenue"], "dimensions": ["sales.channel"], "filters": [{"member": "sales.cost", "operator": "gt", "values": ["0"]}]}))
     add("mask-plain", a, load({"measures": ["sales.revenue", "sales.cost"], "dimensions": ["sales.channel"]}))
-    add("mask-order", a, load({"measures": ["sales.revenue", "sales.cost"], "dimensions": ["sales.channel"], "order": {"sales.cost": "desc"}}))
+    # Ordering by the masked measure, ascending and descending, each with the channel as the second key: with cost
+    # null on every row both come back in channel order; were the real value used, the two orders would differ.
+    for d in ("asc", "desc"):
+        add("mask-order-" + d, a, load({"measures": ["sales.revenue", "sales.cost"], "dimensions": ["sales.channel"], "order": {"sales.cost": d, "sales.channel": "asc"}}))
+        add("mask-sql-order-" + d, a, sql("SELECT channel, MEASURE(revenue) AS revenue, MEASURE(cost) AS cost FROM sales GROUP BY 1 ORDER BY 3 %s, 1" % d.upper()))
     add("mask-sql-having", a, sql("SELECT channel, MEASURE(revenue) AS revenue FROM sales GROUP BY 1 HAVING MEASURE(cost) > 0"))
-    add("mask-sql-order", a, sql("SELECT channel, MEASURE(revenue) AS revenue, MEASURE(cost) AS cost FROM sales GROUP BY 1 ORDER BY 3 DESC"))
+    # G1 B1 (plan 1.4 package 2, D-1.4-b): a masked measure aggregated by another function or with a filter, which
+    # cubesql sends as a member expression over it, in SELECT and in HAVING; and G1 S1: statements that name no member.
+    for i in B1_IDS:
+        for m in MASKED:
+            for fn, (sel, hav) in b1_statements(m).items():
+                add("b1:%d:%s:%s:select" % (i, m, fn), IDS[i][1], sql(sel))
+                add("b1:%d:%s:%s:having" % (i, m, fn), IDS[i][1], sql(hav))
+        for view in ("sales", "orders_overview"):
+            for j, stmt in enumerate(s1_statements(view)):
+                add("s1:%d:%s:%d" % (i, view, j), IDS[i][1], sql(stmt))
+    add("b1-finance", fa, sql("SELECT MIN(cost) AS v, MAX(cost) AS w, AVG(cost) AS x, MEASURE(line_count) AS n FROM sales"))
     add("user-switch", a, sql("SELECT MEASURE(revenue) AS revenue FROM sales WHERE __user = \x27apitest-verify-all-finance\x27"))
     add("cube-load", a, load({"measures": ["line_items.revenue", "line_items.cost"]}))
     add("cube-sql", a, sql("SELECT MEASURE(cost) AS cost FROM line_items"))
@@ -1530,7 +1568,7 @@ def judge(res, truth, broken):
         problems = ([broken] if broken else []) + problems
         lines.append("ok\t%s" % label if not problems else "bad\t%s\t%s" % (label, "; ".join(problems)[:600]))
     countries = sorted(truth)
-    truth = dict(truth); truth.setdefault(A, (0.0, 0.0, 0))
+    truth = dict(truth); truth.setdefault(A, (0.0, 0.0, 0, 0, None, None))
     for i, (name, _, scope, true_values) in enumerate(IDS):
         want = {"own": [A], "all": countries, "none": []}[scope]
         rev = sum(truth[c][0] for c in want); cost = sum(truth[c][1] for c in want); orders = sum(truth[c][2] for c in want)
@@ -1545,6 +1583,14 @@ def judge(res, truth, broken):
                     if k.endswith("masked") and true_values is not True:
                         continue   # masked measures alone: an error is allowed (point 4), never a value
                     probs.append("%s: error %s" % (k, r["error"])); continue
+                if scope != "none" and not r.get("rows"):
+                    probs.append("%s: no rows (wanted the person%s rows)" % (k, "\x27s")); continue
+                if k.endswith("masked") and true_values is False:
+                    # One null row per underlying row of the person own scope (the rows of the rollup, up to the limit).
+                    limit = 10000 if k.startswith("load") else 50000
+                    want_rows = min(sum(truth[c][3] for c in want), limit)
+                    if r.get("rows") != want_rows:
+                        probs.append("%s: %s rows, wanted %d (the rollup rows of the person%s scope)" % (k, r.get("rows"), want_rows, "\x27s"))
                 if (PRE in (r.get("preagg") or [])) != served:
                     probs.append("%s: served by revenue_by_day is %s, wanted %s" % (k, PRE in (r.get("preagg") or []), served))
                 cols = r.get("cols") or {}
@@ -1584,15 +1630,20 @@ def judge(res, truth, broken):
             probs.append("%s load: the countries are not the ones wanted" % name)
     emit("access, orders_overview: the order counts of the person%s own rows, every row or none, for the six identities (load and cubesql)" % "\x27s", probs)
     probs = []
-    f, p, o, h, so = (res.get(k) or {} for k in ("mask-filter", "mask-plain", "mask-order", "mask-sql-having", "mask-sql-order"))
+    f, p, h = (res.get(k) or {} for k in ("mask-filter", "mask-plain", "mask-sql-having"))
     if f.get("error") or f.get("rows") != 0: probs.append("load filtering on cost: %s rows (wanted none)" % f.get("rows", f.get("error")))
     if h.get("error") or h.get("rows") != 0: probs.append("cubesql HAVING on cost: %s rows (wanted none)" % h.get("rows", h.get("error")))
     key = lambda r: sorted((x.get("channel"), x.get("revenue")) for x in (r.get("data") or []))
-    if o.get("error") or key(o) != key(p) or not key(p) or (o.get("cols") or {}).get("cost", {}).get("values"):
-        probs.append("load ordering on cost: not the same rows with cost null")
-    if so.get("error") or sorted((x.get("channel"), x.get("revenue")) for x in (so.get("data") or [])) != key(p) or (so.get("cols") or {}).get("cost", {}).get("values"):
-        probs.append("cubesql ordering on cost: not the same rows with cost null")
-    emit("access, refusal: country A without finance, filtering on cost gives no rows, ordering on it the same rows with cost null (load and cubesql)", probs)
+    seq = lambda r: [(x.get("channel"), x.get("revenue")) for x in (r.get("data") or [])]
+    for kind, prefix in (("load", "mask-order-"), ("cubesql", "mask-sql-order-")):
+        up, down = res.get(prefix + "asc") or {}, res.get(prefix + "desc") or {}
+        if up.get("error") or down.get("error") or not key(p) or key(up) != key(p) or key(down) != key(p):
+            probs.append("%s ordering on cost: not the same rows" % kind)
+        elif any((r.get("cols") or {}).get("cost", {}).get("values") for r in (up, down)):
+            probs.append("%s ordering on cost: cost has a value" % kind)
+        elif seq(up) != seq(down) or seq(up) != sorted(seq(up)):
+            probs.append("%s ordering on cost: ascending and descending differ (the order depends on the real value)" % kind)
+    emit("access, refusal: country A without finance, filtering on cost gives no rows, ordering on it (ascending and descending) the same rows in the same order with cost null (load and cubesql)", probs)
     u = res.get("user-switch") or {}
     emit("access, refusal: a cubesql __user switch is refused, with no data", [] if "cannot change security context via __user" in (u.get("error") or "") else ["answer: %s" % (u.get("error") or "%s rows" % u.get("rows"))])
     probs = []
@@ -1612,6 +1663,48 @@ def judge(res, truth, broken):
             if r.get("error"): probs.append("%s %s: error %s" % (nm, k, r["error"])); continue
             if r.get("rows") != 0: probs.append("%s %s: %s rows" % (nm, k, r.get("rows")))
     emit("access, fail closed: a token without cubeCloud, with groups that is not a list, or without groups gets no rows and no error, on both views (load and cubesql)", probs)
+    # G1 B1: every aggregate of a masked measure gives null, an error or no rows, never a value; G1 S1: a statement
+    # that names no member gives an error, no rows or nulls, never a value (a count, a constant per row).
+    for i in B1_IDS:
+        name = IDS[i][0]
+        for m in MASKED:
+            probs = []
+            for fn in B1_FUNS:
+                rs, rh = res.get("b1:%d:%s:%s:select" % (i, m, fn)) or {}, res.get("b1:%d:%s:%s:having" % (i, m, fn)) or {}
+                if not rs and not rh:
+                    probs.append("%s: no answer" % fn); continue
+                if not rs.get("error") and (rs.get("cols") or {}).get("v", {}).get("values"):
+                    probs.append("%s in SELECT: %d value(s)" % (fn, rs["cols"]["v"]["values"]))
+                if not rh.get("error") and rh.get("rows"):
+                    probs.append("%s in HAVING: %d row(s)" % (fn, rh["rows"]))
+            emit("access, B1: %s: AVG, MIN, MAX, COUNT(DISTINCT) and SUM(...) FILTER (...) of %s, in SELECT and in HAVING, give null, an error or no rows (cubesql)" % (name, m), probs)
+    for i in B1_IDS:
+        probs = []
+        want = {"own": [A], "all": countries, "none": []}[IDS[i][2]]
+        own_orders = sum(truth[c][2] for c in want)
+        for view in ("sales", "orders_overview"):
+            for j, stmt in enumerate(s1_statements(view)):
+                r = res.get("s1:%d:%s:%d" % (i, view, j)) or {}
+                if not r:
+                    probs.append("%s: no answer" % stmt); continue
+                if r.get("error") or not any(c.get("values") for c in (r.get("cols") or {}).values()):
+                    continue
+                # On orders_overview cubesql reads these as the measure count, a member of the view, so the row
+                # filter applies: the person own order count is the one value allowed.
+                v = (r.get("cols") or {}).get("v", {})
+                if view == "orders_overview" and r.get("rows") == 1 and v.get("values") == 1 and v.get("sum") == own_orders:
+                    continue
+                probs.append("%s: %d row(s) with a value" % (stmt, r.get("rows", 0)))
+        emit("access, S1: %s: SUM(1), COUNT(1) and COUNT(*) on each view give an error, nulls or the person own count (cubesql)" % IDS[i][0], probs)
+    r = res.get("b1-finance") or {}
+    cols = r.get("cols") or {}
+    lo, hi = truth[A][4], truth[A][5]
+    probs = []
+    if r.get("error") or r.get("rows") != 1:
+        probs.append("answer: %s" % (r.get("error") or "%s rows" % r.get("rows")))
+    elif lo is None or not near(cols.get("v", {}).get("sum"), lo, 0.005) or not near(cols.get("w", {}).get("sum"), hi, 0.005) or not cols.get("x", {}).get("values"):
+        probs.append("MIN, MAX or AVG of cost is not the database value of country A")
+    emit("access, B1 pass-through: finance + country A gets the true MIN, MAX and AVG of cost through cubesql (the hook refuses only what is masked)", probs)
     probs = []
     views = [v["name"] for v in (res.get("meta-all") or {}).get("views") or []]
     if not views: probs.append("meta listed no view: %s" % ((res.get("meta-all") or {}).get("error") or "none"))
@@ -1622,24 +1715,44 @@ def judge(res, truth, broken):
         if r.get("rows") not in (0,) and vals: probs.append("%s: %s rows with values" % (v, r.get("rows")))
     emit("access, rule 6: every view meta lists (%s) carries a policy: no group and no country gets no rows" % (", ".join(sorted(views)) or "none"), probs)
     return lines
+# merged(text): the answers of every batch (one JSON object per line), merged; an object holding only "error" is a
+# batch that failed as a whole, kept under "error" when no batch answered.
+def merged(text):
+    out, errors = {}, []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            errors.append("the answers were not JSON"); continue
+        if not isinstance(d, dict) or set(d) == {"error"}:
+            errors.append(str(d.get("error") if isinstance(d, dict) else "not an object")); continue
+        out.update(d)
+    if errors:
+        out.setdefault("error", "; ".join(errors)[:300]) if not out else None
+    return out
 mode = sys.argv[1]
 if mode == "requests":
-    print(base64.b64encode(json.dumps(requests()).encode()).decode())
+    # In batches of 60, one base64 line each: each batch goes to the platform container in one environment variable,
+    # which must stay well under the 128 KiB a single variable may hold.
+    reqs = requests()
+    for i in range(0, len(reqs), 60):
+        print(base64.b64encode(json.dumps(reqs[i:i + 60]).encode()).decode())
 elif mode == "rule6":
-    print(base64.b64encode(json.dumps(rule6_requests(json.load(sys.stdin))).encode()).decode())
+    print(base64.b64encode(json.dumps(rule6_requests(merged(sys.stdin.read()))).encode()).decode())
 else:
     truth, broken = {}, ""
     try:
         for line in os.environ.get("ACCESS_TRUTH", "").splitlines():
-            c, r, k, n = line.split("|"); truth[c] = (float(r), float(k), int(n))
+            c, r, k, n, rr, lo, hi = line.split("|"); truth[c] = (float(r), float(k), int(n), int(rr), float(lo), float(hi))
     except ValueError:
         truth = {}
     if A not in truth or B not in truth:
         broken = "the database sums of the sample data could not be read (or lack country A or B)"
-    try:
-        res = json.loads(sys.stdin.read())
-    except ValueError:
-        res = {"error": "the answers were not JSON"}
+    res = merged(sys.stdin.read())
+    if not res:
+        res = {"error": "no answer"}
     if set(res) == {"error"}:
         broken = broken or "no answer from Cube: %s" % res["error"]
     for l in judge(res, truth, broken): print(l)
@@ -2586,29 +2699,23 @@ check "the filters of a SQL query are read (sql-filters)" "$sqlfilters" \
 
 echo "Access policies on the sample model (plan 1.4 package 2, ADR 0030; made-up apitest-verify-… subjects, from inside $P-platform)"
 # The database's own sums per country (revenue, cost, orders), read through psql; only "=" or a difference is printed.
+# Also the number of rows the pre-aggregation revenue_by_day holds per country (one per day and combination of its
+# other dimensions), and the smallest and largest cost of one order line.
 ACCESS_TRUTH="$(docker exec "$P-db" psql -X -U cubebi_admin -d warehouse -Atc "select c.country, round(coalesce(sum(x.rev), 0), 2),
   round(coalesce(sum(x.cost), 0), 2), (select count(*) from sales.orders o2 join sales.customers c2 on c2.id = o2.customer_id
-  where c2.country = c.country) from sales.customers c left join (select o.customer_id, oi.quantity * oi.unit_price * (1 - oi.discount)
-  as rev, oi.quantity * p.unit_cost as cost from sales.order_items oi join sales.orders o on o.id = oi.order_id join sales.products p
-  on p.id = oi.product_id) x on x.customer_id = c.id group by c.country order by 1" 2>/dev/null)"
+  where c2.country = c.country), count(distinct (c.segment, x.channel, x.status, x.brand, x.category, x.day)),
+  coalesce(min(x.cost), 0), coalesce(max(x.cost), 0) from sales.customers c left join (select o.customer_id,
+  oi.quantity * oi.unit_price * (1 - oi.discount) as rev, oi.quantity * p.unit_cost as cost, o.channel, o.status, p.brand,
+  p.category, date_trunc('day', o.created_at::timestamptz at time zone 'UTC') as day from sales.order_items oi join sales.orders o
+  on o.id = oi.order_id join sales.products p on p.id = oi.product_id) x on x.customer_id = c.id group by c.country order by 1" 2>/dev/null)"
 access_reqs="$(ACCESS_A="$ACCESS_A" ACCESS_B="$ACCESS_B" python3 -I -c "$ACCESS_PY" requests 2>/dev/null)"
-access_res="$(access_inside "$access_reqs")"
+# One answer line per batch. The answers reach python on stdin, never as an argument: together they are larger than the
+# 128 KiB a single argument may hold.
+access_res="$(while IFS= read -r batch; do [ -n "$batch" ] || continue; access_inside "$batch"; echo; done <<<"$access_reqs")"
 # Rule 6: the views meta lists for all-countries + finance, each asked as no group and no country.
 access_r6="$(printf '%s' "$access_res" | ACCESS_A="$ACCESS_A" ACCESS_B="$ACCESS_B" python3 -I -c "$ACCESS_PY" rule6 2>/dev/null)"
 access_res6="$(access_inside "${access_r6:-W10=}")"
-# The two answers reach python on pipes (file descriptors 3 and 4), not as arguments: they can be larger than the 128 KiB
-# a single argument may hold.
-access_lines="$(python3 -I -c 'import json,sys
-def read(fd):
-    with open(fd) as f:
-        x = f.read()
-    try:
-        return json.loads(x) if x.strip() else {}
-    except ValueError:
-        return {"error": "the answers were not JSON"}
-a, b = read(3), read(4)
-a.update(b if isinstance(b, dict) and "error" not in b else {}); print(json.dumps(a))' 3< <(printf '%s' "$access_res") \
-  4< <(printf '%s' "$access_res6") 2>/dev/null |
+access_lines="$(printf '%s\n%s\n' "$access_res" "$access_res6" |
   ACCESS_A="$ACCESS_A" ACCESS_B="$ACCESS_B" ACCESS_TRUTH="$ACCESS_TRUTH" python3 -I -c "$ACCESS_PY" judge 2>/dev/null)"
 access_n=0
 while IFS=$'\t' read -r verdict label why; do

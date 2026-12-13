@@ -32,7 +32,8 @@
 # the proxy see rows under the access policies of plan 1.4 package 2); users 5 to 10 are that package's identities
 # (tests/api/access-policies.test.mjs): finance with Germany, Germany alone, all-countries with Germany, all-countries
 # and finance with Germany, finance without a country, and no group and no country. The database's own sums per country
-# (revenue, cost, orders; not secret) are read through psql in <prefix>-db's warehouse and handed over as APITEST_TRUTH.
+# (revenue, cost, orders, the rows of the pre-aggregation, the smallest and largest line cost; not secret) are read
+# through psql in <prefix>-db's warehouse and handed over as APITEST_TRUTH.
 # They are deleted on every exit path, and the run fails if an apitest- user is left. Every test
 # file that calls a route signs in once as the first of them, before its first test (useSession in tests/api/lib.mjs),
 # sends the session's cookie, CSRF token and Origin on every request, and signs out after its last test (plan 1.3
@@ -265,12 +266,17 @@ TEST_USERS='1|Germany|-
 9|-|finance
 10|-|-'
 export APITEST_TRUTH
-APITEST_TRUTH="$(docker exec "$prefix-db" psql -X -U cubebi_admin -d warehouse -Atc "select json_object_agg(country, json_build_array(rev, cost, orders))
+# Per country: revenue, cost, orders, the rows of the pre-aggregation revenue_by_day (one per day and combination of its
+# other dimensions), and the smallest and largest cost of one order line.
+APITEST_TRUTH="$(docker exec "$prefix-db" psql -X -U cubebi_admin -d warehouse -Atc "select json_object_agg(country, json_build_array(rev, cost, orders, rollup_rows, lo, hi))
   from (select c.country, round(coalesce(sum(x.rev), 0), 2) as rev, round(coalesce(sum(x.cost), 0), 2) as cost,
-  (select count(*) from sales.orders o2 join sales.customers c2 on c2.id = o2.customer_id where c2.country = c.country) as orders
+  (select count(*) from sales.orders o2 join sales.customers c2 on c2.id = o2.customer_id where c2.country = c.country) as orders,
+  count(distinct (c.segment, x.channel, x.status, x.brand, x.category, x.day)) as rollup_rows, coalesce(min(x.cost), 0) as lo,
+  coalesce(max(x.cost), 0) as hi
   from sales.customers c left join (select o.customer_id, oi.quantity * oi.unit_price * (1 - oi.discount) as rev,
-  oi.quantity * p.unit_cost as cost from sales.order_items oi join sales.orders o on o.id = oi.order_id join sales.products p
-  on p.id = oi.product_id) x on x.customer_id = c.id group by c.country) t" 2>/dev/null)" || APITEST_TRUTH=""
+  oi.quantity * p.unit_cost as cost, o.channel, o.status, p.brand, p.category,
+  date_trunc('day', o.created_at::timestamptz at time zone 'UTC') as day from sales.order_items oi join sales.orders o
+  on o.id = oi.order_id join sales.products p on p.id = oi.product_id) x on x.customer_id = c.id group by c.country) t" 2>/dev/null)" || APITEST_TRUTH=""
 [[ "$APITEST_TRUTH" == "{"*"Germany"*"France"*"}" || "$APITEST_TRUTH" == "{"*"France"*"Germany"*"}" ]] ||
   refuse "the sample data's sums per country could not be read from $prefix-db's warehouse; nothing was created."
 while IFS='|' read -r n country groups; do
@@ -292,7 +298,7 @@ done <<<"$TEST_USERS"
 unset name pw attrs id gid
 echo "Created ten test users in realm cubebi (apitest-user-…; 5 to 10 with the groups and countries of plan 1.4 package 2)."
 
-# Test files share their four apitest users. A plain sign-out in one file's after hook records that user's cut-off, which
+# Test files share their ten apitest users. A plain sign-out in one file's after hook records that user's cut-off, which
 # can correctly reject another file's concurrent callback. Serialize test files so each after hook finishes before the next
 # file signs in; signIn's one next-second retry handles a sequential sign-out in that second. The session suite and unit
 # tests retain the deliberate concurrent/racing cases.

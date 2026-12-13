@@ -485,6 +485,154 @@ function logger(msg, params = {}) {
   }
 }
 
+// ---- Masked members read through member expressions (plan 1.4 package 2, G1 B1 and S1, D-1.4-b, ADR 0030) -------
+// Cube masks a member a person may not read (the access policies of the views, member_masking) by rendering it as
+// NULL, but only where the query names the member itself. Cube's SQL interface (cubesql, which the platform forwards)
+// turns an aggregate it cannot express as a plain member into a member expression: a "PatchMeasure" over a source
+// measure (AVG, MIN, MAX, COUNT(DISTINCT) or SUM(...) FILTER (...) of cost) or an "SqlFunction" over a SQL template.
+// Cube 1.8.35 lists the source in maskedMembers and then renders the patched measure from its real SQL, unmasked.
+// And a statement that names no member at all (SELECT COUNT(1) FROM sales) gets no row filter, because Cube builds the
+// row filter from the members a query names.
+//
+// queryRewrite runs after Cube's access policies (the gateway calls it with maskedMembers on the query) and refuses:
+//   - a query holding a member expression whose source is a member the query masks: the source measure of a
+//     PatchMeasure, or a member a template names as ${view.member} (an SqlFunction's SQL, a PatchMeasure's filters);
+//   - a query that names no member of its own: no member in measures, dimensions, segments, timeDimensions or filters,
+//     and no member expression with a source.
+// Every other query is returned as it came, so an ordinary query keeps its masked nulls. Fail closed: anything the hook
+// cannot read (maskedMembers that is not a list, a member expression of an unknown kind or one it cannot parse) is
+// refused too. The refusal names no value. Cube Core is not patched; checkAuth stays undefined (hard rule 3).
+const REFUSED_MASKED = 'CubeBI refuses this query: it computes a masked member through an expression';
+const REFUSED_MEMBERLESS = 'CubeBI refuses this query: it names no member of a view';
+const REFUSED_UNREADABLE = 'CubeBI refuses this query: its members could not be read';
+
+class QueryRefused extends Error {}
+
+// ${view.member} references in a template (Cube's member-expression SQL, and the SQL of a PatchMeasure filter).
+const TEMPLATE_REF = /\$\{\s*([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)/g;
+function templateRefs(text) {
+  if (typeof text !== 'string') throw new QueryRefused(REFUSED_UNREADABLE);
+  const refs = [];
+  for (const m of text.matchAll(TEMPLATE_REF)) refs.push(`${m[1]}.${m[2]}`);
+  return refs;
+}
+// The template of a compiled expression as the gateway hands it over: [...cubeParams, "return `<sql>`"].
+function compiledTemplate(list) {
+  if (!Array.isArray(list) || !list.length) throw new QueryRefused(REFUSED_UNREADABLE);
+  return list[list.length - 1];
+}
+
+// The members a member expression reads, in either form: parsed ({ expression: … }, what queryRewrite gets) or
+// serialized (a JSON string with { cubeName, alias, expr }). null when the item is a plain member name.
+function expressionSources(item) {
+  let expr;
+  if (typeof item === 'string') {
+    if (!item.trimStart().startsWith('{')) return null; // a plain member name
+    let obj;
+    try {
+      obj = JSON.parse(item);
+    } catch {
+      throw new QueryRefused(REFUSED_UNREADABLE);
+    }
+    expr = obj && obj.expr;
+    if (!expr || typeof expr !== 'object') throw new QueryRefused(REFUSED_UNREADABLE);
+    if (expr.type === 'SqlFunction') return templateRefs(expr.sql);
+    if (expr.type === 'PatchMeasure') {
+      if (typeof expr.sourceMeasure !== 'string') throw new QueryRefused(REFUSED_UNREADABLE);
+      const filters = Array.isArray(expr.addFilters) ? expr.addFilters : [];
+      return [expr.sourceMeasure, ...filters.flatMap((f) => templateRefs(f && f.sql))];
+    }
+    throw new QueryRefused(REFUSED_UNREADABLE);
+  }
+  if (item === null || typeof item !== 'object') throw new QueryRefused(REFUSED_UNREADABLE);
+  expr = item.expression;
+  if (Array.isArray(expr)) return templateRefs(compiledTemplate(expr)); // SqlFunction, not yet evaluated
+  if (typeof expr === 'function') throw new QueryRefused(REFUSED_UNREADABLE); // its source cannot be read
+  if (expr && expr.type === 'PatchMeasure') {
+    if (typeof expr.sourceMeasure !== 'string') throw new QueryRefused(REFUSED_UNREADABLE);
+    const filters = Array.isArray(expr.addFilters) ? expr.addFilters : [];
+    return [
+      expr.sourceMeasure,
+      ...filters.flatMap((f) => templateRefs(Array.isArray(f) ? compiledTemplate(f) : f && typeof f.sql === 'string' ? f.sql : undefined)),
+    ];
+  }
+  throw new QueryRefused(REFUSED_UNREADABLE);
+}
+
+// read(item, named, maskedNames): one member or member expression. A plain member name is added to `named`; a member
+// expression adds its sources, and is refused when one of them is masked. A plain masked member is not refused: Cube
+// renders it NULL (an ordinary query keeps its masked nulls).
+function readItem(item, named, maskedNames) {
+  const sources = expressionSources(item);
+  if (sources === null) {
+    named.push(item);
+    return;
+  }
+  if (sources.some((s) => maskedNames.has(s))) throw new QueryRefused(REFUSED_MASKED);
+  named.push(...sources);
+}
+
+// The members of a filter list (member, dimension, and nested and/or), through readItem.
+function readFilters(filters, named, maskedNames, depth = 0) {
+  if (filters == null) return;
+  if (!Array.isArray(filters) || depth > 50) throw new QueryRefused(REFUSED_UNREADABLE);
+  for (const f of filters) {
+    if (f === null || typeof f !== 'object' || Array.isArray(f)) throw new QueryRefused(REFUSED_UNREADABLE);
+    if (f.and != null) readFilters(f.and, named, maskedNames, depth + 1);
+    if (f.or != null) readFilters(f.or, named, maskedNames, depth + 1);
+    for (const key of ['member', 'dimension']) {
+      if (f[key] != null) readItem(f[key], named, maskedNames);
+    }
+  }
+}
+
+function checkQuery(query) {
+  if (query === null || typeof query !== 'object' || Array.isArray(query)) throw new QueryRefused(REFUSED_UNREADABLE);
+  const masked = query.maskedMembers;
+  if (masked != null && !Array.isArray(masked)) throw new QueryRefused(REFUSED_UNREADABLE);
+  const maskedNames = new Set(
+    (masked || []).map((m) => {
+      const name = typeof m === 'string' ? m : m && typeof m.member === 'string' ? m.member : null;
+      if (name === null) throw new QueryRefused(REFUSED_UNREADABLE);
+      return name;
+    }),
+  );
+  const named = []; // every member the query reads, plain or through an expression
+  for (const key of ['measures', 'dimensions', 'segments']) {
+    const list = query[key];
+    if (list == null) continue;
+    if (!Array.isArray(list)) throw new QueryRefused(REFUSED_UNREADABLE);
+    for (const item of list) readItem(item, named, maskedNames);
+  }
+  if (query.timeDimensions != null) {
+    if (!Array.isArray(query.timeDimensions)) throw new QueryRefused(REFUSED_UNREADABLE);
+    for (const t of query.timeDimensions) {
+      if (t === null || typeof t !== 'object' || t.dimension == null) throw new QueryRefused(REFUSED_UNREADABLE);
+      readItem(t.dimension, named, maskedNames);
+    }
+  }
+  readFilters(query.filters, named, maskedNames);
+  if (query.subqueryJoins != null) {
+    if (!Array.isArray(query.subqueryJoins)) throw new QueryRefused(REFUSED_UNREADABLE);
+    for (const join of query.subqueryJoins) {
+      if (join === null || typeof join !== 'object') throw new QueryRefused(REFUSED_UNREADABLE);
+      if (join.on != null) readItem(join.on, [], maskedNames); // a join condition is not a member of the query's own
+    }
+  }
+  if (!named.length) throw new QueryRefused(REFUSED_MEMBERLESS);
+}
+
+// queryRewrite(query, { securityContext }): the query unchanged, or a refusal (an Error Cube answers as a failed query).
+// Anything that goes wrong inside the check is a refusal too, never a pass.
+async function queryRewrite(query) {
+  try {
+    checkQuery(query);
+  } catch (e) {
+    throw new Error(e instanceof QueryRefused ? e.message : REFUSED_UNREADABLE);
+  }
+  return query;
+}
+
 module.exports = {
   // No custom checkAuth on purpose. Defining one REPLACES Cube's built-in JWT verification
   // (it does not add to it), so a hook that only checks "is a token present" accepts any
@@ -507,6 +655,9 @@ module.exports = {
     const groups = securityContext?.cubeCloud?.groups;
     return Array.isArray(groups) ? groups : [];
   },
+
+  // Refuses a query that reads a masked member through a member expression, or one that names no member (above).
+  queryRewrite,
 
   logger,
 };

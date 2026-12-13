@@ -401,7 +401,8 @@ path, and fails if one is left. Users 1 to 4 have the country Germany and no gro
 task 1.4.2 (`tests/api/access-policies.test.mjs`): `finance` with Germany, Germany alone, `all-countries` with
 Germany, `all-countries` and `finance` with Germany, `finance` without a country, and neither. It refuses (exit 2) when
 realm `cubebi` lacks either group, or when the sample data's sums per country (revenue, cost, orders; read through
-`docker exec <prefix>-db psql` from `warehouse`, not secret) cannot be read; they reach the tests as `APITEST_TRUTH`. The tests sign in only through the standard flow, through the copy's proxy, as a
+`docker exec <prefix>-db psql` from `warehouse`, not secret; also the rows of the pre-aggregation and the smallest and
+largest line cost) cannot be read; they reach the tests as `APITEST_TRUTH`. The tests sign in only through the standard flow, through the copy's proxy, as a
 browser does (`tests/api/lib.mjs`: a cookie jar in memory, `signIn`, `atKeycloak`); `tests/api/auth.test.mjs` holds
 the cases that need nothing else. `tests/api/first-admin.test.mjs` uses the copy's first-admin value, passed by name,
 for the standard flow as `owner` and stops at `UPDATE_PASSWORD`, without completing it or creating a platform session.
@@ -431,7 +432,7 @@ separate steps, without `signIn`'s one retry.
 user and reads the session's CSRF token from `GET /api/me`; `api()` then sends the session cookie, `X-CSRF-Token` and
 `Origin: CUBEBI_URL` on every request (a test may override or drop one header), and refuses to run without a session;
 the clean-up of the test objects uses the same session; after the file's last test it signs out. Node runs test files with
-`--test-concurrency=1`: they share the four users, and one file's sign-out cut-off must not reject another file's concurrent
+`--test-concurrency=1`: they share the ten users, and one file's sign-out cut-off must not reject another file's concurrent
 callback. `signIn()` follows only the expected `prompt=login` redirect once, after the next whole second, so even a
 sequential sign-out in that second cannot make the helper flaky; a second refusal fails. Deliberate concurrent/racing cases
 remain in the session and unit suites. `rawRequest()` (the
@@ -1055,14 +1056,16 @@ using the later of this cut-off and the browser's signed-out marker. A refusal g
 | Hook | What it does |
 |---|---|
 | `contextToGroups` | Returns `securityContext.cubeCloud.groups` when it is a list (else no group), so `group:` access policies can match |
+| `queryRewrite` | Runs after the access policies (task 1.4.2, G1 fix round; D-1.4-b, [ADR 0030](/decisions/0030-access-policies)). Refuses a query that holds a member expression whose source is a member the query masks (a `PatchMeasure` over it, which cubesql sends for `AVG`, `MIN` or `MAX` of a measure, or a template naming it as `${view.member}`), and a query that names no member of a view (`SELECT COUNT(*) FROM sales`). Every other query comes back unchanged, so an ordinary query keeps its masked nulls. Fail closed: a query whose members it cannot read is refused too. The refusal names no member or value |
 | `logger` | Builds one query-log record per request and posts it to the platform service in batches (details below). Also writes warnings and errors to the container log, without `securityContext` or `token` |
 | *(no `checkAuth`)* | Deliberately absent: a custom one replaces Cube's JWT verification ([ADR 0004](/decisions/0004-server-side-cube-proxy)) |
 
 ### Access policies of the views
 
 Defined in `cube/model/views/sales.yml` and `orders_overview.yml` (task 1.4.2, [ADR 0030](/decisions/0030-access-policies)),
-not in a hook; `cube/cube.js` has no `queryRewrite`. They read the token's `cubeCloud.groups` (through
-`contextToGroups` and, in each policy's `conditions`, directly) and `cubeCloud.userAttributes.country`:
+with one hook beside them: `queryRewrite` in `cube/cube.js` (above) refuses what the policies alone let through. They
+read the token's `cubeCloud.groups` (through `contextToGroups` and, in each policy's `conditions`, directly) and
+`cubeCloud.userAttributes.country`:
 
 | Identity (from the token) | Rows of `sales` and `orders_overview` | `sales.cost`, `gross_profit`, `gross_margin` |
 |---|---|---|
@@ -1072,10 +1075,18 @@ not in a hook; `cube/cube.js` has no `queryRewrite`. They read the token's `cube
 | `all-countries` and `finance` | every row | true values |
 | no country (or no usable claims: no `cubeCloud`, a groups claim that is not a list or none) and not `all-countries` | none (a row filter that holds for no row; an empty answer, not an error) | masked |
 
-Filtering on a masked measure gives no rows; ordering by it gives the same rows with the measure null; a query of the
-masked measures alone gives null rows or an error. A query naming a cube instead of a view is refused (the cubes are
-`public: false`). `verify.sh` checks all of it, and that every view `meta` lists gives no rows to a token with no group
-and no country (rule 6 of the plan).
+Filtering on a masked measure gives no rows; ordering by it, ascending or descending, gives the same rows in the same
+order with the measure null; a query of the masked measures alone gives one null row per row of the pre-aggregation in
+the person's own scope (up to the limit), or an error. Through cubesql, `AVG`, `MIN` or `MAX` of a masked measure
+(sent to Cube as a patched measure, which Cube 1.8.35 would render unmasked) and a statement that names no member
+(`SUM(1)`, `COUNT(1)` or `COUNT(*)` on `sales`, which Cube would run with no row filter) are refused by `queryRewrite`;
+on `orders_overview` the same statements read its measure `count` and give the person's own count, and `SELECT 1 FROM`
+a view is answered by cubesql alone with constant rows, reading no data;
+`COUNT(DISTINCT …)` and `SUM(…) FILTER (…)` of a measure are refused by cubesql itself. A query naming a cube instead
+of a view is refused (the cubes are `public: false`). `verify.sh` checks all of it (the refusals for the identities
+with a country and without `finance`, and for the one without a country), that `finance` still gets the true `MIN`,
+`MAX` and `AVG`, and that every view `meta` lists gives no rows to a token with no group and no country (rule 6 of the
+plan).
 
 ### Query-log events
 

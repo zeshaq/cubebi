@@ -124,7 +124,12 @@ realm `cubebi`, Users, the user): set `country` under Attributes (spelled as in 
 Emirates`), or add the group under Groups. The change reaches the person's queries at their next session check, on the
 first request once a minute has passed since the last one ([ADR 0025](/decisions/0025-sign-in-and-sessions)). After the
 deploy of task 1.4.2, every live account without a `country`, other than the first administrator, sees no rows until
-it gets one or a group.
+it gets one or a group. Keep exactly one group named `finance` and one named `all-countries`, both at the top level:
+the token carries a group by its name only (the mapper `groups` of `bi-platform` has "full path" off), so a nested group
+of the same name, `/divisions/finance` for example, would grant the same access. `verify.sh` fails (the check "the first
+administrator … is in the group all-countries") while the account the marker `cubebi_first_admin` names is outside
+`all-countries`; a deleted or disabled account is information only. Taking that account out of the group on purpose
+therefore fails merge condition 2 until it is put back, or until a planned change alters the check.
 
 The first password remains in `.env` and the env copy of each backup after first use. It is dead once the password is
 changed, but an older `keycloak` restore can bring back the temporary credential and make it valid again; use the env
@@ -241,7 +246,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 161 checks (165 on a copy, 163 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 174 checks (178 on a copy, 176 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
