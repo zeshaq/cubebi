@@ -1,7 +1,9 @@
-// /api/dashboards: dashboards and their tiles (dashboard_items).
+// /api/dashboards: dashboards and their tiles (dashboard_items). The patterns are the permission table's
+// (src/permissions.ts).
 import type { Express } from 'express';
 import type pg from 'pg';
 import { HttpError, wrap } from '../errors.js';
+import { PATHS } from '../permissions.js';
 import { need, parseId, requireString, type Body } from '../validate.js';
 
 /** At most this many ids in one reorder. */
@@ -20,7 +22,7 @@ export const tileWidth = (v: unknown): 1 | 2 => (v === 2 ? 2 : 1);
 
 export function registerDashboards(app: Express, pool: pg.Pool): void {
   app.get(
-    '/api/dashboards',
+    PATHS.dashboards,
     wrap(async (_req, res) => {
       const { rows } = await pool.query(
         `SELECT d.*, count(i.id)::int AS item_count FROM dashboards d
@@ -32,7 +34,7 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
   );
 
   app.get(
-    '/api/dashboards/:id',
+    PATHS.dashboard,
     wrap(async (req, res) => {
       const did = parseId(req.params.id);
       const { rows } = await pool.query('SELECT * FROM dashboards WHERE id = $1', [did]);
@@ -51,7 +53,7 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
   );
 
   app.post(
-    '/api/dashboards',
+    PATHS.dashboards,
     wrap(async (req, res) => {
       const body = req.body as Body;
       const name = requireString(body, 'name');
@@ -64,7 +66,7 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
   );
 
   app.put(
-    '/api/dashboards/:id',
+    PATHS.dashboard,
     wrap(async (req, res) => {
       const body = req.body as Body;
       const name = requireString(body, 'name');
@@ -80,7 +82,7 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
 
   // A dashboard that does not exist is also answered 204: the result, no such dashboard, is the same.
   app.delete(
-    '/api/dashboards/:id',
+    PATHS.dashboard,
     wrap(async (req, res) => {
       await pool.query('DELETE FROM dashboards WHERE id = $1', [parseId(req.params.id)]);
       res.status(204).end();
@@ -88,7 +90,7 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
   );
 
   app.post(
-    '/api/dashboards/:id/items',
+    PATHS.dashboardItems,
     wrap(async (req, res) => {
       const body = req.body as Body;
       need(body, 'chart_id');
@@ -106,7 +108,7 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
   );
 
   app.put(
-    '/api/dashboards/:id/items/:itemId',
+    PATHS.dashboardItem,
     wrap(async (req, res) => {
       const body = req.body as Body;
       const { rows } = await pool.query(
@@ -119,7 +121,7 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
   );
 
   app.delete(
-    '/api/dashboards/:id/items/:itemId',
+    PATHS.dashboardItem,
     wrap(async (req, res) => {
       await pool.query('DELETE FROM dashboard_items WHERE dashboard_id = $1 AND id = $2', [
         parseId(req.params.id),
@@ -130,7 +132,7 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
   );
 
   app.put(
-    '/api/dashboards/:id/order',
+    PATHS.dashboardOrder,
     wrap(async (req, res) => {
       const did = parseId(req.params.id);
       const ids = orderIds((req.body as Body).itemIds);

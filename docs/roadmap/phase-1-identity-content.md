@@ -64,7 +64,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.5.1 | Built-in roles (Admin, Developer, Explorer, Viewer) and a permission matrix in code, enforced by middleware | M | 1.3.2 | ☐ |
+| 1.5.1 | Built-in roles (Admin, Developer, Explorer, Viewer) and a permission matrix in code, enforced by middleware | M | 1.3.2 | ✅ |
 | 1.5.2 | Decide O3. Admin area: users, groups and attributes (read-only lists, with links to Keycloak for changes) | M | 1.5.1 | ☐ |
 | 1.5.3 | Runbook: adding users, groups and attributes; mapping them to access policies | S | 1.5.2 | ☐ |
 
@@ -82,7 +82,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes, permission changes, admin actions, token creation | M | 1.3.2 | ☐ |
+| 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes and refusals by role; the writer that permission changes (1.6.3) and admin actions (1.5.2) use when they arrive (token creation dropped with O17: personal access tokens were retired) | M | 1.3.2, 1.5.1 | ☐ |
 | 1.7.2 | Admin page to search the audit log; the query log shows real user names | S | 1.7.1 | ☐ |
 
 ### 1.8 Documentation and close-out
@@ -180,3 +180,7 @@ providers. See the [backlog](backlog).
   after task 1.4.7.
 - 2026-12-14: Task 1.8.11's record lives in DataMesh's own private repository (O23), and production waits for Phase 1
   to be complete (O22), both on the owner's word.
+- 2026-12-14: Task 1.7.1's wording: "token creation" dropped (O17 retired personal access tokens) and "refusals by role"
+  added, as plan 1.4 announced and plan 1.7 sets out.
+- 2026-12-14: Task 1.7.1 reworded again after gate P pass 1 of plan 1.7: permission changes and admin actions are
+  written through its writer by 1.6.3 and 1.5.2; it depends on 1.5.1 as well.

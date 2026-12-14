@@ -1,0 +1,213 @@
+// The permission matrix and its gate (plan 1.5 package 1, task 1.5.1; ADR 0031; owner decisions D-1.5-a, D-1.5-b and
+// D-1.5-f: Semantic SQL is a Developer's, since cubesql's EXPLAIN shows the generated SQL of a pushed-down statement).
+//
+// - Named permissions, each with the lowest role that holds it. Roles stack: a role holds every permission of the roles
+//   below it (src/roles.ts, ROLE_ORDER).
+// - The platform's routes: one entry per method and route pattern (ROUTE_TABLE). The patterns are the PATHS below, which
+//   the route registrations use too, so the table and the routes cannot name different patterns. HEAD is listed beside
+//   GET on purpose, with the same permission (Express routes HEAD to GET handlers). Any other method is unmatched.
+// - The Cube proxy's paths: one entry per member of CUBE_PATHS (src/cubeProxy.ts), keyed by the decoded path the proxy
+//   forwards (rule 2), never by the raw URL. Each covers every method, as the proxy forwards every method. meta needs
+//   cube.meta only without any query string (an empty "?" counts as one) and cube.meta-extended with any: the decision
+//   rests on whether a query string is present at all, never on the keys a parser finds in it, since Cube parses the
+//   query string differently from the platform (Express 4's qs reads extended[]=1 as extended).
+//
+// The gate (requirePermission) is mounted in src/app.ts after the session middleware, default deny and the CSRF check,
+// before every route. It passes the four public pairs of PUBLIC_ROUTES before looking, and then fails closed (rule 1):
+//   - a request whose method and path match no entry gets the gate's own 404 with today's body (it names nothing);
+//   - a matched entry above the person's role gets 403, no-store, with the fixed body ROLE_REFUSAL (rule 5: it never
+//     names the role needed or the person's);
+//   - the generic Cube route's entries are "decided in the proxy": the gate passes them to that handler only, which
+//     decides the Cube permission on the decoded path (cubePermission) before anything is forwarded, and forwardToCube
+//     refuses to forward without a decided permission the person's role holds.
+// The pattern matching is the router's own (an Express router, case-sensitive and strict, as the app's), with its own
+// decoding of the path. Every route of the gate's router is registered for every method and looks the method up in the
+// table itself, so the router never builds its automatic answer to OPTIONS from the gate's patterns.
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import { ROLE_ORDER, roleOfClaims, type Role } from './roles.js';
+import { isPublicRoute, NOT_SIGNED_IN, sessionOf } from './session.js';
+
+/** Every named permission and the lowest role that holds it (D-1.5-b; cube.semantic-sql by D-1.5-f). */
+export const PERMISSIONS = {
+  'signed-in': 'viewer',
+  'content.read': 'viewer',
+  'cube.query': 'viewer',
+  'cube.meta': 'viewer',
+  'cube.cancel': 'viewer',
+  'content.write': 'explorer',
+  'cube.semantic-sql': 'developer',
+  'cube.sql': 'developer',
+  'cube.meta-extended': 'developer',
+  'query-log.read': 'developer',
+  admin: 'admin',
+} as const satisfies Record<string, Role>;
+
+export type Permission = keyof typeof PERMISSIONS;
+
+const PERMISSION_NAMES: ReadonlySet<string> = new Set(Object.keys(PERMISSIONS));
+
+export function isPermission(value: unknown): value is Permission {
+  return typeof value === 'string' && PERMISSION_NAMES.has(value);
+}
+
+/** Whether a role holds a permission: the role is at or above the permission's lowest role. */
+export function roleHolds(role: Role, permission: Permission): boolean {
+  return ROLE_ORDER.indexOf(role) >= ROLE_ORDER.indexOf(PERMISSIONS[permission]);
+}
+
+/** The sorted names of the permissions a role holds (GET /api/me). */
+export function permissionsOf(role: Role): Permission[] {
+  return (Object.keys(PERMISSIONS) as Permission[]).filter((p) => roleHolds(role, p)).sort();
+}
+
+/** The answer to a request refused by role (rule 5): the same for every route and role. */
+export const ROLE_REFUSAL = { error: 'Not allowed for your role' } as const;
+/** The gate's answer to a request that matches no entry: today's 404 body. */
+export const NOT_FOUND = { error: 'Not found' } as const;
+
+export function refuseByRole(res: Response): void {
+  res.set('Cache-Control', 'no-store').status(403).json(ROLE_REFUSAL);
+}
+
+/** The route patterns: the table below and the route registrations (src/routes/*.ts, src/cubeProxy.ts) use these. */
+export const PATHS = {
+  me: '/api/me',
+  logout: '/api/auth/logout',
+  logoutEverywhere: '/api/auth/logout-everywhere',
+  charts: '/api/charts',
+  chart: '/api/charts/:id',
+  dashboards: '/api/dashboards',
+  dashboard: '/api/dashboards/:id',
+  dashboardItems: '/api/dashboards/:id/items',
+  dashboardItem: '/api/dashboards/:id/items/:itemId',
+  dashboardOrder: '/api/dashboards/:id/order',
+  queryLog: '/api/query-log',
+  cubeCancel: '/cubejs-api/v1/running-query/:id',
+  cubeOne: '/cubejs-api/v1/:a',
+  cubeTwo: '/cubejs-api/v1/:a/:b',
+} as const;
+
+/** The generic Cube route's entries: the gate passes them to the proxy's handler, which decides (cubePermission). */
+export const DECIDED_IN_PROXY = 'decided in the proxy' as const;
+
+/** A method of the table: the ones the routes register, HEAD, and ALL for the generic Cube route. */
+export type TableMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'DELETE' | 'ALL';
+
+export interface RouteEntry {
+  method: TableMethod;
+  path: string;
+  permission: Permission | typeof DECIDED_IN_PROXY;
+}
+
+const read = (path: string, permission: Permission): RouteEntry[] => [
+  { method: 'GET', path, permission },
+  { method: 'HEAD', path, permission },
+];
+
+/**
+ * One entry per method and route pattern that reaches a handler (rule 1). The cancel route comes before the generic
+ * Cube route, whose second pattern also matches its path, as in the app (src/cubeProxy.ts).
+ */
+export const ROUTE_TABLE: readonly RouteEntry[] = [
+  ...read(PATHS.me, 'signed-in'),
+  { method: 'POST', path: PATHS.logout, permission: 'signed-in' },
+  { method: 'POST', path: PATHS.logoutEverywhere, permission: 'signed-in' },
+  ...read(PATHS.charts, 'content.read'),
+  ...read(PATHS.chart, 'content.read'),
+  ...read(PATHS.dashboards, 'content.read'),
+  ...read(PATHS.dashboard, 'content.read'),
+  { method: 'POST', path: PATHS.charts, permission: 'content.write' },
+  { method: 'PUT', path: PATHS.chart, permission: 'content.write' },
+  { method: 'DELETE', path: PATHS.chart, permission: 'content.write' },
+  { method: 'POST', path: PATHS.dashboards, permission: 'content.write' },
+  { method: 'PUT', path: PATHS.dashboard, permission: 'content.write' },
+  { method: 'DELETE', path: PATHS.dashboard, permission: 'content.write' },
+  { method: 'POST', path: PATHS.dashboardItems, permission: 'content.write' },
+  { method: 'PUT', path: PATHS.dashboardItem, permission: 'content.write' },
+  { method: 'DELETE', path: PATHS.dashboardItem, permission: 'content.write' },
+  { method: 'PUT', path: PATHS.dashboardOrder, permission: 'content.write' },
+  ...read(PATHS.queryLog, 'query-log.read'),
+  { method: 'DELETE', path: PATHS.cubeCancel, permission: 'cube.cancel' },
+  { method: 'ALL', path: PATHS.cubeOne, permission: DECIDED_IN_PROXY },
+  { method: 'ALL', path: PATHS.cubeTwo, permission: DECIDED_IN_PROXY },
+];
+
+/** A Cube path's permission: one, or one without a query string and another with any (meta). */
+export type CubeRule = Permission | { withoutQuery: Permission; withQuery: Permission };
+
+/** The Cube entries, keyed by the decoded path (rule 2). Their keys must equal CUBE_PATHS (a unit test). */
+export const CUBE_PERMISSIONS: ReadonlyMap<string, CubeRule> = new Map<string, CubeRule>([
+  ['load', 'cube.query'],
+  ['meta', { withoutQuery: 'cube.meta', withQuery: 'cube.meta-extended' }],
+  ['cubesql', 'cube.semantic-sql'],
+  ['cubesql/params', 'cube.semantic-sql'],
+  ['convert-query', 'cube.semantic-sql'],
+  ['sql-filters', 'cube.semantic-sql'],
+  ['sql', 'cube.sql'],
+  ['dry-run', 'cube.sql'],
+]);
+
+/** The permission a Cube request needs, from its decoded path; null for a path with no entry (unmatched). */
+export function cubePermission(path: string, withQueryString: boolean): Permission | null {
+  const rule = CUBE_PERMISSIONS.get(path);
+  if (rule === undefined) return null;
+  if (typeof rule === 'string') return rule;
+  return withQueryString ? rule.withQuery : rule.withoutQuery;
+}
+
+/**
+ * Whether the request carries a query string at all, as sent: any "?" in the request target, an empty one included. The
+ * keys in it are never read for a decision (rule 2).
+ */
+export function hasQueryString(req: Request): boolean {
+  return req.originalUrl.includes('?');
+}
+
+/** The effective role of the request's session (src/roles.ts), or null without a session. */
+export function roleOf(res: Response): Role | null {
+  const session = sessionOf(res);
+  return session ? roleOfClaims(session.claims) : null;
+}
+
+/**
+ * The gate. Public pairs pass first; then every request is matched against ROUTE_TABLE with the router's own matcher.
+ * An entry the role holds passes to the app's route; the generic Cube entries pass to the proxy, which decides.
+ */
+export function requirePermission(table: readonly RouteEntry[] = ROUTE_TABLE): RequestHandler {
+  const router = express.Router({ caseSensitive: true, strict: true });
+  const byPath = new Map<string, RouteEntry[]>();
+  for (const entry of table) {
+    const list = byPath.get(entry.path);
+    if (list) list.push(entry);
+    else byPath.set(entry.path, [entry]);
+  }
+  for (const [path, entries] of byPath) {
+    router.all(path, (req: Request, res: Response, next: NextFunction) => {
+      const entry = entries.find((e) => e.method === req.method) ?? entries.find((e) => e.method === 'ALL');
+      if (!entry) {
+        next(); // another pattern may still match; else the 404 below
+        return;
+      }
+      const role = roleOf(res);
+      if (role === null) {
+        res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
+        return;
+      }
+      if (entry.permission === DECIDED_IN_PROXY || roleHolds(role, entry.permission)) {
+        next('router');
+        return;
+      }
+      refuseByRole(res);
+    });
+  }
+  router.use((_req: Request, res: Response) => {
+    res.status(404).json(NOT_FOUND);
+  });
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (isPublicRoute(req)) {
+      next();
+      return;
+    }
+    router(req, res, next);
+  };
+}

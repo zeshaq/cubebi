@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api } from '../api.js';
+import { api, can } from '../api.js';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import useCubeQuery from '../components/useCubeQuery.js';
 import { DATE_RANGES } from '../format.js';
 
-function Tile({ item, dateRange, onWidth, onMove, onRemove, first, last, editing }) {
+function Tile({ item, dateRange, onWidth, onMove, onRemove, first, last, editing, writes }) {
   const [showTable, setShowTable] = useState(false);
   const query = useMemo(() => {
     const q = item.chart.query;
@@ -16,7 +16,9 @@ function Tile({ item, dateRange, onWidth, onMove, onRemove, first, last, editing
   return (
     <div className={`card tile ${item.width === 2 ? 'wide' : ''}`}>
       <div className="tile-head">
-        <a href={`#/explore/${item.chart.id}`} className="tile-title" title="Open in Explore">{item.chart.name}</a>
+        {writes
+          ? <a href={`#/explore/${item.chart.id}`} className="tile-title" title="Open in Explore">{item.chart.name}</a>
+          : <a href={`#/chart/${item.chart.id}`} className="tile-title" title="Open the chart">{item.chart.name}</a>}
         <div className="tile-actions">
           {!['table', 'kpi'].includes(type) && (
             <button className="link" onClick={() => setShowTable((s) => !s)}>{showTable ? 'Chart' : 'Table'}</button>
@@ -40,18 +42,27 @@ function Tile({ item, dateRange, onWidth, onMove, onRemove, first, last, editing
   );
 }
 
+// Without content.write (a Viewer): no Edit, and the date-range select is applied to this view only, without saving; the
+// saved range stays the editor's (plan 1.5 package 1).
 export default function Dashboard({ id, navigate }) {
+  const writes = can('content.write');
   const [d, setD] = useState(null);
+  const [viewRange, setViewRange] = useState(undefined);
   const [charts, setCharts] = useState([]);
   const [error, setError] = useState(null);
   const [editing, setEditing] = useState(false);
   const load = () => api.get(`/api/dashboards/${id}`).then(setD).catch((e) => setError(e.message));
-  useEffect(() => { load(); api.get('/api/charts').then(setCharts); }, [id]);
+  useEffect(() => {
+    load();
+    if (writes) api.get('/api/charts').then(setCharts).catch(() => {});
+  }, [id]);
 
   if (error) return <div className="page"><p className="error">{error}</p></div>;
   if (!d) return <div className="page"><p className="muted">Loading…</p></div>;
 
-  const saveMeta = (patch) => api.put(`/api/dashboards/${id}`, { ...d, ...patch }).then((x) => setD({ ...d, ...x }));
+  const saveMeta = (patch) => api.put(`/api/dashboards/${id}`, { ...d, ...patch }).then((x) => setD({ ...d, ...x })).catch((e) => setError(e.message));
+  const dateRange = viewRange !== undefined ? viewRange : d.date_range;
+  const chooseRange = (value) => (writes ? saveMeta({ date_range: value || null }) : setViewRange(value || null));
   const move = async (idx, dir) => {
     const items = [...d.items];
     [items[idx], items[idx + dir]] = [items[idx + dir], items[idx]];
@@ -73,15 +84,15 @@ export default function Dashboard({ id, navigate }) {
         <div className="row">
           <label className="field inline">
             <span>Date range</span>
-            <select value={d.date_range || ''} onChange={(e) => saveMeta({ date_range: e.target.value || null })}>
+            <select value={dateRange || ''} onChange={(e) => chooseRange(e.target.value)}>
               <option value="">As saved per chart</option>
               {DATE_RANGES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
             </select>
           </label>
-          <button onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</button>
+          {writes && <button onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</button>}
         </div>
       </div>
-      {editing && (
+      {writes && editing && (
         <div className="toolbar">
           <input className="grow" placeholder="Description" defaultValue={d.description} onBlur={(e) => saveMeta({ description: e.target.value })} />
           <select value="" onChange={async (e) => {
@@ -98,14 +109,15 @@ export default function Dashboard({ id, navigate }) {
         </div>
       )}
       {!editing && d.description && <p className="muted">{d.description}</p>}
-      {d.items.length === 0 && <p className="empty">This dashboard is empty. Choose Edit to add saved charts.</p>}
+      {d.items.length === 0 && <p className="empty">{writes ? 'This dashboard is empty. Choose Edit to add saved charts.' : 'This dashboard is empty.'}</p>}
       <div className="dash-grid">
         {d.items.map((item, i) => (
           <Tile
             key={item.id}
             item={item}
-            dateRange={d.date_range}
-            editing={editing}
+            dateRange={dateRange}
+            editing={writes && editing}
+            writes={writes}
             first={i === 0}
             last={i === d.items.length - 1}
             onMove={(dir) => move(i, dir)}

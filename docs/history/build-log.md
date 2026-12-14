@@ -5833,3 +5833,309 @@ orchestrator's evidence check repeated the hook tests (33 of 33), the judge's un
 (189), and its rehearsals of the commits `594d62c` and `93d86cc` in slot 1 both passed: "All 183 checks passed",
 "Authorisation test matrix: 215 passed, 0 failed" (105 s and 53 s), API tests passed, restore runbook test 327 passed
 and 0 failed, "REHEARSAL PASSED", the copy removed.
+
+### Merge and deploy (orchestrator, 2026-12-14)
+
+Pull request #37 opened with approved head `93d86cc`. The later commits were the records commit `8481054` and `f1d758f`,
+a clean merge of `main`; `check-clean-merge.sh` passed on the pushed head and again after a fetch, just before the
+merge. The orchestrator's `--upgrade-from main` rehearsal of `f1d758f` in slot 1 passed: the upgrade recreated three
+containers, and an `up` right after it recreated none; the content hash was unchanged; "All 183 checks passed";
+"Authorisation test matrix: 215 passed, 0 failed"; API tests passed; restore runbook test 327 passed and 0 failed;
+"REHEARSAL PASSED"; the copy removed. The secret check over `origin/main..f1d758f` was clean. CI's five jobs and the
+docs deploy were green. The `stack` job took 16 min 56 s, 4 seconds inside the plan's 17-minute line (11.2 min before
+the matrix); plan 1.5 package 1 raises the job's limit. Merged as #37 (`66c0cc8`).
+
+Before the deploy, on the owner's word, `CUBEJS_SQL_PASSWORD` (unused since task 1.4.10, ADR 0029) was deleted from
+the live `.env`. A copy of the earlier file stays in the private `backups/`, and the secret check now loads 12 values.
+Deploy: `init-env.sh --add-missing` found no key missing; the sockets-only check passed; the runbook's backup block
+wrote `20261214T112920Z-66c0cc8`; `docker compose up -d --build --wait --remove-orphans` exit 0, recreating only
+`cubebi-cube` and `cubebi-cube-refresh`. `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: 179 of 179. The content hash was
+the same before and after. Pull request #38 (owner decisions O22 and O23, roadmap only) was merged after #37, as
+`fc44aa2`.
+
+## 2026-12-14 · Phase 1, epic 1.5, package 1: built-in roles and the permission matrix
+
+Task 1.5.1, plan `docs/plans/1.5-roles.md` package 1 (revision 4, approved at gate P scoped pass 3 at `1bf6d9e`),
+owner decisions D-1.5-a and D-1.5-b, security tier. Built by `opus-builder` (Opus 5.5) in slot 1, from `a8abfdd`.
+
+**What was done**
+
+- **The role claim rules** (`platform/src/roles.ts`, new, beside `cubeIdentity.ts`): `ROLES_CLAIM`, `ROLE_ORDER`,
+  `rolesFromClaim` (the sorted known roles of a list of strings; an empty list for a missing claim, a value that is not
+  a list, any entry that is not a string, or no known role; exact and case-sensitive), `effectiveRole` (the highest, or
+  `viewer` for none, D-1.5-a) and `roleOfClaims` (the role of a stored row, by the same rules). `idClaims`
+  (`oidc.ts`) stores `rolesFromClaim`'s result, never the strings of the claim; the unused `strings()` helper went.
+- **The permission table and its gate** (`platform/src/permissions.ts`, new): the eleven permissions with their lowest
+  roles; `PATHS`, the route patterns the table and the route registrations (`routes/*.ts`, `cubeProxy.ts`) both use;
+  `ROUTE_TABLE`, one entry per method and pattern (`HEAD` beside `GET`), the generic Cube route's two patterns
+  "decided in the proxy"; `CUBE_PERMISSIONS`, keyed by the decoded path, `meta` split on whether a query string is
+  present at all. The gate (`requirePermission`), mounted in `app.ts` after CSRF and before every route, passes the
+  public pairs, matches with an Express router of its own (case-sensitive, strict), answers 404 `{"error":"Not found"}`
+  to anything unmatched and 403 `{"error":"Not allowed for your role"}` with `no-store` to a matched entry above the role.
+  Every route of the gate's router is registered for every method and looks the method up in the table itself, so the
+  router's automatic `OPTIONS` answer can never be built from the gate's patterns (a route registered for `DELETE` only
+  would otherwise make `OPTIONS /cubejs-api/v1/running-query/x` a 200 with `Allow: DELETE` instead of today's 404).
+- **The Cube proxy** decides the generic route's permission on the decoded path (`cubePermission(path,
+  hasQueryString(req))`), and `forwardToCube` takes the decided permission as a required argument and refuses (403) to
+  forward without one the role holds; the cancel route passes `cube.cancel`, decided by the gate.
+- **`GET /api/me`** adds `role` and `permissions`; `roles` holds the rules' result.
+- **The client**: `can(permission)` from the permissions of `GET /api/me` (`api.js`), the role refusal's body shown as
+  "Your role does not allow this" (also for Cube queries); Explore and the Model page left out of the navigation, and a
+  "Not available" page with that message when typed, without `content.write` and `cube.sql`; no New chart, Delete,
+  Create dashboard, Edit or "add saved chart" without `content.write`; the "Generated SQL" tab only with `cube.sql`; the
+  read-only chart view `#/chart/<id>` (`pages/ChartView.jsx`, new), linked from the Charts page and the dashboard tiles
+  for a role without `content.write`; a Viewer's dashboard date range applied to the view without a `PUT`.
+- **The tests**: `platform/test/roles.test.ts` and `platform/test/permissions.test.ts` (new), a gate-order case in
+  `accessControl.test.ts` (its router walk moved to `test/helpers/router.ts`), the proxy's own decision in
+  `cubeProxy.test.ts`, `/api/me`'s new fields in `auth.test.ts`. `scripts/test-api.sh`: each user gets the lowest realm
+  role its tests need (user 1 `developer`, users 5 to 11 `explorer`, users 2 to 4 none, which is a Viewer), five role
+  users 12 to 16 (viewer, explorer, developer, admin, none), the coprocess `tests/api/roles.mjs` (new) in
+  `cubebi-apitest-roles` with the operations `hash`, `setback`, `direct` and the new checked `role <user> <role|none>`.
+  `tests/api/auth.test.mjs` pins `/api/me`'s new keys and user 1's role.
+- **`scripts/verify.sh`**: one check, "the first administrator holds the realm role admin" (two kcadm reads; a deleted
+  account passes with an information line, a failed read fails), with self-test case 17; checks 179 → 180 (184 on a copy,
+  182 in CI); administrator sign-ins per run 26 → 28 live, 38 → 40 on a copy.
+- **CI**: the `stack` job's `timeout-minutes` 20 → 30, nothing else.
+- **Docs**: ADR 0031 (new, with the index and the sidebar), the configuration reference (a section "Roles and
+  permissions", the realm's first-administrator checks, `GET /api/me`, the API tests), the demo users guide ("What each
+  one can do"), the platform design, `CLAUDE.md` (the `test-api.sh` description and the counts), the count pages
+  (`README.md`, getting started, the rebuild and backup runbooks), the roadmap tick.
+
+**Problems and fixes**
+
+- **The gate's own router and `OPTIONS`.** The first gate registered each table entry with its own method. Express's
+  router builds an automatic `OPTIONS` answer from the methods of every route whose pattern matched, so an `OPTIONS`
+  request to `/cubejs-api/v1/running-query/x` (the cancel pattern for `DELETE`, then the generic Cube pattern) would
+  have been answered 200 `Allow: DELETE` by the gate instead of reaching the proxy's 404. Fixed before any test ran:
+  every pattern is registered once, for every method, and the method is looked up in the table.
+- **`app.all` in Express 5** registers a route for every method Node knows, not as `_all`, so the router walk counted
+  the generic Cube route as dozens of methods; the walk now reads a route registered for every method as `ALL`.
+- **A test that agreed with the code.** The first version of the per-role gate test took its expectations from
+  `roleHolds`, the function under test, so negative control 1 (always allow) left it passing; the expectations now come
+  from a table written in the test. With that, control 1 fails every refused cell.
+- **Sessions in the unit tests** after a sign-out: the cut-off is per person, so every made-up session is a person of
+  its own.
+- **`/api/me`'s keys** are pinned by `tests/api/auth.test.mjs`; it now pins `role` and `permissions` too.
+- **Headless Chrome's singleton socket**: the absolute scratch path was too long for it; Chrome runs in the driver's
+  folder with a relative `TMPDIR`.
+
+**How it was verified**
+
+- Platform, in a throwaway container `cubebi-unit1-platform` (the Node image pinned in `scripts/test-api.sh`, only
+  `platform/` mounted, the host user, `npm ci` first): `npm test` 22 files, 770 tests passed (691 in 20 files before);
+  `npm run lint`, `npm run typecheck`, `npm run format:check` exit 0. The client built with `vite build` in
+  `cubebi-unit1-web` (same image).
+- **Negative controls** (unit tests; each file changed in one line, the tests run, the file put back from a copy and its
+  SHA-256 compared with the one taken before): (1) `roleHolds` always true: 12 tests failed, among them every refused cell of
+  `none`, `viewer` and `explorer`, the bracket cases, the gate-order cases and the proxy's own decision; (2) the Cube
+  permission from the raw URL: 6 failed (the encoded spellings for every role, and the proxy's own decision); (3)
+  `idClaims` keeping the strings of the claim: 5 failed (`["admin", 7]`, `["/admin"]`, the unknown entry, the sort, and
+  the code redeemed through the library); (4) `meta` by `'extended' in req.query`: 4 failed (the bracket spellings for
+  `none`, `viewer` and `explorer`, and the proxy's own decision). Each file put back with its SHA-256 unchanged. They
+  were not repeated against `tests/api/roles.mjs` (each would need a copy built from the changed tree).
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 194 passed, 0 failed (189 before; case 17, five assertions).
+- A timed rehearsal of the unchanged `HEAD` (`a8abfdd`) for the "before" time: "All 183 checks passed", API stage
+  552 s, "REHEARSAL PASSED".
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: "All 184 checks passed"; Node tests passed; session cases 78 of 78;
+  "Authorisation test matrix: 215 passed, 0 failed (118 s)"; "Roles and the permission matrix: 227 passed, 0 failed
+  (155 s)"; the content hash the same before and after; "API TESTS PASSED"; restore runbook test 327 passed, 0 failed;
+  refusal cases 0 failed; "REHEARSAL PASSED". API stage 866 s. Then `verify.sh` with the six variables and
+  `CUBEBI_EXPECT_TREE=1`: "All 184 checks passed". On the kept copy: kcadm's answer for a made-up user id is exactly the
+  not-found line the new check expects; with `admin` removed from `owner`, `verify.sh` failed exactly that check ("1 of 184
+  checks failed": "the marker's account does not hold the realm role admin"), and passed again (184) once it was added
+  back. Then `--remove`.
+- **cubesql's `EXPLAIN` as an Explorer** (`demo-explorer`, through the proxy, on the kept copy): the Cube query only for
+  statements cubesql turns into one; the generated SQL (warehouse tables, joins and measure expressions, or the Cube
+  Store table) for statements it pushes down. Recorded in ADR 0031 as a known limit.
+- **Screenshots**, headless Chrome (its profile, home, XDG folders and temporary folder in the slot's scratch folder,
+  driven over `--remote-debugging-pipe`), as `demo-viewer`, `demo-explorer`, `demo-developer` and `demo-admin`, light
+  and dark: 36 pictures, looked at. The Viewer has no Explore or Data model in the bar, no Edit, no New chart or Delete,
+  the read-only chart view, and "Your role does not allow this" for a typed `#/explore` or `#/model`; the Explorer has
+  Explore with Save and "Add to dashboard" but no "Generated SQL", and Edit on dashboards; the Developer has "Generated
+  SQL" and the Model page; the Admin all of them and every country's totals.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+- **Not done:** the `--upgrade-from main --worktree` rehearsal. It was started, and stopped by the builder in its first
+  build stage (of `main`, `fc44aa2`) when the build had to be handed back; its copy was removed with `--remove`. It
+  remains for the evidence check.
+- `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched.
+
+### Fix round 1: Semantic SQL to Developer (owner decision D-1.5-f)
+
+Not a review finding: after the build (checkpoint `78da1e3`), the owner answered the build report's finding (cubesql's
+`EXPLAIN` of a statement cubesql pushes down shows an Explorer the generated SQL) with "SQL to Developer" (D-1.5-f, plan
+revision 5 at `89254ee`). Built by `opus-builder` (Opus 5.5) in slot 1, from `89254ee`.
+
+**What changed**
+
+- **The matrix** (`platform/src/permissions.ts`): `cube.semantic-sql` (`cubesql`, `cubesql/params`, `convert-query`,
+  `sql-filters`) has the lowest role `developer` (was `explorer`). Nothing else in the code: the proxy still decides on
+  the decoded path, so every spelling of the four routes follows, and no SQL text is read (rule 2).
+- **Unit tests**: `permissions.test.ts` pins the new matrix (the permission names, the Explorer's permissions without
+  `cube.semantic-sql`, and the test's own independent table, from which the per-role gate cases and `/api/me`'s
+  permissions per role take their expectations); `cubeProxy.test.ts` adds an Explorer refused on the four routes
+  (`cubesql%2Fparams` among them) by the proxy's own decision, before anything is sent, and a Developer's
+  `cubesql%2Fparams` forwarded.
+- **API tests**: `scripts/test-api.sh` gives the matrix users 5 to 11 `developer` (they send `cubesql`); user 1 was
+  already `developer` and is the only other user that calls a semantic SQL route (`tests/api/cube-sql-routes.test.mjs`);
+  users 2 to 4 call none (checked in every file of `tests/api/`). `tests/api/roles.mjs`: the expected cells follow the
+  new matrix, so the Explorer's four semantic SQL cells are now refusals (exactly 403, the body of rule 5, `no-store`);
+  the encoded `cubesql%2Fparams` case for the Explorer is now that refusal, through the proxy and on the platform port;
+  the comparison of the encoded and the plain spelling moved to the Developer; a case of the Viewer's or the Explorer's
+  encoded list that is allowed now fails (it was the Explorer's `cubesql%2Fparams` branch). New cells: cubesql's
+  `EXPLAIN SELECT UPPER(city) AS c, MEASURE(revenue) FROM sales GROUP BY 1` (a pushed-down statement, the generated SQL)
+  refused for the Viewer, the user with no role and the Explorer, and answered 200 with cubesql's schema line for the
+  Developer and the Admin. The raise case keeps its allowed request (`POST /api/charts` 201 once raised to `explorer`)
+  and adds that `cubesql` stays 403; the lowering case shows the Developer's `cubesql` answered before and 403 after.
+- **The client**: no change. No page uses the four routes: `web/client/src` calls Cube only through `cubeApi.load`
+  (`useCubeQuery.js`, `Explore.jsx`), `cubeApi.sql` (the "Generated SQL" tab, already `cube.sql`) and `GET
+  /cubejs-api/v1/meta` (`api.js`), and no page keys anything on `cube.semantic-sql`.
+- **Docs**: ADR 0031 (D-1.5-f among the decisions; the known limit became the section "Semantic SQL is the
+  Developer's", with the finding's description as the reason; the two other offers among the alternatives), the
+  configuration reference (the permission table, the known limits, the API tests' users and the role program, the
+  semantic SQL routes), the demo users guide ("What each one can do"), the platform design, getting started ("Querying
+  with SQL").
+- **CI**: the comment above the `stack` job's `timeout-minutes` now argues for 30 (16m56s on #37 against the old 20, the
+  role users and program added, and the plan's line that a run over 25 minutes means a plan revision). Nothing else in
+  the file.
+
+**Problems and fixes**
+
+- **A unit case that inherited Cube's earlier requests.** The new Explorer refusals in `cubeProxy.test.ts` first
+  asserted that nothing reached Cube while the stub still held the two requests the Viewer part had forwarded (`meta`,
+  `load`); the stub's list is now cleared before the Explorer's requests.
+
+**How it was verified**
+
+- Platform, in the throwaway container `cubebi-unit1-platform` (the Node image pinned in `scripts/test-api.sh`, only
+  `platform/` mounted, the host user): `npm test` 22 files, 770 tests passed; `npm run lint`, `npm run typecheck`,
+  `npm run format:check` exit 0. The hook tests (`node --test 'tests/cube/*.test.mjs'`, in `cubebi-unit1-hooks`, no
+  network, `cube/` and `tests/cube/` read-only): 33 passed.
+- **Negative control** (one line of `platform/test/permissions.test.ts` changed: `cube.semantic-sql` back to `explorer`
+  in the test's own table): `npm test` exit 1, 2 tests failed ("as explorer: every entry allowed exactly when the role
+  holds its permission" and "GET /api/me names the effective role and its permissions"), 768 passed. The file was put
+  back from a copy and its SHA-256 checked equal to the one taken before; 770 passed again.
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 194 passed, 0 failed.
+- `./scripts/rehearse-rebuild.sh --worktree`, twice (the second timed line by line): "All 184 checks passed"; Node
+  tests 86 of 86; session cases 78 of 78; "Authorisation test matrix: 215 passed, 0 failed" (57 s and 59 s, the matrix
+  users now Developers); "Roles and the permission matrix: 239 passed, 0 failed" (151 s and 167 s; 227 before, the twelve
+  new cells: the Developer's encoded and plain `cubesql/params`, cubesql's `EXPLAIN` as five identities, the raise
+  case's `cubesql`, the lowering case's `cubesql` before and after); the content hash the same before and after; "API
+  TESTS PASSED"; restore runbook test 327 passed, 0 failed; refusal cases 0 failed; "REHEARSAL PASSED"; the copy
+  removed. The API stage of the timed run: 826 s (866 s in the build).
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+- `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched; the `--upgrade-from` rehearsal is
+  the orchestrator's.
+
+### Fix round 2: the pages that still said no roles exist (G1 pass 1)
+
+From G1 pass 1 (security tier, `docs/history/reviews/2026-12-15-g1-1.5.1-roles.md`, approve with one "should fix"):
+its S1 and three of its notes (the fourth, the plan's leftovers from before revision 5, was the orchestrator's, in
+`f6921db`). Built by `opus-builder` (Opus 5.5) in slot 1, from `f6921db`. Documentation and one code
+comment only; nothing that runs changed.
+
+**What changed**
+
+- **S1, the pages that said every signed-in person may use every route.** `docs/guide/architecture.md` ("Default deny
+  and CSRF"): the sentence "Until roles (1.5.1), a session grants the same access to every current route" is replaced
+  by the role gate after the CSRF check, its 404 and 403, what each role adds, and a link to the reference's "Roles and
+  permissions". `docs/guide/getting-started.md`: "Query log" says `GET /api/query-log` needs Developer or Admin and what
+  a Viewer or an Explorer gets; "Limitations today" states the roles that exist, that content has no owner until epic
+  1.6, and that the access policies (task 1.4.2) limit the rows, in place of the clause "no access policy uses it until
+  task 1.4.2, so every person still sees every row" (untrue since 1.4.2). The search of every page under `docs/`
+  (records left out: `docs/history/`, `docs/plans/`, `docs/roadmap/`, ADRs older than 0031) and `README.md` found one
+  more: `README.md` "Not included yet" ("every signed-in user currently has the same access, including the full query
+  log"), now the roles, the access policies and what is still ahead (content permissions, the admin area). ADRs 0025
+  and 0028 say the same of their time and are records, left as they are.
+- **The client reads permissions once per page load** (note). `docs/guide/demo-users.md`, the reference's paragraph on
+  the client and ADR 0031's consequence on role changes now say that the server follows a role change at the next
+  session check (about 70 seconds) while an open page keeps the old role's navigation until it is reloaded. No client
+  change.
+- **`load` names the pre-aggregation table** (note). ADR 0031's consequences and the reference's known limits: Cube's
+  `load` answer carries `usedPreAggregations`, keyed by the Cube Store table (`prod_pre_aggregations.line_items_revenue_by_day`),
+  to every role, and the Explore page shows the name; a name, not the generated SQL.
+- **Wording** (note). The header of `tests/api/roles.mjs` no longer says `test-api.sh` prints the content hash "nowhere
+  else": the program compares the hash and never prints it, and `test-api.sh` prints its own before and after the tests.
+
+**Problems and fixes**
+
+- The first wording of the pre-aggregation limit said the key carried the partition's suffix; `scripts/verify.sh` and
+  `tests/api/access-lib.mjs` compare the key with the plain `prod_pre_aggregations.line_items_revenue_by_day`, so the
+  suffix was taken out before the build. What Cube puts under the key was not probed.
+
+**How it was verified**
+
+- `node --check tests/api/roles.mjs` in the throwaway `cubebi-nodecheck1` (the Node image pinned in
+  `scripts/test-api.sh`, `--network none`, `--rm`, only `tests/` mounted read-only): exit 0.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+- No rehearsal: nothing that runs changed (one comment in `tests/api/roles.mjs`).
+- `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched.
+
+### Fix round 3: what the ADR claims of a `load` answer (G1 scoped pass 2)
+
+From G1 scoped pass 2 (security tier, `docs/history/reviews/2026-12-15-g1-1.5.1-roles-pass-2.md`, approve with one
+"should fix"): its S1 and two of its notes. Built by `opus-builder` (Opus 5.5) in slot 1, from `fe88f08`. Documentation
+only; nothing that runs changed.
+
+**What changed**
+
+- **S1, the ADR claimed more of a `load` answer than was checked.** ADR 0031's consequence "`load` still names the
+  pre-aggregation table to every role" ended with "the columns, joins, measure expressions and the policy's filter stay
+  behind `cube.sql` and `cube.semantic-sql`". That is a claim about what a `load` answer does not hold, and no `load`
+  answer was read for it (the pass names the `query` field Cube's answer may echo, which would hold the person's own row
+  filter). Taken by the pass's no-probe option: the sentence now says only that the key is a table's name, that the
+  routes that return generated SQL need `cube.sql` and `cube.semantic-sql`, and that what else Cube puts in a `load`
+  answer was not probed. The key's name is what `scripts/verify.sh` and `tests/api/access-lib.mjs` already compare.
+  The reference's known limits (`docs/reference/configuration.md`, "a name, not the generated SQL") claim only that of
+  the key and are left as they are.
+- **The record's counts** (note). Fix round 2 above named "four of its notes" and listed three; it now says three, and
+  that the fourth (the plan's leftovers from before revision 5) was the orchestrator's, in `f6921db`.
+- **`README.md`'s "Not included yet"** (note). Fix round 2 made it open with what is included, which the heading no
+  longer fit. It now leads with what is still ahead (content permissions, epic 1.6; the admin area, task 1.5.2; HTTPS,
+  task 6.1.5, with the loopback-cookie risks of ADR 0025 until then), and then what is already in place (the roles, the
+  access policies, a token per person). Nothing of fix round 2's text was dropped; HTTPS moved from a closing clause
+  into the list of what is ahead.
+
+**How it was verified**
+
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+- No rehearsal and no request to any stack: nothing that runs changed.
+- `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched.
+
+### Review outcome (orchestrator, 2026-12-15)
+
+G1, security tier, by `fable-reviewer` (Fable 5.2), in slot 1. Before the review, the owner's decision D-1.5-f (plan
+revision 5, `89254ee`) moved Semantic SQL to Developer after the build found that cubesql's `EXPLAIN` shows an Explorer
+the generated SQL; fix round 1 (`702b7b9`) applied it, and pass 1 reviewed the build, the revision and that fix
+together.
+
+- Pass 1 at `a8abfdd..702b7b9`: approve, no blocker, one should fix (two published pages still said no roles exist and
+  every signed-in person reads the whole query log) and seven notes (`docs/history/reviews/2026-12-15-g1-1.5.1-roles.md`).
+  Fix round 2 (`735a833`) took the should fix and three notes; the orchestrator took the plan's leftovers (`f6921db`).
+- Scoped pass 2 at `f6921db..735a833`: approve; pass 1's items closed; one new should fix (an ADR 0031 sentence claimed,
+  unprobed, that a `load` answer holds no part of the policy's filter) and five notes
+  (`docs/history/reviews/2026-12-15-g1-1.5.1-roles-pass-2.md`). Fix round 3 (`88038dc`), the gate's second, dropped
+  the claim and took two notes.
+- Scoped pass 3 at `735a833..88038dc`: approve, nothing open, four notes
+  (`docs/history/reviews/2026-12-15-g1-1.5.1-roles-pass-3.md`). **Approved head `88038dc`.**
+
+Answers to the notes not taken by a fix round:
+
+- **CI time** (pass 1): the `stack` job's time on the pull request is checked against the plan's 25-minute line before
+  the merge, and recorded in the merge note below.
+- **Table order against registration order** (pass 1): today's one overlapping pair (the cancel route and the generic
+  Cube route) agrees. Any later package that adds a route pattern overlapping another states the order in its plan, and
+  its unit tests pin it; carried to package 2 (task 1.5.2), the next to add routes.
+- **Rehearsals owed** (passes 1 to 3): the checkpoint `78da1e3` was rehearsed from its commit by the orchestrator (184 of
+  184, the role program 227 of 227, the restore runbook 327 of 0 failed); the fix rounds after it were rehearsed from
+  the working tree by the builder (fix round 1, twice) or changed nothing that runs (rounds 2 and 3). The
+  `--upgrade-from main` rehearsal of the head to be merged is the orchestrator's, before the merge.
+- **What a `load` answer holds beyond the pre-aggregation key** (pass 3): carried to task 1.4.5 (API scopes per role),
+  whose plan reads one `load` answer as a Viewer on a copy and records it; it concerns the person's own row filter, not
+  another person's data.
+- **README's "Calling Cube directly"** (fix round 2's report): whether its port 18451 text is still current is carried
+  to task 1.8.8.
+- Pass 1's notes on the client reading permissions once per load, the pre-aggregation name and the test header were
+  taken by fix round 2; the others (the gate sits correctly; the negative controls at unit level) need no change.
+
+Each reviewer's read-only commands outside its list were accepted by the orchestrator under the owner's standing
+instruction (D-1.5-g, D-1.5-h, D-1.5-i).

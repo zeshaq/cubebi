@@ -1,10 +1,23 @@
 // The Cube proxy: the browser never sees the API secret. Only listed Cube endpoints are forwarded, with a token this
 // service signs itself for the person of the session, a new one for every request (plan 1.4 package 1, ADR 0028), and a
 // request id it mints itself (ADR 0004). Nothing the caller sends reaches Cube as identity: the proxy writes its own
-// Authorization and x-request-id headers and forwards no other header of the request.
+// Authorization and x-request-id headers and forwards no other header of the request. Every forwarded request needs a
+// permission decided for it on the path that is forwarded (plan 1.5 package 1, src/permissions.ts): the cancel route's by
+// the gate, the generic route's here, on the decoded path; forwardToCube refuses to forward without one the person's
+// role holds.
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { cubeIdentity, cubeTokenPayload, signCubeToken } from './cubeIdentity.js';
+import {
+  cubePermission,
+  hasQueryString,
+  isPermission,
+  PATHS,
+  refuseByRole,
+  roleHolds,
+  type Permission,
+} from './permissions.js';
+import { roleOfClaims } from './roles.js';
 import { NOT_SIGNED_IN, sessionOf } from './session.js';
 import type { SessionRow } from './sessionStore.js';
 
@@ -63,12 +76,26 @@ export interface CubeProxyOptions {
 
 const realNowSeconds = (): number => Math.floor(Date.now() / 1000);
 
-async function forwardToCube(req: Request, res: Response, path: string, opts: CubeProxyOptions): Promise<void> {
+/**
+ * Forwards one request to Cube, in the session's name. The permission decided for the request is required: without one,
+ * or with one the person's role does not hold, nothing is forwarded and the answer is the role refusal (rule 5).
+ */
+async function forwardToCube(
+  req: Request,
+  res: Response,
+  path: string,
+  opts: CubeProxyOptions,
+  decided: Permission,
+): Promise<void> {
   const qs = new URL(req.originalUrl, 'http://x').search;
   // Every route here is behind the session middleware (src/app.ts); without a session nothing is signed.
   const session = sessionOf(res);
   if (!session) {
     res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
+    return;
+  }
+  if (!isPermission(decided) || !roleHolds(roleOfClaims(session.claims), decided)) {
+    refuseByRole(res);
     return;
   }
   try {
@@ -97,21 +124,25 @@ async function forwardToCube(req: Request, res: Response, path: string, opts: Cu
 export function registerCubeProxy(app: Express, opts: CubeProxyOptions): void {
   // Cancel a long-running query (e.g. when a user leaves a dashboard). Registered BEFORE the general route below:
   // that pattern also matches this path and would answer 404 first.
-  app.delete('/cubejs-api/v1/running-query/:id', (req, res) => {
+  // The gate decided cube.cancel for this route (src/permissions.ts).
+  app.delete(PATHS.cubeCancel, (req, res) => {
     const id = String(req.params.id);
     if (!RUNNING_QUERY_ID.test(id)) {
       res.status(400).json({ error: 'bad id' });
       return;
     }
-    return forwardToCube(req, res, `running-query/${id}`, opts);
+    return forwardToCube(req, res, `running-query/${id}`, opts, 'cube.cancel');
   });
-  app.all(['/cubejs-api/v1/:a', '/cubejs-api/v1/:a/:b'], (req, res) => {
+  // The gate passes this route here undecided: the permission is decided on the decoded path that is forwarded, and on
+  // whether the request has a query string at all (rule 2 of plan 1.5). An unlisted path stays 404.
+  app.all([PATHS.cubeOne, PATHS.cubeTwo], (req, res) => {
     const params = req.params as Record<string, string | undefined>;
     const path = [params.a, params.b].filter(Boolean).join('/');
-    if (!isAllowedCubePath(path)) {
+    const permission = isAllowedCubePath(path) ? cubePermission(path, hasQueryString(req)) : null;
+    if (permission === null) {
       res.status(404).json({ error: 'Not found' });
       return;
     }
-    return forwardToCube(req, res, path, opts);
+    return forwardToCube(req, res, path, opts, permission);
   });
 }

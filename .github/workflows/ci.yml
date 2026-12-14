@@ -109,9 +109,12 @@ jobs:
     # Measured on a hosted runner (run 47367365498, 2026-12-04): set-up, checkout and the secret check under 10
     # seconds, build and start 3m26s, verify 39s, API tests 24s, migration tests 35s, plus the self-tests (on made-up
     # files, no Docker; well under two minutes): about 7 minutes without the restore runbook test (14m26s in that run),
-    # which package 3 of the 1.2 plan moved into the two jobs below. 20 leaves more than half for the variance of
-    # shared runners.
-    timeout-minutes: 20
+    # which package 3 of the 1.2 plan moved into the two jobs below. The job has grown since: 16m56s on pull request
+    # #37 (the authorisation test matrix), against the 20 minutes it had then. Plan 1.5 package 1 adds the role users,
+    # their kcadm.sh runs (each starts a JVM) and the role program (ADR 0031), so the limit is 30. A run over 25 minutes
+    # means a plan revision before the merge (plan 1.5, package 1, step 8), so 30 is a ceiling for the variance of
+    # shared runners, not room to grow into.
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:

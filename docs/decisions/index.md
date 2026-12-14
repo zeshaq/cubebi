@@ -36,6 +36,7 @@ one's status is updated to say so.
 | [0028](0028-per-user-cube-tokens) | A short-lived Cube token per person, from fail-closed claim rules | Accepted | 2026-12-12 |
 | [0029](0029-sql-protocol-closed) | Cube's SQL protocol closed; semantic SQL only over the REST API | Accepted | 2026-12-12 |
 | [0030](0030-access-policies) | Access policies on the sample model: own country's rows, finance's measures | Accepted | 2026-12-13 |
+| [0031](0031-roles-and-permissions) | Built-in roles and the permission matrix | Accepted | 2026-12-14 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

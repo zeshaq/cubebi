@@ -22,6 +22,7 @@
 import * as client from 'openid-client';
 import { consoleSink, writeAuthLog, type AuthLogSink } from './authLog.js';
 import { cubeIdentity, groupsWarningLine, type GroupsProblem } from './cubeIdentity.js';
+import { rolesFromClaim, ROLES_CLAIM, type Role } from './roles.js';
 
 /** The client of realm cubebi that the platform is (keycloak/realm/0001_realm.json). */
 export const CLIENT_ID = 'bi-platform';
@@ -130,7 +131,8 @@ export interface IdClaims {
   email: string;
   /** After the claim rules of src/cubeIdentity.ts: sorted, no leading "/", empty when the claim is missing or malformed. */
   groups: string[];
-  roles: string[];
+  /** After the role claim rules of src/roles.ts: the sorted known roles, empty when the claim is missing or malformed. */
+  roles: Role[];
   /** After the claim rules of src/cubeIdentity.ts: one non-empty string, else null. */
   country: string | null;
 }
@@ -143,7 +145,6 @@ export interface Tokens {
   refreshToken: string | null;
 }
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** Where an ID token's claims are read: at sign-in (the code grant) or at a session check (the refresh grant). */
@@ -160,10 +161,12 @@ export function logsGroupsProblem(problem: GroupsProblem, at: ClaimsRead): boole
 }
 
 /**
- * The claims the platform keeps, from the library's parsed ID token. groups and country go through the claim rules of
- * src/cubeIdentity.ts here, where the raw claims are read (plan 1.4 package 1, step 2), so the session row stores their
- * result; a groups claim that gave an empty list is written to the log once, with the subject only, when
- * logsGroupsProblem says so (malformed: at every read; missing: at sign-in only). The claim rules are the same at both.
+ * The claims the platform keeps, from the library's parsed ID token. roles goes through the role claim rules of
+ * src/roles.ts (plan 1.5 package 1: a raw ["admin", 7] is stored as [], a Viewer), and groups and country through the
+ * claim rules of src/cubeIdentity.ts, here, where the raw claims are read (plan 1.4 package 1, step 2), so the session
+ * row stores their result; a groups claim that gave an empty list is written to the log once, with the subject only,
+ * when logsGroupsProblem says so (malformed: at every read; missing: at sign-in only). The claim rules are the same at
+ * both.
  */
 export function idClaims(
   c: client.IDToken | undefined,
@@ -184,7 +187,7 @@ export function idClaims(
     displayName: name,
     email: text(c.email),
     groups: identity.groups,
-    roles: strings(c.roles),
+    roles: rolesFromClaim(c[ROLES_CLAIM]),
     country: identity.country,
   };
 }

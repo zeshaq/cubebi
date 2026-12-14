@@ -10,6 +10,7 @@ import type { Oidc } from '../src/oidc.js';
 import { Sealer } from '../src/seal.js';
 import { PUBLIC_ROUTES } from '../src/session.js';
 import { FakeClock, MemoryStore } from './helpers/memory.js';
+import { walkRouter } from './helpers/router.js';
 
 const PUBLIC = 'http://127.0.0.1:18550';
 const SESSION_KEY = randomBytes(32);
@@ -38,7 +39,8 @@ const oidc = {
   },
   revoke: () => Promise.resolve(),
 } as unknown as Oidc;
-const pool = { query: vi.fn(() => Promise.resolve({ rows: [] })) } as unknown as pg.Pool;
+const query = vi.fn(() => Promise.resolve({ rows: [] }));
+const pool = { query } as unknown as pg.Pool;
 
 beforeAll(async () => {
   const app = createApp(config, pool, {
@@ -127,32 +129,6 @@ function authHeaders(session: { value: string; csrf: string }): Record<string, s
     origin: PUBLIC,
     'sec-fetch-site': 'same-origin',
   };
-}
-
-interface RouteEntry {
-  methods: string[];
-  paths: string[];
-}
-function walkRouter(root: unknown): RouteEntry[] {
-  const found: RouteEntry[] = [];
-  const visit = (stack: unknown): void => {
-    if (!Array.isArray(stack)) return;
-    for (const layer of stack) {
-      const item = layer as {
-        route?: { path?: string | string[]; methods?: Record<string, boolean>; stack?: unknown };
-        handle?: { stack?: unknown };
-      };
-      if (item.route) {
-        const methods = Object.entries(item.route.methods ?? {})
-          .filter(([, yes]) => yes)
-          .map(([method]) => method.toUpperCase());
-        found.push({ methods, paths: Array.isArray(item.route.path) ? item.route.path : [item.route.path ?? ''] });
-      } else if (item.handle?.stack) visit(item.handle.stack);
-    }
-  };
-  const appRouter = (root as { router?: { stack?: unknown } }).router;
-  visit(appRouter?.stack);
-  return found;
 }
 
 function concretePath(path: string): string {
@@ -261,6 +237,34 @@ describe('default deny and the Express router', () => {
     expect((await send('GET', path)).status).toBe(401);
     const session = await signedCookie();
     expect((await send('GET', path, authHeaders(session))).status).toBe(404);
+  });
+});
+
+describe('the order of the gates (plan 1.5 package 1): session, CSRF, then role', () => {
+  it('a Viewer write: 401 without a session, 403 "Request refused" with a bad CSRF token, then 403 by role', async () => {
+    const session = await signedCookie(); // claims.roles is [], a Viewer (D-1.5-a)
+    const body = '{"name":"apitest-unit","query":{}}';
+    const json = { 'content-type': 'application/json' };
+    const none = await send('POST', '/api/charts', json, body);
+    expect([none.status, none.body]).toEqual([401, '{"error":"Not signed in"}']);
+    const badCsrf = await send('POST', '/api/charts', { ...authHeaders(session), ...json, 'x-csrf-token': 'x' }, body);
+    expect([badCsrf.status, badCsrf.body]).toEqual([403, '{"error":"Request refused"}']);
+    const byRole = await send('POST', '/api/charts', { ...authHeaders(session), ...json }, body);
+    expect([byRole.status, byRole.body, byRole.headers['cache-control']]).toEqual([
+      403,
+      '{"error":"Not allowed for your role"}',
+      'no-store',
+    ]);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('a Viewer read of an unmatched path is the gate 404, and of the query log 403 by role', async () => {
+    const session = await signedCookie();
+    const unknown = await send('GET', '/api/unknown', authHeaders(session));
+    expect([unknown.status, unknown.body]).toEqual([404, '{"error":"Not found"}']);
+    const log = await send('GET', '/api/query-log', authHeaders(session));
+    expect([log.status, log.body]).toEqual([403, '{"error":"Not allowed for your role"}']);
+    expect(query).not.toHaveBeenCalled();
   });
 });
 

@@ -1,10 +1,11 @@
 // The query log: POST /internal/query-log receives batches from the logger hook in cube/cube.js; GET /api/query-log
-// lists them. A record whose values cannot be built, or that Postgres refuses, is skipped and counted in the log; the
-// rest of its batch is stored.
+// lists them (the query-log.read permission: Developer and above, src/permissions.ts). A record whose values cannot be
+// built, or that Postgres refuses, is skipped and counted in the log; the rest of its batch is stored.
 import { timingSafeEqual } from 'node:crypto';
 import type { Express } from 'express';
 import type pg from 'pg';
 import { wrap } from '../errors.js';
+import { PATHS } from '../permissions.js';
 import type { Body } from '../validate.js';
 
 /**
@@ -180,7 +181,7 @@ export function registerQueryLog(app: Express, pool: pg.Pool, internalToken: str
   );
 
   app.get(
-    '/api/query-log',
+    PATHS.queryLog,
     wrap(async (req, res) => {
       const limit = queryLogLimit(req.query.limit);
       const params: unknown[] = [limit];

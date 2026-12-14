@@ -26,7 +26,7 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 179 checks of the whole stack (183 on a copy, 181 in CI)
+./scripts/verify.sh             # 180 checks of the whole stack (184 on a copy, 182 in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run
@@ -107,10 +107,15 @@ Port 18451 is Cube's REST API. It needs a JWT signed with `CUBEJS_API_SECRET` fr
 
 ## Not included yet
 
-Roles, per-user content and access policies on the data are still ahead: every signed-in user currently has the same
-access, including the full query log. Cube already receives a token for each person (task 1.4.1), so the query log
-names who asked. Plain HTTP keeps the loopback-cookie risks recorded in ADR 0025 until HTTPS (task 6.1.5);
-do not expose the app beyond its documented address.
+Still ahead: content permissions per chart and dashboard (epic 1.6), the admin area (task 1.5.2) and HTTPS (task
+6.1.5). Until HTTPS, plain HTTP keeps the loopback-cookie risks recorded in ADR 0025; do not expose the app beyond its
+documented address.
+
+Already in place: built-in roles (task 1.5.1) decide which features a person may use (Viewer, Explorer, Developer and
+Admin, with the query log for Developer and Admin; see [roles and
+permissions](docs/reference/configuration.md#roles-and-permissions)). Access policies on the sample model limit each
+person to their own country's rows, or every country's in the group `all-countries` (task 1.4.2). Cube receives a token
+for each person (task 1.4.1), so the query log names who asked.
 
 ## Project records
 

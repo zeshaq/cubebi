@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, can } from '../api.js';
 
+// Without content.write (a Viewer) there is no form to create a dashboard (plan 1.5 package 1).
 export default function Dashboards({ navigate }) {
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
@@ -9,17 +10,23 @@ export default function Dashboards({ navigate }) {
   const create = async (e) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const d = await api.post('/api/dashboards', { name: name.trim() });
-    navigate(`#/dashboards/${d.id}`);
+    try {
+      const d = await api.post('/api/dashboards', { name: name.trim() });
+      navigate(`#/dashboards/${d.id}`);
+    } catch (err) {
+      setError(err.message);
+    }
   };
   return (
     <div className="page">
       <div className="page-head">
         <h1>Dashboards</h1>
-        <form className="row" onSubmit={create}>
-          <input placeholder="New dashboard name" value={name} onChange={(e) => setName(e.target.value)} />
-          <button className="primary" type="submit">Create</button>
-        </form>
+        {can('content.write') && (
+          <form className="row" onSubmit={create}>
+            <input placeholder="New dashboard name" value={name} onChange={(e) => setName(e.target.value)} />
+            <button className="primary" type="submit">Create</button>
+          </form>
+        )}
       </div>
       {error && <p className="error">{error}</p>}
       {list?.length === 0 && <p className="empty">No dashboards yet.</p>}

@@ -54,7 +54,12 @@ test('a whole sign-in: back in the app with the session cookie (HttpOnly, Secure
   assert.equal(m.body.username, U1.name);
   assert.match(m.body.sub, /^[0-9a-f-]{36}$/);
   assert.ok(isToken43(m.body.csrfToken), 'the CSRF token is 43 base64url characters');
-  assert.deepEqual(Object.keys(m.body).sort(), ['csrfToken', 'displayName', 'email', 'groups', 'roles', 'sub', 'username']);
+  assert.deepEqual(Object.keys(m.body).sort(),
+    ['csrfToken', 'displayName', 'email', 'groups', 'permissions', 'role', 'roles', 'sub', 'username']);
+  // Plan 1.5 package 1: test user 1 holds developer (scripts/test-api.sh), its effective role and its permissions.
+  assert.deepEqual([m.body.roles, m.body.role], [['developer'], 'developer']);
+  assert.deepEqual(m.body.permissions, ['content.read', 'content.write', 'cube.cancel', 'cube.meta', 'cube.meta-extended',
+    'cube.query', 'cube.semantic-sql', 'cube.sql', 'query-log.read', 'signed-in']);
 });
 
 test('the return address: hostile values end at #/dashboards; a hash route is kept (Keycloak answers from its session)', async () => {

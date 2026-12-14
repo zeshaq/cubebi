@@ -1,13 +1,16 @@
 // The Express application: the sign-in routes, the API for charts, dashboards and the query log, and the Cube proxy.
 // The client's files are served by cubebi-proxy (ADR 0021), which forwards only /api and /cubejs-api here;
 // /internal/query-log is reached inside the network only. The order of the middleware and routes is part of the
-// behaviour: the host guard first, then the session middleware, default deny and CSRF before the sign-in routes and
-// body parser (plan 1.3 package 4), the query-cancel route before the general Cube route, then the 404s and error handler.
+// behaviour: the host guard first, then the session middleware, default deny and CSRF, then the permission gate (plan 1.5
+// package 1: every request after the public pairs is matched against one permission table and refused by role or
+// unmatched before any route), before the sign-in routes and body parser (plan 1.3 package 4), the query-cancel route
+// before the general Cube route, then the 404s and error handler.
 import express, { type Express } from 'express';
 import type pg from 'pg';
 import { consoleSink } from './authLog.js';
 import type { Config } from './config.js';
 import { registerCubeProxy } from './cubeProxy.js';
+import { requirePermission } from './permissions.js';
 import { finalErrorHandler, wrap } from './errors.js';
 import { allowedHosts, hostGuard } from './hostGuard.js';
 import { Oidc } from './oidc.js';
@@ -58,6 +61,8 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     }
     csrf(req, res, next);
   });
+  // The permission gate (src/permissions.ts, ADR 0031): after the session, default deny and CSRF, before every route.
+  app.use(requirePermission());
 
   registerAuth(app, { publicUrl: config.publicUrl, store, sealer, oidc, checker, clock, log });
 

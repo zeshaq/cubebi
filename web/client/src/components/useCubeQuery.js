@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { cubeApi } from '../api.js';
+import { cubeApi, shown } from '../api.js';
 
 const ready = (q) => q && ((q.measures?.length || 0) + (q.dimensions?.length || 0) + (q.timeDimensions?.filter((t) => t.granularity).length || 0)) > 0;
 
@@ -14,7 +14,7 @@ export default function useCubeQuery(query) {
     const t = setTimeout(() => {
       cubeApi.load(query)
         .then((rs) => live && setState({ loading: false, error: null, resultSet: rs, query }))
-        .catch((e) => live && setState({ loading: false, error: e.response?.error || e.message, resultSet: null, query: null }));
+        .catch((e) => live && setState({ loading: false, error: shown(e.response?.error || e.message), resultSet: null, query: null }));
     }, 150);
     return () => { live = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps

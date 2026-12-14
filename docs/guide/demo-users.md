@@ -59,6 +59,28 @@ effect at their next session check (on the first request once a minute has passe
 A user cannot change their own `country` or leave `finance`: `country` is editable by administrators only (the account
 API answers `400 error-user-attribute-read-only`), and Keycloak's account API has no way to leave a group.
 
+## What each one can do
+
+The realm role decides which features of CubeBI a person may use (task 1.5.1,
+[ADR 0031](/decisions/0031-roles-and-permissions); the full table is in the
+[configuration reference](/reference/configuration#roles-and-permissions)); the rows they see stay the access policies'
+above, whatever the role. Roles stack: each role may do everything of the roles below it.
+
+| Role | Demo users | What they can do |
+|---|---|---|
+| Viewer | `demo-ae` … `demo-us`, `demo-finance`, `demo-viewer` | View dashboards and charts and run their queries. The Charts page opens a saved chart in a read-only chart view; a dashboard's date range can be changed for the view, without saving. No Explore page, no saving, editing or deleting, no Model page |
+| Explorer | `demo-explorer` | Also the Explore page, saving, editing and deleting charts and dashboards, and adding charts to dashboards. No semantic SQL, no generated SQL, no Model page, no query log |
+| Developer | `demo-developer` | Also semantic SQL through the API (`cubesql` and the three routes beside it; a Developer's since owner decision D-1.5-f, because cubesql's `EXPLAIN` can show the generated SQL), the generated SQL (the "Generated SQL" tab), dry runs, the Model page (and Cube's `meta` with a query string) and the query log |
+| Admin | `demo-admin` | Everything, including the admin area (task 1.5.2) and the audit search (task 1.7.2) when they arrive |
+
+A person who signs in with none of the four roles (or with a `roles` claim the platform cannot read) is a Viewer. A
+refusal answers 403 `{"error":"Not allowed for your role"}`, and the app shows "Your role does not allow this". A change of
+role in the admin console takes effect on the server at the person's next session check, like a change of group (at most
+about 70 seconds): from then on the server allows and refuses by the new role. A page that is already open keeps the
+navigation and controls of the old role until it is reloaded, since the app reads the role's permissions once, when the
+page loads: a person whose role was raised sees no Explore page until a reload, and one whose role was lowered still
+sees it and gets "Your role does not allow this" when saving.
+
 ## Creating them
 
 On a copy of the stack (a kept rehearsal copy; the rehearsal itself does this), with the copy's prefix and its own

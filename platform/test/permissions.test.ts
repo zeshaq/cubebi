@@ -1,0 +1,648 @@
+// The permission matrix and its gate (src/permissions.ts; plan 1.5 package 1, steps 2 and 3): the table against the routes
+// createApp registers (by walking the Express router), the Cube entries against CUBE_PATHS, and for each role the gate's
+// answer to every entry, to unmatched requests and to encoded spellings, through the app with a stand-in Cube and
+// database. A refused request must be exactly 403 with the fixed body and no-store, and reach neither the database nor
+// Cube; an allowed one must reach its handler.
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import { newToken, sessionIdHash } from '../src/cookies.js';
+import { CUBE_PATHS } from '../src/cubeProxy.js';
+import type { Oidc } from '../src/oidc.js';
+import {
+  CUBE_PERMISSIONS,
+  cubePermission,
+  DECIDED_IN_PROXY,
+  PATHS,
+  PERMISSIONS,
+  permissionsOf,
+  ROLE_REFUSAL,
+  roleHolds,
+  ROUTE_TABLE,
+  type Permission,
+} from '../src/permissions.js';
+import { ROLE_ORDER, type Role } from '../src/roles.js';
+import { Sealer } from '../src/seal.js';
+import { PUBLIC_ROUTES } from '../src/session.js';
+import { FakeClock, MemoryStore } from './helpers/memory.js';
+import { walkRouter } from './helpers/router.js';
+
+const PUBLIC = 'http://127.0.0.1:18550';
+const SESSION_KEY = Buffer.alloc(32, 9);
+const sealer = new Sealer(SESSION_KEY);
+
+describe('the permission names (D-1.5-b, D-1.5-f)', () => {
+  it('each permission and its lowest role', () => {
+    expect(PERMISSIONS).toEqual({
+      'signed-in': 'viewer',
+      'content.read': 'viewer',
+      'cube.query': 'viewer',
+      'cube.meta': 'viewer',
+      'cube.cancel': 'viewer',
+      'content.write': 'explorer',
+      'cube.semantic-sql': 'developer',
+      'cube.sql': 'developer',
+      'cube.meta-extended': 'developer',
+      'query-log.read': 'developer',
+      admin: 'admin',
+    });
+  });
+
+  it('roles stack: each role holds its own and every lower role permission, and nothing above', () => {
+    expect(permissionsOf('viewer')).toEqual(['content.read', 'cube.cancel', 'cube.meta', 'cube.query', 'signed-in']);
+    expect(permissionsOf('explorer')).toEqual([
+      'content.read',
+      'content.write',
+      'cube.cancel',
+      'cube.meta',
+      'cube.query',
+      'signed-in',
+    ]);
+    expect(permissionsOf('developer')).toEqual([
+      'content.read',
+      'content.write',
+      'cube.cancel',
+      'cube.meta',
+      'cube.meta-extended',
+      'cube.query',
+      'cube.semantic-sql',
+      'cube.sql',
+      'query-log.read',
+      'signed-in',
+    ]);
+    expect(permissionsOf('admin')).toEqual([...Object.keys(PERMISSIONS)].sort());
+    for (const role of ROLE_ORDER) {
+      for (const p of Object.keys(PERMISSIONS) as Permission[]) {
+        expect(roleHolds(role, p), `${role} ${p}`).toBe(ROLE_ORDER.indexOf(role) >= ROLE_ORDER.indexOf(PERMISSIONS[p]));
+      }
+    }
+  });
+});
+
+describe('the table against the routes', () => {
+  const config = loadConfig({
+    CUBEJS_API_SECRET: 'made-up-cube-secret-for-permission-tests',
+    APP_DB_URL: 'postgres://bi_app:made-up@db:5432/bi_app',
+    CUBEBI_PUBLIC_URL: PUBLIC,
+    CUBEBI_SESSION_KEY: SESSION_KEY.toString('hex'),
+    KEYCLOAK_PUBLIC_URL: `${PUBLIC}/auth`,
+    KEYCLOAK_URL: 'http://keycloak:8080/auth',
+    KEYCLOAK_PLATFORM_CLIENT_SECRET: 'made-up-client-secret-0123456789abcdef0123456789',
+  });
+  const app = createApp(config, {} as pg.Pool, {
+    oidc: {} as Oidc,
+    store: new MemoryStore(new FakeClock()),
+    sealer,
+    clock: new FakeClock(),
+    log: () => {},
+  });
+
+  it('every method and pattern createApp registers has exactly one table entry, or is one of the four public pairs', () => {
+    const routes = walkRouter(app);
+    expect(routes.length).toBeGreaterThanOrEqual(19);
+    const registered: string[] = [];
+    for (const route of routes) {
+      // app.all registers the route for every method Node knows (Express 5), route.all as _all: both are ALL.
+      const all = route.methods.includes('_ALL') || http.METHODS.every((m) => route.methods.includes(m));
+      for (const path of route.paths) {
+        for (const method of all ? ['ALL'] : route.methods) {
+          const m = method;
+          registered.push(`${m} ${path}`);
+          if (PUBLIC_ROUTES.has(`${m} ${path}`)) continue;
+          const entries = ROUTE_TABLE.filter((e) => e.method === m && e.path === path);
+          expect(entries.length, `${m} ${path}`).toBe(1);
+          // A GET route answers HEAD too (Express): the table lists HEAD beside it with the same permission.
+          if (m === 'GET') {
+            const head = ROUTE_TABLE.filter((e) => e.method === 'HEAD' && e.path === path);
+            expect(
+              head.map((e) => e.permission),
+              `HEAD ${path}`,
+            ).toEqual(entries.map((e) => e.permission));
+          }
+        }
+      }
+    }
+    // And the other way: every entry names a registered route (HEAD that of a GET), and no pair is listed twice.
+    for (const e of ROUTE_TABLE) {
+      const want = e.method === 'HEAD' ? `GET ${e.path}` : `${e.method} ${e.path}`;
+      expect(registered, `${e.method} ${e.path}`).toContain(want);
+      expect(ROUTE_TABLE.filter((x) => x.method === e.method && x.path === e.path).length).toBe(1);
+    }
+    // The public pairs are registered and not in the table.
+    for (const pair of PUBLIC_ROUTES) {
+      expect(registered).toContain(pair);
+      expect(ROUTE_TABLE.some((e) => `${e.method} ${e.path}` === pair)).toBe(false);
+    }
+  });
+
+  it('only the generic Cube route is decided in the proxy, and every other entry names a permission', () => {
+    expect(ROUTE_TABLE.filter((e) => e.permission === DECIDED_IN_PROXY).map((e) => `${e.method} ${e.path}`)).toEqual([
+      `ALL ${PATHS.cubeOne}`,
+      `ALL ${PATHS.cubeTwo}`,
+    ]);
+    for (const e of ROUTE_TABLE) {
+      if (e.permission !== DECIDED_IN_PROXY) expect(Object.keys(PERMISSIONS)).toContain(e.permission);
+    }
+    // The cancel route is decided by the gate, before the generic route whose second pattern matches it too.
+    const cancel = ROUTE_TABLE.findIndex((e) => e.path === PATHS.cubeCancel);
+    expect(ROUTE_TABLE[cancel]).toEqual({ method: 'DELETE', path: PATHS.cubeCancel, permission: 'cube.cancel' });
+    expect(cancel).toBeLessThan(ROUTE_TABLE.findIndex((e) => e.path === PATHS.cubeTwo));
+    // No route uses admin yet.
+    expect(ROUTE_TABLE.some((e) => e.permission === 'admin')).toBe(false);
+  });
+
+  it('the keys of the Cube permission map equal CUBE_PATHS exactly', () => {
+    expect([...CUBE_PERMISSIONS.keys()].sort()).toEqual([...CUBE_PATHS].sort());
+  });
+
+  it('a Cube path with no entry is refused (null), whatever its query string', () => {
+    for (const p of [
+      'run-scheduled-refresh',
+      'pre-aggregations/jobs',
+      'context',
+      'constructor',
+      '__proto__',
+      'LOAD',
+      '',
+    ]) {
+      expect(cubePermission(p, false), p).toBeNull();
+      expect(cubePermission(p, true), p).toBeNull();
+    }
+    expect(cubePermission('meta', false)).toBe('cube.meta');
+    expect(cubePermission('meta', true)).toBe('cube.meta-extended');
+    expect(cubePermission('load', true)).toBe('cube.query');
+    expect(cubePermission('sql', false)).toBe('cube.sql');
+    expect(cubePermission('dry-run', false)).toBe('cube.sql');
+    for (const p of ['cubesql', 'cubesql/params', 'convert-query', 'sql-filters'])
+      expect(cubePermission(p, false)).toBe('cube.semantic-sql');
+  });
+});
+
+// ---- The gate through the app ---------------------------------------------------------------------------------------
+interface StubCube {
+  url: string;
+  seen: string[];
+  close: () => Promise<void>;
+}
+async function stubCube(): Promise<StubCube> {
+  const seen: string[] = [];
+  const server = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    req.resume();
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      res.end('{}');
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    seen,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+interface Answer {
+  status: number;
+  body: string;
+  headers: http.IncomingHttpHeaders;
+}
+
+/**
+ * Whether a role holds a permission, by the matrix as D-1.5-b and D-1.5-f write it, independently of
+ * src/permissions.ts (so that a broken comparison there cannot also change what these tests expect).
+ */
+const LOWEST: Record<Permission, Role> = {
+  'signed-in': 'viewer',
+  'content.read': 'viewer',
+  'cube.query': 'viewer',
+  'cube.meta': 'viewer',
+  'cube.cancel': 'viewer',
+  'content.write': 'explorer',
+  'cube.semantic-sql': 'developer',
+  'cube.sql': 'developer',
+  'cube.meta-extended': 'developer',
+  'query-log.read': 'developer',
+  admin: 'admin',
+};
+const RANK: Record<Role, number> = { viewer: 0, explorer: 1, developer: 2, admin: 3 };
+const expectHolds = (role: Role, permission: Permission): boolean => RANK[role] >= RANK[LOWEST[permission]];
+
+/** A role of the test, or none: a session whose claims hold no role (a Viewer, D-1.5-a). */
+type Who = Role | 'none';
+const WHO: Who[] = ['none', 'viewer', 'explorer', 'developer', 'admin'];
+const effective = (who: Who): Role => (who === 'none' ? 'viewer' : who);
+
+describe('the gate, for each role', () => {
+  let cube: StubCube;
+  let server: http.Server;
+  let port: number;
+  let clock: FakeClock;
+  let store: MemoryStore;
+  let queries = 0;
+  const reply = { rows: [{ id: 1 }], rowCount: 1 };
+  const pool = {
+    query: () => {
+      queries++;
+      return Promise.resolve(reply);
+    },
+    connect: () => {
+      queries++;
+      return Promise.resolve({ query: () => Promise.resolve(reply), release: () => {} });
+    },
+  } as unknown as pg.Pool;
+  const oidc = {
+    authorizationUrl: () => `${PUBLIC}/auth/realms/cubebi/protocol/openid-connect/auth?state=made-up`,
+    redeem: () => Promise.reject(new Error('not called by these tests')),
+    refresh: () => Promise.reject(new Error('not called by these tests')),
+    revoke: () => Promise.resolve(),
+  } as unknown as Oidc;
+
+  beforeAll(async () => {
+    cube = await stubCube();
+    const config = loadConfig({
+      CUBEJS_API_SECRET: 'made-up-cube-secret-for-permission-tests',
+      CUBE_URL: cube.url,
+      APP_DB_URL: 'postgres://bi_app:made-up@db:5432/bi_app',
+      CUBEBI_PUBLIC_URL: PUBLIC,
+      CUBEBI_SESSION_KEY: SESSION_KEY.toString('hex'),
+      KEYCLOAK_PUBLIC_URL: `${PUBLIC}/auth`,
+      KEYCLOAK_URL: 'http://keycloak:8080/auth',
+      KEYCLOAK_PLATFORM_CLIENT_SECRET: 'made-up-client-secret-0123456789abcdef0123456789',
+    });
+    const app = createApp(config, pool, {
+      oidc,
+      store: new Proxy({} as MemoryStore, {
+        get: (_target, property: string) => {
+          const value = (store as unknown as Record<string, unknown>)[property];
+          return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(store) : value;
+        },
+      }),
+      sealer,
+      clock: { now: () => clock.now(), sleep: (ms) => clock.sleep(ms) },
+      log: () => {},
+    });
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    port = (server.address() as AddressInfo).port;
+  });
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await cube.close();
+  });
+  beforeEach(() => {
+    clock = new FakeClock();
+    store = new MemoryStore(clock);
+    cube.seen.length = 0;
+    queries = 0;
+  });
+
+  let made = 0;
+  /** A session of a person of that role; each a person of its own (a sign-out's cut-off is per person). */
+  async function session(who: Who): Promise<{ value: string; csrf: string }> {
+    made++;
+    const value = newToken();
+    const csrf = newToken();
+    const hash = sessionIdHash(value);
+    await store.createExclusive(
+      {
+        idHash: hash,
+        userSub: `made-up-sub-${who}-${made}`,
+        idpSid: 'made-up-idp-session',
+        username: `apitest-unit-${who}`,
+        displayName: 'API Test',
+        email: '',
+        claims: { groups: [], roles: who === 'none' ? [] : [who], country: 'Germany' },
+        csrfToken: csrf,
+        refreshEnc: sealer.seal('refresh-token', Buffer.from('made-up-refresh-token'), hash),
+        authTime: new Date(clock.now()),
+      },
+      null,
+    );
+    return { value, csrf };
+  }
+
+  /** One request with a literal path (http.request sends it as written: "%73ql" and a bare "?" stay as they are). */
+  function send(s: { value: string; csrf: string }, method: string, path: string, body?: unknown): Promise<Answer> {
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          method,
+          path,
+          headers: {
+            host: '127.0.0.1:18550',
+            cookie: `cubebi_session=${s.value}`,
+            'x-csrf-token': s.csrf,
+            origin: PUBLIC,
+            ...(text === undefined
+              ? {}
+              : { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(text)) }),
+          },
+        },
+        (res) => {
+          let data = '';
+          res.on('data', (chunk: Buffer) => (data += chunk.toString()));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body: data, headers: res.headers }));
+        },
+      );
+      req.on('error', (e) => reject(new Error(`${method} ${path}: ${e.message}`)));
+      req.end(text);
+    });
+  }
+
+  /** A refusal by role: 403, no-store, and the fixed body (a HEAD answer has no body: its status and no-store only). */
+  function refused(a: Answer, label: string, method = 'GET'): void {
+    expect(a.status, label).toBe(403);
+    expect(a.headers['cache-control'], label).toBe('no-store');
+    expect(a.body, label).toBe(method === 'HEAD' ? '' : JSON.stringify(ROLE_REFUSAL));
+  }
+  const NOT_FOUND = '{"error":"Not found"}';
+
+  // Every table entry with a concrete path and a well-formed body, so that the body parser and validation cannot answer
+  // first. reaches: what an allowed request must touch (the database, Cube, or neither for the session routes).
+  const CHART = { name: 'apitest-unit-chart', query: { measures: ['sales.revenue'] } };
+  // fresh: the case ends the session (sign-out), so it gets a session of its own.
+  const ENTRY_CASES: Array<{
+    method: string;
+    path: string;
+    body?: unknown;
+    permission: Permission;
+    reaches: 'db' | 'cube' | 'none';
+    fresh?: boolean;
+  }> = [
+    { method: 'POST', path: '/api/auth/logout', permission: 'signed-in', reaches: 'none', fresh: true },
+    { method: 'POST', path: '/api/auth/logout-everywhere', permission: 'signed-in', reaches: 'none', fresh: true },
+    { method: 'GET', path: '/api/me', permission: 'signed-in', reaches: 'none' },
+    { method: 'HEAD', path: '/api/me', permission: 'signed-in', reaches: 'none' },
+    { method: 'GET', path: '/api/charts', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/charts', permission: 'content.read', reaches: 'db' },
+    { method: 'GET', path: '/api/charts/1', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/charts/1', permission: 'content.read', reaches: 'db' },
+    { method: 'GET', path: '/api/dashboards', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/dashboards', permission: 'content.read', reaches: 'db' },
+    { method: 'GET', path: '/api/dashboards/1', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/dashboards/1', permission: 'content.read', reaches: 'db' },
+    { method: 'POST', path: '/api/charts', body: CHART, permission: 'content.write', reaches: 'db' },
+    { method: 'PUT', path: '/api/charts/1', body: CHART, permission: 'content.write', reaches: 'db' },
+    { method: 'DELETE', path: '/api/charts/1', permission: 'content.write', reaches: 'db' },
+    {
+      method: 'POST',
+      path: '/api/dashboards',
+      body: { name: 'apitest-unit-d' },
+      permission: 'content.write',
+      reaches: 'db',
+    },
+    {
+      method: 'PUT',
+      path: '/api/dashboards/1',
+      body: { name: 'apitest-unit-d' },
+      permission: 'content.write',
+      reaches: 'db',
+    },
+    { method: 'DELETE', path: '/api/dashboards/1', permission: 'content.write', reaches: 'db' },
+    {
+      method: 'POST',
+      path: '/api/dashboards/1/items',
+      body: { chart_id: 1 },
+      permission: 'content.write',
+      reaches: 'db',
+    },
+    {
+      method: 'PUT',
+      path: '/api/dashboards/1/items/1',
+      body: { width: 2 },
+      permission: 'content.write',
+      reaches: 'db',
+    },
+    { method: 'DELETE', path: '/api/dashboards/1/items/1', permission: 'content.write', reaches: 'db' },
+    {
+      method: 'PUT',
+      path: '/api/dashboards/1/order',
+      body: { itemIds: [1] },
+      permission: 'content.write',
+      reaches: 'db',
+    },
+    { method: 'GET', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
+    {
+      method: 'DELETE',
+      path: '/cubejs-api/v1/running-query/apitest-unit-q',
+      permission: 'cube.cancel',
+      reaches: 'cube',
+    },
+    // The Cube entries, each by its decoded path; meta without and with a query string.
+    { method: 'GET', path: '/cubejs-api/v1/load?query=%7B%7D', permission: 'cube.query', reaches: 'cube' },
+    { method: 'POST', path: '/cubejs-api/v1/load', body: { query: {} }, permission: 'cube.query', reaches: 'cube' },
+    { method: 'GET', path: '/cubejs-api/v1/meta', permission: 'cube.meta', reaches: 'cube' },
+    { method: 'GET', path: '/cubejs-api/v1/meta?extended', permission: 'cube.meta-extended', reaches: 'cube' },
+    {
+      method: 'POST',
+      path: '/cubejs-api/v1/cubesql',
+      body: { query: 'SELECT 1' },
+      permission: 'cube.semantic-sql',
+      reaches: 'cube',
+    },
+    {
+      method: 'POST',
+      path: '/cubejs-api/v1/cubesql/params',
+      body: { query: 'SELECT 1' },
+      permission: 'cube.semantic-sql',
+      reaches: 'cube',
+    },
+    {
+      method: 'POST',
+      path: '/cubejs-api/v1/convert-query',
+      body: { query: 'SELECT 1' },
+      permission: 'cube.semantic-sql',
+      reaches: 'cube',
+    },
+    { method: 'GET', path: '/cubejs-api/v1/sql-filters?query=x', permission: 'cube.semantic-sql', reaches: 'cube' },
+    { method: 'GET', path: '/cubejs-api/v1/sql?query=%7B%7D', permission: 'cube.sql', reaches: 'cube' },
+    { method: 'POST', path: '/cubejs-api/v1/dry-run', body: { query: {} }, permission: 'cube.sql', reaches: 'cube' },
+    // Encoded spellings of listed paths: the decoded path's permission (rule 2).
+    { method: 'GET', path: '/cubejs-api/v1/%73ql?query=%7B%7D', permission: 'cube.sql', reaches: 'cube' },
+    { method: 'POST', path: '/cubejs-api/v1/dry%2Drun', body: { query: {} }, permission: 'cube.sql', reaches: 'cube' },
+    {
+      method: 'POST',
+      path: '/cubejs-api/v1/cubesql%2Fparams',
+      body: { query: 'SELECT 1' },
+      permission: 'cube.semantic-sql',
+      reaches: 'cube',
+    },
+    { method: 'GET', path: '/cubejs-api/v1/%6Deta?extended', permission: 'cube.meta-extended', reaches: 'cube' },
+    { method: 'GET', path: '/cubejs-api/v1/%6Deta', permission: 'cube.meta', reaches: 'cube' },
+    { method: 'PATCH', path: '/cubejs-api/v1/sql', body: { query: {} }, permission: 'cube.sql', reaches: 'cube' },
+  ];
+
+  it('covers every table entry with at least one case', () => {
+    for (const e of ROUTE_TABLE) {
+      if (e.permission === DECIDED_IN_PROXY) continue;
+      const pattern = new RegExp(`^${e.path.replace(/:[a-zA-Z]+/g, '[^/?]+')}(\\?.*)?$`);
+      expect(
+        ENTRY_CASES.some((c) => c.method === e.method && pattern.test(c.path)),
+        `${e.method} ${e.path}`,
+      ).toBe(true);
+    }
+    for (const p of CUBE_PATHS)
+      expect(
+        ENTRY_CASES.some((c) => c.path.startsWith(`/cubejs-api/v1/${p}`)),
+        p,
+      ).toBe(true);
+  });
+
+  it.each(WHO)('as %s: every entry allowed exactly when the role holds its permission', async (who) => {
+    const s = await session(who);
+    for (const c of ENTRY_CASES) {
+      const label = `${who}: ${c.method} ${c.path}`;
+      queries = 0;
+      cube.seen.length = 0;
+      const a = await send(c.fresh ? await session(who) : s, c.method, c.path, c.body);
+      if (expectHolds(effective(who), c.permission)) {
+        expect([401, 403], label).not.toContain(a.status);
+        expect(a.body, label).not.toBe(JSON.stringify(ROLE_REFUSAL));
+        if (c.reaches === 'db') expect(queries, `${label} reached the database`).toBeGreaterThan(0);
+        if (c.reaches === 'cube') expect(cube.seen.length, `${label} reached Cube`).toBe(1);
+        if (c.reaches === 'none') expect(a.status, label).toBe(200);
+      } else {
+        refused(a, label, c.method);
+        expect(queries, `${label} reached the database`).toBe(0);
+        expect(cube.seen, `${label} reached Cube`).toEqual([]);
+      }
+    }
+  });
+
+  it.each(WHO)(
+    'as %s: meta with any query string needs cube.meta-extended, the bracket spellings included',
+    async (who) => {
+      const s = await session(who);
+      const developer = expectHolds(effective(who), 'cube.meta-extended');
+      for (const q of [
+        '?extended',
+        '?extended[]=1',
+        '?extended%5B%5D=1',
+        '?extended[a]=1',
+        '?x=1&extended',
+        '?%65xtended',
+        '?',
+      ]) {
+        cube.seen.length = 0;
+        const a = await send(s, 'GET', `/cubejs-api/v1/meta${q}`);
+        if (developer) {
+          expect(a.status, `${who} meta${q}`).toBe(200);
+          expect(cube.seen.length).toBe(1);
+        } else {
+          refused(a, `${who} meta${q}`);
+          expect(cube.seen).toEqual([]);
+        }
+      }
+      cube.seen.length = 0;
+      const plain = await send(s, 'GET', '/cubejs-api/v1/meta');
+      expect(plain.status, `${who} meta`).toBe(200);
+      expect(cube.seen).toEqual(['GET /cubejs-api/v1/meta']);
+    },
+  );
+
+  it.each(WHO)('as %s: unmatched requests get the gate 404 with today body and reach nothing', async (who) => {
+    const s = await session(who);
+    const cases: Array<[string, string, unknown?]> = [
+      ['GET', '/api/unknown'],
+      ['GET', '/api/charts/'],
+      ['GET', '/Api/Charts'],
+      ['POST', '/api/me', {}],
+      ['PATCH', '/api/charts', {}],
+      ['PATCH', '/api/charts/1', {}],
+      ['GET', '/api/dashboards/1/items'],
+      ['GET', '/api/dashboards/1/order'],
+      ['HEAD', '/api/auth/logout'],
+      ['GET', '/api/auth/logout'],
+      ['POST', '/api/query-log', {}],
+      ['DELETE', '/api/query-log'],
+      ['OPTIONS', '/api/charts'],
+      ['OPTIONS', '/api/me'],
+      ['HEAD', '/api/health'],
+      ['POST', '/api/health', {}],
+      ['GET', '/internal/query-log'],
+      ['GET', '/'],
+      ['GET', '/index.html'],
+      ['GET', '/cubejs-api/v1'],
+      ['GET', '/cubejs-api/v1/'],
+      ['GET', '/cubejs-api/v1/a/b/c'],
+      ['GET', '/cubejs-api/v2/load'],
+      // Cube paths with no entry: the proxy's own 404, before anything is forwarded, whatever the role.
+      ['GET', '/cubejs-api/v1/run-scheduled-refresh'],
+      ['GET', '/cubejs-api/v1/pre-aggregations/jobs'],
+      ['GET', '/cubejs-api/v1/%6Ceta?extended'],
+      ['GET', '/cubejs-api/v1/LOAD'],
+      ['GET', '/cubejs-api/v1/running-query/apitest-unit-q'],
+      ['OPTIONS', '/cubejs-api/v1/running-query/apitest-unit-q'],
+      ['GET', '/cubejs-api/v1/cubesql%2Fother'],
+      ['GET', '/cubejs-api/v1/constructor'],
+      ['GET', '/cubejs-api/v1/__proto__'],
+    ];
+    for (const [method, path, body] of cases) {
+      queries = 0;
+      cube.seen.length = 0;
+      const a = await send(s, method, path, body);
+      expect(a.status, `${who}: ${method} ${path}`).toBe(404);
+      if (method !== 'HEAD') expect(a.body, `${who}: ${method} ${path}`).toBe(NOT_FOUND);
+      expect(queries).toBe(0);
+      expect(cube.seen).toEqual([]);
+    }
+  });
+
+  it('GET /api/me names the effective role and its permissions; roles holds the rules result', async () => {
+    for (const who of WHO) {
+      const a = await send(await session(who), 'GET', '/api/me');
+      expect(a.status).toBe(200);
+      const body = JSON.parse(a.body) as { role: string; roles: string[]; permissions: string[] };
+      expect(body.role).toBe(effective(who));
+      expect(body.roles).toEqual(who === 'none' ? [] : [who]);
+      expect(body.permissions).toEqual(
+        (Object.keys(LOWEST) as Permission[]).filter((p) => expectHolds(effective(who), p)).sort(),
+      );
+    }
+  });
+
+  it('a stored role that is malformed, unknown or written before the rules is read by the rules', async () => {
+    const cases: Array<[unknown, Role]> = [
+      [['admin', 7], 'viewer'],
+      ['admin', 'viewer'],
+      [['Admin', '/admin'], 'viewer'],
+      [['offline_access', 'developer'], 'developer'],
+      [undefined, 'viewer'],
+    ];
+    for (const [roles, role] of cases) {
+      const value = newToken();
+      const hash = sessionIdHash(value);
+      const csrf = newToken();
+      await store.createExclusive(
+        {
+          idHash: hash,
+          userSub: 'made-up-sub-stored',
+          idpSid: 'made-up-idp-session',
+          username: 'apitest-unit-stored',
+          displayName: 'API Test',
+          email: '',
+          claims: roles === undefined ? { groups: [] } : { groups: [], roles },
+          csrfToken: csrf,
+          refreshEnc: sealer.seal('refresh-token', Buffer.from('made-up-refresh-token'), hash),
+          authTime: new Date(clock.now()),
+        },
+        null,
+      );
+      const me = JSON.parse((await send({ value, csrf }, 'GET', '/api/me')).body) as { role: string };
+      expect(me.role, JSON.stringify(roles)).toBe(role);
+      const q = await send({ value, csrf }, 'GET', '/api/query-log');
+      if (role === 'developer') expect(q.status).toBe(200);
+      else refused(q, JSON.stringify(roles));
+    }
+  });
+});

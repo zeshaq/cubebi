@@ -4,6 +4,7 @@ const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const LOOP_KEY = 'cubebi-sign-in-redirects';
 const LOOP_WINDOW_MS = 60_000;
 let csrfToken = '';
+let permissions = new Set();
 let memoryLoop = null;
 const pending = new Set();
 
@@ -13,14 +14,31 @@ export function currentRoute() {
   return window.location.hash || '#/dashboards';
 }
 
+// The refusal by role (plan 1.5 package 1, rule 5): the server's fixed body, and the message the client shows for it. The
+// client keys on the body, never on the status alone (the CSRF refusal is a 403 too).
+export const ROLE_REFUSAL = 'Not allowed for your role';
+export const ROLE_MESSAGE = 'Your role does not allow this';
+/** The text to show for an error text: the role message for the role refusal, the text itself otherwise. */
+export const shown = (text) => (text === ROLE_REFUSAL ? ROLE_MESSAGE : text);
+
+/**
+ * Whether the signed-in person's role holds a permission, from the permissions GET /api/me returned. The client only hides
+ * what a role cannot use; the server's gate decides (rule 6).
+ */
+export function can(permission) {
+  return permissions.has(permission);
+}
+
 export function setSession(user) {
   csrfToken = user?.csrfToken || '';
+  permissions = new Set(Array.isArray(user?.permissions) ? user.permissions : []);
   memoryLoop = null;
   try { sessionStorage.removeItem(LOOP_KEY); } catch { /* Storage may be unavailable. */ }
 }
 
 export function clearSession() {
   csrfToken = '';
+  permissions = new Set();
 }
 
 export function restartSignIn() {
@@ -136,7 +154,7 @@ async function req(method, url, body, options = {}) {
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const error = new Error(data.error || `${res.status} ${res.statusText}`);
+    const error = new Error(shown(data.error) || `${res.status} ${res.statusText}`);
     error.status = res.status;
     throw error;
   }

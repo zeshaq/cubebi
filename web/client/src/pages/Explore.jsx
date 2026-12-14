@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, cubeApi, loadMeta, viewOf } from '../api.js';
+import { api, can, cubeApi, loadMeta, viewOf } from '../api.js';
 import Chart, { DataTable, VIZ_TYPES } from '../components/Chart.jsx';
 import useCubeQuery, { usedPreAggregations } from '../components/useCubeQuery.js';
 import { DATE_RANGES, GRANULARITIES } from '../format.js';
@@ -101,7 +101,7 @@ export default function Explore({ chartId, navigate }) {
   const td = q.timeDimensions[0];
 
   useEffect(() => {
-    if (tab !== 'sql' || !resultSet) return;
+    if (tab !== 'sql' || !resultSet || !can('cube.sql')) return;
     cubeApi.sql(cubeQuery).then((s) => setSql(s.sql())).catch((e) => setSql(`-- ${e.message}`));
   }, [tab, resultSet, cubeQuery]);
 
@@ -138,8 +138,10 @@ export default function Explore({ chartId, navigate }) {
   }
   async function addToDashboard(did) {
     if (!chart) { setStatus('Save the chart before adding it to a dashboard.'); return; }
-    await api.post(`/api/dashboards/${did}/items`, { chart_id: chart.id, width: ['kpi', 'table'].includes(viz.type) ? 2 : 1 });
-    setStatus(`Added to “${dashboards.find((d) => String(d.id) === String(did))?.name}”.`);
+    try {
+      await api.post(`/api/dashboards/${did}/items`, { chart_id: chart.id, width: ['kpi', 'table'].includes(viz.type) ? 2 : 1 });
+      setStatus(`Added to “${dashboards.find((d) => String(d.id) === String(did))?.name}”.`);
+    } catch (e) { setStatus(e.message); }
   }
 
   if (metaError) return <div className="page"><p className="error">Could not load the data model: {metaError}</p></div>;
@@ -271,7 +273,7 @@ export default function Explore({ chartId, navigate }) {
           <div className="card">
             <div className="tabs">
               <button className={tab === 'table' ? 'on' : ''} onClick={() => setTab('table')}>Data</button>
-              <button className={tab === 'sql' ? 'on' : ''} onClick={() => setTab('sql')}>Generated SQL</button>
+              {can('cube.sql') && <button className={tab === 'sql' ? 'on' : ''} onClick={() => setTab('sql')}>Generated SQL</button>}
               <button className={tab === 'json' ? 'on' : ''} onClick={() => setTab('json')}>Query JSON</button>
               <span className="muted small push">
                 {resultSet.tablePivot().length} rows
@@ -279,7 +281,7 @@ export default function Explore({ chartId, navigate }) {
               </span>
             </div>
             {tab === 'table' && <DataTable resultSet={resultSet} query={loadedQuery} maxRows={200} />}
-            {tab === 'sql' && <pre className="code">{sql}</pre>}
+            {tab === 'sql' && can('cube.sql') && <pre className="code">{sql}</pre>}
             {tab === 'json' && <pre className="code">{JSON.stringify(cubeQuery, null, 2)}</pre>}
           </div>
         )}
