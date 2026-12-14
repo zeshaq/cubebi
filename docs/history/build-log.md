@@ -6029,7 +6029,8 @@ revision 5 at `89254ee`). Built by `opus-builder` (Opus 5.5) in slot 1, from `89
 ### Fix round 2: the pages that still said no roles exist (G1 pass 1)
 
 From G1 pass 1 (security tier, `docs/history/reviews/2026-12-15-g1-1.5.1-roles.md`, approve with one "should fix"):
-its S1 and four of its notes. Built by `opus-builder` (Opus 5.5) in slot 1, from `f6921db`. Documentation and one code
+its S1 and three of its notes (the fourth, the plan's leftovers from before revision 5, was the orchestrator's, in
+`f6921db`). Built by `opus-builder` (Opus 5.5) in slot 1, from `f6921db`. Documentation and one code
 comment only; nothing that runs changed.
 
 **What changed**
@@ -6067,4 +6068,35 @@ comment only; nothing that runs changed.
   `scripts/test-api.sh`, `--network none`, `--rm`, only `tests/` mounted read-only): exit 0.
 - The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
 - No rehearsal: nothing that runs changed (one comment in `tests/api/roles.mjs`).
+- `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched.
+
+### Fix round 3: what the ADR claims of a `load` answer (G1 scoped pass 2)
+
+From G1 scoped pass 2 (security tier, `docs/history/reviews/2026-12-15-g1-1.5.1-roles-pass-2.md`, approve with one
+"should fix"): its S1 and two of its notes. Built by `opus-builder` (Opus 5.5) in slot 1, from `fe88f08`. Documentation
+only; nothing that runs changed.
+
+**What changed**
+
+- **S1, the ADR claimed more of a `load` answer than was checked.** ADR 0031's consequence "`load` still names the
+  pre-aggregation table to every role" ended with "the columns, joins, measure expressions and the policy's filter stay
+  behind `cube.sql` and `cube.semantic-sql`". That is a claim about what a `load` answer does not hold, and no `load`
+  answer was read for it (the pass names the `query` field Cube's answer may echo, which would hold the person's own row
+  filter). Taken by the pass's no-probe option: the sentence now says only that the key is a table's name, that the
+  routes that return generated SQL need `cube.sql` and `cube.semantic-sql`, and that what else Cube puts in a `load`
+  answer was not probed. The key's name is what `scripts/verify.sh` and `tests/api/access-lib.mjs` already compare.
+  The reference's known limits (`docs/reference/configuration.md`, "a name, not the generated SQL") claim only that of
+  the key and are left as they are.
+- **The record's counts** (note). Fix round 2 above named "four of its notes" and listed three; it now says three, and
+  that the fourth (the plan's leftovers from before revision 5) was the orchestrator's, in `f6921db`.
+- **`README.md`'s "Not included yet"** (note). Fix round 2 made it open with what is included, which the heading no
+  longer fit. It now leads with what is still ahead (content permissions, epic 1.6; the admin area, task 1.5.2; HTTPS,
+  task 6.1.5, with the loopback-cookie risks of ADR 0025 until then), and then what is already in place (the roles, the
+  access policies, a token per person). Nothing of fix round 2's text was dropped; HTTPS moved from a closing clause
+  into the list of what is ahead.
+
+**How it was verified**
+
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+- No rehearsal and no request to any stack: nothing that runs changed.
 - `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched.

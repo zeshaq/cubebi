@@ -107,13 +107,15 @@ Port 18451 is Cube's REST API. It needs a JWT signed with `CUBEJS_API_SECRET` fr
 
 ## Not included yet
 
-Built-in roles (task 1.5.1) decide which features a person may use: Viewer, Explorer, Developer and Admin, with the
-query log for Developer and Admin ([roles and permissions](docs/reference/configuration.md#roles-and-permissions)). Access
-policies on the sample model limit each person to their own country's rows, or every country's in the group
-`all-countries` (task 1.4.2). Content permissions per chart
-and dashboard (epic 1.6) and the admin area (task 1.5.2) are still ahead. Cube receives a token for each person (task
-1.4.1), so the query log names who asked. Plain HTTP keeps the loopback-cookie risks recorded in ADR 0025 until HTTPS (task 6.1.5);
-do not expose the app beyond its documented address.
+Still ahead: content permissions per chart and dashboard (epic 1.6), the admin area (task 1.5.2) and HTTPS (task
+6.1.5). Until HTTPS, plain HTTP keeps the loopback-cookie risks recorded in ADR 0025; do not expose the app beyond its
+documented address.
+
+Already in place: built-in roles (task 1.5.1) decide which features a person may use (Viewer, Explorer, Developer and
+Admin, with the query log for Developer and Admin; see [roles and
+permissions](docs/reference/configuration.md#roles-and-permissions)). Access policies on the sample model limit each
+person to their own country's rows, or every country's in the group `all-countries` (task 1.4.2). Cube receives a token
+for each person (task 1.4.1), so the query log names who asked.
 
 ## Project records
 

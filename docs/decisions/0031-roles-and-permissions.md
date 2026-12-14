@@ -121,8 +121,8 @@ permission.
   (`prod_pre_aggregations.line_items_revenue_by_day`, one of the things cubesql's `EXPLAIN` showed, above), and the
   Explore page shows the table's name beside the result (an Explorer's page; a Viewer gets the name in the `load`
   answer through the API). The gate decides on the route, not on what Cube's answer holds, and `load` is a Viewer's.
-  It is a name, not generated SQL: the columns, joins, measure expressions and the policy's filter stay behind
-  `cube.sql` and `cube.semantic-sql` (the section above).
+  The key is a table's name; the routes that return generated SQL need `cube.sql` and `cube.semantic-sql` (the
+  section above). What else Cube puts in a `load` answer was not probed.
 - `HEAD` of a route answers as its `GET`; any method the table does not list for a pattern (also `OPTIONS`, and `HEAD`
   of the public `GET /api/health` with a session) is the gate's 404.
 - The API tests' users now need roles: `scripts/test-api.sh` gives each the lowest role its tests need and adds five role
