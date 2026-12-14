@@ -5806,3 +5806,30 @@ passed, 0 failed", "API TESTS PASSED".
   Then `--remove`.
 - The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0. `./scripts/check-secrets.sh`: no secrets found. The live
   stack was not touched.
+
+### Review outcome (orchestrator, 2026-12-14)
+
+G1, security tier, by `fable-reviewer` (Fable 5.2), in slot 1. Pass 1 at `f73e4cf..594d62c` (the work
+`61e8d6a..594d62c`): approve, no blocker, two should fix: S1 (three places still called the join rule dormant) and S2
+(the unserved masked measure alone was sent through `load` only), with eight notes
+(`docs/history/reviews/2026-12-14-g1-1.4.7-matrix.md`). Fix round 1 (`93d86cc`) took S1, S2 and two of the notes, as
+the plan records. Scoped pass 2 at `441894b..93d86cc`: approve, both closed, no new finding beyond five notes
+(`docs/history/reviews/2026-12-14-g1-1.4.7-matrix-pass-2.md`). Approved head `93d86cc`. The wording notes on the
+configuration reference's access section ("`verify.sh` checks all of it"; the way through pinned for `country` only)
+are carried to task 1.8.8, which brings that guide up to date for epic 1.4. Each reviewer's read-only commands
+outside its list were accepted by the orchestrator under the owner's standing instruction (D-1.4-i, D-1.4-j).
+
+The note for the owner from pass 1 was reported to the owner: since D-1.4-e the join rule refuses an
+`all-countries` person a join on `country` named only in `ON`, which a country-limited person is answered (Cube
+appends the row filter, which names `country`; the known gap of ADR 0030). No value leaks either way, and naming the
+key in `SELECT` lets the join pass; the reference says so.
+
+The builder's first report came while its agent still showed as waiting on its own background work, with no process
+or container of it left; the orchestrator stopped the agent before the "after" capture. Its comparison came back NOT
+DECIDED with no rule broken: the four items were slot 2's own logged commit and push of the roadmap tasks 1.8.7 to
+1.8.13 (pull request #36), judged held. Every other builder and reviewer comparison of the package held; the warnings
+were other projects' own stacks being recreated and test stacks removed, attributed by name and time. The
+orchestrator's evidence check repeated the hook tests (33 of 33), the judge's unit tests (9 of 9) and the self-test
+(189), and its rehearsals of the commits `594d62c` and `93d86cc` in slot 1 both passed: "All 183 checks passed",
+"Authorisation test matrix: 215 passed, 0 failed" (105 s and 53 s), API tests passed, restore runbook test 327 passed
+and 0 failed, "REHEARSAL PASSED", the copy removed.
