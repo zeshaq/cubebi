@@ -6100,3 +6100,42 @@ only; nothing that runs changed.
 - The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
 - No rehearsal and no request to any stack: nothing that runs changed.
 - `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched.
+
+### Review outcome (orchestrator, 2026-12-15)
+
+G1, security tier, by `fable-reviewer` (Fable 5.2), in slot 1. Before the review, the owner's decision D-1.5-f (plan
+revision 5, `89254ee`) moved Semantic SQL to Developer after the build found that cubesql's `EXPLAIN` shows an Explorer
+the generated SQL; fix round 1 (`702b7b9`) applied it, and pass 1 reviewed the build, the revision and that fix
+together.
+
+- Pass 1 at `a8abfdd..702b7b9`: approve, no blocker, one should fix (two published pages still said no roles exist and
+  every signed-in person reads the whole query log) and seven notes (`docs/history/reviews/2026-12-15-g1-1.5.1-roles.md`).
+  Fix round 2 (`735a833`) took the should fix and three notes; the orchestrator took the plan's leftovers (`f6921db`).
+- Scoped pass 2 at `f6921db..735a833`: approve; pass 1's items closed; one new should fix (an ADR 0031 sentence claimed,
+  unprobed, that a `load` answer holds no part of the policy's filter) and five notes
+  (`docs/history/reviews/2026-12-15-g1-1.5.1-roles-pass-2.md`). Fix round 3 (`88038dc`), the gate's second, dropped
+  the claim and took two notes.
+- Scoped pass 3 at `735a833..88038dc`: approve, nothing open, four notes
+  (`docs/history/reviews/2026-12-15-g1-1.5.1-roles-pass-3.md`). **Approved head `88038dc`.**
+
+Answers to the notes not taken by a fix round:
+
+- **CI time** (pass 1): the `stack` job's time on the pull request is checked against the plan's 25-minute line before
+  the merge, and recorded in the merge note below.
+- **Table order against registration order** (pass 1): today's one overlapping pair (the cancel route and the generic
+  Cube route) agrees. Any later package that adds a route pattern overlapping another states the order in its plan, and
+  its unit tests pin it; carried to package 2 (task 1.5.2), the next to add routes.
+- **Rehearsals owed** (passes 1 to 3): the checkpoint `78da1e3` was rehearsed from its commit by the orchestrator (184 of
+  184, the role program 227 of 227, the restore runbook 327 of 0 failed); the fix rounds after it were rehearsed from
+  the working tree by the builder (fix round 1, twice) or changed nothing that runs (rounds 2 and 3). The
+  `--upgrade-from main` rehearsal of the head to be merged is the orchestrator's, before the merge.
+- **What a `load` answer holds beyond the pre-aggregation key** (pass 3): carried to task 1.4.5 (API scopes per role),
+  whose plan reads one `load` answer as a Viewer on a copy and records it; it concerns the person's own row filter, not
+  another person's data.
+- **README's "Calling Cube directly"** (fix round 2's report): whether its port 18451 text is still current is carried
+  to task 1.8.8.
+- Pass 1's notes on the client reading permissions once per load, the pre-aggregation name and the test header were
+  taken by fix round 2; the others (the gate sits correctly; the negative controls at unit level) need no change.
+
+Each reviewer's read-only commands outside its list were accepted by the orchestrator under the owner's standing
+instruction (D-1.5-g, D-1.5-h, D-1.5-i).
