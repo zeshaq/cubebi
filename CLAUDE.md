@@ -42,7 +42,9 @@ CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:1855
 CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses
                                          # 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
-                                         # signs in with apitest-user-… users it creates and deletes in realm cubebi; also checks owner's
+                                         # signs in with apitest-user-… users (and one apitest-group-… group) it creates and deletes in
+                                         # realm cubebi; runs the authorisation test matrix (tests/api/access-matrix.mjs), which also
+                                         # sends requests signed inside <prefix>-platform to Cube directly; also checks owner's
                                          # first password against the copy's own CUBEBI_FIRST_ADMIN_PASSWORD, stopping at UPDATE_PASSWORD,
                                          # only while owner is enabled with UPDATE_PASSWORD pending and no failed sign-in (else that
                                          # test is skipped with the reason; a state it cannot read refuses the run, exit 2)

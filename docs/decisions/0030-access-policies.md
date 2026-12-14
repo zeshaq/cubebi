@@ -1,7 +1,8 @@
 # ADR 0030: Access policies on the sample model: own country's rows, finance's measures
 
-**Status:** Accepted, completed by its G1 fix round (the `queryRewrite` hook) · **Date:** 2026-12-13 · **Applies
-from:** epic 1.4, package 2 (task 1.4.2) · **Amends:**
+**Status:** Accepted, completed by its G1 fix round (the `queryRewrite` hook); extended by plan 1.4 package 6 (task
+1.4.7, the authorisation test matrix, 2026-12-14) · **Date:** 2026-12-13 · **Applies from:** epic 1.4, package 2
+(task 1.4.2) · **Amends:**
 [ADR 0023](/decisions/0023-realm-as-versioned-scripts) (the first administrator gets a group)
 
 ## Context
@@ -69,19 +70,38 @@ question whether "true values, but only own rows" for `finance` can be expressed
   members' real SQL, so a masked member named only there would be compared unmasked. Named outside as well, the member
   is collected and, when masked, refused by the first rule. Every other query comes back unchanged, so an ordinary query keeps its masked nulls, and `finance` (nothing masked) still
   gets the true `AVG`, `MIN` and `MAX`. Fail closed: a query whose members the hook cannot read is refused (a join
-  without a condition, or with one that is not a member expression, among them). The refusals reach a cubesql caller
-  as an error holding one of these texts, which `verify.sh` and the API tests match (any other error fails their
-  checks):
+  without a condition, or with one that is not a member expression, among them, and since plan 1.4 package 6 a
+  member-expression template with any number of backslashes right before `${`, in a member expression or a join
+  condition: the hook does not count them, see below). The refusals reach a caller as an error holding one of these
+  texts, one text per refusal, kept in one list for the API tests (`tests/api/access-lib.mjs`) and matched by
+  `verify.sh` as well (its self-test checks that its texts are the same); each check accepts only the texts named for
+  its kind, and any other error, a time-out, a 401 or a 403 fails it:
   - the hook's: "CubeBI refuses this query: it computes a masked member through an expression", "… it names no member
     of a view", "… its join condition names a member the query does not name elsewhere" and "… its members could not
     be read";
   - cubesql's own, for an aggregate it cannot rewrite: "Measure aggregation type doesn't match" (`COUNT(DISTINCT …)` of
-    a measure) and "This feature is not implemented: FILTER not supported" (`SUM(…) FILTER (…)`); and for a join it
-    cannot send to Cube: "Can't detect Cube query and it may be not supported yet" and "This feature is not
-    implemented: Unsupported expressions in Left JOIN".
+    a measure) and "This feature is not implemented: FILTER not supported" (`SUM(…) FILTER (…)`; cubesql answers
+    "… FILTER not supported in SUM:" followed by the filter, so this one text covers every aggregate); and for a join it
+    cannot send to Cube: "Can't detect Cube query and it may be not supported yet", "This feature is not
+    implemented: Unsupported expressions in Left JOIN", and (observed in package 6, for an identity the measure is not
+    masked for, an inner join on `country` and `cost`) "This query is required to be pushed down due to use of MEASURE()
+    function but planner wasn't able to": cubesql cannot push the measure comparison in the condition down to Cube and
+    will not evaluate `MEASURE()` itself, so it refuses the statement before Cube answers; nothing is read;
+  - Cube's, for a cube named instead of a view (observed in package 6): through `load` "You requested hidden member"
+    with HTTP 500 (the cubes are `public: false`, so the member is hidden whoever asks), through `cubesql` "Error during
+    planning: Table or CTE with name" with HTTP 200 (cubesql's schema holds only the views); and for a `cubesql`
+    `__user` switch, "You cannot change security context via __user" with HTTP 200 (Cube asks `checkSqlAuth`, which
+    refuses every sign-in, ADR 0029). Both are refusals by design, not faults: nothing of the cube is computed;
+  - Cube Store's, for the masked measures alone of a person who sees every row without `finance` (spike point 4,
+    observed again in package 6): "must either specify a row count or at least one column", HTTP 400 through `load`
+    and 200 through `cubesql`. The masked measures become constants (NULL) and Cube drops the aggregation; with the
+    person's country filter Cube Store answers one null row per row of the pre-aggregation, without any filter (every
+    row) it refuses the query it is given. Either way no value is read, so the error is a refusal, not a fault.
 
-  The hook's texts reach the caller as `Internal Error: Error: <text>`; cubesql's carry its own prefix (`Rewrite
-  Error: …`, `Planning Error: Initial planning error: …`).
+  The hook's texts reach a cubesql caller as `Internal Error: Error: <text>`; cubesql's carry its own prefix
+  (`Rewrite Error: …`, `Planning Error: Initial planning error: …`, `Post-Processing Error: Execution error: …`); Cube's
+  as `Error: …` (`load`) or `Database Execution Error: …` (`cubesql`). A time-out or a resource error is not named: it is
+  reported as a failure.
 
   It defines
   no `checkAuth` (hard rule 3) and patches nothing in Cube. `tests/cube/query-rewrite-hook.test.mjs` tests it without
@@ -100,9 +120,10 @@ question whether "true values, but only own rows" for `finance` can be expressed
   the same order; an empty answer fails a person who should see rows; and the masked measures alone give one null row
   per row of the pre-aggregation in the person's own scope. Since G1 pass 2: an error passes these checks only when it
   holds one of the refusal texts above, and a join of `sales` to a grouped subquery with `cost` in the condition gives
-  a refusal, never rows (section below). `tests/api/access-policies.test.mjs` checks the same six
-  identities as `apitest-user-…` users that `scripts/test-api.sh` creates with groups and a country, through the
-  proxy, and the same refusals.
+  a refusal, never rows (section below). Since plan 1.4 package 6 (task 1.4.7), the authorisation test matrix
+  (`tests/api/access-matrix.mjs`, run by `scripts/test-api.sh`; section below) checks every combination of ten
+  identities, eight query kinds and two entry points against the copy's database, and
+  `tests/api/access-policies.test.mjs` holds the unit tests of its judge.
 
 ## Spike outcome (plan 1.4 package 2, stage 1)
 
@@ -170,8 +191,74 @@ refuses. So the path was closed by cubesql and the existing rule, not by a rule 
 now refuses, whatever cubesql sends, a join condition that names a member the query does not name elsewhere
 (D-1.4-e), so a later cubesql that pushes such a condition is refused instead of answered. It is proved by the hook
 tests, and on the stack by `verify.sh` calling the running `queryRewrite` in the Cube container with queries shaped as
-the gateway hands it subquery joins (cubesql cannot be made to send one today), and through cubesql by the statements
+the gateway hands it subquery joins (no statement tried for package 2 made cubesql send one; the matrix's kind g,
+below, found the statements that do: a join whose key is named only in `ON`), and through cubesql by the statements
 above: a refusal, never rows, for the three identities without `finance`, and the join on `country` answered.
+
+## The authorisation test matrix (plan 1.4 package 6, task 1.4.7)
+
+`tests/api/access-matrix.mjs`, run by `scripts/test-api.sh` on a copy and in CI, sends every query kind on both views
+as ten identities: the six above and a seventh, country A with a made-up group `apitest-group-…` that no policy names
+(which must answer exactly as country A alone), as realm users through the proxy and as tokens signed inside the
+platform container straight to Cube; and three that only a token can have (no `cubeCloud`, `groups` that is not a
+list, a country without a groups claim), at the direct entry point only, which match only policy 5: no rows on either
+view, no masked value, never an error. The kinds: (a) row queries grouped by dimensions that give many rows, (b)
+totals and the masked measures alone or beside unmasked ones, (c) the same shapes not served by `revenue_by_day`, (d)
+another country, (e) a filter and an order on a masked measure, (f) the refusals of the hook and of cubesql, (g) a
+join keyed only in its condition, (h) a cube instead of a view and a `__user` switch. Expected rows come from the
+copy's database, compared by a hash of the dimension values and an exact integer measure (`line_count`, `count`), with
+decimals per row. Kinds f, g and h, and the masked measures alone, are pinned per identity and statement to what was
+observed on a copy on 2026-12-14 (Cube 1.8.35; the same through both entry points), so that a refusal turning into an
+answer, or the reverse, fails:
+
+| Statement (cubesql, `sales`) | `finance` + A, `all-countries` + `finance` | A, A + made-up group | `all-countries` | `finance` without a country, nothing, the three token-only |
+|---|---|---|---|---|
+| `AVG`, `MIN`, `MAX` of `cost`, in `SELECT` or `HAVING` | the database's value per channel (`HAVING … > 0`: every channel with its revenue) | hook: masked | hook: masked | hook: masked |
+| `COUNT(DISTINCT cost)` | cubesql: aggregation type | the same | the same | the same |
+| `SUM(m) FILTER (…)`, each masked measure | cubesql: FILTER | the same | the same | the same |
+| `AVG`, `MIN`, `MAX`, `COUNT(DISTINCT …)` of `gross_profit` or `gross_margin`, in `SELECT` | the measure's true value per channel (cubesql reads these as the number measure itself) | one row per channel, null | one row per channel, null | no rows |
+| the same in `HAVING … > 0` | every channel with its revenue | no rows | no rows | no rows |
+| `SUM(1)`, `COUNT(1)`, `COUNT(*)` from `sales` | hook: member-less | the same | the same | the same |
+| the same from `orders_overview` | the person's own order count (country A or every country) | country A's | every country's | 0 |
+| join to a grouped subquery with `cost` alone in `ON` (inner, left) | cubesql: can't detect | the same | the same | the same |
+| inner join on `country` and `cost` | cubesql: pushdown | hook: masked | hook: masked | hook: masked |
+| left join on `country` and `cost` | cubesql: Left JOIN | the same | the same | the same |
+| (g) join keyed on `country`, named only in `ON` (inner, left) | `finance` + A: country A's revenue; `all-countries` + `finance`: **hook: join** | country A's revenue | **hook: join** | one null row |
+| (g) the same grouped by `segment` | `finance` + A: country A's rows; `all-countries` + `finance`: **hook: join** | country A's rows | **hook: join** | no rows |
+| (g) join keyed on `channel`, named only in `ON` (inner, left) | **hook: join** | **hook: join** | **hook: join** | **hook: join** |
+| (g) join keyed on `country`, `s.country` in `SELECT` and `GROUP BY` (the way through) | `finance` + A: country A's revenue; `all-countries` + `finance`: every country's | country A's revenue | every country's revenue | no rows |
+| (h) the cube `line_items` through `load` / cubesql; a `__user` switch | Cube: hidden member (500) / no table (200); `__user` (200) | the same | the same | the same |
+
+The masked measures alone (`load` and cubesql, served): the true values for `finance`; one null row per row of the
+pre-aggregation in country A for A and the made-up group; Cube Store's refusal for `all-countries` without `finance`;
+no rows for the rest. Not served (`city` set; `SELECT MEASURE(cost) AS cost FROM sales WHERE city IS NOT NULL` through
+cubesql, its twin through `load`): the true value for the two `finance` identities with a country; one null row per
+order line in the person's scope for A, the made-up group and `all-countries` without `finance` (no Cube Store refusal,
+as no rollup serves it), up to the limit of 10,000 through `load` and 50,000 through cubesql (through cubesql 10,393,
+the order lines of country A, for A and the made-up group, and 50,000 for `all-countries`); no rows for the rest.
+
+Kind g settles the second carried note of G1 pass 3: a join keyed on `country` and named only in its condition is
+refused for `all-countries` people and answered for everyone else, because for them Cube's own row filter (policy 1, 3
+or 5) names `country` and Cube appends it to the query's filters before `queryRewrite`, so the hook counts it as named
+elsewhere. Every answer stays in the person's scope (country A's rows, or a null row or none for a person without a
+country). A join keyed on `channel` is refused for everyone. Naming the key in the statement's own `SELECT` (with
+`GROUP BY`) lets the join pass for everyone, `all-countries` included; the configuration reference says so to the
+person whose statement is refused. These are the first statements through cubesql that reach
+the join rule: the hook reads the condition cubesql really sends. So the join rule has a proof through cubesql as well as
+the hook tests and `verify.sh`'s call of the running hook: with the rule taken out of the hook (the fifth negative
+control of plan 1.4 package 6), kind g failed for all ten identities (the joins keyed on `channel` answered country A
+a row, or failed in Postgres with "missing FROM-clause entry", instead of the refusal; the `all-countries` joins keyed
+on `country` likewise) and `verify.sh`'s running-hook check failed.
+
+Carried note 3 (backslashes): the hook now refuses, as unreadable, a member-expression template with any number of
+backslashes right before `${`, in a member expression and in a join condition, instead of reading the reference after
+it (in the template literal Cube evaluates, `\${` is text and `\\${` a backslash and a reference). On a copy, cubesql
+1.8.35 does not write a string literal into a template: `SELECT channel, SUM(CASE WHEN channel = '${x}' THEN 1 ELSE 0
+END) AS c FROM sales GROUP BY 1` is sent to Cube as a member expression whose generated SQL holds a bind parameter
+(`"channel" = $0$`) where the literal was, and is answered (0 per channel, the literal matching no channel);
+`CONCAT(channel, '${sales.cost}')` and the same with a backslash are computed by cubesql itself over the served rows,
+the text returned as written. No statement tried put a backslash before `${` in a template, so the rule changes no
+answer today and closes the question for a later cubesql.
 
 ## Consequences
 
@@ -193,6 +280,14 @@ above: a refusal, never rows, for the three identities without `finance`, and th
 - A recorded realm script cannot be rolled back by deploying an older commit (ADR 0023): after this deploy the first
   administrator stays in `all-countries`.
 - Every new view needs its own policies; `verify.sh`'s rule-6 check fails until it has them.
+- The join rule counts Cube's own row filter as "named elsewhere": Cube appends the person's row filter to
+  `query.filters` before it calls `queryRewrite`, and builds `maskedMembers` without it. While the row filters name only
+  `country`, which is never masked, that is harmless (kind g above). A later policy whose row filter names a member
+  masked for the same person would let a join condition on that member through, compared unmasked: such a policy must
+  revisit the join rule first. A hook test pins today's behaviour and says that it pins a known gap, not an intended
+  rule (carried note 1 of G1 pass 3).
+- A Cube upgrade must run the authorisation test matrix as well as `verify.sh`: its pins (kinds f, g and h) are Cube
+  1.8.35's answers, and a changed answer fails it until the change is understood and the pin moved.
 
 ## Alternatives considered
 

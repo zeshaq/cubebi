@@ -25,16 +25,16 @@
 # Sign-in (plan 1.3 package 2, step 12). The stack's own .env is found from the working-directory label of <prefix>-db
 # (the folder Compose was started from, as verify.sh finds it): a copy's own .env, or CI's; the run refuses (exit 2)
 # when it is missing or unreadable, or holds no KEYCLOAK_ADMIN_PASSWORD. No apitest-user-… user may exist in realm
-# cubebi before the run. Ten users apitest-user-<random> are created through `docker exec -i <prefix>-keycloak
-# kcadm.sh --no-config` (the administrator's password by name, KC_CLI_PASSWORD; each user's random password in a JSON
-# body on stdin), and their names and passwords reach the Node container by name only (APITEST_USER_<n>,
-# APITEST_PASSWORD_<n>). Users 1 to 4 have the country Germany and no group (so that the tests that read data through
-# the proxy see rows under the access policies of plan 1.4 package 2); users 5 to 10 are that package's identities
-# (tests/api/access-policies.test.mjs): finance with Germany, Germany alone, all-countries with Germany, all-countries
-# and finance with Germany, finance without a country, and no group and no country. The database's own sums per country
-# (revenue, cost, orders, the rows of the pre-aggregation, the smallest and largest line cost; not secret) are read
-# through psql in <prefix>-db's warehouse and handed over as APITEST_TRUTH.
-# They are deleted on every exit path, and the run fails if an apitest- user is left. Every test
+# cubebi before the run, and no group apitest-group-… either (exit 1 for both: left from an earlier run). Eleven users
+# apitest-user-<random> are created through `docker exec -i <prefix>-keycloak kcadm.sh --no-config` (the administrator's
+# password by name, KC_CLI_PASSWORD; each user's random password in a JSON body on stdin), and their names and passwords
+# reach the Node containers by name only (APITEST_USER_<n>, APITEST_PASSWORD_<n>). Users 1 to 4 have the country
+# Germany and no group (so that the tests that read data through the proxy see rows under the access policies of plan
+# 1.4 package 2); users 5 to 11 are the realm identities of the authorisation test matrix (plan 1.4 package 6,
+# tests/api/access-matrix.mjs): finance with Germany, Germany alone, all-countries with Germany, all-countries and
+# finance with Germany, finance without a country, no group and no country, and Germany with a made-up group
+# apitest-group-<random> that no policy names (created for the run beside the users, its name passed as APITEST_GROUP).
+# The users and the group are deleted on every exit path, and the run fails if an apitest- user or group is left. Every test
 # file that calls a route signs in once as the first of them, before its first test (useSession in tests/api/lib.mjs),
 # sends the session's cookie, CSRF token and Origin on every request, and signs out after its last test (plan 1.3
 # package 3), so the tests do not rely on routes that are open without a session. After the Node tests,
@@ -44,13 +44,29 @@
 # sign-out cut-off, disable, delete or sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
 # of its cookie) and a user only by name. No cookie, code or password is ever on a command line or in a file here.
 #
-# The two Node containers are cubebi-apitest and cubebi-apitest-sessions (in slot N cubebi-apitestN and
-# cubebi-apitestN-sessions); they get CUBEBI_SLOT, and tests/api/lib.mjs repeats the slot's allow-list.
+# The authorisation test matrix (plan 1.4 package 6, task 1.4.7, ADR 0030): tests/api/access-matrix.mjs runs last, in
+# a third container (cubebi-apitest-matrix), as a coprocess in the same way. It signs in as users 5 to 11 through the
+# proxy and sends every query kind of the matrix through load and cubesql as each of them; and it asks this script
+# for two operations. "cube <requests>" sends a batch of the same requests to Cube directly: a program (MATRIX_JS
+# below) that this script feeds on stdin to node in <prefix>-platform, with the batch in one environment variable,
+# signs a token per request with the platform's own CUBEJS_API_SECRET for an identity of a fixed table in this script,
+# chosen by index (ten identities: the seven of the realm users, as made-up apitest-matrix-… subjects with the groups and
+# the country the platform would put in their tokens, and three no realm user produces: no cubeCloud claim, a groups
+# claim that is not a list, a country without a groups claim), refuses a subject that does not begin with apitest-,
+# and sends each request to http://cube:4000; only Cube's answers come back (an answer that holds the token or the
+# secret is replaced by an error), never a token, and the secret is never on a command line or in output. "truth
+# <name>" reads the database's side, by name, through psql in <prefix>-db's warehouse: the sample data grouped as the
+# matrix's queries group it (sample data, not secret). Its results go to stderr, its last line on stdout is
+# "@done <passed> <failed>".
+#
+# The three Node containers are cubebi-apitest, cubebi-apitest-sessions and cubebi-apitest-matrix (in slot N
+# cubebi-apitestN, cubebi-apitestN-sessions and cubebi-apitestN-matrix); they get CUBEBI_SLOT, and tests/api/lib.mjs
+# repeats the slot's allow-list.
 #
 # Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
 # this tree's tests/api; a scratch copy of the tests for trying a deliberately broken one).
-# Exit status: 0 all passed; 1 a test failed, the content changed or apitest- objects (or users) exist; 2 refused or
-# unusable.
+# Exit status: 0 all passed; 1 a test failed, the content changed or apitest- objects (or users, or a group) exist; 2
+# refused or unusable.
 # Needs: bash, docker, openssl, python3, sha256sum.
 set -euo pipefail
 
@@ -64,6 +80,7 @@ refuse() { printf 'test-api: %s\n' "$*" >&2; exit 2; }
 slot_bind "$(cd "$(dirname "$0")/.." && pwd -P)" test-api.sh || exit 2
 CONTAINER="cubebi-apitest$SLOT_SFX"
 SESSIONS_CONTAINER="cubebi-apitest$SLOT_SFX-sessions"
+MATRIX_CONTAINER="cubebi-apitest$SLOT_SFX-matrix"
 COPY_PORT4="$(slot_port4 "$SLOT")"
 
 # ---- 1. The allow-list. Nothing above this block sends a request or runs docker. -------------------------------
@@ -120,7 +137,7 @@ token_len="$(docker exec "$prefix-platform" sh -c 'printf %s "${CUBEBI_INTERNAL_
   refuse "could not read the internal token's length from $prefix-platform"
 [[ "$token_len" =~ ^[1-9][0-9]*$ ]] || refuse "$prefix-platform has no internal token"
 
-for c in "$CONTAINER" "$SESSIONS_CONTAINER"; do
+for c in "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER"; do
   if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
     refuse "a container named $c already exists (another run?); it is not removed automatically."
   fi
@@ -144,6 +161,13 @@ kc() {
     --no-config --server http://localhost:8080/auth --realm master --user admin 2>/dev/null
 }
 test_users() { kc get users -r cubebi -q search=apitest-user- -q max=1000 --fields username --format csv --noquotes </dev/null; }
+# test_groups: "<id>,<name>" of every top-level group of realm cubebi whose name starts with apitest-group- (the made-up
+# group of the matrix's seventh identity); a failed read fails.
+test_groups() {
+  local out
+  out="$(kc get groups -r cubebi -q search=apitest-group- -q max=1000 --fields id,name --format csv --noquotes </dev/null)" || return 1
+  printf '%s\n' "$out" | awk -F, '$2 ~ /^apitest-group-/ { print $1 "," $2 }'
+}
 # The first-administrator test (tests/api/first-admin.test.mjs) types the .env's first password as owner. It is sent
 # only while the account's state still allows it (G2 pass 3 of epic 1.3, S3; plan rule 13: wrong passwords only for the
 # tests' own users): the marker's account (realm attribute cubebi_first_admin, as verify.sh reads it) is named owner, is
@@ -206,6 +230,7 @@ first_admin_state() {
   printf '%s\n----\n%s' "$account" "$brute" | python3 -I -c "$FIRST_ADMIN_PY" state
 }
 existing="$(test_users)" || refuse "could not list the users of realm cubebi through $prefix-keycloak"
+existing_groups="$(test_groups)" || refuse "could not list the groups of realm cubebi through $prefix-keycloak"
 first_admin="$(first_admin_state)"
 case "$first_admin" in
   pending)
@@ -225,6 +250,10 @@ esac
   echo "test-api: $(printf '%s\n' "$existing" | grep -c .) apitest-user- user(s) already exist in realm cubebi; refusing to run." >&2
   exit 1
 }
+[ -z "$existing_groups" ] || {
+  echo "test-api: $(printf '%s\n' "$existing_groups" | grep -c .) apitest-group- group(s) already exist in realm cubebi; refusing to run." >&2
+  exit 1
+}
 uid_of() { kc get users -r cubebi -q username="$1" -q exact=true --fields id --format csv --noquotes </dev/null; }
 remove_users() {
   local u id
@@ -239,9 +268,20 @@ remove_users() {
     esac
   done
 }
+# remove_groups: deletes every apitest-group-… group of realm cubebi (only ids read back from that listing).
+remove_groups() {
+  local line id
+  for line in $(test_groups 2>/dev/null); do
+    id="${line%%,*}"
+    case "${line#*,}" in apitest-group-*)
+      [[ "$id" =~ ^[0-9a-f-]{36}$ ]] && kc delete "groups/$id" -r cubebi </dev/null >/dev/null || true ;;
+    esac
+  done
+}
 cleanup() {
-  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" >/dev/null 2>&1 || true
   remove_users
+  remove_groups
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -253,8 +293,15 @@ group_id() {
 fin_gid="$(group_id finance)" || fin_gid=""; all_gid="$(group_id all-countries)" || all_gid=""
 [[ "$fin_gid" =~ ^[0-9a-f-]{36}$ ]] && [[ "$all_gid" =~ ^[0-9a-f-]{36}$ ]] ||
   refuse "realm cubebi has no single group finance and all-countries (the realm script 0005 makes the second); nothing was created."
-# The users: n | country (or -) | groups (comma-separated, or -). 1 to 4 for the existing tests; 5 to 10 for plan 1.4
-# package 2's identities.
+# The made-up group of the matrix's seventh identity: a name no policy names, created for this run (none may exist
+# before it, checked above) and deleted on every exit path with the users.
+export APITEST_GROUP
+APITEST_GROUP="apitest-group-$(openssl rand -hex 4)"
+kc create groups -r cubebi -s name="$APITEST_GROUP" </dev/null >/dev/null || refuse "could not create the group $APITEST_GROUP"
+grp_gid="$(group_id "$APITEST_GROUP")" || grp_gid=""
+[[ "$grp_gid" =~ ^[0-9a-f-]{36}$ ]] || refuse "could not read the id of the group $APITEST_GROUP"
+# The users: n | country (or -) | groups (comma-separated, or -; "made-up" is APITEST_GROUP). 1 to 4 for the tests that
+# read data through the proxy; 5 to 11 for the realm identities of the authorisation test matrix (plan 1.4 package 6).
 TEST_USERS='1|Germany|-
 2|Germany|-
 3|Germany|-
@@ -264,21 +311,46 @@ TEST_USERS='1|Germany|-
 7|Germany|all-countries
 8|Germany|all-countries,finance
 9|-|finance
-10|-|-'
-export APITEST_TRUTH
-# Per country: revenue, cost, orders, the rows of the pre-aggregation revenue_by_day (one per day and combination of its
-# other dimensions), and the smallest and largest cost of one order line.
-APITEST_TRUTH="$(docker exec "$prefix-db" psql -X -U cubebi_admin -d warehouse -Atc "select json_object_agg(country, json_build_array(rev, cost, orders, rollup_rows, lo, hi))
-  from (select c.country, round(coalesce(sum(x.rev), 0), 2) as rev, round(coalesce(sum(x.cost), 0), 2) as cost,
-  (select count(*) from sales.orders o2 join sales.customers c2 on c2.id = o2.customer_id where c2.country = c.country) as orders,
-  count(distinct (c.segment, x.channel, x.status, x.brand, x.category, x.day)) as rollup_rows, coalesce(min(x.cost), 0) as lo,
-  coalesce(max(x.cost), 0) as hi
-  from sales.customers c left join (select o.customer_id, oi.quantity * oi.unit_price * (1 - oi.discount) as rev,
-  oi.quantity * p.unit_cost as cost, o.channel, o.status, p.brand, p.category,
-  date_trunc('day', o.created_at::timestamptz at time zone 'UTC') as day from sales.order_items oi join sales.orders o
-  on o.id = oi.order_id join sales.products p on p.id = oi.product_id) x on x.customer_id = c.id group by c.country) t" 2>/dev/null)" || APITEST_TRUTH=""
-[[ "$APITEST_TRUTH" == "{"*"Germany"*"France"*"}" || "$APITEST_TRUTH" == "{"*"France"*"Germany"*"}" ]] ||
-  refuse "the sample data's sums per country could not be read from $prefix-db's warehouse; nothing was created."
+10|-|-
+11|Germany|made-up'
+# truth_sql <name>: the database's side of the matrix (plan 1.4 package 6, step 4): one JSON array of rows, read in the
+# warehouse with the expressions of the model (cube/model): every order line joined to its order, product and customer;
+# revenue = quantity * unit_price * (1 - discount), cost = quantity * unit_cost. The matrix narrows the rows to each
+# identity's scope (country A, every country, none) and adds them up as its queries group them. Sample data, not secret.
+T_LINES="from sales.order_items oi join sales.orders o on o.id = oi.order_id join sales.products p on p.id = oi.product_id join sales.customers c on c.id = o.customer_id"
+T_REV="oi.quantity * oi.unit_price * (1 - oi.discount)"; T_COST="oi.quantity * p.unit_cost"
+truth_sql() {
+  local cols ord
+  case "$1" in
+    sales-served) cols="c.country, p.category, p.brand, o.channel, c.segment"      # the dimensions revenue_by_day holds
+      ord="t.country, t.category, t.brand, t.channel, t.segment" ;;
+    sales-raw) cols="c.country, c.city, p.name as product"                          # city and product: not in it
+      ord="t.country, t.city, t.product" ;;
+    orders)
+      echo "select coalesce(json_agg(t order by t.country, t.city, t.status, t.channel, t.segment), '[]') from (select c.country,
+        c.city, o.status, o.channel, c.segment, count(*) as count, count(*) filter (where o.status = 'completed') as completed_count,
+        count(*) filter (where o.status = 'returned') as returned_count, count(distinct o.customer_id) as customers_count
+        from sales.orders o join sales.customers c on c.id = o.customer_id group by 1, 2, 3, 4, 5) t"
+      return 0 ;;
+    line-cost)   # per country and channel: the order lines, their cost (sum, smallest, largest) and revenue
+      echo "select coalesce(json_agg(t order by t.country, t.channel), '[]') from (select c.country, o.channel, count(*) as lines,
+        sum($T_COST) as cost, min($T_COST) as min_cost, max($T_COST) as max_cost, sum($T_REV) as revenue $T_LINES group by 1, 2) t"
+      return 0 ;;
+    rollup-rows)   # per country: the rows of revenue_by_day (one per day and combination of its other dimensions)
+      echo "select coalesce(json_agg(t order by t.country), '[]') from (select c.country, count(distinct (c.segment, o.channel,
+        o.status, p.brand, p.category, date_trunc('day', o.created_at::timestamptz at time zone 'UTC'))) as rollup_rows,
+        count(*) as lines $T_LINES group by 1) t"
+      return 0 ;;
+    *) return 1 ;;
+  esac
+  echo "select coalesce(json_agg(t order by $ord), '[]') from (select $cols, sum($T_REV) as revenue, sum(oi.quantity) as units,
+    count(*) as line_count, sum($T_COST) as cost $T_LINES group by $(seq -s, 1 "$(awk -F, '{ print NF }' <<<"$cols")")) t"
+}
+truth() { docker exec "$prefix-db" psql -X -U cubebi_admin -d warehouse -v ON_ERROR_STOP=1 -At -c "$(truth_sql "$1")" 2>/dev/null; }
+probe="$(truth rollup-rows)" || probe=""
+[[ "$probe" == *'"Germany"'* && "$probe" == *'"France"'* ]] ||
+  refuse "the sample data could not be read from $prefix-db's warehouse (or lacks Germany or France); nothing was created."
+unset probe
 while IFS='|' read -r n country groups; do
   name="apitest-user-$(openssl rand -hex 4)"; pw="$(openssl rand -hex 24)"
   export "APITEST_USER_$n" "APITEST_PASSWORD_$n"
@@ -290,15 +362,15 @@ while IFS='|' read -r n country groups; do
     id="$(uid_of "$name")" || id=""
     [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || refuse "could not read the id of the test user $name"
     for g in ${groups//,/ }; do
-      gid="$fin_gid"; [ "$g" = finance ] || gid="$all_gid"
+      case "$g" in finance) gid="$fin_gid" ;; all-countries) gid="$all_gid" ;; made-up) gid="$grp_gid" ;; *) refuse "unknown group $g" ;; esac
       kc update "users/$id/groups/$gid" -r cubebi -n </dev/null >/dev/null || refuse "could not put the test user $name in $g"
     done
   fi
 done <<<"$TEST_USERS"
 unset name pw attrs id gid
-echo "Created ten test users in realm cubebi (apitest-user-…; 5 to 10 with the groups and countries of plan 1.4 package 2)."
+echo "Created eleven test users in realm cubebi (apitest-user-…; 5 to 11 with the groups and countries of the matrix, plan 1.4 package 6) and the group $APITEST_GROUP."
 
-# Test files share their ten apitest users. A plain sign-out in one file's after hook records that user's cut-off, which
+# Test files share their apitest users (1 to 4). A plain sign-out in one file's after hook records that user's cut-off, which
 # can correctly reject another file's concurrent callback. Serialize test files so each after hook finishes before the next
 # file signs in; signIn's one next-second retry handles a sequential sign-out in that second. The session suite and unit
 # tests retain the deliberate concurrent/racing cases.
@@ -308,9 +380,6 @@ docker run --rm --name "$CONTAINER" --network host --read-only --user node \
   -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
   -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
   -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
-  -e APITEST_USER_5 -e APITEST_PASSWORD_5 -e APITEST_USER_6 -e APITEST_PASSWORD_6 \
-  -e APITEST_USER_7 -e APITEST_PASSWORD_7 -e APITEST_USER_8 -e APITEST_PASSWORD_8 \
-  -e APITEST_USER_9 -e APITEST_PASSWORD_9 -e APITEST_USER_10 -e APITEST_PASSWORD_10 -e APITEST_TRUTH \
   "$NODE_IMAGE" node --test --test-concurrency=1 --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
 
 # ---- 4. The session cases that need psql or kcadm.sh (tests/api/sessions.mjs, as a coprocess) --------------------
@@ -326,12 +395,80 @@ fetch("http://127.0.0.1:8080" + request.path, { method: request.method, headers:
   .then(async (r) => { console.log(JSON.stringify({ status: r.status, body: await r.text() })); process.exit(0); })
   .catch(() => process.exit(1));
 '
+# The matrix's direct entry point (plan 1.4 package 6, step 3): Cube at http://cube:4000 from inside <prefix>-platform,
+# with a token this program signs per request with the platform's own CUBEJS_API_SECRET (read there from its
+# environment, never on a command line). The identities are this fixed table, chosen by index: the seven realm
+# identities of users 5 to 11 as made-up apitest-matrix-… subjects with the groups and the country the platform would
+# put in their tokens (src/cubeIdentity.ts: cubeCloud.groups, cubeCloud.userAttributes.country only when there is one),
+# then three that no realm user produces: no cubeCloud claim, a groups claim that is not a list, a country without a
+# groups claim. A subject that does not begin with apitest- is refused. The batch comes in APITEST_MATRIX_REQUESTS
+# (base64 JSON: [{ key, id, path, arg }], path load or cubesql); one JSON object comes back, the answer per key:
+# { status, text } with Cube's text (a load answer cut down to its data, usedPreAggregations and error), or { error }.
+# An answer that holds the token or the secret is replaced by an error, so neither can leave the container.
+MATRIX_JS='
+const crypto = require("node:crypto");
+const secret = process.env.CUBEJS_API_SECRET || "";
+const A = "Germany";
+const GROUP = process.env.APITEST_GROUP || "";
+const who = (sub, groups, country) => ({ sub, cubeCloud: { groups, userAttributes: country ? { country } : {} } });
+const IDS = [
+  who("apitest-matrix-finance-a", ["finance"], A),
+  who("apitest-matrix-country-a", [], A),
+  who("apitest-matrix-all-countries", ["all-countries"], A),
+  who("apitest-matrix-all-finance", ["all-countries", "finance"], A),
+  who("apitest-matrix-finance-no-country", ["finance"], null),
+  who("apitest-matrix-nothing", [], null),
+  who("apitest-matrix-made-up-group", [GROUP], A),
+  { sub: "apitest-matrix-no-claims" },
+  { sub: "apitest-matrix-groups-not-a-list", cubeCloud: { groups: "finance", userAttributes: { country: A } } },
+  { sub: "apitest-matrix-no-groups-claim", cubeCloud: { userAttributes: { country: A } } },
+];
+const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const sign = (p) => { const s = `${part({ alg: "HS256", typ: "JWT" })}.${part(p)}`; return `${s}.${crypto.createHmac("sha256", secret).update(s).digest("base64url")}`; };
+async function one(q) {
+  const id = Number.isInteger(q.id) ? IDS[q.id] : undefined;
+  if (!id || typeof id.sub !== "string" || !id.sub.startsWith("apitest-")) return { error: "refused: not an identity of the table (apitest- subjects only)" };
+  if ((q.path !== "load" && q.path !== "cubesql") || typeof q.arg !== "string") return { error: "refused: only load and cubesql" };
+  const now = Math.floor(Date.now() / 1000);
+  const token = sign({ ...id, iat: now, exp: now + 600 });
+  for (let i = 0; i < 60; i++) {
+    let url = `http://cube:4000/cubejs-api/v1/${q.path}`;
+    const init = { method: q.path === "load" ? "GET" : "POST", headers: { authorization: token }, signal: AbortSignal.timeout(60000) };
+    if (q.path === "load") url += `?query=${encodeURIComponent(q.arg)}`;
+    else { init.headers["content-type"] = "application/json"; init.body = JSON.stringify({ query: q.arg }); }
+    const r = await fetch(url, init);
+    let text = await r.text();
+    if (text.includes("Continue wait")) { await new Promise((s) => setTimeout(s, 1000)); continue; }
+    if (text.includes(token) || text.includes(secret)) return { error: "refused: the answer held the token or the secret" };
+    if (q.path === "load") {
+      try {
+        const b = JSON.parse(text);
+        text = JSON.stringify({ data: b.data, usedPreAggregations: b.usedPreAggregations, error: b.error });
+      } catch {}
+    }
+    return { status: r.status, text };
+  }
+  return { error: "still waiting after 60 tries" };
+}
+(async () => {
+  if (!secret) { console.log(JSON.stringify({ error: "no CUBEJS_API_SECRET in the platform container" })); return; }
+  if (!/^apitest-group-[0-9a-f]{8}$/.test(GROUP)) { console.log(JSON.stringify({ error: "no APITEST_GROUP" })); return; }
+  const reqs = JSON.parse(Buffer.from(process.env.APITEST_MATRIX_REQUESTS || "", "base64").toString("utf8"));
+  const out = {};
+  for (const q of reqs) {
+    try { out[q.key] = await one(q); } catch (e) { out[q.key] = { error: `unreadable: ${e && e.name ? e.name : "error"}` }; }
+  }
+  console.log(JSON.stringify(out));
+})().catch((e) => console.log(JSON.stringify({ error: `unreadable: ${e && e.name ? e.name : "error"}` })));
+'
 answer() {
   local op="$1" a="${2:-}" b="${3:-}" id out
   case "$op" in
     setback | expire | unseal | idle | aftercutoff | row | rowscan) [[ "$a" =~ ^[0-9a-f]{64}$ ]] || { echo "error bad id_hash"; return; } ;;
     count | kcsessions | disable | delete | adminlogout | group | ungroup | clearrows | cutoff | readcutoff) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] || { echo "error bad user"; return; } ;;
     direct) [[ "$a" =~ ^[A-Za-z0-9+/=]{20,20000}$ ]] || { echo "error bad direct request"; return; } ;;
+    cube) [[ "$a" =~ ^[A-Za-z0-9+/=]+$ ]] && [ "${#a}" -ge 20 ] && [ "${#a}" -le 120000 ] || { echo "error bad cube requests"; return; } ;;
+    truth) [[ "$a" =~ ^[a-z-]{1,20}$ ]] && truth_sql "$a" >/dev/null || { echo "error bad truth"; return; } ;;
   esac
   case "$op" in
     setback)
@@ -408,41 +545,76 @@ answer() {
       sleep 1   # the platform's last lines reach the log
       echo "ok $(docker logs --since "${MARKS[$a]}" "$prefix-platform" 2>&1 | base64 -w0)" ;;
     logall) sleep 1; echo "ok $(docker logs "$prefix-platform" 2>&1 | base64 -w0)" ;;
+    cube)
+      # A batch of the matrix's requests to Cube directly (MATRIX_JS in <prefix>-platform, the batch by name only).
+      out="$(printf '%s' "$MATRIX_JS" | APITEST_MATRIX_REQUESTS="$a" docker exec -i -e APITEST_MATRIX_REQUESTS -e APITEST_GROUP \
+        "$prefix-platform" node - 2>/dev/null)" && [ -n "$out" ] && echo "ok $(printf '%s' "$out" | base64 -w0)" || echo "error cube requests" ;;
+    truth) out="$(truth "$a")" && [ -n "$out" ] && echo "ok $(printf '%s' "$out" | base64 -w0)" || echo "error psql" ;;
     *) echo "error unknown operation" ;;
   esac
 }
+# run_coprocess <allowed operations> <docker run arguments...>: runs one Node container as a coprocess. Each line
+# "@ask <operation> <arguments>" it writes is answered on its stdin (only the operations allowed for it, a regular
+# expression; any other is answered "error not allowed"), "@done <passed> <failed>" sets CO_PASSED and CO_FAILED, and
+# every other line is printed. Without an "@done" line the run counts as failed.
+run_coprocess() {
+  local allowed="$1" co_pid co_in co_out line
+  local -a req
+  shift
+  CO_PASSED=0; CO_FAILED=1
+  coproc CO { docker run "$@"; }
+  # Duplicates of the coprocess's two pipes: bash closes its own when the coprocess ends, and its last lines must still
+  # be read.
+  co_pid="$CO_PID"
+  exec {co_in}<&"${CO[0]}" {co_out}>&"${CO[1]}"
+  while IFS= read -r line <&"$co_in"; do
+    case "$line" in
+      "@ask "*)
+        read -r -a req <<<"${line#@ask }"
+        if [[ "${req[0]:-}" =~ ^($allowed)$ ]]; then answer "${req[@]}" >&"$co_out"; else echo "error not allowed" >&"$co_out"; fi ;;
+      "@done "*) read -r _ CO_PASSED CO_FAILED <<<"$line" ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done
+  wait "$co_pid" 2>/dev/null || true
+  exec {co_in}<&- {co_out}>&-
+}
 echo "Session cases (tests/api/sessions.mjs; psql and kcadm.sh asked of this script):"
-s_passed=0; s_failed=1
-coproc SESSIONS { docker run -i --rm --name "$SESSIONS_CONTAINER" --network host --read-only --user node \
+run_coprocess 'setback|expire|unseal|idle|aftercutoff|row|rowscan|count|kcsessions|disable|delete|adminlogout|group|ungroup|clearrows|cutoff|readcutoff|direct|purge|mark|log|logall' \
+  -i --rm --name "$SESSIONS_CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
   -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
   -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
-  "$NODE_IMAGE" node api/sessions.mjs; }
-# Duplicates of the coprocess's two pipes: bash closes its own when the coprocess ends, and its last lines must still be
-# read.
-s_pid="$SESSIONS_PID"
-exec {s_in}<&"${SESSIONS[0]}" {s_out}>&"${SESSIONS[1]}"
-while IFS= read -r line <&"$s_in"; do
-  case "$line" in
-    "@ask "*) read -r -a req <<<"${line#@ask }"; answer "${req[@]}" >&"$s_out" ;;
-    "@done "*) read -r _ s_passed s_failed <<<"$line" ;;
-    *) printf '%s\n' "$line" ;;
-  esac
-done
-wait "$s_pid" 2>/dev/null || true
-exec {s_in}<&- {s_out}>&-
-echo "Session cases: $s_passed passed, $s_failed failed."
-[ "$s_failed" = 0 ] || rc=1
+  "$NODE_IMAGE" node api/sessions.mjs
+echo "Session cases: $CO_PASSED passed, $CO_FAILED failed."
+[ "$CO_FAILED" = 0 ] || rc=1
+
+# ---- 5. The authorisation test matrix (tests/api/access-matrix.mjs, as a coprocess; plan 1.4 package 6) -------------
+echo "Authorisation test matrix (tests/api/access-matrix.mjs; Cube directly and the database's side asked of this script):"
+m_start=$SECONDS
+run_coprocess 'cube|truth' \
+  -i --rm --name "$MATRIX_CONTAINER" --network host --read-only --user node \
+  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e APITEST_GROUP \
+  -e APITEST_USER_5 -e APITEST_PASSWORD_5 -e APITEST_USER_6 -e APITEST_PASSWORD_6 \
+  -e APITEST_USER_7 -e APITEST_PASSWORD_7 -e APITEST_USER_8 -e APITEST_PASSWORD_8 \
+  -e APITEST_USER_9 -e APITEST_PASSWORD_9 -e APITEST_USER_10 -e APITEST_PASSWORD_10 \
+  -e APITEST_USER_11 -e APITEST_PASSWORD_11 \
+  "$NODE_IMAGE" node api/access-matrix.mjs
+echo "Authorisation test matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - m_start)) s)."
+[ "$CO_FAILED" = 0 ] || rc=1
 
 h2="$(content_hash)" || { echo "test-api: could not take the content hash after the tests." >&2; exit 1; }
 echo "Content hash after:  $h2"
 after_left="$(leftovers)" || { echo "test-api: could not count apitest- objects after the tests." >&2; exit 1; }
 remove_users
+remove_groups
 users_left="$(test_users)" || users_left="unreadable"
+groups_left="$(test_groups)" || groups_left="unreadable"
 status=0
 if [ -n "$users_left" ]; then echo "test-api: apitest-user- users are left in realm cubebi (or could not be listed)." >&2; status=1; fi
+if [ -n "$groups_left" ]; then echo "test-api: apitest-group- groups are left in realm cubebi (or could not be listed)." >&2; status=1; fi
 if [ "$rc" -ne 0 ]; then echo "test-api: the tests failed (node exit $rc)." >&2; status=1; fi
 if [ "$h1" != "$h2" ]; then echo "test-api: the saved content changed during the tests." >&2; status=1; fi
 if [ "$after_left" != 0 ]; then echo "test-api: $after_left apitest- object(s) were left behind." >&2; status=1; fi
-if [ "$status" -eq 0 ]; then echo "API TESTS PASSED (content unchanged, no apitest- object or user left)."; else echo "API TESTS FAILED."; fi
+if [ "$status" -eq 0 ]; then echo "API TESTS PASSED (content unchanged, no apitest- object, user or group left)."; else echo "API TESTS FAILED."; fi
 exit "$status"

@@ -4,8 +4,8 @@
 #   ./scripts/verify.sh
 #   ./scripts/verify.sh --self-test   # the retry on "Continue wait", the env-file rule, the migrate checks, the
 #                                     # proxy's host-list and header rules, where the internal token may be sent,
-#                                     # the deployed-configuration rules, and the access judge's refusal matcher;
-#                                     # no stack
+#                                     # the deployed-configuration rules, and the access judge's refusal matcher
+#                                     # (with the texts of tests/api/access-lib.mjs); no stack
 #   ./scripts/verify.sh --deploy-only # only the five checks of "Deployed configuration" (below)
 #   ./scripts/verify.sh --sockets-only # only the check of the listeners at the app's and the admin port (below): reads
 #                                     # the host's listening-socket table, sends no request, runs no docker command,
@@ -59,20 +59,26 @@
 # COUNT(DISTINCT) and SUM(...) FILTER (...) of each masked measure, in SELECT and HAVING, give null, an error or no rows
 # for country A, all-countries (both without finance) and no country; SUM(1), COUNT(1) and COUNT(*) on each view give an
 # error, nulls or (on orders_overview, where they read its measure count) the person own count. An error counts only
-# when it holds one of the refusal texts ADR 0030 records (the hook's masked or member-less text, cubesql's two for an
-# aggregate it cannot rewrite); a time-out, a 401 or 403 or any other error fails the check (G1 pass 2, a note). Since
+# when it holds one of the refusal texts ADR 0030 records for that check's kind (the hook's masked or member-less text,
+# cubesql's two for an aggregate it cannot rewrite; since plan 1.4 package 6 also Cube's for a cube named instead of a
+# view, with its HTTP status, and for a __user switch, and Cube Store's for the masked measures alone: the same texts
+# as the authorisation test matrix in tests/api/access-lib.mjs, which --self-test compares); a time-out, a 401 or 403
+# or any other error fails the check (G1 pass 2, a note). Since
 # G1 pass 2 (S1, D-1.4-e): sales joined to a grouped subquery of orders_overview with cost in the join condition,
 # inner and left, alone and beside country, gives the same three a refusal (the hook's join or masked text, or one of
 # cubesql's two for a join it cannot send to Cube), never rows; a join on country alone answers country A with its
 # revenue (finance with country A, country A); and the running queryRewrite in <prefix>-cube, called on four queries
 # shaped as the gateway hands it subquery joins, refuses a condition naming a member the query names nowhere else
-# (cubesql 1.8.35 never sends one, so this is the rule's proof on a stack); finance with country A
+# (cubesql 1.8.35 does send one, for a join whose key is named only in ON: the authorisation test matrix's kind g,
+# tests/api/access-matrix.mjs, pins those refusals per identity through cubesql; this call adds the shapes cubesql
+# does not send, a masked measure in the condition among them); finance with country A
 # still gets the database's MIN and MAX of cost; ordering by cost ascending and descending gives the same rows in channel
 # order; an empty answer fails an identity that should see rows; and the masked measures alone give one null row per
 # row of the pre-aggregation in the person's scope. The requests go in batches of 60 (each in one environment variable
 # of the docker exec) and the answers to python on stdin; a batch that failed as a whole fails every access check, also
-# when the other batches answered (G1 pass 2, a note). Only counts, "=" against the database, masks and error texts
-# are printed.
+# when the other batches answered (G1 pass 2, a note), and so does a batch whose answer has an "error" key at all,
+# whatever its text, an empty one included (plan 1.4 package 6, carried note 5). Only counts, "=" against the
+# database, masks and error texts are printed.
 #
 # Deployed configuration (ADR 0024, task 1.2.5): no container of the stack mounts a host folder except <prefix>-db's
 # db/init, nor a volume whose name does not start with <prefix>- (an anonymous one included); <prefix>-cube and <prefix>-cube-refresh run the image <prefix>-cube:local; every container started from a
@@ -1531,16 +1537,27 @@ JOIN_COST = {"inner, cost alone": join_statement("JOIN", "s.cost > t.n"),
              "inner, country and cost": join_statement("JOIN", "s.country = t.country AND s.cost > t.n"),
              "left, country and cost": join_statement("LEFT JOIN", "s.country = t.country AND s.cost > t.n")}
 JOIN_KEY = join_statement("JOIN", "s.country = t.country")
-# The refusals a check that allows "an error" accepts (ADR 0030): the texts of the hook, and those of cubesql for an
-# aggregate it cannot rewrite (two) and for a join it cannot send to Cube (two). Any other error (a time-out, a 401 or
-# 403, "still waiting", a broken statement) is not a refusal and fails the check (G1 pass 2, a note).
+# The refusals a check that allows "an error" accepts (ADR 0030), one text per refusal and the same texts as the
+# authorisation test matrix (tests/api/access-lib.mjs; the self-test checks that each text below is in that file): the
+# hook\x27s; cubesql\x27s for an aggregate it cannot rewrite (two) and for a join it cannot send to Cube (two, the ones
+# JOIN_REFUSALS accepts for the identities without finance that these checks ask; cubesql gives the finance identities a
+# third, pushdown, which only the matrix pins); Cube\x27s for
+# a cube named instead of a view (load, cubesql) and for a __user switch; and Cube Store\x27s for the masked measures
+# alone of a person who sees every row. Each check accepts only the texts named for its kind. Any other error (a
+# time-out, a 401 or 403, "still waiting", a broken statement) is not a refusal and fails the check (G1 pass 2, a note).
 REFUSALS = {"masked": "CubeBI refuses this query: it computes a masked member through an expression",
             "memberless": "CubeBI refuses this query: it names no member of a view",
             "join": "CubeBI refuses this query: its join condition names a member the query does not name elsewhere",
+            "unreadable": "CubeBI refuses this query: its members could not be read",
             "aggregation": "Measure aggregation type doesn\x27t match",
             "filter": "This feature is not implemented: FILTER not supported",
             "undetected": "Can\x27t detect Cube query and it may be not supported yet",
-            "leftjoin": "This feature is not implemented: Unsupported expressions in Left JOIN"}
+            "leftjoin": "This feature is not implemented: Unsupported expressions in Left JOIN",
+            "pushdown": "This query is required to be pushed down due to use of MEASURE() function but planner wasn\x27t able to",
+            "hidden": "You requested hidden member",
+            "notable": "Error during planning: Table or CTE with name",
+            "user": "You cannot change security context via __user",
+            "cubestore": "must either specify a row count or at least one column"}
 B1_REFUSALS = ("masked", "aggregation", "filter")
 JOIN_REFUSALS = ("join", "masked", "undetected", "leftjoin")
 # refusal_problem(r, allowed): None when the answer r is an error holding one of the allowed refusal texts, otherwise
@@ -1629,8 +1646,8 @@ def judge(res, truth, broken):
                 r = res.get("id%d:%s" % (i, k)) or {}
                 served = SHAPES[k][1]
                 if r.get("error"):
-                    if k.endswith("masked") and true_values is not True:
-                        continue   # masked measures alone: an error is allowed (point 4), never a value
+                    if k.endswith("masked") and true_values is not True and refusal_problem(r, ("cubestore",)) is None:
+                        continue   # masked measures alone: Cube Store\x27s refusal is allowed (point 4), never a value
                     probs.append("%s: error %s" % (k, r["error"])); continue
                 if scope != "none" and not r.get("rows"):
                     probs.append("%s: no rows (wanted the person%s rows)" % (k, "\x27s")); continue
@@ -1694,11 +1711,14 @@ def judge(res, truth, broken):
             probs.append("%s ordering on cost: ascending and descending differ (the order depends on the real value)" % kind)
     emit("access, refusal: country A without finance, filtering on cost gives no rows, ordering on it (ascending and descending) the same rows in the same order with cost null (load and cubesql)", probs)
     u = res.get("user-switch") or {}
-    emit("access, refusal: a cubesql __user switch is refused, with no data", [] if "cannot change security context via __user" in (u.get("error") or "") else ["answer: %s" % (u.get("error") or "%s rows" % u.get("rows"))])
+    why = refusal_problem(u, ("user",))
+    emit("access, refusal: a cubesql __user switch is refused, with no data", [why] if why else [])
     probs = []
-    for k in ("cube-load", "cube-sql"):
+    for k, kind, status in (("cube-load", "hidden", 500), ("cube-sql", "notable", 200)):
         r = res.get(k) or {}
-        if not r.get("error"): probs.append("%s: answered with %s rows" % (k, r.get("rows")))
+        why = refusal_problem(r, (kind,))
+        if why: probs.append("%s: %s" % (k, why))
+        elif r.get("status") != status: probs.append("%s: HTTP %s, wanted %d" % (k, r.get("status"), status))
     emit("access, refusal: a query naming the cube line_items instead of a view is refused (load and cubesql)", probs)
     probs = []
     for k in ("other-load-a", "other-sql-a", "other-load-fa", "other-sql-fa"):
@@ -1811,6 +1831,13 @@ def merged(text):
     if errors:
         out["error"] = "; ".join(errors)[:300]
     return out
+# broken_reason(res): why the merged answers cannot be judged ("" when they can): no answer at all, or an "error" key,
+# whatever its text, an empty one included (carried note 5 of G1 pass 3 of package 2: the key, not its text, marks a
+# failed batch).
+def broken_reason(res):
+    if not res: return "no answer"
+    if "error" in res: return "a batch of requests failed, so an answer is missing: %s" % (res["error"] or "(an empty error text)")
+    return ""
 # selftest(): the refusal matcher, merged() and the judge of the B1, S1 and join checks on canned answers (verify.sh
 # --self-test); prints one line per assertion that fails, then "selftest <passed> <failed>".
 def selftest():
@@ -1835,6 +1862,16 @@ def selftest():
     expect("merged: a line that is not JSON is kept as an error", bool(m.get("error")))
     m = merged(json.dumps({"k1": {"rows": 1}}) + "\n" + json.dumps({"k2": {"rows": 2}}))
     expect("merged: two answered batches give no error", "error" not in m and set(m) == {"k1", "k2"})
+    # Carried note 5: a failed batch whose error text is empty still marks the answers broken.
+    m = merged(json.dumps({"k1": {"rows": 1}}) + "\n" + json.dumps({"error": ""}))
+    expect("broken: a failed batch with an empty error text marks the answers broken", broken_reason(m) != "")
+    expect("broken: no answer marks the answers broken", broken_reason(merged("")) != "")
+    expect("broken: answered batches are not broken", broken_reason(merged(json.dumps({"k1": {"rows": 1}}))) == "")
+    # One list of refusal texts: each text here is in the matrix\x27s shared module (the same texts for the same kinds).
+    lib = os.environ.get("ACCESS_LIB_TEXT", "")
+    expect("texts: tests/api/access-lib.mjs could be read", bool(lib))
+    for k, text in REFUSALS.items():
+        expect("texts: the %s text is the one tests/api/access-lib.mjs names" % k, bool(lib) and ("%s: %s" % (k, json.dumps(text)) in lib or "%s: \x27%s\x27" % (k, text) in lib))
     truth = {A: (100.0, 40.0, 10, 5, 1.0, 9.0), B: (200.0, 80.0, 20, 6, 1.0, 9.0)}
     def lines_of(res):
         return {l.split("\t")[1]: l.split("\t")[0] for l in judge(res, truth, "")}
@@ -1886,10 +1923,7 @@ else:
     if A not in truth or B not in truth:
         broken = "the database sums of the sample data could not be read (or lack country A or B)"
     res = merged(sys.stdin.read())
-    if not res:
-        res = {"error": "no answer"}
-    if res.get("error"):
-        broken = broken or "a batch of requests failed, so an answer is missing: %s" % res["error"]
+    broken = broken or broken_reason(res)
     for l in judge(res, truth, broken): print(l)
 '
 # access_inside <base64 requests>: ACCESS_JS in <prefix>-platform; prints its JSON (or an error object).
@@ -2664,12 +2698,15 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
 
   # The access judge (G1 pass 2 of plan 1.4 package 2): the refusal matcher accepts only the recorded refusal texts (a
   # time-out, a 401 or 403, "still waiting" or another error is no refusal), merged() keeps a failed batch beside
-  # answered ones, and the B1, S1 and join checks fail on a wrong or missing answer and pass on refusals.
+  # answered ones, and the B1, S1 and join checks fail on a wrong or missing answer and pass on refusals. Since plan 1.4
+  # package 6: a failed batch with an empty error text is broken (carried note 5), and each refusal text is the one the
+  # matrix's shared module (tests/api/access-lib.mjs of this tree) names for the same kind.
   local acc
-  acc="$(ACCESS_A=Germany ACCESS_B=France python3 -I -c "$ACCESS_PY" selftest 2>&1)"
+  acc="$(ACCESS_LIB_TEXT="$(cat "$(dirname "$0")/../tests/api/access-lib.mjs" 2>/dev/null)" ACCESS_A=Germany ACCESS_B=France \
+    python3 -I -c "$ACCESS_PY" selftest 2>&1)"
   printf '%s\n' "$acc" | grep '^FAIL ' | sed 's/^/        /'
-  expect "access judge: the refusal matcher, merged() and the B1, S1 and join checks on canned answers (37 assertions)" \
-    "selftest 37 0" "$(printf '%s\n' "$acc" | tail -n 1)"
+  expect "access judge: the refusal matcher, merged(), an empty error text, the texts of the matrix and the B1, S1 and join checks on canned answers (60 assertions)" \
+    "selftest 60 0" "$(printf '%s\n' "$acc" | tail -n 1)"
 
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
@@ -3497,7 +3534,9 @@ check "the running cube.js of $P-cube defines checkSqlAuth, which refuses, and n
 # shaped as the gateway hands cubesql's subquery joins to it (the condition parsed as [cube, "return `<sql>`"]): cost
 # only in the condition (refused: not named elsewhere), the key country named by the query (passed, the same object),
 # cost named and masked as well (refused as masked), and a join without a condition (refused: unreadable). cubesql
-# 1.8.35 never sends a measure in a join condition (the access checks above), so this is the rule's proof on the stack.
+# 1.8.35 never sends a measure in a join condition (the access checks above), so this call is the stack's proof for a
+# masked member there; a key named only in the condition it does send, and the authorisation test matrix (kind g,
+# tests/api/access-matrix.mjs) pins those refusals through cubesql.
 JOIN_HOOK_JS="$(cat <<'JS'
 const c = require("/cube/conf/cube.js");
 const on = (sql) => ({ cubeName: "sales", name: "on", expressionName: "on", expression: ["sales", "return `" + sql + "`"] });
