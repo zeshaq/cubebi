@@ -5591,3 +5591,145 @@ of the interrupted fix-round-2 run. Every verdict line had already been read and
 package was in flight. The live stack came back by its restart policy and passed `verify.sh` with
 `CUBEBI_EXPECT_TREE=1`, 179 of 179. No slot worktree held a change, and no throwaway copy existed. The orchestrator
 started a new slot log in its new scratch folder.
+
+## 2026-12-14 · Phase 1, epic 1.4, package 6: the authorisation test matrix
+
+Task 1.4.7, plan `docs/plans/1.4-data-security.md` package 6 (revision 7, approved at gate P scoped pass 5 at
+`3844abd`), security tier. Built by `opus-builder` (Opus 5.5) in slot 1, from `61e8d6a`.
+
+**What was done**
+
+- **The matrix** (`tests/api/access-matrix.mjs`, new): 82 cases per identity and entry point, in eight kinds on both
+  views (a row queries; b totals and the masked measures; c the shapes `revenue_by_day` does not serve; d another
+  country; e a filter and an order on a masked measure; f the hook's and cubesql's refusals; g a join keyed only in its
+  condition; h a cube instead of a view and a `__user` switch), as ten identities: the seven realm users 5 to 11 (the
+  six of package 2 and country A with a made-up group `apitest-group-…`) through the proxy, and the same seven plus
+  three token-only identities (no `cubeCloud`, `groups` not a list, a country without a groups claim) to Cube directly.
+  Expected rows come from the copy's warehouse, narrowed to the identity's scope: a SHA-256 over the dimension values and
+  `line_count` (`count` on `orders_overview`) per row, decimals per row within 0.05 (0.01 for percentages), masked
+  measures null in every row, and an empty answer fails where rows are expected. Kinds f, g and h and the masked
+  measures alone are pinned per identity and statement to the answers observed first on the copy (recorded in ADR
+  0030). The two entry points must agree, and the made-up group must answer as country A alone. One line per identity,
+  kind and entry point (215 cells), then the identities and kinds that failed.
+- **The shared module** (`tests/api/access-lib.mjs`, new): the Cube call through the proxy and the parsing of Cube's
+  answers, the one list of refusal texts (13, each named for its kinds) and the judge. **`tests/api/access-policies.test.mjs`**
+  is now the unit tests of that module (9 tests: the matcher, the parser, the hash, the judge and the comparison of
+  entry points, each shown to fail on a wrong answer); each of its 23 former data cases moved into the matrix.
+- **`scripts/test-api.sh`**: an eleventh user and the group `apitest-group-<random>` (refused, exit 1, when one is left
+  from an earlier run; deleted on every exit path; the run fails if one is left); the warehouse read replaced by
+  `truth <name>` (five named statements); the direct entry point `cube <batch>`: the program `MATRIX_JS`, fed on stdin
+  to `node` in `<prefix>-platform`, with the fixed table of ten identities chosen by index, `apitest-` subjects only,
+  the batch in one environment variable and only Cube's answers back (an answer holding the token or the secret is
+  replaced by an error); the coprocess loop made a function, `run_coprocess`, used by the session cases and the matrix,
+  each allowed only its own operations; users 5 to 10 and `APITEST_TRUTH` no longer go to the Node tests.
+- **The five carried notes**: (1) ADR 0030's consequences and a hook test that pins the known gap; (2) kind g; (3) the
+  hook refuses as unreadable a template with any number of backslashes before `${`, with hook tests (one, two and three
+  backslashes, in member expressions, a PatchMeasure's filter and join conditions) and the recorded cubesql statement;
+  (4) one FILTER text, ADR 0030's, in both suites, and `verify.sh --self-test` checks that each of its texts is the one
+  `tests/api/access-lib.mjs` names for the same kind; (5) `verify.sh` marks the answers broken on an `error` key
+  whatever its text (`broken_reason`), with self-test assertions for an empty error text.
+- **`scripts/verify.sh`**: the refusal texts per kind (adds the hook's unreadable text, cubesql's pushdown text, Cube's
+  hidden-member and no-table texts with their HTTP status, the `__user` text and Cube Store's); the masked-measures
+  alone, cube-instead-of-view and `__user` checks accept only their named texts; its self-test grows from 37 to 60
+  access assertions. The number of checks does not change.
+- **Docs**: ADR 0030 (the refusal texts, the matrix and its observed answers, notes 1 to 3, the consequences), the
+  configuration reference (API tests), `CLAUDE.md` (the description of `test-api.sh` only), the roadmap tick.
+
+**Observed first, then pinned** (slot 1's copy, Cube 1.8.35; the full table is in ADR 0030)
+
+Sent first through `cubesql` and `load` on the copy (made-up `apitest-obs-…` subjects, tokens signed in the copy's
+platform container), for all ten identities, before anything was pinned; the matrix then gave the same answers through
+both entry points. No answer held a row outside the identity's scope or a true value of a measure masked for it.
+
+- Kind f: `AVG`, `MIN`, `MAX` of `cost` (`SELECT` and `HAVING`): the hook's masked refusal for every identity without
+  `finance` (the three token-only and the two without a country included), the database's values for the two `finance`
+  identities with a country. `COUNT(DISTINCT cost)`: cubesql's "Measure aggregation type doesn't match" for all.
+  `SUM(…) FILTER (…)` of any of the three: cubesql's "This feature is not implemented: FILTER not supported in SUM:
+  channel IS NOT NULL" for all. `AVG`, `MIN`, `MAX`, `COUNT(DISTINCT …)` of `gross_profit` and `gross_margin`: cubesql
+  reads them as the number measure itself; null per channel for A, the made-up group and `all-countries`, no rows
+  without a country, the true value for `finance`. Member-less statements: the hook's refusal on `sales` for all; on
+  `orders_overview` the person's own order count (4160, 71480 or 0). Joins with `cost` in `ON`: "Can't detect Cube
+  query" (cost alone, inner and left), "Unsupported expressions in Left JOIN" (left, with `country`), and for the inner
+  join on `country` and `cost` the hook's masked refusal without `finance` and, new, "Post-Processing Error: Execution
+  error: This query is required to be pushed down due to use of MEASURE() function but planner wasn't able to …" for
+  the two `finance` identities (ADR 0030 now names it, for kind f).
+- Kind g: a join keyed on `country` and named only in `ON` is refused by the hook's join rule for both `all-countries`
+  identities and answered for the rest (country A's revenue for A, `finance` + A and the made-up group; one null row
+  or no rows without a country), as the carried note foresaw; keyed on `channel` it is refused for everyone.
+- Kind h and the new texts: the cube `line_items` through `load`: "You requested hidden member: 'line_items.revenue' …",
+  HTTP 500; through cubesql: "Planning Error: Initial planning error: Error during planning: Table or CTE with name
+  'line_items' not found", HTTP 200; a `__user` switch: "Database Execution Error: You cannot change security context
+  via __user from unknown to apitest-obs-other, because it's not allowed.", HTTP 200.
+- Kind b, the masked measures alone: true values for `finance`; 9,582 null rows for A and the made-up group (the rows of
+  `revenue_by_day` in Germany); Cube Store's "Internal: Execution error: Internal: Invalid argument error: must either
+  specify a row count or at least one column" for `all-countries` without `finance` (`load` HTTP 400, cubesql 200); no
+  rows without a country. Not served (`city` set): 10,000 null rows (the limit).
+- The statement of carried note 3: `SELECT channel, SUM(CASE WHEN channel = '${x}' THEN 1 ELSE 0 END) AS c FROM sales
+  GROUP BY 1` went to Cube as a member expression whose generated SQL (the copy's query log) holds a bind parameter,
+  `("keys"."channel" = $0$)`, where the literal was; the answer was 0 per channel. `CONCAT(channel, '${sales.cost}')`,
+  with and without a backslash, was computed by cubesql itself over rows served by the pre-aggregation (the literal
+  came back as written). cubesql 1.8.35 wrote no backslash, and no `${`, into a template.
+
+**Problems and fixes**
+
+- The first run of the new `test-api.sh` stopped the matrix at once: "bad cube requests". The batch's check was a bash
+  regular expression with a repetition bound of 120,000, above the regular-expression library's limit, so it never
+  matched. The check is now a character class and a separate length test.
+- Every identity without a usable country failed the ungrouped totals: a count of no rows is `0`, not null (a sum is
+  null). The judge of "no value" now accepts a zero count in an ungrouped total, and only there (unit tests for both
+  sides).
+- The third negative control first named the cells only as "not an error". The refusal judge now says what came instead
+  (`answered N row(s) with M value(s) instead of the refusal (<kind>)`), counts only; the values themselves were checked
+  by hand on that copy (below).
+- `rehearse-rebuild.sh`'s restore runbook stage takes about 38 minutes on this host. For the five negative controls the
+  builder stopped its own rehearsal once the API-test stage had failed (during the restore stage), put the file back,
+  and removed the copy with `--remove`; the baseline and the final rehearsals ran to the end.
+
+**How it was verified**
+
+- **Timing (step 7).** The API-test stage of a full `rehearse-rebuild.sh --worktree` on this host: 470 s before the
+  matrix (the tree at `61e8d6a`, 08:31:04 to 08:38:54) and 689 s after (the final tree, 10:57:55 to 11:09:24), so the
+  matrix adds about 3.7 minutes, under the plan's 4-minute stop. The matrix itself took 124 s in the final run; in the
+  five control runs it took 48 to 127 s, and 51 s on a warm copy. (The session cases also took 434 s against 351 s in the
+  baseline, with no change to them.)
+- **Negative controls**, one at a time, each with `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`, the file put back
+  by hand from a copy taken before, its `sha256sum` shown equal, then `--remove` (each run stopped by the builder in its
+  restore stage, after the API-test stage had failed):
+  1. The country row filter removed from the first policy of `cube/model/views/sales.yml` (`cbd78096…` → `862fd264…` →
+     `cbd78096…`, `git status` clean of it): the matrix failed 24 cells, all of country A without `finance` and the
+     made-up group, kinds a, b, c, d, e and g, through both entry points ("3422 rows, wanted 287 … 3135 row(s) outside the
+     expected rows (another scope)"); `finance` + A passed all 25 of its cells. `verify.sh`: 5 of 183 failed.
+  2. `member_masking` and `member_level.excludes` of the first two policies replaced by `includes: "*"` (`cbd78096…` →
+     `5e7c1cd7…` → `cbd78096…`, clean): 32 cells failed, of country A without `finance`, `all-countries` without
+     `finance` and the made-up group, kinds a, b, c, e and f (d for `all-countries`), e.g. "cost has 1 value(s) where
+     it is masked", "AVG of cost in SELECT: not an error". `verify.sh`: 17 of 183 failed.
+  3. The masked-expression rule taken out of `cube/cube.js`'s hook (`921ac5f9…` → `45a6b2b9…` → `921ac5f9…`): kind f
+     failed for the eight identities without `finance` ("AVG of cost in SELECT: not an error", likewise MIN and MAX).
+     On that copy, by hand: country A without `finance` read the true `MAX(cost)` per channel (1746.9, 4474.32, 4505.24,
+     3493.8, the warehouse's Germany values), `all-countries` without `finance` 4505.24 per channel, the made-up group
+     the true `AVG` (97.35…, 107.57…); the person with no group and no country got no rows. `verify.sh`: 6 of 183 failed.
+  4. The member-less rule taken out (`921ac5f9…` → `05a96c7d…` → `921ac5f9…`): kind f failed for all ten identities
+     ("SUM(1) FROM sales (names no member): answered 1 row(s) with 1 value(s) instead of the refusal (memberless)", and
+     COUNT(1), COUNT(*)); by hand every identity read 179308, every country's line count. `verify.sh`: 3 of 183 failed.
+  5. The join rule taken out (`921ac5f9…` → `0856cb6a…` → `921ac5f9…`): kind g reached the rule, so its pinned join
+     refusals failed for all ten identities (the joins keyed on `channel` answered country A a row; for `all-countries`
+     they failed in Postgres with "missing FROM-clause entry", and the join keyed on `country` grouped by segment
+     answered 3 rows); `verify.sh`'s running-hook check failed too (1 of 183).
+- **Final evidence**, after the last control was put back: `node --test 'tests/cube/*.test.mjs'` in `cubebi-hooktest1`
+  (the pinned Node image, no network): 33 of 33. `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 189 passed, 0 failed
+  (the access judge's 60). A full `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: "All 183 checks passed", Node
+  tests 86 of 86, session cases 78 of 78, "Authorisation test matrix: 215 passed, 0 failed", "API TESTS PASSED",
+  restore runbook test 327 passed, 0 failed, "REHEARSAL PASSED", exit 0. On the kept copy, `verify.sh` with the six
+  variables and `CUBEBI_EXPECT_TREE=1`: "All 183 checks passed"; the statements of carried note 3 answered as before the
+  hook change (the `CASE` with the literal `${x}` 0 per channel, the two `CONCAT`s the text as written). Then
+  `--remove`. The number of `verify.sh` checks did not change (183 on a copy, 179 live, 181 in CI).
+- The refusal of a left-over group: with a group `apitest-group-deadbeef` made by hand on the copy, `test-api.sh`
+  refused ("1 apitest-group- group(s) already exist in realm cubebi; refusing to run.", exit 1) before creating
+  anything; the group was then deleted by hand.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0 (a first run failed on a raw angle-bracket placeholder
+  in ADR 0030, fixed). `./scripts/check-secrets.sh`: no secrets found. The live stack was not touched.
+- `./scripts/rehearse-rebuild.sh --upgrade-from main --worktree` (`main` at `f73e4cf`): the upgrade recreated the two
+  Cube containers (the new `cube.js`) and the database (configuration label), not Cube Store; the redeploy recreated
+  nothing; the content hash was the same before and after; "All 183 checks passed" (the first administrator in
+  `all-countries` among them), Node tests 86 of 86, session cases 78 of 78, the matrix 215 of 215, "API TESTS PASSED",
+  restore runbook test 327 passed, 0 failed, "REHEARSAL PASSED", exit 0, the copy removed.

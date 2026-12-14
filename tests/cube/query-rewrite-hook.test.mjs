@@ -3,7 +3,8 @@
 // the member expressions of cubesql parsed ({ expression: … }); the hook refuses a query that reads a masked member
 // through a member expression (a PatchMeasure over it, or a template naming it), a query that names no member, and a
 // query whose join condition names a member it does not name elsewhere (G1 pass 2, S1; D-1.4-e), and returns every
-// other query unchanged. Anything it cannot read is refused. Run with the other hook tests in a
+// other query unchanged. Anything it cannot read is refused, a template with backslashes before `${` among it (plan 1.4
+// package 6, carried note 3); a known gap of the join rule is pinned (carried note 1). Run with the other hook tests in a
 // throwaway container on the pinned Node image (no network), as tests/cube/logger-hook.test.mjs shows:
 //
 //   docker run --rm --name cubebi-hooktest --network none --user "$(id -u):$(id -g)" \
@@ -11,7 +12,7 @@
 //     node --test 'tests/cube/*.test.mjs'
 //
 // What Cube does with the hook on the real model (the refusals and the masked nulls of ordinary queries, through
-// cubesql) is checked on a running stack by scripts/verify.sh and tests/api/access-policies.test.mjs.
+// cubesql) is checked on a running stack by scripts/verify.sh and the authorisation test matrix (tests/api/access-matrix.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -180,6 +181,51 @@ test('a join condition naming a masked member that the query also names is refus
 test('a join condition is not a member of the query: a query naming members only there is member-less', async () => {
   await assert.rejects(rewrite({ measures: [sqlFn('COUNT(*)')], subqueryJoins: [join('${sales.channel} = "t"."channel"')] }), MEMBERLESS_REFUSAL);
   await assert.rejects(rewrite({ subqueryJoins: [join('${sales.cost} > 0')] }), MEMBERLESS_REFUSAL);
+});
+
+// Carried note 3 (plan 1.4 package 6): a backslash right before `${`, one or two of them (or more), makes the text after it
+// a reference or not depending on the count, in the template literal Cube evaluates. The hook does not count: such a
+// template is refused as unreadable, in a member expression (parsed and serialized) and in a join condition, whether
+// the member after it is masked or not. A backslash anywhere else changes nothing.
+test('a template with any number of backslashes before ${ is refused as unreadable (member expression and join condition)', async () => {
+  for (const bs of ['\\', '\\\\', '\\\\\\']) {
+    for (const ref of ['sales.revenue', 'sales.cost']) {
+      await assert.rejects(rewrite({ measures: [sqlFn(`SUM(${bs}\${${ref}})`)], maskedMembers: MASKED }), UNREADABLE_REFUSAL, `${bs.length} ${ref}`);
+      await assert.rejects(rewrite({ measures: [sqlFn(`SUM(${bs}\${${ref}})`)] }), UNREADABLE_REFUSAL, `${bs.length} ${ref}, nothing masked`);
+      const f = serialized({ type: 'SqlFunction', cubeParams: ['sales'], sql: `SUM(${bs}\${${ref}})` });
+      await assert.rejects(rewrite({ measures: [f], maskedMembers: MASKED }), UNREADABLE_REFUSAL, `serialized ${bs.length} ${ref}`);
+      // In a PatchMeasure's added filter.
+      const pf = patch('sales.revenue', undefined, [['sales', `return \`${bs}\${${ref}} > 0\``]]);
+      await assert.rejects(rewrite({ measures: [pf], maskedMembers: MASKED }), UNREADABLE_REFUSAL, `filter ${bs.length} ${ref}`);
+    }
+    // A join condition on a member the query names elsewhere, which passes without the backslash (below).
+    for (const type of ['INNER', 'LEFT']) {
+      const q = { measures: ['sales.revenue'], dimensions: ['sales.country'], subqueryJoins: [join(`${bs}\${sales.country} = "t"."country"`, type)] };
+      await assert.rejects(rewrite(q), UNREADABLE_REFUSAL, `join ${type} ${bs.length}`);
+    }
+  }
+  // The same without a backslash before ${, or with one elsewhere in the text: read as before.
+  const join0 = { measures: ['sales.revenue'], dimensions: ['sales.country'], subqueryJoins: [join('${sales.country} = "t"."country"')] };
+  assert.equal(await rewrite(join0), join0);
+  const elsewhere = { measures: ['sales.revenue', sqlFn("SUM(CASE WHEN ${sales.channel} LIKE 'a\\\\_b' THEN 1 END)")], maskedMembers: MASKED };
+  assert.equal(await rewrite(elsewhere), elsewhere);
+});
+
+// Carried note 1 (plan 1.4 package 6), a known gap pinned, not an intended rule: Cube appends the person's own row
+// filter (here the country of the access policies) to query.filters before it calls queryRewrite, so the join rule
+// counts a member named only by that row filter as "named elsewhere". Today the row filters name only country, which is
+// never masked, so a join keyed on country alone passes for a person with a country. A later policy whose row filter
+// names a member masked for the same person (Cube builds maskedMembers without the row filter, so it is not listed)
+// would also let a join condition on that member pass, compared unmasked: such a policy must revisit the join rule
+// (ADR 0030, consequences). These cases pin today's behaviour so that a change to it is seen.
+test('known gap (pinned, not intended): a member named only by the row filter Cube appended counts as named for the join rule', async () => {
+  const rowFilter = (member) => ({ member, operator: 'equals', values: ['Germany'] });
+  const today = { measures: ['sales.revenue'], filters: [rowFilter('sales.country')], subqueryJoins: [join('${sales.country} = "t"."country"')], maskedMembers: MASKED };
+  assert.equal(await rewrite(today), today);
+  const gap = { measures: ['sales.revenue'], filters: [rowFilter('sales.cost')], subqueryJoins: [join('${sales.cost} > "t"."v"')], maskedMembers: [] };
+  assert.equal(await rewrite(gap), gap, 'the gap: passes, because the row filter names cost and cost is not listed as masked');
+  // Listed as masked (as Cube does for a member the query itself names), the same join is refused as masked.
+  await assert.rejects(rewrite({ ...gap, maskedMembers: MASKED }), MASKED_REFUSAL);
 });
 
 test('anything the hook cannot read is refused (fail closed)', async () => {

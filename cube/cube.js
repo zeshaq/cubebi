@@ -505,8 +505,8 @@ function logger(msg, params = {}) {
 //     would be compared unmasked (G1 pass 2, S1; D-1.4-e). Named outside as well, it is collected, listed when masked,
 //     and refused by the first rule.
 // Every other query is returned as it came, so an ordinary query keeps its masked nulls. Fail closed: anything the hook
-// cannot read (maskedMembers that is not a list, a member expression of an unknown kind or one it cannot parse) is
-// refused too. The refusal names no value. Cube Core is not patched; checkAuth stays undefined (hard rule 3).
+// cannot read (maskedMembers that is not a list, a member expression of an unknown kind or one it cannot parse, a
+// template with a backslash before `${`) is refused too. The refusal names no value. Cube Core is not patched; checkAuth stays undefined (hard rule 3).
 const REFUSED_MASKED = 'CubeBI refuses this query: it computes a masked member through an expression';
 const REFUSED_MEMBERLESS = 'CubeBI refuses this query: it names no member of a view';
 const REFUSED_UNREADABLE = 'CubeBI refuses this query: its members could not be read';
@@ -516,8 +516,14 @@ class QueryRefused extends Error {}
 
 // ${view.member} references in a template (Cube's member-expression SQL, and the SQL of a PatchMeasure filter).
 const TEMPLATE_REF = /\$\{\s*([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)/g;
+// Any number of backslashes right before `${`. In the template literal Cube evaluates, `\${` is literal text and `\\${`
+// a backslash followed by a reference, so what follows depends on how many there are. The hook does not count them:
+// such a template is unreadable and refused (plan 1.4 package 6, carried note 3), in a member expression and in a join
+// condition alike.
+const ESCAPED_REF = /\\+\$\{/;
 function templateRefs(text) {
   if (typeof text !== 'string') throw new QueryRefused(REFUSED_UNREADABLE);
+  if (ESCAPED_REF.test(text)) throw new QueryRefused(REFUSED_UNREADABLE);
   const refs = [];
   for (const m of text.matchAll(TEMPLATE_REF)) refs.push(`${m[1]}.${m[2]}`);
   return refs;
