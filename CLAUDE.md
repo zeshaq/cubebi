@@ -20,7 +20,7 @@ CUBEBI_SLOT=N ./scripts/…                # slot N (plan 1.1 package 8, ADR 002
                                          # checkout is 0, <repo>-slotN is N); no default while a slot worktree exists, and
                                          # here they always exist (fixed), so every line below that runs a slot-aware script
                                          # carries it. Slot N's copy is cubebi-rbN on 18550+10N to 18556+10N
-CUBEBI_SLOT=N ./scripts/verify.sh        # 179 checks of the running stack (183 on a copy, 181 in CI); run after every change
+CUBEBI_SLOT=N ./scripts/verify.sh        # 180 checks of the running stack (184 on a copy, 182 in CI); run after every change
 CUBEBI_SLOT=0 ./scripts/verify.sh --sockets-only   # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no
                                          # request, writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2
@@ -43,8 +43,10 @@ CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API te
                                          # 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
                                          # signs in with apitest-user-… users (and one apitest-group-… group) it creates and deletes in
-                                         # realm cubebi; runs the authorisation test matrix (tests/api/access-matrix.mjs), which also
-                                         # sends requests signed inside <prefix>-platform to Cube directly; also checks owner's
+                                         # realm cubebi, each with the lowest realm role its tests need; runs the authorisation test
+                                         # matrix (tests/api/access-matrix.mjs), which also sends requests signed inside
+                                         # <prefix>-platform to Cube directly, and the role program (tests/api/roles.mjs: the permission
+                                         # table as five role users, ADR 0031, with a checked "role" operation); also checks owner's
                                          # first password against the copy's own CUBEBI_FIRST_ADMIN_PASSWORD, stopping at UPDATE_PASSWORD,
                                          # only while owner is enabled with UPDATE_PASSWORD pending and no failed sign-in (else that
                                          # test is skipped with the reason; a state it cannot read refuses the run, exit 2)

@@ -246,7 +246,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 179 checks (183 on a copy, 181 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 180 checks (184 on a copy, 182 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the

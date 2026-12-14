@@ -64,7 +64,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.5.1 | Built-in roles (Admin, Developer, Explorer, Viewer) and a permission matrix in code, enforced by middleware | M | 1.3.2 | ☐ |
+| 1.5.1 | Built-in roles (Admin, Developer, Explorer, Viewer) and a permission matrix in code, enforced by middleware | M | 1.3.2 | ✅ |
 | 1.5.2 | Decide O3. Admin area: users, groups and attributes (read-only lists, with links to Keycloak for changes) | M | 1.5.1 | ☐ |
 | 1.5.3 | Runbook: adding users, groups and attributes; mapping them to access policies | S | 1.5.2 | ☐ |
 

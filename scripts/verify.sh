@@ -4,8 +4,9 @@
 #   ./scripts/verify.sh
 #   ./scripts/verify.sh --self-test   # the retry on "Continue wait", the env-file rule, the migrate checks, the
 #                                     # proxy's host-list and header rules, where the internal token may be sent,
-#                                     # the deployed-configuration rules, and the access judge's refusal matcher
-#                                     # (with the texts of tests/api/access-lib.mjs); no stack
+#                                     # the deployed-configuration rules, the access judge's refusal matcher
+#                                     # (with the texts of tests/api/access-lib.mjs), and the first administrator's
+#                                     # role check on canned answers; no stack
 #   ./scripts/verify.sh --deploy-only # only the five checks of "Deployed configuration" (below)
 #   ./scripts/verify.sh --sockets-only # only the check of the listeners at the app's and the admin port (below): reads
 #                                     # the host's listening-socket table, sends no request, runs no docker command,
@@ -116,6 +117,9 @@
 # prefix but cubebi) the seventeen demo users of scripts/seed-users.sh exist, enabled, each with its country, its
 # group (finance, all-countries for demo-admin alone, or none) and exactly its role of the four. Plan 1.4 package 2: the
 # account the first-administrator marker names is in all-countries (a deleted account passes with an information line).
+# Plan 1.5 package 1 (ADR 0031): that account holds the realm role admin among its effective realm roles (a deleted
+# account passes with an information line; a failed read fails), so the built-in roles cannot lock the first
+# administrator out of the admin role unnoticed.
 # The expected values are written in this script, not read from the realm scripts. A read that fails fails its check.
 #
 # Sign-in (plan 1.3 package 2, ADR 0025; none of these signs in, rule 7 of that plan): GET /api/auth/login answers 302 to
@@ -193,7 +197,7 @@
 # meta from inside <prefix>-platform with a valid and an expired token (plan 1.4 package 1), the queries of the
 # access-policy checks (plan 1.4 package 2: about a hundred, from inside <prefix>-platform, recorded in the query log
 # with their apitest-verify-… subjects; some refused or answered with an error on purpose), sign-ins to master
-# as the administrator (twenty-six per run on the live stack, thirty-eight on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
+# as the administrator (twenty-eight per run on the live stack, forty on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
 # password passed by name only, so no token is written and no container is started, and each leaves a short-lived
 # session in Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
 # nothing (through the proxy, where it is 404 with the stack's own token and without one, and from inside the network,
@@ -1227,6 +1231,53 @@ first_admin_group_check() {
   groups="$(kc_get "$pw" "users/$id/groups" -r cubebi --fields id --format csv --noquotes)" ||
     { bad "$label" "the groups of the marker's account could not be read"; return; }
   if printf '%s\n' "$groups" | grep -qxF -- "$gid"; then ok "$label"; else bad "$label" "the marker's account is not in all-countries"; fi
+}
+# kc_raw <password> <kcadm get arguments...>: as kc_get, but kcadm's own error line comes back on stdout too (stderr
+# joined), and its exit status is kept, so that a caller can tell kcadm's not-found line from any other failure.
+kc_raw() {
+  local pw="$1"; shift
+  KC_CLI_PASSWORD="$pw" docker exec -e KC_CLI_PASSWORD "$P-keycloak" /opt/keycloak/bin/kcadm.sh get "$@" --no-config \
+    --server http://localhost:8080/auth --realm master --user "$KC_ADMIN_USER" </dev/null 2>&1
+}
+# FIRST_ADMIN_ROLE_PY: reads the effective realm roles of an account (a JSON list, after kcadm's sign-in line) on stdin
+# and prints "yes" when one of them is named exactly admin, "no" when none is, "unreadable" for anything else.
+FIRST_ADMIN_ROLE_PY='
+import json, sys
+try:
+    roles = json.loads(sys.stdin.read())
+    if not isinstance(roles, list) or not all(isinstance(r, dict) for r in roles):
+        raise ValueError
+    print("yes" if any(r.get("name") == "admin" for r in roles) else "no")
+except Exception:
+    print("unreadable")
+'
+# first_admin_role_check <password> <label>: the account the marker cubebi_first_admin names holds the realm role admin
+# (plan 1.5 package 1, ADR 0031): its effective realm roles (users/<id>/role-mappings/realm/composite, which counts a role
+# held through a group or a composite role too, as the ID token's roles claim does) name admin. It guards the lock-out
+# risk of the built-in roles: without admin the first administrator signs in as a lower role. Two reads (the realm for
+# the marker, then the roles), read-only. An account that no longer exists (kcadm's own not-found line for exactly that
+# read) passes with an information line, as in first_admin_check; any other failed read, or an answer that is not a list
+# of roles, fails.
+first_admin_role_check() {
+  local pw="$1" label="$2" realm id roles got rc=0
+  realm="$(kc_get "$pw" realms/cubebi)" || { bad "$label" "realm cubebi could not be read"; return; }
+  id="$(printf '%s' "$realm" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["attributes"]["cubebi_first_admin"].split()[-1])' 2>/dev/null)"
+  [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { bad "$label" "the marker's user id could not be read"; return; }
+  roles="$(kc_raw "$pw" "users/$id/role-mappings/realm/composite" -r cubebi)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if printf '%s\n' "$roles" | grep -qxF "Resource not found for url: http://localhost:8080/auth/admin/realms/cubebi/users/$id/role-mappings/realm/composite"; then
+      ok "$label"; info "first administrator: the marker's account is missing, so it holds no role"
+    else
+      bad "$label" "the realm roles of the marker's account could not be read"
+    fi
+    return
+  fi
+  got="$(printf '%s' "$roles" | sed -n '/^\[/,$p' | python3 -I -c "$FIRST_ADMIN_ROLE_PY" 2>/dev/null)"
+  case "$got" in
+    yes) ok "$label" ;;
+    no) bad "$label" "the marker's account does not hold the realm role admin, so it would sign in as a lower role" ;;
+    *) bad "$label" "the realm roles of the marker's account were not a readable list" ;;
+  esac
 }
 # realm_env <container> <key>: one environment value of a container's configuration (docker inspect, nothing else of it
 # printed); empty when it is not set.
@@ -2708,6 +2759,50 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   expect "access judge: the refusal matcher, merged(), an empty error text, the texts of the matrix and the B1, S1 and join checks on canned answers (60 assertions)" \
     "selftest 60 0" "$(printf '%s\n' "$acc" | tail -n 1)"
 
+  # Case 17 (plan 1.5 package 1): the first administrator holds the realm role admin. kc_get and kc_raw are stubbed with
+  # canned answers (a made-up marker id; nothing is asked of a container), and restored afterwards.
+  echo "Case 17: the first administrator's realm role admin (canned answers, stubbed kcadm reads)"
+  local saved_get saved_raw fa_id='12345678-1234-1234-1234-123456789abc' fa_realm fa_url out
+  saved_get="$(declare -f kc_get)"; saved_raw="$(declare -f kc_raw)"
+  fa_realm="{\"realm\":\"cubebi\",\"attributes\":{\"cubebi_first_admin\":\"2026-12-08T00:00:00Z $fa_id\"}}"
+  fa_url="Resource not found for url: http://localhost:8080/auth/admin/realms/cubebi/users/$fa_id/role-mappings/realm/composite"
+  STUB_REALM=""; STUB_REALM_RC=0; STUB_ROLES=""; STUB_ROLES_RC=0
+  kc_get() { printf '%s' "$STUB_REALM"; return "$STUB_REALM_RC"; }
+  kc_raw() { printf '%s' "$STUB_ROLES"; return "$STUB_ROLES_RC"; }
+  # fa_case <realm> <realm rc> <roles answer> <roles rc>: pass/fail of the check, and whether it wrote an information line.
+  fa_case() {
+    STUB_REALM="$1"; STUB_REALM_RC="$2"; STUB_ROLES="$3"; STUB_ROLES_RC="$4"; pass=0; fail=0
+    out="$(first_admin_role_check made-up-password label)"
+    first_admin_role_check made-up-password label >/dev/null
+    echo "$pass/$fail$(printf '%s\n' "$out" | grep -q '^  \.\.\.\.  first administrator: the marker' && echo ' info')"
+  }
+  local login_line='Logging into http://localhost:8080/auth as user admin of realm master'
+  expect "holds admin (beside other roles, after kcadm's sign-in line): passes" "1/0" \
+    "$(fa_case "$fa_realm" 0 "$login_line"$'\n''[{"name":"viewer"},{"name":"admin"},{"name":"default-roles-cubebi"}]' 0)"
+  expect "holds admin alone, no sign-in line: passes" "1/0" "$(fa_case "$fa_realm" 0 '[{"name":"admin"}]' 0)"
+  fails=0; n=0
+  for roles in '[]' '[{"name":"developer"},{"name":"viewer"}]' '[{"name":"Admin"}]' '[{"name":"/admin"}]' '[{"name":"admin "}]' \
+    '{"name":"admin"}' '["admin"]' 'not json' ''; do
+    n=$((n + 1))
+    case "$(fa_case "$fa_realm" 0 "$roles" 0)" in 0/1) fails=$((fails + 1)) ;; *) echo "        (not caught: $roles)" ;; esac
+  done
+  expect "no admin (none, lower roles, Admin, /admin, a padded name), not a list of roles, not JSON or empty: each of $n fails" "$n" "$fails"
+  expect "the marker's account missing (kcadm's not-found line for exactly that read): passes with an information line" \
+    "1/0 info" "$(fa_case "$fa_realm" 0 "$login_line"$'\n'"$fa_url" 1)"
+  fails=0; n=0
+  for spec in "the not-found line of another account|${fa_url/789abc/789abd}" "another failure|HTTP 500 Internal Server Error" \
+    "the not-found line with more after it|$fa_url/x" "no answer at all|"; do
+    n=$((n + 1))
+    case "$(fa_case "$fa_realm" 0 "${spec#*|}" 1)" in 0/1) fails=$((fails + 1)) ;; *) echo "        (not caught: ${spec%%|*})" ;; esac
+  done
+  for spec in "realm unreadable|1|$fa_realm" "no marker|0|{\"realm\":\"cubebi\",\"attributes\":{}}" "a marker without an id|0|{\"attributes\":{\"cubebi_first_admin\":\"x\"}}" \
+    "the realm not JSON|0|not json"; do
+    n=$((n + 1)); local rest="${spec#*|}"
+    case "$(fa_case "${rest#*|}" "${rest%%|*}" '[{"name":"admin"}]' 0)" in 0/1) fails=$((fails + 1)) ;; *) echo "        (not caught: ${spec%%|*})" ;; esac
+  done
+  expect "a failed read of the roles (another account's not-found line, another failure, no answer) or of the marker: each of $n fails" "$n" "$fails"
+  eval "$saved_get"; eval "$saved_raw"; unset -f fa_case; unset STUB_REALM STUB_REALM_RC STUB_ROLES STUB_ROLES_RC
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -3196,8 +3291,9 @@ KR7="the copy's demo users (scripts/seed-users.sh): each exists, enabled, with i
 KR8="realm cubebi's sessions: SSO idle 1800 s and maximum 36000 s, remember-me off, refresh-token revocation off, no session setting on bi-platform, its client scopes without offline_access (0004), no offline session (plan 1.3 package 2)"
 KR9="the once-only first administrator: cubebi_first_admin holds a readable creation time and user id, and at most one user is named exactly owner"
 KR10="the first administrator (the account cubebi_first_admin names) is in the group all-countries (plan 1.4 package 2)"
+KR11="the first administrator (the account cubebi_first_admin names) holds the realm role admin (plan 1.5 package 1)"
 # The realm checks; the demo users only on a copy (they are not seeded on the live stack without the owner's word).
-KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8" "$KR9" "$KR10"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
+KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8" "$KR9" "$KR10" "$KR11"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
 if ! why="$(env_refusal)"; then
   bad "$KC1" "$why"; bad "$KC2" "$why"; bad "$KC3" "$why"
   [ "$P" = cubebi ] || bad "$KC4" "$why"
@@ -3264,6 +3360,7 @@ else
     drift_check "$KR6" clients "" 'kc_get "$KCPW" clients -r cubebi'
     first_admin_check "$KCPW" "$KR9"
     first_admin_group_check "$KCPW" "$KR10"
+    first_admin_role_check "$KCPW" "$KR11"
     if [ "$P" != cubebi ]; then
       if ! fid="$(kc_get "$KCPW" groups -r cubebi -q search=finance -q exact=true --fields id --format csv --noquotes)" ||
         [ -z "$fid" ] || [ "$(printf '%s\n' "$fid" | wc -l)" -ne 1 ]; then

@@ -1,0 +1,363 @@
+// The built-in roles and the permission matrix (plan 1.5 package 1, task 1.5.1, ADR 0031): every entry of the permission
+// table (platform/src/permissions.ts) and every Cube entry, as each of five apitest-user-… identities that
+// scripts/test-api.sh creates for this run (users 12 to 16: viewer, explorer, developer, admin, and one with no role, a
+// Viewer by D-1.5-a). Run by scripts/test-api.sh as a coprocess after the matrix, never by `node --test` (the name does not
+// end in .test.mjs). What needs psql or kcadm.sh is asked of test-api.sh, one line "@ask <operation> <arguments>" at a
+// time: "hash" (the content hash, which test-api.sh prints nowhere else), "setback <id_hash> <seconds>" (a session's last
+// check set back, so its next request checks with Keycloak), "role <user> <role|none>" (the user's realm role replaced)
+// and "direct <request>" (one request to the platform's own port from inside <prefix>-platform; status and body only).
+//
+// - An allowed request must not be 401, 403, 404 or 5xx (every body here is well formed, so no 400 is expected either).
+// - A refused request must be exactly 403, no-store, with the body {"error":"Not allowed for your role"}; its unsafe
+//   methods carry the CSRF token and the app's Origin, so that a 403 can only be the gate's, and every refused write
+//   sends a well-formed body. A refused write that was wrongly accepted is adopted and deleted.
+// - The refusals change no content: the content hash is the same before and after them.
+// - Reads of one object use an apitest- chart and dashboard (with one tile) made by the Explorer user and deleted again,
+//   also on failure; allowed writes make and delete objects of their own.
+// - Unmatched and encoded requests, as the Viewer and the Explorer, through the proxy and on the platform's own port,
+//   are never forwarded: each gets its exact answer (403 where the decoded path is listed above the role, 404 with
+//   today's body where nothing matches).
+// - Role changes, both ways: the user with no role is given explorer, and the developer's role is removed; after a set
+//   back and one request (the session check), each new state holds. Each is first shown in its old state.
+// Results go to stderr (PASS or FAIL per case); the last line on stdout is "@done <passed> <failed>". Nothing is written
+// but apitest- objects (deleted again) and query-log rows; cookies, CSRF tokens and passwords are never printed.
+import { createHash, randomUUID } from 'node:crypto';
+import readline from 'node:readline';
+import { BASE, QUERY, logout, logoutEverywhere, me, signIn, testUser, uniqueName } from './lib.mjs';
+
+const ORIGIN = new URL(BASE).origin;
+const REFUSAL = '{"error":"Not allowed for your role"}';
+const NOT_FOUND = '{"error":"Not found"}';
+const ORDER = ['viewer', 'explorer', 'developer', 'admin'];
+
+// The identities: who, the realm user (scripts/test-api.sh), and the role GET /api/me must name.
+const IDS = [
+  { who: 'viewer', user: 12, role: 'viewer' },
+  { who: 'explorer', user: 13, role: 'explorer' },
+  { who: 'developer', user: 14, role: 'developer' },
+  { who: 'admin', user: 15, role: 'admin' },
+  { who: 'none', user: 16, role: 'viewer' },
+];
+// Each permission's lowest role (D-1.5-b), as platform/src/permissions.ts writes it.
+const LOWEST = {
+  'signed-in': 'viewer', 'content.read': 'viewer', 'cube.query': 'viewer', 'cube.meta': 'viewer', 'cube.cancel': 'viewer',
+  'content.write': 'explorer', 'cube.semantic-sql': 'explorer',
+  'cube.sql': 'developer', 'cube.meta-extended': 'developer', 'query-log.read': 'developer', admin: 'admin',
+};
+const holds = (role, permission) => ORDER.indexOf(role) >= ORDER.indexOf(LOWEST[permission]);
+const permissionsOf = (role) => Object.keys(LOWEST).filter((p) => holds(role, p)).sort();
+
+// ---- The coprocess protocol -------------------------------------------------------------------------------------------
+const replies = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+let chain = Promise.resolve();
+function ask(...args) {
+  const p = chain.then(async () => {
+    process.stdout.write(`@ask ${args.join(' ')}\n`);
+    const { value, done } = await replies.next();
+    if (done) throw new Error('scripts/test-api.sh stopped answering');
+    if (!value.startsWith('ok')) throw new Error(`@ask ${args[0]}: ${value.slice(0, 200)}`);
+    return value.slice(3);
+  });
+  chain = p.catch(() => {});
+  return p;
+}
+
+let passed = 0;
+let failed = 0;
+function check(label, got, want) {
+  const g = JSON.stringify(got);
+  const w = JSON.stringify(want);
+  if (g === w) { passed++; process.stderr.write(`  PASS  ${label}\n`); }
+  else { failed++; process.stderr.write(`  FAIL  ${label} (wanted ${w}, got ${g})\n`); }
+}
+function ok(label, condition, detail) {
+  if (condition) { passed++; process.stderr.write(`  PASS  ${label}\n`); }
+  else { failed++; process.stderr.write(`  FAIL  ${label} (${detail})\n`); }
+}
+const section = (s) => process.stderr.write(`${s}\n`);
+
+// ---- Requests ------------------------------------------------------------------------------------------------------------
+/** One request through the proxy in a session: cookie, CSRF token and Origin always; a JSON body when given. */
+async function send(s, method, path, body) {
+  const headers = { origin: ORIGIN, 'x-csrf-token': s.csrf, cookie: s.jar.header(new URL(BASE + path).pathname) };
+  const init = { method, headers, signal: AbortSignal.timeout(60_000), redirect: 'manual' };
+  if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+  const res = await fetch(BASE + path, init);
+  const text = method === 'HEAD' ? '' : await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* cubesql answers with lines of JSON */ }
+  return { status: res.status, text, json, cacheControl: res.headers.get('cache-control') };
+}
+
+/** The same request on the platform's own port, from inside <prefix>-platform (test-api.sh's direct): status and body. */
+async function direct(s, method, path, body) {
+  const headers = { origin: ORIGIN, 'x-csrf-token': s.csrf, cookie: s.jar.header(new URL(BASE + path).pathname) };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const encoded = Buffer.from(JSON.stringify({ method, path, headers, body: body === undefined ? undefined : JSON.stringify(body) })).toString('base64');
+  const answer = JSON.parse(await ask('direct', encoded));
+  return { status: answer.status, text: answer.body };
+}
+
+const hashOf = (jar) => createHash('sha256').update(jar.get('cubebi_session') ?? '').digest('hex');
+
+/** An allowed answer: not 401, 403, 404 or 5xx (and never the role refusal's body). */
+function allowed(label, a) {
+  ok(label, ![401, 403, 404].includes(a.status) && a.status < 500 && a.text !== REFUSAL, `HTTP ${a.status} ${a.text.slice(0, 120)}`);
+}
+/** A refusal by role through the proxy: 403, no-store, the fixed body (a HEAD answer: status and no-store only). */
+function refused(label, a, method) {
+  check(label, [a.status, a.cacheControl, method === 'HEAD' ? '' : a.text], [403, 'no-store', method === 'HEAD' ? '' : REFUSAL]);
+}
+
+// ---- The cells -------------------------------------------------------------------------------------------------------------
+const Q = JSON.stringify(QUERY);
+const SQL = 'SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1';
+const PARAMS_SQL = 'SELECT channel, MEASURE(revenue) FROM sales WHERE channel = :ch GROUP BY 1';
+const FILTERED = "SELECT channel, MEASURE(revenue) FROM sales WHERE channel = 'web' GROUP BY 1";
+const META_QUERIES = ['?extended', '?extended[]=1', '?extended%5B%5D=1', '?extended[a]=1', '?x=1&extended', '?%65xtended'];
+
+/** The Cube entries (each listed path of CUBE_PATHS, with a valid query, so that a forwarded request answers 200). */
+const cubeCells = () => [
+  ['GET', `/cubejs-api/v1/load?query=${encodeURIComponent(Q)}`, 'cube.query'],
+  ['POST', '/cubejs-api/v1/load', 'cube.query', { query: QUERY }],
+  ['GET', '/cubejs-api/v1/meta', 'cube.meta'],
+  ['GET', '/cubejs-api/v1/meta?extended', 'cube.meta-extended'],
+  ['POST', '/cubejs-api/v1/cubesql', 'cube.semantic-sql', { query: SQL }],
+  ['POST', '/cubejs-api/v1/cubesql/params', 'cube.semantic-sql', { query: PARAMS_SQL }],
+  ['POST', '/cubejs-api/v1/convert-query', 'cube.semantic-sql', { input: 'sql', output: 'rest', query: SQL }],
+  ['GET', `/cubejs-api/v1/sql-filters?query=${encodeURIComponent(FILTERED)}`, 'cube.semantic-sql'],
+  ['GET', `/cubejs-api/v1/sql?query=${encodeURIComponent(Q)}`, 'cube.sql'],
+  ['POST', '/cubejs-api/v1/dry-run', 'cube.sql', { query: QUERY }],
+  ['DELETE', `/cubejs-api/v1/running-query/apitest-roles-${randomUUID().slice(0, 8)}`, 'cube.cancel'],
+];
+
+/** The reads of the table, on the fixture's chart and dashboard. */
+const readCells = (fx) => [
+  ['GET', '/api/me', 'signed-in'], ['HEAD', '/api/me', 'signed-in'],
+  ['GET', '/api/charts', 'content.read'], ['HEAD', '/api/charts', 'content.read'],
+  ['GET', `/api/charts/${fx.chart.id}`, 'content.read'], ['HEAD', `/api/charts/${fx.chart.id}`, 'content.read'],
+  ['GET', '/api/dashboards', 'content.read'], ['HEAD', '/api/dashboards', 'content.read'],
+  ['GET', `/api/dashboards/${fx.dashboard.id}`, 'content.read'], ['HEAD', `/api/dashboards/${fx.dashboard.id}`, 'content.read'],
+  ['GET', '/api/query-log?limit=1', 'query-log.read'], ['HEAD', '/api/query-log?limit=1', 'query-log.read'],
+];
+
+/** The writes of the table, refused: aimed at the fixture with well-formed bodies (a change would move the hash). */
+const refusedWrites = (fx) => [
+  ['POST', '/api/charts', { name: uniqueName('roles-refused'), query: QUERY }],
+  ['PUT', `/api/charts/${fx.chart.id}`, { name: `${fx.chart.name}-changed`, query: QUERY, viz: { type: 'bar' } }],
+  ['DELETE', `/api/charts/${fx.chart.id}`],
+  ['POST', '/api/dashboards', { name: uniqueName('roles-refused') }],
+  ['PUT', `/api/dashboards/${fx.dashboard.id}`, { name: `${fx.dashboard.name}-changed`, date_range: 'last 7 days' }],
+  ['DELETE', `/api/dashboards/${fx.dashboard.id}`],
+  ['POST', `/api/dashboards/${fx.dashboard.id}/items`, { chart_id: fx.chart.id, width: 2 }],
+  ['PUT', `/api/dashboards/${fx.dashboard.id}/items/${fx.item.id}`, { width: 2 }],
+  ['DELETE', `/api/dashboards/${fx.dashboard.id}/items/${fx.item.id}`],
+  ['PUT', `/api/dashboards/${fx.dashboard.id}/order`, { itemIds: [fx.item.id] }],
+];
+
+// Objects a refused POST created although it should not have, and objects of the allowed writes: deleted at the end.
+const leftovers = { charts: new Set(), dashboards: new Set() };
+const adopt = (kind, a) => { if (a.status >= 200 && a.status < 300 && Number.isInteger(a.json?.id)) leftovers[kind].add(a.json.id); };
+
+/** The writes of the table, allowed: on objects this identity makes and deletes itself. */
+async function allowedWrites(id, s) {
+  const tag = `${id.who}: content.write`;
+  const c = await send(s, 'POST', '/api/charts', { name: uniqueName(`roles-${id.who}`), query: QUERY });
+  adopt('charts', c);
+  allowed(`${tag}: POST /api/charts`, c);
+  const d = await send(s, 'POST', '/api/dashboards', { name: uniqueName(`roles-${id.who}`) });
+  adopt('dashboards', d);
+  allowed(`${tag}: POST /api/dashboards`, d);
+  if (!Number.isInteger(c.json?.id) || !Number.isInteger(d.json?.id)) {
+    ok(`${tag}: the rest of the writes (no chart or dashboard to write to)`, false, 'skipped');
+    return;
+  }
+  const chart = c.json;
+  const dash = d.json;
+  allowed(`${tag}: PUT /api/charts/:id`, await send(s, 'PUT', `/api/charts/${chart.id}`, { name: chart.name, query: QUERY, viz: { type: 'bar' } }));
+  allowed(`${tag}: PUT /api/dashboards/:id`, await send(s, 'PUT', `/api/dashboards/${dash.id}`, { name: dash.name, date_range: 'last 7 days' }));
+  const item = await send(s, 'POST', `/api/dashboards/${dash.id}/items`, { chart_id: chart.id, width: 1 });
+  allowed(`${tag}: POST /api/dashboards/:id/items`, item);
+  const itemId = item.json?.id;
+  allowed(`${tag}: PUT /api/dashboards/:id/items/:itemId`, await send(s, 'PUT', `/api/dashboards/${dash.id}/items/${itemId}`, { width: 2 }));
+  allowed(`${tag}: PUT /api/dashboards/:id/order`, await send(s, 'PUT', `/api/dashboards/${dash.id}/order`, { itemIds: [itemId] }));
+  allowed(`${tag}: DELETE /api/dashboards/:id/items/:itemId`, await send(s, 'DELETE', `/api/dashboards/${dash.id}/items/${itemId}`));
+  const delDash = await send(s, 'DELETE', `/api/dashboards/${dash.id}`);
+  allowed(`${tag}: DELETE /api/dashboards/:id`, delDash);
+  if (delDash.status === 204) leftovers.dashboards.delete(dash.id);
+  const delChart = await send(s, 'DELETE', `/api/charts/${chart.id}`);
+  allowed(`${tag}: DELETE /api/charts/:id`, delChart);
+  if (delChart.status === 204) leftovers.charts.delete(chart.id);
+}
+
+// ---- The program -----------------------------------------------------------------------------------------------------------
+const sessions = new Map(); // who -> { jar, csrf }
+let fixture = null; // { chart, dashboard, item }
+
+async function signedIn(user) {
+  const { jar } = await signIn(testUser(user));
+  const m = await me(jar);
+  if (m.status !== 200 || typeof m.body?.csrfToken !== 'string') throw new Error(`user ${user}: GET /api/me answered ${m.status}`);
+  return { jar, csrf: m.body.csrfToken, me: m.body };
+}
+
+async function main() {
+  section('The five identities sign in once; GET /api/me names the effective role and its permissions');
+  for (const id of IDS) {
+    const s = await signedIn(id.user);
+    sessions.set(id.who, s);
+    check(`${id.who}: role, roles and permissions`, [s.me.role, s.me.roles, s.me.permissions],
+      [id.role, id.who === 'none' ? [] : [id.who], permissionsOf(id.role)]);
+  }
+
+  // The fixture: a chart and a dashboard with one tile, made by the Explorer.
+  const ex = sessions.get('explorer');
+  const chart = await send(ex, 'POST', '/api/charts', { name: uniqueName('roles-chart'), query: QUERY, viz: { type: 'bar' } });
+  adopt('charts', chart);
+  const dashboard = await send(ex, 'POST', '/api/dashboards', { name: uniqueName('roles-dashboard') });
+  adopt('dashboards', dashboard);
+  if (chart.status !== 201 || dashboard.status !== 201) throw new Error(`the Explorer could not make the fixture (${chart.status}, ${dashboard.status})`);
+  const item = await send(ex, 'POST', `/api/dashboards/${dashboard.json.id}/items`, { chart_id: chart.json.id });
+  if (item.status !== 201) throw new Error(`the Explorer could not add the fixture's tile (${item.status})`);
+  fixture = { chart: chart.json, dashboard: dashboard.json, item: item.json };
+
+  section('Refusals: every cell above the role is 403 with the fixed body and no-store, and changes no content');
+  const before = await ask('hash');
+  for (const id of IDS) {
+    const s = sessions.get(id.who);
+    for (const [method, path, permission, body] of [...readCells(fixture), ...cubeCells()]) {
+      if (holds(id.role, permission)) continue;
+      refused(`${id.who}: ${method} ${path.split('?')[0]}${path.includes('?') ? '?…' : ''} (${permission})`, await send(s, method, path, body), method);
+    }
+    if (!holds(id.role, 'content.write')) {
+      for (const [method, path, body] of refusedWrites(fixture)) {
+        const a = await send(s, method, path, body);
+        if (method === 'POST' && path === '/api/charts') adopt('charts', a);
+        if (method === 'POST' && path === '/api/dashboards') adopt('dashboards', a);
+        refused(`${id.who}: ${method} ${path.replace(/\/\d+/g, '/:id')} (content.write)`, a, method);
+      }
+    }
+  }
+
+  section('Unmatched and encoded requests, as the Viewer and the Explorer, through the proxy and on the platform port');
+  const plainParams = await send(ex, 'POST', '/cubejs-api/v1/cubesql/params', { query: PARAMS_SQL });
+  for (const who of ['viewer', 'explorer']) {
+    const s = sessions.get(who);
+    const role = who;
+    // [method, path, body, the decoded path's permission (null: nothing matches, 404)]
+    const cases = [
+      ['GET', `/cubejs-api/v1/%73ql?query=${encodeURIComponent(Q)}`, undefined, 'cube.sql'],
+      ['POST', '/cubejs-api/v1/dry%2Drun', { query: QUERY }, 'cube.sql'],
+      ['POST', '/cubejs-api/v1/cubesql%2Fparams', { query: PARAMS_SQL }, 'cube.semantic-sql'],
+      ['HEAD', '/api/query-log', undefined, 'query-log.read'],
+      ['PATCH', '/cubejs-api/v1/sql', { query: QUERY }, 'cube.sql'],
+      ['GET', `/api/apitest-unknown-${randomUUID().slice(0, 8)}`, undefined, null],
+      ['POST', `/api/apitest-unknown-${randomUUID().slice(0, 8)}`, { name: uniqueName('unknown') }, null],
+      ['GET', '/cubejs-api/v1/%6Deta?extended', undefined, 'cube.meta-extended'],
+      ...META_QUERIES.map((q) => ['GET', `/cubejs-api/v1/meta${q}`, undefined, 'cube.meta-extended']),
+    ];
+    for (const [method, path, body, permission] of cases) {
+      const label = `${who}: ${method} ${path.length > 60 ? `${path.slice(0, 60)}…` : path}`;
+      const viaProxy = await send(s, method, path, body);
+      const onPort = await direct(s, method, path, body);
+      if (permission === null) {
+        check(`${label}: 404 with today's body, through the proxy and on the platform port`,
+          [viaProxy.status, viaProxy.text, onPort.status, onPort.text], [404, NOT_FOUND, 404, NOT_FOUND]);
+      } else if (!holds(role, permission)) {
+        const body403 = method === 'HEAD' ? '' : REFUSAL;
+        check(`${label}: 403 (${permission}), no-store through the proxy, the same on the platform port`,
+          [viaProxy.status, viaProxy.cacheControl, viaProxy.text, onPort.status, onPort.text], [403, 'no-store', body403, 403, body403]);
+      } else {
+        // The Explorer's cubesql%2Fparams: answered as the plain spelling is.
+        check(`${label}: answered as the plain spelling (${permission}), through the proxy and on the platform port`,
+          [viaProxy.status, viaProxy.text, onPort.status, onPort.text], [plainParams.status, plainParams.text, plainParams.status, plainParams.text]);
+      }
+    }
+  }
+  const after = await ask('hash');
+  check('the refusals changed no content (the content hash, taken by test-api.sh, is the same before and after)', after === before, true);
+
+  section('Allowed: every cell the role holds reaches its handler (never 401, 403, 404 or 5xx)');
+  for (const id of IDS) {
+    const s = sessions.get(id.who);
+    for (const [method, path, permission, body] of [...readCells(fixture), ...cubeCells()]) {
+      if (!holds(id.role, permission)) continue;
+      allowed(`${id.who}: ${method} ${path.split('?')[0]}${path.includes('?') ? '?…' : ''} (${permission})`, await send(s, method, path, body));
+    }
+    if (holds(id.role, 'content.write')) await allowedWrites(id, s);
+  }
+  section("The Developer's meta with a query string answers 200, every spelling");
+  for (const q of META_QUERIES) {
+    check(`developer: GET /cubejs-api/v1/meta${q}`, (await send(sessions.get('developer'), 'GET', `/cubejs-api/v1/meta${q}`)).status, 200);
+  }
+
+  section('POST /api/auth/logout (signed-in): every role, in a second session of its own');
+  for (const id of IDS) {
+    const second = await signedIn(id.user);
+    const out = await logout(second.jar, second.csrf);
+    allowed(`${id.who}: POST /api/auth/logout (signed-in)`, { status: out.status, text: out.body });
+    check(`${id.who}:   ... the first session is still signed in`, (await me(sessions.get(id.who).jar)).status, 200);
+  }
+
+  section('A role raised: the user with no role is given explorer');
+  {
+    const s = sessions.get('none');
+    const user = testUser(16).name;
+    const old = await send(s, 'POST', '/api/charts', { name: uniqueName('roles-raise'), query: QUERY });
+    adopt('charts', old);
+    refused('before: POST /api/charts is 403', old, 'POST');
+    await ask('role', user, 'explorer');
+    await ask('setback', hashOf(s.jar), 61);
+    const m = await me(s.jar);
+    check('after the set back, one request (the session check): GET /api/me names explorer', [m.status, m.body?.role], [200, 'explorer']);
+    const now = await send(s, 'POST', '/api/charts', { name: uniqueName('roles-raise'), query: QUERY });
+    adopt('charts', now);
+    check('after: POST /api/charts is 201', now.status, 201);
+  }
+
+  section("A role lowered: the developer's role is removed");
+  {
+    const s = sessions.get('developer');
+    const user = testUser(14).name;
+    check('before: GET /api/query-log is 200', (await send(s, 'GET', '/api/query-log?limit=1')).status, 200);
+    await ask('role', user, 'none');
+    await ask('setback', hashOf(s.jar), 61);
+    const m = await me(s.jar);
+    check('after the set back, one request (the session check): GET /api/me names viewer', [m.status, m.body?.role, m.body?.roles], [200, 'viewer', []]);
+    refused('after: GET /api/query-log is 403', await send(s, 'GET', '/api/query-log?limit=1'), 'GET');
+    refused('after: GET meta?extended is 403', await send(s, 'GET', '/cubejs-api/v1/meta?extended'), 'GET');
+  }
+}
+
+/** Deletes the fixture and every adopted object, with whichever session still writes. */
+async function cleanUp() {
+  const writer = ['admin', 'explorer'].map((w) => sessions.get(w)).find(Boolean);
+  if (!writer) return;
+  if (fixture) leftovers.dashboards.add(fixture.dashboard.id);
+  if (fixture) leftovers.charts.add(fixture.chart.id);
+  for (const id of leftovers.dashboards) await send(writer, 'DELETE', `/api/dashboards/${id}`).catch(() => {});
+  for (const id of leftovers.charts) await send(writer, 'DELETE', `/api/charts/${id}`).catch(() => {});
+}
+
+try {
+  await main();
+} catch (e) {
+  failed++;
+  process.stderr.write(`  FAIL  the role program stopped: ${e && e.message ? e.message.slice(0, 300) : e}\n`);
+} finally {
+  await cleanUp().catch(() => {});
+  // POST /api/auth/logout-everywhere (signed-in), as every role: the last request of each session.
+  for (const id of IDS) {
+    const s = sessions.get(id.who);
+    if (!s) continue;
+    sessions.delete(id.who);
+    const out = await logoutEverywhere(s.jar, s.csrf).catch(() => null);
+    if (out) allowed(`${id.who}: POST /api/auth/logout-everywhere (signed-in)`, { status: out.status, text: out.body });
+    else ok(`${id.who}: POST /api/auth/logout-everywhere (signed-in)`, false, 'no answer');
+  }
+}
+process.stdout.write(`@done ${passed} ${failed}\n`);
+process.exit(0);

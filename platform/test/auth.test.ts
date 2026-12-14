@@ -364,6 +364,8 @@ describe('GET /api/auth/callback (step 6)', () => {
       email: ALICE.email,
       groups: ['finance'],
       roles: ['viewer'],
+      role: 'viewer',
+      permissions: ['content.read', 'cube.cancel', 'cube.meta', 'cube.query', 'signed-in'],
       csrfToken: row?.row.csrfToken,
     });
     expect(String(body.csrfToken)).toMatch(/^[A-Za-z0-9_-]{43}$/);

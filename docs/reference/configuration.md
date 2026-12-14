@@ -143,7 +143,7 @@ Created and changed only by the versioned scripts in `keycloak/realm/`
 ([ADR 0023](/decisions/0023-realm-as-versioned-scripts)). To add a change, see
 [the workflow guide](/guide/workflow#a-change-to-the-realm).
 
-`verify.sh` (its drift check, seven checks, and an eighth on a copy, plus two separate first-administrator checks) compares exactly this, and nothing else of the realm,
+`verify.sh` (its drift check, seven checks, and an eighth on a copy, plus three separate first-administrator checks) compares exactly this, and nothing else of the realm,
 with the values written in `verify.sh` itself: the records (`cubebi_script_NNNN` of every realm script of the tree, with its SHA-256, on realm
 `cubebi`, and none on `master`); of realm `cubebi`, `enabled` (`true`), `sslRequired` (`external`),
 `registrationAllowed`, `resetPasswordAllowed`, `editUsernameAllowed`, `verifyEmail`, `rememberMe`,
@@ -165,7 +165,11 @@ in its name on `bi-platform`, its default client scopes exactly `acr`, `basic`, 
 its role. The separate first-admin check requires `cubebi_first_admin` to hold a readable creation time and user id and
 at most one exact `owner`; a failed read fails, while missing, disabled and `UPDATE_PASSWORD`-pending states are
 information. The second (task 1.4.2) requires the marker's account to be in `all-countries`; a deleted account passes
-with an information line, a failed read fails. Other groups and roles, the
+with an information line, a failed read fails. The third (task 1.5.1, [ADR 0031](/decisions/0031-roles-and-permissions))
+requires the marker's account to hold the realm role `admin` among its effective realm roles
+(`users/<id>/role-mappings/realm/composite`, which also counts a role held through a group or a composite role, as the
+`roles` claim does): without it the first administrator would sign in as a lower role. A deleted account passes with an
+information line; a failed read, or an answer that is not a list of roles, fails. Other groups and roles, the
 users on the live stack and the remaining realm settings (themes, token lifetimes and so on) are not compared.
 
 | Item | Value |
@@ -174,7 +178,7 @@ users on the live stack and the remaining realm settings (themes, token lifetime
 | First administrator | Driver reconciliation, not a script. Marker `cubebi_first_admin` = creation time and user id, written last. Marker absent/no exact `owner`: enabled `owner`, temporary `CUBEBI_FIRST_ADMIN_PASSWORD`, required actions `UPDATE_PASSWORD` and `VERIFY_PROFILE`, realm role `admin` plus `default-roles-cubebi`, the group `all-countries` (task 1.4.2), no client role or attributes. Marker absent/existing owner: preserve representation and credential, add only the missing admin role, the group `all-countries` and the marker (a realm without the group stops the step, no marker written). Marker present: never re-create, enable, rename or reset the account. No e-mail or name initially; `VERIFY_PROFILE` asks for them after the password change |
 | Realm settings | `sslRequired` `external`; registration, e-mail verification, password reset, user-name edits, "remember me", e-mail as user name and duplicate e-mails off; sign-in with the e-mail address on; no identity provider |
 | Groups | `finance` (top level, path `/finance`): with a country, the true `cost`, `gross_profit` and `gross_margin` of the person's own rows. `all-countries` (top level, path `/all-countries`, `0005_all_countries.sh`): every country's rows. Neither implies the other ([ADR 0030](/decisions/0030-access-policies)) |
-| Realm roles | `admin`, `developer`, `explorer`, `viewer` (and Keycloak's own defaults) |
+| Realm roles | `admin`, `developer`, `explorer`, `viewer` (and Keycloak's own defaults). What each may do in CubeBI: [Roles and permissions](#roles-and-permissions) |
 | Client `bi-platform` | Confidential (client secret `KEYCLOAK_PLATFORM_CLIENT_SECRET`); standard flow only; PKCE `S256` required; no implicit flow, direct grant, service account, device, CIBA or token-exchange grant; `fullScopeAllowed` off, scope: the four roles; no web origins. Redirect URI `CUBEBI_PUBLIC_URL/api/auth/callback` (live: `http://127.0.0.1:18450/api/auth/callback`; Keycloak refuses the same path on another port of `127.0.0.1`, without a port, or on `localhost`), post-logout redirect `CUBEBI_PUBLIC_URL/`, both set by `cubebi-realm` |
 | Client scopes of `bi-platform` | Default: `acr`, `basic`, `email`, `profile`, `roles`, `web-origins`. Optional: `address`, `microprofile-jwt`, `organization`, `phone`. `offline_access` was optional on a realm made by `0001` (spike Q11); `0004_no_offline_access.sh` removes it (it first reads both lists and stops, changing nothing, if they differ from these with or without `offline_access`). Keycloak 26.8.2 then refuses an authorization request of `bi-platform` that asks for `scope=openid offline_access` with `invalid_scope`, before any login page (`scripts/test-realm.sh`). The realm's own role and client scope `offline_access` stay |
 | Mappers of `bi-platform` | Into the ID token and userinfo only (not the access token): `groups` (group membership, claim `groups`, full path off: `["finance"]`, `["all-countries", "finance"]`), `country` (user attribute `country`, claim `country`, one string), `roles` (realm roles in the client's scope, claim `roles`, a list) |
@@ -280,7 +284,7 @@ every one of them.
 | Checkout | the repository | the worktree `<repo>-slotN` beside it, fixed (created once with `git worktree add --detach`, kept) |
 | Scratch folder | `<scratch>/slot0` (a slot-0 builder's `TMPDIR`; the scripts do not require the name in slot 0) | `<scratch>/slotN` (rehearse-rebuild.sh and real Kimi runs refuse any other `TMPDIR` in slot N; in every slot both refuse a `TMPDIR` that is the main checkout, a slot worktree, one of their parents, or inside one). |
 | Copy (`rehearse-rebuild.sh`) | project `cubebi-rb`, containers, volumes and images `cubebi-rb-…`, folders `cubebi-rehearsal-XXXXXX`, ports `18550` to `18556`, subnet `10.246.11.0/24` | project `cubebi-rbN`, `cubebi-rbN-…`, folders `cubebi-rehearsalN-XXXXXX`, ports `18550+10N` to `18556+10N` (`1856x`, `1857x`, `1858x`), subnet `10.246.(11+20N).0/24` (`.31`, `.51`, `.71`) |
-| Test families | `cubebi-migtest-…` (`10.246.12.0/24`), `cubebi-kctest-…` (`.13`), `cubebi-proxytest-…` (`.14`), `cubebi-kimitest-…` (`.17`, `.18`), `cubebi-selftest-…`, `cubebi-rrtest-…`, `cubebi-apitest`, `cubebi-apitest-sessions`, `cubebi-hooktest`, `cubebi-docs-build` | the same names with N after the family (`cubebi-kctestN-…`, `cubebi-apitestN`, `cubebi-apitestN-sessions`, `cubebi-hooktestN`, `cubebi-docs-buildN`), subnets third octet + 20N (`32` to `78`) |
+| Test families | `cubebi-migtest-…` (`10.246.12.0/24`), `cubebi-kctest-…` (`.13`), `cubebi-proxytest-…` (`.14`), `cubebi-kimitest-…` (`.17`, `.18`), `cubebi-selftest-…`, `cubebi-rrtest-…`, `cubebi-apitest`, `cubebi-apitest-sessions`, `cubebi-apitest-matrix`, `cubebi-apitest-roles`, `cubebi-hooktest`, `cubebi-docs-build` | the same names with N after the family (`cubebi-kctestN-…`, `cubebi-apitestN`, `cubebi-apitestN-sessions`, `cubebi-apitestN-matrix`, `cubebi-apitestN-roles`, `cubebi-hooktestN`, `cubebi-docs-buildN`), subnets third octet + 20N (`32` to `78`) |
 | Self-test dummies | `cubebi-slottest-…` (test-prefix mode, `CUBEBI_SLOT_TEST_PREFIX`) | `cubebi-slottestN-…` |
 | Kimi | none (D-1.1-p10: `--build`, `--seed-login`, `--smoke`, `--package`, `--check` and `--discard` refused) | run `cubebi-kimi-runN`, helpers `cubebi-kimi-helperN-…`, network `cubebi-kimi-netN` (`10.246.(16+20N).0/24`: `.36`, `.56`, `.76`), volumes `cubebi-kimi-homeN` and `cubebi-kimi-guardN`, image `cubebi-kimiN:local` labelled with that slot's `HEAD:kimi` |
 
@@ -380,8 +384,9 @@ delete them again, also when a test fails; a "missing" object is always one the 
 
 Before anything else it checks the slot binding ([Slots](#slots)) and `CUBEBI_URL` against an allow-list:
 `http://127.0.0.1:1855x` (a copy made by `rehearse-rebuild.sh`, container prefix `cubebi-rb`; in slot N only that
-slot's copy, `18550+10N` to `18559+10N`, prefix `cubebi-rbN`, and the containers are `cubebi-apitestN` and
-`cubebi-apitestN-sessions`), and only with `CUBEBI_TESTS_ALLOW_LIVE=1` also
+slot's copy, `18550+10N` to `18559+10N`, prefix `cubebi-rbN`, and the containers are `cubebi-apitestN`,
+`cubebi-apitestN-sessions`, `cubebi-apitestN-matrix` and `cubebi-apitestN-roles`), and only with
+`CUBEBI_TESTS_ALLOW_LIVE=1` also
 `http://127.0.0.1:18450` (container prefix `cubebi`). Every other spelling, `localhost` included (the one address is
 `127.0.0.1`, plan 1.3 package 0; `tests/api/lib.mjs` repeats the rule), is refused (exit 2) before any request is sent
 or any Docker command runs. Then, through
@@ -395,15 +400,19 @@ CI.
 `<prefix>-db` (as `verify.sh` does): the copy's, or CI's. It refuses (exit 2) when that file is missing or unreadable
 or has no `KEYCLOAK_ADMIN_PASSWORD` or `CUBEBI_FIRST_ADMIN_PASSWORD`, and (exit 1) when an `apitest-user-…` user or an
 `apitest-group-…` group already exists in realm `cubebi`. It
-creates eleven users `apitest-user-<random>` with random passwords through `docker exec -i <prefix>-keycloak kcadm.sh
+creates sixteen users `apitest-user-<random>` with random passwords through `docker exec -i <prefix>-keycloak kcadm.sh
 --no-config` (the administrator's password by name, each user's in a JSON body on stdin), and one group
 `apitest-group-<random>` that no policy names (its name reaches the matrix as `APITEST_GROUP`), hands the users' names and
 passwords to the Node containers by name only (`APITEST_USER_<n>`, `APITEST_PASSWORD_<n>`; users 1 to 4 to the Node tests
-and the session cases, 5 to 11 to the matrix), deletes the users and the group on every exit
+and the session cases, 5 to 11 to the matrix, 12 to 16 to the role program), deletes the users and the group on every exit
 path, and fails if one is left. Users 1 to 4 have the country Germany and no group; users 5 to 11 are the realm identities
 of the authorisation test matrix (task 1.4.7, below): `finance` with Germany, Germany alone, `all-countries` with
 Germany, `all-countries` and `finance` with Germany, `finance` without a country, neither, and Germany with the made-up
-group. It refuses (exit 2) when realm `cubebi` lacks `finance` or `all-countries`, or when the sample data cannot be read
+group; users 12 to 16 are the role identities of the role program (task 1.5.1, below), Germany and no group. Each user
+gets the lowest realm role its tests need, with one `kcadm.sh add-roles` run each (task 1.5.1): user 1 `developer` (its
+files read the query log and call `sql` and `dry-run`), users 5 to 11 `explorer` (the matrix sends `cubesql`), users 12
+to 15 `viewer`, `explorer`, `developer` and `admin`; users 2 to 4 and 16 get none, which is a Viewer (D-1.5-a) and all
+their tests need. It refuses (exit 2) when realm `cubebi` lacks `finance` or `all-countries`, or when the sample data cannot be read
 from `warehouse` (through `docker exec <prefix>-db psql`; not secret). The tests sign in only through the standard flow, through the copy's proxy, as a
 browser does (`tests/api/lib.mjs`: a cookie jar in memory, `signIn`, `atKeycloak`); `tests/api/auth.test.mjs` holds
 the cases that need nothing else. `tests/api/first-admin.test.mjs` uses the copy's first-admin value, passed by name,
@@ -429,7 +438,7 @@ password is on a command line or in a file. It waits for the next whole second b
 file's sign-out has just recorded the first test user's cut-off, and that case signs the same user in through the
 separate steps, without `signIn`'s one retry.
 
-**The authorisation test matrix** (plan 1.4 package 6, task 1.4.7, [ADR 0030](/decisions/0030-access-policies)). Last,
+**The authorisation test matrix** (plan 1.4 package 6, task 1.4.7, [ADR 0030](/decisions/0030-access-policies)). Next,
 `tests/api/access-matrix.mjs` runs in a third container (`cubebi-apitest-matrix`, in slot N `cubebi-apitestN-matrix`) as
 a coprocess in the same way. It sends every query kind of the matrix on both views (row queries, totals and the masked
 measures, shapes served by `revenue_by_day` and not, another country, a filter and an order on a masked measure, the
@@ -451,6 +460,30 @@ prints one line per identity, kind and entry point, then the identities and kind
 `tests/api/access-lib.mjs` holds the parts it shares with `tests/api/access-policies.test.mjs` (the unit tests of the
 judge): the Cube call through the proxy, the one list of refusal texts (which `verify.sh --self-test` compares with its
 own) and the judge.
+
+**The roles and the permission matrix** (plan 1.5 package 1, task 1.5.1,
+[ADR 0031](/decisions/0031-roles-and-permissions)). Last, `tests/api/roles.mjs` runs in a fourth container
+(`cubebi-apitest-roles`, in slot N `cubebi-apitestN-roles`) as a coprocess in the same way. It signs in once as each of
+users 12 to 16 (Viewer, Explorer, Developer, Admin, and no role) and checks that `GET /api/me` names each one's effective
+role and permissions. Then every entry of the permission table and every Cube entry ([Roles and
+permissions](#roles-and-permissions)), as each of the five: an allowed request must not be 401, 403, 404 or 5xx; a
+refused one must be exactly 403, `Cache-Control: no-store`, with the body `{"error":"Not allowed for your role"}` (for a
+`HEAD` request the status and `Cache-Control` only). Unsafe requests carry the CSRF token and the app's `Origin`, and
+refused writes send well-formed bodies aimed at an `apitest-…` chart and dashboard (with one tile) that the Explorer
+makes for the run and deletes again, also on failure; allowed writes make and delete objects of their own. The refusals
+change no content: it asks `test-api.sh` for `hash` (the content hash above) before and after them. Unmatched and encoded
+requests (`/cubejs-api/v1/%73ql`, `dry%2Drun`, `cubesql%2Fparams`, `%6Deta?extended`, `HEAD /api/query-log`, `PATCH
+/cubejs-api/v1/sql`, an unknown `/api/…` path, and `meta` with each of `?extended`, `?extended[]=1`, `?extended%5B%5D=1`,
+`?extended[a]=1`, `?x=1&extended`, `?%65xtended`) are sent as the Viewer and the Explorer through the proxy and on the
+platform's own port (`direct`, as for the session cases), each with its exact answer: 403 where the decoded path is
+listed above the role, 404 `{"error":"Not found"}` where nothing matches, and for the Explorer `cubesql%2Fparams`
+answered as the plain spelling is. A Developer's `meta` with each of those query strings answers 200. `POST
+/api/auth/logout` is sent in a second session of each user, and `POST /api/auth/logout-everywhere` ends each user's
+session at the end. Role changes, both ways: the user with no role is given `explorer`, and the developer's role is
+removed, through the operation `role <user> <viewer|explorer|developer|admin|none>` (`test-api.sh` replaces the user's
+realm roles among the four through `kcadm.sh`; only an `apitest-user-…` user of the pattern); after `setback` and one
+request (the session check), `POST /api/charts` is 201 for the first and `GET /api/query-log` 403 for the second, each
+first shown in its old state. It prints one line per case and its time.
 
 **Every test file signs in** (plan 1.3 package 3). A test file that calls a route through `api()` calls `useSession()`
 (`tests/api/lib.mjs`) once at its top: before its first test it signs in through the standard flow as the first test
@@ -832,11 +865,11 @@ token, `Origin` must equal `CUBEBI_PUBLIC_URL` exactly, and `Sec-Fetch-Site`, wh
 otherwise `403 {"error":"Request refused"}`. Exactly `POST /api/auth/logout` loads even an overdue row without the
 Keycloak refresh check, but still needs the session and CSRF. `POST /api/auth/logout-everywhere` deliberately keeps that
 check. A session also needs `last_seen_at` within 30 minutes as well as an unpassed `expires_at`. A Keycloak check failure is 503 `{"error":"Sign-in service
-unavailable"}`; a session-store failure is 503 `{"error":"Session store unavailable"}`. Until roles (1.5.1), every
-signed-in person may use all current routes, including the whole query log.
+unavailable"}`; a session-store failure is 503 `{"error":"Session store unavailable"}`. After CSRF, the permission
+gate decides every request by the person's role ([Roles and permissions](#roles-and-permissions), task 1.5.1).
 
 The public client files render nothing until `GET /api/me` succeeds. A 401 sends the current hash route through
-`/api/auth/login`; 403 is shown as an error. Only the exact session-service 503 body keeps the page and retries once
+`/api/auth/login`; 403 is shown as an error (the role refusal as "Your role does not allow this"). Only the exact session-service 503 body keeps the page and retries once
 after 10 seconds, with one shared "The sign-in service is not answering" / "Try again" message. Other 503s do not retry.
 Two automatic sign-in redirects within a minute without a session stop with browser and cookie recovery guidance. The
 user menu signs out through the API and shows a local signed-out view. A 401 from either sign-out route is not sent to
@@ -844,6 +877,81 @@ sign-in: the client asks `GET /api/me` once (a sign-in completed in another tab 
 carried), signs that session out with its CSRF token if there is one, and otherwise shows the plain signed-out view. "Sign out everywhere" has an in-menu confirmation
 and the same signed-out result after every session is ended. The Vite dev server's Origin is port 18453, so
 its state-changing requests are refused by CSRF; use the built app on 18450 for write testing.
+
+### Roles and permissions
+
+Task 1.5.1 ([ADR 0031](/decisions/0031-roles-and-permissions); owner decisions D-1.5-a and D-1.5-b). A role decides
+which features of CubeBI a person may use, never which rows they see (those are the access policies'); a role never
+reaches Cube.
+
+**The role.** The realm roles of realm `cubebi` reach the platform in the ID token's claim `roles` (the `roles` mapper of
+`bi-platform`, the four roles in its scope). The claim rules (`platform/src/roles.ts`, applied in `idClaims` at sign-in
+and at every session check, and stored in `sessions.claims.roles`) keep the known roles of a list of strings, sorted;
+matching is exact and case-sensitive (`Admin` and `/admin` are not roles), and unknown string entries are ignored. A
+claim that is missing, not a list, or holds any entry that is not a string gives no role (`["admin", 7]` is stored as
+`[]`). The effective role is the highest role held (roles stack), and a person with no role is a **Viewer** (D-1.5-a).
+It is derived on every request from the session row, by the same rules, so a change of role in Keycloak, raised or
+lowered, takes effect at the session's next check (at most about 70 seconds); nothing caches it beyond the row.
+
+**The permissions** (`platform/src/permissions.ts`), each with the lowest role that holds it:
+
+| Permission | Lowest role | What it allows |
+|---|---|---|
+| `signed-in` | Viewer | `GET /api/me`, sign-out and sign-out everywhere |
+| `content.read` | Viewer | Reading charts and dashboards |
+| `cube.query` | Viewer | Cube `load` (running queries) |
+| `cube.meta` | Viewer | Cube `meta` without any query string |
+| `cube.cancel` | Viewer | `DELETE /cubejs-api/v1/running-query/:id` |
+| `content.write` | Explorer | Saving, editing and deleting charts, dashboards, tiles and their order |
+| `cube.semantic-sql` | Explorer | Cube `cubesql`, `cubesql/params`, `convert-query`, `sql-filters` |
+| `cube.sql` | Developer | Cube `sql` and `dry-run` (the generated SQL, dry runs) |
+| `cube.meta-extended` | Developer | Cube `meta` with any query string (`meta?extended`: the model's internals) |
+| `query-log.read` | Developer | `GET /api/query-log` |
+| `admin` | Admin | No route yet (the admin area, task 1.5.2; the audit search, task 1.7.2) |
+
+**The gate.** Mounted after the session middleware, default deny and the CSRF check, before every route. The four
+public pairs pass first. Every other request is matched, with the router's own matcher (case-sensitive, strict), against
+one table of method and route pattern (`HEAD` listed beside every `GET`, with the same permission; any other method is
+unmatched):
+
+| Method and route | Permission |
+|---|---|
+| `GET`/`HEAD /api/me`, `POST /api/auth/logout`, `POST /api/auth/logout-everywhere` | `signed-in` |
+| `GET`/`HEAD` of `/api/charts`, `/api/charts/:id`, `/api/dashboards`, `/api/dashboards/:id` | `content.read` |
+| `POST /api/charts`; `PUT`, `DELETE /api/charts/:id`; `POST /api/dashboards`; `PUT`, `DELETE /api/dashboards/:id`; `POST /api/dashboards/:id/items`; `PUT`, `DELETE /api/dashboards/:id/items/:itemId`; `PUT /api/dashboards/:id/order` | `content.write` |
+| `GET`/`HEAD /api/query-log` | `query-log.read` |
+| `DELETE /cubejs-api/v1/running-query/:id` | `cube.cancel` |
+| Any method of `/cubejs-api/v1/:a` and `/cubejs-api/v1/:a/:b` | decided in the proxy, below |
+
+The Cube proxy decides its own permission on the **decoded** path it forwards, never the raw URL, so `%73ql` is `sql`
+and `cubesql%2Fparams` is `cubesql/params`: `load` `cube.query`; `meta` `cube.meta` when the request has no query string
+at all, and `cube.meta-extended` with any (an empty `?` counts; the keys in it are never read, since Cube parses the query
+string differently from the platform); `cubesql`, `cubesql/params`, `convert-query`, `sql-filters`
+`cube.semantic-sql`; `sql`, `dry-run` `cube.sql`. Each covers every method, as the proxy forwards every method. Nothing
+is forwarded without a permission decided for it that the person's role holds.
+
+| Answer | When |
+|---|---|
+| `404 {"error":"Not found"}` | The method and path match no entry (also `HEAD /api/health`, `OPTIONS`, and a Cube path not listed) |
+| `403 {"error":"Not allowed for your role"}`, `Cache-Control: no-store` | A matched entry above the person's role. The same body for every route and role: it never names the role needed or the person's |
+
+The order is unchanged: no session is 401, a CSRF refusal 403 `{"error":"Request refused"}`, then the role. The client
+keys its message on the body, never on the status alone.
+
+Known limits ([ADR 0031](/decisions/0031-roles-and-permissions)): a Viewer may send any `load` query through the API,
+not only those of their dashboards (rows stay the access policies'; task 1.4.5 adds API scopes inside Cube); and
+cubesql's `EXPLAIN` shows an Explorer the generated SQL of a statement cubesql pushes down as SQL (a function or a
+`CASE` on a member), with the row filter's value as a placeholder.
+
+**The client** hides what the role cannot use, from the `permissions` of `GET /api/me` (the server's gate is the
+control): the Explore page and the save, edit, delete and "add to dashboard" controls without `content.write`; the
+"Generated SQL" tab and the Model page without `cube.sql` (the Model page reads plain `meta`, which every role needs, so
+it is hidden for display only). A role without `content.write` opens a saved chart in the read-only chart view
+`#/chart/<id>`, and a Viewer's dashboard date-range choice is applied to the view without saving. A page the role
+cannot use, typed into the address bar, shows "Your role does not allow this".
+
+`verify.sh` checks that the account the first-administrator marker names holds the realm role `admin` (above, [Realm
+`cubebi`](#realm-cubebi)). `tests/api/roles.mjs` checks the whole table as each role ([API tests](#api-tests)).
 
 ### Host check
 
@@ -877,7 +985,7 @@ dashboard that does not exist answers 404.
 |---|---|
 | `GET /api/auth/login?return_to=<hash route>` | Starts a sign-in: 302 to Keycloak ([Sign-in](#sign-in)) |
 | `GET /api/auth/callback` | Keycloak's redirect after the password: creates the session, 302 into the app |
-| `GET /api/me` | The signed-in person and the session's CSRF token; 401 `{"error":"Not signed in"}` without a session |
+| `GET /api/me` | The signed-in person, their role and permissions, and the session's CSRF token; 401 `{"error":"Not signed in"}` without a session |
 | `POST /api/auth/logout` | Signs out this browser (CSRF required); 200 `{}`. Also records the user's sign-out cut-off, so another browser's next sign-in on an older Keycloak session asks for the password |
 | `POST /api/auth/logout-everywhere` | Signs out every session of this user (session, Keycloak check and CSRF required); 200 `{}` |
 | `GET /api/health` | Liveness; checks the database |
@@ -909,7 +1017,7 @@ strict (no trailing slash), mounted before the JSON body parser, and every answe
 | The sign-in cookie | `cubebi_signin_<first 8 hexadecimal characters of the SHA-256 of state>`, sealed `{state, nonce, verifier, return_to, issued_at, min_auth_time, retried}` with its name as associated data; `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600` |
 | The signed-out marker | `cubebi_signed_out`, sealed `{signed_out_at}` with its name as associated data, set by every sign-out; `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=36000`; expired only by a callback that succeeded. At the login route one that does not open (a rotated key, a damaged or planted value) is replaced by one that holds now |
 | The check (`platform/src/session.ts`, mounted globally in package 4) | **fresh**: served; **due**: the request that wins the claim refreshes at the internal token endpoint before it is served, the others are served at once; **overdue**: the winner refreshes, every other request waits for the outcome (an in-process promise, or the row re-read every 250 ms, claiming the next check itself once `next_check_at` has passed), at most 7 seconds: served when the session is fresh again, 401 when the row is gone, 503 `{"error":"Sign-in service unavailable"}` otherwise. A refresh answered `invalid_grant`, or an ID token with another `sub`, or none, ends the session (row deleted, 401); any other failure keeps the row, and the next attempt waits 10 seconds. A failure of the database answers 503 `{"error":"Session store unavailable"}` |
-| `GET /api/me` | `sub`, `username`, `displayName`, `email`, `groups`, `roles`, `csrfToken` |
+| `GET /api/me` | `sub`, `username`, `displayName`, `email`, `groups`, `roles` (the known roles of the claim, by the role claim rules), `role` (the effective role), `permissions` (the sorted names of the permissions it holds), `csrfToken` |
 | `POST /api/auth/logout` | The row found by its cookie (no check with Keycloak, so it works while Keycloak hangs) and the CSRF check. One transaction under the user's advisory lock upserts the sign-out cut-off and deletes the current row plus same-non-null-`sid` replacements whose `auth_time` is at or before it. Other browsers' different `sid` rows survive, but the cut-off is the user's: their next sign-in on a Keycloak session from before it gets `prompt=login` (accepted by the owner, G2 pass 3 S1). After commit, the originally loaded and returned sealed tokens are deduplicated, opened and revoked in parallel (5 seconds at most each); the session cookie is removed, the signed-out marker set, every sign-in cookie that came with the request removed; 200 `{}`, whatever the revocation outcomes. A login carrying the deleted row's cookie gets `prompt=login` even during or after a failed revocation. 401 without a session, 403 on a CSRF refusal. A callback in another tab that commits before this request loads its row leaves the request with no row: 401, nothing recorded, the replacement session valid. The client recovers (one `GET /api/me`, then the sign-out again with that session's CSRF token; see the client paragraph under "Session and CSRF gate" above); another client must retry itself. No URL of Keycloak's, no token, no end-session page |
 | `POST /api/auth/logout-everywhere` | The global session middleware keeps its Keycloak check. In one transaction under the user's advisory lock: upsert `signed_out_everywhere.at = now()` and delete every session of that `sub`, returning each sealed refresh token. After commit, open them in memory and revoke each in parallel, each bounded by 5 seconds and logged by outcome code. Then remove this session cookie, set the signed-out marker and answer 200 `{}` like plain sign-out, whatever the revocation outcomes. 401 without a session, 403 on a CSRF refusal |
 | Log lines | Only these, by code (`platform/src/authLog.ts`; any other line is replaced by `auth log: a line was withheld`): `session check ok`, `session check ended: <code>`, `session check failed: <code>`, `sign-out revocation ok`, `sign-out revocation failed: <code>`, `sign-out revocation skipped: unreadable`, `sign-in failed: <state, expired, denied or failed> (<code>)`, `sign-in retried: auth_time`, `session store failed: <SQLSTATE or system code, else unknown>` (also for a connection lost while the sign-in's transaction holds a client of the pool, which is then dropped from the pool), and since task 1.4.1 `cube identity: groups claim <missing or malformed>, no groups (subject <sub, or not shown>)` (the claim rules under "Cube endpoints forwarded by the proxy"). A code from Keycloak or the callback's query is written only when it matches `^[a-z_]{1,40}$`, else `other` |

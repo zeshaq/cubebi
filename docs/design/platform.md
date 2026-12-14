@@ -91,6 +91,15 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    security for every user, including the AI agent, deliveries and alerts, which run as the owner.
 4. Content permissions (who can open a dashboard) are separate from data permissions (what rows they see). Sharing
    content never widens data access.
+5. Built-in roles decide which features a person may use, never which rows they see (task 1.5.1,
+   [ADR 0031](/decisions/0031-roles-and-permissions)). The four realm roles reach the platform in the ID token's `roles`
+   claim; fail-closed claim rules keep the known ones, the highest counts, and a person with none is a Viewer. One
+   permission table in `platform/src/permissions.ts` names, for every method and route pattern, the permission it needs
+   (Viewer: view dashboards and charts and run their queries; Explorer: also Explore, saving and semantic SQL; Developer:
+   also the generated SQL, dry runs, the Model page and the query log; Admin: everything). A gate after the session,
+   default-deny and CSRF checks refuses what the role does not hold (403, a fixed body) and answers 404 to anything the
+   table does not list; the Cube proxy decides its own permission on the decoded path it forwards. The role never reaches
+   Cube. The client hides what the role cannot use, from the permissions `GET /api/me` returns.
 
 ## AI design
 

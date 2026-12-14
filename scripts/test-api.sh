@@ -25,7 +25,7 @@
 # Sign-in (plan 1.3 package 2, step 12). The stack's own .env is found from the working-directory label of <prefix>-db
 # (the folder Compose was started from, as verify.sh finds it): a copy's own .env, or CI's; the run refuses (exit 2)
 # when it is missing or unreadable, or holds no KEYCLOAK_ADMIN_PASSWORD. No apitest-user-… user may exist in realm
-# cubebi before the run, and no group apitest-group-… either (exit 1 for both: left from an earlier run). Eleven users
+# cubebi before the run, and no group apitest-group-… either (exit 1 for both: left from an earlier run). Sixteen users
 # apitest-user-<random> are created through `docker exec -i <prefix>-keycloak kcadm.sh --no-config` (the administrator's
 # password by name, KC_CLI_PASSWORD; each user's random password in a JSON body on stdin), and their names and passwords
 # reach the Node containers by name only (APITEST_USER_<n>, APITEST_PASSWORD_<n>). Users 1 to 4 have the country
@@ -33,7 +33,12 @@
 # 1.4 package 2); users 5 to 11 are the realm identities of the authorisation test matrix (plan 1.4 package 6,
 # tests/api/access-matrix.mjs): finance with Germany, Germany alone, all-countries with Germany, all-countries and
 # finance with Germany, finance without a country, no group and no country, and Germany with a made-up group
-# apitest-group-<random> that no policy names (created for the run beside the users, its name passed as APITEST_GROUP).
+# apitest-group-<random> that no policy names (created for the run beside the users, its name passed as APITEST_GROUP);
+# users 12 to 16 are the role identities of tests/api/roles.mjs (plan 1.5 package 1): Germany, no group, and the realm
+# role viewer, explorer, developer, admin, or none. Each user gets the lowest realm role its tests need (plan 1.5
+# package 1, ADR 0031), with one kcadm.sh add-roles run each: user 1 developer (its files read the query log and call
+# sql and dry-run), users 5 to 11 explorer (the matrix sends cubesql); users 2 to 4 need only what a Viewer may do, which
+# a user with no role is (D-1.5-a), so they get none.
 # The users and the group are deleted on every exit path, and the run fails if an apitest- user or group is left. Every test
 # file that calls a route signs in once as the first of them, before its first test (useSession in tests/api/lib.mjs),
 # sends the session's cookie, CSRF token and Origin on every request, and signs out after its last test (plan 1.3
@@ -44,7 +49,7 @@
 # sign-out cut-off, disable, delete or sign out a test user, read the platform's log since a mark, ...), naming a session only by its id_hash (the SHA-256
 # of its cookie) and a user only by name. No cookie, code or password is ever on a command line or in a file here.
 #
-# The authorisation test matrix (plan 1.4 package 6, task 1.4.7, ADR 0030): tests/api/access-matrix.mjs runs last, in
+# The authorisation test matrix (plan 1.4 package 6, task 1.4.7, ADR 0030): tests/api/access-matrix.mjs runs next, in
 # a third container (cubebi-apitest-matrix), as a coprocess in the same way. It signs in as users 5 to 11 through the
 # proxy and sends every query kind of the matrix through load and cubesql as each of them; and it asks this script
 # for two operations. "cube <requests>" sends a batch of the same requests to Cube directly: a program (MATRIX_JS
@@ -59,9 +64,16 @@
 # matrix's queries group it (sample data, not secret). Its results go to stderr, its last line on stdout is
 # "@done <passed> <failed>".
 #
-# The three Node containers are cubebi-apitest, cubebi-apitest-sessions and cubebi-apitest-matrix (in slot N
-# cubebi-apitestN, cubebi-apitestN-sessions and cubebi-apitestN-matrix); they get CUBEBI_SLOT, and tests/api/lib.mjs
-# repeats the slot's allow-list.
+# The roles and the permission matrix (plan 1.5 package 1, task 1.5.1, ADR 0031): tests/api/roles.mjs runs last, in a
+# fourth container (cubebi-apitest-roles), as a coprocess in the same way. It signs in as users 12 to 16 and sends every
+# entry of the permission table as each of them, and asks this script for four operations: "hash" (the content hash,
+# below), "setback" (as for the session cases), "direct" (a request to the platform's own port, as for the session
+# cases) and "role <user> <viewer|explorer|developer|admin|none>": the user's realm roles among the four replaced by the
+# one named (or by none), through kcadm.sh; the user must be an apitest-user-… user of this run.
+#
+# The four Node containers are cubebi-apitest, cubebi-apitest-sessions, cubebi-apitest-matrix and cubebi-apitest-roles
+# (in slot N cubebi-apitestN, cubebi-apitestN-sessions, cubebi-apitestN-matrix and cubebi-apitestN-roles); they get
+# CUBEBI_SLOT, and tests/api/lib.mjs repeats the slot's allow-list.
 #
 # Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
 # this tree's tests/api; a scratch copy of the tests for trying a deliberately broken one).
@@ -81,6 +93,7 @@ slot_bind "$(cd "$(dirname "$0")/.." && pwd -P)" test-api.sh || exit 2
 CONTAINER="cubebi-apitest$SLOT_SFX"
 SESSIONS_CONTAINER="cubebi-apitest$SLOT_SFX-sessions"
 MATRIX_CONTAINER="cubebi-apitest$SLOT_SFX-matrix"
+ROLES_CONTAINER="cubebi-apitest$SLOT_SFX-roles"
 COPY_PORT4="$(slot_port4 "$SLOT")"
 
 # ---- 1. The allow-list. Nothing above this block sends a request or runs docker. -------------------------------
@@ -137,7 +150,7 @@ token_len="$(docker exec "$prefix-platform" sh -c 'printf %s "${CUBEBI_INTERNAL_
   refuse "could not read the internal token's length from $prefix-platform"
 [[ "$token_len" =~ ^[1-9][0-9]*$ ]] || refuse "$prefix-platform has no internal token"
 
-for c in "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER"; do
+for c in "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER"; do
   if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
     refuse "a container named $c already exists (another run?); it is not removed automatically."
   fi
@@ -279,7 +292,7 @@ remove_groups() {
   done
 }
 cleanup() {
-  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" >/dev/null 2>&1 || true
   remove_users
   remove_groups
 }
@@ -300,19 +313,26 @@ APITEST_GROUP="apitest-group-$(openssl rand -hex 4)"
 kc create groups -r cubebi -s name="$APITEST_GROUP" </dev/null >/dev/null || refuse "could not create the group $APITEST_GROUP"
 grp_gid="$(group_id "$APITEST_GROUP")" || grp_gid=""
 [[ "$grp_gid" =~ ^[0-9a-f-]{36}$ ]] || refuse "could not read the id of the group $APITEST_GROUP"
-# The users: n | country (or -) | groups (comma-separated, or -; "made-up" is APITEST_GROUP). 1 to 4 for the tests that
-# read data through the proxy; 5 to 11 for the realm identities of the authorisation test matrix (plan 1.4 package 6).
-TEST_USERS='1|Germany|-
-2|Germany|-
-3|Germany|-
-4|Germany|-
-5|Germany|finance
-6|Germany|-
-7|Germany|all-countries
-8|Germany|all-countries,finance
-9|-|finance
-10|-|-
-11|Germany|made-up'
+# The users: n | country (or -) | groups (comma-separated, or -; "made-up" is APITEST_GROUP) | realm role (or -). 1 to 4
+# for the tests that read data through the proxy; 5 to 11 for the realm identities of the authorisation test matrix (plan
+# 1.4 package 6); 12 to 16 for the role identities of tests/api/roles.mjs (plan 1.5 package 1). The role is the lowest
+# each user's tests need (the header above).
+TEST_USERS='1|Germany|-|developer
+2|Germany|-|-
+3|Germany|-|-
+4|Germany|-|-
+5|Germany|finance|explorer
+6|Germany|-|explorer
+7|Germany|all-countries|explorer
+8|Germany|all-countries,finance|explorer
+9|-|finance|explorer
+10|-|-|explorer
+11|Germany|made-up|explorer
+12|Germany|-|viewer
+13|Germany|-|explorer
+14|Germany|-|developer
+15|Germany|-|admin
+16|Germany|-|-'
 # truth_sql <name>: the database's side of the matrix (plan 1.4 package 6, step 4): one JSON array of rows, read in the
 # warehouse with the expressions of the model (cube/model): every order line joined to its order, product and customer;
 # revenue = quantity * unit_price * (1 - discount), cost = quantity * unit_cost. The matrix narrows the rows to each
@@ -351,7 +371,7 @@ probe="$(truth rollup-rows)" || probe=""
 [[ "$probe" == *'"Germany"'* && "$probe" == *'"France"'* ]] ||
   refuse "the sample data could not be read from $prefix-db's warehouse (or lacks Germany or France); nothing was created."
 unset probe
-while IFS='|' read -r n country groups; do
+while IFS='|' read -r n country groups role; do
   name="apitest-user-$(openssl rand -hex 4)"; pw="$(openssl rand -hex 24)"
   export "APITEST_USER_$n" "APITEST_PASSWORD_$n"
   printf -v "APITEST_USER_$n" '%s' "$name"; printf -v "APITEST_PASSWORD_$n" '%s' "$pw"
@@ -366,9 +386,15 @@ while IFS='|' read -r n country groups; do
       kc update "users/$id/groups/$gid" -r cubebi -n </dev/null >/dev/null || refuse "could not put the test user $name in $g"
     done
   fi
+  case "$role" in
+    -) ;;
+    viewer | explorer | developer | admin)
+      kc add-roles -r cubebi --uusername "$name" --rolename "$role" </dev/null >/dev/null || refuse "could not give the test user $name the role $role" ;;
+    *) refuse "unknown role $role" ;;
+  esac
 done <<<"$TEST_USERS"
-unset name pw attrs id gid
-echo "Created eleven test users in realm cubebi (apitest-user-…; 5 to 11 with the groups and countries of the matrix, plan 1.4 package 6) and the group $APITEST_GROUP."
+unset name pw attrs id gid role
+echo "Created sixteen test users in realm cubebi (apitest-user-…; 5 to 11 with the groups and countries of the matrix, plan 1.4 package 6; 12 to 16 the role identities, plan 1.5 package 1; the realm roles: 1 developer, 5 to 11 explorer, 12 to 15 viewer, explorer, developer and admin, the others none) and the group $APITEST_GROUP."
 
 # Test files share their apitest users (1 to 4). A plain sign-out in one file's after hook records that user's cut-off, which
 # can correctly reject another file's concurrent callback. Serialize test files so each after hook finishes before the next
@@ -469,6 +495,8 @@ answer() {
     direct) [[ "$a" =~ ^[A-Za-z0-9+/=]{20,20000}$ ]] || { echo "error bad direct request"; return; } ;;
     cube) [[ "$a" =~ ^[A-Za-z0-9+/=]+$ ]] && [ "${#a}" -ge 20 ] && [ "${#a}" -le 120000 ] || { echo "error bad cube requests"; return; } ;;
     truth) [[ "$a" =~ ^[a-z-]{1,20}$ ]] && truth_sql "$a" >/dev/null || { echo "error bad truth"; return; } ;;
+    role) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [[ "$b" =~ ^(viewer|explorer|developer|admin|none)$ ]] ||
+      { echo "error bad user or role"; return; } ;;
   esac
   case "$op" in
     setback)
@@ -550,6 +578,23 @@ answer() {
       out="$(printf '%s' "$MATRIX_JS" | APITEST_MATRIX_REQUESTS="$a" docker exec -i -e APITEST_MATRIX_REQUESTS -e APITEST_GROUP \
         "$prefix-platform" node - 2>/dev/null)" && [ -n "$out" ] && echo "ok $(printf '%s' "$out" | base64 -w0)" || echo "error cube requests" ;;
     truth) out="$(truth "$a")" && [ -n "$out" ] && echo "ok $(printf '%s' "$out" | base64 -w0)" || echo "error psql" ;;
+    hash) out="$(content_hash)" && [[ "$out" =~ ^[0-9a-f]{64}$ ]] && echo "ok $out" || echo "error psql" ;;
+    role)
+      # The user's realm roles among the four (read back by name) replaced by the one named, or by none. Only a user of
+      # this run (apitest-user-…, checked above) and only the four built-in roles.
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      local have r
+      have="$(kc get "users/$id/role-mappings/realm" -r cubebi --fields name --format csv --noquotes </dev/null)" ||
+        { echo "error kcadm"; return; }
+      for r in viewer explorer developer admin; do
+        if [ "$r" != "$b" ] && printf '%s\n' "$have" | grep -qxF "$r"; then
+          kc remove-roles -r cubebi --uid "$id" --rolename "$r" </dev/null >/dev/null || { echo "error kcadm"; return; }
+        fi
+      done
+      if [ "$b" != none ] && ! printf '%s\n' "$have" | grep -qxF "$b"; then
+        kc add-roles -r cubebi --uid "$id" --rolename "$b" </dev/null >/dev/null || { echo "error kcadm"; return; }
+      fi
+      echo "ok done" ;;
     *) echo "error unknown operation" ;;
   esac
 }
@@ -601,6 +646,19 @@ run_coprocess 'cube|truth' \
   -e APITEST_USER_11 -e APITEST_PASSWORD_11 \
   "$NODE_IMAGE" node api/access-matrix.mjs
 echo "Authorisation test matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - m_start)) s)."
+[ "$CO_FAILED" = 0 ] || rc=1
+
+# ---- 6. The roles and the permission matrix (tests/api/roles.mjs, as a coprocess; plan 1.5 package 1) ----------------
+echo "Roles and the permission matrix (tests/api/roles.mjs; the content hash, set-backs, direct requests and role changes asked of this script):"
+r_start=$SECONDS
+run_coprocess 'hash|setback|direct|role' \
+  -i --rm --name "$ROLES_CONTAINER" --network host --read-only --user node \
+  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
+  -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \
+  -e APITEST_USER_14 -e APITEST_PASSWORD_14 -e APITEST_USER_15 -e APITEST_PASSWORD_15 \
+  -e APITEST_USER_16 -e APITEST_PASSWORD_16 \
+  "$NODE_IMAGE" node api/roles.mjs
+echo "Roles and the permission matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - r_start)) s)."
 [ "$CO_FAILED" = 0 ] || rc=1
 
 h2="$(content_hash)" || { echo "test-api: could not take the content hash after the tests." >&2; exit 1; }

@@ -4,7 +4,8 @@ import Charts from './pages/Charts.jsx';
 import Dashboards from './pages/Dashboards.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Model from './pages/Model.jsx';
-import { api, redirectToSignIn, setSession } from './api.js';
+import ChartView from './pages/ChartView.jsx';
+import { api, can, redirectToSignIn, ROLE_MESSAGE, setSession } from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
 import { setThemePref } from './theme.js';
 
@@ -18,7 +19,24 @@ function useHash() {
   return hash;
 }
 
-const NAV = [['#/dashboards', 'Dashboards'], ['#/explore', 'Explore'], ['#/charts', 'Charts'], ['#/model', 'Data model']];
+// Each entry: the address, the label, and the permission it needs (plan 1.5 package 1): Explore needs content.write; the
+// Model page needs cube.sql, as D-1.5-b gives it to Developers. Hidden for display only: the page reads plain meta, which
+// every role needs for its charts, and the server refuses meta's internals (meta with a query string) below Developer.
+const NAV = [
+  ['#/dashboards', 'Dashboards', null],
+  ['#/explore', 'Explore', 'content.write'],
+  ['#/charts', 'Charts', null],
+  ['#/model', 'Data model', 'cube.sql'],
+];
+
+/** The page for an address the role cannot use (typed into the address bar): the role message, not a broken page. */
+function NotForRole() {
+  return (
+    <div className="page">
+      <section className="card"><h1>Not available</h1><p className="error">{ROLE_MESSAGE}</p></section>
+    </div>
+  );
+}
 
 export default function App() {
   const hash = useHash();
@@ -78,9 +96,10 @@ export default function App() {
   }
 
   let page;
-  if (section === 'explore') page = <Explore key={id || 'new'} chartId={id} navigate={navigate} />;
+  if (section === 'explore') page = can('content.write') ? <Explore key={id || 'new'} chartId={id} navigate={navigate} /> : <NotForRole />;
+  else if (section === 'chart' && id) page = <ChartView key={id} id={id} />;
   else if (section === 'charts') page = <Charts />;
-  else if (section === 'model') page = <Model />;
+  else if (section === 'model') page = can('cube.sql') ? <Model /> : <NotForRole />;
   else if (section === 'dashboards' && id) page = <Dashboard key={id} id={id} navigate={navigate} />;
   else page = <Dashboards navigate={navigate} />;
 
@@ -95,8 +114,8 @@ export default function App() {
       <header className="topbar">
         <a href="#/dashboards" className="brand">CubeBI</a>
         <nav>
-          {NAV.map(([h, label]) => (
-            <a key={h} href={h} className={`#/${section}` === h ? 'active' : ''}>{label}</a>
+          {NAV.filter(([, , needs]) => !needs || can(needs)).map(([h, label]) => (
+            <a key={h} href={h} className={`#/${section}` === h || (section === 'chart' && h === '#/charts') ? 'active' : ''}>{label}</a>
           ))}
         </nav>
         <select className="theme" aria-label="Theme" value={pref} onChange={(e) => { setPref(e.target.value); setThemePref(e.target.value); }}>

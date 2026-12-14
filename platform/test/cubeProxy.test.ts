@@ -230,6 +230,35 @@ describe('the Cube token', () => {
       expect(seen.cookie).toBeUndefined();
     });
 
+    it('the proxy decides the Cube permission itself, on the decoded path, without the gate (plan 1.5 package 1)', async () => {
+      // A session without roles is a Viewer (D-1.5-a): meta without a query string only; sql, dry-run and any query
+      // string on meta (a bare "?" included, sent as written by http.request) are refused before anything is sent.
+      for (const path of [
+        '/cubejs-api/v1/sql',
+        '/cubejs-api/v1/%73ql',
+        '/cubejs-api/v1/dry%2Drun',
+        '/cubejs-api/v1/cubesql',
+        '/cubejs-api/v1/meta?',
+        '/cubejs-api/v1/meta?extended',
+        '/cubejs-api/v1/meta?extended%5B%5D=1',
+      ]) {
+        const answer = await request(port, 'GET', path);
+        expect([answer.status, answer.body], path).toEqual([403, '{"error":"Not allowed for your role"}']);
+      }
+      expect(cube.seen).toEqual([]);
+      expect((await request(port, 'GET', '/cubejs-api/v1/meta')).status).toBe(200);
+      expect((await request(port, 'GET', '/cubejs-api/v1/load')).status).toBe(200);
+      // An unlisted path is still 404, whatever the role.
+      expect((await request(port, 'GET', '/cubejs-api/v1/context')).status).toBe(404);
+      // A Developer: the same requests are forwarded, by their decoded path.
+      session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['developer'], country: null } };
+      cube.seen.length = 0;
+      for (const path of ['/cubejs-api/v1/%73ql', '/cubejs-api/v1/meta?', '/cubejs-api/v1/meta?extended']) {
+        expect((await request(port, 'GET', path)).status, path).toBe(200);
+      }
+      expect(cube.seen.length).toBe(3);
+    });
+
     it('without a session nothing is signed or sent: 401', async () => {
       session = null;
       const answer = await request(port, 'GET', '/cubejs-api/v1/meta');

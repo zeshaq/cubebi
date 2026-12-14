@@ -1,7 +1,7 @@
 // The sign-in routes (plan 1.3, package 2 steps 4 to 9; ADR 0025):
 //   GET  /api/auth/login?return_to=<hash route>   starts a sign-in (302 to Keycloak), or goes back if signed in
 //   GET  /api/auth/callback                         Keycloak's redirect: redeems the code, creates the session
-//   GET  /api/me                                    the signed-in person and the session's CSRF token
+//   GET  /api/me                                    the signed-in person, their role and permissions, the CSRF token
 //   POST /api/auth/logout                           ends this session and this browser's Keycloak session
 //   POST /api/auth/logout-everywhere                ends every session of this user, then revokes each in parallel
 // They are mounted on their own router, case-sensitive and strict, before the JSON body parser, so their behaviour does
@@ -19,6 +19,8 @@ import {
 } from '../cookies.js';
 import { CSRF_REFUSAL, csrfAllows } from '../csrf.js';
 import { classifyCallError, pkceChallenge, type Oidc, type Tokens } from '../oidc.js';
+import { PATHS, permissionsOf } from '../permissions.js';
+import { effectiveRole, rolesFromClaim } from '../roles.js';
 import type { Sealer } from '../seal.js';
 import {
   CHECK_LIMITS,
@@ -302,7 +304,10 @@ export function registerAuth(app: Express, d: AuthDeps): void {
   );
 
   // ---- GET /api/me (step 8) ------------------------------------------------------------------------------------------
-  router.get('/api/me', (_req, res) => {
+  // role and permissions (plan 1.5 package 1): the effective role of the stored roles by the claim rules (src/roles.ts),
+  // and the sorted names of the permissions it holds; the client hides what the role cannot use from them, while the
+  // gate (src/permissions.ts) decides. roles holds the rules' result.
+  router.get(PATHS.me, (_req, res) => {
     const s = sessionOf(res);
     if (!s) {
       res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
@@ -310,13 +315,17 @@ export function registerAuth(app: Express, d: AuthDeps): void {
     }
     const strs = (v: unknown): string[] =>
       Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    const roles = rolesFromClaim(s.claims.roles);
+    const role = effectiveRole(roles);
     res.set('Cache-Control', 'no-store').json({
       sub: s.userSub,
       username: s.username,
       displayName: s.displayName,
       email: s.email,
       groups: strs(s.claims.groups),
-      roles: strs(s.claims.roles),
+      roles,
+      role,
+      permissions: permissionsOf(role),
       csrfToken: s.csrfToken,
     });
   });
@@ -327,7 +336,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
   // browser's current and same-sid pre-cut-off replacements under the callback's per-user lock. Different sids survive.
   // Revocation stays outside that transaction; a login carrying a deleted row's cookie gets prompt=login while pending/failed.
   router.post(
-    '/api/auth/logout',
+    PATHS.logout,
     guarded(d.log, async (req, res) => {
       res.set('Cache-Control', 'no-store');
       const value = sessionCookieValue(req.headers.cookie);
@@ -357,7 +366,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
   // ---- POST /api/auth/logout-everywhere (package 5 step 3) ----------------------------------------------------------
   // Unlike plain sign-out, the global middleware keeps its Keycloak check on purpose (gate P pass 5 note 5).
   router.post(
-    '/api/auth/logout-everywhere',
+    PATHS.logoutEverywhere,
     guarded(d.log, async (req, res) => {
       res.set('Cache-Control', 'no-store');
       const session = sessionOf(res);
