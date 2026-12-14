@@ -112,7 +112,7 @@ DataMesh's acceptance run of that commit. Independent of Phases 2 to 4; it start
 | 5.10.2 | Stand-ins for DataMesh's interfaces in CubeBI's CI: an identity provider with DataMesh's sign-in behaviour, and a measures-service stand-in with its token and query-shape rules | M | 1.4.8 | ☐ |
 | 5.10.3 | Governed measures through DataMesh's measures service, asked as the person with a token for that service alone, fresh for every call; no cache; features that need CubeBI's own SQL are off for governed data (was 1.4.9) | L | 1.4.1, 1.4.8, 5.10.2 | ☐ |
 | 5.10.4 | Releases for DataMesh: build steps and lock files a build at a pinned commit can follow, the list of what the build downloads (for the owner's approval), the package's settings and secrets by name, and a read-only check command CubeBI ships in each release | M | 5.10.1 | ☐ |
-| 5.10.5 | The live switch: DataMesh's acceptance run of a CubeBI release on its lab, its report filed, and the release taken live by DataMesh | S | 5.10.3, 5.10.4 | ☐ |
+| 5.10.5 | The live switch: DataMesh's acceptance run of a CubeBI release on its lab, its report filed, and the release taken live by DataMesh, only once Phase 1 is complete (O22) | S | 5.10.3, 5.10.4, Phase 1 | ☐ |
 
 ## Exit criteria
 
@@ -140,3 +140,4 @@ per-user OAuth to data sources. See the [backlog](backlog).
   seconds after first start, queries were answered from a pre-aggregation with only some partitions built.
 - 2026-12-08: Scope cut on the owner's word after O10 ("cubebi will always run on Datamesh") and O11–O15 (defaults): track 5C (5.6–5.8) and the pre-aggregation console (5.2) dropped; 5.5.5 reworked; track 5B reworked: the model editor proposes governed measures to DataMesh, which computes them in one place. Tasks are marked, not deleted, so the record stays.
 - 2026-12-12: Track 5D (epic 5.10, CubeBI on DataMesh) added on the owner's word (O20, O21).
+- 2026-12-14: 5.10.5 waits for Phase 1 to be complete, on the owner's word (O22, "option B").
