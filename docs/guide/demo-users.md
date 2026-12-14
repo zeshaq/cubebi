@@ -75,7 +75,11 @@ above, whatever the role. Roles stack: each role may do everything of the roles 
 
 A person who signs in with none of the four roles (or with a `roles` claim the platform cannot read) is a Viewer. A
 refusal answers 403 `{"error":"Not allowed for your role"}`, and the app shows "Your role does not allow this". A change of
-role in the admin console takes effect at the person's next session check, like a change of group.
+role in the admin console takes effect on the server at the person's next session check, like a change of group (at most
+about 70 seconds): from then on the server allows and refuses by the new role. A page that is already open keeps the
+navigation and controls of the old role until it is reloaded, since the app reads the role's permissions once, when the
+page loads: a person whose role was raised sees no Explore page until a reload, and one whose role was lowered still
+sees it and gets "Your role does not allow this" when saving.
 
 ## Creating them
 

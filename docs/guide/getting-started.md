@@ -145,15 +145,20 @@ SQL tools reach governed data through DataMesh (decision O17).
 Every query (REST, SQL over the REST API, and the web app) is recorded in the `query_log` table of the `bi_app` database: status,
 API, duration, whether a pre-aggregation served it, the generated SQL and any error. Failed requests are recorded
 too, one row per request. Recent entries are at
-`GET /api/query-log?limit=100&status=error`.
+`GET /api/query-log?limit=100&status=error`, for a Developer or an Admin (the permission `query-log.read`); a Viewer or an
+Explorer gets `403 {"error":"Not allowed for your role"}`
+([Roles and permissions](/reference/configuration#roles-and-permissions)).
 
 ## Limitations today
 
-Sign-in and server-side sessions are in place, but authorization is still single-tenant: every signed-in person can
-use every current app route, including the whole query log, until roles (1.5.1) and content permissions (1.6). Cube
-receives a short-lived token for each person since task 1.4.1
-([ADR 0028](/decisions/0028-per-user-cube-tokens)), but no access policy uses it until task 1.4.2, so every person
-still sees every row. The app is bound to `127.0.0.1`, serves plain
+Sign-in, server-side sessions and roles are in place. The realm role decides which features a person may use (task
+1.5.1, [Roles and permissions](/reference/configuration#roles-and-permissions)): a Viewer reads and runs dashboards and
+charts, an Explorer also saves them, and the generated SQL, semantic SQL and the query log need Developer or Admin. Content has
+no owner yet: every Explorer may change or delete every chart and dashboard until content permissions (1.6). Cube
+receives a short-lived token for each person since task 1.4.1 ([ADR 0028](/decisions/0028-per-user-cube-tokens)), and
+since task 1.4.2 the access policies use it on the sample model: each person sees their own country's rows (the group
+`all-countries` every country's), and only the group `finance` sees the true cost and margin
+([access policies](/reference/configuration#access-policies-of-the-views)). The app is bound to `127.0.0.1`, serves plain
 HTTP and must not be exposed beyond the loopback address before HTTPS arrives with task 6.1.5
 ([ADR 0021](/decisions/0021-caddy-single-entry)). Another local user's loopback listener can receive or replace the
 session cookie until then ([ADR 0025](/decisions/0025-sign-in-and-sessions)).

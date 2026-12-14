@@ -3,9 +3,10 @@
 // scripts/test-api.sh creates for this run (users 12 to 16: viewer, explorer, developer, admin, and one with no role, a
 // Viewer by D-1.5-a). Run by scripts/test-api.sh as a coprocess after the matrix, never by `node --test` (the name does not
 // end in .test.mjs). What needs psql or kcadm.sh is asked of test-api.sh, one line "@ask <operation> <arguments>" at a
-// time: "hash" (the content hash, which test-api.sh prints nowhere else), "setback <id_hash> <seconds>" (a session's last
-// check set back, so its next request checks with Keycloak), "role <user> <role|none>" (the user's realm role replaced)
-// and "direct <request>" (one request to the platform's own port from inside <prefix>-platform; status and body only).
+// time: "hash" (the content hash, which this program compares and never prints; test-api.sh prints the hash only before
+// and after all the tests, never the answers to this program), "setback <id_hash> <seconds>" (a session's last check set
+// back, so its next request checks with Keycloak), "role <user> <role|none>" (the user's realm role replaced) and
+// "direct <request>" (one request to the platform's own port from inside <prefix>-platform; status and body only).
 //
 // - An allowed request must not be 401, 403, 404 or 5xx (every body here is well formed, so no 400 is expected either).
 // - A refused request must be exactly 403, no-store, with the body {"error":"Not allowed for your role"}; its unsafe

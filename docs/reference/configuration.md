@@ -947,14 +947,19 @@ Known limit ([ADR 0031](/decisions/0031-roles-and-permissions)): a Viewer may se
 not only those of their dashboards (rows stay the access policies'; task 1.4.5 adds API scopes inside Cube). Semantic SQL
 needs Developer (D-1.5-f): cubesql's `EXPLAIN` of a statement cubesql pushes down as SQL (a function or a `CASE` on a
 member) shows the generated SQL, and the gate decides on the path, never on the SQL text, so the four semantic SQL routes
-are refused below Developer on every spelling. No page of the client uses them.
+are refused below Developer on every spelling. No page of the client uses them. And `load`'s answer names, under
+`usedPreAggregations`, the Cube Store table that served the query, to every role (the Explore page shows the name): a
+name, not the generated SQL.
 
 **The client** hides what the role cannot use, from the `permissions` of `GET /api/me` (the server's gate is the
 control): the Explore page and the save, edit, delete and "add to dashboard" controls without `content.write`; the
 "Generated SQL" tab and the Model page without `cube.sql` (the Model page reads plain `meta`, which every role needs, so
 it is hidden for display only). A role without `content.write` opens a saved chart in the read-only chart view
 `#/chart/<id>`, and a Viewer's dashboard date-range choice is applied to the view without saving. A page the role
-cannot use, typed into the address bar, shows "Your role does not allow this".
+cannot use, typed into the address bar, shows "Your role does not allow this". The client reads `GET /api/me` once per
+page load: after a change of role, the server follows at the session's next check (above), but an open page keeps the
+old role's navigation and controls until it is reloaded (a raised person sees no Explore page, a lowered one still sees
+it and gets the role message when saving).
 
 `verify.sh` checks that the account the first-administrator marker names holds the realm role `admin` (above, [Realm
 `cubebi`](#realm-cubebi)). `tests/api/roles.mjs` checks the whole table as each role ([API tests](#api-tests)).

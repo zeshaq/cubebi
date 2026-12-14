@@ -67,7 +67,12 @@ keeps its own internal token check. Every other route, Cube proxy routes include
 than GET, HEAD and OPTIONS except that internal POST needs `X-CSRF-Token`, the exact public `Origin` and, if sent,
 `Sec-Fetch-Site: same-origin`. Sign-out alone loads an overdue row without the Keycloak check but still requires CSRF.
 Routing is case-sensitive and strict. The built client remains public code; it renders no data without `/api/me`.
-Until roles (1.5.1), a session grants the same access to every current route, including all query-log rows.
+After the CSRF check, a role gate (task 1.5.1, [ADR 0031](/decisions/0031-roles-and-permissions)) decides every other
+request by the person's realm role, from one table of routes and permissions: a route the table does not list is 404 to
+everyone, and one above the person's role is `403 {"error":"Not allowed for your role"}`. A person with no role is a
+Viewer: they may read and run dashboards and charts, but saving needs Explorer, and the generated SQL, semantic SQL,
+Cube's `meta` with a query string and the query log need Developer. The table and the roles are in
+[Roles and permissions](/reference/configuration#roles-and-permissions).
 
 ## Request flow
 

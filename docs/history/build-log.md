@@ -6025,3 +6025,46 @@ revision 5 at `89254ee`). Built by `opus-builder` (Opus 5.5) in slot 1, from `89
 - The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
 - `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched; the `--upgrade-from` rehearsal is
   the orchestrator's.
+
+### Fix round 2: the pages that still said no roles exist (G1 pass 1)
+
+From G1 pass 1 (security tier, `docs/history/reviews/2026-12-15-g1-1.5.1-roles.md`, approve with one "should fix"):
+its S1 and four of its notes. Built by `opus-builder` (Opus 5.5) in slot 1, from `f6921db`. Documentation and one code
+comment only; nothing that runs changed.
+
+**What changed**
+
+- **S1, the pages that said every signed-in person may use every route.** `docs/guide/architecture.md` ("Default deny
+  and CSRF"): the sentence "Until roles (1.5.1), a session grants the same access to every current route" is replaced
+  by the role gate after the CSRF check, its 404 and 403, what each role adds, and a link to the reference's "Roles and
+  permissions". `docs/guide/getting-started.md`: "Query log" says `GET /api/query-log` needs Developer or Admin and what
+  a Viewer or an Explorer gets; "Limitations today" states the roles that exist, that content has no owner until epic
+  1.6, and that the access policies (task 1.4.2) limit the rows, in place of the clause "no access policy uses it until
+  task 1.4.2, so every person still sees every row" (untrue since 1.4.2). The search of every page under `docs/`
+  (records left out: `docs/history/`, `docs/plans/`, `docs/roadmap/`, ADRs older than 0031) and `README.md` found one
+  more: `README.md` "Not included yet" ("every signed-in user currently has the same access, including the full query
+  log"), now the roles, the access policies and what is still ahead (content permissions, the admin area). ADRs 0025
+  and 0028 say the same of their time and are records, left as they are.
+- **The client reads permissions once per page load** (note). `docs/guide/demo-users.md`, the reference's paragraph on
+  the client and ADR 0031's consequence on role changes now say that the server follows a role change at the next
+  session check (about 70 seconds) while an open page keeps the old role's navigation until it is reloaded. No client
+  change.
+- **`load` names the pre-aggregation table** (note). ADR 0031's consequences and the reference's known limits: Cube's
+  `load` answer carries `usedPreAggregations`, keyed by the Cube Store table (`prod_pre_aggregations.line_items_revenue_by_day`),
+  to every role, and the Explore page shows the name; a name, not the generated SQL.
+- **Wording** (note). The header of `tests/api/roles.mjs` no longer says `test-api.sh` prints the content hash "nowhere
+  else": the program compares the hash and never prints it, and `test-api.sh` prints its own before and after the tests.
+
+**Problems and fixes**
+
+- The first wording of the pre-aggregation limit said the key carried the partition's suffix; `scripts/verify.sh` and
+  `tests/api/access-lib.mjs` compare the key with the plain `prod_pre_aggregations.line_items_revenue_by_day`, so the
+  suffix was taken out before the build. What Cube puts under the key was not probed.
+
+**How it was verified**
+
+- `node --check tests/api/roles.mjs` in the throwaway `cubebi-nodecheck1` (the Node image pinned in
+  `scripts/test-api.sh`, `--network none`, `--rm`, only `tests/` mounted read-only): exit 0.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+- No rehearsal: nothing that runs changed (one comment in `tests/api/roles.mjs`).
+- `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched.

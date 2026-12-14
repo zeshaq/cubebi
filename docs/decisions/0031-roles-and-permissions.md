@@ -109,11 +109,20 @@ permission.
   ([ADR 0025](/decisions/0025-sign-in-and-sessions)), on the first request once a minute has passed. Nothing caches a
   role beyond the session row. A row written before this change holds the strings the old code kept and is read by the
   new rules, so its role can only be one its stored strings name; its first check after the deploy rewrites it by the
-  rules (the same window as for groups in ADR 0028). The owner accepted that window with the plan.
+  rules (the same window as for groups in ADR 0028). The owner accepted that window with the plan. This is the server;
+  the client reads the permissions once per page load, so an open page keeps the old role's navigation and controls
+  until it is reloaded (the server still allows and refuses by the new role).
 - **A Viewer can still send any `load` query through the API**, not only the queries of their dashboards: a role limits
   features, not data, and the rows stay the policies'. Task 1.4.5 adds API scopes inside Cube itself
   (`contextToApiScopes`: who may use `meta`, `data`, `sql`, `jobs`), so that Cube, not only the platform, refuses what a
   role does not hold. That needs a decision on what the token carries, which this record leaves to task 1.4.5.
+- **`load` still names the pre-aggregation table to every role.** Cube's answer to `load` carries
+  `usedPreAggregations`, keyed by the Cube Store table of the pre-aggregation that served the query
+  (`prod_pre_aggregations.line_items_revenue_by_day`, one of the things cubesql's `EXPLAIN` showed, above), and the
+  Explore page shows the table's name beside the result (an Explorer's page; a Viewer gets the name in the `load`
+  answer through the API). The gate decides on the route, not on what Cube's answer holds, and `load` is a Viewer's.
+  It is a name, not generated SQL: the columns, joins, measure expressions and the policy's filter stay behind
+  `cube.sql` and `cube.semantic-sql` (the section above).
 - `HEAD` of a route answers as its `GET`; any method the table does not list for a pattern (also `OPTIONS`, and `HEAD`
   of the public `GET /api/health` with a session) is the gate's 404.
 - The API tests' users now need roles: `scripts/test-api.sh` gives each the lowest role its tests need and adds five role
