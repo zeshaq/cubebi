@@ -6139,3 +6139,29 @@ Answers to the notes not taken by a fix round:
 
 Each reviewer's read-only commands outside its list were accepted by the orchestrator under the owner's standing
 instruction (D-1.5-g, D-1.5-h, D-1.5-i).
+
+### Merge and deploy (orchestrator, 2026-12-15)
+
+- **Before the merge:**
+  - The `--upgrade-from origin/main` rehearsal of `db51ace` (the approved head `88038dc` plus records) passed:
+    - 4 containers recreated by the upgrade (`db`, from the copy's other folder; `migrate`, `platform` and `proxy`, new images), then 0 on the repeat deploy;
+    - the saved content unchanged;
+    - 184 of 184 checks;
+    - session cases 78, matrix 215, roles 239;
+    - restore runbook 327 passed, 0 failed.
+  - CI on pull request #39 was green:
+    - `static` 54s;
+    - `stack` 18m58s, under the plan's 25-minute line;
+    - `restore` 26m46s;
+    - `restore-keycloak` 13m55s;
+    - `keycloak` 31m28s;
+    - the docs deploy.
+- **Merge:** merged as `a304991`.
+- **Deploy:**
+  - `init-env --add-missing`: no key missing.
+  - `verify.sh --sockets-only`: passed.
+  - The runbook's backup block: `20261214T205940Z-a304991`.
+  - `docker compose up -d --build --wait --remove-orphans`: exit 0. Only `cubebi-platform` and `cubebi-proxy` were recreated (`cubebi-migrate` ran once).
+- **After the deploy:**
+  - `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 180 checks passed, including the new check that the first administrator holds the realm role `admin`.
+  - The content hash was the same before and after.
