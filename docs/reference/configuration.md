@@ -393,16 +393,18 @@ CI.
 
 **Sign-in** (plan 1.3 package 2). `test-api.sh` finds the stack's own `.env` from the working-directory label of
 `<prefix>-db` (as `verify.sh` does): the copy's, or CI's. It refuses (exit 2) when that file is missing or unreadable
-or has no `KEYCLOAK_ADMIN_PASSWORD` or `CUBEBI_FIRST_ADMIN_PASSWORD`, and (exit 1) when an `apitest-user-…` user already exists in realm `cubebi`. It
-creates ten users `apitest-user-<random>` with random passwords through `docker exec -i <prefix>-keycloak kcadm.sh
---no-config` (the administrator's password by name, each user's in a JSON body on stdin), hands their names and
-passwords to the Node containers by name only (`APITEST_USER_<n>`, `APITEST_PASSWORD_<n>`), deletes them on every exit
-path, and fails if one is left. Users 1 to 4 have the country Germany and no group; users 5 to 10 are the identities of
-task 1.4.2 (`tests/api/access-policies.test.mjs`): `finance` with Germany, Germany alone, `all-countries` with
-Germany, `all-countries` and `finance` with Germany, `finance` without a country, and neither. It refuses (exit 2) when
-realm `cubebi` lacks either group, or when the sample data's sums per country (revenue, cost, orders; read through
-`docker exec <prefix>-db psql` from `warehouse`, not secret; also the rows of the pre-aggregation and the smallest and
-largest line cost) cannot be read; they reach the tests as `APITEST_TRUTH`. The tests sign in only through the standard flow, through the copy's proxy, as a
+or has no `KEYCLOAK_ADMIN_PASSWORD` or `CUBEBI_FIRST_ADMIN_PASSWORD`, and (exit 1) when an `apitest-user-…` user or an
+`apitest-group-…` group already exists in realm `cubebi`. It
+creates eleven users `apitest-user-<random>` with random passwords through `docker exec -i <prefix>-keycloak kcadm.sh
+--no-config` (the administrator's password by name, each user's in a JSON body on stdin), and one group
+`apitest-group-<random>` that no policy names (its name reaches the matrix as `APITEST_GROUP`), hands the users' names and
+passwords to the Node containers by name only (`APITEST_USER_<n>`, `APITEST_PASSWORD_<n>`; users 1 to 4 to the Node tests
+and the session cases, 5 to 11 to the matrix), deletes the users and the group on every exit
+path, and fails if one is left. Users 1 to 4 have the country Germany and no group; users 5 to 11 are the realm identities
+of the authorisation test matrix (task 1.4.7, below): `finance` with Germany, Germany alone, `all-countries` with
+Germany, `all-countries` and `finance` with Germany, `finance` without a country, neither, and Germany with the made-up
+group. It refuses (exit 2) when realm `cubebi` lacks `finance` or `all-countries`, or when the sample data cannot be read
+from `warehouse` (through `docker exec <prefix>-db psql`; not secret). The tests sign in only through the standard flow, through the copy's proxy, as a
 browser does (`tests/api/lib.mjs`: a cookie jar in memory, `signIn`, `atKeycloak`); `tests/api/auth.test.mjs` holds
 the cases that need nothing else. `tests/api/first-admin.test.mjs` uses the copy's first-admin value, passed by name,
 for the standard flow as `owner` and stops at `UPDATE_PASSWORD`, without completing it or creating a platform session.
@@ -427,12 +429,35 @@ password is on a command line or in a file. It waits for the next whole second b
 file's sign-out has just recorded the first test user's cut-off, and that case signs the same user in through the
 separate steps, without `signIn`'s one retry.
 
+**The authorisation test matrix** (plan 1.4 package 6, task 1.4.7, [ADR 0030](/decisions/0030-access-policies)). Last,
+`tests/api/access-matrix.mjs` runs in a third container (`cubebi-apitest-matrix`, in slot N `cubebi-apitestN-matrix`) as
+a coprocess in the same way. It sends every query kind of the matrix on both views (row queries, totals and the masked
+measures, shapes served by `revenue_by_day` and not, another country, a filter and an order on a masked measure, the
+refusals of the `queryRewrite` hook and of cubesql, a join keyed only in its condition, a cube instead of a view and a
+`__user` switch), through `load` and `cubesql`, as each of ten identities: the seven realm users 5 to 11 through the
+proxy, and the same seven plus three that only a token can have (no `cubeCloud`, groups that is not a list, a country
+without a groups claim) to Cube directly. For the direct entry point it asks `test-api.sh` for `cube <batch>`:
+`test-api.sh` feeds a program on stdin to `node` in `<prefix>-platform`, with the batch in one environment variable; the
+program signs a token per request with the platform's own `CUBEJS_API_SECRET` for an identity of a fixed table in
+`test-api.sh` (made-up `apitest-matrix-…` subjects; a subject without `apitest-` is refused), sends it to
+`http://cube:4000`, and returns only Cube's answers (an answer holding the token or the secret is replaced by an
+error). The database's side it asks as `truth <name>`: the sample data grouped as the queries group it, read in
+`warehouse`. Every answer is judged against the identity's scope (country A, every country or none): rows by a SHA-256
+of their dimension values and an exact integer measure, decimals per row within 0.05 (0.01 for percentages), masked
+measures null in every row, and an empty answer fails where rows are expected; the refusal kinds and the join kind are
+pinned per identity and statement to the answer observed (a named refusal text with its HTTP status, a true value, null
+or no rows). The two entry points must give the same answers, and the made-up group the same as Germany alone. It
+prints one line per identity, kind and entry point, then the identities and kinds that failed, and its time.
+`tests/api/access-lib.mjs` holds the parts it shares with `tests/api/access-policies.test.mjs` (the unit tests of the
+judge): the Cube call through the proxy, the one list of refusal texts (which `verify.sh --self-test` compares with its
+own) and the judge.
+
 **Every test file signs in** (plan 1.3 package 3). A test file that calls a route through `api()` calls `useSession()`
 (`tests/api/lib.mjs`) once at its top: before its first test it signs in through the standard flow as the first test
 user and reads the session's CSRF token from `GET /api/me`; `api()` then sends the session cookie, `X-CSRF-Token` and
 `Origin: CUBEBI_URL` on every request (a test may override or drop one header), and refuses to run without a session;
 the clean-up of the test objects uses the same session; after the file's last test it signs out. Node runs test files with
-`--test-concurrency=1`: they share the ten users, and one file's sign-out cut-off must not reject another file's concurrent
+`--test-concurrency=1`: they share test users 1 to 4, and one file's sign-out cut-off must not reject another file's concurrent
 callback. `signIn()` follows only the expected `prompt=login` redirect once, after the next whole second, so even a
 sequential sign-out in that second cannot make the helper flaky; a second refusal fails. Deliberate concurrent/racing cases
 remain in the session and unit suites. `rawRequest()` (the
@@ -1085,14 +1110,24 @@ a view is answered by cubesql alone with constant rows, reading no data;
 `COUNT(DISTINCT …)` and `SUM(…) FILTER (…)` of a measure are refused by cubesql itself. A join of `sales` to a
 grouped subquery with `cost` in the condition gives a refusal, never rows, to a person without `finance`: cubesql
 1.8.35 refuses it itself or keeps `cost` out of the join and reads it through an expression, which `queryRewrite`
-refuses as masked; and `queryRewrite` refuses a join condition that names a member the query names nowhere else, for
-everyone, should a later cubesql send one. A join on `country` to a grouped subquery of `orders_overview` is answered. A query naming a cube instead
+refuses as masked. `queryRewrite` also refuses, for everyone, a join condition that names a member the query names
+nowhere else (among its members and filters, which hold the row filter of the person's policy: Cube adds it before the
+hook runs). cubesql 1.8.35 sends such a condition for a join to a grouped subquery whose key is named only in `ON`, so
+these statements are refused today: a join keyed on `channel` (`SELECT MEASURE(s.revenue) AS r FROM sales s JOIN
+(SELECT channel, MEASURE(count) AS n FROM orders_overview GROUP BY 1) t ON s.channel = t.channel`, inner or left), for
+everyone; and the same join keyed on `country`, for a person in `all-countries` (with or without `finance`), whose
+policy has no row filter naming `country`. A person limited to a country, or with no country, is answered that join on
+`country` within their own scope (their country's revenue, or a null row). Naming the key in the query's own `SELECT`
+(with `GROUP BY`) lets the join pass for everyone: `SELECT s.country, MEASURE(s.revenue) AS r FROM sales s JOIN (SELECT
+country, MEASURE(count) AS n FROM orders_overview GROUP BY 1) t ON s.country = t.country GROUP BY 1` is answered with
+the person's own revenue per country (no rows without a country). A query naming a cube instead
 of a view is refused (the cubes are `public: false`). `verify.sh` checks all of it (the refusals for the identities
 with a country and without `finance`, and for the one without a country, each by its refusal text: any other error
 fails; and the joins), that `finance` still gets the true `MIN`, `MAX` and `AVG`, that a join on `country` answers
 the person's own revenue, that the running `queryRewrite` in `<prefix>-cube` refuses a join condition naming a member
 the query names nowhere else, and that every view `meta` lists gives no rows to a token with no group and no country (rule 6 of the
-plan).
+plan). The authorisation test matrix ([API tests](#api-tests), kind g) pins the join refusals and answers above per
+identity, through cubesql.
 
 ### Query-log events
 
