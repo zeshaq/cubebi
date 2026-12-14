@@ -16,9 +16,12 @@
 //   also on failure; allowed writes make and delete objects of their own.
 // - Unmatched and encoded requests, as the Viewer and the Explorer, through the proxy and on the platform's own port,
 //   are never forwarded: each gets its exact answer (403 where the decoded path is listed above the role, 404 with
-//   today's body where nothing matches).
+//   today's body where nothing matches). The Developer's encoded cubesql%2Fparams is answered as the plain spelling.
+// - Semantic SQL is a Developer's (D-1.5-f): cubesql's EXPLAIN of a statement cubesql pushes down, which shows the
+//   generated SQL, is refused for the Explorer and answered for the Developer.
 // - Role changes, both ways: the user with no role is given explorer, and the developer's role is removed; after a set
-//   back and one request (the session check), each new state holds. Each is first shown in its old state.
+//   back and one request (the session check), each new state holds (and Semantic SQL stays refused to both). Each is
+//   first shown in its old state.
 // Results go to stderr (PASS or FAIL per case); the last line on stdout is "@done <passed> <failed>". Nothing is written
 // but apitest- objects (deleted again) and query-log rows; cookies, CSRF tokens and passwords are never printed.
 import { createHash, randomUUID } from 'node:crypto';
@@ -38,11 +41,12 @@ const IDS = [
   { who: 'admin', user: 15, role: 'admin' },
   { who: 'none', user: 16, role: 'viewer' },
 ];
-// Each permission's lowest role (D-1.5-b), as platform/src/permissions.ts writes it.
+// Each permission's lowest role (D-1.5-b; cube.semantic-sql by D-1.5-f), as platform/src/permissions.ts writes it.
 const LOWEST = {
   'signed-in': 'viewer', 'content.read': 'viewer', 'cube.query': 'viewer', 'cube.meta': 'viewer', 'cube.cancel': 'viewer',
-  'content.write': 'explorer', 'cube.semantic-sql': 'explorer',
-  'cube.sql': 'developer', 'cube.meta-extended': 'developer', 'query-log.read': 'developer', admin: 'admin',
+  'content.write': 'explorer',
+  'cube.semantic-sql': 'developer', 'cube.sql': 'developer', 'cube.meta-extended': 'developer', 'query-log.read': 'developer',
+  admin: 'admin',
 };
 const holds = (role, permission) => ORDER.indexOf(role) >= ORDER.indexOf(LOWEST[permission]);
 const permissionsOf = (role) => Object.keys(LOWEST).filter((p) => holds(role, p)).sort();
@@ -117,6 +121,8 @@ const Q = JSON.stringify(QUERY);
 const SQL = 'SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1';
 const PARAMS_SQL = 'SELECT channel, MEASURE(revenue) FROM sales WHERE channel = :ch GROUP BY 1';
 const FILTERED = "SELECT channel, MEASURE(revenue) FROM sales WHERE channel = 'web' GROUP BY 1";
+// A statement cubesql pushes down as SQL (a function on a member): its EXPLAIN holds the generated SQL (ADR 0031, D-1.5-f).
+const EXPLAIN_SQL = 'EXPLAIN SELECT UPPER(city) AS c, MEASURE(revenue) FROM sales GROUP BY 1';
 const META_QUERIES = ['?extended', '?extended[]=1', '?extended%5B%5D=1', '?extended[a]=1', '?x=1&extended', '?%65xtended'];
 
 /** The Cube entries (each listed path of CUBE_PATHS, with a valid query, so that a forwarded request answers 200). */
@@ -243,7 +249,6 @@ async function main() {
   }
 
   section('Unmatched and encoded requests, as the Viewer and the Explorer, through the proxy and on the platform port');
-  const plainParams = await send(ex, 'POST', '/cubejs-api/v1/cubesql/params', { query: PARAMS_SQL });
   for (const who of ['viewer', 'explorer']) {
     const s = sessions.get(who);
     const role = who;
@@ -271,11 +276,34 @@ async function main() {
         check(`${label}: 403 (${permission}), no-store through the proxy, the same on the platform port`,
           [viaProxy.status, viaProxy.cacheControl, viaProxy.text, onPort.status, onPort.text], [403, 'no-store', body403, 403, body403]);
       } else {
-        // The Explorer's cubesql%2Fparams: answered as the plain spelling is.
-        check(`${label}: answered as the plain spelling (${permission}), through the proxy and on the platform port`,
-          [viaProxy.status, viaProxy.text, onPort.status, onPort.text], [plainParams.status, plainParams.text, plainParams.status, plainParams.text]);
+        // Every case above is listed above the Viewer and the Explorer (D-1.5-f moved cubesql%2Fparams's permission to
+        // the Developer); an allowed one here is a mistake of this table, not a pass.
+        ok(`${label}: a case the ${who} holds (${permission})`, false, 'no case of this list may be allowed for this role');
       }
     }
+  }
+  {
+    // The Developer's encoded cubesql%2Fparams: answered as the plain spelling is, through the proxy and on the port.
+    const dev = sessions.get('developer');
+    const plainParams = await send(dev, 'POST', '/cubejs-api/v1/cubesql/params', { query: PARAMS_SQL });
+    const path = '/cubejs-api/v1/cubesql%2Fparams';
+    const viaProxy = await send(dev, 'POST', path, { query: PARAMS_SQL });
+    const onPort = await direct(dev, 'POST', path, { query: PARAMS_SQL });
+    allowed('developer: POST /cubejs-api/v1/cubesql/params (the plain spelling, cube.semantic-sql)', plainParams);
+    check(`developer: POST ${path}: answered as the plain spelling (cube.semantic-sql), through the proxy and on the platform port`,
+      [viaProxy.status, viaProxy.text, onPort.status, onPort.text], [plainParams.status, plainParams.text, plainParams.status, plainParams.text]);
+  }
+
+  section("cubesql's EXPLAIN of a pushed-down statement (the generated SQL): the Explorer refused, the Developer answered (D-1.5-f)");
+  for (const who of ['viewer', 'none', 'explorer']) {
+    refused(`${who}: POST /cubejs-api/v1/cubesql (EXPLAIN, cube.semantic-sql)`, await send(sessions.get(who), 'POST', '/cubejs-api/v1/cubesql', { query: EXPLAIN_SQL }), 'POST');
+  }
+  for (const who of ['developer', 'admin']) {
+    const a = await send(sessions.get(who), 'POST', '/cubejs-api/v1/cubesql', { query: EXPLAIN_SQL });
+    allowed(`${who}: POST /cubejs-api/v1/cubesql (EXPLAIN, cube.semantic-sql)`, a);
+    let schema = null;
+    try { schema = JSON.parse(a.text.split('\n')[0]).schema ?? null; } catch { /* not cubesql's lines */ }
+    check(`${who}:   ... answered 200 with cubesql's schema line (no error)`, [a.status, Array.isArray(schema)], [200, true]);
   }
   const after = await ask('hash');
   check('the refusals changed no content (the content hash, taken by test-api.sh, is the same before and after)', after === before, true);
@@ -316,6 +344,8 @@ async function main() {
     const now = await send(s, 'POST', '/api/charts', { name: uniqueName('roles-raise'), query: QUERY });
     adopt('charts', now);
     check('after: POST /api/charts is 201', now.status, 201);
+    refused('after: POST cubesql is still 403 (cube.semantic-sql is a Developer\'s, D-1.5-f)',
+      await send(s, 'POST', '/cubejs-api/v1/cubesql', { query: SQL }), 'POST');
   }
 
   section("A role lowered: the developer's role is removed");
@@ -323,12 +353,14 @@ async function main() {
     const s = sessions.get('developer');
     const user = testUser(14).name;
     check('before: GET /api/query-log is 200', (await send(s, 'GET', '/api/query-log?limit=1')).status, 200);
+    allowed('before: POST cubesql is answered', await send(s, 'POST', '/cubejs-api/v1/cubesql', { query: SQL }));
     await ask('role', user, 'none');
     await ask('setback', hashOf(s.jar), 61);
     const m = await me(s.jar);
     check('after the set back, one request (the session check): GET /api/me names viewer', [m.status, m.body?.role, m.body?.roles], [200, 'viewer', []]);
     refused('after: GET /api/query-log is 403', await send(s, 'GET', '/api/query-log?limit=1'), 'GET');
     refused('after: GET meta?extended is 403', await send(s, 'GET', '/cubejs-api/v1/meta?extended'), 'GET');
+    refused('after: POST cubesql is 403', await send(s, 'POST', '/cubejs-api/v1/cubesql', { query: SQL }), 'POST');
   }
 }
 

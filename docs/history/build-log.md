@@ -5958,3 +5958,70 @@ owner decisions D-1.5-a and D-1.5-b, security tier. Built by `opus-builder` (Opu
   build stage (of `main`, `fc44aa2`) when the build had to be handed back; its copy was removed with `--remove`. It
   remains for the evidence check.
 - `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched.
+
+### Fix round 1: Semantic SQL to Developer (owner decision D-1.5-f)
+
+Not a review finding: after the build (checkpoint `78da1e3`), the owner answered the build report's finding (cubesql's
+`EXPLAIN` of a statement cubesql pushes down shows an Explorer the generated SQL) with "SQL to Developer" (D-1.5-f, plan
+revision 5 at `89254ee`). Built by `opus-builder` (Opus 5.5) in slot 1, from `89254ee`.
+
+**What changed**
+
+- **The matrix** (`platform/src/permissions.ts`): `cube.semantic-sql` (`cubesql`, `cubesql/params`, `convert-query`,
+  `sql-filters`) has the lowest role `developer` (was `explorer`). Nothing else in the code: the proxy still decides on
+  the decoded path, so every spelling of the four routes follows, and no SQL text is read (rule 2).
+- **Unit tests**: `permissions.test.ts` pins the new matrix (the permission names, the Explorer's permissions without
+  `cube.semantic-sql`, and the test's own independent table, from which the per-role gate cases and `/api/me`'s
+  permissions per role take their expectations); `cubeProxy.test.ts` adds an Explorer refused on the four routes
+  (`cubesql%2Fparams` among them) by the proxy's own decision, before anything is sent, and a Developer's
+  `cubesql%2Fparams` forwarded.
+- **API tests**: `scripts/test-api.sh` gives the matrix users 5 to 11 `developer` (they send `cubesql`); user 1 was
+  already `developer` and is the only other user that calls a semantic SQL route (`tests/api/cube-sql-routes.test.mjs`);
+  users 2 to 4 call none (checked in every file of `tests/api/`). `tests/api/roles.mjs`: the expected cells follow the
+  new matrix, so the Explorer's four semantic SQL cells are now refusals (exactly 403, the body of rule 5, `no-store`);
+  the encoded `cubesql%2Fparams` case for the Explorer is now that refusal, through the proxy and on the platform port;
+  the comparison of the encoded and the plain spelling moved to the Developer; a case of the Viewer's or the Explorer's
+  encoded list that is allowed now fails (it was the Explorer's `cubesql%2Fparams` branch). New cells: cubesql's
+  `EXPLAIN SELECT UPPER(city) AS c, MEASURE(revenue) FROM sales GROUP BY 1` (a pushed-down statement, the generated SQL)
+  refused for the Viewer, the user with no role and the Explorer, and answered 200 with cubesql's schema line for the
+  Developer and the Admin. The raise case keeps its allowed request (`POST /api/charts` 201 once raised to `explorer`)
+  and adds that `cubesql` stays 403; the lowering case shows the Developer's `cubesql` answered before and 403 after.
+- **The client**: no change. No page uses the four routes: `web/client/src` calls Cube only through `cubeApi.load`
+  (`useCubeQuery.js`, `Explore.jsx`), `cubeApi.sql` (the "Generated SQL" tab, already `cube.sql`) and `GET
+  /cubejs-api/v1/meta` (`api.js`), and no page keys anything on `cube.semantic-sql`.
+- **Docs**: ADR 0031 (D-1.5-f among the decisions; the known limit became the section "Semantic SQL is the
+  Developer's", with the finding's description as the reason; the two other offers among the alternatives), the
+  configuration reference (the permission table, the known limits, the API tests' users and the role program, the
+  semantic SQL routes), the demo users guide ("What each one can do"), the platform design, getting started ("Querying
+  with SQL").
+- **CI**: the comment above the `stack` job's `timeout-minutes` now argues for 30 (16m56s on #37 against the old 20, the
+  role users and program added, and the plan's line that a run over 25 minutes means a plan revision). Nothing else in
+  the file.
+
+**Problems and fixes**
+
+- **A unit case that inherited Cube's earlier requests.** The new Explorer refusals in `cubeProxy.test.ts` first
+  asserted that nothing reached Cube while the stub still held the two requests the Viewer part had forwarded (`meta`,
+  `load`); the stub's list is now cleared before the Explorer's requests.
+
+**How it was verified**
+
+- Platform, in the throwaway container `cubebi-unit1-platform` (the Node image pinned in `scripts/test-api.sh`, only
+  `platform/` mounted, the host user): `npm test` 22 files, 770 tests passed; `npm run lint`, `npm run typecheck`,
+  `npm run format:check` exit 0. The hook tests (`node --test 'tests/cube/*.test.mjs'`, in `cubebi-unit1-hooks`, no
+  network, `cube/` and `tests/cube/` read-only): 33 passed.
+- **Negative control** (one line of `platform/test/permissions.test.ts` changed: `cube.semantic-sql` back to `explorer`
+  in the test's own table): `npm test` exit 1, 2 tests failed ("as explorer: every entry allowed exactly when the role
+  holds its permission" and "GET /api/me names the effective role and its permissions"), 768 passed. The file was put
+  back from a copy and its SHA-256 checked equal to the one taken before; 770 passed again.
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 194 passed, 0 failed.
+- `./scripts/rehearse-rebuild.sh --worktree`, twice (the second timed line by line): "All 184 checks passed"; Node
+  tests 86 of 86; session cases 78 of 78; "Authorisation test matrix: 215 passed, 0 failed" (57 s and 59 s, the matrix
+  users now Developers); "Roles and the permission matrix: 239 passed, 0 failed" (151 s and 167 s; 227 before, the twelve
+  new cells: the Developer's encoded and plain `cubesql/params`, cubesql's `EXPLAIN` as five identities, the raise
+  case's `cubesql`, the lowering case's `cubesql` before and after); the content hash the same before and after; "API
+  TESTS PASSED"; restore runbook test 327 passed, 0 failed; refusal cases 0 failed; "REHEARSAL PASSED"; the copy
+  removed. The API stage of the timed run: 826 s (866 s in the build).
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+- `./scripts/check-secrets.sh`: 12 values loaded, no secrets found. The live stack was not touched; the `--upgrade-from` rehearsal is
+  the orchestrator's.

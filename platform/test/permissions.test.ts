@@ -34,7 +34,7 @@ const PUBLIC = 'http://127.0.0.1:18550';
 const SESSION_KEY = Buffer.alloc(32, 9);
 const sealer = new Sealer(SESSION_KEY);
 
-describe('the permission names (D-1.5-b)', () => {
+describe('the permission names (D-1.5-b, D-1.5-f)', () => {
   it('each permission and its lowest role', () => {
     expect(PERMISSIONS).toEqual({
       'signed-in': 'viewer',
@@ -43,7 +43,7 @@ describe('the permission names (D-1.5-b)', () => {
       'cube.meta': 'viewer',
       'cube.cancel': 'viewer',
       'content.write': 'explorer',
-      'cube.semantic-sql': 'explorer',
+      'cube.semantic-sql': 'developer',
       'cube.sql': 'developer',
       'cube.meta-extended': 'developer',
       'query-log.read': 'developer',
@@ -59,7 +59,6 @@ describe('the permission names (D-1.5-b)', () => {
       'cube.cancel',
       'cube.meta',
       'cube.query',
-      'cube.semantic-sql',
       'signed-in',
     ]);
     expect(permissionsOf('developer')).toEqual([
@@ -215,8 +214,8 @@ interface Answer {
 }
 
 /**
- * Whether a role holds a permission, by the matrix as D-1.5-b writes it, independently of src/permissions.ts (so that a
- * broken comparison there cannot also change what these tests expect).
+ * Whether a role holds a permission, by the matrix as D-1.5-b and D-1.5-f write it, independently of
+ * src/permissions.ts (so that a broken comparison there cannot also change what these tests expect).
  */
 const LOWEST: Record<Permission, Role> = {
   'signed-in': 'viewer',
@@ -225,7 +224,7 @@ const LOWEST: Record<Permission, Role> = {
   'cube.meta': 'viewer',
   'cube.cancel': 'viewer',
   'content.write': 'explorer',
-  'cube.semantic-sql': 'explorer',
+  'cube.semantic-sql': 'developer',
   'cube.sql': 'developer',
   'cube.meta-extended': 'developer',
   'query-log.read': 'developer',

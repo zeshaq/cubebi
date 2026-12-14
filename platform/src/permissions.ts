@@ -1,4 +1,5 @@
-// The permission matrix and its gate (plan 1.5 package 1, task 1.5.1; ADR 0031; owner decisions D-1.5-a and D-1.5-b).
+// The permission matrix and its gate (plan 1.5 package 1, task 1.5.1; ADR 0031; owner decisions D-1.5-a, D-1.5-b and
+// D-1.5-f: Semantic SQL is a Developer's, since cubesql's EXPLAIN shows the generated SQL of a pushed-down statement).
 //
 // - Named permissions, each with the lowest role that holds it. Roles stack: a role holds every permission of the roles
 //   below it (src/roles.ts, ROLE_ORDER).
@@ -26,7 +27,7 @@ import express, { type NextFunction, type Request, type RequestHandler, type Res
 import { ROLE_ORDER, roleOfClaims, type Role } from './roles.js';
 import { isPublicRoute, NOT_SIGNED_IN, sessionOf } from './session.js';
 
-/** Every named permission and the lowest role that holds it (D-1.5-b). */
+/** Every named permission and the lowest role that holds it (D-1.5-b; cube.semantic-sql by D-1.5-f). */
 export const PERMISSIONS = {
   'signed-in': 'viewer',
   'content.read': 'viewer',
@@ -34,7 +35,7 @@ export const PERMISSIONS = {
   'cube.meta': 'viewer',
   'cube.cancel': 'viewer',
   'content.write': 'explorer',
-  'cube.semantic-sql': 'explorer',
+  'cube.semantic-sql': 'developer',
   'cube.sql': 'developer',
   'cube.meta-extended': 'developer',
   'query-log.read': 'developer',

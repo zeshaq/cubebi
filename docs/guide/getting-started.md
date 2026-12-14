@@ -135,7 +135,8 @@ cd docs && npm install && npm run dev    # this docs site on :18455
 Cube's SQL API (the Postgres wire protocol) is closed since task 1.4.10
 ([ADR 0029](/decisions/0029-sql-protocol-closed)): its port is not published and every sign-in is refused, so no
 Postgres client or BI tool connects to CubeBI's Cube. Semantic SQL still works per person through the REST API, in the
-app's session: `POST /cubejs-api/v1/cubesql` with `{"query": "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1"}`
+app's session of a Developer or an Admin (the permission `cube.semantic-sql`,
+[ADR 0031](/decisions/0031-roles-and-permissions)): `POST /cubejs-api/v1/cubesql` with `{"query": "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1"}`
 (and `cubesql/params`, `convert-query` and `sql-filters`), which the platform forwards with the person's own Cube token.
 SQL tools reach governed data through DataMesh (decision O17).
 

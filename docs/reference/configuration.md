@@ -410,7 +410,8 @@ of the authorisation test matrix (task 1.4.7, below): `finance` with Germany, Ge
 Germany, `all-countries` and `finance` with Germany, `finance` without a country, neither, and Germany with the made-up
 group; users 12 to 16 are the role identities of the role program (task 1.5.1, below), Germany and no group. Each user
 gets the lowest realm role its tests need, with one `kcadm.sh add-roles` run each (task 1.5.1): user 1 `developer` (its
-files read the query log and call `sql` and `dry-run`), users 5 to 11 `explorer` (the matrix sends `cubesql`), users 12
+files read the query log and call `sql`, `dry-run` and the semantic SQL routes), users 5 to 11 `developer` (the matrix
+sends `cubesql`, a Developer's since D-1.5-f), users 12
 to 15 `viewer`, `explorer`, `developer` and `admin`; users 2 to 4 and 16 get none, which is a Viewer (D-1.5-a) and all
 their tests need. It refuses (exit 2) when realm `cubebi` lacks `finance` or `all-countries`, or when the sample data cannot be read
 from `warehouse` (through `docker exec <prefix>-db psql`; not secret). The tests sign in only through the standard flow, through the copy's proxy, as a
@@ -476,14 +477,18 @@ requests (`/cubejs-api/v1/%73ql`, `dry%2Drun`, `cubesql%2Fparams`, `%6Deta?exten
 /cubejs-api/v1/sql`, an unknown `/api/…` path, and `meta` with each of `?extended`, `?extended[]=1`, `?extended%5B%5D=1`,
 `?extended[a]=1`, `?x=1&extended`, `?%65xtended`) are sent as the Viewer and the Explorer through the proxy and on the
 platform's own port (`direct`, as for the session cases), each with its exact answer: 403 where the decoded path is
-listed above the role, 404 `{"error":"Not found"}` where nothing matches, and for the Explorer `cubesql%2Fparams`
-answered as the plain spelling is. A Developer's `meta` with each of those query strings answers 200. `POST
+listed above the role (for both of them every listed one, `cubesql%2Fparams` included since D-1.5-f), 404
+`{"error":"Not found"}` where nothing matches; the Developer's `cubesql%2Fparams` is answered as the plain spelling is,
+through the proxy and on the platform's port. cubesql's `EXPLAIN` of a statement it pushes down (`EXPLAIN SELECT
+UPPER(city) AS c, MEASURE(revenue) FROM sales GROUP BY 1`, which shows the generated SQL) is refused for the Viewer, the
+user with no role and the Explorer, and answered 200 with cubesql's schema line for the Developer and the Admin. A
+Developer's `meta` with each of those query strings answers 200. `POST
 /api/auth/logout` is sent in a second session of each user, and `POST /api/auth/logout-everywhere` ends each user's
 session at the end. Role changes, both ways: the user with no role is given `explorer`, and the developer's role is
 removed, through the operation `role <user> <viewer|explorer|developer|admin|none>` (`test-api.sh` replaces the user's
 realm roles among the four through `kcadm.sh`; only an `apitest-user-…` user of the pattern); after `setback` and one
-request (the session check), `POST /api/charts` is 201 for the first and `GET /api/query-log` 403 for the second, each
-first shown in its old state. It prints one line per case and its time.
+request (the session check), `POST /api/charts` is 201 for the first (and `cubesql` still 403), and `GET /api/query-log`,
+`meta?extended` and `cubesql` 403 for the second, each first shown in its old state. It prints one line per case and its time.
 
 **Every test file signs in** (plan 1.3 package 3). A test file that calls a route through `api()` calls `useSession()`
 (`tests/api/lib.mjs`) once at its top: before its first test it signs in through the standard flow as the first test
@@ -880,7 +885,7 @@ its state-changing requests are refused by CSRF; use the built app on 18450 for 
 
 ### Roles and permissions
 
-Task 1.5.1 ([ADR 0031](/decisions/0031-roles-and-permissions); owner decisions D-1.5-a and D-1.5-b). A role decides
+Task 1.5.1 ([ADR 0031](/decisions/0031-roles-and-permissions); owner decisions D-1.5-a, D-1.5-b and D-1.5-f). A role decides
 which features of CubeBI a person may use, never which rows they see (those are the access policies'); a role never
 reaches Cube.
 
@@ -903,7 +908,7 @@ lowered, takes effect at the session's next check (at most about 70 seconds); no
 | `cube.meta` | Viewer | Cube `meta` without any query string |
 | `cube.cancel` | Viewer | `DELETE /cubejs-api/v1/running-query/:id` |
 | `content.write` | Explorer | Saving, editing and deleting charts, dashboards, tiles and their order |
-| `cube.semantic-sql` | Explorer | Cube `cubesql`, `cubesql/params`, `convert-query`, `sql-filters` |
+| `cube.semantic-sql` | Developer | Cube `cubesql`, `cubesql/params`, `convert-query`, `sql-filters` (semantic SQL; a Developer's by D-1.5-f, since cubesql's `EXPLAIN` of a statement it pushes down shows the generated SQL) |
 | `cube.sql` | Developer | Cube `sql` and `dry-run` (the generated SQL, dry runs) |
 | `cube.meta-extended` | Developer | Cube `meta` with any query string (`meta?extended`: the model's internals) |
 | `query-log.read` | Developer | `GET /api/query-log` |
@@ -938,10 +943,11 @@ is forwarded without a permission decided for it that the person's role holds.
 The order is unchanged: no session is 401, a CSRF refusal 403 `{"error":"Request refused"}`, then the role. The client
 keys its message on the body, never on the status alone.
 
-Known limits ([ADR 0031](/decisions/0031-roles-and-permissions)): a Viewer may send any `load` query through the API,
-not only those of their dashboards (rows stay the access policies'; task 1.4.5 adds API scopes inside Cube); and
-cubesql's `EXPLAIN` shows an Explorer the generated SQL of a statement cubesql pushes down as SQL (a function or a
-`CASE` on a member), with the row filter's value as a placeholder.
+Known limit ([ADR 0031](/decisions/0031-roles-and-permissions)): a Viewer may send any `load` query through the API,
+not only those of their dashboards (rows stay the access policies'; task 1.4.5 adds API scopes inside Cube). Semantic SQL
+needs Developer (D-1.5-f): cubesql's `EXPLAIN` of a statement cubesql pushes down as SQL (a function or a `CASE` on a
+member) shows the generated SQL, and the gate decides on the path, never on the SQL text, so the four semantic SQL routes
+are refused below Developer on every spelling. No page of the client uses them.
 
 **The client** hides what the role cannot use, from the `permissions` of `GET /api/me` (the server's gate is the
 control): the Explore page and the save, edit, delete and "add to dashboard" controls without `content.write`; the
@@ -1058,8 +1064,10 @@ Group names match without a path: a subgroup with the same name as a group grant
 - `cubesql`, `cubesql/params`, `convert-query` and `sql-filters` are semantic SQL over REST, with the person's token
   like every other route; they are the only SQL way into CubeBI's Cube since its SQL protocol was closed (task 1.4.10,
   [ADR 0029](/decisions/0029-sql-protocol-closed)). `cubesql` answers with lines of JSON (a schema line, then data
-  lines); `cubesql/params` takes `:name` placeholders; a `__user` filter that names another identity is refused.
-  `tests/api/cube-sql-routes.test.mjs` checks all four through the proxy, and 401 without a session.
+  lines); `cubesql/params` takes `:name` placeholders; a `__user` filter that names another identity is refused. They
+  need the permission `cube.semantic-sql`, a Developer's (D-1.5-f, [Roles and permissions](#roles-and-permissions)).
+  `tests/api/cube-sql-routes.test.mjs` checks all four through the proxy (as test user 1, a Developer), and 401 without a
+  session.
 - `DELETE running-query/:id` cancels a running query. The id must match `^[\w-]{1,200}$`, otherwise the proxy
   answers 400 without calling Cube.
 - The proxy gives every request its own id (a random UUID) in the `x-request-id` header it sends to Cube, so two

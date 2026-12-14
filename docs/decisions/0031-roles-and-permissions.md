@@ -11,15 +11,21 @@ The platform stored the strings of that claim in the session row and returned th
 looked at them: every signed-in person could read and write every chart and dashboard, read the whole query log, and
 send every Cube request the proxy forwards, the generated SQL and the model's internals (`meta?extended`) included.
 
-Two owner decisions of 2026-12-14 settle what a role means:
+Three owner decisions of 2026-12-14 settle what a role means:
 
 - **D-1.5-a.** A person who signs in with none of the four roles is treated as a **Viewer**, and so is one whose `roles`
   claim is missing, is not a list, holds an entry that is not a string, or holds no known role. Unknown string entries
   are ignored. (Offered against "No access".)
 - **D-1.5-b.** The permission matrix. Roles stack, and the highest role a person holds counts. Viewer: view dashboards
-  and charts, and run their queries. Explorer: also the Explore page, saving, editing and deleting charts and dashboards,
-  and semantic SQL. Developer: also the generated SQL, dry runs, the Model page and the query log. Admin: everything,
-  including the admin area (task 1.5.2) and the audit search (task 1.7.2). (Offered against "Query log admin-only".)
+  and charts, and run their queries. Explorer: also the Explore page, saving, editing and deleting charts and dashboards.
+  Developer: also semantic SQL (by D-1.5-f), the generated SQL, dry runs, the Model page and the query log. Admin:
+  everything, including the admin area (task 1.5.2) and the audit search (task 1.7.2). (Offered against "Query log
+  admin-only".) As decided first, semantic SQL was the Explorer's.
+- **D-1.5-f.** Semantic SQL (`cube.semantic-sql`: `cubesql`, `cubesql/params`, `convert-query`, `sql-filters`) is the
+  Developer's, not the Explorer's. (The owner's answer "SQL to Developer", offered against "Known limit for now" and
+  "Refuse EXPLAIN only", after the package 1 build found what `EXPLAIN` shows; the reason is in the section "Semantic
+  SQL is the Developer's" below.) An Explorer keeps the Explore page and
+  saving.
 
 A role decides which features of CubeBI a person may use. Which rows they see stays the access policies' in Cube
 ([ADR 0030](/decisions/0030-access-policies)), whatever the role.
@@ -33,9 +39,9 @@ A role decides which features of CubeBI a person may use. Which rows they see st
   at every session check. The role of a request is derived on **every request** from the row by the same rules: the
   highest role held, or Viewer for none.
 - **One permission table in code** (`platform/src/permissions.ts`). Named permissions, each with the lowest role that
-  holds it: `signed-in`, `content.read`, `cube.query`, `cube.meta`, `cube.cancel` (Viewer); `content.write`,
-  `cube.semantic-sql` (Explorer); `cube.sql`, `cube.meta-extended`, `query-log.read` (Developer); `admin` (Admin, no
-  route yet). One entry per method and route pattern of the platform's routes (`HEAD` listed beside `GET`, with the same
+  holds it: `signed-in`, `content.read`, `cube.query`, `cube.meta`, `cube.cancel` (Viewer); `content.write` (Explorer);
+  `cube.semantic-sql`, `cube.sql`, `cube.meta-extended`, `query-log.read` (Developer; `cube.semantic-sql` by D-1.5-f);
+  `admin` (Admin, no route yet). One entry per method and route pattern of the platform's routes (`HEAD` listed beside `GET`, with the same
   permission), with the patterns in one list the route registrations use too; and one Cube entry per member of the proxy's
   `CUBE_PATHS`. The full table is in the [configuration reference](/reference/configuration#roles-and-permissions).
 - **Fail closed on routes (rule 1).** A gate, mounted after the session middleware, default deny and the CSRF check and
@@ -60,9 +66,36 @@ A role decides which features of CubeBI a person may use. Which rows they see st
   controls without `content.write`, the "Generated SQL" tab and the Model page without `cube.sql`. A role without
   `content.write` opens a saved chart in a new read-only chart view (`#/chart/<id>`), and a Viewer's dashboard date range
   is applied to the view without saving. Hiding is convenience; the gate is the control.
+- **Semantic SQL is the Developer's (D-1.5-f).** See the next section for the reason. No page of the client uses the
+  four routes, so nothing in the client changes for it.
 - **The first administrator.** `verify.sh` checks that the account the marker `cubebi_first_admin` names holds the realm
   role `admin` among its effective realm roles, at every live verify, so a lowered first administrator shows (a deleted
   account passes with an information line, as the other first-administrator checks do).
+
+## Semantic SQL is the Developer's
+
+D-1.5-b first gave semantic SQL to the Explorer and the generated SQL to the Developer. The package 1 build found that
+the two overlap: **cubesql's `EXPLAIN` showed an Explorer the generated SQL for some statements.** Checked on slot 1's
+copy (2026-12-14, Cube 1.8.35, as `demo-explorer` through the proxy, while `cube.semantic-sql` was still the
+Explorer's): for a statement cubesql turns into a Cube query (`EXPLAIN SELECT channel, MEASURE(revenue) FROM sales
+GROUP BY 1`, also with a filter, an order and a limit, or a subquery it flattens), `EXPLAIN`, `EXPLAIN ANALYZE` and
+`EXPLAIN VERBOSE` show only that Cube query (its measures, dimensions, filters and order). For a statement cubesql pushes
+down as SQL (a function or a `CASE` on a member, such as `EXPLAIN SELECT UPPER(city) AS c, MEASURE(revenue) FROM sales
+GROUP BY 1`), the plan holds the **generated SQL**: on the warehouse, the model's tables, joins and measure expressions
+(`sales.order_items` joined to `orders`, `products` and `customers`, `quantity * unit_price * (1 - discount)`), or, where
+the pre-aggregation serves it, the Cube Store table `prod_pre_aggregations.line_items_revenue_by_day` and its columns.
+The access policy's row filter appears as a condition with a placeholder (`"customers".country = $1`); no value and no
+row is shown, so it widened what an Explorer learned about the model, not the data they saw.
+
+The gate cannot refuse `EXPLAIN` alone without reading the SQL text, and rule 2 rules out decisions on parsing that Cube
+may do differently. The owner
+chose between leaving it as a known limit, refusing `EXPLAIN` only, and moving semantic SQL to the Developer, and chose
+the last (D-1.5-f): the permission `cube.semantic-sql` and its four routes need Developer, decided on the decoded path
+as before, so no SQL text is read and the Developer, who holds the generated SQL anyway, is the lowest role that can send
+`EXPLAIN`. An Explorer, a Viewer and a person with no role get the gate's `403 {"error":"Not allowed for your role"}` on
+every spelling of the four routes (`cubesql%2Fparams` included). No page of the client uses them; the coming semantic SQL
+tab (task 2.7.3) and the AI agent's `query` tool (task 3.2.2) plan with them, and their tasks decide how they meet this
+permission.
 
 ## Consequences
 
@@ -81,22 +114,6 @@ A role decides which features of CubeBI a person may use. Which rows they see st
   features, not data, and the rows stay the policies'. Task 1.4.5 adds API scopes inside Cube itself
   (`contextToApiScopes`: who may use `meta`, `data`, `sql`, `jobs`), so that Cube, not only the platform, refuses what a
   role does not hold. That needs a decision on what the token carries, which this record leaves to task 1.4.5.
-- **Semantic SQL and the generated SQL: cubesql's `EXPLAIN` shows an Explorer the generated SQL for some statements.**
-  An Explorer may use `cubesql` and the three routes beside it, but not `sql` or `dry-run`. Checked on slot 1's copy
-  (2026-12-14, Cube 1.8.35, as `demo-explorer` through the proxy): for a statement cubesql turns into a Cube query
-  (`EXPLAIN SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1`, also with a filter, an order and a limit, or a
-  subquery it flattens), `EXPLAIN`, `EXPLAIN ANALYZE` and `EXPLAIN VERBOSE` show only that Cube query (its measures,
-  dimensions, filters and order). For a statement cubesql pushes down as SQL (a function or a `CASE` on a member, such as
-  `EXPLAIN SELECT UPPER(city) AS c, MEASURE(revenue) FROM sales GROUP BY 1`), the plan holds the **generated SQL**: on
-  the warehouse, the model's tables, joins and measure expressions (`sales.order_items` joined to `orders`, `products`
-  and `customers`, `quantity * unit_price * (1 - discount)`), or, where the pre-aggregation serves it, the Cube Store
-  table `prod_pre_aggregations.line_items_revenue_by_day` and its columns. The access policy's row filter appears as a
-  condition with a placeholder (`"customers".country = $1`); no value and no row is shown, so this widens what an
-  Explorer learns about the model, not the data they see. The gate cannot refuse it without reading the SQL text
-  (rule 2 rules out decisions on parsing that Cube may do differently), so this record leaves it as a known limit of
-  D-1.5-b ("the generated SQL" for Developers): an Explorer sees the generated SQL of pushed-down statements through
-  `EXPLAIN`. Closing it needs a decision (refuse `EXPLAIN` in `cubesql` below Developer, or task 1.4.5's API scopes in
-  Cube), raised in this package's build report.
 - `HEAD` of a route answers as its `GET`; any method the table does not list for a pattern (also `OPTIONS`, and `HEAD`
   of the public `GET /api/health` with a session) is the gate's 404.
 - The API tests' users now need roles: `scripts/test-api.sh` gives each the lowest role its tests need and adds five role
@@ -122,3 +139,8 @@ A role decides which features of CubeBI a person may use. Which rows they see st
 - **A role claim in the Cube token, with checks in `cube.js`**: widens what reaches Cube and changes the token of
   ADR 0028; left to task 1.4.5.
 - **Hiding in the client only**: not a control; the gate is.
+- **Semantic SQL for the Explorer, with `EXPLAIN`'s generated SQL as a known limit** (D-1.5-f's first other offer): an
+  Explorer would see the model's tables, joins and measure expressions, which D-1.5-b gives to Developers; the owner
+  chose to move semantic SQL instead.
+- **Refusing `EXPLAIN` only, below Developer** (D-1.5-f's second other offer): needs a decision on the SQL text, which
+  rule 2 rules out (the platform would parse a statement Cube may read differently).

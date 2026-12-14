@@ -250,13 +250,31 @@ describe('the Cube token', () => {
       expect((await request(port, 'GET', '/cubejs-api/v1/load')).status).toBe(200);
       // An unlisted path is still 404, whatever the role.
       expect((await request(port, 'GET', '/cubejs-api/v1/context')).status).toBe(404);
+      // An Explorer: Semantic SQL is a Developer's (D-1.5-f), refused by its decoded path before anything is sent.
+      session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['explorer'], country: null } };
+      cube.seen.length = 0;
+      for (const path of [
+        '/cubejs-api/v1/cubesql',
+        '/cubejs-api/v1/cubesql%2Fparams',
+        '/cubejs-api/v1/convert-query',
+        '/cubejs-api/v1/sql-filters',
+      ]) {
+        const answer = await request(port, 'GET', path);
+        expect([answer.status, answer.body], path).toEqual([403, '{"error":"Not allowed for your role"}']);
+      }
+      expect(cube.seen).toEqual([]);
       // A Developer: the same requests are forwarded, by their decoded path.
       session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['developer'], country: null } };
       cube.seen.length = 0;
-      for (const path of ['/cubejs-api/v1/%73ql', '/cubejs-api/v1/meta?', '/cubejs-api/v1/meta?extended']) {
+      for (const path of [
+        '/cubejs-api/v1/%73ql',
+        '/cubejs-api/v1/meta?',
+        '/cubejs-api/v1/meta?extended',
+        '/cubejs-api/v1/cubesql%2Fparams',
+      ]) {
         expect((await request(port, 'GET', path)).status, path).toBe(200);
       }
-      expect(cube.seen.length).toBe(3);
+      expect(cube.seen.length).toBe(4);
     });
 
     it('without a session nothing is signed or sent: 401', async () => {

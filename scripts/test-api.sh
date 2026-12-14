@@ -37,8 +37,8 @@
 # users 12 to 16 are the role identities of tests/api/roles.mjs (plan 1.5 package 1): Germany, no group, and the realm
 # role viewer, explorer, developer, admin, or none. Each user gets the lowest realm role its tests need (plan 1.5
 # package 1, ADR 0031), with one kcadm.sh add-roles run each: user 1 developer (its files read the query log and call
-# sql and dry-run), users 5 to 11 explorer (the matrix sends cubesql); users 2 to 4 need only what a Viewer may do, which
-# a user with no role is (D-1.5-a), so they get none.
+# sql, dry-run and the Semantic SQL routes), users 5 to 11 developer (the matrix sends cubesql, a Developer's since
+# D-1.5-f); users 2 to 4 need only what a Viewer may do, which a user with no role is (D-1.5-a), so they get none.
 # The users and the group are deleted on every exit path, and the run fails if an apitest- user or group is left. Every test
 # file that calls a route signs in once as the first of them, before its first test (useSession in tests/api/lib.mjs),
 # sends the session's cookie, CSRF token and Origin on every request, and signs out after its last test (plan 1.3
@@ -321,13 +321,13 @@ TEST_USERS='1|Germany|-|developer
 2|Germany|-|-
 3|Germany|-|-
 4|Germany|-|-
-5|Germany|finance|explorer
-6|Germany|-|explorer
-7|Germany|all-countries|explorer
-8|Germany|all-countries,finance|explorer
-9|-|finance|explorer
-10|-|-|explorer
-11|Germany|made-up|explorer
+5|Germany|finance|developer
+6|Germany|-|developer
+7|Germany|all-countries|developer
+8|Germany|all-countries,finance|developer
+9|-|finance|developer
+10|-|-|developer
+11|Germany|made-up|developer
 12|Germany|-|viewer
 13|Germany|-|explorer
 14|Germany|-|developer
@@ -394,7 +394,7 @@ while IFS='|' read -r n country groups role; do
   esac
 done <<<"$TEST_USERS"
 unset name pw attrs id gid role
-echo "Created sixteen test users in realm cubebi (apitest-user-…; 5 to 11 with the groups and countries of the matrix, plan 1.4 package 6; 12 to 16 the role identities, plan 1.5 package 1; the realm roles: 1 developer, 5 to 11 explorer, 12 to 15 viewer, explorer, developer and admin, the others none) and the group $APITEST_GROUP."
+echo "Created sixteen test users in realm cubebi (apitest-user-…; 5 to 11 with the groups and countries of the matrix, plan 1.4 package 6; 12 to 16 the role identities, plan 1.5 package 1; the realm roles: 1 and 5 to 11 developer, 12 to 15 viewer, explorer, developer and admin, the others none) and the group $APITEST_GROUP."
 
 # Test files share their apitest users (1 to 4). A plain sign-out in one file's after hook records that user's cut-off, which
 # can correctly reject another file's concurrent callback. Serialize test files so each after hook finishes before the next
