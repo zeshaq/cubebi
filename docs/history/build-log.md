@@ -5570,3 +5570,24 @@ comparison of the package held (rule holds; the warnings were other projects' ow
 and time). The orchestrator's rehearsal of the working tree and then of the commit `eb292cb` in slot 1 both passed:
 "All 183 checks passed", API tests passed, restore runbook test 327 passed and 0 failed, "REHEARSAL PASSED", the copy
 removed.
+
+### Merge and deploy (orchestrator, 2026-12-13)
+
+The owner accepted D-1.4-f; the records commit `156a300` was pushed, and pull request #35 opened with approved head
+`eb292cb` (later commits records only). The orchestrator's `--upgrade-from main` rehearsal of `156a300` in slot 1
+passed: the upgrade recreated four containers, and an `up` right after it recreated none; the first administrator
+of the realm made by `main`'s driver ended in `all-countries`; "All 183 checks passed", API tests passed, restore
+runbook test 327 passed and 0 failed, "REHEARSAL PASSED", the copy removed. The secret check over
+`origin/main..156a300` was clean; CI's five jobs and the docs deploy were green. Merged as #35 (`f73e4cf`). Deploy: no
+`.env` key missing, the sockets-only check passed, the runbook's backup block (`20261213T183408Z-f73e4cf`),
+`docker compose up -d --build --wait --remove-orphans` exit 0. The realm driver applied and recorded `0005` on the live
+realm ("group all-countries created; first administrator added; no demo-admin"). `CUBEBI_EXPECT_TREE=1
+./scripts/verify.sh`: 179 of 179, among them the first administrator's membership of `all-countries`, recorded in the
+pull request. The content hash was the same before and after. CI on `main` for `f73e4cf` was green.
+
+The host rebooted at 21:20 UTC on 2026-12-13 (03:20 on 12-14 local time). The reboot cleared `/tmp` again, and with it the
+orchestrator's scratch folder: the slot log (26 events), the fingerprint captures and comparisons, and the saved patch
+of the interrupted fix-round-2 run. Every verdict line had already been read and recorded above, and nothing of the
+package was in flight. The live stack came back by its restart policy and passed `verify.sh` with
+`CUBEBI_EXPECT_TREE=1`, 179 of 179. No slot worktree held a change, and no throwaway copy existed. The orchestrator
+started a new slot log in its new scratch folder.
