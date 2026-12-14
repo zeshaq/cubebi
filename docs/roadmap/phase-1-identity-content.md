@@ -95,6 +95,13 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.8.4 | A page on the docs site showing the roadmap as a tree (phase, epic, task) with progress, generated from these pages, and explaining the levels including work packages (added on the owner's word, 2026-12-04) | S | | ✅ |
 | 1.8.5 | A progress page on the docs site: how much of the roadmap is done, by task count and by size-weighted effort, per phase and per epic, generated from these pages (added on the owner's word, 2026-12-06) | S | 1.8.4 | ✅ |
 | 1.8.6 | Licence: Apache-2.0 (`LICENSE`, a short notice in the README and on the docs site) (O19) | S | | ✅ |
+| 1.8.7 | A security page: what protects data in CubeBI (the per-user Cube token, the views' access policies and masking, the query hook's refusals, the closed SQL login), the trust boundaries, what must never change, and the known gaps, each linked to its ADR; and `SECURITY.md`, how to report a vulnerability in this public repository (added on the owner's word, 2026-12-14) | S | 1.4.7 | ☐ |
+| 1.8.8 | The architecture and semantic-model guides brought up to date with epic 1.4: per-user tokens, access policies and masking, the query hook, the closed SQL login, and how to add a view or measure safely (every view carries a policy) (added on the owner's word, 2026-12-14) | S | 1.4.7 | ☐ |
+| 1.8.9 | A known-limitations page: every accepted gap, carried note and "answered, not changed" item of the plans and reviews, each with its source and the task that would close it, and a step of the workflow that keeps it current (added on the owner's word, 2026-12-14) | S |  | ☐ |
+| 1.8.10 | Releases: a changelog, release notes for each release, an upgrade guide for an existing install, and, for an operator who builds CubeBI from a pinned commit, the build steps, lock files and a list of everything downloaded (added on the owner's word, 2026-12-14) | M |  | ☐ |
+| 1.8.11 | A private record, outside this public repository, of the details of the environments CubeBI is deployed into (addresses, names, contacts), with a rule for where it lives and who keeps it current; the repository says only that it exists (added on the owner's word, 2026-12-14) | S |  | ☐ |
+| 1.8.12 | A developer guide: a module map of the platform service and the web client; how to add a route, a page, a migration, a realm script or a `verify.sh` check; and the request and response formats of the HTTP API (added on the owner's word, 2026-12-14) | M |  | ☐ |
+| 1.8.13 | Docs that people can read: `docs/reference/configuration.md` split into the operator's reference and the test and tooling reference, and a short contributor guide (`CONTRIBUTING.md`) that sums up the working rules for a person rather than an agent (added on the owner's word, 2026-12-14) | M |  | ☐ |
 
 ## Exit criteria
 
@@ -165,3 +172,9 @@ providers. See the [backlog](backlog).
   (licence, Apache-2.0) added.
 - 2026-12-12: Task 1.8.6 completed by package 3 of `docs/plans/1.8-documentation.md` (the licence, Apache-2.0). Open decision O20 recorded (the live CubeBI as an application package run by DataMesh).
 - 2026-12-12: O20 and O21 decided on the owner's word: the live CubeBI runs as a package DataMesh runs, and joining DataMesh is Phase 5's track 5D (epic 5.10). Task 1.4.9 moved to 5.10.3; 1.4.8 reworded (it closes with the settings; the live switch is 5.10.5); exit criterion 2 keeps CubeBI's own data.
+- 2026-12-14: Tasks 1.8.7 to 1.8.13 added on the owner's word ("yes, add them as tasks under 1.8", after the
+  orchestrator's review of the documentation for future development and maintenance): a security page and
+  `SECURITY.md`; the architecture and semantic-model guides for epic 1.4; a known-limitations page; releases (changelog,
+  release notes, upgrade guide, building from a pinned commit); a private record of deployment details outside this
+  repository; a developer guide; and docs split and summed up for people. They are planned in `docs/plans/1.8-documentation.md`
+  after task 1.4.7.
