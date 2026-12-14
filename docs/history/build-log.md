@@ -5833,3 +5833,22 @@ orchestrator's evidence check repeated the hook tests (33 of 33), the judge's un
 (189), and its rehearsals of the commits `594d62c` and `93d86cc` in slot 1 both passed: "All 183 checks passed",
 "Authorisation test matrix: 215 passed, 0 failed" (105 s and 53 s), API tests passed, restore runbook test 327 passed
 and 0 failed, "REHEARSAL PASSED", the copy removed.
+
+### Merge and deploy (orchestrator, 2026-12-14)
+
+Pull request #37 opened with approved head `93d86cc`. The later commits were the records commit `8481054` and `f1d758f`,
+a clean merge of `main`; `check-clean-merge.sh` passed on the pushed head and again after a fetch, just before the
+merge. The orchestrator's `--upgrade-from main` rehearsal of `f1d758f` in slot 1 passed: the upgrade recreated three
+containers, and an `up` right after it recreated none; the content hash was unchanged; "All 183 checks passed";
+"Authorisation test matrix: 215 passed, 0 failed"; API tests passed; restore runbook test 327 passed and 0 failed;
+"REHEARSAL PASSED"; the copy removed. The secret check over `origin/main..f1d758f` was clean. CI's five jobs and the
+docs deploy were green. The `stack` job took 16 min 56 s, 4 seconds inside the plan's 17-minute line (11.2 min before
+the matrix); plan 1.5 package 1 raises the job's limit. Merged as #37 (`66c0cc8`).
+
+Before the deploy, on the owner's word, `CUBEJS_SQL_PASSWORD` (unused since task 1.4.10, ADR 0029) was deleted from
+the live `.env`. A copy of the earlier file stays in the private `backups/`, and the secret check now loads 12 values.
+Deploy: `init-env.sh --add-missing` found no key missing; the sockets-only check passed; the runbook's backup block
+wrote `20261214T112920Z-66c0cc8`; `docker compose up -d --build --wait --remove-orphans` exit 0, recreating only
+`cubebi-cube` and `cubebi-cube-refresh`. `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: 179 of 179. The content hash was
+the same before and after. Pull request #38 (owner decisions O22 and O23, roadmap only) was merged after #37, as
+`fc44aa2`.

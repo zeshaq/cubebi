@@ -82,7 +82,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes, permission changes, admin actions, token creation | M | 1.3.2 | ☐ |
+| 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes, permission changes, admin actions, refusals by role (token creation dropped with O17: personal access tokens were retired) | M | 1.3.2 | ☐ |
 | 1.7.2 | Admin page to search the audit log; the query log shows real user names | S | 1.7.1 | ☐ |
 
 ### 1.8 Documentation and close-out
@@ -180,3 +180,5 @@ providers. See the [backlog](backlog).
   after task 1.4.7.
 - 2026-12-14: Task 1.8.11's record lives in DataMesh's own private repository (O23), and production waits for Phase 1
   to be complete (O22), both on the owner's word.
+- 2026-12-14: Task 1.7.1's wording: "token creation" dropped (O17 retired personal access tokens) and "refusals by role"
+  added, as plan 1.4 announced and plan 1.7 sets out.
