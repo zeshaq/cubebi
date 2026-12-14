@@ -191,7 +191,8 @@ refuses. So the path was closed by cubesql and the existing rule, not by a rule 
 now refuses, whatever cubesql sends, a join condition that names a member the query does not name elsewhere
 (D-1.4-e), so a later cubesql that pushes such a condition is refused instead of answered. It is proved by the hook
 tests, and on the stack by `verify.sh` calling the running `queryRewrite` in the Cube container with queries shaped as
-the gateway hands it subquery joins (cubesql cannot be made to send one today), and through cubesql by the statements
+the gateway hands it subquery joins (no statement tried for package 2 made cubesql send one; the matrix's kind g,
+below, found the statements that do: a join whose key is named only in `ON`), and through cubesql by the statements
 above: a refusal, never rows, for the three identities without `finance`, and the join on `country` answered.
 
 ## The authorisation test matrix (plan 1.4 package 6, task 1.4.7)
@@ -225,17 +226,24 @@ answer, or the reverse, fails:
 | (g) join keyed on `country`, named only in `ON` (inner, left) | `finance` + A: country A's revenue; `all-countries` + `finance`: **hook: join** | country A's revenue | **hook: join** | one null row |
 | (g) the same grouped by `segment` | `finance` + A: country A's rows; `all-countries` + `finance`: **hook: join** | country A's rows | **hook: join** | no rows |
 | (g) join keyed on `channel`, named only in `ON` (inner, left) | **hook: join** | **hook: join** | **hook: join** | **hook: join** |
+| (g) join keyed on `country`, `s.country` in `SELECT` and `GROUP BY` (the way through) | `finance` + A: country A's revenue; `all-countries` + `finance`: every country's | country A's revenue | every country's revenue | no rows |
 | (h) the cube `line_items` through `load` / cubesql; a `__user` switch | Cube: hidden member (500) / no table (200); `__user` (200) | the same | the same | the same |
 
 The masked measures alone (`load` and cubesql, served): the true values for `finance`; one null row per row of the
 pre-aggregation in country A for A and the made-up group; Cube Store's refusal for `all-countries` without `finance`;
-no rows for the rest. Not served (`city` set, `load`): one null row per order line, up to the limit of 10,000.
+no rows for the rest. Not served (`city` set; `SELECT MEASURE(cost) AS cost FROM sales WHERE city IS NOT NULL` through
+cubesql, its twin through `load`): the true value for the two `finance` identities with a country; one null row per
+order line in the person's scope for A, the made-up group and `all-countries` without `finance` (no Cube Store refusal,
+as no rollup serves it), up to the limit of 10,000 through `load` and 50,000 through cubesql (through cubesql 10,393,
+the order lines of country A, for A and the made-up group, and 50,000 for `all-countries`); no rows for the rest.
 
 Kind g settles the second carried note of G1 pass 3: a join keyed on `country` and named only in its condition is
 refused for `all-countries` people and answered for everyone else, because for them Cube's own row filter (policy 1, 3
 or 5) names `country` and Cube appends it to the query's filters before `queryRewrite`, so the hook counts it as named
 elsewhere. Every answer stays in the person's scope (country A's rows, or a null row or none for a person without a
-country). A join keyed on `channel` is refused for everyone. These are the first statements through cubesql that reach
+country). A join keyed on `channel` is refused for everyone. Naming the key in the statement's own `SELECT` (with
+`GROUP BY`) lets the join pass for everyone, `all-countries` included; the configuration reference says so to the
+person whose statement is refused. These are the first statements through cubesql that reach
 the join rule: the hook reads the condition cubesql really sends. So the join rule has a proof through cubesql as well as
 the hook tests and `verify.sh`'s call of the running hook: with the rule taken out of the hook (the fifth negative
 control of plan 1.4 package 6), kind g failed for all ten identities (the joins keyed on `channel` answered country A

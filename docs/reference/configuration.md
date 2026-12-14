@@ -1110,14 +1110,24 @@ a view is answered by cubesql alone with constant rows, reading no data;
 `COUNT(DISTINCT …)` and `SUM(…) FILTER (…)` of a measure are refused by cubesql itself. A join of `sales` to a
 grouped subquery with `cost` in the condition gives a refusal, never rows, to a person without `finance`: cubesql
 1.8.35 refuses it itself or keeps `cost` out of the join and reads it through an expression, which `queryRewrite`
-refuses as masked; and `queryRewrite` refuses a join condition that names a member the query names nowhere else, for
-everyone, should a later cubesql send one. A join on `country` to a grouped subquery of `orders_overview` is answered. A query naming a cube instead
+refuses as masked. `queryRewrite` also refuses, for everyone, a join condition that names a member the query names
+nowhere else (among its members and filters, which hold the row filter of the person's policy: Cube adds it before the
+hook runs). cubesql 1.8.35 sends such a condition for a join to a grouped subquery whose key is named only in `ON`, so
+these statements are refused today: a join keyed on `channel` (`SELECT MEASURE(s.revenue) AS r FROM sales s JOIN
+(SELECT channel, MEASURE(count) AS n FROM orders_overview GROUP BY 1) t ON s.channel = t.channel`, inner or left), for
+everyone; and the same join keyed on `country`, for a person in `all-countries` (with or without `finance`), whose
+policy has no row filter naming `country`. A person limited to a country, or with no country, is answered that join on
+`country` within their own scope (their country's revenue, or a null row). Naming the key in the query's own `SELECT`
+(with `GROUP BY`) lets the join pass for everyone: `SELECT s.country, MEASURE(s.revenue) AS r FROM sales s JOIN (SELECT
+country, MEASURE(count) AS n FROM orders_overview GROUP BY 1) t ON s.country = t.country GROUP BY 1` is answered with
+the person's own revenue per country (no rows without a country). A query naming a cube instead
 of a view is refused (the cubes are `public: false`). `verify.sh` checks all of it (the refusals for the identities
 with a country and without `finance`, and for the one without a country, each by its refusal text: any other error
 fails; and the joins), that `finance` still gets the true `MIN`, `MAX` and `AVG`, that a join on `country` answers
 the person's own revenue, that the running `queryRewrite` in `<prefix>-cube` refuses a join condition naming a member
 the query names nowhere else, and that every view `meta` lists gives no rows to a token with no group and no country (rule 6 of the
-plan).
+plan). The authorisation test matrix ([API tests](#api-tests), kind g) pins the join refusals and answers above per
+identity, through cubesql.
 
 ### Query-log events
 

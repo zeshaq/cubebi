@@ -69,7 +69,9 @@
 # cubesql's two for a join it cannot send to Cube), never rows; a join on country alone answers country A with its
 # revenue (finance with country A, country A); and the running queryRewrite in <prefix>-cube, called on four queries
 # shaped as the gateway hands it subquery joins, refuses a condition naming a member the query names nowhere else
-# (cubesql 1.8.35 never sends one, so this is the rule's proof on a stack); finance with country A
+# (cubesql 1.8.35 does send one, for a join whose key is named only in ON: the authorisation test matrix's kind g,
+# tests/api/access-matrix.mjs, pins those refusals per identity through cubesql; this call adds the shapes cubesql
+# does not send, a masked measure in the condition among them); finance with country A
 # still gets the database's MIN and MAX of cost; ordering by cost ascending and descending gives the same rows in channel
 # order; an empty answer fails an identity that should see rows; and the masked measures alone give one null row per
 # row of the pre-aggregation in the person's scope. The requests go in batches of 60 (each in one environment variable
@@ -1537,7 +1539,9 @@ JOIN_COST = {"inner, cost alone": join_statement("JOIN", "s.cost > t.n"),
 JOIN_KEY = join_statement("JOIN", "s.country = t.country")
 # The refusals a check that allows "an error" accepts (ADR 0030), one text per refusal and the same texts as the
 # authorisation test matrix (tests/api/access-lib.mjs; the self-test checks that each text below is in that file): the
-# hook\x27s; cubesql\x27s for an aggregate it cannot rewrite (two) and for a join it cannot send to Cube (three); Cube\x27s for
+# hook\x27s; cubesql\x27s for an aggregate it cannot rewrite (two) and for a join it cannot send to Cube (two, the ones
+# JOIN_REFUSALS accepts for the identities without finance that these checks ask; cubesql gives the finance identities a
+# third, pushdown, which only the matrix pins); Cube\x27s for
 # a cube named instead of a view (load, cubesql) and for a __user switch; and Cube Store\x27s for the masked measures
 # alone of a person who sees every row. Each check accepts only the texts named for its kind. Any other error (a
 # time-out, a 401 or 403, "still waiting", a broken statement) is not a refusal and fails the check (G1 pass 2, a note).
@@ -3530,7 +3534,9 @@ check "the running cube.js of $P-cube defines checkSqlAuth, which refuses, and n
 # shaped as the gateway hands cubesql's subquery joins to it (the condition parsed as [cube, "return `<sql>`"]): cost
 # only in the condition (refused: not named elsewhere), the key country named by the query (passed, the same object),
 # cost named and masked as well (refused as masked), and a join without a condition (refused: unreadable). cubesql
-# 1.8.35 never sends a measure in a join condition (the access checks above), so this is the rule's proof on the stack.
+# 1.8.35 never sends a measure in a join condition (the access checks above), so this call is the stack's proof for a
+# masked member there; a key named only in the condition it does send, and the authorisation test matrix (kind g,
+# tests/api/access-matrix.mjs) pins those refusals through cubesql.
 JOIN_HOOK_JS="$(cat <<'JS'
 const c = require("/cube/conf/cube.js");
 const on = (sql) => ({ cubeName: "sales", name: "on", expressionName: "on", expression: ["sales", "return `" + sql + "`"] });

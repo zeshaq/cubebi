@@ -320,10 +320,12 @@ TEST_USERS='1|Germany|-
 T_LINES="from sales.order_items oi join sales.orders o on o.id = oi.order_id join sales.products p on p.id = oi.product_id join sales.customers c on c.id = o.customer_id"
 T_REV="oi.quantity * oi.unit_price * (1 - oi.discount)"; T_COST="oi.quantity * p.unit_cost"
 truth_sql() {
-  local cols
+  local cols ord
   case "$1" in
-    sales-served) cols="c.country, p.category, p.brand, o.channel, c.segment" ;;   # the dimensions revenue_by_day holds
-    sales-raw) cols="c.country, c.city, p.name as product" ;;                         # city and product: not in it
+    sales-served) cols="c.country, p.category, p.brand, o.channel, c.segment"      # the dimensions revenue_by_day holds
+      ord="t.country, t.category, t.brand, t.channel, t.segment" ;;
+    sales-raw) cols="c.country, c.city, p.name as product"                          # city and product: not in it
+      ord="t.country, t.city, t.product" ;;
     orders)
       echo "select coalesce(json_agg(t order by t.country, t.city, t.status, t.channel, t.segment), '[]') from (select c.country,
         c.city, o.status, o.channel, c.segment, count(*) as count, count(*) filter (where o.status = 'completed') as completed_count,
@@ -341,7 +343,7 @@ truth_sql() {
       return 0 ;;
     *) return 1 ;;
   esac
-  echo "select coalesce(json_agg(t order by 1), '[]') from (select $cols, sum($T_REV) as revenue, sum(oi.quantity) as units,
+  echo "select coalesce(json_agg(t order by $ord), '[]') from (select $cols, sum($T_REV) as revenue, sum(oi.quantity) as units,
     count(*) as line_count, sum($T_COST) as cost $T_LINES group by $(seq -s, 1 "$(awk -F, '{ print NF }' <<<"$cols")")) t"
 }
 truth() { docker exec "$prefix-db" psql -X -U cubebi_admin -d warehouse -v ON_ERROR_STOP=1 -At -c "$(truth_sql "$1")" 2>/dev/null; }

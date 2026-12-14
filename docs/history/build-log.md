@@ -5599,7 +5599,8 @@ Task 1.4.7, plan `docs/plans/1.4-data-security.md` package 6 (revision 7, approv
 
 **What was done**
 
-- **The matrix** (`tests/api/access-matrix.mjs`, new): 82 cases per identity and entry point, in eight kinds on both
+- **The matrix** (`tests/api/access-matrix.mjs`, new): 82 cases per identity and entry point (83 since G1 fix round
+  1), in eight kinds on both
   views (a row queries; b totals and the masked measures; c the shapes `revenue_by_day` does not serve; d another
   country; e a filter and an order on a masked measure; f the hook's and cubesql's refusals; g a join keyed only in its
   condition; h a cube instead of a view and a `__user` switch), as ten identities: the seven realm users 5 to 11 (the
@@ -5733,3 +5734,75 @@ both entry points. No answer held a row outside the identity's scope or a true v
   nothing; the content hash was the same before and after; "All 183 checks passed" (the first administrator in
   `all-countries` among them), Node tests 86 of 86, session cases 78 of 78, the matrix 215 of 215, "API TESTS PASSED",
   restore runbook test 327 passed, 0 failed, "REHEARSAL PASSED", exit 0, the copy removed.
+
+### G1 fix round 1 (security tier)
+
+G1 pass 1 (`docs/history/reviews/2026-12-14-g1-1.4.7-matrix.md`) approved with two should fix, S1 and S2; the
+orchestrator sent both with two of the notes (the plan's "Fix round 1 of package 6"). Built by `opus-builder` (Opus
+5.5) in slot 1, from `441894b`.
+
+**What changed**
+
+- **S1, the join rule is not dormant.** Three places said cubesql never sends a join condition naming a member the
+  query names nowhere else, while kind g pins that it does. `scripts/verify.sh`'s header now says cubesql 1.8.35 sends
+  one for a join whose key is named only in `ON`, that the matrix's kind g pins those refusals per identity through
+  cubesql, and that the running-hook call adds the shapes cubesql does not send (a masked measure in the condition
+  among them). The configuration reference now says which joins are refused today and for whom (keyed on `channel`:
+  everyone; keyed on `country`: the `all-countries` people, whose policy has no row filter naming `country`; answered
+  within their scope for the rest), that naming the key in the statement's own `SELECT` (with `GROUP BY`) lets the join
+  pass, and that the matrix pins it. ADR 0030's package 2 sentence ("cubesql cannot be made to send one today") now
+  says no statement tried then did and points to kind g; the kind g table gained the row of the way through (the case
+  "keyed on country, country selected", pinned since the first build but missing from the table), with a sentence.
+- **S2, the cubesql twin of the unserved masked measure alone.** Kind c gained `SELECT MEASURE(cost) AS cost FROM sales
+  WHERE city IS NOT NULL`, judged like its `load` twin by the masked-alone judge, whose row limit for the unserved
+  shapes is now that of the entry point (`load` 10,000, cubesql 50,000; it was 10,000 for both, which only `load` had
+  used). 83 cases per identity and entry point (was 82); the cells stay 215 (one per identity, kind and entry point).
+  ADR 0030's paragraph on the masked measures alone now gives both entry points' answers.
+- **The two notes.** The comment above `REFUSALS` in `verify.sh` says two of cubesql's join texts, the ones
+  `JOIN_REFUSALS` accepts, and that the pushdown text, which cubesql gives the `finance` identities, is pinned only by
+  the matrix. `test-api.sh`'s `truth_sql` orders the rows of `sales-served` and `sales-raw` by their grouped columns
+  (`json_agg(t order by 1)` sorted by a constant; harmless, as the matrix regroups the rows).
+
+**Observed first, then pinned.** On slot 1's copy of the working tree (`KEEP=1 ./scripts/rehearse-rebuild.sh
+--worktree`, stopped by the builder at its verify stage once the copy was up, the pre-aggregation built), the new
+statement and its `load` twin, for all ten identities, with tokens signed in the copy's platform container for made-up
+`apitest-obs-…` subjects: through cubesql, `finance` + A and `all-countries` + `finance` one row with the true cost
+(country A's 1100586.09, every country's 19735706.3); A and the made-up group 10,393 null rows (the warehouse holds
+10,393 order lines of Germany), no value; `all-countries` 50,000 null rows (cubesql's limit; 179,308 lines), no value;
+no rows for the other five; no pre-aggregation used. Through `load`, as pinned before: the same true values, 10,000 null
+rows for A, the made-up group and `all-countries`, no rows for the rest. The judge then pinned exactly this, and
+`test-api.sh` against that copy passed: "83 cases per identity and entry point", "Authorisation test matrix: 215
+passed, 0 failed", "API TESTS PASSED".
+
+**Problems and fixes**
+
+- In the negative control, every kind c cell already failed on other cases, and the matrix prints at most 12 problems
+  per cell, so the new case's own lines were among "... and 2 more". For that run only, the cap was raised by hand
+  (`slice(0, 12)` to `slice(0, 1000)`), `test-api.sh` was run again against the control copy, and the file was put back
+  from a copy taken before (`sha256sum` `edb9803b…` before and after).
+- `verify.sh` lines 3533 to 3536 (the comment above the running-hook call) made the same claim as S1's first place;
+  corrected in the same way (not one of the three places S1 names).
+
+**How it was verified**
+
+- **Negative control**: the masking taken out of the three masked policies of `cube/model/views/sales.yml`
+  (`member_level.excludes` and `member_masking` replaced by `includes: "*"`; `cbd78096…` → `331214cb…`), a copy built
+  from it with `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`, and the file put back as soon as the script had
+  exported the tree (`cbd78096…` again, `git status` clean of it). `verify.sh`: 18 of 183 failed. The matrix: 162
+  passed, 53 failed. The new case failed for the eight identities without `finance`, through both entry points: for A,
+  `all-countries` and the made-up group "cost alone (city set, not served), cubesql: 1 value(s), wanted none" (by hand
+  on that copy: one row with the true cost, 1100586.09 for A and the made-up group, 19735706.3 for `all-countries`);
+  for the five without a usable country "1 row(s), wanted none" (one null row instead of none). The two `finance`
+  identities passed it. The rehearsal was stopped by the builder in its restore stage, after the API-test stage.
+- `node --test 'tests/cube/*.test.mjs'` in `cubebi-hooktest1` (the pinned Node image, no network): 33 of 33. The judge's
+  unit tests, `tests/api/access-policies.test.mjs`, in `cubebi-judgetest1` (the same image, no network, `CUBEBI_SLOT=1`
+  and `CUBEBI_URL` set): 9 of 9. `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 189 passed, 0 failed (unchanged).
+- A full `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` of the final tree: "All 183 checks passed", Node tests 86 of
+  86, session cases 78 of 78, "83 cases per identity and entry point, 10 identities", "Authorisation test matrix: 215
+  passed, 0 failed (55 s)", "API TESTS PASSED", restore runbook test 327 passed, 0 failed, refusal cases 0 failed,
+  "REHEARSAL PASSED", exit 0. That run's log had no times, so the API-test stage was timed in one more run of the same
+  tree, with a time on every line, stopped by the builder in its restore stage: 565 s (15:26:25 to 15:35:50; 689 s in
+  the first build's final run), the matrix 55 s, the session cases about 400 s, everything else as in the full run.
+  Then `--remove`.
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0. `./scripts/check-secrets.sh`: no secrets found. The live
+  stack was not touched.

@@ -160,9 +160,9 @@ for (const [kind, label, lq, sq, served] of [['b', 'sales total (served)', {}, '
   add('b', 'orders_overview total, cubesql', sql(`SELECT ${sel(ms)} FROM orders_overview`), (id) => rowsJudge(id, ordersRows(id.scope, []), opt));
 }
 // The masked measures alone (spike point 4), pinned as observed: the true values for finance; for a person with a
-// country and not finance one null row per row of revenue_by_day in the person's scope (up to the limit) when served,
-// one per order line (up to load's 10,000) when not; Cube Store's error for all-countries without finance when served
-// (load 400, cubesql 200); no rows for a person without a usable country.
+// country and not finance one null row per row of revenue_by_day in the person's scope when served, one per order line
+// when not (through load and cubesql alike, up to load's 10,000 and cubesql's 50,000 rows); Cube Store's error for
+// all-countries without finance when served (load 400, cubesql 200); no rows for a person without a usable country.
 function maskedAloneJudge(id, ms, served, path) {
   return (r) => {
     if (id.scope === 'none') return judgeNoValue(r, { served });
@@ -172,7 +172,8 @@ function maskedAloneJudge(id, ms, served, path) {
     }
     if (id.scope === 'all' && served) return judgeRefusal(r, 'cubestore', path === 'load' ? 400 : 200);
     const p = judgeNoValue(r, { allowNullRows: true, served });
-    const n = served ? Math.min(rollupRows(id.scope), path === 'load' ? 10000 : 50000) : Math.min(lineRows(id.scope), 10000);
+    const limit = path === 'load' ? 10000 : 50000;
+    const n = Math.min(served ? rollupRows(id.scope) : lineRows(id.scope), limit);
     if (!p.length && r.rows.length !== n) p.push(`${r.rows.length} null rows, wanted ${n} (the rows of the person's scope, up to the limit)`);
     if (!p.length && n === 0) p.push('the database has no rows for this scope (the test would pass vacuously)');
     return p;
@@ -184,6 +185,7 @@ for (const ms of [['cost'], ['gross_profit'], ['gross_margin'], MASKED]) {
   add('b', `${name} alone (served), cubesql`, sql(`SELECT ${sel(ms)} FROM sales`), (id) => maskedAloneJudge(id, ms, true, 'cubesql'));
 }
 add('c', 'cost alone (city set, not served), load', load({ measures: ['sales.cost'], filters: CITY_SET }), (id) => maskedAloneJudge(id, ['cost'], false, 'load'));
+add('c', 'cost alone (city set, not served), cubesql', sql('SELECT MEASURE(cost) AS cost FROM sales WHERE city IS NOT NULL'), (id) => maskedAloneJudge(id, ['cost'], false, 'cubesql'));
 
 // d: another country (B). Limited to country A: no rows; every row: B's rows; none: no rows.
 {
