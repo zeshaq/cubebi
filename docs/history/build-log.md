@@ -6341,3 +6341,51 @@ package 1 merged and deployed; `7ec8379` reaches `main` through this pull reques
   0 failed", "API TESTS PASSED". With the rule dropped and the copy folder's script put back (equal to the tree's),
   `verify.sh` with `CUBEBI_EXPECT_TREE=1`: "All 188 checks passed"; the content hash the same as before the control; no
   rule on the table. The copy was then removed (`--remove`).
+
+**Fix round 2** (G1 pass 2, security tier: S1 and notes 1 to 5)
+
+- **S1, a function name with a line break.** `verify.sh`'s audit readout printed the trigger's function name raw, and
+  its parser took the first line of each key. A function named `audit_log_append_only()`, a line feed and more could
+  add a line or forge the `others` line before the real one, so a trigger calling a do-nothing function, and a
+  `DO INSTEAD` rule beside it, passed all four checks. The readout now prints no catalogue string as it is: the
+  trigger's function is compared in SQL (`tgfoid = to_regprocedure('public.audit_log_append_only()')`) and printed as
+  the fixed word `public.audit_log_append_only()` or `another`, and every control character of every value (CR and LF
+  among them) becomes `?`, which none of the expected values holds. The six lines come from one numbered list in a fixed
+  order, and `audit_log_checks` fails all four unless the readout is exactly the six keys, once each, in that order.
+  Still four checks (188 on a copy). Self-test case 18: the "another function" change is now the fixed word (still one
+  failure), "no others line" moved to the shape cases, two changes added (an owner and a column whose names hold a line
+  break, as the readout prints them), and a new assertion with eight shape cases that must fail all four (a stray line
+  after the trigger line, a second `others` line before the real one, one after it, no `others` line, trigger and
+  `others` swapped, a line with no key, an empty line, a repeated `function` line): 200 assertions (199 before).
+- **A problem found on real Postgres.** The first version of the numbered list typed its value column from the first
+  row, `pg_get_userbyid()`'s `name`, so every value was cut at 63 bytes and all four checks failed on the migration's
+  own state. The first row casts to `text`.
+- **Note 1.** `test-restore-runbook.sh` writes a made-up audit row (`actor_sub` and `actor_name`
+  `apitest-restore-<case>-dump`) before the dump it restores is taken, and another (`-before`) before the restore,
+  through `psql` in `<prefix>-db` as the admin role, as it writes its charts; in `success`, `second`, `undo` and
+  `sessions`, each checks that the two states differ before comparing. `sessions` now takes the dump's state when it
+  takes its own dump. The rows cannot be removed (append-only): the script's header, its refusal text for the live
+  address and the configuration reference say a stack the test ran on keeps them. 340 checks (336 before).
+- **Notes 2 to 5.** `audit.ts` and ADR 0032 say the writer checks the count the insert reports, and that a rule that
+  inserts elsewhere or a trigger that rewrites the row is for the catalogue checks; the reference's "Log lines" row
+  names `session store failed: record_refused` and `not_stored`; the restore test's refusal text says it leaves
+  `audit_log` without the rows it held (`older`, `pre-sessions`); the comment in `session.ts` says the purge writes no
+  record either. Beside the findings: the reference's `pre-sessions` case now names `0004` and `audit_log`.
+- **Verified.** On a throwaway Postgres from the pinned image (`cubebi-migtest1-s1demo-db`, no network, made-up
+  password, migration `0004` applied as `bi_app`), the readout and checks of this tree and of `HEAD` side by side: the
+  migration's state passes all four with both; the trigger recreated to call a do-nothing `public."audit_log_append_only()`
+  + LF + `x"()` passes all four with `HEAD` (seven lines read) and fails the trigger check with this tree (six lines,
+  `function=another`), and a `DELETE` on the table then succeeds; the same with a name that holds a forged
+  `others|triggers=1 rules=0` line and a `DO INSTEAD NOTHING` rule: `HEAD` passes all four (eight lines), this tree fails
+  the trigger check (`function=another`, `rules=1`); the trigger put back passes all four; a column renamed with a line
+  feed and a `CHECK` renamed with a CR fail exactly the columns and checks checks (six lines, each break read as `?`).
+  The container was removed with its volume. Platform in `cubebi-unit1-platform` (no network): 23 files, 866 tests
+  passed; lint, type-check and format check exit 0. Hook tests 33 passed. `verify.sh --self-test` 200 passed;
+  `test-restore-runbook.sh --self-test` 306 passed; `test-migrations.sh` 112 passed. `./scripts/rehearse-rebuild.sh
+  --worktree`: "All 188 checks passed"; session cases 78, matrix 215 (57 s), roles 239 (148 s), audit 26 (69 s), "API
+  TESTS PASSED"; "test-restore-runbook: 340 check(s) passed, 0 failed" (365 audit rows at its start; the four "differ"
+  checks passed); refusal cases 0 failed; "REHEARSAL PASSED"; the copy removed by the run. A second
+  run of the final tree (after one comment-only reflow in `test-restore-runbook.sh`), each line time-stamped: the same
+  results (matrix 56 s, roles 144 s, audit 61 s; restore 340 passed, 364 audit rows at its start), "REHEARSAL PASSED",
+  the copy removed; API stage 838 s (768 s and 857 s for this package's earlier runs, 784 s for `7ec8379`).
+  The docs build exit 0. `./scripts/check-secrets.sh` before the hand-over: no secrets found.

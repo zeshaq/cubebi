@@ -109,14 +109,22 @@
 # Each case checks the content hash (charts, dashboards, dashboard_items; only the hash is printed) and the rows of
 # schema_migrations afterwards; success, second, undo and sessions also that audit_log holds exactly the restored
 # dump's rows after the restore (and undo the rows from before it after the put-back), by their count and the hash of
-# the rows ordered by id (only the count and the hash are printed; G1 pass 1 of plan 1.7 package 1, note 5); each kc-…
+# the rows ordered by id (only the count and the hash are printed; G1 pass 1 of plan 1.7 package 1, note 5). So that
+# these compare rows that differ, also on a stack where no one has signed in (CI), each of the four writes a made-up
+# audit row before the dump it restores is taken and another before the restore (actor_sub and actor_name
+# apitest-restore-<case>-dump and -before, through psql in <prefix>-db as the admin role; G1 pass 2, note 1), and
+# checks that the two states differ. audit_log is append-only and the test never removes an audit row itself: a
+# made-up row stays in the stack unless a set-aside schema the test drops holds it, or a later restore of a dump
+# without it (older, pre-sessions) takes it. Those two cases also leave audit_log without the rows it held before them
+# (their dumps have none, and the test deletes its own backups at the end). Each kc-…
 # case also the Keycloak hash (the rows of the realms, their attributes, users, credentials, clients without their
 # last-modified time, roles, groups, keys and migration records; only the hash is printed), the test users of realm
 # cubebi, and that no set-aside Keycloak database is left. Test content is a chart named apitest-restore-…
 # and users named apitest-restore-kc-…; they end in a set-aside schema or database and are dropped with it, or are
-# deleted by the test. The dumps and env copies the blocks write into the folder's backups/ are removed at the end
-# (only files that did not exist at the start); a scratch database cubebi_rrtest_future is made for the refused,
-# older and two cases, and cubebi_rrtest_kc for kc-success and kc-newer, and dropped again.
+# deleted by the test (not the made-up audit rows above, which can only be left). The dumps and env copies the blocks
+# write into the folder's backups/ are removed at the end (only files that did not exist at the start); a scratch
+# database cubebi_rrtest_future is made for the refused, older and two cases, and cubebi_rrtest_kc for kc-success and
+# kc-newer, and dropped again.
 #
 # Exit status: 0 every check passed; 1 a check failed (or a set-aside schema or database is left: run the put-back
 # block, or put-back-keycloak); 2 refused or unusable. Needs: bash, docker with compose, python3, sha256sum. Takes
@@ -153,9 +161,11 @@ choose_target() {
       return 1
     fi
     if [ "$2" != 1 ]; then
-      echo "refusing $url: that is the live stack, and the runbook test removes and restores its content. Run it" \
-        "on a copy (the rehearsal does). Only the owner may ask for CUBEBI_TESTS_ALLOW_LIVE=1 (CI sets it for its" \
-        "own throwaway stack)."
+      echo "refusing $url: that is the live stack, and the runbook test removes and restores its content; it" \
+        "also leaves audit_log without the rows it held (the older and pre-sessions cases restore dumps without" \
+        "them, and the test deletes its own backups) and adds made-up apitest-restore- audit rows that can never" \
+        "be removed. Run it on a copy (the rehearsal does). Only the owner may ask for CUBEBI_TESTS_ALLOW_LIVE=1" \
+        "(CI sets it for its own throwaway stack)."
       return 1
     fi
     prefix="cubebi"
@@ -1017,6 +1027,15 @@ add_test_session() {
       repeat('c', 43), '\\x01'::bytea || sha256(convert_to('apitest-restore-sealed-$1', 'UTF8')), now(), now(),
       now() + interval '60 seconds', now() + interval '1 hour')" >/dev/null
 }
+# add_test_audit <name>: a made-up audit row whose actor_sub and actor_name are apitest-restore-<name> (G1 pass 2 of
+# plan 1.7 package 1, note 1), written as the test writes its charts (psql in <prefix>-db as the admin role; the trigger
+# refuses UPDATE, DELETE and TRUNCATE, not INSERT). One goes in before the backup whose dump is restored and another
+# before the restore, so the dump's rows and the rows from before differ, also on a stack with no sign-in yet (CI).
+# audit_log is append-only, so the test never removes one: those not dropped with a set-aside schema stay in the stack.
+add_test_audit() {
+  psql_q -c "insert into public.audit_log (actor_sub, actor_name, action, outcome)
+    values ('apitest-restore-$1', 'apitest-restore-$1', 'sign-in', 'ok')" >/dev/null
+}
 # sessions_rows [schema]: the number of rows in <schema>.sessions (default public), or "no-table".
 sessions_rows() { psql_q -c "select count(*) from \"${1:-public}\".sessions" 2>/dev/null || echo no-table; }
 
@@ -1218,6 +1237,8 @@ restore_ok() {
   check "$c: the restore block exits 0" "$RC" 0
   check "$c: the content hash is the dump's" "$(content_hash)" "$H0"
   if [ -n "${3:-}" ]; then
+    check "$c: the dump's audit rows and those from before the restore differ (each has a made-up row of its own)" \
+      "$(yes_if [ "$3" != "$4" ])" yes
     check "$c: audit_log holds exactly the dump's rows (count and hash of the ordered rows)" "$(audit_state)" "$3"
     check "  ... and the set-aside schema's audit_log the rows from before the restore" \
       "$(saved="$(saved_schemas)"; [[ "$saved" =~ ^restore_saved_[0-9]{8}_[0-9]{6}$ ]] && audit_state "$saved")" "$4"
@@ -1240,7 +1261,7 @@ restore_ok() {
 # ---- Cases ------------------------------------------------------------------------------------------------------
 if want success; then
   echo "Case success: back up, change the content, back up, restore the first dump, drop the set-aside schema"
-  backup; D0="$NEW_DUMP"; AD="$(audit_state)"
+  add_test_audit success-dump; backup; D0="$NEW_DUMP"; AD="$(audit_state)"
   check "the backups folder is readable by its owner only (700), the files too (600)" \
     "$(stat -c %a "$ROOT/backups") $(stat -c %a "$ROOT/$NEW_DUMP" "$ROOT/$NEW_KC_DUMP" | sort -u | paste -sd' ' -)" "700 600"
   # A backup never overwrites a file, as when the block runs twice in the same second: files under every name the next
@@ -1259,6 +1280,7 @@ if want success; then
   done
   add_test_chart success; H1="$(content_hash)"
   check "the content differs from the first dump's before the restore" "$(yes_if [ "$H1" != "$H0" ])" yes
+  add_test_audit success-before
   backup                                                     # step 1 of the procedure
   AB="$(audit_state)"
   run_block restore DUMP="$D0"
@@ -1267,9 +1289,9 @@ fi
 
 if want second; then
   echo "Case second: a second backup-and-restore cycle after the first"
-  backup; D2="$NEW_DUMP"; AD="$(audit_state)"
+  add_test_audit second-dump; backup; D2="$NEW_DUMP"; AD="$(audit_state)"
   add_test_chart second; H2="$(content_hash)"
-  backup; AB="$(audit_state)"
+  add_test_audit second-before; backup; AB="$(audit_state)"
   run_block restore DUMP="$D2"
   restore_ok second "$H2" "$AD" "$AB"
 fi
@@ -1404,11 +1426,13 @@ fi
 
 if want undo; then
   echo "Case undo: put-back after a restore that completed"
-  backup; D="$NEW_DUMP"; AD="$(audit_state)"
+  add_test_audit undo-dump; backup; D="$NEW_DUMP"; AD="$(audit_state)"
   add_test_chart undo; HU="$(content_hash)"
   add_test_session undo
-  backup; AB="$(audit_state)"
+  add_test_audit undo-before; backup; AB="$(audit_state)"
   run_block restore DUMP="$D"
+  check "undo: the dump's audit rows and those from before the restore differ (each has a made-up row of its own)" \
+    "$(yes_if [ "$AD" != "$AB" ])" yes
   check "undo: audit_log holds exactly the dump's rows (count and hash)" "$(audit_state)" "$AD"
   check "undo: the restore block exits 0, with the dump's content and the content from before set aside" \
     "$RC $(content_hash) $(saved="$(saved_schemas)"; [ -n "$saved" ] && saved_hash "$saved")" "0 $H0 $HU"
@@ -1450,7 +1474,7 @@ if want sessions; then
   echo "Case sessions: no backup holds a session row, and no restore brings one back (plan 1.3 package 1)"
   add_test_session one; add_test_session two
   check "sessions: two made-up session rows exist before the backup" "$(sessions_rows)" 2
-  backup; DS="$NEW_DUMP"; AD="$(audit_state)"
+  backup; DS="$NEW_DUMP"
   check "sessions: the backup's bi_app dump has the table sessions, and no data for it" \
     "$(docker exec -i "$DB" pg_restore --list <"$ROOT/$DS" | grep -cE ' TABLE public sessions ' || true) $(docker exec -i "$DB" pg_restore --list <"$ROOT/$DS" | grep -cE ' TABLE DATA public sessions ' || true)" "1 0"
   scratch_db "$ROOT/$DS" "select 1"
@@ -1458,13 +1482,16 @@ if want sessions; then
     "$(docker exec "$DB" psql -X -At -U cubebi_admin -d "$SCRATCH_DB" -c "select count(*) from public.sessions")" 0
   drop_scratch
   check "  ... and the backup left the rows in bi_app alone" "$(sessions_rows)" 2
-  # A dump taken another way (not the backup block), which holds the rows.
+  # A dump taken another way (not the backup block), which holds the rows; and a made-up audit row of this case's own,
+  # so the dump's audit rows are not those an earlier case left (older empties the table).
+  add_test_audit sessions-dump
   docker exec "$DB" pg_dump -U cubebi_admin -Fc --exclude-schema='restore_saved_*' bi_app >"$WORK/with-sessions.dump"
+  AD="$(audit_state)"
   scratch_db "$WORK/with-sessions.dump" "select 1"
   check "sessions: a dump taken another way holds the two rows" \
     "$(docker exec "$DB" psql -X -At -U cubebi_admin -d "$SCRATCH_DB" -c "select count(*) from public.sessions where user_sub like 'apitest-restore-%' and expires_at > now()")" 2
   drop_scratch
-  backup; AB="$(audit_state)"
+  add_test_audit sessions-before; backup; AB="$(audit_state)"
   run_block restore DUMP="$WORK/with-sessions.dump"
   check "sessions: after the restore of that dump, sessions is empty (its rows would not expire for an hour)" \
     "$RC $(sessions_rows)" "0 0"

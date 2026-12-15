@@ -149,8 +149,11 @@
 # (tgqual null), calling public.audit_log_append_only(), it is the table's only non-internal trigger, and the table has
 # no rule in pg_rewrite (G1 pass 1 S1: a DO INSTEAD NOTHING rule, or a BEFORE INSERT row trigger that returns NULL, would
 # make every audit insert store nothing without an error); and that function is plpgsql, returns trigger, and its
-# source (pg_proc.prosrc) has the SHA-256 written here. This script writes no audit record: its callback request fails before
-# any person is known, and its other requests to the platform carry no session (401).
+# source (pg_proc.prosrc) has the SHA-256 written here. The catalogue is read as six lines, one per key, and no
+# catalogue string is printed as it is (G1 pass 2 S1): the trigger's function is compared in SQL and printed as a fixed
+# word, every control character of every value becomes "?", and a readout that is not exactly the six keys, once each,
+# in order, fails all four. This script writes no audit record: its callback request fails before any person is known,
+# and its other requests to the platform carry no session (401).
 #
 # Per-person Cube tokens (plan 1.4 package 1, task 1.4.1, ADR 0028): the platform signs no shared Cube token. The built
 # platform in the running container (/app/dist, read with grep inside <prefix>-platform; only a count comes back) holds
@@ -560,49 +563,64 @@ AUDIT_OTHERS="triggers=1 rules=0"
 # The SHA-256 of the function's source (pg_proc.prosrc: the text between the migration's two $$).
 AUDIT_FUNCTION_SHA=83a10454a2c9d10ffdd28c6ccda8372ad7af15397f0e4144ce83fac4ebb75148
 AUDIT_FUNCTION="language=plpgsql returns=trigger source=$AUDIT_FUNCTION_SHA"
-# audit_log_readout: six lines "<key>|<value>" read from bi_app's catalogue (owner, columns, checks, trigger, the counts
-# of the table's non-internal triggers and of its rules, function), "none" for a part that does not exist; nothing on
-# failure.
+# audit_log_readout: six lines "<key>|<value>" read from bi_app's catalogue, in this order: owner, columns, checks,
+# trigger, others (the counts of the table's non-internal triggers and of its rules), function; "none" for a part that
+# does not exist; nothing on failure. No catalogue string is printed as it is (G1 pass 2 S1): the trigger's function is
+# compared in SQL (tgfoid against to_regprocedure of the one name) and printed as a fixed word, and every control
+# character (CR and LF among them) in every value becomes "?", which none of the expected values holds, so a name with
+# a line break can neither add a line nor read as a name without one.
+AUDIT_KEYS=$'owner\ncolumns\nchecks\ntrigger\nothers\nfunction'
 audit_log_readout() {
   docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -At -c "with t as (select to_regclass('public.audit_log') as oid)
-    select 'owner|' || coalesce((select pg_get_userbyid(relowner) from pg_class where oid = (select oid from t)), 'none')
-    union all select 'columns|' || coalesce((select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
+    select r.k || '|' || regexp_replace(r.v, '[[:cntrl:]]', '?', 'g') from ( -- the first row sets the types: text, not name (63 bytes)
+    select 1 as n, 'owner'::text as k, coalesce((select pg_get_userbyid(relowner)::text from pg_class where oid = (select oid from t)), 'none') as v
+    union all select 2, 'columns', coalesce((select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
         case when a.attnotnull then ' not null' else ' null' end || coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), '') ||
         case a.attidentity when 'a' then ' identity always' when 'd' then ' identity by default' else '' end, ',' order by a.attnum)
       from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
       where a.attrelid = (select oid from t) and a.attnum > 0 and not a.attisdropped), 'none')
-    union all select 'checks|' || coalesce((select string_agg(conname || ' ' || pg_get_constraintdef(oid), ' ; ' order by conname)
+    union all select 3, 'checks', coalesce((select string_agg(conname || ' ' || pg_get_constraintdef(oid), ' ; ' order by conname)
       from pg_constraint where conrelid = (select oid from t) and contype = 'c'), 'none')
-    union all select 'trigger|' || coalesce((select 'enabled=' || tr.tgenabled::text ||
+    union all select 4, 'trigger', coalesce((select 'enabled=' || tr.tgenabled::text ||
         ' timing=' || case when tr.tgtype & 2 = 2 then 'BEFORE' when tr.tgtype & 64 = 64 then 'INSTEAD' else 'AFTER' end ||
         ' level=' || case when tr.tgtype & 1 = 1 then 'row' else 'statement' end ||
         ' events=' || concat_ws(',', case when tr.tgtype & 4 = 4 then 'INSERT' end, case when tr.tgtype & 16 = 16 then 'UPDATE' end,
           case when tr.tgtype & 8 = 8 then 'DELETE' end, case when tr.tgtype & 32 = 32 then 'TRUNCATE' end) ||
         ' columns=' || coalesce(nullif(tr.tgattr::text, ''), 'none') ||
         ' when=' || case when tr.tgqual is null then 'none' else 'set' end ||
-        ' function=' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
-      from pg_trigger tr join pg_proc p on p.oid = tr.tgfoid join pg_namespace n on n.oid = p.pronamespace
-      where tr.tgrelid = (select oid from t) and tr.tgname = 'audit_log_append_only'), 'none')
-    union all select 'others|triggers=' || (select count(*) from pg_trigger where tgrelid = (select oid from t) and not tgisinternal) ||
+        ' function=' || case when tr.tgfoid = to_regprocedure('public.audit_log_append_only()')
+          then 'public.audit_log_append_only()' else 'another' end
+      from pg_trigger tr where tr.tgrelid = (select oid from t) and tr.tgname = 'audit_log_append_only'), 'none')
+    union all select 5, 'others', 'triggers=' || (select count(*) from pg_trigger where tgrelid = (select oid from t) and not tgisinternal) ||
         ' rules=' || (select count(*) from pg_rewrite where ev_class = (select oid from t))
-    union all select 'function|' || coalesce((select 'language=' || l.lanname || ' returns=' || format_type(p.prorettype, null) ||
+    union all select 6, 'function', coalesce((select 'language=' || l.lanname || ' returns=' || format_type(p.prorettype, null) ||
         ' source=' || encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex')
-      from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = to_regprocedure('public.audit_log_append_only()')), 'none')" 2>/dev/null
+      from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = to_regprocedure('public.audit_log_append_only()')), 'none')
+    ) r order by r.n" 2>/dev/null
 }
+# audit_log_keys <readout>: the key of each line, one per line ("?" for a line that has none).
+audit_log_keys() { printf '%s\n' "$1" | sed -e 's/^\([a-z]*\)|.*$/\1/' -e t -e 's/.*/?/'; }
 # audit_log_part <readout> <key>: the value of one line of the readout, or nothing.
 audit_log_part() { printf '%s\n' "$1" | sed -n "s/^$2|//p" | head -n 1; }
-# audit_log_checks <readout>: the four checks of the audit log on a readout (the self-test passes canned ones).
+# audit_log_checks <readout>: the four checks of the audit log on a readout (the self-test passes canned ones). A readout
+# that is not exactly the six keys, once each, in order, fails all four (G1 pass 2 S1).
+AL_C1="bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004"
+AL_C2="audit_log carries exactly the CHECK constraints of migration 0004 (action, outcome, object_type), no other"
+AL_C3="audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only(); it is the table's only trigger, and the table has no rule"
+AL_C4="public.audit_log_append_only() is the migration's: plpgsql, returns trigger, its source's SHA-256 pinned here"
 audit_log_checks() {
-  local r="$1" owner columns
+  local r="$1" owner columns why c
+  if [ -z "$r" ] || [ "$(audit_log_keys "$r")" != "$AUDIT_KEYS" ]; then
+    why="the catalogue could not be read"
+    [ -z "$r" ] || why="the catalogue readout is not exactly its six lines (owner, columns, checks, trigger, others, function), once each, in that order"
+    for c in "$AL_C1" "$AL_C2" "$AL_C3" "$AL_C4"; do bad "$c" "$why"; done
+    return 0
+  fi
   owner="$(audit_log_part "$r" owner)"; columns="$(audit_log_part "$r" columns)"
-  if [ -z "$r" ] || [ -z "$owner" ]; then bad "bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004" "the catalogue could not be read"
-  else check "bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004" "$owner|$columns" "bi_app|$AUDIT_COLUMNS"; fi
-  check "audit_log carries exactly the CHECK constraints of migration 0004 (action, outcome, object_type), no other" \
-    "$(audit_log_part "$r" checks)" "$AUDIT_CHECKS"
-  check "audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only(); it is the table's only trigger, and the table has no rule" \
-    "$(audit_log_part "$r" trigger) $(audit_log_part "$r" others)" "$AUDIT_TRIGGER $AUDIT_OTHERS"
-  check "public.audit_log_append_only() is the migration's: plpgsql, returns trigger, its source's SHA-256 pinned here" \
-    "$(audit_log_part "$r" function)" "$AUDIT_FUNCTION"
+  check "$AL_C1" "$owner|$columns" "bi_app|$AUDIT_COLUMNS"
+  check "$AL_C2" "$(audit_log_part "$r" checks)" "$AUDIT_CHECKS"
+  check "$AL_C3" "$(audit_log_part "$r" trigger) $(audit_log_part "$r" others)" "$AUDIT_TRIGGER $AUDIT_OTHERS"
+  check "$AL_C4" "$(audit_log_part "$r" function)" "$AUDIT_FUNCTION"
 }
 
 # host_list <raw CUBEBI_ALLOWED_HOSTS>: the names, one per line, as the proxy and the platform read them (split at
@@ -2904,12 +2922,13 @@ a row-level trigger~s/level=statement/level=row/
 an AFTER trigger~s/timing=BEFORE/timing=AFTER/
 a WHEN condition~s/when=none/when=set/
 an UPDATE OF column list~s/columns=none/columns=3/
-another function~s/function=public.audit_log_append_only()/function=public.audit_log_noop()/
+a function of another name (the readout's fixed word)~s/function=public.audit_log_append_only()/function=another/
 no trigger~s/^trigger|.*/trigger|none/
 a second trigger (a BEFORE INSERT row trigger that returns NULL)~s/^others|triggers=1 /others|triggers=2 /
 a rule (DO INSTEAD NOTHING on INSERT)~s/^others|\(.*\) rules=0$/others|\1 rules=1/
-no others line in the readout~/^others|/d
 another owner~s/^owner|bi_app/owner|cubebi_admin/
+an owner whose name holds a line break (as the readout prints it)~s/^owner|bi_app/owner|bi_?app/
+a column whose name holds a line break (as the readout prints it)~s/,actor_name text/,actor_?name text/
 a missing column (detail)~s/,detail jsonb not null default '{}'::jsonb//
 a column that may be null (actor_sub)~s/actor_sub text not null/actor_sub text null/
 an extra column~s/^columns|.*/&,ip text null/
@@ -2924,6 +2943,25 @@ CASES
   expect "each of $al_n changes (a disabled trigger, a missing event, a row-level trigger, a WHEN condition, a second trigger, a rule, another owner, a missing column, an extra CHECK, a replaced function body, and the others) fails exactly its one check" \
     "$al_n" "$al_fails"
   expect "an unreadable catalogue (no readout) fails all four" "0/4" "$(al_case "")"
+  # The readout's shape (G1 pass 2 S1): anything but the six keys, once each, in order, fails all four.
+  al_n=0; al_fails=0
+  while IFS='~' read -r al_what al_spec; do
+    [ -n "$al_what" ] || continue
+    al_n=$((al_n + 1))
+    al_out="$(al_case "$(printf '%s\n' "$al_good" | sed -e "$al_spec")")"
+    if [ "$al_out" = "0/4" ]; then al_fails=$((al_fails + 1)); else echo "        (not caught as four failures: $al_what, $al_out)"; fi
+  done <<'CASES'
+a trigger line followed by a stray line (a function name with a line feed, printed raw)~/^trigger|/a x()
+a second others line before the real one, which shows a second trigger~s/^others|triggers=1 rules=0$/others|triggers=1 rules=0\nothers|triggers=2 rules=0/
+a second others line after the real one~/^others|/p
+no others line in the readout~/^others|/d
+the trigger and others lines swapped~/^trigger|/{h;d};/^others|/G
+a line with no key~$a x
+an empty line after the checks line~s/^checks|.*/&\n/
+a repeated function line~$p
+CASES
+  expect "each of $al_n readouts that are not exactly the six keys, once each, in order (a stray line after the trigger line, a forged others line before the real one, a missing or repeated line, lines out of order), fails all four" \
+    "$al_n" "$al_fails"
   expect "no table (the readout of a database without migration 0004) fails all four" "0/4" \
     "$(al_case $'owner|none\ncolumns|none\nchecks|none\ntrigger|none\nothers|triggers=0 rules=0\nfunction|none')"
   # The pinned hash is the SHA-256 of the function's source in this tree's migration (the text between its two $$).

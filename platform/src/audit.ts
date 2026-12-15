@@ -9,7 +9,9 @@
 //      the object's id (a positive integer, or for a refusal the name of a permission table entry, never a raw path),
 //      and detail (only the keys the action names, each a code from a fixed list or a number). auditRecord() checks
 //      every field before anything is written and refuses anything else (AuditRecordRefused); writeAudit() inserts only
-//      records auditRecord() built, and fails unless the insert stored exactly one row (AuditNotStored).
+//      records auditRecord() built, and fails unless the insert reports exactly one row (AuditNotStored). That is the
+//      count the insert reports, not the table's content: a rule that inserts elsewhere, or a BEFORE INSERT trigger
+//      that rewrites the row, still reports one, and is for scripts/verify.sh's catalogue checks to find.
 //   3. Which writes block what: a content change and its record, and a sign-in and its record, go in one transaction
 //      (writeAudit with the caller's client, src/routes/charts.ts, src/routes/dashboards.ts, src/session.ts). A sign-out,
 //      a sign-out everywhere, a session ended by a check, a failed sign-in and a refusal are written after the fact
@@ -262,7 +264,9 @@ export class AuditNotStored extends Error {
 
 /**
  * Inserts a record with the given client, so a caller's transaction holds it. Only records auditRecord() built. Fails
- * (AuditNotStored) unless the insert stored exactly one row, so a silenced table fails closed like a failing one.
+ * (AuditNotStored) unless the insert reports exactly one row, so a silenced table (INSERT 0 0) fails closed like a
+ * failing one. The reported count is all it sees: a rule that inserts elsewhere or a trigger that rewrites the row is
+ * for verify.sh's catalogue checks (G1 pass 2 note 2).
  */
 export async function writeAudit(db: AuditQueryable, record: AuditRecord): Promise<void> {
   if (!BUILT.has(record)) throw new AuditRecordRefused('record');

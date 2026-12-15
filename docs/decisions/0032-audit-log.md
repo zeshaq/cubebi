@@ -44,8 +44,11 @@ the warehouse, a request body or an error message. For the person it holds the s
 the time, nothing else: no display name and no e-mail claim. Under another identity provider a username may itself be an
 e-mail address; it is still stored as the username. Every field is from a fixed list, or checked against a stated rule,
 before the insert: `auditRecord()` refuses anything else, and `writeAudit()` inserts only records it built. An insert
-that stores no row without an error (a rule that does `INSTEAD NOTHING`, or a `BEFORE INSERT` row trigger that returns
-null) counts as a failed write (`not_stored`), not as a record written. A refusal is
+that reports no row without an error (a rule that does `INSTEAD NOTHING`, or a `BEFORE INSERT` row trigger that returns
+null) counts as a failed write (`not_stored`), not as a record written. The writer checks only the count the insert
+reports, not what the table holds: a rule that inserts elsewhere, or a `BEFORE INSERT` trigger that rewrites the row,
+still reports one row, and is for `verify.sh`'s catalogue checks to find (the table's only trigger is the append-only
+one, and it has no rule). A refusal is
 named by its permission table entry (`POST /api/charts`, `cube sql`), never by the raw path. The outcome and the object
 type are fixed per action.
 
