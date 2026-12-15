@@ -84,6 +84,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 |---|---|---|---|---|
 | 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes and refusals by role; the writer that permission changes (1.6.3) and admin actions (1.5.2) use when they arrive (token creation dropped with O17: personal access tokens were retired) | M | 1.3.2, 1.5.1 | ✅ |
 | 1.7.2 | Admin page to search the audit log; the query log shows real user names | S | 1.7.1 | ☐ |
+| 1.7.3 | Keycloak admin events on in realm `cubebi`: a numbered realm script (ADR 0023) that turns them on, so role and group changes made in Keycloak's admin console are recorded; its plan decides whether the details (representations) are kept, given what they can hold, and how long Keycloak keeps the events; `verify.sh` checks the setting; ADR 0032 and the known-limitations page (1.8.9) say the gap is closed (added on the owner's word, 2026-12-15) | S | 1.7.1 | ☐ |
 
 ### 1.8 Documentation and close-out
 
@@ -184,3 +185,5 @@ providers. See the [backlog](backlog).
   added, as plan 1.4 announced and plan 1.7 sets out.
 - 2026-12-14: Task 1.7.1 reworded again after gate P pass 1 of plan 1.7: permission changes and admin actions are
   written through its writer by 1.6.3 and 1.5.2; it depends on 1.5.1 as well.
+- 2026-12-15: Task 1.7.3 added on the owner's word ("yes, add the admin events task"): plan 1.7 found that nothing
+  records role and group changes made in Keycloak's console, because realm `cubebi` has admin events off.
