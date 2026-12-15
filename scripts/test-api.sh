@@ -66,10 +66,18 @@
 #
 # The roles and the permission matrix (plan 1.5 package 1, task 1.5.1, ADR 0031): tests/api/roles.mjs runs last, in a
 # fourth container (cubebi-apitest-roles), as a coprocess in the same way. It signs in as users 12 to 16 and sends every
-# entry of the permission table as each of them, and asks this script for four operations: "hash" (the content hash,
+# entry of the permission table as each of them, and asks this script for five operations: "hash" (the content hash,
 # below), "setback" (as for the session cases), "direct" (a request to the platform's own port, as for the session
-# cases) and "role <user> <viewer|explorer|developer|admin|none>": the user's realm roles among the four replaced by the
-# one named (or by none), through kcadm.sh; the user must be an apitest-user-… user of this run.
+# cases), "role <user> <viewer|explorer|developer|admin|none>": the user's realm roles among the four replaced by the
+# one named (or by none), through kcadm.sh; the user must be an apitest-user-… user of this run; and "adminevents
+# <user>" (plan 1.7 package 3, realm script 0006, ADR 0032): realm cubebi's admin events on that user's realm role
+# mappings, read through kcadm.sh with the resource path users/<id>/role-mappings/realm as the filter and an explicit
+# max, summarised here as base64 JSON: per event its id, its operation type, whether its authDetails name the
+# administrator of master by user id, whether its resource path is exactly that one, and its key names (top level and
+# in authDetails), never a value. The program counts them before and after each "role" operation. Keycloak keeps those
+# events (and the ones the creation and deletion of the test users leave) in its own database, which the cleanup never
+# touches: a run with CUBEBI_TESTS_ALLOW_LIVE=1 leaves them in the realm of the stack it ran on, for good (D-1.7-h), as
+# it leaves its audit rows.
 #
 # The audit log (plan 1.7 package 1, task 1.7.1, ADR 0032): tests/api/audit.mjs runs after the roles, in a fifth container
 # (cubebi-apitest-audit), as a coprocess in the same way. It signs in as users 12 (a Viewer) and 13 (an Explorer), and
@@ -528,6 +536,24 @@ async function one(q) {
   console.log(JSON.stringify(out));
 })().catch((e) => console.log(JSON.stringify({ error: `unreadable: ${e && e.name ? e.name : "error"}` })));
 '
+# ADMIN_EVENTS_PY: reads kcadm.sh's listing of admin events on stdin (a JSON list) and prints {"events": [...]}, per
+# event its id, operation type, whether authDetails.userId is ADMIN_ID, whether resourcePath is exactly EVENT_PATH, and
+# the sorted key names at the top level and in authDetails. No other value leaves it. Exit 1 when the input is not a
+# list of objects.
+ADMIN_EVENTS_PY='
+import json, os, sys
+events = json.load(sys.stdin)
+if not isinstance(events, list) or not all(isinstance(e, dict) for e in events):
+    sys.exit(1)
+out = []
+for e in events:
+    auth = e.get("authDetails") if isinstance(e.get("authDetails"), dict) else {}
+    out.append({"id": e.get("id"), "operation": e.get("operationType"),
+                "byAdministrator": auth.get("userId") == os.environ["ADMIN_ID"],
+                "exactPath": e.get("resourcePath") == os.environ["EVENT_PATH"],
+                "keys": sorted(e), "authKeys": sorted(auth)})
+print(json.dumps({"events": out}))
+'
 answer() {
   local op="$1" a="${2:-}" b="${3:-}" id out
   case "$op" in
@@ -538,6 +564,7 @@ answer() {
     truth) [[ "$a" =~ ^[a-z-]{1,20}$ ]] && truth_sql "$a" >/dev/null || { echo "error bad truth"; return; } ;;
     role) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [[ "$b" =~ ^(viewer|explorer|developer|admin|none)$ ]] ||
       { echo "error bad user or role"; return; } ;;
+    adminevents) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [ -z "$b" ] || { echo "error bad user"; return; } ;;
     audit) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [[ "$b" =~ ^[0-9]{1,18}$ ]] || { echo "error bad user or mark"; return; } ;;
     auditnew) [[ "$a" =~ ^[0-9]{1,18}$ ]] || { echo "error bad mark"; return; } ;;
     appendonly) [[ "$a" =~ ^(update|delete|truncate)$ ]] || { echo "error bad statement"; return; } ;;
@@ -640,6 +667,19 @@ answer() {
         kc add-roles -r cubebi --uid "$id" --rolename "$b" </dev/null >/dev/null || { echo "error kcadm"; return; }
       fi
       echo "ok done" ;;
+    adminevents)
+      # Realm cubebi's admin events on the user's realm role mappings (plan 1.7 package 3): filtered by that resource
+      # path, with an explicit max (never a bare listing, whose default size would cut it short), summarised by
+      # ADMIN_EVENTS_PY; the administrator's id is read by exact name in master.
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      local admin_id
+      admin_id="$(kc get users -r master -q username=admin -q exact=true --fields id --format csv --noquotes </dev/null)" ||
+        { echo "error kcadm"; return; }
+      [[ "$admin_id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no single administrator admin in master"; return; }
+      out="$(kc get admin-events -r cubebi -q resourcePath="users/$id/role-mappings/realm" -q max=1000 </dev/null)" ||
+        { echo "error kcadm"; return; }
+      out="$(printf '%s' "$out" | ADMIN_ID="$admin_id" EVENT_PATH="users/$id/role-mappings/realm" python3 -I -c "$ADMIN_EVENTS_PY" 2>/dev/null)" &&
+        [ -n "$out" ] && echo "ok $(printf '%s' "$out" | base64 -w0)" || echo "error the admin events were not a list" ;;
     auditmax) out="$(admin_sql "select coalesce(max(id), 0) from public.audit_log")" && [[ "$out" =~ ^[0-9]+$ ]] &&
         echo "ok $out" || echo "error psql" ;;
     audit)
@@ -741,9 +781,9 @@ echo "Authorisation test matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECOND
 [ "$CO_FAILED" = 0 ] || rc=1
 
 # ---- 6. The roles and the permission matrix (tests/api/roles.mjs, as a coprocess; plan 1.5 package 1) ----------------
-echo "Roles and the permission matrix (tests/api/roles.mjs; the content hash, set-backs, direct requests and role changes asked of this script):"
+echo "Roles and the permission matrix (tests/api/roles.mjs; the content hash, set-backs, direct requests, role changes and admin events asked of this script):"
 r_start=$SECONDS
-run_coprocess 'hash|setback|direct|role' \
+run_coprocess 'hash|setback|direct|role|adminevents' \
   -i --rm --name "$ROLES_CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
   -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \

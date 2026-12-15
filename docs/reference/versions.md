@@ -65,7 +65,14 @@ Upgrading **Cube** needs extra care: the project relies on Core behaviour that i
 [research overview](/cloud-vs-core/). Upgrading **Postgres** across a major version changes the sample-data
 fingerprint and needs a dump and restore of `bi_app` and `keycloak`. Upgrading **Keycloak** migrates its database
 on the first start; a `keycloak` dump taken after that is refused by the restore of an older Keycloak
-([Backup and restore](/runbooks/backup-restore)), so take the backup before the upgrade.
+([Backup and restore](/runbooks/backup-restore)), so take the backup before the upgrade. At every Keycloak upgrade,
+check again the name under which the new release keeps the admin events expiration (task 1.7.3,
+[ADR 0032](/decisions/0032-audit-log)): in 26.8.2 it is the realm attribute `adminEventsExpiration`, which the admin
+console writes (realm settings, "Events", "Admin events settings", "Expiration") and the scheduled clean-up
+(`ClearExpiredAdminEvents`, through `JpaEventStoreProvider`) reads. `verify.sh` and the realm script `0006_admin_events.sh`
+fail on that attribute and on any attribute or top-level realm field whose name holds both "admin" and "expir"; a
+release that keeps the expiration under another name would pass them unnoticed. Read the new release's admin console
+source (`EventsTab.tsx`) or set an expiration on a copy and read where it lands, and change both if it moved.
 
 ## Kimi Code (the second builder)
 

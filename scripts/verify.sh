@@ -6,7 +6,8 @@
 #                                     # proxy's host-list and header rules, where the internal token may be sent,
 #                                     # the deployed-configuration rules, the access judge's refusal matcher
 #                                     # (with the texts of tests/api/access-lib.mjs), the first administrator's
-#                                     # role check and the audit log's catalogue checks on canned answers; no stack
+#                                     # role check, the audit log's catalogue checks and realm cubebi's events
+#                                     # settings on canned answers; no stack
 #   ./scripts/verify.sh --deploy-only # only the five checks of "Deployed configuration" (below)
 #   ./scripts/verify.sh --sockets-only # only the check of the listeners at the app's and the admin port (below): reads
 #                                     # the host's listening-socket table, sends no request, runs no docker command,
@@ -119,7 +120,12 @@
 # account the first-administrator marker names is in all-countries (a deleted account passes with an information line).
 # Plan 1.5 package 1 (ADR 0031): that account holds the realm role admin among its effective realm roles (a deleted
 # account passes with an information line; a failed read fails), so the built-in roles cannot lock the first
-# administrator out of the admin role unnoticed.
+# administrator out of the admin role unnoticed. Plan 1.7 package 3 (realm script 0006, ADR 0032): realm cubebi has
+# Keycloak's admin events on, their details (representations) off, no admin events expiration (the realm attribute
+# adminEventsExpiration absent, and no attribute or top-level field whose name holds both "admin" and "expir" in any
+# case; the attributes map must hold one of this tree's records, the proof that it was read) and login events off,
+# each switch present as true or false. It is read from the same read of realm cubebi as the security settings, so it
+# adds no sign-in. It finds the settings changed at its next run, not a clearing of the events themselves.
 # The expected values are written in this script, not read from the realm scripts. A read that fails fails its check.
 #
 # Sign-in (plan 1.3 package 2, ADR 0025; none of these signs in, rule 7 of that plan): GET /api/auth/login answers 302 to
@@ -206,7 +212,7 @@
 # drops; one with another Host; a GET of the callback with a made-up code and state; three GETs of /api/me; one POST of
 # /api/auth/logout without a session, which the platform answers 401 before anything else; plan 1.3 rule 8), one
 # token request to Keycloak with a made-up code from inside <prefix>-platform (refused with invalid_grant; Keycloak
-# stores nothing for it, realm events being off, and may write one WARN line to its log per run), two GETs of Cube's
+# stores nothing for it, login events being off, and may write one WARN line to its log per run), two GETs of Cube's
 # meta from inside <prefix>-platform with a valid and an expired token (plan 1.4 package 1), the queries of the
 # access-policy checks (plan 1.4 package 2: about a hundred, from inside <prefix>-platform, recorded in the query log
 # with their apitest-verify-… subjects; some refused or answered with an error on purpose), sign-ins to master
@@ -1033,6 +1039,7 @@ print(" ".join(out[:10]) + (" and %d more" % (len(out) - 10) if len(out) > 10 el
 #   firstadmin                    documents: realm cubebi, the users named exactly owner (plan 1.3 package 4)
 #   sessions                      documents: realm cubebi, the clients named bi-platform, its default client scopes,
 #                                 its optional client scopes, its offline-session count (plan 1.3 package 2 step 10)
+#   events   <as for records>     documents: realm cubebi (plan 1.7 package 3: its admin and login events settings)
 REALM_DRIFT_PY='
 import json, os, re, sys
 mode = sys.argv[1]
@@ -1228,6 +1235,39 @@ try:
             if (name in allc) != (name == "demo-admin"):
                 bad.append("%s is %s group all-countries" % (name, "in" if name in allc else "not in"))
             want(name + " roles", sorted(r for r in has if name in has[r]), [role])
+    elif mode == "events":
+        # Plan 1.7 package 3 (realm script 0006, ADR 0032, D-1.7-g and D-1.7-h): admin events on, their details
+        # (representations) off, no admin events expiration, login events off. Fail closed: a switch that is missing or
+        # not a boolean fails by name. The expiration is the realm attribute adminEventsExpiration (the key the admin
+        # console of Keycloak 26.8.2 writes and its clean-up reads; spike question 1): it, and any other attribute or
+        # top-level field whose name holds both "admin" and "expir" in any case, must be absent. The attributes map
+        # must hold one of the records of this tree (sys.argv[2], as for records), the proof that it was read.
+        realm = docs[0]
+        exp = {}
+        for x in (sys.argv[2] if len(sys.argv) > 2 else "").split(";"):
+            parts = x.split(" ", 2)
+            if len(parts) == 3 and parts[0] == "cubebi":
+                exp["cubebi_script_" + parts[1]] = parts[2]
+        for k, v, on, off in (("adminEventsEnabled", True, None, "admin events off"),
+                              ("adminEventsDetailsEnabled", False, "admin events details (representations) on", None),
+                              ("eventsEnabled", False, "login events on", None)):
+            got = realm.get(k)
+            if not isinstance(got, bool):
+                bad.append("%s is missing or not true or false" % k)
+            elif got != v:
+                bad.append(on if got else off)
+        attrs = realm.get("attributes")
+        if not isinstance(attrs, dict):
+            bad.append("the realm attributes were not read, so the admin events expiration was not checked")
+        else:
+            if not exp or not any(attrs.get(k) == v for k, v in exp.items()):
+                bad.append("the realm attributes hold no record of the realm scripts of this tree, so the admin events expiration was not checked")
+            names = sorted(k for k in attrs if "admin" in k.lower() and "expir" in k.lower())
+            if names:
+                bad.append("an admin events expiration is set (attribute %s)" % ", ".join(json.dumps(k) for k in names))
+        tops = sorted(k for k in realm if "admin" in k.lower() and "expir" in k.lower())
+        if tops:
+            bad.append("an admin events expiration may be set (field %s)" % ", ".join(json.dumps(k) for k in tops))
     else:
         bad.append("unknown mode " + mode)
 except Exception as e:
@@ -1480,7 +1520,7 @@ signin_answer() { python3 -I -c "$SIGNIN_PY" "$@" 2>/dev/null || echo "the analy
 # and the platform's own KEYCLOAK_PUBLIC_URL and KEYCLOAK_URL with what it must be given. With "probe" it sends one
 # token request with a made-up code and the platform's own client credentials (HTTP Basic, as the platform does) and
 # prints the status and the OAuth error: Keycloak answers invalid_grant when it accepts the secret (invalid_client or
-# unauthorized_client when not). Keycloak stores nothing for it (realm events are off) and may log one WARN line.
+# unauthorized_client when not). Keycloak stores nothing for it (login events are off) and may log one WARN line.
 INSIDE_JS='
 const [mode, app] = process.argv.slice(2); // node - <mode> <app>: argv[1] is "-"
 const pub = `${app}/auth/realms/cubebi`;
@@ -2980,6 +3020,54 @@ m = re.search(r"AS \$\$(.*?)\$\$", open(sys.argv[1], encoding="utf-8").read(), r
 print(hashlib.sha256(m.group(1).encode()).hexdigest() if m else "no function in the file")' "$al_file" 2>/dev/null)"
   unset -f al_case
 
+  # Case 19 (plan 1.7 package 3): the events settings of realm cubebi (realm script 0006), on canned documents.
+  echo "Case 19: realm cubebi's admin and login events settings (canned documents)"
+  local ev_good ev_recs ev_n ev_fails ev_what ev_spec ev_want ev_out
+  # mut <JSON> <python statement on d> and rd <mode> <argument> <documents...>, as in case 13.
+  mut() { python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); exec(sys.argv[2]); print(json.dumps(d))' "$1" "$2"; }
+  rd() { local mode="$1" arg="$2" first=1 x; shift 2
+    { for x in "$@"; do [ "$first" = 1 ] || printf '\n----\n'; printf '%s' "$x"; first=0; done; } |
+      python3 -I -c "$REALM_DRIFT_PY" "$mode" ${arg:+"$arg"} 2>/dev/null || echo "could not run"; }
+  ev_recs="cubebi 0001 sha256:aa 0001_realm.json;cubebi 0006 sha256:ff 0006_admin_events.sh;"
+  ev_good='{"realm":"cubebi","adminEventsEnabled":true,"adminEventsDetailsEnabled":false,"eventsEnabled":false,"eventsExpiration":0,"attributes":{"cubebi_script_0001":"sha256:aa 0001_realm.json","cubebi_script_0006":"sha256:ff 0006_admin_events.sh","frontendUrl":""}}'
+  expect "events: admin events on, details off, no expiration, login events off, this tree's records: OK" OK "$(rd events "$ev_recs" "$ev_good")"
+  expect "events: before 0006 (admin events off, the records of 0001 to 0005 only): exactly 'admin events off'" "admin events off" \
+    "$(rd events "$ev_recs" "$(mut "$ev_good" 'd["adminEventsEnabled"]=False; del d["attributes"]["cubebi_script_0006"]')")"
+  ev_n=0; ev_fails=0
+  while IFS='~' read -r ev_what ev_spec ev_want; do
+    [ -n "$ev_what" ] || continue
+    ev_n=$((ev_n + 1))
+    ev_out="$(rd events "$ev_recs" "$(mut "$ev_good" "$ev_spec")")"
+    case "$ev_out" in
+      *"$ev_want"*) ev_fails=$((ev_fails + 1)) ;;
+      *) echo "        (not caught as '$ev_want': $ev_what; got '$ev_out')" ;;
+    esac
+  done <<'CASES'
+admin events off~d["adminEventsEnabled"]=False~admin events off
+details on~d["adminEventsDetailsEnabled"]=True~admin events details (representations) on
+an expiration set (the console's attribute)~d["attributes"]["adminEventsExpiration"]="3600"~an admin events expiration is set (attribute "adminEventsExpiration")
+an empty expiration attribute~d["attributes"]["adminEventsExpiration"]=""~an admin events expiration is set
+another attribute holding admin and expir, any case~d["attributes"]["cubebiADMINEventsExpiry"]="1"~an admin events expiration is set (attribute "cubebiADMINEventsExpiry")
+a top-level field holding admin and expir~d["adminEventsExpiration"]=60~an admin events expiration may be set (field "adminEventsExpiration")
+login events on~d["eventsEnabled"]=True~login events on
+adminEventsEnabled absent~del d["adminEventsEnabled"]~adminEventsEnabled is missing
+adminEventsDetailsEnabled absent~del d["adminEventsDetailsEnabled"]~adminEventsDetailsEnabled is missing
+eventsEnabled absent~del d["eventsEnabled"]~eventsEnabled is missing
+the three switches absent~del d["adminEventsEnabled"]; del d["adminEventsDetailsEnabled"]; del d["eventsEnabled"]~adminEventsEnabled is missing or not true or false; adminEventsDetailsEnabled is missing or not true or false; eventsEnabled is missing or not true or false
+a switch as the string "true"~d["adminEventsEnabled"]="true"~adminEventsEnabled is missing or not true or false
+no attributes map~del d["attributes"]~the realm attributes were not read
+attributes holding no record of this tree~d["attributes"]={"frontendUrl":""}~hold no record of the realm scripts of this tree
+a record with another checksum only~d["attributes"]={"cubebi_script_0006":"sha256:00 0006_admin_events.sh"}~hold no record of the realm scripts of this tree
+CASES
+  expect "events: each of $ev_n differences (admin events off, details on, an expiration by the console's attribute, empty, under another name or as a field, login events on, each switch and all three absent, a switch as a string, no attributes, attributes without this tree's records) fails by name" \
+    "$ev_n" "$ev_fails"
+  ev_out="$(rd events "$ev_recs" "$(mut "$ev_good" 'd["attributes"]["admin\nexpir"]="1"')")"
+  expect "events: an attribute name with a line feed is printed on one line (escaped)" "1" "$(printf '%s\n' "$ev_out" | grep -c .)"
+  expect "events: a read that was not JSON fails" yes "$(case "$(rd events "$ev_recs" "not json")" in "a read failed or was not JSON"*) echo yes ;; *) echo no ;; esac)"
+  expect "events: no record of this tree given (an empty list) fails" yes \
+    "$(case "$(rd events "" "$ev_good")" in *"hold no record of the realm scripts of this tree"*) echo yes ;; *) echo no ;; esac)"
+  unset -f mut rd
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -3472,8 +3560,9 @@ KR8="realm cubebi's sessions: SSO idle 1800 s and maximum 36000 s, remember-me o
 KR9="the once-only first administrator: cubebi_first_admin holds a readable creation time and user id, and at most one user is named exactly owner"
 KR10="the first administrator (the account cubebi_first_admin names) is in the group all-countries (plan 1.4 package 2)"
 KR11="the first administrator (the account cubebi_first_admin names) holds the realm role admin (plan 1.5 package 1)"
+KR12="realm cubebi's events (0006): admin events on, their details (representations) off, no admin events expiration, login events off (plan 1.7 package 3)"
 # The realm checks; the demo users only on a copy (they are not seeded on the live stack without the owner's word).
-KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8" "$KR9" "$KR10" "$KR11"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
+KR_ALL=("$KR1" "$KR2" "$KR3" "$KR4" "$KR5" "$KR6" "$KR8" "$KR9" "$KR10" "$KR11" "$KR12"); [ "$P" = cubebi ] || KR_ALL+=("$KR7")
 if ! why="$(env_refusal)"; then
   bad "$KC1" "$why"; bad "$KC2" "$why"; bad "$KC3" "$why"
   [ "$P" = cubebi ] || bad "$KC4" "$why"
@@ -3536,7 +3625,20 @@ else
     unset KR8_CID KR8_CLIENTS
     drift_check "$KR4" profile "" 'kc_get "$KCPW" users/profile -r cubebi'
     # Package 4 of the 1.2 plan: the security settings, the clients (no direct grant), and on a copy the demo users.
-    drift_check "$KR5" security "" 'kc_get "$KCPW" realms/cubebi' 'kc_get "$KCPW" authentication/flows/browser/executions -r cubebi'
+    # The security settings and (plan 1.7 package 3) the events settings share one read of realm cubebi, so the new check
+    # adds no sign-in to master. A failed read fails both, with nothing compared.
+    if ! KR_REALM="$(kc_get "$KCPW" realms/cubebi)"; then
+      bad "$KR5" "a read through kcadm.sh in $P-keycloak failed, so nothing was compared"
+      bad "$KR12" "a read through kcadm.sh in $P-keycloak failed, so nothing was compared"
+    else
+      drift_check "$KR5" security "" 'printf "%s" "$KR_REALM"' 'kc_get "$KCPW" authentication/flows/browser/executions -r cubebi'
+      if ! exp="$(tree_records)" || [ -z "$exp" ]; then
+        bad "$KR12" "this tree's realm scripts (keycloak/realm/) could not be read"
+      else
+        drift_check "$KR12" events "$exp" 'printf "%s" "$KR_REALM"'
+      fi
+    fi
+    unset KR_REALM
     drift_check "$KR6" clients "" 'kc_get "$KCPW" clients -r cubebi'
     first_admin_check "$KCPW" "$KR9"
     first_admin_group_check "$KCPW" "$KR10"

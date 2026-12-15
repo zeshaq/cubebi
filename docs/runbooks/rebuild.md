@@ -18,7 +18,8 @@ How to recreate CubeBI on this host or a new one, from the repository alone.
 | Semantic model, web app, configuration | Exactly | In git |
 | Secrets | New values each time, by design | `scripts/init-env.sh`. To keep the old ones, restore your own copy of `.env` |
 | Content people created in the app | From a backup only | [Backup and restore](/runbooks/backup-restore) |
-| Realms `master` and `cubebi`: their settings, roles, group and the client `bi-platform` | Exactly | The realm scripts in `keycloak/realm/`, applied by `cubebi-realm` on every `up` (ADR 0023) |
+| Realms `master` and `cubebi`: their settings, roles, group and the client `bi-platform` | Exactly | The realm scripts in `keycloak/realm/` (`0001_realm.json` to `0006_admin_events.sh`), applied by `cubebi-realm` on every `up` (ADR 0023) |
+| Realm `cubebi`'s admin events (who changed a role, group or user in the admin console, task 1.7.3) | From a backup only | They are rows of the `keycloak` database, in its dump ([ADR 0032](/decisions/0032-audit-log)); a new install starts with none, and `0006_admin_events.sh` turns them on |
 | Keycloak's users (the demo users and everyone added in the console), their passwords and one-time-code set-ups, the realms' signing keys | From a backup only | The `keycloak` dump of a backup ([Backup and restore](/runbooks/backup-restore#restore-the-keycloak-database)). The demo users alone can be created again with `scripts/seed-users.sh` (new users, new ids) |
 | Pre-aggregations | Rebuilt automatically | The refresh worker builds them in well under a minute on the sample data |
 | Cube's documentation snapshot | Approximately | `scripts/fetch-cube-docs.sh`; Cube's site changes over time |
@@ -111,7 +112,10 @@ The marker holds the creation time and user id and is written last. Later deploy
 deleting, disabling or renaming `owner` is never undone. If an `owner` already existed before the marker, the driver
 never resets its password, enables it or changes its required actions; it only adds the missing `admin` role, the
 group `all-countries` and the marker. On a realm that had its marker before task 1.4.2, the realm script
-`0005_all_countries.sh` puts the marker's account in `all-countries` once.
+`0005_all_countries.sh` puts the marker's account in `all-countries` once. The realm script `0006_admin_events.sh` (task
+1.7.3) turns Keycloak's admin events on in realm `cubebi` (details off, no expiration, login events off), so on a
+fresh install the creation of `owner`, and on every install each later change in the admin console, leaves an admin event ([ADR 0032](/decisions/0032-audit-log));
+`verify.sh` fails while those settings differ.
 `verify.sh` fails for an unreadable marker, a failed account read or more than one exact `owner`, or when the marker's
 account is not in `all-countries`, but reports a missing, disabled or first-password-pending account as information
 rather than failing.
@@ -246,7 +250,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 184 checks (188 on a copy, 186 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 185 checks (189 on a copy, 187 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
