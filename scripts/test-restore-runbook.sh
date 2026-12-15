@@ -107,10 +107,12 @@
 #   kc-newer    a dump whose migration_model records a newer Keycloak, and a bi_app dump given as the keycloak dump:
 #               both are refused before Keycloak is stopped (its start time is unchanged), nothing changed.
 # Each case checks the content hash (charts, dashboards, dashboard_items; only the hash is printed) and the rows of
-# schema_migrations afterwards; each kc-… case also the Keycloak hash (the rows of the realms, their attributes,
-# users, credentials, clients without their last-modified time, roles, groups, keys and migration records; only the
-# hash is printed), the test users
-# of realm cubebi, and that no set-aside Keycloak database is left. Test content is a chart named apitest-restore-…
+# schema_migrations afterwards; success, second, undo and sessions also that audit_log holds exactly the restored
+# dump's rows after the restore (and undo the rows from before it after the put-back), by their count and the hash of
+# the rows ordered by id (only the count and the hash are printed; G1 pass 1 of plan 1.7 package 1, note 5); each kc-…
+# case also the Keycloak hash (the rows of the realms, their attributes, users, credentials, clients without their
+# last-modified time, roles, groups, keys and migration records; only the hash is printed), the test users of realm
+# cubebi, and that no set-aside Keycloak database is left. Test content is a chart named apitest-restore-…
 # and users named apitest-restore-kc-…; they end in a set-aside schema or database and are dropped with it, or are
 # deleted by the test. The dumps and env copies the blocks write into the folder's backups/ are removed at the end
 # (only files that did not exist at the start); a scratch database cubebi_rrtest_future is made for the refused,
@@ -977,6 +979,15 @@ saved_hash() {
     -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".dashboard_items t" 2>/dev/null)" || { echo no-tables; return 0; }
   printf '%s' "$out" | sha256sum | cut -c1-64
 }
+# audit_state [schema]: "<rows> <SHA-256>" of <schema>.audit_log (default public): its number of rows and the hash of its
+# rows ordered by id (G1 pass 1 note 5: the audit rows survive a backup and restore); "no-table" if it cannot be read.
+# Only the count and the hash are printed: the rows name people.
+audit_state() {
+  local out
+  out="$(psql_q -c "select count(*) from \"${1:-public}\".audit_log" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from \"${1:-public}\".audit_log t" 2>/dev/null)" || { echo no-table; return 0; }
+  printf '%s %s' "$(printf '%s\n' "$out" | head -n 1)" "$(printf '%s' "$out" | sha256sum | cut -c1-64)"
+}
 migrations() {
   psql_q -c "select coalesce(string_agg(version || ' ' || name || ' ' || checksum, ',' order by version), '-') from public.schema_migrations" 2>/dev/null ||
     echo "(no schema_migrations)"
@@ -1190,16 +1201,27 @@ if [[ ",$cases," == *,kc-* ]]; then
   [ "$(kc_realms)" = "cubebi master" ] || refuse "the Keycloak database of $DB does not hold the realms cubebi and master."
 fi
 echo "Content hash at the start: $H0"
+A0="$(audit_state)"
+[ "$A0" != no-table ] || refuse "the audit log of $DB cannot be read."
+echo "audit_log at the start: ${A0%% *} row(s), hash ${A0#* }"
 echo "schema_migrations at the start: $M0"
 SHORT="$(cd "$ROOT" && "${CLEAN[@]}" bash -c 'git rev-parse --short HEAD 2>/dev/null || echo nogit')"
 
 want() { case ",$cases," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
-# restore_ok <case> <hash of the set-aside content>: the checks after a restore that succeeded, then the drop block.
+# restore_ok <case> <hash of the set-aside content> [<audit_state of the dump> <audit_state before the restore>]: the
+# checks after a restore that succeeded, then the drop block. With the two audit states (a dump the backup block wrote,
+# not a crafted one without audit_log), also that audit_log holds exactly the dump's rows and the set-aside schema the
+# rows from before the restore (by count and hash).
 restore_ok() {
   local c="$1" hs="$2" saved
   check "$c: the restore block exits 0" "$RC" 0
   check "$c: the content hash is the dump's" "$(content_hash)" "$H0"
+  if [ -n "${3:-}" ]; then
+    check "$c: audit_log holds exactly the dump's rows (count and hash of the ordered rows)" "$(audit_state)" "$3"
+    check "  ... and the set-aside schema's audit_log the rows from before the restore" \
+      "$(saved="$(saved_schemas)"; [[ "$saved" =~ ^restore_saved_[0-9]{8}_[0-9]{6}$ ]] && audit_state "$saved")" "$4"
+  fi
   check "$c: schema_migrations is the dump's" "$(migrations)" "$M0"
   check "$c: bi_app owns every table and sequence; public is as a new database has it" "$(owners_ok)" t
   platform_up "$c: the platform is up (running, healthy)"
@@ -1218,7 +1240,7 @@ restore_ok() {
 # ---- Cases ------------------------------------------------------------------------------------------------------
 if want success; then
   echo "Case success: back up, change the content, back up, restore the first dump, drop the set-aside schema"
-  backup; D0="$NEW_DUMP"
+  backup; D0="$NEW_DUMP"; AD="$(audit_state)"
   check "the backups folder is readable by its owner only (700), the files too (600)" \
     "$(stat -c %a "$ROOT/backups") $(stat -c %a "$ROOT/$NEW_DUMP" "$ROOT/$NEW_KC_DUMP" | sort -u | paste -sd' ' -)" "700 600"
   # A backup never overwrites a file, as when the block runs twice in the same second: files under every name the next
@@ -1238,17 +1260,18 @@ if want success; then
   add_test_chart success; H1="$(content_hash)"
   check "the content differs from the first dump's before the restore" "$(yes_if [ "$H1" != "$H0" ])" yes
   backup                                                     # step 1 of the procedure
+  AB="$(audit_state)"
   run_block restore DUMP="$D0"
-  restore_ok success "$H1"
+  restore_ok success "$H1" "$AD" "$AB"
 fi
 
 if want second; then
   echo "Case second: a second backup-and-restore cycle after the first"
-  backup; D2="$NEW_DUMP"
+  backup; D2="$NEW_DUMP"; AD="$(audit_state)"
   add_test_chart second; H2="$(content_hash)"
-  backup
+  backup; AB="$(audit_state)"
   run_block restore DUMP="$D2"
-  restore_ok second "$H2"
+  restore_ok second "$H2" "$AD" "$AB"
 fi
 
 if want unset; then
@@ -1381,11 +1404,12 @@ fi
 
 if want undo; then
   echo "Case undo: put-back after a restore that completed"
-  backup; D="$NEW_DUMP"
+  backup; D="$NEW_DUMP"; AD="$(audit_state)"
   add_test_chart undo; HU="$(content_hash)"
   add_test_session undo
-  backup
+  backup; AB="$(audit_state)"
   run_block restore DUMP="$D"
+  check "undo: audit_log holds exactly the dump's rows (count and hash)" "$(audit_state)" "$AD"
   check "undo: the restore block exits 0, with the dump's content and the content from before set aside" \
     "$RC $(content_hash) $(saved="$(saved_schemas)"; [ -n "$saved" ] && saved_hash "$saved")" "0 $H0 $HU"
   platform_up "undo: the platform is up after the restore"
@@ -1394,6 +1418,7 @@ if want undo; then
   check "  ... having printed what it was about to drop (public, with its counts) and what it put back" \
     "$(printf '%s\n' "$OUT" | grep -cE '^(About to drop schema public|and put back schema restore_saved_[0-9_]+), which holds [0-9]+ chart\(s\), [0-9]+ dashboard\(s\) and [0-9]+ tile\(s\)\.$')" 2
   check "undo, after put-back: the content is the one from before the restore" "$(content_hash)" "$HU"
+  check "undo, after put-back: audit_log holds exactly the rows from before the restore (count and hash)" "$(audit_state)" "$AB"
   check "undo, after put-back: the session row from before the restore did not come back (sessions is empty)" \
     "$(sessions_rows)" 0
   check "undo, after put-back: schema_migrations is as at the start, no set-aside schema" "$(migrations) $(saved_schemas)" "$M0 "
@@ -1425,7 +1450,7 @@ if want sessions; then
   echo "Case sessions: no backup holds a session row, and no restore brings one back (plan 1.3 package 1)"
   add_test_session one; add_test_session two
   check "sessions: two made-up session rows exist before the backup" "$(sessions_rows)" 2
-  backup; DS="$NEW_DUMP"
+  backup; DS="$NEW_DUMP"; AD="$(audit_state)"
   check "sessions: the backup's bi_app dump has the table sessions, and no data for it" \
     "$(docker exec -i "$DB" pg_restore --list <"$ROOT/$DS" | grep -cE ' TABLE public sessions ' || true) $(docker exec -i "$DB" pg_restore --list <"$ROOT/$DS" | grep -cE ' TABLE DATA public sessions ' || true)" "1 0"
   scratch_db "$ROOT/$DS" "select 1"
@@ -1439,13 +1464,13 @@ if want sessions; then
   check "sessions: a dump taken another way holds the two rows" \
     "$(docker exec "$DB" psql -X -At -U cubebi_admin -d "$SCRATCH_DB" -c "select count(*) from public.sessions where user_sub like 'apitest-restore-%' and expires_at > now()")" 2
   drop_scratch
-  backup
+  backup; AB="$(audit_state)"
   run_block restore DUMP="$WORK/with-sessions.dump"
   check "sessions: after the restore of that dump, sessions is empty (its rows would not expire for an hour)" \
     "$RC $(sessions_rows)" "0 0"
   check "  ... the block said so" "$(has "No session was restored: everyone signs in again.")" yes
   check "  ... and the set-aside schema still holds the rows from before the restore" "$(sessions_rows "$(saved_schemas)")" 2
-  restore_ok sessions "$H0"
+  restore_ok sessions "$H0" "$AD" "$AB"
   check "sessions: after the drop no test session row is left anywhere" \
     "$(sessions_rows) $(psql_q -c "select count(*) from pg_namespace where nspname like 'restore\\_saved\\_%'")" "0 0"
 fi

@@ -6,8 +6,8 @@
 // (src/sessionStore.ts, failureCode). The one line that names a person is the claim rules' warning (plan 1.4 package
 // 1, src/cubeIdentity.ts): it carries the subject only, and only one of word characters and dashes, at most 64. An audit
 // record that could not be written after the fact (plan 1.7 package 1, src/audit.ts) is logged by its code only: a
-// database error code or record_refused. The unit tests check every line written on every error path against this
-// list, with hostile input.
+// database error code, record_refused or not_stored (G1 pass 1 S1: an insert that stored no row). The unit tests check
+// every line written on every error path against this list, with hostile input.
 
 /** The patterns every line must match. */
 export const AUTH_LOG_PATTERNS: readonly RegExp[] = [

@@ -24,7 +24,9 @@
 //   back and one request (the session check), each new state holds (and Semantic SQL stays refused to both). Each is
 //   first shown in its old state.
 // Results go to stderr (PASS or FAIL per case); the last line on stdout is "@done <passed> <failed>". Nothing is written
-// but apitest- objects (deleted again) and query-log rows; cookies, CSRF tokens and passwords are never printed.
+// but apitest- objects (deleted again), query-log rows, and the audit rows (plan 1.7 package 1) its test users' sign-ins,
+// sign-outs, content changes and refusals by role leave, which are never deleted (the log is append-only); cookies,
+// CSRF tokens and passwords are never printed.
 import { createHash, randomUUID } from 'node:crypto';
 import readline from 'node:readline';
 import { BASE, QUERY, logout, logoutEverywhere, me, signIn, testUser, uniqueName } from './lib.mjs';

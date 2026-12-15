@@ -43,7 +43,9 @@ token, cookie, code, state, password, session id or its hash, an IP address, que
 the warehouse, a request body or an error message. For the person it holds the subject and the username as they are at
 the time, nothing else: no display name and no e-mail claim. Under another identity provider a username may itself be an
 e-mail address; it is still stored as the username. Every field is from a fixed list, or checked against a stated rule,
-before the insert: `auditRecord()` refuses anything else, and `writeAudit()` inserts only records it built. A refusal is
+before the insert: `auditRecord()` refuses anything else, and `writeAudit()` inserts only records it built. An insert
+that stores no row without an error (a rule that does `INSTEAD NOTHING`, or a `BEFORE INSERT` row trigger that returns
+null) counts as a failed write (`not_stored`), not as a record written. A refusal is
 named by its permission table entry (`POST /api/charts`, `cube sql`), never by the raw path. The outcome and the object
 type are fixed per action.
 
@@ -62,7 +64,9 @@ type are fixed per action.
 written: a signed-in session, or a subject Keycloak vouched for in a callback. An unauthenticated request never writes
 a record, so `./scripts/verify.sh`, which never signs in, writes none. Refusals are written at most once per session and
 table entry within 60 seconds of that pair's last record; the bound is kept in process, in a map of at most 10,000 pairs
-that drops its oldest pair when full.
+that drops its oldest pair when full. The pair is marked before the insert, so a refusal whose insert fails is logged
+once (`audit write failed: <code>`) and that pair's next record is tried after 60 seconds: a failing database does not
+turn every refusal into a log line.
 
 **What "failed sign-in" covers.** A wrong password never reaches the platform: it stays at Keycloak, whose realm events
 are off. The platform sees only callbacks, and most of a callback's failures come before any person is known (no state,
@@ -84,8 +88,11 @@ migration that widens the `CHECK`, together with the writer's list.
   its function, add a constraint, or drop the table. The platform never does, and `./scripts/verify.sh` checks on every
   run, live and on a copy, that the table is owned by `bi_app` with exactly its columns and three `CHECK` constraints,
   that the trigger is enabled, `BEFORE`, per statement, for exactly `UPDATE`, `DELETE` and `TRUNCATE`, with no column
-  list and no `WHEN` condition, calling `public.audit_log_append_only()`, and that the function's source has the SHA-256
-  of the migration's. A change between two runs is not prevented, only found. A separate owner role for `audit_log`
+  list and no `WHEN` condition, calling `public.audit_log_append_only()`, that it is the table's only trigger and the
+  table has no rule (either could make every insert store nothing without an error), and that the function's source
+  has the SHA-256 of the migration's. A change that is still there at the next run is found, not prevented. A change
+  undone between two runs (the trigger disabled, rows deleted, the trigger enabled again) leaves the catalogue as it was
+  and is not found: nothing checks that the `id` values have no gaps. A separate owner role for `audit_log`
   (owned by another role, with `bi_app` granted `INSERT` and `SELECT` only) is the later hardening.
 - **Writes outside the platform bypass the log.** `scripts/seed-demo.sh`, a restore, and SQL typed into `bi_app` write
   content with no audit record. The restore runbook's `DROP SCHEMA … CASCADE` (dropping a set-aside schema, or `public`
@@ -95,9 +102,12 @@ migration that widens the `CHECK`, together with the writer's list.
   `adminEventsEnabled`), and CubeBI does not see those changes. This is a known gap, carried to the known-limitations
   page (task 1.8.9). Turning admin events on is a realm script and is not part of task 1.7.1. Under O3, CubeBI's admin
   area is read-only, so the "admin actions" this log will record may be an empty set until that area writes anything.
-- **A failed audit write is visible.** A content change answers 500 while `audit_log` cannot be written; a sign-in
-  fails. Sign-outs, ended sessions and refusals go on, with a log line per lost record.
-- **Write volume is bounded** by rule 4; the table grows with use, without limit, by D-1.7-a.
+- **A failed audit write is visible.** A content change answers 500 while `audit_log` cannot be written, or an insert
+  stores no row; a sign-in fails. Sign-outs, ended sessions and refusals go on, with a log line per lost record.
+- **Write volume is bounded** by rule 4 for unauthenticated requests (none) and for one session's refusals (one per
+  table entry and minute, while the map holds fewer than 10,000 pairs). The bound is per session, not per person: a
+  person can hold many sessions, and a signed-in person writes one row per sign-in, and an Explorer one per content
+  change, at the speed of their requests. The table grows with use, without limit, by D-1.7-a.
 
 ## Alternatives considered
 

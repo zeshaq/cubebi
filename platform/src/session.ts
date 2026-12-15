@@ -389,11 +389,14 @@ export class SessionChecker {
 
   /**
    * Ends a session: the row deleted, then its audit record written after the fact (it never blocks the answer and its
-   * failure changes nothing here: AuditLog.after logs it by its code only). The person is the row's, as stored.
+   * failure changes nothing here: AuditLog.after logs it by its code only). The person is the row's, as stored. The
+   * record is written only when this delete removed the row (G1 pass 1 note 1): a row already gone was ended by
+   * something else (a sign-out whose revocation made this check's refresh fail), which wrote its own record.
    */
   async #end(idHash: Buffer, row: SessionRow, why: SessionEndReason): Promise<Outcome> {
-    await this.#store.deleteOne(idHash);
+    const deleted = await this.#store.deleteOne(idHash);
     writeAuthLog(this.#log, `session check ended: ${why}`);
+    if (!deleted) return 'ended';
     void this.#audit.after({
       actor: { sub: row.userSub, name: row.username },
       action: 'session-ended',

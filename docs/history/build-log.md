@@ -6169,7 +6169,8 @@ instruction (D-1.5-g, D-1.5-h, D-1.5-i).
 ## 2026-12-15 · Phase 1, epic 1.7, package 1: the audit log table and its writer
 
 Task 1.7.1, plan `docs/plans/1.7-audit.md` (revision 4, package 1), built by `opus-builder` in slot 1 on branch
-`p1-1.7-1-audit`, from `7ec8379` (main with plan 1.5 package 1 merged and deployed). [ADR 0032](/decisions/0032-audit-log).
+`p1-1.7-1-audit`, on top of `7ec8379`, the record commit of this branch (made from `main` at `a304991`, with plan 1.5
+package 1 merged and deployed; `7ec8379` reaches `main` through this pull request). [ADR 0032](/decisions/0032-audit-log).
 
 **What was done**
 
@@ -6302,3 +6303,41 @@ Task 1.7.1, plan `docs/plans/1.7-audit.md` (revision 4, package 1), built by `op
 - `./scripts/check-secrets.sh` before the hand-over: no secrets found.
 - Not run here: `--upgrade-from main` (the orchestrator's), CI, and `./scripts/run-kimi.sh --self-test` (`CLAUDE.md`
   changed only in its commands block).
+
+**Fix round 1** (G1 pass 1, security tier: S1 and notes 1 to 3 and 5 to 7; note 4 answered in ADR 0032)
+
+- **S1, a silenced table.** A `DO INSTEAD NOTHING` rule on `audit_log`, or a `BEFORE INSERT` row trigger that returns
+  null, makes every audit insert answer `INSERT 0 0` without an error. `writeAudit()` now fails unless the insert stored
+  exactly one row (`AuditNotStored`, fixed code `not_stored`, nothing of the row), so a content change and a sign-in
+  fail closed as they do when the insert fails, and `after()` logs `audit write failed: not_stored`. `verify.sh`'s readout
+  adds one line, the number of the table's non-internal triggers and of its rules (`pg_rewrite`), and its trigger check
+  now also requires exactly one trigger and no rule (still four checks, 188 on a copy; the check's name says so).
+  Self-test case 18 gained three canned changes (a second trigger, a rule, no such line), still one assertion (199).
+- **Note 1.** `SessionChecker` writes `session-ended` only when its `deleteOne` removed the row; a row a sign-out removed
+  during the check's refresh leaves the sign-out's record alone.
+- **Note 5.** `test-restore-runbook.sh` reads `audit_log` as its row count and a SHA-256 of the rows ordered by `id`
+  (only those two are printed): in the `success`, `second` and `sessions` cases the restored table holds exactly the
+  dump's rows and the set-aside schema the rows from before the restore; in `undo` the restore gives the dump's rows and
+  the put-back the rows from before. 336 checks (328 before).
+- **Notes 2, 3 and 4** in ADR 0032 (the bound is per session, not per person; a change undone between two runs is not
+  found; a refusal whose insert fails is retried for that pair after 60 seconds), and the S1 change in the ADR and the
+  configuration reference. **Note 6**: the headers of `tests/api/roles.mjs` and `tests/api/access-matrix.mjs` name the
+  audit rows their programs leave. **Note 7**: where the branch started, above.
+- **Verified.** Platform in `cubebi-unit1-platform` (no network): `npm test` 23 files, 866 tests (853 before: one
+  `writeAudit` test for row counts 0, 2 and none, ten content routes whose audit insert stores no row, one sign-in, one
+  ended session); with the two fixes taken out, exactly those 13 fail. Lint, type-check and format check exit 0. Hook
+  tests 33 passed. `verify.sh --self-test` 199 passed; `test-migrations.sh` 112 passed; `test-restore-runbook.sh
+  --self-test` 306 passed. `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: "All 188 checks passed", session cases 78,
+  matrix 215 (65 s), roles 239 (174 s), audit 26 (21 s), "API TESTS PASSED", "test-restore-runbook: 336 check(s)
+  passed, 0 failed" (365 audit rows at its start), refusal cases 0 failed, "REHEARSAL PASSED".
+- **Negative control on that copy** (through `docker exec` into `cubebi-rb1-db` only): with the rule
+  `DO INSTEAD NOTHING` on `audit_log`, an insert as `bi_app` answered `INSERT 0 0` and `verify.sh` failed exactly the
+  trigger check ("1 of 188", `rules=1`); with a `BEFORE INSERT` row trigger returning null instead, the same check
+  (`triggers=2`). Then the audit program, from a scratch copy of the tests (the other programs stubbed) and the copy
+  folder's `test-api.sh` whose fail-closed case adds that rule in place of its `CHECK`: `POST /api/charts` and `POST
+  /api/dashboards` answered 500 with the fixed body, the content hash unchanged, a new sign-in got no session, no audit
+  record was stored while the rule held, and the platform log held two `AuditWriteFailed: audit write failed:
+  not_stored`, one `session store failed: not_stored` and one `audit write failed: not_stored`; "Audit log: 28 passed,
+  0 failed", "API TESTS PASSED". With the rule dropped and the copy folder's script put back (equal to the tree's),
+  `verify.sh` with `CUBEBI_EXPECT_TREE=1`: "All 188 checks passed"; the content hash the same as before the control; no
+  rule on the table. The copy was then removed (`--remove`).

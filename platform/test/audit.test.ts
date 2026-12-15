@@ -2,7 +2,8 @@
 // record against hostile input, every action's detail keys, the refusal of an unknown action, an extra key and a long
 // string; the after-the-fact writer that never throws; the bound of refusal records; and the content routes, through
 // the whole app, with a stand-in client: each change and its record in one transaction, and a client whose audit insert
-// rejects sends ROLLBACK, never COMMIT, and answers 500 with errorAnswer's fixed body. Every value is made up.
+// rejects, or stores no row, sends ROLLBACK, never COMMIT, and answers 500 with errorAnswer's fixed body. Every value is
+// made up.
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -16,6 +17,7 @@ import {
   AUDIT_SQL,
   auditLog,
   auditRecord,
+  AuditNotStored,
   AuditRecordRefused,
   RefusalLimiter,
   refusalRecorder,
@@ -328,8 +330,14 @@ describe('auditRecord: every field against hostile input', () => {
 });
 
 describe('writeAudit and the after-the-fact writer', () => {
-  /** A client that records its queries; `fail` names the ones that reject. */
-  const client = (fail = false): { db: pg.Pool; seen: { text: string; values?: unknown[] }[] } => {
+  /**
+   * A client that records its queries; `fail` makes them reject. `rowCount` is what a query that succeeds answers (0:
+   * the insert stored nothing, as with a DO INSTEAD NOTHING rule or a BEFORE trigger that returns NULL).
+   */
+  const client = (
+    fail = false,
+    rowCount: number | null = 1,
+  ): { db: pg.Pool; seen: { text: string; values?: unknown[] }[] } => {
     const seen: { text: string; values?: unknown[] }[] = [];
     const db = {
       query: (text: string, values?: unknown[]) => {
@@ -338,7 +346,7 @@ describe('writeAudit and the after-the-fact writer', () => {
           ? Promise.reject(
               Object.assign(new Error('made-up failure, Failing row contains (made-up-sub)'), { code: '23514' }),
             )
-          : Promise.resolve({ rows: [], rowCount: 1 });
+          : Promise.resolve({ rows: [], rowCount });
       },
     } as unknown as pg.Pool;
     return { db, seen };
@@ -376,6 +384,26 @@ describe('writeAudit and the after-the-fact writer', () => {
     expect(e).toMatchObject({ name: 'AuditWriteFailed', code: '23514', message: 'audit write failed: 23514' });
     const refused = await writeRecord(db, { ...VALID['chart.create'], objectId: 'x' }).catch((x: unknown) => x);
     expect(refused).toMatchObject({ name: 'AuditWriteFailed', code: 'record_refused' });
+  });
+
+  it('an insert that stores no row, or more than one, without an error fails with not_stored (G1 pass 1 S1)', async () => {
+    for (const rows of [0, 2, null]) {
+      const { db, seen } = client(false, rows);
+      const e = await writeAudit(db, auditRecord(VALID['sign-in'])).catch((x: unknown) => x);
+      expect(e, `rowCount ${String(rows)}`).toBeInstanceOf(AuditNotStored);
+      expect(e).toMatchObject({ code: 'not_stored', message: 'audit record not stored' });
+      expect(seen.map((q) => q.text)).toEqual([AUDIT_SQL.insert]);
+    }
+    const thrown = await writeRecord(client(false, 0).db, VALID['chart.create']).catch((x: unknown) => x);
+    expect(thrown).toMatchObject({
+      name: 'AuditWriteFailed',
+      code: 'not_stored',
+      message: 'audit write failed: not_stored',
+    });
+    const lines: string[] = [];
+    await expect(auditLog(client(false, 0).db, (l) => lines.push(l)).after(VALID['sign-out'])).resolves.toBeUndefined();
+    expect(lines).toEqual(['audit write failed: not_stored']);
+    expect(isAllowedAuthLine(lines[0] ?? '')).toBe(true);
   });
 
   it('after(): never rejects; a failed write and a refused record are logged by their code only', async () => {
@@ -476,6 +504,8 @@ describe('the content routes: each change and its record in one transaction (rul
   /** What the stand-in client is asked, in order, and how it answers. */
   let seen: { text: string; values?: unknown[] }[] = [];
   let failAudit = false;
+  /** The row count the audit insert answers when it does not fail (0: a silenced table, G1 pass 1 S1). */
+  let auditRows = 1;
   /** The rows the stand-in answers: found decides whether a lock or an update finds its row. */
   let found = true;
   let released: unknown[] = [];
@@ -494,7 +524,8 @@ describe('the content routes: each change and its record in one transaction (rul
     if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)) return Promise.resolve({ rows: [], rowCount: 0 });
     if (text === CHART_SQL.deleteItems || text === DASHBOARD_SQL.deleteItems)
       return Promise.resolve({ rows: [], rowCount: 2 });
-    if (text === AUDIT_SQL.insert || text === CHART_SQL.delete || text === DASHBOARD_SQL.delete) {
+    if (text === AUDIT_SQL.insert) return Promise.resolve({ rows: [], rowCount: auditRows });
+    if (text === CHART_SQL.delete || text === DASHBOARD_SQL.delete) {
       return Promise.resolve({ rows: [], rowCount: 1 });
     }
     return Promise.resolve(found ? { rows: [{ id: 41 }], rowCount: 1 } : { rows: [], rowCount: 0 });
@@ -550,6 +581,7 @@ describe('the content routes: each change and its record in one transaction (rul
     seen = [];
     released = [];
     failAudit = false;
+    auditRows = 1;
     found = true;
   });
 
@@ -680,6 +712,20 @@ describe('the content routes: each change and its record in one transaction (rul
       expect(texts.at(-1)).toBe('ROLLBACK');
       expect(texts).not.toContain('COMMIT');
       expect(a.body).not.toContain('made-up');
+    },
+  );
+
+  it.each(CASES)(
+    '%s %s: an audit insert that stores no row sends ROLLBACK, never COMMIT, and answers 500 (G1 pass 1 S1)',
+    async (method, path, body) => {
+      auditRows = 0;
+      const s = await explorer();
+      const a = await send(s, method, path, body);
+      expect([a.status, a.body]).toEqual([500, '{"error":"Internal error"}']);
+      const texts = seen.map((q) => q.text);
+      expect(texts.at(-2)).toBe(AUDIT_SQL.insert);
+      expect(texts.at(-1)).toBe('ROLLBACK');
+      expect(texts).not.toContain('COMMIT');
     },
   );
 

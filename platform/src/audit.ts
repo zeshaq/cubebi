@@ -9,7 +9,7 @@
 //      the object's id (a positive integer, or for a refusal the name of a permission table entry, never a raw path),
 //      and detail (only the keys the action names, each a code from a fixed list or a number). auditRecord() checks
 //      every field before anything is written and refuses anything else (AuditRecordRefused); writeAudit() inserts only
-//      records auditRecord() built.
+//      records auditRecord() built, and fails unless the insert stored exactly one row (AuditNotStored).
 //   3. Which writes block what: a content change and its record, and a sign-in and its record, go in one transaction
 //      (writeAudit with the caller's client, src/routes/charts.ts, src/routes/dashboards.ts, src/session.ts). A sign-out,
 //      a sign-out everywhere, a session ended by a check, a failed sign-in and a refusal are written after the fact
@@ -247,10 +247,26 @@ export const AUDIT_SQL = {
 /** Anything that runs a parameterised query: the pool, or a transaction's client. */
 export type AuditQueryable = Pick<pg.Pool, 'query'>;
 
-/** Inserts a record with the given client, so a caller's transaction holds it. Only records auditRecord() built. */
+/**
+ * An insert that stored no row, or more than one, without an error (G1 pass 1 S1): a rule on the table that does
+ * INSTEAD NOTHING, or a BEFORE trigger that returns NULL, answers `INSERT 0 0`. Its code is fixed and carries nothing of
+ * the row; failureCode() logs it as not_stored.
+ */
+export class AuditNotStored extends Error {
+  readonly code = 'not_stored';
+  constructor() {
+    super('audit record not stored');
+    this.name = 'AuditNotStored';
+  }
+}
+
+/**
+ * Inserts a record with the given client, so a caller's transaction holds it. Only records auditRecord() built. Fails
+ * (AuditNotStored) unless the insert stored exactly one row, so a silenced table fails closed like a failing one.
+ */
 export async function writeAudit(db: AuditQueryable, record: AuditRecord): Promise<void> {
   if (!BUILT.has(record)) throw new AuditRecordRefused('record');
-  await db.query(AUDIT_SQL.insert, [
+  const result = await db.query(AUDIT_SQL.insert, [
     record.actorSub,
     record.actorName,
     record.action,
@@ -259,6 +275,7 @@ export async function writeAudit(db: AuditQueryable, record: AuditRecord): Promi
     record.objectId,
     JSON.stringify(record.detail),
   ]);
+  if (result.rowCount !== 1) throw new AuditNotStored();
 }
 
 /**

@@ -146,8 +146,10 @@
 # hold on an empty table and print no record): audit_log is owned by bi_app with exactly the columns of migration 0004;
 # it carries exactly that migration's three CHECK constraints, no other; its trigger audit_log_append_only is enabled
 # ('O'), BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition
-# (tgqual null), calling public.audit_log_append_only(); and that function is plpgsql, returns trigger, and its source
-# (pg_proc.prosrc) has the SHA-256 written here. This script writes no audit record: its callback request fails before
+# (tgqual null), calling public.audit_log_append_only(), it is the table's only non-internal trigger, and the table has
+# no rule in pg_rewrite (G1 pass 1 S1: a DO INSTEAD NOTHING rule, or a BEFORE INSERT row trigger that returns NULL, would
+# make every audit insert store nothing without an error); and that function is plpgsql, returns trigger, and its
+# source (pg_proc.prosrc) has the SHA-256 written here. This script writes no audit record: its callback request fails before
 # any person is known, and its other requests to the platform carry no session (401).
 #
 # Per-person Cube tokens (plan 1.4 package 1, task 1.4.1, ADR 0028): the platform signs no shared Cube token. The built
@@ -553,11 +555,14 @@ AUDIT_CHECKS="audit_log_action_check CHECK ((action = ANY (ARRAY[$AUDIT_ACTIONS_
 AUDIT_CHECKS+=" ; audit_log_object_type_check CHECK ((object_type = ANY (ARRAY['chart'::text, 'dashboard'::text, 'dashboard_item'::text, 'route'::text])))"
 AUDIT_CHECKS+=" ; audit_log_outcome_check CHECK ((outcome = ANY (ARRAY['ok'::text, 'refused'::text, 'failed'::text])))"
 AUDIT_TRIGGER="enabled=O timing=BEFORE level=statement events=UPDATE,DELETE,TRUNCATE columns=none when=none function=public.audit_log_append_only()"
+# How many non-internal triggers (audit_log_append_only alone) and rewrite rules (none) the table has (G1 pass 1 S1).
+AUDIT_OTHERS="triggers=1 rules=0"
 # The SHA-256 of the function's source (pg_proc.prosrc: the text between the migration's two $$).
 AUDIT_FUNCTION_SHA=83a10454a2c9d10ffdd28c6ccda8372ad7af15397f0e4144ce83fac4ebb75148
 AUDIT_FUNCTION="language=plpgsql returns=trigger source=$AUDIT_FUNCTION_SHA"
-# audit_log_readout: five lines "<key>|<value>" read from bi_app's catalogue (owner, columns, checks, trigger, function),
-# "none" for a part that does not exist; nothing on failure.
+# audit_log_readout: six lines "<key>|<value>" read from bi_app's catalogue (owner, columns, checks, trigger, the counts
+# of the table's non-internal triggers and of its rules, function), "none" for a part that does not exist; nothing on
+# failure.
 audit_log_readout() {
   docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -At -c "with t as (select to_regclass('public.audit_log') as oid)
     select 'owner|' || coalesce((select pg_get_userbyid(relowner) from pg_class where oid = (select oid from t)), 'none')
@@ -578,6 +583,8 @@ audit_log_readout() {
         ' function=' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
       from pg_trigger tr join pg_proc p on p.oid = tr.tgfoid join pg_namespace n on n.oid = p.pronamespace
       where tr.tgrelid = (select oid from t) and tr.tgname = 'audit_log_append_only'), 'none')
+    union all select 'others|triggers=' || (select count(*) from pg_trigger where tgrelid = (select oid from t) and not tgisinternal) ||
+        ' rules=' || (select count(*) from pg_rewrite where ev_class = (select oid from t))
     union all select 'function|' || coalesce((select 'language=' || l.lanname || ' returns=' || format_type(p.prorettype, null) ||
         ' source=' || encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex')
       from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = to_regprocedure('public.audit_log_append_only()')), 'none')" 2>/dev/null
@@ -592,8 +599,8 @@ audit_log_checks() {
   else check "bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004" "$owner|$columns" "bi_app|$AUDIT_COLUMNS"; fi
   check "audit_log carries exactly the CHECK constraints of migration 0004 (action, outcome, object_type), no other" \
     "$(audit_log_part "$r" checks)" "$AUDIT_CHECKS"
-  check "audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only()" \
-    "$(audit_log_part "$r" trigger)" "$AUDIT_TRIGGER"
+  check "audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only(); it is the table's only trigger, and the table has no rule" \
+    "$(audit_log_part "$r" trigger) $(audit_log_part "$r" others)" "$AUDIT_TRIGGER $AUDIT_OTHERS"
   check "public.audit_log_append_only() is the migration's: plpgsql, returns trigger, its source's SHA-256 pinned here" \
     "$(audit_log_part "$r" function)" "$AUDIT_FUNCTION"
 }
@@ -2875,7 +2882,8 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   # Case 18 (plan 1.7 package 1): the audit log's catalogue checks, on canned readouts (nothing is asked of a container).
   echo "Case 18: the audit log's four catalogue checks (canned readouts)"
   local al_good al_spec al_n al_fails al_what al_out al_file
-  al_good="owner|bi_app"$'\n'"columns|$AUDIT_COLUMNS"$'\n'"checks|$AUDIT_CHECKS"$'\n'"trigger|$AUDIT_TRIGGER"$'\n'"function|$AUDIT_FUNCTION"
+  al_good="owner|bi_app"$'\n'"columns|$AUDIT_COLUMNS"$'\n'"checks|$AUDIT_CHECKS"$'\n'"trigger|$AUDIT_TRIGGER"$'\n'"others|$AUDIT_OTHERS"
+  al_good+=$'\n'"function|$AUDIT_FUNCTION"
   pass=0; fail=0; audit_log_checks "$al_good" >/dev/null
   expect "the readout of migration 0004 passes all four" "4/0" "$pass/$fail"
   # al_case <readout>: pass/fail of the four checks.
@@ -2898,6 +2906,9 @@ a WHEN condition~s/when=none/when=set/
 an UPDATE OF column list~s/columns=none/columns=3/
 another function~s/function=public.audit_log_append_only()/function=public.audit_log_noop()/
 no trigger~s/^trigger|.*/trigger|none/
+a second trigger (a BEFORE INSERT row trigger that returns NULL)~s/^others|triggers=1 /others|triggers=2 /
+a rule (DO INSTEAD NOTHING on INSERT)~s/^others|\(.*\) rules=0$/others|\1 rules=1/
+no others line in the readout~/^others|/d
 another owner~s/^owner|bi_app/owner|cubebi_admin/
 a missing column (detail)~s/,detail jsonb not null default '{}'::jsonb//
 a column that may be null (actor_sub)~s/actor_sub text not null/actor_sub text null/
@@ -2910,11 +2921,11 @@ a replaced function body~s/source=[0-9a-f]*/source=00000000000000000000000000000
 a function in another language~s/language=plpgsql/language=sql/
 no function~s/^function|.*/function|none/
 CASES
-  expect "each of $al_n changes (a disabled trigger, a missing event, a row-level trigger, a WHEN condition, another owner, a missing column, an extra CHECK, a replaced function body, and the others) fails exactly its one check" \
+  expect "each of $al_n changes (a disabled trigger, a missing event, a row-level trigger, a WHEN condition, a second trigger, a rule, another owner, a missing column, an extra CHECK, a replaced function body, and the others) fails exactly its one check" \
     "$al_n" "$al_fails"
   expect "an unreadable catalogue (no readout) fails all four" "0/4" "$(al_case "")"
   expect "no table (the readout of a database without migration 0004) fails all four" "0/4" \
-    "$(al_case $'owner|none\ncolumns|none\nchecks|none\ntrigger|none\nfunction|none')"
+    "$(al_case $'owner|none\ncolumns|none\nchecks|none\ntrigger|none\nothers|triggers=0 rules=0\nfunction|none')"
   # The pinned hash is the SHA-256 of the function's source in this tree's migration (the text between its two $$).
   al_file="$(dirname "$0")/../platform/migrations/0004_audit_log.sql"
   expect "the pinned function hash is that of the source in platform/migrations/0004_audit_log.sql" "$AUDIT_FUNCTION_SHA" \

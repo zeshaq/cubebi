@@ -26,13 +26,15 @@ const lostConnection = (): Error => new Error('Connection terminated unexpectedl
 /**
  * A stand-in pool whose one client (an EventEmitter, as pg's is) records every query and fails the ones `fail` names.
  * `lose` names the query during which the connection is lost: the client emits 'error' (which throws if nobody
- * listens, as an unhandled 'error' event stops the process) and that query, and every later one, fails.
+ * listens, as an unhandled 'error' event stops the process) and that query, and every later one, fails. `auditRows` is
+ * the row count the audit insert answers (0: a rule or trigger silenced the table, G1 pass 1 S1).
  */
 function fakePool(
   fail: (text: string) => boolean = () => false,
   lose: (text: string) => boolean = () => false,
   emitOnly: (text: string) => boolean = () => false,
   cutoff: number | null = null,
+  auditRows = 1,
 ): {
   pool: pg.Pool;
   client: EventEmitter;
@@ -73,6 +75,7 @@ function fakePool(
     if (text === SESSION_SQL.create) {
       return Promise.resolve({ rows: [{ expires_at: new Date(), max_age: 35999 }], rowCount: 1 });
     }
+    if (text === AUDIT_SQL.insert) return Promise.resolve({ rows: [], rowCount: auditRows });
     if (text === SESSION_SQL.deleteByUser || text === SESSION_SQL.deleteForPlainSignOut) {
       return Promise.resolve({ rows: [{ id_hash: randomBytes(32), refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
     }
@@ -138,6 +141,19 @@ describe('poolStore.createExclusive', () => {
     expect(f.queries.map((q) => q.text).slice(-2)).toEqual([AUDIT_SQL.insert, 'ROLLBACK']);
     expect(f.queries.map((q) => q.text)).not.toContain('COMMIT');
     expect(f.released).toEqual([false]);
+  });
+
+  it('a sign-in whose audit insert stores no row (a silenced table) fails: ROLLBACK, never COMMIT (G1 pass 1 S1)', async () => {
+    for (const rows of [0, 2]) {
+      const f = fakePool(undefined, undefined, undefined, null, rows);
+      const error = await poolStore(f.pool)
+        .createExclusive(session(), null)
+        .catch((e: unknown) => e);
+      expect(error).toMatchObject({ name: 'AuditWriteFailed', code: 'not_stored' });
+      expect(f.queries.map((q) => q.text).slice(-2)).toEqual([AUDIT_SQL.insert, 'ROLLBACK']);
+      expect(f.queries.map((q) => q.text)).not.toContain('COMMIT');
+      expect(f.released).toEqual([false]);
+    }
   });
 
   it('without an old cookie, no delete', async () => {

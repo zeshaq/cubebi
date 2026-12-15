@@ -29,7 +29,8 @@
 //
 // Results go to stderr: one line per identity, kind and entry point (PASS, or FAIL with what broke), and at the end the
 // identities and kinds that failed; the last line on stdout is "@done <passed> <failed>". Nothing is written but
-// query-log rows; cookies, CSRF tokens and Cube tokens are never printed.
+// query-log rows and the audit rows (plan 1.7 package 1) its test users' sign-ins, sign-outs and any refusals by role
+// leave, which are never deleted (the log is append-only); cookies, CSRF tokens and Cube tokens are never printed.
 import readline from 'node:readline';
 import { A, B, MASKED, cubeViaProxy, judgeNoValue, judgeRefusal, judgeRows, parseAnswer, sameAnswer } from './access-lib.mjs';
 import { logout, me, signIn, testUser } from './lib.mjs';

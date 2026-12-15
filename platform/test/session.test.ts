@@ -243,6 +243,23 @@ describe('the audit record of an ended session (plan 1.7 package 1, rule 3)', ()
     expect(lines).toEqual(['session check ended: sub_changed', 'audit write failed: 57P01']);
     for (const l of lines) expect(isAllowedAuthLine(l)).toBe(true);
   });
+
+  it('a check whose end finds the row already gone (a sign-out during its refresh) writes no record (G1 pass 1 note 1)', async () => {
+    const s = await setup();
+    s.store.checkedAgo(s.idHash, 61);
+    let release!: () => void;
+    // The sign-out revokes the refresh token, so the refresh in flight comes back as an end (here: another sub).
+    s.refresher.answer = () => new Promise((r) => (release = () => r(tokens('made-up-other-sub'))));
+    const r = s.checker.resolve(s.cookie);
+    await settle();
+    expect(await s.store.deleteOne(s.idHash)).toBe(true);
+    release();
+    expect((await r).kind).toBe('none');
+    await settle();
+    expect(s.store.calls.filter((c) => c === 'deleteOne')).toHaveLength(2);
+    expect(s.lines).toEqual(['session check ended: sub_changed']);
+    expect(s.audit.records).toEqual([]);
+  });
 });
 
 describe('waiting for a check (pass 3 note 4) and the bound while Keycloak hangs', () => {
