@@ -6433,3 +6433,26 @@ package 1 merged and deployed; `7ec8379` reaches `main` through this pull reques
   215 (59 s), roles 239 (153 s), audit 26 (64 s), "API TESTS PASSED", API stage 893 s; "test-restore-runbook: 340
   check(s) passed, 0 failed" (365 audit rows at its start); refusal cases 0 failed; "REHEARSAL PASSED"; the copy
   removed by the run. The docs build exit 0. No platform code changed, so no unit tests were run.
+
+### Review outcome (orchestrator, 2026-12-15)
+
+G1, security tier, by `fable-reviewer` (Fable 5.2), in slot 1. The rehearsal of the build commit `bd61ae2` was run by
+the orchestrator before the review: 188 of 188, restore test 328/0, REHEARSAL PASSED.
+
+- Pass 1 at `a304991..7f17b11`: approve, one should fix (an insert that stores no row, through a `DO INSTEAD NOTHING`
+  rule or a `BEFORE INSERT` trigger returning NULL, counted as written and was not seen by `verify.sh`) and eight notes
+  (`docs/history/reviews/2026-12-15-g1-1.7.1-audit.md`). Fix round 1 (`004b107`) took the should fix and six notes.
+- Scoped pass 2 at `2a8133e..f0a3bf0`: approve; one new should fix (a trigger function whose name holds a line break
+  could forge `verify.sh`'s readout) and five notes (`…-audit-pass-2.md`). Fix round 2 (`0b2e8f5`) took all of it.
+- Scoped pass 3 at `ddd240b..0b2e8f5`: approve; two should fix: S1, an operator planted in `public` by the `bi_app`
+  role could still answer the readout's comparisons; S2, older than this package, the scripts' superuser sessions in
+  `bi_app` can run that role's code (`…-audit-pass-3.md`). Both fix rounds of the gate were used. Under the owner's
+  instruction of 2026-12-15 ("keep on building … if there is a question, take your recommended answer") the
+  orchestrator took a third fix round for S1 (D-1.7-e; `f395d78`) and added task 1.1.9 for S2 (D-1.7-f).
+- Scoped pass 4 at `0b2e8f5..f395d78`: approve; pass 3's S1 closed; one should fix on task 1.1.9's wording, fixed by
+  the orchestrator in the roadmap; six notes answered in the plan (`…-audit-pass-4.md`). **Approved head `f395d78`.**
+
+Carried: task 1.1.9 (every superuser session in `bi_app`); to task 1.8.9, that the restore runbook test's `older` and
+`pre-sessions` cases leave `audit_log` without its rows and must never run against a stack whose audit rows are kept;
+to the later hardening of ADR 0032, the readout's `relkind`. Each reviewer's read-only commands outside its list were
+accepted under the owner's standing instruction (D-1.7-b to D-1.7-d).
