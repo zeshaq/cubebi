@@ -25,6 +25,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.6 | Close the items deferred from the Phase 0 review: a `verify.sh` check with a time dimension, accurate wording on when partial totals occur, and no docs deploy on tag pushes | S | | ✅ |
 | 1.1.7 | Kimi Code (Kimi K3.1 Pro) as a second builder: ADR, builder definition, `AGENTS.md`, `scripts/run-kimi.sh` with the fingerprint guard built in | M | 1.1.3 | ✅ |
 | 1.1.8 | Parallel builders: one git worktree per independent package, numbered throwaway copies (`rehearse-rebuild.sh --slot N`), the fingerprint guard per worktree and the push/fetch freeze limited to branches with an agent running; Kimi runs included. Merges, deploys and G3 stay serial | M | 1.1.7 | ✅ |
+| 1.1.9 | The operations scripts never run code of the `bi_app` role as the superuser: `scripts/verify.sh`'s and `scripts/test-restore-runbook.sh`'s queries in database `bi_app` (now as `cubebi_admin`) run as a role without superuser rights, or read only system catalogues with a search path of `pg_catalog`, so that an operator, function or view planted by someone holding the `bi_app` credential cannot run with the superuser's rights (G1 pass 3 of plan 1.7 package 1, S2; added on the owner's behalf, 2026-12-15, D-1.7-f) | S | 1.7.1 | ☐ |
 
 ### 1.2 Keycloak
 
@@ -187,3 +188,5 @@ providers. See the [backlog](backlog).
   written through its writer by 1.6.3 and 1.5.2; it depends on 1.5.1 as well.
 - 2026-12-15: Task 1.7.3 added on the owner's word ("yes, add the admin events task"): plan 1.7 found that nothing
   records role and group changes made in Keycloak's console, because realm `cubebi` has admin events off.
+- 2026-12-15: Task 1.1.9 added by the orchestrator on the owner's behalf, under the owner's instruction of the same day
+  ("if there is a question, take your recommended answer"; plan 1.7, D-1.7-f), from G1 pass 3 of plan 1.7 package 1.
