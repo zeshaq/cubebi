@@ -6456,3 +6456,30 @@ Carried: task 1.1.9 (every superuser session in `bi_app`); to task 1.8.9, that t
 `pre-sessions` cases leave `audit_log` without its rows and must never run against a stack whose audit rows are kept;
 to the later hardening of ADR 0032, the readout's `relkind`. Each reviewer's read-only commands outside its list were
 accepted under the owner's standing instruction (D-1.7-b to D-1.7-d).
+
+### Merge and deploy (orchestrator, 2026-12-15)
+
+- **Before the merge:**
+  - The `--upgrade-from origin/main` rehearsal of `f8a00da` (the approved head `f395d78` plus records) passed:
+    - 3 containers recreated by the upgrade (`db`, from the copy's other folder; `migrate` and `platform`, new images), then 0 on the repeat deploy;
+    - the saved content unchanged;
+    - 188 of 188 checks;
+    - session cases 78, matrix 215, roles 239, audit 26;
+    - restore runbook 340 passed, 0 failed.
+  - CI on pull request #40 was green:
+    - `static` 1m2s;
+    - `stack` 15m44s, under the plan's 25-minute line;
+    - `restore` 18m43s;
+    - `restore-keycloak` 12m59s;
+    - `keycloak` 50m11s;
+    - the docs deploy.
+- **Merge:** merged as `b485267`.
+- **Deploy:**
+  - `init-env --add-missing`: no key missing.
+  - `verify.sh --sockets-only`: passed.
+  - The runbook's backup block: `20261215T084458Z-b485267`. It is the way back: migration `0004` cannot be rolled back.
+  - `docker compose up -d --build --wait --remove-orphans`: exit 0. `cubebi-migrate` applied `0004_audit_log.sql` (`bi_app` from version 0003 to 0004); only `cubebi-migrate` and `cubebi-platform` were recreated.
+- **After the deploy:**
+  - `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 184 checks passed, the four audit log checks included.
+  - The content hash was the same before and after. `audit_log` held no row after the run (`verify.sh` writes none).
+- **Follow-up:** the SHA-256 pin of `0004_audit_log.sql` in `platform/test/migrate.test.ts` goes to the next package that touches the platform (task 1.7.2's plan carries it).
