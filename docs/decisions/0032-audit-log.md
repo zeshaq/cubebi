@@ -93,7 +93,12 @@ migration that widens the `CHECK`, together with the writer's list.
   that the trigger is enabled, `BEFORE`, per statement, for exactly `UPDATE`, `DELETE` and `TRUNCATE`, with no column
   list and no `WHEN` condition, calling `public.audit_log_append_only()`, that it is the table's only trigger and the
   table has no rule (either could make every insert store nothing without an error), and that the function's source
-  has the SHA-256 of the migration's. A change that is still there at the next run is found, not prevented. A change
+  has the SHA-256 of the migration's. That readout runs with a search path of `pg_catalog` only (`PGOPTIONS`, which
+  holds against an `ALTER DATABASE … SET` of the owner) and returns nothing, so all four checks fail, when that path is
+  not in force; its comparisons and concatenations have operands of one type. So it resolves no function, operator or
+  type of `public`, where `bi_app` can create them: an operator of `bi_app`'s cannot answer the comparison of the
+  trigger's function or the count of rules (G1 pass 3, S1). It reads only the catalogue at the moment it runs. A change
+  that is still there at the next run is found, not prevented. A change
   undone between two runs (the trigger disabled, rows deleted, the trigger enabled again) leaves the catalogue as it was
   and is not found: nothing checks that the `id` values have no gaps. A separate owner role for `audit_log`
   (owned by another role, with `bi_app` granted `INSERT` and `SELECT` only) is the later hardening.

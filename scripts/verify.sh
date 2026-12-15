@@ -569,34 +569,42 @@ AUDIT_FUNCTION="language=plpgsql returns=trigger source=$AUDIT_FUNCTION_SHA"
 # compared in SQL (tgfoid against to_regprocedure of the one name) and printed as a fixed word, and every control
 # character (CR and LF among them) in every value becomes "?", which none of the expected values holds, so a name with
 # a line break can neither add a line nor read as a name without one.
+# It runs with a search path of pg_catalog only (PGOPTIONS; G1 pass 3 S1). A setting the client sends at connection
+# holds against every ALTER DATABASE or ALTER ROLE ... SET, so every function, operator and type the readout names
+# resolves in pg_catalog and nothing in public, where bi_app can create them: no operator or function of bi_app's can
+# answer one of its comparisons, casts or concatenations. The outer WHERE (written with OPERATOR(pg_catalog.=)) returns
+# no line, so all four checks fail, when that search path is not in force; and every comparison and concatenation has
+# operands of one type (oid with oid, integer with integer, text with text), so pg_catalog has an exact match for each
+# even without it. It still sees only the catalogue at the moment it runs (ADR 0032: a change undone between two runs
+# is not found).
 AUDIT_KEYS=$'owner\ncolumns\nchecks\ntrigger\nothers\nfunction'
 audit_log_readout() {
-  docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -At -c "with t as (select to_regclass('public.audit_log') as oid)
+  docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_admin -d bi_app -At -c "with t as (select to_regclass('public.audit_log')::oid as oid)
     select r.k || '|' || regexp_replace(r.v, '[[:cntrl:]]', '?', 'g') from ( -- the first row sets the types: text, not name (63 bytes)
     select 1 as n, 'owner'::text as k, coalesce((select pg_get_userbyid(relowner)::text from pg_class where oid = (select oid from t)), 'none') as v
-    union all select 2, 'columns', coalesce((select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
+    union all select 2, 'columns', coalesce((select string_agg(a.attname::text || ' ' || format_type(a.atttypid, a.atttypmod) ||
         case when a.attnotnull then ' not null' else ' null' end || coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), '') ||
         case a.attidentity when 'a' then ' identity always' when 'd' then ' identity by default' else '' end, ',' order by a.attnum)
       from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
       where a.attrelid = (select oid from t) and a.attnum > 0 and not a.attisdropped), 'none')
-    union all select 3, 'checks', coalesce((select string_agg(conname || ' ' || pg_get_constraintdef(oid), ' ; ' order by conname)
+    union all select 3, 'checks', coalesce((select string_agg(conname::text || ' ' || pg_get_constraintdef(oid), ' ; ' order by conname)
       from pg_constraint where conrelid = (select oid from t) and contype = 'c'), 'none')
     union all select 4, 'trigger', coalesce((select 'enabled=' || tr.tgenabled::text ||
-        ' timing=' || case when tr.tgtype & 2 = 2 then 'BEFORE' when tr.tgtype & 64 = 64 then 'INSTEAD' else 'AFTER' end ||
-        ' level=' || case when tr.tgtype & 1 = 1 then 'row' else 'statement' end ||
-        ' events=' || concat_ws(',', case when tr.tgtype & 4 = 4 then 'INSERT' end, case when tr.tgtype & 16 = 16 then 'UPDATE' end,
-          case when tr.tgtype & 8 = 8 then 'DELETE' end, case when tr.tgtype & 32 = 32 then 'TRUNCATE' end) ||
+        ' timing=' || case when tr.tgtype::integer & 2 = 2 then 'BEFORE' when tr.tgtype::integer & 64 = 64 then 'INSTEAD' else 'AFTER' end ||
+        ' level=' || case when tr.tgtype::integer & 1 = 1 then 'row' else 'statement' end ||
+        ' events=' || concat_ws(',', case when tr.tgtype::integer & 4 = 4 then 'INSERT' end, case when tr.tgtype::integer & 16 = 16 then 'UPDATE' end,
+          case when tr.tgtype::integer & 8 = 8 then 'DELETE' end, case when tr.tgtype::integer & 32 = 32 then 'TRUNCATE' end) ||
         ' columns=' || coalesce(nullif(tr.tgattr::text, ''), 'none') ||
         ' when=' || case when tr.tgqual is null then 'none' else 'set' end ||
-        ' function=' || case when tr.tgfoid = to_regprocedure('public.audit_log_append_only()')
+        ' function=' || case when tr.tgfoid = to_regprocedure('public.audit_log_append_only()')::oid
           then 'public.audit_log_append_only()' else 'another' end
       from pg_trigger tr where tr.tgrelid = (select oid from t) and tr.tgname = 'audit_log_append_only'), 'none')
-    union all select 5, 'others', 'triggers=' || (select count(*) from pg_trigger where tgrelid = (select oid from t) and not tgisinternal) ||
-        ' rules=' || (select count(*) from pg_rewrite where ev_class = (select oid from t))
-    union all select 6, 'function', coalesce((select 'language=' || l.lanname || ' returns=' || format_type(p.prorettype, null) ||
+    union all select 5, 'others', 'triggers=' || (select count(*) from pg_trigger where tgrelid = (select oid from t) and not tgisinternal)::text ||
+        ' rules=' || (select count(*) from pg_rewrite where ev_class = (select oid from t))::text
+    union all select 6, 'function', coalesce((select 'language=' || l.lanname::text || ' returns=' || format_type(p.prorettype, null::integer) ||
         ' source=' || encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex')
-      from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = to_regprocedure('public.audit_log_append_only()')), 'none')
-    ) r order by r.n" 2>/dev/null
+      from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = to_regprocedure('public.audit_log_append_only()')::oid), 'none')
+    ) r where pg_catalog.current_setting('search_path') operator(pg_catalog.=) 'pg_catalog'::pg_catalog.text order by r.n" 2>/dev/null
 }
 # audit_log_keys <readout>: the key of each line, one per line ("?" for a line that has none).
 audit_log_keys() { printf '%s\n' "$1" | sed -e 's/^\([a-z]*\)|.*$/\1/' -e t -e 's/.*/?/'; }

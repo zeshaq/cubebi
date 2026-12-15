@@ -6389,3 +6389,47 @@ package 1 merged and deployed; `7ec8379` reaches `main` through this pull reques
   results (matrix 56 s, roles 144 s, audit 61 s; restore 340 passed, 364 audit rows at its start), "REHEARSAL PASSED",
   the copy removed; API stage 838 s (768 s and 857 s for this package's earlier runs, 784 s for `7ec8379`).
   The docs build exit 0. `./scripts/check-secrets.sh` before the hand-over: no secrets found.
+
+**Fix round 3** (G1 scoped pass 3, security tier: S1; D-1.7-e. S2 is task 1.1.9 and not in this round)
+
+- **S1, operators of `public` in the readout.** `verify.sh`'s audit readout ran as `cubebi_admin` with the default
+  search path, so an operator `bi_app` creates in `public` with exactly the argument types of one of its expressions
+  (`oid = regprocedure`, `oid = regclass`, `smallint & integer`, `name || unknown`, `unknown || bigint`) is chosen
+  before `pg_catalog`'s, which need a cast. The readout now runs with `PGOPTIONS='-c search_path=pg_catalog'` through
+  `docker exec -e`: a setting the client sends at connection holds against `ALTER DATABASE … SET`, which `bi_app` can
+  issue as the database's owner, so every function, operator and type it names resolves in `pg_catalog` alone. Its
+  outer `WHERE` (`pg_catalog.current_setting('search_path') operator(pg_catalog.=) 'pg_catalog'`) returns no line when
+  that path is not in force, so all four checks fail rather than read through `public`. And its comparisons and
+  concatenations now have operands of one type (`to_regclass(…)::oid`, `to_regprocedure(…)::oid`,
+  `tgtype::integer`, `attname::text`, `conname::text`, `lanname::text`, the counts `::text`, `format_type(…,
+  null::integer)`), so `pg_catalog` has an exact match for each even without it. The output and the check count are
+  unchanged (four; 188 on a copy). The comment at the readout, ADR 0032 and the reference's "Append-only" row say so,
+  and that the readout still sees only the catalogue at the moment it runs.
+- **Verified on a throwaway Postgres** (`cubebi-migtest1-s1demo3-db`, the pinned image, `--network none`, made-up
+  password; migration `0004` applied as `bi_app`; `public` owned by `pg_database_owner`), the readout and checks of
+  `HEAD` (`13e60bb`) and of this tree side by side:
+  - the migration's state: 4 of 4 with both;
+  - the reviewer's attack as written (`public.=` for `(oid, regprocedure)` answering `true`, the trigger recreated to
+    call a do-nothing `public.noop()`; a `DELETE` on the table then succeeds): `HEAD` reads nothing, 0 of 4, because
+    the same operator also makes its function line match every function ("more than one row returned by a
+    subquery"); this tree fails the trigger check alone (`function=another`, 3 of 4);
+  - the same operator answering honestly except once per statement for `(noop, the original)`: `HEAD` passes 4 of 4
+    while the trigger calls `noop()`; this tree fails the trigger check (`function=another`);
+  - the trigger put back, a `DO INSTEAD NOTHING` rule on `INSERT` (an insert then stores nothing), `public.=` for
+    `(oid, regclass)` answering `false`, and `public.||` for `(text, bigint)` printing `0` after ` rules=`: `HEAD` fails
+    3 of 4 (`none` for owner, columns, checks, trigger, `triggers=0 rules=0`); this tree differs from the migration's
+    readout only in `others` (`rules=1`) and fails the trigger check; with the `(oid, regclass)` operator answering
+    honestly, `HEAD` passes 4 of 4 with the rule in place (`rules=0` read), this tree again shows `rules=1` and fails;
+  - everything put back: 4 of 4 with both;
+  - `public.||` for `(name, name)` and `(text, text)`: `HEAD` fails 3 of 4 (`hijacked` in six lines), this tree's six
+    lines are identical to the migration state's, 4 of 4; with `ALTER DATABASE bi_app SET search_path = public,
+    pg_catalog` added (a plain `cubebi_admin` session then shows that path): `HEAD` reads six `hijacked` keys, 0 of 4,
+    this tree's lines still identical, 4 of 4; this tree's readout with the `PGOPTIONS` removed reads nothing, 0 of 4
+    (the guard);
+  - everything put back (no operator, no rule, one function in `public`): 4 of 4 with both, readouts identical to the
+    first. The container was removed with its volume.
+- **Runs.** `bash -n scripts/verify.sh` exit 0; `verify.sh --self-test` 200 passed (the canned readouts are unchanged:
+  the output format is). `./scripts/rehearse-rebuild.sh --worktree`: "All 188 checks passed"; session cases 78, matrix
+  215 (59 s), roles 239 (153 s), audit 26 (64 s), "API TESTS PASSED", API stage 893 s; "test-restore-runbook: 340
+  check(s) passed, 0 failed" (365 audit rows at its start); refusal cases 0 failed; "REHEARSAL PASSED"; the copy
+  removed by the run. The docs build exit 0. No platform code changed, so no unit tests were run.
