@@ -6139,3 +6139,320 @@ Answers to the notes not taken by a fix round:
 
 Each reviewer's read-only commands outside its list were accepted by the orchestrator under the owner's standing
 instruction (D-1.5-g, D-1.5-h, D-1.5-i).
+
+### Merge and deploy (orchestrator, 2026-12-15)
+
+- **Before the merge:**
+  - The `--upgrade-from origin/main` rehearsal of `db51ace` (the approved head `88038dc` plus records) passed:
+    - 4 containers recreated by the upgrade (`db`, from the copy's other folder; `migrate`, `platform` and `proxy`, new images), then 0 on the repeat deploy;
+    - the saved content unchanged;
+    - 184 of 184 checks;
+    - session cases 78, matrix 215, roles 239;
+    - restore runbook 327 passed, 0 failed.
+  - CI on pull request #39 was green:
+    - `static` 54s;
+    - `stack` 18m58s, under the plan's 25-minute line;
+    - `restore` 26m46s;
+    - `restore-keycloak` 13m55s;
+    - `keycloak` 31m28s;
+    - the docs deploy.
+- **Merge:** merged as `a304991`.
+- **Deploy:**
+  - `init-env --add-missing`: no key missing.
+  - `verify.sh --sockets-only`: passed.
+  - The runbook's backup block: `20261214T205940Z-a304991`.
+  - `docker compose up -d --build --wait --remove-orphans`: exit 0. Only `cubebi-platform` and `cubebi-proxy` were recreated (`cubebi-migrate` ran once).
+- **After the deploy:**
+  - `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 180 checks passed, including the new check that the first administrator holds the realm role `admin`.
+  - The content hash was the same before and after.
+
+## 2026-12-15 · Phase 1, epic 1.7, package 1: the audit log table and its writer
+
+Task 1.7.1, plan `docs/plans/1.7-audit.md` (revision 4, package 1), built by `opus-builder` in slot 1 on branch
+`p1-1.7-1-audit`, on top of `7ec8379`, the record commit of this branch (made from `main` at `a304991`, with plan 1.5
+package 1 merged and deployed; `7ec8379` reaches `main` through this pull request). [ADR 0032](/decisions/0032-audit-log).
+
+**What was done**
+
+- **Migration `platform/migrations/0004_audit_log.sql`**: `public.audit_log` (identity `id`, `at`, `actor_sub`,
+  `actor_name`, `action`, `outcome`, `object_type`, `object_id`, `detail`), the three named `CHECK` constraints
+  (`audit_log_action_check`, `audit_log_outcome_check`, `audit_log_object_type_check`), indexes on `at` and
+  `(actor_sub, at)`, the function `public.audit_log_append_only()` (raises `audit_log is append-only`) and the
+  statement-level trigger `audit_log_append_only` `BEFORE UPDATE OR DELETE OR TRUNCATE`.
+- **The writer `platform/src/audit.ts`** (new): the sixteen actions, each with a fixed outcome and object type and its
+  exact `detail` keys (`ACTION_SPEC`); `auditRecord()` checks every field (non-empty string subject; string username cut
+  to 255 code points; positive safe-integer object id, or for `route` a name from the permission table,
+  `routeEntryNames()`; a plain-object `detail` with exactly the action's keys, codes from their lists or numbers of
+  their kind) and throws `AuditRecordRefused` otherwise; `writeAudit()` inserts only records `auditRecord()` built (a
+  `WeakSet`), with one `INSERT` (`AUDIT_SQL`); `writeRecord()` (in a caller's transaction) rethrows any failure as
+  `AuditWriteFailed` with its code only, so the content routes' error log never carries the failing row;
+  `auditLog(pool, log).after()` never rejects and logs `audit write failed: <code>`; `RefusalLimiter` (60 s per session
+  and entry, at most 10,000 pairs, the oldest dropped) and `refusalRecorder()`.
+- **Where it is written**:
+  - sign-in in `poolStore().createExclusive`'s transaction (`src/session.ts`; `poolStore` now takes the writer, so a
+    store without one cannot be built);
+  - `sign-in-failed` on the four post-redeem paths of `routes/auth.ts` (`no_sid`, `no_refresh_token`, `auth_time` after
+    the retry, `store`), with the redeemed subject, after the answer; the earlier failures stay in the auth log only;
+  - `sign-out` and `sign-out-everywhere` after their transactions commit, `session-ended` in `#end` after the row is
+    deleted (now given the row), all through `after()`, not awaited;
+  - the content routes (`routes/charts.ts`, `routes/dashboards.ts`) through `inTransaction()` (new in `src/db.ts`: BEGIN,
+    the change, its record, COMMIT; ROLLBACK on anything thrown; an `error` listener while the client is checked out);
+    deletes lock the row first, delete its tiles themselves and record `cascaded_items` from that count; an update or
+    delete that finds nothing writes no record (404, or 204);
+  - refusals: `requirePermission(table, onRefused)` and the Cube proxy's `forwardToCube` call the `RefusalHook` after
+    `refuseByRole`, with the entry's name (`tableEntryName`: `<METHOD> <pattern>`; `cubeEntryName`: `cube <path>`; the
+    cancel route its table entry), wired once in `src/app.ts` so the bound is one per process. `AuthOverrides.audit`
+    lets the unit tests replace the after-the-fact writer.
+- **`src/authLog.ts`**: the pattern `^audit write failed: [A-Za-z0-9_]{1,32}$`.
+- **Tests**: `platform/test/audit.test.ts` (new), `test/helpers/audit.ts` (new: `RecordingAudit`, `failingPool`); audit
+  assertions added to `auth.test.ts`, `session.test.ts`, `poolStore.test.ts`, `permissions.test.ts`,
+  `accessControl.test.ts`, `cubeProxy.test.ts`; `authLog.test.ts` and `migrate.test.ts` (the list of four migrations; the
+  SHA pin of `0004` comes after the deploy, a follow-up for the next package that touches the platform).
+- **`scripts/test-migrations.sh`**: case S applies `0004` too (owners list with `audit_log` and `audit_log_id_seq`); case
+  T (new, 19 checks).
+- **`scripts/verify.sh`**: four checks of the catalogue (`audit_log_readout`, `audit_log_checks`) and self-test case 18;
+  checks 180 → 184 (188 on a copy, 186 in CI).
+- **`scripts/test-api.sh` and `tests/api/audit.mjs`** (new): the fifth coprocess `cubebi-apitest-audit`, the operations
+  `auditmax`, `audit`, `auditnew`, `auditrun`, `auditscan`, `appendonly`, `failclosed`, the constraint
+  `apitest_audit_fail_closed` (refused at start when present, dropped in the exit trap, the run failed when left).
+- **`scripts/test-restore-runbook.sh`**: the crafted dumps of `older` and `pre-sessions` also lack `audit_log` and its
+  function (and `pre-sessions` the `0004` row); `pre-sessions` expects four log lines and checks the trigger.
+- **Docs**: ADR 0032 (new; index and sidebar), the configuration reference (section "Audit log", the databases table,
+  migrations, the auth-log lines, the gate's 403 row, API tests, the slot names), the runbook (a row of "What holds
+  state", the restore note, the notes beside step 6 and the put-back block, all outside the marked blocks), the platform
+  design (point 6), `CLAUDE.md`, `README.md`, getting started and the rebuild runbook (the counts), the roadmap tick.
+
+**Problems and fixes**
+
+- **`text || "char"` is ambiguous.** The first catalogue readouts (`test-migrations.sh` case T and `verify.sh`)
+  concatenated `pg_trigger.tgenabled`, whose type is `"char"`; Postgres answers "operator is not unique". Cast to `text`.
+  Found on a throwaway Postgres (`cubebi-migtest1-probe`, no network) before any rehearsal, where the `verify.sh`
+  readout was also run against real catalogue changes (below).
+- **A sign-in in the same second as a sign-out.** The unit test of the never-blocked sign-outs signed a second browser in
+  right after a plain sign-out; the sign-out's per-person cut-off then refused that sign-in (as designed). The second
+  sign-in's `auth_time` is now a second later.
+- **The database error's text in the log.** A failed audit insert inside a content route's transaction reached
+  `wrap()`'s `console.error(e)`, and a Postgres check-violation error carries the failing row (the subject and
+  username) in its `detail`. `writeRecord()` rethrows any failure as `AuditWriteFailed` with the code only; the
+  fail-closed case on the copy left exactly two log lines `AuditWriteFailed: audit write failed: 23514` with a stack and
+  no row data.
+- **Counting the tiles a delete removes.** The foreign key's cascade cannot be counted in the same statement, so a
+  delete now locks the chart or dashboard (`FOR UPDATE`, which also keeps a tile from being added meanwhile), deletes its
+  tiles itself and takes that row count, then deletes the object.
+- **The older restore case.** The plan names the crafted `pre-sessions` dump; the `older` dump (no `schema_migrations`)
+  had to lose `audit_log` and its function as well, or the runner's `0004` would meet an existing table.
+- **`after()` and the unit tests' stand-in pools.** The gate's and the sign-out's records go to the pool after the
+  answer, so the tests that assert "the database was not touched" (`accessControl`, `permissions`) now give the app a
+  recording writer (`AuthOverrides.audit`) and assert the records instead; the stand-in client of `permissions.test.ts`
+  got `on`/`off` for `inTransaction()`.
+
+**How it was verified**
+
+- Platform, in the throwaway container `cubebi-unit1-platform` (the Node image pinned in `scripts/test-api.sh`, only
+  `platform/` mounted, no network, the host user): `npm test` 23 files, 853 tests passed (22 files, 770 before);
+  `npm run lint`, `npm run typecheck`, `npm run format:check` exit 0. The hook tests (`node --test 'tests/cube/*.test.mjs'`
+  in `cubebi-hooktest1`, no network, `cube/` and `tests/cube/` read-only): 33 passed.
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 199 passed, 0 failed (194 before; case 18, five assertions, the
+  second covering 22 canned changes).
+- The `verify.sh` audit readout against real catalogue changes on the probe Postgres: the migration's own state passes
+  all four checks; `DISABLE TRIGGER`, an extra `CHECK (false) NOT VALID`, a dropped trigger, a trigger recreated with
+  `WHEN (false)`, one recreated `FOR EACH ROW` `BEFORE UPDATE OF actor_name OR DELETE`, and a function replaced by one
+  that returns null each fail the expected check.
+- `CUBEBI_SLOT=1 TMPDIR=<slot 1 scratch> ./scripts/test-migrations.sh`: 112 checks passed, 0 failed (93 before; case T,
+  19).
+- The migration on the owner's data: a read-only `pg_dump` of the live `bi_app` (at `0003`, session rows left out with
+  `--exclude-table-data=public.sessions`) into the slot's scratch folder, restored as `bi_app` into a throwaway Postgres
+  (`cubebi-migtest1-dumptest`, no network); `0004` applied as the runner does (one transaction with its
+  `schema_migrations` row): `pg_dump --schema-only` before and after differ only by the function, the table, its
+  identity, primary key, two indexes and the trigger; the content hash the same; `schema_migrations` at `0004`. The dump
+  was deleted afterwards.
+- A timed rehearsal of the unchanged `HEAD` (`7ec8379`) for the "before" time: "All 184 checks passed", session cases 78,
+  matrix 215, roles 239, "API TESTS PASSED", restore runbook 327 passed, refusal cases as expected, "REHEARSAL PASSED";
+  API stage 784 s.
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: "All 188 checks passed"; "Session cases: 78 passed, 0 failed";
+  "Authorisation test matrix: 215 passed, 0 failed (56 s)"; "Roles and the permission matrix: 239 passed, 0 failed
+  (144 s)"; "Audit log: 26 passed, 0 failed (20 s)"; the content hash the same before and after; "API TESTS PASSED
+  (content unchanged, no apitest- object, user, group or audit constraint left)"; "test-restore-runbook: 328 check(s)
+  passed, 0 failed" (327 before; the pre-sessions trigger check), `older` and `pre-sessions` among them; the refusal
+  cases as expected; "REHEARSAL PASSED". API stage 768 s (784 s before; the audit program adds about 20 s, within the
+  run-to-run noise). Then `verify.sh` with the six variables and `CUBEBI_EXPECT_TREE=1`: "All 188 checks passed"; a
+  second `verify.sh` run wrote no audit record (the newest id before and after the same); the copy's platform log held
+  no `audit write failed` line and only the fail-closed case's two `AuditWriteFailed: audit write failed: 23514`
+  (no row data).
+- **Negative controls** (each file copied to the slot's scratch folder with its SHA-256 first, changed, the rehearsal's
+  export taken, and the file put back; the four SHA-256 values compared equal after each):
+  1, 3 and 4 in one copy (`--worktree`), their code paths being apart: the trigger left out of `0004`; `POST
+  /api/charts` and `POST /api/dashboards` writing their record on the pool after the change committed; the proxy's
+  `opts.onRefused(…)` replaced by `void entry`. `verify.sh` failed exactly the trigger check ("1 of 188 checks failed");
+  the audit program failed exactly these five: the Cube refusal records (none written), the fail-closed content hash
+  (changed), and `UPDATE`, `DELETE`, `TRUNCATE` (each "none" instead of the trigger's error); every other case passed,
+  and `test-api.sh` also reported the content changed and two `apitest-` objects left (the fail-closed POSTs that
+  committed).
+  2 alone, in a second copy: the content routes' audit insert removed (`writeRecord` replaced by a no-op in
+  `routes/charts.ts` and `routes/dashboards.ts`). `verify.sh` passed (188); the audit program failed exactly the content
+  cases (the records in order, and `cascaded_items` 2: no record) and the fail-closed case (201 instead of 500, and the
+  content hash changed); every other case passed (22 of 26).
+  The unit-level control is in `platform/test/audit.test.ts`: a client whose audit insert rejects sends `ROLLBACK`, never
+  `COMMIT`, and the route answers 500 with the fixed body, for each of the ten content routes.
+- NC 2 showed that a failure line of the fail-closed case printed the wrongly accepted chart's body; that check now
+  compares booleans. A last `./scripts/rehearse-rebuild.sh --worktree` of the final tree: "All 188 checks passed";
+  session cases 78, matrix 215 (56 s), roles 239 (147 s), "Audit log: 26 passed, 0 failed (67 s)"; the content hash the
+  same; "API TESTS PASSED"; API stage 857 s (the three timed runs of this tree: 768 s and 857 s, against 784 s for the
+  unchanged `HEAD`). "test-restore-runbook: 328 check(s) passed, 0 failed"; "Refusal cases: 0
+  failed"; "REHEARSAL PASSED". The copy was removed by the run.
+- `./scripts/check-secrets.sh` before the hand-over: no secrets found.
+- Not run here: `--upgrade-from main` (the orchestrator's), CI, and `./scripts/run-kimi.sh --self-test` (`CLAUDE.md`
+  changed only in its commands block).
+
+**Fix round 1** (G1 pass 1, security tier: S1 and notes 1 to 3 and 5 to 7; note 4 answered in ADR 0032)
+
+- **S1, a silenced table.** A `DO INSTEAD NOTHING` rule on `audit_log`, or a `BEFORE INSERT` row trigger that returns
+  null, makes every audit insert answer `INSERT 0 0` without an error. `writeAudit()` now fails unless the insert stored
+  exactly one row (`AuditNotStored`, fixed code `not_stored`, nothing of the row), so a content change and a sign-in
+  fail closed as they do when the insert fails, and `after()` logs `audit write failed: not_stored`. `verify.sh`'s readout
+  adds one line, the number of the table's non-internal triggers and of its rules (`pg_rewrite`), and its trigger check
+  now also requires exactly one trigger and no rule (still four checks, 188 on a copy; the check's name says so).
+  Self-test case 18 gained three canned changes (a second trigger, a rule, no such line), still one assertion (199).
+- **Note 1.** `SessionChecker` writes `session-ended` only when its `deleteOne` removed the row; a row a sign-out removed
+  during the check's refresh leaves the sign-out's record alone.
+- **Note 5.** `test-restore-runbook.sh` reads `audit_log` as its row count and a SHA-256 of the rows ordered by `id`
+  (only those two are printed): in the `success`, `second` and `sessions` cases the restored table holds exactly the
+  dump's rows and the set-aside schema the rows from before the restore; in `undo` the restore gives the dump's rows and
+  the put-back the rows from before. 336 checks (328 before).
+- **Notes 2, 3 and 4** in ADR 0032 (the bound is per session, not per person; a change undone between two runs is not
+  found; a refusal whose insert fails is retried for that pair after 60 seconds), and the S1 change in the ADR and the
+  configuration reference. **Note 6**: the headers of `tests/api/roles.mjs` and `tests/api/access-matrix.mjs` name the
+  audit rows their programs leave. **Note 7**: where the branch started, above.
+- **Verified.** Platform in `cubebi-unit1-platform` (no network): `npm test` 23 files, 866 tests (853 before: one
+  `writeAudit` test for row counts 0, 2 and none, ten content routes whose audit insert stores no row, one sign-in, one
+  ended session); with the two fixes taken out, exactly those 13 fail. Lint, type-check and format check exit 0. Hook
+  tests 33 passed. `verify.sh --self-test` 199 passed; `test-migrations.sh` 112 passed; `test-restore-runbook.sh
+  --self-test` 306 passed. `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`: "All 188 checks passed", session cases 78,
+  matrix 215 (65 s), roles 239 (174 s), audit 26 (21 s), "API TESTS PASSED", "test-restore-runbook: 336 check(s)
+  passed, 0 failed" (365 audit rows at its start), refusal cases 0 failed, "REHEARSAL PASSED".
+- **Negative control on that copy** (through `docker exec` into `cubebi-rb1-db` only): with the rule
+  `DO INSTEAD NOTHING` on `audit_log`, an insert as `bi_app` answered `INSERT 0 0` and `verify.sh` failed exactly the
+  trigger check ("1 of 188", `rules=1`); with a `BEFORE INSERT` row trigger returning null instead, the same check
+  (`triggers=2`). Then the audit program, from a scratch copy of the tests (the other programs stubbed) and the copy
+  folder's `test-api.sh` whose fail-closed case adds that rule in place of its `CHECK`: `POST /api/charts` and `POST
+  /api/dashboards` answered 500 with the fixed body, the content hash unchanged, a new sign-in got no session, no audit
+  record was stored while the rule held, and the platform log held two `AuditWriteFailed: audit write failed:
+  not_stored`, one `session store failed: not_stored` and one `audit write failed: not_stored`; "Audit log: 28 passed,
+  0 failed", "API TESTS PASSED". With the rule dropped and the copy folder's script put back (equal to the tree's),
+  `verify.sh` with `CUBEBI_EXPECT_TREE=1`: "All 188 checks passed"; the content hash the same as before the control; no
+  rule on the table. The copy was then removed (`--remove`).
+
+**Fix round 2** (G1 pass 2, security tier: S1 and notes 1 to 5)
+
+- **S1, a function name with a line break.** `verify.sh`'s audit readout printed the trigger's function name raw, and
+  its parser took the first line of each key. A function named `audit_log_append_only()`, a line feed and more could
+  add a line or forge the `others` line before the real one, so a trigger calling a do-nothing function, and a
+  `DO INSTEAD` rule beside it, passed all four checks. The readout now prints no catalogue string as it is: the
+  trigger's function is compared in SQL (`tgfoid = to_regprocedure('public.audit_log_append_only()')`) and printed as
+  the fixed word `public.audit_log_append_only()` or `another`, and every control character of every value (CR and LF
+  among them) becomes `?`, which none of the expected values holds. The six lines come from one numbered list in a fixed
+  order, and `audit_log_checks` fails all four unless the readout is exactly the six keys, once each, in that order.
+  Still four checks (188 on a copy). Self-test case 18: the "another function" change is now the fixed word (still one
+  failure), "no others line" moved to the shape cases, two changes added (an owner and a column whose names hold a line
+  break, as the readout prints them), and a new assertion with eight shape cases that must fail all four (a stray line
+  after the trigger line, a second `others` line before the real one, one after it, no `others` line, trigger and
+  `others` swapped, a line with no key, an empty line, a repeated `function` line): 200 assertions (199 before).
+- **A problem found on real Postgres.** The first version of the numbered list typed its value column from the first
+  row, `pg_get_userbyid()`'s `name`, so every value was cut at 63 bytes and all four checks failed on the migration's
+  own state. The first row casts to `text`.
+- **Note 1.** `test-restore-runbook.sh` writes a made-up audit row (`actor_sub` and `actor_name`
+  `apitest-restore-<case>-dump`) before the dump it restores is taken, and another (`-before`) before the restore,
+  through `psql` in `<prefix>-db` as the admin role, as it writes its charts; in `success`, `second`, `undo` and
+  `sessions`, each checks that the two states differ before comparing. `sessions` now takes the dump's state when it
+  takes its own dump. The rows cannot be removed (append-only): the script's header, its refusal text for the live
+  address and the configuration reference say a stack the test ran on keeps them. 340 checks (336 before).
+- **Notes 2 to 5.** `audit.ts` and ADR 0032 say the writer checks the count the insert reports, and that a rule that
+  inserts elsewhere or a trigger that rewrites the row is for the catalogue checks; the reference's "Log lines" row
+  names `session store failed: record_refused` and `not_stored`; the restore test's refusal text says it leaves
+  `audit_log` without the rows it held (`older`, `pre-sessions`); the comment in `session.ts` says the purge writes no
+  record either. Beside the findings: the reference's `pre-sessions` case now names `0004` and `audit_log`.
+- **Verified.** On a throwaway Postgres from the pinned image (`cubebi-migtest1-s1demo-db`, no network, made-up
+  password, migration `0004` applied as `bi_app`), the readout and checks of this tree and of `HEAD` side by side: the
+  migration's state passes all four with both; the trigger recreated to call a do-nothing `public."audit_log_append_only()`
+  + LF + `x"()` passes all four with `HEAD` (seven lines read) and fails the trigger check with this tree (six lines,
+  `function=another`), and a `DELETE` on the table then succeeds; the same with a name that holds a forged
+  `others|triggers=1 rules=0` line and a `DO INSTEAD NOTHING` rule: `HEAD` passes all four (eight lines), this tree fails
+  the trigger check (`function=another`, `rules=1`); the trigger put back passes all four; a column renamed with a line
+  feed and a `CHECK` renamed with a CR fail exactly the columns and checks checks (six lines, each break read as `?`).
+  The container was removed with its volume. Platform in `cubebi-unit1-platform` (no network): 23 files, 866 tests
+  passed; lint, type-check and format check exit 0. Hook tests 33 passed. `verify.sh --self-test` 200 passed;
+  `test-restore-runbook.sh --self-test` 306 passed; `test-migrations.sh` 112 passed. `./scripts/rehearse-rebuild.sh
+  --worktree`: "All 188 checks passed"; session cases 78, matrix 215 (57 s), roles 239 (148 s), audit 26 (69 s), "API
+  TESTS PASSED"; "test-restore-runbook: 340 check(s) passed, 0 failed" (365 audit rows at its start; the four "differ"
+  checks passed); refusal cases 0 failed; "REHEARSAL PASSED"; the copy removed by the run. A second
+  run of the final tree (after one comment-only reflow in `test-restore-runbook.sh`), each line time-stamped: the same
+  results (matrix 56 s, roles 144 s, audit 61 s; restore 340 passed, 364 audit rows at its start), "REHEARSAL PASSED",
+  the copy removed; API stage 838 s (768 s and 857 s for this package's earlier runs, 784 s for `7ec8379`).
+  The docs build exit 0. `./scripts/check-secrets.sh` before the hand-over: no secrets found.
+
+**Fix round 3** (G1 scoped pass 3, security tier: S1; D-1.7-e. S2 is task 1.1.9 and not in this round)
+
+- **S1, operators of `public` in the readout.** `verify.sh`'s audit readout ran as `cubebi_admin` with the default
+  search path, so an operator `bi_app` creates in `public` with exactly the argument types of one of its expressions
+  (`oid = regprocedure`, `oid = regclass`, `smallint & integer`, `name || unknown`, `unknown || bigint`) is chosen
+  before `pg_catalog`'s, which need a cast. The readout now runs with `PGOPTIONS='-c search_path=pg_catalog'` through
+  `docker exec -e`: a setting the client sends at connection holds against `ALTER DATABASE … SET`, which `bi_app` can
+  issue as the database's owner, so every function, operator and type it names resolves in `pg_catalog` alone. Its
+  outer `WHERE` (`pg_catalog.current_setting('search_path') operator(pg_catalog.=) 'pg_catalog'`) returns no line when
+  that path is not in force, so all four checks fail rather than read through `public`. And its comparisons and
+  concatenations now have operands of one type (`to_regclass(…)::oid`, `to_regprocedure(…)::oid`,
+  `tgtype::integer`, `attname::text`, `conname::text`, `lanname::text`, the counts `::text`, `format_type(…,
+  null::integer)`), so `pg_catalog` has an exact match for each even without it. The output and the check count are
+  unchanged (four; 188 on a copy). The comment at the readout, ADR 0032 and the reference's "Append-only" row say so,
+  and that the readout still sees only the catalogue at the moment it runs.
+- **Verified on a throwaway Postgres** (`cubebi-migtest1-s1demo3-db`, the pinned image, `--network none`, made-up
+  password; migration `0004` applied as `bi_app`; `public` owned by `pg_database_owner`), the readout and checks of
+  `HEAD` (`13e60bb`) and of this tree side by side:
+  - the migration's state: 4 of 4 with both;
+  - the reviewer's attack as written (`public.=` for `(oid, regprocedure)` answering `true`, the trigger recreated to
+    call a do-nothing `public.noop()`; a `DELETE` on the table then succeeds): `HEAD` reads nothing, 0 of 4, because
+    the same operator also makes its function line match every function ("more than one row returned by a
+    subquery"); this tree fails the trigger check alone (`function=another`, 3 of 4);
+  - the same operator answering honestly except once per statement for `(noop, the original)`: `HEAD` passes 4 of 4
+    while the trigger calls `noop()`; this tree fails the trigger check (`function=another`);
+  - the trigger put back, a `DO INSTEAD NOTHING` rule on `INSERT` (an insert then stores nothing), `public.=` for
+    `(oid, regclass)` answering `false`, and `public.||` for `(text, bigint)` printing `0` after ` rules=`: `HEAD` fails
+    3 of 4 (`none` for owner, columns, checks, trigger, `triggers=0 rules=0`); this tree differs from the migration's
+    readout only in `others` (`rules=1`) and fails the trigger check; with the `(oid, regclass)` operator answering
+    honestly, `HEAD` passes 4 of 4 with the rule in place (`rules=0` read), this tree again shows `rules=1` and fails;
+  - everything put back: 4 of 4 with both;
+  - `public.||` for `(name, name)` and `(text, text)`: `HEAD` fails 3 of 4 (`hijacked` in six lines), this tree's six
+    lines are identical to the migration state's, 4 of 4; with `ALTER DATABASE bi_app SET search_path = public,
+    pg_catalog` added (a plain `cubebi_admin` session then shows that path): `HEAD` reads six `hijacked` keys, 0 of 4,
+    this tree's lines still identical, 4 of 4; this tree's readout with the `PGOPTIONS` removed reads nothing, 0 of 4
+    (the guard);
+  - everything put back (no operator, no rule, one function in `public`): 4 of 4 with both, readouts identical to the
+    first. The container was removed with its volume.
+- **Runs.** `bash -n scripts/verify.sh` exit 0; `verify.sh --self-test` 200 passed (the canned readouts are unchanged:
+  the output format is). `./scripts/rehearse-rebuild.sh --worktree`: "All 188 checks passed"; session cases 78, matrix
+  215 (59 s), roles 239 (153 s), audit 26 (64 s), "API TESTS PASSED", API stage 893 s; "test-restore-runbook: 340
+  check(s) passed, 0 failed" (365 audit rows at its start); refusal cases 0 failed; "REHEARSAL PASSED"; the copy
+  removed by the run. The docs build exit 0. No platform code changed, so no unit tests were run.
+
+### Review outcome (orchestrator, 2026-12-15)
+
+G1, security tier, by `fable-reviewer` (Fable 5.2), in slot 1. The rehearsal of the build commit `bd61ae2` was run by
+the orchestrator before the review: 188 of 188, restore test 328/0, REHEARSAL PASSED.
+
+- Pass 1 at `a304991..7f17b11`: approve, one should fix (an insert that stores no row, through a `DO INSTEAD NOTHING`
+  rule or a `BEFORE INSERT` trigger returning NULL, counted as written and was not seen by `verify.sh`) and eight notes
+  (`docs/history/reviews/2026-12-15-g1-1.7.1-audit.md`). Fix round 1 (`004b107`) took the should fix and six notes.
+- Scoped pass 2 at `2a8133e..f0a3bf0`: approve; one new should fix (a trigger function whose name holds a line break
+  could forge `verify.sh`'s readout) and five notes (`…-audit-pass-2.md`). Fix round 2 (`0b2e8f5`) took all of it.
+- Scoped pass 3 at `ddd240b..0b2e8f5`: approve; two should fix: S1, an operator planted in `public` by the `bi_app`
+  role could still answer the readout's comparisons; S2, older than this package, the scripts' superuser sessions in
+  `bi_app` can run that role's code (`…-audit-pass-3.md`). Both fix rounds of the gate were used. Under the owner's
+  instruction of 2026-12-15 ("keep on building … if there is a question, take your recommended answer") the
+  orchestrator took a third fix round for S1 (D-1.7-e; `f395d78`) and added task 1.1.9 for S2 (D-1.7-f).
+- Scoped pass 4 at `0b2e8f5..f395d78`: approve; pass 3's S1 closed; one should fix on task 1.1.9's wording, fixed by
+  the orchestrator in the roadmap; six notes answered in the plan (`…-audit-pass-4.md`). **Approved head `f395d78`.**
+
+Carried: task 1.1.9 (every superuser session in `bi_app`); to task 1.8.9, that the restore runbook test's `older` and
+`pre-sessions` cases leave `audit_log` without its rows and must never run against a stack whose audit rows are kept;
+to the later hardening of ADR 0032, the readout's `relkind`. Each reviewer's read-only commands outside its list were
+accepted under the owner's standing instruction (D-1.7-b to D-1.7-d).

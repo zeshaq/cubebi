@@ -16,7 +16,8 @@
 // before every route. It passes the four public pairs of PUBLIC_ROUTES before looking, and then fails closed (rule 1):
 //   - a request whose method and path match no entry gets the gate's own 404 with today's body (it names nothing);
 //   - a matched entry above the person's role gets 403, no-store, with the fixed body ROLE_REFUSAL (rule 5: it never
-//     names the role needed or the person's);
+//     names the role needed or the person's); after the answer is sent, the refusal hook writes its audit record (plan
+//     1.7 package 1, src/audit.ts: bounded, never changing the answer), naming the entry "<METHOD> <pattern>";
 //   - the generic Cube route's entries are "decided in the proxy": the gate passes them to that handler only, which
 //     decides the Cube permission on the decoded path (cubePermission) before anything is forwarded, and forwardToCube
 //     refuses to forward without a decided permission the person's role holds.
@@ -26,6 +27,7 @@
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { ROLE_ORDER, roleOfClaims, type Role } from './roles.js';
 import { isPublicRoute, NOT_SIGNED_IN, sessionOf } from './session.js';
+import type { SessionRow } from './sessionStore.js';
 
 /** Every named permission and the lowest role that holds it (D-1.5-b; cube.semantic-sql by D-1.5-f). */
 export const PERMISSIONS = {
@@ -68,6 +70,18 @@ export const NOT_FOUND = { error: 'Not found' } as const;
 export function refuseByRole(res: Response): void {
   res.set('Cache-Control', 'no-store').status(403).json(ROLE_REFUSAL);
 }
+
+/**
+ * Called after a refusal by role has been answered, with the session, its effective role and the name of the table entry
+ * ("POST /api/charts", or "cube sql" for a Cube entry): the audit log's refusal record (src/audit.ts, refusalRecorder).
+ * It must not throw and never changes the answer, which is already sent.
+ */
+export type RefusalHook = (session: SessionRow, role: Role, entry: string) => void;
+
+/** The name of a table entry in a refusal record: its method and pattern, "POST /api/charts". */
+export const tableEntryName = (e: Pick<RouteEntry, 'method' | 'path'>): string => `${e.method} ${e.path}`;
+/** The name of a Cube entry in a refusal record: "cube " and its key in CUBE_PERMISSIONS, "cube sql". */
+export const cubeEntryName = (path: string): string => `cube ${path}`;
 
 /** The route patterns: the table below and the route registrations (src/routes/*.ts, src/cubeProxy.ts) use these. */
 export const PATHS = {
@@ -173,7 +187,7 @@ export function roleOf(res: Response): Role | null {
  * The gate. Public pairs pass first; then every request is matched against ROUTE_TABLE with the router's own matcher.
  * An entry the role holds passes to the app's route; the generic Cube entries pass to the proxy, which decides.
  */
-export function requirePermission(table: readonly RouteEntry[] = ROUTE_TABLE): RequestHandler {
+export function requirePermission(table: readonly RouteEntry[], onRefused: RefusalHook): RequestHandler {
   const router = express.Router({ caseSensitive: true, strict: true });
   const byPath = new Map<string, RouteEntry[]>();
   for (const entry of table) {
@@ -188,16 +202,18 @@ export function requirePermission(table: readonly RouteEntry[] = ROUTE_TABLE): R
         next(); // another pattern may still match; else the 404 below
         return;
       }
-      const role = roleOf(res);
-      if (role === null) {
+      const session = sessionOf(res);
+      if (!session) {
         res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
         return;
       }
+      const role = roleOfClaims(session.claims);
       if (entry.permission === DECIDED_IN_PROXY || roleHolds(role, entry.permission)) {
         next('router');
         return;
       }
       refuseByRole(res);
+      onRefused(session, role, tableEntryName(entry));
     });
   }
   router.use((_req: Request, res: Response) => {

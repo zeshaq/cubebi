@@ -9,6 +9,7 @@ import { newToken, sessionIdHash } from '../src/cookies.js';
 import type { Oidc } from '../src/oidc.js';
 import { Sealer } from '../src/seal.js';
 import { PUBLIC_ROUTES } from '../src/session.js';
+import { RecordingAudit } from './helpers/audit.js';
 import { FakeClock, MemoryStore } from './helpers/memory.js';
 import { walkRouter } from './helpers/router.js';
 
@@ -41,6 +42,9 @@ const oidc = {
 } as unknown as Oidc;
 const query = vi.fn(() => Promise.resolve({ rows: [] }));
 const pool = { query } as unknown as pg.Pool;
+// The audit log's after-the-fact records (plan 1.7 package 1) go here, so that `query` counts only the database's
+// content: a refusal must not reach it.
+const audit = new RecordingAudit();
 
 beforeAll(async () => {
   const app = createApp(config, pool, {
@@ -54,6 +58,7 @@ beforeAll(async () => {
     sealer,
     clock: { now: () => clock.now(), sleep: (ms) => clock.sleep(ms) },
     log: () => {},
+    audit,
   });
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -65,6 +70,7 @@ beforeEach(() => {
   clock = new FakeClock();
   store = new MemoryStore(clock);
   refreshCalls = 0;
+  audit.records = [];
   vi.clearAllMocks();
 });
 
@@ -168,7 +174,7 @@ describe('default deny and the Express router', () => {
   });
 
   it('walks every registered route: only those four are public, and every other route answers 401 without a session', async () => {
-    const app = createApp(config, pool, { oidc, store, sealer, clock, log: () => {} });
+    const app = createApp(config, pool, { oidc, store, sealer, clock, log: () => {}, audit });
     const routes = walkRouter(app);
     expect(routes.length).toBeGreaterThanOrEqual(15);
     const discovered: string[] = [];
@@ -256,6 +262,8 @@ describe('the order of the gates (plan 1.5 package 1): session, CSRF, then role'
       'no-store',
     ]);
     expect(query).not.toHaveBeenCalled();
+    // Only the refusal by role is an audit record (plan 1.7 package 1): no record without a session or for a CSRF refusal.
+    expect(audit.short()).toEqual(['refused made-up-user-sub apitest-unit-user POST /api/charts {"role":"viewer"}']);
   });
 
   it('a Viewer read of an unmatched path is the gate 404, and of the query log 403 by role', async () => {

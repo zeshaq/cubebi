@@ -8,3 +8,36 @@ export function createPool(connectionString: string): pg.Pool {
   pool.on('error', (e) => console.error('Idle database connection error:', e.message));
   return pool;
 }
+
+/**
+ * Runs fn in one transaction on a client of the pool: BEGIN, fn, COMMIT; anything fn throws sends ROLLBACK (never
+ * COMMIT) and is thrown again. The content routes use it so that a change and its audit record commit together or not at
+ * all (plan 1.7 package 1, rule 3). While the client is checked out the pool's own listener is off, so a listener of its
+ * own marks it broken on a lost connection (as src/session.ts's store does); a client whose ROLLBACK failed is released
+ * as broken too, so the pool drops it.
+ */
+export async function inTransaction<T>(
+  pool: Pick<pg.Pool, 'connect'>,
+  fn: (db: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  let broken = false;
+  const onError = (): void => {
+    broken = true;
+  };
+  client.on('error', onError);
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {
+      broken = true;
+    });
+    throw e;
+  } finally {
+    client.off('error', onError);
+    client.release(broken);
+  }
+}

@@ -27,9 +27,15 @@
 //
 // A failure of the database answers 503 with a fixed body (never the error's text, never through the last error
 // handler), and is logged by its code only.
+//
+// The audit log (plan 1.7 package 1, ADR 0032): a sign-in's record is written in createExclusive's transaction, so a
+// sign-in that cannot be recorded fails as when the store fails; a session ended by a check gets its record after the
+// row is deleted (AuditLog.after, which never blocks or changes the answer). This module only calls the AuditLog it is
+// given (src/audit.ts), so it imports nothing of that module but its types.
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type pg from 'pg';
-import { consoleSink, writeAuthLog, type AuthLogSink } from './authLog.js';
+import type { AuditLog, SessionEndReason } from './audit.js';
+import { writeAuthLog, type AuthLogSink } from './authLog.js';
 import { sessionCookieValue, sessionIdHash } from './cookies.js';
 import { classifyCallError, type Tokens } from './oidc.js';
 import type { Sealer } from './seal.js';
@@ -94,7 +100,8 @@ export interface SessionStoreApi {
   signOut(idHash: Buffer, userSub: string, idpSid: string | null): Promise<SealedSessionToken[]>;
   /**
    * Creates a session in one transaction that holds the advisory lock of its user (step 6), first deleting the row
-   * of the session cookie that came with the callback, if any (no fixation).
+   * of the session cookie that came with the callback, if any (no fixation), and writes its sign-in audit record in the
+   * same transaction (plan 1.7 package 1).
    */
   createExclusive(session: NewSession, replaced: Buffer | null): Promise<CreatedSession>;
   /** Records the cut-off and deletes all of the user's rows under the same advisory lock used by createExclusive. */
@@ -108,7 +115,7 @@ export interface SessionStoreApi {
  * S2). A listener of its own marks the client broken (it is released as broken, so the pool drops it) and logs the
  * failure by its code only; it is removed before the release, when the pool puts its own back.
  */
-export function poolStore(pool: pg.Pool, log: AuthLogSink = consoleSink): SessionStoreApi {
+export function poolStore(pool: pg.Pool, log: AuthLogSink, audit: Pick<AuditLog, 'write'>): SessionStoreApi {
   return {
     load: (idHash) => loadSession(pool, idHash),
     touch: (idHash) => touchSession(pool, idHash),
@@ -156,6 +163,8 @@ export function poolStore(pool: pg.Pool, log: AuthLogSink = consoleSink): Sessio
         if (cutOff !== null && !(authTime > cutOff)) throw new AuthTimeBeforeCutoff(cutOff);
         if (replaced) await deleteSession(db, replaced);
         const created = await createSession(db, session);
+        // The sign-in's record, in the same transaction: no session without its record (rule 3 of plan 1.7).
+        await audit.write(db, { actor: { sub: session.userSub, name: session.username }, action: 'sign-in' });
         await db.query('COMMIT');
         return created;
       } catch (e) {
@@ -218,14 +227,23 @@ export class SessionChecker {
   readonly #oidc: Refresher;
   readonly #clock: Clock;
   readonly #log: AuthLogSink;
+  readonly #audit: Pick<AuditLog, 'after'>;
   readonly #inflight = new Map<string, Promise<Outcome>>();
 
-  constructor(deps: { store: SessionStoreApi; sealer: Sealer; oidc: Refresher; clock: Clock; log: AuthLogSink }) {
+  constructor(deps: {
+    store: SessionStoreApi;
+    sealer: Sealer;
+    oidc: Refresher;
+    clock: Clock;
+    log: AuthLogSink;
+    audit: Pick<AuditLog, 'after'>;
+  }) {
     this.#store = deps.store;
     this.#sealer = deps.sealer;
     this.#oidc = deps.oidc;
     this.#clock = deps.clock;
     this.#log = deps.log;
+    this.#audit = deps.audit;
   }
 
   /** Resolves the session of a session cookie's value. A failure of the store is answered, never thrown. */
@@ -325,7 +343,7 @@ export class SessionChecker {
 
   async #run(idHash: Buffer, row: SessionRow, sealed: Buffer): Promise<Outcome> {
     const opened = this.#sealer.open('refresh-token', sealed, idHash);
-    if (!opened) return this.#end(idHash, 'unreadable');
+    if (!opened) return this.#end(idHash, row, 'unreadable');
     const refreshToken = opened.toString('utf8');
 
     let tokens: Tokens | 'timeout';
@@ -336,7 +354,7 @@ export class SessionChecker {
       ]);
     } catch (e) {
       const f = classifyCallError(e);
-      if (f.kind === 'invalid_grant') return this.#end(idHash, 'invalid_grant');
+      if (f.kind === 'invalid_grant') return this.#end(idHash, row, 'invalid_grant');
       writeAuthLog(this.#log, `session check failed: ${f.code}`);
       return 'failed';
     }
@@ -344,8 +362,8 @@ export class SessionChecker {
       writeAuthLog(this.#log, 'session check failed: timeout');
       return 'failed';
     }
-    if (!tokens.claims) return this.#end(idHash, 'no_id_token');
-    if (tokens.claims.sub !== row.userSub) return this.#end(idHash, 'sub_changed');
+    if (!tokens.claims) return this.#end(idHash, row, 'no_id_token');
+    if (tokens.claims.sub !== row.userSub) return this.#end(idHash, row, 'sub_changed');
 
     const c = tokens.claims;
     const refreshEnc = this.#sealer.seal(
@@ -369,9 +387,22 @@ export class SessionChecker {
     return 'ok';
   }
 
-  async #end(idHash: Buffer, why: string): Promise<Outcome> {
-    await this.#store.deleteOne(idHash);
+  /**
+   * Ends a session: the row deleted, then its audit record written after the fact (it never blocks the answer and its
+   * failure changes nothing here: AuditLog.after logs it by its code only). The person is the row's, as stored. The
+   * record is written only when this delete removed the row (G1 pass 1 note 1): a row already gone was ended by
+   * something else, either a sign-out (whose revocation made this check's refresh fail), which wrote its own record, or
+   * the purge of expired and idle rows, which writes none (G1 pass 2 note 5).
+   */
+  async #end(idHash: Buffer, row: SessionRow, why: SessionEndReason): Promise<Outcome> {
+    const deleted = await this.#store.deleteOne(idHash);
     writeAuthLog(this.#log, `session check ended: ${why}`);
+    if (!deleted) return 'ended';
+    void this.#audit.after({
+      actor: { sub: row.userSub, name: row.username },
+      action: 'session-ended',
+      detail: { reason: why },
+    });
     return 'ended';
   }
 }

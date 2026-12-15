@@ -25,6 +25,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.6 | Close the items deferred from the Phase 0 review: a `verify.sh` check with a time dimension, accurate wording on when partial totals occur, and no docs deploy on tag pushes | S | | ✅ |
 | 1.1.7 | Kimi Code (Kimi K3.1 Pro) as a second builder: ADR, builder definition, `AGENTS.md`, `scripts/run-kimi.sh` with the fingerprint guard built in | M | 1.1.3 | ✅ |
 | 1.1.8 | Parallel builders: one git worktree per independent package, numbered throwaway copies (`rehearse-rebuild.sh --slot N`), the fingerprint guard per worktree and the push/fetch freeze limited to branches with an agent running; Kimi runs included. Merges, deploys and G3 stay serial | M | 1.1.7 | ✅ |
+| 1.1.9 | No superuser session in database `bi_app` runs code of the `bi_app` role: every `psql … -U cubebi_admin -d bi_app` that the scripts and the runbooks open (`scripts/verify.sh`, `scripts/test-restore-runbook.sh`, `scripts/test-api.sh`, `scripts/rehearse-rebuild.sh`, and the restore runbook's blocks in `docs/runbooks/backup-restore.md`, the restore's and the put-back's `DELETE FROM public.sessions` included) runs as a role without superuser rights, or reads only system catalogues with a search path of `pg_catalog`; its plan lists every such session it finds, so that an operator, function, trigger or view planted by someone holding the `bi_app` credential, or carried in a dump, cannot run with the superuser's rights (G1 pass 3 of plan 1.7 package 1, S2, reworded after pass 4's S1; added on the owner's behalf, 2026-12-15, D-1.7-f) | S | 1.7.1 | ☐ |
 
 ### 1.2 Keycloak
 
@@ -82,8 +83,9 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes and refusals by role; the writer that permission changes (1.6.3) and admin actions (1.5.2) use when they arrive (token creation dropped with O17: personal access tokens were retired) | M | 1.3.2, 1.5.1 | ☐ |
+| 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes and refusals by role; the writer that permission changes (1.6.3) and admin actions (1.5.2) use when they arrive (token creation dropped with O17: personal access tokens were retired) | M | 1.3.2, 1.5.1 | ✅ |
 | 1.7.2 | Admin page to search the audit log; the query log shows real user names | S | 1.7.1 | ☐ |
+| 1.7.3 | Keycloak admin events on in realm `cubebi`: a numbered realm script (ADR 0023) that turns them on, so role and group changes made in Keycloak's admin console are recorded; its plan decides whether the details (representations) are kept, given what they can hold, and how long Keycloak keeps the events; `verify.sh` checks the setting; ADR 0032 and the known-limitations page (1.8.9) say the gap is closed (added on the owner's word, 2026-12-15) | S | 1.7.1 | ☐ |
 
 ### 1.8 Documentation and close-out
 
@@ -184,3 +186,7 @@ providers. See the [backlog](backlog).
   added, as plan 1.4 announced and plan 1.7 sets out.
 - 2026-12-14: Task 1.7.1 reworded again after gate P pass 1 of plan 1.7: permission changes and admin actions are
   written through its writer by 1.6.3 and 1.5.2; it depends on 1.5.1 as well.
+- 2026-12-15: Task 1.7.3 added on the owner's word ("yes, add the admin events task"): plan 1.7 found that nothing
+  records role and group changes made in Keycloak's console, because realm `cubebi` has admin events off.
+- 2026-12-15: Task 1.1.9 added by the orchestrator on the owner's behalf, under the owner's instruction of the same day
+  ("if there is a question, take your recommended answer"; plan 1.7, D-1.7-f), from G1 pass 3 of plan 1.7 package 1.

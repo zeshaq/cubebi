@@ -7,9 +7,11 @@ import type { AddressInfo } from 'node:net';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { AUDIT_SQL, auditLog } from '../src/audit.js';
+import type { AuthLogSink } from '../src/authLog.js';
 import { loadConfig } from '../src/config.js';
 import { newToken } from '../src/cookies.js';
-import { poolStore } from '../src/session.js';
+import { poolStore as storeOn } from '../src/session.js';
 import { AuthTimeBeforeCutoff, SESSION_SQL, type NewSession } from '../src/sessionStore.js';
 import { CLIENT_SECRET } from './helpers/keycloak.js';
 
@@ -24,13 +26,15 @@ const lostConnection = (): Error => new Error('Connection terminated unexpectedl
 /**
  * A stand-in pool whose one client (an EventEmitter, as pg's is) records every query and fails the ones `fail` names.
  * `lose` names the query during which the connection is lost: the client emits 'error' (which throws if nobody
- * listens, as an unhandled 'error' event stops the process) and that query, and every later one, fails.
+ * listens, as an unhandled 'error' event stops the process) and that query, and every later one, fails. `auditRows` is
+ * the row count the audit insert answers (0: a rule or trigger silenced the table, G1 pass 1 S1).
  */
 function fakePool(
   fail: (text: string) => boolean = () => false,
   lose: (text: string) => boolean = () => false,
   emitOnly: (text: string) => boolean = () => false,
   cutoff: number | null = null,
+  auditRows = 1,
 ): {
   pool: pg.Pool;
   client: EventEmitter;
@@ -71,6 +75,7 @@ function fakePool(
     if (text === SESSION_SQL.create) {
       return Promise.resolve({ rows: [{ expires_at: new Date(), max_age: 35999 }], rowCount: 1 });
     }
+    if (text === AUDIT_SQL.insert) return Promise.resolve({ rows: [], rowCount: auditRows });
     if (text === SESSION_SQL.deleteByUser || text === SESSION_SQL.deleteForPlainSignOut) {
       return Promise.resolve({ rows: [{ id_hash: randomBytes(32), refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
     }
@@ -87,6 +92,9 @@ function fakePool(
   return { pool, client, queries, released, listenersAtRelease };
 }
 
+/** The store on a pool, with the audit log's writer on the same pool (as src/app.ts wires it). */
+const poolStore = (pool: pg.Pool, log: AuthLogSink = () => {}) => storeOn(pool, log, auditLog(pool, log));
+
 const session = (): NewSession => ({
   idHash: randomBytes(32),
   userSub: 'made-up-sub',
@@ -101,7 +109,7 @@ const session = (): NewSession => ({
 });
 
 describe('poolStore.createExclusive', () => {
-  it('BEGIN, the user lock, the old row deleted, the new one created, COMMIT, on one client', async () => {
+  it('BEGIN, the user lock, the old row deleted, the new one created, its sign-in record, COMMIT, on one client', async () => {
     const { pool, queries, released } = fakePool();
     const old = randomBytes(32);
     const created = await poolStore(pool).createExclusive(session(), old);
@@ -112,12 +120,40 @@ describe('poolStore.createExclusive', () => {
       SESSION_SQL.readSignOutCutoff,
       SESSION_SQL.deleteOne,
       SESSION_SQL.create,
+      AUDIT_SQL.insert,
       'COMMIT',
     ]);
     expect(queries[1]?.values).toEqual(['made-up-sub']);
     expect(queries[2]?.values).toEqual(['made-up-sub']);
     expect(queries[3]?.values).toEqual([old]);
+    // The sign-in's audit record (plan 1.7 package 1): the subject and username of the session, nothing else of it.
+    expect(queries[5]?.values).toEqual(['made-up-sub', 'u', 'sign-in', 'ok', null, null, '{}']);
     expect(released).toEqual([false]);
+  });
+
+  it('a sign-in whose audit record cannot be written fails: ROLLBACK, never COMMIT (plan 1.7 rule 3)', async () => {
+    const f = fakePool((t) => t === AUDIT_SQL.insert);
+    const error = await poolStore(f.pool)
+      .createExclusive(session(), null)
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ name: 'AuditWriteFailed', code: '57P01' });
+    expect(String((error as Error).message)).not.toContain('postgres');
+    expect(f.queries.map((q) => q.text).slice(-2)).toEqual([AUDIT_SQL.insert, 'ROLLBACK']);
+    expect(f.queries.map((q) => q.text)).not.toContain('COMMIT');
+    expect(f.released).toEqual([false]);
+  });
+
+  it('a sign-in whose audit insert stores no row (a silenced table) fails: ROLLBACK, never COMMIT (G1 pass 1 S1)', async () => {
+    for (const rows of [0, 2]) {
+      const f = fakePool(undefined, undefined, undefined, null, rows);
+      const error = await poolStore(f.pool)
+        .createExclusive(session(), null)
+        .catch((e: unknown) => e);
+      expect(error).toMatchObject({ name: 'AuditWriteFailed', code: 'not_stored' });
+      expect(f.queries.map((q) => q.text).slice(-2)).toEqual([AUDIT_SQL.insert, 'ROLLBACK']);
+      expect(f.queries.map((q) => q.text)).not.toContain('COMMIT');
+      expect(f.released).toEqual([false]);
+    }
   });
 
   it('without an old cookie, no delete', async () => {
@@ -128,6 +164,7 @@ describe('poolStore.createExclusive', () => {
       SESSION_SQL.lockUser,
       SESSION_SQL.readSignOutCutoff,
       SESSION_SQL.create,
+      AUDIT_SQL.insert,
       'COMMIT',
     ]);
   });

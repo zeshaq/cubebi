@@ -4,13 +4,16 @@
 // behaviour: the host guard first, then the session middleware, default deny and CSRF, then the permission gate (plan 1.5
 // package 1: every request after the public pairs is matched against one permission table and refused by role or
 // unmatched before any route), before the sign-in routes and body parser (plan 1.3 package 4), the query-cancel route
-// before the general Cube route, then the 404s and error handler.
+// before the general Cube route, then the 404s and error handler. The audit log (plan 1.7 package 1, src/audit.ts) is
+// wired here: the store writes a sign-in's record in its transaction, the session checker, the sign-in routes and the
+// refusal hook of the gate and the Cube proxy write theirs after the fact, and the content routes in their transactions.
 import express, { type Express } from 'express';
 import type pg from 'pg';
+import { auditLog, refusalRecorder, type AuditLog } from './audit.js';
 import { consoleSink } from './authLog.js';
 import type { Config } from './config.js';
 import { registerCubeProxy } from './cubeProxy.js';
-import { requirePermission } from './permissions.js';
+import { requirePermission, ROUTE_TABLE } from './permissions.js';
 import { finalErrorHandler, wrap } from './errors.js';
 import { allowedHosts, hostGuard } from './hostGuard.js';
 import { Oidc } from './oidc.js';
@@ -22,8 +25,15 @@ import { Sealer } from './seal.js';
 import { csrfGuard } from './csrf.js';
 import { defaultDeny, poolStore, realClock, requireSession, SessionChecker, sessionOf } from './session.js';
 
-/** The parts of the sign-in that the unit tests replace (a stand-in Keycloak, store, clock or log). */
-export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl'>> & { oidc?: Oidc };
+/**
+ * The parts of the sign-in that the unit tests replace (a stand-in Keycloak, store, clock or log), and the audit log's
+ * after-the-fact writer (the records of sign-outs, ended sessions, failed sign-ins and refusals). The store's sign-in
+ * record and the content routes' records are always written on the pool, in their transactions.
+ */
+export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl' | 'audit'>> & {
+  oidc?: Oidc;
+  audit?: Pick<AuditLog, 'after'>;
+};
 
 export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverrides = {}): Express {
   const app = express();
@@ -44,10 +54,15 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
       config.platformClientSecret,
       { log },
     );
-  const store = overrides.store ?? poolStore(pool, log);
+  const audit = auditLog(pool, log);
+  const after = overrides.audit ?? audit;
+  const store = overrides.store ?? poolStore(pool, log, audit);
   const sealer = overrides.sealer ?? new Sealer(config.sessionKey);
   const clock = overrides.clock ?? realClock;
-  const checker = new SessionChecker({ store, sealer, oidc, clock, log });
+  const checker = new SessionChecker({ store, sealer, oidc, clock, log, audit: after });
+  // One refusal hook for the gate and the Cube proxy, so that the bound of rule 4 (once per session and entry within 60
+  // seconds, at most 10,000 pairs) is one in this process.
+  const onRefused = refusalRecorder(after);
 
   // Default deny before the body parser: an unauthenticated malformed or oversized body is still 401. Logout is the
   // one route whose session load deliberately skips the Keycloak check; the gate and CSRF check still apply to it.
@@ -62,9 +77,9 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     csrf(req, res, next);
   });
   // The permission gate (src/permissions.ts, ADR 0031): after the session, default deny and CSRF, before every route.
-  app.use(requirePermission());
+  app.use(requirePermission(ROUTE_TABLE, onRefused));
 
-  registerAuth(app, { publicUrl: config.publicUrl, store, sealer, oidc, checker, clock, log });
+  registerAuth(app, { publicUrl: config.publicUrl, store, sealer, oidc, checker, clock, log, audit: after });
 
   app.use(express.json({ limit: '1mb' }));
   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.
@@ -75,7 +90,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
 
   // Every forwarded Cube request carries a token for the person of the session, signed for that request (plan 1.4
   // package 1, ADR 0028).
-  registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret });
+  registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
   registerCharts(app, pool);
   registerDashboards(app, pool);
 

@@ -5,8 +5,8 @@
 #   ./scripts/verify.sh --self-test   # the retry on "Continue wait", the env-file rule, the migrate checks, the
 #                                     # proxy's host-list and header rules, where the internal token may be sent,
 #                                     # the deployed-configuration rules, the access judge's refusal matcher
-#                                     # (with the texts of tests/api/access-lib.mjs), and the first administrator's
-#                                     # role check on canned answers; no stack
+#                                     # (with the texts of tests/api/access-lib.mjs), the first administrator's
+#                                     # role check and the audit log's catalogue checks on canned answers; no stack
 #   ./scripts/verify.sh --deploy-only # only the five checks of "Deployed configuration" (below)
 #   ./scripts/verify.sh --sockets-only # only the check of the listeners at the app's and the admin port (below): reads
 #                                     # the host's listening-socket table, sends no request, runs no docker command,
@@ -141,6 +141,19 @@
 # token, no row holds a JWT-shaped value in them, and every refresh_enc is a sealed value of version 1. Only column
 # names and a count are read out, never a value. Package 5 adds signed_out_everywhere (owner and exact columns), the
 # 30-minute idle limit, and a fail-closed count of rows more than 15 minutes past absolute expiry or 45 minutes idle.
+#
+# The audit log (plan 1.7 package 1, task 1.7.1, ADR 0032): four checks of bi_app's catalogue, never of the rows (they
+# hold on an empty table and print no record): audit_log is owned by bi_app with exactly the columns of migration 0004;
+# it carries exactly that migration's three CHECK constraints, no other; its trigger audit_log_append_only is enabled
+# ('O'), BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition
+# (tgqual null), calling public.audit_log_append_only(), it is the table's only non-internal trigger, and the table has
+# no rule in pg_rewrite (G1 pass 1 S1: a DO INSTEAD NOTHING rule, or a BEFORE INSERT row trigger that returns NULL, would
+# make every audit insert store nothing without an error); and that function is plpgsql, returns trigger, and its
+# source (pg_proc.prosrc) has the SHA-256 written here. The catalogue is read as six lines, one per key, and no
+# catalogue string is printed as it is (G1 pass 2 S1): the trigger's function is compared in SQL and printed as a fixed
+# word, every control character of every value becomes "?", and a readout that is not exactly the six keys, once each,
+# in order, fails all four. This script writes no audit record: its callback request fails before any person is known,
+# and its other requests to the platform carry no session (401).
 #
 # Per-person Cube tokens (plan 1.4 package 1, task 1.4.1, ADR 0028): the platform signs no shared Cube token. The built
 # platform in the running container (/app/dist, read with grep inside <prefix>-platform; only a count comes back) holds
@@ -527,6 +540,95 @@ check_schema_version() {
   elif [ -z "$2" ]; then bad "$SV" "schema_migrations in bi_app could not be read or is empty"
   elif [ "$1" = "$2" ]; then ok "$SV ($2)"
   else bad "$SV" "the image's newest file is $1, schema_migrations is at $2"; fi
+}
+
+# The audit log (migration 0004_audit_log.sql, plan 1.7 package 1, ADR 0032). The platform's own role owns the table, so
+# the append-only rule rests on the trigger, which that role could disable, drop or replace: these checks catch each on
+# every run. Written here, not read from the migration (the self-test compares the function's hash with the file of this
+# tree). They read the catalogue only, so they hold on an empty table and never print a record.
+AUDIT_COLUMNS="id bigint not null identity always,at timestamp with time zone not null default now()"
+AUDIT_COLUMNS+=",actor_sub text not null,actor_name text not null,action text not null,outcome text not null"
+AUDIT_COLUMNS+=",object_type text null,object_id text null,detail jsonb not null default '{}'::jsonb"
+AUDIT_ACTIONS_SQL="'sign-in'::text, 'sign-in-failed'::text, 'sign-out'::text, 'sign-out-everywhere'::text"
+AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update'::text, 'chart.delete'::text"
+AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.delete'::text"
+AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
+AUDIT_ACTIONS_SQL+=", 'dashboard.order'::text, 'refused'::text"
+AUDIT_CHECKS="audit_log_action_check CHECK ((action = ANY (ARRAY[$AUDIT_ACTIONS_SQL])))"
+AUDIT_CHECKS+=" ; audit_log_object_type_check CHECK ((object_type = ANY (ARRAY['chart'::text, 'dashboard'::text, 'dashboard_item'::text, 'route'::text])))"
+AUDIT_CHECKS+=" ; audit_log_outcome_check CHECK ((outcome = ANY (ARRAY['ok'::text, 'refused'::text, 'failed'::text])))"
+AUDIT_TRIGGER="enabled=O timing=BEFORE level=statement events=UPDATE,DELETE,TRUNCATE columns=none when=none function=public.audit_log_append_only()"
+# How many non-internal triggers (audit_log_append_only alone) and rewrite rules (none) the table has (G1 pass 1 S1).
+AUDIT_OTHERS="triggers=1 rules=0"
+# The SHA-256 of the function's source (pg_proc.prosrc: the text between the migration's two $$).
+AUDIT_FUNCTION_SHA=83a10454a2c9d10ffdd28c6ccda8372ad7af15397f0e4144ce83fac4ebb75148
+AUDIT_FUNCTION="language=plpgsql returns=trigger source=$AUDIT_FUNCTION_SHA"
+# audit_log_readout: six lines "<key>|<value>" read from bi_app's catalogue, in this order: owner, columns, checks,
+# trigger, others (the counts of the table's non-internal triggers and of its rules), function; "none" for a part that
+# does not exist; nothing on failure. No catalogue string is printed as it is (G1 pass 2 S1): the trigger's function is
+# compared in SQL (tgfoid against to_regprocedure of the one name) and printed as a fixed word, and every control
+# character (CR and LF among them) in every value becomes "?", which none of the expected values holds, so a name with
+# a line break can neither add a line nor read as a name without one.
+# It runs with a search path of pg_catalog only (PGOPTIONS; G1 pass 3 S1). A setting the client sends at connection
+# holds against every ALTER DATABASE or ALTER ROLE ... SET, so every function, operator and type the readout names
+# resolves in pg_catalog and nothing in public, where bi_app can create them: no operator or function of bi_app's can
+# answer one of its comparisons, casts or concatenations. The outer WHERE (written with OPERATOR(pg_catalog.=)) returns
+# no line, so all four checks fail, when that search path is not in force; and every comparison and concatenation has
+# operands of one type (oid with oid, integer with integer, text with text), so pg_catalog has an exact match for each
+# even without it. It still sees only the catalogue at the moment it runs (ADR 0032: a change undone between two runs
+# is not found).
+AUDIT_KEYS=$'owner\ncolumns\nchecks\ntrigger\nothers\nfunction'
+audit_log_readout() {
+  docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_admin -d bi_app -At -c "with t as (select to_regclass('public.audit_log')::oid as oid)
+    select r.k || '|' || regexp_replace(r.v, '[[:cntrl:]]', '?', 'g') from ( -- the first row sets the types: text, not name (63 bytes)
+    select 1 as n, 'owner'::text as k, coalesce((select pg_get_userbyid(relowner)::text from pg_class where oid = (select oid from t)), 'none') as v
+    union all select 2, 'columns', coalesce((select string_agg(a.attname::text || ' ' || format_type(a.atttypid, a.atttypmod) ||
+        case when a.attnotnull then ' not null' else ' null' end || coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), '') ||
+        case a.attidentity when 'a' then ' identity always' when 'd' then ' identity by default' else '' end, ',' order by a.attnum)
+      from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+      where a.attrelid = (select oid from t) and a.attnum > 0 and not a.attisdropped), 'none')
+    union all select 3, 'checks', coalesce((select string_agg(conname::text || ' ' || pg_get_constraintdef(oid), ' ; ' order by conname)
+      from pg_constraint where conrelid = (select oid from t) and contype = 'c'), 'none')
+    union all select 4, 'trigger', coalesce((select 'enabled=' || tr.tgenabled::text ||
+        ' timing=' || case when tr.tgtype::integer & 2 = 2 then 'BEFORE' when tr.tgtype::integer & 64 = 64 then 'INSTEAD' else 'AFTER' end ||
+        ' level=' || case when tr.tgtype::integer & 1 = 1 then 'row' else 'statement' end ||
+        ' events=' || concat_ws(',', case when tr.tgtype::integer & 4 = 4 then 'INSERT' end, case when tr.tgtype::integer & 16 = 16 then 'UPDATE' end,
+          case when tr.tgtype::integer & 8 = 8 then 'DELETE' end, case when tr.tgtype::integer & 32 = 32 then 'TRUNCATE' end) ||
+        ' columns=' || coalesce(nullif(tr.tgattr::text, ''), 'none') ||
+        ' when=' || case when tr.tgqual is null then 'none' else 'set' end ||
+        ' function=' || case when tr.tgfoid = to_regprocedure('public.audit_log_append_only()')::oid
+          then 'public.audit_log_append_only()' else 'another' end
+      from pg_trigger tr where tr.tgrelid = (select oid from t) and tr.tgname = 'audit_log_append_only'), 'none')
+    union all select 5, 'others', 'triggers=' || (select count(*) from pg_trigger where tgrelid = (select oid from t) and not tgisinternal)::text ||
+        ' rules=' || (select count(*) from pg_rewrite where ev_class = (select oid from t))::text
+    union all select 6, 'function', coalesce((select 'language=' || l.lanname::text || ' returns=' || format_type(p.prorettype, null::integer) ||
+        ' source=' || encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex')
+      from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = to_regprocedure('public.audit_log_append_only()')::oid), 'none')
+    ) r where pg_catalog.current_setting('search_path') operator(pg_catalog.=) 'pg_catalog'::pg_catalog.text order by r.n" 2>/dev/null
+}
+# audit_log_keys <readout>: the key of each line, one per line ("?" for a line that has none).
+audit_log_keys() { printf '%s\n' "$1" | sed -e 's/^\([a-z]*\)|.*$/\1/' -e t -e 's/.*/?/'; }
+# audit_log_part <readout> <key>: the value of one line of the readout, or nothing.
+audit_log_part() { printf '%s\n' "$1" | sed -n "s/^$2|//p" | head -n 1; }
+# audit_log_checks <readout>: the four checks of the audit log on a readout (the self-test passes canned ones). A readout
+# that is not exactly the six keys, once each, in order, fails all four (G1 pass 2 S1).
+AL_C1="bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004"
+AL_C2="audit_log carries exactly the CHECK constraints of migration 0004 (action, outcome, object_type), no other"
+AL_C3="audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only(); it is the table's only trigger, and the table has no rule"
+AL_C4="public.audit_log_append_only() is the migration's: plpgsql, returns trigger, its source's SHA-256 pinned here"
+audit_log_checks() {
+  local r="$1" owner columns why c
+  if [ -z "$r" ] || [ "$(audit_log_keys "$r")" != "$AUDIT_KEYS" ]; then
+    why="the catalogue could not be read"
+    [ -z "$r" ] || why="the catalogue readout is not exactly its six lines (owner, columns, checks, trigger, others, function), once each, in that order"
+    for c in "$AL_C1" "$AL_C2" "$AL_C3" "$AL_C4"; do bad "$c" "$why"; done
+    return 0
+  fi
+  owner="$(audit_log_part "$r" owner)"; columns="$(audit_log_part "$r" columns)"
+  check "$AL_C1" "$owner|$columns" "bi_app|$AUDIT_COLUMNS"
+  check "$AL_C2" "$(audit_log_part "$r" checks)" "$AUDIT_CHECKS"
+  check "$AL_C3" "$(audit_log_part "$r" trigger) $(audit_log_part "$r" others)" "$AUDIT_TRIGGER $AUDIT_OTHERS"
+  check "$AL_C4" "$(audit_log_part "$r" function)" "$AUDIT_FUNCTION"
 }
 
 # host_list <raw CUBEBI_ALLOWED_HOSTS>: the names, one per line, as the proxy and the platform read them (split at
@@ -2803,6 +2905,81 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   expect "a failed read of the roles (another account's not-found line, another failure, no answer) or of the marker: each of $n fails" "$n" "$fails"
   eval "$saved_get"; eval "$saved_raw"; unset -f fa_case; unset STUB_REALM STUB_REALM_RC STUB_ROLES STUB_ROLES_RC
 
+  # Case 18 (plan 1.7 package 1): the audit log's catalogue checks, on canned readouts (nothing is asked of a container).
+  echo "Case 18: the audit log's four catalogue checks (canned readouts)"
+  local al_good al_spec al_n al_fails al_what al_out al_file
+  al_good="owner|bi_app"$'\n'"columns|$AUDIT_COLUMNS"$'\n'"checks|$AUDIT_CHECKS"$'\n'"trigger|$AUDIT_TRIGGER"$'\n'"others|$AUDIT_OTHERS"
+  al_good+=$'\n'"function|$AUDIT_FUNCTION"
+  pass=0; fail=0; audit_log_checks "$al_good" >/dev/null
+  expect "the readout of migration 0004 passes all four" "4/0" "$pass/$fail"
+  # al_case <readout>: pass/fail of the four checks.
+  al_case() { pass=0; fail=0; audit_log_checks "$1" >/dev/null; echo "$pass/$fail"; }
+  al_n=0; al_fails=0
+  while IFS='~' read -r al_what al_spec; do
+    [ -n "$al_what" ] || continue
+    al_n=$((al_n + 1))
+    al_out="$(al_case "$(printf '%s\n' "$al_good" | sed -e "$al_spec")")"
+    if [ "$al_out" = "3/1" ]; then al_fails=$((al_fails + 1)); else echo "        (not caught as one failure: $al_what, $al_out)"; fi
+  done <<'CASES'
+a disabled trigger~s/^trigger|enabled=O /trigger|enabled=D /
+a trigger enabled for replicas only~s/^trigger|enabled=O /trigger|enabled=R /
+a missing event (DELETE)~s/events=UPDATE,DELETE,TRUNCATE/events=UPDATE,TRUNCATE/
+a missing event (TRUNCATE)~s/events=UPDATE,DELETE,TRUNCATE/events=UPDATE,DELETE/
+an extra event (INSERT)~s/events=UPDATE,DELETE,TRUNCATE/events=INSERT,UPDATE,DELETE,TRUNCATE/
+a row-level trigger~s/level=statement/level=row/
+an AFTER trigger~s/timing=BEFORE/timing=AFTER/
+a WHEN condition~s/when=none/when=set/
+an UPDATE OF column list~s/columns=none/columns=3/
+a function of another name (the readout's fixed word)~s/function=public.audit_log_append_only()/function=another/
+no trigger~s/^trigger|.*/trigger|none/
+a second trigger (a BEFORE INSERT row trigger that returns NULL)~s/^others|triggers=1 /others|triggers=2 /
+a rule (DO INSTEAD NOTHING on INSERT)~s/^others|\(.*\) rules=0$/others|\1 rules=1/
+another owner~s/^owner|bi_app/owner|cubebi_admin/
+an owner whose name holds a line break (as the readout prints it)~s/^owner|bi_app/owner|bi_?app/
+a column whose name holds a line break (as the readout prints it)~s/,actor_name text/,actor_?name text/
+a missing column (detail)~s/,detail jsonb not null default '{}'::jsonb//
+a column that may be null (actor_sub)~s/actor_sub text not null/actor_sub text null/
+an extra column~s/^columns|.*/&,ip text null/
+an identity by default~s/identity always/identity by default/
+an extra CHECK~s/^checks|.*/& ; apitest_audit_fail_closed CHECK (false) NOT VALID/
+a missing CHECK (outcome)~s/ ; audit_log_outcome_check [^;]*$//
+a CHECK that allows another action~s/'refused'::text\]/'refused'::text, 'token.create'::text]/
+a replaced function body~s/source=[0-9a-f]*/source=0000000000000000000000000000000000000000000000000000000000000000/
+a function in another language~s/language=plpgsql/language=sql/
+no function~s/^function|.*/function|none/
+CASES
+  expect "each of $al_n changes (a disabled trigger, a missing event, a row-level trigger, a WHEN condition, a second trigger, a rule, another owner, a missing column, an extra CHECK, a replaced function body, and the others) fails exactly its one check" \
+    "$al_n" "$al_fails"
+  expect "an unreadable catalogue (no readout) fails all four" "0/4" "$(al_case "")"
+  # The readout's shape (G1 pass 2 S1): anything but the six keys, once each, in order, fails all four.
+  al_n=0; al_fails=0
+  while IFS='~' read -r al_what al_spec; do
+    [ -n "$al_what" ] || continue
+    al_n=$((al_n + 1))
+    al_out="$(al_case "$(printf '%s\n' "$al_good" | sed -e "$al_spec")")"
+    if [ "$al_out" = "0/4" ]; then al_fails=$((al_fails + 1)); else echo "        (not caught as four failures: $al_what, $al_out)"; fi
+  done <<'CASES'
+a trigger line followed by a stray line (a function name with a line feed, printed raw)~/^trigger|/a x()
+a second others line before the real one, which shows a second trigger~s/^others|triggers=1 rules=0$/others|triggers=1 rules=0\nothers|triggers=2 rules=0/
+a second others line after the real one~/^others|/p
+no others line in the readout~/^others|/d
+the trigger and others lines swapped~/^trigger|/{h;d};/^others|/G
+a line with no key~$a x
+an empty line after the checks line~s/^checks|.*/&\n/
+a repeated function line~$p
+CASES
+  expect "each of $al_n readouts that are not exactly the six keys, once each, in order (a stray line after the trigger line, a forged others line before the real one, a missing or repeated line, lines out of order), fails all four" \
+    "$al_n" "$al_fails"
+  expect "no table (the readout of a database without migration 0004) fails all four" "0/4" \
+    "$(al_case $'owner|none\ncolumns|none\nchecks|none\ntrigger|none\nothers|triggers=0 rules=0\nfunction|none')"
+  # The pinned hash is the SHA-256 of the function's source in this tree's migration (the text between its two $$).
+  al_file="$(dirname "$0")/../platform/migrations/0004_audit_log.sql"
+  expect "the pinned function hash is that of the source in platform/migrations/0004_audit_log.sql" "$AUDIT_FUNCTION_SHA" \
+    "$(python3 -I -c 'import hashlib, re, sys
+m = re.search(r"AS \$\$(.*?)\$\$", open(sys.argv[1], encoding="utf-8").read(), re.S)
+print(hashlib.sha256(m.group(1).encode()).hexdigest() if m else "no function in the file")' "$al_file" 2>/dev/null)"
+  unset -f al_case
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -2882,6 +3059,9 @@ check "bi_app has signed_out_everywhere, owned by bi_app, with exactly user_sub 
        from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped)
     from pg_class c where c.oid = to_regclass('public.signed_out_everywhere')" 2>/dev/null)" \
   "bi_app|user_sub text not null,at timestamp with time zone not null"
+# The audit log (migration 0004_audit_log.sql, plan 1.7 package 1, ADR 0032): four checks of the catalogue, never of
+# the rows (they hold on an empty table, and print no record): audit_log_checks below.
+audit_log_checks "$(audit_log_readout)"
 # The purge runs at start and every 10 minutes. Allow that interval plus five minutes; an unreadable count fails too.
 check "no session is more than 15 minutes past absolute expiry or 45 minutes idle (30-minute limit, purge and margin)" \
   "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select count(*) from public.sessions

@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { auditLog, type AuditLog } from '../src/audit.js';
 import { isAllowedAuthLine, WITHHELD_LINE } from '../src/authLog.js';
 import { loadConfig } from '../src/config.js';
 import { newToken, sessionIdHash } from '../src/cookies.js';
@@ -24,7 +25,8 @@ import {
   jsonAnswer,
   nowSeconds,
 } from './helpers/keycloak.js';
-import { FakeClock, MemoryStore } from './helpers/memory.js';
+import { failingPool, RecordingAudit } from './helpers/audit.js';
+import { FakeClock, MemoryStore, settle } from './helpers/memory.js';
 
 const PUBLIC = 'http://127.0.0.1:18550';
 const HOST = '127.0.0.1:18550';
@@ -48,6 +50,9 @@ let port = 0;
 /** Every line the routes and the middleware wrote in this file, for the allow-list test at the end. */
 const allLines: string[] = [];
 let lines: string[] = [];
+/** The audit log's after-the-fact records of this test (plan 1.7 package 1); a test may swap in another writer. */
+let audit: RecordingAudit;
+let auditNow: Pick<AuditLog, 'after'>;
 
 beforeAll(async () => {
   // One server; each test swaps the parts through these mutable holders.
@@ -65,6 +70,7 @@ beforeAll(async () => {
       lines.push(l);
       allLines.push(l);
     },
+    audit: { after: (input) => auditNow.after(input) },
   });
   server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
@@ -80,6 +86,8 @@ beforeEach(() => {
   clock.t = Date.now();
   store = new MemoryStore(clock);
   lines = [];
+  audit = new RecordingAudit();
+  auditNow = audit;
 });
 
 interface Answer {
@@ -446,6 +454,8 @@ describe('GET /api/auth/callback (step 6)', () => {
       const login = await jar.go('GET', '/api/auth/login');
       refused(await jar.go('GET', keycloakCallback(login.location)), 'failed');
       expect(lines).toEqual(['sign-in failed: failed (no_sid)']);
+      // Keycloak vouched for the person: the failure is an audit record with the redeemed subject (plan 1.7 package 1).
+      expect(audit.short()).toEqual([`sign-in-failed ${ALICE.sub} ${ALICE.username} - {"reason":"no_sid"}`]);
     });
 
     it('no sign-in cookie (a callback URL opened in another browser), or made-up code and state', async () => {
@@ -578,6 +588,7 @@ describe('GET /api/auth/callback (step 6)', () => {
       const a = await jar.go('GET', keycloakCallback(login.location));
       expect(a.location).toBe(`${PUBLIC}/#/sign-in?error=failed`);
       expect(lines).toEqual(['session store failed: 57P01']);
+      expect(audit.short()).toEqual([`sign-in-failed ${ALICE.sub} ${ALICE.username} - {"reason":"store"}`]);
     });
   });
 });
@@ -721,6 +732,7 @@ describe('POST /api/auth/logout (step 9)', () => {
     expect(revoke[0]?.form.get('token_type_hint')).toBe('refresh_token');
     expect(revoke[0]?.form.get('token')).toMatch(/^made-up-refresh-/);
     expect(lines).toEqual(['sign-out revocation ok']);
+    expect(audit.short()).toEqual([`sign-out ${ALICE.sub} ${ALICE.username} - {}`]);
     expect((await send('GET', '/api/me', { cookie: `cubebi_session=${value}` })).status).toBe(401);
   });
 
@@ -990,6 +1002,7 @@ describe('POST /api/auth/logout-everywhere (package 5)', () => {
     expect(store.cutoffs.get(ALICE.sub)).toBe(Math.floor(clock.now() / 1000));
     expect(kc.requests.filter((r) => r.url === ENDPOINTS.revocation)).toHaveLength(2);
     expect(lines).toEqual(['sign-out revocation ok', 'sign-out revocation ok']);
+    expect(audit.short()).toEqual([`sign-out-everywhere ${ALICE.sub} ${ALICE.username} - {}`]);
     expect((await send('GET', '/api/me', { cookie: `cubebi_session=${oldA}` })).status).toBe(401);
     expect((await send('GET', '/api/me', { cookie: `cubebi_session=${oldB}` })).status).toBe(401);
   });
@@ -1025,6 +1038,8 @@ describe('the sign-out-everywhere cut-off (package 5 step 4)', () => {
     expect(second.location).toBe(`${PUBLIC}/#/sign-in?error=failed`);
     expect(store.rows.size).toBe(0);
     expect(lines).toEqual(['sign-in retried: auth_time', 'sign-in failed: failed (auth_time)']);
+    // Only the final failure is a record; the retry is not.
+    expect(audit.short()).toEqual([`sign-in-failed ${ALICE.sub} ${ALICE.username} - {"reason":"auth_time"}`]);
   });
 
   it('uses the later of the browser marker and database cut-off; a strictly later whole second succeeds', async () => {
@@ -1190,5 +1205,71 @@ describe('the log (rule 3; gate P pass 7 S3)', () => {
     ]) {
       expect(all).not.toContain(bad);
     }
+  });
+});
+
+describe('the audit log of the sign-in routes (plan 1.7 package 1)', () => {
+  it('a callback that fails before any person is known writes no record (twenty made-up ones, and the earlier refusals)', async () => {
+    for (let i = 0; i < 20; i++) {
+      await new Jar().go('GET', `/api/auth/callback?code=made-up-${i}&state=made-up-${i}`);
+    }
+    await new Jar().go('GET', '/api/auth/callback');
+    // A sign-in cookie with another state, an expired sign-in, an error from Keycloak: no person yet.
+    const jar = new Jar();
+    const login = await jar.go('GET', '/api/auth/login');
+    await jar.go('GET', keycloakCallback(login.location, undefined, { state: 'made-up-other-state' }));
+    await jar.go('GET', keycloakCallback(login.location, undefined, { code: null, error: 'access_denied' }));
+    await settle();
+    expect(audit.records).toEqual([]);
+  });
+
+  it('a successful sign-in writes nothing after the fact (its record is in the store transaction, poolStore)', async () => {
+    await signIn(new Jar());
+    await settle();
+    expect(audit.records).toEqual([]);
+  });
+
+  it('a failing audit write never blocks: sign-out and sign-out everywhere keep their answers and delete the sessions; logged by code only', async () => {
+    auditNow = auditLog(failingPool(), (l) => lines.push(l));
+    const a = new Jar();
+    await signIn(a);
+    const value = a.get('cubebi_session') ?? '';
+    const out = await a.go('POST', '/api/auth/logout', {
+      'x-csrf-token': String((await meJson(a)).csrfToken),
+      origin: PUBLIC,
+    });
+    expect([out.status, out.body]).toEqual([200, '{}']);
+    expect(store.get(sessionIdHash(value))).toBeUndefined();
+    // The plain sign-out recorded the person's cut-off: the next sign-in's password is a second later.
+    const b = new Jar();
+    await signIn(b, undefined, Math.floor(clock.now() / 1000) + 1);
+    const everywhere = await b.go('POST', '/api/auth/logout-everywhere', {
+      'x-csrf-token': String((await meJson(b)).csrfToken),
+      origin: PUBLIC,
+    });
+    expect([everywhere.status, everywhere.body]).toEqual([200, '{}']);
+    expect(store.rows.size).toBe(0);
+    await settle();
+    expect(lines.filter((l) => l.startsWith('audit'))).toEqual([
+      'audit write failed: 57P01',
+      'audit write failed: 57P01',
+    ]);
+    for (const l of lines) {
+      expect(isAllowedAuthLine(l)).toBe(true);
+      expect(l).not.toContain('postgres');
+    }
+  });
+
+  it('a failing audit write never changes a failed sign-in answer', async () => {
+    auditNow = auditLog(failingPool(), (l) => lines.push(l));
+    kc.claims = (claims) => {
+      delete claims.sid;
+    };
+    const jar = new Jar();
+    const login = await jar.go('GET', '/api/auth/login');
+    const a = await jar.go('GET', keycloakCallback(login.location));
+    expect(a.location).toBe(`${PUBLIC}/#/sign-in?error=failed`);
+    await settle();
+    expect(lines).toEqual(['sign-in failed: failed (no_sid)', 'audit write failed: 57P01']);
   });
 });

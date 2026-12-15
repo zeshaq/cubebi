@@ -168,6 +168,8 @@ describe('the Cube token', () => {
     let port: number;
     let now = 1_000_000;
     let session: Partial<SessionRow> | null = null;
+    /** The refusal hook's calls: "<role> <entry>". */
+    const refusals: string[] = [];
 
     beforeAll(async () => {
       cube = await stubCube();
@@ -176,7 +178,12 @@ describe('the Cube token', () => {
         if (session) (res.locals as { session?: unknown }).session = session;
         next();
       });
-      registerCubeProxy(app, { cubeUrl: cube.url, cubeApiSecret: SECRET, nowSeconds: () => now });
+      registerCubeProxy(app, {
+        cubeUrl: cube.url,
+        cubeApiSecret: SECRET,
+        nowSeconds: () => now,
+        onRefused: (s, role, entry) => refusals.push(`${s.userSub} ${role} ${entry}`),
+      });
       server = app.listen(0, '127.0.0.1');
       await new Promise((resolve) => server.once('listening', resolve));
       port = (server.address() as AddressInfo).port;
@@ -187,6 +194,7 @@ describe('the Cube token', () => {
     });
     beforeEach(() => {
       cube.seen.length = 0;
+      refusals.length = 0;
       session = { userSub: 'made-up-sub-a', claims: { groups: ['finance'], country: 'France' } };
     });
 
@@ -246,10 +254,23 @@ describe('the Cube token', () => {
         expect([answer.status, answer.body], path).toEqual([403, '{"error":"Not allowed for your role"}']);
       }
       expect(cube.seen).toEqual([]);
+      // Each refusal calls the refusal hook (the audit record, plan 1.7 package 1) with the entry's name: "cube" and the
+      // decoded path, never the raw one.
+      expect(refusals).toEqual([
+        'made-up-sub-a viewer cube sql',
+        'made-up-sub-a viewer cube sql',
+        'made-up-sub-a viewer cube dry-run',
+        'made-up-sub-a viewer cube cubesql',
+        'made-up-sub-a viewer cube meta',
+        'made-up-sub-a viewer cube meta',
+        'made-up-sub-a viewer cube meta',
+      ]);
+      refusals.length = 0;
       expect((await request(port, 'GET', '/cubejs-api/v1/meta')).status).toBe(200);
       expect((await request(port, 'GET', '/cubejs-api/v1/load')).status).toBe(200);
-      // An unlisted path is still 404, whatever the role.
+      // An unlisted path is still 404, whatever the role, and no refusal.
       expect((await request(port, 'GET', '/cubejs-api/v1/context')).status).toBe(404);
+      expect(refusals).toEqual([]);
       // An Explorer: Semantic SQL is a Developer's (D-1.5-f), refused by its decoded path before anything is sent.
       session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['explorer'], country: null } };
       cube.seen.length = 0;
@@ -275,6 +296,12 @@ describe('the Cube token', () => {
         expect((await request(port, 'GET', path)).status, path).toBe(200);
       }
       expect(cube.seen.length).toBe(4);
+      expect(refusals).toEqual([
+        'made-up-sub-a explorer cube cubesql',
+        'made-up-sub-a explorer cube cubesql/params',
+        'made-up-sub-a explorer cube convert-query',
+        'made-up-sub-a explorer cube sql-filters',
+      ]);
     });
 
     it('without a session nothing is signed or sent: 401', async () => {
@@ -283,6 +310,7 @@ describe('the Cube token', () => {
       expect(answer.status).toBe(401);
       expect(answer.body).toBe('{"error":"Not signed in"}');
       expect(cube.seen).toEqual([]);
+      expect(refusals).toEqual([]);
     });
   });
 });

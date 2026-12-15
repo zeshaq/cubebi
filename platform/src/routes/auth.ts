@@ -8,7 +8,13 @@
 // not depend on either. Errors are answered with fixed bodies or fixed codes and logged through src/authLog.ts only
 // (rule 3), never through wrap() or the last error handler. Every answer is marked Cache-Control: no-store. Every URL
 // they build is made from CUBEBI_PUBLIC_URL and KEYCLOAK_PUBLIC_URL, never from the request's Host (rule 4).
+// The audit log (plan 1.7 package 1, ADR 0032): a sign-in's record is written in the store's sign-in transaction
+// (src/session.ts); a failed sign-in is recorded only on the four failures after the code was redeemed, which carry a
+// subject Keycloak vouched for (no_sid, no_refresh_token, auth_time, store; every earlier failure stays in the auth log
+// only); a sign-out and a sign-out everywhere after their transactions have committed. Those records are written after
+// the fact (AuditLog.after): never blocking, and the answer is the same whether or not they could be written.
 import express, { type Express, type Request, type Response } from 'express';
+import type { AuditLog, SignInFailureReason } from '../audit.js';
 import { writeAuthLog, type AuthLogSink } from '../authLog.js';
 import {
   clearSessionCookieHeader,
@@ -60,6 +66,8 @@ export interface AuthDeps {
   checker: SessionChecker;
   clock: Clock;
   log: AuthLogSink;
+  /** The audit log's after-the-fact writer (src/audit.ts). */
+  audit: Pick<AuditLog, 'after'>;
 }
 
 /** The query string of a request as sent (after the first '?'), or ''. */
@@ -242,14 +250,24 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         }
         const claims = tokens.claims;
         if (!claims || claims.authTime === null) return fail('failed', 'no_id_token', name);
+        // From here on Keycloak has vouched for the person: a failure is also an audit record (sign-in-failed), written
+        // after the answer and never changing it.
+        const failAudited = (reason: SignInFailureReason): void => {
+          fail('failed', reason, name);
+          void d.audit.after({
+            actor: { sub: claims.sub, name: claims.username },
+            action: 'sign-in-failed',
+            detail: { reason },
+          });
+        };
         // Q3 requires sid for bi-platform. It identifies this browser's replacements during plain sign-out; fail closed
         // rather than creating an unmatchable null-sid session. Refresh of a legacy null-sid row is deliberately unchanged.
-        if (typeof claims.sid !== 'string' || claims.sid.trim() === '') return fail('failed', 'no_sid', name);
-        if (!tokens.refreshToken) return fail('failed', 'no_refresh_token', name);
+        if (typeof claims.sid !== 'string' || claims.sid.trim() === '') return failAudited('no_sid');
+        if (!tokens.refreshToken) return failAudited('no_refresh_token');
 
         // Compared by the platform itself, strictly and with no tolerance (rule 12).
         if (minAuthTime !== null && !(claims.authTime > minAuthTime)) {
-          if (signin.retried) return fail('failed', 'auth_time', name);
+          if (signin.retried) return failAudited('auth_time');
           // The one retry: a new sign-in that asks for the password, with the same earliest auth_time.
           writeAuthLog(d.log, 'sign-in retried: auth_time');
           const retry = await startSignin(signin.return_to, minAuthTime, true, true);
@@ -282,7 +300,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         } catch (e) {
           if (e instanceof AuthTimeBeforeCutoff) {
             const floor = minAuthTime === null ? e.minAuthTime : Math.max(minAuthTime, e.minAuthTime);
-            if (signin.retried) return fail('failed', 'auth_time', name);
+            if (signin.retried) return failAudited('auth_time');
             writeAuthLog(d.log, 'sign-in retried: auth_time');
             const retry = await startSignin(signin.return_to, floor, true, true);
             redirect(res, retry.location, [expireHeader(name), retry.cookie]);
@@ -292,6 +310,11 @@ export function registerAuth(app: Express, d: AuthDeps): void {
           // the marker left as it is; logged by its code only (G1 of package 2, note 6).
           writeAuthLog(d.log, `session store failed: ${failureCode(e)}`);
           redirect(res, toSignInPage('failed'), [expireHeader(name)]);
+          void d.audit.after({
+            actor: { sub: claims.sub, name: claims.username },
+            action: 'sign-in-failed',
+            detail: { reason: 'store' },
+          });
           return;
         }
         const cookies = [expireHeader(name), sessionCookieHeader(value, created.maxAgeSeconds)];
@@ -351,6 +374,8 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       }
       const idHash = loaded.row.idHash;
       const returned = await d.store.signOut(idHash, loaded.row.userSub, loaded.row.idpSid);
+      // Committed: the record, after the fact (it never blocks the sign-out or changes its answer).
+      void d.audit.after({ actor: { sub: loaded.row.userSub, name: loaded.row.username }, action: 'sign-out' });
       const sealed = new Map<string, SealedSessionToken>();
       // The callback may already have deleted the loaded row as `previous`; include its token as well as every replacement
       // token returned by the locked transaction. A returned row wins if its sealed token changed after the initial load.
@@ -379,6 +404,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         return;
       }
       const sealed = await d.store.signOutEverywhere(session.userSub);
+      void d.audit.after({ actor: { sub: session.userSub, name: session.username }, action: 'sign-out-everywhere' });
       await revokeSealed(sealed);
       finishSignOut(req, res);
     }),

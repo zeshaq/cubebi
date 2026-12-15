@@ -2,11 +2,13 @@
 // "the check after a pause"), on a stand-in store with SQL's semantics and a clock the test moves.
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { auditLog, type AuditLog } from '../src/audit.js';
 import { isAllowedAuthLine } from '../src/authLog.js';
 import { newToken, sessionIdHash } from '../src/cookies.js';
 import { Oidc, type Tokens } from '../src/oidc.js';
 import { Sealer } from '../src/seal.js';
 import { CHECK_LIMITS, SessionChecker, type Refresher, type Resolution } from '../src/session.js';
+import { failingPool, RecordingAudit } from './helpers/audit.js';
 import { ADDRESSES, ALICE, CLIENT_SECRET, FakeKeycloak, jsonAnswer, Q8_BODIES } from './helpers/keycloak.js';
 import { FakeClock, MemoryStore, settle } from './helpers/memory.js';
 
@@ -39,6 +41,7 @@ class TestRefresher implements Refresher {
 }
 
 interface Setup {
+  audit: RecordingAudit;
   clock: FakeClock;
   store: MemoryStore;
   refresher: TestRefresher;
@@ -48,11 +51,22 @@ interface Setup {
   idHash: Buffer;
 }
 
-async function setup(refresher: Refresher = new TestRefresher()): Promise<Setup> {
+async function setup(
+  refresher: Refresher = new TestRefresher(),
+  audit?: Pick<AuditLog, 'after'>,
+  lines: string[] = [],
+): Promise<Setup> {
   const clock = new FakeClock();
   const store = new MemoryStore(clock);
-  const lines: string[] = [];
-  const checker = new SessionChecker({ store, sealer, oidc: refresher, clock, log: (l) => lines.push(l) });
+  const recording = new RecordingAudit();
+  const checker = new SessionChecker({
+    store,
+    sealer,
+    oidc: refresher,
+    clock,
+    log: (l) => lines.push(l),
+    audit: audit ?? recording,
+  });
   const cookie = newToken();
   const idHash = sessionIdHash(cookie);
   await store.createExclusive(
@@ -71,7 +85,7 @@ async function setup(refresher: Refresher = new TestRefresher()): Promise<Setup>
     null,
   );
   store.calls = [];
-  return { clock, store, refresher: refresher as TestRefresher, checker, lines, cookie, idHash };
+  return { audit: recording, clock, store, refresher: refresher as TestRefresher, checker, lines, cookie, idHash };
 }
 
 const kinds = (rs: Resolution[]): string[] => rs.map((r) => r.kind);
@@ -157,6 +171,7 @@ describe('the answers that end a session (Q8, Q9), through the library and a sta
       expect((await s.checker.resolve(s.cookie)).kind).toBe('none');
       expect(s.store.get(s.idHash)).toBeUndefined();
       expect(s.lines).toEqual(['session check ended: invalid_grant']);
+      expect(s.audit.short()).toEqual([`session-ended ${ALICE.sub} made-up-alice - {"reason":"invalid_grant"}`]);
     },
   );
 
@@ -180,6 +195,7 @@ describe('the answers that end a session (Q8, Q9), through the library and a sta
     expect((await s.checker.resolve(s.cookie)).kind).toBe('none');
     expect(s.store.get(s.idHash)).toBeUndefined();
     expect(s.lines).toEqual(['session check ended: sub_changed']);
+    expect(s.audit.short()).toEqual([`session-ended ${ALICE.sub} made-up-alice - {"reason":"sub_changed"}`]);
   });
 
   it('a refresh answer without an ID token ends the session', async () => {
@@ -189,6 +205,7 @@ describe('the answers that end a session (Q8, Q9), through the library and a sta
     expect((await s.checker.resolve(s.cookie)).kind).toBe('none');
     expect(s.store.get(s.idHash)).toBeUndefined();
     expect(s.lines).toEqual(['session check ended: no_id_token']);
+    expect(s.audit.short()).toEqual([`session-ended ${ALICE.sub} made-up-alice - {"reason":"no_id_token"}`]);
   });
 
   it('a stored refresh token that does not open ends the session without asking Keycloak', async () => {
@@ -199,6 +216,49 @@ describe('the answers that end a session (Q8, Q9), through the library and a sta
     expect((await s.checker.resolve(s.cookie)).kind).toBe('none');
     expect(s.refresher.calls).toEqual([]);
     expect(s.lines).toEqual(['session check ended: unreadable']);
+    expect(s.audit.short()).toEqual([`session-ended ${ALICE.sub} made-up-alice - {"reason":"unreadable"}`]);
+  });
+});
+
+describe('the audit record of an ended session (plan 1.7 package 1, rule 3)', () => {
+  it('a session kept or failed writes no record; only an end does', async () => {
+    const s = await setup();
+    s.store.checkedAgo(s.idHash, 61);
+    expect((await s.checker.resolve(s.cookie)).kind).toBe('session');
+    expect(s.audit.records).toEqual([]);
+  });
+
+  it('a failing audit write: the session is still ended (401, row deleted), and the failure is logged by its code only', async () => {
+    const lines: string[] = [];
+    const s = await setup(
+      new TestRefresher(),
+      auditLog(failingPool(), (l) => lines.push(l)),
+      lines,
+    );
+    s.store.checkedAgo(s.idHash, 61);
+    s.refresher.answer = () => Promise.resolve(tokens('made-up-other-sub'));
+    expect((await s.checker.resolve(s.cookie)).kind).toBe('none');
+    expect(s.store.get(s.idHash)).toBeUndefined();
+    await settle();
+    expect(lines).toEqual(['session check ended: sub_changed', 'audit write failed: 57P01']);
+    for (const l of lines) expect(isAllowedAuthLine(l)).toBe(true);
+  });
+
+  it('a check whose end finds the row already gone (a sign-out during its refresh) writes no record (G1 pass 1 note 1)', async () => {
+    const s = await setup();
+    s.store.checkedAgo(s.idHash, 61);
+    let release!: () => void;
+    // The sign-out revokes the refresh token, so the refresh in flight comes back as an end (here: another sub).
+    s.refresher.answer = () => new Promise((r) => (release = () => r(tokens('made-up-other-sub'))));
+    const r = s.checker.resolve(s.cookie);
+    await settle();
+    expect(await s.store.deleteOne(s.idHash)).toBe(true);
+    release();
+    expect((await r).kind).toBe('none');
+    await settle();
+    expect(s.store.calls.filter((c) => c === 'deleteOne')).toHaveLength(2);
+    expect(s.lines).toEqual(['session check ended: sub_changed']);
+    expect(s.audit.records).toEqual([]);
   });
 });
 

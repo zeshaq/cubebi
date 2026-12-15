@@ -284,7 +284,7 @@ every one of them.
 | Checkout | the repository | the worktree `<repo>-slotN` beside it, fixed (created once with `git worktree add --detach`, kept) |
 | Scratch folder | `<scratch>/slot0` (a slot-0 builder's `TMPDIR`; the scripts do not require the name in slot 0) | `<scratch>/slotN` (rehearse-rebuild.sh and real Kimi runs refuse any other `TMPDIR` in slot N; in every slot both refuse a `TMPDIR` that is the main checkout, a slot worktree, one of their parents, or inside one). |
 | Copy (`rehearse-rebuild.sh`) | project `cubebi-rb`, containers, volumes and images `cubebi-rb-…`, folders `cubebi-rehearsal-XXXXXX`, ports `18550` to `18556`, subnet `10.246.11.0/24` | project `cubebi-rbN`, `cubebi-rbN-…`, folders `cubebi-rehearsalN-XXXXXX`, ports `18550+10N` to `18556+10N` (`1856x`, `1857x`, `1858x`), subnet `10.246.(11+20N).0/24` (`.31`, `.51`, `.71`) |
-| Test families | `cubebi-migtest-…` (`10.246.12.0/24`), `cubebi-kctest-…` (`.13`), `cubebi-proxytest-…` (`.14`), `cubebi-kimitest-…` (`.17`, `.18`), `cubebi-selftest-…`, `cubebi-rrtest-…`, `cubebi-apitest`, `cubebi-apitest-sessions`, `cubebi-apitest-matrix`, `cubebi-apitest-roles`, `cubebi-hooktest`, `cubebi-docs-build` | the same names with N after the family (`cubebi-kctestN-…`, `cubebi-apitestN`, `cubebi-apitestN-sessions`, `cubebi-apitestN-matrix`, `cubebi-apitestN-roles`, `cubebi-hooktestN`, `cubebi-docs-buildN`), subnets third octet + 20N (`32` to `78`) |
+| Test families | `cubebi-migtest-…` (`10.246.12.0/24`), `cubebi-kctest-…` (`.13`), `cubebi-proxytest-…` (`.14`), `cubebi-kimitest-…` (`.17`, `.18`), `cubebi-selftest-…`, `cubebi-rrtest-…`, `cubebi-apitest`, `cubebi-apitest-sessions`, `cubebi-apitest-matrix`, `cubebi-apitest-roles`, `cubebi-apitest-audit`, `cubebi-hooktest`, `cubebi-docs-build` | the same names with N after the family (`cubebi-kctestN-…`, `cubebi-apitestN`, `cubebi-apitestN-sessions`, `cubebi-apitestN-matrix`, `cubebi-apitestN-roles`, `cubebi-apitestN-audit`, `cubebi-hooktestN`, `cubebi-docs-buildN`), subnets third octet + 20N (`32` to `78`) |
 | Self-test dummies | `cubebi-slottest-…` (test-prefix mode, `CUBEBI_SLOT_TEST_PREFIX`) | `cubebi-slottestN-…` |
 | Kimi | none (D-1.1-p10: `--build`, `--seed-login`, `--smoke`, `--package`, `--check` and `--discard` refused) | run `cubebi-kimi-runN`, helpers `cubebi-kimi-helperN-…`, network `cubebi-kimi-netN` (`10.246.(16+20N).0/24`: `.36`, `.56`, `.76`), volumes `cubebi-kimi-homeN` and `cubebi-kimi-guardN`, image `cubebi-kimiN:local` labelled with that slot's `HEAD:kimi` |
 
@@ -385,7 +385,7 @@ delete them again, also when a test fails; a "missing" object is always one the 
 Before anything else it checks the slot binding ([Slots](#slots)) and `CUBEBI_URL` against an allow-list:
 `http://127.0.0.1:1855x` (a copy made by `rehearse-rebuild.sh`, container prefix `cubebi-rb`; in slot N only that
 slot's copy, `18550+10N` to `18559+10N`, prefix `cubebi-rbN`, and the containers are `cubebi-apitestN`,
-`cubebi-apitestN-sessions`, `cubebi-apitestN-matrix` and `cubebi-apitestN-roles`), and only with
+`cubebi-apitestN-sessions`, `cubebi-apitestN-matrix`, `cubebi-apitestN-roles` and `cubebi-apitestN-audit`), and only with
 `CUBEBI_TESTS_ALLOW_LIVE=1` also
 `http://127.0.0.1:18450` (container prefix `cubebi`). Every other spelling, `localhost` included (the one address is
 `127.0.0.1`, plan 1.3 package 0; `tests/api/lib.mjs` repeats the rule), is refused (exit 2) before any request is sent
@@ -490,6 +490,33 @@ realm roles among the four through `kcadm.sh`; only an `apitest-user-…` user o
 request (the session check), `POST /api/charts` is 201 for the first (and `cubesql` still 403), and `GET /api/query-log`,
 `meta?extended` and `cubesql` 403 for the second, each first shown in its old state. It prints one line per case and its time.
 
+**The audit log** (plan 1.7 package 1, task 1.7.1, [ADR 0032](/decisions/0032-audit-log)). After the roles,
+`tests/api/audit.mjs` runs in a fifth container (`cubebi-apitest-audit`, in slot N `cubebi-apitestN-audit`) as a coprocess
+in the same way, signed in as users 12 (a Viewer) and 13 (an Explorer). Every assertion reads `audit_log` through an
+operation of `test-api.sh`, and only counts and codes are printed: `auditmax` (the newest record's id), `audit <user>
+<mark>` (that user's records after the mark, by the subject `test-api.sh` reads back by name), `auditnew <mark>` (the
+number of anyone's records after it), `auditrun` (this run's records, from the newest id `test-api.sh` read before the
+tests), `auditscan` (the same records searched in `test-api.sh` for the stack's `KEYCLOAK_PLATFORM_CLIENT_SECRET` and
+`CUBEBI_SESSION_KEY`, handed to `grep` on a pipe, and a JWT shape; counts only), `appendonly <update|delete|truncate>`,
+`failclosed <add|drop>` and `hash`. The cases: twenty callbacks without a cookie and with a made-up code and state, and
+four requests without a session, write no record at all; a sign-in writes one `sign-in` record for that subject and a
+sign-out one `sign-out`; creating, changing and deleting a chart, a dashboard and its tiles writes each record with the
+object's id, the tiles' and the reorder's with their dashboard's id, the deletes with the number of tiles they removed
+(two for a chart on two tiles), and a delete or change of what is already gone writes nothing; a Viewer's refused `POST
+/api/charts` writes one `refused` record (entry `POST /api/charts`, role `viewer`), repeating it at once writes no second
+one, a refused `GET /cubejs-api/v1/sql` and `GET /cubejs-api/v1/meta?extended` write one each (`cube sql`, `cube meta`),
+and an unmatched Cube or API path (404) writes none; fail closed: with the constraint `apitest_audit_fail_closed`
+(`CHECK (false) NOT VALID`) added to `audit_log`, `POST /api/charts` and `POST /api/dashboards` answer 500 and the
+content hash is unchanged, and the constraint is dropped again; `UPDATE`, `DELETE` and `TRUNCATE` (`WHERE false`, inside
+`BEGIN; SET LOCAL ROLE bi_app; …; ROLLBACK` as `cubebi_admin`) each fail with the trigger's own text, safe on any
+address the script accepts; and this run's records hold none of the program's cookie values (the app's and Keycloak's),
+CSRF tokens or the run's passwords (searched in the program; they are never sent in a statement). Records written after
+the answer are polled for, at most 5 seconds. `failclosed` is refused on the prefix `cubebi` unless `CI=true`: on the
+owner's live stack that case is skipped and the skip printed. `test-api.sh` refuses to start (exit 1) when the
+constraint exists, drops it in its exit trap on every exit path, and fails the run if it is still there at the end. The
+clean-up never deletes an audit row: append-only holds in the tests too, and the copies are thrown away; a run with
+`CUBEBI_TESTS_ALLOW_LIVE=1` leaves its test users' audit rows in that stack for good.
+
 **Every test file signs in** (plan 1.3 package 3). A test file that calls a route through `api()` calls `useSession()`
 (`tests/api/lib.mjs`) once at its top: before its first test it signs in through the standard flow as the first test
 user and reads the session's CSRF token from `GET /api/me`; `api()` then sends the session cookie, `X-CSRF-Token` and
@@ -591,8 +618,8 @@ without the session row made before the restore), `older` (a dump with no `schem
 runner applies and records every current migration, the content is the dump's), `sessions` (a backup's `bi_app` dump
 lists the table `sessions` and no data for it, and restores with no row; a dump taken another way, holding made-up rows
 that would not expire for an hour, is restored by the block and `sessions` is empty afterwards), `pre-sessions` (a dump
-from before `0002`, without `sessions` or `signed_out_everywhere`: the runner applies `0002` and `0003`, and both tables
-are there, empty, owned by `bi_app`),
+from before `0002`, without `sessions`, `signed_out_everywhere` or `audit_log`: the runner applies `0002`, `0003` and
+`0004`, and the three tables are there, empty, owned by `bi_app`, with `audit_log`'s trigger enabled),
 `two` (a dump that holds a set-aside schema: after its restore the drop and put-back blocks refuse, a new backup leaves
 both set-aside schemas out, `drop-older` refuses the newest and drops the older); every failure case ends with the
 put-back block, and each checks the content hash and `schema_migrations` afterwards. The Keycloak database
@@ -616,7 +643,15 @@ administrator with the password of the folder's `.env`, passed by name only; mad
 every Keycloak case checks the Keycloak hash (the ordered rows of the realms, their attributes, users, credentials,
 clients, roles, groups, keys and migration records, without a client's `last_modified_timestamp`, which the realm
 driver's changes renew; only the hash is printed), the test users, the app's content
-hash and that no set-aside database is left. Test content is a chart named `apitest-restore-…` and users named
+hash and that no set-aside database is left. `success`, `second`, `undo` and `sessions` also check that `audit_log`
+holds exactly the restored dump's rows (and `undo` the rows from before it after the put-back), by count and hash; so
+that these compare rows that differ, also on CI's stack where no one has signed in, each writes a made-up audit row
+before the dump it restores is taken and another before the restore (`actor_sub` and `actor_name`
+`apitest-restore-<case>-dump` and `-before`, through `psql` in `<prefix>-db` as the admin role), and checks that the
+two states differ. `audit_log` is append-only and the test never removes an audit row: **a stack it ran on keeps
+those made-up rows** unless a set-aside schema it drops holds them or a later restore takes them, and the `older` and
+`pre-sessions` cases leave `audit_log` without the rows it held before them (their dumps have none, and the test
+deletes its own backups). Test content is a chart named `apitest-restore-…` and users named
 `apitest-restore-kc-…`. The dumps the blocks write into the folder's `backups/` are removed at the end (only files
 that were not there at the start); the "refused", "older" and "two" cases use a scratch database
 `cubebi_rrtest_future`, and `kc-success` and `kc-newer` one named `cubebi_rrtest_kc`, dropped again. Exit 0 when
@@ -938,7 +973,7 @@ is forwarded without a permission decided for it that the person's role holds.
 | Answer | When |
 |---|---|
 | `404 {"error":"Not found"}` | The method and path match no entry (also `HEAD /api/health`, `OPTIONS`, and a Cube path not listed) |
-| `403 {"error":"Not allowed for your role"}`, `Cache-Control: no-store` | A matched entry above the person's role. The same body for every route and role: it never names the role needed or the person's |
+| `403 {"error":"Not allowed for your role"}`, `Cache-Control: no-store` | A matched entry above the person's role. The same body for every route and role: it never names the role needed or the person's. After it is sent, a `refused` record goes to the [audit log](#audit-log), naming the entry (`<METHOD> <pattern>`, or `cube <path>` for a Cube entry) and the role, at most once per session and entry within 60 seconds |
 
 The order is unchanged: no session is 401, a CSRF refusal 403 `{"error":"Request refused"}`, then the role. The client
 keys its message on the body, never on the status alone.
@@ -1031,7 +1066,7 @@ strict (no trailing slash), mounted before the JSON body parser, and every answe
 | `GET /api/me` | `sub`, `username`, `displayName`, `email`, `groups`, `roles` (the known roles of the claim, by the role claim rules), `role` (the effective role), `permissions` (the sorted names of the permissions it holds), `csrfToken` |
 | `POST /api/auth/logout` | The row found by its cookie (no check with Keycloak, so it works while Keycloak hangs) and the CSRF check. One transaction under the user's advisory lock upserts the sign-out cut-off and deletes the current row plus same-non-null-`sid` replacements whose `auth_time` is at or before it. Other browsers' different `sid` rows survive, but the cut-off is the user's: their next sign-in on a Keycloak session from before it gets `prompt=login` (accepted by the owner, G2 pass 3 S1). After commit, the originally loaded and returned sealed tokens are deduplicated, opened and revoked in parallel (5 seconds at most each); the session cookie is removed, the signed-out marker set, every sign-in cookie that came with the request removed; 200 `{}`, whatever the revocation outcomes. A login carrying the deleted row's cookie gets `prompt=login` even during or after a failed revocation. 401 without a session, 403 on a CSRF refusal. A callback in another tab that commits before this request loads its row leaves the request with no row: 401, nothing recorded, the replacement session valid. The client recovers (one `GET /api/me`, then the sign-out again with that session's CSRF token; see the client paragraph under "Session and CSRF gate" above); another client must retry itself. No URL of Keycloak's, no token, no end-session page |
 | `POST /api/auth/logout-everywhere` | The global session middleware keeps its Keycloak check. In one transaction under the user's advisory lock: upsert `signed_out_everywhere.at = now()` and delete every session of that `sub`, returning each sealed refresh token. After commit, open them in memory and revoke each in parallel, each bounded by 5 seconds and logged by outcome code. Then remove this session cookie, set the signed-out marker and answer 200 `{}` like plain sign-out, whatever the revocation outcomes. 401 without a session, 403 on a CSRF refusal |
-| Log lines | Only these, by code (`platform/src/authLog.ts`; any other line is replaced by `auth log: a line was withheld`): `session check ok`, `session check ended: <code>`, `session check failed: <code>`, `sign-out revocation ok`, `sign-out revocation failed: <code>`, `sign-out revocation skipped: unreadable`, `sign-in failed: <state, expired, denied or failed> (<code>)`, `sign-in retried: auth_time`, `session store failed: <SQLSTATE or system code, else unknown>` (also for a connection lost while the sign-in's transaction holds a client of the pool, which is then dropped from the pool), and since task 1.4.1 `cube identity: groups claim <missing or malformed>, no groups (subject <sub, or not shown>)` (the claim rules under "Cube endpoints forwarded by the proxy"). A code from Keycloak or the callback's query is written only when it matches `^[a-z_]{1,40}$`, else `other` |
+| Log lines | Only these, by code (`platform/src/authLog.ts`; any other line is replaced by `auth log: a line was withheld`): `session check ok`, `session check ended: <code>`, `session check failed: <code>`, `sign-out revocation ok`, `sign-out revocation failed: <code>`, `sign-out revocation skipped: unreadable`, `sign-in failed: <state, expired, denied or failed> (<code>)`, `sign-in retried: auth_time`, `session store failed: <SQLSTATE, system code, record_refused or not_stored, else unknown>` (also for a connection lost while the sign-in's transaction holds a client of the pool, which is then dropped from the pool; since task 1.7.1 `record_refused` or `not_stored` when the sign-in's audit record was refused or not stored, and the sign-in fails: [Audit log](#audit-log)), since task 1.4.1 `cube identity: groups claim <missing or malformed>, no groups (subject <sub, or not shown>)` (the claim rules under "Cube endpoints forwarded by the proxy"), and since task 1.7.1 `audit write failed: <SQLSTATE, system code, record_refused or not_stored, else unknown>` (a record written after the fact that could not be written: [Audit log](#audit-log)). A code from Keycloak or the callback's query is written only when it matches `^[a-z_]{1,40}$`, else `other` |
 
 ### Cube endpoints forwarded by the proxy
 
@@ -1094,7 +1129,7 @@ Group names match without a path: a subgroup with the same name as a group grant
 | Database | Role | Tables |
 |---|---|---|
 | `warehouse` | `cube_reader` (read-only) | Schema `sales`: `customers`, `products`, `orders`, `order_items` |
-| `bi_app` | `bi_app` (owner) | `charts`, `dashboards`, `dashboard_items`, `query_log`, `sessions`, `signed_out_everywhere`, `schema_migrations` |
+| `bi_app` | `bi_app` (owner) | `charts`, `dashboards`, `dashboard_items`, `query_log`, `sessions`, `signed_out_everywhere`, `audit_log`, `schema_migrations` |
 | `keycloak` | `keycloak` (owner; created by `cubebi-db-setup`, not by the first-start script) | Keycloak's own tables, created and upgraded by Keycloak. No privilege for `PUBLIC`; `keycloak` has none on `bi_app` or `warehouse`. Backed up with `bi_app` (`backups/keycloak-…dump`, which holds the realms' signing keys and the client secret) and restored by the [runbook](/runbooks/backup-restore#restore-the-keycloak-database); during a restore the previous database is kept as `keycloak_saved_…` until the operator drops it |
 
 The `postgres` database also holds `cubebi_init_complete` (one row: `completed_at`, `seed_anchor`), written as
@@ -1131,7 +1166,8 @@ The table `schema_migrations` in `bi_app`, created by the runner and owned by `b
 
 The shape of `schema_migrations` is written in the runner (`CREATE_TABLE` in `migrate.ts`), not in a migration
 file, and is as frozen as an applied migration: a change to the table is a new migration file. A unit test pins the
-SHA-256 of every applied file (`0001_baseline.sql`: `333b695f…f5d6`; `0002_sessions.sql`: `ad79a7a9…6cd7`), and `.gitattributes` sets
+SHA-256 of every applied file (`0001_baseline.sql`: `333b695f…f5d6`; `0002_sessions.sql`: `ad79a7a9…6cd7`; a file is added
+once a deploy has applied it, so `0004_audit_log.sql` joins after its deploy), and `.gitattributes` sets
 `platform/migrations/*.sql -text`, so git never converts their line endings.
 
 `./scripts/test-migrations.sh` (run in CI; set `TMPDIR` to the session's scratch folder when you run it) builds the
@@ -1142,10 +1178,15 @@ owned by `bi_app`; a file with invalid SQL leaves no trace; an edited applied fi
 refused with nothing changed; two runners that wait for the lock at the same moment (a third session holds it until
 `pg_locks` shows both waiting) apply each file once; a file with `COMMIT` is reported as not rolled back, and what it
 really left (its tables, no row) is checked; `node dist/migrate.js` started directly exits 2 and says to use the entry
-file, which still runs the runner; and the real `0002_sessions.sql` plus `0003_sign_out_everywhere.sql` on a `bi_app`
-at `0001`, with every statement of the session store, the 29/31-minute idle boundaries, cut-off upsert/read, plain
+file, which still runs the runner; and the real `0002_sessions.sql`, `0003_sign_out_everywhere.sql` and
+`0004_audit_log.sql` on a `bi_app` at `0001`, with every statement of the session store, the 29/31-minute idle boundaries, cut-off upsert/read, plain
 sign-out's delete (the current row and same-`sid` rows at or before the cut-off go; another `sid`, a null `sid`, a
-same-`sid` row after the cut-off and another user's row stay), and the callback/sign-out advisory-lock race (see [Sessions](#sessions)). It refuses to start (exit 2) if any `cubebi-migtest…` object exists, and
+same-`sid` row after the cut-off and another user's row stay), and the callback/sign-out advisory-lock race (see [Sessions](#sessions)); and
+the audit log ([Audit log](#audit-log)): its columns, `CHECK` constraints, indexes, trigger and function, the writer's one
+statement (read from the built module) as `bi_app`, the `CHECK`s refusing an action, outcome or object type outside their
+lists, `UPDATE`, `DELETE` and `TRUNCATE` as `bi_app` (the table's owner), with and without `WHERE false`, each failing with
+the trigger's text and changing nothing, and the runbook's `ALTER SCHEMA … RENAME` and `DROP SCHEMA … CASCADE` and a
+`DROP TABLE` not stopped by it. It refuses to start (exit 2) if any `cubebi-migtest…` object exists, and
 removes everything it made. Exit 0 when every check passed, 1 otherwise. The backup and restore runbook is tested by
 `test-restore-runbook.sh` ([below](#restore-runbook-test)).
 
@@ -1196,6 +1237,52 @@ deletes all of the user's sessions in that transaction. The callback reads the c
 session under that lock; it strictly requires the ID token's whole-second `auth_time` to be later, with no clock tolerance,
 using the later of this cut-off and the browser's signed-out marker. A refusal gets one `prompt=login` retry, then
 `#/sign-in?error=failed`. `verify.sh` checks the table's owner and exact columns.
+
+### Audit log
+
+The table `audit_log` (migration `0004_audit_log.sql`, plan 1.7 package 1, task 1.7.1,
+[ADR 0032](/decisions/0032-audit-log)), owned by `bi_app`: CubeBI's own audit trail of what happens in CubeBI (governed
+queries are audited by DataMesh, O15). One row per event with a known person. Kept forever (owner decision D-1.7-a) and
+append-only.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | `bigint`, identity (always), primary key | Order of writing |
+| `at` | `timestamptz`, default `now()` (indexed) | When (the transaction's time) |
+| `actor_sub` | `text` | The person's subject, as the session stores it (indexed with `at`) |
+| `actor_name` | `text` | The username at the time, cut to 255 characters (empty when the token had none); never a display name or an e-mail claim (an identity provider whose usernames are e-mail addresses stores those as usernames) |
+| `action` | `text`, `CHECK` | One of the actions below |
+| `outcome` | `text`, `CHECK` `ok`, `refused`, `failed` | Fixed per action |
+| `object_type` | `text`, `CHECK` `chart`, `dashboard`, `dashboard_item`, `route`, or null | Fixed per action |
+| `object_id` | `text`, or null | A numeric id; for a refusal the name of the permission table entry (`POST /api/charts`, `cube sql`), never the raw path |
+| `detail` | `jsonb`, default `{}` | Only the keys of the action, each a fixed code or a number |
+
+| Action | Outcome, object | `detail` | Written |
+|---|---|---|---|
+| `sign-in` | ok, none | none | In the session store's sign-in transaction (`createExclusive`): a sign-in that cannot be recorded fails, as when the store fails |
+| `sign-in-failed` | failed, none | `reason`: `no_sid`, `no_refresh_token`, `auth_time` (after the one retry) or `store` | After the answer, only on those four failures after the code was redeemed, with the redeemed subject. The earlier failures (no state, no cookie, two cookies, an unreadable or other state, expired, denied, the redeem's own errors, `no_id_token`) stay in the auth log only: no person is known for them, and anyone can cause them |
+| `sign-out`, `sign-out-everywhere` | ok, none | none | After their transactions have committed |
+| `session-ended` | ok, none | `reason`: `invalid_grant`, `sub_changed`, `no_id_token`, `unreadable` | After a session check has deleted the row |
+| `chart.create`, `chart.update` | ok, `chart` | none | In the change's transaction |
+| `chart.delete` | ok, `chart` | `cascaded_items`: the tiles the delete removed | In the change's transaction |
+| `dashboard.create`, `dashboard.update` | ok, `dashboard` | none | In the change's transaction |
+| `dashboard.delete` | ok, `dashboard` | `cascaded_items` | In the change's transaction |
+| `dashboard.item.add`, `dashboard.item.update`, `dashboard.item.remove` | ok, `dashboard_item` | `dashboard_id` | In the change's transaction |
+| `dashboard.order` | ok, `dashboard` | `dashboard_id` | In the change's transaction |
+| `refused` | refused, `route` | `role`: the effective role | After a 403 by role has been sent, by the permission gate or the Cube proxy; at most once per session and table entry within 60 seconds of that pair's last record (an in-process map of at most 10,000 pairs, the oldest dropped when full) |
+
+| Item | Value |
+|---|---|
+| Writer | `platform/src/audit.ts`. `auditRecord()` builds a record and checks every field against the lists above (the subject a non-empty string; the username a string; the object id a positive integer, or a table entry's name; `detail` a plain object with exactly the action's keys); anything else is refused. `writeAudit()` inserts only records `auditRecord()` built, with the caller's client (its transaction). Its one statement is an `INSERT`; nothing in the platform updates or deletes an audit row |
+| Blocking | A content change and its record commit together or not at all: a failed audit insert, or one that stores no row without an error (`not_stored`: a rule that does `INSTEAD NOTHING`, a `BEFORE INSERT` row trigger that returns null), rolls the change back, and the route answers `500 {"error":"Internal error"}`; a change that changes nothing (an update or delete of something that does not exist) writes no record, and its answer is unchanged (`404`, or `204` for a delete). A sign-out, a sign-out everywhere, a session ended by a check, a failed sign-in and a refusal are written after the fact: never blocking, and their answers are the same whether or not the record could be written |
+| Log line | A failed after-the-fact write is logged as `audit write failed: <code>` (a database error code, `record_refused`, or `not_stored` when the insert stored no row without an error), never the error's message; a failed write inside a transaction carries its code only (`AuditWriteFailed`) |
+| Unauthenticated requests | Never write a record (no person is known): a callback that fails before the code is redeemed, a request without a session (401), and an unmatched path (404) write nothing, so `verify.sh` writes no audit record |
+| Append-only | The statement-level trigger `audit_log_append_only` runs `public.audit_log_append_only()` `BEFORE UPDATE OR DELETE OR TRUNCATE` and raises `audit_log is append-only`. It does not stop `DROP TABLE`, `DROP SCHEMA … CASCADE` or `ALTER SCHEMA … RENAME` (the restore runbook's moves), and `bi_app`, the table's owner, could disable, drop or replace it: `verify.sh` checks for each on every run ([ADR 0032](/decisions/0032-audit-log)), reading the catalogue with a search path of `pg_catalog` only (`PGOPTIONS`; no line, so all four checks fail, when that path is not in force), so it resolves no function or operator of `public`, where `bi_app` can create them. It sees the catalogue at the moment it runs: a change undone between two runs is not found |
+| Writes that bypass it | SQL written straight into `bi_app` (`scripts/seed-demo.sh`, a restore, `psql` by hand) leaves no record. A restore puts the log back to the backup's time ([runbook](/runbooks/backup-restore)) |
+| Not recorded today | Role and group changes made in Keycloak's admin console: realm `cubebi` has Keycloak's admin events off, and CubeBI does not see those changes (a known gap, carried to task 1.8.9) |
+| Backups | In every backup of `bi_app`, rows included; `scripts/test-restore-runbook.sh` checks that a restore of a backup leaves exactly the dump's rows, by their count and the hash of the rows ordered by `id` (only the count and the hash are printed). So that the dump's rows and those from before differ, it writes made-up rows (`actor_sub` and `actor_name` `apitest-restore-<case>-dump` and `-before`) through `psql` in `<prefix>-db`; it can never remove them, so a stack it ran on keeps those not dropped with a set-aside schema ([Restore runbook test](#restore-runbook-test)) |
+| `verify.sh` | Four checks of the catalogue (never of the rows, so they hold on an empty table): `audit_log` is owned by `bi_app` with exactly the columns above (type, `NOT NULL`, default, identity); it carries exactly the three `CHECK` constraints, no other; the trigger `audit_log_append_only` is enabled (`O`), `BEFORE`, per statement, for exactly `UPDATE`, `DELETE` and `TRUNCATE`, with no column list and no `WHEN` condition, and calls `public.audit_log_append_only()`, and it is the table's only trigger and the table has no rule (`pg_rewrite`); that function is `plpgsql`, returns `trigger`, and its source (`pg_proc.prosrc`) has the SHA-256 written in `verify.sh` (`83a10454…5148`). `verify.sh --self-test` fails each on a canned change (a disabled trigger, a missing event, a row-level trigger, a second trigger, a rule, another owner, a missing column, a replaced function body, a `WHEN` condition, an extra `CHECK`, and others) and compares the pinned hash with the migration of its tree. The catalogue is read as six lines, one per key, and no catalogue string is printed as it is: the trigger's function is compared in SQL (its `tgfoid` against `to_regprocedure('public.audit_log_append_only()')`) and printed as a fixed word, and every control character (CR and LF among them) of every value becomes `?`; a readout that is not exactly the six keys, once each, in order, fails all four (G1 pass 2 S1: a function name with a line feed could otherwise add or forge a line). The self-test also fails all four on a stray line after the trigger line, a second `others` line before the real one, and a missing, repeated or out-of-order line |
+| No reading route yet | The audit search and its API are task 1.7.2 (Admins, D-1.5-b) |
 
 ## Cube configuration hooks in `cube/cube.js`
 

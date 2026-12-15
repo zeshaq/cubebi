@@ -20,7 +20,7 @@ CUBEBI_SLOT=N ./scripts/…                # slot N (plan 1.1 package 8, ADR 002
                                          # checkout is 0, <repo>-slotN is N); no default while a slot worktree exists, and
                                          # here they always exist (fixed), so every line below that runs a slot-aware script
                                          # carries it. Slot N's copy is cubebi-rbN on 18550+10N to 18556+10N
-CUBEBI_SLOT=N ./scripts/verify.sh        # 180 checks of the running stack (184 on a copy, 182 in CI); run after every change
+CUBEBI_SLOT=N ./scripts/verify.sh        # 184 checks of the running stack (188 on a copy, 186 in CI); run after every change
 CUBEBI_SLOT=0 ./scripts/verify.sh --sockets-only   # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no
                                          # request, writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2
@@ -50,6 +50,10 @@ CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API te
                                          # first password against the copy's own CUBEBI_FIRST_ADMIN_PASSWORD, stopping at UPDATE_PASSWORD,
                                          # only while owner is enabled with UPDATE_PASSWORD pending and no failed sign-in (else that
                                          # test is skipped with the reason; a state it cannot read refuses the run, exit 2)
+                                         # and the audit program (tests/api/audit.mjs, ADR 0032: records read through checked
+                                         # operations; its fail-closed case adds the constraint apitest_audit_fail_closed, refused on
+                                         # prefix cubebi without CI=true, dropped on every exit). Audit rows are never deleted: a run
+                                         # with CUBEBI_TESTS_ALLOW_LIVE=1 leaves its test users' audit rows in that stack for good
 (cd <copy> && CUBEBI_SLOT=N TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the
                                          # backup and restore runbook's blocks as written, on a copy (the rehearsal runs it);
                                          # refuses 18450; the copy folder's slot is the one its name says

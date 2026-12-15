@@ -1,7 +1,12 @@
 // /api/dashboards: dashboards and their tiles (dashboard_items). The patterns are the permission table's
 // (src/permissions.ts).
+// Every change is written in one transaction with its audit record (plan 1.7 package 1, rule 3; src/audit.ts): a failed
+// audit insert rolls the change back and is answered 500 with errorAnswer's fixed body. A change that changes nothing
+// (an update or delete of something that does not exist) writes no record. A tile's records carry its dashboard's id.
 import type { Express } from 'express';
 import type pg from 'pg';
+import { actorOf, writeRecord } from '../audit.js';
+import { inTransaction } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
 import { PATHS } from '../permissions.js';
 import { need, parseId, requireString, type Body } from '../validate.js';
@@ -19,6 +24,26 @@ export function orderIds(raw: unknown): number[] {
 
 /** A tile's width: 2 when the body says exactly 2, else 1. */
 export const tileWidth = (v: unknown): 1 | 2 => (v === 2 ? 2 : 1);
+
+/** The statements of the changes (the unit tests answer them in a stand-in client). */
+export const DASHBOARD_SQL = {
+  insert: 'INSERT INTO dashboards (name, description) VALUES ($1,$2) RETURNING *',
+  update: 'UPDATE dashboards SET name=$2, description=$3, date_range=$4, updated_at=now() WHERE id=$1 RETURNING *',
+  // As for a chart: the dashboard locked, its tiles deleted and counted by this transaction, then the dashboard.
+  lock: 'SELECT id FROM dashboards WHERE id = $1 FOR UPDATE',
+  deleteItems: 'DELETE FROM dashboard_items WHERE dashboard_id = $1',
+  delete: 'DELETE FROM dashboards WHERE id = $1',
+  addItem: `INSERT INTO dashboard_items (dashboard_id, chart_id, width, position)
+         SELECT $1, $2, $3, coalesce(max(position) + 1, 0) FROM dashboard_items WHERE dashboard_id = $1
+         RETURNING *`,
+  touch: 'UPDATE dashboards SET updated_at = now() WHERE id = $1',
+  updateItem: 'UPDATE dashboard_items SET width = $3 WHERE dashboard_id = $1 AND id = $2 RETURNING *',
+  removeItem: 'DELETE FROM dashboard_items WHERE dashboard_id = $1 AND id = $2 RETURNING id',
+  // A dashboard that does not exist is 404, as adding a tile to one is. FOR SHARE keeps it from being deleted until the
+  // reorder commits.
+  lockShared: 'SELECT 1 FROM dashboards WHERE id = $1 FOR SHARE',
+  position: 'UPDATE dashboard_items SET position=$3 WHERE dashboard_id=$1 AND id=$2',
+} as const;
 
 export function registerDashboards(app: Express, pool: pg.Pool): void {
   app.get(
@@ -57,11 +82,13 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
     wrap(async (req, res) => {
       const body = req.body as Body;
       const name = requireString(body, 'name');
-      const { rows } = await pool.query('INSERT INTO dashboards (name, description) VALUES ($1,$2) RETURNING *', [
-        name,
-        body.description ?? '',
-      ]);
-      res.status(201).json(rows[0]);
+      const actor = actorOf(res);
+      const dashboard = await inTransaction(pool, async (db) => {
+        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.insert, [name, body.description ?? '']);
+        await writeRecord(db, { actor, action: 'dashboard.create', objectId: rows[0]?.id });
+        return rows[0];
+      });
+      res.status(201).json(dashboard);
     }),
   );
 
@@ -70,21 +97,42 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
     wrap(async (req, res) => {
       const body = req.body as Body;
       const name = requireString(body, 'name');
-      const { rows } = await pool.query(
-        `UPDATE dashboards SET name=$2, description=$3, date_range=$4, updated_at=now()
-         WHERE id=$1 RETURNING *`,
-        [parseId(req.params.id), name, body.description ?? '', body.date_range || null],
-      );
-      if (rows[0]) res.json(rows[0]);
+      const did = parseId(req.params.id);
+      const actor = actorOf(res);
+      const dashboard = await inTransaction(pool, async (db) => {
+        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.update, [
+          did,
+          name,
+          body.description ?? '',
+          body.date_range || null,
+        ]);
+        if (rows[0]) await writeRecord(db, { actor, action: 'dashboard.update', objectId: rows[0].id });
+        return rows[0];
+      });
+      if (dashboard) res.json(dashboard);
       else res.status(404).json({ error: 'Not found' });
     }),
   );
 
-  // A dashboard that does not exist is also answered 204: the result, no such dashboard, is the same.
+  // A dashboard that does not exist is also answered 204: the result, no such dashboard, is the same (and nothing is
+  // recorded).
   app.delete(
     PATHS.dashboard,
     wrap(async (req, res) => {
-      await pool.query('DELETE FROM dashboards WHERE id = $1', [parseId(req.params.id)]);
+      const did = parseId(req.params.id);
+      const actor = actorOf(res);
+      await inTransaction(pool, async (db) => {
+        const found = await db.query(DASHBOARD_SQL.lock, [did]);
+        if ((found.rowCount ?? 0) === 0) return;
+        const items = await db.query(DASHBOARD_SQL.deleteItems, [did]);
+        await db.query(DASHBOARD_SQL.delete, [did]);
+        await writeRecord(db, {
+          actor,
+          action: 'dashboard.delete',
+          objectId: did,
+          detail: { cascaded_items: items.rowCount ?? 0 },
+        });
+      });
       res.status(204).end();
     }),
   );
@@ -95,15 +143,21 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
       const body = req.body as Body;
       need(body, 'chart_id');
       const did = parseId(req.params.id);
-      // A missing dashboard or chart is a foreign-key violation, answered 404 by errorAnswer.
-      const { rows } = await pool.query(
-        `INSERT INTO dashboard_items (dashboard_id, chart_id, width, position)
-         SELECT $1, $2, $3, coalesce(max(position) + 1, 0) FROM dashboard_items WHERE dashboard_id = $1
-         RETURNING *`,
-        [did, parseId(body.chart_id), tileWidth(body.width)],
-      );
-      await pool.query('UPDATE dashboards SET updated_at = now() WHERE id = $1', [did]);
-      res.status(201).json(rows[0]);
+      const chartId = parseId(body.chart_id);
+      const actor = actorOf(res);
+      // A missing dashboard or chart is a foreign-key violation, answered 404 by errorAnswer (and rolled back).
+      const item = await inTransaction(pool, async (db) => {
+        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.addItem, [did, chartId, tileWidth(body.width)]);
+        await db.query(DASHBOARD_SQL.touch, [did]);
+        await writeRecord(db, {
+          actor,
+          action: 'dashboard.item.add',
+          objectId: rows[0]?.id,
+          detail: { dashboard_id: did },
+        });
+        return rows[0];
+      });
+      res.status(201).json(item);
     }),
   );
 
@@ -111,11 +165,22 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
     PATHS.dashboardItem,
     wrap(async (req, res) => {
       const body = req.body as Body;
-      const { rows } = await pool.query(
-        'UPDATE dashboard_items SET width = $3 WHERE dashboard_id = $1 AND id = $2 RETURNING *',
-        [parseId(req.params.id), parseId(req.params.itemId), tileWidth(body.width)],
-      );
-      if (rows[0]) res.json(rows[0]);
+      const did = parseId(req.params.id);
+      const itemId = parseId(req.params.itemId);
+      const actor = actorOf(res);
+      const item = await inTransaction(pool, async (db) => {
+        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.updateItem, [did, itemId, tileWidth(body.width)]);
+        if (rows[0]) {
+          await writeRecord(db, {
+            actor,
+            action: 'dashboard.item.update',
+            objectId: rows[0].id,
+            detail: { dashboard_id: did },
+          });
+        }
+        return rows[0];
+      });
+      if (item) res.json(item);
       else res.status(404).json({ error: 'Not found' });
     }),
   );
@@ -123,10 +188,19 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
   app.delete(
     PATHS.dashboardItem,
     wrap(async (req, res) => {
-      await pool.query('DELETE FROM dashboard_items WHERE dashboard_id = $1 AND id = $2', [
-        parseId(req.params.id),
-        parseId(req.params.itemId),
-      ]);
+      const did = parseId(req.params.id);
+      const itemId = parseId(req.params.itemId);
+      const actor = actorOf(res);
+      await inTransaction(pool, async (db) => {
+        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.removeItem, [did, itemId]);
+        if (!rows[0]) return;
+        await writeRecord(db, {
+          actor,
+          action: 'dashboard.item.remove',
+          objectId: rows[0].id,
+          detail: { dashboard_id: did },
+        });
+      });
       res.status(204).end();
     }),
   );
@@ -136,27 +210,15 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
     wrap(async (req, res) => {
       const did = parseId(req.params.id);
       const ids = orderIds((req.body as Body).itemIds);
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        // A dashboard that does not exist is 404, as adding a tile to one is. FOR SHARE keeps it from being
-        // deleted until the reorder commits.
-        const found = await client.query('SELECT 1 FROM dashboards WHERE id = $1 FOR SHARE', [did]);
+      const actor = actorOf(res);
+      await inTransaction(pool, async (db) => {
+        const found = await db.query(DASHBOARD_SQL.lockShared, [did]);
         if (found.rowCount === 0) throw new HttpError(404, 'Not found');
         for (const [pos, itemId] of ids.entries()) {
-          await client.query('UPDATE dashboard_items SET position=$3 WHERE dashboard_id=$1 AND id=$2', [
-            did,
-            itemId,
-            pos,
-          ]);
+          await db.query(DASHBOARD_SQL.position, [did, itemId, pos]);
         }
-        await client.query('COMMIT');
-      } catch (e) {
-        await client.query('ROLLBACK');
-        throw e;
-      } finally {
-        client.release();
-      }
+        await writeRecord(db, { actor, action: 'dashboard.order', objectId: did, detail: { dashboard_id: did } });
+      });
       res.status(204).end();
     }),
   );
