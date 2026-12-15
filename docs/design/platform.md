@@ -112,8 +112,8 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    `audit_log`: the realm script `0006_admin_events.sh` (task 1.7.3) turns on Keycloak's own admin events in realm
    `cubebi`, a second store in the `keycloak` database that records the operation, the resource path (with the ids of
    the users and groups changed), the time and the administrator's user id, client and IP address, but not which role
-   or which attribute value changed, nor a group's name (details off, D-1.7-g); they are kept forever (D-1.7-h) unless
-   the administrator clears them.
+   or which attribute value changed, nor a group's name (details off, D-1.7-g); a group-membership event also holds the
+   changed user's username and e-mail (D-1.7-k). They are kept forever (D-1.7-h) unless the administrator clears them.
 
 ## AI design
 

@@ -218,7 +218,8 @@
 # with their apitest-verify-… subjects; some refused or answered with an error on purpose), sign-ins to master
 # as the administrator (twenty-eight per run on the live stack, forty on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
 # password passed by name only, so no token is written and no container is started, and each leaves a short-lived
-# session in Keycloak until it idles out; no account or setting changes), and POSTs of an empty batch to /internal/query-log that must be refused and store
+# session in Keycloak until it idles out; no account or setting changes, and no admin event of realm cubebi, whose
+# admin events record changes only, never a read: spike question 5 of plan 1.7 package 3), and POSTs of an empty batch to /internal/query-log that must be refused and store
 # nothing (through the proxy, where it is 404 with the stack's own token and without one, and from inside the network,
 # where the platform answers 403 to a missing or wrong token). It creates no file and no folder anywhere, not even a
 # temporary one: response headers and bodies stay in shell variables, and the stack's internal token is read from

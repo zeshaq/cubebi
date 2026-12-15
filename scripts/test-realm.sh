@@ -64,6 +64,9 @@
 #           run changes nothing; with a marker that names a deleted account it adds no first administrator; with a
 #           kcadm.sh that fails on the read of the marker's account it fails unrecorded, and the next run adds the
 #           account; on a realm with an owner and no marker, the driver's step 6 puts the adopted account in the group;
+#        AE3 (plan 1.7 package 3): realm cubebi's admin events, read in the keycloak database: every group-membership event
+#           has details with exactly email and username, or username alone for a user without an e-mail (D-1.7-k), no
+#           other event has details, none a representation;
 #        L. a direct grant is refused by admin-cli and by bi-platform (400 unauthorized_client), with a demo user's
 #           right password;
 #        M. demo users sign in through the standard flow, three times in a row without being locked out, and their ID
@@ -1029,6 +1032,22 @@ run_driver; show "$OUT"
 check "exit 0, step 6 adopted owner (user existed: yes), put it in the group and wrote a marker naming it" \
   "$RC $(has "$OUT" "role admin and group all-countries present (user existed: yes)") $(ac_members) $(first_admin_marker | awk '{print $NF}')" \
   "0 yes demo-admin,owner $OWNER_ID"
+
+# Plan 1.7 package 3 (D-1.7-g, D-1.7-k): what realm cubebi's admin events hold, read in the keycloak database after the
+# cases above made group memberships (the seed, the driver's first administrator, 0005, the AC cases) and other changes.
+# Only counts come back, never a value of an event.
+echo "Case AE3: the admin events hold no representation, and details only on group-membership events: the username, and the e-mail when the user has one"
+ae_scan="$(docker exec "$DB" psql -X -U cubebi_admin -d keycloak -Atc "select count(*) filter (where e.resource_type = 'GROUP_MEMBERSHIP'),
+  count(*) filter (where e.resource_type = 'GROUP_MEMBERSHIP' and coalesce((select string_agg(k, ',' order by k) from json_object_keys(e.details_json::json) k), '') in ('email,username', 'username')),
+  count(*) filter (where e.resource_type = 'GROUP_MEMBERSHIP' and coalesce((select string_agg(k, ',' order by k) from json_object_keys(e.details_json::json) k), '') = 'username'),
+  count(*) filter (where e.resource_type <> 'GROUP_MEMBERSHIP' and e.details_json is not null),
+  count(*) filter (where e.representation is not null), count(*)
+  from admin_event_entity e join realm r on r.id = e.realm_id where r.name = 'cubebi'" 2>/dev/null)" || ae_scan="unreadable"
+IFS='|' read -r ae_gm ae_gm_ok ae_gm_name ae_other ae_rep ae_all <<<"$ae_scan"
+echo "  ....  $ae_all admin events of realm cubebi, $ae_gm of them group-membership events ($ae_gm_name with the username alone: users without an e-mail)"
+check "every group-membership event has details with exactly email and username, or username alone for a user without an e-mail (D-1.7-k), and there are some" \
+  "$([[ "${ae_gm:-}" =~ ^[0-9]+$ ]] && [ "$ae_gm" -gt 0 ] && [ "$ae_gm" = "$ae_gm_ok" ] && echo yes || echo "no ($ae_scan)")" yes
+check "  ... no other event has details, and no event has a representation (details off, D-1.7-g)" "${ae_other:-?} ${ae_rep:-?}" "0 0"
 
 echo "Case L: a direct grant is refused, by admin-cli and by bi-platform (G1 review of package 2, S4)"
 OIDC_CLIENT_SECRET=""
