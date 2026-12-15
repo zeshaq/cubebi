@@ -65,17 +65,18 @@
 #   undo        put-back after a restore that completed: it prints what it is about to drop and put back, and the
 #               content from before the restore is back, without the session row the test made before the restore
 #               (plan 1.3 package 1: put-back empties sessions too).
-#   older       a dump with no schema_migrations (taken before versioned migrations, so without the tables sessions
-#               and signed_out_everywhere either): the restore succeeds, the runner applies and records every current
-#               migration, and the content is the dump's.
+#   older       a dump with no schema_migrations (taken before versioned migrations, so without the tables sessions,
+#               signed_out_everywhere and audit_log, and the audit log's trigger function, either): the restore
+#               succeeds, the runner applies and records every current migration, and the content is the dump's.
 #   sessions    (plan 1.3 package 1) with made-up session rows in bi_app: the backup's bi_app dump lists the table
 #               sessions but no data for it, and restores with no session row; a dump taken another way, which holds
 #               the rows, is restored by the block: the table is empty afterwards (rows that would not expire for an
 #               hour, so the platform's purge cannot be what removed them), and the block empties it after pg_restore
 #               and before `docker compose up` (the order of its lines, also checked by the self-test).
-#   pre-sessions  a dump from before migration 0002 (no table sessions or signed_out_everywhere, schema_migrations at
-#               0001): the restore succeeds, the runner applies 0002 and 0003, and the tables are there, empty and owned
-#               by bi_app.
+#   pre-sessions  a dump from before migration 0002 (no table sessions, signed_out_everywhere or audit_log, no trigger
+#               function audit_log_append_only, schema_migrations at 0001): the restore succeeds, the runner applies 0002,
+#               0003 and 0004, and the tables are there, empty and owned by bi_app (plan 1.7 package 1: audit_log with
+#               its trigger).
 #   two         a dump taken while a set-aside schema existed (as backups before 2026-12-03 could be): after its
 #               restore there are two set-aside schemas; a backup now leaves both out; drop and put-back refuse;
 #               drop-older refuses the newest and an unset OLDER, drops the older one; put it back.
@@ -1406,7 +1407,7 @@ if want older; then
   echo "Case older: a dump with no schema_migrations (taken before versioned migrations)"
   backup
   # As such a dump is: no schema_migrations and none of the tables later migrations made.
-  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.schema_migrations; DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere"
+  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.schema_migrations; DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only()"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/older.dump"
   drop_scratch
   check "older: the dump has no schema_migrations" \
@@ -1450,21 +1451,23 @@ if want sessions; then
 fi
 
 if want pre-sessions; then
-  echo "Case pre-sessions: a dump from before migration 0002 (neither later session table)"
+  echo "Case pre-sessions: a dump from before migration 0002 (neither later session table, no audit log)"
   backup
-  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003')"
+  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only(); DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003', '0004')"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/pre-sessions.dump"
   drop_scratch
-  check "pre-sessions: the dump has no sessions or signed_out_everywhere table" \
-    "$(docker exec -i "$DB" pg_restore --list <"$WORK/pre-sessions.dump" | grep -cE ' (sessions|signed_out_everywhere)' || true)" 0
+  check "pre-sessions: the dump has no sessions, signed_out_everywhere or audit_log table, and no audit_log_append_only function" \
+    "$(docker exec -i "$DB" pg_restore --list <"$WORK/pre-sessions.dump" | grep -cE ' (sessions|signed_out_everywhere|audit_log|audit_log_append_only)' || true)" 0
   add_test_chart pre-sessions; HP="$(content_hash)"
   backup
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-sessions.dump"
-  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002 and 0003" \
-    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql, 0003_sign_out_everywhere\.sql|applied 0002_sessions\.sql|applied 0003_sign_out_everywhere\.sql' || true)" 3
-  check "pre-sessions: both later tables are there, empty and owned by bi_app" \
-    "$(sessions_rows) $(psql_q -c "select string_agg(pg_get_userbyid(relowner), ',' order by relname) from pg_class where oid in (to_regclass('public.sessions'), to_regclass('public.signed_out_everywhere'))") $(psql_q -c "select count(*) from public.signed_out_everywhere")" "0 bi_app,bi_app 0"
+  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002, 0003 and 0004" \
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql, 0003_sign_out_everywhere\.sql, 0004_audit_log\.sql|applied 0002_sessions\.sql|applied 0003_sign_out_everywhere\.sql|applied 0004_audit_log\.sql' || true)" 4
+  check "pre-sessions: the three later tables are there, empty and owned by bi_app" \
+    "$(sessions_rows) $(psql_q -c "select string_agg(pg_get_userbyid(relowner), ',' order by relname) from pg_class where oid in (to_regclass('public.sessions'), to_regclass('public.signed_out_everywhere'), to_regclass('public.audit_log'))") $(psql_q -c "select count(*) from public.signed_out_everywhere") $(psql_q -c "select count(*) from public.audit_log")" "0 bi_app,bi_app,bi_app 0 0"
+  check "pre-sessions: audit_log's trigger is there and enabled" \
+    "$(psql_q -c "select tgenabled from pg_trigger where tgrelid = to_regclass('public.audit_log') and tgname = 'audit_log_append_only'")" O
   restore_ok pre-sessions "$HP"
 fi
 

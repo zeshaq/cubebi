@@ -17,11 +17,13 @@ describe('writeAuthLog', () => {
       'session store failed: 57P01',
       'cube identity: groups claim missing, no groups (subject 0f8c2a4e-made-up-sub)',
       'cube identity: groups claim malformed, no groups (subject not shown)',
+      'audit write failed: 23514',
+      'audit write failed: record_refused',
     ];
     const out: string[] = [];
     for (const l of ok) writeAuthLog((x) => out.push(x), l);
     expect(out).toEqual(ok);
-    expect(AUTH_LOG_PATTERNS.length).toBe(10);
+    expect(AUTH_LOG_PATTERNS.length).toBe(11);
   });
 
   it.each([
@@ -40,6 +42,9 @@ describe('writeAuthLog', () => {
     'cube identity: groups claim odd, no groups (subject made-up)',
     'cube identity: groups claim missing, no groups (subject made up)',
     'cube identity: groups claim malformed, no groups ()',
+    'audit write failed: new row for relation "audit_log" violates check constraint',
+    `audit write failed: ${'x'.repeat(33)}`,
+    'audit write failed: 23514 (made-up-sub)',
   ])('withholds %j', (line) => {
     expect(isAllowedAuthLine(line)).toBe(false);
     const out: string[] = [];

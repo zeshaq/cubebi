@@ -82,7 +82,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes and refusals by role; the writer that permission changes (1.6.3) and admin actions (1.5.2) use when they arrive (token creation dropped with O17: personal access tokens were retired) | M | 1.3.2, 1.5.1 | ☐ |
+| 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes and refusals by role; the writer that permission changes (1.6.3) and admin actions (1.5.2) use when they arrive (token creation dropped with O17: personal access tokens were retired) | M | 1.3.2, 1.5.1 | ✅ |
 | 1.7.2 | Admin page to search the audit log; the query log shows real user names | S | 1.7.1 | ☐ |
 
 ### 1.8 Documentation and close-out

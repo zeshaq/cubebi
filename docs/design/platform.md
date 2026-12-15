@@ -100,6 +100,15 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    default-deny and CSRF checks refuses what the role does not hold (403, a fixed body) and answers 404 to anything the
    table does not list; the Cube proxy decides its own permission on the decoded path it forwards. The role never reaches
    Cube. The client hides what the role cannot use, from the permissions `GET /api/me` returns.
+6. CubeBI keeps its own audit log of what happens in CubeBI (task 1.7.1, [ADR 0032](/decisions/0032-audit-log)); queries
+   on governed data are audited by DataMesh (O15). The table `audit_log` holds one record per event with a known person:
+   sign-in, a failed sign-in after Keycloak vouched for the person, sign-out, sign-out everywhere, a session ended by
+   Keycloak, every content change and every refusal by role (later also permission changes and admin actions). A record
+   holds who (the subject and the username at the time), what, when, the outcome and the object, never a secret, query
+   text or warehouse value. Records are kept forever (D-1.7-a) and append-only: the platform only inserts them, a
+   trigger refuses every update, delete and truncate, and `verify.sh` checks that trigger on every run. A content change
+   and its record commit together; a sign-in that cannot be recorded fails; a sign-out is never blocked by its record.
+   The search page is task 1.7.2.
 
 ## AI design
 

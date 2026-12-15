@@ -53,6 +53,7 @@ const adrs = [
   ['0029-sql-protocol-closed', '0029 SQL protocol closed'],
   ['0030-access-policies', '0030 Access policies'],
   ['0031-roles-and-permissions', '0031 Roles and permissions'],
+  ['0032-audit-log', '0032 The audit log'],
 ]
 
 export default defineConfig({

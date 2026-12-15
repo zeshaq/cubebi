@@ -27,6 +27,7 @@ import {
 import { ROLE_ORDER, type Role } from '../src/roles.js';
 import { Sealer } from '../src/seal.js';
 import { PUBLIC_ROUTES } from '../src/session.js';
+import { RecordingAudit } from './helpers/audit.js';
 import { FakeClock, MemoryStore } from './helpers/memory.js';
 import { walkRouter } from './helpers/router.js';
 
@@ -253,9 +254,12 @@ describe('the gate, for each role', () => {
     },
     connect: () => {
       queries++;
-      return Promise.resolve({ query: () => Promise.resolve(reply), release: () => {} });
+      return Promise.resolve({ query: () => Promise.resolve(reply), release: () => {}, on: () => {}, off: () => {} });
     },
   } as unknown as pg.Pool;
+  // The audit log's after-the-fact records (refusals, sign-outs), apart from the database stand-in: a refusal must not
+  // reach the database's content, and its record goes through this writer.
+  const audit = new RecordingAudit();
   const oidc = {
     authorizationUrl: () => `${PUBLIC}/auth/realms/cubebi/protocol/openid-connect/auth?state=made-up`,
     redeem: () => Promise.reject(new Error('not called by these tests')),
@@ -286,6 +290,7 @@ describe('the gate, for each role', () => {
       sealer,
       clock: { now: () => clock.now(), sleep: (ms) => clock.sleep(ms) },
       log: () => {},
+      audit,
     });
     server = app.listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
@@ -300,6 +305,7 @@ describe('the gate, for each role', () => {
     store = new MemoryStore(clock);
     cube.seen.length = 0;
     queries = 0;
+    audit.records = [];
   });
 
   let made = 0;
@@ -596,6 +602,35 @@ describe('the gate, for each role', () => {
       expect(queries).toBe(0);
       expect(cube.seen).toEqual([]);
     }
+  });
+
+  it('a refusal by role writes one refused record (plan 1.7 package 1): the entry name, the role, at most once per session and entry in 60 s', async () => {
+    const s = await session('viewer');
+    const sub = `made-up-sub-viewer-${made}`;
+    for (let i = 0; i < 3; i++) refused(await send(s, 'POST', '/api/charts', CHART), 'POST /api/charts');
+    refused(await send(s, 'PUT', '/api/charts/7', CHART), 'PUT /api/charts/7', 'PUT');
+    refused(await send(s, 'GET', '/cubejs-api/v1/sql?query=%7B%7D'), 'sql');
+    refused(await send(s, 'GET', '/cubejs-api/v1/%73ql?query=%7B%7D'), '%73ql');
+    refused(await send(s, 'GET', '/cubejs-api/v1/meta?extended'), 'meta?extended');
+    refused(await send(s, 'HEAD', '/api/query-log'), 'HEAD /api/query-log', 'HEAD');
+    // Unmatched requests are 404, not refusals: no record.
+    expect((await send(s, 'GET', '/api/apitest-unknown')).status).toBe(404);
+    expect((await send(s, 'GET', '/cubejs-api/v1/run-scheduled-refresh')).status).toBe(404);
+    // Allowed requests: no record from the gate either.
+    expect((await send(s, 'GET', '/api/me')).status).toBe(200);
+    expect(audit.short()).toEqual([
+      `refused ${sub} apitest-unit-viewer POST /api/charts {"role":"viewer"}`,
+      `refused ${sub} apitest-unit-viewer PUT /api/charts/:id {"role":"viewer"}`,
+      `refused ${sub} apitest-unit-viewer cube sql {"role":"viewer"}`,
+      `refused ${sub} apitest-unit-viewer cube meta {"role":"viewer"}`,
+      `refused ${sub} apitest-unit-viewer HEAD /api/query-log {"role":"viewer"}`,
+    ]);
+    // Another session of another person: its own pairs.
+    const t = await session('explorer');
+    refused(await send(t, 'GET', '/api/query-log'), 'GET /api/query-log');
+    expect(audit.short().at(-1)).toBe(
+      `refused made-up-sub-explorer-${made} apitest-unit-explorer GET /api/query-log {"role":"explorer"}`,
+    );
   });
 
   it('GET /api/me names the effective role and its permissions; roles holds the rules result', async () => {

@@ -71,9 +71,29 @@
 # cases) and "role <user> <viewer|explorer|developer|admin|none>": the user's realm roles among the four replaced by the
 # one named (or by none), through kcadm.sh; the user must be an apitest-user-… user of this run.
 #
-# The four Node containers are cubebi-apitest, cubebi-apitest-sessions, cubebi-apitest-matrix and cubebi-apitest-roles
-# (in slot N cubebi-apitestN, cubebi-apitestN-sessions, cubebi-apitestN-matrix and cubebi-apitestN-roles); they get
-# CUBEBI_SLOT, and tests/api/lib.mjs repeats the slot's allow-list.
+# The audit log (plan 1.7 package 1, task 1.7.1, ADR 0032): tests/api/audit.mjs runs after the roles, in a fifth container
+# (cubebi-apitest-audit), as a coprocess in the same way. It signs in as users 12 (a Viewer) and 13 (an Explorer), and
+# every assertion reads public.audit_log through one of these operations, whose answers it compares and never prints
+# (only counts and codes are printed): "auditmax" (the newest record's id, a mark), "audit <user> <mark>" (that test
+# user's records after the mark: action, outcome, object type and id, detail and username, as base64 JSON), "auditnew
+# <mark>" (the number of records of anyone after the mark), "auditrun" (every record written since this run started, as
+# base64 JSON, which the program scans for its own cookies, CSRF tokens and the users' passwords: they never leave the
+# program and are never sent in a statement), "auditscan" (the same records searched here for the stack's client secret
+# and session key, handed to grep on a pipe, and for a JWT shape; only the counts come back), "appendonly
+# <update|delete|truncate>" (the statement with WHERE false inside BEGIN; SET LOCAL ROLE bi_app; ...; ROLLBACK, as
+# cubebi_admin: answers which error it met, so it changes nothing even if the trigger were missing, on any address this
+# script accepts), "failclosed <add|drop>" and "hash". "failclosed add" adds the constraint apitest_audit_fail_closed,
+# CHECK (false) NOT VALID, to audit_log as cubebi_admin, so that every audit insert fails; it is refused on the prefix
+# cubebi unless CI=true (the owner's live stack: the case is skipped and the skip printed). The run refuses to start
+# (exit 1) when that constraint exists already, drops it in its exit trap on every exit path, and fails when it is still
+# there at the end, as for the users and the group. The cleanup never deletes an audit row: append-only holds in the
+# tests too (the copies are thrown away). So a run with CUBEBI_TESTS_ALLOW_LIVE=1 leaves its test users' audit rows
+# (their sign-ins, sign-outs, content changes and refusals) in the stack it ran on, for good.
+#
+# The five Node containers are cubebi-apitest, cubebi-apitest-sessions, cubebi-apitest-matrix, cubebi-apitest-roles and
+# cubebi-apitest-audit (in slot N cubebi-apitestN, cubebi-apitestN-sessions, cubebi-apitestN-matrix,
+# cubebi-apitestN-roles and cubebi-apitestN-audit); they get CUBEBI_SLOT, and tests/api/lib.mjs repeats the slot's
+# allow-list.
 #
 # Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
 # this tree's tests/api; a scratch copy of the tests for trying a deliberately broken one).
@@ -94,6 +114,9 @@ CONTAINER="cubebi-apitest$SLOT_SFX"
 SESSIONS_CONTAINER="cubebi-apitest$SLOT_SFX-sessions"
 MATRIX_CONTAINER="cubebi-apitest$SLOT_SFX-matrix"
 ROLES_CONTAINER="cubebi-apitest$SLOT_SFX-roles"
+AUDIT_CONTAINER="cubebi-apitest$SLOT_SFX-audit"
+# The constraint the fail-closed case adds to audit_log for a moment (plan 1.7 package 1, step 7).
+AUDIT_FAIL_CONSTRAINT=apitest_audit_fail_closed
 COPY_PORT4="$(slot_port4 "$SLOT")"
 
 # ---- 1. The allow-list. Nothing above this block sends a request or runs docker. -------------------------------
@@ -145,12 +168,29 @@ before_left="$(leftovers)" || refuse "could not read $prefix-db (is the stack ru
 h1="$(content_hash)" || refuse "could not take the content hash on $prefix-db"
 echo "Content hash before: $h1"
 
+# The audit log (plan 1.7 package 1): it must exist, and the fail-closed case's constraint must not (left from an earlier
+# run, or made by hand: this run would drop it). audit_mark is the newest record before this run; "auditrun" reads
+# what came after it.
+fail_constraint() { psql_q -c "select count(*) from pg_constraint where conrelid = to_regclass('public.audit_log') and conname = '$AUDIT_FAIL_CONSTRAINT'"; }
+drop_fail_constraint() {
+  psql_q -c "ALTER TABLE IF EXISTS public.audit_log DROP CONSTRAINT IF EXISTS $AUDIT_FAIL_CONSTRAINT" >/dev/null 2>&1 || true
+}
+audit_mark="$(psql_q -c "select coalesce(max(id), 0) from public.audit_log" 2>/dev/null)" ||
+  refuse "could not read public.audit_log on $prefix-db (is the stack at migration 0004?)"
+[[ "$audit_mark" =~ ^[0-9]+$ ]] || refuse "could not read public.audit_log on $prefix-db"
+left_constraint="$(fail_constraint)" || refuse "could not read audit_log's constraints on $prefix-db"
+[ "$left_constraint" = 0 ] || {
+  echo "test-api: the constraint $AUDIT_FAIL_CONSTRAINT exists on audit_log ($prefix-db); refusing to run." >&2
+  echo "test-api: it is left from an earlier run or was made by hand; drop it first (every audit insert fails while it is there)." >&2
+  exit 1
+}
+
 # The length of the internal token, for the "wrong token of the same length" test. Only the length leaves the container.
 token_len="$(docker exec "$prefix-platform" sh -c 'printf %s "${CUBEBI_INTERNAL_TOKEN:-}" | wc -c' | tr -d ' ')" ||
   refuse "could not read the internal token's length from $prefix-platform"
 [[ "$token_len" =~ ^[1-9][0-9]*$ ]] || refuse "$prefix-platform has no internal token"
 
-for c in "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER"; do
+for c in "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER"; do
   if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
     refuse "a container named $c already exists (another run?); it is not removed automatically."
   fi
@@ -292,7 +332,8 @@ remove_groups() {
   done
 }
 cleanup() {
-  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER" >/dev/null 2>&1 || true
+  drop_fail_constraint
   remove_users
   remove_groups
 }
@@ -497,6 +538,10 @@ answer() {
     truth) [[ "$a" =~ ^[a-z-]{1,20}$ ]] && truth_sql "$a" >/dev/null || { echo "error bad truth"; return; } ;;
     role) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [[ "$b" =~ ^(viewer|explorer|developer|admin|none)$ ]] ||
       { echo "error bad user or role"; return; } ;;
+    audit) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [[ "$b" =~ ^[0-9]{1,18}$ ]] || { echo "error bad user or mark"; return; } ;;
+    auditnew) [[ "$a" =~ ^[0-9]{1,18}$ ]] || { echo "error bad mark"; return; } ;;
+    appendonly) [[ "$a" =~ ^(update|delete|truncate)$ ]] || { echo "error bad statement"; return; } ;;
+    failclosed) [[ "$a" =~ ^(add|drop)$ ]] || { echo "error bad failclosed"; return; } ;;
   esac
   case "$op" in
     setback)
@@ -595,6 +640,53 @@ answer() {
         kc add-roles -r cubebi --uid "$id" --rolename "$b" </dev/null >/dev/null || { echo "error kcadm"; return; }
       fi
       echo "ok done" ;;
+    auditmax) out="$(admin_sql "select coalesce(max(id), 0) from public.audit_log")" && [[ "$out" =~ ^[0-9]+$ ]] &&
+        echo "ok $out" || echo "error psql" ;;
+    audit)
+      # One test user's records after the mark (by the user's subject, read back by name), as base64 JSON.
+      id="$(uid_of "$a")" || id=""; [[ "$id" =~ ^[0-9a-f-]{36}$ ]] || { echo "error no such user"; return; }
+      out="$(admin_sql "select coalesce(json_agg(t order by t.id), '[]') from (select id, actor_name, action, outcome, object_type, object_id, detail from public.audit_log where actor_sub = '$id' and id > $b) t")" &&
+        echo "ok $(printf '%s' "$out" | base64 -w0)" || echo "error psql" ;;
+    auditnew) out="$(admin_sql "select count(*) from public.audit_log where id > $a")" && echo "ok $out" || echo "error psql" ;;
+    auditrun)
+      out="$(admin_sql "select coalesce(json_agg(t order by t.id), '[]') from (select * from public.audit_log where id > $audit_mark) t")" &&
+        echo "ok $(printf '%s' "$out" | base64 -w0)" || echo "error psql" ;;
+    auditscan)
+      # This run's records as text, searched here for the stack's client secret and session key (handed to grep on a
+      # pipe, never on a command line) and for a JWT; only the counts are answered. An empty secret is refused, as in
+      # rowscan: an empty pattern would find nothing.
+      local secrets
+      secrets="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)"$'\n'"$(env_value CUBEBI_SESSION_KEY)" || true
+      [ "$(printf '%s\n' "$secrets" | grep -c .)" = 2 ] || { unset secrets; echo "error no KEYCLOAK_PLATFORM_CLIENT_SECRET or CUBEBI_SESSION_KEY to scan for"; return; }
+      out="$(admin_sql "select coalesce(string_agg(t::text, E'\\n' order by t.id), '') from public.audit_log t where id > $audit_mark")" ||
+        { unset secrets; echo "error psql"; return; }
+      echo "ok $(printf '%s\n' "$out" | grep -c . || true) $(printf '%s\n' "$out" | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "$secrets") || true) $(printf '%s\n' "$out" | grep -cE 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.' || true)"
+      unset secrets ;;
+    appendonly)
+      # The statement inside a transaction that is always rolled back, as bi_app (the table's owner): it can change
+      # nothing even if the trigger were missing. Answers which error it met: append-only (the trigger's own text),
+      # none, or other.
+      local stmt
+      case "$a" in
+        update) stmt="UPDATE public.audit_log SET actor_name = actor_name WHERE false" ;;
+        delete) stmt="DELETE FROM public.audit_log WHERE false" ;;
+        truncate) stmt="TRUNCATE public.audit_log" ;;
+      esac
+      out="$(printf 'BEGIN;\nSET LOCAL ROLE bi_app;\n%s;\nROLLBACK;\n' "$stmt" |
+        docker exec -i "$prefix-db" psql -X -U cubebi_admin -d bi_app -At 2>&1)" || { echo "error psql"; return; }
+      if printf '%s\n' "$out" | grep -qx 'ERROR:  audit_log is append-only'; then echo "ok append-only"
+      elif printf '%s\n' "$out" | grep -q '^ERROR:'; then echo "ok other"
+      else echo "ok none"; fi ;;
+    failclosed)
+      if [ "$b" != "" ]; then echo "error bad failclosed"; return; fi
+      if [ "$prefix" = cubebi ] && [ "${CI:-}" != true ]; then
+        echo "error refused: the fail-closed case does not run on the live stack (prefix cubebi without CI=true)"; return
+      fi
+      case "$a" in
+        add) out="$(admin_sql "ALTER TABLE public.audit_log ADD CONSTRAINT $AUDIT_FAIL_CONSTRAINT CHECK (false) NOT VALID")" &&
+            echo "ok $(fail_constraint)" || echo "error psql" ;;
+        drop) drop_fail_constraint; out="$(fail_constraint)" && echo "ok $out" || echo "error psql" ;;
+      esac ;;
     *) echo "error unknown operation" ;;
   esac
 }
@@ -661,6 +753,17 @@ run_coprocess 'hash|setback|direct|role' \
 echo "Roles and the permission matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - r_start)) s)."
 [ "$CO_FAILED" = 0 ] || rc=1
 
+# ---- 7. The audit log (tests/api/audit.mjs, as a coprocess; plan 1.7 package 1) ---------------------------------------
+echo "Audit log (tests/api/audit.mjs; audit_log read, the append-only and fail-closed cases and the content hash asked of this script):"
+a_start=$SECONDS
+run_coprocess 'hash|auditmax|audit|auditnew|auditrun|auditscan|appendonly|failclosed' \
+  -i --rm --name "$AUDIT_CONTAINER" --network host --read-only --user node \
+  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
+  $(for n in $(seq 1 16); do printf -- '-e APITEST_USER_%s -e APITEST_PASSWORD_%s ' "$n" "$n"; done) \
+  "$NODE_IMAGE" node api/audit.mjs
+echo "Audit log: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - a_start)) s)."
+[ "$CO_FAILED" = 0 ] || rc=1
+
 h2="$(content_hash)" || { echo "test-api: could not take the content hash after the tests." >&2; exit 1; }
 echo "Content hash after:  $h2"
 after_left="$(leftovers)" || { echo "test-api: could not count apitest- objects after the tests." >&2; exit 1; }
@@ -668,11 +771,14 @@ remove_users
 remove_groups
 users_left="$(test_users)" || users_left="unreadable"
 groups_left="$(test_groups)" || groups_left="unreadable"
+constraint_left="$(fail_constraint)" || constraint_left="unreadable"
+drop_fail_constraint
 status=0
+if [ "$constraint_left" != 0 ]; then echo "test-api: the constraint $AUDIT_FAIL_CONSTRAINT was left on audit_log (or could not be read); it is dropped now." >&2; status=1; fi
 if [ -n "$users_left" ]; then echo "test-api: apitest-user- users are left in realm cubebi (or could not be listed)." >&2; status=1; fi
 if [ -n "$groups_left" ]; then echo "test-api: apitest-group- groups are left in realm cubebi (or could not be listed)." >&2; status=1; fi
 if [ "$rc" -ne 0 ]; then echo "test-api: the tests failed (node exit $rc)." >&2; status=1; fi
 if [ "$h1" != "$h2" ]; then echo "test-api: the saved content changed during the tests." >&2; status=1; fi
 if [ "$after_left" != 0 ]; then echo "test-api: $after_left apitest- object(s) were left behind." >&2; status=1; fi
-if [ "$status" -eq 0 ]; then echo "API TESTS PASSED (content unchanged, no apitest- object, user or group left)."; else echo "API TESTS FAILED."; fi
+if [ "$status" -eq 0 ]; then echo "API TESTS PASSED (content unchanged, no apitest- object, user, group or audit constraint left)."; else echo "API TESTS FAILED."; fi
 exit "$status"

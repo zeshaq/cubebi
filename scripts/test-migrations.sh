@@ -23,7 +23,7 @@
 #           tables the file made, no schema_migrations row for it);
 #        H. `node dist/migrate.js` (the module, not the entry file) exits 2 and says to use the entry file;
 #           `node dist/migrate-main.js` without APP_DB_URL still runs the runner (a configuration error, exit 1);
-#        S. the real 0002_sessions.sql and 0003_sign_out_everywhere.sql on a bi_app at 0001: the
+#        S. the real 0002_sessions.sql, 0003_sign_out_everywhere.sql and 0004_audit_log.sql on a bi_app at 0001: the
 #           tables, their owners, columns and indexes; then every statement of the session store (SESSION_SQL, read from
 #           the built module dist/sessionStore.js, so these are the statements the platform runs), each run as bi_app
 #           with PREPARE and EXECUTE and made-up values: create (with the expires_at and Max-Age it returns, plan 1.3
@@ -39,6 +39,12 @@
 #           Times are set
 #           back through SQL (rule 12 of plan 1.3: validated_at and next_check_at by the same amount), never by
 #           sleeping.
+#        T. the audit log (0004_audit_log.sql, plan 1.7 package 1): its columns, CHECK constraints, indexes, trigger and
+#           function; the writer's one statement (AUDIT_SQL, read from the built module dist/audit.js) run as bi_app with
+#           made-up values; the CHECKs refuse an action, outcome and object type outside their lists; as bi_app (the
+#           table's owner) UPDATE, DELETE and TRUNCATE each fail with the trigger's text and change nothing, with WHERE
+#           false too; and the trigger does not stop what the backup and restore runbook does to a schema (ALTER SCHEMA
+#           ... RENAME, DROP SCHEMA ... CASCADE) nor a DROP TABLE.
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -344,20 +350,21 @@ check "node dist/migrate-main.js still runs the runner (without APP_DB_URL: a co
 check "  ... and does not say the module was started directly" \
   "$(case "$OUT" in *"only exports the runner"*) echo yes ;; *) echo no ;; esac)" no
 
-echo "Case S: the real session and sign-out-everywhere migrations, and every store statement"
-M123S="$(migdir m123s "$BASE" "$ROOT/platform/migrations/0002_sessions.sql" "$ROOT/platform/migrations/0003_sign_out_everywhere.sql")"
+echo "Case S: the real session, sign-out-everywhere and audit-log migrations, and every store statement"
+M123S="$(migdir m123s "$BASE" "$ROOT/platform/migrations/0002_sessions.sql" "$ROOT/platform/migrations/0003_sign_out_everywhere.sql" "$ROOT/platform/migrations/0004_audit_log.sql")"
 SUM2="$(sha256sum "$ROOT/platform/migrations/0002_sessions.sql" | cut -c1-64)"
 SUM3="$(sha256sum "$ROOT/platform/migrations/0003_sign_out_everywhere.sql" | cut -c1-64)"
+SUM4="$(sha256sum "$ROOT/platform/migrations/0004_audit_log.sql" | cut -c1-64)"
 newdb migtest_s
 runner migtest_s "$M1" s1
 runner migtest_s "$M123S" s2
-check "on a bi_app at 0001, the runner applies 0002_sessions.sql and 0003_sign_out_everywhere.sql and exits 0" \
-  "$RC $(case "$OUT" in *"applying 0002_sessions.sql, 0003_sign_out_everywhere.sql"*"applied 0002_sessions.sql"*"applied 0003_sign_out_everywhere.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
-check "schema_migrations holds 0001, 0002 and 0003 with the checksums of the files' bytes" \
+check "on a bi_app at 0001, the runner applies 0002_sessions.sql, 0003_sign_out_everywhere.sql and 0004_audit_log.sql and exits 0" \
+  "$RC $(case "$OUT" in *"applying 0002_sessions.sql, 0003_sign_out_everywhere.sql, 0004_audit_log.sql"*"applied 0002_sessions.sql"*"applied 0003_sign_out_everywhere.sql"*"applied 0004_audit_log.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
+check "schema_migrations holds 0001 to 0004 with the checksums of the files' bytes" \
   "$(sql migtest_s "select string_agg(version || ' ' || name || ' ' || checksum, ',' order by version) from schema_migrations")" \
-  "0001 baseline $SUM1,0002 sessions $SUM2,0003 sign_out_everywhere $SUM3"
-check "the tables sessions and signed_out_everywhere are owned by bi_app, beside the others" "$(owners migtest_s)" \
-  "schema public pg_database_owner,sequence charts_id_seq bi_app,sequence dashboard_items_id_seq bi_app,sequence dashboards_id_seq bi_app,sequence query_log_id_seq bi_app,table charts bi_app,table dashboard_items bi_app,table dashboards bi_app,table query_log bi_app,table schema_migrations bi_app,table sessions bi_app,table signed_out_everywhere bi_app"
+  "0001 baseline $SUM1,0002 sessions $SUM2,0003 sign_out_everywhere $SUM3,0004 audit_log $SUM4"
+check "the tables sessions, signed_out_everywhere and audit_log (and its identity sequence) are owned by bi_app, beside the others" "$(owners migtest_s)" \
+  "schema public pg_database_owner,sequence audit_log_id_seq bi_app,sequence charts_id_seq bi_app,sequence dashboard_items_id_seq bi_app,sequence dashboards_id_seq bi_app,sequence query_log_id_seq bi_app,table audit_log bi_app,table charts bi_app,table dashboard_items bi_app,table dashboards bi_app,table query_log bi_app,table schema_migrations bi_app,table sessions bi_app,table signed_out_everywhere bi_app"
 check "its columns are those of plan 1.3 package 1 step 1 (name, type, NOT NULL)" \
   "$(sql migtest_s "select string_agg(attname || ' ' || format_type(atttypid, atttypmod) || case when attnotnull then ' nn' else '' end, ',' order by attnum) from pg_attribute where attrelid = 'public.sessions'::regclass and attnum > 0 and not attisdropped")" \
   "id_hash bytea nn,user_sub text nn,idp_sid text,username text nn,display_name text nn,email text nn,claims jsonb nn,csrf_token text nn,refresh_enc bytea nn,auth_time timestamp with time zone nn,created_at timestamp with time zone nn,last_seen_at timestamp with time zone nn,validated_at timestamp with time zone nn,next_check_at timestamp with time zone nn,expires_at timestamp with time zone nn"
@@ -607,6 +614,59 @@ check "  ... the unexpired ones stay, the one expiring in 30 seconds among them"
   "$(sql migtest_s "select string_agg(encode(id_hash, 'hex'), ',' order by encode(id_hash, 'hex')) from public.sessions")" \
   "$(for n in 9 12; do printf 'migtest-session-%s' "$n" | sha256sum | cut -c1-64; done | LC_ALL=C sort | paste -sd, -)"
 check "  ... and a second purge finds nothing (DELETE 0)" "$(store purgeExpired)" "DELETE 0"
+
+echo "Case T: the audit log (0004_audit_log.sql, plan 1.7 package 1)"
+# migtest_s is at 0004 (case S). The expected values are written here, as in scripts/verify.sh, not read from the file.
+check "audit_log has exactly the columns of plan 1.7 step 1 (name, type, NOT NULL, default, identity)" \
+  "$(sql migtest_s "select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else ' null' end || coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), '') || case a.attidentity when 'a' then ' identity always' when 'd' then ' identity by default' else '' end, ',' order by a.attnum) from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum where a.attrelid = 'public.audit_log'::regclass and a.attnum > 0 and not a.attisdropped")" \
+  "id bigint not null identity always,at timestamp with time zone not null default now(),actor_sub text not null,actor_name text not null,action text not null,outcome text not null,object_type text null,object_id text null,detail jsonb not null default '{}'::jsonb"
+check "its CHECK constraints are exactly action, outcome and object_type" \
+  "$(sql migtest_s "select string_agg(conname, ',' order by conname) from pg_constraint where conrelid = 'public.audit_log'::regclass and contype = 'c'")" \
+  "audit_log_action_check,audit_log_object_type_check,audit_log_outcome_check"
+check "its indexes: the primary key, at, and (actor_sub, at)" \
+  "$(sql migtest_s "select string_agg(indexname || ' ' || regexp_replace(indexdef, '^.* USING ', ''), ',' order by indexname) from pg_indexes where schemaname = 'public' and tablename = 'audit_log'")" \
+  "audit_log_actor_sub_at_idx btree (actor_sub, at),audit_log_at_idx btree (at),audit_log_pkey btree (id)"
+check "the trigger: enabled, BEFORE, per statement, UPDATE, DELETE and TRUNCATE only, no column list, no WHEN, the function public.audit_log_append_only()" \
+  "$(sql migtest_s "select string_agg(t.tgname || ' ' || t.tgenabled::text || ' ' || t.tgtype || ' [' || t.tgattr::text || '] ' || (t.tgqual is null) || ' ' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') ' || l.lanname || ' ' || p.prorettype::regtype, ',') from pg_trigger t join pg_proc p on p.oid = t.tgfoid join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang where t.tgrelid = 'public.audit_log'::regclass and not t.tgisinternal")" \
+  "audit_log_append_only O 58 [] true public.audit_log_append_only() plpgsql trigger"
+# The writer's one statement, from the built module (the statement the platform runs), as bi_app with made-up values.
+AUDIT_INSERT="$(docker run --rm --name "$PFX-sql-audit" --network none "$TAG" node -e \
+  "import('/app/dist/audit.js').then((m) => { const v = Object.values(m.AUDIT_SQL); if (v.length !== 1) process.exit(1); console.log(v[0]); })")"
+check "the built module's audit statements: one, an INSERT into public.audit_log" \
+  "$(case "$AUDIT_INSERT" in "INSERT INTO public.audit_log ("*) echo insert ;; *) echo "other" ;; esac)" insert
+audit_insert() { # audit_insert <EXECUTE arguments>: the writer's statement as bi_app; prints its command tag or the error
+  docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_s -At \
+    -c "PREPARE ai AS $AUDIT_INSERT" -c "EXECUTE ai($1)" 2>&1 | grep -vx PREPARE
+}
+check "the writer's statement inserts a record as bi_app (INSERT 0 1)" \
+  "$(audit_insert "'migtest-sub', 'migtest-user', 'chart.delete', 'ok', 'chart', '7', '{\"cascaded_items\":2}'")" "INSERT 0 1"
+check "  ... and a sign-in record without an object (INSERT 0 1)" \
+  "$(audit_insert "'migtest-sub', '', 'sign-in', 'ok', null, null, '{}'")" "INSERT 0 1"
+check "the CHECKs refuse an action, an outcome and an object type outside their lists" \
+  "$(audit_insert "'s', 'u', 'token.create', 'ok', null, null, '{}'" | grep -c 'violates check constraint "audit_log_action_check"') $(audit_insert "'s', 'u', 'sign-in', 'maybe', null, null, '{}'" | grep -c 'violates check constraint "audit_log_outcome_check"') $(audit_insert "'s', 'u', 'refused', 'refused', 'session', 'x', '{}'" | grep -c 'violates check constraint "audit_log_object_type_check"')" \
+  "1 1 1"
+check "  ... id and at are the table's own (identity always, now())" \
+  "$(sql migtest_s "select count(*) filter (where id is not null and at <= now()) || '/' || count(*) from public.audit_log")" "2/2"
+AUDIT_BEFORE="$(sql migtest_s "select md5(string_agg(t::text, '|' order by id)) from public.audit_log t")"
+for stmt in "UPDATE public.audit_log SET actor_name = 'changed'" "UPDATE public.audit_log SET actor_name = actor_name WHERE false" \
+  "DELETE FROM public.audit_log" "DELETE FROM public.audit_log WHERE false" "TRUNCATE public.audit_log"; do
+  out="$(docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_s -At -c "$stmt" 2>&1)" || true
+  check "as bi_app, the table's owner: $stmt fails with the trigger's text" \
+    "$(printf '%s\n' "$out" | grep -c '^ERROR:  audit_log is append-only$')" 1
+done
+check "  ... and the rows are unchanged" "$(sql migtest_s "select md5(string_agg(t::text, '|' order by id)) from public.audit_log t")" "$AUDIT_BEFORE"
+newdb migtest_t
+runner migtest_t "$M123S" t1
+sql migtest_t "insert into public.audit_log (actor_sub, actor_name, action, outcome) values ('s', 'u', 'sign-in', 'ok')" >/dev/null
+check "the trigger does not stop the runbook's schema moves: ALTER SCHEMA public RENAME, then DROP SCHEMA ... CASCADE" \
+  "$(docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U cubebi_admin -d migtest_t -At -c "ALTER SCHEMA public RENAME TO migtest_saved" \
+       -c "CREATE SCHEMA public AUTHORIZATION pg_database_owner" -c "DROP SCHEMA migtest_saved CASCADE" 2>/dev/null | paste -sd' ' -) $(sql migtest_t "select count(*) from pg_class where relname = 'audit_log'")" \
+  "ALTER SCHEMA CREATE SCHEMA DROP SCHEMA 0"
+newdb migtest_u
+runner migtest_u "$M123S" u1
+check "  ... nor a DROP TABLE of audit_log (as bi_app)" \
+  "$(docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_u -At -c "DROP TABLE public.audit_log" -c "DROP FUNCTION public.audit_log_append_only()" 2>&1 | paste -sd' ' -)" \
+  "DROP TABLE DROP FUNCTION"
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

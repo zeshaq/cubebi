@@ -4,18 +4,22 @@
 // Authorization and x-request-id headers and forwards no other header of the request. Every forwarded request needs a
 // permission decided for it on the path that is forwarded (plan 1.5 package 1, src/permissions.ts): the cancel route's by
 // the gate, the generic route's here, on the decoded path; forwardToCube refuses to forward without one the person's
-// role holds.
+// role holds, and after that 403 has been sent calls the refusal hook (the audit log's record, plan 1.7 package 1) with
+// the entry's name: "cube <path>" for a Cube entry, the table entry's name for the cancel route.
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { cubeIdentity, cubeTokenPayload, signCubeToken } from './cubeIdentity.js';
 import {
+  cubeEntryName,
   cubePermission,
   hasQueryString,
   isPermission,
   PATHS,
   refuseByRole,
   roleHolds,
+  tableEntryName,
   type Permission,
+  type RefusalHook,
 } from './permissions.js';
 import { roleOfClaims } from './roles.js';
 import { NOT_SIGNED_IN, sessionOf } from './session.js';
@@ -72,13 +76,16 @@ export interface CubeProxyOptions {
   cubeApiSecret: string;
   /** Seconds since the epoch (the unit tests pass their own). */
   nowSeconds?: () => number;
+  /** Called after a refusal by role has been answered (src/audit.ts, refusalRecorder; src/app.ts wires it). */
+  onRefused: RefusalHook;
 }
 
 const realNowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 /**
  * Forwards one request to Cube, in the session's name. The permission decided for the request is required: without one,
- * or with one the person's role does not hold, nothing is forwarded and the answer is the role refusal (rule 5).
+ * or with one the person's role does not hold, nothing is forwarded and the answer is the role refusal (rule 5), after
+ * which the refusal hook is called with the entry's name.
  */
 async function forwardToCube(
   req: Request,
@@ -86,6 +93,7 @@ async function forwardToCube(
   path: string,
   opts: CubeProxyOptions,
   decided: Permission,
+  entry: string,
 ): Promise<void> {
   const qs = new URL(req.originalUrl, 'http://x').search;
   // Every route here is behind the session middleware (src/app.ts); without a session nothing is signed.
@@ -94,8 +102,10 @@ async function forwardToCube(
     res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
     return;
   }
-  if (!isPermission(decided) || !roleHolds(roleOfClaims(session.claims), decided)) {
+  const role = roleOfClaims(session.claims);
+  if (!isPermission(decided) || !roleHolds(role, decided)) {
     refuseByRole(res);
+    opts.onRefused(session, role, entry);
     return;
   }
   try {
@@ -131,7 +141,14 @@ export function registerCubeProxy(app: Express, opts: CubeProxyOptions): void {
       res.status(400).json({ error: 'bad id' });
       return;
     }
-    return forwardToCube(req, res, `running-query/${id}`, opts, 'cube.cancel');
+    return forwardToCube(
+      req,
+      res,
+      `running-query/${id}`,
+      opts,
+      'cube.cancel',
+      tableEntryName({ method: 'DELETE', path: PATHS.cubeCancel }),
+    );
   });
   // The gate passes this route here undecided: the permission is decided on the decoded path that is forwarded, and on
   // whether the request has a query string at all (rule 2 of plan 1.5). An unlisted path stays 404.
@@ -143,6 +160,6 @@ export function registerCubeProxy(app: Express, opts: CubeProxyOptions): void {
       res.status(404).json({ error: 'Not found' });
       return;
     }
-    return forwardToCube(req, res, path, opts, permission);
+    return forwardToCube(req, res, path, opts, permission, cubeEntryName(path));
   });
 }

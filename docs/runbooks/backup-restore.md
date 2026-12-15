@@ -34,6 +34,7 @@ a manual procedure.
 | Saved charts, dashboards, query log | Database `bi_app` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes** |
 | Sign-in sessions | Table `sessions` in `bi_app` ([ADR 0025](/decisions/0025-sign-in-and-sessions)) | **No.** The backup keeps the table but never a row, and a restore empties it: everyone signs in again |
 | Sign-out cut-offs | Table `signed_out_everywhere` in `bi_app` | **Yes.** Every sign-out writes one. An older restore loses later cut-offs; repeat "Sign out everywhere" for anyone who signed out after the backup |
+| Audit log | Table `audit_log` in `bi_app` ([ADR 0032](/decisions/0032-audit-log)) | **Yes**, in every backup. Kept forever and append-only; a restore puts it back to the backup's time (see the restore's notes) |
 | Realms, users, the administrator, the realms' signing keys, the client secret | Database `keycloak` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes**, and it holds secrets: keep it like `.env` |
 | Secrets | `.env` in the repository folder (not in git) | **Yes**, somewhere safe and separate |
 | Sample warehouse | Database `warehouse` in `cubebi-db` | No. Recreate it with the same `SEED_ANCHOR_DATE` |
@@ -299,17 +300,21 @@ SQL
   as it puts the content back. Nothing reads them there, and no backup holds them (the backup leaves set-aside schemas
   out). The platform's purge of expired sessions works on `public.sessions` only and never reaches them, so they stay
   there, expired or not, for as long as step 6 or the put-back is not run.
+- **A restore puts the audit log back to the backup's time.** `audit_log` is restored with the rest of `bi_app`, so the
+  records written after the backup go with the rest of the data; the backup taken at step 1 still holds them. (The
+  log's trigger refuses changes to its rows, not the restore's moves of whole schemas.)
 - `docker compose up -d --wait` is the path every deploy takes: it runs `cubebi-migrate` first, and starts the
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
   CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (180 checks, 184 on a copy), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (184 checks, 188 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://127.0.0.1:18450`) and at the counts (step 3).
 
 **6. When the restored content is right, drop the set-aside schema.** This deletes the content from before the
-restore (the backup of step 1 still has it). The block refuses when `public` does not hold the app's tables, as after
+restore (the backup of step 1 still has it), its audit log's records included: the audit log's trigger refuses
+`UPDATE`, `DELETE` and `TRUNCATE` of rows, not `DROP SCHEMA … CASCADE`. The block refuses when `public` does not hold the app's tables, as after
 a restore that stopped before the dump was in: the set-aside schema is then the only copy in the database, and the
 put-back block is the one to use.
 
@@ -352,7 +357,9 @@ it prints what it is about to drop and what it puts back, with their counts. Whe
 restore stopped before it moved anything), it only brings the stack up.
 
 Put-back deletes too: after a restore that completed, what `public` holds is the restored content, and anything
-created in the app since. Use it then only when you mean to go back to the content from before the restore.
+created in the app since, with the audit records written since (its `DROP SCHEMA … CASCADE` drops `public`'s
+`audit_log` whole, which the audit log's trigger does not stop). Use it then only when you mean to go back to the content
+from before the restore; the backup of step 1 does not hold those records either, so take one first if they matter.
 
 ```sh
 # runbook-block: put-back
