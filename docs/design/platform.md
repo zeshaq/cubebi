@@ -113,7 +113,8 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    `cubebi`, a second store in the `keycloak` database that records the operation, the resource path (with the ids of
    the users and groups changed), the time and the administrator's user id, client and IP address, but not which role
    or which attribute value changed, nor a group's name (details off, D-1.7-g); a group-membership event also holds the
-   changed user's username and e-mail (D-1.7-k). They are kept forever (D-1.7-h) unless the administrator clears them.
+   changed user's username and e-mail (D-1.7-k), and an event that disables or enables a user the enabled flag's old and
+   new value (D-1.7-l). They are kept forever (D-1.7-h) unless the administrator clears them.
 
 ## AI design
 

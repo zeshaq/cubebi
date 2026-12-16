@@ -64,9 +64,13 @@
 #           run changes nothing; with a marker that names a deleted account it adds no first administrator; with a
 #           kcadm.sh that fails on the read of the marker's account it fails unrecorded, and the next run adds the
 #           account; on a realm with an owner and no marker, the driver's step 6 puts the adopted account in the group;
-#        AE3 (plan 1.7 package 3): realm cubebi's admin events, read in the keycloak database: every group-membership event
-#           has details with exactly email and username, or username alone for a user without an e-mail (D-1.7-k), no
-#           other event has details, none a representation;
+#        AE3 (plan 1.7 package 3): a user of the test's own disabled and enabled again, then realm cubebi's admin events,
+#           read in the keycloak database: every group-membership event has details with exactly email and username, or
+#           username alone for a user without an e-mail (D-1.7-k), every user update with details has exactly
+#           previous_enabled and updated_enabled, each "true" or "false" (D-1.7-l; the test's two updates read
+#           true>false, then false>true), no other event has details, none a representation; ten made-up events (an extra
+#           or a missing key, a missing or empty map, another value, another kind of event, a representation, no JSON
+#           object), each added to the scan alone in the query, turn it to a failure, and two allowed ones do not;
 #        L. a direct grant is refused by admin-cli and by bi-platform (400 unauthorized_client), with a demo user's
 #           right password;
 #        M. demo users sign in through the standard flow, three times in a row without being locked out, and their ID
@@ -1033,21 +1037,89 @@ check "exit 0, step 6 adopted owner (user existed: yes), put it in the group and
   "$RC $(has "$OUT" "role admin and group all-countries present (user existed: yes)") $(ac_members) $(first_admin_marker | awk '{print $NF}')" \
   "0 yes demo-admin,owner $OWNER_ID"
 
-# Plan 1.7 package 3 (D-1.7-g, D-1.7-k): what realm cubebi's admin events hold, read in the keycloak database after the
-# cases above made group memberships (the seed, the driver's first administrator, 0005, the AC cases) and other changes.
-# Only counts come back, never a value of an event.
-echo "Case AE3: the admin events hold no representation, and details only on group-membership events: the username, and the e-mail when the user has one"
-ae_scan="$(docker exec "$DB" psql -X -U cubebi_admin -d keycloak -Atc "select count(*) filter (where e.resource_type = 'GROUP_MEMBERSHIP'),
-  count(*) filter (where e.resource_type = 'GROUP_MEMBERSHIP' and coalesce((select string_agg(k, ',' order by k) from json_object_keys(e.details_json::json) k), '') in ('email,username', 'username')),
-  count(*) filter (where e.resource_type = 'GROUP_MEMBERSHIP' and coalesce((select string_agg(k, ',' order by k) from json_object_keys(e.details_json::json) k), '') = 'username'),
-  count(*) filter (where e.resource_type <> 'GROUP_MEMBERSHIP' and e.details_json is not null),
-  count(*) filter (where e.representation is not null), count(*)
-  from admin_event_entity e join realm r on r.id = e.realm_id where r.name = 'cubebi'" 2>/dev/null)" || ae_scan="unreadable"
-IFS='|' read -r ae_gm ae_gm_ok ae_gm_name ae_other ae_rep ae_all <<<"$ae_scan"
-echo "  ....  $ae_all admin events of realm cubebi, $ae_gm of them group-membership events ($ae_gm_name with the username alone: users without an e-mail)"
-check "every group-membership event has details with exactly email and username, or username alone for a user without an e-mail (D-1.7-k), and there are some" \
-  "$([[ "${ae_gm:-}" =~ ^[0-9]+$ ]] && [ "$ae_gm" -gt 0 ] && [ "$ae_gm" = "$ae_gm_ok" ] && echo yes || echo "no ($ae_scan)")" yes
-check "  ... no other event has details, and no event has a representation (details off, D-1.7-g)" "${ae_other:-?} ${ae_rep:-?}" "0 0"
+# Plan 1.7 package 3 (D-1.7-g, D-1.7-k, D-1.7-l): what realm cubebi's admin events hold, read in the keycloak database
+# after the cases above made group memberships (the seed, the driver's first administrator, 0005, the AC cases) and other
+# changes, and after this case disables and re-enables a user of its own. Only counts and the strings "true" and
+# "false" come back, never a name, an e-mail or an id.
+# AE_SCAN_SQL: one row "<group-membership events>|<of them with allowed details>|<of them with the username alone>|
+# <user updates with details>|<of them with allowed details>|<other events with details>|<with a representation>|<all>"
+# over realm cubebi's events, plus the rows of the text ae_scan puts in place of the placeholder :extra (the refusal
+# cases' made-up events; nothing for the real scan). A details_json that is not a JSON object makes the query fail, which fails the check.
+AE_SCAN_SQL="with ev as (
+  select e.resource_type as rt, e.operation_type as op, e.details_json as dj, e.representation as rep
+  from admin_event_entity e join realm r on r.id = e.realm_id where r.name = 'cubebi'
+  :extra
+), k as (
+  select ev.*, coalesce((select string_agg(x, ',' order by x) from json_object_keys(ev.dj::json) x), '') as keys from ev
+)
+select count(*) filter (where rt = 'GROUP_MEMBERSHIP'),
+  count(*) filter (where rt = 'GROUP_MEMBERSHIP' and dj is not null and keys in ('email,username', 'username')),
+  count(*) filter (where rt = 'GROUP_MEMBERSHIP' and dj is not null and keys = 'username'),
+  count(*) filter (where rt = 'USER' and op = 'UPDATE' and dj is not null),
+  count(*) filter (where rt = 'USER' and op = 'UPDATE' and dj is not null and keys = 'previous_enabled,updated_enabled'
+    and dj::json->>'previous_enabled' in ('true', 'false') and dj::json->>'updated_enabled' in ('true', 'false')),
+  count(*) filter (where dj is not null and rt <> 'GROUP_MEMBERSHIP' and not (rt = 'USER' and op = 'UPDATE')),
+  count(*) filter (where rep is not null), count(*)
+from k;"
+# ae_scan [<extra rows>]: AE_SCAN_SQL's row, the SQL sent on stdin (the made-up rows hold double quotes), or "unreadable".
+ae_scan() {
+  local out sql="${AE_SCAN_SQL%%:extra*}${1:-}${AE_SCAN_SQL#*:extra}"
+  out="$(printf '%s\n' "$sql" | docker exec -i "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d keycloak -At 2>/dev/null)" || out=""
+  [[ "$out" =~ ^[0-9]+(\|[0-9]+){7}$ ]] && echo "$out" || echo unreadable
+}
+# ae_verdict <scan>: "pass" when every group-membership event has {email, username} or {username}, every user update
+# with details has exactly {previous_enabled, updated_enabled} with "true" or "false", no other event has details, none
+# a representation, and there are both group-membership events and user updates with details; else "fail (<scan>)".
+ae_verdict() {
+  local gm gm_ok gm_name ue ue_ok other rep all
+  IFS='|' read -r gm gm_ok gm_name ue ue_ok other rep all <<<"$1"
+  if [[ "$1" != unreadable ]] && [ "$gm" -gt 0 ] && [ "$gm" = "$gm_ok" ] && [ "$ue" -gt 0 ] && [ "$ue" = "$ue_ok" ] &&
+     [ "$other" = 0 ] && [ "$rep" = 0 ]; then echo pass; else echo "fail ($1)"; fi
+}
+echo "Case AE3: no representation; details only on group-membership events (the username, and the e-mail when the user has one) and on a user's enabled change (its old and new value)"
+ae_uid="$(printf '{"username":"apitest-realm-ae3","email":"apitest-realm-ae3@example.invalid","enabled":true}' | kcq create users -r cubebi -f - -i)"
+[[ "$ae_uid" =~ ^[0-9a-f-]{36}$ ]] || ae_uid=""
+ae_enabled() { kcq get "users/$ae_uid" -r cubebi --fields enabled --format csv --noquotes </dev/null; }
+kcq update "users/$ae_uid" -r cubebi -s enabled=false </dev/null >/dev/null; ae_off="$(ae_enabled)"
+kcq update "users/$ae_uid" -r cubebi -s enabled=true </dev/null >/dev/null; ae_on="$(ae_enabled)"
+check "a user of the test's own (apitest-realm-ae3, with an e-mail) created, disabled and enabled again through the admin API" \
+  "$([ -n "$ae_uid" ] && echo created) $ae_off $ae_on" "created false true"
+[ -z "$ae_uid" ] || kcq delete "users/$ae_uid" -r cubebi </dev/null >/dev/null
+check "  ... and deleted again" "$(kcq get users -r cubebi -q username=apitest-realm-ae3 -q exact=true --fields id --format csv --noquotes </dev/null | grep -c . || true)" 0
+ae_flips="$([ -n "$ae_uid" ] && docker exec "$DB" psql -X -U cubebi_admin -d keycloak -Atc "select string_agg(
+    coalesce(e.details_json::json->>'previous_enabled', '-') || '>' || coalesce(e.details_json::json->>'updated_enabled', '-'),
+    ' ' order by e.admin_event_time, e.id)
+  from admin_event_entity e join realm r on r.id = e.realm_id
+  where r.name = 'cubebi' and e.resource_type = 'USER' and e.operation_type = 'UPDATE' and e.resource_path = 'users/$ae_uid'" 2>/dev/null)"
+check "  ... its two updates are recorded as user updates with the enabled flag's old and new value: true>false, then false>true (D-1.7-l)" \
+  "${ae_flips:-none}" "true>false false>true"
+AE_NOW="$(ae_scan)"
+IFS='|' read -r ae_gm _ ae_gm_name ae_ue _ _ _ ae_all <<<"$AE_NOW"
+echo "  ....  ${ae_all:-?} admin events of realm cubebi: ${ae_gm:-?} group-membership events (${ae_gm_name:-?} with the username alone: users without an e-mail), ${ae_ue:-?} user updates with details"
+check "every group-membership event has details {email, username} or {username} (D-1.7-k), every user update with details has {previous_enabled, updated_enabled} with \"true\" or \"false\" (D-1.7-l), no other event has details, none a representation (D-1.7-g), and both kinds are there" \
+  "$(ae_verdict "$AE_NOW")" pass
+# The refusal cases: the same scan with one made-up event added (in the query only; nothing is written). Each must turn
+# the verdict to fail on a scan that was read (an unreadable scan counts as "unreadable", not as "fail", so a broken
+# query cannot pass them), except the last, where the query itself must fail. The first two add an allowed event and
+# must keep it at pass: the controls that the made-up rows reach the scan.
+while IFS='~' read -r want what row; do
+  got="$(ae_scan "union all $row")"
+  check "  ... made-up event added, $want: $what" \
+    "$(case "$got" in unreadable) echo unreadable ;; *) case "$(ae_verdict "$got")" in pass) echo pass ;; *) echo fail ;; esac ;; esac)" "$want"
+done <<'CASES'
+pass~(control) a user update from false to true~select 'USER', 'UPDATE', '{"previous_enabled":"false","updated_enabled":"true"}', null
+pass~(control) a group-membership event with the username alone~select 'GROUP_MEMBERSHIP', 'CREATE', '{"username":"x"}', null
+fail~a group-membership event with a third key (firstName)~select 'GROUP_MEMBERSHIP', 'CREATE', '{"email":"x@example.invalid","firstName":"x","username":"x"}', null
+fail~a group-membership event without details~select 'GROUP_MEMBERSHIP', 'DELETE', null, null
+fail~a user update whose details also hold email~select 'USER', 'UPDATE', '{"email":"x@example.invalid","previous_enabled":"true","updated_enabled":"false"}', null
+fail~a user update with one of the two keys~select 'USER', 'UPDATE', '{"updated_enabled":"false"}', null
+fail~a user update whose old value is neither "true" nor "false"~select 'USER', 'UPDATE', '{"previous_enabled":"yes","updated_enabled":"false"}', null
+fail~a user update with empty details~select 'USER', 'UPDATE', '{}', null
+fail~a user creation with details~select 'USER', 'CREATE', '{"username":"x"}', null
+fail~a client update with the enabled keys~select 'CLIENT', 'UPDATE', '{"previous_enabled":"true","updated_enabled":"false"}', null
+fail~a user update with a representation~select 'USER', 'UPDATE', null, '{"username":"x"}'
+unreadable~details that are not a JSON object~select 'USER', 'UPDATE', '["previous_enabled"]', null
+CASES
 
 echo "Case L: a direct grant is refused, by admin-cli and by bi-platform (G1 review of package 2, S4)"
 OIDC_CLIENT_SECRET=""

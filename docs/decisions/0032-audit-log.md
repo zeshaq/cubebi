@@ -138,6 +138,7 @@ them:
   the realm driver (`cubebi-realm`) and `scripts/seed-users.sh` (a short-lived container on the stack's network) record
   their own container's address on that network, which changes from one run to the next.
 - A group-membership event also holds the changed user's username and e-mail address (D-1.7-k, below).
+- A user update that disables or enables the user also holds the enabled flag's old and new value (D-1.7-l, below).
 - They are not append-only: the master realm's administrator they record can clear them ("Clear admin events"), turn
   them off or set an expiration in the console. `./scripts/verify.sh` finds the settings changed at its next run (its
   check of `0006`'s settings); it does not find a clearing.
@@ -155,7 +156,8 @@ secret regeneration and an identity provider change.
 **D-1.7-h: kept forever** (2026-12-15, the same standing). No expiration. What is kept forever: for every change made in
 realm `cubebi` through the admin API, the administrator's user id, realm and client, the IP address Keycloak sees for the
 request, the time, the operation, and the resource path, which holds the ids of the users and groups changed, those of
-deleted accounts included, and for a group-membership change that user's username and e-mail (D-1.7-k). Admin events are few (people change roles rarely). Offered against: 365 days and 90 days, as
+deleted accounts included, for a group-membership change that user's username and e-mail (D-1.7-k), and for a user
+disabled or enabled the flag's old and new value (D-1.7-l). Admin events are few (people change roles rarely). Offered against: 365 days and 90 days, as
 for D-1.7-a; not taken, because a role change is most useful long after it was made. Unlike `audit_log`'s, these
 records can be cleared by the administrator. In Keycloak 26.8.2 the expiration is the realm attribute
 `adminEventsExpiration` (in seconds), which the admin console writes and the scheduled clean-up reads; it must stay
@@ -174,15 +176,24 @@ for a deleted account, its username and e-mail stay in these events, and rule 2'
 alone), which a later realm script can still set; and dropping the package. The owner can overrule it: a later realm
 script can set `adminEventsExpiration`, and the administrator can clear the events.
 
+**D-1.7-l: the enabled flag in user-update events** (2026-12-16, decided by the owner: "Yes, accept"). Disabling or
+enabling a user through the admin API writes an `UPDATE` of `users/<id>` whose `details` hold exactly
+`previous_enabled` and `updated_enabled`, each the string `true` or `false` (Keycloak 26.8.2's `UserResource`, and only
+when `enabled` changes). No name, e-mail, attribute value, representation or secret is in them. Accepted like D-1.7-k:
+whether an account was switched off, and when, is what such a record is for.
+
 **What an event holds** (Keycloak 26.8.2, details off; spike question 2 of plan 1.7 package 3). Every event has exactly
 the keys `authDetails`, `id`, `operationType`, `realmId`, `resourcePath`, `resourceType` and `time`, and in
 `authDetails` exactly `clientId` (the internal id of the client used: `admin-cli` for `kcadm.sh`, the admin console's
 own client for the console), `ipAddress`, `realmId` (`master`'s) and `userId` (the master administrator's). A
 group-membership event has one key more, `details`, with exactly `email` and `username`, or `username` alone for a user
-without an e-mail address (D-1.7-k). No event has a
+without an e-mail address (D-1.7-k). A user update that changes `enabled` has `details` with exactly `previous_enabled`
+and `updated_enabled`, each `true` or `false` (D-1.7-l); any other `details`, on any event, is outside what was
+accepted. No event has a
 `representation`, and none in the spike held a role or group name, a first or last name, an attribute value, a password
 or a secret (a password reset and a client secret regeneration included). `scripts/test-realm.sh` (case AE3) checks the
-`details` rule and the missing representation on every event of its realm, and the API test checks the key names of the
+`details` rules (after disabling and enabling a user of its own) and the missing representation on every event of its
+realm, with made-up events that each break one rule as its refusal cases, and the API test checks the key names of the
 role-mapping events its role changes leave.
 
 | Change in the console | What an event identifies | What it does not |
@@ -190,6 +201,7 @@ role-mapping events its role changes leave.
 | A realm role granted or removed | that user's realm role mappings changed (`CREATE` or `DELETE` on `users/<id>/role-mappings/realm`), by whom, when | which role |
 | A group membership changed | that user joined or left a group (`users/<id>/groups/<group id>`), and the user's username and e-mail (`details`, D-1.7-k) | the group's name (its id is in the path) |
 | `country` or another attribute changed | that user was updated (`UPDATE` on `users/<id>`) | which attribute, old or new value; a `country` change looks like an e-mail edit |
+| A user disabled or enabled | that user was updated (`UPDATE` on `users/<id>`), and the enabled flag's old and new value (`details`, `previous_enabled` and `updated_enabled`, D-1.7-l) | anything else changed in the same save |
 | A user created or deleted | the user's id | the username |
 | A password reset | `ACTION` on `users/<id>/reset-password` | the password |
 | A client created, deleted, or its secret regenerated | `CREATE` or `DELETE` on `clients/<id>`, `ACTION` on `clients/<id>/client-secret` | the client's name and the secret |

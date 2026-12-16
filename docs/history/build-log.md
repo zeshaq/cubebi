@@ -6598,3 +6598,49 @@ attributes.X=3600` fails without a word, because kcadm.sh sends the number as JS
   test 340/0; the refusal cases as expected. On that fresh copy the first six admin events were the driver's, as ADR 0032
   lists them (the group-membership event with `username` alone). The copy was then removed with `--remove`.
 - The docs build (the container of `CLAUDE.md`, `cubebi-docs-build1`): exit 0.
+
+**Fix round for D-1.7-l** (2026-12-16, plan revision 9 at `a8213b5`; the owner accepted the enabled flag's old and new
+value in user-update events)
+
+- **`scripts/test-realm.sh`, case AE3**: it now creates a user of its own (`apitest-realm-ae3`, with an e-mail address),
+  disables and enables it again through the admin API (`kcadm.sh update -s enabled=…`), reads both states back, deletes
+  it, and checks that its two updates are recorded as user updates whose `details` read `true>false`, then
+  `false>true`. The scan of all of realm `cubebi`'s events (one query, `AE_SCAN_SQL`, counts only) pins the allowed
+  `details` per kind: a group-membership event has exactly `{email, username}` or `{username}`; a user update with
+  `details` has exactly `{previous_enabled, updated_enabled}`, each `"true"` or `"false"`; no other event has `details`,
+  none a representation; both kinds must be present. `details` that are not a JSON object make the query fail, which
+  fails the check. Refusal cases inside the script: the same scan with one made-up event added in the query only
+  (nothing written), ten that must each give "fail" on a readable scan (an extra key on either kind, one of the two
+  keys alone, a value other than `true` or `false`, an empty map, a group-membership event without `details`, `details`
+  on a user creation, the enabled keys on a client update, a representation) or "unreadable" (a JSON array), and two
+  allowed ones that must keep it at "pass" (the controls that the made-up rows reach the scan, so a broken query
+  cannot pass the refusals). The header's description of AE3 says so.
+- **Docs**: ADR 0032 (D-1.7-l with its reason; the "second store" list; D-1.7-h's list of what is kept forever; "What an
+  event holds"; a table row "A user disabled or enabled"; what AE3 checks), the Events row and the audit log's "Changes
+  made in Keycloak" row of `configuration.md`, and `platform.md` point 6.
+- **Problem and fix**: the first version of the refusal cases expected only "not pass", which a scan that failed to
+  run for every made-up row would also have given; they now name the outcome they want, and the two allowed controls
+  were added.
+
+Verification of this round (slot 1, working tree on `a8213b5`):
+
+- `CUBEBI_SLOT=1 TMPDIR=… ./scripts/test-realm.sh` (first version of the refusal cases): 170 passed, 0 failed; AE3 read
+  126 admin events of realm `cubebi`, 13 group-membership events (5 with the username alone), 2 user updates with
+  `details`.
+- **Negative control** (a temporary edit, then reverted): before the scan, one of the test user's two real update
+  events in the throwaway `keycloak` database got an extra key `email` (`details_json || {"email": …}`). Run:
+  `Realm tests: 170 passed, 3 failed`, exit 1; the three failures were AE3's main check (scan `13|13|5|2|1|0|0|126`: two
+  user updates with details, one allowed) and the two allowed controls (their base scan already fails); every other
+  check passed, the ten refusals included. The script was restored from a copy, and its SHA-256 equals the one taken
+  before the edit.
+- `CUBEBI_SLOT=1 TMPDIR=… ./scripts/test-realm.sh` on the final script (outcomes named, two allowed controls, the
+  one-key refusal added): `Realm tests: 173 passed, 0 failed`, exit 0; AE3 as above (126 events, 13 group-membership, 5
+  with the username alone, 2 user updates with `details`, `true>false false>true`), all twelve made-up events as wanted;
+  its throwaway containers, volumes, network and images removed.
+- `CUBEBI_SLOT=1 KEEP=1 TMPDIR=… ./scripts/rehearse-rebuild.sh --worktree`: REHEARSAL PASSED, exit 0; `verify.sh` 189 of
+  189; API tests passed (sessions 78/0, matrix 215/0, roles 245/0, audit 26/0; content hash unchanged, no `apitest-`
+  object left); restore runbook test 340/0; the refusal cases as expected. On the kept copy, AE3's scan query run
+  read-only against its `keycloak` database: `9|9|1|1|1|0|0|89` (the one user update with `details` from the API tests'
+  `disable` operation, `{previous_enabled, updated_enabled}`; every group-membership event allowed; no other `details`,
+  no representation). The copy was then removed with `--remove`.
+- The docs build (the container of `CLAUDE.md`, `cubebi-docs-build1`): exit 0.
