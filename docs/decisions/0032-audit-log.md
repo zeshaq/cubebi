@@ -134,8 +134,9 @@ them:
   it is the address the proxy saw and passed on in `X-Forwarded-For`, which for a connection from the host is the
   Docker network's gateway (`10.246.10.1` on the live stack, `10.246.31.1` on slot 1's copy in the spike), not the
   person's address and not the proxy's own; a person who comes in through an SSH tunnel shows the same gateway.
-  `kcadm.sh` run inside the Keycloak container (the realm driver, `scripts/seed-users.sh`, the tests) records
-  `127.0.0.1`.
+  `kcadm.sh` run inside the Keycloak container with `docker exec` (`verify.sh`'s reads, the tests) records `127.0.0.1`;
+  the realm driver (`cubebi-realm`) and `scripts/seed-users.sh` (a short-lived container on the stack's network) record
+  their own container's address on that network, which changes from one run to the next.
 - A group-membership event also holds the changed user's username and e-mail address (D-1.7-k, below).
 - They are not append-only: the master realm's administrator they record can clear them ("Clear admin events"), turn
   them off or set an expiration in the console. `./scripts/verify.sh` finds the settings changed at its next run (its
@@ -204,7 +205,15 @@ role-mapping events its role changes leave.
 - **Login events stay off** (`eventsEnabled`), and `verify.sh` pins that: CubeBI records its own sign-ins in
   `audit_log`; a wrong password stays at Keycloak, unrecorded.
 
-**Which events the stack itself makes.** XQ5X
+**Which events the stack itself makes** (found on slot 1's copies; all by `admin-cli` from the realm driver's container,
+spike question 5). Turning admin events on is not itself recorded; the driver's record of `0006` (a realm attribute) is
+the first event, an `UPDATE` of the realm. On an upgrade that is the only one. On a fresh install the driver's next steps
+follow: an `UPDATE` of `clients/<id>` (the per-install redirect URIs and secret of `bi-platform`), and for the first
+administrator `owner` a `CREATE` of the user, a `CREATE` of its realm role mappings, a `CREATE` of its group membership
+(`details` with `username` alone: `owner` has no e-mail address) and an `UPDATE` of the realm (the marker): six events.
+A deploy with nothing new to apply writes none (`scripts/test-realm.sh` counts them around a second driver run; the
+upgrade rehearsal's second deploy wrote none), nor does a `verify.sh` run. `scripts/seed-users.sh` (one
+`partialImport`) writes one `CREATE` per user it adds, with the resource type `REALM` and the path `users/<id>`.
 
 **How to read them.** In the admin console (`http://127.0.0.1:18456/auth/admin/`, realm `cubebi`): "Events", the tab
 "Admin events" (with filters by resource path, operation and time). Or, read-only, with the administrator's password
@@ -216,7 +225,8 @@ KC_CLI_PASSWORD="$(grep '^KEYCLOAK_ADMIN_PASSWORD=' .env | cut -d= -f2-)" docker
   --no-config --server http://localhost:8080/auth --realm master --user admin
 ```
 
-XQLISTX Add `-q resourcePath=users/<id>/role-mappings/realm` (or another path; `*` matches any part) to read one
+The listing answers the newest event first and, without `-q max=…`, at most 100 events (Keycloak's default page size,
+found on a copy with 108 events); page further with `-q first=100` or a larger `max`. Add `-q resourcePath=users/<id>/role-mappings/realm` (or another path; `*` matches any part) to read one
 person's changes, and `-q operationTypes=CREATE` and so on to narrow further.
 
 **Backup and restore.** They are rows of the `keycloak` database, backed up and restored with it as a whole-database
