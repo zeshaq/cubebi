@@ -372,8 +372,12 @@ jobs:
     # rehearsal; 13m06s for 95 before), so about 30 to 33 minutes are expected for the job on a runner, still under 40.
     # Plan 1.1 package 7 adds scripts/run-kimi.sh --self-test: 6 to 7 minutes on the host (2026-12-11), most of it the
     # three npm installs and builds of its two --check cases; perhaps twice that on a runner, so about 45 minutes in all.
-    # 60 leaves a third again for the variance of shared runners.
-    timeout-minutes: 60
+    # 60 left a third again for the variance of shared runners. Measured since: the job took 50m11s on pull request #40
+    # (plan 1.7 package 1) and 56m59s on pull request #41 (plan 1.7 package 3, whose test-realm.sh cases AE1 to AE3 add
+    # a first driver run, refusal runs and more runs of 0006), within five minutes of 60 (G1 S1 of package 3). The limit
+    # is now 90, 33 minutes (more than half again) above the last run. When a run comes within 15 minutes of 90 (75
+    # minutes or more), move test-realm.sh into a job of its own rather than raise the limit again.
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:

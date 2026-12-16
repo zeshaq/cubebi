@@ -190,6 +190,21 @@ account passes with an information line); `scripts/test-realm.sh` proves 0005 wi
 added), and the driver's step on a fresh realm and on an adopted owner. Once 0005 is recorded, the previous version's
 driver refuses the realm (exit 3), so the way back from this deploy is a restore of the `keycloak` database.
 
+**Note, 2026-12-15** (package 3 of the 1.7 plan, task 1.7.3, decisions D-1.7-g and D-1.7-h,
+[ADR 0032](/decisions/0032-audit-log)). The realm script `0006_admin_events.sh` turns Keycloak's admin events on in
+realm `cubebi`: `adminEventsEnabled` true, with `adminEventsDetailsEnabled` (the representations) left off, no admin
+events expiration (the realm attribute `adminEventsExpiration` absent) and login events (`eventsEnabled`) left off. It
+reads those settings first and stops, changing nothing, unless they are exactly what a realm made by `0001` holds (all
+three off, no attribute whose name holds both "admin" and "expir") or already the target; it writes only
+`{"adminEventsEnabled":true}` through `realm_update`, reads the settings back, and changes nothing else. On a fresh realm
+it runs before the driver's first-administrator step, so that step's changes are recorded too. `verify.sh` pins the four
+settings, and `scripts/test-realm.sh` proves the three refusals (details on, an expiration, login events on; each realm
+left unchanged), that the realm document before and after differs only in `adminEventsEnabled` and the record, that a
+second application changes nothing, and that a second driver run writes no admin event. The made-up scripts of
+`test-realm.sh` are numbered from `0007` since. Once 0006 is recorded, the previous version's driver refuses the realm
+(exit 3), so the way back from this deploy is a restore of the `keycloak` database; a later realm script that turns
+admin events off is the way to undo the setting.
+
 ## Alternatives considered
 
 - **A realm file imported on first start** (`--import-realm`): skipped for an existing realm, so later changes never

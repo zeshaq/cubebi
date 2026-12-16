@@ -85,7 +85,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 |---|---|---|---|---|
 | 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes and refusals by role; the writer that permission changes (1.6.3) and admin actions (1.5.2) use when they arrive (token creation dropped with O17: personal access tokens were retired) | M | 1.3.2, 1.5.1 | ✅ |
 | 1.7.2 | Admin page to search the audit log; the query log shows real user names | S | 1.7.1 | ☐ |
-| 1.7.3 | Keycloak admin events on in realm `cubebi`: a numbered realm script (ADR 0023) that turns them on, so role and group changes made in Keycloak's admin console are recorded; its plan decides whether the details (representations) are kept, given what they can hold, and how long Keycloak keeps the events; `verify.sh` checks the setting; ADR 0032 and the known-limitations page (1.8.9) say the gap is closed (added on the owner's word, 2026-12-15) | S | 1.7.1 | ☐ |
+| 1.7.3 | Keycloak admin events on in realm `cubebi`: a numbered realm script (ADR 0023) that turns them on, so role and group changes made in Keycloak's admin console are recorded; its plan decides whether the details (representations) are kept, given what they can hold, and how long Keycloak keeps the events; `verify.sh` checks the setting; ADR 0032 says what the events record and what they do not (with representations off, which role, group or attribute value changed is not recorded), and the rest stays open under 1.8.9 (added on the owner's word, 2026-12-15; reworded after gate P of plan 1.7 package 3) | S | 1.7.1 | ✅ |
 
 ### 1.8 Documentation and close-out
 
@@ -190,3 +190,5 @@ providers. See the [backlog](backlog).
   records role and group changes made in Keycloak's console, because realm `cubebi` has admin events off.
 - 2026-12-15: Task 1.1.9 added by the orchestrator on the owner's behalf, under the owner's instruction of the same day
   ("if there is a question, take your recommended answer"; plan 1.7, D-1.7-f), from G1 pass 3 of plan 1.7 package 1.
+- 2026-12-15: Task 1.7.3's wording: it narrows the gap rather than closing it, as gate P of plan 1.7 package 3 found
+  (passes 1 and 2); the events do not record which role, group or attribute value changed.
