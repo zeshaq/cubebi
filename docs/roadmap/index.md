@@ -87,7 +87,7 @@ O9 in task 6.1.5).
 
 | # | Decision | Needed by | Default if not decided |
 |---|---|---|---|
-| O1 | Split `web/server` into a separate `platform/` service now, or grow it in place? | 1.1 | Split now (matches the design) **Decided 2026-12-03: the default.** |
+| O1 | Split `web/server` into a separate `platform/` service now, or grow it in place? | 1.1 | Split now (matches the design) **Decided 2026-12-03: the default.** Exception 2026-12-17 (D-2.0-b, ADR 0033): the web client stays JavaScript/JSX. |
 | O2 | Adopt TypeScript for server and client? | 1.1 | Yes, for new code; convert existing files as they are touched **Decided 2026-12-03: the default.** |
 | O3 | User administration: build our own screens, or link to the Keycloak console for 1.0? | 1.5 | Link to Keycloak; read-only lists in the app **Decided 2026-12-05: the default.** |
 | O4 | Which lakehouse engines first (Trino/Iceberg, DuckDB over Parquet, Databricks, Snowflake…)? | 5C | Trino + Iceberg on MinIO, in an isolated `cubebi-` test lakehouse **Decided 2026-12-05: the default. Superseded 2026-12-08 by O10 (see O14).** |
