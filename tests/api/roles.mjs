@@ -5,8 +5,10 @@
 // end in .test.mjs). What needs psql or kcadm.sh is asked of test-api.sh, one line "@ask <operation> <arguments>" at a
 // time: "hash" (the content hash, which this program compares and never prints; test-api.sh prints the hash only before
 // and after all the tests, never the answers to this program), "setback <id_hash> <seconds>" (a session's last check set
-// back, so its next request checks with Keycloak), "role <user> <role|none>" (the user's realm role replaced) and
-// "direct <request>" (one request to the platform's own port from inside <prefix>-platform; status and body only).
+// back, so its next request checks with Keycloak), "role <user> <role|none>" (the user's realm role replaced),
+// "direct <request>" (one request to the platform's own port from inside <prefix>-platform; status and body only) and
+// "adminevents <user>" (realm cubebi's admin events on that user's realm role mappings, plan 1.7 package 3: per event
+// an id, the operation type, whether the administrator of master made it, and the key names; never a value).
 //
 // - An allowed request must not be 401, 403, 404 or 5xx (every body here is well formed, so no 400 is expected either).
 // - A refused request must be exactly 403, no-store, with the body {"error":"Not allowed for your role"}; its unsafe
@@ -23,6 +25,10 @@
 // - Role changes, both ways: the user with no role is given explorer, and the developer's role is removed; after a set
 //   back and one request (the session check), each new state holds (and Semantic SQL stays refused to both). Each is
 //   first shown in its old state.
+// - Keycloak's admin events (plan 1.7 package 3, realm script 0006, ADR 0032): each of those two role changes leaves
+//   exactly one new admin event on the user's realm role mappings (counted before and after the "role" operation), a
+//   CREATE for the grant and a DELETE for the removal, made by the administrator of master (its user id), and every
+//   event on that path has exactly the key names spike question 2 found (no representation: details are off, D-1.7-g).
 // Results go to stderr (PASS or FAIL per case); the last line on stdout is "@done <passed> <failed>". Nothing is written
 // but apitest- objects (deleted again), query-log rows, and the audit rows (plan 1.7 package 1) its test users' sign-ins,
 // sign-outs, content changes and refusals by role leave, which are never deleted (the log is append-only); cookies,
@@ -52,6 +58,10 @@ const LOWEST = {
   admin: 'admin',
 };
 const holds = (role, permission) => ORDER.indexOf(role) >= ORDER.indexOf(LOWEST[permission]);
+// The key names of an admin event of Keycloak 26.8.2 with details off (spike question 2 of plan 1.7 package 3), at the
+// top level and in authDetails. A representation (details on) or any other new field fails the check.
+const ADMIN_EVENT_KEYS = ['authDetails', 'id', 'operationType', 'realmId', 'resourcePath', 'resourceType', 'time'];
+const ADMIN_EVENT_AUTH_KEYS = ['clientId', 'ipAddress', 'realmId', 'userId'];
 const permissionsOf = (role) => Object.keys(LOWEST).filter((p) => holds(role, p)).sort();
 
 // ---- The coprocess protocol -------------------------------------------------------------------------------------------
@@ -109,6 +119,24 @@ async function direct(s, method, path, body) {
 }
 
 const hashOf = (jar) => createHash('sha256').update(jar.get('cubebi_session') ?? '').digest('hex');
+
+/** Realm cubebi's admin events on the user's realm role mappings, as test-api.sh's "adminevents" summarises them. */
+async function adminEvents(user) {
+  const a = JSON.parse(Buffer.from(await ask('adminevents', user), 'base64').toString('utf8'));
+  if (!Array.isArray(a?.events)) throw new Error('adminevents: not a list of events');
+  return a.events;
+}
+/** The admin events a role change left: exactly one new one, of the operation, by the administrator, with the keys. */
+function adminEventChecks(label, before, after, operation) {
+  const seen = new Set(before.map((e) => e.id));
+  const added = after.filter((e) => !seen.has(e.id));
+  check(`${label}: exactly one new admin event on the user's realm role mappings, ${operation} (${before.length} before, ${after.length} after)`,
+    [after.length - before.length, added.map((e) => e.operation)], [1, [operation]]);
+  check(`${label}:   ... made by the administrator of master (its user id), on exactly that resource path`,
+    added.map((e) => [e.byAdministrator, e.exactPath]), [[true, true]]);
+  check(`${label}:   ... every admin event on that path has exactly the key names of spike question 2 (no representation)`,
+    after.filter((e) => JSON.stringify(e.keys) !== JSON.stringify(ADMIN_EVENT_KEYS) || JSON.stringify(e.authKeys) !== JSON.stringify(ADMIN_EVENT_AUTH_KEYS)).length, 0);
+}
 
 /** An allowed answer: not 401, 403, 404 or 5xx (and never the role refusal's body). */
 function allowed(label, a) {
@@ -340,7 +368,9 @@ async function main() {
     const old = await send(s, 'POST', '/api/charts', { name: uniqueName('roles-raise'), query: QUERY });
     adopt('charts', old);
     refused('before: POST /api/charts is 403', old, 'POST');
+    const eventsBefore = await adminEvents(user);
     await ask('role', user, 'explorer');
+    adminEventChecks('admin events of the grant', eventsBefore, await adminEvents(user), 'CREATE');
     await ask('setback', hashOf(s.jar), 61);
     const m = await me(s.jar);
     check('after the set back, one request (the session check): GET /api/me names explorer', [m.status, m.body?.role], [200, 'explorer']);
@@ -357,7 +387,9 @@ async function main() {
     const user = testUser(14).name;
     check('before: GET /api/query-log is 200', (await send(s, 'GET', '/api/query-log?limit=1')).status, 200);
     allowed('before: POST cubesql is answered', await send(s, 'POST', '/cubejs-api/v1/cubesql', { query: SQL }));
+    const eventsBefore = await adminEvents(user);
     await ask('role', user, 'none');
+    adminEventChecks('admin events of the removal', eventsBefore, await adminEvents(user), 'DELETE');
     await ask('setback', hashOf(s.jar), 61);
     const m = await me(s.jar);
     check('after the set back, one request (the session check): GET /api/me names viewer', [m.status, m.body?.role, m.body?.roles], [200, 'viewer', []]);

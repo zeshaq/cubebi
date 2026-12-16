@@ -1,6 +1,7 @@
 # ADR 0032: The audit log
 
-**Status:** Accepted · **Date:** 2026-12-15 · **Applies from:** epic 1.7, package 1 (task 1.7.1)
+**Status:** Accepted · **Date:** 2026-12-15 · **Applies from:** epic 1.7, package 1 (task 1.7.1); Keycloak's admin
+events from package 3 (task 1.7.3)
 
 ## Context
 
@@ -71,15 +72,15 @@ that drops its oldest pair when full. The pair is marked before the insert, so a
 once (`audit write failed: <code>`) and that pair's next record is tried after 60 seconds: a failing database does not
 turn every refusal into a log line.
 
-**What "failed sign-in" covers.** A wrong password never reaches the platform: it stays at Keycloak, whose realm events
+**What "failed sign-in" covers.** A wrong password never reaches the platform: it stays at Keycloak, whose login events
 are off. The platform sees only callbacks, and most of a callback's failures come before any person is known (no state,
 no cookie, two cookies, an unreadable or another state, expired, denied, the redeem's own errors, and an answer without
 an ID token or without `auth_time`); `GET /api/auth/callback` is public, so anyone can cause those. They stay in the
 auth log only. Only the four failures after the code is redeemed carry a subject Keycloak vouched for, and only they are
 `sign-in-failed` records: `no_sid`, `no_refresh_token`, `auth_time` (after the one retry) and `store`.
 
-**Kept forever (D-1.7-a).** Nothing deletes an audit row. The personal data kept is exactly the subject and the
-username of rule 2, so a later retention or erasure rule has a clear target. Every backup of `bi_app` holds the log; a
+**Kept forever (D-1.7-a).** Nothing deletes an audit row. The personal data `audit_log` keeps is exactly the subject and
+the username of rule 2, so a later retention or erasure rule has a clear target. Every backup of `bi_app` holds the log; a
 restore puts it back to the backup's time ([Backup and restore](/runbooks/backup-restore)).
 
 **A new action needs a migration.** `audit_log_action_check` lists the actions; a later package that adds one adds a
@@ -105,17 +106,148 @@ migration that widens the `CHECK`, together with the writer's list.
 - **Writes outside the platform bypass the log.** `scripts/seed-demo.sh`, a restore, and SQL typed into `bi_app` write
   content with no audit record. The restore runbook's `DROP SCHEMA … CASCADE` (dropping a set-aside schema, or `public`
   in a put-back) removes that schema's audit rows too; the trigger does not stop `DROP` or `ALTER SCHEMA … RENAME`.
-- **Changes made in Keycloak's console are not recorded.** Who records role and group changes made in Keycloak's admin
-  console: today nothing does. Realm `cubebi` has Keycloak's admin events off (no realm script sets
-  `adminEventsEnabled`), and CubeBI does not see those changes. This is a known gap, carried to the known-limitations
-  page (task 1.8.9). Turning admin events on is a realm script and is not part of task 1.7.1. Under O3, CubeBI's admin
-  area is read-only, so the "admin actions" this log will record may be an empty set until that area writes anything.
+- **Changes made in Keycloak's console are not in `audit_log`.** CubeBI does not see role, group or attribute changes
+  made in Keycloak's admin console. Since task 1.7.3, Keycloak's own admin events record them in realm `cubebi` (below),
+  which narrows the gap without closing it: what they do not say is carried to the known-limitations page (task 1.8.9).
+  Under O3, CubeBI's admin area is read-only, so the "admin actions" this log will record may be an empty set until that
+  area writes anything.
 - **A failed audit write is visible.** A content change answers 500 while `audit_log` cannot be written, or an insert
   stores no row; a sign-in fails. Sign-outs, ended sessions and refusals go on, with a log line per lost record.
 - **Write volume is bounded** by rule 4 for unauthenticated requests (none) and for one session's refusals (one per
   table entry and minute, while the map holds fewer than 10,000 pairs). The bound is per session, not per person: a
   person can hold many sessions, and a signed-in person writes one row per sign-in, and an Explorer one per content
   change, at the speed of their requests. The table grows with use, without limit, by D-1.7-a.
+
+## Keycloak's admin events (task 1.7.3)
+
+**Context.** Role, group and attribute changes made in Keycloak's admin console never reach the platform, so
+`audit_log` cannot hold them. Until task 1.7.3 nothing recorded them: realm `cubebi` had Keycloak's admin events off.
+
+**Decision.** The realm script `0006_admin_events.sh` ([ADR 0023](/decisions/0023-realm-as-versioned-scripts), its
+note of 2026-12-15) turns Keycloak's admin events on in realm `cubebi`, with their details off, no expiration, and login
+events off. This **narrows** the gap; it does not close it.
+
+**A second store, outside rules 1 to 4.** Keycloak's admin events are not `audit_log`, and the rules above do not cover
+them:
+
+- They hold an IP address: Keycloak always records `authDetails.ipAddress` and cannot be told not to. Behind the proxy
+  it is the address the proxy saw and passed on in `X-Forwarded-For`, which for a connection from the host is the
+  Docker network's gateway (`10.246.10.1` on the live stack, `10.246.31.1` on slot 1's copy in the spike), not the
+  person's address and not the proxy's own; a person who comes in through an SSH tunnel shows the same gateway.
+  `kcadm.sh` run inside the Keycloak container with `docker exec` (`verify.sh`'s reads, the tests) records `127.0.0.1`;
+  the realm driver (`cubebi-realm`) and `scripts/seed-users.sh` (a short-lived container on the stack's network) record
+  their own container's address on that network, which changes from one run to the next.
+- A group-membership event also holds the changed user's username and e-mail address (D-1.7-k, below).
+- A user update that disables or enables the user also holds the enabled flag's old and new value (D-1.7-l, below).
+- They are not append-only: the master realm's administrator they record can clear them ("Clear admin events"), turn
+  them off or set an expiration in the console. `./scripts/verify.sh` finds the settings changed at its next run (its
+  check of `0006`'s settings); it does not find a clearing.
+- They live in Keycloak's database (`keycloak`, table `admin_event_entity`), not in `bi_app`.
+
+**D-1.7-g: details off** (2026-12-15, taken by the orchestrator on the owner's behalf under the owner's instruction of
+that day). Keycloak's "include representation" (`adminEventsDetailsEnabled`) stays off, so an event does not hold the
+changed object's JSON. Reason: a representation can hold more than a name and a role (a user's attributes and e-mail, a
+client's configuration), and whether every Keycloak release masks every secret in it (a regenerated client secret, an
+identity provider's client secret) is not something this repository can check on every upgrade. The price: an event
+does not say which role was granted, which group's name, or which attribute changed. Turning details on is a later choice, after a
+spike of its own. Offered against: details on, with a spike of the representations of a password reset, a client
+secret regeneration and an identity provider change.
+
+**D-1.7-h: kept forever** (2026-12-15, the same standing). No expiration. What is kept forever: for every change made in
+realm `cubebi` through the admin API, the administrator's user id, realm and client, the IP address Keycloak sees for the
+request, the time, the operation, and the resource path, which holds the ids of the users and groups changed, those of
+deleted accounts included, for a group-membership change that user's username and e-mail (D-1.7-k), and for a user
+disabled or enabled the flag's old and new value (D-1.7-l). Admin events are few (people change roles rarely). Offered against: 365 days and 90 days, as
+for D-1.7-a; not taken, because a role change is most useful long after it was made. Unlike `audit_log`'s, these
+records can be cleared by the administrator. In Keycloak 26.8.2 the expiration is the realm attribute
+`adminEventsExpiration` (in seconds), which the admin console writes and the scheduled clean-up reads; it must stay
+absent, and its name is checked again at every Keycloak upgrade ([Bill of materials](/reference/versions)).
+
+**D-1.7-k: the username and e-mail in group-membership events** (2026-12-15, taken by the orchestrator on the owner's
+behalf under the owner's instruction of that day, after the build's spike stopped on it). Keycloak 26.8.2 writes the
+changed user's username and e-mail address into every group-membership admin event, in a `details` map with exactly the
+keys `email` and `username` (for a user without an e-mail address, `username` alone, as the build's realm tests found),
+whatever `adminEventsDetailsEnabled` says; no setting stops it. It is accepted and kept
+forever with the rest. Reasons: group membership decides what rows and members a person sees (`all-countries`,
+`finance`), so whose membership changed is the record's point, and the username is what `audit_log` keeps forever too;
+the e-mail is the same value Keycloak already holds for every live account, and the events hold no secret. The cost:
+for a deleted account, its username and e-mail stay in these events, and rule 2's exclusion of an e-mail from
+`audit_log` does not reach them. Offered against: an expiration for all admin events (Keycloak has none for this field
+alone), which a later realm script can still set; and dropping the package. The owner can overrule it: a later realm
+script can set `adminEventsExpiration`, and the administrator can clear the events.
+
+**D-1.7-l: the enabled flag in user-update events** (2026-12-16, decided by the owner: "Yes, accept"). Disabling or
+enabling a user through the admin API writes an `UPDATE` of `users/<id>` whose `details` hold exactly
+`previous_enabled` and `updated_enabled`, each the string `true` or `false` (Keycloak 26.8.2's `UserResource`, and only
+when `enabled` changes). No name, e-mail, attribute value, representation or secret is in them. Accepted like D-1.7-k:
+whether an account was switched off, and when, is what such a record is for.
+
+**What an event holds** (Keycloak 26.8.2, details off; spike question 2 of plan 1.7 package 3). Every event has exactly
+the keys `authDetails`, `id`, `operationType`, `realmId`, `resourcePath`, `resourceType` and `time`, and in
+`authDetails` exactly `clientId` (the internal id of the client used: `admin-cli` for `kcadm.sh`, the admin console's
+own client for the console), `ipAddress`, `realmId` (`master`'s) and `userId` (the master administrator's). A
+group-membership event has one key more, `details`, with exactly `email` and `username`, or `username` alone for a user
+without an e-mail address (D-1.7-k). A user update that changes `enabled` has `details` with exactly `previous_enabled`
+and `updated_enabled`, each `true` or `false` (D-1.7-l); any other `details`, on any event, is outside what was
+accepted. No event has a
+`representation`, and none in the spike held a role or group name, a first or last name, an attribute value, a password
+or a secret (a password reset and a client secret regeneration included). `scripts/test-realm.sh` (case AE3) checks the
+`details` rules (after disabling and enabling a user of its own) and the missing representation on every event of its
+realm, with made-up events that each break one rule as its refusal cases, and the API test checks the key names of the
+role-mapping events its role changes leave.
+
+| Change in the console | What an event identifies | What it does not |
+|---|---|---|
+| A realm role granted or removed | that user's realm role mappings changed (`CREATE` or `DELETE` on `users/<id>/role-mappings/realm`), by whom, when | which role |
+| A group membership changed | that user joined or left a group (`users/<id>/groups/<group id>`), and the user's username and e-mail (`details`, D-1.7-k) | the group's name (its id is in the path) |
+| `country` or another attribute changed | that user was updated (`UPDATE` on `users/<id>`) | which attribute, old or new value; a `country` change looks like an e-mail edit |
+| A user disabled or enabled | that user was updated (`UPDATE` on `users/<id>`), and the enabled flag's old and new value (`details`, `previous_enabled` and `updated_enabled`, D-1.7-l) | anything else changed in the same save |
+| A user created or deleted | the user's id | the username |
+| A password reset | `ACTION` on `users/<id>/reset-password` | the password |
+| A client created, deleted, or its secret regenerated | `CREATE` or `DELETE` on `clients/<id>`, `ACTION` on `clients/<id>/client-secret` | the client's name and the secret |
+
+**Further limits** (carried to the known-limitations page, task 1.8.9, as open items):
+
+- **Who.** The realm driver, `scripts/seed-users.sh` and every person using the console sign in as the same master
+  account `admin`. An event tells the console from `kcadm.sh` by client, not one person from another. Realm `master`'s
+  admin events stay off, so a second master administrator, or a change of the administrator's password, leaves no
+  record.
+- **Another identity provider.** Under task 1.4.8 (another identity provider), role and group changes happen in that
+  provider, and these events record none of them.
+- **Login events stay off** (`eventsEnabled`), and `verify.sh` pins that: CubeBI records its own sign-ins in
+  `audit_log`; a wrong password stays at Keycloak, unrecorded.
+
+**Which events the stack itself makes** (found on slot 1's copies; all by `admin-cli` from the realm driver's container,
+spike question 5). Turning admin events on is not itself recorded; the driver's record of `0006` (a realm attribute) is
+the first event, an `UPDATE` of the realm. On an upgrade that is the only one. On a fresh install the driver's next steps
+follow: an `UPDATE` of `clients/<id>` (the per-install redirect URIs and secret of `bi-platform`), and for the first
+administrator `owner` a `CREATE` of the user, a `CREATE` of its realm role mappings, a `CREATE` of its group membership
+(`details` with `username` alone: `owner` has no e-mail address) and an `UPDATE` of the realm (the marker): six events.
+A deploy with nothing new to apply writes none (`scripts/test-realm.sh` counts them around a second driver run; the
+upgrade rehearsal's second deploy wrote none), nor does a `verify.sh` run. `scripts/seed-users.sh` (one
+`partialImport`) writes one `CREATE` per user it adds, with the resource type `REALM` and the path `users/<id>`.
+
+**How to read them.** In the admin console (`http://127.0.0.1:18456/auth/admin/`, realm `cubebi`): "Events", the tab
+"Admin events" (with filters by resource path, operation and time). Or, read-only, with the administrator's password
+passed by name and never on a command line:
+
+```sh
+KC_CLI_PASSWORD="$(grep '^KEYCLOAK_ADMIN_PASSWORD=' .env | cut -d= -f2-)" docker exec -e KC_CLI_PASSWORD cubebi-keycloak \
+  /opt/keycloak/bin/kcadm.sh get admin-events -r cubebi -q max=100 \
+  --no-config --server http://localhost:8080/auth --realm master --user admin
+```
+
+The listing answers the newest event first and, without `-q max=…`, at most 100 events (Keycloak's default page size,
+found on a copy with 108 events); page further with `-q first=100` or a larger `max`. Add `-q resourcePath=users/<id>/role-mappings/realm` (or another path; `*` matches any part) to read one
+person's changes, and `-q operationTypes=CREATE` and so on to narrow further.
+
+**Backup and restore.** They are rows of the `keycloak` database, backed up and restored with it as a whole-database
+dump ([Backup and restore](/runbooks/backup-restore)); no test compares them across a restore. A restore puts them back
+to the backup's time: events after it are gone. A dump from before `0006` leaves admin events off until the next deploy
+applies `0006` again (the dump holds no record of it).
+
+**Keycloak's log.** It gains no line for an admin event: the realm's listener `jboss-logging` writes a successful event at
+the debug level, below the log level Keycloak runs at (spike question 4).
 
 ## Alternatives considered
 

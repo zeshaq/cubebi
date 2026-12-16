@@ -6456,3 +6456,203 @@ Carried: task 1.1.9 (every superuser session in `bi_app`); to task 1.8.9, that t
 `pre-sessions` cases leave `audit_log` without its rows and must never run against a stack whose audit rows are kept;
 to the later hardening of ADR 0032, the readout's `relkind`. Each reviewer's read-only commands outside its list were
 accepted under the owner's standing instruction (D-1.7-b to D-1.7-d).
+
+### Merge and deploy (orchestrator, 2026-12-15)
+
+- **Before the merge:**
+  - The `--upgrade-from origin/main` rehearsal of `f8a00da` (the approved head `f395d78` plus records) passed:
+    - 3 containers recreated by the upgrade (`db`, from the copy's other folder; `migrate` and `platform`, new images), then 0 on the repeat deploy;
+    - the saved content unchanged;
+    - 188 of 188 checks;
+    - session cases 78, matrix 215, roles 239, audit 26;
+    - restore runbook 340 passed, 0 failed.
+  - CI on pull request #40 was green:
+    - `static` 1m2s;
+    - `stack` 15m44s, under the plan's 25-minute line;
+    - `restore` 18m43s;
+    - `restore-keycloak` 12m59s;
+    - `keycloak` 50m11s;
+    - the docs deploy.
+- **Merge:** merged as `b485267`.
+- **Deploy:**
+  - `init-env --add-missing`: no key missing.
+  - `verify.sh --sockets-only`: passed.
+  - The runbook's backup block: `20261215T084458Z-b485267`. It is the way back: migration `0004` cannot be rolled back.
+  - `docker compose up -d --build --wait --remove-orphans`: exit 0. `cubebi-migrate` applied `0004_audit_log.sql` (`bi_app` from version 0003 to 0004); only `cubebi-migrate` and `cubebi-platform` were recreated.
+- **After the deploy:**
+  - `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 184 checks passed, the four audit log checks included.
+  - The content hash was the same before and after. `audit_log` held no row after the run (`verify.sh` writes none).
+- **Follow-up:** the SHA-256 pin of `0004_audit_log.sql` in `platform/test/migrate.test.ts` goes to the next package that touches the platform (task 1.7.2's plan carries it).
+
+## 2026-12-15 · Phase 1, epic 1.7, package 3: Keycloak's admin events in realm `cubebi`
+
+Task 1.7.3, plan `docs/plans/1.7-audit.md` (revision 7, then revision 8 with D-1.7-k), built by `opus-builder` in slot 1
+on branch `p1-1.7-3-admin-events`. [ADR 0032](/decisions/0032-audit-log), its section "Keycloak's admin events".
+
+**The spike, and its stop**
+
+On the slot's copy (`KEEP=1`, built from `5832761`, before any change), with the administrator's requests sent through
+the copy's admin listener (the password on stdin, the token in a header read from a pipe, neither printed):
+
+1. A realm made by `0001` holds `adminEventsEnabled`, `adminEventsDetailsEnabled` and `eventsEnabled` all `false`, no
+   `eventsExpiration` and no expiration attribute. The admin events expiration is the realm attribute
+   `adminEventsExpiration` (seconds): the pinned admin console's `EventsTab.tsx` writes it with a realm update, the
+   server's `JpaEventStoreProvider.clearExpiredAdminEvents` reads it, and by behaviour: set to `"5"` on the copy, the
+   scheduled clean-up (every 900 s from Keycloak's start) deleted all twelve events at its next run, with no log line.
+2. Admin events on and details off: each of a user's creation, a role grant and removal, a group join and leave, a
+   `country` change, a password reset, a client's creation, secret regeneration and deletion, and the user's deletion
+   left exactly one event. Keys: `authDetails`, `id`, `operationType`, `realmId`, `resourcePath`, `resourceType`, `time`;
+   in `authDetails` `clientId`, `ipAddress`, `realmId`, `userId`. No role or group name, first or last name, attribute
+   value, password or secret in any event or log line. But both group-membership events carried an eighth key,
+   `details`, with the changed user's `email` and `username`: a person's name and e-mail, which the plan said to stop on.
+   **The build stopped there and reported** (checkpoint `cece83b`). The orchestrator answered with D-1.7-k (plan
+   revision 8): accepted and kept forever, stated in ADR 0032 and the reference; any other `details` key, or `details`
+   on another kind of event, still breaks the plan. The listing is newest first.
+3. Through the proxy the events record the Docker network's gateway (`10.246.31.1` on the copy), not the person's
+   address and not the proxy's own; `kcadm.sh` inside the Keycloak container records `127.0.0.1`.
+4. Keycloak's log gains no line per admin event (`jboss-logging` writes successes at the debug level).
+5. A `verify.sh` run against the copy wrote no admin event (12 before, 12 after).
+
+Two findings beyond the questions, both fixed: `kcadm.sh get realms/<r> --fields attributes` answers an empty map (it
+needs `attributes(*)` or the whole document), so the first `0006` could not see an expiration; it now reads the whole
+document and proves the read by Keycloak's own attribute `cibaBackchannelTokenDeliveryMode`. And `kcadm.sh update -s
+attributes.X=3600` fails without a word, because kcadm.sh sends the number as JSON; the value must be quoted.
+
+**What was done**
+
+- **Realm script `keycloak/realm/0006_admin_events.sh`** (new): reads the three switches and the whole realm document,
+  stops (changing nothing) unless they are as `0001` leaves them or already the target, writes only
+  `{"adminEventsEnabled":true}` through `realm_update`, reads back.
+- **`scripts/verify.sh`**: the check "realm cubebi's events (0006)" (mode `events` of `REALM_DRIFT_PY`), on the same
+  read of realm `cubebi` as the security settings, so the sign-in counts stay twenty-eight and forty; its proof that
+  the attributes were read is any of this tree's records (the builder's departure, taken into revision 8, so that the
+  pre-deploy run says exactly "admin events off"); self-test case 19; the header's realm and "It only reads" text
+  ("login events being off"). Checks 184 → 185 (189 on a copy, 187 in CI).
+- **`scripts/test-realm.sh`**: cases AE1 (the image without `0006`; three refusals, each leaving the realm document
+  unchanged), AE2 (applied: the document differs only in `adminEventsEnabled` and the record; applied again: unchanged),
+  AE3 (every group-membership event's `details` is `email` and `username`, or `username` alone; no other event has
+  `details`; none a representation), the events settings in case A, two counts in the `keycloak` database around case
+  B's run; the made-up scripts renumbered from `0007`, every drop of `0005`'s record preceded by `0006`'s.
+- **`scripts/test-api.sh` and `tests/api/roles.mjs`**: the operation `adminevents <user>` (filtered by the resource
+  path, `max=1000`, summarised to ids, operation types, whether the master administrator made it, whether the path is
+  exact, and key names); around each of the role program's two `role` operations, exactly one new event, `CREATE` for
+  the grant and `DELETE` for the removal, by the administrator, and every role-mapping event with exactly the seven
+  keys and four `authDetails` keys.
+- **Docs**: ADR 0032 (the section on Keycloak's admin events; the three sentences that became untrue rewritten), ADR
+  0023's note, `configuration.md` (scripts, an "Events" row, the drift check, the audit log's "Changes made in Keycloak"
+  row), `versions.md` (re-check the expiration's name at each Keycloak upgrade), `platform.md` point 6, `rebuild.md`,
+  the check counts in `CLAUDE.md`, `README.md`, `getting-started.md`, `backup-restore.md` and `rebuild.md`.
+
+**Problems and fixes**
+
+- The spike's stop on the group-membership `details` (above), answered by D-1.7-k.
+- `--fields attributes` and the unquoted `-s` value (above). The first run of `test-realm.sh` showed the second: its
+  expiration refusal case let `0006` through.
+- The realm tests then found that for a user without an e-mail address (the first administrator `owner`) a
+  group-membership event's `details` holds `username` alone; AE3, ADR 0032 and the reference say so. This is the same
+  data D-1.7-k accepted, one key fewer, and no other key: reported to the orchestrator.
+- A `test-realm.sh` run stopped by hand (to fix the quoting) was cut off in its own clean-up; its leftover
+  `cubebi-kctest1-…` container, network and images were removed by hand.
+- The third run (2026-12-16, from the checkpoint `cfd8c69`) found, in the upgrade rehearsal's events, that disabling a
+  user through the admin API (the API tests' `disable` operation) writes an `UPDATE` of `users/<id>` with `details`
+  `previous_enabled` and `updated_enabled` (the values `"true"` and `"false"`, nothing else). The pinned release's
+  `UserResource` writes those two keys, and only when `enabled` changes; its organization resources (not used here)
+  write `username` and `email`. Revision 8 says `details` on any event but a group membership still breaks D-1.7-g's
+  reason, so the build stopped on this point and reported it; `test-realm.sh`'s AE3 (which disables no user before it
+  runs), ADR 0032 and the reference do not cover it yet.
+- The realm driver's and `seed-users.sh`'s events record their own container's address on the stack's network, not
+  `127.0.0.1` (only `docker exec` into Keycloak does): ADR 0032 corrected.
+- The plan's way to show that a deploy with nothing new writes no admin event on the kept upgrade copy (the newest
+  event earlier than the last start of `cubebi-rb1-realm`) does not hold at the end of a rehearsal: the restore runbook
+  test deletes its own users after its last `up`. The events themselves show it instead: between the upgrade's one
+  event (the record of `0006`, 01:23:47) and the first event of the seed (01:24:27) the second deploy's driver run
+  (5b, after 01:24:03) wrote none.
+
+**Verification** (third run, slot 1, working tree on `cfd8c69` plus the docs and roadmap edits of this run)
+
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 206 assertions passed, 0 failed (case 19: 15 differences, each
+  caught by name).
+- `CUBEBI_SLOT=1 TMPDIR=… ./scripts/test-realm.sh`: 159 passed, 0 failed (AE1 to AE3, the second driver run's two
+  counts, the renumbered made-up scripts); AE3 read 122 events of realm `cubebi`, 13 group-membership events (5 with the
+  username alone); its throwaway containers removed.
+- `CUBEBI_SLOT=1 KEEP=1 ./scripts/rehearse-rebuild.sh --upgrade-from main --worktree`: REHEARSAL PASSED; the upgrade
+  recreated `cubebi-rb1-realm` (new image) and `cubebi-rb1-db` (configuration hash, started from the target's folder, as
+  in every earlier upgrade rehearsal), not `cubebi-rb1-keycloak`; the second deploy recreated nothing; content hash
+  unchanged; `verify.sh` 189 of 189; API tests passed (roles 245/0, both admin events checks of the grant and the
+  removal); restore runbook test 340/0.
+- Negative control 3 on that copy (the realm attribute `adminEventsExpiration` `"3600"` set with `kcadm.sh`):
+  `verify.sh` 1 of 189 failed, the events check alone ("an admin events expiration is set (attribute
+  "adminEventsExpiration")"); the attribute removed again, the realm document's SHA-256 as before, 189 of 189.
+- The read command of ADR 0032, run as written from the copy's folder (container `cubebi-rb1-keycloak`): exit 0,
+  newest first; Keycloak's default page is 100 events (100 without `max`, 108 with `max=1000`, after twelve
+  `apitest-r4-listing-…` groups were created and deleted on the copy).
+- Negative control 1 (`0006` writes `adminEventsEnabled` false; put back by SHA-256 after the export): `verify.sh` 1 of
+  189 failed, the events check alone, "admin events off"; the roles program 241/4, the four failures the admin events
+  counts of the grant and the removal. Negative control 2 (`0006` also turns details on): `verify.sh` 1 of 189 failed,
+  "admin events details (representations) on"; roles 243/2, the two key-name checks. Both rehearsals were stopped by
+  hand after the API tests (the restore test adds nothing to these controls).
+- Pre-deploy read, the branch's `verify.sh` read-only against the live stack (`CUBEBI_SLOT=1`, prefix `cubebi`): 2 of
+  185 failed, exactly the realm's records (`0006` not recorded) and the events check with "admin events off".
+- `CUBEBI_SLOT=1 KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` on the final tree: REHEARSAL PASSED; `verify.sh` 189 of
+  189; API tests passed (roles 245/0 with the four admin events checks, audit 26/0, content unchanged); restore runbook
+  test 340/0; the refusal cases as expected. On that fresh copy the first six admin events were the driver's, as ADR 0032
+  lists them (the group-membership event with `username` alone). The copy was then removed with `--remove`.
+- The docs build (the container of `CLAUDE.md`, `cubebi-docs-build1`): exit 0.
+
+**Fix round for D-1.7-l** (2026-12-16, plan revision 9 at `a8213b5`; the owner accepted the enabled flag's old and new
+value in user-update events)
+
+- **`scripts/test-realm.sh`, case AE3**: it now creates a user of its own (`apitest-realm-ae3`, with an e-mail address),
+  disables and enables it again through the admin API (`kcadm.sh update -s enabled=…`), reads both states back, deletes
+  it, and checks that its two updates are recorded as user updates whose `details` read `true>false`, then
+  `false>true`. The scan of all of realm `cubebi`'s events (one query, `AE_SCAN_SQL`, counts only) pins the allowed
+  `details` per kind: a group-membership event has exactly `{email, username}` or `{username}`; a user update with
+  `details` has exactly `{previous_enabled, updated_enabled}`, each `"true"` or `"false"`; no other event has `details`,
+  none a representation; both kinds must be present. `details` that are not a JSON object make the query fail, which
+  fails the check. Refusal cases inside the script: the same scan with one made-up event added in the query only
+  (nothing written), ten that must each give "fail" on a readable scan (an extra key on either kind, one of the two
+  keys alone, a value other than `true` or `false`, an empty map, a group-membership event without `details`, `details`
+  on a user creation, the enabled keys on a client update, a representation) or "unreadable" (a JSON array), and two
+  allowed ones that must keep it at "pass" (the controls that the made-up rows reach the scan, so a broken query
+  cannot pass the refusals). The header's description of AE3 says so.
+- **Docs**: ADR 0032 (D-1.7-l with its reason; the "second store" list; D-1.7-h's list of what is kept forever; "What an
+  event holds"; a table row "A user disabled or enabled"; what AE3 checks), the Events row and the audit log's "Changes
+  made in Keycloak" row of `configuration.md`, and `platform.md` point 6.
+- **Problem and fix**: the first version of the refusal cases expected only "not pass", which a scan that failed to
+  run for every made-up row would also have given; they now name the outcome they want, and the two allowed controls
+  were added.
+
+Verification of this round (slot 1, working tree on `a8213b5`):
+
+- `CUBEBI_SLOT=1 TMPDIR=… ./scripts/test-realm.sh` (first version of the refusal cases): 170 passed, 0 failed; AE3 read
+  126 admin events of realm `cubebi`, 13 group-membership events (5 with the username alone), 2 user updates with
+  `details`.
+- **Negative control** (a temporary edit, then reverted): before the scan, one of the test user's two real update
+  events in the throwaway `keycloak` database got an extra key `email` (`details_json || {"email": …}`). Run:
+  `Realm tests: 170 passed, 3 failed`, exit 1; the three failures were AE3's main check (scan `13|13|5|2|1|0|0|126`: two
+  user updates with details, one allowed) and the two allowed controls (their base scan already fails); every other
+  check passed, the ten refusals included. The script was restored from a copy, and its SHA-256 equals the one taken
+  before the edit.
+- `CUBEBI_SLOT=1 TMPDIR=… ./scripts/test-realm.sh` on the final script (outcomes named, two allowed controls, the
+  one-key refusal added): `Realm tests: 173 passed, 0 failed`, exit 0; AE3 as above (126 events, 13 group-membership, 5
+  with the username alone, 2 user updates with `details`, `true>false false>true`), all twelve made-up events as wanted;
+  its throwaway containers, volumes, network and images removed.
+- `CUBEBI_SLOT=1 KEEP=1 TMPDIR=… ./scripts/rehearse-rebuild.sh --worktree`: REHEARSAL PASSED, exit 0; `verify.sh` 189 of
+  189; API tests passed (sessions 78/0, matrix 215/0, roles 245/0, audit 26/0; content hash unchanged, no `apitest-`
+  object left); restore runbook test 340/0; the refusal cases as expected. On the kept copy, AE3's scan query run
+  read-only against its `keycloak` database: `9|9|1|1|1|0|0|89` (the one user update with `details` from the API tests'
+  `disable` operation, `{previous_enabled, updated_enabled}`; every group-membership event allowed; no other `details`,
+  no representation). The copy was then removed with `--remove`.
+- The docs build (the container of `CLAUDE.md`, `cubebi-docs-build1`): exit 0.
+
+**Fix round 2** (2026-12-16, G1 S1: the CI `keycloak` job's time against its limit)
+
+- On pull request #41 (head `849b8ff`) the `keycloak` job took 56m59s against its 60-minute limit (50m11s on #40; the
+  other jobs: `stack` 22m16s, `restore` 26m54s, `restore-keycloak` 12m39s, `static` 57s). As the review suggested for a
+  time within five minutes of the limit, `.github/workflows/ci.yml` raises the job's `timeout-minutes` from 60 to 90 and
+  its comment records both measured times, the new limit and the rule: when a run comes within 15 minutes of 90 (75
+  minutes or more), `test-realm.sh` moves into a job of its own. Nothing else in the workflow changed; no page of
+  `docs/` or `CLAUDE.md` states the job's limit or expected time, so none changed.
+- Verification: the workflow parses as YAML (`python3 -I` with `yaml.safe_load`), the `keycloak` job's `timeout-minutes`
+  reads 90 and every other job's limit is as before; `./scripts/check-secrets.sh` clean. The new limit is proved only by
+  the next CI run.
