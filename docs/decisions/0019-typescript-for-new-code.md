@@ -1,6 +1,6 @@
 # ADR 0019: TypeScript for new code
 
-**Status:** Accepted · **Date:** 2026-12-03 · **Applies from:** Phase 1 · **Amends:**
+**Status:** Accepted, amended by [ADR 0033](/decisions/0033-ui-components) (the client's interface parts) · **Date:** 2026-12-03 · **Applies from:** Phase 1 · **Amends:**
 [ADR 0005](/decisions/0005-web-stack)
 
 ## Context

@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { loadMeta } from '../api.js';
+import ErrorState from '../ui/ErrorState.jsx';
+import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
+import Skeleton from '../ui/Skeleton.jsx';
 
 function Members({ title, list }) {
   return (
@@ -25,12 +28,17 @@ function Members({ title, list }) {
 export default function Model() {
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState(null);
-  useEffect(() => { loadMeta(true).then(setMeta).catch((e) => setError(e.message)); }, []);
+  const load = () => {
+    setError(null);
+    loadMeta(true).then(setMeta).catch((e) => setError(e.message));
+  };
+  useEffect(load, []);
   return (
     <div className="page">
       <h1>Data model</h1>
       <p className="muted">Views published by Cube. Edit the YAML in <code>cube/model/</code>, then run <code>docker compose up -d --build</code>: the model is built into the Cube image, and Cube does not reload model files on its own.</p>
-      {error && <p className="error">{error}</p>}
+      {error && (isRoleRefusal(error) ? <NoAccess compact /> : <ErrorState what="The data model could not be loaded" message={error} onRetry={load} />)}
+      {!meta && !error && <Skeleton lines={6} block />}
       {meta?.map((v) => (
         <section key={v.name} className="card">
           <h2>{v.title} <code className="muted small">{v.name}</code></h2>

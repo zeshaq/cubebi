@@ -1,0 +1,32 @@
+import Button from './Button.jsx';
+import Icon from './icons.jsx';
+
+// The error state (pattern 5 of plan 2.0): says what failed and offers a retry. `what` is the caller's sentence for what
+// failed ("The dashboard could not be loaded"), `message` the error's own text.
+//
+// A reference is shown only for a failed Cube call (rule R5): the id the client created for that call and passed to the
+// Cube client as baseRequestId (useCubeQuery.js). The platform appends it to the id it mints, so it is the end of exactly
+// one query_log.request_id. No reference is ever shown for an /api error. A refusal by role is never an ErrorState but
+// NoAccess; a CSRF refusal (also a 403) is an ErrorState.
+
+const strings = {
+  retry: 'Try again',
+  reference: 'Reference',
+};
+
+export default function ErrorState({ what, message, onRetry, retryLabel = strings.retry, reference }) {
+  return (
+    <div className="error-state" role="alert">
+      <p className="error">
+        <span className="error-icon"><Icon name="alert" /></span>
+        {what ? <><strong>{what}</strong>{message ? `: ${message}` : ''}</> : message}
+      </p>
+      {reference && (
+        <p className="muted small">
+          {strings.reference}: <code className="reference">{reference}</code>
+        </p>
+      )}
+      {onRetry && <Button onClick={onRetry}>{retryLabel}</Button>}
+    </div>
+  );
+}

@@ -5,9 +5,11 @@ import Dashboards from './pages/Dashboards.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Model from './pages/Model.jsx';
 import ChartView from './pages/ChartView.jsx';
-import { api, can, redirectToSignIn, ROLE_MESSAGE, setSession } from './api.js';
+import { api, can, redirectToSignIn, setSession } from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
 import { setThemePref } from './theme.js';
+import NoAccess from './ui/NoAccess.jsx';
+import ErrorState from './ui/ErrorState.jsx';
 
 function useHash() {
   const [hash, setHash] = useState(window.location.hash || '#/dashboards');
@@ -29,11 +31,15 @@ const NAV = [
   ['#/model', 'Data model', 'cube.sql'],
 ];
 
-/** The page for an address the role cannot use (typed into the address bar): the role message, not a broken page. */
+/**
+ * The page for an address the role cannot use (typed into the address bar): NoAccess with the role message, not a broken
+ * page. These two client-side gates are, with the server's body "Not allowed for your role", the only causes of NoAccess
+ * (rule R5 of plan 2.0).
+ */
 function NotForRole() {
   return (
     <div className="page">
-      <section className="card"><h1>Not available</h1><p className="error">{ROLE_MESSAGE}</p></section>
+      <NoAccess />
     </div>
   );
 }
@@ -49,6 +55,7 @@ export default function App() {
   const [signedOut, setSignedOut] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const [startupAttempt, setStartupAttempt] = useState(0);
 
   useEffect(() => {
     const retry = (event) => setRetryCount(event.detail.count);
@@ -75,7 +82,7 @@ export default function App() {
       else setStartupError(e.message);
     });
     return () => { live = false; };
-  }, [hash, path, signedOut, unsupported, user]);
+  }, [hash, path, signedOut, unsupported, user, startupAttempt]);
 
   useEffect(() => {
     if (path !== '#/signed-out') setSignedOut(false);
@@ -89,7 +96,12 @@ export default function App() {
       <main className="auth-page">
         <SessionServiceBanner count={retryCount} />
         {startupError
-          ? <section className="card auth-card"><h1>CubeBI could not open</h1><p className="error">{startupError}</p></section>
+          ? (
+            <section className="card auth-card">
+              <h1>CubeBI could not open</h1>
+              <ErrorState message={startupError} onRetry={() => setStartupAttempt((n) => n + 1)} />
+            </section>
+          )
           : <p className="muted">Loading CubeBI…</p>}
       </main>
     );

@@ -143,7 +143,7 @@ Locked in `docs/package-lock.json`.
 | `cloudflare/wrangler-action` | v3.15.0 | Pinned by commit `9acf94ace14e7dc412b076f2c5c20b8ce93c79cd` (tag `v3` on 2026-12-03) |
 | Runner | `ubuntu-latest` | Docker and Compose come with the runner image; `ci.yml` prints their versions, which may differ from the host's |
 | Node for the API tests in CI | `node:22-alpine` by digest | The same pinned image as on the host (`scripts/test-api.sh`); no `setup-node` step |
-| Node for the static checks in CI | 22.23.5 through `actions/setup-node` | The platform image's Node version; the job runs `npm ci` and the four static commands in `platform/`, and `node --test` over `tests/cube/` |
+| Node for the static checks in CI | 22.23.5 through `actions/setup-node` | The platform image's Node version; the job runs `npm ci` and the four static commands in `platform/`, `node --test` over `tests/cube/`, and `node --test` over `tests/web/` with a count of the test files that ran |
 
 The three actions run in the docs workflow, which holds the Cloudflare token, so they are pinned by full commit
 SHA with the release in a trailing comment. To upgrade one, change the SHA and the comment together. The CI

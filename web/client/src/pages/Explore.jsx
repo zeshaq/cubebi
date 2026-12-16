@@ -3,6 +3,15 @@ import { api, can, cubeApi, loadMeta, viewOf } from '../api.js';
 import Chart, { DataTable, VIZ_TYPES } from '../components/Chart.jsx';
 import useCubeQuery, { usedPreAggregations } from '../components/useCubeQuery.js';
 import { DATE_RANGES, GRANULARITIES } from '../format.js';
+import Badge from '../ui/Badge.jsx';
+import Button from '../ui/Button.jsx';
+import EmptyState from '../ui/EmptyState.jsx';
+import ErrorState from '../ui/ErrorState.jsx';
+import Field from '../ui/Field.jsx';
+import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
+import SegmentedControl from '../ui/SegmentedControl.jsx';
+import Skeleton from '../ui/Skeleton.jsx';
+import Tabs from '../ui/Tabs.jsx';
 
 const OPERATORS = {
   string: [['equals', 'is'], ['notEquals', 'is not'], ['contains', 'contains'], ['notContains', 'does not contain'], ['set', 'is set'], ['notSet', 'is not set']],
@@ -80,8 +89,12 @@ export default function Explore({ chartId, navigate }) {
   const [status, setStatus] = useState('');
   const [dashboards, setDashboards] = useState([]);
 
-  useEffect(() => {
+  const loadModel = () => {
+    setMetaError(null);
     loadMeta().then((m) => { setMeta(m); setViewName((v) => v || m[0]?.name); }).catch((e) => setMetaError(e.message));
+  };
+  useEffect(() => {
+    loadModel();
     api.get('/api/dashboards').then(setDashboards).catch(() => {});
   }, []);
 
@@ -97,7 +110,7 @@ export default function Explore({ chartId, navigate }) {
   const timeDims = view?.dimensions.filter((d) => d.type === 'time') || [];
   const plainDims = view?.dimensions.filter((d) => d.type !== 'time') || [];
   const cubeQuery = useMemo(() => toCubeQuery(q), [q]);
-  const { loading, error, resultSet, query: loadedQuery } = useCubeQuery(cubeQuery);
+  const { loading, error, reference, retry, resultSet, query: loadedQuery } = useCubeQuery(cubeQuery);
   const td = q.timeDimensions[0];
 
   useEffect(() => {
@@ -144,19 +157,24 @@ export default function Explore({ chartId, navigate }) {
     } catch (e) { setStatus(e.message); }
   }
 
-  if (metaError) return <div className="page"><p className="error">Could not load the data model: {metaError}</p></div>;
-  if (!meta) return <div className="page"><p className="muted">Loading data model…</p></div>;
+  if (metaError) {
+    return (
+      <div className="page">
+        {isRoleRefusal(metaError) ? <NoAccess /> : <ErrorState what="Could not load the data model" message={metaError} onRetry={loadModel} />}
+      </div>
+    );
+  }
+  if (!meta) return <div className="page"><Skeleton lines={6} label="Loading data model…" /></div>;
   const preaggs = usedPreAggregations(resultSet);
 
   return (
     <div className="explore">
       <aside className="panel">
-        <label className="field">
-          <span>View</span>
+        <Field label="View">
           <select value={viewName || ''} onChange={(e) => switchView(e.target.value)}>
             {meta.map((c) => <option key={c.name} value={c.name}>{c.title}</option>)}
           </select>
-        </label>
+        </Field>
         {view?.description && <p className="muted small">{view.description}</p>}
 
         <MemberList title="Measures" members={view?.measures || []} selected={q.measures} onToggle={(n) => toggle('measures', n)} />
@@ -165,31 +183,28 @@ export default function Explore({ chartId, navigate }) {
         {timeDims.length > 0 && (
           <fieldset className="members">
             <legend>Time</legend>
-            <label className="field">
-              <span>Field</span>
+            <Field label="Field">
               <select value={td?.dimension || ''} onChange={(e) => setTd({ dimension: e.target.value })}>
                 <option value="">None</option>
                 {timeDims.map((d) => <option key={d.name} value={d.name}>{d.shortTitle}</option>)}
               </select>
-            </label>
+            </Field>
             {td && (
               <>
-                <label className="field">
-                  <span>Group by</span>
+                <Field label="Group by">
                   <select value={td.granularity || ''} onChange={(e) => setTd({ granularity: e.target.value })}>
                     <option value="">No grouping</option>
                     {GRANULARITIES.map((g) => <option key={g} value={g}>{g}</option>)}
                   </select>
-                </label>
-                <label className="field">
-                  <span>Date range</span>
+                </Field>
+                <Field label="Date range">
                   <select value={typeof td.dateRange === 'string' ? td.dateRange : td.dateRange ? 'custom' : ''}
                     onChange={(e) => setTd({ dateRange: e.target.value === 'custom' ? [new Date(Date.now() - 864e5 * 30).toISOString().slice(0, 10), new Date().toISOString().slice(0, 10)] : e.target.value })}>
                     <option value="">All time</option>
                     {DATE_RANGES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
                     <option value="custom">Custom…</option>
                   </select>
-                </label>
+                </Field>
                 {Array.isArray(td.dateRange) && (
                   <div className="row">
                     <input type="date" value={td.dateRange[0]} onChange={(e) => setTd({ dateRange: [e.target.value, td.dateRange[1]] })} />
@@ -218,11 +233,11 @@ export default function Explore({ chartId, navigate }) {
                   {ops.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
                 <ValueInput view={view} filter={f} onChange={(values) => update({ values })} />
-                <button className="link" onClick={() => set({ filters: q.filters.filter((_, j) => j !== i) })} aria-label="Remove filter">Remove</button>
+                <Button variant="link" onClick={() => set({ filters: q.filters.filter((_, j) => j !== i) })} aria-label="Remove filter">Remove</Button>
               </div>
             );
           })}
-          <button className="link" onClick={() => set({ filters: [...q.filters, { member: plainDims[0]?.name, operator: 'equals', values: [] }] })}>+ Add filter</button>
+          <Button variant="link" onClick={() => set({ filters: [...q.filters, { member: plainDims[0]?.name, operator: 'equals', values: [] }] })}>+ Add filter</Button>
         </fieldset>
 
         <fieldset className="members">
@@ -237,18 +252,17 @@ export default function Explore({ chartId, navigate }) {
               <option value="asc">Low → high</option>
             </select>
           </div>
-          <label className="field">
-            <span>Row limit</span>
+          <Field label="Row limit">
             <input type="number" min="1" max="50000" value={q.limit} onChange={(e) => set({ limit: e.target.value })} />
-          </label>
+          </Field>
         </fieldset>
       </aside>
 
       <section className="workspace">
         <div className="toolbar">
           <input className="title-input" placeholder="Untitled chart" value={name} onChange={(e) => setName(e.target.value)} />
-          <button className="primary" onClick={() => save(false)}>{chart ? 'Save' : 'Save chart'}</button>
-          {chart && <button onClick={() => save(true)}>Save as new</button>}
+          <Button variant="primary" onClick={() => save(false)}>{chart ? 'Save' : 'Save chart'}</Button>
+          {chart && <Button onClick={() => save(true)}>Save as new</Button>}
           <select value="" onChange={(e) => e.target.value && addToDashboard(e.target.value)} disabled={!dashboards.length}>
             <option value="">Add to dashboard…</option>
             {dashboards.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -256,33 +270,40 @@ export default function Explore({ chartId, navigate }) {
           {status && <span className="muted small" role="status">{status}</span>}
         </div>
 
-        <div className="segmented" role="tablist" aria-label="Chart type">
-          {VIZ_TYPES.map((v) => (
-            <button key={v.id} role="tab" aria-selected={viz.type === v.id} className={viz.type === v.id ? 'on' : ''} onClick={() => setViz({ ...viz, type: v.id })}>{v.label}</button>
-          ))}
-        </div>
+        <SegmentedControl label="Chart type" options={VIZ_TYPES} value={viz.type} onChange={(type) => setViz({ ...viz, type })} />
 
         <div className="card result">
-          {error && <p className="error">{error}</p>}
-          {!error && !resultSet && !loading && <p className="empty">Choose measures and dimensions on the left to start.</p>}
+          {error && (isRoleRefusal(error)
+            ? <NoAccess compact />
+            : <ErrorState what="The query could not be run" message={error} reference={reference} onRetry={retry} />)}
+          {!error && !resultSet && !loading && <EmptyState message="Choose measures and dimensions on the left to start." />}
           {loading && <div className="loading-bar" aria-label="Loading" />}
+          {loading && !resultSet && <Skeleton lines={3} block />}
           {resultSet && loadedQuery && <Chart resultSet={resultSet} query={loadedQuery} type={viz.type} height={400} />}
         </div>
 
         {resultSet && loadedQuery && (
           <div className="card">
-            <div className="tabs">
-              <button className={tab === 'table' ? 'on' : ''} onClick={() => setTab('table')}>Data</button>
-              {can('cube.sql') && <button className={tab === 'sql' ? 'on' : ''} onClick={() => setTab('sql')}>Generated SQL</button>}
-              <button className={tab === 'json' ? 'on' : ''} onClick={() => setTab('json')}>Query JSON</button>
-              <span className="muted small push">
-                {resultSet.tablePivot().length} rows
-                {preaggs.length > 0 && <span className="badge" title="Served from Cube Store pre-aggregation">⚡ {preaggs.join(', ')}</span>}
-              </span>
-            </div>
-            {tab === 'table' && <DataTable resultSet={resultSet} query={loadedQuery} maxRows={200} />}
-            {tab === 'sql' && can('cube.sql') && <pre className="code">{sql}</pre>}
-            {tab === 'json' && <pre className="code">{JSON.stringify(cubeQuery, null, 2)}</pre>}
+            <Tabs
+              label="Result"
+              tabs={[
+                { id: 'table', label: 'Data' },
+                ...(can('cube.sql') ? [{ id: 'sql', label: 'Generated SQL' }] : []),
+                { id: 'json', label: 'Query JSON' },
+              ]}
+              value={tab}
+              onChange={setTab}
+              extra={(
+                <span className="muted small push">
+                  {resultSet.tablePivot().length} rows
+                  {preaggs.length > 0 && <Badge title="Served from Cube Store pre-aggregation">⚡ {preaggs.join(', ')}</Badge>}
+                </span>
+              )}
+            >
+              {tab === 'table' && <DataTable resultSet={resultSet} query={loadedQuery} maxRows={200} />}
+              {tab === 'sql' && can('cube.sql') && <pre className="code">{sql}</pre>}
+              {tab === 'json' && <pre className="code">{JSON.stringify(cubeQuery, null, 2)}</pre>}
+            </Tabs>
           </div>
         )}
       </section>

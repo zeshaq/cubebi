@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as echarts from 'echarts';
 import { PALETTE, MAX_SERIES, useMode } from '../theme.js';
 import { formatNumber, formatTime } from '../format.js';
+import EmptyState from '../ui/EmptyState.jsx';
 
 export const VIZ_TYPES = [
   { id: 'table', label: 'Table' },
@@ -268,9 +269,9 @@ export default function Chart({ resultSet, query, type = 'table', height = 360 }
   );
 
   if (type === 'table') return <DataTable resultSet={resultSet} query={query} />;
-  if (!hasMeasure) return <p className="empty">Pick at least one measure to chart.</p>;
+  if (!hasMeasure) return <EmptyState message="Pick at least one measure to chart." />;
   if (type === 'kpi') return <Kpi resultSet={resultSet} query={query} pal={pal} />;
-  if (!hasX) return <p className="empty">Add a dimension or a time granularity for this chart type.</p>;
+  if (!hasX) return <EmptyState message="Add a dimension or a time granularity for this chart type." />;
   return (
     <div>
       <EChart option={option} height={height} />

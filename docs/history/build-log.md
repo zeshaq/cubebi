@@ -6675,3 +6675,147 @@ Verification of this round (slot 1, working tree on `a8213b5`):
 - **After the deploy:** `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 185 checks passed, the admin-events
   check included. The content hash was the same before and after.
 - **Merge:** `check-clean-merge.sh 71428f2 001206a` passed; merged as `99b48d4`.
+
+## 2026-12-17 · Phase 2, epic 2.0, package 1: interface parts and the pattern guide
+
+Task 2.0.1, plan `docs/plans/2.0-ui-foundations.md` (approved at gate P, scoped pass 2 at `fb46bbd`; revision 3),
+built by `opus-builder` in slot 1 on branch `p2-2.0-1-ui-parts`, from `fb90f84` (plan 1.7 package 3 merged, D-2.0-a).
+[ADR 0033](/decisions/0033-ui-components), [interface patterns](/design/ui-patterns).
+
+**What was done**
+
+- **Tokens, one source** (`web/client/src/tokens.js`, new, no imports): the colour roles per theme (`page`, `surface`,
+  `raised`, `code`, `wash`, `border`, `divider`, `control-border`, `text`, `muted`, `accent`, `accent-ink`, `danger`,
+  `danger-ink`, `warning`, `success`, `focus`), the CSS variable of each role (`ROLE_VARS`; the old variables kept
+  their names: `--ink` is `text`, `--ink-2` is `muted`, `--hairline` is `divider`), the scale (spacing, type sizes,
+  radii, the pop-up shadow) and the chart colours (`CHART`, with the palette's validation note moved beside it).
+  `theme.js` takes `PALETTE` from it. `styles.css` keeps CSS variables in its three blocks (light `:root`, the dark
+  media query, `data-theme="dark"`), each now declaring every role; the dark blocks are identical.
+- **Values changed only where the contrast test required:** the light `accent` (and `focus`) `#2370cd` to `#226cc6`
+  (4.43:1 on `code`); the dark `accent-ink` `#ffffff` to `#0b0b0b` (3.43:1 on `#338ced`, the plan's figure); a new
+  `control-border` (`#8a8a8a` light, `#757575` dark) for every input, select, button, `.segmented` and `.title-input`
+  outline, which `border` (about 1.2:1) outlined before. New roles took new values: `raised` (`#ffffff`, `#222222`),
+  `danger-ink`, `warning`, `success`, `focus`.
+- **Parts in `web/client/src/ui/`** (new): Button, IconButton, Menu, Tooltip, SidePanel, Dialog (the browser's modal
+  `<dialog>`), Toast, Tabs, SegmentedControl (a radio group), Field, Badge, Skeleton, EmptyState, ErrorState, NoAccess,
+  the project's own inline SVG icons (`icons.jsx`) and `a11y.js` with `requireLabel(props)`, which throws a
+  `TypeError` in every build when an icon-only button has no name; `IconButton` calls it with no build-mode condition.
+  Each part with texts keeps them in a `strings` object at the top of its module (R4). Their CSS is at the end of
+  `styles.css`, through the token variables only.
+- **The caller's request id (R5):** `useCubeQuery.js` creates a 32-hex id per Cube call (`newRequestId()`,
+  `crypto.getRandomValues`), passes it as `baseRequestId`, and returns it as `reference` with the error, and a `retry`.
+  No platform change: the proxy already appends a valid caller id to the id it mints.
+- **Swaps, one for one:** the pages' buttons and button-links to Button (same classes, so the same look), the tile's
+  move arrows to IconButton (labels "Move earlier" and "Move later" from a `strings` object in `Dashboard.jsx`), the
+  labelled selects and inputs to Field, the chart type to SegmentedControl, the result tabs of Explore to Tabs, the
+  pre-aggregation badge to Badge; "Loading…" texts to Skeleton, empty texts to EmptyState, error texts to ErrorState
+  with a retry (and, for a failed Cube call, the reference); `NotForRole` in `App.jsx` to NoAccess; a body of
+  `Not allowed for your role` (shown as the role sentence) to NoAccess (`isRoleRefusal`); the start-up error to an
+  ErrorState with a retry. `UserMenu` uses Menu; "Sign out everywhere" asks in a Dialog (a confirmation; before, inside
+  the popover), with the same question, buttons, progress labels and `signOutSession` calls. `window.confirm` for the
+  deletes stays (package 3 moves the dashboard's settings).
+- **Tests in `tests/web/`** (new, Node's runner, no dependency): `contrast.test.mjs` (the roles in both themes, the three
+  CSS blocks equal to `tokens.js` and the dark blocks to each other, the 76 pairs of the plan's list with alpha colours
+  composited over their fill, no control outlined with `border` or `divider`, and negative cases: the committed fixture
+  `fixtures/pale-muted.json`, a missing and a renamed token, a variable missing, renamed or different in a block, a
+  control outlined with `border`, and the colour arithmetic); `a11y.test.mjs` (`requireLabel` throws without a name and
+  passes with one; `IconButton.jsx` calls it with no build-mode condition); `files-reporter.mjs`, a reporter that writes
+  one line per test file that ran.
+- **CI:** the `static` job's step "Web tests" runs `node --test 'tests/web/*.test.mjs'` with the spec reporter and
+  `files-reporter.mjs`, and fails when fewer files ran than `tests/web/` holds (`*.test.*`). The header comment says so;
+  `CLAUDE.md`, `docs/guide/workflow.md`, `docs/guide/repository.md` and `docs/reference/versions.md` name the step.
+- **Docs:** the pattern guide `docs/design/ui-patterns.md` (the eight patterns, R1 to R6, the parts, panel or dialog,
+  the four states and the reference, the token table with every role's variable and values, the contrast pairs,
+  wording), ADR 0033 (which amends ADR 0019 for the client's new modules; see below), the decisions index and sidebar,
+  the configuration reference (the client's caller id; the sign-out confirmation is a dialog), the roadmap tick.
+
+**Departures and problems**
+
+- **ADR 0019 asks new client modules to be TypeScript**, with a client type-check from the first one. The plan names
+  `tokens.js` and a plain-JS `ui/a11y.js` (loaded by Node in the tests as they are), and R3 rules out the `typescript`
+  package a type-check needs, so every new module is JavaScript or JSX. ADR 0033 records it as an amendment of ADR 0019.
+- **A narrow dashboard overflowed** (R2 at 390 px: `scrollWidth` 537). Not from this package: the narrow-screen rule
+  `.dash-grid { grid-template-columns: 1fr }` lets a tile grow to its widest content (a table). It is now
+  `minmax(0, 1fr)`, as the wide rule already was; the R2 script shows the old rule still overflows when it is put back
+  in the page.
+- **The CI count needs the file of each test.** Node's built-in reporters (spec, TAP, JUnit) do not name the file, so
+  the step adds `tests/web/files-reporter.mjs` (a file beside the tests; the plan listed only the tests and fixtures).
+- **Negative cases coupled to the real values.** The first fixture case asserted that every failure was muted text, so
+  it would also fail when another real pair failed; it now compares with the real tokens' own failures. The same for
+  the control-outline case.
+- **Two driver fixes, not app changes:** Chrome lets Tab leave a modal dialog for the browser itself (reported as the
+  body), so the dialog's line asserts that no element of the page behind it is reached; and a sign-in in the same second
+  as the user's last sign-out cut-off is asked for the password once more (plan 1.3's whole-second rule), which the
+  driver now answers.
+
+**How it was verified**
+
+- **Client build** (`vite build`, in the throwaway `cubebi-unit1-web` on the Node image pinned in `scripts/test-api.sh`,
+  only `web/` mounted, no network for the build): exit 0. **R3:** `git diff --exit-code web/package.json
+  web/package-lock.json`: exit 0.
+- **Web tests** (`node --test 'tests/web/*.test.mjs'`, same image, Node 22.23.5, no network, `web/` and `tests/`
+  read-only): 13 passed, 0 failed. The 76 pairs and their ratios were printed once (lowest margin 1.03 times its
+  minimum); the old values fail as the plan says (light `accent` on `code` 4.43:1, dark `accent-ink` on `accent` 3.43:1,
+  and all eight `control-border` pairs while it equalled `border`). **Negative controls** on a scratch copy of the files
+  (each put back and the run green again): a pale muted text in `tokens.js` and the three blocks, the old dark
+  `accent-ink`, the old light `accent`: exit 1 at the pair test; one dark block changed only: exit 1 at the block test; a
+  control outlined with `var(--border)`: exit 1 at three tests; `requireLabel` returning instead of throwing: exit 1.
+- **The CI step's count**, its `run` block extracted from `ci.yml` and run in the same image on a scratch copy: "web
+  test files: 2 ran, 2 in tests/web", exit 0; with an extra `tests/web/extra.test.js` that the quoted glob does not
+  reach: "web test files: 2 ran, 3 in tests/web", "fewer test files ran than tests/web holds", exit 1.
+- **Hook tests** (`node --test 'tests/cube/*.test.mjs'`, same image, no network): 33 passed, 0 failed.
+- **`KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`** (slot 1, `cubebi-rb1`), twice: the first build of the parts, and
+  the final tree after the narrow-grid fix. Both: "All 189 checks passed"; Node tests 86 of 86; session cases 78 of 78;
+  "Authorisation test matrix: 215 passed, 0 failed"; "Roles and the permission matrix: 245 passed, 0 failed"; "Audit
+  log: 26 passed, 0 failed"; the content hash the same before and after; "API TESTS PASSED"; restore runbook test 340
+  passed, 0 failed; refusal cases 0 failed; "REHEARSAL PASSED". The API tests unchanged. Then, on the kept final copy,
+  `./scripts/verify.sh` with the six variables: "All 189 checks passed". Then `--remove`.
+- **R2, scripted in the browser** (R1: headless Google Chrome on the copy only, over `--remote-debugging-pipe`, started in
+  a throwaway subfolder of the slot's scratch folder with `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `TMPDIR=t` and
+  `--user-data-dir=profile` there; the demo users' password read from the copy's own `.env` and never printed). The
+  scripts stay until G1 ends in the slot's scratch folder, `p20/r2/` (`r2.py`, the checks; `run.sh`, rule 11's marker
+  and process listings). The final run on the final copy: **41 passed, 1 failed**; the failure was one console line
+  `net::ERR_NETWORK_CHANGED` on a Cube `load` in the dark Explorer pass (the host's network changed under Chrome); that
+  step run again: 20 passed, 0 failed. The lines, as printed:
+  - Tab order, `#/dashboards` as Explorer: CubeBI, Dashboards, Explore, Charts, Theme, Demo Explorer (button), New
+    dashboard name, Create, the dashboard card; `#/charts`: New chart, then each chart's link and its Delete.
+  - Account menu: Enter opens it on "Sign out" (`menuitem`, `aria-expanded=true`); ArrowDown moves and wraps; **after
+    Escape the active element is the account button**, the menu closed.
+  - "Sign out everywhere" dialog: opens on Cancel; Tab never reaches the page behind it; **after Escape the active
+    element is the account button**, still signed in (200).
+  - Dashboard edit: the tile buttons carry names (Move earlier, Move later among them); the chart type (radio group) and
+    the result tabs move and choose with the arrow keys.
+  - **No horizontal overflow at 390 px** on `#/dashboards`, `#/charts`, a dashboard, `#/explore/<id>`, `#/chart/<id>`
+    and with the account menu open; the control: the grid rule from before this package, put back in the page,
+    overflows (`scrollWidth` 537).
+  - **No console error**: Explorer pages light, at 390 px and dark (after the rerun), Viewer pages light and dark.
+  - The four states: loading (a Skeleton with `role=status`, no spinner, under 2.5 s of added latency), empty (an
+    `apitest-empty-…` dashboard: "This dashboard is empty. Choose Edit to add saved charts."), error and no access.
+  - **The forced Cube error** (an `apitest-cube-error-…` chart naming `orders_overview.apitest_no_such_member`): an
+    ErrorState with "Try again" and a reference of 32 hex characters that ends exactly one `query_log.request_id`, whose
+    status is `error` (light and dark); "Try again" ran it again with a new reference, again one `error` row.
+  - **Stale CSRF** (this browser's `sessions.csrf_token` replaced on the copy through `docker exec cubebi-rb1-db psql`,
+    then Create): an ErrorState ("The dashboard could not be created: Request refused", "Try again"), no NoAccess, no
+    reference, no dashboard created (light and dark).
+  - **Viewer:** the navigation is Dashboards and Charts, as before; `#/explore` and `#/model` show NoAccess ("Not
+    available", "Your role does not allow this"); `#/charts` has no New chart and no Delete.
+  - **Sign-in wiring after the `UserMenu` swap:** "Sign out" from the menu: the signed-out view, `GET /api/me` with the
+    browser's cookies 401, the session row (found by the SHA-256 of the cookie, never printed) 1 to 0. "Sign out
+    everywhere" in one of two browsers of the same user: the confirmation asked (still signed in before confirming), the
+    "everywhere" view, `GET /api/me` 401 in both, both rows gone and none left for the user. A deep link `#/charts`
+    without a session returns to `#/charts` after sign-in.
+  - Every `apitest-…` object made was deleted; the copy's content hash (rule 5) was the same before and after the run,
+    with no `apitest-` chart or dashboard left.
+- **Screenshots**, light and dark, looked at: the dashboards list, the account menu open (also at 390 px), the
+  confirmation dialog, the charts list, a dashboard in view and edit, Explore, the loading, empty, Cube-error and
+  stale-CSRF states, and the Viewer's pages with NoAccess. Every control outline is darker than before (control-border);
+  the dark primary buttons now carry dark text.
+- **Rule 11's check:** nothing new in `.pki/nssdb`, `.config/chromium`, `.cache/fontconfig` or
+  `.cache/mesa_shader_cache` (`.cache/chromium` and `.cache/mesa_shader_cache_db` missing); new entries only in
+  `.config/google-chrome` and `.cache/google-chrome` (its `Profile 1`, `Local State`, metrics), attributed to the
+  owner's own Chrome under rule 11's exception: its browser process (no `--type`, no `--user-data-dir`, no
+  `--headless`) ran from before the marker and in every listing, each run's command is recorded with `HOME`, the XDG
+  folders and `--user-data-dir=profile`, and the run's profile held entries newer than the marker (308).
+- The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+- `./scripts/check-secrets.sh`: 12 values loaded, no secrets found (exit 0). The live stack was not touched; the copy
+  was removed with `--remove`.

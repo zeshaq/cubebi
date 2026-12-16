@@ -114,6 +114,8 @@ cd web  && npm run dev                   # UI dev server on :18453 (read-only pa
                                          # http://127.0.0.1:18453 and are refused by CSRF: develop through 18450 for writes)
 cd platform && npm test                  # platform unit tests (also: npm run lint, typecheck, format:check)
 node --test 'tests/cube/*.test.mjs'      # cube.js hook tests (in a throwaway container on the pinned Node image)
+node --test 'tests/web/*.test.mjs'       # the client's design-token contrast and requireLabel tests (same image; CI counts
+                                         # the test files that ran against those tests/web/ holds)
 cd docs && npm run dev                   # docs dev server on :18455
 ```
 
@@ -270,7 +272,8 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   `./scripts/check-clean-merge.sh`; it also runs on a change to `kimi/**`, `AGENTS.md`, `.claude/agents/**`,
   `CLAUDE.md`, `docs/guide/workflow.md` or `docs/reference/versions.md` (the files that self-test reads), even one that
   is Markdown only (the workflow runs then, all five jobs); `static` runs the platform's unit tests, lint, type-check and format
-  check, and the hook tests in `tests/cube/`. "CI is green" (merge condition 5) means this workflow (all five jobs)
+  check, the hook tests in `tests/cube/`, and the web tests in `tests/web/` (failing when fewer test files ran than the
+  folder holds). "CI is green" (merge condition 5) means this workflow (all five jobs)
   and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md` (that
   runs the workflow, and a change to a marked block of that page is reviewed as code, standard tier or above) or one

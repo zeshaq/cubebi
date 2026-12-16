@@ -76,6 +76,9 @@ with `--unforced`, then `--live` twice) and its self-test. Since package 7 of ep
 `./scripts/run-kimi.sh --self-test`, and a change to a file that self-test reads runs `ci.yml` even when it is Markdown:
 `kimi/**`, `AGENTS.md`, `.claude/agents/**`, `CLAUDE.md`, this page (the security tier's paths, which the protected
 floor must cover) and `docs/reference/versions.md` (the Kimi Code pin, which must equal `kimi/kimi-version.txt`).
+Since package 1 of epic 2.0, `static` also runs the web tests in `tests/web/` (`node --test 'tests/web/*.test.mjs'`: the
+client's design tokens and their contrast, and `requireLabel`), and that step fails when fewer test files ran than
+`tests/web/` holds.
 
 The orchestrator **stops and asks the owner** when:
 

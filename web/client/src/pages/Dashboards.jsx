@@ -1,21 +1,35 @@
 import { useEffect, useState } from 'react';
 import { api, can } from '../api.js';
+import Button from '../ui/Button.jsx';
+import EmptyState from '../ui/EmptyState.jsx';
+import ErrorState from '../ui/ErrorState.jsx';
+import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
+import Skeleton from '../ui/Skeleton.jsx';
 
 // Without content.write (a Viewer) there is no form to create a dashboard (plan 1.5 package 1).
 export default function Dashboards({ navigate }) {
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
   const [error, setError] = useState(null);
-  useEffect(() => { api.get('/api/dashboards').then(setList).catch((e) => setError(e.message)); }, []);
-  const create = async (e) => {
-    e.preventDefault();
+  const [failed, setFailed] = useState(null);
+  const load = () => {
+    setFailed(null);
+    api.get('/api/dashboards').then(setList).catch((e) => setFailed(e.message));
+  };
+  useEffect(load, []);
+  const submit = async () => {
     if (!name.trim()) return;
+    setError(null);
     try {
       const d = await api.post('/api/dashboards', { name: name.trim() });
       navigate(`#/dashboards/${d.id}`);
     } catch (err) {
       setError(err.message);
     }
+  };
+  const create = (e) => {
+    e.preventDefault();
+    submit();
   };
   return (
     <div className="page">
@@ -24,12 +38,14 @@ export default function Dashboards({ navigate }) {
         {can('content.write') && (
           <form className="row" onSubmit={create}>
             <input placeholder="New dashboard name" value={name} onChange={(e) => setName(e.target.value)} />
-            <button className="primary" type="submit">Create</button>
+            <Button variant="primary" type="submit">Create</Button>
           </form>
         )}
       </div>
-      {error && <p className="error">{error}</p>}
-      {list?.length === 0 && <p className="empty">No dashboards yet.</p>}
+      {error && (isRoleRefusal(error) ? <NoAccess compact /> : <ErrorState what="The dashboard could not be created" message={error} onRetry={submit} />)}
+      {failed && (isRoleRefusal(failed) ? <NoAccess compact /> : <ErrorState what="The dashboards could not be loaded" message={failed} onRetry={load} />)}
+      {!list && !failed && <Skeleton lines={3} block />}
+      {list?.length === 0 && <EmptyState message="No dashboards yet." />}
       <div className="grid-cards">
         {list?.map((d) => (
           <a key={d.id} href={`#/dashboards/${d.id}`} className="card link-card">
