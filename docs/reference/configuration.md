@@ -1121,8 +1121,9 @@ Group names match without a path: a subgroup with the same name as a group grant
   appended as a suffix (`<uuid>-<caller id>`, and Cube may add `-span-1` for SQL requests), so the caller can find
   its request in the query log by that suffix; an invalid one is ignored. `tests/api/cube-proxy.test.mjs` checks it.
   The client uses it (plan 2.0 package 1): every query a page loads through `useCubeQuery.js` sends a new caller id of
-  32 hex characters, and when the query fails its error state shows that id as the **reference**, the end of exactly
-  one `query_log.request_id` ([interface patterns](/design/ui-patterns#errors-and-their-reference)).
+  32 hex characters, and when the query fails its error state shows that id as the **reference**, the end of at most
+  one `query_log.request_id` (none when the call never reached Cube, such as a network failure or the proxy's own 401,
+  403, 502 or 503, or when its log batch was dropped; [interface patterns](/design/ui-patterns#errors-and-their-reference)).
 - `verify.sh` does not use this proxy for its data checks (plan 1.3 package 3, D-1.3-d): it queries Cube inside the
   network, from `<prefix>-platform` to `http://cube:4000`, with a token signed in that container with its own
   `CUBEJS_API_SECRET` (subject `cubebi-verify`, one hour), so its queries appear in the query log with `user_sub`

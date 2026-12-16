@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { menuTriggerName } from './a11y.js';
 
 // A menu button and its menu (plan 2.0 package 1). The trigger is a plain button with aria-haspopup and aria-expanded;
 // the menu holds only menu items (role="menuitem"), and anything else (a heading, a status line) sits beside it in the
@@ -7,6 +8,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 // Keyboard: Enter, Space or ArrowDown on the trigger opens the menu on its first item, ArrowUp on its last; ArrowUp,
 // ArrowDown, Home and End move between items; Escape closes the menu and returns focus to the trigger; Tab closes it and
 // lets focus move on. A click outside closes it.
+//
+// The trigger shows `trigger`. A trigger that is not plain text (an icon) is icon-only and needs `triggerLabel`, a fixed
+// string from the calling module's strings object: menuTriggerName (a11y.js) throws, in every build, when it is missing
+// (no build-mode condition here).
 //
 // An item is { id, label, onSelect, danger, disabled, keepOpen }. Choosing an item closes the menu first and returns focus
 // to the trigger, then calls onSelect, so a dialog the item opens takes the trigger as the place to return to. An item
@@ -25,6 +30,7 @@ export default function Menu({ trigger, triggerLabel, label = strings.menu, item
   const id = useId();
   const menuId = `${id}-menu`;
   const triggerId = `${id}-trigger`;
+  const triggerName = menuTriggerName(trigger, triggerLabel);
 
   const enabled = () => items.map((item, i) => (item.disabled ? -1 : i)).filter((i) => i >= 0);
   const focusItem = (index) => itemRefs.current[index]?.focus();
@@ -99,7 +105,7 @@ export default function Menu({ trigger, triggerLabel, label = strings.menu, item
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={triggerLabel}
+        aria-label={triggerName}
         onClick={onTriggerClick}
         onKeyDown={onTriggerKey}
       >

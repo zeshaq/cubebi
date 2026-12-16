@@ -82,7 +82,9 @@ export function UserMenu({ user, onSignedOut }) {
   const [confirmEverywhere, setConfirmEverywhere] = useState(false);
   const [error, setError] = useState('');
   const [confirmError, setConfirmError] = useState('');
-  const name = user.displayName || user.username;
+  // The trigger shows the person's name. With no name at all it would be an empty, icon-like trigger, which Menu refuses
+  // without a fixed label (menuTriggerName), so it then takes the fixed "Account" as its name instead of failing on data.
+  const name = String(user.displayName || '').trim() || String(user.username || '').trim();
   const signOut = async (everywhere) => {
     setBusy(everywhere ? 'everywhere' : 'one');
     setError('');
@@ -120,6 +122,7 @@ export function UserMenu({ user, onSignedOut }) {
         className="user-menu"
         label={USER_MENU.menu}
         trigger={name}
+        triggerLabel={name ? undefined : USER_MENU.menu}
         items={items}
         header={(
           <div className="menu-header">

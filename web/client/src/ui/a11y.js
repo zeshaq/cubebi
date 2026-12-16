@@ -19,3 +19,15 @@ export function requireLabel(props) {
   }
   throw new TypeError(strings.missing);
 }
+
+/**
+ * The accessible name of a menu's trigger button. A trigger that shows visible text (a non-empty string or a number, such
+ * as the account menu's user name) is named by that text, and `triggerLabel`, if given, is returned for aria-label. Any
+ * other trigger (an icon, an element, nothing) is icon-only, and its name goes through requireLabel: it throws, in every
+ * build, when `triggerLabel` is missing. Fails closed: whatever is not plain visible text needs a fixed label.
+ */
+export function menuTriggerName(trigger, triggerLabel) {
+  const text = (typeof trigger === 'string' && trigger.trim() !== '') || typeof trigger === 'number';
+  if (!text) return requireLabel({ label: triggerLabel });
+  return typeof triggerLabel === 'string' && triggerLabel.trim() !== '' ? triggerLabel.trim() : undefined;
+}

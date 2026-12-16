@@ -109,7 +109,8 @@ jobs:
       # The client's design tokens (contrast in both themes, the three CSS blocks equal tokens.js) and requireLabel,
       # with Node's built-in test runner (no install; plan 2.0 package 1). tests/web/files-reporter.mjs writes one line
       # per test file that ran, beside the normal output; the step fails when fewer files ran than tests/web/ holds
-      # (any *.test.* file there, so one the quoted glob does not reach fails instead of passing unseen).
+      # (any *.test.* file there, so one the quoted glob does not reach fails instead of passing unseen), and when that
+      # count is not a number (the reporter's file missing or unreadable).
       - name: Web tests (node --test tests/web)
         working-directory: .
         run: |
@@ -120,6 +121,9 @@ jobs:
           ran="$(grep -c '^ran ' "$ran_file" || true)"
           held="$(find tests/web -maxdepth 1 -type f -name '*.test.*' | wc -l)"
           echo "web test files: ${ran} ran, ${held} in tests/web"
+          case "$ran" in
+            ''|*[!0-9]*) echo "the count of test files that ran is not a number: '${ran}'" >&2; exit 1 ;;
+          esac
           if [ "$held" -eq 0 ] || [ "$ran" -lt "$held" ]; then
             echo "fewer test files ran than tests/web holds" >&2
             exit 1

@@ -1,7 +1,8 @@
 # ADR 0033: Our own interface parts on plain React and CSS variables
 
-**Status:** Accepted · **Date:** 2026-12-16 · **Applies from:** epic 2.0, package 1 (task 2.0.1) · **Amends:**
-[ADR 0019](/decisions/0019-typescript-for-new-code) (the client's new modules)
+**Status:** Accepted; its exception to ADR 0019 accepted by the owner on 2026-12-17 (D-2.0-b) · **Date:** 2026-12-16 ·
+**Applies from:** epic 2.0, package 1 (task 2.0.1) · **Amends:** [ADR 0019](/decisions/0019-typescript-for-new-code)
+(the client's new modules)
 
 ## Context
 
@@ -27,10 +28,10 @@ spacing scale, type sizes, radii and shadows, and the chart colours. `styles.css
 its three blocks equal the module.
 
 **Accessibility is tested, not hoped for.** `tests/web/contrast.test.mjs` checks every text, ink, focus and control
-outline pair in both themes, compositing alpha colours over their fill, with negative cases that must fail; CI's
-`static` job runs it. `requireLabel` (`ui/a11y.js`) throws in every build when an icon-only button has no name; that is
-safe because every label is a fixed string from its module's `strings` object. Keyboard behaviour and focus return are
-checked in a headless browser on a copy, as scripted pass or fail lines.
+outline pair in both themes, text on the wash included, compositing alpha colours over their fill, with negative cases
+that must fail; CI's `static` job runs it. `requireLabel` (`ui/a11y.js`) throws in every build when an icon-only button
+or an icon-only menu trigger has no name; that is safe because every label is a fixed string from its module's `strings`
+object. Keyboard behaviour and focus return are checked in a headless browser on a copy, as scripted pass or fail lines.
 
 The rules for using the parts are in the [interface patterns](/design/ui-patterns) guide.
 
@@ -38,16 +39,19 @@ The rules for using the parts are in the [interface patterns](/design/ui-pattern
 
 - No new dependency and no new supply chain: the parts are a few hundred lines this repository owns and reviews.
 - The look is CubeBI's own, defined by the tokens, and stays consistent across pages as they move to the parts.
-- Contrast is enforced in CI: a colour change that breaks a pair fails the build. Meeting it changed three things in
-  package 1: the light accent, the dark accent's text and every control outline (now `control-border`, 3:1).
+- Contrast is enforced in CI: a colour change that breaks a pair fails the build. Meeting it changed four things in
+  package 1: the light and dark accent, the dark accent's text, the dark danger (both colours for text on a hovered
+  button, whose fill is the wash) and every control outline (now `control-border`, 3:1). Outside the token blocks the
+  style sheet holds no colour literal, so every colour goes through a token.
 - We carry the work a library would do: each part's keyboard handling and ARIA roles are ours to get right and to
   test. The parts stay small and few for that reason; a part is added only when a page needs it.
-- **An exception to [ADR 0019](/decisions/0019-typescript-for-new-code).** That record makes new client modules
-  TypeScript, with a type-check for the client from the first one. The parts, `tokens.js` and `ui/a11y.js` are
-  JavaScript and JSX instead: the type-check would need the `typescript` package in `web/`, which the plan's rule of no
-  new dependency (R3) rules out, and the tests load `tokens.js` and `ui/a11y.js` with Node as they are, with no build
-  step. They are converted with the rest of the client when it gets its type-check, as ADR 0019 already plans for the
-  existing files.
+- **An exception to [ADR 0019](/decisions/0019-typescript-for-new-code), accepted by the owner on 2026-12-17 (D-2.0-b in
+  the [plan](https://github.com/zeshaq/cubebi/blob/main/docs/plans/2.0-ui-foundations.md)).** That record makes new
+  client modules TypeScript, with a type-check for the client from the first one. The parts, `tokens.js` and
+  `ui/a11y.js` are JavaScript and JSX instead: the type-check would need the `typescript` package in `web/`, which the
+  plan's rule of no new dependency (R3) rules out, and the tests load `tokens.js` and `ui/a11y.js` with Node as they
+  are, with no build step. They are converted with the rest of the client when it gets its type-check, as ADR 0019
+  already plans for the existing files.
 
 ## Alternatives considered
 

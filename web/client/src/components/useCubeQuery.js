@@ -7,8 +7,8 @@ const ready = (q) => q && ((q.measures?.length || 0) + (q.dimensions?.length || 
  * The caller's id for one Cube call (plan 2.0 package 1, rule R5): 32 hex characters from the browser's random source,
  * passed to the Cube client as baseRequestId and sent as x-request-id. The platform keeps a caller's id that matches
  * CALLER_REQUEST_ID (platform/src/cubeProxy.ts) as the suffix of the id it mints, so a failed call's ErrorState can show
- * this id as its reference and it is the end of exactly one query_log.request_id. getRandomValues, not randomUUID: it
- * needs no secure context.
+ * this id as its reference and it is the end of at most one query_log.request_id (none when the call never reached Cube
+ * or its log batch was dropped). getRandomValues, not randomUUID: it needs no secure context.
  */
 export function newRequestId() {
   const bytes = new Uint8Array(16);

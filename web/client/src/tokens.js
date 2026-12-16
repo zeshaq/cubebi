@@ -29,6 +29,7 @@ export const ROLE_VARS = {
   warning: '--warning',
   success: '--success',
   focus: '--focus', // the focus ring
+  backdrop: '--backdrop', // the shade behind a modal dialog (an alpha colour)
 };
 
 /** Colour values per theme. The contrast test checks every pair of the pattern guide's list in both themes. */
@@ -44,13 +45,14 @@ export const THEMES = {
     'control-border': '#8a8a8a',
     text: '#191919',
     muted: '#666666',
-    accent: '#226cc6',
+    accent: '#2168be',
     'accent-ink': '#ffffff',
     danger: '#c42f30',
     'danger-ink': '#ffffff',
     warning: '#8f5b00',
     success: '#1b7a2b',
-    focus: '#226cc6',
+    focus: '#2168be',
+    backdrop: 'rgba(0, 0, 0, 0.35)',
   },
   dark: {
     page: '#0b0b0b',
@@ -63,13 +65,14 @@ export const THEMES = {
     'control-border': '#757575',
     text: '#efefef',
     muted: '#9c9c9c',
-    accent: '#338ced',
+    accent: '#4b9aef',
     'accent-ink': '#0b0b0b',
-    danger: '#eb6263',
+    danger: '#ed7071',
     'danger-ink': '#0b0b0b',
     warning: '#e0a43a',
     success: '#53c556',
-    focus: '#338ced',
+    focus: '#4b9aef',
+    backdrop: 'rgba(0, 0, 0, 0.35)',
   },
 };
 

@@ -6819,3 +6819,79 @@ built by `opus-builder` in slot 1 on branch `p2-2.0-1-ui-parts`, from `fb90f84` 
 - The docs build (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
 - `./scripts/check-secrets.sh`: 12 values loaded, no secrets found (exit 0). The live stack was not touched; the copy
   was removed with `--remove`.
+
+**Fix round 1** (G1 security pass 1, report `docs/history/reviews/2026-12-17-g1-2.0.1-ui-parts.md`; same builder, slot 1)
+
+- **S1** (an owner decision amended by a builder's ADR): answered by the owner, D-2.0-b ("Yes, accept"). Only the status
+  lines changed: ADR 0033's, ADR 0019's and both rows of the decisions index now say the exception to ADR 0019 was
+  accepted by the owner on 2026-12-17 (D-2.0-b).
+- **S2** (hovered danger text below 4.5:1 in dark): the contrast test's pair list now holds every text that can sit on
+  the wash, `text`, `muted`, `accent` and `danger`, on the wash composited over each fill (a badge, a selected item, and
+  a hovered button, whose hover fill is the wash): 100 pairs instead of 76. The old values failed six of them in dark
+  (danger 4.08:1 and accent 3.86:1 on the wash over `raised` and `code`, accent 4.29:1 over `surface`) and two in light
+  (accent 4.46:1 over `page`, 4.26:1 over `code`); muted passed everywhere. Fixed in the token values, not the hover
+  rule, so the look stays: light `accent` (and `focus`) `#226cc6` to `#2168be`, dark `accent` (and `focus`) `#338ced` to
+  `#4b9aef`, dark `danger` `#eb6263` to `#ed7071`, each the smallest step along its own hue that passes (lowest margin
+  now 1.004 times its minimum). The chart colours did not change. A negative case puts the old values back and expects
+  failures on the wash pairs only, among them "dark: danger on wash over raised is 4.08:1".
+- **Note "CI count":** the step fails when the count of files that ran is not a number (the reporter's file missing).
+- **Note "exactly one":** "at most one `query_log.request_id`" in `ui-patterns.md`, `configuration.md`, the comment in
+  `ErrorState.jsx` and the one in `useCubeQuery.js` (the same sentence), with the cases that match no row.
+- **Note "Icon-only menu trigger":** `Menu` names its trigger through `menuTriggerName` (`ui/a11y.js`): a trigger that is
+  not plain visible text needs `triggerLabel`, which goes through `requireLabel` and throws in every build without one.
+  `UserMenu` trims the name and, for a person with no name at all, passes the fixed "Account" as `triggerLabel`, so no
+  data can make it throw. `a11y.test.mjs` tests `menuTriggerName` and checks that `a11y.js`, `Menu.jsx` and
+  `IconButton.jsx` carry no build-mode condition.
+- **Note "Block check":** the test reads every rule of `styles.css`: each of the three token blocks must exist exactly
+  once, no other rule may use a block's selector, and no other rule may declare a token variable. The backdrop literal
+  became the token `backdrop` (`--backdrop`, `rgba(0, 0, 0, 0.35)` in both themes), and a new check fails on any hex
+  colour or colour function outside the three blocks.
+- **Note "Dialog while busy":** when the browser closes the dialog by itself while the confirmed action runs, `Dialog`
+  opens it again and leaves the parent's state alone, so a failure shows in it; when not busy it cancels as before.
+- **Note "Toast timer":** `Toast` reads the latest `onDismiss` through a ref, so an inline handler no longer restarts
+  the timer; the effect depends on `message` and `duration` only. Not on a page yet, so checked by reading only; its R2
+  lines stay with the package that first shows a toast.
+- **Note "Try again on saveMeta"** (after a failed `saveMeta` the dashboard's retry reloads and drops the change): left
+  to package 3, which rebuilds the dashboard page.
+- **Changed beyond the findings:** `UserMenu`'s name trimming and fixed fallback (above); the pattern guide's Menu and
+  Dialog rows, its token table (`backdrop`, the new values) and its contrast section; ADR 0033's consequences.
+
+How fix round 1 was verified:
+
+- **Web tests** (`node --test 'tests/web/*.test.mjs'`, the Node image pinned in `scripts/test-api.sh`, no network,
+  `web/` and `tests/` read-only): 20 passed, 0 failed (contrast 14, `a11y` 6). The 100 pairs printed once; the wash
+  pairs' lowest are dark danger 4.52:1 and dark accent 4.53:1 on the wash over `raised` and `code`.
+- **Negative controls**, each on a scratch copy of `tests/` and `web/client/src` (`p20/fr1/mutate.py`): the unmutated copy
+  exit 0, and each of these exit 1 at the test named: the accent and danger from before the round (the pair test); a
+  second `:root` block and a later `.menu-popover { --danger: … }` (the block test); the backdrop literal put back (the
+  literal test); `Menu` naming its trigger with `triggerLabel` again, `menuTriggerName` returning instead of throwing, and
+  a build-mode condition in `a11y.js` (the `a11y` tests); and the new guards removed from the test itself, one at a
+  time (the second-block count, the wash pairs, the redefinition check, the literal check): each made its negative case
+  fail. 12 of 12 as expected.
+- **The CI step**, its `run` block extracted from `ci.yml` and run on a scratch copy in the same image (`sh -e`; the image
+  has no bash) and with the host's `bash -e`: as committed "2 ran, 2 in tests/web", exit 0; with a
+  `tests/web/extra.test.js` the glob misses, exit 1; with a stub `node` that exits 0 and writes no file, "the count of
+  test files that ran is not a number: ''", exit 1. The step from `HEAD` with the same stub: exit 0 (the gap the note
+  named; bash prints "integer expression expected" and passes).
+- **Client build** (`vite build` in `cubebi-unit1-web`, `web/` read-only, no network, output in the container): exit 0.
+  R3: `git diff --exit-code web/package.json web/package-lock.json` exit 0.
+- **`KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`** (slot 1, once): "All 189 checks passed", Node tests 86 of 86,
+  "Authorisation test matrix: 215 passed, 0 failed", "Roles and the permission matrix: 245 passed, 0 failed", "Audit
+  log: 26 passed, 0 failed", "API TESTS PASSED", restore runbook test 340 passed, 0 failed, refusal cases 0 failed,
+  "REHEARSAL PASSED". Then `verify.sh` on the kept copy with the six variables: "All 189 checks passed". Then `--remove`.
+- **R2 on that copy** (R1 as before; scripts in the slot's scratch folder, `p20/fr1/r2/`, `r2.py` with two new steps,
+  `hover` and `busy`): 60 passed, 2 failed; the two were the new backdrop line, which compared the token's text and
+  read the minified `#00000059` for `rgba(0, 0, 0, 0.35)`. The line now resolves the token through a probe element and
+  reads the served rule; the `hover` step alone, twice: 12 passed, 0 failed each time. The new lines, light and dark:
+  the account trigger named by its visible text with no `aria-label`; "Sign out", "Sign out everywhere" and "Yes, sign
+  out everywhere" hovered measure 4.98:1 (light) and 4.52:1 (dark), text on the composited wash; the backdrop resolves to
+  `rgba(0, 0, 0, 0.35)` from `.dialog::backdrop{background:var(--backdrop)}`; with "Sign out everywhere" held by the
+  browser (Fetch interception), the dialog stays open and modal after Escape twice (Chrome closed it on each, and it
+  opened again) and after `dialog.close()`, then a forced 500 shows "apitest forced failure" in the open dialog with
+  the buttons enabled, still signed in (GET `/api/me` 200, session row 1), and Cancel returns focus to the account
+  button. The earlier lines all passed again: the menu and dialog keyboard lines, the four states (the Cube error's
+  reference ends one `error` row), stale CSRF, the Viewer, both sign-out paths, no console error. The copy's content
+  hash was the same before and after; no `apitest-` object left. Rule 11: no new entry in the real home in any run.
+- **Screenshots** looked at, light and dark: the hovered menu item, the busy dialog, the dialog with the failure, the
+  Cube error state. The dark accent and danger are a little lighter, the light accent a little darker.
+- **Docs build** (`cubebi-docs-build1`): exit 0. The live stack was not touched.

@@ -24,7 +24,7 @@ one's status is updated to say so.
 | [0016](0016-independent-review-gates) | Independent review by the most capable model at fixed gates | Accepted, amended by 0017 | 2026-12-02 |
 | [0017](0017-orchestrator-builder-reviewer) | Orchestrator, Opus builders and a Fable reviewer | Accepted, amended by 0026 and 0027 | 2026-12-02 |
 | [0018](0018-platform-service) | A separate platform service | Accepted | 2026-12-03 |
-| [0019](0019-typescript-for-new-code) | TypeScript for new code | Accepted, amended by 0033 | 2026-12-03 |
+| [0019](0019-typescript-for-new-code) | TypeScript for new code | Accepted, amended by 0033 (exception accepted by the owner on 2026-12-17, D-2.0-b) | 2026-12-03 |
 | [0020](0020-versioned-migrations) | Versioned migrations with our own runner | Accepted | 2026-12-03 |
 | [0021](0021-caddy-single-entry) | Caddy as the single entry, on plain HTTP on localhost | Accepted, amended by 0022 | 2026-12-03 |
 | [0022](0022-keycloak-behind-the-proxy) | Keycloak behind the proxy | Accepted (note of 2026-12-05: the sign-in base on `127.0.0.1`) | 2026-12-04 |
@@ -38,7 +38,7 @@ one's status is updated to say so.
 | [0030](0030-access-policies) | Access policies on the sample model: own country's rows, finance's measures | Accepted | 2026-12-13 |
 | [0031](0031-roles-and-permissions) | Built-in roles and the permission matrix | Accepted | 2026-12-14 |
 | [0032](0032-audit-log) | The audit log: CubeBI's own, append-only, kept forever | Accepted | 2026-12-15 |
-| [0033](0033-ui-components) | Our own interface parts on plain React and CSS variables | Accepted | 2026-12-16 |
+| [0033](0033-ui-components) | Our own interface parts on plain React and CSS variables | Accepted; its exception to 0019 accepted by the owner on 2026-12-17 (D-2.0-b) | 2026-12-16 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

@@ -57,10 +57,10 @@ behaviour, and the look is the one defined by the tokens below.
 |---|---|---|---|
 | Button | `ui/Button.jsx` | Every action button; with `href`, a link that looks like a button (navigation only). Variants: default, `primary`, `danger`, `link`, `link-danger`. `type="button"` unless told otherwise | Native button |
 | IconButton | `ui/IconButton.jsx` | A button that shows only an icon. Its `label` is required: `requireLabel` (`ui/a11y.js`) throws in every build when it is missing. The label is also its native tooltip | Native button |
-| Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu today, the "more" menus later). Anything that is not an action (a heading, a status line) sits beside the menu, not in it | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on |
+| Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu today, the "more" menus later). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on |
 | Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it | Shown on focus; Escape hides it |
 | SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3). Not modal | Takes focus when it opens; Escape or its close button closes it and returns focus to the opener |
-| Dialog | `ui/Dialog.jsx` | A confirmation, and nothing else: "Sign out everywhere?", "Delete this?" | Modal; opens on Cancel; Escape cancels; closing returns focus to the opener |
+| Dialog | `ui/Dialog.jsx` | A confirmation, and nothing else: "Sign out everywhere?", "Delete this?" | Modal; opens on Cancel; Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it |
 | Toast | `ui/Toast.jsx` | A note that an action finished. It leaves by itself and can be dismissed. A failure is never only a toast | Announced politely; its dismiss button is an IconButton |
 | Tabs | `ui/Tabs.jsx` | Views of one result (Data, Generated SQL, Query JSON) | Only the chosen tab is in the Tab order; arrows, Home and End move and choose |
 | SegmentedControl | `ui/SegmentedControl.jsx` | One choice of a few, side by side (the chart type) | A radio group: arrows, Home and End move and choose |
@@ -97,8 +97,10 @@ Every surface that loads something shows exactly one of these while it is not sh
 A failed Cube call shows a reference: the id the client created for that call (`newRequestId()` in
 `components/useCubeQuery.js`, 32 hex characters) and passed to the Cube client as `baseRequestId`. The Cube client
 sends it as `x-request-id`; the platform keeps a caller's id that matches `^[\w-]{1,64}$` as the end of the id it mints
-(`platform/src/cubeProxy.ts`), and the query-log hook records that id. So the reference is the end of exactly one
-`query_log.request_id`, and an administrator finds the failed query with it. `/api` errors carry no reference.
+(`platform/src/cubeProxy.ts`), and the query-log hook records that id. So the reference is the end of at most one
+`query_log.request_id`, and an administrator finds the failed query with it. It matches no row when the call never
+reached Cube or its record was not written: a network failure, a refusal by the proxy itself (401, 403, 502, 503), or a
+dropped log batch. `/api` errors carry no reference.
 
 ## Colour tokens
 
@@ -113,19 +115,20 @@ and `data-theme="dark"`), must hold exactly the values of `tokens.js`; `tests/we
 | `surface` | `--surface` | `#ffffff` | `#191919` | Cards, bars, lists |
 | `raised` | `--raised` | `#ffffff` | `#222222` | Menus, panels and dialogs above the page |
 | `code` | `--code` | `#f3f3f3` | `#222222` | Code blocks |
-| `wash` | `--wash` | `rgba(35, 112, 205, 0.08)` | `rgba(51, 140, 237, 0.14)` | The tint under a selected item and a badge |
+| `wash` | `--wash` | `rgba(35, 112, 205, 0.08)` | `rgba(51, 140, 237, 0.14)` | The tint under a selected item, a badge and a hovered button |
 | `border` | `--border` | `rgba(11, 11, 11, 0.10)` | `rgba(255, 255, 255, 0.10)` | The outline of cards and lists, never of a control |
 | `divider` | `--hairline` | `#e7e7e7` | `#303030` | Lines between rows |
 | `control-border` | `--control-border` | `#8a8a8a` | `#757575` | The outline of inputs, selects, buttons and control groups |
 | `text` | `--ink` | `#191919` | `#efefef` | Text |
 | `muted` | `--ink-2` | `#666666` | `#9c9c9c` | Secondary text |
-| `accent` | `--accent` | `#226cc6` | `#338ced` | Links, the primary button, the selected state |
+| `accent` | `--accent` | `#2168be` | `#4b9aef` | Links, the primary button, the selected state |
 | `accent-ink` | `--accent-ink` | `#ffffff` | `#0b0b0b` | Text on an accent fill |
-| `danger` | `--danger` | `#c42f30` | `#eb6263` | Errors and destructive actions |
+| `danger` | `--danger` | `#c42f30` | `#ed7071` | Errors and destructive actions |
 | `danger-ink` | `--danger-ink` | `#ffffff` | `#0b0b0b` | Text on a danger fill |
 | `warning` | `--warning` | `#8f5b00` | `#e0a43a` | Warnings |
 | `success` | `--success` | `#1b7a2b` | `#53c556` | Success |
-| `focus` | `--focus` | `#226cc6` | `#338ced` | The focus ring |
+| `focus` | `--focus` | `#2168be` | `#4b9aef` | The focus ring |
+| `backdrop` | `--backdrop` | `rgba(0, 0, 0, 0.35)` | `rgba(0, 0, 0, 0.35)` | The shade behind a modal dialog |
 
 The older variables kept their names (`--ink`, `--ink-2`, `--hairline`); new variables are named after their role.
 The scale is the same in both themes and is declared once, in the light `:root` block: spacing `--space-1` to
@@ -139,19 +142,29 @@ before measuring. The pairs:
 
 - each text role (`text`, `muted`, `accent`, `danger`, `warning`, `success`) on each fill (`page`, `surface`, `raised`,
   `code`), at 4.5:1;
-- badge text (`text`) on `wash` composited over each fill, at 4.5:1;
+- the text that can sit on the wash (`text` and `muted` in a badge or a selected item, `accent` and `danger` on a
+  hovered button, whose hover fill is the wash) on `wash` composited over each fill, at 4.5:1;
 - each ink on its fill (`accent-ink` on `accent`, `danger-ink` on `danger`), at 4.5:1;
 - `focus` and `control-border` on each fill, at 3:1, and `border` or `divider` too wherever a rule of `styles.css`
   outlines a control with them (none does).
 
 It also fails when a role is missing or renamed in `tokens.js`, when a variable is missing, renamed, extra or different
-in one of the three blocks, or when the two dark blocks differ. Its negative cases run the same checks on broken input
-and expect them to fail, among them the committed fixture `tests/web/fixtures/pale-muted.json` (a pale muted text).
+in one of the three blocks, or when the two dark blocks differ. It reads every rule of `styles.css`, not only the first
+match: each of the three blocks must stand there exactly once, no other rule may use a block's selector, and no other
+rule may declare a token variable (a later redefinition fails). Outside the three blocks `styles.css` holds no colour
+literal at all: a hex colour or a colour function (`rgb()`, `rgba()`, `hsl()` and the like) anywhere else fails, so
+every colour is a token variable (the keywords `transparent` and `currentColor` are not palette colours and stay
+allowed). The dialog's backdrop is the `backdrop` token for that reason. Its negative cases run the same checks on
+broken input and expect them to fail, among them the committed fixture `tests/web/fixtures/pale-muted.json` (a pale
+muted text).
 
 Package 1 changed only what the test required: the light `accent` (and `focus`) from `#2370cd` to `#226cc6` (it was
 4.43:1 on `code`), the dark `accent-ink` from `#ffffff` to `#0b0b0b` (white on `#338ced` was 3.43:1), and control
 outlines from `border` (about 1.2:1) to the new `control-border`, so every input, select and button outline is darker
-than before.
+than before. Its fix round added the hovered button to the pairs (accent and danger text on the wash), which the
+earlier values failed (dark danger on a hovered menu item 4.08:1, dark accent on the wash over `raised` 3.86:1, light
+accent on the wash over `code` 4.26:1). So the light `accent` (and `focus`) became `#2168be`, the dark `accent` (and
+`focus`) `#4b9aef` and the dark `danger` `#ed7071`: the same hues, a step darker in light and lighter in dark.
 
 ## Wording
 
@@ -172,5 +185,6 @@ than before.
 2. Run `node --test 'tests/web/*.test.mjs'` (CI's `static` job runs it). A pair below its ratio fails; fix the value,
    not the test.
 3. A new part goes in `web/client/src/ui/`, with its texts in a `strings` object and its own entry in the table above.
-   An icon-only control takes its name through `IconButton` (or calls `requireLabel` itself).
+   An icon-only control takes its name through `IconButton` (or calls `requireLabel` itself); an icon-only menu
+   trigger through `Menu`'s `triggerLabel`.
 4. Prove it in the browser per R1 and R2, in light and dark.

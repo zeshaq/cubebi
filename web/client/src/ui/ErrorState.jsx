@@ -5,8 +5,9 @@ import Icon from './icons.jsx';
 // failed ("The dashboard could not be loaded"), `message` the error's own text.
 //
 // A reference is shown only for a failed Cube call (rule R5): the id the client created for that call and passed to the
-// Cube client as baseRequestId (useCubeQuery.js). The platform appends it to the id it mints, so it is the end of exactly
-// one query_log.request_id. No reference is ever shown for an /api error. A refusal by role is never an ErrorState but
+// Cube client as baseRequestId (useCubeQuery.js). The platform appends it to the id it mints, so it is the end of at most
+// one query_log.request_id: none when the call never reached Cube (a network failure, the proxy's own refusal) or its log
+// batch was dropped. No reference is ever shown for an /api error. A refusal by role is never an ErrorState but
 // NoAccess; a CSRF refusal (also a 403) is an ErrorState.
 
 const strings = {

@@ -13,13 +13,14 @@
   --control-border: #8a8a8a;
   --ink: #191919;
   --ink-2: #666666;
-  --accent: #226cc6;
+  --accent: #2168be;
   --accent-ink: #ffffff;
   --danger: #c42f30;
   --danger-ink: #ffffff;
   --warning: #8f5b00;
   --success: #1b7a2b;
-  --focus: #226cc6;
+  --focus: #2168be;
+  --backdrop: rgba(0, 0, 0, 0.35);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -46,16 +47,18 @@
     color-scheme: dark;
     --page: #0b0b0b; --surface: #191919; --raised: #222222; --code: #222222;
     --wash: rgba(51, 140, 237, 0.14); --border: rgba(255, 255, 255, 0.10); --hairline: #303030;
-    --control-border: #757575; --ink: #efefef; --ink-2: #9c9c9c; --accent: #338ced; --accent-ink: #0b0b0b;
-    --danger: #eb6263; --danger-ink: #0b0b0b; --warning: #e0a43a; --success: #53c556; --focus: #338ced;
+    --control-border: #757575; --ink: #efefef; --ink-2: #9c9c9c; --accent: #4b9aef; --accent-ink: #0b0b0b;
+    --danger: #ed7071; --danger-ink: #0b0b0b; --warning: #e0a43a; --success: #53c556; --focus: #4b9aef;
+    --backdrop: rgba(0, 0, 0, 0.35);
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page: #0b0b0b; --surface: #191919; --raised: #222222; --code: #222222;
   --wash: rgba(51, 140, 237, 0.14); --border: rgba(255, 255, 255, 0.10); --hairline: #303030;
-  --control-border: #757575; --ink: #efefef; --ink-2: #9c9c9c; --accent: #338ced; --accent-ink: #0b0b0b;
-  --danger: #eb6263; --danger-ink: #0b0b0b; --warning: #e0a43a; --success: #53c556; --focus: #338ced;
+  --control-border: #757575; --ink: #efefef; --ink-2: #9c9c9c; --accent: #4b9aef; --accent-ink: #0b0b0b;
+  --danger: #ed7071; --danger-ink: #0b0b0b; --warning: #e0a43a; --success: #53c556; --focus: #4b9aef;
+  --backdrop: rgba(0, 0, 0, 0.35);
 }
 
 * { box-sizing: border-box; }
@@ -185,7 +188,8 @@ button.link:hover { text-decoration: underline; background: none; }
   .topbar nav { order: 3; flex-basis: 100%; overflow-x: auto; }
 }
 
-/* Interface parts (web/client/src/ui; plan 2.0 package 1, ADR 0033). Colours only through the token variables. */
+/* Interface parts (web/client/src/ui; plan 2.0 package 1, ADR 0033). Colours only through the token variables: outside
+   the three blocks above, tests/web/contrast.test.mjs fails on any colour literal. */
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0;
@@ -238,7 +242,7 @@ button.link:hover { text-decoration: underline; background: none; }
   width: min(440px, calc(100vw - 32px)); padding: var(--space-5); color: var(--ink); background: var(--raised);
   border: 1px solid var(--border); border-radius: var(--radius-l); box-shadow: var(--shadow-pop);
 }
-.dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+.dialog::backdrop { background: var(--backdrop); }
 .dialog h2 { margin: 0 0 var(--space-3); }
 .dialog-body p { margin: 0; line-height: 1.5; }
 .dialog .error { margin: var(--space-3) 0 0; }
