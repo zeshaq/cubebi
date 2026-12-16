@@ -16,7 +16,7 @@ export const ROLE_VARS = {
   surface: '--surface', // cards, bars, lists
   raised: '--raised', // menus, panels and dialogs above the page
   code: '--code', // code blocks
-  wash: '--wash', // the tint under a selected item and a badge (an alpha colour)
+  wash: '--wash', // the tint under a selected item, a badge and a hovered button (an alpha colour)
   border: '--border', // the outline of cards and lists; never of a control (an alpha colour)
   divider: '--hairline', // lines between rows
   'control-border': '--control-border', // the outline of inputs, selects, buttons and control groups (3:1)

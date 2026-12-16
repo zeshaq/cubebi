@@ -6827,9 +6827,9 @@ built by `opus-builder` in slot 1 on branch `p2-2.0-1-ui-parts`, from `fb90f84` 
   accepted by the owner on 2026-12-17 (D-2.0-b).
 - **S2** (hovered danger text below 4.5:1 in dark): the contrast test's pair list now holds every text that can sit on
   the wash, `text`, `muted`, `accent` and `danger`, on the wash composited over each fill (a badge, a selected item, and
-  a hovered button, whose hover fill is the wash): 100 pairs instead of 76. The old values failed six of them in dark
+  a hovered button, whose hover fill is the wash): 100 pairs instead of 76. The old values failed five of them in dark
   (danger 4.08:1 and accent 3.86:1 on the wash over `raised` and `code`, accent 4.29:1 over `surface`) and two in light
-  (accent 4.46:1 over `page`, 4.26:1 over `code`); muted passed everywhere. Fixed in the token values, not the hover
+  (accent 4.46:1 over `page`, 4.26:1 over `code`), seven in all; muted passed everywhere. Fixed in the token values, not the hover
   rule, so the look stays: light `accent` (and `focus`) `#226cc6` to `#2168be`, dark `accent` (and `focus`) `#338ced` to
   `#4b9aef`, dark `danger` `#eb6263` to `#ed7071`, each the smallest step along its own hue that passes (lowest margin
   now 1.004 times its minimum). The chart colours did not change. A negative case puts the old values back and expects
@@ -6894,4 +6894,80 @@ How fix round 1 was verified:
   hash was the same before and after; no `apitest-` object left. Rule 11: no new entry in the real home in any run.
 - **Screenshots** looked at, light and dark: the hovered menu item, the busy dialog, the dialog with the failure, the
   Cube error state. The dark accent and danger are a little lighter, the light accent a little darker.
-- **Docs build** (`cubebi-docs-build1`): exit 0. The live stack was not touched.
+- **Docs build** (`cubebi-docs-build1`): the second of three runs failed on a dead link (the entry linked the review
+  report, which was not yet in the branch; `docs-build2.log`, "Found dead link
+  /history/reviews/2026-12-17-g1-2.0.1-ui-parts"). The link became inline code, and the third run exited 0. The live
+  stack was not touched.
+
+**Fix round 2** (G1 security scoped pass 2, report `docs/history/reviews/2026-12-17-g1-2.0.1-ui-parts-pass-2.md`; same
+builder, slot 1)
+
+- **S1** (a busy "Sign out everywhere" dialog could not be left while its request waited on the sign-in service): a
+  request the platform answers with 503 "Sign-in service unavailable" (refused by the session middleware before the
+  route acts) waits in `api.js` for the automatic retry or the banner's "Try again", and the banner is inert behind the
+  modal dialog. The wait now takes two options from its caller: `onWait`, told when the request starts waiting (with a
+  function that sends it again now) and when it stops, and `signal`, which drops a waiting request (it rejects with an
+  `AbortError`, leaves the banner's count and is never sent again; a request being sent is never dropped, since the
+  server may act on it). `signOutSession` passes both to every request it sends. `UserMenu` uses them: while the
+  sign-out waits, the dialog is not busy, shows "The sign-in service is not answering, so nothing has been signed out
+  yet. Try again, or cancel to stay signed in.", its confirm button is "Try again" (that request, at once) and Cancel,
+  Escape and the browser's own close drop the request and close it, still signed in. While the request is being sent
+  it is busy as before. The pattern guide's Dialog row says so.
+- **Note "narrow race":** `Dialog` no longer reacts to the `close` event. A MutationObserver on the `open` attribute sees
+  a close the parent did not ask for at the end of the task that closed it, reading `busy` as committed then; it opens
+  the dialog again at once and, unless busy, tells the parent as Cancel does. A failure that lands between the close
+  and the later `close` event can no longer pass for a cancel and clear its own error.
+- **Note "UserMenu with no name":** the trigger shows "Account" as its visible text (its accessible name too), and the
+  menu header leaves out the empty name.
+- **Note `tokens.js:19`:** the wash comment names the hovered button.
+- **Note "colour-literal check":** widened, not reworded down. `colourLiterals` now reads each declaration's value: a hex
+  colour, a colour function, one of the 148 named colours or a system colour (current and deprecated) fails anywhere
+  except in the token variables (`--…`) of the three blocks, so an ordinary declaration inside a token block fails too;
+  quoted strings are not read for names. A new check, `unreadable`, fails on what the checks cannot read: a nested rule
+  and a `;` inside a quoted string or `url()`. The guide and ADR 0033 say exactly that, and that the scope is
+  `styles.css` (colours in scripts, such as the chart palette and two inline styles in `Chart.jsx`, are not read).
+- **Note "build log":** fix round 1's count is corrected (five failures in dark, seven in all) and its docs-build line
+  now names the failed second run (the dead link to the review report, made inline code before the third run).
+- **Note "CI rename glob", answered as a known limit:** the step counts `*.test.*` files directly in `tests/web`, so a
+  test file renamed without `.test.` or moved into a subfolder drops out of both numbers and is not run. The count
+  catches a test file the quoted glob misses, not one that has stopped being a test file by its name; a review of the
+  rename is what catches that. Not changed.
+- **Changed beyond the findings:** `web/client/src/api.js`, which is not in the plan's list of files: the wait's two
+  options are what S1's fix needs; its other behaviour is unchanged (the 10-second automatic retry, the banner's
+  count, the 401 handling).
+
+How fix round 2 was verified:
+
+- **Web tests** (`node --test 'tests/web/*.test.mjs'`, the pinned Node image, no network, `web/` and `tests/`
+  read-only): 23 passed, 0 failed (contrast 17, `a11y` 6).
+- **Negative controls** on scratch copies (`p20/fr2/mutate.py`): the unmutated copy exit 0, and each of these exit 1 at
+  the test named: named and system colours no longer matched, and a token block skipped whole again (the named-colour
+  negative case); nested rules not refused, and a `;` in a string not refused (the unreadable negative case); a
+  `.tile { color: white; }`, a `background: Canvas` in the light block and a nested rule planted in `styles.css` (the
+  sheet's own tests). 8 of 8 as expected.
+- **Client build** (`vite build` in `cubebi-unit1-web`, `web/` read-only, no network): exit 0; the CSS bundle's hash is
+  unchanged (no style change). R3: `git diff --exit-code web/package.json web/package-lock.json` exit 0.
+- **`KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`** (slot 1, once): "All 189 checks passed", Node tests 86 of 86,
+  session cases 78 passed, "Authorisation test matrix: 215 passed, 0 failed", "Roles and the permission matrix: 245
+  passed, 0 failed", "Audit log: 26 passed, 0 failed", "API TESTS PASSED", restore runbook test 340 passed, 0 failed,
+  "REHEARSAL PASSED". Then `verify.sh` on the kept copy with the six variables: "All 189 checks passed". Then `--remove`.
+- **R2 on that copy** (scripts in `p20/fr2/r2/`, step "wait" new, one line added to "busy"): 80 passed, 0 failed in the
+  full run (a first run of the "wait" step alone had 12 behaviour lines pass and failed its four console lines on the
+  sign-in's own 401 and favicon lines, which the step had not cleared as the others do; the script was fixed, not the
+  app). With `logout-everywhere` answered 503 "Sign-in service unavailable" (Fetch interception): the open modal dialog
+  says so with Cancel and "Try again" enabled; "Try again" sends the request again at once; after a second 503 (no
+  automatic retry left) both are still enabled; then Cancel (light) closes it with the request dropped (no banner, no
+  further request), still signed in (GET `/api/me` 200, session row 1), focus on the account button; "Try again" a
+  third time, let through (dark), ends in "You are signed out everywhere" with session row 0; Escape (light) and the
+  browser's own close (dark) during the first wait close it, and no request follows in 12 seconds (the automatic
+  retry would have come at 10). The busy step's new line: after the browser's own close the dialog is open again one
+  microtask later, before its close event, in light and dark, while a control dialog that reopens from its close event
+  is still closed then. Every earlier line passed again. The copy's content hash was the same before and after; no
+  `apitest-` object left.
+- **Rule 11:** the marker check counted 21 entries in the real home (`.config/google-chrome`, `.cache/google-chrome`).
+  They are from a Chrome the owner runs with the real profile (started 03:22, after fix round 1's runs; its
+  processes are in both process lists, and its renderers started during the run carry its crashpad handler's pid). The
+  real profile also changed with no R2 run going (`p20/fr2/idle-observe.txt`), and the R2 Chrome writes its profile
+  inside its throwaway folder. Counted, not explained away: the owner decides.
+- **Screenshots** looked at, light and dark: the waiting dialog (notice in the danger colour, Cancel and "Try again"),
+  with the banner dimmed behind the backdrop.

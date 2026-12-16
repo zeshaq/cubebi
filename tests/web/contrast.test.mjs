@@ -274,10 +274,74 @@ export function checkBlocks(css, themes, scale) {
  *  `transparent` and `currentColor` are not colours of the palette and stay allowed. */
 const COLOUR_LITERAL = /#[0-9a-f]{3,8}(?![\w-])|(?<![\w-])(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i;
 
-/** Rules outside the three token blocks whose declarations hold a colour literal. */
+/** The CSS named colours (CSS Color 4, 148 names) and the system colours, current and deprecated (CSS Color 4,
+ *  section 6.2 and appendix A). Matched as whole words in a declaration's value, never in its property. */
+export const NAMED_COLOURS = `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
+  blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
+  darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred
+  darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue
+  dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green
+  greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue
+  lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen
+  lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon
+  mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen
+  mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab
+  orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+  powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver
+  skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white
+  whitesmoke yellow yellowgreen`.split(/\s+/);
+export const SYSTEM_COLOURS = `AccentColor AccentColorText ActiveText ButtonBorder ButtonFace ButtonText Canvas
+  CanvasText Field FieldText GrayText Highlight HighlightText LinkText Mark MarkText SelectedItem SelectedItemText
+  VisitedText ActiveBorder ActiveCaption AppWorkspace Background ButtonHighlight ButtonShadow CaptionText InactiveBorder
+  InactiveCaption InactiveCaptionText InfoBackground InfoText Menu MenuText Scrollbar ThreeDDarkShadow ThreeDFace
+  ThreeDHighlight ThreeDLightShadow ThreeDShadow Window WindowFrame WindowText`.split(/\s+/);
+const NAMED_COLOUR = new RegExp(`(?<![\\w-])(${[...NAMED_COLOURS, ...SYSTEM_COLOURS].join('|')})(?![\\w-])`, 'i');
+
+/** A rule's declarations as property and value. The sheet's values hold no `;` inside a string or url() (none has
+ *  either), which the test of the sheet itself checks, so a plain split is exact. */
+export function declarations(body) {
+  return body.split(';').map((d) => d.trim()).filter(Boolean).map((d) => {
+    const at = d.indexOf(':');
+    return at < 0 ? { property: d, value: '' } : { property: d.slice(0, at).trim(), value: d.slice(at + 1).trim() };
+  });
+}
+
+/** What the checks here cannot read, so the sheet may hold none of it: a rule whose body holds a further rule (CSS
+ *  nesting: the checks read one level of rules, and a nested rule would hide its declarations from them), and a `;`
+ *  inside a quoted string or an unquoted url() (declarations are split on `;`). */
+export function unreadable(css) {
+  const problems = cssRules(css).filter((rule) => rule.body.includes('{'))
+    .map((rule) => `${rule.at ? `${rule.at} ` : ''}${rule.selector}: a nested rule`);
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  let quote = null;
+  let url = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+      else if (ch === ';') return [...problems, 'a ; inside a quoted string'];
+    } else if (url) {
+      if (ch === ')') url = false;
+      else if (ch === ';') return [...problems, 'a ; inside url()'];
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (/url\($/i.test(text.slice(Math.max(0, i - 3), i + 1)) && !/["']/.test(text.slice(i + 1).trimStart()[0] || '')) url = true;
+  }
+  if (quote) problems.push('a quoted string that does not end');
+  return problems;
+}
+
+/** Rules whose declarations write a colour other than through a token variable: a hex colour, a colour function, a
+ *  named colour or a system colour in the value of any declaration, except the token variables (`--…`) of the three
+ *  token blocks. So a literal in an ordinary declaration inside a token block (`:root { background: #fff; }`) fails
+ *  too. A value's quoted strings are not read for names (`content: "Red"` is text, not a colour). */
 export function colourLiterals(css) {
   return cssRules(css)
-    .filter((rule) => !isBlock(rule) && COLOUR_LITERAL.test(rule.body))
+    .filter((rule) => declarations(rule.body).some(({ property, value }) => {
+      if (isBlock(rule) && property.startsWith('--')) return false;
+      const unquoted = value.replace(/"[^"]*"|'[^']*'/g, '""');
+      return COLOUR_LITERAL.test(value) || NAMED_COLOUR.test(unquoted);
+    }))
     .map((rule) => `${rule.at ? `${rule.at} ` : ''}${rule.selector}`);
 }
 
@@ -309,7 +373,8 @@ test('every pair of the list reaches its contrast ratio in light and dark', () =
   assert.deepEqual(failingPairs(THEMES, outlined).map(describePair), []);
 });
 
-test('outside the three token blocks styles.css names every colour by a token variable', () => {
+test('styles.css writes no colour except through a token variable (hex, colour function, named or system colour)', () => {
+  assert.equal(NAMED_COLOURS.length, 148);
   assert.deepEqual(colourLiterals(CSS), []);
   assert.match(CSS, /\.dialog::backdrop\s*\{\s*background:\s*var\(--backdrop\)/);
 });
@@ -403,11 +468,43 @@ test('negative: a second block, a block selector elsewhere, or a later redefinit
   assert.deepEqual(checkBlocks(`${CSS}\n.tile { --tile-gap: 8px; }\n`, THEMES, SCALE), []);
 });
 
+test('styles.css holds nothing the checks cannot read (a nested rule, a ; inside a string or url())', () => {
+  assert.deepEqual(unreadable(CSS), []);
+});
+
 test('negative: a colour literal outside the token blocks fails, inside them it does not', () => {
   assert.deepEqual(colourLiterals(`${CSS}\n.dialog::backdrop { background: rgba(0, 0, 0, 0.35); }\n`), ['.dialog::backdrop']);
   assert.deepEqual(colourLiterals(`${CSS}\n@media (max-width: 600px) { .tile { color: #f00; } }\n`), ['@media (max-width: 600px) .tile']);
   assert.deepEqual(colourLiterals(`${CSS}\n.tile { border-color: hsl(0 0% 50%); }\n`), ['.tile']);
   assert.deepEqual(colourLiterals(`${CSS}\n.tile { border-color: transparent; color: currentColor; }\n`), []);
+});
+
+test('negative: a named or system colour, and a literal in an ordinary declaration of a token block, fail', () => {
+  assert.deepEqual(colourLiterals(`${CSS}\n.tile { color: white; }\n`), ['.tile']);
+  assert.deepEqual(colourLiterals(`${CSS}\n.tile { border: 1px solid DarkSlateGray; }\n`), ['.tile']);
+  assert.deepEqual(colourLiterals(`${CSS}\n.tile { outline-color: Highlight; }\n`), ['.tile']);
+  assert.deepEqual(colourLiterals(`${CSS}\n.tile { background: ButtonFace; }\n`), ['.tile']);
+  // The light block with an ordinary declaration: the sheet's :root block, with one declaration added.
+  const lightBlock = CSS.replace(/(^|\n):root\s*\{/, '$1:root { background: #f9f9f9;');
+  assert.notEqual(lightBlock, CSS, 'the light block was not found to plant the declaration in');
+  assert.deepEqual(colourLiterals(lightBlock), [':root']);
+  const darkBlock = CSS.replace(':root[data-theme="dark"] {', ':root[data-theme="dark"] { color: black;');
+  assert.notEqual(darkBlock, CSS, 'the dark block was not found to plant the declaration in');
+  assert.deepEqual(colourLiterals(darkBlock), [':root[data-theme="dark"]']);
+  // Not colours: a name in a property, inside a longer word, or in a quoted string; and a token variable in a block.
+  assert.deepEqual(colourLiterals(`${CSS}\n.tile { white-space: nowrap; transition: background-color .1s; content: "Red"; }\n`), []);
+  assert.deepEqual(colourLiterals(`${CSS}\n.tile { animation: tan-fade 1s; font-family: redaction, sans-serif; }\n`), []);
+});
+
+test('negative: a nested rule, or a ; inside a string or url(), is refused (a check could not read it)', () => {
+  assert.deepEqual(unreadable(`${CSS}\n.tile { color: var(--ink); .x { --danger: #ff0000; } }\n`), ['.tile: a nested rule']);
+  assert.deepEqual(unreadable(`${CSS}\n.tile::after { content: "a;b"; }\n`), ['a ; inside a quoted string']);
+  assert.deepEqual(unreadable(`${CSS}\n.tile::after { content: 'a;b'; }\n`), ['a ; inside a quoted string']);
+  assert.deepEqual(unreadable(`${CSS}\n.tile { background: url(data:image/png;base64,AAAA); }\n`), ['a ; inside url()']);
+  assert.deepEqual(unreadable(`${CSS}\n.tile::after { content: "abc }\n`).at(-1), 'a quoted string that does not end');
+  // Not refused: quotes and url() without a ; in them.
+  assert.deepEqual(unreadable(`${CSS}\n.tile::after { content: "a"; background: url(x.png); }\n`), []);
+  assert.deepEqual(declarations('color: var(--ink); --a: 1'), [{ property: 'color', value: 'var(--ink)' }, { property: '--a', value: '1' }]);
 });
 
 test('negative: a control outlined with border makes border a 3:1 pair, which fails', () => {

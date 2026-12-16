@@ -60,7 +60,7 @@ behaviour, and the look is the one defined by the tokens below.
 | Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu today, the "more" menus later). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on |
 | Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it | Shown on focus; Escape hides it |
 | SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3). Not modal | Takes focus when it opens; Escape or its close button closes it and returns focus to the opener |
-| Dialog | `ui/Dialog.jsx` | A confirmation, and nothing else: "Sign out everywhere?", "Delete this?" | Modal; opens on Cancel; Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it |
+| Dialog | `ui/Dialog.jsx` | A confirmation, and nothing else: "Sign out everywhere?", "Delete this?" | Modal; opens on Cancel; Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request) |
 | Toast | `ui/Toast.jsx` | A note that an action finished. It leaves by itself and can be dismissed. A failure is never only a toast | Announced politely; its dismiss button is an IconButton |
 | Tabs | `ui/Tabs.jsx` | Views of one result (Data, Generated SQL, Query JSON) | Only the chosen tab is in the Tab order; arrows, Home and End move and choose |
 | SegmentedControl | `ui/SegmentedControl.jsx` | One choice of a few, side by side (the chart type) | A radio group: arrows, Home and End move and choose |
@@ -151,12 +151,17 @@ before measuring. The pairs:
 It also fails when a role is missing or renamed in `tokens.js`, when a variable is missing, renamed, extra or different
 in one of the three blocks, or when the two dark blocks differ. It reads every rule of `styles.css`, not only the first
 match: each of the three blocks must stand there exactly once, no other rule may use a block's selector, and no other
-rule may declare a token variable (a later redefinition fails). Outside the three blocks `styles.css` holds no colour
-literal at all: a hex colour or a colour function (`rgb()`, `rgba()`, `hsl()` and the like) anywhere else fails, so
-every colour is a token variable (the keywords `transparent` and `currentColor` are not palette colours and stay
-allowed). The dialog's backdrop is the `backdrop` token for that reason. Its negative cases run the same checks on
-broken input and expect them to fail, among them the committed fixture `tests/web/fixtures/pale-muted.json` (a pale
-muted text).
+rule may declare a token variable (a later redefinition fails). No declaration of `styles.css` writes a colour other
+than through a token variable: a hex colour, a colour function (`rgb()`, `rgba()`, `hsl()` and the like), one of the 148
+named colours or a system colour (`Canvas`, `ButtonFace` and the others of CSS Color 4, current and deprecated) in the
+value of any declaration fails, except in the token variables (`--…`) of the three blocks; so an ordinary declaration
+inside a token block (`:root { background: #fff; }`) fails too. The keywords `transparent` and `currentColor` are not
+palette colours and stay allowed, and a quoted string is not read for names (`content: "Red"` is text). The dialog's
+backdrop is the `backdrop` token for that reason. The checks read one level of rules and split declarations on `;`, so
+the sheet may hold nothing they cannot read: a nested rule (CSS nesting) or a `;` inside a quoted string or a `url()`
+fails. Their scope is `styles.css`: colours in the client's scripts (the chart palette in `tokens.js`, an inline
+`style`) are not read by them. Its negative cases run the same checks on broken input and expect them to fail, among
+them the committed fixture `tests/web/fixtures/pale-muted.json` (a pale muted text).
 
 Package 1 changed only what the test required: the light `accent` (and `focus`) from `#2370cd` to `#226cc6` (it was
 4.43:1 on `code`), the dark `accent-ink` from `#ffffff` to `#0b0b0b` (white on `#338ced` was 3.43:1), and control

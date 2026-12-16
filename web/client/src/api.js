@@ -65,19 +65,42 @@ export function redirectToSignIn(returnTo = currentRoute()) {
 
 const retryChanged = () => emit('cubebi-session-retry', { count: pending.size });
 
-function waitForSignInService(retry, state) {
+// A request the platform answered with 503 "Sign-in service unavailable" waits here: one automatic retry after 10 seconds,
+// then until retrySessionRequests() (the banner's "Try again") or its own retry runs it. The platform refused it before
+// acting on it, so a waiting request can also be dropped: options.signal, once aborted, ends the wait with an AbortError
+// and the request is never sent again. A request that is being sent is never dropped (the server may act on it), so the
+// signal does nothing then. options.onWait(run) is told when the request starts waiting (with a function that sends it
+// again now) and when it stops (with null), so that the caller can offer its own way out, for example in a modal dialog
+// that makes the banner unreachable.
+function waitForSignInService(retry, state, options) {
   return new Promise((resolve, reject) => {
     const entry = { timer: null, running: false, run: null };
+    const stopWaiting = () => {
+      if (entry.timer) clearTimeout(entry.timer);
+      pending.delete(entry);
+      options.signal?.removeEventListener('abort', drop);
+      options.onWait?.(null);
+      retryChanged();
+    };
+    function drop() {
+      if (entry.running || !pending.has(entry)) return;
+      stopWaiting();
+      reject(new DOMException('The request was cancelled while it waited for the sign-in service', 'AbortError'));
+    }
     entry.run = () => {
       if (entry.running || !pending.has(entry)) return;
       entry.running = true;
-      if (entry.timer) clearTimeout(entry.timer);
-      pending.delete(entry);
-      retryChanged();
+      stopWaiting();
       state.automaticDone = true;
       retry().then(resolve, reject);
     };
+    if (options.signal?.aborted) {
+      reject(new DOMException('The request was cancelled while it waited for the sign-in service', 'AbortError'));
+      return;
+    }
     pending.add(entry);
+    options.signal?.addEventListener('abort', drop);
+    options.onWait?.(entry.run);
     retryChanged();
     if (!state.automaticDone) entry.timer = setTimeout(entry.run, 10_000);
   });
@@ -100,7 +123,7 @@ async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDo
     const sessionUnavailable = await res.clone().json()
       .then((body) => body?.error === 'Sign-in service unavailable')
       .catch(() => false);
-    if (sessionUnavailable) return waitForSignInService(retry, state);
+    if (sessionUnavailable) return waitForSignInService(retry, state, options);
   }
   return res;
 }
@@ -150,7 +173,7 @@ async function req(method, url, body, options = {}) {
     headers,
     credentials: 'same-origin',
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  }, { redirect401: options.redirect401 });
+  }, { redirect401: options.redirect401, signal: options.signal, onWait: options.onWait });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -174,17 +197,19 @@ export const api = {
 // whatever cookie the browser now holds: a session there is signed out with a second request, carrying that session's
 // CSRF token; no session means the browser is already signed out. Answers true when the sign-out the person asked for
 // was made, false when this browser simply had no session left (nothing everywhere was ended then). Never sends the
-// browser to sign-in. Any other failure is thrown, as before.
-export async function signOutSession(everywhere) {
+// browser to sign-in. Any other failure is thrown, as before. signal and onWait reach every request it sends (see
+// waitForSignInService): a sign-out that waits for the sign-in service can be retried or dropped by the caller.
+export async function signOutSession(everywhere, { signal, onWait } = {}) {
   const path = everywhere ? '/api/auth/logout-everywhere' : '/api/auth/logout';
   const notSignedIn = (e) => {
     if (e?.status !== 401) throw e;
     return false;
   };
-  const attempt = () => api.post(path, {}, { redirect401: false }).then(() => true, notSignedIn);
+  const options = { redirect401: false, signal, onWait };
+  const attempt = () => api.post(path, {}, options).then(() => true, notSignedIn);
   let done = await attempt();
   if (!done) {
-    const me = await api.get('/api/me', { redirect401: false }).catch(notSignedIn);
+    const me = await api.get('/api/me', options).catch(notSignedIn);
     if (me) {
       setSession(me);
       done = await attempt();

@@ -42,7 +42,8 @@ The rules for using the parts are in the [interface patterns](/design/ui-pattern
 - Contrast is enforced in CI: a colour change that breaks a pair fails the build. Meeting it changed four things in
   package 1: the light and dark accent, the dark accent's text, the dark danger (both colours for text on a hovered
   button, whose fill is the wash) and every control outline (now `control-border`, 3:1). Outside the token blocks the
-  style sheet holds no colour literal, so every colour goes through a token.
+  style sheet's declarations write no colour except through a token variable (no hex colour, colour function, named
+  or system colour; a nested rule, which the check could not read, fails too).
 - We carry the work a library would do: each part's keyboard handling and ARIA roles are ours to get right and to
   test. The parts stay small and few for that reason; a part is added only when a page needs it.
 - **An exception to [ADR 0019](/decisions/0019-typescript-for-new-code), accepted by the owner on 2026-12-17 (D-2.0-b in

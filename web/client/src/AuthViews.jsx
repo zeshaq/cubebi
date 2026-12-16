@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { restartSignIn, retrySessionRequests, signOutSession } from './api.js';
 import Button from './ui/Button.jsx';
 import Dialog from './ui/Dialog.jsx';
@@ -15,6 +15,8 @@ const USER_MENU = {
   confirm: 'Yes, sign out everywhere',
   confirming: 'Signing out everywhere…',
   cancel: 'Cancel',
+  waiting: 'The sign-in service is not answering, so nothing has been signed out yet. Try again, or cancel to stay signed in.',
+  retry: 'Try again',
 };
 
 const SIGN_IN_ERRORS = {
@@ -77,27 +79,56 @@ export function SessionServiceBanner({ count }) {
 // The account menu (Menu): the person's name and e-mail, "Sign out" and "Sign out everywhere". Plain sign-out runs from the
 // menu, which stays open to show its progress or failure; "Sign out everywhere" asks first, in a Dialog (a confirmation),
 // which shows its own progress and failure. Both call the same signOutSession as before.
+//
+// The modal dialog makes the page behind it inert, the sign-in service banner and its "Try again" included. So when the
+// confirmed sign-out waits for the sign-in service (a 503 the platform answers before acting), the dialog itself is the
+// way out: it says so, its confirm button becomes "Try again" (sends that request again now) and Cancel and Escape drop
+// the waiting request (it is never sent) and close the dialog, still signed in. While the request is being sent, the
+// dialog is busy as before.
 export function UserMenu({ user, onSignedOut }) {
   const [busy, setBusy] = useState(false);
   const [confirmEverywhere, setConfirmEverywhere] = useState(false);
   const [error, setError] = useState('');
   const [confirmError, setConfirmError] = useState('');
-  // The trigger shows the person's name. With no name at all it would be an empty, icon-like trigger, which Menu refuses
-  // without a fixed label (menuTriggerName), so it then takes the fixed "Account" as its name instead of failing on data.
+  const [retryWaiting, setRetryWaiting] = useState(null);
+  const abort = useRef(null);
+  // The trigger shows the person's name, or the fixed "Account" as its visible text when there is no name at all (an
+  // empty, icon-like trigger is what Menu refuses without a fixed label, menuTriggerName).
   const name = String(user.displayName || '').trim() || String(user.username || '').trim();
   const signOut = async (everywhere) => {
     setBusy(everywhere ? 'everywhere' : 'one');
     setError('');
     setConfirmError('');
+    const controller = new AbortController();
+    abort.current = controller;
+    // A function passed to a state setter is called as an updater: wrap it.
+    const onWait = everywhere ? (run) => setRetryWaiting(() => run) : undefined;
     try {
       // false: this browser had no session left (see signOutSession), so the plain signed-out view, never "everywhere".
-      const done = await signOutSession(everywhere);
+      const done = await signOutSession(everywhere, { signal: controller.signal, onWait });
       onSignedOut(everywhere && done);
     } catch (e) {
+      setBusy(false);
+      if (e?.name === 'AbortError') {
+        // Cancelled while it waited: nothing was sent that the platform acted on. Close the dialog, still signed in.
+        setConfirmEverywhere(false);
+        return;
+      }
       if (everywhere) setConfirmError(e.message);
       else setError(e.message);
-      setBusy(false);
+    } finally {
+      if (abort.current === controller) abort.current = null;
+      setRetryWaiting(null);
     }
+  };
+  const waiting = busy === 'everywhere' && Boolean(retryWaiting);
+  const cancelEverywhere = () => {
+    if (waiting) {
+      abort.current?.abort();
+      return;
+    }
+    setConfirmError('');
+    setConfirmEverywhere(false);
   };
   const items = [
     {
@@ -121,12 +152,11 @@ export function UserMenu({ user, onSignedOut }) {
       <Menu
         className="user-menu"
         label={USER_MENU.menu}
-        trigger={name}
-        triggerLabel={name ? undefined : USER_MENU.menu}
+        trigger={name || USER_MENU.menu}
         items={items}
         header={(
           <div className="menu-header">
-            <strong>{name}</strong>
+            {name && <strong>{name}</strong>}
             {user.email && <span className="muted small">{user.email}</span>}
           </div>
         )}
@@ -136,13 +166,13 @@ export function UserMenu({ user, onSignedOut }) {
         open={confirmEverywhere}
         title={USER_MENU.confirmTitle}
         danger
-        busy={busy === 'everywhere'}
-        error={confirmError}
-        confirmLabel={USER_MENU.confirm}
+        busy={busy === 'everywhere' && !waiting}
+        error={waiting ? USER_MENU.waiting : confirmError}
+        confirmLabel={waiting ? USER_MENU.retry : USER_MENU.confirm}
         busyLabel={USER_MENU.confirming}
         cancelLabel={USER_MENU.cancel}
-        onConfirm={() => signOut(true)}
-        onCancel={() => { setConfirmError(''); setConfirmEverywhere(false); }}
+        onConfirm={() => (waiting ? retryWaiting() : signOut(true))}
+        onCancel={cancelEverywhere}
       >
         <p>{USER_MENU.confirmText}</p>
       </Dialog>
