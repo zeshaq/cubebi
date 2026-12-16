@@ -11,6 +11,18 @@ a file that can live in git.
 
 ## Epics and tasks
 
+### 2.0 UI foundations
+
+Added on the owner's word on 2026-12-16, after a hands-on study of how a commercial BI tool organises its interface
+(patterns and workflows learned, nothing copied). Plan: `docs/plans/2.0-ui-foundations.md`.
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| 2.0.1 | Interface parts (tokens, buttons, menus, side panel, dialogs, toasts, the four states: loading, empty, error, no access), a pattern guide and a contrast test | M | | ☐ |
+| 2.0.2 | App shell: a left navigation rail grouped by task, collapsible and usable on narrow screens; one page-header shape | M | 2.0.1 | ☐ |
+| 2.0.3 | Dashboard view and edit modes: tile chrome with freshness, settings in a side panel, draft state, no endless spinners | M | 2.0.2 | ☐ |
+| 2.0.4 | Explore in three columns: fields, result tabs, design panel | M | 2.0.1 | ☐ |
+
 ### 2.1 Dashboard format
 
 | ID | Task | Size | Depends on | Status |
@@ -125,3 +137,4 @@ Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Pha
 
 - 2026-12-02: Page created.
 - 2026-12-02: Added 2.6.7 (palette validator in the repository), from the Phase 0 G3 review.
+- 2026-12-16: Added epic 2.0 (UI foundations) on the owner's word.
