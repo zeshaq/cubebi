@@ -6644,3 +6644,15 @@ Verification of this round (slot 1, working tree on `a8213b5`):
   `disable` operation, `{previous_enabled, updated_enabled}`; every group-membership event allowed; no other `details`,
   no representation). The copy was then removed with `--remove`.
 - The docs build (the container of `CLAUDE.md`, `cubebi-docs-build1`): exit 0.
+
+**Fix round 2** (2026-12-16, G1 S1: the CI `keycloak` job's time against its limit)
+
+- On pull request #41 (head `849b8ff`) the `keycloak` job took 56m59s against its 60-minute limit (50m11s on #40; the
+  other jobs: `stack` 22m16s, `restore` 26m54s, `restore-keycloak` 12m39s, `static` 57s). As the review suggested for a
+  time within five minutes of the limit, `.github/workflows/ci.yml` raises the job's `timeout-minutes` from 60 to 90 and
+  its comment records both measured times, the new limit and the rule: when a run comes within 15 minutes of 90 (75
+  minutes or more), `test-realm.sh` moves into a job of its own. Nothing else in the workflow changed; no page of
+  `docs/` or `CLAUDE.md` states the job's limit or expected time, so none changed.
+- Verification: the workflow parses as YAML (`python3 -I` with `yaml.safe_load`), the `keycloak` job's `timeout-minutes`
+  reads 90 and every other job's limit is as before; `./scripts/check-secrets.sh` clean. The new limit is proved only by
+  the next CI run.
