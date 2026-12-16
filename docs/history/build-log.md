@@ -6656,3 +6656,22 @@ Verification of this round (slot 1, working tree on `a8213b5`):
 - Verification: the workflow parses as YAML (`python3 -I` with `yaml.safe_load`), the `keycloak` job's `timeout-minutes`
   reads 90 and every other job's limit is as before; `./scripts/check-secrets.sh` clean. The new limit is proved only by
   the next CI run.
+
+
+### Merge and deploy (orchestrator, 2026-12-16)
+
+- **Before the merge:**
+  - G1 (security) approved `3834ede` (pass 1) and `71428f2` (scoped pass 2, after fix round 2).
+  - The owner confirmed D-1.7-k on pull request #41 before the deploy.
+  - CI on the final head `001206a` (the approved head plus one record commit) was green: `static` 1m5s, `stack` 18m38s
+    (under the 25-minute line), `restore` 27m16s, `restore-keycloak` 15m23s, `keycloak` 38m51s (limit now 90), and the
+    docs deploy.
+- **Deploy** from the main checkout at `001206a`:
+  - `verify.sh --sockets-only`: passed. No `.env` key added.
+  - The runbook's backup block: `20261216T173238Z-001206a`. It is the way back: the realm script `0006` cannot be
+    rolled back once recorded.
+  - `docker compose up -d --build --wait --remove-orphans`: exit 0. The realm driver applied `0006`; no long-running
+    container was recreated.
+- **After the deploy:** `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 185 checks passed, the admin-events
+  check included. The content hash was the same before and after.
+- **Merge:** `check-clean-merge.sh 71428f2 001206a` passed; merged as `99b48d4`.
