@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import Button from './Button.jsx';
 
 // A confirmation, and nothing else (pattern 3 of plan 2.0: settings go in a side panel; a dialog only asks "are you
@@ -10,6 +11,17 @@ import Button from './Button.jsx';
 // outcome of the confirmed action (its error above all) is shown where the person is looking. A parent whose action
 // can wait without an end must not leave it busy for that wait, but give the dialog a way out (UserMenu: "Try again"
 // and Cancel while the sign-out waits for the sign-in service).
+//
+// onCancel may be called twice for one close: when Escape's cancel event cannot be cancelled (the browser closes the
+// dialog anyway, for example on a second Escape without a user gesture between), the cancel event calls it, and the
+// observer below, seeing the close the parent did not ask for, calls it again if the parent has not yet set `open` to
+// false. A parent's onCancel must therefore be safe to call twice (UserMenu's is: it closes, or drops a waiting request,
+// and a second call finds nothing left to do).
+//
+// The element is rendered into document.body (a portal), not where the parent stands: a modal dialog inside a hidden
+// ancestor (the narrow screen's closed navigation overlay holds the account menu) would be modal and invisible at once.
+// React events still bubble to the parent's tree, so a keyboard handler above it must leave keys inside a dialog alone
+// (Shell does).
 
 const strings = {
   confirm: 'Confirm',
@@ -74,7 +86,7 @@ export default function Dialog({
     event.preventDefault();
     if (!busy) onCancel?.();
   };
-  return (
+  return createPortal(
     <dialog ref={dialog} className="dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} onCancel={onCancelEvent}>
       <h2 id={`${id}-title`}>{title}</h2>
       <div id={`${id}-body`} className="dialog-body">{children}</div>
@@ -85,6 +97,7 @@ export default function Dialog({
           {busy && busyLabel ? busyLabel : confirmLabel}
         </Button>
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }

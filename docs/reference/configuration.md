@@ -917,11 +917,18 @@ The public client files render nothing until `GET /api/me` succeeds. A 401 sends
 `/api/auth/login`; 403 is shown as an error (the role refusal as "Your role does not allow this"). Only the exact session-service 503 body keeps the page and retries once
 after 10 seconds, with one shared "The sign-in service is not answering" / "Try again" message. Other 503s do not retry.
 Two automatic sign-in redirects within a minute without a session stop with browser and cookie recovery guidance. The
-user menu signs out through the API and shows a local signed-out view. A 401 from either sign-out route is not sent to
+account menu (at the foot of the navigation rail since plan 2.0 package 2; before, in the top bar) signs out through the
+API and shows a local signed-out view. A 401 from either sign-out route is not sent to
 sign-in: the client asks `GET /api/me` once (a sign-in completed in another tab may have replaced the session the request
 carried), signs that session out with its CSRF token if there is one, and otherwise shows the plain signed-out view. "Sign out everywhere" asks for confirmation in a
 dialog (since plan 2.0 package 1; before, inside the menu) and has the same signed-out result after every session is
-ended. The Vite dev server's Origin is port 18453, so
+ended. The modal dialog makes the banner's "Try again" unreachable, so when its request is answered with the
+session-service 503 the dialog offers its own way out: it says that nothing has been signed out yet (and, during the
+first wait, that CubeBI will send the request again by itself after the 10 seconds, which signs out everywhere if the
+service answers), its confirm button becomes "Try again", which sends that request at once, and Cancel or Escape drops
+the waiting request (it is never sent) and closes the dialog, still signed in. A request that is being sent is never
+dropped: while it is on its way the dialog is busy and Cancel does nothing. When the account menu goes away (the app
+leaves its pages) a waiting sign-out request is dropped and no further request of that sign-out is started. The Vite dev server's Origin is port 18453, so
 its state-changing requests are refused by CSRF; use the built app on 18450 for write testing.
 
 ### Roles and permissions
@@ -995,7 +1002,10 @@ name, not the generated SQL.
 **The client** hides what the role cannot use, from the `permissions` of `GET /api/me` (the server's gate is the
 control): the Explore page and the save, edit, delete and "add to dashboard" controls without `content.write`; the
 "Generated SQL" tab and the Model page without `cube.sql` (the Model page reads plain `meta`, which every role needs, so
-it is hidden for display only). A role without `content.write` opens a saved chart in the read-only chart view
+it is hidden for display only). The navigation rail (`web/client/src/ui/Shell.jsx`, plan 2.0 package 2) applies the same
+rules as the top bar it replaced: "Look" holds Dashboards and Charts for every role, "Build" holds Explore (with
+`content.write`) and Data model (with `cube.sql`), and a group with no item is left out, so a Viewer sees Dashboards and
+Charts, an Explorer also Explore, and a Developer and an Admin also Data model. The routes are unchanged. A role without `content.write` opens a saved chart in the read-only chart view
 `#/chart/<id>`, and a Viewer's dashboard date-range choice is applied to the view without saving. A page the role
 cannot use, typed into the address bar, shows "Your role does not allow this". The client reads `GET /api/me` once per
 page load: after a change of role, the server follows at the session's next check (above), but an open page keeps the

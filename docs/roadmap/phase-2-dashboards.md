@@ -19,7 +19,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 2.0.1 | Interface parts (tokens, buttons, menus, side panel, dialogs, toasts, the four states: loading, empty, error, no access), a pattern guide and a contrast test | M | | ✅ |
-| 2.0.2 | App shell: a left navigation rail grouped by task, collapsible and usable on narrow screens; one page-header shape | M | 2.0.1 | ☐ |
+| 2.0.2 | App shell: a left navigation rail grouped by task, collapsible and usable on narrow screens; one page-header shape | M | 2.0.1 | ✅ |
 | 2.0.3 | Dashboard view and edit modes: tile chrome with freshness, settings in a side panel (each change still saved at once), no endless spinners | M | 2.0.2 | ☐ |
 | 2.0.4 | Explore in three columns: fields, result tabs, design panel | M | 2.0.3 | ☐ |
 

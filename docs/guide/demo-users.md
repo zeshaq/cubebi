@@ -64,7 +64,9 @@ API answers `400 error-user-attribute-read-only`), and Keycloak's account API ha
 The realm role decides which features of CubeBI a person may use (task 1.5.1,
 [ADR 0031](/decisions/0031-roles-and-permissions); the full table is in the
 [configuration reference](/reference/configuration#roles-and-permissions)); the rows they see stay the access policies'
-above, whatever the role. Roles stack: each role may do everything of the roles below it.
+above, whatever the role. Roles stack: each role may do everything of the roles below it. The navigation rail shows each
+role its own items: Dashboards and Charts (under "Look") for every role, Explore (under "Build") from Explorer up, and
+Data model from Developer up.
 
 | Role | Demo users | What they can do |
 |---|---|---|

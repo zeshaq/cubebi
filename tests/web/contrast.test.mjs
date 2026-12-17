@@ -8,11 +8,17 @@
 //    rule declares a token variable (a later redefinition fails).
 // 3. Every pair of the list below reaches its ratio in both themes (WCAG 2 contrast). Alpha colours (border, wash) are
 //    composited over the fill below them before measuring.
-// 4. Outside the three blocks styles.css holds no colour literal (a hex colour or a colour function): every colour is a
-//    token variable.
-// 5. Negative cases run the same checkers on broken input and expect them to fail: the committed fixture with a pale
+// 4. No declaration of styles.css writes a colour other than through a token variable: a hex colour, a colour function,
+//    a named colour or a system colour fails anywhere except in the token variables (`--…`) of the three blocks.
+// 5. styles.css holds nothing these checks cannot read (`unreadable`): they read ordinary rules, entering only the group
+//    at-rules @media, @supports, @container and @keyframes, and split declarations on `;`. So a nested rule, a `;` inside
+//    a quoted string or a url(), any other at-rule (a statement such as @import, @layer a, b; or @charset, and one that
+//    holds declarations directly, such as @font-face, @property or @page), a `;` in a rule's prelude (where a statement
+//    at-rule ends up, before the next rule) and text after the last rule all fail.
+// 6. Negative cases run the same checkers on broken input and expect them to fail: the committed fixture with a pale
 //    muted-text value, the values from before fix round 1 on the wash, a missing token, a renamed variable, dark blocks
-//    that differ, a second block, a later redefinition, a colour literal, and a control outlined with `border`.
+//    that differ, a second block, a later redefinition, a colour literal, a control outlined with `border`, and each kind
+//    of input the checks cannot read.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -121,28 +127,40 @@ function boundsControl(selectorList) {
   });
 }
 
+/** The rules and at-rules of one level of a style sheet (comments already removed): each block's prelude and body, and
+ *  the text after the last block. Braces are matched by depth, as the sheet holds no brace in a string. */
+function blocks(src) {
+  const found = [];
+  let i = 0;
+  for (;;) {
+    const open = src.indexOf('{', i);
+    if (open < 0) break;
+    let depth = 1;
+    let j = open + 1;
+    while (j < src.length && depth) {
+      if (src[j] === '{') depth++;
+      else if (src[j] === '}') depth--;
+      j++;
+    }
+    found.push({ prelude: src.slice(i, open).trim(), body: src.slice(open + 1, j - 1) });
+    i = j;
+  }
+  return { found, rest: src.slice(i) };
+}
+
+/** The at-rules the checks enter: group rules that hold ordinary rules (and @keyframes, whose keyframe rules hold
+ *  declarations). Every other at-rule is refused by `unreadable`. */
+export const ENTERED_AT_RULES = ['@media', '@supports', '@container', '@keyframes'];
+
 /** Every innermost rule of a style sheet: its selector list, its declarations and the at-rule it stands in (`at`, '' at
  *  the top level, white space collapsed; nested @media blocks are entered). */
 export function cssRules(css) {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [];
   const walk = (src, at) => {
-    let i = 0;
-    while (i < src.length) {
-      const open = src.indexOf('{', i);
-      if (open < 0) break;
-      let depth = 1;
-      let j = open + 1;
-      while (j < src.length && depth) {
-        if (src[j] === '{') depth++;
-        else if (src[j] === '}') depth--;
-        j++;
-      }
-      const prelude = src.slice(i, open).trim();
-      const body = src.slice(open + 1, j - 1);
+    for (const { prelude, body } of blocks(src).found) {
       if (prelude.startsWith('@')) walk(body, prelude.replace(/\s+/g, ' '));
       else rules.push({ selector: prelude, body, at });
-      i = j;
     }
   };
   walk(text, '');
@@ -307,11 +325,31 @@ export function declarations(body) {
 }
 
 /** What the checks here cannot read, so the sheet may hold none of it: a rule whose body holds a further rule (CSS
- *  nesting: the checks read one level of rules, and a nested rule would hide its declarations from them), and a `;`
- *  inside a quoted string or an unquoted url() (declarations are split on `;`). */
+ *  nesting: the checks read one level of rules, and a nested rule would hide its declarations from them); an at-rule the
+ *  walker does not enter as a group of ordinary rules (ENTERED_AT_RULES): a statement at-rule (`@import …;`, `@layer a,
+ *  b;`, `@charset`, `@namespace`) and one that holds declarations directly (`@font-face`, `@property`, `@page`); a `;`
+ *  in a rule's prelude, which is where a statement at-rule lands when a rule follows it (`@layer a, b; .tile {` reads as
+ *  one prelude); text after the last rule (a statement at-rule at the end); and a `;` inside a quoted string or an
+ *  unquoted url() (declarations are split on `;`). */
 export function unreadable(css) {
-  const problems = cssRules(css).filter((rule) => rule.body.includes('{'))
-    .map((rule) => `${rule.at ? `${rule.at} ` : ''}${rule.selector}: a nested rule`);
+  const problems = [];
+  const walk = (src, at) => {
+    const { found, rest } = blocks(src);
+    for (const { prelude, body } of found) {
+      const where = `${at ? `${at} ` : ''}${prelude.replace(/\s+/g, ' ')}`;
+      if (prelude.includes(';')) {
+        problems.push(`${where}: a ; in a rule's prelude (a statement at-rule before the rule?)`);
+      } else if (prelude.startsWith('@')) {
+        const name = (prelude.match(/^@[\w-]+/) || [prelude])[0].toLowerCase();
+        if (ENTERED_AT_RULES.includes(name)) walk(body, prelude.replace(/\s+/g, ' '));
+        else problems.push(`${where}: an at-rule the checks do not read`);
+      } else if (body.includes('{')) {
+        problems.push(`${where}: a nested rule`);
+      }
+    }
+    if (rest.trim()) problems.push(`${at ? `${at}: ` : ''}text after the last rule (a statement at-rule?): ${rest.trim().slice(0, 40)}`);
+  };
+  walk(css.replace(/\/\*[\s\S]*?\*\//g, ''), '');
   const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
   let quote = null;
   let url = false;
@@ -468,7 +506,7 @@ test('negative: a second block, a block selector elsewhere, or a later redefinit
   assert.deepEqual(checkBlocks(`${CSS}\n.tile { --tile-gap: 8px; }\n`, THEMES, SCALE), []);
 });
 
-test('styles.css holds nothing the checks cannot read (a nested rule, a ; inside a string or url())', () => {
+test('styles.css holds nothing the checks cannot read (a nested rule, an at-rule they do not enter, a ; in a prelude, a string or url(), text after the last rule)', () => {
   assert.deepEqual(unreadable(CSS), []);
 });
 
@@ -505,6 +543,29 @@ test('negative: a nested rule, or a ; inside a string or url(), is refused (a ch
   // Not refused: quotes and url() without a ; in them.
   assert.deepEqual(unreadable(`${CSS}\n.tile::after { content: "a"; background: url(x.png); }\n`), []);
   assert.deepEqual(declarations('color: var(--ink); --a: 1'), [{ property: 'color', value: 'var(--ink)' }, { property: '--a', value: '1' }]);
+});
+
+test('negative: a statement at-rule, an at-rule holding declarations, and text after the last rule are refused', () => {
+  // A statement at-rule followed by a rule: its text lands in the rule's prelude, and the rule's colour would go unread.
+  const layered = `${CSS}\n@layer base, parts;\n.tile { color: white; }\n`;
+  assert.deepEqual(colourLiterals(layered), [], 'the colour checker cannot see the rule behind a statement at-rule');
+  assert.deepEqual(unreadable(layered), ['@layer base, parts; .tile: a ; in a rule\'s prelude (a statement at-rule before the rule?)']);
+  assert.deepEqual(unreadable(`@charset "utf-8";\n${CSS}`).length, 1);
+  assert.match(unreadable(`@charset "utf-8";\n${CSS}`)[0], /^@charset "utf-8"; :root: a ; in a rule's prelude/);
+  assert.deepEqual(unreadable(`${CSS}\n@media (max-width: 600px) { @import url(x.css); .tile { color: var(--ink); } }\n`),
+    ['@media (max-width: 600px) @import url(x.css); .tile: a ; in a rule\'s prelude (a statement at-rule before the rule?)']);
+  // At-rules that hold declarations directly, not rules: not read, so refused.
+  assert.deepEqual(unreadable(`${CSS}\n@property --tile-ink { syntax: '<color>'; inherits: false; initial-value: red; }\n`),
+    ['@property --tile-ink: an at-rule the checks do not read']);
+  assert.deepEqual(unreadable(`${CSS}\n@font-face { font-family: x; src: local(x); }\n`), ['@font-face: an at-rule the checks do not read']);
+  assert.deepEqual(unreadable(`${CSS}\n@page { color: red; }\n`), ['@page: an at-rule the checks do not read']);
+  assert.deepEqual(unreadable(`${CSS}\n@layer parts { .tile { color: red; } }\n`), ['@layer parts: an at-rule the checks do not read']);
+  // A statement at-rule at the very end has no rule after it: text after the last rule.
+  assert.deepEqual(unreadable(`${CSS}\n@import url(x.css);\n`), ['text after the last rule (a statement at-rule?): @import url(x.css);']);
+  // Not refused: the group at-rules the checks enter, and a nested group.
+  assert.deepEqual(ENTERED_AT_RULES, ['@media', '@supports', '@container', '@keyframes']);
+  assert.deepEqual(unreadable(`${CSS}\n@supports (display: grid) { @media (min-width: 1px) { .tile { color: var(--ink); } } }\n`), []);
+  assert.deepEqual(unreadable(`${CSS}\n@keyframes r2 { from { opacity: 0; } to { opacity: 1; } }\n`), []);
 });
 
 test('negative: a control outlined with border makes border a 3:1 pair, which fails', () => {

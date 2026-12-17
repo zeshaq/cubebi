@@ -5,6 +5,7 @@ import Button from '../ui/Button.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
+import PageHeader from '../ui/PageHeader.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 
 // Without content.write (a Viewer) the page lists the charts read-only: each opens the read-only chart view, and there is no
@@ -31,10 +32,7 @@ export default function Charts() {
   };
   return (
     <div className="page">
-      <div className="page-head">
-        <h1>Saved charts</h1>
-        {writes && <Button variant="primary" href="#/explore">New chart</Button>}
-      </div>
+      <PageHeader title="Saved charts" primary={writes && <Button variant="primary" href="#/explore">New chart</Button>} />
       {error && (isRoleRefusal(error.message)
         ? <NoAccess compact />
         : <ErrorState what="The chart could not be deleted" message={error.message} onRetry={() => remove(error.chart)} />)}

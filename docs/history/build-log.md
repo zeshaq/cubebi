@@ -6971,3 +6971,188 @@ How fix round 2 was verified:
   inside its throwaway folder. Counted, not explained away: the owner decides.
 - **Screenshots** looked at, light and dark: the waiting dialog (notice in the danger colour, Cancel and "Try again"),
   with the banner dimmed behind the backdrop.
+
+## 2026-12-17 · Phase 2, epic 2.0, package 2: the app shell and the page header
+
+Task 2.0.2, plan `docs/plans/2.0-ui-foundations.md` package 2 (with the six notes carried from package 1's G1 pass 3),
+built by `opus-builder` (Opus 5.5) in slot 1 on branch `p2-2.0-2-shell`, from `6ff4025`.
+[Interface patterns](/design/ui-patterns), "The shell".
+
+**What was done**
+
+- **The shell** (`web/client/src/ui/Shell.jsx`, new). The top bar is gone: a signed-in person's pages sit beside one left
+  navigation rail, a `nav` landmark ("Main"), grouped per pattern 1: "Look" (Dashboards, Charts) and "Build" (Explore,
+  Data model). The permission rules moved unchanged from `App.jsx` into the rail (`NAV`: Explore needs `content.write`,
+  Data model `cube.sql`); a group with no item for the role is left out. The current page's item carries
+  `aria-current="page"` (a chart's read-only view marks Charts, as the top bar did). Its foot holds the theme (the same
+  select; collapsed, an icon button named for the current theme, "Theme: system", that moves to the next), the account
+  menu (the person's name; collapsed, an icon named "Account") and, on wide screens, "Collapse navigation" / "Expand
+  navigation" (`aria-expanded`). Collapsed, the rail shows icons only: each item keeps its label in the markup (visually
+  hidden, so it stays the accessible name) and shows it as a Tooltip to its right on hover or focus. The choice is kept
+  in `localStorage` (`cubebi-rail`).
+- **Narrow screens** (below 768 px): a bar across the top holds the menu button ("Open navigation", `aria-expanded`) and
+  the name. The rail opens as an overlay: focus moves to its first item and is held there (Tab and Shift+Tab wrap, read
+  on the document so that focus on no element still gets them; the bar and the page are `inert`); Escape, its close
+  button, a click beside it, or choosing an item closes it and returns focus to the menu button (after the render that
+  lifts `inert`). A key inside the account menu's dialog is the dialog's, and the open account menu's own Escape closes
+  only the menu. The rail stays mounted while closed (`hidden`), so the account menu, and a sign-out it waits for, are
+  never dropped by closing the overlay or by widening the window.
+- **`PageHeader`** (`web/client/src/ui/PageHeader.jsx`, new): a breadcrumb (the pages above, as links), the title (or an
+  editable name in its place), then `controls` (what changes the view), `primary`, `share` and the "more" menu (an icon
+  button named "More actions"), in that order. Every page's header uses it: Dashboards (the Create form as the
+  primary), a dashboard (breadcrumb Dashboards; the date range; Edit or Done), Saved charts (New chart), a chart's
+  read-only view (breadcrumb Charts; Show table or Show chart), Explore (breadcrumb Charts; the name field; "Add to
+  dashboard…"; Save; "Save as new" in the more menu) and Data model. Headings and labels are unchanged (R6).
+- **Gating and routes:** `App.jsx` keeps the session start-up (`GET /api/me`), the sign-in redirect and both sign-out paths
+  on their code paths, and only hands the signed-in page to `Shell`; the sign-in, signed-out, unsupported and
+  session-retry views stay outside the shell; the routes are unchanged.
+- **Icons** (`ui/icons.jsx`): the brand mark, the four pages, the menu, collapse and expand, account and theme, drawn for
+  this project (R3).
+- **Styles:** the top bar's rules gave way to the rail's and the header's, through the token variables only. Explore's
+  sticky field panel now measures from the top of the window (no bar above it on wide screens). The header's title
+  takes at least 12rem before its actions wrap onto their own line.
+- **Docs:** the pattern guide (patterns 1 and 2 built, a section "The shell", the Shell and PageHeader rows, the Tooltip,
+  Menu and Dialog rows, the contrast section), `configuration.md` (the account menu at the rail's foot and its dialog's
+  wait; the rail's items by role), `getting-started.md`, `architecture.md` and `demo-users.md` (the rail and the account
+  menu), the roadmap tick.
+
+**The six notes carried from package 1's G1 pass 3**
+
+1. **The colour check's holes** (`tests/web/contrast.test.mjs`). `unreadable` now walks the sheet itself: any at-rule
+   other than the group rules the checks enter (`@media`, `@supports`, `@container`, `@keyframes`) fails, so a statement
+   at-rule (`@import`, `@layer a, b;`, `@charset`, `@namespace`) and one holding declarations itself (`@font-face`,
+   `@property`, `@page`) are refused; a `;` in a rule's prelude (where a statement at-rule lands before the next rule:
+   the review's `@layer base, parts;` then `.tile { color: white; }`) fails; text after the last rule fails. A new
+   negative test covers each; the file's header comment and the pattern guide's contrast section say what is read.
+2. **The waiting notice and the automatic retry.** `api.js` tells `onWait` whether the one automatic retry is still to
+   come. During the first wait the dialog says "CubeBI will try again by itself in a few seconds, which signs you out
+   everywhere if the service answers. Try again now, or cancel to stay signed in."; a later wait (none left) keeps the
+   earlier sentence.
+3. **`configuration.md`** describes the dialog's own "Try again" and Cancel during the session-service wait, that a
+   request being sent is never dropped, and the unmount case.
+4. **Cancel in the render between a retry starting and the dialog turning busy.** `UserMenu` reads whether its request
+   waits, or is being sent, from refs set at that moment (`onWait` is called synchronously), not from the last render:
+   Cancel aborts only a waiting request and does nothing while one is being sent, so it neither aborts a signal no wait
+   listens to nor closes the dialog. `signOutSession` also starts no further request once its signal is aborted.
+5. **`onCancel` may run twice:** `Dialog`'s comment and the pattern guide say so, and that a handler must be safe to call
+   twice (`UserMenu`'s is).
+6. **A waiting request dropped when `UserMenu` unmounts:** its cleanup aborts the sign-out's signal (no further request
+   is started either, note 4).
+
+**Departures and problems**
+
+- **`Dialog` renders into `document.body` (a portal)**, not in the plan. A modal dialog inside a hidden ancestor is modal
+  and invisible at once, and the account menu's dialog now lives in the rail, which is hidden on a narrow screen while
+  the overlay is closed (a confirmation opened wide, then the window narrowed, which R2 now does). `createPortal` is
+  `react-dom`'s; no new dependency. React events still bubble through the parent tree, so `Shell` leaves keys inside a
+  dialog alone.
+- **`Tooltip` takes `describes={false}`**, not in the plan's file list. The first R2 run showed each collapsed item's
+  accessible description repeating its name ("Dashboards", description "Dashboards"), so a screen reader read it twice.
+  With `describes={false}` the tooltip, which only repeats the name, is `aria-hidden` and not tied to the item; the rail
+  uses it.
+- **The header squeezed a title into a column of letters at 390 px** (first R2 run's screenshot of `#/dashboards`:
+  "Das / hb / oar / ds"); the overflow check passed, as nothing was wider than the page. The title now has a 12rem basis,
+  so the actions wrap below it, and R2 checks that no word of a title is broken over lines at 390 px on every route.
+  Run on the copy built before the fix, that line failed on `#/dashboards`, a dashboard and the unknown route (the
+  control).
+- **The data model's tables overflowed the page at 390 px** (scrollWidth 626), from before this package: the new
+  390 px line on every route found it. Each view's card (`.model-view`) now scrolls its tables sideways inside itself;
+  the only change to `Model.jsx` outside its header.
+- **`ui/icons.jsx`, `ui/Tooltip.jsx`** are not in the plan's file list (above).
+- **Explore's "Save as new"** moved into the header's more menu (pattern 2's fixed order: primary, Share, more); "Add to
+  dashboard…" stays a select, among the controls before the actions. An acceptance run that drives the client by labels
+  finds "Save as new" as a menu item now, and the navigation in a `nav` at the left (the plan's release risk, O20).
+- **Collapsed rail and long lists:** collapsed, the item list does not clip its tooltips, so it does not scroll; four
+  items fit. The "Manage" group's arrival may need the tooltips moved out of the list.
+- **One R2 line was wrong in the first run:** the collapsed theme button clicked twice in one task reached the button
+  before React rendered, so it read "dark" instead of the system theme; the script now clicks once per task.
+
+**How it was verified**
+
+- **Web tests** (`node --test 'tests/web/*.test.mjs'`, the Node image pinned in `scripts/test-api.sh`, no network, `web/`
+  and `tests/` read-only): 24 passed, 0 failed (contrast 18, `a11y` 6). **Negative controls** for note 1 on scratch
+  copies (`p22/mutate.py`): the unmutated copy exit 0, and each of these exit 1 at the test named: the at-rule check,
+  the prelude check and the text-after-the-last-rule check each removed from `unreadable` (the new negative test); the
+  review's `@layer base, parts;` then `.tile { color: white; }`, an `@property` with a colour `initial-value`, and an
+  `@import` at the end, each planted in `styles.css` (the sheet's own test). 7 of 7 as expected.
+- **Client build** (`vite build` in `cubebi-unit1-web`, `web/` read-only, no network): exit 0. **R3:** `git diff
+  --exit-code web/package.json web/package-lock.json` exit 0.
+- **`KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`** (slot 1), twice: once when the change was complete, and once
+  more for the three fixes the first R2 run led to (the title's basis, `describes={false}`, the model's tables). Both:
+  "All 189 checks passed"; Node tests 86 of 86; "Authorisation test matrix: 215 passed, 0 failed"; "Roles and the
+  permission matrix: 245 passed, 0 failed"; "Audit log: 26 passed, 0 failed"; the content hash the same before and
+  after; "API TESTS PASSED"; restore runbook test 340 passed, 0 failed; the refusal cases' 3 and 5 checks; "REHEARSAL
+  PASSED". The API tests are unchanged. Then `verify.sh` with the six variables on each kept copy: "All 189 checks
+  passed". Then `--remove`.
+- **R2, scripted in the browser** (R1: headless Google Chrome on the copy only, over `--remote-debugging-pipe`, in a
+  throwaway subfolder of the slot's scratch folder with `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `TMPDIR=t` and
+  `--user-data-dir=profile` there; the demo users' password read from the copy's own `.env` and never printed). The
+  scripts stay until G1 ends in the slot's scratch folder, `p22/r2/` (`r2.py`, built from `r2_base.py`, package 1's
+  driver, and `r2_checks.py`, this package's checks; `run.sh`, rule 11's marker and process listings). On the final
+  copy: **150 passed, 4 failed** in the full run; the four were the Tooltip line, whose script still found the tooltip
+  through `aria-describedby`, which `describes={false}` removes. The script now finds it beside the item and also
+  asserts `aria-hidden` and no `aria-describedby`; that step ("roles") run again alone, twice: 96 passed, 0 failed each
+  time. The lines, as printed (light and dark unless said):
+  - **Each role's rail, at 1440 px, open and collapsed**, against the top bar's items before (package 1's build log for
+    Viewer and Explorer; the unchanged `NAV` rules for Developer and Admin), and the permissions `GET /api/me` returned:
+    Viewer `[Look: Dashboards, Charts]` (before: Dashboards, Charts; no permission of the two); Explorer `[Look:
+    Dashboards, Charts] [Build: Explore]` (before: Dashboards, Explore, Charts; `content.write`); Developer and Admin
+    `[Look: Dashboards, Charts] [Build: Explore, Data model]` (before: Dashboards, Explore, Charts, Data model;
+    `content.write`, `cube.sql`). The same set as before for every role; only the order changed, by group.
+  - **Tab order** (light, each role), rail open: CubeBI, the role's items, Theme (combobox), the person's name (button),
+    Collapse navigation, then the page; collapsed: CubeBI, the items, "Theme: system", "Account", "Expand navigation".
+    The current page's item has `aria-current=page`.
+  - **Collapsed:** 56 px wide; every item's accessible name is its label (Chrome's accessibility tree); kept in
+    `localStorage` and still collapsed after a reload; opened again, the key is removed. Focused, an item shows its
+    Tooltip to its right, `aria-hidden`, not tied by `aria-describedby`; Escape hides it; the item has no description
+    (the first run's line read "Dashboards" as its description, the control for `describes={false}`). The collapsed
+    theme button goes System, Light, Dark, System.
+  - **390 px:** the rail hidden, the bar's "Open navigation" (`aria-expanded` false), no horizontal overflow. Enter opens
+    the overlay with focus on its first item, the role's items, the bar and the page `inert`; Tab goes round the
+    overlay and wraps back to the first item, Shift+Tab stays in it and wraps; **after Escape the active element is
+    "Open navigation"**; choosing Charts in it opens `#/charts`, closes it and returns focus to the menu button; a click
+    beside it closes it the same way.
+  - **Every route loads the same page** (Developer): `#/dashboards` (h1 Dashboards), `#/dashboards/<id>` (the dashboard's
+    name, breadcrumb Dashboards), `#/charts` (Saved charts), `#/chart/<id>` (the chart's name, breadcrumb Charts),
+    `#/explore` (the empty name field), `#/explore/<id>` (the chart's name in the field), `#/model` (Data model), an
+    unknown route and `/` with no hash (Dashboards), each with its rail item marked (none for the unknown route). At 390
+    px every one has no horizontal overflow and no word of its title broken over lines; the same line on the copy built
+    before the fixes failed on `#/dashboards`, a dashboard and the unknown route (the squeezed title) and on `#/model`
+    (scrollWidth 626). Explore's header: the select, Save, then "More actions", which opens on "Save as new" (menuitem)
+    and returns focus to itself on Escape.
+  - **Refusal:** a Viewer typing `#/explore` or `#/model` gets NoAccess ("Not available", "Your role does not allow
+    this") inside the shell, no item marked; a Viewer's `#/chart/<id>` is the read-only view under Charts.
+  - **Outside the shell:** `#/sign-in?error=state` ("Sign in to CubeBI" and the state message), `#/signed-out`, the
+    unsupported view (its event dispatched), and the session-service banner at start-up (`GET /api/me` answered 503
+    "Sign-in service unavailable" by Fetch interception) have no rail and no bar; the banner's Try again lets the request
+    through, the shell appears and the banner goes. Signed in, the banner stands in the page's column beside the rail.
+  - **Sign-in wiring on the new shell:** "Sign out" from the rail's account menu: the signed-out view (outside the
+    shell), `GET /api/me` with the browser's cookies 401, the session row (found by the SHA-256 of the cookie, never
+    printed) 1 to 0; the same from the 390 px overlay; "Sign out everywhere" in one of two browsers of the same user: the
+    confirmation asked (a child of `body`; still signed in before confirming), the "everywhere" view, `GET /api/me` 401
+    in both, both rows gone and none left for the user; a deep link `#/charts` without a session returns to `#/charts`
+    after sign-in.
+  - **The carried notes in the browser** (`logout-everywhere` held by Fetch interception): the first 503 wait says
+    CubeBI will try again by itself; "Try again" and Cancel clicked in one task (Cancel still enabled when clicked: the
+    render between the two was reached) leave the retry running, the dialog open and busy, and its 503 waits again
+    instead of ending as a cancel; the second wait says "Try again, or cancel to stay signed in." and no automatic
+    retry; Cancel then drops it, still signed in (note 2, note 4). With the shell unmounted during the first wait
+    (`#/sign-in` typed), no request in 12 seconds (the automatic retry was due at 10), still signed in, session row 1
+    (note 6). Not run against the old code: the note 4 and note 6 lines have no control from before the fix.
+  - **Keys in the overlay:** Escape in the open account menu closes only the menu; the confirmation opens visible from
+    the overlay (modal, on top) on Cancel, and Escape closes only the dialog, focus back on the account button; then
+    Escape closes the overlay. A confirmation opened at 1440 px stays modal, visible and on top when the window narrows
+    to 390 px with the rail hidden, and Escape closes it.
+  - **No console error** in any step (the forced 503s excepted where they were forced).
+  - The copy's content hash (rule 5) was the same before and after the R2 runs on each copy; no `apitest-` object left.
+- **Screenshots**, light and dark, looked at: each role at 1440 px open and collapsed and at 390 px closed and open, the
+  collapsed tooltip, every route at 1440 and 390 px, Explore's more menu, the account menu in the overlay, the dialog
+  from the overlay and after narrowing, the waiting notices, the views outside the shell and both banners.
+- **Rule 11:** nothing new in `.pki/nssdb`, `.config/chromium`, `.cache/fontconfig` or `.cache/mesa_shader_cache`
+  (`.cache/chromium` and `.cache/mesa_shader_cache_db` missing) in any run; new entries only in `.config/google-chrome`
+  and `.cache/google-chrome` (148 after the first run, 1838 after the last; `Default`, `Profile 1`, `Profile 4`, `Local
+  State`, metrics), attributed to the owner's own Chrome under rule 11's exception: its browser process (no `--type`,
+  no `--user-data-dir`, no `--headless`), started at 11:12:38 local time, before the marker (12:00:17), is in every
+  run's before and after listing; each run's command is recorded with `HOME`, the XDG folders and
+  `--user-data-dir=profile`; and each run's profile held entries newer than the marker (309).
+- **Docs build** (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
