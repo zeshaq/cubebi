@@ -111,6 +111,7 @@ export default defineConfig({
         items: [
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Architecture', link: '/guide/architecture' },
+          { text: 'Security', link: '/guide/security' },
           { text: 'Semantic model', link: '/guide/semantic-model' },
           { text: 'Demo users', link: '/guide/demo-users' },
           { text: 'Repository layout', link: '/guide/repository' },

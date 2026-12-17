@@ -6971,3 +6971,57 @@ How fix round 2 was verified:
   inside its throwaway folder. Counted, not explained away: the owner decides.
 - **Screenshots** looked at, light and dark: the waiting dialog (notice in the danger colour, Cancel and "Try again"),
   with the banner dimmed behind the backdrop.
+
+## 2026-12-17 · Phase 1, epic 1.8, package 4: the security page and `SECURITY.md`
+
+Task 1.8.7, plan `docs/plans/1.8-documentation.md`, package 4 (approved at gate P, scoped pass 2, at `6ff4025`; S1
+and S2 applied as written in `e86d636`), built by `opus-builder` (Claude Opus 5.5) in slot 2 on branch
+`p1-1.8-7-security-page`, from `e86d636`. Standard tier. No code, configuration or container changes.
+
+**What was done**
+
+- **[The security page](/guide/security)** (`docs/guide/security.md`, new), written from the code and the ADRs at
+  `e86d636`. "What protects data" in ten parts (the Cube proxy, the per-person token, the access policies and masking,
+  the query hook's refusals, the closed SQL login, roles and permissions, sessions, sign-in and CSRF, the single entry,
+  the audit log, the database roles): each row names the claim, its code (file and line at `e86d636`) and the existing
+  check that shows the refusal, quoted by the name the check prints, from `verify.sh`, `tests/api/`, `tests/cube/`,
+  `platform/test/`, `scripts/test-proxy.sh`, `scripts/test-realm.sh` or `scripts/test-migrations.sh`; each part links
+  its ADRs. One claim has no such check and says "not covered by a test": that Cube reads the warehouse as
+  `cube_reader` with read grants only (ADR 0003). No `web/client/` file is cited. Then the trust boundaries as a
+  list; "What must never change": hard rules 1 to 5 and 8 of `CLAUDE.md` by number, with `CLAUDE.md` as the authority
+  (rule 1 with ADR 0021's condition that the install is not exposed beyond localhost before task 6.1.5), and the
+  invariants of ADRs 0004, 0006, 0021, 0022, 0025, 0028, 0029, 0030, 0031 and 0032; and ten known gaps, each recorded
+  in an ADR, a roadmap task or the configuration reference, with the task that would close it or "no task", and the
+  statement that this is not the full list of limitations (task 1.8.9).
+- **`SECURITY.md`** (new, at the root): report privately through GitHub's private vulnerability reporting for this
+  repository (its "Report a vulnerability" address), never in a public issue; what to include; only the latest
+  `main` is supported until the first release; a link to the security page. No e-mail address and no personal name.
+- **`docs/.vitepress/config.mts`**: "Security" in the Guide sidebar, after "Architecture".
+- 1.8.7 ticked on the phase 1 page.
+- **The evidence files** (kept in the slot's scratch folder until the package's G1 ends): `p187/claims.md`, the claim
+  table (every claim with its ADR, file and line at `e86d636`, and its checks, or "not covered by a test"; every
+  must-never-change item with the rule or ADR it restates and its number on the page; the page's rows mapped to the
+  claim IDs), and `p187/gaps.md`, the candidate gap list (every gap considered, the ones on the page and the ones left
+  out, each with its source and the reason).
+
+**Problems and fixes**
+
+- None in the build. While writing, three statements were narrowed to what a check shows: the trust boundary to
+  Keycloak says the proxy sets the forwarding headers (shown by `verify.sh`), not that Keycloak trusts only the proxy's
+  address (a setting no check reads); the `cube_reader` claim names its exact grants; and the audit claims cite the
+  audit program's sections (`tests/api/audit.mjs`), which show the unauthenticated case.
+
+**How it was verified**
+
+- The docs build of `CLAUDE.md`, run as written in the slot's worktree with `CUBEBI_SLOT=2` (container
+  `cubebi-docs-build2`, VitePress's dead-link check on, as the config leaves it): exit 0, "build complete", no dead
+  link, twice (after the first draft and on the finished tree). The sidebar check is a `grep` of the built files, no
+  browser: `href="/guide/security"` is in `docs/.vitepress/dist/guide/security.html` (once, the sidebar) and in
+  `guide/architecture.html` (twice, the sidebar and the "next page" link).
+- The plan's private-detail `grep` over `SECURITY.md` and `docs/guide/security.md` prints only `127.0.0.1`, the
+  documented subnet `10.246.10.0`, the docs site and this repository's GitHub address.
+- `grep` for `web/client` in both files: none (exit 1). `./scripts/check-secrets.sh` (`CUBEBI_SLOT=2`): exit 0, 12
+  secret values loaded, 337 lines in 5 files scanned, no secrets found.
+- No stack container changes, so no copy, rehearsal or `verify.sh` run; the claims were read against the code and the
+  tests at `e86d636`, not re-run. The merge precondition (GitHub's private vulnerability reporting on, D-1.8-d) and
+  the link check after the deploy are the orchestrator's.
