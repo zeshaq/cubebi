@@ -91,8 +91,12 @@ unsupported and session-retry views stand outside it (`App.jsx`), and so does th
 - **Narrow screens** (below 768 px): a bar across the top holds the menu button ("Open navigation") and the name. The
   button opens the rail as an overlay above the page: focus moves to its first item and is held in it (Tab and
   Shift+Tab wrap; the bar and the page are inert). Escape, its close button ("Close navigation"), a click beside it, or
-  choosing an item closes it and returns focus to the menu button. A key inside the account menu's dialog is the
-  dialog's, and the open account menu's own Escape closes only the menu. The rail stays mounted while closed (hidden), so
+  choosing an item closes it and returns focus to the menu button. While a modal dialog is open (the account menu's
+  confirmation), every key is the dialog's, wherever focus is (also on no element, after a click on its text or while
+  its buttons are disabled), and the open account menu's own Escape closes only the menu. A request that starts waiting
+  for the sign-in service while the overlay is open (a plain "Sign out" during an outage) closes it, so that the
+  session-service banner beside the page, with its notice and "Try again", is in reach and not inert behind the overlay;
+  not while a modal dialog is open, which then offers its own way out. The rail stays mounted while closed (hidden), so
   nothing the account menu is doing is dropped by closing it.
 
 ## A side panel or a dialog

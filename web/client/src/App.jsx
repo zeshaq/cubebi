@@ -117,6 +117,7 @@ export default function App() {
     <Shell
       section={section}
       banner={<SessionServiceBanner count={retryCount} />}
+      waits={retryCount}
       account={(compact) => <UserMenu user={user} onSignedOut={onSignedOut} compact={compact} />}
     >
       {page}

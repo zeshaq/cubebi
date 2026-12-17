@@ -928,7 +928,11 @@ first wait, that CubeBI will send the request again by itself after the 10 secon
 service answers), its confirm button becomes "Try again", which sends that request at once, and Cancel or Escape drops
 the waiting request (it is never sent) and closes the dialog, still signed in. A request that is being sent is never
 dropped: while it is on its way the dialog is busy and Cancel does nothing. When the account menu goes away (the app
-leaves its pages) a waiting sign-out request is dropped and no further request of that sign-out is started. The Vite dev server's Origin is port 18453, so
+leaves its pages) a waiting "Sign out everywhere" request is dropped and no further request of it is started; a plain
+"Sign out" is not dropped then: it ends only this browser's session, which was asked for, so its automatic retry is
+still sent and the signed-out view follows when the service answers. On a narrow screen a plain "Sign out" from the
+navigation overlay that waits for the sign-in service closes the overlay, so the banner's notice and "Try again" are in
+reach. The Vite dev server's Origin is port 18453, so
 its state-changing requests are refused by CSRF; use the built app on 18450 for write testing.
 
 ### Roles and permissions

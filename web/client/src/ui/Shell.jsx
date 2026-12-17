@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { can } from '../api.js';
 import { setThemePref } from '../theme.js';
 import IconButton from './IconButton.jsx';
@@ -17,7 +17,11 @@ import Tooltip from './Tooltip.jsx';
 // Narrow screens (below 768 px): the rail is an overlay, opened by the menu button of a bar across the top. Focus moves to
 // its first item and is held in it (Tab and Shift+Tab wrap, and everything else is inert); Escape, its close button, a
 // click beside it, or choosing an item closes it and returns focus to the menu button. The rail stays mounted while it is
-// closed (hidden), so the account menu and anything it waits for are never dropped by opening or closing it.
+// closed (hidden), so the account menu and anything it waits for are never dropped by opening or closing it. While a
+// modal dialog is open (the account menu's confirmation), every key is the dialog's, wherever focus is. A request that
+// starts waiting for the sign-in service while the overlay is open closes it, so that the banner beside the page (its
+// notice and "Try again") is not left inert behind the overlay; not while a modal dialog is open, which then offers its
+// own way out (G1 of plan 2.0 package 2, S1 and S2).
 
 const strings = {
   brand: 'CubeBI',
@@ -50,6 +54,24 @@ const NARROW = '(max-width: 767px)';
 const RAIL_KEY = 'cubebi-rail';
 const FOCUSABLE = 'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+function readTheme() {
+  try {
+    return localStorage.getItem('cubebi-theme') || 'system';
+  } catch {
+    return 'system'; // Storage may be unavailable: the system theme, as theme-init.js leaves it.
+  }
+}
+
+// Whether a modal dialog is open. Where the browser cannot answer ':modal', any open <dialog> counts (every <dialog> of
+// this app is shown modal, ui/Dialog.jsx), so an unsure answer leaves the keys to the dialog.
+function modalOpen() {
+  try {
+    return Boolean(document.querySelector('dialog:modal'));
+  } catch {
+    return Boolean(document.querySelector('dialog[open]'));
+  }
+}
+
 function readCollapsed() {
   try {
     return localStorage.getItem(RAIL_KEY) === 'collapsed';
@@ -76,11 +98,11 @@ export function visibleGroups(allowed = can) {
     .filter(([, items]) => items.length > 0);
 }
 
-export default function Shell({ section, account, banner, children }) {
+export default function Shell({ section, account, banner, waits = 0, children }) {
   const narrow = useNarrow();
   const [collapsedPref, setCollapsedPref] = useState(readCollapsed);
   const [overlay, setOverlay] = useState(false);
-  const [pref, setPref] = useState(() => localStorage.getItem('cubebi-theme') || 'system');
+  const [pref, setPref] = useState(readTheme);
   const rail = useRef(null);
   const menuButton = useRef(null);
   const id = useId();
@@ -124,14 +146,28 @@ export default function Shell({ section, account, banner, children }) {
     }
   }, [open]);
 
+  // A request that starts waiting for the sign-in service (waits, the number waiting, rises) while the overlay is open
+  // closes it: the banner with its notice and "Try again" is in the page column, which the open overlay makes inert (G1
+  // S2). A layout effect, so the overlay closes in the same task as the banner appears and the banner is never shown
+  // inert first. Not while a modal dialog is open: the dialog (the account menu's "Sign out everywhere") then offers its
+  // own way out, and the overlay stays as the place its Cancel returns focus to.
+  const lastWaits = useRef(waits);
+  useLayoutEffect(() => {
+    const rose = waits > lastWaits.current;
+    lastWaits.current = waits;
+    if (rose && open && !modalOpen()) closeOverlay();
+  }, [waits, open, closeOverlay]);
+
   // While the overlay is open, keys are read on the document, so that focus on no element (after a click on the rail's
   // empty space) still gets Escape and Tab.
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event) => {
-      // A key inside a dialog (the account menu's confirmation) is the dialog's; one a part has handled (the open account
-      // menu's Escape) is that part's.
-      if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('dialog'))) return;
+      // While a modal dialog is open (the account menu's confirmation), every key is the dialog's, also when focus is on
+      // no element (Chrome drops it to the body when the dialog's buttons are disabled while busy): the browser keeps Tab
+      // to the dialog (and its own controls) and sends Escape to the dialog (G1 S1). A key inside a dialog is the
+      // dialog's, and one a part has handled (the open account menu's Escape) is that part's.
+      if (event.defaultPrevented || modalOpen() || (event.target instanceof Element && event.target.closest('dialog'))) return;
       const box = rail.current;
       if (!box) return;
       if (event.key === 'Escape') {

@@ -13,14 +13,16 @@ export function currentMode() {
   return mq().matches ? 'dark' : 'light';
 }
 
+// The choice is kept in localStorage ('cubebi-theme'); where storage is unavailable it lasts for this page only, and the
+// page still changes theme (G1 of plan 2.0 package 2, note 5).
 export function setThemePref(pref) {
-  if (pref === 'light' || pref === 'dark') {
-    document.documentElement.dataset.theme = pref;
-    localStorage.setItem('cubebi-theme', pref);
-  } else {
-    delete document.documentElement.dataset.theme;
-    localStorage.removeItem('cubebi-theme');
-  }
+  const keep = pref === 'light' || pref === 'dark';
+  if (keep) document.documentElement.dataset.theme = pref;
+  else delete document.documentElement.dataset.theme;
+  try {
+    if (keep) localStorage.setItem('cubebi-theme', pref);
+    else localStorage.removeItem('cubebi-theme');
+  } catch { /* The choice then lasts for this page only. */ }
   window.dispatchEvent(new Event('cubebi-theme'));
 }
 

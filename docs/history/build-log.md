@@ -7156,3 +7156,90 @@ built by `opus-builder` (Opus 5.5) in slot 1 on branch `p2-2.0-2-shell`, from `6
   run's before and after listing; each run's command is recorded with `HOME`, the XDG folders and
   `--user-data-dir=profile`; and each run's profile held entries newer than the marker (309).
 - **Docs build** (`CUBEBI_SLOT=1`, `cubebi-docs-build1`): exit 0.
+
+**Fix round 1** (G1 security pass 1, report `docs/history/reviews/2026-12-17-g1-2.0.2-shell.md`: approve, two "should
+fix", eight notes; `opus-builder`, Opus 5.5, slot 1, from `652fa81`).
+
+- **S1, keys while the confirmation is open in the overlay** (`ui/Shell.jsx`). The overlay's document key handler now
+  leaves every key alone while a modal dialog is open (`dialog:modal`; where the browser cannot answer that selector,
+  any open `<dialog>` counts, as every dialog of the app is modal), not only a key whose target is inside one. The
+  review's scenario is real: confirmed by keyboard, the dialog turns busy and disables both buttons, and Chrome drops
+  focus to the body; before the fix, Escape then closed the overlay behind the still open dialog and Tab was sent to
+  the inert rail, so focus never reached "Try again" or Cancel. Now Escape cancels the dialog (dropping the waiting
+  request) and Tab reaches its buttons. The review's second case (a click on the dialog's text) does not leave focus on
+  the body in Chrome: the `<dialog>` element itself takes focus, so the old code already left those keys alone; that
+  line passes on both. `Dialog.jsx`'s comment says what a document handler must do.
+- **S2, a plain "Sign out" that waits, in the overlay** (`ui/Shell.jsx`, `App.jsx`). `Shell` takes `waits` (the number of
+  requests waiting for the sign-in service, `App`'s `retryCount`). When it rises while the overlay is open, the overlay
+  closes (a layout effect, so it closes in the same task as the banner appears and the banner is never shown inert
+  first) and focus returns to the menu button; the banner, with its notice and "Try again", is then two Tab presses
+  away. Not while a modal dialog is open: "Sign out everywhere" waits in its dialog, which is the way out, and the
+  overlay stays for Cancel to return focus to. Of the review's three suggestions this is the second; the banner keeps
+  its one place in the page column on every width.
+- **Note 2, a plain "Sign out" dropped on unmount** (`AuthViews.jsx`): changed. Only "Sign out everywhere" gets an abort
+  signal now, so the unmount drop (note 6 of package 1) covers it alone; a plain sign-out goes on after the app leaves the
+  shell, as before this package, its automatic retry included, and ends the session it was asked to end, so a
+  signed-out view opened by hand during the wait is not left showing while the session lives once the service answers.
+  The everywhere case keeps the drop: nothing would show its dialog any more.
+- **Note 5, storage unavailable** (`ui/Shell.jsx`, `theme.js`): the theme preference is read through a guarded
+  `readTheme` (the system theme when storage throws, as `theme-init.js` already does), and `setThemePref` sets the page's
+  theme first and writes `localStorage` inside a `try`, so the choice lasts for the page when it cannot be kept.
+  `theme.js` is not in the plan's file list; the note names it.
+- **Docs:** the pattern guide's "The shell" (keys while a modal dialog is open; a wait closes the overlay) and
+  `configuration.md` (the unmount drop for "Sign out everywhere" only; the overlay closing on a plain sign-out's wait).
+- **Not changed:** notes 1, 3, 4, 6, 7 and 8 need no code (note 3's runner exit status is fixed in the scratch script
+  below; note 8 is the orchestrator's). After the busy state focus stays on no element, on wide screens as before, and
+  Chrome's first Tab from there can leave the page for the browser's own controls (the native modal dialog's
+  behaviour; the next Tab returns to Cancel); not changed here.
+
+How fix round 1 was verified:
+
+- **Web tests** (the pinned Node image, no network): 24 passed, 0 failed. **Client build:** exit 0. **R3:** `git diff
+  --exit-code web/package.json web/package-lock.json` exit 0. **Docs build** (`cubebi-docs-build1`): exit 0.
+- **Negative control:** `KEEP=1 ./scripts/rehearse-rebuild.sh HEAD` (slot 1, the code before the round, `652fa81`):
+  "All 189 checks passed", "API TESTS PASSED", "REHEARSAL PASSED". The round's R2 lines alone (`R2_ONLY=fr1`) on it: 10
+  passed, 6 failed, the six that fail without the fixes: S1's busy case (Escape left the dialog open and closed the
+  overlay; Tab after the wait stayed on no element, `(body)` then `(body)`), S2 in light and dark (overlay still open,
+  the banner inert, focus on the disabled "Signing out…" item, Tab never reached "Try again"), note 2 (no request in
+  14 s, the session row still 1, `GET /api/me` 200 under the "You are signed out" view) and note 5 (the shell never
+  rendered: `SecurityError`). The ten that passed: the text-click lines (above), console lines and the second Cancel.
+  Then `--remove`.
+- **`KEEP=1 ./scripts/rehearse-rebuild.sh --worktree`** (slot 1), once, at the end: "All 189 checks passed"; Node
+  tests 86; session cases 78 passed; "Authorisation test matrix: 215 passed, 0 failed"; "Roles and the permission
+  matrix: 245 passed, 0 failed"; "Audit log: 26 passed, 0 failed"; "API TESTS PASSED"; restore runbook test 340 passed,
+  0 failed; the refusal cases' 3 and 5 checks; "REHEARSAL PASSED". Then `verify.sh` with the six variables on the kept
+  copy: "All 189 checks passed".
+- **R2 on that copy** (the same driver as before, now in `p22fr1/r2/`; its exit status now reflects the lines, note
+  3): the full run, every step, **169 passed, 3 failed**. Every line of the package's own run passed again. The three
+  failures were the new script's: the S2 console lines counted the line's own `GET /api/me` 401 after the sign-out,
+  and the busy case's Tab line wanted both presses in the dialog where Chrome sends the first out of the page (above).
+  Both restated (the console filter drops only a 401 from `/api/me`; the Tab line wants a dialog button within two
+  presses, never a page element, and the last press in the dialog), the round's step run again alone, twice: 18
+  passed, 0 failed each time. Under the restated condition the old code's recorded presses, `(body)` and `(body)`,
+  still fail. The round's lines, at 390 px:
+  - **S1, busy then waiting** (light; `logout-everywhere` held by Fetch interception, then answered 503): confirmed by
+    keyboard on "Yes, sign out everywhere"; focus on no element while busy and once waiting; the wait keeps the overlay
+    open; Escape cancels the dialog, not the overlay; no request in 3 s; still signed in (session row 1). Again, Tab
+    after the wait: `(body)`, Cancel, "Try again"; Cancel then drops the second wait.
+  - **S1, a click on the dialog's text** (light and dark): focus on the `<dialog>`; Tab moves it to Cancel; Escape
+    cancels the dialog and leaves the overlay open, focus back in the rail.
+  - **S2** (light and dark; `/api/auth/logout` answered 503): the overlay closes, the banner is shown and not inert,
+    focus on "Open navigation", Tab reaches "Try again" in two presses; its Enter sends the sign-out again, which ends
+    the session (`GET /api/me` 401, session row 1 to 0).
+  - **Note 2** (1440 px): a plain "Sign out" waiting, `#/signed-out` typed: the automatic retry is sent 9.9 s later and
+    ends the session (row 1 to 0, `GET /api/me` 401, the view "You are signed out").
+  - **Note 5** (1440 px; reading `localStorage` made to throw `SecurityError` by a script added before the page's own,
+    after sign-in): the shell renders, and the theme select sets the page to dark with no error.
+  - No console error in any step (the forced 503s and the line's own 401 excepted).
+  - The copy's content hash (rule 5) was the same before and after the R2 runs on each copy; no `apitest-` object left.
+- **Screenshots** looked at: the S2 wait in light and dark (overlay closed, banner and "Try again" under the bar), the
+  same on the old code (overlay open over an inert banner, the menu on "Signing out…"), the dialog's wait in the
+  overlay, the shell with storage blocked.
+- **Rule 11:** nothing new in `.pki/nssdb`, `.config/chromium`, `.cache/fontconfig` or `.cache/mesa_shader_cache`
+  (`.cache/chromium` and `.cache/mesa_shader_cache_db` missing) in any run; new entries only in `.config/google-chrome`
+  and `.cache/google-chrome`, attributed under rule 11's exception to the owner's own Chrome (its browser process, no
+  `--type`, `--user-data-dir` or `--headless`, started 11:12:38, before this round's marker at 14:44:49, in every
+  listing); each run's command sets `HOME`, the XDG folders and `--user-data-dir=profile`, and each run's profile held
+  entries newer than the marker. The count was 3228 after the full run and the same after both reruns.
+- **After the rehearsal** one comment in `Shell.jsx` (the key handler's: Chrome lets Tab reach its own controls from a
+  modal dialog) was corrected; comment only. The client build (exit 0) and the web tests (24 passed) ran again on it.

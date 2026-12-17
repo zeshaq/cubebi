@@ -20,8 +20,9 @@ import Button from './Button.jsx';
 //
 // The element is rendered into document.body (a portal), not where the parent stands: a modal dialog inside a hidden
 // ancestor (the narrow screen's closed navigation overlay holds the account menu) would be modal and invisible at once.
-// React events still bubble to the parent's tree, so a keyboard handler above it must leave keys inside a dialog alone
-// (Shell does).
+// React events still bubble to the parent's tree, so a keyboard handler above it must leave keys inside a dialog alone,
+// and a document handler every key while the dialog is open, since focus may be on no element (after a click on its
+// text, or while its buttons are disabled): Shell does both.
 
 const strings = {
   confirm: 'Confirm',

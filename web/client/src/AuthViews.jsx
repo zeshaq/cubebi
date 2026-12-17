@@ -93,8 +93,13 @@ export function SessionServiceBanner({ count }) {
 // has been sent cannot be called back. Whether it waits or is being sent is read from refs set at the moment it starts
 // or stops (api.js calls onWait synchronously), not from the last render, so a Cancel in the render between a retry
 // starting and the dialog turning busy neither aborts a signal no wait listens to any more nor closes the dialog (G1
-// pass 3 of plan 2.0 package 1, note 4). When the menu is unmounted (the app leaves the shell) a waiting request is
-// dropped and no further one is started (note 6).
+// pass 3 of plan 2.0 package 1, note 4). When the menu is unmounted (the app leaves the shell) a waiting "Sign out
+// everywhere" is dropped and no further request of it is started (note 6): nothing would show it any more. A plain
+// "Sign out" is not dropped (G1 of package 2, note 2): it ends only this browser's session, which the person asked for,
+// so it goes on as it did before package 2 (its automatic retry included), and a signed-out view opened by hand in the
+// meantime is not left showing while the session lives once the service answers.
+// On a narrow screen a plain "Sign out" that starts waiting closes the navigation overlay (Shell), so the banner's notice
+// and "Try again" are in reach; the dialog's wait keeps the overlay, as the dialog is the way out then.
 export function UserMenu({ user, onSignedOut, compact = false }) {
   const [busy, setBusy] = useState(false);
   const [confirmEverywhere, setConfirmEverywhere] = useState(false);
@@ -112,7 +117,8 @@ export function UserMenu({ user, onSignedOut, compact = false }) {
     setBusy(everywhere ? 'everywhere' : 'one');
     setError('');
     setConfirmError('');
-    const controller = new AbortController();
+    // Only "Sign out everywhere" can be dropped (its Cancel, or the menu unmounted); a plain sign-out has no signal.
+    const controller = everywhere ? new AbortController() : null;
     abort.current = controller;
     sending.current = true;
     // Called by api.js synchronously when the request starts waiting (run, { automatic }) and stops (null).
@@ -124,7 +130,7 @@ export function UserMenu({ user, onSignedOut, compact = false }) {
       : undefined;
     try {
       // false: this browser had no session left (see signOutSession), so the plain signed-out view, never "everywhere".
-      const done = await signOutSession(everywhere, { signal: controller.signal, onWait });
+      const done = await signOutSession(everywhere, { signal: controller?.signal, onWait });
       onSignedOut(everywhere && done);
     } catch (e) {
       setBusy(false);
