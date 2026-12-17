@@ -7561,7 +7561,114 @@ package's G1 ends)
   XDG folders, `TMPDIR=t` and `--user-data-dir=profile` there; the marker is `p23/chrome-marker`. New entries in the real
   home appeared only in `.config/google-chrome` and `.cache/google-chrome`, from the owner's own Chrome (a browser
   process with no `--user-data-dir` and no `--headless`, running since before the marker and in both listings of every
-  run); the profile of each run held entries newer than the marker. A headless Chrome with `--remote-debugging-port=9340`
-  and a profile under `/tmp/appian-check`, and other Chromium processes with profiles under `/tmp`, belong to other
+  run); the profile of each run held entries newer than the marker. Other Chrome and Chromium processes belong to other
   work on this host and were not touched.
 - The docs build (`cubebi-docs-build1`, as `CLAUDE.md` writes it): exit 0 (`p23/docs-build-final.log`).
+
+### Fix round 1 (G1 pass 1: B1, S1 to S5, notes 1, 2, 3 and 6)
+
+Built by `opus-builder` (Opus 5.5) in slot 1 from `816deaf`, from the report filed as
+`docs/history/reviews/2026-12-18-g1-2.0.3-dashboard.md`. The client only: `api.js`, `platform/`, `tests/api/`, `scripts/`
+and `web/package*.json` are unchanged.
+
+**What was wrong, and what was done**
+
+- **B1. A failed width, move or remove was never shown once the panel had closed or moved to another tile, and a failed
+  add only in edit mode.** The page kept one error per place (`panel`, `add`, a field): a tile's error was drawn only
+  while the panel showed that tile, opening the tile's Settings again deleted it unseen, and a second failure in the panel
+  replaced the first. Now the page keeps one error per thing that failed (`errorKey`: a field; a chart added; a tile's
+  width; its removal; a tile moved one way), so two failures of different things both stay. Each is shown at its own
+  place while that is on screen, otherwise under the header, naming its chart ("The width of “…” could not be saved";
+  `errorPlace`, `errorWhat`). A failure that arrives is scrolled into view where it is shown, and an `ErrorState` is an
+  alert, so it is announced. An error stays until its "Try again" succeeds, it is dismissed (a new "Dismiss" beside "Try
+  again"), or a later successful change of the same thing clears it; closing the panel, changing its tile or leaving edit
+  mode no longer clears it.
+- **S1. "Try again" clicked twice added a chart twice or moved a tile two places.** A retry is now queued at most once
+  per error (`startRetry`, on the errors as they are at that moment, not as last rendered): the error stays, its button
+  reads "Trying again…" and is `aria-disabled`, and further clicks do nothing until the retry's own outcome clears or
+  replaces it (or, after an unexpected exception, takes the mark off: `retryEnded`).
+- **S2. The name and description fields could show an old value, and leaving them untouched saved it.** The fields were
+  uncontrolled and refreshed only on their own failure, which also threw away newer text being typed in them. They are
+  now controlled (`MetaInput`): not being typed in, a field shows its own change still to be saved, else the stored value;
+  while it has focus it keeps what the person types. Leaving one sends a change only when the text differs from what the
+  field held when it got focus (`fieldLeft`), never by comparison with the stored value.
+- **S3. Setting a field back to its old value while its save ran was dropped.** The same rule queues it, and
+  `requestFor` decides at its turn (nothing is sent when the value is already stored).
+- **S4. A tile whose chart had no measure, dimension or granularity showed a Skeleton for ever.** It now says "This
+  chart has no fields yet." (for a writer with "Open it in Explore to choose some."). The test is `queryReady`, which
+  `useCubeQuery` now uses too, so the tile and the hook cannot disagree.
+- **S5. The re-read after a failed delete could lock the modal dialog.** The failure is now shown at once and the dialog
+  is no longer busy; the re-read takes the delete's signal, so Cancel closes the dialog and drops the read while it waits
+  for the sign-in service (`deleteCancel`).
+- **Note 1.** A stopped or failed tile shows no freshness (the line belongs to a result no longer shown).
+- **Note 2.** The delete goes into the save queue, so a running save never crosses it. Until its turn the dialog is busy
+  but cancelable (a new `cancelable` option of `Dialog`), and Cancel drops it unsent. A delete that ends after the page
+  was left (the browser's Back button) moves nobody to the list; one not yet sent when the page goes is dropped.
+- **Note 3.** The rules above are in `components/dashboardChanges.js` (no imports) and tested in
+  `tests/web/dashboard-changes.test.mjs` (13 new tests).
+- **Note 6.** This entry's rule 11 paragraph no longer names another project's browser profile path and port.
+- **Docs:** the pattern guide ("The dashboard": the fields, a failed save, the delete dialog, a tile's states, stopping a
+  wait; the `ErrorState` and `Dialog` rows) and `docs/guide/repository.md` (what `tests/web/` holds).
+
+**Choices and departures**
+
+- **An error no longer clears when the panel changes tile** (the plan's step 2 said it did). The brief for this round
+  asks that an error stay until its retry succeeds, it is dismissed, or a later success of the same thing clears it; an
+  error whose tile is not in the panel is shown under the header instead, so it is never shown in the wrong tile's panel.
+- **"Dismiss"** is new: an error that stays until it is retried needs a way to be put away without retrying it.
+- **A delete request being sent** (not waiting for the sign-in service) still keeps the dialog busy with Cancel off, as
+  the plan and the first build had it: the server may act on it, and its outcome follows. Every other state of the dialog
+  can be closed.
+- A role refusal under the header is `NoAccess` (R5) with a "Dismiss" beside it.
+
+**How it was verified** (evidence in the slot's scratch folder, `p23fr1/`)
+
+- Quick checks while building: `tests/web/` in the pinned Node image, 50 of 50 (the new file has 26 tests;
+  `webtests-1.log`); the client build, exit 0 (`webbuild-1.log`).
+- **Planted negatives** for the new unit tests (`neg.sh`, `neg.log`), each on a scratch copy of the module: a retry
+  allowed twice, one shared error slot, an error kept at its home place, an unnamed error away from it, a field compared
+  with the stored value, `queryReady` always true, the re-read or the queued delete locking Cancel, a success clearing
+  every error. All nine are caught by the named test.
+- **One rehearsal** (`KEEP=1 --worktree`, `rehearse.log`): passed; `verify.sh` 189 of 189; the API tests unchanged and
+  passing (node tests 86, sessions 78, the matrix 215, roles 245, audit 26); the restore runbook test 340 passed, 0
+  failed; the refusal cases of the deployed-configuration checks 0 failed.
+- **R2, the whole driver** (`r2/`: the first build's `base.py`, `r2.py`, `new.py`, `run.sh`, plus `fr1.py`; `r2-1.log`):
+  120 passed, 0 failed, exit 0. Every earlier line passed unchanged, and the new lines:
+  - B1: a width `PUT` held, then Escape, then 500: the error is under the header, names the tile, is in view and is an
+    alert, and stays; its "Try again" there stores the width. The same with another tile's Settings opened (nothing in
+    that tile's panel; opening the failed tile's Settings again shows the error there; "Dismiss" removes it). The same
+    with Done (view mode). An add held, Done, then 500: the error in view mode names the chart, and its "Try again" stores
+    it once. "Full" and "Move later" both failing: both errors stay in the panel, and both are under the header, each
+    naming the tile, once the panel is closed;
+  - S1: "Try again" double-clicked after a failed add: one tile stored, one `POST`; after a failed "Move later" of the
+    first tile: moved one place, one `PUT`;
+  - S2: another session renames the dashboard, this one saves a width and tabs through the header: the field shows the
+    new name and no `PUT` is sent; the same for the description. Name X held, changed to Y, X answered 500, Y stored: the
+    field shows Y and leaving it sends nothing. Text being typed in a field while that field's earlier save fails is kept
+    (and, as an extra line, while another field's save fails);
+  - S3: description A, then B held, then back to A: stored A, the field shows A;
+  - S4: a tile whose chart has no fields shows the empty state for a writer and for a Viewer, light and dark, with no
+    Skeleton and no load sent;
+  - S5: `DELETE` 500, then the re-read's `GET` answered 503 twice: the dialog shows the error with Cancel live, Cancel
+    closes it, the waiting read is dropped (no banner), and a width is then saved;
+  - note 2: a delete confirmed while a width save is held is not sent while it runs, Cancel stays live, then both are
+    stored in that order (`dashboard.item.update`, `dashboard.delete`) and the list opens; the same with Cancel: the
+    delete is never sent; a delete held, the browser's Back button, then let through: deleted, and the person stays on the
+    page they went back to;
+  - note 1: a tile with a result, then a changed date range whose load hangs, then Stop waiting: no freshness line.
+  Each of these lines fails on the first build's client by construction: B1 on its `errors.panel.itemId === panelItem.id`
+  guard, `clearError('panel')` in `openSettings` and `isEditing && errors.add`; S1 on `retryError` queuing a save on every
+  click; S2 and S3 on the uncontrolled inputs (`defaultValue`, remounted by `revs`) and `metaUnchanged` against the
+  dashboard as last read; S4 on the Skeleton fallback; S5 on the busy dialog during the re-read; note 2 on the `DELETE`
+  sent outside the queue and the unconditional `navigate`; note 1 on freshness drawn whenever a result is kept. (Read in
+  the code; the old client was not run again in this round.)
+- Content hash before and after the browser run equal (`hash-before.txt`, `hash-after.txt`), no `apitest-` object left;
+  `verify.sh` on the kept copy after the run: 189 of 189 (`verify-kept.log`). The copy was then removed (`remove.log`).
+- Screenshots, light and dark, in `p23fr1/shots-1/` (the `fr1-…` files: an error under the header naming its tile, two
+  errors in the panel and under the header, an add's error in view mode, the delete dialog during the re-read, the
+  no-fields tile, the stopped tile without freshness), looked at.
+- **Rule 11:** the run was started by `r2/run.sh` as in the first build, with its own `HOME`, XDG folders, `TMPDIR` and
+  profile in a throwaway subfolder; the marker is `p23fr1/chrome-marker`. The run's profile held 313 entries newer than
+  the marker. New entries in the real home appeared only in `.config/google-chrome` and `.cache/google-chrome`, from the
+  owner's own Chrome (no `--user-data-dir`, no `--headless`, running since before the marker and in both process
+  listings). Other Chrome and Chromium processes belong to other work on this host and were not touched.

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cubeApi, shown } from '../api.js';
+import { queryReady } from './dashboardChanges.js';
 
-const ready = (q) => q && ((q.measures?.length || 0) + (q.dimensions?.length || 0) + (q.timeDimensions?.filter((t) => t.granularity).length || 0)) > 0;
+// Whether a query can be loaded: one test for the hook and for the dashboard's tile, which shows an empty state, not a
+// Skeleton, for a chart with no fields (dashboardChanges.js, queryReady).
+const ready = queryReady;
 
 /**
  * The caller's id for one Cube call (plan 2.0 package 1, rule R5): 32 hex characters from the browser's random source,

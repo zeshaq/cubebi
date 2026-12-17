@@ -10,7 +10,9 @@ import Button from './Button.jsx';
 // it again at once and, unless busy, tells the parent as Cancel does. While busy it therefore stays open, so the
 // outcome of the confirmed action (its error above all) is shown where the person is looking. A parent whose action
 // can wait without an end must not leave it busy for that wait, but give the dialog a way out (UserMenu: "Try again"
-// and Cancel while the sign-out waits for the sign-in service).
+// and Cancel while the sign-out waits for the sign-in service). `cancelable` keeps Cancel and Escape working while busy,
+// for an action that has not been sent yet and can still be dropped (the dashboard's delete waiting for the saves before
+// it): the confirm button stays busy, and the parent's onCancel decides.
 //
 // onCancel may be called twice for one close: when Escape's cancel event cannot be cancelled (the browser closes the
 // dialog anyway, for example on a second Escape without a user gesture between), the cancel event calls it, and the
@@ -31,18 +33,19 @@ const strings = {
 
 export default function Dialog({
   open, title, children, confirmLabel = strings.confirm, busyLabel, cancelLabel = strings.cancel,
-  danger = false, busy = false, error = '', onConfirm, onCancel,
+  danger = false, busy = false, cancelable = false, error = '', onConfirm, onCancel,
 }) {
   const dialog = useRef(null);
   const cancel = useRef(null);
   const opener = useRef(null);
   const id = useId();
-  // What this component last asked of the element (open or closed), and busy and onCancel as last
-  // committed, for the observer.
+  // What this component last asked of the element (open or closed), and whether Cancel is locked (busy, not cancelable)
+  // and onCancel as last committed, for the observer.
   const wanted = useRef(false);
-  const latest = useRef({ busy, onCancel });
+  const locked = busy && !cancelable;
+  const latest = useRef({ locked, onCancel });
   useLayoutEffect(() => {
-    latest.current = { busy, onCancel };
+    latest.current = { locked, onCancel };
   });
 
   useEffect(() => {
@@ -75,7 +78,7 @@ export default function Dialog({
     const observer = new MutationObserver(() => {
       if (d.open || !wanted.current || !d.isConnected) return;
       d.showModal();
-      if (!latest.current.busy) latest.current.onCancel?.();
+      if (!latest.current.locked) latest.current.onCancel?.();
     });
     observer.observe(d, { attributes: true, attributeFilter: ['open'] });
     return () => observer.disconnect();
@@ -85,7 +88,7 @@ export default function Dialog({
   // source of whether it is open.
   const onCancelEvent = (event) => {
     event.preventDefault();
-    if (!busy) onCancel?.();
+    if (!locked) onCancel?.();
   };
   return createPortal(
     <dialog ref={dialog} className="dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} onCancel={onCancelEvent}>
@@ -93,7 +96,7 @@ export default function Dialog({
       <div id={`${id}-body`} className="dialog-body">{children}</div>
       {error && <p className="error small" role="alert">{error}</p>}
       <div className="dialog-actions">
-        <Button ref={cancel} disabled={busy} onClick={() => onCancel?.()}>{cancelLabel}</Button>
+        <Button ref={cancel} disabled={locked} onClick={() => onCancel?.()}>{cancelLabel}</Button>
         <Button variant={danger ? 'danger' : 'primary'} disabled={busy} onClick={() => onConfirm?.()}>
           {busy && busyLabel ? busyLabel : confirmLabel}
         </Button>

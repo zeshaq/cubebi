@@ -64,7 +64,7 @@ behaviour, and the look is the one defined by the tokens below.
 | Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu, and a page header's "more" menu: Explore's "Save as new"). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on |
 | Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it. With `describes={false}` it only shows a name that is already the control's (the collapsed rail's items) and is hidden from assistive technology, so the name is not read twice | Shown on focus; Escape hides it |
 | SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3; the dashboard's tile settings). Not modal. `focusKey` names what it shows: when it changes while the panel is open (another tile's Settings), the panel counts as opened again for the new thing | Takes focus (its close button) when it opens, and again when `focusKey` changes; Escape or its close button closes it and returns focus to the control that last opened it |
-| Dialog | `ui/Dialog.jsx` | A confirmation, and nothing else: "Sign out everywhere?", "Delete this?" | Modal; opens on Cancel; Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request). `onCancel` may be called twice for one close (a cancel event the browser does not let it stop, then its own check of the close), so a caller's handler must be safe to call twice. It is rendered into the page's body (a portal), so a hidden container (the closed navigation overlay) never hides an open dialog |
+| Dialog | `ui/Dialog.jsx` | A confirmation, and nothing else: "Sign out everywhere?", "Delete this?" | Modal; opens on Cancel; Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request). With `cancelable`, Cancel and Escape still work while it is busy, for an action not yet sent that can still be dropped (the dashboard's delete waiting for the saves before it). `onCancel` may be called twice for one close (a cancel event the browser does not let it stop, then its own check of the close), so a caller's handler must be safe to call twice. It is rendered into the page's body (a portal), so a hidden container (the closed navigation overlay) never hides an open dialog |
 | Shell | `ui/Shell.jsx` | The app around every page of a signed-in person: the navigation rail (pattern 1) with the account menu and the theme at its foot, and the page beside it. See [The shell](#the-shell) | The rail's links in order, then the theme, the account menu and the collapse button. Narrow screens: the menu button opens an overlay that holds focus; Escape, its close button or an item closes it and returns focus to the menu button |
 | PageHeader | `ui/PageHeader.jsx` | The top of every page (pattern 2): `crumbs` (the pages above, as links), the title (or `heading`, an editable name in its place), then `controls` (what changes the view, such as a date range), `primary`, `share` and `more` (the items of a "more" menu, behind an icon button named "More actions") in that order | Native links and buttons; the "more" menu is a Menu |
 | Toast | `ui/Toast.jsx` | A note that an action finished. It leaves by itself (6 seconds) and can be dismissed. A failure is never only a toast. Give each toast a new `id`: two toasts with the same text in a row ("Moved", "Moved") are then two, each announced and each given its full time | Announced politely (a new node in the live region per toast); its dismiss button is an IconButton |
@@ -74,7 +74,7 @@ behaviour, and the look is the one defined by the tokens below.
 | Badge | `ui/Badge.jsx` | A short label on the wash colour | None |
 | Skeleton | `ui/Skeleton.jsx` | Loading | Announced once as "Loading…" |
 | EmptyState | `ui/EmptyState.jsx` | Nothing here yet, and what to do next | None |
-| ErrorState | `ui/ErrorState.jsx` | What failed, a retry and, for a Cube call, a reference | Announced as an alert |
+| ErrorState | `ui/ErrorState.jsx` | What failed, a retry and, for a Cube call, a reference | Announced as an alert. With `retrying`, the retry button reads "Trying again…" and is `aria-disabled` (focus stays on it); with `onDismiss`, a "Dismiss" button beside it (the dashboard's save errors, which otherwise stay until their retry succeeds) |
 | NoAccess | `ui/NoAccess.jsx` | The role sentence, for the causes R5 names | None |
 
 ## The shell
@@ -104,8 +104,9 @@ unsupported and session-retry views stand outside it (`App.jsx`), and so does th
 
 ## The dashboard
 
-`pages/Dashboard.jsx`, since task 2.0.3; its pure parts (what a change sends, "nothing changed", where focus goes) are in
-`components/dashboardChanges.js` and tested in `tests/web/dashboard-changes.test.mjs`.
+`pages/Dashboard.jsx`, since task 2.0.3; its pure parts (what a change sends, "nothing changed", where focus goes, and
+the rules for errors, retries, the text fields and the delete dialog's Cancel) are in `components/dashboardChanges.js`
+and tested in `tests/web/dashboard-changes.test.mjs`.
 
 - **View mode.** The header holds the date range (in both modes; it is not repeated in the edit toolbar) and, with
   `content.write`, Edit. Each tile shows its title, the link that opens the chart (Explore for a writer, the read-only
@@ -126,29 +127,50 @@ unsupported and session-retry views stand outside it (`App.jsx`), and so does th
 - **Room for the panel.** From 1200 px wide the page column (the session-service banner included) stops where the
   panel starts, so the panel covers no part of the page, its header and toolbar included. Below that it lies over the
   right side of the page and the tile is scrolled into view; below 768 px it takes the whole width.
-- **Saving.** Every change saves at once, one request per change through the existing routes, with a toast. A field left
-  as it was sends nothing. Changes go into one queue: a change made while another is being saved is sent after it, built
-  from the dashboard as it then is, so no change is dropped and none crosses another; nothing is disabled while a save
-  runs (a name or description saves when the field is left, and the click that left it must still count). The name,
-  description and date range are saved together by one route, from the dashboard as last read: a change someone else
-  saved meanwhile can be overwritten (task 2.1.3 will handle that).
+- **Saving.** Every change saves at once, one request per change through the existing routes, with a toast. Changes go
+  into one queue: a change made while another is being saved is sent after it, built from the dashboard as it then is,
+  so no change is dropped and none crosses another; nothing is disabled while a save runs (a name or description saves
+  when the field is left, and the click that left it must still count). The name, description and date range are saved
+  together by one route, from the dashboard as last read: a change someone else saved meanwhile can be overwritten (task
+  2.1.3 will handle that).
+- **The name and description fields.** A field left as it was sends nothing: leaving it sends a change only when its
+  text differs from what it held when it got focus, so a value someone else saved meanwhile, which the field shows after
+  the next read, is never sent back unchanged. Whenever it is not being typed in, the field shows its own change still to
+  be saved, else the stored value; text being typed is never replaced, by a read or by a failed save. A text set back to
+  an earlier value while that value's save runs is queued all the same, so the field and the stored value end the same.
+  An emptied name is not sent, and the field shows the stored name again.
 - **A failed save** is shown where it was made: under the header (name, description, date range), under the toolbar
-  (an add), in the panel (width, move, remove), in the dialog (the delete). The dashboard is read again first, so the page
-  shows the saved state, and only then is "Try again" offered. It applies that one change again to the dashboard as it
-  now is: the one field, or the one move from the tile's present place. It never resends an old request, which would undo
-  a newer name, description, date range or order. An add that was stored although its answer was lost shows up in that
-  read, and the message says the chart may have been added after all. When the save worked but the reload after it
-  failed, the message says so and "Try again" repeats only the reload. An error clears on a later successful change of
-  the same thing (the same field; the same tile's width or removal; the same tile moved the same way), and the panel's
-  error when the panel changes tile. `NoAccess` replaces the error only for the role refusal (R5).
-- **The delete dialog during a sign-in-service wait.** The delete request takes `signal` and `onWait` (`api.js`), as
-  the account menu's "Sign out everywhere" does: while it waits, the dialog says so, its confirm button becomes "Try
-  again", and Cancel drops the waiting request (it is never sent) and closes the dialog. The modal dialog would otherwise
-  make the banner's own "Try again" unreachable.
+  (an add), in the panel (width, move, remove), in the dialog (the delete). When that place is not on screen as the
+  failure arrives (the panel was closed or moved to another tile, or edit mode was left), the error is shown under the
+  header and names its chart ("The width of “Revenue” could not be saved"); it moves back into the panel when that
+  tile's Settings is opened. A failure that arrives is scrolled into view if it is not, and is announced (an
+  `ErrorState` is an alert). The page keeps one error per thing that failed, so two failures of different things (a
+  tile's width and its move, two tiles, the name and the date range) both stay. The dashboard is read again first, so
+  the page shows the saved state, and only then is "Try again" offered. It applies that one change again to the dashboard
+  as it now is: the one field, or the one move from the tile's present place. It never resends an old request, which
+  would undo a newer name, description, date range or order. It is queued once per error: while it runs the button reads
+  "Trying again…" and further clicks do nothing, so a double click adds a chart once and moves a tile one place. An add
+  that was stored although its answer was lost shows up in that read, and the message says the chart may have been added
+  after all. When the save worked but the reload after it failed, the message says so and "Try again" repeats only the
+  reload. An error stays until its "Try again" succeeds, it is dismissed ("Dismiss"), or a later successful change of the
+  same thing clears it (the same field; the same chart added; the same tile's width or removal; the same tile moved the
+  same way); closing the panel, changing its tile or leaving edit mode never clears it. `NoAccess` replaces the error
+  only for the role refusal (R5).
+- **The delete dialog.** The delete goes into the same queue as the saves, so a save still running never crosses it;
+  until its turn comes the dialog is busy but Cancel still works, and drops it unsent. The delete request takes `signal`
+  and `onWait` (`api.js`), as the account menu's "Sign out everywhere" does: while it waits for the sign-in service, the
+  dialog says so, its confirm button becomes "Try again", and Cancel drops the waiting request (it is never sent) and
+  closes the dialog. The modal dialog would otherwise make the banner's own "Try again" unreachable. A failed delete is
+  shown in the dialog at once, and only then is the dashboard read again (with the same signal), so Cancel works during
+  that read too, also when it waits for the sign-in service. Only while the request itself is being sent is the dialog
+  busy with Cancel off (the server may act on it, and its outcome follows). A delete that ends after the person has left
+  the page (the browser's Back button) moves nobody to the list; one not yet sent when the page goes is dropped.
 - **A tile's states.** A Skeleton while it loads; the chart; an ErrorState with the call's reference; NoAccess; and,
   for an answer with no rows, "No data for this date range" when the query sent carries a date range, otherwise "No data"
-  (a chart with no time dimension ignores the dashboard's range, and an access policy can leave no rows). Only the
-  dashboard's tile does this; Explore and the chart view keep theirs.
+  (a chart with no time dimension ignores the dashboard's range, and an access policy can leave no rows). A chart saved
+  with no measure, dimension or granularity is never loaded, so its tile says "This chart has no fields yet" (with
+  "Open it in Explore to choose some" for a writer) instead of a Skeleton. Only the dashboard's tile does this; Explore
+  and the chart view keep theirs.
 
 ### Freshness
 
@@ -161,7 +183,8 @@ the data in the source last changed.
 
 A tile that has no answer after 30 seconds shows "Still working…" with **Stop waiting** (every wait has a limit and a
 way out). Stopping ends the browser's requests for that tile and shows its empty state with "Try again", saying that the
-query may still be running on the server: a real cancel on the server is task 2.7.6. The Cube client asks again for as
+query may still be running on the server: a real cancel on the server is task 2.7.6. A stopped or failed tile shows no
+freshness: the line belongs to a result that is no longer shown. The Cube client asks again for as
 long as Cube answers "Continue wait", so `useCubeQuery` gives every load an `AbortSignal` and aborts it on Stop waiting,
 on a changed query and when the page goes away. An abort is never shown as an error and never reaches the console, and
 the hook ignores whatever arrives after it stopped (an abort that lands while the answer is read comes back from the

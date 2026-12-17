@@ -11,6 +11,11 @@
 // another (the save queue) or again ("Try again" after a failure, once the dashboard has been read again) applies that one
 // field or that one move to the current dashboard. It never resends an old body, which would undo a newer name,
 // description, date range or order. A change that would change nothing builds no request (null), and nothing is sent.
+//
+// Since fix round 1 of the package the page's own rules are here too, so that they are tested in CI: one error per thing
+// and where it is shown (errorKey, errorPlace, errorWhat), a retry queued once per error (startRetry), when a text field
+// sends (fieldLeft), what a control shows while its change is pending (pendingKey, pendingValue), whether a query can be
+// loaded at all (queryReady, also used by useCubeQuery), and what Cancel does in the delete dialog (deleteCancel).
 
 export const META_FIELDS = ['name', 'description', 'date_range'];
 const KINDS = ['meta', 'width', 'move', 'remove', 'add'];
@@ -144,4 +149,146 @@ export function sameThing(failed, done) {
   if (failed.kind === 'add') return failed.chartId === done.chartId;
   if (failed.kind === 'move') return failed.itemId === done.itemId && failed.dir === done.dir;
   return failed.itemId === done.itemId;
+}
+
+// ---- Errors of failed changes (fix round 1 of plan 2.0 package 3) ---------------------------------------------------------
+//
+// The page keeps one error per thing that failed, under errorKey(change): two failures of different things (a tile's width
+// and its move, two tiles, the name and the date range) are two errors and both stay. An error stays until "Try again"
+// succeeds, the person dismisses it, or a later successful change of the same thing clears it (clearDone). It never clears
+// because the panel was closed, moved to another tile, or edit mode was left: it is then shown under the header instead,
+// naming its tile (errorPlace, errorWhat).
+
+/** The key of the thing a change changes: two changes have the same key exactly when sameThing holds for them. */
+export function errorKey(change) {
+  if (!change || !KINDS.includes(change.kind)) throw new TypeError(`Unknown change: ${change?.kind}`);
+  if (change.kind === 'meta') return `meta:${change.field}`;
+  if (change.kind === 'add') return `add:${change.chartId}`;
+  if (change.kind === 'move') return `move:${change.itemId}:${change.dir}`;
+  return `${change.kind}:${change.itemId}`;
+}
+
+/** The errors with this one stored under its change's key (a newer failure of the same thing replaces the older one). */
+export function withError(errors, error) {
+  return { ...errors, [errorKey(error.change)]: error };
+}
+
+/** The errors without the one under `key` (dismissed); the same object when there is none. */
+export function withoutError(errors, key) {
+  if (!errors[key]) return errors;
+  const { [key]: gone, ...rest } = errors;
+  return rest;
+}
+
+/** The errors after `change` came into effect: the error of the same thing clears, every other one stays. */
+export function clearDone(errors, change) {
+  return withoutError(errors, errorKey(change));
+}
+
+/** The errors after a successful read of the dashboard: every "saved, but not reloaded" error clears (the page is current). */
+export function clearReloads(errors) {
+  const kept = Object.entries(errors).filter(([, e]) => !e.reloadOnly);
+  return kept.length === Object.keys(errors).length ? errors : Object.fromEntries(kept);
+}
+
+/**
+ * "Try again" on the error under `key`: the errors with it marked as retrying, or null when there is nothing to start (no
+ * such error, or its retry is already queued). A retry is queued at most once per error, so a double click adds a chart
+ * once and moves a tile one place. The retry's own outcome ends the mark: success clears the error, a failure replaces it.
+ */
+export function startRetry(errors, key) {
+  const error = errors[key];
+  if (!error || error.retrying) return null;
+  return { ...errors, [key]: { ...error, retrying: true } };
+}
+
+/**
+ * After a retry's turn ended: if the error it marked (`marked`, the very object) is still there, its mark is taken off
+ * (the retry ended without clearing or replacing it, for example on an unexpected exception), so "Try again" works again.
+ */
+export function retryEnded(errors, key, marked) {
+  if (errors[key] !== marked) return errors;
+  return { ...errors, [key]: { ...marked, retrying: false } };
+}
+
+/** Where a change's error belongs: the header (name, description, date range), the toolbar (an add), the panel (a tile). */
+export function errorHome(change) {
+  if (change.kind === 'meta') return 'header';
+  if (change.kind === 'add') return 'toolbar';
+  return 'panel';
+}
+
+/**
+ * Where an error is shown now: at its home while that is on screen; otherwise under the header, so that it is seen at the
+ * moment it arrives wherever the person then is (the panel closed or on another tile, edit mode left).
+ */
+export function errorPlace(error, { editing, panelItemId }) {
+  const home = errorHome(error.change);
+  if (home === 'toolbar') return editing ? 'toolbar' : 'header';
+  if (home === 'panel') return editing && panelItemId === error.change.itemId ? 'panel' : 'header';
+  return 'header';
+}
+
+/**
+ * The sentence for what failed. Shown away from its home (`outside`), an error of a tile or an add names the chart
+ * (error.label, the chart's name when the change was made), since the place no longer says which one it was.
+ */
+export function errorWhat(error, strings, outside) {
+  const kind = error.change.kind === 'meta' ? error.change.field : error.change.kind;
+  const named = outside && error.change.kind !== 'meta' && error.label;
+  if (error.reloadOnly) return named ? strings.reloadFailedFor(error.label) : strings.reloadFailed;
+  return named ? strings.failedFor[kind](error.label) : strings.failed[kind];
+}
+
+/** The key under which a control shows its change until it is settled (the date range, a name, a description, a width). */
+export function pendingKey(change) {
+  if (change.kind === 'meta') return `meta:${change.field}`;
+  if (change.kind === 'width') return `width:${change.itemId}`;
+  return null;
+}
+
+/** The value a control shows while its change is pending: the width asked for, the field's text, the range (null for none). */
+export function pendingValue(change) {
+  if (change.kind === 'width') return change.width;
+  if (change.field === 'date_range') return change.value || null;
+  return String(change.value ?? '');
+}
+
+/**
+ * Whether leaving a name or description field queues a change. It compares the text with what the field held when it got
+ * focus, not with the stored value: a field the person did not change sends nothing, also when the stored value changed
+ * under it (another person's rename, read again by a reload). A text changed back to an earlier value while that value's
+ * save runs is queued all the same, and requestFor decides at its turn (null when nothing would change). An emptied name
+ * is never sent: a dashboard always has a name, and the field shows the stored one again.
+ */
+export function fieldLeft(field, text, focusValue) {
+  if (!META_FIELDS.includes(field) || field === 'date_range') throw new TypeError(`Not a text field: ${field}`);
+  const now = String(text ?? '');
+  if (now === String(focusValue ?? '')) return false;
+  if (field === 'name' && !now.trim()) return false;
+  return true;
+}
+
+/**
+ * Whether a query can be loaded at all: it names a measure, a dimension or a time dimension with a granularity. A chart
+ * saved with none of them gets an empty state on its tile, never a Skeleton that waits for a load that is never made.
+ * useCubeQuery uses the same test to decide whether to load.
+ */
+export function queryReady(query) {
+  if (!query || typeof query !== 'object') return false;
+  const count = (list) => (Array.isArray(list) ? list.length : 0);
+  const timed = Array.isArray(query.timeDimensions) ? query.timeDimensions.filter((t) => t && t.granularity).length : 0;
+  return count(query.measures) + count(query.dimensions) + timed > 0;
+}
+
+/**
+ * What Cancel (or Escape) does in the delete dialog, by the delete's phase: 'idle' (not yet confirmed, or failed),
+ * 'queued' (waiting for the saves before it), 'sending', 'reread' (reading the dashboard again after a failure). Only a
+ * request being sent, and not waiting for the sign-in service, keeps the dialog open ('ignore': the server may act on it,
+ * and its outcome follows). Every other phase closes it ('close'), dropping what has not been sent ('abort' first).
+ */
+export function deleteCancel(phase, waiting) {
+  if (phase === 'sending' && !waiting) return 'ignore';
+  if (phase === 'idle') return 'close';
+  return 'abort';
 }

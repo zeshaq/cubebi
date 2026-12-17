@@ -1,6 +1,7 @@
 // The dashboard's pure parts (plan 2.0 package 3): "nothing changed", one change applied again to the dashboard as it now
-// is, where focus goes after a removal, the Viewer's mark, the empty tile's sentence and the tile's freshness text. Node's
-// built-in test runner, no dependency: node --test 'tests/web/*.test.mjs'
+// is, where focus goes after a removal, the Viewer's mark, the empty tile's sentence and the tile's freshness text; and
+// (its fix round 1) the rules for errors, retries, the text fields, a chart with no fields and the delete dialog's Cancel.
+// Node's built-in test runner, no dependency: node --test 'tests/web/*.test.mjs'
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +10,9 @@ const root = new URL('../../', import.meta.url);
 const changes = await import(new URL('web/client/src/components/dashboardChanges.js', root).href);
 const format = await import(new URL('web/client/src/format.js', root).href);
 const {
-  metaUnchanged, requestFor, addLanded, addWidth, focusAfterRemove, viewChanged, emptyMessage, sameThing,
+  metaUnchanged, requestFor, addLanded, addWidth, focusAfterRemove, viewChanged, emptyMessage, sameThing, errorKey,
+  withError, withoutError, clearDone, clearReloads, startRetry, retryEnded, errorHome, errorPlace, errorWhat, pendingKey,
+  pendingValue, fieldLeft, queryReady, deleteCancel,
 } = changes;
 const { freshness, formatClock } = format;
 
@@ -178,4 +181,184 @@ test('formatClock uses the browser time zone: a fixed zone gives a fixed text', 
     assert.equal(run('Asia/Dhaka'), 'Dec 17, 14:05');
     assert.equal(run('America/New_York'), 'Dec 17, 03:05');
   });
+});
+
+// ---- Fix round 1 (G1 pass 1: B1, S1 to S5, notes 1 to 3) ----------------------------------------------------------------
+
+const width = (itemId, w = 2) => ({ kind: 'width', itemId, width: w });
+const move = (itemId, dir) => ({ kind: 'move', itemId, dir });
+const fail = (change, extra = {}) => ({ change, label: `chart of ${change.itemId ?? change.chartId ?? change.field}`, message: 'x', reread: true, ...extra });
+
+test('errorKey: two changes share a key exactly when they are the same thing (sameThing)', () => {
+  const all = [
+    { kind: 'meta', field: 'name', value: 'a' }, { kind: 'meta', field: 'name', value: 'b' },
+    { kind: 'meta', field: 'description', value: 'a' }, { kind: 'meta', field: 'date_range', value: null },
+    width(11, 1), width(11, 2), width(12, 2), move(11, 1), move(11, -1), move(12, 1),
+    { kind: 'remove', itemId: 11 }, { kind: 'remove', itemId: 12 },
+    { kind: 'add', chartId: 101, width: 1 }, { kind: 'add', chartId: 101, width: 2 }, { kind: 'add', chartId: 102, width: 1 },
+  ];
+  for (const a of all) {
+    for (const b of all) {
+      assert.equal(errorKey(a) === errorKey(b), sameThing(a, b), `${JSON.stringify(a)} / ${JSON.stringify(b)}`);
+    }
+  }
+  assert.throws(() => errorKey({ kind: 'rename' }), TypeError);
+  assert.throws(() => errorKey(null), TypeError);
+});
+
+test('B1: two failures of different things both stay; a failure of the same thing replaces the older one', () => {
+  let e = {};
+  e = withError(e, fail(width(11)));
+  e = withError(e, fail(move(11, 1)));
+  assert.deepEqual(Object.keys(e), ['width:11', 'move:11:1'], '"Full" and "Move later" both failing: both errors stay');
+  e = withError(e, fail(width(12)));
+  e = withError(e, fail({ kind: 'meta', field: 'name', value: 'x' }));
+  assert.equal(Object.keys(e).length, 4);
+  const newer = fail(width(11, 1), { message: 'newer' });
+  e = withError(e, newer);
+  assert.equal(Object.keys(e).length, 4);
+  assert.equal(e['width:11'], newer);
+});
+
+test('B1: an error clears only on a later success of the same thing, or when dismissed', () => {
+  let e = withError(withError({}, fail(width(11))), fail(move(11, 1)));
+  assert.equal(clearDone(e, move(11, -1)), e, 'a move the other way leaves both');
+  assert.equal(clearDone(e, width(12)), e, "another tile's width leaves both");
+  e = clearDone(e, width(11, 1));
+  assert.deepEqual(Object.keys(e), ['move:11:1'], 'a later width of the same tile clears its width error only');
+  assert.deepEqual(withoutError(e, 'move:11:1'), {}, 'dismissed');
+  assert.equal(withoutError(e, 'width:99'), e, 'dismissing what is not there changes nothing');
+});
+
+test('B1: where an error is shown: its own place while that is on screen, otherwise under the header', () => {
+  const w = fail(width(11));
+  const add = fail({ kind: 'add', chartId: 101, width: 1 });
+  const name = fail({ kind: 'meta', field: 'name', value: 'x' });
+  assert.equal(errorPlace(w, { editing: true, panelItemId: 11 }), 'panel');
+  assert.equal(errorPlace(w, { editing: true, panelItemId: null }), 'header', 'the panel closed (Escape)');
+  assert.equal(errorPlace(w, { editing: true, panelItemId: 12 }), 'header', 'the panel on another tile');
+  assert.equal(errorPlace(w, { editing: false, panelItemId: null }), 'header', 'Done');
+  assert.equal(errorPlace(w, { editing: false, panelItemId: 11 }), 'header', 'no panel outside edit mode');
+  assert.equal(errorPlace(add, { editing: true, panelItemId: null }), 'toolbar');
+  assert.equal(errorPlace(add, { editing: false, panelItemId: null }), 'header', 'an add that fails after Done');
+  assert.equal(errorPlace(name, { editing: false, panelItemId: null }), 'header');
+  assert.equal(errorHome(w.change), 'panel');
+  assert.equal(errorHome(add.change), 'toolbar');
+  assert.equal(errorHome(name.change), 'header');
+});
+
+test('B1: an error shown away from its place names its chart', () => {
+  const strings = {
+    failed: { width: 'The width could not be saved', add: 'The chart could not be added', name: 'The name could not be saved' },
+    failedFor: { width: (n) => `The width of “${n}” could not be saved`, add: (n) => `The chart “${n}” could not be added` },
+    reloadFailed: 'Saved, not reloaded',
+    reloadFailedFor: (n) => `Saved “${n}”, not reloaded`,
+  };
+  const w = { change: width(11), label: 'Revenue' };
+  assert.equal(errorWhat(w, strings, false), 'The width could not be saved');
+  assert.equal(errorWhat(w, strings, true), 'The width of “Revenue” could not be saved');
+  assert.equal(errorWhat({ ...w, label: '' }, strings, true), 'The width could not be saved', 'no name known: the plain sentence');
+  assert.equal(errorWhat({ ...w, reloadOnly: true }, strings, true), 'Saved “Revenue”, not reloaded');
+  assert.equal(errorWhat({ ...w, reloadOnly: true }, strings, false), 'Saved, not reloaded');
+  assert.equal(errorWhat({ change: { kind: 'add', chartId: 1 }, label: 'Orders' }, strings, true), 'The chart “Orders” could not be added');
+  assert.equal(errorWhat({ change: { kind: 'meta', field: 'name' }, label: '' }, strings, true), 'The name could not be saved');
+});
+
+test('S1: "Try again" is queued at most once per error, for every kind of change', () => {
+  const kinds = [width(11), move(11, 1), { kind: 'remove', itemId: 11 }, { kind: 'add', chartId: 101, width: 1 },
+    { kind: 'meta', field: 'description', value: 'x' }];
+  for (const change of kinds) {
+    const key = errorKey(change);
+    const e = withError({}, fail(change));
+    const first = startRetry(e, key);
+    assert.ok(first, `${key}: the first click starts it`);
+    assert.equal(first[key].retrying, true);
+    assert.equal(startRetry(first, key), null, `${key}: a second click while it runs starts nothing`);
+    // The retry fails: the new error replaces the marked one, and can be retried again.
+    const again = withError(first, fail(change, { message: 'again' }));
+    assert.ok(startRetry(again, key), `${key}: after its failure the new error can be retried`);
+    // The retry succeeds: the error is gone, and a click finds nothing.
+    assert.equal(startRetry(clearDone(first, change), key), null);
+  }
+  const reloadOnly = withError({}, fail(width(11), { reloadOnly: true }));
+  const r = startRetry(reloadOnly, 'width:11');
+  assert.equal(startRetry(r, 'width:11'), null, 'a reload retry too');
+  assert.equal(startRetry({}, 'width:11'), null);
+});
+
+test('S1: a retry that ended without an outcome is unmarked; a newer error is left alone', () => {
+  const e = startRetry(withError({}, fail(width(11))), 'width:11');
+  const marked = e['width:11'];
+  const ended = retryEnded(e, 'width:11', marked);
+  assert.equal(ended['width:11'].retrying, false);
+  assert.ok(startRetry(ended, 'width:11'));
+  const replaced = withError(e, fail(width(11), { message: 'newer' }));
+  assert.equal(retryEnded(replaced, 'width:11', marked), replaced);
+  assert.deepEqual(retryEnded({}, 'width:11', marked), {});
+});
+
+test('a successful read clears every "saved, not reloaded" error and nothing else', () => {
+  const e = withError(withError({}, fail(width(11), { reloadOnly: true })), fail(move(12, 1)));
+  assert.deepEqual(Object.keys(clearReloads(e)), ['move:12:1']);
+  const none = withError({}, fail(move(12, 1)));
+  assert.equal(clearReloads(none), none);
+});
+
+test('S2: leaving a field sends a change only when its text differs from what it held at focus', () => {
+  // Someone else renamed it to "Sales 2" while this field showed "Sales"; the person did not type: nothing is sent,
+  // although the text differs from the stored value (fieldLeft never reads the stored value).
+  assert.equal(fieldLeft('name', 'Sales', 'Sales'), false);
+  assert.equal(fieldLeft('name', 'Sales 3', 'Sales'), true);
+  assert.equal(fieldLeft('name', '', 'Sales'), false, 'an emptied name is never sent');
+  assert.equal(fieldLeft('name', '   ', 'Sales'), false);
+  assert.equal(fieldLeft('description', '', 'Monthly'), true, 'an emptied description is a change');
+  assert.equal(fieldLeft('description', 'Monthly', 'Monthly'), false);
+  assert.equal(fieldLeft('description', 'x', undefined), true);
+  assert.throws(() => fieldLeft('date_range', 'last 7 days', ''), TypeError);
+  assert.throws(() => fieldLeft('owner', 'x', ''), TypeError);
+});
+
+test('S3: a field set back to its old value while its save runs is queued, and requestFor decides at its turn', () => {
+  // Description "A"; "B" is left and its PUT is slow (the field shows "B"); the person types "A" again and leaves.
+  assert.equal(fieldLeft('description', 'A', 'B'), true, 'queued, although "A" is the stored value now');
+  // Its turn comes after "B" was stored: it is sent.
+  const afterB = dash({ description: 'B' });
+  assert.deepEqual(requestFor(afterB, { kind: 'meta', field: 'description', value: 'A' }).body.description, 'A');
+  // Its turn comes after "B" failed: nothing to send.
+  assert.equal(requestFor(dash({ description: 'A' }), { kind: 'meta', field: 'description', value: 'A' }), null);
+});
+
+test('pending: what a control shows until its change is settled', () => {
+  assert.equal(pendingKey({ kind: 'meta', field: 'name', value: 'x' }), 'meta:name');
+  assert.equal(pendingKey({ kind: 'meta', field: 'description', value: 'x' }), 'meta:description');
+  assert.equal(pendingKey({ kind: 'meta', field: 'date_range', value: null }), 'meta:date_range');
+  assert.equal(pendingKey(width(11)), 'width:11');
+  assert.equal(pendingKey(move(11, 1)), null);
+  assert.equal(pendingKey({ kind: 'add', chartId: 1, width: 1 }), null);
+  assert.equal(pendingValue(width(11, 2)), 2);
+  assert.equal(pendingValue({ kind: 'meta', field: 'date_range', value: '' }), null);
+  assert.equal(pendingValue({ kind: 'meta', field: 'date_range', value: 'last 7 days' }), 'last 7 days');
+  assert.equal(pendingValue({ kind: 'meta', field: 'name', value: '  Typed ' }), '  Typed ', 'the text as typed');
+  assert.equal(pendingValue({ kind: 'meta', field: 'description', value: undefined }), '');
+});
+
+test('S4: a query with no measure, dimension or granularity cannot be loaded', () => {
+  for (const q of [null, undefined, 'x', {}, { measures: [] }, { dimensions: [], measures: [] },
+    { timeDimensions: [{ dimension: 'sales.ordered_at', dateRange: 'last 7 days' }] }, { timeDimensions: [null] },
+    { filters: [{ member: 'sales.channel', operator: 'set' }] }, { measures: 'sales.revenue' }]) {
+    assert.equal(queryReady(q), false, JSON.stringify(q));
+  }
+  for (const q of [{ measures: ['sales.revenue'] }, { dimensions: ['sales.channel'] },
+    { timeDimensions: [{ dimension: 'sales.ordered_at', granularity: 'month' }] }]) {
+    assert.equal(queryReady(q), true, JSON.stringify(q));
+  }
+});
+
+test('S5 and note 2: the delete dialog can always be closed, except while its request is being sent', () => {
+  assert.equal(deleteCancel('idle', false), 'close');
+  assert.equal(deleteCancel('queued', false), 'abort', 'waiting for the saves before it: dropped, never sent');
+  assert.equal(deleteCancel('sending', true), 'abort', 'waiting for the sign-in service: dropped');
+  assert.equal(deleteCancel('reread', false), 'abort', 'reading again after a failure: closes, the read is dropped if it waits');
+  assert.equal(deleteCancel('reread', true), 'abort');
+  assert.equal(deleteCancel('sending', false), 'ignore', 'being sent: the server may act on it, the outcome follows');
 });
