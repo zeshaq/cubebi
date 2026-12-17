@@ -7388,3 +7388,180 @@ and S2 applied as written in `e86d636`), built by `opus-builder` (Claude Opus 5.
   private-detail `grep` prints only `127.0.0.1`, `10.246.10.0`, the docs site and this repository's GitHub address
   (`p187/private-grep-fix1.txt`); `web/client` appears in neither file. `./scripts/check-secrets.sh`: exit 0, 12
   values loaded, no secrets found. Every new line number was read at `e86d636` (no file the page cites changed since).
+
+## 2026-12-17 · Phase 2, epic 2.0, package 3: dashboard view and change
+
+Task 2.0.3, plan `docs/plans/2.0-ui-foundations.md` package 3 (revision 5, with D-2.0-c), built by `opus-builder` (Opus
+5.5) in slot 1 on branch `p2-2.0-3-dashboard`, from `ecf66f2`. [Interface patterns](/design/ui-patterns), "The
+dashboard".
+
+**What was done**
+
+- **Saving stays one request per change** (`pages/Dashboard.jsx`), through the routes as they were; `api.js`,
+  `platform/`, `tests/api/` and `scripts/` are unchanged. A field left as it was sends nothing (before, leaving the name
+  or the description sent a `PUT` and wrote an audit record each time). Every change goes into one queue and is sent
+  after the change before it, built from the dashboard as it then is; nothing is disabled while a save runs, so the click
+  that blurs the description still counts. The pure part, the one request a change makes from the current dashboard,
+  "nothing changed", where focus goes after a removal and when an error clears, is
+  `components/dashboardChanges.js` (no imports), tested in `tests/web/dashboard-changes.test.mjs`.
+- **A failed save is shown where it was made:** under the header (name, description, date range), under the toolbar
+  (an add), in the panel (width, move, remove), in the delete dialog. The dashboard is read again first, then "Try
+  again" is offered, and it applies that one change to the dashboard as it now is (never an old body). A save that worked
+  with a failed reload says so, and its "Try again" repeats only the reload. An add stored although its answer was lost
+  shows up in the re-read, and the message says the chart may have been added after all. An error clears on a later
+  successful change of the same thing (`sameThing`: the same field, the same tile's width or removal, the same tile moved
+  the same way) and the panel's when the panel changes tile. Before, a failed name, description or date range replaced
+  the whole page and dropped the change, and a failed add, move, width or remove showed nothing.
+- **The delete dialog during a sign-in-service wait.** "Delete dashboard" moved to the header's "More actions" menu (edit
+  mode only), confirmed in our `Dialog` (`window.confirm` is gone). Its request takes `signal` and `onWait`, as the
+  account menu's "Sign out everywhere" does: while it waits the dialog says so (and whether CubeBI will retry by
+  itself), its confirm button becomes "Try again", and Cancel drops the waiting request. A delete that fails is read
+  again: a dashboard that is gone opens the list.
+- **View mode:** Edit in the header for `content.write`; the date range in the header in both modes (D-2.0-c). Each tile:
+  its title (the link that opens the chart) and an action row with the freshness and "Show table" / "Show chart" (not for
+  a table or a number). The row shows on hover and on focus within the tile, always under `(hover: none)`, and is hidden
+  by opacity only. A Viewer's date range is marked "Changed for this view" with "Reset to saved"; choosing the saved
+  value again removes the mark; nothing is sent.
+- **Edit mode:** the editable name, the date range, Done and "More actions" in the header; the description, "Add saved
+  chart…" and "New chart" in the toolbar; a Settings button on each tile (always visible in edit mode) opening one
+  `SidePanel` named for its tile: width (half or full, a `SegmentedControl`), "Move earlier", "Move later" (`aria-disabled`
+  at an end, so focus stays), "Remove" (the saved chart is kept). Each change saves at once with a toast. Focus: into the
+  panel when it opens or changes tile; back to that tile's Settings when it closes; after Remove to the next tile's
+  Settings, else the previous one's, else "Add saved chart…".
+- **Room for the panel** (`styles.css`): from 1200 px wide `.shell-main:has(.with-panel)` gets the panel's width as
+  right padding, so the panel covers no part of the page column (header, toolbar and the session-service banner
+  included); below that it lies over the right side and the tile is scrolled into view; below 768 px it takes the whole
+  width.
+- **Tile states:** Skeleton, the chart, ErrorState (with the call's reference), NoAccess, and for an answer with no rows
+  "No data for this date range" when the query sent carries a date range, else "No data".
+- **Slow answers:** after 30 seconds without an answer a tile shows "Still working…" with Stop waiting; stopping shows the
+  empty state with "Try again" and says the query may still be running on the server. `useCubeQuery` passes an
+  `AbortSignal` to `cubeApi.load` and aborts it on Stop waiting, on a changed query and on unmount (Explore and the chart
+  view get the abort, not the notice); an abort is never an error, and a "stopped" flag drops whatever arrives after it.
+- **Freshness** (`format.js`): "Data refreshed" and a time from the answer's `lastRefreshTime`, else "Loaded" and a
+  time, in the browser's time zone; a `<time>` element holds the full moment. The pattern guide says what Cube's value
+  means.
+- **Parts:** `Toast` takes an `id`, so two equal toasts in a row are two (announced and timed again); `SidePanel` takes a
+  `focusKey`, so changing tiles moves focus into it again and makes the new tile's Settings the place focus returns to.
+- **Docs:** the pattern guide (patterns 3, 4 and 7, the SidePanel and Toast rows, a section "The dashboard" with
+  freshness and stopping a wait), `configuration.md` and `demo-users.md` (the Viewer's mark), `repository.md` (what
+  `tests/web/` holds), the roadmap (2.0.3 ticked; 2.2.1, 2.7.6 and 2.10.1 reworded).
+
+**Departures and choices within the plan**
+
+- **"The same thing" for clearing an error** is defined in `sameThing`: the same field; the same chart added; the same
+  tile's width or removal; the same tile moved the same way. The plan's check "a failed move followed by a saved one,
+  then Try again" cannot use another tile (the panel's error clears when the panel changes tile), so it is a saved move of
+  that tile the other way: `[1, 2, 3]`, "2 later" fails, "2 earlier" is saved (`[2, 1, 3]`), the panel's "Try again"
+  applies "2 later" to that order, `[1, 2, 3]`; the old body would have given `[1, 3, 2]`.
+- **Room for the panel** is made on the page column (`.shell-main:has(.with-panel)`), not inside the dashboard page, so
+  that the session-service banner and its "Try again" are not under the panel either.
+- **The width** is a `SegmentedControl` (Half, Full), a radio group, instead of one toggle button; the change it sends is
+  the width chosen, so "Try again" and a queued change set that width rather than toggle.
+- **An emptied name** goes back to the saved name in the field (nothing is sent, as before, but the field no longer
+  stays empty).
+- **The tile's toggle** reads "Show table" / "Show chart", as on the chart view (it read "Table" / "Chart" on the tile).
+- **A failed delete** is read again too: a dashboard found gone opens the list.
+- `docs/guide/repository.md` (what `tests/web/` holds) is not in the plan's list; it is the one page outside the list
+  that described the folder. `CLAUDE.md`, `docs/guide/workflow.md` and the header comment of `.github/workflows/ci.yml`
+  still describe `tests/web/` as the tokens' and `requireLabel` tests: they are left for the orchestrator (they are files
+  of the security tier and of the Kimi self-test).
+
+**Problems and fixes**
+
+- **A rehearsal takes about 70 minutes on this host** (build, `verify.sh`, the API tests, both restore-runbook suites),
+  so the client was checked with the quick checks (the client build and `tests/web/`) and one `--worktree` rehearsal at
+  the end, as the brief asks; the first R2 runs then found only driver faults, and the client did not change after the
+  rehearsal.
+- **The driver's first full run: 77 passed, 8 failed** (`p23/r2-new-1.log`), every failure in the driver:
+  - the account menu's "Sign out everywhere" `Dialog` stands closed in the body before the dashboard's, so
+    `dialog.dialog` found the wrong one; the driver now reads `dialog.dialog[open]`;
+  - Explore's measure is "Units sold", not "Units";
+  - the query log is written in batches, so the chart view's reference was looked up before its row existed; the
+    driver now waits up to 20 seconds for it;
+  - the 404 of an add with a deleted chart reads "Referenced item not found"; and the lost-answer add was read while
+    the earlier add's error was still shown; the driver now waits for its own message;
+  - headless Chrome matches `(hover: none)` by default, so the action row was always visible there; the driver starts
+    Chrome as a desktop with a mouse (`--blink-settings=primaryHoverType=2,…`), and `(hover: none)` is then made by touch
+    emulation (CDP's media emulation of `hover` had no effect);
+  - Cube answers "Continue wait" about every 10 seconds, so the 30-second notice falls on the moment one load ends and
+    the next starts: a Stop waiting (and in the final run, a leave) at that moment met a load that had just finished. The
+    driver now acts while one load has been in flight for 2 to 6 seconds and counts the loads in flight at that moment.
+  The fixed steps were run alone (`r2-new-2-targeted.log`, `r2-new-3-targeted.log`, the leave check twice:
+  `r2-new-leave-1.log`, `r2-new-leave-2.log`), then the whole driver again: 89 passed, 0 failed (`r2-new-final2.log`).
+  The run before it (`r2-new-final.log`, 88 and 1) failed only the leave check's race above.
+- **While building:** a pending date range or width shown by its control could be cleared by an earlier queued change of
+  the same control ending first; each pending value now carries its change's token and only the latest one's end
+  clears it.
+
+**How it was verified** (the evidence files and the R2 driver stay in the slot's scratch folder, `p23/`, until the
+package's G1 ends)
+
+- Quick checks: `tests/web/` in the pinned Node image, 37 of 37 (`p23/webtests-pre.log`; the new file has 13 tests);
+  the client build, exit 0 (`p23/webbuild-pre.log`); R3: `git diff --exit-code web/package.json web/package-lock.json`,
+  no change.
+- **Copy 1, the starting commit `ecf66f2`** (`KEEP=1`, `p23/rehearse-old.log`: rehearsal passed, `verify.sh` 189 of
+  189): the old client's run (`p23/r2-old-1.log`, 7 passed, 0 failed). The change sequence's stored result and audit list
+  (`p23/shots-old/sequence-old.json`); the controls: leaving the name and the description as they were sends two `PUT`s
+  and two audit rows; a width change answered 500 shows nothing on the page (an uncaught rejection in the console); after
+  leaving the page the tile's loads go on (3 more in 25 seconds while the lock was held). Content hash before and after
+  the run equal (`hash-old-before.txt`, `hash-old-after.txt`). Removed (`remove-old.log`).
+- **Copy 2, the working tree** (`KEEP=1 --worktree`, `p23/rehearse-new.log`): rehearsal passed; `verify.sh` 189 of 189;
+  the API tests unchanged and passing (node tests 86, sessions 78, the matrix 215, roles 245 with the Viewer's refused
+  writes, audit 26; content hash before and after equal); the restore runbook suites passed. `verify.sh` again on the kept
+  copy after the browser runs: 189 of 189 (`p23/verify-kept.log`).
+- **R2, the new client** (`p23/r2/`: `run.sh`, `r2.py`, `base.py`, `new.py`; final run `p23/r2-new-final2.log`, 89
+  passed, 0 failed, exit 0). The lines, in short:
+  - the change sequence: one audit record per change; the stored tiles (name, position, width, in order) and the date
+    range, and the audit list, equal the old client's;
+  - viewing changes nothing, as a writer (edit mode, the panel, the name and description left as they were) and as a
+    Viewer (a date range for the view and back): every column of the dashboard's and its tiles' rows equal, the
+    `chart.*` and `dashboard.*` audit count equal, no write sent;
+  - tile states, light and dark: chart, table and number; "No data for this date range"; "No data"; a Cube error with
+    its reference (the end of exactly one `query_log.request_id` with status `error`); NoAccess for the role refusal;
+    the Skeleton while the answers are held;
+  - Tab order in view mode and in edit mode; the action row hidden by opacity only, shown on focus within and on hover,
+    visible with hover off;
+  - freshness: "Data refreshed" equals the answer's `lastRefreshTime` in the browser's time zone (Asia/Dhaka in the run);
+    "Loaded" with it removed by interception;
+  - the panel: opened from the keyboard with focus inside; its Tab order; Escape and the close button return focus; a
+    tile change moves focus in and Escape returns to the new tile; both ends `aria-disabled` keep focus and send nothing;
+    focus after Remove of the middle, last and only tile;
+  - the toast: announced, leaves after about 6 seconds, two equal toasts are two, Dismiss removes it;
+  - layout: at 1440 and 1200 px the open panel overlaps no tile, header control or toolbar control (light and dark); at
+    390 px no horizontal overflow in view mode, edit mode and with the panel open, the panel the whole width and its tile
+    scrolled into view;
+  - failed saves (500 by interception): width, move, remove, name, description, date range, each shown in its place, the
+    page back to the saved state, "Try again" storing the change; a saved width with a failed reload ("Try again" sends
+    only the `GET`); a failed date range then a saved description then "Try again" (both kept); a failed move then a
+    saved move then "Try again" (both kept); an add with a deleted chart (404, "Try again" fails the same way, the
+    dashboard unchanged); an add stored with its answer replaced by a failure (the re-read shows the one new tile);
+  - the delete: answered 503 "Sign-in service unavailable" twice, the dialog not busy and offering "Try again" and Cancel,
+    Cancel closes it, no request in 15 seconds, the page works on (a width saved); a delete answered 500, then its
+    dialog's "Try again" deletes;
+  - changes in a row: the description's `PUT` held open and a click on a width button; a name left while a width save is
+    held; both stored, in order, nothing sent early;
+  - the Viewer: no Edit, Settings, panel, "More actions" or toolbar; the mark appears, "Reset to saved" and choosing the
+    saved value remove it, no `PUT`;
+  - Explore and the chart view: load; a changed query loads again; a forced Cube error shows its reference; a query
+    changed while the first runs cancels the first, with no error on the page or the console;
+  - slow answers (`sales.orders` locked `ACCESS EXCLUSIVE` for 75 seconds through `docker exec cubebi-rb1-db psql`, a
+    fresh `orders_overview` chart each run): "Still working…" at 30.1 seconds; Stop waiting cancels the load in flight
+    0.23 seconds after the click; no further load of that tile for 25 seconds while the lock is held; the empty state
+    says the query may still be running; the other tile shows its chart by itself once the lock is gone; "Try again"
+    shows the stopped tile's chart; leaving the page cancels the load in flight and no further load follows; no console
+    error, and `cubebi-rb1-platform` logged no error line and stayed healthy;
+  - no console error in any step, apart from the network lines of the statuses a step forced itself; cleanup of every
+    `apitest-p23-…` object.
+  Content hash before and after every new-client run equal (`hash-new-before-final.txt`, `hash-new-after-final2.txt`,
+  and the others in `p23/`). Screenshots, light and dark, in `p23/shots-new-final2/` (view mode with every tile state,
+  edit mode with the panel open, a failed save, the Skeleton, "Still working…" and the stopped tile, the Viewer's mark,
+  390 px), looked at.
+- **Rule 11:** every browser run was started by `p23/r2/run.sh` in a throwaway subfolder of `p23/r2/` with `HOME`, the
+  XDG folders, `TMPDIR=t` and `--user-data-dir=profile` there; the marker is `p23/chrome-marker`. New entries in the real
+  home appeared only in `.config/google-chrome` and `.cache/google-chrome`, from the owner's own Chrome (a browser
+  process with no `--user-data-dir` and no `--headless`, running since before the marker and in both listings of every
+  run); the profile of each run held entries newer than the marker. A headless Chrome with `--remote-debugging-port=9340`
+  and a profile under `/tmp/appian-check`, and other Chromium processes with profiles under `/tmp`, belong to other
+  work on this host and were not touched.
+- The docs build (`cubebi-docs-build1`, as `CLAUDE.md` writes it): exit 0 (`p23/docs-build-final.log`).

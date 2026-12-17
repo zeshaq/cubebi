@@ -38,3 +38,27 @@ export const DATE_RANGES = [
   'last 7 days', 'last 30 days', 'last 90 days', 'last 12 months',
   'this month', 'this quarter', 'this year', 'last month', 'last quarter', 'last year',
 ];
+
+/** A moment as "Dec 17, 14:05", in the browser's time zone (24-hour clock). */
+export function formatClock(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return '–';
+  const two = (n) => String(n).padStart(2, '0');
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/**
+ * A tile's freshness (plan 2.0 package 3): "Data refreshed <time>" from the answer's lastRefreshTime, otherwise "Loaded
+ * <time>" from when the answer arrived. Cube's lastRefreshTime is the oldest of the rollup build times and the cached
+ * answer's time: when Cube last read the data, not when the source changed. Answers { text, iso }: the text to show and
+ * the moment it names (for a <time> element); null when neither moment is known.
+ */
+export function freshness(lastRefreshTime, loadedAt, strings = { refreshed: 'Data refreshed', loaded: 'Loaded' }) {
+  const refreshed = lastRefreshTime ? new Date(lastRefreshTime) : null;
+  if (refreshed && !Number.isNaN(refreshed.getTime())) {
+    return { text: `${strings.refreshed} ${formatClock(refreshed)}`, iso: refreshed.toISOString() };
+  }
+  const loaded = loadedAt ? new Date(loadedAt) : null;
+  if (loaded && !Number.isNaN(loaded.getTime())) return { text: `${strings.loaded} ${formatClock(loaded)}`, iso: loaded.toISOString() };
+  return null;
+}

@@ -80,7 +80,7 @@ input, select, button, .button {
 input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 button, .button { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 button:hover, .button:hover { background: var(--wash); }
-button:disabled { opacity: .45; cursor: default; }
+button:disabled, button[aria-disabled="true"] { opacity: .45; cursor: default; }
 button.primary, .button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 button.primary:hover, .button.primary:hover { filter: brightness(1.08); }
 button.danger { color: var(--danger); }
@@ -160,9 +160,15 @@ button.link:hover { text-decoration: underline; background: none; }
 .tile { position: relative; display: flex; flex-direction: column; gap: 8px; min-height: 140px; }
 .tile.wide { grid-column: 1 / -1; }
 .tile-head { display: flex; align-items: center; gap: 8px; }
-.tile-title { font-weight: 600; color: var(--ink); flex: 1; }
+.tile-title { font-weight: 600; color: var(--ink); flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tile-title:hover { color: var(--accent); }
-.tile-actions { display: flex; gap: 2px; }
+/* The tile's action row (pattern 4; plan 2.0 package 3): on hover and on focus within the tile, always where the device has
+   no hover. Hidden by opacity only, never display: none, so it keeps its place and its controls stay in the Tab order. */
+.tile-row { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; opacity: 0; transition: opacity .12s; }
+.tile:hover .tile-row, .tile:focus-within .tile-row { opacity: 1; }
+@media (hover: none) { .tile-row { opacity: 1; } }
+.tile-fresh { flex: 1; min-width: 0; }
+.tile-slow { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 @media (max-width: 900px) {
   .dash-grid { grid-template-columns: minmax(0, 1fr); }
   .explore { grid-template-columns: 1fr; }
@@ -208,6 +214,16 @@ button.link:hover { text-decoration: underline; background: none; }
 .tooltip[hidden] { display: none; }
 
 /* Side panel: settings beside the page, not over it */
+/* The dashboard makes room for its open panel (plan 2.0 package 3): from 1200 px wide the page column, the session-service
+   banner included, stops where the panel starts; below that the panel lies over the right side, and below 768 px it takes
+   the whole width. */
+@media (min-width: 1200px) {
+  .shell-main:has(.with-panel) { padding-right: 380px; }
+}
+.panel-remove { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.panel-remove p { margin: 0; }
+.save-errors { display: flex; flex-direction: column; gap: var(--space-2); }
+.view-changed { display: inline-flex; align-items: center; gap: var(--space-1); }
 .side-panel {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 100vw); z-index: 25;
   display: flex; flex-direction: column; background: var(--raised); border-left: 1px solid var(--border);
@@ -222,6 +238,11 @@ button.link:hover { text-decoration: underline; background: none; }
 .side-panel-foot {
   display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--hairline);
+}
+
+/* Below 768 px the panel takes the whole width (after the rule above, so that it wins). */
+@media (max-width: 767px) {
+  .side-panel { width: 100vw; }
 }
 
 /* Dialog: confirmations only */

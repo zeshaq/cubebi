@@ -1010,7 +1010,8 @@ it is hidden for display only). The navigation rail (`web/client/src/ui/Shell.js
 rules as the top bar it replaced: "Look" holds Dashboards and Charts for every role, "Build" holds Explore (with
 `content.write`) and Data model (with `cube.sql`), and a group with no item is left out, so a Viewer sees Dashboards and
 Charts, an Explorer also Explore, and a Developer and an Admin also Data model. The routes are unchanged. A role without `content.write` opens a saved chart in the read-only chart view
-`#/chart/<id>`, and a Viewer's dashboard date-range choice is applied to the view without saving. A page the role
+`#/chart/<id>`, and a Viewer's dashboard date-range choice is applied to the view without saving, marked by a badge
+"Changed for this view" with "Reset to saved" while it differs from the saved range (plan 2.0 package 3). A page the role
 cannot use, typed into the address bar, shows "Your role does not allow this". The client reads `GET /api/me` once per
 page load: after a change of role, the server follows at the session's next check (above), but an open page keeps the
 old role's navigation and controls until it is reloaded (a raised person sees no Explore page, a lowered one still sees

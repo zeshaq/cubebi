@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cubeApi, shown } from '../api.js';
 
 const ready = (q) => q && ((q.measures?.length || 0) + (q.dimensions?.length || 0) + (q.timeDimensions?.filter((t) => t.granularity).length || 0)) > 0;
@@ -16,31 +16,80 @@ export function newRequestId() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const idle = { loading: false, error: null, reference: null, resultSet: null, query: null };
+const idle = { loading: false, slow: false, stopped: false, error: null, reference: null, resultSet: null, query: null, loadedAt: null };
+
+/** Whether an error is an aborted request (ours: Stop waiting, a changed query, an unmounted page). Never shown. */
+const isAbort = (e) => e?.name === 'AbortError';
 
 /**
  * Loads a Cube query; re-runs when the query's JSON changes, or when `retry` is called. On a failure, `error` is the text
  * to show and `reference` the caller's id of the failed call.
+ *
+ * Every load gets an AbortSignal (plan 2.0 package 3). The Cube client asks again for as long as Cube answers "Continue
+ * wait", so a load nobody waits for any more is aborted, which ends the browser's requests: on a changed query, on
+ * unmount, and on `stop`. An abort is never an error: nothing is shown and nothing reaches the console. The hook also
+ * keeps its own flag (`live`) and ignores whatever arrives after it is cleared, because an abort that lands while the
+ * answer's body is read comes back from the Cube client as an empty result, not as an error.
+ *
+ * With `slowAfter` (milliseconds; the dashboard's tiles), `slow` turns true when no answer has come by then, and `stop`
+ * (Stop waiting) aborts the load and sets `stopped`; `retry` loads again. Explore and the chart view pass no `slowAfter`:
+ * they get the abort on change and unmount, not the notice. A load that waits for the sign-in service when it is aborted
+ * stays counted in the banner until its next retry (api.js keeps it; plan 2.0 package 3, step 6).
  */
-export default function useCubeQuery(query) {
+export default function useCubeQuery(query, { slowAfter } = {}) {
   const key = JSON.stringify(query);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState(idle);
+  const stopRef = useRef(() => {});
   useEffect(() => {
-    if (!ready(query)) { setState(idle); return; }
+    if (!ready(query)) { setState(idle); return undefined; }
     let live = true;
-    setState((s) => ({ ...s, loading: true, error: null, reference: null }));
+    const controller = new AbortController();
+    let slowTimer = null;
+    setState((s) => ({ ...s, loading: true, slow: false, stopped: false, error: null, reference: null }));
+    if (slowAfter) slowTimer = setTimeout(() => { if (live) setState((s) => ({ ...s, slow: true })); }, slowAfter);
     const t = setTimeout(() => {
       const requestId = newRequestId();
-      cubeApi.load(query, { baseRequestId: requestId })
-        .then((rs) => live && setState({ loading: false, error: null, reference: null, resultSet: rs, query }))
-        .catch((e) => live && setState({ loading: false, error: shown(e.response?.error || e.message), reference: requestId, resultSet: null, query: null }));
+      cubeApi.load(query, { baseRequestId: requestId, signal: controller.signal })
+        .then((rs) => {
+          if (!live) return;
+          live = false;
+          clearTimeout(slowTimer);
+          setState({ loading: false, slow: false, stopped: false, error: null, reference: null, resultSet: rs, query, loadedAt: Date.now() });
+        })
+        .catch((e) => {
+          if (!live || isAbort(e) || controller.signal.aborted) return;
+          live = false;
+          clearTimeout(slowTimer);
+          setState({ ...idle, error: shown(e.response?.error || e.message), reference: requestId });
+        });
     }, 150);
-    return () => { live = false; clearTimeout(t); };
+    const end = () => {
+      live = false;
+      clearTimeout(t);
+      clearTimeout(slowTimer);
+      controller.abort();
+    };
+    stopRef.current = () => {
+      if (!live) return;
+      end();
+      setState((s) => ({ ...s, loading: false, slow: false, stopped: true }));
+    };
+    return () => {
+      end();
+      stopRef.current = () => {};
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, attempt]);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { ...state, retry };
+  const stop = useCallback(() => stopRef.current(), []);
+  return { ...state, retry, stop };
+}
+
+/** The answer's lastRefreshTime (the first result's, for a multi query), or null. */
+export function lastRefreshTime(rs) {
+  const lr = rs?.loadResponse;
+  return lr?.results?.[0]?.lastRefreshTime ?? lr?.lastRefreshTime ?? null;
 }
 
 export function usedPreAggregations(rs) {

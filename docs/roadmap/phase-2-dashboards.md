@@ -20,7 +20,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 |---|---|---|---|---|
 | 2.0.1 | Interface parts (tokens, buttons, menus, side panel, dialogs, toasts, the four states: loading, empty, error, no access), a pattern guide and a contrast test | M | | ✅ |
 | 2.0.2 | App shell: a left navigation rail grouped by task, collapsible and usable on narrow screens; one page-header shape | M | 2.0.1 | ✅ |
-| 2.0.3 | Dashboard view and edit modes: tile chrome with freshness, settings in a side panel (each change still saved at once), no endless spinners | M | 2.0.2 | ☐ |
+| 2.0.3 | Dashboard view and edit modes: tile chrome with freshness, settings in a side panel (each change still saved at once), no endless spinners | M | 2.0.2 | ✅ |
 | 2.0.4 | Explore in three columns: fields, result tabs, design panel | M | 2.0.3 | ☐ |
 
 ### 2.1 Dashboard format
@@ -35,7 +35,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.2.1 | Grid canvas with drag and resize; separate view and edit modes; responsive layout for narrow screens | L | 2.1.2 | ☐ |
+| 2.2.1 | Grid canvas with drag and resize; responsive layout for narrow screens (separate view and edit modes: done in 2.0.3) | L | 2.1.2 | ☐ |
 | 2.2.2 | Widget types: chart (a report), text (Markdown), and layout groups (stack, grid) | M | 2.2.1 | ☐ |
 | 2.2.3 | Tabs as a layout widget | M | 2.2.2 | ☐ |
 | 2.2.4 | Decide O7. Keep all UI strings extractable; dashboard-level time zone | S | | ☐ |
@@ -88,7 +88,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ☐ |
 | 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ☐ |
 | 2.7.5 | Calculated fields in a report (ad-hoc expressions over existing members) | M | 2.7.3 | ☐ |
-| 2.7.6 | Freshness indicator (`lastRefreshTime`), cancel a running query, CSV download | S | | ☐ |
+| 2.7.6 | Freshness indicator (`lastRefreshTime`) in Explore and the chart view (on dashboard tiles: done in 2.0.3), cancel a running query on the server (the browser's Stop waiting on tiles: done in 2.0.3), CSV download | S | | ☐ |
 
 ### 2.8 Workbooks
 
@@ -108,7 +108,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.10.1 | Auto-refresh interval per dashboard; "last updated" per tile | S | 2.2.1 | ☐ |
+| 2.10.1 | Auto-refresh interval per dashboard ("last updated" per tile: done in 2.0.3, as the tile's freshness) | S | 2.2.1 | ☐ |
 | 2.10.2 | Presentation (full-screen) mode | S | 2.2.1 | ☐ |
 
 ### 2.11 Documentation and close-out

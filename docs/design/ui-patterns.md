@@ -16,16 +16,19 @@ behaviour, and the look is the one defined by the tokens below.
    primary action (Edit or Save), Share (when it exists), then a "more" menu. *(`ui/PageHeader.jsx`, since task
    2.0.2.)*
 3. **View and change are separate modes.** Editing opens settings in a **side panel**, not a modal, so the page stays
-   visible. Dialogs are only for confirmations. *(The parts exist; the dashboard uses them from task 2.0.3.)*
-4. **Every tile has the same chrome:** a title, then on hover or focus a small action row with freshness, a
-   table/chart toggle, open, and a "more" menu. *(Task 2.0.3.)*
+   visible. Dialogs are only for confirmations. *(The dashboard, since task 2.0.3: Edit and Done in its header, a tile's
+   settings in a side panel, the delete confirmed in a dialog; see [The dashboard](#the-dashboard).)*
+4. **Every tile has the same chrome:** a title, then on hover or focus a small action row with freshness and a
+   table/chart toggle. The title is the link that opens the chart, so the row has no second "open" control, and a
+   "more" menu joins the row with its first item (decision D-2.0-c of the 2.0 plan). *(Task 2.0.3.)*
 5. **Every surface has four designed states:**
    - loading: a skeleton, never an endless spinner;
    - empty: says what to do next;
    - error: says what failed and offers a retry;
    - no access: today's role sentence.
 6. **Explore is three columns:** fields (left), the result with tabs (middle), chart design (right). *(Task 2.0.4.)*
-7. **A changed view is visible:** a view that differs from the saved one is marked, with "reset to saved".
+7. **A changed view is visible:** a view that differs from the saved one is marked, with "reset to saved". *(The
+   dashboard's date range chosen by a Viewer, since task 2.0.3: a badge "Changed for this view" and "Reset to saved".)*
 8. **Robustness:**
    - every wait has a limit and a way out;
    - no scroll bars inside small cards;
@@ -60,11 +63,11 @@ behaviour, and the look is the one defined by the tokens below.
 | IconButton | `ui/IconButton.jsx` | A button that shows only an icon. Its `label` is required: `requireLabel` (`ui/a11y.js`) throws in every build when it is missing. The label is also its native tooltip | Native button |
 | Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu, and a page header's "more" menu: Explore's "Save as new"). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on |
 | Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it. With `describes={false}` it only shows a name that is already the control's (the collapsed rail's items) and is hidden from assistive technology, so the name is not read twice | Shown on focus; Escape hides it |
-| SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3). Not modal | Takes focus when it opens; Escape or its close button closes it and returns focus to the opener |
+| SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3; the dashboard's tile settings). Not modal. `focusKey` names what it shows: when it changes while the panel is open (another tile's Settings), the panel counts as opened again for the new thing | Takes focus (its close button) when it opens, and again when `focusKey` changes; Escape or its close button closes it and returns focus to the control that last opened it |
 | Dialog | `ui/Dialog.jsx` | A confirmation, and nothing else: "Sign out everywhere?", "Delete this?" | Modal; opens on Cancel; Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request). `onCancel` may be called twice for one close (a cancel event the browser does not let it stop, then its own check of the close), so a caller's handler must be safe to call twice. It is rendered into the page's body (a portal), so a hidden container (the closed navigation overlay) never hides an open dialog |
 | Shell | `ui/Shell.jsx` | The app around every page of a signed-in person: the navigation rail (pattern 1) with the account menu and the theme at its foot, and the page beside it. See [The shell](#the-shell) | The rail's links in order, then the theme, the account menu and the collapse button. Narrow screens: the menu button opens an overlay that holds focus; Escape, its close button or an item closes it and returns focus to the menu button |
 | PageHeader | `ui/PageHeader.jsx` | The top of every page (pattern 2): `crumbs` (the pages above, as links), the title (or `heading`, an editable name in its place), then `controls` (what changes the view, such as a date range), `primary`, `share` and `more` (the items of a "more" menu, behind an icon button named "More actions") in that order | Native links and buttons; the "more" menu is a Menu |
-| Toast | `ui/Toast.jsx` | A note that an action finished. It leaves by itself and can be dismissed. A failure is never only a toast | Announced politely; its dismiss button is an IconButton |
+| Toast | `ui/Toast.jsx` | A note that an action finished. It leaves by itself (6 seconds) and can be dismissed. A failure is never only a toast. Give each toast a new `id`: two toasts with the same text in a row ("Moved", "Moved") are then two, each announced and each given its full time | Announced politely (a new node in the live region per toast); its dismiss button is an IconButton |
 | Tabs | `ui/Tabs.jsx` | Views of one result (Data, Generated SQL, Query JSON) | Only the chosen tab is in the Tab order; arrows, Home and End move and choose |
 | SegmentedControl | `ui/SegmentedControl.jsx` | One choice of a few, side by side (the chart type) | A radio group: arrows, Home and End move and choose |
 | Field | `ui/Field.jsx` | A labelled input or select, above or `inline` | The label wraps the control |
@@ -98,6 +101,73 @@ unsupported and session-retry views stand outside it (`App.jsx`), and so does th
   session-service banner beside the page, with its notice and "Try again", is in reach and not inert behind the overlay;
   not while a modal dialog is open, which then offers its own way out. The rail stays mounted while closed (hidden), so
   nothing the account menu is doing is dropped by closing it.
+
+## The dashboard
+
+`pages/Dashboard.jsx`, since task 2.0.3; its pure parts (what a change sends, "nothing changed", where focus goes) are in
+`components/dashboardChanges.js` and tested in `tests/web/dashboard-changes.test.mjs`.
+
+- **View mode.** The header holds the date range (in both modes; it is not repeated in the edit toolbar) and, with
+  `content.write`, Edit. Each tile shows its title, the link that opens the chart (Explore for a writer, the read-only
+  chart view otherwise), and below it the action row: the freshness and, for a chart that is not a table or a number,
+  "Show table" / "Show chart". The row shows on hover and on focus within the tile, and always where the device has no
+  hover (`@media (hover: none)`). It is hidden by opacity only, never `display: none`, so it keeps its place and its
+  controls stay in the Tab order.
+- **A Viewer's date range** applies to this view only and saves nothing (plan 1.5). A choice that differs from the saved
+  range is marked (pattern 7): a badge "Changed for this view" and "Reset to saved". Choosing the saved value again
+  removes the mark too.
+- **Edit mode.** The header: the editable name, the date range, Done, and "More actions" with "Delete dashboard"
+  (confirmed in a Dialog). The toolbar: the description, "Add saved chart…" and "New chart". Each tile has a Settings
+  button, always visible in edit mode, that opens one side panel named for its tile: the width (half or full), "Move
+  earlier", "Move later" and "Remove" (the saved chart is kept). Another tile's Settings changes the panel's tile and
+  moves focus into it. Closing returns focus to that tile's Settings; after Remove focus goes to the next tile's
+  Settings, else the previous one's, else "Add saved chart…". A move at the end of the list is `aria-disabled` (not
+  `disabled`), so focus stays on it.
+- **Room for the panel.** From 1200 px wide the page column (the session-service banner included) stops where the
+  panel starts, so the panel covers no part of the page, its header and toolbar included. Below that it lies over the
+  right side of the page and the tile is scrolled into view; below 768 px it takes the whole width.
+- **Saving.** Every change saves at once, one request per change through the existing routes, with a toast. A field left
+  as it was sends nothing. Changes go into one queue: a change made while another is being saved is sent after it, built
+  from the dashboard as it then is, so no change is dropped and none crosses another; nothing is disabled while a save
+  runs (a name or description saves when the field is left, and the click that left it must still count). The name,
+  description and date range are saved together by one route, from the dashboard as last read: a change someone else
+  saved meanwhile can be overwritten (task 2.1.3 will handle that).
+- **A failed save** is shown where it was made: under the header (name, description, date range), under the toolbar
+  (an add), in the panel (width, move, remove), in the dialog (the delete). The dashboard is read again first, so the page
+  shows the saved state, and only then is "Try again" offered. It applies that one change again to the dashboard as it
+  now is: the one field, or the one move from the tile's present place. It never resends an old request, which would undo
+  a newer name, description, date range or order. An add that was stored although its answer was lost shows up in that
+  read, and the message says the chart may have been added after all. When the save worked but the reload after it
+  failed, the message says so and "Try again" repeats only the reload. An error clears on a later successful change of
+  the same thing (the same field; the same tile's width or removal; the same tile moved the same way), and the panel's
+  error when the panel changes tile. `NoAccess` replaces the error only for the role refusal (R5).
+- **The delete dialog during a sign-in-service wait.** The delete request takes `signal` and `onWait` (`api.js`), as
+  the account menu's "Sign out everywhere" does: while it waits, the dialog says so, its confirm button becomes "Try
+  again", and Cancel drops the waiting request (it is never sent) and closes the dialog. The modal dialog would otherwise
+  make the banner's own "Try again" unreachable.
+- **A tile's states.** A Skeleton while it loads; the chart; an ErrorState with the call's reference; NoAccess; and,
+  for an answer with no rows, "No data for this date range" when the query sent carries a date range, otherwise "No data"
+  (a chart with no time dimension ignores the dashboard's range, and an access policy can leave no rows). Only the
+  dashboard's tile does this; Explore and the chart view keep theirs.
+
+### Freshness
+
+The action row says "Data refreshed" and a time, from the answer's `lastRefreshTime`, otherwise "Loaded" and the time the
+answer arrived (the `<time>` element holds the full moment). The time is in the browser's time zone. Cube's value is the
+oldest of the times its rollups were built and the time a cached answer was made: when Cube last read the data, not when
+the data in the source last changed.
+
+### Stopping a wait
+
+A tile that has no answer after 30 seconds shows "Still working…" with **Stop waiting** (every wait has a limit and a
+way out). Stopping ends the browser's requests for that tile and shows its empty state with "Try again", saying that the
+query may still be running on the server: a real cancel on the server is task 2.7.6. The Cube client asks again for as
+long as Cube answers "Continue wait", so `useCubeQuery` gives every load an `AbortSignal` and aborts it on Stop waiting,
+on a changed query and when the page goes away. An abort is never shown as an error and never reaches the console, and
+the hook ignores whatever arrives after it stopped (an abort that lands while the answer is read comes back from the
+Cube client as an empty answer). Explore and the chart view share the hook: they get the abort on a changed query and on
+leaving, not the 30-second notice. A load that is waiting for the sign-in service when it is aborted stays counted in the
+banner until its next retry (`api.js` keeps it; changing that is session code).
 
 ## A side panel or a dialog
 
