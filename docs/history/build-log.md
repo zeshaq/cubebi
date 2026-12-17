@@ -6972,6 +6972,28 @@ How fix round 2 was verified:
 - **Screenshots** looked at, light and dark: the waiting dialog (notice in the danger colour, Cancel and "Try again"),
   with the banner dimmed behind the backdrop.
 
+### Merge and deploy (orchestrator, 2026-12-17)
+
+- **Before the merge:**
+  - G1 (security) approved `6eb21c2` (pass 1), `8319e10` (scoped pass 2) and `2d708e5` (scoped pass 3, after fix round 2).
+    Pass 3's notes 1 to 6 went to package 2.
+  - Every fingerprint comparison of the package held.
+  - The plan's own pull request (#42, `3b16fed`) was merged first, then `main` into this branch (`2223c06`).
+  - CI on the final head `2223c06` was green: `static` 1m5s, `stack` 20m4s, `restore` 21m47s, `restore-keycloak` 17m37s,
+    `keycloak` 46m39s, and the docs deploy.
+  - Fix round 2's 21 new entries in the real Chrome profile (rule 11, above) were put to the owner before the merge, as
+    the owner's own Chrome. No answer naming this package was recorded before it merged; the owner accepted the same
+    explanation later that day, on package 2's entries ("yes, accept the Chrome explanation").
+- **Deploy** from the main checkout at `2223c06`:
+  - `verify.sh --sockets-only`: passed. No `.env` key added.
+  - The runbook's backup block: `20261217T042248Z-2223c06`.
+  - `docker compose up -d --build --wait --remove-orphans`: exit 0. Only `cubebi-proxy` was recreated (it serves the built
+    client).
+- **After the deploy:** `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 185 checks passed. The content hash
+  was the same before and after.
+- **Merge:** `check-clean-merge.sh 2d708e5` on the head passed (one record commit and one clean merge of `main` after the
+  approval); merged as `0ff58a9` (#43).
+
 ## 2026-12-17 · Phase 2, epic 2.0, package 2: the app shell and the page header
 
 Task 2.0.2, plan `docs/plans/2.0-ui-foundations.md` package 2 (with the six notes carried from package 1's G1 pass 3),
@@ -7243,6 +7265,30 @@ How fix round 1 was verified:
   entries newer than the marker. The count was 3228 after the full run and the same after both reruns.
 - **After the rehearsal** one comment in `Shell.jsx` (the key handler's: Chrome lets Tab reach its own controls from a
   modal dialog) was corrected; comment only. The client build (exit 0) and the web tests (24 passed) ran again on it.
+
+### Merge and deploy (orchestrator, 2026-12-17)
+
+- **Before the merge:**
+  - G1 (security) approved `63bdfc3` (pass 1) and `0e57f2c` (scoped pass 2, after fix round 1). Pass 2's seven notes were
+    left as notes.
+  - Every fingerprint comparison held except fix round 1's, which ended RULE BROKEN: `origin/main` moved from `0ff58a9` to
+    `e9c7137` while the builder ran, attributed to the desktop app's own fetch after #44 was merged. The work stopped
+    there until the owner accepted that explanation ("Yes, accept"); scoped pass 2 started after it.
+  - The owner also accepted the new entries in the real Chrome profile (rule 11, above): "yes, accept the Chrome
+    explanation".
+  - `main` (with #44) was merged into the branch (`7393d0c`). CI on the final head `722cbe3` was green: `static` 56s,
+    `stack` 21m38s, `restore` 26m31s, `restore-keycloak` 13m7s, `keycloak` 39m24s, and the docs deploy.
+- **Deploy** from the main checkout at `722cbe3`:
+  - `verify.sh --sockets-only`: passed. No `.env` key added.
+  - The runbook's backup block: `20261217T120104Z-722cbe3`.
+  - `docker compose up -d --build --wait --remove-orphans`: exit 0. Only `cubebi-proxy` was recreated.
+- **After the deploy:** `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 185 checks passed. The content hash
+  was the same before and after, and the same as after package 1's deploy.
+- **Merge:** `check-clean-merge.sh 0e57f2c HEAD` passed (two record commits and one clean merge of `main` after the
+  approval); merged as `744862c` (#45).
+- **Release risk (O20):** the pull request says that navigation is now a left `nav` and that Explore's "Save as new" is in
+  the "More actions" menu. The DataMesh session is still to be told before the next release it runs.
+
 ## 2026-12-17 · Phase 1, epic 1.8, package 4: the security page and `SECURITY.md`
 
 Task 1.8.7, plan `docs/plans/1.8-documentation.md`, package 4 (approved at gate P, scoped pass 2, at `6ff4025`; S1
