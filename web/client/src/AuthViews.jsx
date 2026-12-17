@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { restartSignIn, retrySessionRequests, signOutSession } from './api.js';
 import Button from './ui/Button.jsx';
 import Dialog from './ui/Dialog.jsx';
 import Menu from './ui/Menu.jsx';
+import Icon from './ui/icons.jsx';
 
 // The account menu's texts (rule R4 of plan 2.0: kept together, never inline in markup).
 const USER_MENU = {
@@ -15,6 +16,9 @@ const USER_MENU = {
   confirm: 'Yes, sign out everywhere',
   confirming: 'Signing out everywhere…',
   cancel: 'Cancel',
+  // While the request waits for the sign-in service: the first wait ends with one automatic retry (api.js), so it says
+  // so; a later wait has none left.
+  waitingAutomatic: 'The sign-in service is not answering, so nothing has been signed out yet. CubeBI will try again by itself in a few seconds, which signs you out everywhere if the service answers. Try again now, or cancel to stay signed in.',
   waiting: 'The sign-in service is not answering, so nothing has been signed out yet. Try again, or cancel to stay signed in.',
   retry: 'Try again',
 };
@@ -78,20 +82,34 @@ export function SessionServiceBanner({ count }) {
 
 // The account menu (Menu): the person's name and e-mail, "Sign out" and "Sign out everywhere". Plain sign-out runs from the
 // menu, which stays open to show its progress or failure; "Sign out everywhere" asks first, in a Dialog (a confirmation),
-// which shows its own progress and failure. Both call the same signOutSession as before.
+// which shows its own progress and failure. Both call the same signOutSession as before. It sits at the foot of the
+// navigation rail (Shell); `compact` (the collapsed rail) shows an icon as the trigger, named by the fixed "Account".
 //
 // The modal dialog makes the page behind it inert, the sign-in service banner and its "Try again" included. So when the
 // confirmed sign-out waits for the sign-in service (a 503 the platform answers before acting), the dialog itself is the
-// way out: it says so, its confirm button becomes "Try again" (sends that request again now) and Cancel and Escape drop
-// the waiting request (it is never sent) and close the dialog, still signed in. While the request is being sent, the
-// dialog is busy as before.
-export function UserMenu({ user, onSignedOut }) {
+// way out: it says so (and whether CubeBI will send the request again by itself), its confirm button becomes "Try again"
+// (sends that request again now) and Cancel and Escape drop the waiting request (it is never sent) and close the dialog,
+// still signed in. While the request is being sent, the dialog is busy as before, and Cancel does nothing: a request that
+// has been sent cannot be called back. Whether it waits or is being sent is read from refs set at the moment it starts
+// or stops (api.js calls onWait synchronously), not from the last render, so a Cancel in the render between a retry
+// starting and the dialog turning busy neither aborts a signal no wait listens to any more nor closes the dialog (G1
+// pass 3 of plan 2.0 package 1, note 4). When the menu is unmounted (the app leaves the shell) a waiting "Sign out
+// everywhere" is dropped and no further request of it is started (note 6): nothing would show it any more. A plain
+// "Sign out" is not dropped (G1 of package 2, note 2): it ends only this browser's session, which the person asked for,
+// so it goes on as it did before package 2 (its automatic retry included), and a signed-out view opened by hand in the
+// meantime is not left showing while the session lives once the service answers.
+// On a narrow screen a plain "Sign out" that starts waiting closes the navigation overlay (Shell), so the banner's notice
+// and "Try again" are in reach; the dialog's wait keeps the overlay, as the dialog is the way out then.
+export function UserMenu({ user, onSignedOut, compact = false }) {
   const [busy, setBusy] = useState(false);
   const [confirmEverywhere, setConfirmEverywhere] = useState(false);
   const [error, setError] = useState('');
   const [confirmError, setConfirmError] = useState('');
   const [retryWaiting, setRetryWaiting] = useState(null);
   const abort = useRef(null);
+  const waitingNow = useRef(false);
+  const sending = useRef(false);
+  useEffect(() => () => abort.current?.abort(), []);
   // The trigger shows the person's name, or the fixed "Account" as its visible text when there is no name at all (an
   // empty, icon-like trigger is what Menu refuses without a fixed label, menuTriggerName).
   const name = String(user.displayName || '').trim() || String(user.username || '').trim();
@@ -99,13 +117,20 @@ export function UserMenu({ user, onSignedOut }) {
     setBusy(everywhere ? 'everywhere' : 'one');
     setError('');
     setConfirmError('');
-    const controller = new AbortController();
+    // Only "Sign out everywhere" can be dropped (its Cancel, or the menu unmounted); a plain sign-out has no signal.
+    const controller = everywhere ? new AbortController() : null;
     abort.current = controller;
-    // A function passed to a state setter is called as an updater: wrap it.
-    const onWait = everywhere ? (run) => setRetryWaiting(() => run) : undefined;
+    sending.current = true;
+    // Called by api.js synchronously when the request starts waiting (run, { automatic }) and stops (null).
+    const onWait = everywhere
+      ? (run, info) => {
+        waitingNow.current = Boolean(run);
+        setRetryWaiting(run ? { run, automatic: Boolean(info?.automatic) } : null);
+      }
+      : undefined;
     try {
       // false: this browser had no session left (see signOutSession), so the plain signed-out view, never "everywhere".
-      const done = await signOutSession(everywhere, { signal: controller.signal, onWait });
+      const done = await signOutSession(everywhere, { signal: controller?.signal, onWait });
       onSignedOut(everywhere && done);
     } catch (e) {
       setBusy(false);
@@ -118,15 +143,18 @@ export function UserMenu({ user, onSignedOut }) {
       else setError(e.message);
     } finally {
       if (abort.current === controller) abort.current = null;
+      sending.current = false;
+      waitingNow.current = false;
       setRetryWaiting(null);
     }
   };
   const waiting = busy === 'everywhere' && Boolean(retryWaiting);
   const cancelEverywhere = () => {
-    if (waiting) {
+    if (waitingNow.current) {
       abort.current?.abort();
       return;
     }
+    if (sending.current) return; // Being sent: the dialog shows it busy (or is about to), and the outcome follows.
     setConfirmError('');
     setConfirmEverywhere(false);
   };
@@ -151,8 +179,10 @@ export function UserMenu({ user, onSignedOut }) {
     <>
       <Menu
         className="user-menu"
+        popoverClassName="menu-popover-rail"
         label={USER_MENU.menu}
-        trigger={name || USER_MENU.menu}
+        trigger={compact ? <Icon name="account" /> : (name || USER_MENU.menu)}
+        triggerLabel={compact ? USER_MENU.menu : undefined}
         items={items}
         header={(
           <div className="menu-header">
@@ -167,11 +197,11 @@ export function UserMenu({ user, onSignedOut }) {
         title={USER_MENU.confirmTitle}
         danger
         busy={busy === 'everywhere' && !waiting}
-        error={waiting ? USER_MENU.waiting : confirmError}
+        error={waiting ? (retryWaiting.automatic ? USER_MENU.waitingAutomatic : USER_MENU.waiting) : confirmError}
         confirmLabel={waiting ? USER_MENU.retry : USER_MENU.confirm}
         busyLabel={USER_MENU.confirming}
         cancelLabel={USER_MENU.cancel}
-        onConfirm={() => (waiting ? retryWaiting() : signOut(true))}
+        onConfirm={() => (waiting ? retryWaiting.run() : signOut(true))}
         onCancel={cancelEverywhere}
       >
         <p>{USER_MENU.confirmText}</p>

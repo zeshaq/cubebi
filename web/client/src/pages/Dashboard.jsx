@@ -9,6 +9,7 @@ import ErrorState from '../ui/ErrorState.jsx';
 import Field from '../ui/Field.jsx';
 import IconButton from '../ui/IconButton.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
+import PageHeader from '../ui/PageHeader.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 
 // The labels of the icon-only buttons (fixed strings: requireLabel may throw only on a missing one; rule R4 of plan 2.0).
@@ -16,6 +17,7 @@ const strings = {
   moveEarlier: 'Move earlier',
   moveLater: 'Move later',
 };
+const CRUMBS = [{ label: 'Dashboards', href: '#/dashboards' }];
 
 function Tile({ item, dateRange, onWidth, onMove, onRemove, first, last, editing, writes }) {
   const [showTable, setShowTable] = useState(false);
@@ -103,20 +105,20 @@ export default function Dashboard({ id, navigate }) {
 
   return (
     <div className="page wide">
-      <div className="page-head">
-        {editing
-          ? <input className="title-input" defaultValue={d.name} onBlur={(e) => e.target.value.trim() && saveMeta({ name: e.target.value.trim() })} />
-          : <h1>{d.name}</h1>}
-        <div className="row">
+      <PageHeader
+        crumbs={CRUMBS}
+        title={d.name}
+        heading={editing && <input className="title-input" defaultValue={d.name} onBlur={(e) => e.target.value.trim() && saveMeta({ name: e.target.value.trim() })} />}
+        controls={(
           <Field label="Date range" inline>
             <select value={dateRange || ''} onChange={(e) => chooseRange(e.target.value)}>
               <option value="">As saved per chart</option>
               {DATE_RANGES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
             </select>
           </Field>
-          {writes && <Button onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</Button>}
-        </div>
-      </div>
+        )}
+        primary={writes && <Button onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</Button>}
+      />
       {writes && editing && (
         <div className="toolbar">
           <input className="grow" placeholder="Description" defaultValue={d.description} onBlur={(e) => saveMeta({ description: e.target.value })} />

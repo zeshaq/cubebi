@@ -11,9 +11,10 @@ behaviour, and the look is the one defined by the tokens below.
 
 1. **One left navigation rail**, grouped by task: "Look" (Dashboards, Charts) and "Build" (Explore, Data model). A
    "Manage" group appears only when the admin pages exist. Account and theme sit at its foot. The rail collapses to
-   icons. *(Built in task 2.0.2; today the bar across the top still holds the navigation.)*
+   icons. *(`ui/Shell.jsx`, since task 2.0.2; see [The shell](#the-shell).)*
 2. **One page-header shape:** a breadcrumb, then the title, then the page's actions on the right in a fixed order: the
-   primary action (Edit or Save), Share (when it exists), then a "more" menu. *(Task 2.0.2.)*
+   primary action (Edit or Save), Share (when it exists), then a "more" menu. *(`ui/PageHeader.jsx`, since task
+   2.0.2.)*
 3. **View and change are separate modes.** Editing opens settings in a **side panel**, not a modal, so the page stays
    visible. Dialogs are only for confirmations. *(The parts exist; the dashboard uses them from task 2.0.3.)*
 4. **Every tile has the same chrome:** a title, then on hover or focus a small action row with freshness, a
@@ -57,10 +58,12 @@ behaviour, and the look is the one defined by the tokens below.
 |---|---|---|---|
 | Button | `ui/Button.jsx` | Every action button; with `href`, a link that looks like a button (navigation only). Variants: default, `primary`, `danger`, `link`, `link-danger`. `type="button"` unless told otherwise | Native button |
 | IconButton | `ui/IconButton.jsx` | A button that shows only an icon. Its `label` is required: `requireLabel` (`ui/a11y.js`) throws in every build when it is missing. The label is also its native tooltip | Native button |
-| Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu today, the "more" menus later). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on |
-| Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it | Shown on focus; Escape hides it |
+| Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu, and a page header's "more" menu: Explore's "Save as new"). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on |
+| Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it. With `describes={false}` it only shows a name that is already the control's (the collapsed rail's items) and is hidden from assistive technology, so the name is not read twice | Shown on focus; Escape hides it |
 | SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3). Not modal | Takes focus when it opens; Escape or its close button closes it and returns focus to the opener |
-| Dialog | `ui/Dialog.jsx` | A confirmation, and nothing else: "Sign out everywhere?", "Delete this?" | Modal; opens on Cancel; Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request) |
+| Dialog | `ui/Dialog.jsx` | A confirmation, and nothing else: "Sign out everywhere?", "Delete this?" | Modal; opens on Cancel; Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request). `onCancel` may be called twice for one close (a cancel event the browser does not let it stop, then its own check of the close), so a caller's handler must be safe to call twice. It is rendered into the page's body (a portal), so a hidden container (the closed navigation overlay) never hides an open dialog |
+| Shell | `ui/Shell.jsx` | The app around every page of a signed-in person: the navigation rail (pattern 1) with the account menu and the theme at its foot, and the page beside it. See [The shell](#the-shell) | The rail's links in order, then the theme, the account menu and the collapse button. Narrow screens: the menu button opens an overlay that holds focus; Escape, its close button or an item closes it and returns focus to the menu button |
+| PageHeader | `ui/PageHeader.jsx` | The top of every page (pattern 2): `crumbs` (the pages above, as links), the title (or `heading`, an editable name in its place), then `controls` (what changes the view, such as a date range), `primary`, `share` and `more` (the items of a "more" menu, behind an icon button named "More actions") in that order | Native links and buttons; the "more" menu is a Menu |
 | Toast | `ui/Toast.jsx` | A note that an action finished. It leaves by itself and can be dismissed. A failure is never only a toast | Announced politely; its dismiss button is an IconButton |
 | Tabs | `ui/Tabs.jsx` | Views of one result (Data, Generated SQL, Query JSON) | Only the chosen tab is in the Tab order; arrows, Home and End move and choose |
 | SegmentedControl | `ui/SegmentedControl.jsx` | One choice of a few, side by side (the chart type) | A radio group: arrows, Home and End move and choose |
@@ -70,6 +73,31 @@ behaviour, and the look is the one defined by the tokens below.
 | EmptyState | `ui/EmptyState.jsx` | Nothing here yet, and what to do next | None |
 | ErrorState | `ui/ErrorState.jsx` | What failed, a retry and, for a Cube call, a reference | Announced as an alert |
 | NoAccess | `ui/NoAccess.jsx` | The role sentence, for the causes R5 names | None |
+
+## The shell
+
+`ui/Shell.jsx` holds the navigation rail and the page beside it, for a signed-in person only: the sign-in, signed-out,
+unsupported and session-retry views stand outside it (`App.jsx`), and so does the page shown while `GET /api/me` loads.
+
+- **Items and groups.** "Look": Dashboards, Charts. "Build": Explore, Data model. The permission rules are the ones the
+  top bar had, unchanged (`NAV` in `Shell.jsx`): Explore needs `content.write`, the Data model page `cube.sql`; a group
+  with no item for the role is left out (a Viewer sees only "Look"). The current page's item is marked
+  (`aria-current="page"`); a chart's read-only view marks Charts. The routes did not change, so every saved link works.
+- **Foot.** The theme (a select; in the collapsed rail an icon button named for the current theme, "Theme: system",
+  that moves to the next), the account menu (the person's name; collapsed, an icon named "Account"), and on wide screens
+  the button that collapses the rail ("Collapse navigation" / "Expand navigation", with `aria-expanded`).
+- **Collapsed** (wide screens): icons only. Each item keeps its name (the label stays in the markup, visually hidden)
+  and shows it as a Tooltip on hover or focus. The choice is kept in `localStorage` (`cubebi-rail`).
+- **Narrow screens** (below 768 px): a bar across the top holds the menu button ("Open navigation") and the name. The
+  button opens the rail as an overlay above the page: focus moves to its first item and is held in it (Tab and
+  Shift+Tab wrap; the bar and the page are inert). Escape, its close button ("Close navigation"), a click beside it, or
+  choosing an item closes it and returns focus to the menu button. While a modal dialog is open (the account menu's
+  confirmation), every key is the dialog's, wherever focus is (also on no element, after a click on its text or while
+  its buttons are disabled), and the open account menu's own Escape closes only the menu. A request that starts waiting
+  for the sign-in service while the overlay is open (a plain "Sign out" during an outage) closes it, so that the
+  session-service banner beside the page, with its notice and "Try again", is in reach and not inert behind the overlay;
+  not while a modal dialog is open, which then offers its own way out. The rail stays mounted while closed (hidden), so
+  nothing the account menu is doing is dropped by closing it.
 
 ## A side panel or a dialog
 
@@ -157,9 +185,12 @@ named colours or a system colour (`Canvas`, `ButtonFace` and the others of CSS C
 value of any declaration fails, except in the token variables (`--…`) of the three blocks; so an ordinary declaration
 inside a token block (`:root { background: #fff; }`) fails too. The keywords `transparent` and `currentColor` are not
 palette colours and stay allowed, and a quoted string is not read for names (`content: "Red"` is text). The dialog's
-backdrop is the `backdrop` token for that reason. The checks read one level of rules and split declarations on `;`, so
-the sheet may hold nothing they cannot read: a nested rule (CSS nesting) or a `;` inside a quoted string or a `url()`
-fails. Their scope is `styles.css`: colours in the client's scripts (the chart palette in `tokens.js`, an inline
+backdrop is the `backdrop` token for that reason. The checks read ordinary rules, enter only the group at-rules
+`@media`, `@supports`, `@container` and `@keyframes`, and split declarations on `;`, so the sheet may hold nothing they
+cannot read: a nested rule (CSS nesting), any other at-rule (a statement such as `@import`, `@layer a, b;` or
+`@charset`, and one that holds declarations itself, such as `@font-face`, `@property` or `@page`), a `;` in a rule's
+selector (where a statement at-rule lands when a rule follows it), text after the last rule, and a `;` inside a quoted
+string or a `url()` all fail. Their scope is `styles.css`: colours in the client's scripts (the chart palette in `tokens.js`, an inline
 `style`) are not read by them. Its negative cases run the same checks on broken input and expect them to fail, among
 them the committed fixture `tests/web/fixtures/pale-muted.json` (a pale muted text).
 

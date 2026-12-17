@@ -53,11 +53,11 @@ Since plan 1.3 package 2 ([ADR 0025](/decisions/0025-sign-in-and-sessions)):
    the next sign-in ask for the password. Sessions also end after 30 minutes idle or 10 hours after the password.
 5. `POST /api/auth/logout-everywhere` upserts the user's cut-off and deletes every session under one advisory lock, then
    revokes every sealed refresh token in parallel. A later callback must have a strictly newer whole-second `auth_time`,
-   with one `prompt=login` retry; the user menu confirms the action first.
-6. The client loads `GET /api/me` before showing data, keeps the current hash route across sign-in, displays the user
-   menu, and ends on a local signed-out view. A 401 redirects to sign-in; a 403 is shown as an error. Only the exact
-   session-check 503 body gets one automatic retry after 10 seconds and a shared "Try again" message, without dropping
-   the page. Two automatic sign-in redirects in a minute without a session stop with browser/cookie recovery guidance.
+   with one `prompt=login` retry; the account menu confirms the action first.
+6. The client loads `GET /api/me` before showing data, keeps the current hash route across sign-in, displays the
+   account menu (at the foot of the navigation rail), and ends on a local signed-out view. A 401 redirects to sign-in;
+   a 403 is shown as an error. Only the exact session-check 503 body gets one automatic retry after 10 seconds and a
+   shared "Try again" message, without dropping the page. Two automatic sign-in redirects in a minute without a session stop with browser/cookie recovery guidance.
 
 ## Default deny and CSRF
 

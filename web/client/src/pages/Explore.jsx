@@ -9,6 +9,7 @@ import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
 import Field from '../ui/Field.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
+import PageHeader from '../ui/PageHeader.jsx';
 import SegmentedControl from '../ui/SegmentedControl.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 import Tabs from '../ui/Tabs.jsx';
@@ -18,6 +19,7 @@ const OPERATORS = {
   number: [['equals', '='], ['notEquals', '≠'], ['gt', '>'], ['gte', '≥'], ['lt', '<'], ['lte', '≤'], ['set', 'is set'], ['notSet', 'is not set']],
 };
 const NO_VALUE_OPS = new Set(['set', 'notSet']);
+const CRUMBS = [{ label: 'Charts', href: '#/charts' }];
 
 const emptyQuery = { measures: [], dimensions: [], timeDimensions: [], filters: [], order: {}, limit: 500 };
 
@@ -259,16 +261,19 @@ export default function Explore({ chartId, navigate }) {
       </aside>
 
       <section className="workspace">
-        <div className="toolbar">
-          <input className="title-input" placeholder="Untitled chart" value={name} onChange={(e) => setName(e.target.value)} />
-          <Button variant="primary" onClick={() => save(false)}>{chart ? 'Save' : 'Save chart'}</Button>
-          {chart && <Button onClick={() => save(true)}>Save as new</Button>}
-          <select value="" onChange={(e) => e.target.value && addToDashboard(e.target.value)} disabled={!dashboards.length}>
-            <option value="">Add to dashboard…</option>
-            {dashboards.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-          {status && <span className="muted small" role="status">{status}</span>}
-        </div>
+        <PageHeader
+          crumbs={CRUMBS}
+          heading={<input className="title-input" placeholder="Untitled chart" value={name} onChange={(e) => setName(e.target.value)} />}
+          controls={(
+            <select value="" onChange={(e) => e.target.value && addToDashboard(e.target.value)} disabled={!dashboards.length}>
+              <option value="">Add to dashboard…</option>
+              {dashboards.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          )}
+          primary={<Button variant="primary" onClick={() => save(false)}>{chart ? 'Save' : 'Save chart'}</Button>}
+          more={chart ? [{ id: 'save-as-new', label: 'Save as new', onSelect: () => save(true) }] : []}
+        />
+        {status && <p className="muted small status-line" role="status">{status}</p>}
 
         <SegmentedControl label="Chart type" options={VIZ_TYPES} value={viz.type} onChange={(type) => setViz({ ...viz, type })} />
 

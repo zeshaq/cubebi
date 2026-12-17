@@ -74,8 +74,12 @@ token). Every unsafe method also needs the session's CSRF token, the exact publi
 it, `Sec-Fetch-Site: same-origin`. The client supplies these for its API and Cube calls. A session-check outage keeps
 the current page and retries once after 10 seconds with a single "Try again" message; it does not redirect to sign-in.
 
-A session ends after **30 minutes without a request**, and at most 10 hours after the password was given. The user menu's
-**Sign out** ends this browser's session and makes its next sign-in require the password. Your sessions in other browsers
+The app's pages sit beside a navigation rail on the left: "Look" (Dashboards, Charts) and, for roles that may build,
+"Build" (Explore, Data model). Its foot holds the theme and the account menu (your name), and a button that collapses it
+to icons; on a narrow screen the rail opens from the menu button at the top.
+
+A session ends after **30 minutes without a request**, and at most 10 hours after the password was given. The account
+menu's **Sign out** ends this browser's session and makes its next sign-in require the password. Your sessions in other browsers
 go on, but a later sign-in there that would reuse a Keycloak sign-in from before this sign-out also asks for the password
 again. **Sign out everywhere** asks for confirmation, ends every CubeBI session of that user, revokes each browser's
 Keycloak session, and makes the next sign-in in every browser require the password again.

@@ -7,9 +7,9 @@ import Model from './pages/Model.jsx';
 import ChartView from './pages/ChartView.jsx';
 import { api, can, redirectToSignIn, setSession } from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
-import { setThemePref } from './theme.js';
 import NoAccess from './ui/NoAccess.jsx';
 import ErrorState from './ui/ErrorState.jsx';
+import Shell from './ui/Shell.jsx';
 
 function useHash() {
   const [hash, setHash] = useState(window.location.hash || '#/dashboards');
@@ -21,15 +21,8 @@ function useHash() {
   return hash;
 }
 
-// Each entry: the address, the label, and the permission it needs (plan 1.5 package 1): Explore needs content.write; the
-// Model page needs cube.sql, as D-1.5-b gives it to Developers. Hidden for display only: the page reads plain meta, which
-// every role needs for its charts, and the server refuses meta's internals (meta with a query string) below Developer.
-const NAV = [
-  ['#/dashboards', 'Dashboards', null],
-  ['#/explore', 'Explore', 'content.write'],
-  ['#/charts', 'Charts', null],
-  ['#/model', 'Data model', 'cube.sql'],
-];
+// The navigation and its permission rules are in the rail (ui/Shell.jsx, NAV; plan 2.0 package 2), unchanged. The routes
+// below are unchanged too, so every saved link still works.
 
 /**
  * The page for an address the role cannot use (typed into the address bar): NoAccess with the role message, not a broken
@@ -49,7 +42,6 @@ export default function App() {
   const path = hash.split('?')[0];
   const [, section, id] = path.split('/');
   const navigate = (h) => { window.location.hash = h; };
-  const [pref, setPref] = useState(() => localStorage.getItem('cubebi-theme') || 'system');
   const [user, setUser] = useState(null);
   const [startupError, setStartupError] = useState('');
   const [signedOut, setSignedOut] = useState(false);
@@ -122,23 +114,13 @@ export default function App() {
   };
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <a href="#/dashboards" className="brand">CubeBI</a>
-        <nav>
-          {NAV.filter(([, , needs]) => !needs || can(needs)).map(([h, label]) => (
-            <a key={h} href={h} className={`#/${section}` === h || (section === 'chart' && h === '#/charts') ? 'active' : ''}>{label}</a>
-          ))}
-        </nav>
-        <select className="theme" aria-label="Theme" value={pref} onChange={(e) => { setPref(e.target.value); setThemePref(e.target.value); }}>
-          <option value="system">System theme</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-        <UserMenu user={user} onSignedOut={onSignedOut} />
-      </header>
-      <SessionServiceBanner count={retryCount} />
-      <main>{page}</main>
-    </div>
+    <Shell
+      section={section}
+      banner={<SessionServiceBanner count={retryCount} />}
+      waits={retryCount}
+      account={(compact) => <UserMenu user={user} onSignedOut={onSignedOut} compact={compact} />}
+    >
+      {page}
+    </Shell>
   );
 }
