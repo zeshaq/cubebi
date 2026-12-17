@@ -3,6 +3,19 @@ import { api, can } from '../api.js';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import useCubeQuery from '../components/useCubeQuery.js';
 import { DATE_RANGES } from '../format.js';
+import Button from '../ui/Button.jsx';
+import EmptyState from '../ui/EmptyState.jsx';
+import ErrorState from '../ui/ErrorState.jsx';
+import Field from '../ui/Field.jsx';
+import IconButton from '../ui/IconButton.jsx';
+import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
+import Skeleton from '../ui/Skeleton.jsx';
+
+// The labels of the icon-only buttons (fixed strings: requireLabel may throw only on a missing one; rule R4 of plan 2.0).
+const strings = {
+  moveEarlier: 'Move earlier',
+  moveLater: 'Move later',
+};
 
 function Tile({ item, dateRange, onWidth, onMove, onRemove, first, last, editing, writes }) {
   const [showTable, setShowTable] = useState(false);
@@ -11,7 +24,7 @@ function Tile({ item, dateRange, onWidth, onMove, onRemove, first, last, editing
     if (!dateRange || !q.timeDimensions?.length) return q;
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
   }, [item.chart.query, dateRange]);
-  const { loading, error, resultSet, query: loaded } = useCubeQuery(query);
+  const { loading, error, reference, retry, resultSet, query: loaded } = useCubeQuery(query);
   const type = item.chart.viz?.type || 'table';
   return (
     <div className={`card tile ${item.width === 2 ? 'wide' : ''}`}>
@@ -21,20 +34,23 @@ function Tile({ item, dateRange, onWidth, onMove, onRemove, first, last, editing
           : <a href={`#/chart/${item.chart.id}`} className="tile-title" title="Open the chart">{item.chart.name}</a>}
         <div className="tile-actions">
           {!['table', 'kpi'].includes(type) && (
-            <button className="link" onClick={() => setShowTable((s) => !s)}>{showTable ? 'Chart' : 'Table'}</button>
+            <Button variant="link" onClick={() => setShowTable((s) => !s)}>{showTable ? 'Chart' : 'Table'}</Button>
           )}
           {editing && (
             <>
-              <button className="link" onClick={onWidth}>{item.width === 2 ? 'Half width' : 'Full width'}</button>
-              <button className="link" disabled={first} onClick={() => onMove(-1)} aria-label="Move earlier">↑</button>
-              <button className="link" disabled={last} onClick={() => onMove(1)} aria-label="Move later">↓</button>
-              <button className="link danger" onClick={onRemove}>Remove</button>
+              <Button variant="link" onClick={onWidth}>{item.width === 2 ? 'Half width' : 'Full width'}</Button>
+              <IconButton variant="link" icon="arrowUp" label={strings.moveEarlier} disabled={first} onClick={() => onMove(-1)} />
+              <IconButton variant="link" icon="arrowDown" label={strings.moveLater} disabled={last} onClick={() => onMove(1)} />
+              <Button variant="link-danger" onClick={onRemove}>Remove</Button>
             </>
           )}
         </div>
       </div>
       {loading && <div className="loading-bar" aria-label="Loading" />}
-      {error && <p className="error">{error}</p>}
+      {loading && !resultSet && <Skeleton lines={3} />}
+      {error && (isRoleRefusal(error)
+        ? <NoAccess compact />
+        : <ErrorState what="This chart's data could not be loaded" message={error} reference={reference} onRetry={retry} />)}
       {resultSet && loaded && (showTable
         ? <DataTable resultSet={resultSet} query={loaded} maxRows={100} />
         : <Chart resultSet={resultSet} query={loaded} type={type} height={280} />)}
@@ -52,13 +68,23 @@ export default function Dashboard({ id, navigate }) {
   const [error, setError] = useState(null);
   const [editing, setEditing] = useState(false);
   const load = () => api.get(`/api/dashboards/${id}`).then(setD).catch((e) => setError(e.message));
+  const reload = () => {
+    setError(null);
+    load();
+  };
   useEffect(() => {
     load();
     if (writes) api.get('/api/charts').then(setCharts).catch(() => {});
   }, [id]);
 
-  if (error) return <div className="page"><p className="error">{error}</p></div>;
-  if (!d) return <div className="page"><p className="muted">Loading…</p></div>;
+  if (error) {
+    return (
+      <div className="page">
+        {isRoleRefusal(error) ? <NoAccess /> : <ErrorState what="The dashboard could not be loaded or changed" message={error} onRetry={reload} />}
+      </div>
+    );
+  }
+  if (!d) return <div className="page wide"><Skeleton lines={4} block /></div>;
 
   const saveMeta = (patch) => api.put(`/api/dashboards/${id}`, { ...d, ...patch }).then((x) => setD({ ...d, ...x })).catch((e) => setError(e.message));
   const dateRange = viewRange !== undefined ? viewRange : d.date_range;
@@ -82,14 +108,13 @@ export default function Dashboard({ id, navigate }) {
           ? <input className="title-input" defaultValue={d.name} onBlur={(e) => e.target.value.trim() && saveMeta({ name: e.target.value.trim() })} />
           : <h1>{d.name}</h1>}
         <div className="row">
-          <label className="field inline">
-            <span>Date range</span>
+          <Field label="Date range" inline>
             <select value={dateRange || ''} onChange={(e) => chooseRange(e.target.value)}>
               <option value="">As saved per chart</option>
               {DATE_RANGES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
             </select>
-          </label>
-          {writes && <button onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</button>}
+          </Field>
+          {writes && <Button onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</Button>}
         </div>
       </div>
       {writes && editing && (
@@ -104,12 +129,12 @@ export default function Dashboard({ id, navigate }) {
             <option value="">Add saved chart…</option>
             {charts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <a className="button" href="#/explore">New chart</a>
-          <button className="danger" onClick={remove}>Delete dashboard</button>
+          <Button href="#/explore">New chart</Button>
+          <Button variant="danger" onClick={remove}>Delete dashboard</Button>
         </div>
       )}
       {!editing && d.description && <p className="muted">{d.description}</p>}
-      {d.items.length === 0 && <p className="empty">{writes ? 'This dashboard is empty. Choose Edit to add saved charts.' : 'This dashboard is empty.'}</p>}
+      {d.items.length === 0 && <EmptyState message={writes ? 'This dashboard is empty. Choose Edit to add saved charts.' : 'This dashboard is empty.'} />}
       <div className="dash-grid">
         {d.items.map((item, i) => (
           <Tile

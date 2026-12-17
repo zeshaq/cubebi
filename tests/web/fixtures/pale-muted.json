@@ -1,0 +1,7 @@
+{
+  "description": "Negative case of tests/web/contrast.test.mjs: the design tokens with a pale muted-text colour in both themes. The contrast checker must fail on it, and only on muted text.",
+  "overrides": {
+    "light": { "muted": "#b4b4b4" },
+    "dark": { "muted": "#4a4a4a" }
+  }
+}

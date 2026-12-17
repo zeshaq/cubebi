@@ -919,8 +919,9 @@ after 10 seconds, with one shared "The sign-in service is not answering" / "Try 
 Two automatic sign-in redirects within a minute without a session stop with browser and cookie recovery guidance. The
 user menu signs out through the API and shows a local signed-out view. A 401 from either sign-out route is not sent to
 sign-in: the client asks `GET /api/me` once (a sign-in completed in another tab may have replaced the session the request
-carried), signs that session out with its CSRF token if there is one, and otherwise shows the plain signed-out view. "Sign out everywhere" has an in-menu confirmation
-and the same signed-out result after every session is ended. The Vite dev server's Origin is port 18453, so
+carried), signs that session out with its CSRF token if there is one, and otherwise shows the plain signed-out view. "Sign out everywhere" asks for confirmation in a
+dialog (since plan 2.0 package 1; before, inside the menu) and has the same signed-out result after every session is
+ended. The Vite dev server's Origin is port 18453, so
 its state-changing requests are refused by CSRF; use the built app on 18450 for write testing.
 
 ### Roles and permissions
@@ -1119,6 +1120,10 @@ Group names match without a path: a subgroup with the same name as a group grant
   requests never share a query-log row. If the caller sends an `x-request-id` that matches `^[\w-]{1,64}$`, it is
   appended as a suffix (`<uuid>-<caller id>`, and Cube may add `-span-1` for SQL requests), so the caller can find
   its request in the query log by that suffix; an invalid one is ignored. `tests/api/cube-proxy.test.mjs` checks it.
+  The client uses it (plan 2.0 package 1): every query a page loads through `useCubeQuery.js` sends a new caller id of
+  32 hex characters, and when the query fails its error state shows that id as the **reference**, the end of at most
+  one `query_log.request_id` (none when the call never reached Cube, such as a network failure or the proxy's own 401,
+  403, 502 or 503, or when its log batch was dropped; [interface patterns](/design/ui-patterns#errors-and-their-reference)).
 - `verify.sh` does not use this proxy for its data checks (plan 1.3 package 3, D-1.3-d): it queries Cube inside the
   network, from `<prefix>-platform` to `http://cube:4000`, with a token signed in that container with its own
   `CUBEJS_API_SECRET` (subject `cubebi-verify`, one hour), so its queries appear in the query log with `user_sub`

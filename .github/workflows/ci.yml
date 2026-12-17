@@ -11,7 +11,9 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # scripts/check-clean-merge.sh (plan 1.1 package 8; cubebi-slottest-... dummies and throwaway repositories); a job of
 # their own because together they take over 20 minutes on a hosted runner. CI always runs in slot 0 (no slot worktree
 # exists in a checkout of the runner, so CUBEBI_SLOT needs no value). `static`: the platform
-# service's static checks (unit tests, lint, type-check, format check) and the hook tests of tests/cube/.
+# service's static checks (unit tests, lint, type-check, format check), the hook tests of tests/cube/, and the client's
+# web tests of tests/web/ (the design tokens' contrast and requireLabel; plan 2.0 package 1), which fail when fewer
+# test files ran than tests/web/ holds.
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
 # one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
@@ -103,6 +105,29 @@ jobs:
       - name: Hook tests (node --test tests/cube)
         working-directory: .
         run: node --test 'tests/cube/*.test.mjs'
+
+      # The client's design tokens (contrast in both themes, the three CSS blocks equal tokens.js) and requireLabel,
+      # with Node's built-in test runner (no install; plan 2.0 package 1). tests/web/files-reporter.mjs writes one line
+      # per test file that ran, beside the normal output; the step fails when fewer files ran than tests/web/ holds
+      # (any *.test.* file there, so one the quoted glob does not reach fails instead of passing unseen), and when that
+      # count is not a number (the reporter's file missing or unreadable).
+      - name: Web tests (node --test tests/web)
+        working-directory: .
+        run: |
+          ran_file="$RUNNER_TEMP/web-tests-ran.txt"
+          node --test --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./tests/web/files-reporter.mjs --test-reporter-destination="$ran_file" \
+            'tests/web/*.test.mjs'
+          ran="$(grep -c '^ran ' "$ran_file" || true)"
+          held="$(find tests/web -maxdepth 1 -type f -name '*.test.*' | wc -l)"
+          echo "web test files: ${ran} ran, ${held} in tests/web"
+          case "$ran" in
+            ''|*[!0-9]*) echo "the count of test files that ran is not a number: '${ran}'" >&2; exit 1 ;;
+          esac
+          if [ "$held" -eq 0 ] || [ "$ran" -lt "$held" ]; then
+            echo "fewer test files ran than tests/web holds" >&2
+            exit 1
+          fi
 
   stack:
     runs-on: ubuntu-latest

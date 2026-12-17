@@ -1,0 +1,90 @@
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import Button from './Button.jsx';
+
+// A confirmation, and nothing else (pattern 3 of plan 2.0: settings go in a side panel; a dialog only asks "are you
+// sure?"). It is the browser's own modal <dialog>, so focus stays inside it while it is open. It opens with focus on
+// Cancel, the safe answer; Escape and Cancel call onCancel (not while busy); and when it closes focus returns to the
+// control that was focused when it opened. The parent's `open` is the one source of whether it is open: a close the
+// parent did not ask for (the browser may close a dialog on a second Escape, whatever the cancel handler says) opens
+// it again at once and, unless busy, tells the parent as Cancel does. While busy it therefore stays open, so the
+// outcome of the confirmed action (its error above all) is shown where the person is looking. A parent whose action
+// can wait without an end must not leave it busy for that wait, but give the dialog a way out (UserMenu: "Try again"
+// and Cancel while the sign-out waits for the sign-in service).
+
+const strings = {
+  confirm: 'Confirm',
+  cancel: 'Cancel',
+};
+
+export default function Dialog({
+  open, title, children, confirmLabel = strings.confirm, busyLabel, cancelLabel = strings.cancel,
+  danger = false, busy = false, error = '', onConfirm, onCancel,
+}) {
+  const dialog = useRef(null);
+  const cancel = useRef(null);
+  const opener = useRef(null);
+  const id = useId();
+  // What this component last asked of the element (open or closed), and busy and onCancel as last
+  // committed, for the observer.
+  const wanted = useRef(false);
+  const latest = useRef({ busy, onCancel });
+  useLayoutEffect(() => {
+    latest.current = { busy, onCancel };
+  });
+
+  useEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    if (open && !d.open) {
+      opener.current = document.activeElement;
+      wanted.current = true;
+      d.showModal();
+      cancel.current?.focus();
+    } else if (!open && d.open) {
+      wanted.current = false;
+      d.close();
+      const back = opener.current;
+      opener.current = null;
+      if (back && back.isConnected) back.focus();
+    } else {
+      wanted.current = open;
+    }
+  }, [open]);
+
+  // A close the parent did not ask for, seen by a MutationObserver on the `open` attribute. It runs at the end of the
+  // task that closed the dialog, so `busy` is read as committed when it closed: a failure of the confirmed action
+  // that lands between the close and the browser's later close event can no longer pass for a cancel and clear its
+  // own error. The dialog opens again (the browser's own focusing steps choose where focus goes); then, unless busy,
+  // the parent is told, as Cancel does, and its state decides.
+  useEffect(() => {
+    const d = dialog.current;
+    if (!d) return undefined;
+    const observer = new MutationObserver(() => {
+      if (d.open || !wanted.current || !d.isConnected) return;
+      d.showModal();
+      if (!latest.current.busy) latest.current.onCancel?.();
+    });
+    observer.observe(d, { attributes: true, attributeFilter: ['open'] });
+    return () => observer.disconnect();
+  }, []);
+
+  // Escape: the browser's cancel event. Kept from closing the dialog itself, so that the parent's state stays the one
+  // source of whether it is open.
+  const onCancelEvent = (event) => {
+    event.preventDefault();
+    if (!busy) onCancel?.();
+  };
+  return (
+    <dialog ref={dialog} className="dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} onCancel={onCancelEvent}>
+      <h2 id={`${id}-title`}>{title}</h2>
+      <div id={`${id}-body`} className="dialog-body">{children}</div>
+      {error && <p className="error small" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <Button ref={cancel} disabled={busy} onClick={() => onCancel?.()}>{cancelLabel}</Button>
+        <Button variant={danger ? 'danger' : 'primary'} disabled={busy} onClick={() => onConfirm?.()}>
+          {busy && busyLabel ? busyLabel : confirmLabel}
+        </Button>
+      </div>
+    </dialog>
+  );
+}
