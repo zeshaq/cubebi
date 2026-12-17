@@ -20,7 +20,7 @@ control and is not cited: what it hides, the server refuses.
 | What holds | Code | Shown by |
 |---|---|---|
 | The platform forwards only the listed Cube endpoints (`load`, `meta`, `sql`, `dry-run`, `cubesql`, `cubesql/params`, `convert-query`, `sql-filters`, and the cancel route `running-query/:id`); any other path under `/cubejs-api/v1` answers 404 | `platform/src/cubeProxy.ts:29`, `:155` | `tests/api/cube-proxy.test.mjs`: "unlisted Cube endpoints are refused with 404"; `platform/test/cubeProxy.test.ts`: "the Cube endpoint allow-list" |
-| Nothing the caller sends reaches Cube as identity: the proxy writes its own `Authorization` and `x-request-id` headers and forwards no other header of the request | `platform/src/cubeProxy.ts:111` | `platform/test/cubeProxy.test.ts`: "the caller's Authorization header never reaches Cube; nor does any other header of the request"; `tests/api/cube-proxy.test.mjs`: "a request with a forged Authorization header still carries the person's token" |
+| Nothing the caller sends reaches Cube as identity: the proxy writes its own `Authorization` and `x-request-id` headers and forwards no other header of the request. The request id is one the proxy mints; a caller's `x-request-id` of 1 to 64 word characters and dashes is appended to it as a suffix (any other value is dropped), so that much caller text reaches Cube and the query log, never as identity | `platform/src/cubeProxy.ts:111`, `:54` | `platform/test/cubeProxy.test.ts`: "the caller's Authorization header never reaches Cube; nor does any other header of the request", "appends a valid caller id to a fresh UUID", "drops a caller id that does not match the pattern"; `tests/api/cube-proxy.test.mjs`: "a request with a forged Authorization header still carries the person's token" |
 | Cube checks every token itself, with its built-in JWT verification (`cube/cube.js` defines no `checkAuth`). A request without a token, with a value that is not a JWT, with a JWT signed with another secret, or with an expired JWT is refused, also on Cube's own port `127.0.0.1:18451` | `cube/cube.js:656`; `docker-compose.yml:114` | `verify.sh`: "Cube refuses a request without a token", "Cube refuses a token that is not a JWT", "Cube refuses a JWT signed with the wrong secret", "Cube refuses an expired JWT signed with the right secret", and that the running `cube.js` defines "no checkAuth (hard rule 3)"; `tests/cube/sql-auth-hook.test.mjs`: "checkAuth is not defined" |
 | Without a session nothing is signed or sent to Cube: 401 | `platform/src/cubeProxy.ts:99` | `platform/test/cubeProxy.test.ts`: "without a session nothing is signed or sent: 401", "without a session, or with a made-up cookie, the proxy answers 401 and Cube is not asked" |
 
@@ -44,7 +44,7 @@ control and is not cited: what it hides, the server refuses.
 | A person sees only the rows of their own country (the user attribute `country`); the group `all-countries` lifts that filter. A person with no usable country who is not in `all-countries` gets no rows: never an error, never every row. The same holds on `orders_overview` | `cube/model/views/sales.yml:23`; `cube/model/views/orders_overview.yml:18` | `verify.sh`'s access checks (six identities through `load` and `cubesql`, against the database's own sums); the authorisation test matrix `tests/api/access-matrix.mjs` (ten identities, row and total queries, another country's filter, through the proxy and straight to Cube) |
 | `cost`, `gross_profit` and `gross_margin` are masked (null) for anyone outside the group `finance`. A `finance` person still sees only their own country's rows, unless also in `all-countries` | `cube/model/views/sales.yml:29`, `:49` | `verify.sh`'s access checks; `tests/api/access-matrix.mjs`, kinds b and e (the masked measures null in every row; a filter or an order on a masked measure) |
 | A token with no `cubeCloud` claim, with groups that are not a list, or with a country and no groups claim matches only the fail-closed policy: no rows, no masked value, never an error | `cube/model/views/sales.yml:70`; `cube/cube.js:674` | `tests/api/access-matrix.mjs`: the three identities only a token can have |
-| Every view that `meta` lists gives no rows to a person with no group and no country, so a view added without its own policies fails `verify.sh` | `cube/model/views/*.yml` | `verify.sh`: "access, rule 6: every view meta lists … carries a policy: no group and no country gets no rows" |
+| Every view that `meta` lists gives no rows to a person with no group and no country, so a view added without its own policies fails `verify.sh` | `cube/model/views/sales.yml:70`; `cube/model/views/orders_overview.yml:37` (each view's fail-closed policy) | `verify.sh`: "access, rule 6: every view meta lists … carries a policy: no group and no country gets no rows" |
 
 ### The query hook's refusals
 
@@ -85,13 +85,13 @@ control and is not cited: what it hides, the server refuses.
 | Only four method-and-path pairs need no session: `GET /api/health`, `GET /api/auth/login`, `GET /api/auth/callback`, and `POST /internal/query-log` (which has its own token). Every other request without a session is 401, before its body is read | `platform/src/session.ts:416`; `platform/src/app.ts:69` | `platform/test/accessControl.test.ts`: "walks every registered route: only those four are public"; `verify.sh`: "every data route … is 401 Not signed in without a cookie and with a made-up one", "an unauthenticated malformed or 2 MB JSON body is 401 before the body parser" |
 | A session lives on the server. The browser holds a random 32-byte value; the session row is keyed by its SHA-256; no ID token or access token is stored, and the refresh token is stored sealed (AES-256-GCM, with a key derived per use from `CUBEBI_SESSION_KEY`) | `platform/src/cookies.ts:16`; `platform/src/sessionStore.ts:113`; `platform/src/seal.ts:48` | `verify.sh`: "sessions can hold no token in clear"; `platform/test/cookies.test.ts`: "id_hash is the SHA-256 of the cookie value"; `platform/test/seal.test.ts`: "refusals: open() answers null, never throws" |
 | A session ends at most 10 hours after the password and after 30 minutes without use, and is checked with Keycloak at least every 60 to 70 seconds of use: a user disabled or deleted in Keycloak, or whose sessions an administrator ended, is refused within about 70 seconds | `platform/src/sessionStore.ts:93`; `platform/src/session.ts:6` | `scripts/test-migrations.sh`: "load 61 s after the last check: due" and the states at 69 and 71 seconds; `tests/api/sessions.mjs`: "A user disabled, deleted, or whose sessions an administrator ended (Q8): 401 at the next check", "Absolute expiry", "Idle timeout" |
-| The session cookie is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` and host-only. A request with two session cookies, or a value of any other shape, has no session | `platform/src/cookies.ts:53` | `platform/test/cookies.test.ts`: "is set HttpOnly, Secure, SameSite=Strict, Path=/, Max-Age, host-only (no Domain)"; `verify.sh`: "GET /api/me without a cookie, with a made-up one … and with two: 401 Not signed in" |
-| Every request but `GET`, `HEAD` and `OPTIONS` needs the session's CSRF token in `X-CSRF-Token` (compared in constant time), an `Origin` equal to the app's address, and `Sec-Fetch-Site: same-origin` when the browser sends it; otherwise `403 {"error":"Request refused"}`, the same for every reason | `platform/src/csrf.ts:40`; `platform/src/app.ts:71` | `tests/api/access-control.test.mjs`: "every unsafe route: missing, wrong or another session CSRF token, bad Origin and cross-site are 403", "a cross-site form POST with the session cookie is 403"; `platform/test/csrf.test.ts` |
+| The session cookie is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` and host-only. A request with two session cookies, or a value of any other shape, has no session | `platform/src/cookies.ts:61`, `:53` | `platform/test/cookies.test.ts`: "is set HttpOnly, Secure, SameSite=Strict, Path=/, Max-Age, host-only (no Domain)"; `verify.sh`: "GET /api/me without a cookie, with a made-up one … and with two: 401 Not signed in" |
+| Every request but `GET`, `HEAD` and `OPTIONS` needs the session's CSRF token in `X-CSRF-Token` (compared in constant time), an `Origin` equal to the app's address, and `Sec-Fetch-Site: same-origin` when the browser sends it; otherwise `403 {"error":"Request refused"}`, the same for every reason. The one exception is `POST /internal/query-log`, which has no session and checks its own token instead (the proxy never forwards `/internal`) | `platform/src/csrf.ts:40`; `platform/src/app.ts:71`, `:73` | `tests/api/access-control.test.mjs`: "every unsafe route: missing, wrong or another session CSRF token, bad Origin and cross-site are 403", "a cross-site form POST with the session cookie is 403"; `platform/test/csrf.test.ts`; `platform/test/accessControl.test.ts`: "POST /internal/query-log keeps its own token check and needs neither a session nor CSRF" |
 | The browser never holds a token: the sign-in is the authorization code flow with PKCE (S256), the platform redeems the code with the client secret, and the login route sets only a sealed sign-in cookie. Keycloak refuses a sign-in without PKCE | `platform/src/oidc.ts:256` | `scripts/test-realm.sh`: "without PKCE: refused", "a code redeemed with the secret but a wrong PKCE verifier: refused (400 invalid_grant), no token"; `verify.sh`: "GET /api/auth/login: 302 … and only the sealed sign-in cookie" |
 | The ID token's signature is checked against the realm's keys at sign-in and at every refresh (RS256), and its issuer, authorized party and time limits are checked with no clock tolerance | `platform/src/oidc.ts:111`, `:215` | `platform/test/oidc.test.ts`: "ID tokens refused at sign-in", "ID tokens refused on refresh" |
 | Sign-out ends the session on the server and revokes its refresh token at Keycloak; "Sign out everywhere" ends every session of the person | `platform/src/routes/auth.ts:356`, `:391` | `tests/api/sessions.mjs`: "Sign-out (D-1.3-k (d)): CSRF refusals revoke nothing; one user signed in twice, sign-out ends one", "Sign out everywhere" |
-| The app's client cannot be issued an offline token | `keycloak/realm/0004_no_offline_access.sh` | `scripts/test-realm.sh`: "after 0004, a standard flow with scope=openid offline_access is refused (invalid_scope at the authorization endpoint): no code, no token"; `verify.sh`: realm `cubebi`'s sessions, "its client scopes without offline_access (0004), no offline session" |
-| Realm `cubebi` has a password policy, brute-force detection, a second factor for users who set one up, and no client that allows a direct access grant | `keycloak/realm/0003_security.sh` | `verify.sh`: "realm cubebi's security settings (0003)", "the clients of realm cubebi are Keycloak's built-ins and bi-platform, and none allows a direct access grant" (both compare the settings; they do not try a sign-in) |
+| The app's client cannot be issued an offline token | `keycloak/realm/0004_no_offline_access.sh:39` | `scripts/test-realm.sh`: "after 0004, a standard flow with scope=openid offline_access is refused (invalid_scope at the authorization endpoint): no code, no token"; `verify.sh`: realm `cubebi`'s sessions, "its client scopes without offline_access (0004), no offline session" |
+| Realm `cubebi` has a password policy, brute-force detection, a second factor for users who set one up, and no client that allows a direct access grant. These are realm `cubebi`'s settings only: realm `master`, which the admin console on 18456 signs in to, has no brute-force detection, and the lockout can itself be used to disable a user (both in the known gaps) | `keycloak/realm/0003_security.sh:25`, `:51` | `verify.sh`: "realm cubebi's security settings (0003)", "the clients of realm cubebi are Keycloak's built-ins and bi-platform, and none allows a direct access grant" (both compare the settings; they do not try a sign-in) |
 
 ### The single entry
 
@@ -100,15 +100,15 @@ control and is not cited: what it hides, the server refuses.
 
 | What holds | Code | Shown by |
 |---|---|---|
-| `cubebi-proxy` is the single entry: it publishes `127.0.0.1:18450` (the app) and `127.0.0.1:18456` (Keycloak's admin console); the platform and Keycloak publish no port | `docker-compose.yml:331` | `verify.sh`: "cubebi-proxy publishes the app's address", "cubebi-platform publishes no port", "cubebi-keycloak publishes no port" |
+| `cubebi-proxy` is the single entry for browsers: it publishes `127.0.0.1:18450` (the app) and `127.0.0.1:18456` (Keycloak's admin console); the platform and Keycloak publish no port. Two other ports are published on loopback, Cube's API (`127.0.0.1:18451`) and Postgres (`127.0.0.1:18452`): see the trust boundaries | `docker-compose.yml:331`, `:114`, `:65` | `verify.sh`: "cubebi-proxy publishes the app's address", "cubebi-platform publishes no port", "cubebi-keycloak publishes no port" |
 | Every published port is bound to `127.0.0.1` | `docker-compose.yml:64`, `:114`, `:331` | `verify.sh`: "every published port is bound to localhost only" |
 | A request whose `Host` name is not allowed is refused (403) on every path, by the proxy and again by the platform | `proxy/Caddyfile:152`; `platform/src/hostGuard.ts:27` | `verify.sh`: "a foreign Host is refused on / (403)", "localhost.attacker.example is refused (403)", "in the network, the platform's own host guard refuses a foreign Host"; `tests/api/health-and-host.test.mjs`: "a foreign Host header is refused with 403 on every path" |
-| `/internal` is never forwarded by the proxy (404 in every spelling); inside the network the query-log receiver refuses a missing or wrong token | `proxy/Caddyfile:157` | `verify.sh`: "… through the proxy is 404, without a token and with the valid one", "in the network, the platform refuses /internal/query-log without a token", "… a wrong token of the same length" |
+| `/internal` is never forwarded by the proxy (404 in every spelling); inside the network the query-log receiver refuses a missing or wrong token | `proxy/Caddyfile:159`; `platform/src/routes/queryLog.ts:15` | `verify.sh`: "… through the proxy is 404, without a token and with the valid one", "in the network, the platform refuses /internal/query-log without a token", "… a wrong token of the same length" |
 | Every response outside `/auth` carries exactly four security headers: a `Content-Security-Policy` that allows no inline script and sets `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `X-Frame-Options: DENY` | `proxy/Caddyfile:46` | `verify.sh`: "index.html has no inline script and loads /theme-init.js as a classic script", "the four headers are also exact, once each, on an asset, /api/health, a 404, a 403 and /internal" |
 | Keycloak is reached only through the proxy's allow-lists: on 18450 only realm `cubebi`'s sign-in pages, after a path guard; the admin console only on `127.0.0.1:18456`, with exactly that `Host`; everything else is the proxy's 404 or 403 | `proxy/Caddyfile:170`, `:223` | `verify.sh`: "… hostile spellings on 127.0.0.1:18450 are the proxy's own 404", "… paths outside the sign-in allow-list … are the proxy's 404", "on 127.0.0.1:18456 a foreign Host, localhost, another port and a missing Host are the proxy's 403" |
 | The app's cookies are removed on the way to Keycloak, and the forwarding headers Keycloak reads are set by the proxy, never by the client | `proxy/Caddyfile:111` | `scripts/test-proxy.sh`: the app's cookies removed on both listeners; `verify.sh`: "/auth/admin/ … answers the same redirect with a client's X-Forwarded-Port, -Prefix, -Ssl, Forwarded or an upgrade offer" |
 | The proxy writes no access log (a sign-out URL can carry an ID token hint) and speaks HTTP/1.1 only | `proxy/Caddyfile:30`, `:39` | `verify.sh`: "the proxy writes no access log", "both listeners speak HTTP/1.1 only" |
-| No secret of `.env` appears in the logs of the database, its set-up, the realm driver, Keycloak, the proxy or the platform; a refused token is not written to Cube's log; the platform's sign-in log writes only lines of a fixed set | `platform/src/authLog.ts` | `verify.sh`: "no secret of the env file (CUBEBI_SESSION_KEY among them) is in the logs of …", "a rejected token is not written to the Cube container log"; `platform/test/authLog.test.ts`: "writes the lines of the fixed set" |
+| No secret of `.env` appears in the logs of the database, its set-up, the realm driver, Keycloak, the proxy or the platform; a refused token is not written to Cube's log; the platform's sign-in log writes only lines of a fixed set | `platform/src/authLog.ts:13`, `:42` | `verify.sh`: "no secret of the env file (CUBEBI_SESSION_KEY among them) is in the logs of …", "a rejected token is not written to the Cube container log"; `platform/test/authLog.test.ts`: "writes the lines of the fixed set" |
 
 ### The audit log
 
@@ -117,10 +117,11 @@ control and is not cited: what it hides, the server refuses.
 
 | What holds | Code | Shown by |
 |---|---|---|
-| `audit_log` is append-only: a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` for every role, the table's owner included, and `verify.sh` checks the table, its constraints, the trigger and the trigger function's source on every run | `platform/migrations/0004_audit_log.sql:36` | `tests/api/audit.mjs`: "Append-only: UPDATE, DELETE and TRUNCATE fail with the trigger text"; `verify.sh`: "audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement …", "public.audit_log_append_only() is the migration's" |
+| `audit_log` is append-only: a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` for every role, the table's owner included, and `verify.sh` checks the table, its constraints, the trigger and the trigger function's source on every run | `platform/migrations/0004_audit_log.sql:39`, `:34` | `tests/api/audit.mjs`: "Append-only: UPDATE, DELETE and TRUNCATE fail with the trigger text"; `verify.sh`: "audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement …", "public.audit_log_append_only() is the migration's" |
 | A record holds who, what, when, the outcome and the object's type and id: never a token, cookie, password, session id, IP address, query text, generated SQL, a row of the warehouse or a request body. Every field is checked against a fixed list before the insert | `platform/src/audit.ts:192` | `platform/test/audit.test.ts`: "auditRecord: every field against hostile input", "refuses a record auditRecord did not build"; `tests/api/audit.mjs`: "No secret in a record" |
 | A content change and its record commit together: if the record cannot be written, the change is rolled back and the route answers 500 | `platform/src/audit.ts:271` | `platform/test/audit.test.ts`: "the content routes: each change and its record in one transaction (rule 3)"; `tests/api/audit.mjs`: "Fail closed: a change whose record cannot be written does not happen" |
 | Sign-ins, sign-outs, content changes and refusals by role are recorded; a refusal at most once per session and entry within 60 seconds; a request without a session writes nothing | `platform/src/audit.ts:346` | `tests/api/audit.mjs`: "Sign-in and sign-out", "Content: every change and its record", "Refusals by role (the Viewer, user 12): one record per session and entry within 60 s", "No unauthenticated record (rule 4): made-up callbacks and requests without a session write nothing"; `platform/test/audit.test.ts`: "the bound of refusal records (rule 4)" |
+| Only two kinds of record are written in the same transaction as what they record: a content change's (row above) and a sign-in's, so a sign-in whose record cannot be written fails. All the others are written after the fact and are best-effort: a sign-out, a sign-out everywhere, a session ended by a check, a failed sign-in (one after Keycloak named the person) and a refusal by role still happen, with the same answer, while `audit_log` cannot be written, and each lost record leaves only the log line `audit write failed: <code>`. A refusal's pair is marked before the insert, so after a failed insert that pair's next record is tried 60 seconds later. A missing `refused` record is therefore no proof that nobody was refused | `platform/src/audit.ts:15`, `:332`, `:391`; `platform/src/session.ts:167` | `platform/test/poolStore.test.ts`: "a sign-in whose audit record cannot be written fails: ROLLBACK, never COMMIT"; `platform/test/audit.test.ts`: "after(): never rejects; a failed write and a refused record are logged by their code only"; `platform/test/auth.test.ts`: "a failing audit write never blocks: sign-out and sign-out everywhere keep their answers and delete the sessions; logged by code only", "a failing audit write never changes a failed sign-in answer"; `platform/test/session.test.ts`: "a failing audit write: the session is still ended (401, row deleted), and the failure is logged by its code only" |
 
 ### Database roles
 
@@ -133,10 +134,11 @@ control and is not cited: what it hides, the server refuses.
 
 ## Trust boundaries
 
-- **The browser and the proxy.** Everything a browser sends is untrusted. It reaches CubeBI only at
-  `127.0.0.1:18450` and, for Keycloak's admin console, `127.0.0.1:18456`, both on plain HTTP on loopback. The proxy
-  refuses an unknown `Host`, never forwards `/internal`, forwards to Keycloak only its allow-lists, and sets the
-  security headers.
+- **The browser and the proxy.** Everything a browser sends is untrusted. It reaches the app at `127.0.0.1:18450` and
+  Keycloak's admin console at `127.0.0.1:18456`, both through the proxy, on plain HTTP on loopback. The proxy refuses
+  an unknown `Host`, never forwards `/internal`, forwards to Keycloak only its allow-lists, and sets the security
+  headers. Cube's own API port, `127.0.0.1:18451`, is reachable from the same machine too, without the proxy: there
+  Cube's token check is the only check (no `Host` check, no security headers).
 - **The proxy and the platform.** The proxy forwards `/api` and `/cubejs-api` to the platform, which publishes no
   port. The platform checks the `Host` again, then the session, CSRF and the role, before any route.
 - **The proxy and Keycloak.** Only realm `cubebi`'s sign-in pages and, on the second listener, the admin console reach
@@ -149,12 +151,25 @@ control and is not cited: what it hides, the server refuses.
   protocol is reachable only on `cubebi-net` and refuses every sign-in.
 - **Cube and the warehouse.** Cube reads the business data as a role that holds read grants only (not covered by a test).
   Which rows and members a person gets is decided in Cube, by the views' access policies and the query hook.
+- **Cube and Cube Store.** Cube Store holds the pre-aggregated business data. It publishes no port and has no sign-in
+  of its own: it is reachable only inside `cubebi-net`, by whatever runs there (not covered by a test).
 - **Cube and the platform's query-log receiver.** Cube's logger hook posts to the platform inside `cubebi-net` with an
   internal token; the proxy never forwards `/internal`.
 - **The platform and its database.** The platform's role `bi_app` owns its tables (content, sessions, the audit log).
   Keycloak has its own database and role, refused on `bi_app`.
+- **The host and the database.** `cubebi-db` publishes Postgres on `127.0.0.1:18452`
+  ([ADR 0002](/decisions/0002-isolation-on-shared-host)), so every local user of the host can reach it. A sign-in
+  there needs a role's password (not covered by a test). It serves three databases, `warehouse`, `bi_app` and
+  `keycloak`, with the roles `cube_reader`, `bi_app` and `keycloak`, and the superuser `cubebi_admin`, used only for
+  setup, backup and restore ([ADR 0003](/decisions/0003-one-postgres-two-databases)). None of CubeBI's controls apply
+  there: whoever holds a role's password reads what that role may read, with no row filter, no mask and no audit
+  record, and the superuser's password reads everything, the whole warehouse and the session and audit tables
+  included. The passwords are kept in `.env` (hard rule 2).
 - **Other users of the same machine.** Until HTTPS (task 6.1.5), browsers send a host's cookies to every port of it,
-  so another user of the machine the browser runs on is not kept out (see the known gaps).
+  so another user of the machine the browser runs on is not kept out (see the known gaps). On the machine that runs
+  the stack, other users also reach every port published on loopback: 18450 and 18456 through the proxy, Cube's API
+  on 18451 (a valid token needed), Postgres on 18452 (a role's password needed), and realm `master`'s sign-in on
+  18456, which has no brute-force detection.
 
 ## What must never change
 
@@ -191,17 +206,24 @@ they are named here by number. The other items are the invariants the decision r
     ([ADR 0030](/decisions/0030-access-policies)).
 12. A role never reaches Cube and never adds rows or unmasks a member. Hiding something in the client is convenience;
     the server's gate is the control ([ADR 0031](/decisions/0031-roles-and-permissions)).
-13. The browser never holds a token, and CSRF is not weakened ([ADR 0025](/decisions/0025-sign-in-and-sessions)).
+13. The browser never holds a token, and CSRF is not weakened. A request with two session cookies stays a request
+    with no session: the cookie parser is never changed to pick one of them (the first, the longest path), which would
+    let a cookie planted by another user of the machine win ([ADR 0025](/decisions/0025-sign-in-and-sessions)).
 14. `/internal` is never reachable through the proxy ([ADR 0021](/decisions/0021-caddy-single-entry)).
-15. Keycloak publishes no port and never runs `start-dev`; a path is added to the sign-in allow-list only through
-    a reviewed plan (gate P); the proxy writes no access log ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)).
-16. Nothing in the platform updates or deletes an audit row, and a record holds no secret and no data
-    ([ADR 0032](/decisions/0032-audit-log)).
+15. Keycloak publishes no port and never runs `start-dev`; its management port 9000 (health) is never published or
+    proxied; a path is added to the sign-in allow-list only through a reviewed plan (gate P); the proxy writes no
+    access log ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)).
+16. Nothing in the platform updates or deletes an audit row, and a record holds no secret and no data. No change
+    without its record: a content change and its record, and a sign-in and its record, are written in one transaction,
+    and a record that cannot be written rolls the change back. An unauthenticated request never writes a record
+    ([ADR 0032](/decisions/0032-audit-log), rules 1 to 4).
 
 ## Known gaps
 
-These are the gaps already recorded in a decision record, a roadmap task or the configuration reference, each with the
-task that would close it. This is not the full list of limitations: that is the known-limitations page of task 1.8.9.
+These are gaps in the controls above that a decision record, a roadmap task or the configuration reference already
+records, each with the task that would close it, or "no roadmap task". The list is not complete: other recorded
+limitations (about `.env` and backups, restores and roll-backs, and narrower cases) are left to the known-limitations
+page of task 1.8.9, which is the full list.
 Further hardening (a threat model, container hardening, dependency scanning, secret rotation and an independent
 review) is planned in [epic 6.1](/roadmap/phase-6-hardening-packaging).
 
@@ -212,13 +234,29 @@ review) is planned in [epic 6.1](/roadmap/phase-6-hardening-packaging).
 - **Cookies shared across the ports of `127.0.0.1`** (D-1.3-j). A listener that another user of the same machine runs
   on another loopback port, once the browser is led there, can receive the session cookie, replace it with one of its
   own, or lock the person out with a session cookie of another path
-  ([ADR 0025](/decisions/0025-sign-in-and-sessions), consequences). Task 6.1.5 re-checks it with HTTPS; the `__Host-`
-  prefix closes the other-path route only.
+  ([ADR 0025](/decisions/0025-sign-in-and-sessions), consequences). Keycloak's cookies leak the same way, the admin
+  console's session cookie of realm `master` included ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy),
+  consequences). Task 6.1.5 re-checks it with HTTPS; the `__Host-` prefix closes the other-path route only.
 - **`localhost` and `[::1]`** (D-1.3-i). Typing `localhost:18450` or `localhost:18456` can reach whatever listens on
-  `[::1]` at that port first ([ADR 0025](/decisions/0025-sign-in-and-sessions)). `verify.sh` detects such a listener
-  on this host; task 6.1.5 re-checks it once there is a real host name.
-- **No rate limits** on sign-in and the APIs. Keycloak's brute-force detection, which locks an account after failed
-  passwords, is a separate control. Rate limits are part of task 6.1.5.
+  `[::1]` at that port first. Such a listener can show a look-alike of the sign-in page or the admin console, or relay
+  the real one, and so capture the password ([ADR 0025](/decisions/0025-sign-in-and-sessions)). `verify.sh` detects
+  such a listener on this host, not on the machine of a person who comes in through an SSH tunnel; task 6.1.5
+  re-checks it once there is a real host name.
+- **No rate limits** on sign-in and the APIs. Realm `cubebi`'s brute-force detection, which locks an account after
+  failed passwords, is a separate control, and it does not cover realm `master` (next item). Rate limits are part of
+  task 6.1.5.
+- **Realm `master` has no brute-force detection.** The admin console on `127.0.0.1:18456` signs in to realm `master`,
+  whose token endpoint is open there to every local user of the host; only the generated administrator password
+  protects it ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy), consequences). That administrator sets every
+  person's groups, country and roles, and so every row filter and mask. Realm `master`'s admin events are off, so a
+  change of the administrator's password, or a second master administrator, leaves no record
+  ([ADR 0032](/decisions/0032-audit-log), "Further limits"). No roadmap task.
+- **The lockout can be used against a person.** Anyone who reaches the sign-in pages on `127.0.0.1:18450` (any local
+  user or process of the host) and knows a user name can disable that user with 20 wrong passwords in about 30
+  minutes; the user names of the first administrator and the demo users are public. An administrator enables the
+  user again in the console. This local denial of service was chosen over unlimited guessing
+  ([ADR 0023](/decisions/0023-realm-as-versioned-scripts), [ADR 0025](/decisions/0025-sign-in-and-sessions)); ADR 0023
+  asks task [6.1.5](/roadmap/phase-6-hardening-packaging) to weigh it again.
 - **The audit log's owner can undo its rule.** `bi_app` owns `audit_log`, so it can disable, drop or replace the
   append-only trigger. `verify.sh` finds such a change while it is still there at its next run, not one undone between
   two runs ([ADR 0032](/decisions/0032-audit-log)). No roadmap task yet; the record names a separate owner role as the

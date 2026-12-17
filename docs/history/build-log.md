@@ -7025,3 +7025,49 @@ and S2 applied as written in `e86d636`), built by `opus-builder` (Claude Opus 5.
 - No stack container changes, so no copy, rehearsal or `verify.sh` run; the claims were read against the code and the
   tests at `e86d636`, not re-run. The merge precondition (GitHub's private vulnerability reporting on, D-1.8-d) and
   the link check after the deploy are the orchestrator's.
+
+**Fix round 1** (G1 pass 1 at `37ef39f`, standard: approve, no blocker, four "should fix", eight notes; report
+`docs/history/reviews/2026-12-17-g1-1.8.7-security-page.md`), by `opus-builder` (Claude Opus 5.5) in slot 2, from
+`03a60e9`. Page and evidence files only; no code, configuration or container change.
+
+- **S1, realm `master`.** A new known gap: realm `master`, which the admin console on 18456 signs in to, has no
+  brute-force detection, only the generated administrator password protects it, that administrator sets every
+  person's groups, country and roles, and `master`'s admin events are off (ADR 0022's consequences, ADR 0032's
+  "Further limits"); no roadmap task. The rate-limits gap now says realm `cubebi`'s brute-force detection and that
+  it does not cover `master`; the realm-settings row says the same. The gap list's opening sentence no longer reads
+  as complete: it holds gaps in the controls above and leaves other recorded limitations to task 1.8.9.
+- **S2, the host-facing surface.** The trust boundaries gain "the host and the database" (Postgres on
+  `127.0.0.1:18452`, a role's password needed, the three databases, the roles and the superuser `cubebi_admin`, and
+  that none of CubeBI's controls apply there) and "Cube and Cube Store" (no port, no sign-in of its own, reachable only
+  inside `cubebi-net`). The browser bullet no longer says "only" and names Cube's 18451, where the token check is the
+  only check; the single-entry row points to both ports; "Other users of the same machine" lists the ports they reach.
+  The password and Cube Store statements are worded "not covered by a test".
+- **S3, best-effort audit records.** A new audit row: only a content change's and a sign-in's record are written in
+  the transaction of what they record; a sign-out, a sign-out everywhere, a session ended by a check, a failed
+  sign-in and a refusal by role are written after the fact, still happen while `audit_log` cannot be written, and
+  leave only the log line `audit write failed: <code>`; a refusal's pair is marked before the insert. Each part cites
+  its unit test (`poolStore`, `audit`, `auth`, `session`).
+- **S4, must-never-change.** Item 13 adds ADR 0025's rule that the cookie parser never picks one of two session
+  cookies; item 15 that Keycloak's management port 9000 is never published or proxied (ADR 0022); item 16 ADR 0032's
+  rule 3 ("No change without its record", the content change and the sign-in in one transaction) and rule 4 (an
+  unauthenticated request never writes a record).
+- **Notes taken.** The proxy row says a caller's `x-request-id` of up to 64 word characters and dashes reaches Cube
+  and the query log as a suffix (with its unit tests); the CSRF row names the exemption of `POST /internal/query-log`
+  (with its test); the `[::1]` gap says such a listener can capture the password; the lockout trade-off of ADR 0023
+  is now a gap of its own (20 wrong passwords disable a user; ADR 0023 asks task 6.1.5 to weigh it again); every
+  code citation has a line now (`authLog.ts`, the two realm scripts, the two views), and the audit trigger and the
+  `/internal` matcher cite their statement lines, not the `RAISE` or a comment. Beyond the findings: the cookie row
+  also cites the line that sets the cookie (`cookies.ts:61`), the `/internal` row the receiver's token check
+  (`routes/queryLog.ts:15`), and the shared-cookie gap says Keycloak's cookies, the admin console's of realm `master`
+  included, leak the same way (ADR 0022; considered in the gap list as L22). The notes on the cited commit and on
+  `scripts/test-migrations.sh` were accepted as they are.
+- **Evidence files** updated in the slot's scratch folder: `p187/claims.md` (rows marked "fix 1": C2, C11, C24, C25,
+  C29, C30, C33, C38, C39, C45 changed; C46 to C49 and M19 to M22 new; the version before the round kept as
+  `p187/claims.before-fix1.md`) and `p187/gaps.md` (K2, K3, K4 and L1 changed; K11, K12, L21 and L22 new; the version
+  before kept as `p187/gaps.before-fix1.md`).
+- **Verified:** the docs build in slot 2 (`cubebi-docs-build2`, as `CLAUDE.md` writes it): exit 0, "build complete",
+  no dead link; the new text and the links to ADRs 0002, 0003 and 0023 are in the built page, and
+  `href="/guide/security"` is still in `security.html` (once) and `architecture.html` (twice). The plan's
+  private-detail `grep` prints only `127.0.0.1`, `10.246.10.0`, the docs site and this repository's GitHub address
+  (`p187/private-grep-fix1.txt`); `web/client` appears in neither file. `./scripts/check-secrets.sh`: exit 0, 12
+  values loaded, no secrets found. Every new line number was read at `e86d636` (no file the page cites changed since).
