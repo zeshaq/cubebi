@@ -60,7 +60,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.4.5 | API scopes per role with `contextToApiScopes` (who may use `meta`, `data`, `sql`, `jobs`). Carried into this package, the next at the security tier (epic 2.0's closing review, 2026-12-18): the descriptions of `tests/web/` in `CLAUDE.md`, `docs/guide/workflow.md` and the header of `ci.yml` name only the first two test files | S | 1.4.1, 1.5.1 | ✅ |
 | 1.4.6 | "View as user" for admins (security-context testing), audited; on CubeBI's own data only (O18) | M | 1.4.1, 1.7.1 | ☐ |
 | 1.4.7 | Authorisation test matrix: users × queries across REST and cubesql on CubeBI's own data, run in CI; the governed path is proven by DataMesh's own journey run against CubeBI | M | 1.4.2, 1.4.10 | ✅ |
-| 1.4.8 | The identity provider as settings, so that CubeBI can sign in through DataMesh's: every endpoint, the client, the certificate authority, the cookie name and the claim and group names are settings; CubeBI's own Keycloak stays the default for development, CI and the copies (O11, O16). The live switch is 5.10.5 | M | 1.3.1 | ☐ |
+| 1.4.8 | The identity provider as settings, so that CubeBI can sign in through DataMesh's: every endpoint, the client, the certificate authority, the cookie name and the claim and group names are settings; CubeBI's own Keycloak stays the default for development, CI and the copies (O11, O16). The live switch is 5.10.5. Carried from 1.4.5's review (G1, 2026-12-19): the comments in `scripts/verify.sh` that still say the access identities' tokens hold only the subject, the groups and the country (they also hold the role `developer`), and the advice to roll the platform and Cube back together, which belongs in a runbook | M | 1.3.1 | ☐ |
 | ~~1.4.9~~ | ~~Governed measures through DataMesh's measures service, asked as the person~~ Moved 2026-12-12 to task 5.10.3 (O21) | ~~L~~ | | retired |
 | 1.4.10 | Remove CubeBI's shared SQL login and its published port from the live stack; `cubesql` through the REST API stays, per user (O17) | S | 1.4.1 | ✅ |
 
@@ -200,3 +200,5 @@ providers. See the [backlog](backlog).
   and 1.1.12 (a shorter `CLAUDE.md`) added on the owner's word ("yes to all", to the orchestrator's recommendations on
   keeping the builders' token use down). They are process tasks: no exit criterion of the phase names them. The
   owner also answered D-1.4-k and D-1.4-l for task 1.4.5 the same day (plan 1.4, revision 12), so its build may start.
+- 2026-12-19: Task 1.4.5's review (G1, security) left two small items, carried on task 1.4.8, the next package that
+  changes `scripts/verify.sh`.

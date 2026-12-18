@@ -8333,3 +8333,29 @@ agreed with the plan; nothing stopped the package.
 of the four roles, or every scoped route is refused; a platform rolled back without Cube (a platform that signs no role
 beside a Cube with the hook) has every proxied request refused by Cube until both match. `verify.sh` run from a branch that predates this package fails against
 a stack that has it until `main` is merged into that branch (its tokens name no role).
+
+### Review outcome (orchestrator, 2026-12-19)
+
+- **G1, security tier, pass 1** (`fable-reviewer`, reported Fable 5.2) on `90561e4..9e98553`: **approve**, no blocker,
+  one "should fix", eight notes. Report: `docs/history/reviews/2026-12-19-g1-1.4.5-api-scopes.md`. The reviewer's
+  fingerprint comparison held; so did the builder's (`opus-builder`, reported Opus 5.5). Their warnings were other
+  projects' test stacks, recreated by their own runs. The reviewer confirmed that the changes to `CLAUDE.md`,
+  `docs/guide/workflow.md` and `.github/workflows/ci.yml` change no rule, condition or limit.
+- **S1, answered (no fix round).** Two sentences of "How it was verified" above say more than the evidence kept shows,
+  and are corrected here:
+  - **Unit tests.** The one unit log kept from the build is its first run, which failed (one test, and the format
+    check on two files); both files were edited afterwards and no log of the green run was kept. The proof that counts
+    is CI's `static` job on the pushed head (the platform's unit tests, lint, type-check and format check, and the hook
+    tests); its result is in "Merge and deploy" below.
+  - **`verify.sh` in the final rehearsal.** The builder edited comments in the header of `scripts/verify.sh` while the
+    final rehearsal ran, so the rehearsal's own runs used the file one edit older than the committed one. The committed
+    file ran in full on the kept copy afterwards ("All 199 checks passed"). To close it, the orchestrator ran the
+    upgrade rehearsal again from the commit; its result is in "Merge and deploy" below, with CI's `stack` job.
+- **Notes.** Rule 3 of the plan now names the claim (a planning file). Carried to task 1.4.8, the next package that
+  changes `scripts/verify.sh`: its comments that still say the access identities' tokens hold only the subject, the
+  groups and the country, and a runbook line for "roll the platform and Cube back together". Accepted as they are: the
+  check that the claim is read nowhere else is a search of the text, as planned, so a later change to `cube/` is still
+  read for it; the same-rows check covers one identity and one query.
+- **The probe's keys outside D-1.4-l** (above) were reported to the owner on 2026-12-19, before the merge, as the plan
+  requires.
+- **D-1.4-n:** the reviewer's read-only commands outside its list, accepted under the owner's standing instruction.
