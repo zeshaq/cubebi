@@ -2,6 +2,8 @@
 
 **Status:** Accepted · **Date:** 2026-12-14 · **Applies from:** epic 1.5, package 1 (task 1.5.1)
 
+**Later (2026-12-18):** since task 1.4.5 the role reaches Cube as the token's `cubebi.role`, for its API scopes only, and "no data widening" is held by the checks [ADR 0034](/decisions/0034-api-scopes-per-role) names; this record's decision is not rewritten.
+
 ## Context
 
 Realm `cubebi` has carried the realm roles `admin`, `developer`, `explorer` and `viewer` since its first script

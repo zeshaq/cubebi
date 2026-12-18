@@ -3,6 +3,8 @@
 **Status:** Accepted · **Date:** 2026-12-12 · **Applies from:** epic 1.4, package 1 (task 1.4.1) · **Changes:**
 [ADR 0004](/decisions/0004-server-side-cube-proxy) (the subject of the tokens the platform signs)
 
+**Later (2026-12-18):** since task 1.4.5 the payload also carries `cubebi.role`, the role the gate decided, for Cube's API scopes only ([ADR 0034](/decisions/0034-api-scopes-per-role)); this record's decision is not rewritten.
+
 ## Context
 
 Since [ADR 0004](/decisions/0004-server-side-cube-proxy) the browser reaches Cube only through the platform, which signs

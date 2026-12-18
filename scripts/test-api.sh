@@ -66,7 +66,7 @@
 #
 # The roles and the permission matrix (plan 1.5 package 1, task 1.5.1, ADR 0031): tests/api/roles.mjs runs last, in a
 # fourth container (cubebi-apitest-roles), as a coprocess in the same way. It signs in as users 12 to 16 and sends every
-# entry of the permission table as each of them, and asks this script for five operations: "hash" (the content hash,
+# entry of the permission table as each of them, and asks this script for six operations: "hash" (the content hash,
 # below), "setback" (as for the session cases), "direct" (a request to the platform's own port, as for the session
 # cases), "role <user> <viewer|explorer|developer|admin|none>": the user's realm roles among the four replaced by the
 # one named (or by none), through kcadm.sh; the user must be an apitest-user-… user of this run; and "adminevents
@@ -78,6 +78,10 @@
 # events (and the ones the creation and deletion of the test users leave) in its own database, which the cleanup never
 # touches: a run with CUBEBI_TESTS_ALLOW_LIVE=1 leaves them in the realm of the stack it ran on, for good (D-1.7-h), as
 # it leaves its audit rows.
+# The sixth, "scope <role> <route>" (plan 1.4 package 7, task 1.4.5, ADR 0034): one request of a fixed list straight to
+# Cube, with a token signed in <prefix>-platform with its own CUBEJS_API_SECRET for the made-up subject
+# apitest-scope-<role>, the role (viewer, explorer, developer, admin, none or the unknown name owner) in cubebi.role
+# (SCOPE_JS below); only the status, whether it was served and Cube's error text come back, never a token.
 #
 # The audit log (plan 1.7 package 1, task 1.7.1, ADR 0032): tests/api/audit.mjs runs after the roles, in a fifth container
 # (cubebi-apitest-audit), as a coprocess in the same way. It signs in as users 12 (a Viewer) and 13 (an Explorer), and
@@ -485,7 +489,11 @@ const crypto = require("node:crypto");
 const secret = process.env.CUBEJS_API_SECRET || "";
 const A = "Germany";
 const GROUP = process.env.APITEST_GROUP || "";
-const who = (sub, groups, country) => ({ sub, cubeCloud: { groups, userAttributes: country ? { country } : {} } });
+// Every identity carries the role developer in cubebi.role (plan 1.4 package 7): the role of the realm users 5 to 11
+// whose tokens the first seven stand for, and the one the three token-only identities need for the statements Cube
+// pushes down (the API scope sql). A role decides no row and no mask, so the expected results are unchanged.
+const DEV = { cubebi: { role: "developer" } };
+const who = (sub, groups, country) => ({ sub, cubeCloud: { groups, userAttributes: country ? { country } : {} }, ...DEV });
 const IDS = [
   who("apitest-matrix-finance-a", ["finance"], A),
   who("apitest-matrix-country-a", [], A),
@@ -494,9 +502,9 @@ const IDS = [
   who("apitest-matrix-finance-no-country", ["finance"], null),
   who("apitest-matrix-nothing", [], null),
   who("apitest-matrix-made-up-group", [GROUP], A),
-  { sub: "apitest-matrix-no-claims" },
-  { sub: "apitest-matrix-groups-not-a-list", cubeCloud: { groups: "finance", userAttributes: { country: A } } },
-  { sub: "apitest-matrix-no-groups-claim", cubeCloud: { userAttributes: { country: A } } },
+  { sub: "apitest-matrix-no-claims", ...DEV },
+  { sub: "apitest-matrix-groups-not-a-list", cubeCloud: { groups: "finance", userAttributes: { country: A } }, ...DEV },
+  { sub: "apitest-matrix-no-groups-claim", cubeCloud: { userAttributes: { country: A } }, ...DEV },
 ];
 const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const sign = (p) => { const s = `${part({ alg: "HS256", typ: "JWT" })}.${part(p)}`; return `${s}.${crypto.createHmac("sha256", secret).update(s).digest("base64url")}`; };
@@ -536,6 +544,79 @@ async function one(q) {
   console.log(JSON.stringify(out));
 })().catch((e) => console.log(JSON.stringify({ error: `unreadable: ${e && e.name ? e.name : "error"}` })));
 '
+# SCOPE_JS: the "scope <role> <route>" operation of the role program (plan 1.4 package 7, task 1.4.5, ADR 0034), run with
+# node in <prefix>-platform as MATRIX_JS is, bounded as it is: it signs one token with the platform's own
+# CUBEJS_API_SECRET for the made-up subject apitest-scope-<role>, with the role in cubebi.role (one of the four, none
+# for no cubebi claim at all, or the one unknown name owner), and sends one request of a fixed list, each with a fixed
+# valid body, to http://cube:4000: load, meta, sql, convert-query, sql-filters, /graphql, pre-aggregations/jobs (an empty
+# body), the cancel route (a made-up id), and cubesql with three fixed statements: a plain one (served through Cube's
+# load), one Cube pushes down (an aggregate over a view that names no member) and the EXPLAIN statement
+# tests/api/roles.mjs sends through the platform. Only { status, served, error } comes back: "served" is status 200
+# for that body with no error (for cubesql: a schema line and no error line, read as lines of JSON as parseAnswer in
+# tests/api/access-lib.mjs reads them); error is the text of the answer's error field or error line. Never a token,
+# never a row; an answer that holds the token or the secret is replaced by an error.
+SCOPE_JS='
+const crypto = require("node:crypto");
+const secret = process.env.CUBEJS_API_SECRET || "";
+const ROLES = { viewer: "viewer", explorer: "explorer", developer: "developer", admin: "admin", owner: "owner", none: null };
+const SQL = "SELECT channel, MEASURE(revenue) FROM sales GROUP BY 1";
+const FILTERED = "SELECT channel, MEASURE(revenue) FROM sales WHERE channel = \u0027web\u0027 GROUP BY 1";
+const LOAD = `?query=${encodeURIComponent(JSON.stringify({ measures: ["sales.revenue"], dimensions: ["sales.channel"] }))}`;
+const ROUTES = {
+  load: ["GET", `v1/load${LOAD}`],
+  meta: ["GET", "v1/meta"],
+  sql: ["GET", `v1/sql${LOAD}`],
+  "convert-query": ["POST", "v1/convert-query", { input: "sql", output: "rest", query: SQL }],
+  "sql-filters": ["GET", `v1/sql-filters?query=${encodeURIComponent(FILTERED)}`],
+  graphql: ["POST", "graphql", { query: "{ __typename }" }],
+  jobs: ["POST", "v1/pre-aggregations/jobs"],
+  cancel: ["DELETE", "v1/running-query/apitest-scope-made-up-id"],
+  "cubesql-plain": ["POST", "v1/cubesql", { query: SQL }],
+  "cubesql-pushdown": ["POST", "v1/cubesql", { query: "SELECT SUM(1) AS v FROM sales" }],
+  "cubesql-explain": ["POST", "v1/cubesql", { query: "EXPLAIN SELECT UPPER(city) AS c, MEASURE(revenue) FROM sales GROUP BY 1" }],
+};
+const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const sign = (p) => { const s = `${part({ alg: "HS256", typ: "JWT" })}.${part(p)}`; return `${s}.${crypto.createHmac("sha256", secret).update(s).digest("base64url")}`; };
+function judge(route, status, text) {
+  let lines = [];
+  try {
+    lines = route.startsWith("cubesql") ? text.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)) : [JSON.parse(text)];
+  } catch { return { status, served: false, error: `unreadable: not JSON (HTTP ${status})` }; }
+  const err = lines.find((l) => l && typeof l === "object" && l.error !== undefined);
+  const error = err ? String(err.error).slice(0, 300) : null;
+  if (route.startsWith("cubesql")) {
+    const schema = lines.length > 0 && lines[0] !== null && Array.isArray(lines[0].schema);
+    return { status, served: status === 200 && schema && !err, error };
+  }
+  return { status, served: status === 200 && lines[0] !== null && typeof lines[0] === "object" && !err, error };
+}
+(async () => {
+  const role = process.env.APITEST_SCOPE_ROLE || "";
+  const route = process.env.APITEST_SCOPE_ROUTE || "";
+  if (!secret) { console.log(JSON.stringify({ error: "no CUBEJS_API_SECRET in the platform container" })); return; }
+  if (!Object.prototype.hasOwnProperty.call(ROLES, role) || !Object.prototype.hasOwnProperty.call(ROUTES, route)) {
+    console.log(JSON.stringify({ error: "refused: a role or a route outside the fixed lists" })); return;
+  }
+  const sub = `apitest-scope-${role}`;
+  if (!sub.startsWith("apitest-")) { console.log(JSON.stringify({ error: "refused: not an apitest- subject" })); return; }
+  const now = Math.floor(Date.now() / 1000);
+  const payload = { sub, cubeCloud: { groups: [], userAttributes: { country: "Germany" } }, iat: now, exp: now + 300 };
+  if (ROLES[role] !== null) payload.cubebi = { role: ROLES[role] };
+  const token = sign(payload);
+  const [method, path, body] = ROUTES[route];
+  for (let i = 0; i < 60; i++) {
+    const init = { method, headers: { authorization: token }, signal: AbortSignal.timeout(60000) };
+    if (body !== undefined) { init.headers["content-type"] = "application/json"; init.body = JSON.stringify(body); }
+    const r = await fetch(`http://cube:4000/cubejs-api/${path}`, init);
+    const text = await r.text();
+    if (text.includes("Continue wait")) { await new Promise((s) => setTimeout(s, 1000)); continue; }
+    if (text.includes(token) || text.includes(secret)) { console.log(JSON.stringify({ error: "refused: the answer held the token or the secret" })); return; }
+    console.log(JSON.stringify(judge(route, r.status, text)));
+    return;
+  }
+  console.log(JSON.stringify({ error: "still waiting after 60 tries" }));
+})().catch((e) => console.log(JSON.stringify({ error: `unreadable: ${e && e.name ? e.name : "error"}` })));
+'
 # ADMIN_EVENTS_PY: reads kcadm.sh's listing of admin events on stdin (a JSON list) and prints {"events": [...]}, per
 # event its id, operation type, whether authDetails.userId is ADMIN_ID, whether resourcePath is exactly EVENT_PATH, and
 # the sorted key names at the top level and in authDetails. No other value leaves it. Exit 1 when the input is not a
@@ -564,6 +645,9 @@ answer() {
     truth) [[ "$a" =~ ^[a-z-]{1,20}$ ]] && truth_sql "$a" >/dev/null || { echo "error bad truth"; return; } ;;
     role) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [[ "$b" =~ ^(viewer|explorer|developer|admin|none)$ ]] ||
       { echo "error bad user or role"; return; } ;;
+    scope) [[ "$a" =~ ^(viewer|explorer|developer|admin|none|owner)$ ]] &&
+      [[ "$b" =~ ^(load|meta|sql|convert-query|sql-filters|graphql|jobs|cancel|cubesql-plain|cubesql-pushdown|cubesql-explain)$ ]] ||
+      { echo "error bad role or route"; return; } ;;
     adminevents) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [ -z "$b" ] || { echo "error bad user"; return; } ;;
     audit) [[ "$a" =~ ^apitest-user-[0-9a-f]{8}$ ]] && [[ "$b" =~ ^[0-9]{1,18}$ ]] || { echo "error bad user or mark"; return; } ;;
     auditnew) [[ "$a" =~ ^[0-9]{1,18}$ ]] || { echo "error bad mark"; return; } ;;
@@ -649,6 +733,12 @@ answer() {
       # A batch of the matrix's requests to Cube directly (MATRIX_JS in <prefix>-platform, the batch by name only).
       out="$(printf '%s' "$MATRIX_JS" | APITEST_MATRIX_REQUESTS="$a" docker exec -i -e APITEST_MATRIX_REQUESTS -e APITEST_GROUP \
         "$prefix-platform" node - 2>/dev/null)" && [ -n "$out" ] && echo "ok $(printf '%s' "$out" | base64 -w0)" || echo "error cube requests" ;;
+    scope)
+      # One request of the fixed list to Cube directly, as a made-up apitest-scope-<role> subject (SCOPE_JS in
+      # <prefix>-platform, the role and the route by name only); its { status, served, error } as base64 JSON.
+      out="$(printf '%s' "$SCOPE_JS" | APITEST_SCOPE_ROLE="$a" APITEST_SCOPE_ROUTE="$b" docker exec -i -e APITEST_SCOPE_ROLE \
+        -e APITEST_SCOPE_ROUTE "$prefix-platform" node - 2>/dev/null)" && [ -n "$out" ] && echo "ok $(printf '%s' "$out" | base64 -w0)" ||
+        echo "error scope request" ;;
     truth) out="$(truth "$a")" && [ -n "$out" ] && echo "ok $(printf '%s' "$out" | base64 -w0)" || echo "error psql" ;;
     hash) out="$(content_hash)" && [[ "$out" =~ ^[0-9a-f]{64}$ ]] && echo "ok $out" || echo "error psql" ;;
     role)
@@ -781,9 +871,9 @@ echo "Authorisation test matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECOND
 [ "$CO_FAILED" = 0 ] || rc=1
 
 # ---- 6. The roles and the permission matrix (tests/api/roles.mjs, as a coprocess; plan 1.5 package 1) ----------------
-echo "Roles and the permission matrix (tests/api/roles.mjs; the content hash, set-backs, direct requests, role changes and admin events asked of this script):"
+echo "Roles and the permission matrix (tests/api/roles.mjs; the content hash, set-backs, direct requests, role changes, admin events and Cube's API scopes asked of this script):"
 r_start=$SECONDS
-run_coprocess 'hash|setback|direct|role|adminevents' \
+run_coprocess 'hash|setback|direct|role|adminevents|scope' \
   -i --rm --name "$ROLES_CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
   -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \

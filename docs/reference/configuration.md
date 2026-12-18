@@ -214,6 +214,7 @@ reads nothing else (`loadMigrateConfig` in `platform/src/config.ts`):
 | `CUBEJS_PG_SQL_PORT` | `15432` (API container only, not published) | Starts Cube's SQL interface, which the REST routes `cubesql`, `cubesql/params`, `convert-query` and `sql-filters` run on. Its Postgres wire protocol refuses every sign-in: `checkSqlAuth` in `cube/cube.js` ([ADR 0029](/decisions/0029-sql-protocol-closed)). The port is declared with `expose: ["15432"]` (not published), so the Kimi launcher's reachability probe, which takes its targets from each container's exposed ports, keeps testing it. `CUBEJS_SQL_USER`, `CUBEJS_SQL_PASSWORD` and `CUBEJS_SQL_SUPER_USER` are not set (`verify.sh` checks the names, with `CUBEJS_PG_SQL_PORT` as the proof that the listing was read) |
 | `CUBEJS_SCHEDULED_REFRESH_TIMEZONES` | `UTC` | Time zone for pre-aggregation partitions |
 | `CUBEJS_LOG_LEVEL` | `warn` | Container logs show warnings and errors; the query log is separate |
+| `CUBEJS_DEFAULT_API_SCOPES` | `meta,data` (both Cube services) | The backstop of the API scopes (task 1.4.5, [ADR 0034](/decisions/0034-api-scopes-per-role)): with `contextToApiScopes` defined in `cube/cube.js` it restricts nothing (Cube only hands it to the hook, which never uses it); a `cube.js` deployed without the hook would give every token these scopes, never `sql`, `graphql` or `jobs`. A fixed value, not a `.env` key; `verify.sh` checks that both Cube containers hold exactly it |
 | `CUBEBI_QUERY_LOG_URL` | `http://platform:8080/internal/query-log` (API container only) | Where the logger hook sends records |
 | `build.provenance` | `disabled=true` on every built service | buildx's default provenance attestation gave every build a new image id on the containerd image store, so `up -d --build` recreated every container running a built image even with nothing changed ([rebuild runbook](/runbooks/rebuild)) |
 
@@ -454,7 +455,8 @@ proxy, and the same seven plus three that only a token can have (no `cubeCloud`,
 without a groups claim) to Cube directly. For the direct entry point it asks `test-api.sh` for `cube <batch>`:
 `test-api.sh` feeds a program on stdin to `node` in `<prefix>-platform`, with the batch in one environment variable; the
 program signs a token per request with the platform's own `CUBEJS_API_SECRET` for an identity of a fixed table in
-`test-api.sh` (made-up `apitest-matrix-…` subjects; a subject without `apitest-` is refused), sends it to
+`test-api.sh` (made-up `apitest-matrix-…` subjects, each with the role `developer` in `cubebi.role`, the role of realm
+users 5 to 11, whose API scopes hold the statements Cube pushes down; a subject without `apitest-` is refused), sends it to
 `http://cube:4000`, and returns only Cube's answers (an answer holding the token or the secret is replaced by an
 error). The database's side it asks as `truth <name>`: the sample data grouped as the queries group it, read in
 `warehouse`. Every answer is judged against the identity's scope (country A, every country or none): rows by a SHA-256
@@ -493,7 +495,21 @@ session at the end. Role changes, both ways: the user with no role is given `exp
 removed, through the operation `role <user> <viewer|explorer|developer|admin|none>` (`test-api.sh` replaces the user's
 realm roles among the four through `kcadm.sh`; only an `apitest-user-…` user of the pattern); after `setback` and one
 request (the session check), `POST /api/charts` is 201 for the first (and `cubesql` still 403), and `GET /api/query-log`,
-`meta?extended` and `cubesql` 403 for the second, each first shown in its old state. It prints one line per case and its time.
+`meta?extended` and `cubesql` 403 for the second, each first shown in its old state. Cube's API scopes (task 1.4.5,
+[ADR 0034](/decisions/0034-api-scopes-per-role)): through the operation `scope <role> <route>` (role one of the four,
+`none` for a token with no `cubebi` claim, or the unknown name `owner`; route one of `load`, `meta`, `sql`,
+`convert-query`, `sql-filters`, `graphql`, `jobs` with an empty body, `cancel` with a made-up id, and `cubesql` with
+three fixed statements: a plain one, `SELECT SUM(1) AS v FROM sales`, which Cube pushes down, and the `EXPLAIN` above),
+`test-api.sh` feeds a program to `node` in `<prefix>-platform` that signs one token with the platform's own
+`CUBEJS_API_SECRET` for the made-up subject `apitest-scope-<role>` and sends that route's fixed body to
+`http://cube:4000`; only the status, whether it was served (200 for that body with no error; for `cubesql` a schema line
+and no error line) and Cube's error text come back, never a token. Each of the six gets every route as
+[the table](#cube-s-api-scopes-per-role) says: served, or 403 with `API scope is missing: <scope>` naming the first
+scope Cube asserts that the role lacks; the cancel route answers all six alike; a plain `cubesql` statement is served for
+the four roles; the pushed-down one answers 200 with an error line holding the scope refusal naming `sql` for the Viewer
+and the Explorer and the query hook's refusal (it names no member of a view) for the Developer and the Admin; both are
+403 naming `data` without a role; and the `EXPLAIN` answers the Viewer's token with an error line naming `sql` and the
+Developer's with its schema line. It prints one line per case and its time.
 
 **The audit log** (plan 1.7 package 1, task 1.7.1, [ADR 0032](/decisions/0032-audit-log)). After the roles,
 `tests/api/audit.mjs` runs in a fifth container (`cubebi-apitest-audit`, in slot N `cubebi-apitestN-audit`) as a coprocess
@@ -938,8 +954,10 @@ its state-changing requests are refused by CSRF; use the built app on 18450 for 
 ### Roles and permissions
 
 Task 1.5.1 ([ADR 0031](/decisions/0031-roles-and-permissions); owner decisions D-1.5-a, D-1.5-b and D-1.5-f). A role decides
-which features of CubeBI a person may use, never which rows they see (those are the access policies'); a role never
-reaches Cube.
+which features of CubeBI a person may use, never which rows they see (those are the access policies'). Since task 1.4.5
+the role reaches Cube for its API scopes only, as the claim `cubebi.role` of the token the proxy signs (the role the gate
+decided for the request; [ADR 0034](/decisions/0034-api-scopes-per-role), owner decision D-1.4-k), which
+`contextToApiScopes` alone reads; no access policy, model file, `contextToGroups` or `queryRewrite` reads it.
 
 **The role.** The realm roles of realm `cubebi` reach the platform in the ID token's claim `roles` (the `roles` mapper of
 `bi-platform`, the four roles in its scope). The claim rules (`platform/src/roles.ts`, applied in `idClaims` at sign-in
@@ -996,7 +1014,8 @@ The order is unchanged: no session is 401, a CSRF refusal 403 `{"error":"Request
 keys its message on the body, never on the status alone.
 
 Known limit ([ADR 0031](/decisions/0031-roles-and-permissions)): a Viewer may send any `load` query through the API,
-not only those of their dashboards (rows stay the access policies'; task 1.4.5 adds API scopes inside Cube). Semantic SQL
+not only those of their dashboards (rows stay the access policies'; the API scopes inside Cube, task 1.4.5, refuse a
+Viewer's token on `sql` but not on `load`, see [Cube's API scopes](#cube-s-api-scopes-per-role)). Semantic SQL
 needs Developer (D-1.5-f): cubesql's `EXPLAIN` of a statement cubesql pushes down as SQL (a function or a `CASE` on a
 member) shows the generated SQL, and the gate decides on the path, never on the SQL text, so the four semantic SQL routes
 are refused below Developer on every spelling. No page of the client uses them. And `load`'s answer names, under
@@ -1103,9 +1122,11 @@ five minutes, with exactly these claims:
 | `sub` | The session's subject (the ID token's `sub`); Cube's logger hook writes it to `query_log.user_sub` |
 | `cubeCloud.groups` | The session's groups (below); `contextToGroups` in `cube/cube.js` hands them to Cube's access policies |
 | `cubeCloud.userAttributes` | `{ "country": … }` when the session has a country, else `{}` |
+| `cubebi.role` | The role the gate decided for this request (`viewer`, `explorer`, `developer` or `admin`; the value it compared, from the same session row), for Cube's API scopes only (task 1.4.5, [ADR 0034](/decisions/0034-api-scopes-per-role)): `contextToApiScopes` in `cube/cube.js` reads it and nothing else in `cube/` does |
 | `iat`, `exp` | The signing time, and five minutes later |
 
-No name, user name, e-mail address, role or ID token. The proxy writes its own `Authorization` and `x-request-id`
+No name, user name, e-mail address or ID token. A token for Cube's own port (`127.0.0.1:18451`) signed by anything else
+must carry `cubebi.role` too, or Cube refuses every scoped route with `403 {"error":"API scope is missing: …"}`. The proxy writes its own `Authorization` and `x-request-id`
 headers and forwards no header of the caller's; without a session it answers 401 and signs nothing. Rows of the query
 log written before task 1.4.1 keep the shared subject of before, `cubebi-web`. Anything not listed returns 404.
 
@@ -1317,9 +1338,32 @@ append-only.
 | Hook | What it does |
 |---|---|
 | `contextToGroups` | Returns `securityContext.cubeCloud.groups` when it is a list (else no group), so `group:` access policies can match |
+| `contextToApiScopes` | The API scopes of each request, from the token's `cubebi.role` alone (task 1.4.5, [ADR 0034](/decisions/0034-api-scopes-per-role); table below). Stands between the marker comments `api-scopes: begin` and `api-scopes: end`, the only place in `cube/` that names the claim (`tests/cube/api-scopes-hook.test.mjs` fails on `cubebi` anywhere else in `cube/cube.js` or under `cube/model/`). Never throws, returns a new list on every call, and never takes a scope from the default list Cube hands it |
 | `queryRewrite` | Runs after the access policies (task 1.4.2, G1 fix round; D-1.4-b, [ADR 0030](/decisions/0030-access-policies)). Refuses a query that holds a member expression whose source is a member the query masks (a `PatchMeasure` over it, which cubesql sends for `AVG`, `MIN` or `MAX` of a measure, or a template naming it as `${view.member}`), a query that names no member of a view (`SELECT COUNT(*) FROM sales`), and a query whose join condition (`subqueryJoins[].on`, cubesql's join of a view to a grouped subquery) names a member the query does not also name outside the condition (G1 pass 2, D-1.4-e: Cube collects no member from a join condition, so a masked one would not be masked there). Every other query comes back unchanged, so an ordinary query keeps its masked nulls. Fail closed: a query whose members it cannot read (a join without a condition, or one that is not a member expression, among them) is refused too. The refusal names no member or value; its four texts are in [ADR 0030](/decisions/0030-access-policies) |
 | `logger` | Builds one query-log record per request and posts it to the platform service in batches (details below). Also writes warnings and errors to the container log, without `securityContext` or `token` |
 | *(no `checkAuth`)* | Deliberately absent: a custom one replaces Cube's JWT verification ([ADR 0004](/decisions/0004-server-side-cube-proxy)) |
+
+### Cube's API scopes per role
+
+Task 1.4.5 ([ADR 0034](/decisions/0034-api-scopes-per-role); owner decisions D-1.4-k and D-1.4-l). Cube asks
+`contextToApiScopes` for the scopes of every request on every scope check, with no cache; a route whose scope the
+request lacks answers `403 {"error":"API scope is missing: <scope>"}` (the body may also carry a request id in
+development mode or for a playground token, neither of which CubeBI uses). The token refusals stay Cube's own:
+`403 {"error":"Authorization header isn't set"}` without a token, `403 {"error":"Invalid token"}` for one that is not a
+JWT, is signed with another secret or has expired.
+
+| `cubebi.role` in the token | Scopes | Routes that opens in Cube |
+|---|---|---|
+| `viewer`, `explorer` | `meta`, `data` | `load`, `meta` (both forms), `cubesql` for plain statements only, `cubesql/params`, `dry-run`, `graphql-to-json`, `pre-aggregations/can-use` |
+| `developer`, `admin` | `meta`, `data`, `sql` | also `sql`, `convert-query`, `sql-filters`, and the `cubesql` statements Cube pushes down |
+| anything else: no `cubebi` claim, a claim that is not an object, a role that is not exactly one of the four strings | none | every scoped route refused |
+
+`graphql` and `jobs` are given to no role (the platform forwards no route of theirs). The cancel route
+(`DELETE running-query/:id`) asserts no scope. Scopes cannot separate routes that share one: a plain `cubesql`
+statement, `cubesql/params` and `dry-run` share `data` with `load`, and `meta?extended`, `graphql-to-json` and
+`pre-aggregations/can-use` share `meta` with plain `meta`; for those the line between roles stays the platform's gate
+(above). The route and scope table is read from Cube 1.8.35's code, not a documented contract of Cube: a Cube upgrade
+re-checks it (item 11 of "What must never change" in the [security page](/guide/security)).
 
 ### Access policies of the views
 

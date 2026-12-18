@@ -17,7 +17,7 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 185 checks of the whole stack; should end with "All 185 checks passed."
+./scripts/verify.sh             # 195 checks of the whole stack; should end with "All 195 checks passed."
 ```
 
 For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no
@@ -96,7 +96,7 @@ For the full procedure, including an exact copy of the original data, see the [r
 | Network | `cubebi-net`, pinned to `10.246.10.0/24` |
 | Volumes | `cubebi-pgdata`, `cubebi-cubestore` |
 | Web app (`cubebi-proxy`, Caddy: the client's files, and the API forwarded to `cubebi-platform`) | `127.0.0.1:18450`, plain HTTP |
-| Cube REST API | `127.0.0.1:18451` (needs a JWT signed with `CUBEJS_API_SECRET`) |
+| Cube REST API | `127.0.0.1:18451` (needs a JWT signed with `CUBEJS_API_SECRET` that also carries the claim `cubebi.role`, whose role decides Cube's API scopes, see [ADR 0034](/decisions/0034-api-scopes-per-role); without it the request gets Cube's scope refusal) |
 | Postgres | `127.0.0.1:18452` |
 | Cube SQL API (Postgres protocol) | closed since task 1.4.10: no published port (`18454` stays reserved, unused) and no sign-in ([ADR 0029](/decisions/0029-sql-protocol-closed)) |
 | Web dev server / docs dev server | `18453` / `18455` |

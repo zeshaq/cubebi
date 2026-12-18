@@ -20,7 +20,7 @@ CUBEBI_SLOT=N ./scripts/…                # slot N (plan 1.1 package 8, ADR 002
                                          # checkout is 0, <repo>-slotN is N); no default while a slot worktree exists, and
                                          # here they always exist (fixed), so every line below that runs a slot-aware script
                                          # carries it. Slot N's copy is cubebi-rbN on 18550+10N to 18556+10N
-CUBEBI_SLOT=N ./scripts/verify.sh        # 185 checks of the running stack (189 on a copy, 187 in CI); run after every change
+CUBEBI_SLOT=N ./scripts/verify.sh        # 195 checks of the running stack (199 on a copy, 197 in CI); run after every change
 CUBEBI_SLOT=0 ./scripts/verify.sh --sockets-only   # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no
                                          # request, writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2
@@ -46,7 +46,8 @@ CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API te
                                          # realm cubebi, each with the lowest realm role its tests need; runs the authorisation test
                                          # matrix (tests/api/access-matrix.mjs), which also sends requests signed inside
                                          # <prefix>-platform to Cube directly, and the role program (tests/api/roles.mjs: the permission
-                                         # table as five role users, ADR 0031, with a checked "role" operation); also checks owner's
+                                         # table as five role users, ADR 0031, with a checked "role" operation, and Cube's API scopes
+                                         # per role through a bounded "scope" operation, ADR 0034); also checks owner's
                                          # first password against the copy's own CUBEBI_FIRST_ADMIN_PASSWORD, stopping at UPDATE_PASSWORD,
                                          # only while owner is enabled with UPDATE_PASSWORD pending and no failed sign-in (else that
                                          # test is skipped with the reason; a state it cannot read refuses the run, exit 2)
@@ -114,8 +115,9 @@ cd web  && npm run dev                   # UI dev server on :18453 (read-only pa
                                          # http://127.0.0.1:18453 and are refused by CSRF: develop through 18450 for writes)
 cd platform && npm test                  # platform unit tests (also: npm run lint, typecheck, format:check)
 node --test 'tests/cube/*.test.mjs'      # cube.js hook tests (in a throwaway container on the pinned Node image)
-node --test 'tests/web/*.test.mjs'       # the client's design-token contrast and requireLabel tests (same image; CI counts
-                                         # the test files that ran against those tests/web/ holds)
+node --test 'tests/web/*.test.mjs'       # the client's tests: design-token contrast, requireLabel, the dashboard's change
+                                         # rules and Explore's query rules (same image; CI counts the test files that ran
+                                         # against those tests/web/ holds)
 cd docs && npm run dev                   # docs dev server on :18455
 ```
 

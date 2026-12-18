@@ -1,5 +1,6 @@
 // The Cube proxy: the browser never sees the API secret. Only listed Cube endpoints are forwarded, with a token this
-// service signs itself for the person of the session, a new one for every request (plan 1.4 package 1, ADR 0028), and a
+// service signs itself for the person of the session, a new one for every request (plan 1.4 package 1, ADR 0028), which
+// carries the role the gate decided for the request, for Cube's API scopes (plan 1.4 package 7, ADR 0034), and a
 // request id it mints itself (ADR 0004). Nothing the caller sends reaches Cube as identity: the proxy writes its own
 // Authorization and x-request-id headers and forwards no other header of the request. Every forwarded request needs a
 // permission decided for it on the path that is forwarded (plan 1.5 package 1, src/permissions.ts): the cancel route's by
@@ -21,7 +22,7 @@ import {
   type Permission,
   type RefusalHook,
 } from './permissions.js';
-import { roleOfClaims } from './roles.js';
+import { roleOfClaims, type Role } from './roles.js';
 import { NOT_SIGNED_IN, sessionOf } from './session.js';
 import type { SessionRow } from './sessionStore.js';
 
@@ -56,18 +57,20 @@ export function mintRequestId(callerId: string | undefined, uuid: () => string =
 }
 
 /**
- * The token for one request: the session's subject, and its groups and country as the session stores them, signed for
- * five minutes. The claim rules are applied again here, so a row written before them is read by the same rules; but such
- * a row cannot recover an entry the old code already dropped (it kept the strings of a groups claim, so a raw
- * ["finance", 7] is stored as ["finance"] and still gives finance). That lasts until the row's first session check
- * after the deploy, which rewrites it by the rules.
+ * The token for one request: the session's subject, and its groups and country as the session stores them, and the role
+ * the gate decided for this request (the caller passes the value it compared, so that the gate and Cube never decide on
+ * two different roles within one request; plan 1.4 package 7), signed for five minutes. The claim rules are applied
+ * again here, so a row written before them is read by the same rules; but such a row cannot recover an entry the old
+ * code already dropped (it kept the strings of a groups claim, so a raw ["finance", 7] is stored as ["finance"] and still
+ * gives finance). That lasts until the row's first session check after the deploy, which rewrites it by the rules.
  */
 export function cubeTokenFor(
   session: Pick<SessionRow, 'userSub' | 'claims'>,
+  role: Role,
   secret: string,
   nowSeconds: number,
 ): string {
-  return signCubeToken(secret, cubeTokenPayload(session.userSub, cubeIdentity(session.claims), nowSeconds));
+  return signCubeToken(secret, cubeTokenPayload(session.userSub, cubeIdentity(session.claims), role, nowSeconds));
 }
 
 export interface CubeProxyOptions {
@@ -110,7 +113,8 @@ async function forwardToCube(
   }
   try {
     const headers: Record<string, string> = {
-      Authorization: cubeTokenFor(session, opts.cubeApiSecret, (opts.nowSeconds ?? realNowSeconds)()),
+      // The role compared above, and no other reading of the row: Cube's API scopes follow the gate's decision.
+      Authorization: cubeTokenFor(session, role, opts.cubeApiSecret, (opts.nowSeconds ?? realNowSeconds)()),
       'Content-Type': 'application/json',
       'x-request-id': mintRequestId(req.get('x-request-id')),
     };

@@ -1,5 +1,5 @@
 // Cube Core configuration for CubeBI.
-// JWTs are signed by cubebi-platform with CUBEJS_API_SECRET; the browser never holds the secret.
+// JWTs are signed by the platform service with CUBEJS_API_SECRET; the browser never holds the secret.
 
 const LOG_URL = process.env.CUBEBI_QUERY_LOG_URL; // e.g. http://platform:8080/internal/query-log
 const LOG_TOKEN = process.env.CUBEBI_INTERNAL_TOKEN;
@@ -7,7 +7,7 @@ const LOG_LEVEL = (process.env.CUBEJS_LOG_LEVEL || 'warn').toLowerCase();
 
 // ---- Query log -----------------------------------------------------------------------
 // Joins "Load Request SQL" (generated SQL) with the request's final outcome and ships
-// one record per request to cubebi-platform in small batches. Best effort: never throws
+// one record per request to the platform service in small batches. Best effort: never throws
 // (not even from its timer, where a throw would stop the Cube process), never blocks a
 // query, drops records if the receiver is down (and says so in the log).
 //
@@ -653,6 +653,42 @@ async function queryRewrite(query) {
   return query;
 }
 
+// api-scopes: begin
+// ---- API scopes per role (plan 1.4 package 7, task 1.4.5, ADR 0034) ----------------------------------------------------
+// Cube asks contextToApiScopes(securityContext, defaultApiScopes) on every scope check of every scoped route and of
+// cubesql's callbacks, with no cache; the scopes it returns are the only ones the request holds (with the hook defined,
+// CUBEJS_DEFAULT_API_SCOPES is only handed over as the second argument, and is never used here). The role comes from the
+// claim the platform signs into the token, cubebi.role: the role its gate decided for the request's session (D-1.4-k).
+// This block is the only place in cube/ that reads that claim: no access policy, model file, contextToGroups or
+// queryRewrite reads it, so a role never adds rows or unmasks a member (tests/cube/api-scopes-hook.test.mjs fails on
+// the name anywhere outside these two marker comments). Fail closed: no claim, a claim that is not an object, a role
+// that is not exactly one of the four names (inherited keys such as __proto__ included), or anything that cannot be
+// read, gives no scope, so every scoped route is refused (403 "API scope is missing: <scope>"). It never throws (a throw
+// would be Cube's 500) and returns a new list on every call. graphql and jobs are given to no role: the platform forwards
+// no route of theirs.
+const API_SCOPES_BY_ROLE = Object.freeze(
+  Object.assign(Object.create(null), {
+    viewer: Object.freeze(['meta', 'data']),
+    explorer: Object.freeze(['meta', 'data']),
+    developer: Object.freeze(['meta', 'data', 'sql']),
+    admin: Object.freeze(['meta', 'data', 'sql']),
+  }),
+);
+
+function contextToApiScopes(securityContext) {
+  try {
+    if (typeof securityContext !== 'object' || securityContext === null) return [];
+    const claim = securityContext.cubebi;
+    if (typeof claim !== 'object' || claim === null || Array.isArray(claim)) return [];
+    const role = claim.role;
+    if (typeof role !== 'string' || !Object.prototype.hasOwnProperty.call(API_SCOPES_BY_ROLE, role)) return [];
+    return [...API_SCOPES_BY_ROLE[role]];
+  } catch {
+    return [];
+  }
+}
+// api-scopes: end
+
 module.exports = {
   // No custom checkAuth on purpose. Defining one REPLACES Cube's built-in JWT verification
   // (it does not add to it), so a hook that only checks "is a token present" accepts any
@@ -679,6 +715,9 @@ module.exports = {
   // Refuses a query that reads a masked member through a member expression, one that names no member, and one whose
   // join condition names a member the query does not name elsewhere (above).
   queryRewrite,
+
+  // The API scopes of the request, from the role in its token (above, between the api-scopes markers).
+  contextToApiScopes,
 
   logger,
 };

@@ -166,7 +166,23 @@
 # no literal of the shared token's old subject, and no query_log row whose time is at or after the platform container's
 # start names that subject (read through psql in <prefix>-db; only a count). Cube refuses an expired token signed with
 # the right secret, next to one valid token signed the same way (a positive control): both signed inside
-# <prefix>-platform with its own CUBEJS_API_SECRET, as the data checks' tokens are, and only the two statuses come back.
+# <prefix>-platform with its own CUBEJS_API_SECRET, as the data checks' tokens are, and only the two statuses and
+# Cube's error texts come back.
+#
+# API scopes per role inside Cube (plan 1.4 package 7, task 1.4.5, ADR 0034): every token this script signs names a role
+# in cubebi.role, the lowest its requests need (the data checks' cubebi-verify and the access identities developer, for
+# the sql scope of convert-query, sql-filters and the statements Cube pushes down; the valid twin of the expiry check
+# viewer). The four token refusals (no token, not a JWT, the wrong secret, expired) are matched by status and Cube's
+# token-refusal text, and the forged and the expired token name the role admin, so the scope refusal (also a 403)
+# cannot keep them green on a Cube that stopped verifying tokens. No list of accepted refusals here holds the scope
+# refusal's text. Signed inside <prefix>-platform for made-up apitest-verify-scope-… subjects: a token without a role is
+# refused load and meta with "API scope is missing: data" and "…: meta"; a viewer token gets load and is refused sql; a
+# developer token gets sql and is refused /graphql and pre-aggregations/jobs (posted with an empty body; the scope is
+# checked before the body is read); one identity (Germany, outside finance) gets the same rows and the same masked
+# members on load as viewer and as admin (only "same" comes back); and both Cube containers hold
+# CUBEJS_DEFAULT_API_SCOPES=meta,data (printenv inside each; not a secret). These requests leave rows for their
+# made-up subjects in the query log on every run, the five refusals among them. A run from a branch older than this
+# package fails against a stack that has it (its tokens name no role), until main is merged into that branch.
 #
 # Default deny (plan 1.3 package 4): every data method/path pair (18 harmless requests), without a cookie and with a
 # made-up one, is 401 Not signed in; strict/case variants are 401 through the proxy and directly on the platform port;
@@ -213,7 +229,9 @@
 # /api/auth/logout without a session, which the platform answers 401 before anything else; plan 1.3 rule 8), one
 # token request to Keycloak with a made-up code from inside <prefix>-platform (refused with invalid_grant; Keycloak
 # stores nothing for it, login events being off, and may write one WARN line to its log per run), two GETs of Cube's
-# meta from inside <prefix>-platform with a valid and an expired token (plan 1.4 package 1), the queries of the
+# meta from inside <prefix>-platform with a valid and an expired token (plan 1.4 package 1), the nine requests of the
+# API scope checks (plan 1.4 package 7, from inside <prefix>-platform, recorded in the query log with their
+# apitest-verify-scope-… subjects; five of them refused on purpose), the queries of the
 # access-policy checks (plan 1.4 package 2: about a hundred, from inside <prefix>-platform, recorded in the query log
 # with their apitest-verify-… subjects; some refused or answered with an error on purpose), sign-ins to master
 # as the administrator (twenty-eight per run on the live stack, forty on a copy; each is a kcadm.sh run with --no-config inside <prefix>-keycloak, started with docker exec, the
@@ -1563,7 +1581,8 @@ inside_platform() { printf '%s' "$INSIDE_JS" | docker exec -i "$P-platform" node
 # session from package 4 on (this script never signs in). It signs its own token there, HS256 with the container's
 # CUBEJS_API_SECRET read from process.env (subject cubebi-verify, valid for one hour, with the groups all-countries and
 # finance in cubeCloud.groups, so that the access policies of plan 1.4 package 2 let it see every row and every
-# measure, and no user attribute; rule 3 of that plan), so the secret never leaves the
+# measure, and no user attribute; rule 3 of that plan; and the role developer in cubebi.role, the lowest whose API
+# scopes hold the sql scope its convert-query and sql-filters requests need, plan 1.4 package 7), so the secret never leaves the
 # container and is on no command line; it prints only Cube's answer, never the token. Cube's query-log hook records
 # these queries with user_sub cubebi-verify. Arguments: <method> <path> [query or body] [request id]: for GET the third
 # is the query, sent as ?query=…; for POST it is the JSON body. A request id is sent as x-request-id (Cube keeps it, and
@@ -1576,7 +1595,7 @@ const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 (async () => {
   if (!secret) { console.log(JSON.stringify({ error: "unreadable: no CUBEJS_API_SECRET in the platform container" })); return; }
   const now = Math.floor(Date.now() / 1000);
-  const claims = { sub: "cubebi-verify", cubeCloud: { groups: ["all-countries", "finance"], userAttributes: {} }, iat: now, exp: now + 3600 };
+  const claims = { sub: "cubebi-verify", cubeCloud: { groups: ["all-countries", "finance"], userAttributes: {} }, cubebi: { role: "developer" }, iat: now, exp: now + 3600 };
   const signed = `${part({ alg: "HS256", typ: "JWT" })}.${part(claims)}`;
   const token = `${signed}.${crypto.createHmac("sha256", secret).update(signed).digest("base64url")}`;
   let url = `http://cube:4000/cubejs-api/v1/${path}`;
@@ -1668,8 +1687,11 @@ A, B = os.environ["ACCESS_A"], os.environ["ACCESS_B"]
 PRE = "prod_pre_aggregations.line_items_revenue_by_day"
 M4 = ["revenue", "cost", "gross_profit", "gross_margin"]
 MASKED = ["cost", "gross_profit", "gross_margin"]
+# Every identity here carries the role developer in cubebi.role (plan 1.4 package 7): its statements include ones Cube
+# pushes down, which need the API scope sql, and its expected results are unchanged. A role decides no row and no mask.
+DEV = {"cubebi": {"role": "developer"}}
 def who(sub, groups, country):
-    return {"sub": sub, "cubeCloud": {"groups": groups, "userAttributes": {"country": country} if country else {}}}
+    return {"sub": sub, "cubeCloud": {"groups": groups, "userAttributes": {"country": country} if country else {}}, **DEV}
 # name: (token payload, rows: "own" | "all" | "none", true values: True | False | None)
 IDS = [
     ("finance + country A", who("apitest-verify-finance-a", ["finance"], A), "own", True),
@@ -1680,9 +1702,9 @@ IDS = [
     ("no group and no country", who("apitest-verify-nothing", [], None), "none", None),
 ]
 CLAIMS = [
-    ("no cubeCloud claim", {"sub": "apitest-verify-no-claims"}),
-    ("groups not a list", {"sub": "apitest-verify-groups-string", "cubeCloud": {"groups": "finance", "userAttributes": {"country": A}}}),
-    ("no groups claim", {"sub": "apitest-verify-no-groups", "cubeCloud": {"userAttributes": {"country": A}}}),
+    ("no cubeCloud claim", {"sub": "apitest-verify-no-claims", **DEV}),
+    ("groups not a list", {"sub": "apitest-verify-groups-string", "cubeCloud": {"groups": "finance", "userAttributes": {"country": A}}, **DEV}),
+    ("no groups claim", {"sub": "apitest-verify-no-groups", "cubeCloud": {"userAttributes": {"country": A}}, **DEV}),
 ]
 def load(q): return ("GET", "load", json.dumps(q))
 def sql(stmt): return ("POST", "cubesql", json.dumps({"query": stmt}))
@@ -3364,38 +3386,154 @@ check "in the network, the platform refuses /internal/query-log without a token"
 check "in the network, the platform refuses a wrong token of the same length" "$in_same" 403
 check "in the network, the platform refuses a wrong token of another length" "$in_other" 403
 check "in the network, the platform's own host guard refuses a foreign Host" "$in_host" 403
-# Cube's own port must verify token signatures, not just the presence of a token.
+# Cube's own port must verify token signatures, not just the presence of a token. Each refusal is matched by its status
+# and Cube's error text (plan 1.4 package 7): Cube's token refusal ("Authorization header isn't set" or "Invalid token"),
+# never the API scope refusal ("API scope is missing: …"), which is a 403 too. The forged and the expired token carry the
+# role admin in cubebi.role, so that a Cube that stopped verifying tokens would serve them, and these checks would fail
+# on exactly what they failed on before the scopes.
 CUBE="${CUBE_URL:-http://127.0.0.1:18451}/cubejs-api/v1"
+# status_error <curl arguments...>: "<status> <the error text of the JSON answer>", or "<status> -" for an answer
+# without one. Only those two are printed, never the whole body (it may carry a request id, ADR 0034).
+STATUS_ERROR_PY='
+import json, sys
+body, _, status = sys.stdin.read().rpartition("\n")
+try:
+    e = json.loads(body).get("error")
+except Exception:
+    e = None
+print(status, e if isinstance(e, str) and e else "-")
+'
+status_error() { curl -s --max-time 30 -w '\n%{http_code}' "$@" | python3 -I -c "$STATUS_ERROR_PY" 2>/dev/null || echo unreadable; }
 forged=$(python3 -I -c "
 import base64, hashlib, hmac, json, time
 b = lambda o: base64.urlsafe_b64encode(json.dumps(o).encode()).rstrip(b'=').decode()
-head = b({'alg': 'HS256', 'typ': 'JWT'}) + '.' + b({'sub': 'verify', 'exp': int(time.time()) + 300})
+head = b({'alg': 'HS256', 'typ': 'JWT'}) + '.' + b({'sub': 'verify', 'cubebi': {'role': 'admin'}, 'exp': int(time.time()) + 300})
 sig = hmac.new(b'not-the-real-secret', head.encode(), hashlib.sha256).digest()
 print(head + '.' + base64.urlsafe_b64encode(sig).rstrip(b'=').decode())")
-check "Cube refuses a request without a token" "$(code "$CUBE/meta")" 403
-check "Cube refuses a token that is not a JWT" "$(code -H 'Authorization: not-a-real-token' "$CUBE/meta")" 403
-check "Cube refuses a JWT signed with the wrong secret" "$(code -H "Authorization: $forged" "$CUBE/meta")" 403
+check "Cube refuses a request without a token (403, its token refusal)" "$(status_error "$CUBE/meta")" "403 Authorization header isn't set"
+check "Cube refuses a token that is not a JWT (403, its token refusal)" \
+  "$(status_error -H 'Authorization: not-a-real-token' "$CUBE/meta")" "403 Invalid token"
+check "Cube refuses a JWT signed with the wrong secret that names the role admin (403, its token refusal)" \
+  "$(status_error -H "Authorization: $forged" "$CUBE/meta")" "403 Invalid token"
 sleep 1
 leaked=$(docker logs "$P-cube" --since 60s 2>&1 | grep -cF "$forged")
 check "a rejected token is not written to the Cube container log" "$leaked" 0
 # An expired token signed with the right secret, inside $P-platform (its own CUBEJS_API_SECRET, read from process.env;
-# never printed), next to a valid one signed the same way: "<valid status> <expired status>" comes back, nothing else.
+# never printed), next to a valid one signed the same way: "<status> <error>|<status> <error>" comes back, nothing else.
+# The valid one names the role viewer (whose scopes hold meta), the expired one the role admin.
 EXPIRY_JS='
 const crypto = require("node:crypto");
 const secret = process.env.CUBEJS_API_SECRET || "";
 const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const sign = (p) => { const s = `${part({ alg: "HS256", typ: "JWT" })}.${part(p)}`; return `${s}.${crypto.createHmac("sha256", secret).update(s).digest("base64url")}`; };
-const status = (token) => fetch("http://cube:4000/cubejs-api/v1/meta", { headers: { authorization: token }, signal: AbortSignal.timeout(30000) }).then((r) => r.status);
+const answer = async (token) => {
+  const r = await fetch("http://cube:4000/cubejs-api/v1/meta", { headers: { authorization: token }, signal: AbortSignal.timeout(30000) });
+  let e = null; try { e = JSON.parse(await r.text()).error; } catch {}
+  return `${r.status} ${typeof e === "string" && e ? e : "-"}`;
+};
 (async () => {
   if (!secret) { console.log("unreadable"); return; }
   const now = Math.floor(Date.now() / 1000);
-  const valid = await status(sign({ sub: "cubebi-verify", iat: now, exp: now + 300 }));
-  const expired = await status(sign({ sub: "cubebi-verify", iat: now - 360, exp: now - 60 }));
-  console.log(`${valid} ${expired}`);
+  const valid = await answer(sign({ sub: "cubebi-verify", cubebi: { role: "viewer" }, iat: now, exp: now + 300 }));
+  const expired = await answer(sign({ sub: "cubebi-verify", cubebi: { role: "admin" }, iat: now - 360, exp: now - 60 }));
+  console.log(`${valid}|${expired}`);
 })().catch(() => console.log("unreadable"));
 '
 expiry="$(printf '%s' "$EXPIRY_JS" | docker exec -i "$P-platform" node - 2>/dev/null || echo unreadable)"
-check "Cube refuses an expired JWT signed with the right secret (a valid one signed the same way: 200)" "$expiry" "200 403"
+check "Cube refuses an expired JWT signed with the right secret, naming the role admin (403, its token refusal; a valid one signed the same way, naming viewer: 200)" \
+  "$expiry" "200 -|403 Invalid token"
+
+echo "API scopes per role inside Cube (plan 1.4 package 7, task 1.4.5, ADR 0034; made-up apitest-verify-… subjects, from inside $P-platform)"
+# Tokens signed inside $P-platform with its own CUBEJS_API_SECRET, as above, for made-up subjects with the country
+# Germany and no group (country-limited, outside finance), each with the role named in cubebi.role or with none; sent
+# to http://cube:4000. Only the status and Cube's error text of each answer come back (never a body, a row or a token),
+# and for the last check only whether the two answers were the same. A refusal counts only with the scope refusal's
+# own text naming its scope. These requests leave rows for their made-up subjects in the query log on every run, the
+# five refusals among them.
+SCOPE_JS='
+const crypto = require("node:crypto");
+const secret = process.env.CUBEJS_API_SECRET || "";
+const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const sign = (p) => { const s = `${part({ alg: "HS256", typ: "JWT" })}.${part(p)}`; return `${s}.${crypto.createHmac("sha256", secret).update(s).digest("base64url")}`; };
+const as = (sub, role) => {
+  const p = { sub, cubeCloud: { groups: [], userAttributes: { country: "Germany" } } };
+  if (role !== undefined) p.cubebi = { role };
+  return p;
+};
+async function call(who, method, path, body) {
+  if (!who.sub.startsWith("apitest-verify-")) return { status: 0, error: "refused: not an apitest-verify- subject" };
+  const now = Math.floor(Date.now() / 1000);
+  const token = sign({ ...who, iat: now, exp: now + 300 });
+  for (let i = 0; i < 60; i++) {
+    const init = { method, headers: { authorization: token }, signal: AbortSignal.timeout(30000) };
+    if (body !== undefined) { init.headers["content-type"] = "application/json"; init.body = body; }
+    const r = await fetch(`http://cube:4000/cubejs-api/${path}`, init);
+    const text = await r.text();
+    let j = null; try { j = JSON.parse(text); } catch {}
+    if (j && j.error === "Continue wait") { await new Promise((s) => setTimeout(s, 1000)); continue; }
+    const e = j && typeof j.error === "string" && j.error ? j.error : j ? "-" : "not JSON";
+    return { status: r.status, error: e, body: j };
+  }
+  return { status: 0, error: "still waiting after 60 tries" };
+}
+const line = (a) => `${a.status} ${a.error}`;
+const Q = (o) => `?query=${encodeURIComponent(JSON.stringify(o))}`;
+const LOAD = Q({ measures: ["sales.revenue"], dimensions: ["sales.channel"] });
+const ROWS = Q({ measures: ["sales.revenue", "sales.cost"], dimensions: ["sales.channel"] });
+const hash = (v) => crypto.createHash("sha256").update(JSON.stringify(v)).digest("hex");
+(async () => {
+  if (!secret) { console.log(JSON.stringify({ error: "no CUBEJS_API_SECRET in the platform container" })); return; }
+  const none = as("apitest-verify-scope-none");
+  const viewer = as("apitest-verify-scope-viewer", "viewer");
+  const developer = as("apitest-verify-scope-developer", "developer");
+  const out = {};
+  out.noneLoad = line(await call(none, "GET", `v1/load${LOAD}`));
+  out.noneMeta = line(await call(none, "GET", "v1/meta"));
+  out.viewerLoad = line(await call(viewer, "GET", `v1/load${LOAD}`));
+  out.viewerSql = line(await call(viewer, "GET", `v1/sql${LOAD}`));
+  out.developerSql = line(await call(developer, "GET", `v1/sql${LOAD}`));
+  out.developerGraphql = line(await call(developer, "POST", "graphql", JSON.stringify({ query: "{ __typename }" })));
+  out.developerJobs = line(await call(developer, "POST", "v1/pre-aggregations/jobs"));
+  // One identity, country-limited outside finance, as viewer and as admin: the same rows and the same masked members.
+  const seen = [];
+  for (const role of ["viewer", "admin"]) {
+    const a = await call(as("apitest-verify-scope-rows", role), "GET", `v1/load${ROWS}`);
+    const data = a.body && Array.isArray(a.body.data) ? a.body.data : null;
+    // Cube 1.8.35 does not return maskedMembers in a load answer: a masked member is one whose value is null
+    // in every row of the answer.
+    const masked = data && data.length ? Object.keys(data[0]).filter((k) => data.every((r) => r[k] === null)).sort() : null;
+    seen.push({ role, status: a.status, error: a.error, rows: data ? data.length : -1, masked: masked ? masked.length : -1, key: hash([data, masked]) });
+  }
+  const [v, ad] = seen;
+  const sane = seen.every((x) => x.status === 200 && x.error === "-" && x.rows > 0 && x.masked > 0);
+  out.sameRows = sane && v.key === ad.key ? "same" :
+    seen.map((x) => `${x.role}: ${x.status} ${x.error === "-" ? "" : "error "}rows ${x.rows} masked ${x.masked}`).join("; ") + (sane ? "; different" : "");
+  console.log(JSON.stringify(out));
+})().catch((e) => console.log(JSON.stringify({ error: `unreadable: ${e && e.name ? e.name : "error"}` })));
+'
+scope_out="$(printf '%s' "$SCOPE_JS" | docker exec -i "$P-platform" node - 2>/dev/null || echo '{"error":"unreadable"}')"
+scope_of() { printf '%s' "$scope_out" | KEY="$1" python3 -I -c 'import json, os, sys
+d = json.load(sys.stdin); v = d.get(os.environ["KEY"])
+print(v if isinstance(v, str) else "unreadable: " + str(d.get("error", "no answer"))[:120])' 2>/dev/null || echo unreadable; }
+check "Cube refuses load to a token without a role, with the scope refusal (403, API scope is missing: data)" \
+  "$(scope_of noneLoad)" "403 API scope is missing: data"
+check "Cube refuses meta to a token without a role, with the scope refusal (403, API scope is missing: meta)" \
+  "$(scope_of noneMeta)" "403 API scope is missing: meta"
+check "Cube serves load to a viewer token (200, no error)" "$(scope_of viewerLoad)" "200 -"
+check "Cube refuses sql to a viewer token, with the scope refusal (403, API scope is missing: sql)" \
+  "$(scope_of viewerSql)" "403 API scope is missing: sql"
+check "Cube serves sql to a developer token (200, no error)" "$(scope_of developerSql)" "200 -"
+check "Cube refuses /graphql to a developer token, with the scope refusal (403, API scope is missing: graphql)" \
+  "$(scope_of developerGraphql)" "403 API scope is missing: graphql"
+check "Cube refuses pre-aggregations/jobs (an empty body) to a developer token, with the scope refusal (403, API scope is missing: jobs)" \
+  "$(scope_of developerJobs)" "403 API scope is missing: jobs"
+check "the role decides no row and no mask: one identity (Germany, outside finance) gets the same rows and masked members on load as viewer and as admin" \
+  "$(scope_of sameRows)" "same"
+# The backstop of a cube.js without the hook (step 3 of the plan): both Cube containers hold exactly the compose value.
+for c in "$P-cube" "$P-cube-refresh"; do
+  check "$c holds CUBEJS_DEFAULT_API_SCOPES=meta,data (the backstop without the hook; ADR 0034)" \
+    "$(docker exec "$c" printenv CUBEJS_DEFAULT_API_SCOPES 2>/dev/null)" "meta,data"
+done
 # The platform signs no shared Cube token (ADR 0028): the built platform holds no literal of the old shared subject,
 # and no query-log row since the platform container started names it. Only counts come back. Anything under /app/dist
 # that cannot be read gives "unreadable", never a count: grep -r exits 2 for a file it could not read (even when other

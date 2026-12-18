@@ -13,6 +13,7 @@ import {
   type GroupsProblem,
 } from '../src/cubeIdentity.js';
 import { isAllowedAuthLine } from '../src/authLog.js';
+import { ROLE_ORDER } from '../src/roles.js';
 
 const SECRET = 'made-up-cube-secret-for-unit-tests-only-0123456789';
 
@@ -111,10 +112,10 @@ describe('the warning line', () => {
 describe('the token for Cube', () => {
   const NOW = 1_800_000_000;
 
-  it('carries exactly sub, cubeCloud.groups, cubeCloud.userAttributes, iat and exp, for five minutes', () => {
+  it('carries exactly sub, cubeCloud.groups, cubeCloud.userAttributes, cubebi.role, iat and exp, for five minutes', () => {
     const token = signCubeToken(
       SECRET,
-      cubeTokenPayload('made-up-sub', { groups: ['finance'], country: 'France' }, NOW),
+      cubeTokenPayload('made-up-sub', { groups: ['finance'], country: 'France' }, 'explorer', NOW),
     );
     const header = jwt.decode(token, { complete: true })?.header;
     expect(header).toEqual({ alg: 'HS256', typ: 'JWT' });
@@ -122,21 +123,36 @@ describe('the token for Cube', () => {
     expect(claims).toEqual({
       sub: 'made-up-sub',
       cubeCloud: { groups: ['finance'], userAttributes: { country: 'France' } },
+      cubebi: { role: 'explorer' },
       iat: NOW,
       exp: NOW + 300,
     });
+    expect(Object.keys(claims).sort()).toEqual(['cubeCloud', 'cubebi', 'exp', 'iat', 'sub']);
+    expect(Object.keys(claims.cubebi as object)).toEqual(['role']);
     expect(CUBE_TOKEN_LIFETIME_SECONDS).toBe(300);
     expect(() => jwt.verify(token, 'another-made-up-secret', { clockTimestamp: NOW })).toThrow();
     expect(() => jwt.verify(token, SECRET, { clockTimestamp: NOW + 300 })).toThrow(/expired/);
   });
 
   it('without a country, userAttributes is empty; without groups, the list is empty', () => {
-    expect(cubeTokenPayload('made-up-sub', { groups: [], country: null }, NOW)).toEqual({
+    expect(cubeTokenPayload('made-up-sub', { groups: [], country: null }, 'viewer', NOW)).toEqual({
       sub: 'made-up-sub',
       cubeCloud: { groups: [], userAttributes: {} },
+      cubebi: { role: 'viewer' },
       iat: NOW,
       exp: NOW + 300,
     });
+  });
+
+  it('carries the role it is given, each of the four, under cubebi and never under cubeCloud', () => {
+    for (const role of ROLE_ORDER) {
+      const payload = cubeTokenPayload('made-up-sub', { groups: ['finance'], country: 'France' }, role, NOW);
+      expect(payload.cubebi).toEqual({ role });
+      expect(Object.keys(payload.cubeCloud).sort()).toEqual(['groups', 'userAttributes']);
+      expect(payload.cubeCloud.userAttributes).toEqual({ country: 'France' });
+      const claims = jwt.verify(signCubeToken(SECRET, payload), SECRET, { clockTimestamp: NOW }) as jwt.JwtPayload;
+      expect(claims.cubebi).toEqual({ role });
+    }
   });
 
   it('holds no name or e-mail address, whatever the claims held', () => {
@@ -147,7 +163,7 @@ describe('the token for Cube', () => {
       email: 'alice@example.invalid',
       preferred_username: 'made-up-alice',
     };
-    const token = signCubeToken(SECRET, cubeTokenPayload('made-up-sub', cubeIdentity(raw), NOW));
+    const token = signCubeToken(SECRET, cubeTokenPayload('made-up-sub', cubeIdentity(raw), 'admin', NOW));
     const text = Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8');
     for (const word of ['Alice', 'alice', 'example.invalid', 'name', 'email', 'username']) {
       expect(text).not.toContain(word);

@@ -10,8 +10,11 @@
 //   non-empty string.
 // - The token for Cube: a new one for every forwarded request, HS256 with CUBEJS_API_SECRET (as Cube verifies it), valid
 //   for five minutes, carrying only sub, cubeCloud.groups, cubeCloud.userAttributes (the attributes a policy reads:
-//   country, when the session has one), iat and exp. Never a name, an e-mail address or the ID token (rule 3).
+//   country, when the session has one), cubebi.role (the role the gate decided for the request, which Cube's
+//   contextToApiScopes maps to API scopes and nothing else reads: plan 1.4 package 7, D-1.4-k, ADR 0034), iat and exp.
+//   Never a name, an e-mail address or the ID token (rule 3).
 import jwt from 'jsonwebtoken';
+import type { Role } from './roles.js';
 
 /** The ID-token claim that carries a person's groups (Keycloak's group mapper of bi-platform, full path off). */
 export const GROUPS_CLAIM = 'groups';
@@ -70,21 +73,33 @@ export function groupsWarningLine(sub: unknown, problem: GroupsProblem): string 
   return `cube identity: groups claim ${problem}, no groups (${who})`;
 }
 
-/** The payload of a token for Cube: exactly sub, cubeCloud.groups, cubeCloud.userAttributes, iat and exp. */
+/**
+ * The payload of a token for Cube: exactly sub, cubeCloud.groups, cubeCloud.userAttributes, cubebi.role, iat and exp.
+ * cubebi.role is the role the gate decided for the request (src/cubeProxy.ts passes the value it compared), for Cube's
+ * API scopes only (cube/cube.js, contextToApiScopes): it sits outside cubeCloud, so nothing Cube reads by itself (groups,
+ * user attributes, access policies) changes meaning, and it never decides rows or masks.
+ */
 export interface CubeTokenPayload {
   sub: string;
   cubeCloud: { groups: string[]; userAttributes: { country?: string } };
+  cubebi: { role: Role };
   iat: number;
   exp: number;
 }
 
-export function cubeTokenPayload(sub: string, identity: CubeIdentity, nowSeconds: number): CubeTokenPayload {
+export function cubeTokenPayload(
+  sub: string,
+  identity: CubeIdentity,
+  role: Role,
+  nowSeconds: number,
+): CubeTokenPayload {
   return {
     sub,
     cubeCloud: {
       groups: [...identity.groups],
       userAttributes: identity.country === null ? {} : { country: identity.country },
     },
+    cubebi: { role },
     iat: nowSeconds,
     exp: nowSeconds + CUBE_TOKEN_LIFETIME_SECONDS,
   };

@@ -130,13 +130,18 @@ const verified = (token: string, at: number): jwt.JwtPayload =>
   jwt.verify(token, SECRET, { algorithms: ['HS256'], clockTimestamp: at }) as jwt.JwtPayload;
 
 describe('the Cube token', () => {
-  it('cubeTokenFor: the session subject, its groups and country, five minutes, and nothing else', () => {
+  it('cubeTokenFor: the session subject, its groups and country, the role it is given, five minutes, and nothing else', () => {
     const row = { userSub: 'made-up-sub', claims: { groups: ['finance'], roles: ['viewer'], country: 'France' } };
-    expect(verified(cubeTokenFor(row, SECRET, 1_000_000), 1_000_000)).toEqual({
+    expect(verified(cubeTokenFor(row, 'viewer', SECRET, 1_000_000), 1_000_000)).toEqual({
       sub: 'made-up-sub',
       cubeCloud: { groups: ['finance'], userAttributes: { country: 'France' } },
+      cubebi: { role: 'viewer' },
       iat: 1_000_000,
       exp: 1_000_300,
+    });
+    // The role is the caller's (the value the gate compared), never one read from the row here.
+    expect(verified(cubeTokenFor(row, 'developer', SECRET, 1_000_000), 1_000_000).cubebi).toEqual({
+      role: 'developer',
     });
   });
 
@@ -144,19 +149,19 @@ describe('the Cube token', () => {
     // The old code stored the strings of a groups claim (an empty one included) and any string country: a row it wrote
     // from ["finance", ""] and "" holds exactly that, and the rules give no groups and no country.
     const old = { userSub: 'made-up-sub', claims: { groups: ['finance', ''], roles: [], country: '' } };
-    expect(verified(cubeTokenFor(old, SECRET, 1_000_000), 1_000_000).cubeCloud).toEqual({
+    expect(verified(cubeTokenFor(old, 'viewer', SECRET, 1_000_000), 1_000_000).cubeCloud).toEqual({
       groups: [],
       userAttributes: {},
     });
     // What it cannot do: an entry the old code already dropped is not in the row. A raw ["finance", 7] was stored as
     // ["finance"], and re-reading it gives finance (until the row's first session check after the deploy rewrites it).
     const dropped = { userSub: 'made-up-sub', claims: { groups: ['finance'], roles: [], country: null } };
-    expect(verified(cubeTokenFor(dropped, SECRET, 1_000_000), 1_000_000).cubeCloud).toEqual({
+    expect(verified(cubeTokenFor(dropped, 'viewer', SECRET, 1_000_000), 1_000_000).cubeCloud).toEqual({
       groups: ['finance'],
       userAttributes: {},
     });
     const none = { userSub: 'made-up-sub', claims: null as unknown as Record<string, unknown> };
-    expect(verified(cubeTokenFor(none, SECRET, 1_000_000), 1_000_000).cubeCloud).toEqual({
+    expect(verified(cubeTokenFor(none, 'viewer', SECRET, 1_000_000), 1_000_000).cubeCloud).toEqual({
       groups: [],
       userAttributes: {},
     });
@@ -304,6 +309,93 @@ describe('the Cube token', () => {
       ]);
     });
 
+    // Plan 1.4 package 7 (task 1.4.5, D-1.4-k): the token Cube receives carries, as cubebi.role, the role the gate used
+    // for that request, read from the same session row; when the gate refuses, nothing is forwarded.
+    const roleSent = (h: http.IncomingHttpHeaders | undefined): unknown =>
+      (verified(bearer(h ?? {}), now).cubebi as { role?: unknown } | undefined)?.role;
+
+    it('the token carries the role the gate used: each of the four roles', async () => {
+      now = 1_000_000;
+      for (const role of ['viewer', 'explorer', 'developer', 'admin'] as const) {
+        session = { userSub: 'made-up-sub-a', claims: { groups: ['finance'], roles: [role], country: 'France' } };
+        cube.seen.length = 0;
+        expect((await request(port, 'GET', '/cubejs-api/v1/load')).status, role).toBe(200);
+        expect(cube.seen.length, role).toBe(1);
+        expect(roleSent(cube.seen[0]), role).toBe(role);
+        const claims = verified(bearer(cube.seen[0] ?? {}), now);
+        expect(Object.keys(claims).sort(), role).toEqual(['cubeCloud', 'cubebi', 'exp', 'iat', 'sub']);
+        expect(claims.cubeCloud, role).toEqual({ groups: ['finance'], userAttributes: { country: 'France' } });
+      }
+      // A Developer's own route: forwarded with developer; the same route for an Explorer is refused, nothing sent.
+      session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['developer'], country: null } };
+      cube.seen.length = 0;
+      expect((await request(port, 'GET', '/cubejs-api/v1/sql')).status).toBe(200);
+      expect(roleSent(cube.seen[0])).toBe('developer');
+      session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['explorer'], country: null } };
+      cube.seen.length = 0;
+      expect((await request(port, 'GET', '/cubejs-api/v1/sql')).status).toBe(403);
+      expect(cube.seen).toEqual([]);
+      expect(refusals).toEqual(['made-up-sub-a explorer cube sql']);
+    });
+
+    it('the highest of several roles is the one sent, as the gate decides it (D-1.5-b)', async () => {
+      now = 1_000_000;
+      session = {
+        userSub: 'made-up-sub-a',
+        claims: { groups: [], roles: ['viewer', 'admin', 'explorer'], country: null },
+      };
+      await request(port, 'GET', '/cubejs-api/v1/meta');
+      expect(roleSent(cube.seen[0])).toBe('admin');
+    });
+
+    it('a session with no roles claim, a roles claim of ["admin", 7], or an unknown role: viewer, as the gate decides', async () => {
+      now = 1_000_000;
+      const rows: Array<[string, Record<string, unknown>]> = [
+        ['no roles claim', { groups: ['finance'], country: 'France' }],
+        ['["admin", 7]', { groups: ['finance'], roles: ['admin', 7], country: 'France' }],
+        ['an unknown role', { groups: ['finance'], roles: ['owner'], country: 'France' }],
+        ['other case', { groups: ['finance'], roles: ['Admin'], country: 'France' }],
+        ['not a list', { groups: ['finance'], roles: 'admin', country: 'France' }],
+      ];
+      for (const [label, claims] of rows) {
+        session = { userSub: 'made-up-sub-a', claims };
+        cube.seen.length = 0;
+        refusals.length = 0;
+        expect((await request(port, 'GET', '/cubejs-api/v1/load')).status, label).toBe(200);
+        expect(roleSent(cube.seen[0]), label).toBe('viewer');
+        // The gate decided viewer too: a Developer's route is refused, nothing is sent, and the refusal names viewer.
+        cube.seen.length = 0;
+        expect((await request(port, 'GET', '/cubejs-api/v1/sql')).status, label).toBe(403);
+        expect(cube.seen, label).toEqual([]);
+        expect(refusals, label).toEqual(['made-up-sub-a viewer cube sql']);
+      }
+    });
+
+    it('two requests of one session whose row changed between them: each token carries the role of its own request', async () => {
+      now = 1_000_000;
+      session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['admin'], country: null } };
+      await request(port, 'GET', '/cubejs-api/v1/sql');
+      session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['viewer'], country: null } };
+      await request(port, 'GET', '/cubejs-api/v1/load');
+      expect(cube.seen.map(roleSent)).toEqual(['admin', 'viewer']);
+      // And back up: the next request's row is read again, nothing is cached.
+      session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['developer'], country: null } };
+      await request(port, 'GET', '/cubejs-api/v1/sql');
+      expect(cube.seen.map(roleSent)).toEqual(['admin', 'viewer', 'developer']);
+      // The row that changed to viewer between two requests: the Developer's route is refused on the second.
+      session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['viewer'], country: null } };
+      cube.seen.length = 0;
+      expect((await request(port, 'GET', '/cubejs-api/v1/sql')).status).toBe(403);
+      expect(cube.seen).toEqual([]);
+    });
+
+    it('the cancel route carries the role too', async () => {
+      now = 1_000_000;
+      session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['explorer'], country: null } };
+      expect((await request(port, 'DELETE', '/cubejs-api/v1/running-query/apitest-made-up-id')).status).toBe(200);
+      expect(roleSent(cube.seen[0])).toBe('explorer');
+    });
+
     it('without a session nothing is signed or sent: 401', async () => {
       session = null;
       const answer = await request(port, 'GET', '/cubejs-api/v1/meta');
@@ -396,7 +488,8 @@ describe('the Cube proxy in the app, behind the session middleware', () => {
   it("two people's requests reach Cube with their own subjects and groups, no name or e-mail address", async () => {
     const a = await signedIn('made-up-sub-a', { groups: ['finance'], roles: ['viewer'], country: 'France' });
     const b = await signedIn('made-up-sub-b', { groups: [], roles: [], country: null });
-    for (const value of [a, b]) {
+    const c = await signedIn('made-up-sub-c', { groups: [], roles: ['admin', 'viewer'], country: null });
+    for (const value of [a, b, c]) {
       const answer = await request(port, 'GET', '/cubejs-api/v1/meta', {
         host: '127.0.0.1:18550',
         cookie: `cubebi_session=${value}`,
@@ -405,14 +498,22 @@ describe('the Cube proxy in the app, behind the session middleware', () => {
       expect(answer.status).toBe(200);
     }
     const at = Math.floor(Date.now() / 1000);
-    const [ta, tb] = cube.seen.map((h) => verified(bearer(h), at));
+    const [ta, tb, tc] = cube.seen.map((h) => verified(bearer(h), at));
     expect(ta).toMatchObject({
       sub: 'made-up-sub-a',
       cubeCloud: { groups: ['finance'], userAttributes: { country: 'France' } },
+      cubebi: { role: 'viewer' },
     });
-    expect(tb).toMatchObject({ sub: 'made-up-sub-b', cubeCloud: { groups: [], userAttributes: {} } });
-    for (const t of [ta, tb]) {
-      expect(Object.keys(t ?? {}).sort()).toEqual(['cubeCloud', 'exp', 'iat', 'sub']);
+    // No role is a Viewer (D-1.5-a), and the highest of several counts (D-1.5-b): the role the gate decided.
+    expect(tb).toMatchObject({
+      sub: 'made-up-sub-b',
+      cubeCloud: { groups: [], userAttributes: {} },
+      cubebi: { role: 'viewer' },
+    });
+    expect(tc).toMatchObject({ sub: 'made-up-sub-c', cubebi: { role: 'admin' } });
+    for (const t of [ta, tb, tc]) {
+      expect(Object.keys(t ?? {}).sort()).toEqual(['cubeCloud', 'cubebi', 'exp', 'iat', 'sub']);
+      expect(Object.keys((t?.cubebi as object | undefined) ?? {})).toEqual(['role']);
       expect((t?.exp ?? 0) - (t?.iat ?? 0)).toBe(300);
       expect(JSON.stringify(t)).not.toMatch(/Alice|alice|example\.invalid|apitest-unit-user/);
     }
