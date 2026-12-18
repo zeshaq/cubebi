@@ -23,6 +23,16 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.0.3 | Dashboard view and edit modes: tile chrome with freshness, settings in a side panel (each change still saved at once), no endless spinners | M | 2.0.2 | ✅ |
 | 2.0.4 | Explore in three columns: fields, result tabs, design panel | M | 2.0.3 | ✅ |
 
+**Carried from epic 2.0** (its closing review, gate G2, 2026-12-18; reports in `docs/history/reviews/`):
+
+- The dashboard page, for the task that next changes it (2.2.1): the "Add saved chart…" select adds a tile as soon as
+  its value changes, so an arrow key adds one on the way to another chart; a retry that goes ahead can show its value
+  over a newer one for a moment; focus can still reach the page body in two narrow cases (package 3, pass 3, notes 1
+  and 2).
+- The chart view, with 2.7.6: a wait there has no "Still working…" notice and no "Stop waiting".
+- The descriptions of `tests/web/` in `CLAUDE.md`, `docs/guide/workflow.md` and the header of `ci.yml` still name only
+  the first two test files; they are security-tier files and go into the next security-tier package.
+
 ### 2.1 Dashboard format
 
 | ID | Task | Size | Depends on | Status |
@@ -35,7 +45,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.2.1 | Grid canvas with drag and resize; responsive layout for narrow screens (separate view and edit modes: done in 2.0.3) | L | 2.1.2 | ☐ |
+| 2.2.1 | Grid canvas with drag and resize; responsive layout for narrow screens (separate view and edit modes: done in 2.0.3). Carried from epic 2.0: the three dashboard-page items listed under the 2.0 table | L | 2.1.2 | ☐ |
 | 2.2.2 | Widget types: chart (a report), text (Markdown), and layout groups (stack, grid) | M | 2.2.1 | ☐ |
 | 2.2.3 | Tabs as a layout widget | M | 2.2.2 | ☐ |
 | 2.2.4 | Decide O7. Keep all UI strings extractable; dashboard-level time zone | S | | ☐ |
@@ -88,7 +98,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ☐ |
 | 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ☐ |
 | 2.7.5 | Calculated fields in a report (ad-hoc expressions over existing members) | M | 2.7.3 | ☐ |
-| 2.7.6 | Freshness indicator (`lastRefreshTime`) in Explore and the chart view (on dashboard tiles: done in 2.0.3), cancel a running query on the server (the browser's Stop waiting on tiles: done in 2.0.3), CSV download | S | | ☐ |
+| 2.7.6 | Freshness indicator (`lastRefreshTime`) in Explore and the chart view (on dashboard tiles: done in 2.0.3), cancel a running query on the server (the browser's Stop waiting on tiles: done in 2.0.3, in Explore: done in 2.0.4; the chart view still has no notice and no way out of a long wait, carried from epic 2.0), CSV download | S | | ☐ |
 
 ### 2.8 Workbooks
 
@@ -138,3 +148,4 @@ Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Pha
 - 2026-12-02: Page created.
 - 2026-12-02: Added 2.6.7 (palette validator in the repository), from the Phase 0 G3 review.
 - 2026-12-16: Added epic 2.0 (UI foundations) on the owner's word.
+- 2026-12-18: Epic 2.0's closing review (G2): the items it leaves open are listed under the 2.0 table and noted on 2.2.1 and 2.7.6.
