@@ -7672,3 +7672,92 @@ and `web/package*.json` are unchanged.
   the marker. New entries in the real home appeared only in `.config/google-chrome` and `.cache/google-chrome`, from the
   owner's own Chrome (no `--user-data-dir`, no `--headless`, running since before the marker and in both process
   listings). Other Chrome and Chromium processes belong to other work on this host and were not touched.
+
+### Fix round 2 (G1 pass 2: S6, notes 1, 2, 3 and 5)
+
+Built by `opus-builder` (Opus 5.5) in slot 1 from `daedf8f`, from the report filed as
+`docs/history/reviews/2026-12-18-g1-2.0.3-dashboard-pass-2.md`. The client only, as before: `api.js`, `platform/`,
+`tests/api/`, `scripts/` and `web/package*.json` are unchanged.
+
+**What was wrong, and what was done**
+
+- **S6. A queued "Try again" ran whatever had happened meanwhile.** Renaming to X failed; the person typed Y and pressed
+  "Try again". The mouse-down left the field, so Y's save started, and the click queued X's retry behind it. When Y was
+  stored the retry still ran and stored X over Y; when Y failed, X's success cleared Y's error and Y was lost without a
+  word. "Dismiss" on an error whose retry was queued removed the error, and the change was sent all the same. Now a
+  retry, when its turn comes, goes ahead only while its error is still the very one it was started from
+  (`retryWanted` in `dashboardChanges.js`). A later success of the same thing, a newer failure of it, a successful read
+  (for a reload-only error) or "Dismiss" cancels it: nothing is sent, no toast, and the newer error stays. It is asked
+  again after the retry's own read, right before its request is sent, and the reload-only retry asks too. A retry also
+  shows its value in the field only once it goes ahead, so a newer value stays shown while it waits.
+- **Note 1. The comments said a failure arriving away from its place is "seen at that moment".** Below 768 px the open
+  panel takes the whole width, so such an error is under the header, behind the panel. The two comments and the pattern
+  guide now say so: it stays, and is seen once the panel is closed. Measuring that statement at 390 px found it was
+  only half true: an error brought into view as it arrives was scrolled to the top of the window, under the 52 px sticky
+  bar of narrow screens, so its sentence was hidden and only its buttons showed. One CSS rule (`scroll-margin-top` on
+  the error blocks below 768 px) stops it below the bar.
+- **Note 2. Role refusals were not announced, and each was its own line.** The role refusals of one place are now one
+  line (`NoAccess`, in a block with `role="alert"`, so it is announced like an `ErrorState`) with one "Dismiss", which
+  removes all of them.
+- **Note 3. Focus fell to the page body** when "Dismiss" or a successful "Try again" removed the focused button, and in
+  the panel Escape then no longer closed it. Before the button can go, the page notes where focus goes then: the next
+  error of that place, else the one before it; then, in the panel, its close button; elsewhere the controls just above
+  the errors, nearest first. When the button has gone and focus is on the page body, it goes to the first of those still
+  on the page. Focus that has moved somewhere else meanwhile stays where it is.
+- **Note 5. "Saved, but not reloaded" outlived a good read.** Every read of the dashboard (the first load, the reload
+  after a save, the read before a retry, the re-read after a failed save and after a failed delete) now goes through one
+  function that clears those errors when it succeeds, as the comments said.
+- **Files:** `pages/Dashboard.jsx`, `components/dashboardChanges.js`, `styles.css` (the one rule above),
+  `tests/web/dashboard-changes.test.mjs`. **Docs:** the pattern guide ("The dashboard", "A failed save").
+
+**How it was verified** (evidence in the slot's scratch folder, `p23fr2/`)
+
+- Quick checks while building: `tests/web/` in the pinned Node image, 51 of 51 (one new test, for `retryWanted`;
+  `webtests-1.log`, again after the CSS rule `webtests-2.log`); the client build, exit 0 (`webbuild-1.log`,
+  `webbuild-2.log`).
+- **Planted negatives** (`neg.sh`, `neg.log`): fix round 1's nine, all caught again, and three for `retryWanted`: always
+  going ahead, checking only that an error is under the key, and checking only that its change is the same object. Each
+  is caught by the new test.
+- **Rehearsals.** The first (`KEEP=1 --worktree`, `rehearse.log`) passed. The driver's run on it (`r2-1.log`) failed the
+  new S6 and focus lines on a driver fault (a JavaScript object closed with doubled braces in a plain string, so the
+  retry button was never read) and the 390 px line on the real fault above; those steps alone passed once the driver was
+  fixed (`r2-t1.log`, `r2-t3.log`). After the CSS rule the copy was rebuilt once more (`rehearse-2.log`): passed;
+  `verify.sh` 189 of 189; the API tests unchanged and passing (node tests 86, sessions 78, the matrix 215, roles 245,
+  audit 26); the restore runbook test 340 passed, 0 failed; the refusal cases of the deployed-configuration checks 0
+  failed.
+- **R2, the whole driver** on that copy (`r2/`: fix round 1's files with `fr2.py` added; `r2-3.log`, with the first
+  build's old-client sequence for the two comparison lines): 151 passed, 0 failed, exit 0. All 120 earlier lines pass
+  unchanged, and the new ones:
+  - S6: name X answered 500; Y typed; Y's `PUT` held; "Try again" clicked (it reads "Trying again…" while queued); Y let
+    through: Y stored and shown, one `PUT` after the click and none carrying X, no error left. The same for the
+    description. The same with Y's `PUT` answered 500: Y's error stays, the stored value is unchanged, X is never sent,
+    and that error's own "Try again" sends Y and stores it (name and description);
+  - S6: a width retry queued behind a held description save, then "Dismiss": the width is never sent;
+  - note 7: with the retry's own `PUT` held its button reads "Trying again…" and is `aria-disabled`;
+  - note 3: "Dismiss" in the panel and a successful "Try again" there: focus on "Close panel", and Escape closes the
+    panel; under the header, "Dismiss" with another error there goes to that error's "Try again", the last one's to the
+    header's control just above ("More actions"), and so does a successful "Try again"; focus moved to the description
+    while a held retry ran stays there;
+  - note 2: a width and a move answered 403 with the platform's role body: one announced line with one "Dismiss" in the
+    panel, and one under the header once the panel is closed; that "Dismiss" removes both (light and dark);
+  - note 5: a width saved with its reload answered 500, then a move answered 500 whose re-read worked: only the move's
+    error is left;
+  - note 1 at 390 px: tile 1's width failure arriving while tile 2's panel is open is under the header, behind the
+    full-width panel (the point under it hits the panel); once the panel is closed it is in view and on top (the point
+    hits the error, 60 px from the top, below the bar), naming its tile (light and dark).
+  Each new line fails on fix round 1's client by construction: S6 on the retry that never looks at its error, note 3 on
+  focus left on the removed button, note 2 on one `NoAccess` per error with no alert, note 5 on the re-read after a
+  failed save that does not clear, note 1 on the arrival scroll that ends under the bar (the same scroll as now, without
+  the CSS rule: on the first copy of this round, built without it, the point hit the bar, `r2-1.log`). (Read in that
+  code; fix round 1's client was not run again.)
+- Content hash before and after the browser runs on the second copy equal (`hash-before.txt`, `hash-mid.txt`,
+  `hash-after.txt`), no `apitest-` object left; `verify.sh` with the six variables after the runs: 189 of 189
+  (`verify-kept.log`). The copy was then removed (`remove.log`).
+- Screenshots in `p23fr2/shots-3/` (the `fr2-…` files: the role line in the panel and under the header, light and dark;
+  "Trying again…"; 390 px with the error behind the panel and after closing it, light and dark), looked at.
+- **Rule 11:** every run was started by `r2/run.sh` with its own `HOME`, XDG folders, `TMPDIR` and profile in a
+  throwaway subfolder; the marker is `p23fr2/chrome-marker`. Each run's profile held 313 entries newer than the marker.
+  New entries in the real home appeared only in `.config/google-chrome` and `.cache/google-chrome`, from the owner's own
+  Chrome (no `--user-data-dir`, no `--headless`, running since before the marker and in both process listings). Other
+  Chrome and Chromium processes belong to other work on this host and were not touched.
+- The docs build (`cubebi-docs-build1`, as `CLAUDE.md` writes it): exit 0 (`docs-build.log`).

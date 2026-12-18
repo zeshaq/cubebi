@@ -1,6 +1,7 @@
 // The dashboard's pure parts (plan 2.0 package 3): "nothing changed", one change applied again to the dashboard as it now
 // is, where focus goes after a removal, the Viewer's mark, the empty tile's sentence and the tile's freshness text; and
-// (its fix round 1) the rules for errors, retries, the text fields, a chart with no fields and the delete dialog's Cancel.
+// (its fix round 1) the rules for errors, retries, the text fields, a chart with no fields and the delete dialog's Cancel;
+// (its fix round 2) when a queued retry is dropped.
 // Node's built-in test runner, no dependency: node --test 'tests/web/*.test.mjs'
 
 import { test } from 'node:test';
@@ -11,8 +12,8 @@ const changes = await import(new URL('web/client/src/components/dashboardChanges
 const format = await import(new URL('web/client/src/format.js', root).href);
 const {
   metaUnchanged, requestFor, addLanded, addWidth, focusAfterRemove, viewChanged, emptyMessage, sameThing, errorKey,
-  withError, withoutError, clearDone, clearReloads, startRetry, retryEnded, errorHome, errorPlace, errorWhat, pendingKey,
-  pendingValue, fieldLeft, queryReady, deleteCancel,
+  withError, withoutError, clearDone, clearReloads, startRetry, retryEnded, retryWanted, errorHome, errorPlace, errorWhat,
+  pendingKey, pendingValue, fieldLeft, queryReady, deleteCancel,
 } = changes;
 const { freshness, formatClock } = format;
 
@@ -295,6 +296,39 @@ test('S1: a retry that ended without an outcome is unmarked; a newer error is le
   const replaced = withError(e, fail(width(11), { message: 'newer' }));
   assert.equal(retryEnded(replaced, 'width:11', marked), replaced);
   assert.deepEqual(retryEnded({}, 'width:11', marked), {});
+});
+
+test('S6: a queued "Try again" goes ahead only while its error is still the one it was started from', () => {
+  // Name X failed and its "Try again" was queued behind the save of the newer text Y (the click's mouse-down left the field).
+  const x = { kind: 'meta', field: 'name', value: 'X' };
+  const y = { kind: 'meta', field: 'name', value: 'Y' };
+  const key = errorKey(x);
+  const started = startRetry(withError({}, fail(x)), key);
+  const marked = started[key];
+  assert.equal(retryWanted(started, key, marked), true, 'nothing happened meanwhile: it goes ahead');
+  assert.equal(retryWanted(withError(started, fail(width(11))), key, marked), true, "another thing's failure does not matter");
+  assert.equal(retryWanted(clearDone(started, width(11)), key, marked), true, "another thing's success does not matter");
+  assert.equal(retryWanted(clearReloads(started), key, marked), true, 'a read clears only reload errors');
+  // Y was stored: the error is cleared, so X is never sent over Y.
+  assert.equal(retryWanted(clearDone(started, y), key, marked), false, 'a later success of the same thing cancels it');
+  // Y failed too: the error is now Y's, and retrying X would clear it and lose Y without a word.
+  const newer = withError(started, fail(y));
+  assert.equal(retryWanted(newer, key, marked), false, 'a newer failure of the same thing cancels it');
+  assert.ok(startRetry(newer, key), "and the newer error's own Try again can start");
+  assert.equal(retryWanted(withoutError(started, key), key, marked), false, 'Dismiss cancels it');
+  assert.equal(retryWanted(withError(withoutError(started, key), fail(x)), key, marked), false,
+    'dismissed, then the same change failed again: still not the error it was started from');
+  // The retry ended without an outcome and was unmarked: the unmarked copy is not the one it was started from.
+  assert.equal(retryWanted(retryEnded(started, key, marked), key, marked), false);
+  // The same for a reload-only retry: a successful read of the dashboard meanwhile settled it.
+  const r = startRetry(withError({}, fail(width(11), { reloadOnly: true })), 'width:11');
+  assert.equal(retryWanted(r, 'width:11', r['width:11']), true);
+  assert.equal(retryWanted(clearReloads(r), 'width:11', r['width:11']), false, 'a successful read cancels a reload retry');
+  assert.equal(retryWanted(withoutError(r, 'width:11'), 'width:11', r['width:11']), false);
+  // Fails closed: no marked error, no errors.
+  assert.equal(retryWanted(started, key, null), false);
+  assert.equal(retryWanted(started, key, undefined), false);
+  assert.equal(retryWanted(undefined, key, marked), false);
 });
 
 test('a successful read clears every "saved, not reloaded" error and nothing else', () => {

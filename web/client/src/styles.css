@@ -340,6 +340,8 @@ button.link:hover { text-decoration: underline; background: none; }
   .rail[hidden] { display: none; }
   .rail-scrim { display: block; position: fixed; inset: 0; z-index: 29; background: var(--backdrop); }
   .explore { min-height: calc(100vh - 52px); }
+  /* A dashboard error scrolled into view as it arrives stops below the sticky bar, not under it. */
+  .save-errors > [data-error] { scroll-margin-top: calc(52px + var(--space-2)); }
 }
 
 /* The page header (pattern 2): a breadcrumb, the title, then the actions in a fixed order. */

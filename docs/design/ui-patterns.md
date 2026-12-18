@@ -144,18 +144,27 @@ and tested in `tests/web/dashboard-changes.test.mjs`.
   failure arrives (the panel was closed or moved to another tile, or edit mode was left), the error is shown under the
   header and names its chart ("The width of “Revenue” could not be saved"); it moves back into the panel when that
   tile's Settings is opened. A failure that arrives is scrolled into view if it is not, and is announced (an
-  `ErrorState` is an alert). The page keeps one error per thing that failed, so two failures of different things (a
+  `ErrorState` is an alert). Below 768 px the open panel takes the whole width and covers the page, so an error placed
+  under the header while it is open (another tile's, or the name's) is behind the panel then; it stays, and is seen once
+  the panel is closed. The page keeps one error per thing that failed, so two failures of different things (a
   tile's width and its move, two tiles, the name and the date range) both stay. The dashboard is read again first, so
   the page shows the saved state, and only then is "Try again" offered. It applies that one change again to the dashboard
   as it now is: the one field, or the one move from the tile's present place. It never resends an old request, which
-  would undo a newer name, description, date range or order. It is queued once per error: while it runs the button reads
-  "Trying again…" and further clicks do nothing, so a double click adds a chart once and moves a tile one place. An add
+  would undo a newer name, description, date range or order. It is queued once per error: while it waits or runs the
+  button reads "Trying again…" and further clicks do nothing, so a double click adds a chart once and moves a tile one
+  place. When its turn comes it goes ahead only if its error is still the one it was started from: a later successful
+  change of the same thing, a newer failure of it, or "Dismiss" cancels it, and nothing is sent. So typing a newer name
+  and then pressing "Try again" stores the newer name, never the failed one, and a newer failure stays shown. An add
   that was stored although its answer was lost shows up in that read, and the message says the chart may have been added
   after all. When the save worked but the reload after it failed, the message says so and "Try again" repeats only the
-  reload. An error stays until its "Try again" succeeds, it is dismissed ("Dismiss"), or a later successful change of the
-  same thing clears it (the same field; the same chart added; the same tile's width or removal; the same tile moved the
-  same way); closing the panel, changing its tile or leaving edit mode never clears it. `NoAccess` replaces the error
-  only for the role refusal (R5).
+  reload; any later successful read of the dashboard clears it too. An error stays until its "Try again" succeeds, it is
+  dismissed ("Dismiss"), or a later successful change of the same thing clears it (the same field; the same chart added;
+  the same tile's width or removal; the same tile moved the same way); closing the panel, changing its tile or leaving
+  edit mode never clears it. `NoAccess` replaces the error only for the role refusal (R5), announced as an alert like
+  the others; several role refusals in one place are one line with one "Dismiss". When "Dismiss" or a successful "Try
+  again" removes the button that has focus, focus goes to the next error there, else, in the panel, to its close button
+  (so Escape still closes the panel), and elsewhere to the control just above the errors; never to the page body. Focus
+  that has already moved somewhere else stays there.
 - **The delete dialog.** The delete goes into the same queue as the saves, so a save still running never crosses it;
   until its turn comes the dialog is busy but Cancel still works, and drops it unsent. The delete request takes `signal`
   and `onWait` (`api.js`), as the account menu's "Sign out everywhere" does: while it waits for the sign-in service, the

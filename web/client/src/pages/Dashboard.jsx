@@ -4,8 +4,8 @@ import Chart, { DataTable } from '../components/Chart.jsx';
 import useCubeQuery, { lastRefreshTime } from '../components/useCubeQuery.js';
 import {
   addLanded, addWidth, clearDone, clearReloads, deleteCancel, emptyMessage, errorHome, errorKey, errorPlace, errorWhat,
-  fieldLeft, focusAfterRemove, pendingKey, pendingValue, queryReady, requestFor, retryEnded, startRetry, viewChanged,
-  withError, withoutError,
+  fieldLeft, focusAfterRemove, pendingKey, pendingValue, queryReady, requestFor, retryEnded, retryWanted, startRetry,
+  viewChanged, withError, withoutError,
 } from '../components/dashboardChanges.js';
 import { DATE_RANGES, freshness } from '../format.js';
 import Badge from '../ui/Badge.jsx';
@@ -35,9 +35,15 @@ import Toast from '../ui/Toast.jsx';
 //   naming its chart. The page keeps one error per thing (dashboardChanges.js, errorKey), so two failures of different
 //   things both stay. The dashboard is read again first, so the page shows the saved state, and only then is "Try again"
 //   offered: it applies that one change again to the dashboard as it now is (never an old body, which would undo a newer
-//   change), and is queued at most once per error (startRetry). When the save worked but the reload after it failed,
-//   "Try again" repeats only the reload. An error stays until its retry succeeds, it is dismissed, or a later successful
-//   change of the same thing clears it; a failed reload clears on any later successful reload.
+//   change), and is queued at most once per error (startRetry). When its turn comes it does nothing unless its error is
+//   still the one it was started from (retryWanted): a later success of the same thing, a newer failure of it or Dismiss
+//   cancels it. When the save worked but the reload after it failed, "Try again" repeats only the reload. An error stays
+//   until its retry succeeds, it is dismissed, or a later successful change of the same thing clears it; a failed reload
+//   clears on any later successful read of the dashboard. Below 768 px the open panel covers the whole page: an error
+//   placed under the header while it is open is behind it, and is seen once the panel is closed. Role refusals shown in
+//   one place are one line (NoAccess, announced) with one Dismiss. When "Dismiss" or a successful "Try again" removes the
+//   focused button, focus goes to the next error there, else into the panel (its close button) or to the control before
+//   the errors, never to the page body (holdFocus).
 // - The name and the description show the stored value, or their own change still to be saved, whenever they are not
 //   being typed in; text being typed is never replaced. Leaving one sends a change only when its text differs from what it
 //   held when it got focus (fieldLeft).
@@ -267,12 +273,27 @@ export default function Dashboard({ id, navigate }) {
   const delAbort = useRef(null);
   const delPhase = useRef('idle'); // 'idle' | 'queued' | 'sending' | 'reread' (dashboardChanges.js, deleteCancel)
   const delWaitingNow = useRef(false);
+  const focusAfter = useRef(null); // { button, places }: where focus goes when that button goes with its error (holdFocus)
 
   const show = (next) => {
     current.current = next;
     setD(next);
   };
-  const load = () => api.get(path).then(show).catch((e) => setLoadError(e.message));
+  const updateErrors = (change) => {
+    const next = change(errorsNow.current);
+    if (next === errorsNow.current) return;
+    errorsNow.current = next;
+    setErrors(next);
+  };
+  // Every read of the dashboard: shown, and as it succeeded the page is current, so every "saved, but not reloaded" error
+  // clears (clearReloads), whichever change's read it was.
+  const readAgain = async (options) => {
+    const next = await api.get(path, options);
+    show(next);
+    updateErrors(clearReloads);
+    return next;
+  };
+  const load = () => readAgain().catch((e) => setLoadError(e.message));
   useEffect(() => {
     alive.current = true;
     load();
@@ -302,11 +323,23 @@ export default function Dashboard({ id, navigate }) {
   }, [d]);
 
   // A failure that arrives is brought into view where it is shown (under the header, under the toolbar or in the panel),
-  // so that it is seen at that moment wherever the person has scrolled to; nothing moves when it is already in view.
+  // wherever the person has scrolled to; nothing moves when it is already in view. Below 768 px an open panel covers the
+  // page, so one shown under the header is then behind the panel, and is seen once the panel is closed.
   useEffect(() => {
     if (!arrived.key) return;
-    document.querySelector(`[data-error="${CSS.escape(arrived.key)}"]`)?.scrollIntoView({ block: 'nearest' });
+    document.querySelector(`[data-error~="${CSS.escape(arrived.key)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [arrived]);
+
+  // The focused "Dismiss" or "Try again" was removed with its error (holdFocus): focus goes to the first place noted then
+  // that is still on the page, unless it has already gone somewhere else (then nothing moves).
+  useEffect(() => {
+    const held = focusAfter.current;
+    if (!held || held.button.isConnected) return;
+    focusAfter.current = null;
+    const now = document.activeElement;
+    if (now && now !== document.body) return;
+    held.places.find((el) => el?.isConnected)?.focus();
+  }, [errors]);
 
   // Below 1200 px the open panel lies over the right side of the page: its tile is scrolled into view.
   useEffect(() => {
@@ -331,12 +364,6 @@ export default function Dashboard({ id, navigate }) {
     queue.current = next;
     return next;
   };
-  const updateErrors = (change) => {
-    const next = change(errorsNow.current);
-    if (next === errorsNow.current) return;
-    errorsNow.current = next;
-    setErrors(next);
-  };
   const say = (message) => setToast((t) => ({ id: t.id + 1, message }));
   const send = (request) => {
     if (request.method === 'PUT') return api.put(request.path, request.body);
@@ -359,8 +386,7 @@ export default function Dashboard({ id, navigate }) {
   // this read; any later successful read clears every such error (the page is up to date again).
   const reload = async (change, label) => {
     try {
-      show(await api.get(path));
-      updateErrors(clearReloads);
+      await readAgain();
     } catch (e) {
       failed({ change, label, reloadOnly: true, message: e.message });
     }
@@ -370,26 +396,36 @@ export default function Dashboard({ id, navigate }) {
   const save = (change, { rereadFirst = false, retryOf = null, label = labelOf(change) } = {}) => {
     const key = pendingKey(change);
     // What the control shows until the change is settled (saved, failed or found unneeded). A later change of the same
-    // control replaces it, and only the latest one's end clears it.
+    // control replaces it, and only the latest one's end clears it. A retry shows its value only once it goes ahead, so a
+    // newer change's value stays shown while the retry waits for its turn.
     const token = {};
-    if (key) setPending((p) => ({ ...p, [key]: { value: pendingValue(change), token } }));
+    const mark = () => key && setPending((p) => ({ ...p, [key]: { value: pendingValue(change), token } }));
+    if (!retryOf) mark();
     const done = () => key && setPending((p) => {
       if (p[key]?.token !== token) return p;
       const { [key]: gone, ...rest } = p;
       return rest;
     });
     const fail = (error) => failed({ change, label, ...error });
+    // A retry goes ahead only while the error it was started from is still the one under its key (retryWanted): asked when
+    // its turn comes and again after its read, right before its request is sent. Cancelled, it sends nothing, shows no
+    // toast and leaves the errors as they are.
+    const wanted = () => !retryOf || retryWanted(errorsNow.current, errorKey(change), retryOf);
     return enqueue(async () => {
       try {
+        if (!wanted()) return;
         if (rereadFirst) {
           try {
-            show(await api.get(path));
+            await readAgain();
           } catch (e) {
+            if (!wanted()) return;
             done();
             fail({ reread: false, message: e.message });
             return;
           }
+          if (!wanted()) return;
         }
+        if (retryOf) mark();
         const before = current.current;
         const request = requestFor(before, change);
         if (!request) {
@@ -405,8 +441,7 @@ export default function Dashboard({ id, navigate }) {
           // Read the dashboard again before "Try again" is offered, so the page shows the saved state.
           let again = null;
           try {
-            again = await api.get(path);
-            show(again);
+            again = await readAgain();
           } catch { /* Said in the error below. */ }
           done();
           fail({
@@ -430,15 +465,44 @@ export default function Dashboard({ id, navigate }) {
       }
     });
   };
+  // Before "Dismiss" or "Try again" can remove the focused button with its error: note where focus goes then (the effect
+  // on `errors`). The next error of that place, else the one before it; then, in the panel, its close button (focus stays
+  // in the panel, so Escape still closes it); elsewhere the controls before the errors, nearest first. Only when the
+  // button has focus; nothing is noted otherwise.
+  const holdFocus = (key) => {
+    const block = document.querySelector(`[data-error~="${CSS.escape(key)}"]`);
+    const button = document.activeElement;
+    if (!block || !button || !block.contains(button)) return;
+    const reachable = (root) => [...root.querySelectorAll('button, a[href], input, select, textarea')]
+      .filter((el) => !el.disabled && el.getClientRects().length > 0);
+    const list = block.parentElement;
+    const others = [...list.children].filter((el) => el !== block);
+    const later = others.filter((el) => block.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const earlier = others.filter((el) => !later.includes(el)).reverse();
+    const places = [...later, ...earlier].map((el) => reachable(el)[0]);
+    const panel = block.closest('aside');
+    if (panel) {
+      places.push(panel.querySelector('.side-panel-head button'));
+    } else {
+      const page = block.closest('.dashboard-page') || document.body;
+      places.push(...reachable(page)
+        .filter((el) => !el.closest('aside') && (el.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING))
+        .reverse());
+    }
+    focusAfter.current = { button, places };
+  };
   // "Try again": queued at most once per error (startRetry); the error stays, marked, until the retry's own outcome.
   const retryError = (key) => {
     const next = startRetry(errorsNow.current, key);
     if (!next) return;
+    holdFocus(key);
     updateErrors(() => next);
     const marked = next[key];
     if (marked.reloadOnly) {
       enqueue(async () => {
         try {
+          // Cancelled as a save's retry is (retryWanted): a successful read meanwhile, or Dismiss, already settled it.
+          if (!retryWanted(errorsNow.current, key, marked)) return;
           await reload(marked.change, marked.label);
         } finally {
           updateErrors((all) => retryEnded(all, key, marked));
@@ -448,7 +512,10 @@ export default function Dashboard({ id, navigate }) {
       save(marked.change, { rereadFirst: !marked.reread, retryOf: marked, label: marked.label });
     }
   };
-  const dismissError = (key) => updateErrors((all) => withoutError(all, key));
+  const dismissError = (keys) => {
+    holdFocus(keys[0]);
+    updateErrors((all) => keys.reduce((rest, key) => withoutError(rest, key), all));
+  };
 
   // ---- The fields ----------------------------------------------------------------------------------------------------
   const fieldValue = (field) => {
@@ -512,7 +579,7 @@ export default function Dashboard({ id, navigate }) {
         delPhase.current = 'reread';
         setDel((s) => ({ ...s, busy: false, queued: false, waiting: null, error: e.message }));
         try {
-          show(await api.get(path, { signal }));
+          await readAgain({ signal });
         } catch (again) {
           // A dashboard that is gone was deleted after all.
           if (again?.status === 404 && alive.current) navigate('#/dashboards');
@@ -555,14 +622,6 @@ export default function Dashboard({ id, navigate }) {
     ...placed('header').filter(([, e]) => e.change.kind !== 'meta'),
   ];
   const errorBlock = ([key, error]) => {
-    if (isRoleRefusal(error.message)) {
-      return (
-        <div key={key} data-error={key} className="row">
-          <NoAccess compact />
-          <Button variant="link" onClick={() => dismissError(key)}>{strings.dismiss}</Button>
-        </div>
-      );
-    }
     const outside = errorPlace(error, where) !== errorHome(error.change);
     const what = errorWhat(error, strings, outside);
     const extra = [error.landed && strings.addLanded, !error.reloadOnly && !error.reread && strings.rereadFailed].filter(Boolean);
@@ -573,10 +632,25 @@ export default function Dashboard({ id, navigate }) {
           message={[error.message, ...extra].join(' ')}
           retrying={Boolean(error.retrying)}
           onRetry={() => retryError(key)}
-          onDismiss={() => dismissError(key)}
+          onDismiss={() => dismissError([key])}
         />
       </div>
     );
+  };
+  // The errors of one place. Role refusals there are one line (R5's NoAccess, announced as an alert like an ErrorState)
+  // with one Dismiss for all of them, where the first of them would be: the role applies to every change alike.
+  const errorBlocks = (list) => {
+    const refused = list.filter(([, e]) => isRoleRefusal(e.message)).map(([key]) => key);
+    return list.map((entry) => {
+      if (!isRoleRefusal(entry[1].message)) return errorBlock(entry);
+      if (entry[0] !== refused[0]) return null;
+      return (
+        <div key="role-refusals" data-error={refused.join(' ')} className="row" role="alert">
+          <NoAccess compact />
+          <Button variant="link" onClick={() => dismissError(refused)}>{strings.dismiss}</Button>
+        </div>
+      );
+    });
   };
   const toolbarErrors = placed('toolbar');
   const panelErrors = placed('panel');
@@ -629,7 +703,7 @@ export default function Dashboard({ id, navigate }) {
           onSelect: () => setDel({ ...closedDelete, open: true }),
         }] : []}
       />
-      {headerErrors.length > 0 && <div className="save-errors">{headerErrors.map(errorBlock)}</div>}
+      {headerErrors.length > 0 && <div className="save-errors">{errorBlocks(headerErrors)}</div>}
       {isEditing && (
         <div className="toolbar">
           <MetaInput
@@ -654,7 +728,7 @@ export default function Dashboard({ id, navigate }) {
           <Button href="#/explore">{strings.newChart}</Button>
         </div>
       )}
-      {toolbarErrors.length > 0 && <div className="save-errors">{toolbarErrors.map(errorBlock)}</div>}
+      {toolbarErrors.length > 0 && <div className="save-errors">{errorBlocks(toolbarErrors)}</div>}
       {!isEditing && d.description && <p className="muted">{d.description}</p>}
       {d.items.length === 0 && (
         <EmptyState message={writes ? (isEditing ? strings.emptyEditing : strings.emptyWrites) : strings.emptyRead} />
@@ -697,7 +771,7 @@ export default function Dashboard({ id, navigate }) {
               <Button variant="danger" onClick={() => save({ kind: 'remove', itemId: panelItem.id })}>{strings.remove}</Button>
               <p className="muted small">{strings.removeNote}</p>
             </div>
-            {panelErrors.length > 0 && <div className="save-errors">{panelErrors.map(errorBlock)}</div>}
+            {panelErrors.length > 0 && <div className="save-errors">{errorBlocks(panelErrors)}</div>}
           </>
         )}
       </SidePanel>

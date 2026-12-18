@@ -13,9 +13,10 @@
 // description, date range or order. A change that would change nothing builds no request (null), and nothing is sent.
 //
 // Since fix round 1 of the package the page's own rules are here too, so that they are tested in CI: one error per thing
-// and where it is shown (errorKey, errorPlace, errorWhat), a retry queued once per error (startRetry), when a text field
-// sends (fieldLeft), what a control shows while its change is pending (pendingKey, pendingValue), whether a query can be
-// loaded at all (queryReady, also used by useCubeQuery), and what Cancel does in the delete dialog (deleteCancel).
+// and where it is shown (errorKey, errorPlace, errorWhat), a retry queued once per error (startRetry) and dropped when its
+// error is gone or newer by its turn (retryWanted, fix round 2), when a text field sends (fieldLeft), what a control
+// shows while its change is pending (pendingKey, pendingValue), whether a query can be loaded at all (queryReady, also
+// used by useCubeQuery), and what Cancel does in the delete dialog (deleteCancel).
 
 export const META_FIELDS = ['name', 'description', 'date_range'];
 const KINDS = ['meta', 'width', 'move', 'remove', 'add'];
@@ -211,6 +212,18 @@ export function retryEnded(errors, key, marked) {
   return { ...errors, [key]: { ...marked, retrying: false } };
 }
 
+/**
+ * Whether a queued "Try again" may go ahead when its turn comes (fix round 2 of plan 2.0 package 3, G1 pass 2's S6): only
+ * while the error it was started from (`marked`, the very object startRetry stored) is still the one under its key. A
+ * later success of the same thing (the error cleared, clearDone), a newer failure of it (the error replaced, withError),
+ * a successful read for a reload-only error (clearReloads) or Dismiss (withoutError) cancels it: nothing is sent, no toast
+ * is shown, and a newer change's error is left as it is. The page asks again after every read inside the retry, right
+ * before the retry's request is sent. No marked error (fails closed): it never goes ahead.
+ */
+export function retryWanted(errors, key, marked) {
+  return Boolean(marked) && Boolean(errors) && errors[key] === marked;
+}
+
 /** Where a change's error belongs: the header (name, description, date range), the toolbar (an add), the panel (a tile). */
 export function errorHome(change) {
   if (change.kind === 'meta') return 'header';
@@ -219,8 +232,10 @@ export function errorHome(change) {
 }
 
 /**
- * Where an error is shown now: at its home while that is on screen; otherwise under the header, so that it is seen at the
- * moment it arrives wherever the person then is (the panel closed or on another tile, edit mode left).
+ * Where an error is shown now: at its home while that is on screen (the panel on its own tile, the toolbar in edit mode);
+ * otherwise under the header (the panel closed or on another tile, edit mode left), naming its chart. Below 768 px the
+ * open panel takes the whole width and covers the page: an error placed under the header while it is open is behind the
+ * panel then, stays there, and is seen once the panel is closed.
  */
 export function errorPlace(error, { editing, panelItemId }) {
   const home = errorHome(error.change);
