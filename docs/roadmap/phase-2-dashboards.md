@@ -30,6 +30,16 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
   over a newer one for a moment; focus can still reach the page body in two narrow cases (package 3, pass 3, notes 1
   and 2).
 - The chart view, with 2.7.6: a wait there has no "Still working…" notice and no "Stop waiting".
+- Explore, for the task that next changes it (the first of 2.7.1 to 2.7.6):
+  - a chart stored with a `null` entry in its `filters` blanks the page as soon as the design panel shows its fields
+    (only a hand-written request stores one; the same chart failed before the epic too). The row reads the filter's
+    member before it asks whether the filter is one it cannot draw. Until it is fixed, the pattern guide and the 2.0.4
+    build-log entry say more than the code does for this one shape (pass 3, should fix 1, answered);
+  - removing the last filter drops focus to the page body when the view has nothing to filter on and "+ Add filter" is
+    hidden; a typed row limit of 0 shows 0 while 500 runs and is saved; a comment and the attribute
+    `data-group-filter` still name groups only (pass 3, notes 1 to 3);
+  - the table and the chart work through every row of the result on every render (`Chart.jsx`, which also serves the
+    dashboard and the chart view), which a chart stored without a row limit makes slow while typing (pass 2, note 1).
 - The descriptions of `tests/web/` in `CLAUDE.md`, `docs/guide/workflow.md` and the header of `ci.yml` still name only
   the first two test files; they are security-tier files and go into the next security-tier package.
 
@@ -93,7 +103,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.7.1 | Top N with an "Other" bucket; fill missing dates; totals row | M | | ☐ |
+| 2.7.1 | Top N with an "Other" bucket; fill missing dates; totals row. Carried from epic 2.0: the Explore items listed under the 2.0 table | M | | ☐ |
 | 2.7.2 | Period-over-period comparison (`compareDateRange`) | S | | ☐ |
 | 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ☐ |
 | 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ☐ |
