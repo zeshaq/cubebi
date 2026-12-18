@@ -8,7 +8,7 @@ epics 1.2 (Keycloak) and 1.3 (sign-in and sessions) are done and live, and so is
 the later task 1.1.9. Of epic 1.4 (per-user data security, replanned for DataMesh, O10 to O13), 1.4.5, 1.4.6 and 1.4.8
 are open; built-in roles (1.5.1), the audit log (1.7.1) and Keycloak's admin events (1.7.3) are live; the security page
 (1.8.7) is published. Phase 2 was started early on the owner's word with epic 2.0 (interface foundations, which changes
-no data path): 2.0.1 and 2.0.2 are live. Next: 2.0.3 (dashboard view and edit modes).
+no data path): 2.0.1, 2.0.2 and 2.0.3 are live. Next: 2.0.4 (Explore in three columns).
 
 ## How to read this
 
