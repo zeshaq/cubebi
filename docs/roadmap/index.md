@@ -8,7 +8,8 @@ epics 1.2 (Keycloak) and 1.3 (sign-in and sessions) are done and live, and so is
 the later task 1.1.9. Of epic 1.4 (per-user data security, replanned for DataMesh, O10 to O13), 1.4.5, 1.4.6 and 1.4.8
 are open; built-in roles (1.5.1), the audit log (1.7.1) and Keycloak's admin events (1.7.3) are live; the security page
 (1.8.7) is published. Phase 2 was started early on the owner's word with epic 2.0 (interface foundations, which changes
-no data path): 2.0.1, 2.0.2 and 2.0.3 are live. Next: 2.0.4 (Explore in three columns).
+no data path): epic 2.0 is complete and live (2.0.1 to 2.0.4, 2026-12-18); what it leaves open is listed on the
+Phase 2 page. Next, on the owner's word of 2026-12-18: back to Phase 1 with 1.4.5, then 1.4.8, 1.4.6 and 1.7.2.
 
 ## How to read this
 
@@ -33,7 +34,7 @@ no data path): 2.0.1, 2.0.2 and 2.0.3 are live. Next: 2.0.4 (Explore in three co
 |---|---|---|---|---|---|
 | M0 | **Foundations** | A working single-user BI tool on Cube Core, a repo, a docs site, and a researched plan | [Phase 0](phase-0-foundations) | done | ✅ Complete |
 | M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epics 1.2 and 1.3 done; 1.1, 1.4, 1.5, 1.7 and 1.8 in part) |
-| M2 | **Dashboards people want to use** | A real dashboard builder: controls, cross-filtering, drill-through, richer charts and tables, dashboards as files | [Phase 2](phase-2-dashboards) | 6–9 weeks | In progress (epic 2.0: 2.0.1 and 2.0.2 done) |
+| M2 | **Dashboards people want to use** | A real dashboard builder: controls, cross-filtering, drill-through, richer charts and tables, dashboards as files | [Phase 2](phase-2-dashboards) | 6–9 weeks | In progress (epic 2.0 done) |
 | M3 | **Ask your data** | A governed AI analyst that answers questions with charts, plus an agent on every dashboard | [Phase 3](phase-3-ai-agent) | 5–7 weeks | Not started |
 | M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | Not started |
 | M5 | **Operable and extensible** | Query history and performance views, a pre-aggregation console, a reviewed model workflow, data-lake sources | [Phase 5](phase-5-ops-modeling-lakes) | 6–9 weeks | Not started |
