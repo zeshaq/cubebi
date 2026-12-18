@@ -8359,3 +8359,27 @@ a stack that has it until `main` is merged into that branch (its tokens name no 
 - **The probe's keys outside D-1.4-l** (above) were reported to the owner on 2026-12-19, before the merge, as the plan
   requires.
 - **D-1.4-n:** the reviewer's read-only commands outside its list, accepted under the owner's standing instruction.
+
+### Merge and deploy (orchestrator, 2026-12-19)
+
+- **Pull request #54**, merged as `3019744`. Approved head `9e98553` (G1, security tier, pass 1); the one later commit,
+  `8bc37d2`, holds records and planning files only (`check-clean-merge.sh` passed on the pushed head and again before
+  the merge). The secret check over the range was clean.
+- **CI on `8bc37d2`, all five jobs green:** `static` 1m1s (the platform's unit tests, lint, type-check and format check,
+  and the hook tests: the proof S1 asked for), `stack` 20m24s (under the plan's 25-minute line; the role program's 62
+  new lines did not lengthen the job), `restore` 27m14s, `restore-keycloak` 17m50s, `keycloak` 52m42s; the docs deploy
+  passed.
+- **The orchestrator's rehearsal from the commit** (`rehearse-rebuild.sh --upgrade-from 90561e4 8bc37d2`, slot 1), the
+  second half of the answer to S1: "The saved content is unchanged by the upgrade.", "All 199 checks passed.", session
+  cases 78 passed, the authorisation matrix 215 passed (64 s), roles and the permission matrix 307 passed (213 s), the
+  audit log 26 passed, "API TESTS PASSED", the restore runbook 340 passed, "REHEARSAL PASSED."; the copy was removed.
+- **Deploy** at `8bc37d2` from the main checkout: the socket check passed; backup stamp `20261218T202951Z-8bc37d2` (the
+  app database, the Keycloak database and `.env`); no `.env` key was missing; `docker compose up -d --build --wait
+  --remove-orphans` exited 0 and recreated `cubebi-cube`, `cubebi-cube-refresh` and `cubebi-platform`, nothing else.
+  The live check with `CUBEBI_EXPECT_TREE=1`: "All 195 checks passed." The hash of the saved content was the same
+  before and after.
+- **Every fingerprint comparison of the package held** (the builder's and the reviewer's).
+- **The owner** answered D-1.4-k and D-1.4-l on 2026-12-18 and was told of the probe's keys outside D-1.4-l on
+  2026-12-19, before the merge.
+- **Still to pass on (O20):** a deployment that signs its own tokens for this Cube adds the claim `cubebi.role`; a
+  branch that predates this package takes a merge of `main` before its `verify.sh` is run against the live stack.
