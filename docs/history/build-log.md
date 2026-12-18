@@ -8383,4 +8383,3 @@ a stack that has it until `main` is merged into that branch (its tokens name no 
   2026-12-19, before the merge.
 - **Still to pass on (O20):** a deployment that signs its own tokens for this Cube adds the claim `cubebi.role`; a
   branch that predates this package takes a merge of `main` before its `verify.sh` is run against the live stack.
-
