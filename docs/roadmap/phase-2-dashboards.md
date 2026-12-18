@@ -1,6 +1,6 @@
 # Phase 2: Dashboards and exploration
 
-**Milestone M2: Dashboards people want to use · Status: In progress (started 2026-12-16 with epic 2.0; 2.0.1 to 2.0.3 done) · Rough effort: 6–9 weeks**
+**Milestone M2: Dashboards people want to use · Status: In progress (started 2026-12-16 with epic 2.0, which is done: 2.0.1 to 2.0.4) · Rough effort: 6–9 weeks**
 
 Today's dashboards are a list of half- or full-width tiles with one date override. This phase turns them into a
 real builder with controls, cross-filtering and drill-through, improves charts and tables, and makes a dashboard

@@ -8083,3 +8083,54 @@ Pass 2's notes 1, 4 and 6 stay as recorded (note 6: the docs build now runs afte
   chart, the kept filters, the "not applied" line), looked at.
 - **Rule 11:** as in the build and round 1; no driver Chrome was left running.
 - The docs build (`cubebi-docs-build1`), run after the last edit of a docs page: exit 0 (`p24/fr2/docs-build.log`).
+
+### Merge and deploy (orchestrator, 2026-12-18)
+
+- **Before the merge:**
+  - This is the last pull request of epic 2.0, so it was reviewed with gate G2 (standard) in place of G1. It took three
+    passes, each an approval: pass 1 at `31d1fed` (0 blockers, 5 should fix, 8 notes); scoped pass 2 at `de26b09` after
+    fix round 1, with one new should fix that round 1 had brought (the row-limit hint); scoped pass 3 at `569a954`
+    after fix round 2 (0 / 1 / 6). Fix round 2 was the last one the gate allows.
+  - **Pass 3's should fix is answered, not fixed:** a chart stored with a `null` entry in its `filters` blanks the page
+    as soon as the design panel shows its fields. It is not a regression (the client of `68c44f9` fails on the same
+    chart) and only a hand-written request stores such a filter. Until it is fixed, "Fix round 2" above, the unit
+    test's title and the pattern guide say more than the code does for this one shape. It is recorded on the Phase 2
+    roadmap page under "Carried from epic 2.0", with pass 3's notes 1 to 3 and pass 2's note 1, and noted on task
+    2.7.1. The reviewer said it would accept that; the owner was told before the deploy.
+  - Pass 1's should fix 5 (what the epic leaves open) is on the same roadmap list, with pointers on tasks 2.2.1, 2.7.6
+    and 1.4.5.
+  - Before the checkpoint commit the builder was sent back once, for wording only: its rule-11 passage named details
+    of things on this host that are not this project's.
+  - Every fingerprint comparison held: the build, the wording fix and fix rounds 1 and 2 (builder), and passes 1 to 3
+    (reviewer). Their warnings were other projects' containers, networks and volumes; no agent's command named one.
+    **Unnamed volumes:** in fix round 1, seven volumes without a name, which the guard counts as another project's,
+    went away, and in fix round 2 fourteen more. The orchestrator attributed them to another project's own stacks
+    being recreated: the seven had first appeared together when that project's lab stack was created; the unnamed
+    volumes that appeared in the same windows were mounted by that project's containers; all fourteen of round 2 were
+    among those; and no builder or reviewer command, and no script of this repository, removes a volume outside the
+    slot's own copy. The daemon's event history no longer held the removals, so this is by names and ages, not by a
+    record of the removal. The owner was told.
+  - The builder ran one read-only count on the live database during the build where it should have used its copy;
+    accepted under the owner's standing rule for read-only commands.
+  - Rule 11: as in packages 2 and 3, new entries in the real Chrome profile came from the owner's own Chrome; the
+    builder's runs used their own `HOME` and profile.
+  - `main` had not moved. CI on the final head `edeb1f8` was green: `static` 1m6s, `stack` 20m28s, `restore` 19m27s,
+    `restore-keycloak` 16m1s, `keycloak` 39m43s, and the docs deploy.
+- **Deploy** from the main checkout at `edeb1f8`:
+  - `verify.sh --sockets-only`: passed. No `.env` key added.
+  - The runbook's backup block: `20261218T112349Z-edeb1f8`.
+  - `docker compose up -d --build --wait --remove-orphans`: exit 0. Only `cubebi-proxy` was recreated.
+- **After the deploy:** `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 185 checks passed. The content hash
+  was the same before and after. The proxy serves the new client.
+- **Merge:** `check-clean-merge.sh 569a954 HEAD` passed on the pushed head and again before the merge (one record commit
+  after the approval); merged as `9f7af85` (#50). Epic 2.0 is complete.
+- **Choices taken for the owner (D-2.0-d):** the seven are named in the pull request, with the save dialog as the one
+  exception to pattern 3.
+- **Release risk (O20):** the line in the entry above stands and is still to be passed on before the next release
+  that is run from this client.
+- **Usage, measured from this session's transcripts:** builders made up about four fifths of the token use of packages
+  3 and 4. A builder carries a context of 250,000 to 450,000 tokens that every turn reads again, and every wait of
+  more than five minutes on one command writes it all again. Resuming the build's agent for the fix rounds, as done
+  here, cost more than a fresh builder per round did in package 3. From the next brief: a fresh builder for every fix
+  round, the final proof as one chained script (one wait), logs read by their result lines, and a check of the
+  finding classes that cost rounds before the hand-back.
