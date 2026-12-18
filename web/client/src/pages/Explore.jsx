@@ -1,317 +1,1045 @@
-import { useEffect, useMemo, useState } from 'react';
-import { api, can, cubeApi, loadMeta, viewOf } from '../api.js';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { api, can, cubeApi, loadMeta, shown, viewOf } from '../api.js';
 import Chart, { DataTable, VIZ_TYPES } from '../components/Chart.jsx';
-import useCubeQuery, { usedPreAggregations } from '../components/useCubeQuery.js';
+import { addWidth, deleteCancel, queryReady } from '../components/dashboardChanges.js';
+import {
+  OPERATORS, addFilter, copyName, customRange, emptyQuery, filterValues, holdsChoices, matchesSearch, memberKind, newBody,
+  noValue, normalize, queryToStore, removeFilter, saveAction, saveBody, setLimit, setSortDirection, setSortMember, setTime,
+  sortEntry, sortable, suggestName, toCubeQuery, toggleMember, unsavedChanges, updateFilter, withCurrent,
+} from '../components/exploreQuery.js';
+import useCubeQuery, { newRequestId, usedPreAggregations } from '../components/useCubeQuery.js';
 import { DATE_RANGES, GRANULARITIES } from '../format.js';
 import Badge from '../ui/Badge.jsx';
 import Button from '../ui/Button.jsx';
+import Dialog from '../ui/Dialog.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
 import Field from '../ui/Field.jsx';
+import Icon from '../ui/icons.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import SegmentedControl from '../ui/SegmentedControl.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
 import Tabs from '../ui/Tabs.jsx';
+import Toast from '../ui/Toast.jsx';
 
-const OPERATORS = {
-  string: [['equals', 'is'], ['notEquals', 'is not'], ['contains', 'contains'], ['notContains', 'does not contain'], ['set', 'is set'], ['notSet', 'is not set']],
-  number: [['equals', '='], ['notEquals', '≠'], ['gt', '>'], ['gte', '≥'], ['lt', '<'], ['lte', '≤'], ['set', 'is set'], ['notSet', 'is not set']],
+// Explore in three columns (plan 2.0 package 4, task 2.0.4; pattern 6): the fields (left), the result with its tabs
+// (middle), the design panel (right). The presentation choices of D-2.0-d are the plan's, taken for the owner.
+//
+// - What is stored does not change: a chart is name, description, query and viz (the type). The query rules are pure
+//   functions in components/exploreQuery.js. A saved chart's query is stored, run and shown as loaded until the person
+//   changes its fields, time settings, filters, sort or row limit (queryToStore); every save carries the description as
+//   loaded, and "Save as new" copies it.
+// - A new chart is named in the save dialog (the one dialog that holds a field; ui/Dialog.jsx). Its POST takes `signal`
+//   and `onWait`, so Cancel drops it while it waits for the sign-in service. The page then moves to the chart's address.
+//   App.jsx mounts a new page there (it keys the page by the id, and does not change): the value `handoff` below, read
+//   once by that mount, gives it the saved chart, the toast, both tabs and the model, so the chart is not read again and
+//   no skeleton shows. The search is cleared and the result is loaded again.
+// - A saved chart: the editable name in the header, "Save" without a dialog, "Unsaved changes" with "Reset to saved"
+//   (pattern 7) while the name, the query as it would be stored or the type differs from what was loaded or last saved.
+//   "Last saved" is what the PUT sent. A failed save is an ErrorState under the header with "Try again" (it saves what is
+//   on screen then) and "Dismiss"; it clears on a later successful save or on dismissal. One save runs at a time.
+// - The result waits 30 seconds before "Still working…" with "Stop waiting" (pattern 8, as a dashboard tile); stopping
+//   ends the browser's requests and replaces the earlier result, its row count and its badge. The Query tab sends `sql`
+//   only while it is shown, with cube.sql, for a query that can be loaded.
+// - A control that goes away while it has focus hands focus on (focusAfter): to the row that takes its place, the
+//   button that follows the state it ended, or the control it belongs to.
+
+const strings = {
+  crumbs: 'Charts',
+  newChart: 'New chart',
+  chart: 'Chart',
+  name: 'Chart name',
+  namePlaceholder: 'Untitled chart',
+  save: 'Save',
+  saveChart: 'Save chart',
+  saving: 'Saving…',
+  saveAsNew: 'Save as new',
+  saved: 'Saved',
+  nothingToSave: 'Nothing to save: the chart is as saved.',
+  nameNeeded: 'Give the chart a name to save it.',
+  saveFailed: 'The chart could not be saved',
+  unsaved: 'Unsaved changes',
+  unsavedTitle: 'The chart on screen differs from the saved one.',
+  reset: 'Reset to saved',
+  dismiss: 'Dismiss',
+  retry: 'Try again',
+  retrying: 'Trying again…',
+  cancel: 'Cancel',
+  // The save dialog
+  saveTitle: 'Save chart',
+  saveCopyTitle: 'Save as new chart',
+  saveText: 'Name the chart. You can rename it later.',
+  saveCopyText: 'A new chart is saved under this name. The original stays as it is.',
+  dialogName: 'Name',
+  waitingAutomatic: 'The sign-in service is not answering, so the chart has not been saved yet. CubeBI will try again by itself in a few seconds. Try again now, or cancel.',
+  waiting: 'The sign-in service is not answering, so the chart has not been saved yet. Try again, or cancel.',
+  // Opening
+  loadingModel: 'Loading data model…',
+  modelFailed: 'Could not load the data model',
+  openFailed: 'The chart could not be opened',
+  missing: 'This chart does not exist. It may have been deleted.',
+  openCharts: 'Open Charts',
+  // Fields (left)
+  fields: 'Fields',
+  view: 'View',
+  viewUnavailable: (v) => `The view “${v}” is not available to you, so its fields are not listed.`,
+  search: 'Search fields',
+  noMatch: (t) => `No fields match “${t}”.`,
+  clearSearch: 'Clear search',
+  groups: { measures: 'Measures', dimensions: 'Dimensions', time: 'Time' },
+  kinds: { number: 'number', text: 'text', time: 'time', boolean: 'yes or no' },
+  // Result (middle)
+  result: 'Result',
+  tabs: { results: 'Results', chart: 'Chart', query: 'Query' },
+  rows: (n) => `${n} rows`,
+  preagg: 'Served from Cube Store pre-aggregation',
+  chooseFields: 'Choose measures and dimensions on the left to start.',
+  queryFailed: 'The query could not be run',
+  slow: 'Still working…',
+  stopWaiting: 'Stop waiting',
+  stopped: 'Stopped waiting for this result. The query may still be running on the server.',
+  loading: 'Loading',
+  queryJson: 'Query',
+  sql: 'Generated SQL',
+  sqlLoading: 'Loading the generated SQL…',
+  sqlFailed: 'The generated SQL could not be loaded',
+  // Design (right)
+  design: 'Design',
+  designTabs: { fields: 'Fields', style: 'Style' },
+  chosen: 'Chosen fields',
+  noneChosen: 'No field chosen yet. Choose fields on the left.',
+  remove: 'Remove',
+  removeMember: (t) => `Remove ${t}`,
+  unavailable: 'not available to you',
+  groupBy: 'Group by',
+  noGrouping: 'No grouping',
+  dateRange: 'Date range',
+  allTime: 'All time',
+  custom: 'Custom…',
+  from: 'From',
+  to: 'To',
+  filters: 'Filters',
+  filterLabel: (i) => `Filter ${i}`,
+  filterField: (i) => `Filter ${i}: field`,
+  filterOperator: (i) => `Filter ${i}: condition`,
+  filterValue: (i) => `Filter ${i}: value`,
+  removeFilter: (i) => `Remove filter ${i}`,
+  addFilter: '+ Add filter',
+  valuesPlaceholder: 'Value(s), comma-separated',
+  valuePlaceholder: 'Value',
+  sortLimit: 'Sort and row limit',
+  sortBy: 'Sort by',
+  defaultOrder: 'Default order',
+  direction: 'Sort direction',
+  desc: 'High → low',
+  asc: 'Low → high',
+  limit: 'Row limit',
+  chartType: 'Chart type',
+  // Switching the view
+  switchTitle: 'Switch view',
+  switchText: (v) => `Switch to “${v}”? The chosen fields, filters and sort are cleared.`,
+  switchConfirm: 'Switch view',
+  // Add to dashboard
+  addTo: 'Add to dashboard',
+  chooseDashboard: 'Add to dashboard…',
+  noDashboards: 'No dashboards yet',
+  loadingDashboards: 'Loading dashboards…',
+  add: 'Add',
+  dashboardsFailed: 'The dashboards could not be loaded.',
+  added: (d) => `Added to “${d}”.`,
+  addedUnsaved: (d) => `Added to “${d}”: the saved chart, without the unsaved changes.`,
+  addFailed: (d) => `The chart could not be added to “${d}”`,
 };
-const NO_VALUE_OPS = new Set(['set', 'notSet']);
-const CRUMBS = [{ label: 'Charts', href: '#/charts' }];
 
-const emptyQuery = { measures: [], dimensions: [], timeDimensions: [], filters: [], order: {}, limit: 500 };
+const CRUMBS = [{ label: strings.crumbs, href: '#/charts' }];
+// A result with no answer after this long shows "Still working…" with Stop waiting (every wait has a limit and a way out).
+const SLOW_AFTER = 30_000;
+const DESIGN_KEY = 'cubebi-design';
+const KIND_ICON = { number: 'kindNumber', text: 'kindText', time: 'kindTime', boolean: 'kindBoolean' };
 
-function normalize(q) {
-  return { ...emptyQuery, ...q, filters: q.filters || [], order: q.order || {} };
+// What the page that saved a new chart (or "Save as new") hands to the page App.jsx mounts at the chart's address. Read
+// once, by the next mount, and used only when its id matches: no storage, nothing survives a reload.
+let handoff = null;
+function takeHandoff(chartId) {
+  const h = handoff;
+  handoff = null;
+  return h && chartId && String(h.id) === String(chartId) ? h : null;
 }
 
-/** Strip UI-only bits so the saved/run query is a clean Cube query. */
-function toCubeQuery(q) {
-  const out = { measures: q.measures, dimensions: q.dimensions, timeDimensions: q.timeDimensions, limit: Number(q.limit) || 500 };
-  const filters = q.filters.filter((f) => f.member && f.operator && (NO_VALUE_OPS.has(f.operator) || f.values?.length));
-  if (filters.length) out.filters = filters;
-  if (Object.keys(q.order).length) out.order = q.order;
-  return out;
+function readDesignOpen() {
+  try {
+    return localStorage.getItem(DESIGN_KEY) !== 'collapsed';
+  } catch {
+    return true; // Storage may be unavailable: the panel is open.
+  }
 }
 
-function ValueInput({ view, filter, onChange }) {
+/**
+ * The generated SQL of `query`, read only while `active` (the Query tab shown, cube.sql, a query that can be loaded). A
+ * changed query shows the skeleton, never the SQL of the query before; a failure gives the caller's id as its reference
+ * (rule R5); the request is aborted on a change and when the page goes.
+ */
+function useGeneratedSql(query, active) {
+  const key = JSON.stringify(query);
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState({ key: null, sql: '', error: null, reference: null });
+  useEffect(() => {
+    if (!active) return undefined;
+    let live = true;
+    const controller = new AbortController();
+    const requestId = newRequestId();
+    setState({ key: null, sql: '', error: null, reference: null });
+    cubeApi.sql(query, { baseRequestId: requestId, signal: controller.signal })
+      .then((s) => { if (live) setState({ key, sql: s.sql(), error: null, reference: null }); })
+      .catch((e) => {
+        if (!live || e?.name === 'AbortError' || controller.signal.aborted) return;
+        setState({ key, sql: '', error: shown(e.response?.error || e.message), reference: requestId });
+      });
+    return () => {
+      live = false;
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, active, attempt]);
+  const current = state.key === key;
+  return {
+    loading: active && !current,
+    sql: current ? state.sql : '',
+    error: current ? state.error : null,
+    reference: current ? state.reference : null,
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
+
+/**
+ * A filter's value field. Suggestions (up to 200 values of a text dimension) are a help only: a failed read shows none and
+ * the field still takes typed values. The read is aborted when the filter's field changes or the page goes. Each row has
+ * its own suggestion list.
+ */
+function ValueInput({ view, filter, label, onChange }) {
+  const listId = useId();
   const [options, setOptions] = useState([]);
   const member = filter.member;
-  const isDim = member && view?.dimensions.some((d) => d.name === member && d.type === 'string');
+  const isDim = Boolean(member && view?.dimensions.some((d) => d.name === member && d.type === 'string'));
   useEffect(() => {
-    if (!isDim) return setOptions([]);
+    setOptions([]);
+    if (!isDim) return undefined;
     let live = true;
-    cubeApi.load({ dimensions: [member], limit: 200, order: { [member]: 'asc' } })
-      .then((rs) => live && setOptions(rs.tablePivot().map((r) => r[member]).filter(Boolean)))
+    const controller = new AbortController();
+    cubeApi.load({ dimensions: [member], limit: 200, order: { [member]: 'asc' } }, { signal: controller.signal })
+      .then((rs) => { if (live) setOptions(rs.tablePivot().map((r) => r[member]).filter(Boolean)); })
       .catch(() => {});
-    return () => { live = false; };
+    return () => {
+      live = false;
+      controller.abort();
+    };
   }, [member, isDim]);
-  if (NO_VALUE_OPS.has(filter.operator)) return null;
-  const listId = `vals-${member}`;
+  if (noValue(filter.operator)) return null;
   return (
     <>
       <input
         list={listId}
-        placeholder={isDim ? 'Value(s), comma-separated' : 'Value'}
+        aria-label={label}
+        placeholder={isDim ? strings.valuesPlaceholder : strings.valuePlaceholder}
         value={(filter.values || []).join(', ')}
-        onChange={(e) => onChange(e.target.value.split(',').map((s) => s.trim()).filter(Boolean))}
+        onChange={(e) => onChange(filterValues(e.target.value))}
       />
       <datalist id={listId}>{options.map((o) => <option key={o} value={o} />)}</datalist>
     </>
   );
 }
 
-function MemberList({ title, members, selected, onToggle }) {
+function KindIcon({ kind }) {
+  return <span className="kind-icon" title={strings.kinds[kind]}><Icon name={KIND_ICON[kind]} /></span>;
+}
+
+/** One group of the field list: a checkbox per member, with its kind as an icon and, for assistive technology, in words. */
+function MemberGroup({ title, members, isChosen, onToggle }) {
   if (!members.length) return null;
   return (
     <fieldset className="members">
       <legend>{title}</legend>
-      {members.map((m) => (
-        <label key={m.name} title={m.description || m.name}>
-          <input type="checkbox" checked={selected.includes(m.name)} onChange={() => onToggle(m.name)} />
-          <span>{m.shortTitle || m.title}</span>
-        </label>
-      ))}
+      {members.map((m) => {
+        const kind = memberKind(m);
+        return (
+          <label key={m.name} className="member" title={m.description || m.name} data-member={m.name}>
+            <input type="checkbox" checked={isChosen(m.name)} onChange={() => onToggle(m.name)} />
+            <KindIcon kind={kind} />
+            <span className="member-title">{m.shortTitle || m.title}</span>
+            <span className="visually-hidden"> ({strings.kinds[kind]})</span>
+          </label>
+        );
+      })}
     </fieldset>
   );
 }
 
 export default function Explore({ chartId, navigate }) {
-  const [meta, setMeta] = useState(null);
+  const [handed] = useState(() => takeHandoff(chartId));
+  const [meta, setMeta] = useState(handed?.meta || null);
   const [metaError, setMetaError] = useState(null);
-  const [viewName, setViewName] = useState(null);
-  const [q, setQ] = useState(emptyQuery);
-  const [viz, setViz] = useState({ type: 'bar' });
-  const [chart, setChart] = useState(null);
-  const [name, setName] = useState('');
-  const [tab, setTab] = useState('table');
-  const [sql, setSql] = useState('');
-  const [status, setStatus] = useState('');
-  const [dashboards, setDashboards] = useState([]);
+  // The chart as last loaded or saved ({ id, name, description, query, viz }); null for a new chart.
+  const [saved, setSaved] = useState(handed?.saved || null);
+  const [opening, setOpening] = useState(chartId && !handed ? { status: 'loading' } : { status: 'ready' });
+  const [viewName, setViewName] = useState(handed?.viewName || null);
+  const [q, setQ] = useState(handed?.q || emptyQuery());
+  const [type, setType] = useState(handed?.type || 'bar');
+  const [name, setName] = useState(handed?.saved?.name || '');
+  const [tab, setTab] = useState(handed?.tab || (chartId ? 'chart' : 'results'));
+  const [designTab, setDesignTab] = useState(handed?.designTab || 'fields');
+  const [designOpen, setDesignOpen] = useState(readDesignOpen);
+  const [search, setSearch] = useState('');
+  const [toast, setToast] = useState(handed?.toast ? { id: 1, message: handed.toast } : { id: 0, message: '' });
+  const [nameError, setNameError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [switchTo, setSwitchTo] = useState(null);
+  const [dlg, setDlg] = useState({ open: false, mode: 'new', name: '', nameError: false, busy: false, error: '', waiting: null });
+  const [dashboards, setDashboards] = useState({ status: 'idle', list: [] });
+  const [addTarget, setAddTarget] = useState('');
+  const [addError, setAddError] = useState(null);
+
+  const alive = useRef(true);
+  const savingRef = useRef(false);
+  const dlgPhase = useRef('idle');
+  const dlgAbort = useRef(null);
+  const root = useRef(null);
+  const saveButton = useRef(null);
+  const nameInput = useRef(null);
+  const dialogName = useRef(null);
+  const searchInput = useRef(null);
+  const retryButton = useRef(null);
+  const addSelect = useRef(null);
+  const focusNext = useRef(null);
+  const ids = { nameError: useId(), dialogText: useId(), dialogNameError: useId(), design: useId() };
+  const resultTab = () => root.current?.querySelector('.explore-result [role=tab][aria-selected="true"]');
+  const designTabButton = () => root.current?.querySelector('.design-body [role=tab][aria-selected="true"]');
+
+  // Focus asked for by a handler whose control is about to go: applied after the render that removes it.
+  useLayoutEffect(() => {
+    const target = focusNext.current;
+    if (!target) return;
+    focusNext.current = null;
+    const el = typeof target === 'function' ? target() : target.current;
+    if (el && el.isConnected) el.focus();
+  });
+  const focusAfter = (target) => { focusNext.current = target; };
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      dlgAbort.current?.abort();
+    };
+  }, []);
+
+  // A page handed over by a save: focus goes where the person was (Save, or "More actions" after "Save as new").
+  useEffect(() => {
+    if (!handed) return;
+    if (handed.focus === 'more') root.current?.querySelector('.more-menu > button')?.focus();
+    else saveButton.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const loadModel = () => {
     setMetaError(null);
-    loadMeta().then((m) => { setMeta(m); setViewName((v) => v || m[0]?.name); }).catch((e) => setMetaError(e.message));
+    loadMeta().then((m) => {
+      if (!alive.current) return;
+      setMeta(m);
+      setViewName((v) => v || m[0]?.name || null);
+    }).catch((e) => { if (alive.current) setMetaError(e.message); });
+  };
+  useEffect(loadModel, []);
+
+  const loadChart = (again = false) => {
+    setOpening((o) => (again ? { ...o, retrying: true } : { status: 'loading' }));
+    api.get(`/api/charts/${chartId}`).then((c) => {
+      if (!alive.current) return;
+      setSaved({ id: c.id, name: c.name, description: c.description ?? '', query: c.query, viz: c.viz || { type: 'table' } });
+      setName(c.name);
+      setType(c.viz?.type || 'table');
+      setQ(normalize(c.query));
+      setViewName((v) => viewOf(c.query) || v);
+      setOpening({ status: 'ready' });
+      if (again) focusAfter(nameInput);
+    }).catch((e) => {
+      if (!alive.current) return;
+      if (e.status === 404) setOpening({ status: 'missing' });
+      else setOpening({ status: isRoleRefusal(e.message) ? 'refused' : 'error', message: e.message });
+    });
   };
   useEffect(() => {
-    loadModel();
-    api.get('/api/dashboards').then(setDashboards).catch(() => {});
+    if (chartId && !handed) loadChart();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const loadDashboards = (again = false) => {
+    setDashboards((d) => (again ? { ...d, retrying: true } : { ...d, status: 'loading' }));
+    api.get('/api/dashboards').then((list) => {
+      if (!alive.current) return;
+      setDashboards({ status: 'ready', list });
+      if (again) focusAfter(addSelect);
+    }).catch((e) => { if (alive.current) setDashboards({ status: 'error', list: [], message: e.message }); });
+  };
+  const savedId = saved?.id;
   useEffect(() => {
-    if (!chartId) { setChart(null); return; }
-    api.get(`/api/charts/${chartId}`).then((c) => {
-      setChart(c); setName(c.name); setViz(c.viz || { type: 'table' });
-      setQ(normalize(c.query)); setViewName(viewOf(c.query));
-    }).catch((e) => setStatus(e.message));
-  }, [chartId]);
+    if (savedId) loadDashboards();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedId]);
 
+  const allMembers = useMemo(() => {
+    const out = new Map();
+    for (const c of meta || []) for (const m of [...c.measures, ...c.dimensions]) out.set(m.name, m);
+    return out;
+  }, [meta]);
+  const titleOf = (n) => allMembers.get(n)?.shortTitle || allMembers.get(n)?.title || n;
   const view = meta?.find((c) => c.name === viewName);
+  const unknownView = Boolean(meta && viewName && !view);
+  const viewMembers = new Set(view ? [...view.measures, ...view.dimensions].map((m) => m.name) : []);
   const timeDims = view?.dimensions.filter((d) => d.type === 'time') || [];
   const plainDims = view?.dimensions.filter((d) => d.type !== 'time') || [];
-  const cubeQuery = useMemo(() => toCubeQuery(q), [q]);
-  const { loading, error, reference, retry, resultSet, query: loadedQuery } = useCubeQuery(cubeQuery);
   const td = q.timeDimensions[0];
 
-  useEffect(() => {
-    if (tab !== 'sql' || !resultSet || !can('cube.sql')) return;
-    cubeApi.sql(cubeQuery).then((s) => setSql(s.sql())).catch((e) => setSql(`-- ${e.message}`));
-  }, [tab, resultSet, cubeQuery]);
+  // The query that is run, shown and saved: a saved chart's query as stored until its fields change (exploreQuery.js).
+  const runQuery = useMemo(() => (saved ? queryToStore(saved.query, q) : toCubeQuery(q)), [saved, q]);
+  const ready = queryReady(runQuery);
+  const {
+    loading, slow, stopped, error, reference, retry, stop, resultSet, query: loadedQuery,
+  } = useCubeQuery(runQuery, { slowAfter: SLOW_AFTER });
+  const sqlAllowed = can('cube.sql');
+  const sqlState = useGeneratedSql(runQuery, tab === 'query' && sqlAllowed && ready);
+  const changes = saved ? unsavedChanges(saved, { name, q, type }) : null;
+  const dirty = Boolean(changes?.any);
 
-  const set = (patch) => setQ((prev) => ({ ...prev, ...patch }));
-  const toggle = (key, name) => setQ((prev) => {
-    const list = prev[key].includes(name) ? prev[key].filter((x) => x !== name) : [...prev[key], name];
-    const order = { ...prev.order };
-    if (!list.includes(name)) delete order[name];
-    return { ...prev, [key]: list, order };
-  });
-  const setTd = (patch) => {
-    const cur = q.timeDimensions[0] || { dimension: timeDims[0]?.name };
-    const next = { ...cur, ...patch };
-    if (!next.dimension) return set({ timeDimensions: [] });
-    if (!next.granularity) delete next.granularity;
-    if (!next.dateRange) delete next.dateRange;
-    set({ timeDimensions: [next] });
+  const say = (message) => setToast((t) => ({ id: t.id + 1, message }));
+  const update = (fn) => setQ((prev) => fn(prev));
+
+  // ---- Fields ------------------------------------------------------------------------------------------------------
+  const switchView = (v) => {
+    setViewName(v);
+    setQ(emptyQuery());
+    setSearch('');
   };
-  const switchView = (v) => { setViewName(v); setQ(emptyQuery); };
+  const onViewChange = (v) => {
+    if (v === viewName) return;
+    if (holdsChoices(q)) setSwitchTo(v);
+    else switchView(v);
+  };
+  const viewTitle = (v) => meta?.find((c) => c.name === v)?.title || v;
+  const toggleTime = (n) => update((p) => setTime(p, { dimension: p.timeDimensions[0]?.dimension === n ? '' : n }, n));
+  const shownMembers = (members) => members.filter((m) => matchesSearch(m, search));
+  const visible = {
+    measures: shownMembers(view?.measures || []),
+    dimensions: shownMembers(plainDims),
+    time: shownMembers(timeDims),
+  };
+  const noMatch = Boolean(search.trim()) && Boolean(view) && !visible.measures.length && !visible.dimensions.length && !visible.time.length;
+  const onSearchKey = (e) => {
+    if (e.key === 'Escape' && search) {
+      e.preventDefault();
+      e.stopPropagation();
+      setSearch('');
+    }
+  };
 
-  const orderEntry = Object.entries(q.order)[0] || ['', 'desc'];
-  const sortable = [...q.measures, ...q.dimensions, ...(td?.granularity ? [td.dimension] : [])];
-  const memberTitle = (n) => view && [...view.measures, ...view.dimensions].find((m) => m.name === n)?.shortTitle;
+  // ---- The design panel's chosen fields ------------------------------------------------------------------------------
+  const chosen = [
+    ...q.measures.map((n) => ({ key: `m:${n}`, name: n, remove: (p) => toggleMember(p, 'measures', n) })),
+    ...q.dimensions.map((n) => ({ key: `d:${n}`, name: n, remove: (p) => toggleMember(p, 'dimensions', n) })),
+    ...(td?.dimension ? [{ key: `t:${td.dimension}`, name: td.dimension, remove: (p) => setTime(p, { dimension: '' }) }] : []),
+  ];
+  const removeChosen = (index) => {
+    update(chosen[index].remove);
+    // Focus goes to the row that takes its place, else the one before, else the panel's Fields tab.
+    focusAfter(() => {
+      const buttons = root.current?.querySelectorAll('[data-remove-chosen]') || [];
+      return buttons[Math.min(index, buttons.length - 1)] || designTabButton();
+    });
+  };
+  const removeFilterAt = (index) => {
+    update((p) => removeFilter(p, index));
+    focusAfter(() => {
+      const buttons = root.current?.querySelectorAll('[data-remove-filter]') || [];
+      return buttons[Math.min(index, buttons.length - 1)] || root.current?.querySelector('[data-add-filter]');
+    });
+  };
+  const filterMembers = [...plainDims, ...(view?.measures || [])].map((m) => m.name);
+  const [sortMember, sortDir] = sortEntry(q);
+  const label = (o) => (o.known ? titleOf(o.name) : o.name);
 
-  async function save(asNew) {
-    if (!name.trim()) { setStatus('Give the chart a name first.'); return; }
-    const body = { name: name.trim(), query: cubeQuery, viz };
+  // ---- Saving a saved chart ------------------------------------------------------------------------------------------
+  const saveChart = async () => {
+    if (savingRef.current) return;
+    const screen = { name, q, type };
+    const action = saveAction(saved, screen);
+    if (action === 'name') {
+      setNameError(true);
+      nameInput.current?.focus();
+      return;
+    }
+    if (action === 'nothing') {
+      say(strings.nothingToSave);
+      return;
+    }
+    const body = saveBody(saved, screen);
+    const id = saved.id;
+    savingRef.current = true;
+    setSaving(true);
+    setNameError(false);
     try {
-      const saved = chart && !asNew ? await api.put(`/api/charts/${chart.id}`, body) : await api.post('/api/charts', body);
-      setChart(saved);
-      setStatus('Saved.');
-      if (!chart || asNew) navigate(`#/explore/${saved.id}`);
-    } catch (e) { setStatus(e.message); }
-  }
-  async function addToDashboard(did) {
-    if (!chart) { setStatus('Save the chart before adding it to a dashboard.'); return; }
-    try {
-      await api.post(`/api/dashboards/${did}/items`, { chart_id: chart.id, width: ['kpi', 'table'].includes(viz.type) ? 2 : 1 });
-      setStatus(`Added to “${dashboards.find((d) => String(d.id) === String(did))?.name}”.`);
-    } catch (e) { setStatus(e.message); }
-  }
+      await api.put(`/api/charts/${id}`, body);
+      if (!alive.current) return;
+      // "Last saved" is what was sent, not what is on screen now: a field changed meanwhile keeps the mark.
+      setSaved({ id, ...body });
+      if (root.current?.querySelector('[data-save-error]')?.contains(document.activeElement)) focusAfter(saveButton);
+      setSaveError(null);
+      say(strings.saved);
+    } catch (e) {
+      if (alive.current) setSaveError(e.message);
+    } finally {
+      savingRef.current = false;
+      if (alive.current) setSaving(false);
+    }
+  };
+  const dismissSaveError = () => {
+    setSaveError(null);
+    focusAfter(saveButton);
+  };
+  const resetToSaved = () => {
+    setName(saved.name);
+    setQ(normalize(saved.query));
+    setType(saved.viz?.type || 'table');
+    setViewName((v) => viewOf(saved.query) || v);
+    setNameError(false);
+    focusAfter(saveButton);
+  };
 
+  // ---- The save dialog (a new chart, and "Save as new") --------------------------------------------------------------
+  const openDialog = (mode) => {
+    setDlg({
+      open: true,
+      mode,
+      name: mode === 'copy' ? copyName(name || saved?.name) : suggestName(q, titleOf),
+      nameError: false,
+      busy: false,
+      error: '',
+      waiting: null,
+    });
+  };
+  const confirmDialog = async () => {
+    if (dlgPhase.current === 'sending') {
+      dlg.waiting?.run();
+      return;
+    }
+    const chosenName = dlg.name.trim();
+    if (!chosenName) {
+      setDlg((s) => ({ ...s, nameError: true }));
+      dialogName.current?.focus();
+      return;
+    }
+    const body = dlg.mode === 'copy' ? saveBody(saved, { name: chosenName, q, type }) : newBody(chosenName, q, type);
+    const mode = dlg.mode;
+    const controller = new AbortController();
+    dlgAbort.current = controller;
+    dlgPhase.current = 'sending';
+    setDlg((s) => ({ ...s, nameError: false, busy: true, error: '', waiting: null }));
+    // Called by api.js synchronously when the request starts waiting for the sign-in service (run, { automatic }) and
+    // when it stops (null).
+    const onWait = (run, info) => {
+      setDlg((s) => ({ ...s, waiting: run ? { run, automatic: Boolean(info?.automatic) } : null }));
+    };
+    let created;
+    try {
+      created = await api.post('/api/charts', body, { signal: controller.signal, onWait });
+    } catch (e) {
+      dlgPhase.current = 'idle';
+      if (!alive.current) return;
+      if (e?.name === 'AbortError') {
+        // Cancelled while it waited: never sent. The dialog closes; the page works on.
+        setDlg((s) => ({ ...s, open: false, busy: false, waiting: null }));
+        return;
+      }
+      setDlg((s) => ({ ...s, busy: false, waiting: null, error: e.message }));
+      return;
+    }
+    dlgPhase.current = 'idle';
+    if (!alive.current) return;
+    handoff = {
+      id: created.id,
+      meta,
+      saved: { id: created.id, name: body.name, description: body.description, query: body.query, viz: body.viz },
+      viewName,
+      q,
+      type,
+      tab,
+      designTab,
+      toast: strings.saved,
+      focus: mode === 'copy' ? 'more' : 'save',
+    };
+    navigate(`#/explore/${created.id}`);
+  };
+  const cancelDialog = () => {
+    const action = deleteCancel(dlgPhase.current, Boolean(dlg.waiting));
+    if (action === 'ignore') return; // Being sent: the dialog is busy, and the outcome follows.
+    if (action === 'abort') dlgAbort.current?.abort(); // Waiting for the sign-in service: dropped, never sent.
+    setDlg((s) => ({ ...s, open: false, busy: false, waiting: null }));
+  };
+  let dlgNotice = dlg.error ? `${strings.saveFailed}: ${dlg.error}` : '';
+  if (dlg.waiting) dlgNotice = dlg.waiting.automatic ? strings.waitingAutomatic : strings.waiting;
+
+  // ---- Add to dashboard: the select only chooses; "Add" adds the stored chart ------------------------------------------
+  const addToDashboard = async () => {
+    const target = dashboards.list.find((d) => String(d.id) === String(addTarget));
+    if (!target || !saved) return;
+    const withChanges = dirty;
+    try {
+      await api.post(`/api/dashboards/${target.id}/items`, { chart_id: saved.id, width: addWidth(saved) });
+      if (!alive.current) return;
+      setAddError(null);
+      setAddTarget('');
+      say(withChanges ? strings.addedUnsaved(target.name) : strings.added(target.name));
+    } catch (e) {
+      if (alive.current) setAddError({ message: e.message, dashboard: target.name });
+    }
+  };
+  const dismissAddError = () => {
+    setAddError(null);
+    focusAfter(addSelect);
+  };
+
+  // ---- Waiting -------------------------------------------------------------------------------------------------------
+  const stopWaiting = () => {
+    stop();
+    focusAfter(retryButton);
+  };
+  const retryResult = () => {
+    retry();
+    focusAfter(resultTab);
+  };
+  const retrySql = () => {
+    sqlState.retry();
+    focusAfter(resultTab);
+  };
+
+  const toggleDesign = () => {
+    const next = !designOpen;
+    setDesignOpen(next);
+    try {
+      localStorage.setItem(DESIGN_KEY, next ? 'open' : 'collapsed');
+    } catch { /* Storage may be unavailable: the choice holds for this page. */ }
+  };
+
+  // ---- Opening states -----------------------------------------------------------------------------------------------
   if (metaError) {
     return (
       <div className="page">
-        {isRoleRefusal(metaError) ? <NoAccess /> : <ErrorState what="Could not load the data model" message={metaError} onRetry={loadModel} />}
+        {isRoleRefusal(metaError) ? <NoAccess /> : <ErrorState what={strings.modelFailed} message={metaError} onRetry={loadModel} />}
       </div>
     );
   }
-  if (!meta) return <div className="page"><Skeleton lines={6} label="Loading data model…" /></div>;
+  if (opening.status === 'missing' || opening.status === 'refused' || opening.status === 'error') {
+    return (
+      <div className="page" data-opening={opening.status}>
+        <PageHeader crumbs={CRUMBS} title={strings.chart} />
+        {opening.status === 'missing' && (
+          <EmptyState message={strings.missing} action={<Button href="#/charts">{strings.openCharts}</Button>} />
+        )}
+        {opening.status === 'refused' && <NoAccess />}
+        {opening.status === 'error' && (
+          <ErrorState
+            what={strings.openFailed}
+            message={opening.message}
+            retrying={Boolean(opening.retrying)}
+            onRetry={() => { if (!opening.retrying) loadChart(true); }}
+          />
+        )}
+      </div>
+    );
+  }
+  if (!meta || opening.status === 'loading') {
+    return <div className="page explore-opening"><Skeleton lines={6} label={strings.loadingModel} /></div>;
+  }
+
+  // ---- The result ------------------------------------------------------------------------------------------------------
   const preaggs = usedPreAggregations(resultSet);
+  const showing = Boolean(ready && resultSet && loadedQuery && !error && !stopped);
+  let resultBody;
+  if (!ready) resultBody = <EmptyState message={strings.chooseFields} />;
+  else if (error) {
+    resultBody = isRoleRefusal(error)
+      ? <div role="alert"><NoAccess compact /></div>
+      : <ErrorState what={strings.queryFailed} message={error} reference={reference} onRetry={retryResult} />;
+  } else if (stopped) {
+    resultBody = <EmptyState message={strings.stopped} action={<Button ref={retryButton} onClick={retryResult}>{strings.retry}</Button>} />;
+  } else if (showing) {
+    resultBody = tab === 'results'
+      ? <DataTable resultSet={resultSet} query={loadedQuery} maxRows={200} />
+      : <Chart resultSet={resultSet} query={loadedQuery} type={type} height={400} />;
+  } else resultBody = <Skeleton lines={3} block />;
+
+  let sqlBody = null;
+  if (sqlAllowed && ready) {
+    if (sqlState.error) {
+      sqlBody = isRoleRefusal(sqlState.error)
+        ? <div role="alert"><NoAccess compact /></div>
+        : <ErrorState what={strings.sqlFailed} message={sqlState.error} reference={sqlState.reference} onRetry={retrySql} />;
+    } else if (sqlState.loading) sqlBody = <Skeleton lines={4} label={strings.sqlLoading} />;
+    else sqlBody = <pre className="code" data-sql>{sqlState.sql}</pre>;
+  }
+
+  const tabs = [
+    { id: 'results', label: strings.tabs.results },
+    { id: 'chart', label: strings.tabs.chart },
+    { id: 'query', label: strings.tabs.query },
+  ];
+
+  const addControl = saved && (
+    <span className="add-to-dashboard">
+      {dashboards.status === 'error' ? (
+        <>
+          <span className="muted small">{strings.dashboardsFailed}</span>
+          <Button
+            variant="link"
+            aria-disabled={dashboards.retrying || undefined}
+            onClick={() => { if (!dashboards.retrying) loadDashboards(true); }}
+          >
+            {dashboards.retrying ? strings.retrying : strings.retry}
+          </Button>
+        </>
+      ) : (
+        <>
+          <select
+            ref={addSelect}
+            aria-label={strings.addTo}
+            value={addTarget}
+            disabled={dashboards.status !== 'ready' || !dashboards.list.length}
+            onChange={(e) => setAddTarget(e.target.value)}
+          >
+            <option value="">
+              {dashboards.status !== 'ready' ? strings.loadingDashboards : dashboards.list.length ? strings.chooseDashboard : strings.noDashboards}
+            </option>
+            {dashboards.list.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          <Button aria-disabled={!addTarget || undefined} onClick={() => { if (addTarget) addToDashboard(); }}>{strings.add}</Button>
+        </>
+      )}
+    </span>
+  );
 
   return (
-    <div className="explore">
-      <aside className="panel">
-        <Field label="View">
-          <select value={viewName || ''} onChange={(e) => switchView(e.target.value)}>
+    <div className="explore" data-design={designOpen ? 'open' : 'collapsed'} ref={root}>
+      {/* ---- Left: the fields ---- */}
+      <aside className="explore-fields" aria-label={strings.fields}>
+        <Field label={strings.view}>
+          <select value={viewName || ''} onChange={(e) => onViewChange(e.target.value)}>
             {meta.map((c) => <option key={c.name} value={c.name}>{c.title}</option>)}
+            {unknownView && <option value={viewName}>{viewName}</option>}
           </select>
         </Field>
+        {unknownView && <p className="muted small" data-view-unavailable>{strings.viewUnavailable(viewName)}</p>}
         {view?.description && <p className="muted small">{view.description}</p>}
-
-        <MemberList title="Measures" members={view?.measures || []} selected={q.measures} onToggle={(n) => toggle('measures', n)} />
-        <MemberList title="Dimensions" members={plainDims} selected={q.dimensions} onToggle={(n) => toggle('dimensions', n)} />
-
-        {timeDims.length > 0 && (
-          <fieldset className="members">
-            <legend>Time</legend>
-            <Field label="Field">
-              <select value={td?.dimension || ''} onChange={(e) => setTd({ dimension: e.target.value })}>
-                <option value="">None</option>
-                {timeDims.map((d) => <option key={d.name} value={d.name}>{d.shortTitle}</option>)}
-              </select>
-            </Field>
-            {td && (
-              <>
-                <Field label="Group by">
-                  <select value={td.granularity || ''} onChange={(e) => setTd({ granularity: e.target.value })}>
-                    <option value="">No grouping</option>
-                    {GRANULARITIES.map((g) => <option key={g} value={g}>{g}</option>)}
-                  </select>
-                </Field>
-                <Field label="Date range">
-                  <select value={typeof td.dateRange === 'string' ? td.dateRange : td.dateRange ? 'custom' : ''}
-                    onChange={(e) => setTd({ dateRange: e.target.value === 'custom' ? [new Date(Date.now() - 864e5 * 30).toISOString().slice(0, 10), new Date().toISOString().slice(0, 10)] : e.target.value })}>
-                    <option value="">All time</option>
-                    {DATE_RANGES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
-                    <option value="custom">Custom…</option>
-                  </select>
-                </Field>
-                {Array.isArray(td.dateRange) && (
-                  <div className="row">
-                    <input type="date" value={td.dateRange[0]} onChange={(e) => setTd({ dateRange: [e.target.value, td.dateRange[1]] })} />
-                    <input type="date" value={td.dateRange[1]} onChange={(e) => setTd({ dateRange: [td.dateRange[0], e.target.value] })} />
-                  </div>
-                )}
-              </>
-            )}
-          </fieldset>
+        {view && (
+          <input
+            ref={searchInput}
+            type="search"
+            className="field-search"
+            aria-label={strings.search}
+            placeholder={strings.search}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={onSearchKey}
+          />
         )}
-
-        <fieldset className="members">
-          <legend>Filters</legend>
-          {q.filters.map((f, i) => {
-            const m = view && [...view.measures, ...view.dimensions].find((x) => x.name === f.member);
-            const ops = OPERATORS[m?.type === 'number' ? 'number' : 'string'];
-            const update = (patch) => set({ filters: q.filters.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
-            return (
-              <div key={i} className="filter">
-                <select value={f.member} onChange={(e) => update({ member: e.target.value, values: [] })}>
-                  {[...(view?.dimensions.filter((d) => d.type !== 'time') || []), ...(view?.measures || [])].map((x) => (
-                    <option key={x.name} value={x.name}>{x.shortTitle}</option>
-                  ))}
-                </select>
-                <select value={f.operator} onChange={(e) => update({ operator: e.target.value })}>
-                  {ops.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-                <ValueInput view={view} filter={f} onChange={(values) => update({ values })} />
-                <Button variant="link" onClick={() => set({ filters: q.filters.filter((_, j) => j !== i) })} aria-label="Remove filter">Remove</Button>
-              </div>
-            );
-          })}
-          <Button variant="link" onClick={() => set({ filters: [...q.filters, { member: plainDims[0]?.name, operator: 'equals', values: [] }] })}>+ Add filter</Button>
-        </fieldset>
-
-        <fieldset className="members">
-          <legend>Sort &amp; limit</legend>
-          <div className="row">
-            <select value={orderEntry[0]} onChange={(e) => set({ order: e.target.value ? { [e.target.value]: orderEntry[1] } : {} })}>
-              <option value="">Default order</option>
-              {sortable.map((n) => <option key={n} value={n}>{memberTitle(n) || n}</option>)}
-            </select>
-            <select value={orderEntry[1]} disabled={!orderEntry[0]} onChange={(e) => set({ order: { [orderEntry[0]]: e.target.value } })}>
-              <option value="desc">High → low</option>
-              <option value="asc">Low → high</option>
-            </select>
+        <MemberGroup
+          title={strings.groups.measures}
+          members={visible.measures}
+          isChosen={(n) => q.measures.includes(n)}
+          onToggle={(n) => update((p) => toggleMember(p, 'measures', n))}
+        />
+        <MemberGroup
+          title={strings.groups.dimensions}
+          members={visible.dimensions}
+          isChosen={(n) => q.dimensions.includes(n)}
+          onToggle={(n) => update((p) => toggleMember(p, 'dimensions', n))}
+        />
+        <MemberGroup title={strings.groups.time} members={visible.time} isChosen={(n) => td?.dimension === n} onToggle={toggleTime} />
+        {noMatch && (
+          <div className="no-match">
+            <p className="muted small">{strings.noMatch(search.trim())}</p>
+            <Button variant="link" onClick={() => { setSearch(''); searchInput.current?.focus(); }}>{strings.clearSearch}</Button>
           </div>
-          <Field label="Row limit">
-            <input type="number" min="1" max="50000" value={q.limit} onChange={(e) => set({ limit: e.target.value })} />
-          </Field>
-        </fieldset>
+        )}
       </aside>
 
-      <section className="workspace">
+      {/* ---- Middle: the result ---- */}
+      <section className="explore-result">
         <PageHeader
           crumbs={CRUMBS}
-          heading={<input className="title-input" placeholder="Untitled chart" value={name} onChange={(e) => setName(e.target.value)} />}
-          controls={(
-            <select value="" onChange={(e) => e.target.value && addToDashboard(e.target.value)} disabled={!dashboards.length}>
-              <option value="">Add to dashboard…</option>
-              {dashboards.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
+          title={saved ? undefined : strings.newChart}
+          heading={saved && (
+            <input
+              ref={nameInput}
+              className="title-input"
+              aria-label={strings.name}
+              placeholder={strings.namePlaceholder}
+              value={name}
+              aria-invalid={nameError || undefined}
+              aria-describedby={nameError ? ids.nameError : undefined}
+              onChange={(e) => { setName(e.target.value); if (e.target.value.trim()) setNameError(false); }}
+            />
           )}
-          primary={<Button variant="primary" onClick={() => save(false)}>{chart ? 'Save' : 'Save chart'}</Button>}
-          more={chart ? [{ id: 'save-as-new', label: 'Save as new', onSelect: () => save(true) }] : []}
-        />
-        {status && <p className="muted small status-line" role="status">{status}</p>}
-
-        <SegmentedControl label="Chart type" options={VIZ_TYPES} value={viz.type} onChange={(type) => setViz({ ...viz, type })} />
-
-        <div className="card result">
-          {error && (isRoleRefusal(error)
-            ? <NoAccess compact />
-            : <ErrorState what="The query could not be run" message={error} reference={reference} onRetry={retry} />)}
-          {!error && !resultSet && !loading && <EmptyState message="Choose measures and dimensions on the left to start." />}
-          {loading && <div className="loading-bar" aria-label="Loading" />}
-          {loading && !resultSet && <Skeleton lines={3} block />}
-          {resultSet && loadedQuery && <Chart resultSet={resultSet} query={loadedQuery} type={viz.type} height={400} />}
-        </div>
-
-        {resultSet && loadedQuery && (
-          <div className="card">
-            <Tabs
-              label="Result"
-              tabs={[
-                { id: 'table', label: 'Data' },
-                ...(can('cube.sql') ? [{ id: 'sql', label: 'Generated SQL' }] : []),
-                { id: 'json', label: 'Query JSON' },
-              ]}
-              value={tab}
-              onChange={setTab}
-              extra={(
-                <span className="muted small push">
-                  {resultSet.tablePivot().length} rows
-                  {preaggs.length > 0 && <Badge title="Served from Cube Store pre-aggregation">⚡ {preaggs.join(', ')}</Badge>}
+          controls={saved && (
+            <>
+              {dirty && (
+                <span className="view-changed" data-unsaved>
+                  <Badge title={strings.unsavedTitle}>{strings.unsaved}</Badge>
+                  <Button variant="link" onClick={resetToSaved}>{strings.reset}</Button>
                 </span>
               )}
+              {addControl}
+            </>
+          )}
+          primary={(
+            <Button
+              ref={saveButton}
+              variant="primary"
+              aria-disabled={saving || undefined}
+              onClick={() => (saved ? saveChart() : openDialog('new'))}
             >
-              {tab === 'table' && <DataTable resultSet={resultSet} query={loadedQuery} maxRows={200} />}
-              {tab === 'sql' && can('cube.sql') && <pre className="code">{sql}</pre>}
-              {tab === 'json' && <pre className="code">{JSON.stringify(cubeQuery, null, 2)}</pre>}
+              {saved ? (saving ? strings.saving : strings.save) : strings.saveChart}
+            </Button>
+          )}
+          more={saved ? [{ id: 'save-as-new', label: strings.saveAsNew, onSelect: () => openDialog('copy') }] : []}
+        />
+        {nameError && <p className="error small" role="alert" id={ids.nameError}>{strings.nameNeeded}</p>}
+        {saveError && (
+          <div data-save-error>
+            {isRoleRefusal(saveError) ? (
+              <div className="row" role="alert">
+                <NoAccess compact />
+                <Button variant="link" onClick={dismissSaveError}>{strings.dismiss}</Button>
+              </div>
+            ) : (
+              <ErrorState what={strings.saveFailed} message={saveError} retrying={saving} onRetry={saveChart} onDismiss={dismissSaveError} />
+            )}
+          </div>
+        )}
+        {addError && (
+          <div data-add-error>
+            {isRoleRefusal(addError.message) ? (
+              <div className="row" role="alert">
+                <NoAccess compact />
+                <Button variant="link" onClick={dismissAddError}>{strings.dismiss}</Button>
+              </div>
+            ) : (
+              <ErrorState what={strings.addFailed(addError.dashboard)} message={addError.message} onDismiss={dismissAddError} />
+            )}
+          </div>
+        )}
+
+        <div className="card result">
+          <Tabs
+            label={strings.result}
+            tabs={tabs}
+            value={tab}
+            onChange={setTab}
+            extra={showing && (
+              <span className="muted small push" data-result-meta>
+                {strings.rows(resultSet.tablePivot().length)}
+                {preaggs.length > 0 && <Badge title={strings.preagg}>⚡ {preaggs.join(', ')}</Badge>}
+              </span>
+            )}
+          >
+            {loading && tab !== 'query' && <div className="loading-bar" aria-label={strings.loading} />}
+            {slow && tab !== 'query' && (
+              <div className="explore-slow" role="status">
+                <span>{strings.slow}</span>
+                <Button onClick={stopWaiting}>{strings.stopWaiting}</Button>
+              </div>
+            )}
+            {tab === 'query' ? (
+              <div className="query-tab">
+                <h3>{strings.queryJson}</h3>
+                <pre className="code" data-query-json>{JSON.stringify(runQuery, null, 2)}</pre>
+                {sqlBody && <h3>{strings.sql}</h3>}
+                {sqlBody}
+              </div>
+            ) : resultBody}
+          </Tabs>
+        </div>
+      </section>
+
+      {/* ---- Right: the design panel (part of the page, open from the start; not the SidePanel part) ---- */}
+      <aside className="explore-design" aria-labelledby={`${ids.design}-head`}>
+        <h2 className="design-head" id={`${ids.design}-head`}>
+          <button
+            type="button"
+            className="design-toggle"
+            aria-expanded={designOpen}
+            aria-controls={designOpen ? `${ids.design}-body` : undefined}
+            onClick={toggleDesign}
+          >
+            <Icon name="panelRight" />
+            <span>{strings.design}</span>
+          </button>
+        </h2>
+        {designOpen && (
+          <div className="design-body" id={`${ids.design}-body`}>
+            <Tabs
+              label={strings.design}
+              tabs={[{ id: 'fields', label: strings.designTabs.fields }, { id: 'style', label: strings.designTabs.style }]}
+              value={designTab}
+              onChange={setDesignTab}
+            >
+              {designTab === 'style' ? (
+                <SegmentedControl label={strings.chartType} options={VIZ_TYPES} value={type} onChange={setType} />
+              ) : (
+                <div className="design-fields">
+                  <section className="design-section">
+                    <h3>{strings.chosen}</h3>
+                    {chosen.length ? (
+                      <ul className="chosen">
+                        {chosen.map((c, i) => {
+                          const known = viewMembers.has(c.name);
+                          const title = known ? titleOf(c.name) : c.name;
+                          return (
+                            <li key={c.key} data-chosen={c.name}>
+                              {known && <KindIcon kind={memberKind(allMembers.get(c.name))} />}
+                              <span className={known ? 'chosen-title' : 'chosen-title unknown'}>
+                                {title}
+                                {!known && <span className="muted small"> · {strings.unavailable}</span>}
+                              </span>
+                              <Button variant="link" data-remove-chosen aria-label={strings.removeMember(title)} onClick={() => removeChosen(i)}>
+                                {strings.remove}
+                              </Button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : <p className="muted small">{strings.noneChosen}</p>}
+                  </section>
+
+                  {td?.dimension && (
+                    <section className="design-section">
+                      <Field label={strings.groupBy}>
+                        <select value={td.granularity || ''} onChange={(e) => update((p) => setTime(p, { granularity: e.target.value }))}>
+                          <option value="">{strings.noGrouping}</option>
+                          {GRANULARITIES.map((g) => <option key={g} value={g}>{g}</option>)}
+                          {td.granularity && !GRANULARITIES.includes(td.granularity) && <option value={td.granularity}>{td.granularity}</option>}
+                        </select>
+                      </Field>
+                      <Field label={strings.dateRange}>
+                        <select
+                          value={typeof td.dateRange === 'string' ? td.dateRange : td.dateRange ? 'custom' : ''}
+                          onChange={(e) => update((p) => setTime(p, { dateRange: e.target.value === 'custom' ? customRange(Date.now()) : e.target.value }))}
+                        >
+                          <option value="">{strings.allTime}</option>
+                          {DATE_RANGES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
+                          {typeof td.dateRange === 'string' && !DATE_RANGES.includes(td.dateRange) && <option value={td.dateRange}>{td.dateRange}</option>}
+                          <option value="custom">{strings.custom}</option>
+                        </select>
+                      </Field>
+                      {Array.isArray(td.dateRange) && (
+                        <div className="row custom-range">
+                          <Field label={strings.from}>
+                            <input type="date" value={td.dateRange[0] || ''} onChange={(e) => update((p) => setTime(p, { dateRange: [e.target.value, p.timeDimensions[0].dateRange[1]] }))} />
+                          </Field>
+                          <Field label={strings.to}>
+                            <input type="date" value={td.dateRange[1] || ''} onChange={(e) => update((p) => setTime(p, { dateRange: [p.timeDimensions[0].dateRange[0], e.target.value] }))} />
+                          </Field>
+                        </div>
+                      )}
+                    </section>
+                  )}
+
+                  <fieldset className="members design-section">
+                    <legend>{strings.filters}</legend>
+                    {q.filters.map((f, i) => {
+                      const m = allMembers.get(f.member);
+                      const ops = OPERATORS[m?.type === 'number' ? 'number' : 'string'];
+                      const n = i + 1;
+                      return (
+                        <div key={i} className="filter" role="group" aria-label={strings.filterLabel(n)}>
+                          <select aria-label={strings.filterField(n)} value={f.member || ''} onChange={(e) => update((p) => updateFilter(p, i, { member: e.target.value, values: [] }))}>
+                            {withCurrent(filterMembers, f.member).map((o) => <option key={o.name} value={o.name}>{label(o)}</option>)}
+                          </select>
+                          <select aria-label={strings.filterOperator(n)} value={f.operator} onChange={(e) => update((p) => updateFilter(p, i, { operator: e.target.value }))}>
+                            {ops.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                            {!ops.some(([v]) => v === f.operator) && <option value={f.operator}>{f.operator}</option>}
+                          </select>
+                          <ValueInput view={view} filter={f} label={strings.filterValue(n)} onChange={(values) => update((p) => updateFilter(p, i, { values }))} />
+                          <Button variant="link" data-remove-filter aria-label={strings.removeFilter(n)} onClick={() => removeFilterAt(i)}>{strings.remove}</Button>
+                        </div>
+                      );
+                    })}
+                    <Button variant="link" data-add-filter onClick={() => update((p) => addFilter(p, plainDims[0]?.name))}>{strings.addFilter}</Button>
+                  </fieldset>
+
+                  <fieldset className="members design-section">
+                    <legend>{strings.sortLimit}</legend>
+                    <div className="row">
+                      <select aria-label={strings.sortBy} value={sortMember} onChange={(e) => update((p) => setSortMember(p, e.target.value))}>
+                        <option value="">{strings.defaultOrder}</option>
+                        {withCurrent(sortable(q), sortMember).map((o) => <option key={o.name} value={o.name}>{label(o)}</option>)}
+                      </select>
+                      <select aria-label={strings.direction} value={sortDir} disabled={!sortMember} onChange={(e) => update((p) => setSortDirection(p, e.target.value))}>
+                        <option value="desc">{strings.desc}</option>
+                        <option value="asc">{strings.asc}</option>
+                      </select>
+                    </div>
+                    <Field label={strings.limit}>
+                      <input type="number" min="1" max="50000" value={q.limit} onChange={(e) => update((p) => setLimit(p, e.target.value))} />
+                    </Field>
+                  </fieldset>
+                </div>
+              )}
             </Tabs>
           </div>
         )}
-      </section>
+      </aside>
+
+      <Dialog
+        open={switchTo !== null}
+        title={strings.switchTitle}
+        confirmLabel={strings.switchConfirm}
+        cancelLabel={strings.cancel}
+        onConfirm={() => { switchView(switchTo); setSwitchTo(null); }}
+        onCancel={() => setSwitchTo(null)}
+      >
+        <p>{strings.switchText(viewTitle(switchTo))}</p>
+      </Dialog>
+      <Dialog
+        open={dlg.open}
+        title={dlg.mode === 'copy' ? strings.saveCopyTitle : strings.saveTitle}
+        initialFocus={dialogName}
+        describedBy={ids.dialogText}
+        busy={dlg.busy && !dlg.waiting}
+        error={dlgNotice}
+        confirmLabel={dlg.waiting || dlg.error ? strings.retry : strings.save}
+        busyLabel={strings.saving}
+        cancelLabel={strings.cancel}
+        onConfirm={confirmDialog}
+        onCancel={cancelDialog}
+      >
+        <p id={ids.dialogText}>{dlg.mode === 'copy' ? strings.saveCopyText : strings.saveText}</p>
+        <Field label={strings.dialogName} className="dialog-field">
+          <input
+            ref={dialogName}
+            value={dlg.name}
+            aria-invalid={dlg.nameError || undefined}
+            aria-describedby={dlg.nameError ? ids.dialogNameError : undefined}
+            onChange={(e) => { const v = e.target.value; setDlg((s) => ({ ...s, name: v, nameError: s.nameError && !v.trim() })); }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              if (!(dlg.busy && !dlg.waiting)) confirmDialog();
+            }}
+          />
+        </Field>
+        {dlg.nameError && <p className="error small" role="alert" id={ids.dialogNameError}>{strings.nameNeeded}</p>}
+      </Dialog>
+      <Toast id={toast.id} message={toast.message} tone="success" onDismiss={() => setToast((t) => ({ ...t, message: '' }))} />
     </div>
   );
 }

@@ -1,0 +1,262 @@
+// Explore's pure parts (plan 2.0 package 4, task 2.0.4): the query the builder stores for fixed choices (the bytes the
+// client of commit 68c44f9 sent, taken from the old copy's sequence), "nothing changed" for stored queries of several
+// shapes, a save that changes only what the person changed, the suggested name, the search, and the members a select must
+// show although the model does not list them.
+// Node's built-in test runner, no dependency: node --test 'tests/web/*.test.mjs'
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const root = new URL('../../', import.meta.url);
+const eq = await import(new URL('web/client/src/components/exploreQuery.js', root).href);
+const {
+  emptyQuery, normalize, toCubeQuery, toggleMember, setTime, customRange, addFilter, updateFilter, removeFilter, filterValues,
+  sortEntry, setSortMember, setSortDirection, setLimit, sortable, withCurrent, holdsChoices, sameQuery, queryChanged,
+  queryToStore, unsavedChanges, saveBody, newBody, saveAction, suggestName, copyName, matchesSearch, memberKind, noValue,
+} = eq;
+
+// ---- The same choices, the same bytes -------------------------------------------------------------------------------
+// Each OLD_BYTES entry is the `query` of the POST /api/charts the old client (commit 68c44f9) sent for that chart of the
+// stored-shape sequence, as it went over the wire (the driver's network log on the old copy, p24/r2 of the build), with
+// the choices made in the same order below. The value of shape 1's filter is the first suggestion the old client offered.
+const OLD_BYTES = {
+  'apitest-p24-shape-1': '{"measures":["sales.revenue","sales.units"],"dimensions":["sales.country"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month","dateRange":"last 12 months"}],"limit":100,"filters":[{"member":"sales.channel","operator":"equals","values":["Marketplace"]}],"order":{"sales.revenue":"asc"}}',
+  'apitest-p24-shape-2': '{"measures":["orders_overview.count"],"dimensions":["orders_overview.status"],"timeDimensions":[{"dimension":"orders_overview.created_at","granularity":"week","dateRange":["2025-01-01","2025-06-30"]}],"limit":500,"filters":[{"member":"orders_overview.country","operator":"set","values":[]}]}',
+  type: '{"measures":["sales.revenue"],"dimensions":["sales.channel"],"timeDimensions":[],"limit":500}',
+};
+const SUGGESTED = 'Marketplace';
+
+/** The choices of the sequence, replayed through the pure functions in the order the driver makes them on the page. */
+function shape1() {
+  let q = emptyQuery();
+  q = toggleMember(q, 'measures', 'sales.revenue');
+  q = toggleMember(q, 'measures', 'sales.units');
+  q = toggleMember(q, 'dimensions', 'sales.country');
+  q = setTime(q, { dimension: 'sales.ordered_at' }, 'sales.ordered_at');
+  q = setTime(q, { granularity: 'month' });
+  q = setTime(q, { dateRange: 'last 12 months' });
+  q = addFilter(q, 'sales.category');
+  q = updateFilter(q, 0, { member: 'sales.channel', values: [] });
+  q = updateFilter(q, 0, { operator: 'equals' });
+  q = updateFilter(q, 0, { values: filterValues(SUGGESTED) });
+  q = setSortMember(q, 'sales.revenue');
+  q = setSortDirection(q, 'asc');
+  q = setLimit(q, '100');
+  return q;
+}
+
+function shape2() {
+  let q = emptyQuery();
+  q = toggleMember(q, 'measures', 'orders_overview.count');
+  q = toggleMember(q, 'dimensions', 'orders_overview.status');
+  q = setTime(q, { dimension: 'orders_overview.created_at' }, 'orders_overview.created_at');
+  q = setTime(q, { granularity: 'week' });
+  q = setTime(q, { dateRange: customRange(Date.UTC(2026, 11, 18)) });
+  q = setTime(q, { dateRange: ['2025-01-01', q.timeDimensions[0].dateRange[1]] });
+  q = setTime(q, { dateRange: [q.timeDimensions[0].dateRange[0], '2025-06-30'] });
+  q = addFilter(q, 'orders_overview.status');
+  q = updateFilter(q, 0, { member: 'orders_overview.country', values: [] });
+  q = updateFilter(q, 0, { operator: 'set' });
+  return q;
+}
+
+function typeChart() {
+  let q = emptyQuery();
+  q = toggleMember(q, 'measures', 'sales.revenue');
+  q = toggleMember(q, 'dimensions', 'sales.channel');
+  return q;
+}
+
+test('the same choices give the query the client of 68c44f9 sent, byte for byte', () => {
+  assert.equal(JSON.stringify(toCubeQuery(shape1())), OLD_BYTES['apitest-p24-shape-1'], 'shape 1: two measures, a dimension, a grouped time field with a preset range, a suggested filter value, a sort, a row limit');
+  assert.equal(JSON.stringify(toCubeQuery(shape2())), OLD_BYTES['apitest-p24-shape-2'], 'shape 2: a custom date range typed in, an "is set" filter');
+  assert.equal(JSON.stringify(toCubeQuery(typeChart())), OLD_BYTES.type, 'the eight type charts: one measure, one dimension');
+  assert.equal(JSON.stringify(newBody('  apitest-p24-type-pie ', typeChart(), 'pie')),
+    `{"name":"apitest-p24-type-pie","description":"","query":${OLD_BYTES.type},"viz":{"type":"pie"}}`, 'a new chart\'s POST body');
+});
+
+test('the builder\'s steps', () => {
+  let q = toggleMember(emptyQuery(), 'measures', 'a.x');
+  q = setSortMember(q, 'a.x');
+  assert.deepEqual(q.order, { 'a.x': 'desc' }, 'a sort starts high to low');
+  q = toggleMember(q, 'measures', 'a.x');
+  assert.deepEqual(q.order, {}, 'unchoosing a member drops its sort');
+  assert.deepEqual(q.measures, []);
+  // Time: another field keeps the grouping and the date range; none leaves nothing; an empty grouping is dropped.
+  let t = setTime(emptyQuery(), { dimension: 'a.day' }, 'a.day');
+  t = setTime(t, { granularity: 'month' });
+  t = setTime(t, { dateRange: 'last 12 months' });
+  assert.deepEqual(setTime(t, { dimension: 'a.other' }).timeDimensions, [{ dimension: 'a.other', granularity: 'month', dateRange: 'last 12 months' }]);
+  assert.deepEqual(setTime(t, { dimension: '' }).timeDimensions, []);
+  assert.deepEqual(setTime(t, { granularity: '' }).timeDimensions, [{ dimension: 'a.day', dateRange: 'last 12 months' }]);
+  assert.deepEqual(setTime(emptyQuery(), { granularity: 'week' }, 'a.day').timeDimensions, [{ dimension: 'a.day', granularity: 'week' }]);
+  assert.deepEqual(customRange(Date.UTC(2026, 11, 18, 23, 30)), ['2026-11-18', '2026-12-18']);
+  // Filters
+  let f = addFilter(emptyQuery(), 'a.d');
+  f = addFilter(f, 'a.e');
+  assert.deepEqual(f.filters, [{ member: 'a.d', operator: 'equals', values: [] }, { member: 'a.e', operator: 'equals', values: [] }]);
+  assert.deepEqual(removeFilter(f, 0).filters, [{ member: 'a.e', operator: 'equals', values: [] }]);
+  assert.deepEqual(filterValues(' x, y ,, z '), ['x', 'y', 'z']);
+  assert.deepEqual(toCubeQuery(f).filters, undefined, 'a filter with no value is not sent');
+  assert.equal(noValue('set'), true);
+  assert.equal(noValue('equals'), false);
+  // Sort and limit
+  assert.deepEqual(sortEntry(emptyQuery()), ['', 'desc']);
+  const s = setSortDirection(setSortMember(toggleMember(emptyQuery(), 'measures', 'a.x'), 'a.x'), 'asc');
+  assert.deepEqual(setSortMember(s, '').order, {});
+  assert.equal(toCubeQuery(setLimit(emptyQuery(), '')).limit, 500, 'an empty row limit is 500');
+  assert.deepEqual(sortable(t), ['a.day'], 'a grouped time field can be sorted');
+  assert.deepEqual(sortable(setTime(t, { granularity: '' })), []);
+});
+
+// ---- Saving changes only what was changed -----------------------------------------------------------------------------
+// Stored queries of several shapes: the seed's (no row limit, no dimensions), with keys the builder does not know, with
+// Cube's array order, with a filter without values, and the builder's own.
+const SHAPES = {
+  seedNoLimit: { measures: ['sales.revenue', 'sales.gross_margin'], timeDimensions: [{ dimension: 'sales.ordered_at', granularity: 'month', dateRange: 'last 12 months' }] },
+  seedSorted: { measures: ['sales.revenue'], dimensions: ['sales.category'], timeDimensions: [{ dimension: 'sales.ordered_at', dateRange: 'last 12 months' }], order: { 'sales.revenue': 'desc' } },
+  seedLimited: { measures: ['sales.revenue'], dimensions: ['sales.product'], order: { 'sales.revenue': 'desc' }, limit: 15 },
+  unknownKeys: { measures: ['sales.revenue'], timezone: 'UTC', segments: ['sales.big'], offset: 10, total: true, ungrouped: false },
+  arrayOrder: { measures: ['sales.revenue'], dimensions: ['sales.channel'], order: [['sales.revenue', 'asc']] },
+  emptyFilter: { measures: ['sales.revenue'], filters: [{ member: 'sales.channel', operator: 'equals', values: [] }] },
+  builder: { measures: ['sales.revenue'], dimensions: [], timeDimensions: [], limit: 500 },
+  noFields: {},
+};
+const chart = (query, over = {}) => ({ id: 1, name: 'Revenue', description: 'Kept as it is', query, viz: { type: 'line', note: 'kept' }, ...over });
+const screenOf = (saved) => ({ name: saved.name, q: normalize(saved.query), type: saved.viz.type });
+
+test('nothing changed: opening a chart of any stored shape marks nothing, and Save sends nothing', () => {
+  for (const [shape, query] of Object.entries(SHAPES)) {
+    const saved = chart(query);
+    const screen = screenOf(saved);
+    assert.deepEqual(unsavedChanges(saved, screen), { name: false, query: false, type: false, any: false }, shape);
+    assert.equal(saveAction(saved, screen), 'nothing', shape);
+    assert.equal(queryToStore(saved.query, screen.q), saved.query, `${shape}: the stored query as loaded, the same object`);
+  }
+  assert.equal(unsavedChanges(chart(SHAPES.builder, { name: ' Revenue ' }), { ...screenOf(chart(SHAPES.builder)), name: 'Revenue  ' }).name, false,
+    'the name is compared trimmed on both sides');
+  assert.equal(unsavedChanges(chart(SHAPES.builder, { viz: {} }), { ...screenOf(chart(SHAPES.builder)), type: 'table' }).type, false,
+    'a stored viz without a type is a table, as the page shows it');
+});
+
+test('only the name or the type changed: the PUT carries the stored query as loaded, the description and the rest of viz', () => {
+  for (const [shape, query] of Object.entries(SHAPES)) {
+    const saved = chart(query);
+    const typed = { ...screenOf(saved), type: 'bar' };
+    assert.equal(saveAction(saved, typed), 'save', shape);
+    const body = saveBody(saved, typed);
+    assert.equal(body.query, saved.query, `${shape}: the same object`);
+    assert.equal(JSON.stringify(body.query), JSON.stringify(query), `${shape}: byte for byte`);
+    assert.deepEqual(body.viz, { type: 'bar', note: 'kept' });
+    assert.equal(body.description, 'Kept as it is');
+    const renamed = saveBody(saved, { ...screenOf(saved), name: '  New name ' });
+    assert.equal(renamed.name, 'New name');
+    assert.equal(renamed.query, saved.query, `${shape}: a rename keeps the query`);
+    assert.deepEqual(renamed.viz, { type: 'line', note: 'kept' });
+  }
+  assert.equal(saveBody(chart(SHAPES.builder, { description: undefined }), screenOf(chart(SHAPES.builder))).description, '',
+    'no description loaded: the empty one the server stores');
+});
+
+test('a changed field stores the builder\'s shape (row limit 500 when it had none); undoing it by hand marks nothing', () => {
+  const saved = chart(SHAPES.unknownKeys);
+  const screen = screenOf(saved);
+  const added = { ...screen, q: toggleMember(screen.q, 'dimensions', 'sales.channel') };
+  assert.deepEqual(unsavedChanges(saved, added), { name: false, query: true, type: false, any: true });
+  assert.deepEqual(saveBody(saved, added).query, { measures: ['sales.revenue'], dimensions: ['sales.channel'], timeDimensions: [], limit: 500 },
+    'timezone, segments, offset, total and ungrouped are not in the builder\'s shape');
+  const undone = { ...added, q: toggleMember(added.q, 'dimensions', 'sales.channel') };
+  assert.equal(unsavedChanges(saved, undone).any, false, 'chosen and unchosen again: nothing changed');
+  assert.equal(saveBody(saved, undone).query, saved.query, 'and the stored query is sent as it was');
+  // A changed row limit, sort, filter or time setting each count.
+  const seed = chart(SHAPES.seedNoLimit);
+  const s = screenOf(seed);
+  assert.equal(queryChanged(seed.query, setLimit(s.q, '25')), true, 'row limit');
+  assert.equal(queryChanged(seed.query, setLimit(s.q, '500')), false, 'the row limit it is read with: no change');
+  assert.equal(queryChanged(seed.query, setSortMember(s.q, 'sales.revenue')), true, 'sort');
+  assert.equal(queryChanged(seed.query, setTime(s.q, { granularity: 'week' })), true, 'grouping');
+  assert.equal(queryChanged(seed.query, addFilter(s.q, 'sales.channel')), false, 'a filter row with no value is not part of the query');
+  assert.equal(queryChanged(seed.query, updateFilter(addFilter(s.q, 'sales.channel'), 0, { values: ['web'] })), true, 'a filter');
+  const arr = chart(SHAPES.arrayOrder);
+  assert.equal(queryChanged(arr.query, setSortDirection(screenOf(arr).q, 'desc')), true, 'Cube\'s array order is read and changed');
+});
+
+test('"last saved" is what the PUT sent: a field changed while it ran keeps the mark', () => {
+  const saved = chart(SHAPES.seedNoLimit);
+  const sent = { ...screenOf(saved), type: 'bar' };
+  const lastSaved = { id: saved.id, ...saveBody(saved, sent) };
+  assert.equal(unsavedChanges(lastSaved, sent).any, false, 'what was sent is now saved');
+  const later = { ...sent, q: toggleMember(sent.q, 'measures', 'sales.units') };
+  assert.equal(unsavedChanges(lastSaved, later).any, true, 'the field chosen while the PUT ran is still unsaved');
+  assert.equal(saveAction(lastSaved, later), 'save');
+});
+
+test('an empty name sends nothing; a new chart\'s body', () => {
+  const saved = chart(SHAPES.builder);
+  assert.equal(saveAction(saved, { ...screenOf(saved), name: '   ' }), 'name');
+  assert.equal(saveAction(saved, { ...screenOf(saved), name: '', type: 'bar' }), 'name', 'an empty name wins over other changes');
+  assert.deepEqual(newBody(' A ', typeChart(), 'kpi'), { name: 'A', description: '', query: toCubeQuery(typeChart()), viz: { type: 'kpi' } });
+  assert.equal(copyName(' Revenue by channel '), 'Revenue by channel (copy)');
+});
+
+test('normalize reads every stored shape without failing (fails closed to an empty list)', () => {
+  assert.deepEqual(normalize(null), emptyQuery());
+  assert.deepEqual(normalize({ measures: 'x', dimensions: null, filters: {}, order: [['a.x', 'asc'], 'junk'] }),
+    { ...emptyQuery(), measures: [], dimensions: [], filters: [], order: { 'a.x': 'asc' } });
+  assert.equal(normalize(SHAPES.unknownKeys).timezone, 'UTC', 'unknown keys stay in the builder\'s state, as before');
+  assert.equal(normalize(SHAPES.seedNoLimit).limit, 500);
+  assert.equal(sameQuery({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 }), true, 'key order does not count');
+  assert.equal(sameQuery({ a: [1, 2] }, { a: [2, 1] }), false, 'list order counts');
+});
+
+// ---- Names, search, kinds, members the model does not list ---------------------------------------------------------------
+const TITLES = { 'sales.revenue': 'Revenue', 'orders_overview.count': 'Orders', 'sales.country': 'Country', 'sales.channel': 'Channel', 'sales.ordered_at': 'Ordered at' };
+const titleOf = (n) => TITLES[n];
+
+test('the suggested name: measures, then by dimensions, then per grouping', () => {
+  let q = toggleMember(toggleMember(emptyQuery(), 'measures', 'sales.revenue'), 'measures', 'orders_overview.count');
+  q = toggleMember(q, 'dimensions', 'sales.country');
+  q = setTime(setTime(q, { dimension: 'sales.ordered_at' }), { granularity: 'month' });
+  assert.equal(suggestName(q, titleOf), 'Revenue, Orders by Country per month');
+  let r = setTime(setTime(toggleMember(emptyQuery(), 'measures', 'sales.revenue'), { dimension: 'sales.ordered_at' }), { granularity: 'month' });
+  assert.equal(suggestName(r, titleOf), 'Revenue per month');
+  r = setTime(r, { granularity: '' });
+  assert.equal(suggestName(r, titleOf), 'Revenue', 'a time field without grouping adds nothing');
+  assert.equal(suggestName(toggleMember(toggleMember(emptyQuery(), 'dimensions', 'sales.country'), 'dimensions', 'sales.channel'), titleOf), 'Country, Channel');
+  assert.equal(suggestName(emptyQuery(), titleOf), '', 'no field chosen: no suggestion');
+  assert.equal(suggestName(toggleMember(emptyQuery(), 'measures', 'x.unknown'), titleOf), 'x.unknown', 'a member with no title by its name');
+  assert.equal(suggestName(setTime(emptyQuery(), { dimension: 'sales.ordered_at', granularity: 'week' }), titleOf), 'Ordered at per week');
+});
+
+test('the search matches the title, the short title and the name, ignoring case', () => {
+  const m = { name: 'sales.gross_margin', title: 'Sales Gross margin', shortTitle: 'Gross margin' };
+  for (const text of ['gross', 'GROSS M', 'sales.gross', 'Sales Gross', '  margin  ', '']) assert.equal(matchesSearch(m, text), true, text);
+  for (const text of ['revenue', 'margins', 'gross_margin_x']) assert.equal(matchesSearch(m, text), false, text);
+  assert.equal(matchesSearch({ name: 'a.b' }, 'B'), true, 'a member with only a name');
+});
+
+test('a member the model does not list is an option of its own, never replaced by another', () => {
+  assert.deepEqual(withCurrent(['a.x', 'a.y'], 'a.y'), [{ name: 'a.x', known: true }, { name: 'a.y', known: true }]);
+  assert.deepEqual(withCurrent(['a.x'], 'b.gone'), [{ name: 'a.x', known: true }, { name: 'b.gone', known: false }]);
+  assert.deepEqual(withCurrent(['a.x'], ''), [{ name: 'a.x', known: true }], 'no sort: nothing added');
+  assert.deepEqual(withCurrent([], undefined), []);
+});
+
+test('switching the view asks only when the query holds a field, a filter or a sort', () => {
+  assert.equal(holdsChoices(emptyQuery()), false);
+  assert.equal(holdsChoices(setLimit(emptyQuery(), '20')), false, 'a row limit alone is not a choice the switch clears');
+  assert.equal(holdsChoices(toggleMember(emptyQuery(), 'measures', 'a.x')), true);
+  assert.equal(holdsChoices(toggleMember(emptyQuery(), 'dimensions', 'a.x')), true);
+  assert.equal(holdsChoices(setTime(emptyQuery(), { dimension: 'a.t' })), true);
+  assert.equal(holdsChoices(addFilter(emptyQuery(), 'a.d')), true);
+  assert.equal(holdsChoices({ ...emptyQuery(), order: { 'a.x': 'asc' } }), true);
+});
+
+test('the kind of a field', () => {
+  assert.equal(memberKind({ type: 'number' }), 'number');
+  assert.equal(memberKind({ type: 'count' }), 'number');
+  assert.equal(memberKind({ type: 'time' }), 'time');
+  assert.equal(memberKind({ type: 'boolean' }), 'boolean');
+  assert.equal(memberKind({ type: 'string' }), 'text');
+  assert.equal(memberKind(undefined), 'text');
+});

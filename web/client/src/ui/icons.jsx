@@ -91,6 +91,33 @@ const PATHS = {
       <path d="M8 2.25v11.5a5.75 5.75 0 0 0 0-11.5z" fill="currentColor" stroke="none" />
     </>
   ),
+  // Explore (plan 2.0 package 4): the kinds of a field (number, text, time, yes or no) and the design panel's toggle. A
+  // field's icon is hidden like every icon; its kind is said in words beside it (visually hidden).
+  kindNumber: <path d="M6.25 2.5L5 13.5M11 2.5L9.75 13.5M3 6h10.5M2.5 10h10.5" />,
+  kindText: (
+    <>
+      <path d="M2.5 13l3-9.5 3 9.5M3.6 10h3.8" />
+      <path d="M13.5 13V9.75a1.75 1.75 0 0 0-3.25-.9M13.5 11.25c-.4-.5-1-.75-1.75-.75-1 0-1.75.6-1.75 1.3s.75 1.2 1.75 1.2c.7 0 1.35-.3 1.75-.9" />
+    </>
+  ),
+  kindTime: (
+    <>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 4.75V8l2.25 1.5" />
+    </>
+  ),
+  kindBoolean: (
+    <>
+      <rect x="1.75" y="4.5" width="12.5" height="7" rx="3.5" />
+      <circle cx="10.75" cy="8" r="1.75" fill="currentColor" stroke="none" />
+    </>
+  ),
+  panelRight: (
+    <>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <path d="M10 2.5v11" />
+    </>
+  ),
 };
 
 export default function Icon({ name, size = 16 }) {

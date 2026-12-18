@@ -7793,3 +7793,142 @@ Built by `opus-builder` (Opus 5.5) in slot 1 from `daedf8f`, from the report fil
   after the approval); merged as `326a532` (#47).
 - **Release risk (O20):** unchanged from package 2 and still to be passed on before the next release that is run from
   this client; this package adds the dashboard's view and edit modes and its side panel.
+
+## 2026-12-18 · Phase 2, epic 2.0, package 4: Explore in three columns
+
+Task 2.0.4, plan `docs/plans/2.0-ui-foundations.md` package 4 (revision 8, with D-2.0-d), built by `opus-builder` (Opus
+5.5) in slot 1 on branch `p2-2.0-4-explore`, from `68c44f9`. [Interface patterns](/design/ui-patterns), "Explore".
+
+**What was done**
+
+- **Three columns** (`pages/Explore.jsx`, `styles.css`): the fields (left), the result with its tabs (middle), the
+  design panel (right). From 1200 px three columns with the result column at least 360 px wide (`minmax(360px, 1fr)`),
+  from 901 px to 1199 px two (fields and design stacked on the left), up to 900 px one, in the order fields, design,
+  result. The old `.panel` and `.workspace` rules are gone.
+- **The query rules are pure** (`components/exploreQuery.js`, no imports): `normalize` and `toCubeQuery` as before, the
+  field toggle and the time setter (closures over the page's state before) and the filter, sort and limit setters as
+  functions of the query, and the new parts: `queryChanged`, `queryToStore`, `unsavedChanges`, `saveBody`, `newBody`,
+  `saveAction`, `suggestName`, `copyName`, `matchesSearch`, `withCurrent`, `holdsChoices`, `memberKind`. Tested in
+  `tests/web/explore-query.test.mjs` (13 tests), whose expected bytes are the `query` of the `POST`s the client of
+  `68c44f9` sent on the old copy (`p24/old-rows.json`).
+- **Save changes only what was changed:** a saved chart's query is stored, run and shown as loaded until its fields,
+  time settings, filters, sort or row limit change; a name or type change sends the stored query as loaded; every `PUT`
+  carries the description as loaded, and "Save as new" copies it; "Save" with nothing changed sends nothing and says so.
+- **Saving:** a new chart is named in the save dialog (suggested name from the fields; focus in the field with its text
+  selected; Enter confirms; the `POST` takes `signal` and `onWait`, so Cancel drops it while it waits for the sign-in
+  service). The page that saved hands the saved chart, the toast, both tabs and the model to the page `App.jsx` mounts at
+  the new address, through a module value read once (`handoff`): no second read, no skeleton. A saved chart saves without
+  a dialog; a failure is an `ErrorState` under the header with "Try again" and "Dismiss" (`NoAccess`, announced, for the
+  role body). "Unsaved changes" with "Reset to saved" (name, view, query, type); "last saved" is what the `PUT` sent.
+- **The fields:** the View select (a view the person's `/meta` does not list keeps its own option and a sentence), a
+  search over title, short title and name (Escape clears it; no match offers "Clear search"), checkboxes with a kind
+  icon (number, text, time, yes or no, also said in words), one time field. Switching the view with fields, a filter or
+  a sort chosen asks first in a `Dialog` (focus on Cancel).
+- **The result:** the header ("New chart" or the editable name; the unsaved mark; "Add to dashboard" as a labelled
+  select with an "Add" button, saved charts only; Save; "More actions" with "Save as new"); the tabs Results, Chart and
+  Query (a new chart starts on Results, a saved one opens on Chart) with the row count and the pre-aggregation badge; the
+  four states on Results and Chart; "Still working…" with "Stop waiting" after 30 seconds (`slowAfter`), the stopped state
+  replacing the earlier result, its count and its badge; the Query tab's JSON and, with `cube.sql`, the generated SQL,
+  requested only while the tab shows and only for a loadable query, with its own Skeleton and `ErrorState` (reference).
+- **The design panel:** part of the page, open from the start, its heading a button "Design" that collapses it
+  (`aria-expanded`, kept in `localStorage` as `cubebi-design`). "Fields": every member the query names, each with
+  "Remove" (members `/meta` does not list by their name, as options of their own), the grouping, the date range with
+  "Custom…" and labelled From and To, the filters (every control named, each row its own suggestion list, the read aborted
+  on a change), sort and row limit. "Style": the chart type.
+- **Opening a saved chart:** a Skeleton while it is read, an `ErrorState` with "Try again" for a failed read, `NoAccess`
+  for the role body, and an empty state with a link to Charts (and no Save) for a chart that does not exist.
+- **Parts:** `Dialog` takes `initialFocus` (a ref; focused, its text selected) and `describedBy`; without them it opens
+  on Cancel as before. `icons.jsx` has the four kind icons and the panel icon. The comment of `useCubeQuery.js` says that
+  Explore now passes `slowAfter`.
+- **Docs:** the pattern guide (patterns 3, 6 and 7, the Dialog and Tabs rows, `cubebi-design`, "Stopping a wait", a
+  section "Explore" that cites D-2.0-d and says what a save stores, and "A side panel or a dialog" with the one
+  exception), `configuration.md` (the generated SQL under the Query tab, `cubebi-design`), `demo-users.md`,
+  `repository.md` (what `tests/web/` holds), the roadmap (2.0.4 ticked).
+
+**Today's abilities (plan step 1), one R2 line each on the new copy** (`p24/r2-new-2.log`; quoted by the start of the line):
+
+- [x] view choice: "checklist: view choice"; [x] measures: "checklist: measures"; [x] dimensions: "checklist:
+  dimensions"; [x] the time field: "checklist: the time field"; [x] its grouping: "checklist: its grouping"; [x] date
+  range: "checklist: the date range"; [x] custom range: "checklist: the custom range";
+- [x] filters with value suggestions: "checklist: filters with value suggestions"; [x] sort: "checklist: sort"; [x] row
+  limit: "checklist: row limit";
+- [x] name and save: "checklist: name and save"; [x] save as new: "save changes only what was changed: Save as new";
+  [x] add to dashboard: "add to dashboard: 'Add' sends one request"; [x] opening a saved chart at `#/explore/<id>`:
+  "checklist: the eight chart types, each opened on the Chart tab";
+- [x] the eight chart types: the same line; [x] the data table (200 rows shown) and the row count: "checklist: the data
+  table"; [x] the generated SQL (`cube.sql` only): "Query tab: as a Developer the generated SQL shows" and "refusals: an
+  Explorer sees the Query tab with the query JSON and no generated SQL"; [x] the query JSON: "checklist: the query JSON";
+  [x] the pre-aggregation badge: "checklist: the pre-aggregation badge";
+- [x] the four states: "checklist: the skeleton while the result loads", "checklist: the 'choose fields' empty state",
+  "checklist: ErrorState with the Cube reference", "checklist: NoAccess for the role body, announced".
+
+**Departures and choices within the plan**
+
+- **The query that is run and shown** for a saved chart is the one a save would store (`queryToStore`): the stored query
+  until a field changes. Before, Explore ran and showed the builder's shape (row limit 500, unknown keys dropped), so a
+  chart without a row limit showed other rows in Explore than on its tile.
+- **The markup order is fields, result, design** (the three-column order), so below 1200 px, where the design panel
+  stands above the result, the Tab order goes from the fields to the result and then to the design panel.
+- **One save at a time:** while a `PUT` runs, Save reads "Saving…" and is `aria-disabled`; a click then does nothing.
+- **The sort** is removed by choosing "Default order" (no separate Remove button).
+- **"Add to dashboard"** adds with the width of the stored type (the chart that is added), not the type on screen.
+- **While a new result loads** the earlier one stays with the loading bar, as before and as the four-states guide allows;
+  only the stopped state replaces it (step 4).
+- **Focus** never falls to the page body when the control it was on goes away (lesson of package 3): after "Remove" to
+  the row that takes its place, after "Stop waiting" to "Try again", after a retry to the chosen tab, after "Dismiss" or
+  "Reset to saved" to Save, after a failed dashboards list's "Try again" to the select, after a failed open's "Try again"
+  to the name. After the first save focus is on Save, after "Save as new" on "More actions".
+- `docs/guide/repository.md` (what `tests/web/` holds) is outside the plan's list. ADR 0031 still names a "Generated
+  SQL" tab; it is a decision record and was left as written. `docs/guide/getting-started.md` holds no Explore wording.
+- The client bundle grew past Vite's 1,500 kB warning limit (1,500.4 kB minified, from 1,480.5 kB): a warning, not an
+  error; `web/client/vite.config.js` was not changed.
+
+**Problems and fixes**
+
+- The driver's first full run (`p24/r2-new-1.log`, 143 passed, 23 failed) failed on its own bugs, not on the client:
+  `js()` read an expression starting with `{` as a block (every object literal came back empty; fixed in
+  `p24/r2/base.py`), the first save's skeleton list was read at the end of the sequence instead of on landing (it then
+  held the next charts' mounts), "looking" chose `sales.revenue` before choosing the view, the dashboards-list rule was
+  used up by the Dashboards page that `open_chart` passes through, the console line counted the `401` of `GET /api/me`
+  before the sign-in, and the held-`PUT` line looked for `sales.discount_rate` among the measures (it is a dimension; found
+  through the INFO lines of `p24/r2-t2.log`). Targeted runs `p24/r2-t1.log` (29 passed, 1 failed: that last bug),
+  `p24/r2-t2.log` (13 passed, 1 failed, the same, with its INFO lines) and `p24/r2-t3.log` (14 passed, 0 failed), then the
+  second full run. No client code changed after the rehearsal.
+- One planted negative named the wrong test at first (`p24/neg-1.log`: the "array order ignored" plant was caught by
+  "normalize reads every stored shape", not by "nothing changed"); its expectation was corrected (`p24/neg-2.log`).
+
+**How it was verified** (evidence in the slot's scratch folder, `p24/`; driver `p24/r2/` with `run.sh`, `base.py`,
+`r2.py`, `new.py`, kept for the reviewer)
+
+- **Old copy** (`rehearse-rebuild.sh 68c44f9`, `KEEP=1`; `p24/rehearse-old.log`: exit 0, verify 189 of 189, API tests
+  passed): `p24/r2-old-1.log`, 5 passed, 0 failed: the sequence through the old client (10 charts, one `POST` and one row
+  each; rows, hashes and `POST` bytes kept in `p24/old-rows.json`), the control "a `PUT` answered 500 shows one muted line
+  and no 'Try again'", and a control that the old "Save" with nothing changed rewrote a stored query (`timezone` dropped,
+  `limit` 500) and blanked the description. Content hash before and after equal (`p24/hash-old-before.txt`,
+  `p24/hash-old-after.txt`). Removed (`p24/remove-old.log`).
+- **Unit tests** (`tests/web/`, pinned Node image, no network): 64 of 64 (`p24/webtests-final.log`), four test files ran
+  of four (`p24/webtests-files.log`). Planted negatives (`p24/neg.sh`): 17 plants in a scratch copy of
+  `exploreQuery.js`, each failing its named test (`p24/neg-2.log`; `p24/neg-1.log` is the first run, 16 and 1 named
+  wrongly, see above). Client build exit 0 (`p24/webbuild-1.log`, `p24/webbuild-final.log`). R3: `git diff --exit-code`
+  on `web/package.json` and `web/package-lock.json` clean.
+- **New copy** (`rehearse-rebuild.sh --worktree`, `KEEP=1`; `p24/rehearse-new-1.log`: exit 0, verify 189 of 189 (its
+  five FAIL lines are the refusal cases of section 8, expected), API tests passed, `tests/api/roles.mjs` 245 passed,
+  the restore runbook 340 passed). Driver `p24/r2-new-2.log`: **207 passed, 0 failed** (lines in
+  `p24/r2-new-2.lines.txt`), light and dark: the same stored shape (10 hashes equal to the old client's, and the same suggested value), save
+  changes only what was changed (9), looking changes nothing (content hash equal around it, `shots-new-2/hash-looking.txt`), the
+  step-1 checklist, fields, members `/meta` does not list, keyboard, dialogs, saving, unsaved changes, switching the
+  view, add to dashboard, opening, the Query tab, the slow answer (the lock on the copy's `sales.orders`, 75 s), layout
+  (22 measurements per theme at 1440, 1200, 1199, 1000, 900 and 390 px), refusals, and no console error after sign-in. The run's
+  content hash differs from the one before it (`p24/hash-new-before-2.txt`, `p24/hash-new-after-2.txt`) only by the
+  seeded chart "Revenue by channel": the test changed its type and name and put name, description, query and viz back
+  through the API, so only its `updated_at` moved (checked by `psql` on the copy). `verify.sh` with the six variables
+  after the runs: 189 of 189 (`p24/verify-kept.log`). The copy was removed (`p24/remove-new.log`).
+- **Screenshots** in `p24/shots-new-2/` (light and dark: a new chart, a saved chart on each tab, the design panel on each
+  tab and collapsed, the save dialog, a failed save, the role refusal, "Unsaved changes", "Still working…", the stopped
+  state, 390 px, the unknown members and view), looked at; old client in `p24/shots-old/`.
+- **Rule 11:** every browser run was started by `p24/r2/run.sh` with its own `HOME`, XDG folders, `TMPDIR` and profile in
+  a throwaway subfolder; the marker is `p24/chrome-marker`. New entries in the real home appeared only under
+  `.config/google-chrome` and `.cache/google-chrome`, from the owner's own Chrome (no `--user-data-dir`, no
+  `--headless`, in every process listing); other headless browser processes on this host belong to other work. None was
+  touched; no driver Chrome was left running.
+- The docs build (`cubebi-docs-build1`, as `CLAUDE.md` writes it): exit 0 (`p24/docs-build-2.log`).
