@@ -3,7 +3,7 @@ import { api, can, cubeApi, loadMeta, shown, viewOf } from '../api.js';
 import Chart, { DataTable, VIZ_TYPES } from '../components/Chart.jsx';
 import { addWidth, deleteCancel, queryReady } from '../components/dashboardChanges.js';
 import {
-  OPERATORS, addFilter, afterSave, copyName, customRange, emptyQuery, filterValues, holdsChoices, isGroupFilter, limitShown,
+  OPERATORS, addFilter, afterSave, copyName, customRange, emptyQuery, filterValues, holdsChoices, keptAsStored, limitField,
   matchesSearch, memberKind, newBody, noValue, normalize, queryToStore, removeFilter, resultShown, saveAction, saveBody,
   setLimit, setSortDirection, setSortMember, setTime, sortEntry, sortable, suggestName, toCubeQuery, toggleMember,
   unsavedChanges, updateFilter, withCurrent,
@@ -46,7 +46,8 @@ import Toast from '../ui/Toast.jsx';
 //   A retry from the stopped state never shows the earlier result again (`dropped`, resultShown in exploreQuery.js); the
 //   hook keeps it for the dashboard's tiles and the chart view as before.
 // - "Add" sends one request at a time (`addingRef`). A stored query without a row limit shows an empty Row limit field
-//   while it is the one that runs, and a stored filter group (or / and) one plain line (exploreQuery.js).
+//   while it is the one that runs (an emptied field otherwise says 500, which applies), and a stored filter the page cannot
+//   draw as a member row (a group, `{}`, the old `dimension` key) one plain line that says whether it applies now.
 // - A control the person used that goes away hands focus on (focusAfter): to the row that takes its place, the button
 //   that follows the state it ended, or the control it belongs to. "Stop waiting" that goes because the answer arrived
 //   does not: focus then falls to the page body.
@@ -142,8 +143,10 @@ const strings = {
   asc: 'Low → high',
   limit: 'Row limit',
   noLimit: "None: Cube's default",
-  groupFilter: 'A combined filter (and / or), kept as stored. A change to the fields, time, filters, sort or row limit saves the chart without it.',
-  removeGroup: (i) => `Remove filter ${i} (combined)`,
+  defaultLimit: '500 (the default)',
+  keptFilter: 'A stored filter this page cannot show in parts, kept as stored. It applies while the chart is as saved.',
+  keptFilterOff: 'A stored filter this page cannot show in parts. It is not applied to what is shown now; Reset to saved brings it back, and Save stores the chart without it.',
+  removeKept: (i) => `Remove filter ${i} (kept as stored)`,
   chartType: 'Chart type',
   // Switching the view
   switchTitle: 'Switch view',
@@ -426,6 +429,10 @@ export default function Explore({ chartId, navigate }) {
   const sqlAllowed = can('cube.sql');
   const sqlState = useGeneratedSql(runQuery, tab === 'query' && sqlAllowed && ready);
   const changes = saved ? unsavedChanges(saved, { name, q, type }) : null;
+  // Whether the query that runs is the stored one (nothing changed it): the Row limit field and the kept filters' line
+  // say what applies then.
+  const runsStored = Boolean(saved) && runQuery === saved.query;
+  const limit = limitField(q, runsStored);
   const dirty = Boolean(changes?.any);
 
   const say = (message) => setToast((t) => ({ id: t.id + 1, message }));
@@ -988,11 +995,11 @@ export default function Explore({ chartId, navigate }) {
                       const ops = OPERATORS[m?.type === 'number' ? 'number' : 'string'];
                       const n = i + 1;
                       // A filter group (or / and) has no member: one plain line, never a row showing another member.
-                      if (isGroupFilter(f)) {
+                      if (keptAsStored(f)) {
                         return (
                           <div key={i} className="filter filter-group" role="group" aria-label={strings.filterLabel(n)} data-group-filter>
-                            <p className="muted small">{strings.groupFilter}</p>
-                            <Button variant="link" data-remove-filter aria-label={strings.removeGroup(n)} onClick={() => removeFilterAt(i)}>{strings.remove}</Button>
+                            <p className="muted small">{runsStored ? strings.keptFilter : strings.keptFilterOff}</p>
+                            <Button variant="link" data-remove-filter aria-label={strings.removeKept(n)} onClick={() => removeFilterAt(i)}>{strings.remove}</Button>
                           </div>
                         );
                       }
@@ -1010,7 +1017,9 @@ export default function Explore({ chartId, navigate }) {
                         </div>
                       );
                     })}
-                    <Button variant="link" data-add-filter onClick={() => update((p) => addFilter(p, plainDims[0]?.name))}>{strings.addFilter}</Button>
+                    {filterMembers.length > 0 && (
+                      <Button variant="link" data-add-filter onClick={() => update((p) => addFilter(p, filterMembers[0]))}>{strings.addFilter}</Button>
+                    )}
                   </fieldset>
 
                   <fieldset className="members design-section">
@@ -1030,8 +1039,8 @@ export default function Explore({ chartId, navigate }) {
                         type="number"
                         min="1"
                         max="50000"
-                        placeholder={strings.noLimit}
-                        value={limitShown(q, Boolean(saved) && runQuery === saved.query)}
+                        placeholder={limit.empty === 'none' ? strings.noLimit : strings.defaultLimit}
+                        value={limit.value}
                         onChange={(e) => update((p) => setLimit(p, e.target.value))}
                       />
                     </Field>

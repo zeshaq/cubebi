@@ -251,12 +251,17 @@ offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header
   suggestion list; the suggestions are a help only and their read is aborted when the filter changes), the sort and the
   row limit. "Style": the chart type. A member the person's `/meta` does not list (a measure, a dimension, the time
   field, a filter's or the sort's member) is shown by its name, as an option of its own in its select, and can be
-  removed: no control shows another member in its place. A stored filter group (`or` or `and`, a filter with no member
-  of its own) is not drawn as a member row: it is one plain line saying that it is a combined filter kept as stored, with
-  "Remove" (a change). It runs while the query is untouched; a change to the fields, time, filters, sort or row limit
-  stores the builder's shape, which holds no group, so the chart is then saved without it, as before. The row limit of
-  a saved chart stored without one is empty, with the placeholder "None: Cube's default", while the stored
-  query is the one that runs; a typed limit, 500 included, is a change.
+  removed: no control shows another member in its place. A stored filter the page cannot draw as a member row (a group
+  `or` or `and`, `{}`, the old `dimension` key, anything without a member name; `keptAsStored`) is one plain line with
+  "Remove" (a change), never a row showing another member. While the stored query runs the line says that the filter is
+  kept as stored and applies; once a change makes the builder's query run, it says that the filter is not applied to
+  what is shown, that "Reset to saved" brings it back and that Save stores the chart without it: a change to the fields,
+  time, filters, sort or row limit stores the builder's shape, which holds no such filter, as before. "+ Add filter"
+  filters on the view's first dimension, else its first measure, and is not shown for a view with neither. The row limit
+  (one rule, `limitField`, gives the field's value and what its placeholder says): a saved chart stored without one
+  shows an empty field with "None: Cube's default" while the stored query is the one that runs; in every other state an
+  empty field says "500 (the default)", which is what runs and what Save stores. A typed limit, 500 included, is a
+  change.
 - **What a save stores.** A chart is still its name, description, query and viz (`viz` holds only the type), through the
   existing routes. A saved chart's query is stored, run and shown as loaded until the person changes its fields, time
   settings, filters, sort or row limit; when only the name or the type changed, the `PUT` carries the stored query as it

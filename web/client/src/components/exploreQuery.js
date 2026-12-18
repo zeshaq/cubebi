@@ -15,9 +15,10 @@
 //
 // Two things a stored query can hold that the builder's shape cannot are kept in the builder's state so that the page can
 // show them truly and a change to them counts (fix round 1 of the package, after G2 pass 1): `noLimit`, set by normalize
-// when the stored query has no row limit (the field then shows none, and a typed 500 is a change), and a filter group
-// (`or` / `and`, a filter without `member`), shown as one line and removable. A change stores the builder's shape, which
-// has a row limit and no group, as before.
+// when the stored query has no row limit (the field then shows none, and a typed 500 is a change), and a filter the page
+// cannot draw as a member row (`keptAsStored`: a group `or` / `and`, `{}`, the old `dimension` key, anything without a
+// `member`; fix round 2), shown as one line and removable. A change stores the builder's shape, which has a row limit
+// and none of those filters, as before.
 
 export const OPERATORS = {
   string: [['equals', 'is'], ['notEquals', 'is not'], ['contains', 'contains'], ['notContains', 'does not contain'], ['set', 'is set'], ['notSet', 'is not set']],
@@ -68,23 +69,30 @@ export function normalize(q) {
   return out;
 }
 
-/** Whether a filter is a group (`or` / `and`) rather than one member's condition: it has no `member`. */
-export function isGroupFilter(f) {
-  return Boolean(f) && typeof f === 'object' && !f.member && (Array.isArray(f.or) || Array.isArray(f.and));
+/**
+ * Whether a stored filter is one the page cannot draw as a member row and keeps as stored: anything that is not an
+ * object with a `member` name (a group `or` / `and`, `{}`, the old `dimension` key, a value that is not an object). Fails
+ * closed: whatever is not plainly one member's condition is kept, never shown as another member.
+ */
+export function keptAsStored(f) {
+  return !f || typeof f !== 'object' || typeof f.member !== 'string' || f.member === '';
 }
 
 /**
- * What the Row limit field shows: nothing while the query that runs is the stored one and it has no row limit (Cube's
- * default applies), else the builder's limit.
+ * The Row limit field: its value, and what its placeholder says when it is empty, in one rule so that the two cannot
+ * disagree. While the query that runs is the stored one and it has no row limit, the field is empty and says that none
+ * is stored (`empty: 'none'`: Cube's default applies). Otherwise it holds the builder's limit, and an emptied field runs
+ * and saves 500 (`empty: 'default'`), which is what toCubeQuery sends.
  */
-export function limitShown(q, runsStored) {
-  return runsStored && q.noLimit ? '' : q.limit;
+export function limitField(q, runsStored) {
+  if (runsStored && q.noLimit) return { value: '', empty: 'none' };
+  return { value: q.limit, empty: 'default' };
 }
 
 /** The query that is run and saved: the builder's bits stripped (as before, byte for byte). */
 export function toCubeQuery(q) {
   const out = { measures: q.measures, dimensions: q.dimensions, timeDimensions: q.timeDimensions, limit: Number(q.limit) || DEFAULT_LIMIT };
-  const filters = q.filters.filter((f) => f.member && f.operator && (NO_VALUE_OPS.has(f.operator) || f.values?.length));
+  const filters = q.filters.filter((f) => f && f.member && f.operator && (NO_VALUE_OPS.has(f.operator) || f.values?.length));
   if (filters.length) out.filters = filters;
   if (Object.keys(q.order).length) out.order = q.order;
   return out;
@@ -117,8 +125,12 @@ export function customRange(now) {
   return [new Date(now - 864e5 * 30).toISOString().slice(0, 10), new Date(now).toISOString().slice(0, 10)];
 }
 
-/** Adds a filter row on `member` (the view's first dimension), operator "is", no value. */
+/**
+ * Adds a filter row on `member` (the view's first dimension, else its first measure), operator "is", no value. With no
+ * member to filter on it adds nothing: a row without a member could not be drawn.
+ */
 export function addFilter(q, member) {
+  if (typeof member !== 'string' || member === '') return q;
   return { ...q, filters: [...q.filters, { member, operator: 'equals', values: [] }] };
 }
 
@@ -196,14 +208,14 @@ export function sameQuery(a, b) {
   return canonical(a) === canonical(b);
 }
 
-/** What a query holds beyond the builder's shape: whether it has no row limit, and its filter groups. */
+/** What a query holds beyond the builder's shape: whether it has no row limit, and the filters kept as stored. */
 function extras(q) {
-  return { noLimit: Boolean(q.noLimit), groups: q.filters.filter(isGroupFilter) };
+  return { noLimit: Boolean(q.noLimit), kept: q.filters.filter(keptAsStored) };
 }
 
 /**
  * Whether the builder's query differs from a stored one, both read through the same normalising: the builder's shape,
- * whether a row limit is set, and the filter groups.
+ * whether a row limit is set, and the filters kept as stored.
  */
 export function queryChanged(stored, q) {
   const s = normalize(stored);
@@ -211,15 +223,15 @@ export function queryChanged(stored, q) {
 }
 
 /**
- * The builder's state once `sent` is stored: what the stored query no longer holds is dropped from it too (the filter
- * groups, and "no row limit" once a limit is stored), so that the chart is not marked changed for it. Anything else the
- * person changed meanwhile stays.
+ * The builder's state once `sent` is stored: what the stored query no longer holds is dropped from it too (the filters
+ * kept as stored, and "no row limit" once a limit is stored), so that the chart is not marked changed for it. Anything
+ * else the person changed meanwhile stays.
  */
 export function afterSave(q, sent) {
   let out = q;
   const sentFilters = list(sent?.filters);
-  if (!sentFilters.some(isGroupFilter) && out.filters.some(isGroupFilter)) {
-    out = { ...out, filters: out.filters.filter((f) => !isGroupFilter(f)) };
+  if (!sentFilters.some(keptAsStored) && out.filters.some(keptAsStored)) {
+    out = { ...out, filters: out.filters.filter((f) => !keptAsStored(f)) };
   }
   if (out.noLimit && sent && sent.limit !== undefined && sent.limit !== null) out = { ...out, noLimit: false };
   return out;

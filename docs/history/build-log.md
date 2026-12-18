@@ -7974,7 +7974,7 @@ recorded on the roadmap (`9990c7a`); notes 4 to 7 stay as recorded.
 - **S4:** the 2.0.4 entry above has its "Release risk (O20)" line, with the reviewer's five changes and the others the page
   makes.
 - **Docs:** the pattern guide ("Stopping a wait"; the design panel's members, groups and row limit; Add to dashboard;
-  focus). Tests: four new tests in `tests/web/explore-query.test.mjs` (S2, S3, note 1), and two existing expectations
+  focus). Tests: three new tests in `tests/web/explore-query.test.mjs` (S2, S3, note 1), and two existing expectations
   changed for S3 (a typed 500 is now a change; `normalize` marks a query without a limit).
 - **The driver** (`p24/fr1/r2/`, a copy of the build's): the seeded chart is no longer saved. The "Save" with nothing to
   save line stays on it, and the type and name lines run on an `apitest-p24-seedcopy-…` chart made through the API from
@@ -8024,3 +8024,62 @@ recorded on the roadmap (`9990c7a`); notes 4 to 7 stay as recorded.
   a throwaway subfolder (marker `p24/fr1/chrome-marker`). New entries in the real home appeared only under
   `.config/google-chrome` and `.cache/google-chrome`, from the owner's own Chrome. No driver Chrome was left running.
 - The docs build (`cubebi-docs-build1`): exit 0 (`p24/fr1/docs-build.log`).
+
+### Fix round 2 (G2 pass 2: S1, notes 2, 3 and 5)
+
+`opus-builder` (Opus 5.5), slot 1, from `3571c3b`. Report: `docs/history/reviews/2026-12-18-g2-2.0-epic-pass-2.md`.
+Pass 2's notes 1, 4 and 6 stay as recorded (note 6: the docs build now runs after the last edit of a docs page).
+
+**What changed**
+
+- **S1, the emptied Row limit:** one rule, `limitField` (`components/exploreQuery.js`), gives the field's value and what
+  its placeholder says, so that the two cannot disagree. "None: Cube's default" shows only while the stored query runs
+  and has no limit; in every other state an empty field says "500 (the default)", which is what runs and what Save
+  stores (`toCubeQuery`). `limitShown` is gone.
+- **Note 2, every filter the page cannot draw:** `keptAsStored` (replacing `isGroupFilter`) holds for any stored filter
+  without a member name: a group, `{}`, the old `dimension` key, a value that is not an object. Each is one plain line
+  with "Remove", never a member row. It counts for "changed" as a group did, a builder save drops it, and `afterSave`
+  leaves nothing marked. `toCubeQuery` reads a `null` filter without failing. `addFilter` adds nothing without a member
+  name, and "+ Add filter" filters on the view's first dimension, else its first measure (the same as before for every
+  view with a dimension), and is not shown for a view with neither.
+- **Note 3:** the line has two wordings. While the stored query runs: "…kept as stored. It applies while the chart is as
+  saved." Once a change makes the builder's query run: "…It is not applied to what is shown now; Reset to saved brings it
+  back, and Save stores the chart without it."
+- **Note 5:** the round-1 part above now says three new tests.
+- **Docs:** the pattern guide's passage on the filter line, "+ Add filter" and the row limit.
+- **Tests:** three new tests in `tests/web/explore-query.test.mjs` (the emptied row limit in its three states, every filter
+  without a member name, "+ Add filter" without a member); the round-1 tests use `limitField` and `keptAsStored`.
+
+**Problems and fixes**
+
+- Two planted negatives first named their test wrongly in the script, not in the test (`p24/fr2/neg-1.log` and
+  `neg-2-misnamed.log`: 29 of 30 each, the plant on `addFilter` caught by its test but looked up under a title with
+  quotes). The test was renamed without quotes and the script corrected: 30 of 30 (`neg-3.log`).
+
+**How it was verified** (evidence in the slot's scratch folder, `p24/fr2/`)
+
+- Unit tests: 70 of 70 (`webtests-2.log`). Planted negatives (`neg.sh`: round 1's 26, two of them rewritten for the
+  renamed rules, and 4 new): 30 of 30 caught (`neg-3.log`). Client build exit 0 (`webbuild-1.log`). R3 unchanged.
+- **The copy** (`rehearse-rebuild.sh --worktree`, `KEEP=1`; `rehearse.log`: exit 0, verify 189 of 189, API tests
+  passed (`roles.mjs` 245 passed), restore runbook 340 passed; its five FAIL lines are the refusal cases of section 8,
+  expected).
+- **The driver** (`p24/fr2/r2/`, round 1's with the new lines): one full run, `r2-1.log`, **245 passed, 0 failed** (lines
+  in `r2-1.lines.txt`), light and dark. That is every line of round 1's run (the filter line's wording updated), plus
+  the new ones:
+  - S1: on a new chart the emptied Row limit says "500 (the default)", the query runs with `limit: 500` and "Save chart"
+    stores 500; a chart stored with limit 15, emptied, says the same, is marked, and Save stores 500; on a chart stored
+    without a limit, a digit typed and deleted says "500 (the default)" and is marked, and "Reset to saved" brings back
+    the empty field with "None: Cube's default". The placeholder fits its field in each state.
+  - Note 2: the API stores a chart with the old `dimension` key and one with `{}` (201 each). Each opens with the plain
+    line and Remove, no member select, no badge, and the query JSON equal to the stored one; Remove marks it. With the
+    sales view's dimensions taken out of `/meta` by interception, "+ Add filter" filters on the first measure, and a view
+    with nothing to filter on has no "+ Add filter".
+  - Note 3: after a field change, the line says that the filter is not applied to what is shown, and the query that runs
+    holds no filter.
+- **Content hash** before and after the run equal (`hash-before.txt`, `hash-after.txt`); no `apitest-` object left, no
+  seeded row written. `verify.sh` with the six variables after the run: 189 of 189 (`verify-kept.log`). The copy was
+  removed (`remove.log`).
+- **Screenshots** in `p24/fr2/shots-1/` (light and dark: the emptied Row limit on a new chart and on the touched no-limit
+  chart, the kept filters, the "not applied" line), looked at.
+- **Rule 11:** as in the build and round 1; no driver Chrome was left running.
+- The docs build (`cubebi-docs-build1`), run after the last edit of a docs page: exit 0 (`p24/fr2/docs-build.log`).

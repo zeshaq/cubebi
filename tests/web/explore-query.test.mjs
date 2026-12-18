@@ -13,7 +13,7 @@ const {
   emptyQuery, normalize, toCubeQuery, toggleMember, setTime, customRange, addFilter, updateFilter, removeFilter, filterValues,
   sortEntry, setSortMember, setSortDirection, setLimit, sortable, withCurrent, holdsChoices, sameQuery, queryChanged,
   queryToStore, unsavedChanges, saveBody, newBody, saveAction, suggestName, copyName, matchesSearch, memberKind, noValue,
-  isGroupFilter, limitShown, afterSave, resultShown,
+  keptAsStored, limitField, afterSave, resultShown,
 } = eq;
 
 // ---- The same choices, the same bytes -------------------------------------------------------------------------------
@@ -268,11 +268,11 @@ test('S3: a stored query without a row limit shows none, and a typed 500 is a ch
   const saved = chart(SHAPES.seedNoLimit);
   const screen = screenOf(saved);
   assert.equal(screen.q.noLimit, true);
-  assert.equal(limitShown(screen.q, true), '', 'the stored query runs: the field is empty (its placeholder says why)');
-  assert.equal(limitShown(screen.q, false), 500, 'once a change makes the builder\'s query run, its limit shows');
-  assert.equal(limitShown(normalize(SHAPES.seedLimited), true), 15);
+  assert.deepEqual(limitField(screen.q, true), { value: '', empty: 'none' }, 'the stored query runs: empty, none stored');
+  assert.deepEqual(limitField(screen.q, false), { value: 500, empty: 'default' }, 'once a change makes the builder\'s query run, its limit shows');
+  assert.deepEqual(limitField(normalize(SHAPES.seedLimited), true), { value: 15, empty: 'default' });
   const typed = { ...screen, q: setLimit(screen.q, '500') };
-  assert.equal(limitShown(typed.q, true), '500');
+  assert.deepEqual(limitField(typed.q, true), { value: '500', empty: 'default' });
   assert.equal(unsavedChanges(saved, typed).query, true, 'marked');
   assert.equal(saveAction(saved, typed), 'save');
   assert.equal(saveBody(saved, typed).query.limit, 500, 'Save stores the builder\'s shape with limit 500');
@@ -293,11 +293,9 @@ test('S3: a stored query without a row limit shows none, and a typed 500 is a ch
 const GROUP = { or: [{ member: 'sales.channel', operator: 'equals', values: ['Web'] }, { member: 'sales.channel', operator: 'equals', values: ['Store'] }] };
 
 test('note 1: a filter group is kept as stored, is not a member row, and removing it is a change', () => {
-  assert.equal(isGroupFilter(GROUP), true);
-  assert.equal(isGroupFilter({ and: [] }), true);
-  assert.equal(isGroupFilter({ member: 'sales.channel', operator: 'set' }), false);
-  assert.equal(isGroupFilter({}), false, 'no member and no group: not a group');
-  assert.equal(isGroupFilter(null), false);
+  assert.equal(keptAsStored(GROUP), true);
+  assert.equal(keptAsStored({ and: [] }), true);
+  assert.equal(keptAsStored({ member: 'sales.channel', operator: 'set' }), false);
   const saved = chart({ measures: ['sales.revenue'], filters: [GROUP], limit: 100 });
   const screen = screenOf(saved);
   assert.equal(unsavedChanges(saved, screen).any, false, 'opened: nothing marked');
@@ -308,7 +306,7 @@ test('note 1: a filter group is kept as stored, is not a member row, and removin
   const other = { ...screen, q: setLimit(screen.q, '20') };
   assert.equal(saveBody(saved, other).query.filters, undefined, 'any change stores the builder\'s shape, without the group (as before)');
   const settled = afterSave(other.q, saveBody(saved, other).query);
-  assert.equal(settled.filters.some(isGroupFilter), false, 'and the builder\'s state drops it after that save');
+  assert.equal(settled.filters.some(keptAsStored), false, 'and the builder\'s state drops it after that save');
   assert.equal(unsavedChanges({ ...saved, query: saveBody(saved, other).query }, { ...other, q: settled }).any, false);
   assert.equal(afterSave(screen.q, saved.query).filters.length, 1, 'a save of the stored query keeps the group');
 });
@@ -323,4 +321,55 @@ test('S2: the result the person stopped waiting past is never shown again; a new
   assert.equal(resultShown({ ...base, resultSet: b, dropped: a }), true, 'the retry\'s own answer');
   assert.equal(resultShown({ ...base, resultSet: a, error: 'x', dropped: null }), false);
   assert.equal(resultShown({ ...base, ready: false, resultSet: a, dropped: null }), false);
+});
+
+// ---- Fix round 2 (G2 pass 2): the emptied Row limit, every filter the page cannot draw ------------------------------
+
+test('pass 2, S1: an emptied Row limit says 500, which runs and is saved; "none stored" only while that is true', () => {
+  // A new chart: the field emptied.
+  const fresh = setLimit(emptyQuery(), '');
+  assert.deepEqual(limitField(fresh, false), { value: '', empty: 'default' }, 'empty, and it says 500');
+  assert.equal(toCubeQuery(fresh).limit, 500, 'and 500 is what runs and what Save chart stores');
+  // A chart stored with limit 15, emptied.
+  const fifteen = chart(SHAPES.seedLimited);
+  const emptied = { ...screenOf(fifteen), q: setLimit(screenOf(fifteen).q, '') };
+  assert.deepEqual(limitField(emptied.q, false), { value: '', empty: 'default' });
+  assert.equal(unsavedChanges(fifteen, emptied).query, true, 'marked');
+  assert.equal(saveBody(fifteen, emptied).query.limit, 500, 'Save stores 500');
+  // The chart stored without a limit: a digit typed and deleted is a change, and the field says 500, not "none".
+  const none = chart(SHAPES.seedNoLimit);
+  const touched = { ...screenOf(none), q: setLimit(setLimit(screenOf(none).q, '7'), '') };
+  const runs = queryToStore(none.query, touched.q) === none.query;
+  assert.equal(runs, false, 'the stored query no longer runs');
+  assert.deepEqual(limitField(touched.q, runs), { value: '', empty: 'default' });
+  assert.equal(unsavedChanges(none, touched).any, true);
+  // Reset to saved: the stored query runs again, and the field is empty with "none stored".
+  const reset = normalize(none.query);
+  assert.deepEqual(limitField(reset, queryToStore(none.query, reset) === none.query), { value: '', empty: 'none' });
+});
+
+test('pass 2, note 2: every filter without a member name is kept as stored, counts as a change when removed, and is dropped by a builder save', () => {
+  for (const f of [{}, { dimension: 'sales.channel', operator: 'equals', values: ['Web'] }, null, 'sales.channel', { member: '' }, { member: 7 }, GROUP]) {
+    assert.equal(keptAsStored(f), true, JSON.stringify(f));
+  }
+  assert.equal(keptAsStored({ member: 'sales.gone', operator: 'equals', values: ['x'] }), false, 'an unknown member is still a member row (its own option)');
+  for (const kept of [{}, { dimension: 'sales.channel', operator: 'equals', values: ['Web'] }]) {
+    const saved = chart({ measures: ['sales.revenue'], filters: [kept], limit: 100 });
+    const screen = screenOf(saved);
+    assert.equal(unsavedChanges(saved, screen).any, false, `${JSON.stringify(kept)}: opened, nothing marked`);
+    assert.equal(queryToStore(saved.query, screen.q), saved.query, 'it runs as stored');
+    assert.equal(unsavedChanges(saved, { ...screen, q: removeFilter(screen.q, 0) }).query, true, 'removing it marks the chart');
+    const other = { ...screen, q: toggleMember(screen.q, 'measures', 'sales.units') };
+    const sent = saveBody(saved, other).query;
+    assert.equal(sent.filters, undefined, 'a builder save drops it');
+    assert.equal(unsavedChanges({ ...saved, query: sent }, { ...other, q: afterSave(other.q, sent) }).any, false, 'and leaves nothing marked');
+  }
+  assert.equal(toCubeQuery({ ...emptyQuery(), filters: [null, {}] }).filters, undefined, 'toCubeQuery reads them without failing');
+});
+
+test('pass 2, note 2: the Add filter button never makes a row without a member', () => {
+  const q = emptyQuery();
+  assert.equal(addFilter(q, undefined), q, 'a view with nothing to filter on: nothing added');
+  assert.equal(addFilter(q, ''), q);
+  assert.equal(addFilter(q, 'sales.revenue').filters[0].member, 'sales.revenue', 'a view with measures only filters on its first measure');
 });
