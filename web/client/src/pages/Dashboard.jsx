@@ -1,158 +1,801 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, can } from '../api.js';
 import Chart, { DataTable } from '../components/Chart.jsx';
-import useCubeQuery from '../components/useCubeQuery.js';
-import { DATE_RANGES } from '../format.js';
+import useCubeQuery, { lastRefreshTime } from '../components/useCubeQuery.js';
+import {
+  addLanded, addWidth, clearDone, clearReloads, deleteCancel, emptyMessage, errorHome, errorKey, errorPlace, errorWhat,
+  fieldLeft, focusAfterRemove, pendingKey, pendingValue, queryReady, requestFor, retryEnded, retryWanted, startRetry,
+  viewChanged, withError, withoutError,
+} from '../components/dashboardChanges.js';
+import { DATE_RANGES, freshness } from '../format.js';
+import Badge from '../ui/Badge.jsx';
 import Button from '../ui/Button.jsx';
+import Dialog from '../ui/Dialog.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
 import Field from '../ui/Field.jsx';
-import IconButton from '../ui/IconButton.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
+import SegmentedControl from '../ui/SegmentedControl.jsx';
+import SidePanel from '../ui/SidePanel.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
+import Toast from '../ui/Toast.jsx';
 
-// The labels of the icon-only buttons (fixed strings: requireLabel may throw only on a missing one; rule R4 of plan 2.0).
+// The dashboard page (plan 2.0 package 3, task 2.0.3): a view mode and an edit mode (pattern 3), the same chrome on every
+// tile (pattern 4), the four states on every tile (pattern 5), and a Viewer's changed date range marked (pattern 7).
+//
+// Saving is as before: one request per change, through the same routes, sent at once. What changed:
+// - A change that changes nothing sends nothing (a name or description left as it was).
+// - Changes never cross and none is dropped: each goes into one queue and is sent after the one before it, built from the
+//   dashboard as it then is (components/dashboardChanges.js, requestFor). Nothing is disabled while a save runs: a name or
+//   description saves on blur, and the click that caused the blur must still count.
+// - A failed change is shown where it was made (under the header for the name, description and date range, under the
+//   toolbar for an add, in the panel for a tile's width, move and removal, in the dialog for the delete), and when that
+//   place is not on screen as the failure arrives (the panel closed or on another tile, edit mode left), under the header,
+//   naming its chart. The page keeps one error per thing (dashboardChanges.js, errorKey), so two failures of different
+//   things both stay. The dashboard is read again first, so the page shows the saved state, and only then is "Try again"
+//   offered: it applies that one change again to the dashboard as it now is (never an old body, which would undo a newer
+//   change), and is queued at most once per error (startRetry). When its turn comes it does nothing unless its error is
+//   still the one it was started from (retryWanted): a later success of the same thing, a newer failure of it or Dismiss
+//   cancels it. When the save worked but the reload after it failed, "Try again" repeats only the reload. An error stays
+//   until its retry succeeds, it is dismissed, or a later successful change of the same thing clears it; a failed reload
+//   clears on any later successful read of the dashboard. Below 768 px the open panel covers the whole page: an error
+//   placed under the header while it is open is behind it, and is seen once the panel is closed. Role refusals shown in
+//   one place are one line (NoAccess, announced) with one Dismiss. When "Dismiss" or a successful "Try again" removes the
+//   focused button, focus goes to the next error there, else into the panel (its close button) or to the control before
+//   the errors, never to the page body (holdFocus).
+// - The name and the description show the stored value, or their own change still to be saved, whenever they are not
+//   being typed in; text being typed is never replaced. Leaving one sends a change only when its text differs from what it
+//   held when it got focus (fieldLeft).
+// - Deleting the dashboard is confirmed in a Dialog, and the delete goes into the same queue, so no save crosses it; until
+//   its turn comes Cancel drops it. Its request takes a signal and onWait (api.js), so while it waits for the sign-in
+//   service the dialog offers "Try again" (its confirm button) and Cancel, which drops the request: the modal dialog makes
+//   the banner's own "Try again" unreachable, and must not lock the page. A failed delete is shown at once, before the
+//   dashboard is read again (with the same signal), so Cancel works during that read too. A delete that ends after the
+//   page was left never moves the person to the list.
+//
+// Without content.write (a Viewer): no Edit, no Settings, no panel, no "More actions"; the date-range choice applies to
+// this view only, without saving (plan 1.5 package 1), and is marked with "Reset to saved".
+
 const strings = {
+  crumbs: 'Dashboards',
+  edit: 'Edit',
+  done: 'Done',
+  name: 'Dashboard name',
+  dateRange: 'Date range',
+  asSaved: 'As saved per chart',
+  viewChanged: 'Changed for this view',
+  viewChangedTitle: 'This view uses another date range than the saved one. Nothing is saved.',
+  resetView: 'Reset to saved',
+  description: 'Description',
+  addChart: 'Add saved chart…',
+  addChartLabel: 'Add saved chart',
+  newChart: 'New chart',
+  deleteDashboard: 'Delete dashboard',
+  deleteText: (name) => `Delete “${name}”? Saved charts are kept.`,
+  deleting: 'Deleting…',
+  cancel: 'Cancel',
+  retry: 'Try again',
+  dismiss: 'Dismiss',
+  deleteFailed: 'The dashboard could not be deleted',
+  deleteWaitingAutomatic: 'The sign-in service is not answering, so the dashboard has not been deleted yet. CubeBI will try again by itself in a few seconds, which deletes it if the service answers. Try again now, or cancel to keep it.',
+  deleteWaiting: 'The sign-in service is not answering, so the dashboard has not been deleted yet. Try again, or cancel to keep it.',
+  emptyWrites: 'This dashboard is empty. Choose Edit to add saved charts.',
+  emptyEditing: 'This dashboard is empty. Add a saved chart, or build a new one.',
+  emptyRead: 'This dashboard is empty.',
+  loadFailed: 'The dashboard could not be loaded',
+  failed: {
+    name: 'The name could not be saved',
+    description: 'The description could not be saved',
+    date_range: 'The date range could not be saved',
+    add: 'The chart could not be added',
+    width: 'The width could not be saved',
+    move: 'The tile could not be moved',
+    remove: 'The tile could not be removed',
+  },
+  // The same, shown away from its place (under the header): named by its chart.
+  failedFor: {
+    add: (name) => `The chart “${name}” could not be added`,
+    width: (name) => `The width of “${name}” could not be saved`,
+    move: (name) => `The tile “${name}” could not be moved`,
+    remove: (name) => `The tile “${name}” could not be removed`,
+  },
+  reloadFailed: 'The change was saved, but the dashboard could not be reloaded',
+  reloadFailedFor: (name) => `The change to “${name}” was saved, but the dashboard could not be reloaded`,
+  rereadFailed: 'The dashboard could not be read again either, so the page may not show the saved state.',
+  addLanded: 'The dashboard, read again, holds one more tile of this chart than before: the chart may have been added after all. Check the tiles before trying again.',
+  saved: {
+    name: 'Name saved',
+    description: 'Description saved',
+    date_range: 'Date range saved',
+    add: 'Chart added',
+    width: 'Width saved',
+    move: 'Moved',
+    remove: 'Tile removed. The saved chart is kept.',
+  },
+  settings: 'Settings',
+  settingsFor: (name) => `Settings: ${name}`,
+  width: 'Width',
+  half: 'Half',
+  full: 'Full',
   moveEarlier: 'Move earlier',
   moveLater: 'Move later',
+  remove: 'Remove',
+  removeNote: 'Remove takes the tile off this dashboard. The saved chart is kept.',
+  // A tile
+  showTable: 'Show table',
+  showChart: 'Show chart',
+  openExplore: 'Open in Explore',
+  openChart: 'Open the chart',
+  tileFailed: "This chart's data could not be loaded",
+  noFields: 'This chart has no fields yet.',
+  noFieldsWrites: 'This chart has no fields yet. Open it in Explore to choose some.',
+  empty: 'No data',
+  emptyRange: 'No data for this date range',
+  slow: 'Still working…',
+  stopWaiting: 'Stop waiting',
+  stopped: 'Stopped waiting for this chart. The query may still be running on the server.',
+  refreshed: 'Data refreshed',
+  loaded: 'Loaded',
+  loading: 'Loading',
 };
-const CRUMBS = [{ label: 'Dashboards', href: '#/dashboards' }];
+const CRUMBS = [{ label: strings.crumbs, href: '#/dashboards' }];
+// A tile with no answer after this long shows "Still working…" with Stop waiting (every wait has a limit and a way out).
+const SLOW_AFTER = 30_000;
+const WIDTHS = [{ id: 1, label: strings.half }, { id: 2, label: strings.full }];
+const META = ['name', 'description', 'date_range'];
 
-function Tile({ item, dateRange, onWidth, onMove, onRemove, first, last, editing, writes }) {
+function Tile({ item, dateRange, editing, writes, onSettings, settingsOpen }) {
   const [showTable, setShowTable] = useState(false);
   const query = useMemo(() => {
     const q = item.chart.query;
     if (!dateRange || !q.timeDimensions?.length) return q;
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
   }, [item.chart.query, dateRange]);
-  const { loading, error, reference, retry, resultSet, query: loaded } = useCubeQuery(query);
+  const {
+    loading, slow, stopped, error, reference, retry, stop, resultSet, query: loaded, loadedAt,
+  } = useCubeQuery(query, { slowAfter: SLOW_AFTER });
   const type = item.chart.viz?.type || 'table';
+  // The freshness belongs to the result shown: none once the tile has stopped waiting or failed.
+  const fresh = resultSet && !stopped && !error ? freshness(lastRefreshTime(resultSet), loadedAt, strings) : null;
+  const toggles = !['table', 'kpi'].includes(type);
+
+  let body;
+  if (!queryReady(item.chart.query)) {
+    // A chart saved with no measure, dimension or granularity: nothing is ever loaded, so no Skeleton.
+    body = <EmptyState message={writes ? strings.noFieldsWrites : strings.noFields} />;
+  } else if (error) {
+    body = isRoleRefusal(error)
+      ? <NoAccess compact />
+      : <ErrorState what={strings.tileFailed} message={error} reference={reference} onRetry={retry} />;
+  } else if (stopped) {
+    body = <EmptyState message={strings.stopped} action={<Button onClick={retry}>{strings.retry}</Button>} />;
+  } else if (resultSet && loaded) {
+    if (resultSet.rawData().length === 0) body = <EmptyState message={emptyMessage(loaded, strings)} />;
+    else if (showTable) body = <DataTable resultSet={resultSet} query={loaded} maxRows={100} />;
+    else body = <Chart resultSet={resultSet} query={loaded} type={type} height={280} />;
+  } else {
+    body = <Skeleton lines={3} />;
+  }
   return (
-    <div className={`card tile ${item.width === 2 ? 'wide' : ''}`}>
+    <section className={`card tile${item.width === 2 ? ' wide' : ''}`} data-tile={item.id}>
       <div className="tile-head">
         {writes
-          ? <a href={`#/explore/${item.chart.id}`} className="tile-title" title="Open in Explore">{item.chart.name}</a>
-          : <a href={`#/chart/${item.chart.id}`} className="tile-title" title="Open the chart">{item.chart.name}</a>}
-        <div className="tile-actions">
-          {!['table', 'kpi'].includes(type) && (
-            <Button variant="link" onClick={() => setShowTable((s) => !s)}>{showTable ? 'Chart' : 'Table'}</Button>
-          )}
-          {editing && (
-            <>
-              <Button variant="link" onClick={onWidth}>{item.width === 2 ? 'Half width' : 'Full width'}</Button>
-              <IconButton variant="link" icon="arrowUp" label={strings.moveEarlier} disabled={first} onClick={() => onMove(-1)} />
-              <IconButton variant="link" icon="arrowDown" label={strings.moveLater} disabled={last} onClick={() => onMove(1)} />
-              <Button variant="link-danger" onClick={onRemove}>Remove</Button>
-            </>
-          )}
-        </div>
+          ? <a href={`#/explore/${item.chart.id}`} className="tile-title" title={strings.openExplore}>{item.chart.name}</a>
+          : <a href={`#/chart/${item.chart.id}`} className="tile-title" title={strings.openChart}>{item.chart.name}</a>}
+        {editing && (
+          <Button
+            className="tile-settings"
+            data-settings-for={item.id}
+            aria-label={strings.settingsFor(item.chart.name)}
+            aria-expanded={settingsOpen}
+            onClick={() => onSettings(item.id)}
+          >
+            {strings.settings}
+          </Button>
+        )}
       </div>
-      {loading && <div className="loading-bar" aria-label="Loading" />}
-      {loading && !resultSet && <Skeleton lines={3} />}
-      {error && (isRoleRefusal(error)
-        ? <NoAccess compact />
-        : <ErrorState what="This chart's data could not be loaded" message={error} reference={reference} onRetry={retry} />)}
-      {resultSet && loaded && (showTable
-        ? <DataTable resultSet={resultSet} query={loaded} maxRows={100} />
-        : <Chart resultSet={resultSet} query={loaded} type={type} height={280} />)}
-    </div>
+      {/* The action row (pattern 4): shown on hover and on focus within the tile, always where there is no hover. It is
+          hidden by opacity only, so it keeps its place and its controls stay in the Tab order. */}
+      <div className="tile-row">
+        {fresh && (
+          <span className="tile-fresh muted small">
+            <time dateTime={fresh.iso} title={new Date(fresh.iso).toLocaleString()}>{fresh.text}</time>
+          </span>
+        )}
+        {toggles && resultSet && !error && !stopped && (
+          <Button variant="link" className="tile-toggle" onClick={() => setShowTable((s) => !s)}>
+            {showTable ? strings.showChart : strings.showTable}
+          </Button>
+        )}
+      </div>
+      {loading && <div className="loading-bar" aria-label={strings.loading} />}
+      {slow && (
+        <div className="tile-slow" role="status">
+          <span>{strings.slow}</span>
+          <Button onClick={stop}>{strings.stopWaiting}</Button>
+        </div>
+      )}
+      {body}
+    </section>
   );
 }
 
-// Without content.write (a Viewer): no Edit, and the date-range select is applied to this view only, without saving; the
-// saved range stays the editor's (plan 1.5 package 1).
+// A name or description field (fix round 1 of plan 2.0 package 3). Not being typed in, it shows `value`: the field's own
+// change still to be saved, else the stored value, so a value read again (someone else's rename) shows at once. While it
+// has focus it holds what the person types, and nothing replaces that text (no re-read, no failure of a change). On
+// leaving, onLeave gets the text and what the field held when it got focus (dashboardChanges.js, fieldLeft).
+function MetaInput({ value, onLeave, ...rest }) {
+  const [draft, setDraft] = useState(null);
+  const focusValue = useRef('');
+  return (
+    <input
+      {...rest}
+      value={draft ?? value}
+      onFocus={() => {
+        focusValue.current = value;
+        setDraft(value);
+      }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={(e) => {
+        const text = e.target.value;
+        setDraft(null);
+        onLeave(text, focusValue.current);
+      }}
+    />
+  );
+}
+
+const closedDelete = { open: false, busy: false, queued: false, error: '', waiting: null };
+
 export default function Dashboard({ id, navigate }) {
   const writes = can('content.write');
+  const path = `/api/dashboards/${id}`;
   const [d, setD] = useState(null);
+  const current = useRef(null); // the dashboard as it is now, read by the queue when a change's turn comes
   const [viewRange, setViewRange] = useState(undefined);
   const [charts, setCharts] = useState([]);
-  const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [editing, setEditing] = useState(false);
-  const load = () => api.get(`/api/dashboards/${id}`).then(setD).catch((e) => setError(e.message));
-  const reload = () => {
-    setError(null);
-    load();
+  const [panelId, setPanelId] = useState(null);
+  const [errors, setErrors] = useState({});
+  // The errors as they are now, updated at once (not at the next render), so that a second click on "Try again" finds
+  // the first one's mark (startRetry) and a change's end never works on an older copy.
+  const errorsNow = useRef({});
+  const [arrived, setArrived] = useState({ n: 0, key: null }); // the latest failure stored, to bring it into view
+  const [pending, setPending] = useState({});
+  const [toast, setToast] = useState({ id: 0, message: '' });
+  const [del, setDel] = useState(closedDelete);
+  const queue = useRef(Promise.resolve());
+  const addRef = useRef(null);
+  const shownIds = useRef([]);
+  const alive = useRef(true); // false once the page is left: a request that ends later moves nobody anywhere
+  const delAbort = useRef(null);
+  const delPhase = useRef('idle'); // 'idle' | 'queued' | 'sending' | 'reread' (dashboardChanges.js, deleteCancel)
+  const delWaitingNow = useRef(false);
+  const focusAfter = useRef(null); // { button, places }: where focus goes when that button goes with its error (holdFocus)
+
+  const show = (next) => {
+    current.current = next;
+    setD(next);
   };
+  const updateErrors = (change) => {
+    const next = change(errorsNow.current);
+    if (next === errorsNow.current) return;
+    errorsNow.current = next;
+    setErrors(next);
+  };
+  // Every read of the dashboard: shown, and as it succeeded the page is current, so every "saved, but not reloaded" error
+  // clears (clearReloads), whichever change's read it was.
+  const readAgain = async (options) => {
+    const next = await api.get(path, options);
+    show(next);
+    updateErrors(clearReloads);
+    return next;
+  };
+  const load = () => readAgain().catch((e) => setLoadError(e.message));
   useEffect(() => {
+    alive.current = true;
     load();
     if (writes) api.get('/api/charts').then(setCharts).catch(() => {});
+    // A delete not yet sent (queued, or waiting for the sign-in service) when the page goes is dropped: nothing would
+    // show it any more. One being sent runs to its end, and moves nobody (alive).
+    return () => {
+      alive.current = false;
+      delAbort.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  if (error) {
+  // The panel's tile vanished (removed, here or by a reload): the panel closes and focus goes to the next tile's
+  // Settings, else the previous one's, else "Add saved chart…". The closing panel's own effects run first, so this wins.
+  useEffect(() => {
+    if (!d) return;
+    const ids = d.items.map((i) => i.id);
+    if (panelId !== null && !ids.includes(panelId)) {
+      const target = focusAfterRemove(shownIds.current, panelId);
+      setPanelId(null);
+      const el = target === null ? addRef.current : document.querySelector(`[data-settings-for="${target}"]`);
+      el?.focus();
+    }
+    shownIds.current = ids;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d]);
+
+  // A failure that arrives is brought into view where it is shown (under the header, under the toolbar or in the panel),
+  // wherever the person has scrolled to; nothing moves when it is already in view. Below 768 px an open panel covers the
+  // page, so one shown under the header is then behind the panel, and is seen once the panel is closed.
+  useEffect(() => {
+    if (!arrived.key) return;
+    document.querySelector(`[data-error~="${CSS.escape(arrived.key)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [arrived]);
+
+  // The focused "Dismiss" or "Try again" was removed with its error (holdFocus): focus goes to the first place noted then
+  // that is still on the page, unless it has already gone somewhere else (then nothing moves).
+  useEffect(() => {
+    const held = focusAfter.current;
+    if (!held || held.button.isConnected) return;
+    focusAfter.current = null;
+    const now = document.activeElement;
+    if (now && now !== document.body) return;
+    held.places.find((el) => el?.isConnected)?.focus();
+  }, [errors]);
+
+  // Below 1200 px the open panel lies over the right side of the page: its tile is scrolled into view.
+  useEffect(() => {
+    if (panelId === null || window.matchMedia('(min-width: 1200px)').matches) return;
+    document.querySelector(`[data-tile="${panelId}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [panelId]);
+
+  if (loadError && !d) {
     return (
       <div className="page">
-        {isRoleRefusal(error) ? <NoAccess /> : <ErrorState what="The dashboard could not be loaded or changed" message={error} onRetry={reload} />}
+        {isRoleRefusal(loadError)
+          ? <NoAccess />
+          : <ErrorState what={strings.loadFailed} message={loadError} onRetry={() => { setLoadError(null); load(); }} />}
       </div>
     );
   }
   if (!d) return <div className="page wide"><Skeleton lines={4} block /></div>;
 
-  const saveMeta = (patch) => api.put(`/api/dashboards/${id}`, { ...d, ...patch }).then((x) => setD({ ...d, ...x })).catch((e) => setError(e.message));
-  const dateRange = viewRange !== undefined ? viewRange : d.date_range;
-  const chooseRange = (value) => (writes ? saveMeta({ date_range: value || null }) : setViewRange(value || null));
-  const move = async (idx, dir) => {
-    const items = [...d.items];
-    [items[idx], items[idx + dir]] = [items[idx + dir], items[idx]];
-    setD({ ...d, items });
-    await api.put(`/api/dashboards/${id}/order`, { itemIds: items.map((i) => i.id) });
+  // ---- The save queue ------------------------------------------------------------------------------------------------
+  const enqueue = (task) => {
+    const next = queue.current.then(task).catch(() => {});
+    queue.current = next;
+    return next;
   };
-  const remove = async () => {
-    if (!window.confirm(`Delete dashboard “${d.name}”? Saved charts are kept.`)) return;
-    await api.del(`/api/dashboards/${id}`);
-    navigate('#/dashboards');
+  const say = (message) => setToast((t) => ({ id: t.id + 1, message }));
+  const send = (request) => {
+    if (request.method === 'PUT') return api.put(request.path, request.body);
+    if (request.method === 'POST') return api.post(request.path, request.body);
+    if (request.method === 'DELETE') return api.del(request.path);
+    throw new TypeError(`Unknown method ${request.method}`);
+  };
+  // The chart a change is about, by name, for an error shown away from its place: the tile's chart, or the chart added.
+  const labelOf = (change) => {
+    if (change.kind === 'meta') return '';
+    if (change.kind === 'add') return charts.find((c) => c.id === change.chartId)?.name || '';
+    return current.current?.items.find((i) => i.id === change.itemId)?.chart?.name || '';
+  };
+  // A failure is stored under its thing's key (replacing an older failure of the same thing) and brought into view.
+  const failed = (error) => {
+    updateErrors((all) => withError(all, error));
+    setArrived((a) => ({ n: a.n + 1, key: errorKey(error.change) }));
+  };
+  // Read the dashboard after a saved change. A failure is shown where the change was made, and its "Try again" repeats only
+  // this read; any later successful read clears every such error (the page is up to date again).
+  const reload = async (change, label) => {
+    try {
+      await readAgain();
+    } catch (e) {
+      failed({ change, label, reloadOnly: true, message: e.message });
+    }
+  };
+
+  /** Queue one change: sent after the changes before it, built from the dashboard as it is when its turn comes. */
+  const save = (change, { rereadFirst = false, retryOf = null, label = labelOf(change) } = {}) => {
+    const key = pendingKey(change);
+    // What the control shows until the change is settled (saved, failed or found unneeded). A later change of the same
+    // control replaces it, and only the latest one's end clears it. A retry shows its value only once it goes ahead, so a
+    // newer change's value stays shown while the retry waits for its turn.
+    const token = {};
+    const mark = () => key && setPending((p) => ({ ...p, [key]: { value: pendingValue(change), token } }));
+    if (!retryOf) mark();
+    const done = () => key && setPending((p) => {
+      if (p[key]?.token !== token) return p;
+      const { [key]: gone, ...rest } = p;
+      return rest;
+    });
+    const fail = (error) => failed({ change, label, ...error });
+    // A retry goes ahead only while the error it was started from is still the one under its key (retryWanted): asked when
+    // its turn comes and again after its read, right before its request is sent. Cancelled, it sends nothing, shows no
+    // toast and leaves the errors as they are.
+    const wanted = () => !retryOf || retryWanted(errorsNow.current, errorKey(change), retryOf);
+    return enqueue(async () => {
+      try {
+        if (!wanted()) return;
+        if (rereadFirst) {
+          try {
+            await readAgain();
+          } catch (e) {
+            if (!wanted()) return;
+            done();
+            fail({ reread: false, message: e.message });
+            return;
+          }
+          if (!wanted()) return;
+        }
+        if (retryOf) mark();
+        const before = current.current;
+        const request = requestFor(before, change);
+        if (!request) {
+          // Already in effect (a "Try again" after the dashboard was read again, a tile already gone): nothing to send.
+          done();
+          updateErrors((all) => clearDone(all, change));
+          return;
+        }
+        let answer;
+        try {
+          answer = await send(request);
+        } catch (e) {
+          // Read the dashboard again before "Try again" is offered, so the page shows the saved state.
+          let again = null;
+          try {
+            again = await readAgain();
+          } catch { /* Said in the error below. */ }
+          done();
+          fail({
+            reread: Boolean(again),
+            landed: Boolean(again) && change.kind === 'add' && addLanded(before, again, change.chartId),
+            message: e.message,
+          });
+          return;
+        }
+        done();
+        updateErrors((all) => clearDone(all, change));
+        say(change.kind === 'meta' ? strings.saved[change.field] : strings.saved[change.kind]);
+        if (change.kind === 'meta') {
+          show({ ...current.current, ...answer, items: current.current.items });
+          return;
+        }
+        await reload(change, label);
+      } finally {
+        // A retry that ended without clearing or replacing its error (an unexpected exception) can be started again.
+        if (retryOf) updateErrors((all) => retryEnded(all, errorKey(change), retryOf));
+      }
+    });
+  };
+  // Before "Dismiss" or "Try again" can remove the focused button with its error: note where focus goes then (the effect
+  // on `errors`). The next error of that place, else the one before it; then, in the panel, its close button (focus stays
+  // in the panel, so Escape still closes it); elsewhere the controls before the errors, nearest first. Only when the
+  // button has focus; nothing is noted otherwise.
+  const holdFocus = (key) => {
+    const block = document.querySelector(`[data-error~="${CSS.escape(key)}"]`);
+    const button = document.activeElement;
+    if (!block || !button || !block.contains(button)) return;
+    const reachable = (root) => [...root.querySelectorAll('button, a[href], input, select, textarea')]
+      .filter((el) => !el.disabled && el.getClientRects().length > 0);
+    const list = block.parentElement;
+    const others = [...list.children].filter((el) => el !== block);
+    const later = others.filter((el) => block.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const earlier = others.filter((el) => !later.includes(el)).reverse();
+    const places = [...later, ...earlier].map((el) => reachable(el)[0]);
+    const panel = block.closest('aside');
+    if (panel) {
+      places.push(panel.querySelector('.side-panel-head button'));
+    } else {
+      const page = block.closest('.dashboard-page') || document.body;
+      places.push(...reachable(page)
+        .filter((el) => !el.closest('aside') && (el.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING))
+        .reverse());
+    }
+    focusAfter.current = { button, places };
+  };
+  // "Try again": queued at most once per error (startRetry); the error stays, marked, until the retry's own outcome.
+  const retryError = (key) => {
+    const next = startRetry(errorsNow.current, key);
+    if (!next) return;
+    holdFocus(key);
+    updateErrors(() => next);
+    const marked = next[key];
+    if (marked.reloadOnly) {
+      enqueue(async () => {
+        try {
+          // Cancelled as a save's retry is (retryWanted): a successful read meanwhile, or Dismiss, already settled it.
+          if (!retryWanted(errorsNow.current, key, marked)) return;
+          await reload(marked.change, marked.label);
+        } finally {
+          updateErrors((all) => retryEnded(all, key, marked));
+        }
+      });
+    } else {
+      save(marked.change, { rereadFirst: !marked.reread, retryOf: marked, label: marked.label });
+    }
+  };
+  const dismissError = (keys) => {
+    holdFocus(keys[0]);
+    updateErrors((all) => keys.reduce((rest, key) => withoutError(rest, key), all));
+  };
+
+  // ---- The fields ----------------------------------------------------------------------------------------------------
+  const fieldValue = (field) => {
+    const p = pending[pendingKey({ kind: 'meta', field })];
+    return p ? p.value : (d[field] ?? '');
+  };
+  const leaveField = (field) => (text, focusValue) => {
+    if (fieldLeft(field, text, focusValue)) save({ kind: 'meta', field, value: text });
+  };
+  const savedRange = d.date_range || null;
+  let shownRange = savedRange;
+  const rangePending = pending[pendingKey({ kind: 'meta', field: 'date_range' })];
+  if (writes && rangePending) shownRange = rangePending.value;
+  else if (!writes && viewRange !== undefined) shownRange = viewRange;
+  const chooseRange = (value) => {
+    if (writes) {
+      save({ kind: 'meta', field: 'date_range', value: value || null });
+      return;
+    }
+    // Choosing the saved value again removes the mark.
+    setViewRange((value || null) === savedRange ? undefined : value || null);
+  };
+  const marked = !writes && viewChanged(viewRange, savedRange);
+
+  // ---- The delete dialog ---------------------------------------------------------------------------------------------
+  const confirmDelete = () => {
+    if (del.waiting) {
+      del.waiting.run();
+      return;
+    }
+    if (delPhase.current === 'queued' || delPhase.current === 'sending') return;
+    // A read after an earlier failure that still waits for the sign-in service is dropped: this attempt reads again itself.
+    delAbort.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    delAbort.current = controller;
+    delPhase.current = 'queued';
+    setDel((s) => ({ ...s, busy: true, queued: true, error: '' }));
+    // Called by api.js synchronously when the request starts waiting (run, { automatic }) and stops (null).
+    const onWait = (run, info) => {
+      delWaitingNow.current = Boolean(run);
+      setDel((s) => ({ ...s, waiting: run ? { run, automatic: Boolean(info?.automatic) } : null }));
+    };
+    // In the save queue: no save crosses the delete. Until its turn comes, Cancel drops it (the dialog stays cancelable).
+    enqueue(async () => {
+      if (signal.aborted) return; // cancelled, or the page left, before its turn: never sent
+      delPhase.current = 'sending';
+      setDel((s) => ({ ...s, queued: false }));
+      try {
+        await api.del(path, { signal, onWait });
+      } catch (e) {
+        delWaitingNow.current = false;
+        if (e?.name === 'AbortError') {
+          // Cancelled while it waited: nothing was sent that the platform acted on. The dialog closes; the page works on.
+          delPhase.current = 'idle';
+          setDel(closedDelete);
+          return;
+        }
+        // The failure is shown at once, and the dialog is no longer busy, so Cancel works while the dashboard is read
+        // again (that read takes the same signal: Cancel drops it while it waits for the sign-in service).
+        delPhase.current = 'reread';
+        setDel((s) => ({ ...s, busy: false, queued: false, waiting: null, error: e.message }));
+        try {
+          await readAgain({ signal });
+        } catch (again) {
+          // A dashboard that is gone was deleted after all.
+          if (again?.status === 404 && alive.current) navigate('#/dashboards');
+        } finally {
+          if (delAbort.current === controller && delPhase.current === 'reread') delPhase.current = 'idle';
+        }
+        return;
+      }
+      delPhase.current = 'idle';
+      delWaitingNow.current = false;
+      if (alive.current) navigate('#/dashboards');
+    });
+  };
+  const cancelDelete = () => {
+    const action = deleteCancel(delPhase.current, delWaitingNow.current);
+    if (action === 'ignore') return; // Being sent: the dialog shows it busy, and the outcome follows.
+    if (action === 'abort') {
+      delAbort.current?.abort();
+      if (delPhase.current !== 'sending') delPhase.current = 'idle';
+    }
+    setDel(closedDelete);
+  };
+  let deleteNotice = del.error ? `${strings.deleteFailed}: ${del.error}` : '';
+  if (del.waiting) deleteNotice = del.waiting.automatic ? strings.deleteWaitingAutomatic : strings.deleteWaiting;
+
+  // ---- Edit mode -----------------------------------------------------------------------------------------------------
+  const isEditing = writes && editing;
+  const panelItem = isEditing && panelId !== null ? d.items.find((i) => i.id === panelId) : null;
+  const panelIndex = panelItem ? d.items.indexOf(panelItem) : -1;
+  const openSettings = (itemId) => setPanelId(itemId);
+  const toggleEditing = () => {
+    if (editing) setPanelId(null);
+    setEditing((x) => !x);
+  };
+  // Where each error is shown now (errorPlace): its own place while that is on screen, otherwise under the header.
+  const where = { editing: isEditing, panelItemId: panelItem ? panelItem.id : null };
+  const placed = (place) => Object.entries(errors).filter(([, e]) => errorPlace(e, where) === place);
+  const headerErrors = [
+    ...META.map((f) => [`meta:${f}`, errors[`meta:${f}`]]).filter(([, e]) => e),
+    ...placed('header').filter(([, e]) => e.change.kind !== 'meta'),
+  ];
+  const errorBlock = ([key, error]) => {
+    const outside = errorPlace(error, where) !== errorHome(error.change);
+    const what = errorWhat(error, strings, outside);
+    const extra = [error.landed && strings.addLanded, !error.reloadOnly && !error.reread && strings.rereadFailed].filter(Boolean);
+    return (
+      <div key={key} data-error={key}>
+        <ErrorState
+          what={what}
+          message={[error.message, ...extra].join(' ')}
+          retrying={Boolean(error.retrying)}
+          onRetry={() => retryError(key)}
+          onDismiss={() => dismissError([key])}
+        />
+      </div>
+    );
+  };
+  // The errors of one place. Role refusals there are one line (R5's NoAccess, announced as an alert like an ErrorState)
+  // with one Dismiss for all of them, where the first of them would be: the role applies to every change alike.
+  const errorBlocks = (list) => {
+    const refused = list.filter(([, e]) => isRoleRefusal(e.message)).map(([key]) => key);
+    return list.map((entry) => {
+      if (!isRoleRefusal(entry[1].message)) return errorBlock(entry);
+      if (entry[0] !== refused[0]) return null;
+      return (
+        <div key="role-refusals" data-error={refused.join(' ')} className="row" role="alert">
+          <NoAccess compact />
+          <Button variant="link" onClick={() => dismissError(refused)}>{strings.dismiss}</Button>
+        </div>
+      );
+    });
+  };
+  const toolbarErrors = placed('toolbar');
+  const panelErrors = placed('panel');
+  const moveButton = (dir, label) => {
+    const blocked = dir < 0 ? panelIndex <= 0 : panelIndex >= d.items.length - 1;
+    return (
+      <Button
+        aria-disabled={blocked || undefined}
+        onClick={() => { if (!blocked) save({ kind: 'move', itemId: panelItem.id, dir }); }}
+      >
+        {label}
+      </Button>
+    );
   };
 
   return (
-    <div className="page wide">
+    <div className={`page wide dashboard-page${panelItem ? ' with-panel' : ''}`}>
       <PageHeader
         crumbs={CRUMBS}
         title={d.name}
-        heading={editing && <input className="title-input" defaultValue={d.name} onBlur={(e) => e.target.value.trim() && saveMeta({ name: e.target.value.trim() })} />}
-        controls={(
-          <Field label="Date range" inline>
-            <select value={dateRange || ''} onChange={(e) => chooseRange(e.target.value)}>
-              <option value="">As saved per chart</option>
-              {DATE_RANGES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
-            </select>
-          </Field>
+        heading={isEditing && (
+          <MetaInput
+            className="title-input"
+            aria-label={strings.name}
+            value={fieldValue('name')}
+            onLeave={leaveField('name')}
+          />
         )}
-        primary={writes && <Button onClick={() => setEditing((x) => !x)}>{editing ? 'Done' : 'Edit'}</Button>}
+        controls={(
+          <>
+            <Field label={strings.dateRange} inline>
+              <select value={shownRange || ''} onChange={(e) => chooseRange(e.target.value)}>
+                <option value="">{strings.asSaved}</option>
+                {DATE_RANGES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
+              </select>
+            </Field>
+            {marked && (
+              <span className="view-changed">
+                <Badge title={strings.viewChangedTitle}>{strings.viewChanged}</Badge>
+                <Button variant="link" onClick={() => setViewRange(undefined)}>{strings.resetView}</Button>
+              </span>
+            )}
+          </>
+        )}
+        primary={writes && <Button onClick={toggleEditing}>{editing ? strings.done : strings.edit}</Button>}
+        more={isEditing ? [{
+          id: 'delete',
+          label: strings.deleteDashboard,
+          danger: true,
+          onSelect: () => setDel({ ...closedDelete, open: true }),
+        }] : []}
       />
-      {writes && editing && (
+      {headerErrors.length > 0 && <div className="save-errors">{errorBlocks(headerErrors)}</div>}
+      {isEditing && (
         <div className="toolbar">
-          <input className="grow" placeholder="Description" defaultValue={d.description} onBlur={(e) => saveMeta({ description: e.target.value })} />
-          <select value="" onChange={async (e) => {
-            if (!e.target.value) return;
-            const c = charts.find((x) => String(x.id) === e.target.value);
-            await api.post(`/api/dashboards/${id}/items`, { chart_id: c.id, width: ['kpi', 'table'].includes(c.viz?.type) ? 2 : 1 });
-            load();
-          }}>
-            <option value="">Add saved chart…</option>
+          <MetaInput
+            className="grow"
+            aria-label={strings.description}
+            placeholder={strings.description}
+            value={fieldValue('description')}
+            onLeave={leaveField('description')}
+          />
+          <select
+            ref={addRef}
+            aria-label={strings.addChartLabel}
+            value=""
+            onChange={(e) => {
+              const chart = charts.find((x) => String(x.id) === e.target.value);
+              if (chart) save({ kind: 'add', chartId: chart.id, width: addWidth(chart) });
+            }}
+          >
+            <option value="">{strings.addChart}</option>
             {charts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <Button href="#/explore">New chart</Button>
-          <Button variant="danger" onClick={remove}>Delete dashboard</Button>
+          <Button href="#/explore">{strings.newChart}</Button>
         </div>
       )}
-      {!editing && d.description && <p className="muted">{d.description}</p>}
-      {d.items.length === 0 && <EmptyState message={writes ? 'This dashboard is empty. Choose Edit to add saved charts.' : 'This dashboard is empty.'} />}
+      {toolbarErrors.length > 0 && <div className="save-errors">{errorBlocks(toolbarErrors)}</div>}
+      {!isEditing && d.description && <p className="muted">{d.description}</p>}
+      {d.items.length === 0 && (
+        <EmptyState message={writes ? (isEditing ? strings.emptyEditing : strings.emptyWrites) : strings.emptyRead} />
+      )}
       <div className="dash-grid">
-        {d.items.map((item, i) => (
+        {d.items.map((item) => (
           <Tile
             key={item.id}
             item={item}
-            dateRange={dateRange}
-            editing={writes && editing}
+            dateRange={shownRange}
+            editing={isEditing}
             writes={writes}
-            first={i === 0}
-            last={i === d.items.length - 1}
-            onMove={(dir) => move(i, dir)}
-            onWidth={async () => { await api.put(`/api/dashboards/${id}/items/${item.id}`, { width: item.width === 2 ? 1 : 2 }); load(); }}
-            onRemove={async () => { await api.del(`/api/dashboards/${id}/items/${item.id}`); load(); }}
+            settingsOpen={Boolean(panelItem) && panelItem.id === item.id}
+            onSettings={openSettings}
           />
         ))}
       </div>
+      <SidePanel
+        open={Boolean(panelItem)}
+        focusKey={panelItem ? panelItem.id : null}
+        title={panelItem ? strings.settingsFor(panelItem.chart.name) : ''}
+        onClose={() => setPanelId(null)}
+      >
+        {panelItem && (
+          <>
+            <div className="field">
+              <span>{strings.width}</span>
+              <SegmentedControl
+                label={strings.width}
+                options={WIDTHS}
+                value={pending[`width:${panelItem.id}`]?.value ?? panelItem.width}
+                onChange={(width) => save({ kind: 'width', itemId: panelItem.id, width })}
+              />
+            </div>
+            <div className="row">
+              {moveButton(-1, strings.moveEarlier)}
+              {moveButton(1, strings.moveLater)}
+            </div>
+            <div className="panel-remove">
+              <Button variant="danger" onClick={() => save({ kind: 'remove', itemId: panelItem.id })}>{strings.remove}</Button>
+              <p className="muted small">{strings.removeNote}</p>
+            </div>
+            {panelErrors.length > 0 && <div className="save-errors">{errorBlocks(panelErrors)}</div>}
+          </>
+        )}
+      </SidePanel>
+      <Dialog
+        open={del.open}
+        title={strings.deleteDashboard}
+        danger
+        busy={del.busy && !del.waiting}
+        cancelable={del.queued && !del.waiting}
+        error={deleteNotice}
+        confirmLabel={del.waiting || del.error ? strings.retry : strings.deleteDashboard}
+        busyLabel={strings.deleting}
+        cancelLabel={strings.cancel}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
+      >
+        <p>{strings.deleteText(d.name)}</p>
+      </Dialog>
+      <Toast
+        id={toast.id}
+        message={toast.message}
+        tone="success"
+        onDismiss={() => setToast((t) => ({ ...t, message: '' }))}
+      />
     </div>
   );
 }

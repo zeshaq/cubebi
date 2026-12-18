@@ -70,7 +70,7 @@ Data model from Developer up.
 
 | Role | Demo users | What they can do |
 |---|---|---|
-| Viewer | `demo-ae` … `demo-us`, `demo-finance`, `demo-viewer` | View dashboards and charts and run their queries. The Charts page opens a saved chart in a read-only chart view; a dashboard's date range can be changed for the view, without saving. No Explore page, no saving, editing or deleting, no Model page |
+| Viewer | `demo-ae` … `demo-us`, `demo-finance`, `demo-viewer` | View dashboards and charts and run their queries. The Charts page opens a saved chart in a read-only chart view; a dashboard's date range can be changed for the view, without saving (the page marks it "Changed for this view", with "Reset to saved"). No Explore page, no saving, editing or deleting, no Model page |
 | Explorer | `demo-explorer` | Also the Explore page, saving, editing and deleting charts and dashboards, and adding charts to dashboards. No semantic SQL, no generated SQL, no Model page, no query log |
 | Developer | `demo-developer` | Also semantic SQL through the API (`cubesql` and the three routes beside it; a Developer's since owner decision D-1.5-f, because cubesql's `EXPLAIN` can show the generated SQL), the generated SQL (the "Generated SQL" tab), dry runs, the Model page (and Cube's `meta` with a query string) and the query log |
 | Admin | `demo-admin` | Everything, including the admin area (task 1.5.2) and the audit search (task 1.7.2) when they arrive |
