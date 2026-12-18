@@ -8134,3 +8134,228 @@ Pass 2's notes 1, 4 and 6 stay as recorded (note 6: the docs build now runs afte
   here, cost more than a fresh builder per round did in package 3. From the next brief: a fresh builder for every fix
   round, the final proof as one chained script (one wait), logs read by their result lines, and a check of the
   finding classes that cost rounds before the hand-back.
+
+## 2026-12-18 · Phase 1, epic 1.4, package 7: API scopes per role inside Cube
+
+Task 1.4.5, plan `docs/plans/1.4-data-security.md` package 7 (revision 12; owner decisions D-1.4-k and D-1.4-l answered
+on 2026-12-18), built by `opus-builder` (Opus 5.5) in slot 1 on branch `p1-1.4-5-api-scopes`, from `90561e4`.
+[ADR 0034](/decisions/0034-api-scopes-per-role).
+
+**Step 1: the facts, from Cube's installed code** (read with `ls`, `grep -n` and `sed -n` inside the live
+`cubebi-cube`, image `cubebi-cube:local` from `cubejs/cube:v1.8.35`; `G` is
+`/cube/node_modules/@cubejs-backend/api-gateway/dist/src/gateway.js`, `S` the same folder's `sql-server.js`). Every fact
+agreed with the plan; nothing stopped the package.
+
+- a. Routes and their scopes (`initApp`, `G:238`): `/readyz`, `/livez` none (`G:251`, `:252`); `/graphql` `graphql`
+  (`G:256`, `:257`); `GET`/`POST /v1/load` (`G:287`, `:297`) and `/v1/subscribe` (`G:306`, `:315`) through `load()`,
+  `data` (`G:1928`, `:1933`); `GET`/`POST /v1/sql` (`G:324`, `:341`): `format=sql` through `sql4sql()` (`G:1267`,
+  `:1269`), else `sql()` (`G:1372`, `:1375`), both `sql`; `GET`/`POST /v1/sql-filters` (`G:359`, `:366`) through
+  `getSqlFilters`/`modifySqlFilters`, `sql` then `meta` (`G:1300`–`:1305`, `:1328`–`:1333`); `GET`/`POST /v1/dry-run`
+  (`G:377`, `:384`) `data` (`G:1718`, `:1721`); `POST /v1/convert-query` (`G:391`) `sql` (`G:1694`, `:1696`);
+  `DELETE /v1/running-query/:requestId` (`G:398`) through `cancelQuery()` (`G:1155`) none; `GET /v1/meta` (`G:408`):
+  `?extended` through `metaExtended()` (`G:692`, `:695`), else `meta()` (`G:647`, `:650`), both `meta`; `POST
+  /v1/graphql-to-json` `meta` (`G:427`, `:428`); `POST /v1/cubesql` `data`, before the body is validated (`G:446`,
+  `:452`); `POST /v1/cubesql/params` `data` then `meta` (`G:476`, `:480`, `:481`); `POST /v1/pre-aggregations/can-use`
+  `meta` (`G:506`, `:507`); `POST /v1/pre-aggregations/jobs` (`G:516`) `jobs`, asserted before the body is read
+  (`G:879`–`:887`). `/cubejs-system/…` (`G:517`–`:580`, "Private API (no scopes)") only with a playground secret, and
+  `/v2` (`G:584`–`:594`) only with `CUBE_JS_NATIVE_API_GATEWAY_INTERNAL`; neither is set.
+- b. The refusals: no token `403 "Authorization header isn't set"` (`G:2453`–`:2455`), an invalid token (not a JWT,
+  another secret, expired) `403 "Invalid token"` (`G:2448`, `:2449`), both answered as `{ error }` (`G:2563`); a
+  missing scope `CubejsHandlerError(403, 'Forbidden', 'API scope is missing: <scope>')` (`G:2527`–`:2532`), answered by
+  `handleError` (`G:2268`) as `{ error, stack, requestId, plainError }`, where `requestId` is `exposedRequestId`
+  (`G:2265`): only in the development server or for a token signed with the playground secret.
+- c. The hook (`createContextToApiScopesFn`, `G:2500`–`:2525`): called as `contextToApiScopes(securityContext,
+  defaultApiScopes)` on every `assertApiScope` (`G:2527`, `:2528`, with `securityContext || {}`), no cache (`G:217`
+  sets the function once). A result that is not an array is `Error('A user-defined contextToApiScopes function returns
+  an inconsistent type.')` (`G:2505`, `:2506`), an unknown scope name `Error('… returns a wrong scope: <p>')`
+  (`G:2509`–`:2511`); these and a throw are plain errors, answered 500 `{ error: e.toString() }` (`G:2318`–`:2326`).
+  The option reaches the gateway through `server-core` (`server.js:376`, validated as a function at
+  `optionsValidate.js:85`).
+- d. `CUBEJS_DEFAULT_API_SCOPES` is read with `get(…).asArray(',')` (`shared/dist/src/env.js:1361`, `:1362`); env-var
+  6.3.0's `accessors/array.js` gives `[]` for an empty value and splits on `,` with empty parts dropped, names not
+  checked. Without the hook it is the scope list when set (`G:2518`–`:2520`; `[]` is truthy, so an empty value refuses
+  every scoped route; an unknown name is inert), else `['graphql', 'meta', 'data', 'sql']` (`G:170`, `:2523`). With
+  the hook it is only handed to the hook (`G:2528`); Cube does not apply it itself (`G:2502`–`:2516`).
+- e. The SQL interface's callbacks (`registerInterface`, `S:129`–`:325`): `contextToApiScopes` (`S:133`, the context as
+  it is, not `|| {}`); `meta` (`S:161`–`:166`) to `meta()`, `meta`; `sqlApiLoad` (`S:191`–`:196`) to `sqlApiLoad()`,
+  `data` (`G:2004`–`:2009`): plain statements; `sql` (`S:223`–`:228`) to `sql()`, `sql`; `preAggregationMatch`
+  (`S:257`–`:262`), `sql` (`G:1584`–`:1587`): statements Cube pushes down; `stream` (`S:281`–`:286`, `G:1885`) and
+  `sqlGenerators` (`S:300`–`:307`, `G:1608`) none. The HTTP route asserts `data` first (`G:452`), so every statement
+  needs `data`, and a pushed-down one also `sql`. Confirmed on the control copy (below): `SELECT SUM(1) AS v FROM
+  sales` and the `EXPLAIN` of `roles.mjs` answer a token without `sql` 200 with the error line `Internal Error: API scope
+  is missing: sql`; a plain `SELECT channel, MEASURE(revenue) … GROUP BY 1` is served.
+
+**What was done**
+
+- **The hook** (`cube/cube.js`): `contextToApiScopes`, between the marker comments `api-scopes: begin` and `api-scopes:
+  end`, from `cubebi.role` alone, by the plan's table (`viewer`, `explorer`: `meta`, `data`; `developer`, `admin`: also
+  `sql`; anything else: none); a frozen table with no prototype, a new list per call, never a throw, the default list
+  never used; exported beside `queryRewrite`. The two comments that named the platform's container now say "the
+  platform service", so that `cubebi` appears in `cube.js` only inside the block.
+- **The backstop** (`docker-compose.yml`): `CUBEJS_DEFAULT_API_SCOPES: meta,data` in the shared Cube settings, so both
+  Cube services hold it.
+- **The token** (`platform/src/cubeIdentity.ts`, `cubeProxy.ts`): the payload gains `cubebi: { role }`;
+  `cubeTokenFor(session, role, …)` takes the role `forwardToCube` compared (`roleOfClaims` of the same row), so the gate
+  and Cube decide on one role per request. The header comment of `platform/src/roles.ts` says where the role reaches
+  Cube and that nothing but the hook reads it.
+- **The other signers** (a `git grep` of the tracked files for `CUBEJS_API_SECRET`, `jsonwebtoken`, `jwt`, `HS256` and
+  `createHmac`): `scripts/verify.sh` (its data-check token `cubebi-verify` now `developer`, for `convert-query` and
+  `sql-filters`; the access identities `IDS` and `CLAIMS`, the three malformed ones among them, `developer`; the forged
+  and the expired token `admin`; the valid twin of the expiry check `viewer`; the new scope checks their own roles) and
+  `scripts/test-api.sh` (the matrix's ten identities `developer`, the role of realm users 5 to 11 and what the three
+  token-only identities need; the new `scope` operation). Found and left alone: `tests/api/cube-proxy.test.mjs`'s
+  forged token (signed with a random secret, so Cube refuses it whatever it carries; the test proves the platform never
+  forwards it), the ID-token signers of the platform's unit tests and `tests/realm/oidc-flow.mjs` (Keycloak's tokens,
+  not Cube's). `tests/api/access-matrix.mjs` and `tests/api/access-lib.mjs` are unchanged: the role reaches them only
+  through `test-api.sh`'s table.
+- **`verify.sh`**: the four token refusals are matched by status and Cube's error text (`403 Authorization header isn't
+  set`, `403 Invalid token` three times; the valid twin `200 -`), so the scope refusal cannot keep them green. Ten new
+  checks, signed inside the platform container for made-up `apitest-verify-scope-…` subjects (Germany, no group): no
+  role refused `load` (`API scope is missing: data`) and `meta` (`…: meta`); `viewer` served `load`, refused `sql`;
+  `developer` served `sql`, refused `/graphql` and `pre-aggregations/jobs` (empty body); one identity outside `finance`
+  gets the same rows and the same masked members on `load` as `viewer` and as `admin`; both Cube containers hold
+  `CUBEJS_DEFAULT_API_SCOPES=meta,data`. No list of accepted refusals gains the scope text. The header says what the
+  checks send and that their nine requests leave rows in the query log.
+- **`test-api.sh` and `tests/api/roles.mjs`**: the `scope <role> <route>` operation (roles: the four, `none`, the
+  unknown `owner`; routes: `load`, `meta`, `sql`, `convert-query`, `sql-filters`, `graphql`, `jobs`, `cancel`, and
+  `cubesql` with a plain, a pushed-down and the `EXPLAIN` statement), validated in `test-api.sh` and again by the
+  program in the platform container; only status, served and error text come back. `roles.mjs` checks the table for
+  all six (42 lines), the cancel route alike for all six (6), the two `cubesql` statements per role (12) and the
+  `EXPLAIN` for `viewer` and `developer` (2): 62 new lines.
+- **Tests**: `tests/cube/api-scopes-hook.test.mjs` (11 tests: the table, no scopes for 32 malformed contexts and for
+  `undefined`, `null` and non-objects, the default list never used, a new list per call, no throw on throwing getters or
+  a proxy, only `cubebi.role` read, and the marked block and model files); `platform/test/cubeIdentity.test.ts` (the
+  exact keys with `cubebi`, each role under `cubebi`) and `platform/test/cubeProxy.test.ts` (each of the four roles, the
+  highest of several, no roles claim, `["admin", 7]`, an unknown role, other case, not a list, a row that changed
+  between two requests, the cancel route; package 1's exact-keys test with `cubebi` and a third person).
+- **Documents**: ADR 0034 (new) and its entries in `docs/.vitepress/config.mts` and the ADR index; a pointer line each
+  in ADR 0028 and ADR 0031; `docs/guide/security.md` (the token-refusal row, the token's keys, the role rows, a new
+  section "API scopes inside Cube", items 8, 11 and 12 reworded as the plan words them, the known gaps on `load`, and
+  line references moved by this change); `docs/design/platform.md` (points 2 and 5); `docs/reference/configuration.md`
+  (the compose value, the roles section, the token's claims and the sentence on tokens for Cube's own port, the hook,
+  a new section "Cube's API scopes per role", the matrix's role and the `scope` operation); `README.md` and
+  `docs/guide/getting-started.md` ("Calling Cube directly" and the port table: the claim is needed); the check counts.
+  Carried from epic 2.0: the descriptions of `tests/web/` in `CLAUDE.md`, `docs/guide/workflow.md` and `ci.yml` (its
+  header and the web-test step's comment) now name its four test files; no rule, condition or limit of those files
+  was reworded. `CLAUDE.md` also names the `scope` operation in `test-api.sh`'s description.
+
+**Counts that changed**: `verify.sh` 185 → 195 checks live, 189 → 199 on a copy, 187 → 197 in CI (`CLAUDE.md`,
+`README.md`, the getting-started page, the backup-and-restore runbook's prose and the rebuild runbook);
+`verify.sh --self-test` 206 assertions (unchanged by this package); hook tests 33 → 44; platform unit tests 866 → 872
+(23 files); the role program 245 → 307 (its 62 new `scope` lines).
+
+**Problems and fixes**
+
+- **`maskedMembers` is not in a `load` answer.** The first version of the same-rows check read
+  `query.maskedMembers`, as D-1.4-l's list said the answer holds it; on the control copy it was absent for both roles
+  and the check failed on that ("masked -1"). Cube sets it on the rewritten query (`G:1234`) but does not return it. The
+  check now takes as masked the members whose value is null in every row, and needs at least one; run again on the
+  control copy it answered "same". The ADR and the security page record that `maskedMembers` is not in the answer.
+- **A comment broke `verify.sh`'s quoting**: an apostrophe written into a single-quoted program by a Python edit;
+  `bash -n` caught it, the word was dropped.
+- **Vitest writes into `node_modules/.vite-temp`**: the unit controls first mounted `node_modules` read-only and failed
+  to start (`EROFS`); they ran with it writable (git-ignored, as for the normal run).
+
+**Negative controls**
+
+- Unit level, each on a copy in the slot's scratch folder (the worktree untouched; the hook controls' copies hold
+  `cube/model/` too): the hook returning the default list for an unknown role: 1 of 11 hook tests failed ("no claim, a
+  claim that is not an object, or a role that is not exactly one of the four: no scopes"); `sql` given to `viewer`: 3
+  failed (the table, the default list, a new list per call); `securityContext.cubebi` planted in
+  `cube/model/views/sales.yml`: 1 failed ("no file under cube/model/ names cubebi"); planted in `contextToGroups`
+  outside the block: 1 failed ("cube/cube.js has exactly one marked block, and names cubebi nowhere outside it"); the
+  markers removed, a second block, and an empty `cube/model/`: 1 failed each. The platform signing without the claim:
+  10 of 81 tests of the two files failed; the platform signing `admin` for everyone: 5 failed (each role, no roles
+  claim, a changed row, the cancel route, the exact-keys test).
+- On a copy, once, the hook removed: `sha256sum cube/cube.js` `a1c319a6…321083` recorded, the export of the hook taken
+  out of the worktree's `cube/cube.js`, `KEEP=1 rehearse-rebuild.sh --worktree` (its export held no hook), the file put
+  back with the same hash before anything else changed, `--remove` after. On that copy `verify.sh` failed 17 of 199
+  (by design): "Cube refuses load to a token without a role" and "… meta …" failed (`200 -`: the role-less token was
+  served), "Cube serves sql to a developer token" failed (`403 API scope is missing: sql`), and `convert-query`,
+  `sql-filters` and the access checks that push statements down failed for the same reason; "Cube refuses sql to a
+  viewer token", "… /graphql …" and "… pre-aggregations/jobs …" passed (the compose value's backstop), and both
+  containers held `meta,data`. The same-rows check failed there on the `maskedMembers` problem above, not on the
+  control. The copy's API stage, run by the rehearsal, failed as it should: the matrix 181 passed, 34 failed (the
+  statements Cube pushes down, refused `sql` for the matrix's `developer` tokens), the role program 282 passed, 25
+  failed (the Developer's and the Admin's `sql`, `convert-query`, `sql-filters` and `EXPLAIN`, and the `scope` lines
+  that expect a refusal without a role or `sql` for `developer`). "REHEARSAL FAILED", by design.
+- Not run: a control with Cube's token verification defeated (a custom `checkAuth` or `CUBEJS_DEV_MODE`, which hard
+  rules 3 and 4 forbid, on a copy too).
+
+**How it was verified**
+
+- Platform, in `cubebi-unit1-platform` (the Node image pinned in `scripts/test-api.sh`, `platform/` mounted, no
+  network, the host user): `npm test` 23 files, 872 tests passed; `npm run lint`, `npm run typecheck`,
+  `npm run format:check` exit 0. Hook tests (`node --test 'tests/cube/*.test.mjs'` in `cubebi-hooktest1`, no network,
+  `cube/` and `tests/cube/` read-only): 44 passed. `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 206 passed, 0
+  failed. `bash -n` on `verify.sh` and `test-api.sh`; `node --check` on `tests/api/roles.mjs`.
+- The final proof, one chained script: `CUBEBI_SLOT=1 KEEP=1 ./scripts/rehearse-rebuild.sh --upgrade-from 90561e4
+  --worktree`: the content hash after seeding and after the upgrade the same ("The saved content is unchanged by the
+  upgrade."), the upgrade recreated 5 containers and the unchanged second deploy 0; the target's `verify.sh` "All 199
+  checks passed."; API tests: session cases 78 passed, 0 failed; the matrix 215 passed, 0 failed (123 s); the role
+  program 307 passed, 0 failed (367 s; its 62 new `scope` lines among them); the audit program 26 passed, 0 failed
+  (79 s); "API TESTS PASSED (content unchanged, no apitest- object, user, group or audit constraint left)";
+  "test-restore-runbook: 340 check(s) passed, 0 failed"; the refusal cases of the deployed-configuration checks
+  passed; "REHEARSAL PASSED." (the whole rehearsal 72 minutes). Then `verify.sh` on the kept copy with the six
+  variables: "All 199 checks passed."; the probe (below); `--remove`: no `cubebi-rb1-…` container, volume or network
+  left.
+- The role program's `scope` lines on that copy confirmed what the ADR records: every route per role as the table
+  says (403 with `API scope is missing: <scope>` naming the first scope Cube asserts that the role lacks); the cancel
+  route answered all six alike (200); the plain statement served for the four roles; `SELECT SUM(1) AS v FROM sales`
+  200 with an error line naming `sql` for `viewer` and `explorer` and the hook's "names no member" for `developer` and
+  `admin`; both statements 403 naming `data` without a role or with `owner`; the `EXPLAIN` 200 with the error line
+  `Internal Error: API scope is missing: sql` for `viewer` and served for `developer`.
+- In the copy's query log the scope checks of `verify.sh` left rows for `apitest-verify-scope-none` (2, error),
+  `…-viewer` (1 error, 1 success), `…-developer` (2, error: `/graphql` and `jobs`; the served `sql` request writes no
+  row) and `…-rows` (2, success).
+- **The probe of the `load` answer (D-1.4-l)**, on the final kept copy (`docker exec` into `cubebi-rb1-platform`;
+  every key at every depth by name and type, never a row value), 12 answers: Germany outside `finance`, `all-countries`
+  with `finance`, and the fail-closed identity, each for a query `revenue_by_day` serves and one it does not; a member
+  that does not exist (400), the hook's refusal through cubesql (200, error line), a cube instead of a view (500), Cube
+  Store's error for the masked measures alone (400), a measure filter that is not a number (400, Cube's own
+  validation, no database reached) and a NUL character in a text filter (400, Postgres's `invalid byte sequence for
+  encoding "UTF8": 0x00`). "Continue wait" was not provoked. Keys of a served answer: `query` (`measures`,
+  `dimensions`, `timeDimensions`, `filters` with `member`, `operator`, `values` or `and`, `order` with `id` and `desc`,
+  `limit`, `rowLimit`, `timezone`), `annotation` (`measures`, `dimensions`, `segments`, `timeDimensions`; per member
+  `title`, `shortTitle`, `type`, `format`, `description`, `drillMembers`, `drillMembersGrouped`), `data`,
+  `lastRefreshTime`, `usedPreAggregations.<table>` (`preAggregationId`, `type`, `lastUpdatedAt`), `dataSource`,
+  `dbType`, `extDbType`, `external`, `slowQuery`; of the error answers `error`, `type` and (cubesql) `requestId`. The
+  row filter in `query.filters`: `sales.country equals Germany` for the country-limited identity, `sales.country set`
+  and `notSet` together for the fail-closed one, none for the unrestricted one. **Reported to the orchestrator for the
+  owner, by the plan's rule:** keys D-1.4-l does not name, `query.rowLimit`, `type` (`UserError`) on 400 answers and
+  `requestId` on cubesql's error lines (Cube's own id with a `-span-N` suffix, outside development mode too); and the
+  hidden-member error's link to Cube's documentation (a host name). Not found, although D-1.4-l's list named them:
+  `maskedMembers`, `queryType`, `pivotQuery`, `total`. No SQL, warehouse table or column, address, connection setting,
+  environment value or other person's subject in any answer. Recorded in ADR 0034 and the security page's known gaps;
+  nothing removed from answers.
+
+**Release risk (O20):** a deployment that signs its own tokens for this Cube must add the claim `cubebi.role` with one
+of the four roles, or every scoped route is refused; a platform rolled back without Cube (a platform that signs no role
+beside a Cube with the hook) has every proxied request refused by Cube until both match. `verify.sh` run from a branch that predates this package fails against
+a stack that has it until `main` is merged into that branch (its tokens name no role).
+
+### Review outcome (orchestrator, 2026-12-19)
+
+- **G1, security tier, pass 1** (`fable-reviewer`, reported Fable 5.2) on `90561e4..9e98553`: **approve**, no blocker,
+  one "should fix", eight notes. Report: `docs/history/reviews/2026-12-19-g1-1.4.5-api-scopes.md`. The reviewer's
+  fingerprint comparison held; so did the builder's (`opus-builder`, reported Opus 5.5). Their warnings were other
+  projects' test stacks, recreated by their own runs. The reviewer confirmed that the changes to `CLAUDE.md`,
+  `docs/guide/workflow.md` and `.github/workflows/ci.yml` change no rule, condition or limit.
+- **S1, answered (no fix round).** Two sentences of "How it was verified" above say more than the evidence kept shows,
+  and are corrected here:
+  - **Unit tests.** The one unit log kept from the build is its first run, which failed (one test, and the format
+    check on two files); both files were edited afterwards and no log of the green run was kept. The proof that counts
+    is CI's `static` job on the pushed head (the platform's unit tests, lint, type-check and format check, and the hook
+    tests); its result is in "Merge and deploy" below.
+  - **`verify.sh` in the final rehearsal.** The builder edited comments in the header of `scripts/verify.sh` while the
+    final rehearsal ran, so the rehearsal's own runs used the file one edit older than the committed one. The committed
+    file ran in full on the kept copy afterwards ("All 199 checks passed"). To close it, the orchestrator ran the
+    upgrade rehearsal again from the commit; its result is in "Merge and deploy" below, with CI's `stack` job.
+- **Notes.** Rule 3 of the plan now names the claim (a planning file). Carried to task 1.4.8, the next package that
+  changes `scripts/verify.sh`: its comments that still say the access identities' tokens hold only the subject, the
+  groups and the country, and a runbook line for "roll the platform and Cube back together". Accepted as they are: the
+  check that the claim is read nowhere else is a search of the text, as planned, so a later change to `cube/` is still
+  read for it; the same-rows check covers one identity and one query.
+- **The probe's keys outside D-1.4-l** (above) were reported to the owner on 2026-12-19, before the merge, as the plan
+  requires.
+- **D-1.4-n:** the reviewer's read-only commands outside its list, accepted under the owner's standing instruction.

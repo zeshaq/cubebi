@@ -19,10 +19,10 @@ control and is not cited: what it hides, the server refuses.
 
 | What holds | Code | Shown by |
 |---|---|---|
-| The platform forwards only the listed Cube endpoints (`load`, `meta`, `sql`, `dry-run`, `cubesql`, `cubesql/params`, `convert-query`, `sql-filters`, and the cancel route `running-query/:id`); any other path under `/cubejs-api/v1` answers 404 | `platform/src/cubeProxy.ts:29`, `:155` | `tests/api/cube-proxy.test.mjs`: "unlisted Cube endpoints are refused with 404"; `platform/test/cubeProxy.test.ts`: "the Cube endpoint allow-list" |
-| Nothing the caller sends reaches Cube as identity: the proxy writes its own `Authorization` and `x-request-id` headers and forwards no other header of the request. The request id is one the proxy mints; a caller's `x-request-id` of 1 to 64 word characters and dashes is appended to it as a suffix (any other value is dropped), so that much caller text reaches Cube and the query log, never as identity | `platform/src/cubeProxy.ts:111`, `:54` | `platform/test/cubeProxy.test.ts`: "the caller's Authorization header never reaches Cube; nor does any other header of the request", "appends a valid caller id to a fresh UUID", "drops a caller id that does not match the pattern"; `tests/api/cube-proxy.test.mjs`: "a request with a forged Authorization header still carries the person's token" |
-| Cube checks every token itself, with its built-in JWT verification (`cube/cube.js` defines no `checkAuth`). A request without a token, with a value that is not a JWT, with a JWT signed with another secret, or with an expired JWT is refused, also on Cube's own port `127.0.0.1:18451` | `cube/cube.js:656`; `docker-compose.yml:114` | `verify.sh`: "Cube refuses a request without a token", "Cube refuses a token that is not a JWT", "Cube refuses a JWT signed with the wrong secret", "Cube refuses an expired JWT signed with the right secret", and that the running `cube.js` defines "no checkAuth (hard rule 3)"; `tests/cube/sql-auth-hook.test.mjs`: "checkAuth is not defined" |
-| Without a session nothing is signed or sent to Cube: 401 | `platform/src/cubeProxy.ts:99` | `platform/test/cubeProxy.test.ts`: "without a session nothing is signed or sent: 401", "without a session, or with a made-up cookie, the proxy answers 401 and Cube is not asked" |
+| The platform forwards only the listed Cube endpoints (`load`, `meta`, `sql`, `dry-run`, `cubesql`, `cubesql/params`, `convert-query`, `sql-filters`, and the cancel route `running-query/:id`); any other path under `/cubejs-api/v1` answers 404 | `platform/src/cubeProxy.ts:30`, `:159` | `tests/api/cube-proxy.test.mjs`: "unlisted Cube endpoints are refused with 404"; `platform/test/cubeProxy.test.ts`: "the Cube endpoint allow-list" |
+| Nothing the caller sends reaches Cube as identity: the proxy writes its own `Authorization` and `x-request-id` headers and forwards no other header of the request. The request id is one the proxy mints; a caller's `x-request-id` of 1 to 64 word characters and dashes is appended to it as a suffix (any other value is dropped), so that much caller text reaches Cube and the query log, never as identity | `platform/src/cubeProxy.ts:114`, `:55` | `platform/test/cubeProxy.test.ts`: "the caller's Authorization header never reaches Cube; nor does any other header of the request", "appends a valid caller id to a fresh UUID", "drops a caller id that does not match the pattern"; `tests/api/cube-proxy.test.mjs`: "a request with a forged Authorization header still carries the person's token" |
+| Cube checks every token itself, with its built-in JWT verification (`cube/cube.js` defines no `checkAuth`). A request without a token, with a value that is not a JWT, with a JWT signed with another secret, or with an expired JWT is refused with Cube's token refusal (`Authorization header isn't set` or `Invalid token`, never the API scope refusal, which is also a 403), also on Cube's own port `127.0.0.1:18451` | `cube/cube.js:692`; `docker-compose.yml:119` | `verify.sh`: "Cube refuses a request without a token", "Cube refuses a token that is not a JWT", "Cube refuses a JWT signed with the wrong secret that names the role admin", "Cube refuses an expired JWT signed with the right secret, naming the role admin" (each matched by its status and Cube's error text), and that the running `cube.js` defines "no checkAuth (hard rule 3)"; `tests/cube/sql-auth-hook.test.mjs`: "checkAuth is not defined" |
+| Without a session nothing is signed or sent to Cube: 401 | `platform/src/cubeProxy.ts:102` | `platform/test/cubeProxy.test.ts`: "without a session nothing is signed or sent: 401", "without a session, or with a made-up cookie, the proxy answers 401 and Cube is not asked" |
 
 ### A short-lived token per person
 
@@ -30,9 +30,9 @@ control and is not cited: what it hides, the server refuses.
 
 | What holds | Code | Shown by |
 |---|---|---|
-| The platform signs a new token for every request it forwards, for the person of the request's session: HS256 with `CUBEJS_API_SECRET`, valid for five minutes. None is cached, and no shared token is signed | `platform/src/cubeIdentity.ts:21`, `:81`; `platform/src/cubeProxy.ts:65`, `:113` | `platform/test/cubeProxy.test.ts`: "a new token per request: each one signed at its own time, never one reused", "the token follows the session of each request"; `verify.sh`: "the platform signs no shared Cube token"; `tests/api/cube-proxy.test.mjs`: "two people's load calls reach Cube with their own subjects" |
-| The token carries exactly `sub`, `cubeCloud.groups`, `cubeCloud.userAttributes` (only `country`, when the session has one), `iat` and `exp`: never a name, user name, e-mail address, role or the ID token | `platform/src/cubeIdentity.ts:73` | `platform/test/cubeIdentity.test.ts`: "carries exactly sub, cubeCloud.groups, cubeCloud.userAttributes, iat and exp, for five minutes", "holds no name or e-mail address, whatever the claims held" |
-| The claim rules fail closed: a groups claim that is missing, not a list, or holds any entry that is not a non-empty string gives no groups at all, never "the entries that remain"; a country is kept only when it is one non-empty string | `platform/src/cubeIdentity.ts:33` | `platform/test/cubeIdentity.test.ts`: "the groups claim (fail closed)", "the country claim (one non-empty string, else left out)" |
+| The platform signs a new token for every request it forwards, for the person of the request's session: HS256 with `CUBEJS_API_SECRET`, valid for five minutes. None is cached, and no shared token is signed | `platform/src/cubeIdentity.ts:24`, `:90`; `platform/src/cubeProxy.ts:67`, `:117` | `platform/test/cubeProxy.test.ts`: "a new token per request: each one signed at its own time, never one reused", "the token follows the session of each request"; `verify.sh`: "the platform signs no shared Cube token"; `tests/api/cube-proxy.test.mjs`: "two people's load calls reach Cube with their own subjects" |
+| The token carries exactly `sub`, `cubeCloud.groups`, `cubeCloud.userAttributes` (only `country`, when the session has one), `cubebi.role` (the role the gate decided for the request, for Cube's API scopes only; task 1.4.5), `iat` and `exp`: never a name, user name, e-mail address or the ID token | `platform/src/cubeIdentity.ts:82` | `platform/test/cubeIdentity.test.ts`: "carries exactly sub, cubeCloud.groups, cubeCloud.userAttributes, cubebi.role, iat and exp, for five minutes", "holds no name or e-mail address, whatever the claims held"; `platform/test/cubeProxy.test.ts`: "two people's requests reach Cube with their own subjects and groups, no name or e-mail address" |
+| The claim rules fail closed: a groups claim that is missing, not a list, or holds any entry that is not a non-empty string gives no groups at all, never "the entries that remain"; a country is kept only when it is one non-empty string | `platform/src/cubeIdentity.ts:36` | `platform/test/cubeIdentity.test.ts`: "the groups claim (fail closed)", "the country claim (one non-empty string, else left out)" |
 
 ### Access policies and masking on the views
 
@@ -43,7 +43,7 @@ control and is not cited: what it hides, the server refuses.
 | The cubes are `public: false`; only the views `sales` and `orders_overview` can be queried, and a query that names a cube is refused | `cube/model/cubes/*.yml:3` | `verify.sh`: "model exposes exactly the two public views"; `tests/api/access-matrix.mjs`, kind h (a cube instead of a view, through `load` and `cubesql`) |
 | A person sees only the rows of their own country (the user attribute `country`); the group `all-countries` lifts that filter. A person with no usable country who is not in `all-countries` gets no rows: never an error, never every row. The same holds on `orders_overview` | `cube/model/views/sales.yml:23`; `cube/model/views/orders_overview.yml:18` | `verify.sh`'s access checks (six identities through `load` and `cubesql`, against the database's own sums); the authorisation test matrix `tests/api/access-matrix.mjs` (ten identities, row and total queries, another country's filter, through the proxy and straight to Cube) |
 | `cost`, `gross_profit` and `gross_margin` are masked (null) for anyone outside the group `finance`. A `finance` person still sees only their own country's rows, unless also in `all-countries` | `cube/model/views/sales.yml:29`, `:49` | `verify.sh`'s access checks; `tests/api/access-matrix.mjs`, kinds b and e (the masked measures null in every row; a filter or an order on a masked measure) |
-| A token with no `cubeCloud` claim, with groups that are not a list, or with a country and no groups claim matches only the fail-closed policy: no rows, no masked value, never an error | `cube/model/views/sales.yml:70`; `cube/cube.js:674` | `tests/api/access-matrix.mjs`: the three identities only a token can have |
+| A token with no `cubeCloud` claim, with groups that are not a list, or with a country and no groups claim matches only the fail-closed policy: no rows, no masked value, never an error | `cube/model/views/sales.yml:70`; `cube/cube.js:710` | `tests/api/access-matrix.mjs`: the three identities only a token can have |
 | Every view that `meta` lists gives no rows to a person with no group and no country, so a view added without its own policies fails `verify.sh` | `cube/model/views/sales.yml:70`; `cube/model/views/orders_overview.yml:37` (each view's fail-closed policy) | `verify.sh`: "access, rule 6: every view meta lists … carries a policy: no group and no country gets no rows" |
 
 ### The query hook's refusals
@@ -61,8 +61,8 @@ control and is not cited: what it hides, the server refuses.
 
 | What holds | Code | Shown by |
 |---|---|---|
-| Cube's SQL protocol (the Postgres wire protocol, port 15432 inside the container) accepts no sign-in: `checkSqlAuth` refuses every user and password, and so every `__user` switch | `cube/cube.js:668` | `verify.sh`: sign-ins at `cube:15432` refused (28P01) for the old login, for user `cube` with a made-up password and with an empty password; `tests/cube/sql-auth-hook.test.mjs`: "checkSqlAuth refuses every user and password"; `tests/api/cube-sql-routes.test.mjs`: "cubesql refuses a __user switch to another identity, and returns no data" |
-| The SQL port is published nowhere; `cubebi-cube` publishes only its API port; its environment sets no SQL user, password or super user, and its log holds no generated SQL password | `docker-compose.yml:110`, `:114` | `verify.sh`: "nothing listens at the SQL API's former port", "… sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUBEJS_SQL_SUPER_USER", "the logs of cubebi-cube and cubebi-cube-refresh since their start hold no generated SQL password" |
+| Cube's SQL protocol (the Postgres wire protocol, port 15432 inside the container) accepts no sign-in: `checkSqlAuth` refuses every user and password, and so every `__user` switch | `cube/cube.js:704` | `verify.sh`: sign-ins at `cube:15432` refused (28P01) for the old login, for user `cube` with a made-up password and with an empty password; `tests/cube/sql-auth-hook.test.mjs`: "checkSqlAuth refuses every user and password"; `tests/api/cube-sql-routes.test.mjs`: "cubesql refuses a __user switch to another identity, and returns no data" |
+| The SQL port is published nowhere; `cubebi-cube` publishes only its API port; its environment sets no SQL user, password or super user, and its log holds no generated SQL password | `docker-compose.yml:115`, `:119` | `verify.sh`: "nothing listens at the SQL API's former port", "… sets no CUBEJS_SQL_USER, CUBEJS_SQL_PASSWORD or CUBEJS_SQL_SUPER_USER", "the logs of cubebi-cube and cubebi-cube-refresh since their start hold no generated SQL password" |
 | Semantic SQL (`cubesql`, `cubesql/params`, `convert-query`, `sql-filters`) runs over the REST API with the person's own token, and needs the role Developer | `platform/src/permissions.ts:153` | `tests/api/cube-sql-routes.test.mjs`: "cubesql answers through the proxy for the signed-in person, and the query log names that person"; `tests/api/roles.mjs`: "cubesql's EXPLAIN …: the Explorer refused, the Developer answered" |
 
 ### Roles and permissions
@@ -73,8 +73,20 @@ control and is not cited: what it hides, the server refuses.
 | What holds | Code | Shown by |
 |---|---|---|
 | Every signed-in request goes through one permission table. A method and path with no entry is 404 for everyone; an entry above the person's role is `403 {"error":"Not allowed for your role"}`, the same body for every route and role | `platform/src/permissions.ts:66`, `:190`; `platform/src/app.ts:80` | `platform/test/permissions.test.ts`: "every method and pattern createApp registers has exactly one table entry, or is one of the four public pairs", "the gate, for each role"; `tests/api/roles.mjs`: "Refusals: every cell above the role is 403 with the fixed body and no-store, and changes no content" |
-| The Cube permission is decided on the decoded path that is forwarded, never on the raw URL; `meta` with any query string (`meta?extended`, the model's internals) needs Developer | `platform/src/permissions.ts:165`; `platform/src/cubeProxy.ts:155` | `platform/test/cubeProxy.test.ts`: "the proxy decides the Cube permission itself, on the decoded path"; `tests/api/roles.mjs`: "Unmatched and encoded requests" |
-| A role never reaches Cube: it only removes features and can never add rows or unmask a member. A missing or malformed roles claim gives the lowest role, Viewer | `platform/src/cubeIdentity.ts:81`; `platform/src/roles.ts:34` | `platform/test/cubeIdentity.test.ts` (the token's exact keys); `platform/test/roles.test.ts`: "the roles claim (fail closed)", "a code redeemed with roles ["admin", 7] stores no role and gives a Viewer" |
+| The Cube permission is decided on the decoded path that is forwarded, never on the raw URL; `meta` with any query string (`meta?extended`, the model's internals) needs Developer | `platform/src/permissions.ts:165`; `platform/src/cubeProxy.ts:159` | `platform/test/cubeProxy.test.ts`: "the proxy decides the Cube permission itself, on the decoded path"; `tests/api/roles.mjs`: "Unmatched and encoded requests" |
+| A role reaches Cube only as the token's `cubebi.role`, which `contextToApiScopes` alone reads for API scopes: it only removes features and can never add rows or unmask a member. A missing or malformed roles claim gives the lowest role, Viewer | `platform/src/cubeIdentity.ts:90`; `platform/src/roles.ts:37`; `cube/cube.js:678` | `tests/cube/api-scopes-hook.test.mjs`: "cube/cube.js has exactly one marked block, and names cubebi nowhere outside it", "no file under cube/model/ names cubebi"; `verify.sh`: "the role decides no row and no mask: one identity (Germany, outside finance) gets the same rows and masked members on load as viewer and as admin"; `platform/test/roles.test.ts`: "the roles claim (fail closed)", "a code redeemed with roles ["admin", 7] stores no role and gives a Viewer" |
+| The token carries the role the gate decided for that request, read from the same session row, and nothing is forwarded when the gate refuses | `platform/src/cubeProxy.ts:108`, `:117` | `platform/test/cubeProxy.test.ts`: "the token carries the role the gate used: each of the four roles", "a session with no roles claim, a roles claim of ["admin", 7], or an unknown role: viewer, as the gate decides", "two requests of one session whose row changed between them" |
+
+### API scopes inside Cube
+
+Task 1.4.5, [ADR 0034](/decisions/0034-api-scopes-per-role). Cube itself, not only the gate, refuses a scoped route the
+token's role does not hold.
+
+| What holds | Code | Shown by |
+|---|---|---|
+| `contextToApiScopes` gives `viewer` and `explorer` `meta` and `data`, `developer` and `admin` also `sql`, and nothing to a token with no `cubebi` claim, a claim that is not an object, or a role that is not exactly one of the four; `graphql` and `jobs` to no role. It never throws and never takes a scope from Cube's default list | `cube/cube.js:678` | `tests/cube/api-scopes-hook.test.mjs`: "each of the four roles gets exactly the scopes of the table", "no claim, a claim that is not an object, or a role that is not exactly one of the four: no scopes", "the default list given to the hook never adds a scope"; `verify.sh`: "Cube refuses load to a token without a role", "Cube refuses meta to a token without a role", "Cube serves load to a viewer token", "Cube refuses sql to a viewer token", "Cube serves sql to a developer token", "Cube refuses /graphql to a developer token", "Cube refuses pre-aggregations/jobs (an empty body) to a developer token"; `tests/api/roles.mjs`: "Cube's API scopes per role, straight to Cube with the copy's own secret" |
+| A `cubesql` statement Cube pushes down needs `sql`: below Developer it gets the scope refusal before the access policies and the query hook run | `cube/cube.js:678` | `tests/api/roles.mjs`: "cubesql, pushed down: 200, an error line with API scope is missing: sql" |
+| A `cube.js` without the hook would give every token `meta` and `data` only: both Cube containers hold `CUBEJS_DEFAULT_API_SCOPES=meta,data` | `docker-compose.yml:50` | `verify.sh`: "cubebi-cube holds CUBEJS_DEFAULT_API_SCOPES=meta,data", "cubebi-cube-refresh holds …" |
 
 ### Sessions, sign-in and CSRF
 
@@ -100,8 +112,8 @@ control and is not cited: what it hides, the server refuses.
 
 | What holds | Code | Shown by |
 |---|---|---|
-| `cubebi-proxy` is the single entry for browsers: it publishes `127.0.0.1:18450` (the app) and `127.0.0.1:18456` (Keycloak's admin console); the platform and Keycloak publish no port. Two other ports are published on loopback, Cube's API (`127.0.0.1:18451`) and Postgres (`127.0.0.1:18452`): see the trust boundaries | `docker-compose.yml:331`, `:114`, `:65` | `verify.sh`: "cubebi-proxy publishes the app's address", "cubebi-platform publishes no port", "cubebi-keycloak publishes no port" |
-| Every published port is bound to `127.0.0.1` | `docker-compose.yml:64`, `:114`, `:331` | `verify.sh`: "every published port is bound to localhost only" |
+| `cubebi-proxy` is the single entry for browsers: it publishes `127.0.0.1:18450` (the app) and `127.0.0.1:18456` (Keycloak's admin console); the platform and Keycloak publish no port. Two other ports are published on loopback, Cube's API (`127.0.0.1:18451`) and Postgres (`127.0.0.1:18452`): see the trust boundaries | `docker-compose.yml:336`, `:119`, `:70` | `verify.sh`: "cubebi-proxy publishes the app's address", "cubebi-platform publishes no port", "cubebi-keycloak publishes no port" |
+| Every published port is bound to `127.0.0.1` | `docker-compose.yml:69`, `:119`, `:336` | `verify.sh`: "every published port is bound to localhost only" |
 | A request whose `Host` name is not allowed is refused (403) on every path, by the proxy and again by the platform | `proxy/Caddyfile:152`; `platform/src/hostGuard.ts:27` | `verify.sh`: "a foreign Host is refused on / (403)", "localhost.attacker.example is refused (403)", "in the network, the platform's own host guard refuses a foreign Host"; `tests/api/health-and-host.test.mjs`: "a foreign Host header is refused with 403 on every path" |
 | `/internal` is never forwarded by the proxy (404 in every spelling); inside the network the query-log receiver refuses a missing or wrong token | `proxy/Caddyfile:159`; `platform/src/routes/queryLog.ts:15` | `verify.sh`: "… through the proxy is 404, without a token and with the valid one", "in the network, the platform refuses /internal/query-log without a token", "… a wrong token of the same length" |
 | Every response outside `/auth` carries exactly four security headers: a `Content-Security-Policy` that allows no inline script and sets `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `X-Frame-Options: DENY` | `proxy/Caddyfile:46` | `verify.sh`: "index.html has no inline script and loads /theme-init.js as a classic script", "the four headers are also exact, once each, on an asset, /api/health, a 404, a 403 and /internal" |
@@ -192,8 +204,8 @@ they are named here by number. The other items are the invariants the decision r
 7. The browser never talks to Cube. A Cube endpoint is added to the proxy's list deliberately, with its entry in the
    permission table ([ADR 0004](/decisions/0004-server-side-cube-proxy),
    [ADR 0031](/decisions/0031-roles-and-permissions)).
-8. The token for Cube carries the subject and only the claims a policy reads (never a name, an e-mail address or a
-   role), and its claim rules fail closed: no groups rather than some.
+8. The token for Cube carries the subject, the claims a policy reads and the person's role for Cube's API scopes,
+   never a name or an e-mail address, and its claim rules fail closed: no groups rather than some.
    Group names are unique across the directory wherever a policy names them
    ([ADR 0028](/decisions/0028-per-user-cube-tokens)).
 9. The SQL protocol stays closed: `checkSqlAuth` refuses every sign-in, the port is published nowhere, and no SQL user
@@ -202,10 +214,12 @@ they are named here by number. The other items are the invariants the decision r
     ([ADR 0006](/decisions/0006-views-as-public-surface)).
 11. Every view carries its own access policies; `verify.sh`'s rule-6 check fails until it does. A later policy whose
     row filter names a member masked for the same person must revisit the query hook's join rule first. A Cube upgrade
-    runs `verify.sh`'s access checks and the authorisation test matrix before it is merged
-    ([ADR 0030](/decisions/0030-access-policies)).
-12. A role never reaches Cube and never adds rows or unmasks a member. Hiding something in the client is convenience;
-    the server's gate is the control ([ADR 0031](/decisions/0031-roles-and-permissions)).
+    runs `verify.sh`'s access checks and the authorisation test matrix, and re-checks the route and scope table, before
+    it is merged ([ADR 0030](/decisions/0030-access-policies), [ADR 0034](/decisions/0034-api-scopes-per-role)).
+12. The role in the token is read only by `contextToApiScopes`; no policy, model file, `contextToGroups` or
+    `queryRewrite` reads it, and it never adds rows or unmasks a member. Hiding something in the client is convenience;
+    the server's gate is the control ([ADR 0031](/decisions/0031-roles-and-permissions),
+    [ADR 0034](/decisions/0034-api-scopes-per-role)).
 13. The browser never holds a token, and CSRF is not weakened. A request with two session cookies stays a request
     with no session: the cookie parser is never changed to pick one of them (the first, the longest path), which would
     let a cookie planted by another user of the machine win ([ADR 0025](/decisions/0025-sign-in-and-sessions)).
@@ -268,10 +282,18 @@ review) is planned in [epic 6.1](/roadmap/phase-6-hardening-packaging).
   the same master account. A wrong password at Keycloak is recorded nowhere
   ([ADR 0032](/decisions/0032-audit-log)). No closing task; the record carries the open items to task 1.8.9.
 - **A Viewer can send any `load` query through the API**, not only the queries of their dashboards (the rows stay the
-  access policies'), and `load`'s answer names the Cube Store table that served it, to every role
-  ([ADR 0031](/decisions/0031-roles-and-permissions),
-  [configuration reference](/reference/configuration#roles-and-permissions)). Task
-  [1.4.5](/roadmap/phase-1-identity-content) adds API scopes inside Cube for the first; no task for the second.
+  access policies'). Cube's API scopes (task 1.4.5) cannot separate them: `load`, `cubesql/params` and `dry-run` share
+  the scope `data`, and `meta?extended` shares `meta` with plain `meta`, so for those the gate alone draws the line
+  between roles ([ADR 0031](/decisions/0031-roles-and-permissions), [ADR 0034](/decisions/0034-api-scopes-per-role)).
+  No roadmap task ("only the queries of their dashboards" would be a later task if the owner wants it).
+- **What a `load` answer tells a Viewer** (owner decision D-1.4-l, a recorded limit): beyond the rows, the query as
+  Cube ran it, so the row filter of the person's own policy with their own country (a masked member shows only as
+  nulls in the rows); `usedPreAggregations` with the Cube Store table's name, its `preAggregationId` (which names the
+  non-public cube it belongs to), its type and last update; and Cube's descriptive fields of the answer. They tell a
+  person the shape of their own restriction and names of the model, never a row they may not see; the probe's list of
+  keys, and the few it found that D-1.4-l did not name (a row limit, an error type, a request id on cubesql's error
+  lines, a documentation link in one error), are in [ADR 0034](/decisions/0034-api-scopes-per-role). No roadmap task;
+  removing them from answers would be a package of its own.
 - **Changes in Keycloak take effect within about 70 seconds.** A person's new group, country or role applies at the
   next session check, and a token already signed for Cube stays valid for its five minutes
   ([ADR 0028](/decisions/0028-per-user-cube-tokens), [ADR 0031](/decisions/0031-roles-and-permissions)). Accepted;

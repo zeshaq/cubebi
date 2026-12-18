@@ -6,9 +6,11 @@
 // time: "hash" (the content hash, which this program compares and never prints; test-api.sh prints the hash only before
 // and after all the tests, never the answers to this program), "setback <id_hash> <seconds>" (a session's last check set
 // back, so its next request checks with Keycloak), "role <user> <role|none>" (the user's realm role replaced),
-// "direct <request>" (one request to the platform's own port from inside <prefix>-platform; status and body only) and
+// "direct <request>" (one request to the platform's own port from inside <prefix>-platform; status and body only),
 // "adminevents <user>" (realm cubebi's admin events on that user's realm role mappings, plan 1.7 package 3: per event
-// an id, the operation type, whether the administrator of master made it, and the key names; never a value).
+// an id, the operation type, whether the administrator of master made it, and the key names; never a value) and
+// "scope <role> <route>" (plan 1.4 package 7: one request of a fixed list straight to Cube, with a token signed with the
+// stack's own secret for a made-up apitest-scope-<role> subject; status, served and Cube's error text only).
 //
 // - An allowed request must not be 401, 403, 404 or 5xx (every body here is well formed, so no 400 is expected either).
 // - A refused request must be exactly 403, no-store, with the body {"error":"Not allowed for your role"}; its unsafe
@@ -25,6 +27,10 @@
 // - Role changes, both ways: the user with no role is given explorer, and the developer's role is removed; after a set
 //   back and one request (the session check), each new state holds (and Semantic SQL stays refused to both). Each is
 //   first shown in its old state.
+// - Cube's API scopes per role (plan 1.4 package 7, ADR 0034), through "scope": for each of the four roles, no role and
+//   the unknown role owner, every scoped route is served or refused with "API scope is missing: <scope>" as the table
+//   of cube/cube.js gives it; the cancel route answers all six alike; a plain cubesql statement, one Cube pushes down and
+//   an EXPLAIN each get their fixed outcome per role.
 // - Keycloak's admin events (plan 1.7 package 3, realm script 0006, ADR 0032): each of those two role changes leaves
 //   exactly one new admin event on the user's realm role mappings (counted before and after the "role" operation), a
 //   CREATE for the grant and a DELETE for the removal, made by the administrator of master (its user id), and every
@@ -35,6 +41,7 @@
 // CSRF tokens and passwords are never printed.
 import { createHash, randomUUID } from 'node:crypto';
 import readline from 'node:readline';
+import { REFUSALS } from './access-lib.mjs';
 import { BASE, QUERY, logout, logoutEverywhere, me, signIn, testUser, uniqueName } from './lib.mjs';
 
 const ORIGIN = new URL(BASE).origin;
@@ -353,6 +360,8 @@ async function main() {
     check(`developer: GET /cubejs-api/v1/meta${q}`, (await send(sessions.get('developer'), 'GET', `/cubejs-api/v1/meta${q}`)).status, 200);
   }
 
+  await scopeChecks();
+
   section('POST /api/auth/logout (signed-in): every role, in a second session of its own');
   for (const id of IDS) {
     const second = await signedIn(id.user);
@@ -397,6 +406,74 @@ async function main() {
     refused('after: GET meta?extended is 403', await send(s, 'GET', '/cubejs-api/v1/meta?extended'), 'GET');
     refused('after: POST cubesql is 403', await send(s, 'POST', '/cubejs-api/v1/cubesql', { query: SQL }), 'POST');
   }
+}
+
+// ---- Cube's API scopes per role (plan 1.4 package 7, task 1.4.5, ADR 0034) ------------------------------------------------
+// Straight to Cube through test-api.sh's "scope <role> <route>" operation: a token signed with the copy's own secret for
+// a made-up apitest-scope-<role> subject, with the role in cubebi.role (none: no claim; owner: an unknown name). This
+// proves cube/cube.js's table end to end with the real secret; that the platform signs the session's own role is proved
+// by the platform's unit tests (test/cubeProxy.test.ts), not here.
+const SCOPE_ROLES = ['viewer', 'explorer', 'developer', 'admin', 'none', 'owner'];
+// The table of step 2 of the plan, and the scopes each route asserts, in Cube's order (step 1, fact a).
+const SCOPES_OF = {
+  viewer: ['meta', 'data'], explorer: ['meta', 'data'], developer: ['meta', 'data', 'sql'], admin: ['meta', 'data', 'sql'],
+  none: [], owner: [],
+};
+const ROUTE_SCOPES = {
+  load: ['data'], meta: ['meta'], sql: ['sql'], 'convert-query': ['sql'], 'sql-filters': ['sql', 'meta'],
+  graphql: ['graphql'], jobs: ['jobs'],
+};
+const SCOPE_REFUSAL = (scope) => `API scope is missing: ${scope}`;
+async function scope(role, route) {
+  const a = JSON.parse(Buffer.from(await ask('scope', role, route), 'base64').toString('utf8'));
+  if (typeof a?.status !== 'number') throw new Error(`scope ${role} ${route}: ${String(a?.error ?? 'no answer').slice(0, 200)}`);
+  return a;
+}
+async function scopeChecks() {
+  section("Cube's API scopes per role, straight to Cube with the copy's own secret (plan 1.4 package 7): served, or 403 with the scope refusal");
+  for (const role of SCOPE_ROLES) {
+    for (const [route, needs] of Object.entries(ROUTE_SCOPES)) {
+      const missing = needs.find((n) => !SCOPES_OF[role].includes(n));
+      const a = await scope(role, route);
+      if (missing === undefined) check(`${role}: ${route} is served (200, no error)`, [a.status, a.served, a.error], [200, true, null]);
+      else check(`${role}: ${route} is refused: 403, ${SCOPE_REFUSAL(missing)}`, [a.status, a.served, a.error], [403, false, SCOPE_REFUSAL(missing)]);
+    }
+  }
+  section('The cancel route asserts no scope: it answers every role alike');
+  const cancel = [];
+  for (const role of SCOPE_ROLES) cancel.push([role, await scope(role, 'cancel')]);
+  const first = JSON.stringify(cancel[0][1]);
+  for (const [role, a] of cancel) {
+    ok(`${role}: DELETE running-query/<made-up id> answers as viewer's does (${a.status}), never a scope refusal`,
+      JSON.stringify(a) === first && !String(a.error ?? '').includes('API scope is missing'), JSON.stringify(a).slice(0, 200));
+  }
+  section('cubesql: a plain statement, one Cube pushes down (names no member), and the EXPLAIN of a pushed-down statement');
+  for (const role of SCOPE_ROLES) {
+    const plain = await scope(role, 'cubesql-plain');
+    const pushed = await scope(role, 'cubesql-pushdown');
+    if (SCOPES_OF[role].length === 0) {
+      check(`${role}: cubesql, plain: 403, ${SCOPE_REFUSAL('data')}`, [plain.status, plain.served, plain.error], [403, false, SCOPE_REFUSAL('data')]);
+      check(`${role}: cubesql, pushed down: 403, ${SCOPE_REFUSAL('data')}`, [pushed.status, pushed.served, pushed.error], [403, false, SCOPE_REFUSAL('data')]);
+      continue;
+    }
+    check(`${role}: cubesql, plain: served (200, a schema line, no error line)`, [plain.status, plain.served, plain.error], [200, true, null]);
+    if (SCOPES_OF[role].includes('sql')) {
+      // Past the scope, the query hook refuses the statement (it names no member of the view).
+      check(`${role}: cubesql, pushed down: 200, an error line with the query hook's refusal (names no member)`,
+        [pushed.status, pushed.served, String(pushed.error ?? '').includes(REFUSALS.memberless)], [200, false, true]);
+    } else {
+      // Cube asserts the sql scope before the access policies and the query hook run (step 1, fact e).
+      check(`${role}: cubesql, pushed down: 200, an error line with ${SCOPE_REFUSAL('sql')}`,
+        [pushed.status, pushed.served, String(pushed.error ?? '').includes(SCOPE_REFUSAL('sql'))], [200, false, true]);
+    }
+  }
+  // EXPLAIN of a statement Cube pushes down (the one sent through the platform above), as recorded in ADR 0034.
+  const explainViewer = await scope('viewer', 'cubesql-explain');
+  check(`viewer: cubesql EXPLAIN of a pushed-down statement: 200, an error line with ${SCOPE_REFUSAL('sql')}`,
+    [explainViewer.status, explainViewer.served, String(explainViewer.error ?? '').includes(SCOPE_REFUSAL('sql'))], [200, false, true]);
+  const explainDeveloper = await scope('developer', 'cubesql-explain');
+  check('developer: cubesql EXPLAIN of a pushed-down statement: served (200, a schema line, no error line)',
+    [explainDeveloper.status, explainDeveloper.served, explainDeveloper.error], [200, true, null]);
 }
 
 /** Deletes the fixture and every adopted object, with whichever session still writes. */

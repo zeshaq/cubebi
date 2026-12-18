@@ -12,8 +12,8 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # their own because together they take over 20 minutes on a hosted runner. CI always runs in slot 0 (no slot worktree
 # exists in a checkout of the runner, so CUBEBI_SLOT needs no value). `static`: the platform
 # service's static checks (unit tests, lint, type-check, format check), the hook tests of tests/cube/, and the client's
-# web tests of tests/web/ (the design tokens' contrast and requireLabel; plan 2.0 package 1), which fail when fewer
-# test files ran than tests/web/ holds.
+# web tests of tests/web/ (the design tokens' contrast and requireLabel, plan 2.0 package 1; the dashboard's change
+# rules and Explore's query rules, packages 3 and 4), which fail when fewer test files ran than tests/web/ holds.
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
 # one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
@@ -106,8 +106,9 @@ jobs:
         working-directory: .
         run: node --test 'tests/cube/*.test.mjs'
 
-      # The client's design tokens (contrast in both themes, the three CSS blocks equal tokens.js) and requireLabel,
-      # with Node's built-in test runner (no install; plan 2.0 package 1). tests/web/files-reporter.mjs writes one line
+      # The client's design tokens (contrast in both themes, the three CSS blocks equal tokens.js), requireLabel, the
+      # dashboard's change rules and Explore's query rules, with Node's built-in test runner (no install; plan 2.0
+      # packages 1, 3 and 4). tests/web/files-reporter.mjs writes one line
       # per test file that ran, beside the normal output; the step fails when fewer files ran than tests/web/ holds
       # (any *.test.* file there, so one the quoted glob does not reach fails instead of passing unseen), and when that
       # count is not a number (the reporter's file missing or unreadable).

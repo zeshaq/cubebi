@@ -39,6 +39,7 @@ one's status is updated to say so.
 | [0031](0031-roles-and-permissions) | Built-in roles and the permission matrix | Accepted | 2026-12-14 |
 | [0032](0032-audit-log) | The audit log: CubeBI's own, append-only, kept forever | Accepted | 2026-12-15 |
 | [0033](0033-ui-components) | Our own interface parts on plain React and CSS variables | Accepted; its exception to 0019 accepted by the owner on 2026-12-17 (D-2.0-b) | 2026-12-16 |
+| [0034](0034-api-scopes-per-role) | API scopes per role inside Cube | Accepted (D-1.4-k and D-1.4-l answered by the owner on 2026-12-18) | 2026-12-18 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

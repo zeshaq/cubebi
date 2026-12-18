@@ -43,6 +43,11 @@ x-cube-env: &cube-env
   CUBEJS_SCHEDULED_REFRESH_TIMEZONES: UTC
   CUBEJS_TELEMETRY: "false"
   CUBEJS_LOG_LEVEL: warn
+  # API scopes (task 1.4.5, ADR 0034): cube/cube.js's contextToApiScopes gives each request its scopes from the role in
+  # its token, and while that hook is defined this value restricts nothing (Cube only hands it to the hook). It is the
+  # backstop for a cube.js deployed without the hook: then Cube would give every token these scopes, never sql, graphql
+  # or jobs. A fixed value, not a .env key; scripts/verify.sh checks that both Cube containers hold exactly it.
+  CUBEJS_DEFAULT_API_SCOPES: meta,data
 
 services:
   db:

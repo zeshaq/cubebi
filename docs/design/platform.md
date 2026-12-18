@@ -79,7 +79,10 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
 2. For every Cube call, the platform mints a short-lived JWT:
    `{ sub, cubeCloud: { groups: [...], userAttributes: {...} } }`. Built in task 1.4.1
    ([ADR 0028](/decisions/0028-per-user-cube-tokens)): a new token for every forwarded request, HS256, five minutes, for
-   the person of the session, with `iat` and `exp` and nothing else (`userAttributes` holds only `country`). Groups and
+   the person of the session, with `iat` and `exp` and nothing else (`userAttributes` holds only `country`), except
+   `cubebi.role`, the role the gate decided for the request, which Cube's `contextToApiScopes` maps to API scopes (task
+   1.4.5, [ADR 0034](/decisions/0034-api-scopes-per-role)): `viewer` and `explorer` get `meta` and `data`, `developer`
+   and `admin` also `sql`, a token without a role none, and no role `graphql` or `jobs`. Groups and
    country come from the ID token through fail-closed claim rules: a missing or malformed groups claim gives no groups,
    never a guess.
    Cube's SQL protocol is closed (task 1.4.10, [ADR 0029](/decisions/0029-sql-protocol-closed)): no published port, and
@@ -98,8 +101,11 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    (Viewer: view dashboards and charts and run their queries; Explorer: also Explore and saving; Developer: also semantic
    SQL, the generated SQL, dry runs, the Model page and the query log; Admin: everything). A gate after the session,
    default-deny and CSRF checks refuses what the role does not hold (403, a fixed body) and answers 404 to anything the
-   table does not list; the Cube proxy decides its own permission on the decoded path it forwards. The role never reaches
-   Cube. The client hides what the role cannot use, from the permissions `GET /api/me` returns.
+   table does not list; the Cube proxy decides its own permission on the decoded path it forwards. The role reaches Cube
+   only as the token's `cubebi.role`, which `contextToApiScopes` alone reads, so Cube also refuses a scoped route the role
+   does not hold; no policy or model file reads it, and it never adds rows or unmasks a member (task 1.4.5,
+   [ADR 0034](/decisions/0034-api-scopes-per-role)). The client hides what the role cannot use, from the permissions
+   `GET /api/me` returns.
 6. CubeBI keeps its own audit log of what happens in CubeBI (task 1.7.1, [ADR 0032](/decisions/0032-audit-log)); queries
    on governed data are audited by DataMesh (O15). The table `audit_log` holds one record per event with a known person:
    sign-in, a failed sign-in after Keycloak vouched for the person, sign-out, sign-out everywhere, a session ended by

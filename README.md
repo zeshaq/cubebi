@@ -26,7 +26,7 @@ cd ~/cubebi
 ./scripts/init-env.sh           # first time only: writes .env
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" dashboard
-./scripts/verify.sh             # 185 checks of the whole stack (189 on a copy, 187 in CI)
+./scripts/verify.sh             # 195 checks of the whole stack (199 on a copy, 197 in CI)
 ```
 
 Upgrading an install from before the platform service (when the app ran in `cubebi-web`): run
@@ -103,7 +103,10 @@ docker compose up -d --build platform proxy  # ship it
 ## Calling Cube directly
 
 Port 18451 is Cube's REST API. It needs a JWT signed with `CUBEJS_API_SECRET` from `.env`
-(HS256). Pass the token in the `Authorization` header to `/cubejs-api/v1/load`.
+(HS256). Pass the token in the `Authorization` header to `/cubejs-api/v1/load`. The token must also carry the claim
+`cubebi.role` (`viewer`, `explorer`, `developer` or `admin`), and the role decides Cube's API scopes (see
+[ADR 0034](docs/decisions/0034-api-scopes-per-role.md)); without it every request gets Cube's scope refusal,
+`403 {"error":"API scope is missing: …"}`.
 
 ## Not included yet
 
