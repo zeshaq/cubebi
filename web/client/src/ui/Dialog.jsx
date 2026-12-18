@@ -2,10 +2,14 @@ import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Button from './Button.jsx';
 
-// A confirmation, and nothing else (pattern 3 of plan 2.0: settings go in a side panel; a dialog only asks "are you
-// sure?"). It is the browser's own modal <dialog>, so focus stays inside it while it is open. It opens with focus on
-// Cancel, the safe answer; Escape and Cancel call onCancel (not while busy); and when it closes focus returns to the
-// control that was focused when it opened. The parent's `open` is the one source of whether it is open: a close the
+// A confirmation (pattern 3 of plan 2.0: settings go in a side panel; a dialog asks "are you sure?"), with one exception:
+// Explore's save dialog, which asks for the new chart's name in one field (plan 2.0 package 4, D-2.0-d). It is the
+// browser's own modal <dialog>, so focus stays inside it while it is open. It opens with focus on Cancel, the safe answer,
+// unless the caller names a first-focus target (`initialFocus`, a ref: the save dialog's name field), which is then
+// focused and, when it is a text field, its text selected, so that typing replaces it. `describedBy` names the element
+// that describes the dialog (default: its body; the save dialog names its sentence, so that the field is not read as the
+// description). Escape and Cancel call onCancel (not while busy); and when it closes focus returns to the control that was
+// focused when it opened. The parent's `open` is the one source of whether it is open: a close the
 // parent did not ask for (the browser may close a dialog on a second Escape, whatever the cancel handler says) opens
 // it again at once and, unless busy, tells the parent as Cancel does. While busy it therefore stays open, so the
 // outcome of the confirmed action (its error above all) is shown where the person is looking. A parent whose action
@@ -33,7 +37,7 @@ const strings = {
 
 export default function Dialog({
   open, title, children, confirmLabel = strings.confirm, busyLabel, cancelLabel = strings.cancel,
-  danger = false, busy = false, cancelable = false, error = '', onConfirm, onCancel,
+  danger = false, busy = false, cancelable = false, error = '', onConfirm, onCancel, initialFocus, describedBy,
 }) {
   const dialog = useRef(null);
   const cancel = useRef(null);
@@ -55,7 +59,13 @@ export default function Dialog({
       opener.current = document.activeElement;
       wanted.current = true;
       d.showModal();
-      cancel.current?.focus();
+      const first = initialFocus?.current;
+      if (first && first.isConnected) {
+        first.focus();
+        if (typeof first.select === 'function') first.select();
+      } else {
+        cancel.current?.focus();
+      }
     } else if (!open && d.open) {
       wanted.current = false;
       d.close();
@@ -91,7 +101,7 @@ export default function Dialog({
     if (!locked) onCancel?.();
   };
   return createPortal(
-    <dialog ref={dialog} className="dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-body`} onCancel={onCancelEvent}>
+    <dialog ref={dialog} className="dialog" aria-labelledby={`${id}-title`} aria-describedby={describedBy || `${id}-body`} onCancel={onCancelEvent}>
       <h2 id={`${id}-title`}>{title}</h2>
       <div id={`${id}-body`} className="dialog-body">{children}</div>
       {error && <p className="error small" role="alert">{error}</p>}

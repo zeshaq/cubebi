@@ -107,20 +107,65 @@ button.link:hover { text-decoration: underline; background: none; }
 .link-card { color: var(--ink); display: flex; flex-direction: column; gap: 6px; min-height: 96px; }
 .link-card:hover { border-color: var(--accent); }
 
-/* Explore */
-.explore { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 100vh; }
-.panel { background: var(--surface); border-right: 1px solid var(--hairline); padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; max-height: 100vh; position: sticky; top: 0; }
-.members { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
+/* Explore (plan 2.0 package 4, pattern 6): the fields, the result, the design panel. From 1200 px three columns, the
+   result never narrower than 360 px (the rail open or collapsed); from 901 px to 1199 px two, the fields and the design
+   panel stacked on the left; up to 900 px one, in the order fields, design, result. The design panel collapsed leaves its
+   button. */
+.explore {
+  display: grid; min-height: 100vh;
+  grid-template-columns: 260px minmax(360px, 1fr) 280px; grid-template-areas: "fields result design";
+}
+.explore[data-design="collapsed"] { grid-template-columns: 260px minmax(360px, 1fr) auto; }
+.explore-fields, .explore-design {
+  background: var(--surface); padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  overflow-y: auto; max-height: 100vh; position: sticky; top: 0;
+}
+.explore-fields { grid-area: fields; border-right: 1px solid var(--hairline); }
+.explore-design { grid-area: design; border-left: 1px solid var(--hairline); padding-top: 12px; }
+.explore-result { grid-area: result; padding: 16px 20px 48px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.explore select { max-width: 100%; }
+.field-search { width: 100%; }
+.members { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .members legend { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin-bottom: 4px; }
-.members > label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
-.members > label:hover { background: var(--wash); }
-.members > label input { min-height: 0; margin: 0; }
-.members > label.field { display: flex; flex-direction: column; align-items: stretch; padding: 0; margin-bottom: 6px; cursor: default; }
-.members > label.field:hover { background: none; }
-.filter { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 8px; border: 1px solid var(--hairline); border-radius: 8px; margin-bottom: 6px; }
+.member { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.member:hover { background: var(--wash); }
+.member input { min-height: 0; margin: 0; }
+.member-title { min-width: 0; overflow-wrap: anywhere; }
+.kind-icon { display: inline-flex; color: var(--ink-2); }
+.no-match { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.no-match p { margin: 0; }
+.design-head { margin: 0; font-size: var(--text-m); }
+.design-toggle { font-weight: 600; border-color: transparent; background: none; padding: var(--space-1) var(--space-2); }
+.design-body { display: flex; flex-direction: column; min-width: 0; }
+.design-fields { display: flex; flex-direction: column; gap: var(--space-4); }
+.design-section { display: flex; flex-direction: column; gap: var(--space-2); }
+.design-section h3 { margin: 0; }
+.chosen { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.chosen li { display: flex; align-items: center; gap: var(--space-2); padding: 2px 0; }
+.chosen-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chosen-title.unknown { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.filter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px; border: 1px solid var(--hairline); border-radius: 8px; margin-bottom: 6px; }
+.filter select, .filter input { width: 100%; min-width: 0; }
 .filter button { justify-self: start; }
-.panel .row > * { flex: 1; min-width: 0; }
-.workspace { padding: 16px 20px 48px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.filter-group p { margin: 0; overflow-wrap: anywhere; }
+.custom-range > .field { flex: 1; min-width: 0; }
+.custom-range input { width: 100%; min-width: 0; }
+.explore .row > select { flex: 1; min-width: 0; }
+.add-to-dashboard { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; max-width: 100%; }
+.explore .tabs { flex-wrap: wrap; }
+.explore-slow { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.query-tab { display: flex; flex-direction: column; gap: var(--space-2); }
+.query-tab h3 { margin: var(--space-2) 0 0; }
+.dialog-field { margin-top: var(--space-3); }
+.dialog-field input { width: 100%; }
+@media (max-width: 1199px) {
+  .explore, .explore[data-design="collapsed"] {
+    grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: auto 1fr;
+    grid-template-areas: "fields result" "design result";
+  }
+  .explore-fields, .explore-design { position: static; max-height: none; overflow: visible; }
+  .explore-design { border-left: 0; border-right: 1px solid var(--hairline); border-top: 1px solid var(--hairline); }
+}
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .title-input { font-size: 18px; font-weight: 600; flex: 1; min-width: 220px; border-color: transparent; background: transparent; }
 .title-input:hover, .title-input:focus { border-color: var(--control-border); background: var(--surface); }
@@ -133,7 +178,7 @@ button.link:hover { text-decoration: underline; background: none; }
 .tabs button.on { color: var(--ink); font-weight: 600; background: var(--wash); }
 .push { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .badge { background: var(--wash); color: var(--ink); border-radius: 999px; padding: 2px 8px; font-size: 11px; }
-.code { background: var(--code); border-radius: 8px; padding: 12px; overflow: auto; font-size: 12px; max-height: 420px; margin: 0; white-space: pre-wrap; }
+.code { background: var(--code); border-radius: 8px; padding: 12px; overflow: auto; font-size: 12px; max-height: 420px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .loading-bar { position: absolute; top: 0; left: 0; right: 0; height: 2px; overflow: hidden; border-radius: 10px 10px 0 0; }
 .loading-bar::after { content: ""; position: absolute; inset: 0; width: 30%; background: var(--accent); animation: slide 1s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
@@ -171,8 +216,11 @@ button.link:hover { text-decoration: underline; background: none; }
 .tile-slow { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 @media (max-width: 900px) {
   .dash-grid { grid-template-columns: minmax(0, 1fr); }
-  .explore { grid-template-columns: 1fr; }
-  .panel { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--hairline); }
+  .explore, .explore[data-design="collapsed"] {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "fields" "design" "result";
+  }
+  .explore-fields { border-right: 0; border-bottom: 1px solid var(--hairline); }
+  .explore-design { border-right: 0; border-top: 0; border-bottom: 1px solid var(--hairline); }
 }
 
 /* Sign-in, session recovery and the user menu */
@@ -355,6 +403,5 @@ button.link:hover { text-decoration: underline; background: none; }
 .page-title .title-input { flex: 1; }
 .page-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .more-menu > button { justify-content: center; min-width: 32px; padding: var(--space-1); }
-.status-line { margin: 0; }
 /* The data model's member tables are wider than a narrow screen: they scroll inside their card, not the page. */
 .model-view { overflow-x: auto; }

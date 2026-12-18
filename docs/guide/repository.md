@@ -15,9 +15,10 @@ scripts/         init-env, seed-demo, seed-users, verify, rehearse-rebuild, test
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
 tests/realm/     The standard-flow sign-in client of scripts/test-realm.sh (oidc-flow.mjs, no dependencies)
 tests/cube/      Tests of the query-log hook in cube/cube.js (node --test, no dependencies)
-tests/web/       Tests of the client's design tokens (contrast, the CSS blocks), requireLabel and the dashboard's pure
-                 parts (what a change sends, its error and retry rules, freshness; node --test, no dependencies;
-                 fixtures/ holds the negative case)
+tests/web/       Tests of the client's design tokens (contrast, the CSS blocks), requireLabel, the dashboard's pure
+                 parts (what a change sends, its error and retry rules, freshness) and Explore's (the stored query,
+                 what a save sends, the suggested name, the search; node --test, no dependencies; fixtures/ holds
+                 the negative case)
 .github/         workflows: ci.yml (jobs stack: build, start, verify, API and migration tests; restore and
                  restore-keycloak: the restore runbook test, app and Keycloak cases, each on a stack of its own;
                  keycloak: Keycloak and realm tests; static: platform checks, hook tests and web tests) and

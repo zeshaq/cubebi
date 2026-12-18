@@ -1005,8 +1005,11 @@ name, not the generated SQL.
 
 **The client** hides what the role cannot use, from the `permissions` of `GET /api/me` (the server's gate is the
 control): the Explore page and the save, edit, delete and "add to dashboard" controls without `content.write`; the
-"Generated SQL" tab and the Model page without `cube.sql` (the Model page reads plain `meta`, which every role needs, so
-it is hidden for display only). The navigation rail (`web/client/src/ui/Shell.jsx`, plan 2.0 package 2) applies the same
+generated SQL under Explore's "Query" tab (the tab itself, with the query JSON, shows for every role that opens Explore,
+and sends no `sql` request without `cube.sql`; plan 2.0 package 4) and the Model page without `cube.sql` (the Model page
+reads plain `meta`, which every role needs, so it is hidden for display only). Explore's design panel keeps whether it
+is collapsed in the browser's `localStorage` (`cubebi-design`, beside the rail's `cubebi-rail`); nothing of it reaches
+the server. The navigation rail (`web/client/src/ui/Shell.jsx`, plan 2.0 package 2) applies the same
 rules as the top bar it replaced: "Look" holds Dashboards and Charts for every role, "Build" holds Explore (with
 `content.write`) and Data model (with `cube.sql`), and a group with no item is left out, so a Viewer sees Dashboards and
 Charts, an Explorer also Explore, and a Developer and an Admin also Data model. The routes are unchanged. A role without `content.write` opens a saved chart in the read-only chart view

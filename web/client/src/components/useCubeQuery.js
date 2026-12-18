@@ -34,9 +34,10 @@ const isAbort = (e) => e?.name === 'AbortError';
  * keeps its own flag (`live`) and ignores whatever arrives after it is cleared, because an abort that lands while the
  * answer's body is read comes back from the Cube client as an empty result, not as an error.
  *
- * With `slowAfter` (milliseconds; the dashboard's tiles), `slow` turns true when no answer has come by then, and `stop`
- * (Stop waiting) aborts the load and sets `stopped`; `retry` loads again. Explore and the chart view pass no `slowAfter`:
- * they get the abort on change and unmount, not the notice. A load that waits for the sign-in service when it is aborted
+ * With `slowAfter` (milliseconds; the dashboard's tiles and, since plan 2.0 package 4, Explore's result), `slow` turns
+ * true when no answer has come by then, and `stop` (Stop waiting) aborts the load and sets `stopped`; `retry` loads
+ * again. After a stop the earlier result stays in the state: the caller shows the stopped state in its place. The chart
+ * view passes no `slowAfter`: it gets the abort on change and unmount, not the notice. A load that waits for the sign-in service when it is aborted
  * stays counted in the banner until its next retry (api.js keeps it; plan 2.0 package 3, step 6).
  */
 export default function useCubeQuery(query, { slowAfter } = {}) {

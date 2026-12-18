@@ -54,7 +54,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.4.2 | Access policies on the sample model: a row filter by user attribute and a masked member for non-finance groups | M | 1.4.1 | ✅ |
 | ~~1.4.3~~ | ~~Per-user SQL API: `checkSqlAuth` validates personal access tokens against the platform; remove the shared user~~ Retired 2026-12-12 (O17): on DataMesh, SQL tools reach governed data through DataMesh; see 1.4.10 | ~~M~~ | | retired |
 | ~~1.4.4~~ | ~~Personal access tokens: create, list, revoke; hashed at rest~~ Retired 2026-12-12 (O17) | ~~S~~ | | retired |
-| 1.4.5 | API scopes per role with `contextToApiScopes` (who may use `meta`, `data`, `sql`, `jobs`) | S | 1.4.1, 1.5.1 | ☐ |
+| 1.4.5 | API scopes per role with `contextToApiScopes` (who may use `meta`, `data`, `sql`, `jobs`). Carried into this package, the next at the security tier (epic 2.0's closing review, 2026-12-18): the descriptions of `tests/web/` in `CLAUDE.md`, `docs/guide/workflow.md` and the header of `ci.yml` name only the first two test files | S | 1.4.1, 1.5.1 | ☐ |
 | 1.4.6 | "View as user" for admins (security-context testing), audited; on CubeBI's own data only (O18) | M | 1.4.1, 1.7.1 | ☐ |
 | 1.4.7 | Authorisation test matrix: users × queries across REST and cubesql on CubeBI's own data, run in CI; the governed path is proven by DataMesh's own journey run against CubeBI | M | 1.4.2, 1.4.10 | ✅ |
 | 1.4.8 | The identity provider as settings, so that CubeBI can sign in through DataMesh's: every endpoint, the client, the certificate authority, the cookie name and the claim and group names are settings; CubeBI's own Keycloak stays the default for development, CI and the copies (O11, O16). The live switch is 5.10.5 | M | 1.3.1 | ☐ |
