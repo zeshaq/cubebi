@@ -202,3 +202,4 @@ providers. See the [backlog](backlog).
   owner also answered D-1.4-k and D-1.4-l for task 1.4.5 the same day (plan 1.4, revision 12), so its build may start.
 - 2026-12-19: Task 1.4.5's review (G1, security) left two small items, carried on task 1.4.8, the next package that
   changes `scripts/verify.sh`.
+- 2026-12-19: Task 1.4.5 completed by package 7 of `docs/plans/1.4-data-security.md` (pull request #54), live the same day.
