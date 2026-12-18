@@ -7761,3 +7761,35 @@ Built by `opus-builder` (Opus 5.5) in slot 1 from `daedf8f`, from the report fil
   Chrome (no `--user-data-dir`, no `--headless`, running since before the marker and in both process listings). Other
   Chrome and Chromium processes belong to other work on this host and were not touched.
 - The docs build (`cubebi-docs-build1`, as `CLAUDE.md` writes it): exit 0 (`docs-build.log`).
+
+### Merge and deploy (orchestrator, 2026-12-18)
+
+- **Before the merge:**
+  - G1 (standard) took three passes: pass 1 changes required (1 blocker, 5 should fix, 7 notes) at `55cbbc7`; scoped
+    pass 2 approved `36dbba8` after fix round 1, with one new should fix (S6); scoped pass 3 approved `63aac5a` after
+    fix round 2 (0 / 0 / 6). Fix round 2 was the last one the gate allows.
+  - Pass 3's notes 1 to 5 are left as recorded; notes 1 (a retry that goes ahead shows its value over a newer one for a
+    moment) and 2 (focus can still reach the page body in two narrower cases, so "never to the page body" in the
+    pattern guide is stronger than the code) go with the next change to the dashboard page.
+  - **Pass 3's note 6, two corrections to "Fix round 2" above:** `r2-t1.log` still had two failed lines (the two "Y
+    fails" lines, whose retry `PUT` the driver did not log yet); they pass in `r2-t3.log` and in the full run. And a
+    full run on the second copy without the old-client sequence, `r2-2.log`, gave 149 passed, 0 failed.
+  - Pass 1's note 5 (the description of `tests/web/` in `CLAUDE.md`, `docs/guide/workflow.md` and the header of
+    `ci.yml`) is carried to a security-tier package.
+  - Every fingerprint comparison held: the build, fix rounds 1 and 2 (builder) and passes 1 to 3 (reviewer). Their
+    warnings were other projects' containers, networks and volumes, attributed by name and age to those projects' own
+    runs; the builders' and reviewers' commands named none of them.
+  - Rule 11: as in package 2, new entries in the real Chrome profile came from the owner's own Chrome, running since
+    before the builder's marker; the builder's runs used their own `HOME` and profile.
+  - `main` had not moved. CI on the final head `f87cd3a` was green: `static` 58s, `stack` 14m42s, `restore` 26m51s,
+    `restore-keycloak` 12m48s, `keycloak` 44m58s, and the docs deploy.
+- **Deploy** from the main checkout at `f87cd3a`:
+  - `verify.sh --sockets-only`: passed. No `.env` key added.
+  - The runbook's backup block: `20261218T011922Z-f87cd3a`.
+  - `docker compose up -d --build --wait --remove-orphans`: exit 0. Only `cubebi-proxy` was recreated.
+- **After the deploy:** `CUBEBI_SLOT=0 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh`: all 185 checks passed. The content hash
+  was the same before and after. The proxy serves the new client.
+- **Merge:** `check-clean-merge.sh 63aac5a HEAD` passed on the pushed head and again before the merge (one record commit
+  after the approval); merged as `326a532` (#47).
+- **Release risk (O20):** unchanged from package 2 and still to be passed on before the next release that is run from
+  this client; this package adds the dashboard's view and edit modes and its side panel.
