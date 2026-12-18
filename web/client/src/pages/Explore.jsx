@@ -3,9 +3,10 @@ import { api, can, cubeApi, loadMeta, shown, viewOf } from '../api.js';
 import Chart, { DataTable, VIZ_TYPES } from '../components/Chart.jsx';
 import { addWidth, deleteCancel, queryReady } from '../components/dashboardChanges.js';
 import {
-  OPERATORS, addFilter, copyName, customRange, emptyQuery, filterValues, holdsChoices, matchesSearch, memberKind, newBody,
-  noValue, normalize, queryToStore, removeFilter, saveAction, saveBody, setLimit, setSortDirection, setSortMember, setTime,
-  sortEntry, sortable, suggestName, toCubeQuery, toggleMember, unsavedChanges, updateFilter, withCurrent,
+  OPERATORS, addFilter, afterSave, copyName, customRange, emptyQuery, filterValues, holdsChoices, isGroupFilter, limitShown,
+  matchesSearch, memberKind, newBody, noValue, normalize, queryToStore, removeFilter, resultShown, saveAction, saveBody,
+  setLimit, setSortDirection, setSortMember, setTime, sortEntry, sortable, suggestName, toCubeQuery, toggleMember,
+  unsavedChanges, updateFilter, withCurrent,
 } from '../components/exploreQuery.js';
 import useCubeQuery, { newRequestId, usedPreAggregations } from '../components/useCubeQuery.js';
 import { DATE_RANGES, GRANULARITIES } from '../format.js';
@@ -42,8 +43,13 @@ import Toast from '../ui/Toast.jsx';
 // - The result waits 30 seconds before "Still working…" with "Stop waiting" (pattern 8, as a dashboard tile); stopping
 //   ends the browser's requests and replaces the earlier result, its row count and its badge. The Query tab sends `sql`
 //   only while it is shown, with cube.sql, for a query that can be loaded.
-// - A control that goes away while it has focus hands focus on (focusAfter): to the row that takes its place, the
-//   button that follows the state it ended, or the control it belongs to.
+//   A retry from the stopped state never shows the earlier result again (`dropped`, resultShown in exploreQuery.js); the
+//   hook keeps it for the dashboard's tiles and the chart view as before.
+// - "Add" sends one request at a time (`addingRef`). A stored query without a row limit shows an empty Row limit field
+//   while it is the one that runs, and a stored filter group (or / and) one plain line (exploreQuery.js).
+// - A control the person used that goes away hands focus on (focusAfter): to the row that takes its place, the button
+//   that follows the state it ended, or the control it belongs to. "Stop waiting" that goes because the answer arrived
+//   does not: focus then falls to the page body.
 
 const strings = {
   crumbs: 'Charts',
@@ -94,7 +100,7 @@ const strings = {
   tabs: { results: 'Results', chart: 'Chart', query: 'Query' },
   rows: (n) => `${n} rows`,
   preagg: 'Served from Cube Store pre-aggregation',
-  chooseFields: 'Choose measures and dimensions on the left to start.',
+  chooseFields: 'Choose measures and dimensions in the field list to start.',
   queryFailed: 'The query could not be run',
   slow: 'Still working…',
   stopWaiting: 'Stop waiting',
@@ -108,7 +114,7 @@ const strings = {
   design: 'Design',
   designTabs: { fields: 'Fields', style: 'Style' },
   chosen: 'Chosen fields',
-  noneChosen: 'No field chosen yet. Choose fields on the left.',
+  noneChosen: 'No field chosen yet. Choose fields in the field list.',
   remove: 'Remove',
   removeMember: (t) => `Remove ${t}`,
   unavailable: 'not available to you',
@@ -135,6 +141,9 @@ const strings = {
   desc: 'High → low',
   asc: 'Low → high',
   limit: 'Row limit',
+  noLimit: "None: Cube's default",
+  groupFilter: 'A combined filter (and / or), kept as stored. A change to the fields, time, filters, sort or row limit saves the chart without it.',
+  removeGroup: (i) => `Remove filter ${i} (combined)`,
   chartType: 'Chart type',
   // Switching the view
   switchTitle: 'Switch view',
@@ -146,6 +155,7 @@ const strings = {
   noDashboards: 'No dashboards yet',
   loadingDashboards: 'Loading dashboards…',
   add: 'Add',
+  adding: 'Adding…',
   dashboardsFailed: 'The dashboards could not be loaded.',
   added: (d) => `Added to “${d}”.`,
   addedUnsaved: (d) => `Added to “${d}”: the saved chart, without the unsaved changes.`,
@@ -299,9 +309,13 @@ export default function Explore({ chartId, navigate }) {
   const [dashboards, setDashboards] = useState({ status: 'idle', list: [] });
   const [addTarget, setAddTarget] = useState('');
   const [addError, setAddError] = useState(null);
+  const [adding, setAdding] = useState(false);
+  // The result the person stopped waiting past: never shown again (a retry keeps it in the hook until its own answer).
+  const [dropped, setDropped] = useState(null);
 
   const alive = useRef(true);
   const savingRef = useRef(false);
+  const addingRef = useRef(false);
   const dlgPhase = useRef('idle');
   const dlgAbort = useRef(null);
   const root = useRef(null);
@@ -407,6 +421,8 @@ export default function Explore({ chartId, navigate }) {
   const {
     loading, slow, stopped, error, reference, retry, stop, resultSet, query: loadedQuery,
   } = useCubeQuery(runQuery, { slowAfter: SLOW_AFTER });
+  // The row count, read once per result (tablePivot walks every row).
+  const rowCount = useMemo(() => (resultSet ? resultSet.tablePivot().length : 0), [resultSet]);
   const sqlAllowed = can('cube.sql');
   const sqlState = useGeneratedSql(runQuery, tab === 'query' && sqlAllowed && ready);
   const changes = saved ? unsavedChanges(saved, { name, q, type }) : null;
@@ -490,8 +506,10 @@ export default function Explore({ chartId, navigate }) {
     try {
       await api.put(`/api/charts/${id}`, body);
       if (!alive.current) return;
-      // "Last saved" is what was sent, not what is on screen now: a field changed meanwhile keeps the mark.
+      // "Last saved" is what was sent, not what is on screen now: a field changed meanwhile keeps the mark. What the
+      // stored query no longer holds (a filter group, "no row limit") leaves the builder's state too (afterSave).
       setSaved({ id, ...body });
+      setQ((p) => afterSave(p, body.query));
       if (root.current?.querySelector('[data-save-error]')?.contains(document.activeElement)) focusAfter(saveButton);
       setSaveError(null);
       say(strings.saved);
@@ -570,7 +588,7 @@ export default function Explore({ chartId, navigate }) {
       meta,
       saved: { id: created.id, name: body.name, description: body.description, query: body.query, viz: body.viz },
       viewName,
-      q,
+      q: afterSave(q, body.query),
       type,
       tab,
       designTab,
@@ -589,10 +607,14 @@ export default function Explore({ chartId, navigate }) {
   if (dlg.waiting) dlgNotice = dlg.waiting.automatic ? strings.waitingAutomatic : strings.waiting;
 
   // ---- Add to dashboard: the select only chooses; "Add" adds the stored chart ------------------------------------------
+  // One add at a time (G2 pass 1, S1): a click while its request runs, or waits for the sign-in service, does nothing.
   const addToDashboard = async () => {
+    if (addingRef.current) return;
     const target = dashboards.list.find((d) => String(d.id) === String(addTarget));
     if (!target || !saved) return;
     const withChanges = dirty;
+    addingRef.current = true;
+    setAdding(true);
     try {
       await api.post(`/api/dashboards/${target.id}/items`, { chart_id: saved.id, width: addWidth(saved) });
       if (!alive.current) return;
@@ -601,6 +623,9 @@ export default function Explore({ chartId, navigate }) {
       say(withChanges ? strings.addedUnsaved(target.name) : strings.added(target.name));
     } catch (e) {
       if (alive.current) setAddError({ message: e.message, dashboard: target.name });
+    } finally {
+      addingRef.current = false;
+      if (alive.current) setAdding(false);
     }
   };
   const dismissAddError = () => {
@@ -610,6 +635,7 @@ export default function Explore({ chartId, navigate }) {
 
   // ---- Waiting -------------------------------------------------------------------------------------------------------
   const stopWaiting = () => {
+    setDropped(resultSet);
     stop();
     focusAfter(retryButton);
   };
@@ -663,7 +689,7 @@ export default function Explore({ chartId, navigate }) {
 
   // ---- The result ------------------------------------------------------------------------------------------------------
   const preaggs = usedPreAggregations(resultSet);
-  const showing = Boolean(ready && resultSet && loadedQuery && !error && !stopped);
+  const showing = resultShown({ ready, resultSet, loadedQuery, error, stopped, dropped });
   let resultBody;
   if (!ready) resultBody = <EmptyState message={strings.chooseFields} />;
   else if (error) {
@@ -721,7 +747,9 @@ export default function Explore({ chartId, navigate }) {
             </option>
             {dashboards.list.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
-          <Button aria-disabled={!addTarget || undefined} onClick={() => { if (addTarget) addToDashboard(); }}>{strings.add}</Button>
+          <Button aria-disabled={!addTarget || adding || undefined} onClick={() => { if (addTarget) addToDashboard(); }}>
+            {adding ? strings.adding : strings.add}
+          </Button>
         </>
       )}
     </span>
@@ -846,7 +874,7 @@ export default function Explore({ chartId, navigate }) {
             onChange={setTab}
             extra={showing && (
               <span className="muted small push" data-result-meta>
-                {strings.rows(resultSet.tablePivot().length)}
+                {strings.rows(rowCount)}
                 {preaggs.length > 0 && <Badge title={strings.preagg}>⚡ {preaggs.join(', ')}</Badge>}
               </span>
             )}
@@ -959,6 +987,15 @@ export default function Explore({ chartId, navigate }) {
                       const m = allMembers.get(f.member);
                       const ops = OPERATORS[m?.type === 'number' ? 'number' : 'string'];
                       const n = i + 1;
+                      // A filter group (or / and) has no member: one plain line, never a row showing another member.
+                      if (isGroupFilter(f)) {
+                        return (
+                          <div key={i} className="filter filter-group" role="group" aria-label={strings.filterLabel(n)} data-group-filter>
+                            <p className="muted small">{strings.groupFilter}</p>
+                            <Button variant="link" data-remove-filter aria-label={strings.removeGroup(n)} onClick={() => removeFilterAt(i)}>{strings.remove}</Button>
+                          </div>
+                        );
+                      }
                       return (
                         <div key={i} className="filter" role="group" aria-label={strings.filterLabel(n)}>
                           <select aria-label={strings.filterField(n)} value={f.member || ''} onChange={(e) => update((p) => updateFilter(p, i, { member: e.target.value, values: [] }))}>
@@ -989,7 +1026,14 @@ export default function Explore({ chartId, navigate }) {
                       </select>
                     </div>
                     <Field label={strings.limit}>
-                      <input type="number" min="1" max="50000" value={q.limit} onChange={(e) => update((p) => setLimit(p, e.target.value))} />
+                      <input
+                        type="number"
+                        min="1"
+                        max="50000"
+                        placeholder={strings.noLimit}
+                        value={limitShown(q, Boolean(saved) && runQuery === saved.query)}
+                        onChange={(e) => update((p) => setLimit(p, e.target.value))}
+                      />
                     </Field>
                   </fieldset>
                 </div>

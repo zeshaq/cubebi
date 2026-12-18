@@ -12,6 +12,12 @@
 // (no row limit, `segments`, `timezone`, …); only a change to them stores the query in the builder's shape, with the row
 // limit 500 when it had none. Whether something changed is decided after the same normalising on both sides
 // (queryChanged), so opening a chart and changing nothing never marks it.
+//
+// Two things a stored query can hold that the builder's shape cannot are kept in the builder's state so that the page can
+// show them truly and a change to them counts (fix round 1 of the package, after G2 pass 1): `noLimit`, set by normalize
+// when the stored query has no row limit (the field then shows none, and a typed 500 is a change), and a filter group
+// (`or` / `and`, a filter without `member`), shown as one line and removable. A change stores the builder's shape, which
+// has a row limit and no group, as before.
 
 export const OPERATORS = {
   string: [['equals', 'is'], ['notEquals', 'is not'], ['contains', 'contains'], ['notContains', 'does not contain'], ['set', 'is set'], ['notSet', 'is not set']],
@@ -45,11 +51,11 @@ function orderObject(order) {
 /**
  * A stored query in the builder's shape (as before: every key of the stored query is kept, the missing lists are empty,
  * a missing row limit is 500). Lists that are not lists are read as empty, and an order in Cube's array form as the
- * builder's object, so that no stored shape breaks the page.
+ * builder's object, so that no stored shape breaks the page. A stored query without a row limit is marked `noLimit`.
  */
 export function normalize(q) {
   const src = q && typeof q === 'object' ? q : {};
-  return {
+  const out = {
     ...emptyQuery(),
     ...src,
     measures: list(src.measures),
@@ -58,6 +64,21 @@ export function normalize(q) {
     filters: list(src.filters),
     order: orderObject(src.order),
   };
+  if (src.limit === undefined || src.limit === null) out.noLimit = true;
+  return out;
+}
+
+/** Whether a filter is a group (`or` / `and`) rather than one member's condition: it has no `member`. */
+export function isGroupFilter(f) {
+  return Boolean(f) && typeof f === 'object' && !f.member && (Array.isArray(f.or) || Array.isArray(f.and));
+}
+
+/**
+ * What the Row limit field shows: nothing while the query that runs is the stored one and it has no row limit (Cube's
+ * default applies), else the builder's limit.
+ */
+export function limitShown(q, runsStored) {
+  return runsStored && q.noLimit ? '' : q.limit;
 }
 
 /** The query that is run and saved: the builder's bits stripped (as before, byte for byte). */
@@ -131,9 +152,9 @@ export function setSortDirection(q, direction) {
   return { ...q, order: { [sortEntry(q)[0]]: direction } };
 }
 
-/** Sets the row limit as typed. */
+/** Sets the row limit as typed (a typed value is a row limit, also 500 where none was stored). */
 export function setLimit(q, value) {
-  return { ...q, limit: value };
+  return { ...q, limit: value, noLimit: false };
 }
 
 /** The members the sort can use: the chosen measures and dimensions, and the time field when it is grouped. */
@@ -175,9 +196,42 @@ export function sameQuery(a, b) {
   return canonical(a) === canonical(b);
 }
 
-/** Whether the builder's query differs from a stored one, both read through the same normalising. */
+/** What a query holds beyond the builder's shape: whether it has no row limit, and its filter groups. */
+function extras(q) {
+  return { noLimit: Boolean(q.noLimit), groups: q.filters.filter(isGroupFilter) };
+}
+
+/**
+ * Whether the builder's query differs from a stored one, both read through the same normalising: the builder's shape,
+ * whether a row limit is set, and the filter groups.
+ */
 export function queryChanged(stored, q) {
-  return !sameQuery(toCubeQuery(normalize(stored)), toCubeQuery(q));
+  const s = normalize(stored);
+  return !sameQuery(toCubeQuery(s), toCubeQuery(q)) || !sameQuery(extras(s), extras(q));
+}
+
+/**
+ * The builder's state once `sent` is stored: what the stored query no longer holds is dropped from it too (the filter
+ * groups, and "no row limit" once a limit is stored), so that the chart is not marked changed for it. Anything else the
+ * person changed meanwhile stays.
+ */
+export function afterSave(q, sent) {
+  let out = q;
+  const sentFilters = list(sent?.filters);
+  if (!sentFilters.some(isGroupFilter) && out.filters.some(isGroupFilter)) {
+    out = { ...out, filters: out.filters.filter((f) => !isGroupFilter(f)) };
+  }
+  if (out.noLimit && sent && sent.limit !== undefined && sent.limit !== null) out = { ...out, noLimit: false };
+  return out;
+}
+
+/**
+ * Whether the result in hand may be shown: the query can be loaded, the hook holds a result with no error and has not
+ * stopped, and that result is not one the person stopped waiting past (`dropped`): a load started from the stopped state
+ * keeps the hook's earlier result, which belongs to the query before (G2 pass 1, S2).
+ */
+export function resultShown({ ready, resultSet, loadedQuery, error, stopped, dropped }) {
+  return Boolean(ready && resultSet && loadedQuery && !error && !stopped && resultSet !== dropped);
 }
 
 /**

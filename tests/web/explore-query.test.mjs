@@ -13,6 +13,7 @@ const {
   emptyQuery, normalize, toCubeQuery, toggleMember, setTime, customRange, addFilter, updateFilter, removeFilter, filterValues,
   sortEntry, setSortMember, setSortDirection, setLimit, sortable, withCurrent, holdsChoices, sameQuery, queryChanged,
   queryToStore, unsavedChanges, saveBody, newBody, saveAction, suggestName, copyName, matchesSearch, memberKind, noValue,
+  isGroupFilter, limitShown, afterSave, resultShown,
 } = eq;
 
 // ---- The same choices, the same bytes -------------------------------------------------------------------------------
@@ -172,7 +173,7 @@ test('a changed field stores the builder\'s shape (row limit 500 when it had non
   const seed = chart(SHAPES.seedNoLimit);
   const s = screenOf(seed);
   assert.equal(queryChanged(seed.query, setLimit(s.q, '25')), true, 'row limit');
-  assert.equal(queryChanged(seed.query, setLimit(s.q, '500')), false, 'the row limit it is read with: no change');
+  assert.equal(queryChanged(seed.query, setLimit(s.q, '500')), true, 'a typed 500 where none was stored is a change (G2 S3)');
   assert.equal(queryChanged(seed.query, setSortMember(s.q, 'sales.revenue')), true, 'sort');
   assert.equal(queryChanged(seed.query, setTime(s.q, { granularity: 'week' })), true, 'grouping');
   assert.equal(queryChanged(seed.query, addFilter(s.q, 'sales.channel')), false, 'a filter row with no value is not part of the query');
@@ -200,9 +201,9 @@ test('an empty name sends nothing; a new chart\'s body', () => {
 });
 
 test('normalize reads every stored shape without failing (fails closed to an empty list)', () => {
-  assert.deepEqual(normalize(null), emptyQuery());
+  assert.deepEqual(normalize(null), { ...emptyQuery(), noLimit: true });
   assert.deepEqual(normalize({ measures: 'x', dimensions: null, filters: {}, order: [['a.x', 'asc'], 'junk'] }),
-    { ...emptyQuery(), measures: [], dimensions: [], filters: [], order: { 'a.x': 'asc' } });
+    { ...emptyQuery(), measures: [], dimensions: [], filters: [], order: { 'a.x': 'asc' }, noLimit: true });
   assert.equal(normalize(SHAPES.unknownKeys).timezone, 'UTC', 'unknown keys stay in the builder\'s state, as before');
   assert.equal(normalize(SHAPES.seedNoLimit).limit, 500);
   assert.equal(sameQuery({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 }), true, 'key order does not count');
@@ -259,4 +260,67 @@ test('the kind of a field', () => {
   assert.equal(memberKind({ type: 'boolean' }), 'boolean');
   assert.equal(memberKind({ type: 'string' }), 'text');
   assert.equal(memberKind(undefined), 'text');
+});
+
+// ---- Fix round 1 (G2 pass 1): no row limit, filter groups, the stopped result ---------------------------------------
+
+test('S3: a stored query without a row limit shows none, and a typed 500 is a change that stores limit 500', () => {
+  const saved = chart(SHAPES.seedNoLimit);
+  const screen = screenOf(saved);
+  assert.equal(screen.q.noLimit, true);
+  assert.equal(limitShown(screen.q, true), '', 'the stored query runs: the field is empty (its placeholder says why)');
+  assert.equal(limitShown(screen.q, false), 500, 'once a change makes the builder\'s query run, its limit shows');
+  assert.equal(limitShown(normalize(SHAPES.seedLimited), true), 15);
+  const typed = { ...screen, q: setLimit(screen.q, '500') };
+  assert.equal(limitShown(typed.q, true), '500');
+  assert.equal(unsavedChanges(saved, typed).query, true, 'marked');
+  assert.equal(saveAction(saved, typed), 'save');
+  assert.equal(saveBody(saved, typed).query.limit, 500, 'Save stores the builder\'s shape with limit 500');
+  const after = afterSave(typed.q, saveBody(saved, typed).query);
+  assert.equal(unsavedChanges({ ...saved, query: saveBody(saved, typed).query }, { ...typed, q: after }).any, false,
+    'after that save nothing is marked');
+  // Another change stores the builder's shape, with limit 500: the field then holds that limit, and nothing stays marked.
+  const field = { ...screen, q: toggleMember(screen.q, 'dimensions', 'sales.channel') };
+  const sent = saveBody(saved, field).query;
+  assert.equal(sent.limit, 500);
+  const settled = afterSave(field.q, sent);
+  assert.equal(settled.noLimit, false);
+  assert.equal(unsavedChanges({ ...saved, query: sent }, { ...field, q: settled }).any, false, 'a field saved: nothing left marked');
+  assert.equal(normalize(SHAPES.builder).noLimit, undefined, 'a stored limit: no mark');
+  assert.equal(afterSave(normalize(SHAPES.seedNoLimit), SHAPES.seedNoLimit).noLimit, true, 'a save of the query as stored keeps it');
+});
+
+const GROUP = { or: [{ member: 'sales.channel', operator: 'equals', values: ['Web'] }, { member: 'sales.channel', operator: 'equals', values: ['Store'] }] };
+
+test('note 1: a filter group is kept as stored, is not a member row, and removing it is a change', () => {
+  assert.equal(isGroupFilter(GROUP), true);
+  assert.equal(isGroupFilter({ and: [] }), true);
+  assert.equal(isGroupFilter({ member: 'sales.channel', operator: 'set' }), false);
+  assert.equal(isGroupFilter({}), false, 'no member and no group: not a group');
+  assert.equal(isGroupFilter(null), false);
+  const saved = chart({ measures: ['sales.revenue'], filters: [GROUP], limit: 100 });
+  const screen = screenOf(saved);
+  assert.equal(unsavedChanges(saved, screen).any, false, 'opened: nothing marked');
+  assert.equal(queryToStore(saved.query, screen.q), saved.query, 'the group runs and is stored while nothing changed');
+  const removed = { ...screen, q: removeFilter(screen.q, 0) };
+  assert.equal(unsavedChanges(saved, removed).query, true, 'removing it marks the chart');
+  assert.equal(saveBody(saved, removed).query.filters, undefined, 'and Save stores the query without it');
+  const other = { ...screen, q: setLimit(screen.q, '20') };
+  assert.equal(saveBody(saved, other).query.filters, undefined, 'any change stores the builder\'s shape, without the group (as before)');
+  const settled = afterSave(other.q, saveBody(saved, other).query);
+  assert.equal(settled.filters.some(isGroupFilter), false, 'and the builder\'s state drops it after that save');
+  assert.equal(unsavedChanges({ ...saved, query: saveBody(saved, other).query }, { ...other, q: settled }).any, false);
+  assert.equal(afterSave(screen.q, saved.query).filters.length, 1, 'a save of the stored query keeps the group');
+});
+
+test('S2: the result the person stopped waiting past is never shown again; a new answer is', () => {
+  const a = { id: 'A' };
+  const b = { id: 'B' };
+  const base = { ready: true, loadedQuery: {}, error: null, stopped: false };
+  assert.equal(resultShown({ ...base, resultSet: a, dropped: null }), true);
+  assert.equal(resultShown({ ...base, resultSet: a, stopped: true, dropped: a }), false, 'stopped');
+  assert.equal(resultShown({ ...base, resultSet: a, dropped: a }), false, 'Try again: the hook still holds A while B loads');
+  assert.equal(resultShown({ ...base, resultSet: b, dropped: a }), true, 'the retry\'s own answer');
+  assert.equal(resultShown({ ...base, resultSet: a, error: 'x', dropped: null }), false);
+  assert.equal(resultShown({ ...base, ready: false, resultSet: a, dropped: null }), false);
 });

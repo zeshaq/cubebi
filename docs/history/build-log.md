@@ -7932,3 +7932,95 @@ Task 2.0.4, plan `docs/plans/2.0-ui-foundations.md` package 4 (revision 8, with 
   `--headless`, in every process listing); other headless browser processes on this host belong to other work. None was
   touched; no driver Chrome was left running.
 - The docs build (`cubebi-docs-build1`, as `CLAUDE.md` writes it): exit 0 (`p24/docs-build-2.log`).
+- **Release risk (O20):** an acceptance run of the next release that drives Explore by labels or markup meets these
+  changes, to be passed on with the earlier ones before that release:
+  - a new chart has no name field: it is named in the save dialog that "Save chart" opens ("Save as new" opens it too);
+  - the tabs "Data", "Generated SQL" and "Query JSON" are now "Results", "Chart" and "Query" (the generated SQL under
+    "Query"), and a saved chart opens on "Chart";
+  - the chart type is under the design panel's "Style" tab;
+  - the time "Field" select is a checkbox in the field list's "Time" group;
+  - "Add to dashboard" is chosen in a select and added with "Add";
+  - also: the grouping, date range, filters, sort and row limit moved from the left column to the design panel's
+    "Fields" tab, which can be collapsed (kept in the browser); the field checkboxes are named with their kind ("Revenue
+    (number)") and the filter controls have names; a search box stands above the fields; switching the view with fields
+    chosen asks in a dialog; "Save" with nothing changed sends nothing; outcomes are toasts and `ErrorState`s, no longer a
+    status line under the header.
+
+### Fix round 1 (G2 pass 1: S1 to S4, notes 1 to 3)
+
+`opus-builder` (Opus 5.5), slot 1, from `9990c7a`. Report: `docs/history/reviews/2026-12-18-g2-2.0-epic-pass-1.md`. S5 is
+recorded on the roadmap (`9990c7a`); notes 4 to 7 stay as recorded.
+
+**What changed**
+
+- **S1, one add at a time** (`pages/Explore.jsx`): "Add" keeps a flag (`addingRef`) set from the click until the answer,
+  success or failure; while it is set the button reads "Adding…", is `aria-disabled` (focus stays) and a click does
+  nothing, also while the request waits for the sign-in service.
+- **S2, the stopped result stays gone:** fixed in Explore, not in the hook, so that the dashboard's tiles and the chart
+  view keep what they do. "Stop waiting" remembers the result on screen (`dropped`), and `resultShown`
+  (`components/exploreQuery.js`) never shows that result again: "Try again" shows the Skeleton until the retry's own
+  answer, with no row, count or badge of the query before.
+- **S3, no stored row limit:** `normalize` marks a stored query without `limit` (`noLimit`); while that stored query is
+  the one that runs, the "Row limit" field is empty with the placeholder "None: Cube's default" (`limitShown`). A typed
+  limit, 500 included, is a change (`setLimit` clears the mark; `queryChanged` compares it), and Save then stores the
+  builder's shape with that limit. After a save, `afterSave` drops from the builder's state what the stored query no
+  longer holds, so nothing stays marked. The row count is computed once per result (`useMemo`), not on every render.
+- **Note 1, filter groups:** a stored filter with no member (`or` / `and`, `isGroupFilter`) is one plain line, "A
+  combined filter (and / or), kept as stored. …", with "Remove", never a member row. It runs while the query is untouched;
+  removing it is a change; any change stores the builder's shape without it, as before.
+- **Note 2:** the guide's focus passage (and the page's comment) now names the case that is not handled: "Stop waiting"
+  that goes because the answer arrived while focus was on it.
+- **Note 3:** the two empty-state sentences say "in the field list", not "on the left".
+- **S4:** the 2.0.4 entry above has its "Release risk (O20)" line, with the reviewer's five changes and the others the page
+  makes.
+- **Docs:** the pattern guide ("Stopping a wait"; the design panel's members, groups and row limit; Add to dashboard;
+  focus). Tests: four new tests in `tests/web/explore-query.test.mjs` (S2, S3, note 1), and two existing expectations
+  changed for S3 (a typed 500 is now a change; `normalize` marks a query without a limit).
+- **The driver** (`p24/fr1/r2/`, a copy of the build's): the seeded chart is no longer saved. The "Save" with nothing to
+  save line stays on it, and the type and name lines run on an `apitest-p24-seedcopy-…` chart made through the API from
+  its row. So the seeded rows stay untouched and the run's content hash is equal. New lines for S1, S2, S3, notes 1 and 3.
+
+**Problems and fixes**
+
+- The first copy of this round (`p24/fr1/rehearse.log`, exit 0) ran the full driver with 224 passed, 0 failed
+  (`p24/fr1/r2-1.log`). Its screenshot of the empty "Row limit" field showed the first placeholder, "None stored: Cube's
+  default applies", cut off in the 280 px panel. It was shortened to "None: Cube's default" and a driver line now
+  measures the placeholder against its field. That is a code change after the rehearsal, so the copy was removed
+  (`p24/fr1/remove-1.log`) and the tree rehearsed again.
+- One planted negative (keeping "no limit" after a save of the builder's shape) was not caught at first (`p24/fr1/neg-1.log`:
+  25 of 26); the S3 test gained the case it guards (a field saved on a chart stored without a limit leaves nothing marked),
+  and all 26 were caught (`p24/fr1/neg-2.log`).
+
+**How it was verified** (evidence in the slot's scratch folder, `p24/fr1/`)
+
+- Unit tests: 67 of 67 (`webtests-4.log`); planted negatives `neg.sh`, the build's 17 and 9 new: 26 of 26 caught
+  (`neg-2.log`). Client build exit 0 (`webbuild-3.log`). R3 unchanged.
+- **The copy** (`rehearse-rebuild.sh --worktree`, `KEEP=1`, after the placeholder change; `rehearse-2.log`: exit 0,
+  verify 189 of 189, API tests passed (`roles.mjs` 245 passed), restore runbook 340 passed; its five FAIL lines are the
+  refusal cases of section 8, expected).
+- **The driver** (`p24/fr1/r2/`): the full run `r2-2.log` gave 224 passed and 2 failed. The two failed lines were the new
+  placeholder measurement, light and dark, whose script was broken: doubled braces in a plain string, so it answered
+  nothing. Fixed in the driver, checked alone (`r2-t1.log`, 10 passed, 0 failed: the text measures 137 px in 225 px), then
+  the full run again: `r2-3.log`, **226 passed, 0 failed** (lines in `r2-3.lines.txt`), light and dark. That is every
+  line of the build's run, plus the new ones:
+  - S1: a double click sends one `POST` and adds one tile; with the request held, three clicks and Enter send nothing
+    more, the button reads "Adding…" and is `aria-disabled`, and then it reads "Add" again;
+  - S2: "Try again" while the lock is still held shows no row, row count or badge of the earlier query on Results and
+    Chart (a Skeleton), and once the lock is gone the retry's own answer shows;
+  - S3: a chart stored without `limit` (`sales.revenue` by product, channel and city: 1,918 rows for the Explorer) opens
+    with the field empty and its placeholder, which fits, the row count as Cube returns it (1,918), 200 rows shown and no
+    badge; typing 500 marks it, Save stores `limit: 500`, and the field then shows 500 with no badge;
+  - note 1: a chart stored with an `or` group opens with one plain line and Remove, no member select, no badge, the query
+    JSON equal to the stored one; Remove marks it and moves focus to "+ Add filter", and "Reset to saved" brings it back;
+  - note 3: both sentences at 390 px;
+  - the seeded chart's row is unchanged in every column.
+- **Content hash** before and after each full run equal: `hash-before-2.txt` and `hash-after-2.txt`, `hash-before-3.txt`
+  and `hash-after-3.txt` (the copy of the first run: `hash-before.txt`, `hash-after.txt`). No `apitest-` object was left,
+  and no seeded row was written. `verify.sh` with the six variables after the runs: 189 of 189 (`verify-kept-2.log`).
+  The copy was removed (`remove-2.log`).
+- **Screenshots** in `p24/fr1/shots-3/` (light and dark: "Adding…", Try again while locked, no row limit, the filter
+  group, the sentences at 390 px), looked at.
+- **Rule 11:** as in the build. Every run was started by `run.sh` with its own `HOME`, XDG folders, `TMPDIR` and profile in
+  a throwaway subfolder (marker `p24/fr1/chrome-marker`). New entries in the real home appeared only under
+  `.config/google-chrome` and `.cache/google-chrome`, from the owner's own Chrome. No driver Chrome was left running.
+- The docs build (`cubebi-docs-build1`): exit 0 (`p24/fr1/docs-build.log`).

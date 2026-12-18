@@ -147,6 +147,7 @@ button.link:hover { text-decoration: underline; background: none; }
 .filter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px; border: 1px solid var(--hairline); border-radius: 8px; margin-bottom: 6px; }
 .filter select, .filter input { width: 100%; min-width: 0; }
 .filter button { justify-self: start; }
+.filter-group p { margin: 0; overflow-wrap: anywhere; }
 .custom-range > .field { flex: 1; min-width: 0; }
 .custom-range input { width: 100%; min-width: 0; }
 .explore .row > select { flex: 1; min-width: 0; }

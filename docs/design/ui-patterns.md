@@ -204,7 +204,9 @@ on a changed query and when the page goes away. An abort is never shown as an er
 the hook ignores whatever arrives after it stopped (an abort that lands while the answer is read comes back from the
 Cube client as an empty answer). Explore shares the hook and, since task 2.0.4, the 30-second notice: its result shows
 "Still working…" with **Stop waiting**, and the stopped state replaces the earlier result, its row count and its badge,
-so the rows of the previous query are never shown beside the new fields. The chart view gets the abort on a changed query
+so the rows of the previous query are never shown beside the new fields. "Try again" from the stopped state shows the
+Skeleton until the retry's own answer: the hook still holds the earlier result for the dashboard's tiles, and Explore
+never shows a result it stopped waiting past (`resultShown` in `components/exploreQuery.js`). The chart view gets the abort on a changed query
 and on leaving, not the notice. A load that is waiting for the sign-in service when it is aborted stays counted in the
 banner until its next retry (`api.js` keeps it; changing that is session code).
 
@@ -249,7 +251,12 @@ offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header
   suggestion list; the suggestions are a help only and their read is aborted when the filter changes), the sort and the
   row limit. "Style": the chart type. A member the person's `/meta` does not list (a measure, a dimension, the time
   field, a filter's or the sort's member) is shown by its name, as an option of its own in its select, and can be
-  removed: no control ever shows another member in its place.
+  removed: no control shows another member in its place. A stored filter group (`or` or `and`, a filter with no member
+  of its own) is not drawn as a member row: it is one plain line saying that it is a combined filter kept as stored, with
+  "Remove" (a change). It runs while the query is untouched; a change to the fields, time, filters, sort or row limit
+  stores the builder's shape, which holds no group, so the chart is then saved without it, as before. The row limit of
+  a saved chart stored without one is empty, with the placeholder "None: Cube's default", while the stored
+  query is the one that runs; a typed limit, 500 included, is a change.
 - **What a save stores.** A chart is still its name, description, query and viz (`viz` holds only the type), through the
   existing routes. A saved chart's query is stored, run and shown as loaded until the person changes its fields, time
   settings, filters, sort or row limit; when only the name or the type changed, the `PUT` carries the stored query as it
@@ -276,15 +283,18 @@ offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header
 - **Switching the view** clears the query; when the query holds a field, a filter or a sort, a dialog asks first
   ("Switch view", or Cancel, which keeps the view and the query).
 - **Add to dashboard** (a saved chart only): a labelled select of the dashboards and an "Add" button. Choosing in the
-  select adds nothing (an arrow key on it sends no request); "Add" adds the stored chart, full width for a table or a
-  number and half otherwise, with a toast naming the dashboard (which says that unsaved changes are not in it). A failure
+  select adds nothing (an arrow key on it sends no request); "Add" adds the stored chart, one request at a time (while it
+  runs, or waits for the sign-in service, the button reads "Adding…", is `aria-disabled` and a click does nothing), full
+  width for a table or a number and half otherwise, with a toast naming the dashboard (which says that unsaved changes are not in it). A failure
   is an `ErrorState` under the header with "Dismiss". When the list of dashboards cannot be read the control says so and
   offers "Try again".
 - **Opening a saved chart** shows a Skeleton while it is read; a failed read is an `ErrorState` with "Try again", a role
   refusal `NoAccess`, and a chart that does not exist an empty state with a link to Charts, and no Save.
-- **Focus** never falls to the page body when a control it was on goes away: after "Remove" to the row that takes its
-  place (else the one before, else the Fields tab), after "Stop waiting" to "Try again", after a retry of the result to
-  the chosen tab, after "Dismiss" or "Reset to saved" to Save (the add error's "Dismiss" to the select).
+- **Focus** moves on when a control the person used goes away: after "Remove" to the row that takes its place (else the
+  one before, else the Fields tab or "+ Add filter"), after "Stop waiting" to "Try again", after a retry of the result to
+  the chosen tab, after "Dismiss" or "Reset to saved" to Save (the add error's "Dismiss" to the select). One case is not
+  handled: "Stop waiting" that goes away because the answer arrived while focus was on it; focus then falls to the page
+  body.
 
 ## A side panel or a dialog
 
