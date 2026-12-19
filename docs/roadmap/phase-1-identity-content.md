@@ -232,3 +232,6 @@ providers. See the [backlog](backlog).
 - 2026-12-20: Plan 1.4 package 10 merged (pull request #63): CI runs nine jobs, `stack` took 7m46s and the two `api` jobs
   12m57s and 11m17s. Task 1.1.10 planned as package 9 of plan 1.1; its plan answers the two questions carried to it
   (neither the session cases nor `restore` needs work now).
+- 2026-12-20: Task 1.1.10 split in two packages of plan 1.1: package 9 (the browser driver) goes ahead; package 10 (a quick
+  copy and the shorter proof of a client-only fix round) waits for the owner, because it adds a form to a builder limit
+  (D-1.1-u2).

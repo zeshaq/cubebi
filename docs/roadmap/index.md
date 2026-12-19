@@ -5,7 +5,7 @@ It follows the [platform design](/design/platform) and draws on the [Cloud vs Co
 
 **Last updated:** 2026-12-20 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress:
 epics 1.2 (Keycloak) and 1.3 (sign-in and sessions) are done and live, and so is epic 1.1 (engineering baseline) except
-the later task 1.1.9. Of epic 1.4 (per-user data security, replanned for DataMesh, O10 to O13), 1.4.6 is half done
+the later tasks 1.1.9 to 1.1.12. Of epic 1.4 (per-user data security, replanned for DataMesh, O10 to O13), 1.4.6 is half done
 ("view as" for admins: its server part is live since 2026-12-19, its client part follows task 1.1.10; 1.4.5, API scopes per role inside Cube, and 1.4.8, the identity provider as settings, are live since 2026-12-19); built-in roles (1.5.1), the audit log (1.7.1) and Keycloak's admin events (1.7.3) are live; the security page
 (1.8.7) is published. Phase 2 was started early on the owner's word with epic 2.0 (interface foundations, which changes
 no data path): epic 2.0 is complete and live (2.0.1 to 2.0.4, 2026-12-18); what it leaves open is listed on the
