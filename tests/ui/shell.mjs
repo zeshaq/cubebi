@@ -53,7 +53,9 @@ export async function fits(t, page) {
 /** The theme the page shows, read from what it draws, not from what was asked for. */
 export async function showsTheme(t, page) {
   const dark = await page.eval(() => {
-    const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number);
+    // The page's own background is on the root element; the body is transparent.
+    const [r, g, b, opaque = 1] = getComputedStyle(document.documentElement).backgroundColor.match(/[\d.]+/g).map(Number);
+    if (!opaque) throw new Error('the root element has no background to read the theme from');
     return r + g + b < 384;
   });
   t.equal(dark ? 'dark' : 'light', t.theme, 'the theme of the page');

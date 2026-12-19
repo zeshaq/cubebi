@@ -865,19 +865,21 @@ package names. Anything else, a continued line included, is refused. When the im
 the layer cache; so `--clean` is how a newer Chromium is taken.
 
 **Container.** `cubebi-uitest` (slot N: `cubebi-uitestN`): read-only root, no capability, `no-new-privileges`, the host
-user's id, 2 GB of memory, 512 processes, `tests/ui` mounted read-only, the screenshot folder as the only writable mount
-and a tmpfs for Chromium's profile. It is attached to the copy's own network only (`<copy>-net`) and publishes no port. A
-forwarder on its own loopback passes `127.0.0.1:<port of the copy>` on to `<copy>-proxy:8080`. Out of its reach are whatever
-listens on the host's loopback only (the live stack's ports, the other copies') and the containers on other bridges (the
-live stack on `cubebi-net`). Within reach are the copy's own containers, anything the host or another project publishes on
-a non-loopback address, and the internet by address. A start is refused while a container of that name exists.
+user's id, 2 GB of memory, 2048 processes and threads (a page of the browser takes about 40 on a host with many cores),
+`tests/ui` mounted read-only, the screenshot folder as the only writable mount and a tmpfs for Chromium's profile. It is
+attached to the copy's own network only (`<copy>-net`) and publishes no port. A forwarder on its own loopback passes
+`127.0.0.1:<port of the copy>` on to `<copy>-proxy:8080`. Out of its reach are whatever listens on the host's loopback only
+(the live stack's ports, the other copies') and the containers on other bridges (the live stack on `cubebi-net`). Within
+reach are the copy's own containers, anything the host or another project publishes on a non-loopback address, and the
+internet by address. A start is refused while a container of that name exists.
 
 **Verdict.** The script decides, not the container: exit status 0, the runner's end line with the counts the script read
 itself, no `FAIL` line, at least one `PASS` line per file, theme and width, an unchanged SHA-256 of the saved content, and
 no `apitest-` chart or dashboard before or after. Objects are named `apitest-ui-<8 hex>-…`; any left over fail the run and
 are then deleted, by that exact prefix, under `SET ROLE bi_app`. A check that failed and met `net::ERR_NETWORK_CHANGED` is
-repeated once, and its line says so; so does the line of a sign-in that Keycloak asked for twice because it fell in the
-whole second of the user's last sign-out. A password Keycloak refused is never sent again: the run stops.
+repeated once, and its line says so. So is a password that Keycloak asks for again because the sign-in fell in the whole
+second of the user's last sign-out (it is given in the next second, as the platform requires). A password Keycloak refused
+is never sent again: the run stops with exit 2.
 
 **Limits.** 30 seconds per wait, 90 where Cube answers, 15 minutes for the whole run. The container enforces the last one
 itself and ends when the script goes away, killed or not. After a `kill -9` of the script its objects stay, and the next

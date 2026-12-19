@@ -102,6 +102,7 @@ export default async function signInAndShell(t) {
   await t.check('the sign-in form can be used by keyboard and fits the window', async () => {
     if (page) await t.close(page);
     page = await t.fresh();
+    await page.setTheme(t.theme, { system: 'same' });
     page.allowStatus('/api/me', 401);
     await page.navigate('');
     await page.waitFor(() => window.location.pathname.startsWith('/auth/') && document.querySelector('#password'), 'the sign-in form');

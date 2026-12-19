@@ -9269,3 +9269,94 @@ the step 5 round as well, because nothing under `scripts/` or `.github/` changed
   each set passed on a stack that never had a full run. The scan read 251 records (`core`) and 180 (`roles`): no secret,
   no JWT.
 - The orchestrator's rehearsal from that commit, `--upgrade-from 9da6c97`: "REHEARSAL PASSED.".
+
+## 2026-12-20 · Plan 1.1 package 9 (first part of task 1.1.10): a browser driver in the repository
+
+`./scripts/test-ui.sh` drives a headless Chromium in a container of ours against a slot's copy, runs the checks in
+`tests/ui/pages/` in light and dark at 1280 and 390 px, and takes the screenshots
+([ADR 0037](/decisions/0037-browser-driver-in-a-container),
+[reference](/reference/configuration#interface-checks-test-ui-sh)). Built by two builders in slot 1: the first wrote the
+files and was paused before any check had met a page; the second ran them, corrected them and proved them.
+
+### What was done
+
+- **The browser:** `tests/ui/Dockerfile` (the pinned Node image, Alpine's Chromium and one font), checked against an
+  allow-list before every build. The container is on the copy's own network only, with a forwarder on its own loopback, so
+  the app's one address works unchanged.
+- **The driver:** `tests/ui/driver.mjs` (DevTools over a pipe, no package), `run.mjs` (the runner) and `shell.mjs` (what
+  every page has around it). Seven check files with 102 checks in a whole run: sign-in and shell, dashboards, one dashboard
+  in view and edit mode, charts, Explore, Model, and the pages a Viewer is refused.
+- **The script decides:** its own list of files, its own count of the lines, the content hash, the leftovers, the search for
+  the password.
+- **The rehearsal** runs the tree's own `test-ui.sh`, whole, after the API tests. CI checks the syntax of `tests/ui/`
+  (`static`) and runs the script's self-test (`stack`, 4 seconds on this host).
+- **Names and guards:** the family `uitest` in `scripts/slots.sh`; `tests/ui/**` on Kimi's protected floor;
+  `scripts/test-ui.sh`, `scripts/test-api.sh` and the driver's files on the security tier's list. No builder limit changed.
+
+### The first fact
+
+Sign-in through `/auth` works from the container over the forwarder: the proxy's allow-list, the cookies and the CSRF check
+took the browser as they take one on the host. Two demo users signed in on the first run against a real copy, all four on
+the second.
+
+### Problems and fixes
+
+| Problem | Cause | Fix |
+|---|---|---|
+| After some pages Chromium answered nothing (`Page.enable`, 30 s each), and the first run reached its 15 minutes | Each page takes about 40 threads on this host of 112 cores, and the container was allowed 512: the tenth page hangs (reproduced without a stack; with 2048 it does not). Pages that were left kept their processes too (the back/forward cache) | A limit of 2048 processes and threads, and that cache switched off. The whole run takes 98 s |
+| A wait for an element never ended | A DOM element has no JSON value, so the answer was an error, read as "not yet" | The driver answers "true" for an element |
+| Every light page was read as dark | The app's background is on the root element; the body is transparent | The check reads the root element, and fails when it has no colour |
+| **A question for the password was read as a refusal** | Keycloak's form always holds an empty `input-error-container-…`, which the selector matched, and the notice of a re-authentication has the class of an error text | Read as a question only on the address of a new authorisation request and without an error; everything else counts as a refusal and stops the run |
+| **The second password was refused by the platform** | It accepts only a password given after the whole second of the sign-out, and asks no third time; the driver typed faster than that | The driver waits for the next second, as `tests/api/lib.mjs` does |
+| A console line showed the query of an address | Chromium's own messages name whole addresses | `oneLine()` takes the query and the fragment off every address it prints |
+| An interrupted run ended without saying so | `exec {fd}>&- 2>/dev/null` turned the script's own error output off for good | The redirection is on a group |
+| A planted password in the output gave five more reasons that were not true | The hidden output was judged as an empty one | It is not judged; the one reason is given |
+| The Tab order on a narrow screen stopped at a "control without a name" | Chromium stops at a box whose content scrolls | Such a box has no `tabindex` of its own, and the walk leaves it out |
+| The sign-in form's "light" picture was dark | The driver gives the system the other theme, to catch a page that ignores the saved choice; Keycloak's form knows only the system's | The form's check sets both alike |
+| Chromium reported a 404 for `/favicon.ico` once per run | The app has no icon, and the browser asks for one by itself | That one line is expected |
+
+`scripts/rehearse-rebuild.sh --self-test` had a case that failed in every slot worktree (it looked for `.git` as a folder);
+it now accepts the file a worktree has.
+
+### Found in the client, not changed here
+
+The plan changes nothing in `web/`. For the roadmap:
+
+- **The "More actions" menu of a dashboard opens partly outside the window at 390 px** (its left edge 151 px left of it), so
+  "Delete dashboard" cannot be reached with the mouse or a finger there. By keyboard it works, and the check uses that.
+- On the demo dashboard in dark, the names in the donut's legend ("Orders by channel") are much darker than the other
+  charts' texts; at 390 px the axis labels of "Revenue by category" run into each other.
+
+### Verified
+
+- **The first rehearsal with the new step in it ended in "REHEARSAL FAILED."** for that step alone (36 checks failed, as the
+  table says): 199 checks of `verify.sh`, the API tests and the restore runbook (340) passed. So a failed browser run does
+  end a rehearsal.
+- **On that kept copy:** the whole run passed three times (98, 98 and 97 s, 102 checks each, the content hash unchanged). The
+  pictures of all areas were looked at, light and dark, at both widths.
+- **The container during a run** (`docker inspect -f` of named fields, `docker top`): no capability, `no-new-privileges`, a
+  read-only root, the host user's id, no port, `cubebi-rb1-net` as its only network, its arguments and processes without
+  the password, and no Chromium process with the key in its environment (the runner's has it: the baseline). From inside,
+  the network's gateway refused 18450 to 18456 and the live proxy's address on `cubebi-net` gave no answer in 4 s, each
+  between two probes that reached `cubebi-rb1-proxy:8080`. The host's TCP listeners were the same before and during the
+  run; some UDP sockets with random ports change by themselves, also without a run.
+- **Interrupts:** after INT, TERM and HUP the script ended within 2 s and left no container and no object. After `kill -9` the
+  container was gone within 1 s; the object stayed and the next run refused, as designed. A second start beside a running
+  one was refused. With Chromium killed the run stopped with exit 2 and its object was deleted. A runner that hangs was
+  killed by the container's own limit (137; tried with 5 s, without a stack).
+- **Negative controls,** in scratch copies of `tests/ui`, each beside a passing baseline and failing for its own reason in
+  all four rounds: a console error; an uncaught exception; an element wider than the window; a button without a name; focus
+  lost after Escape; a request to another origin (stopped by the CSP, and sent with the CSP bypassed); a page opened by the
+  page; an unexpected dialog; the named network error twice, and another one once. The named one met once was repeated,
+  said so and passed. Also: a state that never comes (30 s); a file that reports nothing; one that exits 0 early; an object
+  left; the saved content changed; the run's own limit (shortened to 20 s); the password in the output (not shown) and in a
+  file (deleted).
+- **A refused password:** first with a user that does not exist and a made-up password, then one wrong password for a demo
+  user: exit 2, and one `LOGIN_ERROR` in Keycloak's log each time. **The same whole second,** made on purpose: asked for a
+  second time, the line says so, and passed in all four rounds.
+- **Self-tests:** `test-ui.sh` 85, `rehearse-rebuild.sh` 111, `slots.sh` 265, `agent-fingerprint.sh` 246,
+  `test-restore-runbook.sh` 306 and `run-kimi.sh` 298, each 0 failed.
+- **One full rehearsal of the final tree** (`--upgrade-from 98f90d9 --worktree`, slot 1, 3700 s): 199 checks, "API TESTS
+  PASSED", "UI CHECKS PASSED: 102 checks in 7 files" (98 s, against an aim of 5 minutes), the restore runbook 340 passed,
+  "REHEARSAL PASSED.". `scripts/` and `tests/ui/` did not change while it ran or after it. The docs build: complete.
+- **Not verified:** CI itself (the two new steps run with the pull request).

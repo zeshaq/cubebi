@@ -509,7 +509,7 @@ on_exit() {
   trap - EXIT INT TERM HUP
   if [ "$started" = 1 ]; then
     # The container is removed first, so that nothing is created after the delete.
-    exec {to_ui}>&- 2>/dev/null || true
+    { exec {to_ui}>&-; } 2>/dev/null || true
     for n in 1 2 3 4 5 6 7 8 9 10; do
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
       kill -0 "$ui_pid" 2>/dev/null || break
@@ -536,7 +536,7 @@ started=1
 coproc UI {
   DEMO_USERS_PASSWORD="$DEMO_PW" CUBEBI_UI_PORT="$COPY_PORT" CUBEBI_UI_UPSTREAM="$COPY-proxy" CUBEBI_UI_OBJECTS="$OBJECTS" \
     exec docker run -i --rm --init --name "$CONTAINER" --network "$COPY-net" --read-only --user "$(id -u):$(id -g)" \
-    --cap-drop ALL --security-opt no-new-privileges --memory 2g --memory-swap 2g --pids-limit 512 \
+    --cap-drop ALL --security-opt no-new-privileges --memory 2g --memory-swap 2g --pids-limit 2048 \
     --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 -v "$TESTS:/ui:ro" -v "$SHOTS:/shots" -w /ui \
     -e DEMO_USERS_PASSWORD -e CUBEBI_UI_PORT -e CUBEBI_UI_UPSTREAM -e CUBEBI_UI_OBJECTS \
     "$IMAGE" timeout -s KILL "$KILL_AFTER" node /ui/run.mjs "${RUN[@]}" 2>&1
@@ -550,11 +550,11 @@ started=0
 took=$(($(date +%s) - t0))
 
 # ---- 7. What it left, and the verdict ------------------------------------------------------------------------------
-bad=0
+bad=0; hidden=0
 fail() { printf 'test-ui: %s\n' "$*"; bad=1; }
 if printf '%s' "$output" | holds_secret "$DEMO_PW"; then
   fail "the output held the demo users' password, so it is not shown (exit $rc)"
-  output=""
+  output=""; hidden=1
 else
   printf '%s' "$output"
 fi
@@ -574,7 +574,9 @@ echo "Content hash after:  $h2"
 [ "$h1" = "$h2" ] || fail "the saved content changed"
 judged=1
 
-reasons="$(verdict "$rc" "$output" "${RUN[@]}")" || { printf '%s\n' "$reasons"; bad=1; }
+if [ "$hidden" = 0 ]; then # an output that is not shown is not judged either: the run has failed already
+  reasons="$(verdict "$rc" "$output" "${RUN[@]}")" || { printf '%s\n' "$reasons"; bad=1; }
+fi
 n_pass="$(printf '%s\n' "$output" | grep -c '^  PASS  ' || true)"
 echo "Screenshots and requests.txt: $SHOTS"
 echo "The run took $took s."

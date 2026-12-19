@@ -4,8 +4,8 @@
 //
 // What it records and prints. A request is recorded as method, origin and path: never its query, headers or body (a
 // sign-in has the password in its body and a code in its query). Every text that reaches the output goes through
-// oneLine(): one line, no control character, at most 200 characters. The demo users' password is held by the Browser
-// alone, typed over the pipe, and is not in Chromium's environment or on its command line.
+// oneLine(): one line, no control character, no query of an address, at most 200 characters. The demo users' password is
+// held by the Browser alone, typed over the pipe, and is not in Chromium's environment or on its command line.
 //
 // Waits are for a state, never for a time, and each has a limit (LIMIT, 30 s; CUBE_LIMIT, 90 s where Cube answers), so a
 // state that never comes is a failure with its own text.
@@ -27,10 +27,17 @@ export class CheckError extends Error {}
 /** The run cannot go on (Keycloak refused a password, Chromium is gone): run.mjs stops with exit 2. */
 export class StopRun extends Error {}
 
-/** Any text as one line for the output: no control character, at most 200 characters. */
+/**
+ * Any text as one line for the output: no control character, at most 200 characters, and no query: Chromium's own console
+ * lines name whole addresses, and the sign-in has a code in one.
+ */
 export function oneLine(value, max = 200) {
-  // eslint-disable-next-line no-control-regex
-  const s = String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim();
+  const s = String(value ?? '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s'"<>?#]*)[?#][^\s'"<>]*/gi, '$1')
+    .replace(/(\/[^\s'"<>?#]*)\?[^\s'"<>]*/g, '$1')
+    .trim();
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
@@ -92,7 +99,8 @@ const FLAGS = [
   '--disable-gpu',
   '--disable-search-engine-choice-screen',
   '--disable-sync',
-  '--disable-features=AutofillServerCommunication,CertificateTransparencyComponentUpdater,DialMediaRouteProvider,'
+  // BackForwardCache keeps a process for every page that was left.
+  '--disable-features=AutofillServerCommunication,BackForwardCache,CertificateTransparencyComponentUpdater,DialMediaRouteProvider,'
     + 'GlobalMediaControls,InterestFeedContentSuggestions,MediaRouter,OptimizationHints,PasswordLeakDetection,Translate',
   '--metrics-recording-only',
   '--mute-audio',
@@ -260,7 +268,11 @@ export class Browser {
           if (document.querySelector('.app .rail, .app .shell-bar')) return 'app';
           if (window.cubebiUiForm || document.readyState !== 'complete') return '';
           if (!document.querySelector('#password')) return '';
-          return document.querySelector('[id^="input-error"], .pf-m-error, .pf-m-danger, .kc-feedback-text, .alert-error') ? 'refused' : 'again';
+          // Read as a question only when it can be nothing else: the form of a new authorisation request, without an error.
+          // The answer to a password Keycloak refused has the address of the form's action (login-actions) and an error.
+          const asked = window.location.pathname.endsWith('/protocol/openid-connect/auth');
+          const error = document.querySelector('.pf-m-error, .pf-m-danger, [aria-invalid="true"], [id^="input-error-"]:not([id^="input-error-container-"])');
+          return asked && !error ? 'again' : 'refused';
         },
         `the app after signing in as ${user}`,
       );
@@ -270,6 +282,10 @@ export class Browser {
       }
       if (round === 2) throw new CheckError(`Keycloak asked ${user} for the password a third time`);
       note = `the sign-in of ${user} was asked for a second time (it fell in the whole second of the last sign-out)`;
+      // The platform accepts only a password given after that whole second, and asks no third time (ADR 0025; rule 12 of
+      // plan 1.3, as signIn() of tests/api/lib.mjs): the clock has to reach the next one first.
+      const second = Math.floor(Date.now() / 1000);
+      while (Math.floor(Date.now() / 1000) === second) await new Promise((r) => { setTimeout(r, 1000 - (Date.now() % 1000)); });
     }
   }
 
@@ -367,6 +383,8 @@ export class Page {
         if (entry.level !== 'error') break;
         const at = place(entry.url || '');
         const status = Number(/status of (\d{3})/.exec(entry.text)?.[1] || 0);
+        // The app has no icon, and Chromium asks for one by itself, once: not the page's doing.
+        if (status === 404 && at.path === '/favicon.ico') break;
         if (status && this.allowed.some((a) => a.path === at.path && a.status === status)) break;
         this.problem(`console error: ${entry.text}${entry.url ? ` (${at.path})` : ''}`);
         break;
@@ -394,10 +412,10 @@ export class Page {
 
   // ---- Reading -----------------------------------------------------------------------------------------------------
 
-  /** Runs a function in the page with JSON arguments and returns its JSON result. */
+  /** Runs a function in the page with JSON arguments and returns its JSON result (true for an element, which has none). */
   async eval(fn, ...args) {
     const r = await this.send('Runtime.evaluate', {
-      expression: `(${fn})(...${JSON.stringify(args)})`,
+      expression: `Promise.resolve((${fn})(...${JSON.stringify(args)})).then((v) => (v instanceof Node ? true : v))`,
       returnByValue: true,
       awaitPromise: true,
     });
@@ -514,7 +532,8 @@ export class Page {
 
   /**
    * The Tab order from the top of the page (or, with `from`, from just after the element that has focus), as accessible
-   * names. An element without a name fails. The walk ends when focus leaves the document, or comes back to an element it
+   * names. An element without a name fails. A box that Chromium stops at only because its content scrolls (a wide table on
+   * a narrow screen; it has no tabindex of its own) is no control and is left out. The walk ends when focus leaves the document, or comes back to an element it
    * was on (a dialog or the narrow navigation holds focus). At most `max` stops.
    */
   async tabOrder({ from = 'top', max = 400 } = {}) {
@@ -536,8 +555,9 @@ export class Page {
         if (!a || a === document.body || a === document.documentElement) return 'out';
         if (window.cubebiUiSeen.has(a)) return 'again';
         window.cubebiUiSeen.add(a);
-        return 'on';
+        return a.tabIndex < 0 ? 'scrolls' : 'on';
       });
+      if (at === 'scrolls') continue;
       if (at !== 'on') return names;
       const a = await this.#named('document.activeElement');
       if (!a?.name) {
@@ -571,14 +591,18 @@ export class Page {
     await this.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   }
 
-  /** The theme as a person's saved choice: set before any script of a page runs, so the page must be opened after it. */
-  async setTheme(theme) {
+  /**
+   * The theme as a person's saved choice: set before any script of a page runs, so the page must be opened after it. The
+   * system's theme is the other one, so that a page which ignores the saved choice shows the wrong one; `system: 'same'` is
+   * for Keycloak's form, which knows only the system's.
+   */
+  async setTheme(theme, { system = 'other' } = {}) {
     this.theme = theme;
     if (this.themeScript) await this.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.themeScript });
     const source = `try { localStorage.setItem('cubebi-theme', ${JSON.stringify(theme)}); } catch {}`;
     this.themeScript = (await this.send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier;
-    // The other theme is the system's, so a page that ignores the saved choice shows the wrong one.
-    await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme === 'dark' ? 'light' : 'dark' }] });
+    const value = (theme === 'dark') === (system === 'same') ? 'dark' : 'light';
+    await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
   }
 
   /** Opens an address of the app (a path or a hash) as a new document, and does not wait for its data. */
@@ -676,9 +700,10 @@ export class Page {
     return done;
   }
 
-  /** A screenshot of the whole page as PNG bytes. */
+  /** A screenshot of the whole page, from its top, as PNG bytes. */
   async screenshot() {
     await this.mouseAway();
+    await this.eval(() => window.scrollTo(0, 0)); // the rail is sticky: scrolled, it would stand in the middle of the picture
     const { data } = await this.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
     return Buffer.from(data, 'base64');
   }

@@ -42,16 +42,16 @@ took a marker file and listings of every process (rule 11 of the 1.3 plan).
 
 - Nothing is written to a real home folder, so rule 11 of the 1.3 plan has nothing to watch here. It stays for a browser
   run outside the driver.
-- The same browser on every host, and a check that was written once runs in every later rehearsal. A rehearsal takes a few
-  minutes longer, and a flaky check would stop it: waits are for a state, each has a limit, and only two named cases are
+- The same browser on every host, and a check that was written once runs in every later rehearsal. A rehearsal takes about
+  two minutes longer (98 seconds for the run on 2026-12-20), and a flaky check would stop it: waits are for a state, each has a limit, and only two named cases are
   repeated, once, with the line saying so.
 - Chromium's version is not pinned. Alpine serves the current one of its branch; each run prints it, no check may depend on
   it, and a newer one that behaves differently fails on a copy, not on the live stack. The build after
   `test-ui.sh --clean` takes the newer one.
 - Only Chromium is checked. Screenshots are for a person to look at; they are not compared.
 - `tests/ui/` runs inside a container with a demo password, so it is on the protected floor of
-  [Kimi's fence](/decisions/0026-kimi-second-builder), and the script, the driver, the runner and the Dockerfile are
-  security tier.
+  [Kimi's fence](/decisions/0026-kimi-second-builder), and the script, the driver, the runner, the shared helpers and the
+  Dockerfile are security tier.
 - The run is not part of CI yet; that is a later decision, once it has proved stable.
 
 ## Alternatives considered

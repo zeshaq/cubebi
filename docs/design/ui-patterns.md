@@ -86,6 +86,8 @@ export default async function example(t) {
 - Every file has at least R2's lines, and at least one check that runs in each of the four rounds: the script fails a run
   in which a file has none.
 - Imports come only from `tests/ui/`. The texts a check expects are written in the check, not read from the client.
+- `tabOrder` fails at a control without an accessible name. It leaves out a box that Chromium stops at only because its
+  content scrolls (a wide table at 390 px).
 - No literal id: a page is reached as a person reaches it, or by an object the check made. What a check makes is named
   with `t.name('…')` and deleted again by the check; anything left fails the run, and the script deletes it.
 - A check starts by opening its own page, so that it can run alone and be repeated. It waits for a state

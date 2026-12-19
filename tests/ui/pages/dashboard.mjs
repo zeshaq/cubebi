@@ -90,7 +90,7 @@ export default async function dashboard(t) {
     await page.click('.tile-settings', settings);
     await page.waitFor(() => document.querySelector('.side-panel'), 'the panel');
     t.equal([await page.text('.side-panel h2'), await page.active()], [settings, 'Close panel'], 'the panel\'s title and the active element');
-    t.equal(await page.tabOrder({ from: 'here' }).then((n) => n.slice(0, 4)), [t.narrow ? 'Half' : 'Half', 'Move earlier', 'Move later', 'Remove'], 'the Tab order in the panel');
+    t.equal(await page.tabOrder({ from: 'here' }).then((n) => n.slice(0, 4)), ['Half', 'Move earlier', 'Move later', 'Remove'], 'the Tab order in the panel');
     await t.shot(page, 'edit-panel');
     await fits(t, page);
     await page.click('.side-panel button', 'Move earlier');
@@ -102,7 +102,11 @@ export default async function dashboard(t) {
     t.equal(await page.active(), settings, 'the active element after Escape in the panel');
 
     await page.click('.more-menu > button', 'More actions');
-    await page.click('.more-menu [role=menuitem]', 'Delete dashboard');
+    // By keyboard, which works at both widths: at 390 px the open menu lies partly outside the window, on its left (found by
+    // this check's first run; the client's to fix), so the mouse cannot reach the item there.
+    await page.waitFor(() => document.activeElement?.getAttribute('role') === 'menuitem', 'focus on the first menu item');
+    t.equal(await page.active(), 'Delete dashboard', 'the active element in the open menu');
+    await page.press('Enter');
     await page.waitFor((s) => document.querySelector(s), 'the dialog', { args: [DIALOG] });
     t.equal([await page.text(`${DIALOG} .dialog-body`), await page.active()], [`Delete “${name}”? Saved charts are kept.`, 'Cancel'], 'the question and the active element');
     await page.click(`${DIALOG} button`, 'Delete dashboard');

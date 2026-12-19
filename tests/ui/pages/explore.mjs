@@ -30,6 +30,7 @@ export default async function explore(t) {
     const page = await t.page(USER);
     const name = t.name('chart');
     await page.goto('#/explore');
+    await page.choose('.explore-fields select', 'Sales');
     await page.click('.member', 'Units sold (number)');
     await page.click('.member', 'Channel (text)');
     await page.settled();
