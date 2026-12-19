@@ -9129,8 +9129,9 @@ raised limit, and limits that are themselves the line. No product file changed; 
 | `view-as.mjs` | users 12, 13 and 17 | nothing: marks of its own; user 17's role is put back by itself |
 
 The first dependency is the audit program's scan, which the plan names and step 2 answers. **There is a second one, which
-the reading before the build missed and the final proof found; it is open** ("The second dependency", below). The
-plan says to stop and report in that case: the package is built and proved, and not ready to be merged as it stands.
+the reading before the build missed and the final proof found** ("The second dependency", below). The plan says to stop
+and report in that case. The build stopped there, with everything else built and proved; the plan gained step 5
+(revision 22, approved at gate P pass 15; revision 23), and step 5 closed it.
 
 One more thing was looked at because the role program compares the text of a Semantic SQL answer with that of the same
 request sent again: a statement no test sends was sent three times in a row to the copy's Cube, and the first,
@@ -9172,24 +9173,31 @@ Beyond the plan's text, in the same approach: the table also refuses a listed li
 also a library, a set named twice and a table without the `*.test.mjs` entry; an unselected first-administrator test is
 said to send no password.
 
-### The second dependency (open): `api (roles)` would fail on every fresh stack
+### The second dependency (closed by step 5): `api (roles)` would have failed on every fresh stack
 
-- **What it is.** `tests/api/audit.mjs` labels each record's object by comparing its id with the chart's id, then the
+- **What it was.** `tests/api/audit.mjs` labelled each record's object by comparing its id with the chart's id, then the
   dashboard's, then the tile's, without looking at the record's object type. Charts, dashboards and tiles are numbered
-  by three counters of their own, so a tile whose number equals the chart's is labelled `chart`, and the case "the records,
-  in order: each action with its object type, id and detail" fails. The audit log itself is right.
+  by three counters of their own, so a tile whose number equalled the chart's was labelled `chart`, and the case "the records,
+  in order: each action with its object type, id and detail" failed. The audit log itself was right.
 - **Why the split meets it.** After `seed-demo.sh` a fresh stack has 7 charts, 7 tiles and 1 dashboard. The role program
   creates 5 charts and 4 tiles, so the audit program's chart gets number 13 and its second tile number 13 as well. In the
   whole run the `core` programs create more charts than tiles first, and the counters lie apart.
 - **How it was found.** On the kept copy the sixth control failed for a second reason: after several runs of the
   shortened set the counters had met. The control's plant cannot act before the programs have ended.
-- **Proved on the copy.** With the three counters set to the offsets of a fresh stack (`setval` only, no row changed),
-  `--set roles` failed with that one case (audit 25 passed, 1 failed). With the same offsets and a scratch copy of the tests
-  folder (`CUBEBI_TESTS_DIR`) in which the label also compares the object type, one line, it passed (audit 26 passed).
-- **Not fixed here.** The plan says that no program is edited, and that another dependency is reported. The proposed fix is
-  that one line of `tests/api/audit.mjs`. It makes the case stricter, not looser.
+- **Proved on the build's copy, before the fix.** With the three counters set to the offsets of a fresh stack (`setval`
+  only, no row changed), `--set roles` failed with that one case (audit 25 passed, 1 failed). With the same offsets and a
+  scratch copy of the tests folder (`CUBEBI_TESTS_DIR`) in which the label also compares the object type, one line, it
+  passed (audit 26 passed).
+- **Fixed in step 5.** The plan of the first round let no program be edited, so the fix waited for revision 22. It is that one
+  line of `tests/api/audit.mjs`, and nothing else in `tests/api/`: each of the four labels (the chart, the dashboard and
+  both tiles) now also needs the record's object type, and anything else stays `other`. The case is not looser: the type
+  was already compared in its own column, and the expected list is unchanged.
 
-### Verified
+### Verified: the build of steps 1 to 4 (commit `771aa7c`)
+
+Every run below used `scripts/test-api.sh` with the SHA-256
+`5485702c0576c1c74eb5024c27d06decccf6e760d3f9e7ce212e17ceb9bcf4dc`. The sets, the controls and the self-tests stand for
+the step 5 round as well, because nothing under `scripts/` or `.github/` changed after that commit.
 
 - **One rehearsal** (`KEEP=1`, `--upgrade-from 9da6c97 --worktree`, slot 1, 3532 s, beside the Kimi self-test for its first
   part): "All 199 checks passed.", the `node --test` files 86 of 86, session cases 78, the matrix 348, the role program
@@ -9216,4 +9224,23 @@ said to send no password.
 - **`ci.yml`:** parsed; the shared steps of `api` equal `stack`'s; no expression in a script's text; the step of
   `api-sets` run as written gives `["core", "roles"]`, and exits 2 when the script fails and 1 when it prints nothing.
   The words on an overrun are the plan's in all five places, compared by a script.
-- **Not verified:** CI itself (the nine jobs and their times), and a set on a stack that never had a full run.
+
+### Verified: step 5
+
+- **A second rehearsal, of the tree with step 5** (`KEEP=1`, `--upgrade-from 9da6c97 --worktree`, slot 1, 3579 s): "All 199
+  checks passed."; 86 of 86, 78, 348, 317, 26 and 70, each 0 failed, as before; 435 records scanned, no secret, no JWT; "API
+  TESTS PASSED (…)"; the restore runbook 340 passed; "REHEARSAL PASSED.".
+- **The failure, then the pass, on that kept copy.** Before each run `setval` set the last chart id and the last tile id
+  to the same number and the last dashboard id six lower, all above every id and counter of the copy (no row changed).
+  - The base's tests folder (`9da6c97`, through `CUBEBI_TESTS_DIR`), counters 140, 140 and 134: `--set roles` failed (592 s)
+    with one failed case in the whole run, "the records, in order: …", where the second tile was labelled `chart`
+    (roles 317, audit 25 passed and 1 failed, view as 70).
+  - The tree's tests folder, counters 248, 248 and 242: `--set roles` passed (641 s; 317, 26 and 70, each 0 failed).
+  - **The ids met in both runs,** read from `audit_log`: the audit program's chart and its second tile were both 146 in
+    the first and both 254 in the second. So the pass is the new line's, not the counters'.
+- `git diff --stat 771aa7c -- scripts .github` is empty, and `scripts/test-api.sh` has the SHA-256 above. The copy was
+  removed with the script. The docs build: complete.
+- **What this does not exercise:** at these distances only the chart's id and the second tile's meet, so the type on the
+  other three labels was read, not seen to matter.
+- **Not verified:** CI itself (the nine jobs and their times), and a set on a stack that never had a full run. Both come
+  with the pull request; the merge record quotes `api (roles)`'s "Audit log: 26 passed, 0 failed".
