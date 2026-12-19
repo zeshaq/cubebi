@@ -1,9 +1,12 @@
 // The platform service's entry point: reads the configuration, listens, starts the housekeeping of the sessions table
-// (src/sessionStore.ts: expired rows are purged now and every 10 minutes), and stops cleanly on SIGTERM. The schema of
+// (src/sessionStore.ts: expired rows are purged now and every 10 minutes; a purged row that held a view-as context gets
+// its view-as.stop record, reason expired, after the fact, plan 1.4 package 8), and stops cleanly on SIGTERM. The schema of
 // bi_app is not touched here: the one-shot cubebi-migrate container (src/migrate.ts) applies the migrations before
 // this service starts.
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
+import { auditLog, viewAsEndRecorder } from './audit.js';
+import { consoleSink } from './authLog.js';
 import { ConfigError, loadConfig, type Config } from './config.js';
 import { createPool } from './db.js';
 import { startSessionPurge } from './sessionStore.js';
@@ -21,7 +24,9 @@ function main(): void {
   const pool = createPool(config.appDbUrl);
   const app = createApp(config, pool);
   const server: Server = app.listen(config.port, () => console.log(`cubebi-platform listening on ${config.port}`));
-  const stopPurge = startSessionPurge(pool);
+  // The audit writer of the purge's records: the same writer as createApp's, on the same pool (it keeps no state).
+  const audit = auditLog(pool, consoleSink);
+  const stopPurge = startSessionPurge(pool, undefined, viewAsEndRecorder(audit, 'expired'));
 
   // Node runs as PID 1 in the container and ignores SIGTERM unless handled; without this, `docker stop` waits ten
   // seconds and then kills the process mid-request.

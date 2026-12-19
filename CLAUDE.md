@@ -53,7 +53,9 @@ CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API te
                                          # test is skipped with the reason; a state it cannot read refuses the run, exit 2)
                                          # and the audit program (tests/api/audit.mjs, ADR 0032: records read through checked
                                          # operations; its fail-closed case adds the constraint apitest_audit_fail_closed, refused on
-                                         # prefix cubebi without CI=true, dropped on every exit). Audit rows are never deleted: a run
+                                         # prefix cubebi without CI=true, dropped on every exit), and the view-as program
+                                         # (tests/api/view-as.mjs, ADR 0036: a test admin's view-as context, its refusals, records
+                                         # and ends; the matrix also runs its cases under that admin's contexts). Audit rows are never deleted: a run
                                          # with CUBEBI_TESTS_ALLOW_LIVE=1 leaves its test users' audit rows in that stack for good
 (cd <copy> && CUBEBI_SLOT=N TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the
                                          # backup and restore runbook's blocks as written, on a copy (the rehearsal runs it);

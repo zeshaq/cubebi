@@ -26,7 +26,10 @@
 #        S. the real 0002_sessions.sql, 0003_sign_out_everywhere.sql and 0004_audit_log.sql on a bi_app at 0001: the
 #           tables, their owners, columns and indexes; then 0005_session_issuer.sql (plan 1.4 package 4) on that bi_app
 #           at 0004 holding two session rows: it applies, leaves no session row, adds issuer (text, NOT NULL, no
-#           default) and refuses a row without one; then every statement of the session store (SESSION_SQL, read from
+#           default) and refuses a row without one; then 0006_view_as.sql (plan 1.4 package 8) on that bi_app at 0005
+#           holding session and audit rows: it applies, keeps both, adds view_as (jsonb, nullable, last) whose check
+#           refuses a value that is not a JSON object, and its new action check accepts view-as.start and view-as.stop
+#           and still refuses an unknown action; then every statement of the session store (SESSION_SQL, read from
 #           the built module dist/sessionStore.js, so these are the statements the platform runs), each run as bi_app
 #           with PREPARE and EXECUTE and made-up values: create (with the expires_at and Max-Age it returns, plan 1.3
 #           package 2) and load ("fresh"), load 61 and 69 seconds after the
@@ -40,7 +43,12 @@
 #           the callback/sign-out race under the same advisory lock, and the purge (only expired or idle rows go);
 #           every statement that reads or changes rows for use runs with the configured issuer, and with two rows of one
 #           user under two issuers, load, claimCheck, recordCheck, touch, deleteForPlainSignOut and deleteByUser under
-#           one issuer return and change only that issuer's row.
+#           one issuer return and change only that issuer's row; and the view-as statements (plan 1.4 package 8): the
+#           conditional start and stop (one change each, only on a row of the issuer in use), the held read, recordCheck
+#           keeping a context for an admin and clearing it otherwise (reporting only a change it made, also when a start
+#           commits while the check waits for the row's lock), and deleteOne, deleteByUser, deleteForPlainSignOut and
+#           purgeExpired returning each deleted row's person and whether it held a context (the purge against rows with
+#           and without one).
 #           Times are set
 #           back through SQL (rule 12 of plan 1.3: validated_at and next_check_at by the same amount), never by
 #           sleeping.
@@ -402,13 +410,59 @@ check "signed_out_everywhere has exactly user_sub (text primary key) and at (tim
   "$(sql migtest_s "select string_agg(attname || ' ' || format_type(atttypid, atttypmod) || case when attnotnull then ' nn' else '' end, ',' order by attnum) from pg_attribute where attrelid = 'public.signed_out_everywhere'::regclass and attnum > 0 and not attisdropped")" \
   "user_sub text nn,at timestamp with time zone nn"
 
+# Migration 0006 (plan 1.4 package 8, ADR 0036): on a bi_app at 0005 that holds session and audit rows, it applies, keeps
+# both, adds view_as (jsonb, nullable, no default) last with a check that a value is a JSON object, and replaces the
+# audit log's action check by one that also lists view-as.start and view-as.stop. In a database of its own (migtest_v),
+# since audit rows can never be removed and case T counts migtest_s's; then migtest_s is brought to 0006 as well.
+M12345="$(migdir m12345 "$BASE" "$ROOT/platform/migrations/0002_sessions.sql" "$ROOT/platform/migrations/0003_sign_out_everywhere.sql" "$ROOT/platform/migrations/0004_audit_log.sql" "$ROOT/platform/migrations/0005_session_issuer.sql")"
+newdb migtest_v
+runner migtest_v "$M1" v1
+runner migtest_v "$M12345" v2
+for n in 0c 0d; do
+  sql migtest_v "insert into public.sessions (id_hash, user_sub, idp_sid, username, csrf_token, refresh_enc, auth_time, validated_at, next_check_at, expires_at, issuer) values (decode('$(printf 'migtest-session-%s' "$n" | sha256sum | cut -c1-64)', 'hex'), 'migtest-sub-before-0006', null, 'u', 't', decode('01', 'hex'), now(), now(), now(), now() + interval '1 hour', 'https://migtest.example.invalid/realms/a')" >/dev/null
+  sql migtest_v "insert into public.audit_log (actor_sub, actor_name, action, outcome) values ('migtest-sub-before-0006', 'u', 'sign-in', 'ok')" >/dev/null
+done
+ROWS_BEFORE_0006="$(sql migtest_v "select md5(string_agg(t::text, '|' order by id_hash)) from public.sessions t")/$(sql migtest_v "select md5(string_agg(t::text, '|' order by id)) from public.audit_log t")"
+M123456S="$(migdir m123456s "$BASE" "$ROOT/platform/migrations/0002_sessions.sql" "$ROOT/platform/migrations/0003_sign_out_everywhere.sql" "$ROOT/platform/migrations/0004_audit_log.sql" "$ROOT/platform/migrations/0005_session_issuer.sql" "$ROOT/platform/migrations/0006_view_as.sql")"
+SUM6="$(sha256sum "$ROOT/platform/migrations/0006_view_as.sql" | cut -c1-64)"
+runner migtest_v "$M123456S" v3
+check "on a bi_app at 0005 holding session and audit rows, the runner applies 0006_view_as.sql (and only it) and exits 0" \
+  "$RC $(case "$OUT" in *"applying 0006_view_as.sql"*"applied 0006_view_as.sql"*) echo yes ;; *) echo no ;; esac) $(case "$OUT" in *"applied 0002"*|*"applied 0003"*|*"applied 0004"*|*"applied 0005"*) echo again ;; *) echo once ;; esac)" "0 yes once"
+check "schema_migrations holds 0006 with the checksum of the file's bytes" \
+  "$(sql migtest_v "select version || ' ' || name || ' ' || checksum from schema_migrations where version = '0006'")" "0006 view_as $SUM6"
+check "  ... the session rows and the audit rows are kept as they were (two each; the sessions' hash taken without view_as)" \
+  "$(sql migtest_v "select count(*) from public.sessions")/$(sql migtest_v "select count(*) from public.audit_log") $(sql migtest_v "select md5(string_agg(t::text, '|' order by id_hash)) from (select id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, refresh_enc, auth_time, created_at, last_seen_at, validated_at, next_check_at, expires_at, issuer from public.sessions) t")/$(sql migtest_v "select md5(string_agg(t::text, '|' order by id)) from public.audit_log t") $(sql migtest_v "select count(*) from public.sessions where view_as is not null")" \
+  "2/2 $ROWS_BEFORE_0006 0"
+check "  ... the columns are those of 0005 with view_as (jsonb, nullable) last, and view_as has no default" \
+  "$(sql migtest_v "$SESSION_COLUMNS_SQL") $(sql migtest_v "select count(*) from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum where d.adrelid = 'public.sessions'::regclass and a.attname = 'view_as'")" \
+  "$SESSION_COLUMNS_0002,issuer text nn,view_as jsonb 0"
+va_set() { # va_set <jsonb literal>: sets view_as of the two rows as bi_app; prints UPDATE n or the check's name
+  docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_v -At -c "update public.sessions set view_as = $1 where user_sub = 'migtest-sub-before-0006'" 2>&1 |
+    sed -n 's/.*violates check constraint "\(sessions_view_as_check\)".*/\1/p; /^UPDATE/p'
+}
+check "  ... a view_as that is not a JSON object is refused (a list, a string, a number, JSON null), an object and SQL null pass" \
+  "$(va_set "'[]'") $(va_set "'\"viewer\"'") $(va_set "'7'") $(va_set "'null'::jsonb") $(va_set "'{\"role\":\"viewer\",\"groups\":[],\"country\":null}'") $(va_set null)" \
+  "sessions_view_as_check sessions_view_as_check sessions_view_as_check sessions_view_as_check UPDATE 2 UPDATE 2"
+al_insert() { # al_insert <action>: an audit record of that action as bi_app; prints INSERT 0 1 or the check's name
+  docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_v -At -c "insert into public.audit_log (actor_sub, actor_name, action, outcome) values ('migtest-sub-0006', 'u', '$1', 'ok')" 2>&1 |
+    sed -n 's/.*violates check constraint "\(audit_log_action_check\)".*/\1/p; /^INSERT/p'
+}
+check "  ... the audit log's new action check accepts view-as.start, view-as.stop and sign-in, and still refuses an unknown action" \
+  "$(al_insert view-as.start) / $(al_insert view-as.stop) / $(al_insert sign-in) / $(al_insert view-as.other) / $(al_insert token.create)" \
+  "INSERT 0 1 / INSERT 0 1 / INSERT 0 1 / audit_log_action_check / audit_log_action_check"
+check "  ... and the append-only trigger is still there and enabled" \
+  "$(sql migtest_v "select tgenabled from pg_trigger where tgrelid = 'public.audit_log'::regclass and tgname = 'audit_log_append_only'")" O
+runner migtest_s "$M123456S" s4
+check "migtest_s (no session or audit row) is brought to 0006 as well, for the store's statements below" \
+  "$RC $(sql migtest_s "select max(version) from schema_migrations") $(sql migtest_s "$SESSION_COLUMNS_SQL" | grep -c ',view_as jsonb$')" "0 0006 1"
+
 # The statements, from the built module: one line per statement, "name<TAB>SQL" (each statement is one line).
 declare -A SQL=()
 while IFS=$'\t' read -r name text; do [ -z "$name" ] || SQL[$name]="$text"; done < <(docker run --rm \
   --name "$PFX-sql" --network none "$TAG" node -e \
   "import('/app/dist/sessionStore.js').then((m) => { for (const [k, v] of Object.entries(m.SESSION_SQL)) console.log(k + '\t' + v.replace(/\s+/g, ' ')); })")
-check "the built module has the twelve statements of the store" \
-  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteForPlainSignOut,deleteOne,load,lockUser,purgeExpired,readSignOutCutoff,recordCheck,touch,upsertSignOutCutoff"
+check "the built module has the fifteen statements of the store (the three view-as ones of plan 1.4 package 8 among them)" \
+  "$(printf '%s\n' "${!SQL[@]}" | LC_ALL=C sort | paste -sd, -)" "claimCheck,create,deleteByUser,deleteForPlainSignOut,deleteOne,load,lockUser,purgeExpired,readSignOutCutoff,recordCheck,touch,upsertSignOutCutoff,viewAsHeld,viewAsStart,viewAsStop"
 # The configured issuer of these sessions, and another one (plan 1.4 package 4): every statement that reads or changes
 # rows for use takes the issuer as its last parameter.
 ISS='https://migtest.example.invalid/realms/a'
@@ -454,7 +508,7 @@ check "load 71 s after the last check: overdue" "$(state 1)" "overdue f"
 check "claim while overdue: won, answering the sealed refresh token" "$(store claimCheck "$(id 1), '$ISS'" | paste -sd' ' -)" "$(enc_hex 1) UPDATE 1"
 check "claim again at once: refused (the claim holds for 10 s)" "$(store claimCheck "$(id 1), '$ISS'")" "UPDATE 0"
 check "  ... and the session is still overdue (never served before a check succeeds)" "$(state 1)" "overdue f"
-check "record the check: UPDATE 1" "$(store recordCheck "$(id 1), $(enc 1b), '{\"roles\":[\"admin\"]}', 'migtest-renamed', 'Migtest Renamed', 'renamed@example.invalid', '$ISS'")" "UPDATE 1"
+check "record the check: UPDATE 1 (reporting that it ended no view-as context)" "$(store recordCheck "$(id 1), $(enc 1b), '{\"roles\":[\"admin\"]}', 'migtest-renamed', 'Migtest Renamed', 'renamed@example.invalid', '$ISS', true" | paste -sd' ' -)" "f UPDATE 1"
 check "  ... load: fresh, with the new refresh_enc, claims and names" \
   "$(state 1) $(sql migtest_s "select encode(refresh_enc, 'hex') = '$(enc_hex 1b | cut -c3-)' and claims = '{\"roles\":[\"admin\"]}'::jsonb and username = 'migtest-renamed' and display_name = 'Migtest Renamed' and email = 'renamed@example.invalid' from public.sessions where id_hash = $(id 1)")" "fresh f t"
 check "  ... and nobody can claim it" "$(store claimCheck "$(id 1), '$ISS'")" "UPDATE 0"
@@ -469,11 +523,11 @@ check "idle at 29 minutes: load is fresh with a touch due, and touch moves it fo
   "$(state 1i) $(store touch "$(id 1i), '$ISS'") $(state 1i)" "fresh t UPDATE 1 fresh f"
 sql migtest_s "update public.sessions set last_seen_at = now() - interval '31 minutes' where id_hash in ($(id 1), $(id 1i))" >/dev/null
 check "idle at 31 minutes: load is none; claim, record and touch all refuse the rows" \
-  "$(state 1) $(state 1i) $(checked_ago 1 71; store claimCheck "$(id 1), '$ISS'") $(store recordCheck "$(id 1), $(enc 1c), '{}', 'u', '', '', '$ISS'") $(store touch "$(id 1), '$ISS'")" \
+  "$(state 1) $(state 1i) $(checked_ago 1 71; store claimCheck "$(id 1), '$ISS'") $(store recordCheck "$(id 1), $(enc 1c), '{}', 'u', '', '', '$ISS', false") $(store touch "$(id 1), '$ISS'")" \
   "none none UPDATE 0 UPDATE 0 UPDATE 0"
 sql migtest_s "update public.sessions set last_seen_at = now(), expires_at = now() - interval '1 second' where id_hash = $(id 1)" >/dev/null
 check "an expired row loads as none, and cannot be claimed, recorded or touched" \
-  "$(state 1) $(checked_ago 1 71; store claimCheck "$(id 1), '$ISS'") $(store recordCheck "$(id 1), $(enc 1c), '{}', 'u', '', '', '$ISS'") $(sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 1)" >/dev/null; store touch "$(id 1), '$ISS'")" \
+  "$(state 1) $(checked_ago 1 71; store claimCheck "$(id 1), '$ISS'") $(store recordCheck "$(id 1), $(enc 1c), '{}', 'u', '', '', '$ISS', false") $(sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 1)" >/dev/null; store touch "$(id 1), '$ISS'")" \
   "none UPDATE 0 UPDATE 0 UPDATE 0"
 check "a session whose password was given 11 hours ago is created expired (least(now(), auth_time) + 10 hours): none" \
   "$(create 2 migtest-sub-a "now() - interval '11 hours'" | tail -n 1) $(state 2)" "INSERT 0 1 none"
@@ -628,8 +682,8 @@ check "  ... with a null sid only the current row goes (DELETE 1)" \
   "DELETE 1 2"
 
 echo "Case S: delete one, delete a user's sessions, purge expired and idle rows"
-check "delete one: DELETE 1, then DELETE 0" "$(store deleteOne "$(id 6)") $(store deleteOne "$(id 6)")" "DELETE 1 DELETE 0"
-check "  ... and a check recorded for it afterwards finds no row (UPDATE 0)" "$(store recordCheck "$(id 6), $(enc 6), '{}', 'u', '', '', '$ISS'")" "UPDATE 0"
+check "delete one: DELETE 1 (returning its person, and no context), then DELETE 0" "$(store deleteOne "$(id 6)" | paste -sd' ' -) $(store deleteOne "$(id 6)")" "migtest-sub-c|migtest-user-6|f DELETE 1 DELETE 0"
+check "  ... and a check recorded for it afterwards finds no row (UPDATE 0)" "$(store recordCheck "$(id 6), $(enc 6), '{}', 'u', '', '', '$ISS', false")" "UPDATE 0"
 sql migtest_s "delete from public.sessions" >/dev/null
 for n in 7 8; do create "$n" migtest-sub-d >/dev/null; done
 create 9 migtest-sub-e >/dev/null
@@ -640,11 +694,73 @@ sql migtest_s "update public.sessions set expires_at = now() - interval '1 secon
 sql migtest_s "update public.sessions set expires_at = now() - interval '1 hour' where id_hash = $(id 11)" >/dev/null
 sql migtest_s "update public.sessions set expires_at = now() + interval '30 seconds' where id_hash = $(id 12)" >/dev/null
 sql migtest_s "update public.sessions set last_seen_at = now() - interval '31 minutes' where id_hash = $(id 13)" >/dev/null
-check "purge: only the two expired rows and one idle row go (DELETE 3)" "$(store purgeExpired)" "DELETE 3"
+check "purge: only the two expired rows and one idle row go (DELETE 3)" "$(store purgeExpired | tail -n 1)" "DELETE 3"
 check "  ... the unexpired ones stay, the one expiring in 30 seconds among them" \
   "$(sql migtest_s "select string_agg(encode(id_hash, 'hex'), ',' order by encode(id_hash, 'hex')) from public.sessions")" \
   "$(for n in 9 12; do printf 'migtest-session-%s' "$n" | sha256sum | cut -c1-64; done | LC_ALL=C sort | paste -sd, -)"
 check "  ... and a second purge finds nothing (DELETE 0)" "$(store purgeExpired)" "DELETE 0"
+
+echo "Case S: the view-as statements (plan 1.4 package 8, ADR 0036)"
+sql migtest_s "delete from public.sessions" >/dev/null
+CTX="'{\"role\":\"viewer\",\"groups\":[\"finance\"],\"country\":null}'"
+create 40 migtest-sub-va >/dev/null
+check "start: UPDATE 1 on a row without a context, then UPDATE 0 (one change only); held then reads t" \
+  "$(store viewAsStart "$(id 40), $CTX, '$ISS'") $(store viewAsStart "$(id 40), $CTX, '$ISS'") $(store viewAsHeld "$(id 40), '$ISS'")" "UPDATE 1 UPDATE 0 t"
+check "  ... the stored value is the object given" \
+  "$(sql migtest_s "select view_as = $CTX::jsonb from public.sessions where id_hash = $(id 40)")" t
+check "  ... a start or a stop under another issuer changes nothing (UPDATE 0), and held under it finds no row" \
+  "$(store viewAsStop "$(id 40), '$ISS2'") $(store viewAsHeld "$(id 40), '$ISS2'" | grep -c .)" "UPDATE 0 0"
+check "  ... a start with a value that is not a JSON object is refused by the column's check" \
+  "$(create 44 migtest-sub-va >/dev/null; store viewAsStart "$(id 44), '[]', '$ISS'" | grep -c 'violates check constraint "sessions_view_as_check"')" 1
+check "stop: UPDATE 1 on a row with a context, then UPDATE 0; held then reads f" \
+  "$(store viewAsStop "$(id 40), '$ISS'") $(store viewAsStop "$(id 40), '$ISS'") $(store viewAsHeld "$(id 40), '$ISS'")" "UPDATE 1 UPDATE 0 f"
+sql migtest_s "update public.sessions set last_seen_at = now() - interval '31 minutes' where id_hash = $(id 44)" >/dev/null
+check "  ... an idle row: start, stop and held find no row in use" \
+  "$(store viewAsStart "$(id 44), $CTX, '$ISS'") $(store viewAsStop "$(id 44), '$ISS'") $(store viewAsHeld "$(id 44), '$ISS'" | grep -c .)" "UPDATE 0 UPDATE 0 0"
+store viewAsStart "$(id 40), $CTX, '$ISS'" >/dev/null
+check "recordCheck of an admin (true) keeps the context and reports none ended (f)" \
+  "$(store recordCheck "$(id 40), $(enc 40b), '{}', 'u', '', '', '$ISS', true" | paste -sd' ' -) $(sql migtest_s "select view_as is not null from public.sessions where id_hash = $(id 40)")" "f UPDATE 1 t"
+check "recordCheck of a non-admin (false) clears it and reports it ended (t); a second one reports none (f)" \
+  "$(store recordCheck "$(id 40), $(enc 40c), '{}', 'u', '', '', '$ISS', false" | paste -sd' ' -) $(sql migtest_s "select view_as is null from public.sessions where id_hash = $(id 40)") $(store recordCheck "$(id 40), $(enc 40d), '{}', 'u', '', '', '$ISS', false" | paste -sd' ' -)" \
+  "t UPDATE 1 t f UPDATE 1"
+create 45 migtest-sub-va >/dev/null
+check "recordCheck of a non-admin without a context reports none ended (f)" \
+  "$(store recordCheck "$(id 45), $(enc 45b), '{}', 'u', '', '', '$ISS', false" | paste -sd' ' -)" "f UPDATE 1"
+# A start that commits while the check waits for the row's lock: the check sees it and reports that it ended it.
+docker exec -d -e PGAPPNAME=migtest-va-holder "$DB" psql -X -U bi_app -d migtest_s -c "BEGIN" \
+  -c "PREPARE st AS ${SQL[viewAsStart]}" -c "EXECUTE st($(id 45), $CTX, '$ISS')" -c "SELECT pg_sleep(5)" -c "COMMIT"
+held=no
+for _ in $(seq 1 50); do
+  [ "$(sql migtest_s "select count(*) from pg_stat_activity where application_name = 'migtest-va-holder' and state = 'active' and query like '%pg_sleep%'")" = 1 ] && { held=yes; break; }
+  sleep 0.1
+done
+APPNAME=migtest-va-check store recordCheck "$(id 45), $(enc 45c), '{}', 'u', '', '', '$ISS', false" >"$WORK/va-check.out" 2>&1 &
+va_pid=$!
+waiting=0
+for _ in $(seq 1 100); do
+  waiting="$(sql migtest_s "select count(*) from pg_stat_activity where application_name = 'migtest-va-check' and wait_event_type = 'Lock'")"
+  [ "$waiting" = 1 ] && break
+  sleep 0.1
+done
+va_rc=0; wait "$va_pid" || va_rc=$?
+check "a start held uncommitted, a check waiting for the row's lock meanwhile; after the start commits the check reports the context it ended (t) and clears it" \
+  "$held $waiting $va_rc $(paste -sd' ' "$WORK/va-check.out") $(sql migtest_s "select view_as is null from public.sessions where id_hash = $(id 45)")" "yes 1 0 t UPDATE 1 t"
+sql migtest_s "delete from public.sessions" >/dev/null
+for n in 41 43; do create "$n" migtest-sub-vp >/dev/null; store viewAsStart "$(id "$n"), $CTX, '$ISS'" >/dev/null; done
+create 42 migtest-sub-vp >/dev/null
+sql migtest_s "update public.sessions set expires_at = now() - interval '1 second' where id_hash in ($(id 41), $(id 42))" >/dev/null
+check "purge against rows with and without a context: the two expired go (DELETE 2), each returning its person and whether it held one" \
+  "$(store purgeExpired | LC_ALL=C sort | paste -sd' ' -)" "DELETE 2 migtest-sub-vp|migtest-user-41|t migtest-sub-vp|migtest-user-42|f"
+check "  ... the unexpired row with a context stays" \
+  "$(sql migtest_s "select string_agg(username || ' ' || (view_as is not null), ',') from public.sessions")" "migtest-user-43 true"
+check "deleteOne of a row with a context returns t" "$(store deleteOne "$(id 43)" | paste -sd' ' -)" "migtest-sub-vp|migtest-user-43|t DELETE 1"
+create 46 migtest-sub-vd >/dev/null; store viewAsStart "$(id 46), $CTX, '$ISS'" >/dev/null; create 47 migtest-sub-vd >/dev/null
+check "deleteByUser returns each row's person and whether it held a context" \
+  "$(store deleteByUser "'migtest-sub-vd', '$ISS'" | cut -d'|' -f3- | LC_ALL=C sort | paste -sd' ' -)" "DELETE 2 migtest-sub-vd|migtest-user-46|t migtest-sub-vd|migtest-user-47|f"
+create 48 migtest-sub-vs >/dev/null; store viewAsStart "$(id 48), $CTX, '$ISS'" >/dev/null
+check "deleteForPlainSignOut returns the row's person and whether it held a context" \
+  "$(store deleteForPlainSignOut "$(id 48), 'migtest-sub-vs', null, '$ISS'" | cut -d'|' -f3- | paste -sd' ' -)" "migtest-sub-vs|migtest-user-48|t DELETE 1"
+sql migtest_s "delete from public.sessions" >/dev/null
 
 echo "Case S: sessions of two issuers (plan 1.4 package 4): a statement under one issuer reads and changes only its rows"
 sql migtest_s "delete from public.sessions" >/dev/null
@@ -661,7 +777,7 @@ check "  ... its own row is (the token, UPDATE 1), and the other row is still cl
   "$(store claimCheck "$(id 30), '$ISS'" | paste -sd' ' -) / $(store claimCheck "$(id 31), '$ISS2'" | paste -sd' ' -)" \
   "$(enc_hex 30) UPDATE 1 / $(enc_hex 31) UPDATE 1"
 check "recordCheck and touch under one issuer change no row of the other" \
-  "$(store recordCheck "$(id 31), $(enc 31b), '{}', 'u', '', '', '$ISS'") $(sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 31)" >/dev/null; store touch "$(id 31), '$ISS'")" \
+  "$(store recordCheck "$(id 31), $(enc 31b), '{}', 'u', '', '', '$ISS', false") $(sql migtest_s "update public.sessions set last_seen_at = now() - interval '61 seconds' where id_hash = $(id 31)" >/dev/null; store touch "$(id 31), '$ISS'")" \
   "UPDATE 0 UPDATE 0"
 sql migtest_s "delete from public.sessions" >/dev/null
 create 32 migtest-sub-two "" "$ISS" >/dev/null

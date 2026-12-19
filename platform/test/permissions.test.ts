@@ -26,7 +26,9 @@ import {
 } from '../src/permissions.js';
 import { ROLE_ORDER, type Role } from '../src/roles.js';
 import { Sealer } from '../src/seal.js';
+import { VIEW_AS_HELD } from '../src/routes/viewAs.js';
 import { PUBLIC_ROUTES } from '../src/session.js';
+import { SESSION_SQL } from '../src/sessionStore.js';
 import { RecordingAudit } from './helpers/audit.js';
 import { FakeClock, MemoryStore } from './helpers/memory.js';
 import { walkRouter } from './helpers/router.js';
@@ -151,8 +153,17 @@ describe('the table against the routes', () => {
     const cancel = ROUTE_TABLE.findIndex((e) => e.path === PATHS.cubeCancel);
     expect(ROUTE_TABLE[cancel]).toEqual({ method: 'DELETE', path: PATHS.cubeCancel, permission: 'cube.cancel' });
     expect(cancel).toBeLessThan(ROUTE_TABLE.findIndex((e) => e.path === PATHS.cubeTwo));
-    // No route uses admin yet.
-    expect(ROUTE_TABLE.some((e) => e.permission === 'admin')).toBe(false);
+    // Exactly the two view-as entries need admin, and exactly those two are decided with the real role (plan 1.4
+    // package 8): an admin in a context of a lower role can always stop it, and a second start reaches its 409.
+    expect(ROUTE_TABLE.filter((e) => e.permission === 'admin').map((e) => `${e.method} ${e.path}`)).toEqual([
+      `POST ${PATHS.viewAs}`,
+      `DELETE ${PATHS.viewAs}`,
+    ]);
+    expect(ROUTE_TABLE.filter((e) => e.realRole === true).map((e) => `${e.method} ${e.path}`)).toEqual([
+      `POST ${PATHS.viewAs}`,
+      `DELETE ${PATHS.viewAs}`,
+    ]);
+    expect(PATHS.viewAs).toBe('/api/admin/view-as');
   });
 
   it('the keys of the Cube permission map equal CUBE_PATHS exactly', () => {
@@ -247,6 +258,8 @@ describe('the gate, for each role', () => {
   let store: MemoryStore;
   let queries = 0;
   const reply = { rows: [{ id: 1 }], rowCount: 1 };
+  // A test may answer some statements of a transaction otherwise (the view-as start of a session that holds a context).
+  let answer: (text: string) => { rows: unknown[]; rowCount: number } | undefined = () => undefined;
   const pool = {
     query: () => {
       queries++;
@@ -254,7 +267,12 @@ describe('the gate, for each role', () => {
     },
     connect: () => {
       queries++;
-      return Promise.resolve({ query: () => Promise.resolve(reply), release: () => {}, on: () => {}, off: () => {} });
+      return Promise.resolve({
+        query: (text: string) => Promise.resolve(answer(text) ?? reply),
+        release: () => {},
+        on: () => {},
+        off: () => {},
+      });
     },
   } as unknown as pg.Pool;
   // The audit log's after-the-fact records (refusals, sign-outs), apart from the database stand-in: a refusal must not
@@ -306,6 +324,7 @@ describe('the gate, for each role', () => {
     cube.seen.length = 0;
     queries = 0;
     audit.records = [];
+    answer = () => undefined;
   });
 
   let made = 0;
@@ -486,6 +505,16 @@ describe('the gate, for each role', () => {
     { method: 'GET', path: '/cubejs-api/v1/%6Deta?extended', permission: 'cube.meta-extended', reaches: 'cube' },
     { method: 'GET', path: '/cubejs-api/v1/%6Deta', permission: 'cube.meta', reaches: 'cube' },
     { method: 'PATCH', path: '/cubejs-api/v1/sql', body: { query: {} }, permission: 'cube.sql', reaches: 'cube' },
+    // Start and stop a view-as context (plan 1.4 package 8): an admin's. The stand-in database answers the start 201 and
+    // the stop 204.
+    {
+      method: 'POST',
+      path: '/api/admin/view-as',
+      body: { role: 'viewer', groups: [], country: null },
+      permission: 'admin',
+      reaches: 'db',
+    },
+    { method: 'DELETE', path: '/api/admin/view-as', permission: 'admin', reaches: 'db' },
   ];
 
   it('covers every table entry with at least one case', () => {
@@ -644,6 +673,100 @@ describe('the gate, for each role', () => {
         (Object.keys(LOWEST) as Permission[]).filter((p) => expectHolds(effective(who), p)).sort(),
       );
     }
+  });
+
+  // "View as" (plan 1.4 package 8, task 1.4.6): an admin's session that holds a context is decided with the context's
+  // role, except the start and the stop, which are decided with the real role.
+  describe('the gate with a session that holds a viewer context', () => {
+    const VIEWER_CONTEXT = { role: 'viewer', groups: [], country: null };
+    async function adminInViewerContext(): Promise<{ value: string; csrf: string; sub: string }> {
+      const s = await session('admin');
+      const stored = store.get(sessionIdHash(s.value));
+      if (!stored) throw new Error('no session row');
+      stored.row.viewAs = VIEWER_CONTEXT;
+      return { ...s, sub: `made-up-sub-admin-${made}` };
+    }
+
+    it('a content write is refused, with a refused record that names the role viewer and the admin as actor', async () => {
+      const s = await adminInViewerContext();
+      queries = 0;
+      refused(await send(s, 'POST', '/api/charts', CHART), 'POST /api/charts under a viewer context');
+      expect(queries).toBe(0);
+      refused(await send(s, 'GET', '/cubejs-api/v1/sql?query=%7B%7D'), 'sql under a viewer context');
+      expect(cube.seen).toEqual([]);
+      expect(audit.short()).toEqual([
+        `refused ${s.sub} apitest-unit-admin POST /api/charts {"role":"viewer"}`,
+        `refused ${s.sub} apitest-unit-admin cube sql {"role":"viewer"}`,
+      ]);
+      // GET /api/me: the context's role and permissions, the real role, the context, the person's own roles.
+      const me = JSON.parse((await send(s, 'GET', '/api/me')).body) as Record<string, unknown>;
+      expect([me.role, me.realRole, me.permissions, me.viewAs, me.roles]).toEqual([
+        'viewer',
+        'admin',
+        ['content.read', 'cube.cancel', 'cube.meta', 'cube.query', 'signed-in'],
+        VIEWER_CONTEXT,
+        ['admin'],
+      ]);
+    });
+
+    it('the stop is let through (decided with the real role): 204, no refusal', async () => {
+      const s = await adminInViewerContext();
+      queries = 0;
+      const a = await send(s, 'DELETE', '/api/admin/view-as');
+      expect(a.status).toBe(204);
+      expect(queries).toBeGreaterThan(0);
+      expect(audit.records).toEqual([]);
+    });
+
+    it('a second start is let through to its 409 (decided with the real role), with no refused record', async () => {
+      const s = await adminInViewerContext();
+      // The stand-in database: the conditional start changes no row, and the row holds a context.
+      answer = (text) =>
+        text === SESSION_SQL.viewAsStart
+          ? { rows: [], rowCount: 0 }
+          : text === SESSION_SQL.viewAsHeld
+            ? { rows: [{ held: true }], rowCount: 1 }
+            : undefined;
+      const a = await send(s, 'POST', '/api/admin/view-as', { role: 'explorer', groups: [], country: null });
+      expect(a.status).toBe(409);
+      expect(a.body).toBe(JSON.stringify(VIEW_AS_HELD));
+      expect(audit.records).toEqual([]);
+    });
+
+    it('a sign-out of a session that holds a context: sign-out and one view-as.stop signed-out; the same for everywhere', async () => {
+      const s = await adminInViewerContext();
+      expect((await send(s, 'POST', '/api/auth/logout')).status).toBe(200);
+      await new Promise((r) => setImmediate(r));
+      expect(audit.short()).toEqual([
+        `sign-out ${s.sub} apitest-unit-admin - {}`,
+        `view-as.stop ${s.sub} apitest-unit-admin - {"reason":"signed-out"}`,
+      ]);
+      audit.records = [];
+      const t = await adminInViewerContext();
+      expect((await send(t, 'POST', '/api/auth/logout-everywhere')).status).toBe(200);
+      await new Promise((r) => setImmediate(r));
+      expect(audit.short()).toEqual([
+        `sign-out-everywhere ${t.sub} apitest-unit-admin - {}`,
+        `view-as.stop ${t.sub} apitest-unit-admin - {"reason":"signed-out"}`,
+      ]);
+      // A sign-out of a session without a context: its own record only.
+      audit.records = [];
+      const u = await session('admin');
+      expect((await send(u, 'POST', '/api/auth/logout')).status).toBe(200);
+      await new Promise((r) => setImmediate(r));
+      expect(audit.records.map((r) => r.action)).toEqual(['sign-out']);
+    });
+
+    it('a session whose real role is not admin is decided with its own role, a stored context ignored', async () => {
+      const s = await session('explorer');
+      const stored = store.get(sessionIdHash(s.value));
+      if (!stored) throw new Error('no session row');
+      stored.row.viewAs = { role: 'admin', groups: ['all-countries'], country: null };
+      const me = JSON.parse((await send(s, 'GET', '/api/me')).body) as Record<string, unknown>;
+      expect([me.role, me.realRole, me.viewAs]).toEqual(['explorer', 'explorer', null]);
+      refused(await send(s, 'GET', '/api/query-log'), 'GET /api/query-log as an explorer with a stored context');
+      refused(await send(s, 'DELETE', '/api/admin/view-as'), 'DELETE /api/admin/view-as as an explorer', 'DELETE');
+    });
   });
 
   it('a stored role that is malformed, unknown or written before the rules is read by the rules', async () => {

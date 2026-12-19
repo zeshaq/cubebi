@@ -1,15 +1,21 @@
 // The Cube proxy: the browser never sees the API secret. Only listed Cube endpoints are forwarded, with a token this
 // service signs itself for the person of the session, a new one for every request (plan 1.4 package 1, ADR 0028), which
-// carries the role the gate decided for the request, for Cube's API scopes (plan 1.4 package 7, ADR 0034), and a
+// carries the role the gate decided for the request (under a view-as context, the admin's own role, while the gate decides
+// with the context's; plan 1.4 package 8, ADR 0036), for Cube's API scopes (plan 1.4 package 7, ADR 0034), and a
 // request id it mints itself (ADR 0004). Nothing the caller sends reaches Cube as identity: the proxy writes its own
 // Authorization and x-request-id headers and forwards no other header of the request. Every forwarded request needs a
 // permission decided for it on the path that is forwarded (plan 1.5 package 1, src/permissions.ts): the cancel route's by
 // the gate, the generic route's here, on the decoded path; forwardToCube refuses to forward without one the person's
 // role holds, and after that 403 has been sent calls the refusal hook (the audit log's record, plan 1.7 package 1) with
 // the entry's name: "cube <path>" for a Cube entry, the table entry's name for the cancel route.
+// Under a view-as context (plan 1.4 package 8, task 1.4.6, ADR 0036) every one of these reads identityFor
+// (src/viewAs.ts) and nothing else: the permission is decided with the context's role, the token carries the context's
+// groups and country, the session's own subject, and the role the gate decided for the request; under a view-as
+// context, the admin's own role, while the gate decides with the context's (D-1.4-y). A caller still sends nothing that
+// reaches Cube as identity: a context is stored by an admin through its own audited route, of a fixed form.
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
-import { cubeIdentity, cubeTokenPayload, signCubeToken } from './cubeIdentity.js';
+import { cubeTokenPayload, signCubeToken } from './cubeIdentity.js';
 import {
   cubeEntryName,
   cubePermission,
@@ -22,9 +28,10 @@ import {
   type Permission,
   type RefusalHook,
 } from './permissions.js';
-import { roleOfClaims, type Role } from './roles.js';
+import type { Role } from './roles.js';
 import { NOT_SIGNED_IN, sessionOf } from './session.js';
 import type { SessionRow } from './sessionStore.js';
+import { identityFor } from './viewAs.js';
 
 /** Core endpoints the app may call. Anything else under /cubejs-api is refused with 404. */
 export const CUBE_PATHS: ReadonlySet<string> = new Set([
@@ -57,20 +64,23 @@ export function mintRequestId(callerId: string | undefined, uuid: () => string =
 }
 
 /**
- * The token for one request: the session's subject, and its groups and country as the session stores them, and the role
- * the gate decided for this request (the caller passes the value it compared, so that the gate and Cube never decide on
- * two different roles within one request; plan 1.4 package 7), signed for five minutes. The claim rules are applied
+ * The token for one request: the session's subject, the groups and country identityFor gives (the session's own, or a
+ * view-as context's for an admin, plan 1.4 package 8), and the role the gate decided for the request; under a view-as
+ * context, the admin's own role, while the gate decides with the context's (the caller passes the session's real role,
+ * which without a context is the value the gate compared; plan 1.4 package 7, D-1.4-y), signed for five minutes. The
+ * claim rules are applied
  * again here, so a row written before them is read by the same rules; but such a row cannot recover an entry the old
  * code already dropped (it kept the strings of a groups claim, so a raw ["finance", 7] is stored as ["finance"] and still
  * gives finance). That lasts until the row's first session check after the deploy, which rewrites it by the rules.
  */
 export function cubeTokenFor(
-  session: Pick<SessionRow, 'userSub' | 'claims'>,
+  session: Pick<SessionRow, 'userSub' | 'claims' | 'viewAs'>,
   role: Role,
   secret: string,
   nowSeconds: number,
 ): string {
-  return signCubeToken(secret, cubeTokenPayload(session.userSub, cubeIdentity(session.claims), role, nowSeconds));
+  const { groups, country } = identityFor(session);
+  return signCubeToken(secret, cubeTokenPayload(session.userSub, { groups, country }, role, nowSeconds));
 }
 
 export interface CubeProxyOptions {
@@ -105,7 +115,8 @@ async function forwardToCube(
     res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
     return;
   }
-  const role = roleOfClaims(session.claims);
+  const identity = identityFor(session);
+  const role = identity.role;
   if (!isPermission(decided) || !roleHolds(role, decided)) {
     refuseByRole(res);
     opts.onRefused(session, role, entry);
@@ -113,8 +124,14 @@ async function forwardToCube(
   }
   try {
     const headers: Record<string, string> = {
-      // The role compared above, and no other reading of the row: Cube's API scopes follow the gate's decision.
-      Authorization: cubeTokenFor(session, role, opts.cubeApiSecret, (opts.nowSeconds ?? realNowSeconds)()),
+      // The session's real role: the role compared above when no context is applied; under a view-as context the
+      // admin's own (D-1.4-y), whose scopes hold every lower role's (fact (e) of plan 1.4 package 8).
+      Authorization: cubeTokenFor(
+        session,
+        identity.realRole,
+        opts.cubeApiSecret,
+        (opts.nowSeconds ?? realNowSeconds)(),
+      ),
       'Content-Type': 'application/json',
       'x-request-id': mintRequestId(req.get('x-request-id')),
     };

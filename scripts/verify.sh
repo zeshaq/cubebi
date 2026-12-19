@@ -185,7 +185,8 @@
 # made-up subjects in the query log on every run, the five refusals among them. A run from a branch older than this
 # package fails against a stack that has it (its tokens name no role), until main is merged into that branch.
 #
-# Default deny (plan 1.3 package 4): every data method/path pair (18 harmless requests), without a cookie and with a
+# Default deny (plan 1.3 package 4): every data method/path pair (20 harmless requests, the two view-as routes of plan 1.4
+# package 8 among them), without a cookie and with a
 # made-up one, is 401 Not signed in; strict/case variants are 401 through the proxy and directly on the platform port;
 # malformed and 2 MB unauthenticated bodies are 401 before the parser. Every non-GET uses id 0, {} or a made-up running
 # query id, so it is harmless on an older open stack too (rule 8). The once-only owner check reads cubebi_first_admin
@@ -580,6 +581,8 @@ AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.delete'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.order'::text, 'refused'::text"
+# Migration 0006_view_as.sql (plan 1.4 package 8, ADR 0036) replaced the constraint by one that also lists these two.
+AUDIT_ACTIONS_SQL+=", 'view-as.start'::text, 'view-as.stop'::text"
 AUDIT_CHECKS="audit_log_action_check CHECK ((action = ANY (ARRAY[$AUDIT_ACTIONS_SQL])))"
 AUDIT_CHECKS+=" ; audit_log_object_type_check CHECK ((object_type = ANY (ARRAY['chart'::text, 'dashboard'::text, 'dashboard_item'::text, 'route'::text])))"
 AUDIT_CHECKS+=" ; audit_log_outcome_check CHECK ((outcome = ANY (ARRAY['ok'::text, 'refused'::text, 'failed'::text])))"
@@ -639,7 +642,7 @@ audit_log_part() { printf '%s\n' "$1" | sed -n "s/^$2|//p" | head -n 1; }
 # audit_log_checks <readout>: the four checks of the audit log on a readout (the self-test passes canned ones). A readout
 # that is not exactly the six keys, once each, in order, fails all four (G1 pass 2 S1).
 AL_C1="bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004"
-AL_C2="audit_log carries exactly the CHECK constraints of migration 0004 (action, outcome, object_type), no other"
+AL_C2="audit_log carries exactly the CHECK constraints of migrations 0004 and 0006 (action as 0006 replaced it, outcome, object_type), no other"
 AL_C3="audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only(); it is the table's only trigger, and the table has no rule"
 AL_C4="public.audit_log_append_only() is the migration's: plpgsql, returns trigger, its source's SHA-256 pinned here"
 audit_log_checks() {
@@ -2975,7 +2978,7 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   al_good="owner|bi_app"$'\n'"columns|$AUDIT_COLUMNS"$'\n'"checks|$AUDIT_CHECKS"$'\n'"trigger|$AUDIT_TRIGGER"$'\n'"others|$AUDIT_OTHERS"
   al_good+=$'\n'"function|$AUDIT_FUNCTION"
   pass=0; fail=0; audit_log_checks "$al_good" >/dev/null
-  expect "the readout of migration 0004 passes all four" "4/0" "$pass/$fail"
+  expect "the readout of migration 0004 (with 0006's action check) passes all four" "4/0" "$pass/$fail"
   # al_case <readout>: pass/fail of the four checks.
   al_case() { pass=0; fail=0; audit_log_checks "$1" >/dev/null; echo "$pass/$fail"; }
   al_n=0; al_fails=0
@@ -3007,7 +3010,7 @@ an extra column~s/^columns|.*/&,ip text null/
 an identity by default~s/identity always/identity by default/
 an extra CHECK~s/^checks|.*/& ; apitest_audit_fail_closed CHECK (false) NOT VALID/
 a missing CHECK (outcome)~s/ ; audit_log_outcome_check [^;]*$//
-a CHECK that allows another action~s/'refused'::text\]/'refused'::text, 'token.create'::text]/
+a CHECK that allows another action~s/'view-as.stop'::text\]/'view-as.stop'::text, 'token.create'::text]/
 a replaced function body~s/source=[0-9a-f]*/source=0000000000000000000000000000000000000000000000000000000000000000/
 a function in another language~s/language=plpgsql/language=sql/
 no function~s/^function|.*/function|none/
@@ -3133,38 +3136,39 @@ echo "Schema of bi_app"
 newest_file=$(docker exec "$P-platform" ls -1 /app/migrations 2>/dev/null | newest_migration)
 db_version=$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select max(version) from schema_migrations" 2>/dev/null)
 check_schema_version "$newest_file" "$db_version"
-# The sessions table (migration 0002_sessions.sql, plan 1.3 package 1, ADR 0025; and 0005_session_issuer.sql, plan 1.4
-# package 4, ADR 0035, which adds issuer last): owned by bi_app, with exactly the columns of those files (name, type, NOT
-# NULL, in order). Written here, not read from the files, so a table that drifted from them fails. A missing table
-# gives no row and fails.
+# The sessions table (migration 0002_sessions.sql, plan 1.3 package 1, ADR 0025; 0005_session_issuer.sql, plan 1.4
+# package 4, ADR 0035, which adds issuer; and 0006_view_as.sql, plan 1.4 package 8, ADR 0036, which adds view_as last):
+# owned by bi_app, with exactly the columns of those files (name, type, NOT NULL, in order). Written here, not read from
+# the files, so a table that drifted from them fails. A missing table gives no row and fails.
 SESSIONS_COLUMNS="id_hash bytea not null,user_sub text not null,idp_sid text null,username text not null"
 SESSIONS_COLUMNS+=",display_name text not null,email text not null,claims jsonb not null,csrf_token text not null"
 SESSIONS_COLUMNS+=",refresh_enc bytea not null,auth_time timestamp with time zone not null"
 SESSIONS_COLUMNS+=",created_at timestamp with time zone not null,last_seen_at timestamp with time zone not null"
 SESSIONS_COLUMNS+=",validated_at timestamp with time zone not null,next_check_at timestamp with time zone not null"
-SESSIONS_COLUMNS+=",expires_at timestamp with time zone not null,issuer text not null"
-check "bi_app has the table sessions, owned by bi_app, with exactly the columns of migrations 0002 and 0005" \
+SESSIONS_COLUMNS+=",expires_at timestamp with time zone not null,issuer text not null,view_as jsonb null"
+check "bi_app has the table sessions, owned by bi_app, with exactly the columns of migrations 0002, 0005 and 0006" \
   "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||
       (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
          case when a.attnotnull then ' not null' else ' null' end, ',' order by a.attnum)
        from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped)
     from pg_class c where c.oid = to_regclass('public.sessions')" 2>/dev/null)" "bi_app|$SESSIONS_COLUMNS"
 # No column of sessions holds a token in clear (rule 1 of plan 1.3): the only columns of a text or JSON type are the
-# identity, the names, the claims, the CSRF token and the issuer (0005); no row holds a JWT-shaped value (eyJ….….) in
-# any of them; and
+# identity, the names, the claims, the CSRF token, the issuer (0005) and the view-as context (0006, whose names the
+# platform refuses when they match this scan, plan 1.4 package 8, so a hit here means a row changed by hand or a fault);
+# no row holds a JWT-shaped value (eyJ….….) in any of them; and
 # every refresh_enc is a sealed value (version byte 1, at least the 29 bytes of version, nonce and tag), never a token.
 # Only counts and column names are printed, never a value.
-check "sessions can hold no token in clear: text and JSON columns are only the identity, names, claims, CSRF token and issuer, none holds a JWT-shaped value, every refresh_enc is sealed" \
+check "sessions can hold no token in clear: text and JSON columns are only the identity, names, claims, CSRF token, issuer and view-as context, none holds a JWT-shaped value, every refresh_enc is sealed" \
   "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select
       (select coalesce(string_agg(attname, ',' order by attname), '') from pg_attribute
        where attrelid = to_regclass('public.sessions') and attnum > 0 and not attisdropped
          and atttypid in ('text'::regtype, 'varchar'::regtype, 'bpchar'::regtype, 'name'::regtype, 'json'::regtype,
                           'jsonb'::regtype, 'xml'::regtype))
       || '|' || (select count(*) from public.sessions
-       where concat_ws(' ', user_sub, idp_sid, username, display_name, email, claims::text, csrf_token, issuer)
+       where concat_ws(' ', user_sub, idp_sid, username, display_name, email, claims::text, csrf_token, issuer, view_as::text)
                ~ 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.'
           or octet_length(refresh_enc) < 29 or get_byte(refresh_enc, 0) <> 1)" 2>/dev/null)" \
-  "claims,csrf_token,display_name,email,idp_sid,issuer,user_sub,username|0"
+  "claims,csrf_token,display_name,email,idp_sid,issuer,user_sub,username,view_as|0"
 # Migration 0003 (plan 1.3 package 5): one cut-off per user sub, with the database's timestamp of sign-out everywhere.
 check "bi_app has signed_out_everywhere, owned by bi_app, with exactly user_sub and at" \
   "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||
@@ -3306,6 +3310,7 @@ ACCESS_SPECS=(
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -'
   'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'
+  'POST /api/admin/view-as {}' 'DELETE /api/admin/view-as -'
 )
 access_answer() { # access_answer <method> <path> <body or -> <cookie>
   local method="$1" path="$2" body="$3" cookie="$4"

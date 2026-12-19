@@ -1,5 +1,6 @@
 // The built-in roles and the permission matrix (plan 1.5 package 1, task 1.5.1, ADR 0031): every entry of the permission
-// table (platform/src/permissions.ts) and every Cube entry, as each of five apitest-user-… identities that
+// table (platform/src/permissions.ts; since plan 1.4 package 8 the two view-as entries among them, an admin's: a start
+// with a valid context and its stop) and every Cube entry, as each of five apitest-user-… identities that
 // scripts/test-api.sh creates for this run (users 12 to 16: viewer, explorer, developer, admin, and one with no role, a
 // Viewer by D-1.5-a). Run by scripts/test-api.sh as a coprocess after the matrix, never by `node --test` (the name does not
 // end in .test.mjs). What needs psql or kcadm.sh is asked of test-api.sh, one line "@ask <operation> <arguments>" at a
@@ -188,6 +189,15 @@ const readCells = (fx) => [
   ['GET', '/api/query-log?limit=1', 'query-log.read'], ['HEAD', '/api/query-log?limit=1', 'query-log.read'],
 ];
 
+/**
+ * The two view-as entries (plan 1.4 package 8): the start with a well-formed context, then its stop. Sent last, so that
+ * an admin's context (started and stopped here) never applies to another cell.
+ */
+const viewAsCells = () => [
+  ['POST', '/api/admin/view-as', 'admin', { role: 'viewer', groups: [], country: null }],
+  ['DELETE', '/api/admin/view-as', 'admin'],
+];
+
 /** The writes of the table, refused: aimed at the fixture with well-formed bodies (a change would move the hash). */
 const refusedWrites = (fx) => [
   ['POST', '/api/charts', { name: uniqueName('roles-refused'), query: QUERY }],
@@ -272,9 +282,12 @@ async function main() {
   const before = await ask('hash');
   for (const id of IDS) {
     const s = sessions.get(id.who);
-    for (const [method, path, permission, body] of [...readCells(fixture), ...cubeCells()]) {
+    for (const [method, path, permission, body] of [...readCells(fixture), ...cubeCells(), ...viewAsCells()]) {
       if (holds(id.role, permission)) continue;
-      refused(`${id.who}: ${method} ${path.split('?')[0]}${path.includes('?') ? '?…' : ''} (${permission})`, await send(s, method, path, body), method);
+      const a = await send(s, method, path, body);
+      // A refused start that was wrongly accepted is stopped again, so that no context outlives this cell.
+      if (method === 'POST' && path === '/api/admin/view-as' && a.status === 201) await send(s, 'DELETE', path).catch(() => {});
+      refused(`${id.who}: ${method} ${path.split('?')[0]}${path.includes('?') ? '?…' : ''} (${permission})`, a, method);
     }
     if (!holds(id.role, 'content.write')) {
       for (const [method, path, body] of refusedWrites(fixture)) {
@@ -349,7 +362,7 @@ async function main() {
   section('Allowed: every cell the role holds reaches its handler (never 401, 403, 404 or 5xx)');
   for (const id of IDS) {
     const s = sessions.get(id.who);
-    for (const [method, path, permission, body] of [...readCells(fixture), ...cubeCells()]) {
+    for (const [method, path, permission, body] of [...readCells(fixture), ...cubeCells(), ...viewAsCells()]) {
       if (!holds(id.role, permission)) continue;
       allowed(`${id.who}: ${method} ${path.split('?')[0]}${path.includes('?') ? '?…' : ''} (${permission})`, await send(s, method, path, body));
     }

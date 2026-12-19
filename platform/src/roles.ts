@@ -12,10 +12,12 @@
 //   (effectiveRole(rolesFromClaim(row.claims.roles))), so a row written before them is read by them too. Nothing caches a
 //   role beyond the row; a change in Keycloak takes effect at the session's next check (at most about 70 seconds).
 // - An empty list is a Viewer (owner decision D-1.5-a). Roles stack: the highest role a person holds counts (D-1.5-b).
-// A role decides which features of CubeBI a person may use, never which rows they see. It reaches Cube only as the claim
-// cubebi.role of the token the proxy signs (src/cubeIdentity.ts; plan 1.4 package 7, D-1.4-k, ADR 0034), the role the gate
-// decided for the request, which cube/cube.js's contextToApiScopes alone reads and maps to API scopes: no access policy,
-// model file, contextToGroups or queryRewrite reads it, so it never adds rows or unmasks a member.
+// A role decides which features of CubeBI a person may use; the admin role holds one feature, "view as", that reads
+// CubeBI's own data as any context, audited (plan 1.4 package 8, task 1.4.6, ADR 0036, src/viewAs.ts). It reaches Cube only
+// as the claim cubebi.role of the token the proxy signs (src/cubeIdentity.ts; plan 1.4 package 7, D-1.4-k, ADR 0034): the
+// role the gate decided for the request; under a view-as context, the admin's own role, while the gate decides with the
+// context's. cube/cube.js's contextToApiScopes alone reads it and maps it to API scopes: no access policy, model file,
+// contextToGroups or queryRewrite reads it, so the role in the token never adds rows or unmasks a member.
 
 import type { RoleNames } from './config.js';
 

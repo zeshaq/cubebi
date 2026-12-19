@@ -5,6 +5,8 @@
 
 **Later (2026-12-18):** since task 1.4.5 the payload also carries `cubebi.role`, the role the gate decided, for Cube's API scopes only ([ADR 0034](/decisions/0034-api-scopes-per-role)); this record's decision is not rewritten.
 
+**Later (ADR 0036, 2026-12-19):** `cubebi.role` is the role the gate decided for the request; under a view-as context, the admin's own role, while the gate decides with the context's. Under a context the token's groups and country are the context's, its subject the admin's own (task 1.4.6, [ADR 0036](/decisions/0036-view-as)); this record's decision is not rewritten.
+
 ## Context
 
 Since [ADR 0004](/decisions/0004-server-side-cube-proxy) the browser reaches Cube only through the platform, which signs

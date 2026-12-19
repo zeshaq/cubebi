@@ -54,8 +54,10 @@ test('a whole sign-in: back in the app with the session cookie (HttpOnly, Secure
   assert.equal(m.body.username, U1.name);
   assert.match(m.body.sub, /^[0-9a-f-]{36}$/);
   assert.ok(isToken43(m.body.csrfToken), 'the CSRF token is 43 base64url characters');
+  // Plan 1.4 package 8: realRole (the session's own role) and viewAs (a view-as context, or null) since 1.4.6.
   assert.deepEqual(Object.keys(m.body).sort(),
-    ['csrfToken', 'displayName', 'email', 'groups', 'permissions', 'role', 'roles', 'sub', 'username']);
+    ['csrfToken', 'displayName', 'email', 'groups', 'permissions', 'realRole', 'role', 'roles', 'sub', 'username', 'viewAs']);
+  assert.deepEqual([m.body.realRole, m.body.viewAs], ['developer', null]);
   // Plan 1.5 package 1: test user 1 holds developer (scripts/test-api.sh), its effective role and its permissions.
   assert.deepEqual([m.body.roles, m.body.role], [['developer'], 'developer']);
   assert.deepEqual(m.body.permissions, ['content.read', 'content.write', 'cube.cancel', 'cube.meta', 'cube.meta-extended',

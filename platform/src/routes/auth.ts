@@ -14,9 +14,11 @@
 // (src/session.ts); a failed sign-in is recorded only on the four failures after the code was redeemed, which carry a
 // subject Keycloak vouched for (no_sid, no_refresh_token, auth_time, store; every earlier failure stays in the auth log
 // only); a sign-out and a sign-out everywhere after their transactions have committed. Those records are written after
-// the fact (AuditLog.after): never blocking, and the answer is the same whether or not they could be written.
+// the fact (AuditLog.after): never blocking, and the answer is the same whether or not they could be written. A sign-out
+// that deletes a row holding a view-as context (plan 1.4 package 8, ADR 0036) writes one view-as.stop record (reason
+// signed-out) per such row, beside its own record, which is unchanged.
 import express, { type Express, type Request, type Response } from 'express';
-import type { AuditLog, SignInFailureReason } from '../audit.js';
+import { viewAsEndRecorder, type AuditLog, type SignInFailureReason } from '../audit.js';
 import { writeAuthLog, type AuthLogSink } from '../authLog.js';
 import {
   clearSessionCookieHeader,
@@ -29,8 +31,9 @@ import {
 import { CSRF_REFUSAL, csrfAllows } from '../csrf.js';
 import { classifyCallError, pkceChallenge, type Oidc, type Tokens } from '../oidc.js';
 import { PATHS, permissionsOf } from '../permissions.js';
-import { effectiveRole, rolesFromClaim } from '../roles.js';
+import { rolesFromClaim } from '../roles.js';
 import type { Sealer } from '../seal.js';
+import { identityFor } from '../viewAs.js';
 import {
   CHECK_LIMITS,
   guarded,
@@ -40,7 +43,13 @@ import {
   type SessionChecker,
   type SessionStoreApi,
 } from '../session.js';
-import { AuthTimeBeforeCutoff, failureCode, type CreatedSession, type SealedSessionToken } from '../sessionStore.js';
+import {
+  AuthTimeBeforeCutoff,
+  failureCode,
+  type CreatedSession,
+  type SealedSessionToken,
+  type SignedOutSession,
+} from '../sessionStore.js';
 import {
   expireHeader,
   isYoung,
@@ -331,9 +340,11 @@ export function registerAuth(app: Express, d: AuthDeps): void {
   );
 
   // ---- GET /api/me (step 8) ------------------------------------------------------------------------------------------
-  // role and permissions (plan 1.5 package 1): the effective role of the stored roles by the claim rules (src/roles.ts),
-  // and the sorted names of the permissions it holds; the client hides what the role cannot use from them, while the
-  // gate (src/permissions.ts) decides. roles holds the rules' result.
+  // role and permissions (plan 1.5 package 1): the role the session is decided with at this moment (identityFor,
+  // src/viewAs.ts: the effective role of the stored roles by the claim rules, or a view-as context's for an admin, plan
+  // 1.4 package 8), and the sorted names of the permissions it holds; the client hides what the role cannot use from
+  // them, while the gate (src/permissions.ts) decides. realRole is the session's own role; viewAs the context applied
+  // (the fail-closed one for a stored value that fails the validator) or null. groups and roles stay the person's own.
   router.get(PATHS.me, (_req, res) => {
     const s = sessionOf(res);
     if (!s) {
@@ -343,7 +354,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
     const strs = (v: unknown): string[] =>
       Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
     const roles = rolesFromClaim(s.claims.roles);
-    const role = effectiveRole(roles);
+    const identity = identityFor(s);
     res.set('Cache-Control', 'no-store').json({
       sub: s.userSub,
       username: s.username,
@@ -351,11 +362,19 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       email: s.email,
       groups: strs(s.claims.groups),
       roles,
-      role,
-      permissions: permissionsOf(role),
+      role: identity.role,
+      realRole: identity.realRole,
+      permissions: permissionsOf(identity.role),
+      viewAs: identity.viewAs,
       csrfToken: s.csrfToken,
     });
   });
+
+  // The view-as.stop record of each deleted row that held a context (plan 1.4 package 8), after the fact.
+  const signedOutRecord = viewAsEndRecorder(d.audit, 'signed-out');
+  const viewAsSignedOut = (rows: readonly SignedOutSession[]): void => {
+    for (const r of rows) if (r.hadViewAs) signedOutRecord(r);
+  };
 
   // ---- POST /api/auth/logout (step 9) --------------------------------------------------------------------------------
   // The row found by its cookie and CSRF required, without the middleware's Keycloak check: sign-out only ends things,
@@ -380,6 +399,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       const returned = await d.store.signOut(idHash, loaded.row.userSub, loaded.row.idpSid);
       // Committed: the record, after the fact (it never blocks the sign-out or changes its answer).
       void d.audit.after({ actor: { sub: loaded.row.userSub, name: loaded.row.username }, action: 'sign-out' });
+      viewAsSignedOut(returned);
       const sealed = new Map<string, SealedSessionToken>();
       // The callback may already have deleted the loaded row as `previous`; include its token as well as every replacement
       // token returned by the locked transaction. A returned row wins if its sealed token changed after the initial load.
@@ -409,6 +429,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       }
       const sealed = await d.store.signOutEverywhere(session.userSub);
       void d.audit.after({ actor: { sub: session.userSub, name: session.username }, action: 'sign-out-everywhere' });
+      viewAsSignedOut(sealed);
       await revokeSealed(sealed);
       finishSignOut(req, res);
     }),

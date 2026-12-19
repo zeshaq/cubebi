@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { viewAsEndRecorder } from '../src/audit.js';
+import { RecordingAudit } from './helpers/audit.js';
 import {
   SESSION_LIMITS,
   SESSION_SQL,
@@ -173,6 +175,7 @@ describe('the functions', () => {
           claims: { a: 1 },
           csrf_token: 't',
           refresh_enc: Buffer.from([9]),
+          view_as: { role: 'viewer', groups: [], country: null },
           state: 'due',
           touch_due: true,
         },
@@ -189,6 +192,8 @@ describe('the functions', () => {
         claims: { a: 1 },
         csrfToken: 't',
         refreshEnc: Buffer.from([9]),
+        // The stored view-as context as stored (plan 1.4 package 8); identityFor validates it at every request.
+        viewAs: { role: 'viewer', groups: [], country: null },
       },
       state: 'due',
       touchDue: true,
@@ -203,40 +208,102 @@ describe('the functions', () => {
   });
 
   it('recordCheck, touchSession and deleteSession say whether a row was changed', async () => {
-    const won = fakeDb({ rowCount: 1 });
-    const rec = { refreshEnc: Buffer.from([5]), claims: { roles: [] }, username: 'u', displayName: 'D', email: 'e@x' };
-    expect(await recordCheck(won.db, ID, rec, ISS)).toBe(true);
+    const won = fakeDb({ rows: [{ view_as_ended: false }], rowCount: 1 });
+    const rec = {
+      refreshEnc: Buffer.from([5]),
+      claims: { roles: [] },
+      username: 'u',
+      displayName: 'D',
+      email: 'e@x',
+      realRoleIsAdmin: false,
+    };
+    expect(await recordCheck(won.db, ID, rec, ISS)).toEqual({ recorded: true, viewAsEnded: false });
     expect(won.calls[0]).toEqual({
       text: SESSION_SQL.recordCheck,
-      values: [ID, Buffer.from([5]), '{"roles":[]}', 'u', 'D', 'e@x', ISS],
+      values: [ID, Buffer.from([5]), '{"roles":[]}', 'u', 'D', 'e@x', ISS, false],
     });
-    expect(SESSION_SQL.recordCheck).toContain('username = $4, display_name = $5, email = $6 WHERE id_hash = $1');
-    expect(await recordCheck(fakeDb({ rowCount: 0 }).db, ID, rec, ISS)).toBe(false);
+    expect(SESSION_SQL.recordCheck).toContain('username = $4, display_name = $5, email = $6, view_as = CASE');
+    expect(await recordCheck(fakeDb({ rows: [], rowCount: 0 }).db, ID, rec, ISS)).toEqual({
+      recorded: false,
+      viewAsEnded: false,
+    });
     expect(await touchSession(fakeDb({ rowCount: 1 }).db, ID, ISS)).toBe(true);
     expect(await touchSession(fakeDb({ rowCount: 0 }).db, ID, ISS)).toBe(false);
-    expect(await deleteSession(fakeDb({ rowCount: 1 }).db, ID)).toBe(true);
-    expect(await deleteSession(fakeDb({ rowCount: null }).db, ID)).toBe(false);
+    const one = { user_sub: 'made-up-sub', username: 'u', had_view_as: false };
+    expect(await deleteSession(fakeDb({ rows: [one], rowCount: 1 }).db, ID)).toEqual({
+      userSub: 'made-up-sub',
+      username: 'u',
+      hadViewAs: false,
+    });
+    expect(await deleteSession(fakeDb({ rows: [], rowCount: null }).db, ID)).toBeNull();
+  });
+
+  it('recordCheck reports a view-as context it ended only when the statement says so (plan 1.4 package 8)', async () => {
+    const rec = {
+      refreshEnc: Buffer.from([5]),
+      claims: { roles: ['admin'] },
+      username: 'u',
+      displayName: 'D',
+      email: 'e@x',
+      realRoleIsAdmin: true,
+    };
+    const kept = fakeDb({ rows: [{ view_as_ended: false }], rowCount: 1 });
+    expect(await recordCheck(kept.db, ID, rec, ISS)).toEqual({ recorded: true, viewAsEnded: false });
+    expect(kept.calls[0]?.values?.at(-1)).toBe(true);
+    const ended = fakeDb({ rows: [{ view_as_ended: true }], rowCount: 1 });
+    expect(await recordCheck(ended.db, ID, { ...rec, realRoleIsAdmin: false }, ISS)).toEqual({
+      recorded: true,
+      viewAsEnded: true,
+    });
+    // The statement reads the old value under the row's lock and clears it only when the real role is not admin.
+    expect(SESSION_SQL.recordCheck).toContain('FOR UPDATE');
+    expect(SESSION_SQL.recordCheck).toContain('view_as = CASE WHEN $8::boolean THEN s.view_as ELSE NULL END');
+    expect(SESSION_SQL.recordCheck).toContain(
+      'RETURNING (old.view_as IS NOT NULL AND NOT $8::boolean) AS view_as_ended',
+    );
+    // A deleted row that held a context says so.
+    const held = { user_sub: 'made-up-sub', username: 'u', had_view_as: true };
+    expect((await deleteSession(fakeDb({ rows: [held], rowCount: 1 }).db, ID))?.hadViewAs).toBe(true);
   });
 
   it('deleteUserSessions answers how many went; takeUserSessions returns their sealed tokens', async () => {
     const byUser = fakeDb({ rowCount: 3 });
     expect(await deleteUserSessions(byUser.db, 'made-up-sub', ISS)).toBe(3);
     expect(byUser.calls[0]).toEqual({ text: SESSION_SQL.deleteByUser, values: ['made-up-sub', ISS] });
-    const taken = fakeDb({ rows: [{ id_hash: ID, refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
+    const taken = fakeDb({
+      rows: [
+        { id_hash: ID, refresh_enc: Buffer.from([1, 2]), user_sub: 'made-up-sub', username: 'u', had_view_as: true },
+      ],
+      rowCount: 1,
+    });
     expect(await takeUserSessions(taken.db, 'made-up-sub', ISS)).toEqual([
-      { idHash: ID, refreshEnc: Buffer.from([1, 2]) },
+      { idHash: ID, refreshEnc: Buffer.from([1, 2]), userSub: 'made-up-sub', username: 'u', hadViewAs: true },
     ]);
     expect(taken.calls[0]).toEqual({ text: SESSION_SQL.deleteByUser, values: ['made-up-sub', ISS] });
-    const purge = fakeDb({ rowCount: 2 });
-    expect(await purgeExpiredSessions(purge.db)).toBe(2);
+    const purge = fakeDb({
+      rows: [
+        { user_sub: 'made-up-a', username: 'a', had_view_as: false },
+        { user_sub: 'made-up-b', username: 'b', had_view_as: true },
+      ],
+      rowCount: 2,
+    });
+    expect(await purgeExpiredSessions(purge.db)).toEqual({
+      count: 2,
+      viewAsEnded: [{ userSub: 'made-up-b', username: 'b', hadViewAs: true }],
+    });
     expect(purge.calls[0]?.text).toBe(SESSION_SQL.purgeExpired);
     expect(SESSION_SQL.purgeExpired).toContain("last_seen_at <= now() - interval '30 minutes'");
   });
 
   it('takePlainSignOutSessions targets the current hash and non-null same-sid pre-cut-off replacements', async () => {
-    const db = fakeDb({ rows: [{ id_hash: ID, refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
+    const db = fakeDb({
+      rows: [
+        { id_hash: ID, refresh_enc: Buffer.from([1, 2]), user_sub: 'made-up-sub', username: 'u', had_view_as: false },
+      ],
+      rowCount: 1,
+    });
     expect(await takePlainSignOutSessions(db.db, ID, 'made-up-sub', 'made-up-sid', ISS)).toEqual([
-      { idHash: ID, refreshEnc: Buffer.from([1, 2]) },
+      { idHash: ID, refreshEnc: Buffer.from([1, 2]), userSub: 'made-up-sub', username: 'u', hadViewAs: false },
     ]);
     expect(db.calls[0]).toEqual({
       text: SESSION_SQL.deleteForPlainSignOut,
@@ -309,6 +376,27 @@ describe('the housekeeping', () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(rows.size).toBe(0);
     stop();
+  });
+
+  it('the writer of the expired record: called once per purged row that held a view-as context (plan 1.4 package 8)', async () => {
+    vi.useFakeTimers();
+    const { db } = fakeDb({
+      rows: [
+        { user_sub: 'made-up-a', username: 'a', had_view_as: true },
+        { user_sub: 'made-up-b', username: 'b', had_view_as: false },
+        { user_sub: 'made-up-c', username: 'c', had_view_as: true },
+      ],
+      rowCount: 3,
+    });
+    const audit = new RecordingAudit();
+    // The writer src/server.ts gives the purge.
+    const stop = startSessionPurge(db, () => undefined, viewAsEndRecorder(audit, 'expired'));
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    expect(audit.short()).toEqual([
+      'view-as.stop made-up-a a - {"reason":"expired"}',
+      'view-as.stop made-up-c c - {"reason":"expired"}',
+    ]);
   });
 
   it('logs a failure by its code only, never the message, and keeps running', async () => {

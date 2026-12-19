@@ -8720,3 +8720,358 @@ written after it):
 - **Carried:** the proxy's cookie rule and a changed cookie prefix (task 5.10.4); for the deployment that will set
   another provider, three questions to pass on (O20): whether its client has a secret, whether its tokens carry a
   country, and whether it needs the provider's own sign-out page.
+
+## 2026-12-19 · Phase 1, epic 1.4, package 8: "view as" for admins, the server part
+
+Task 1.4.6 (first half), plan `docs/plans/1.4-data-security.md` package 8 (revision 18, approved at gate P pass 12 at
+`78a2d46`; D-1.4-x to D-1.4-aa taken by the orchestrator for the owner on 2026-12-19), built by `opus-builder` (Opus 5.5)
+in slot 1 on branch `p1-1.4-6-view-as-server`, from `3db9b4f`. [ADR 0036](/decisions/0036-view-as).
+
+**Step 1: the facts, before any product change** (from `HEAD` `3db9b4f`; Cube 1.8.35's installed code read inside the
+live `cubebi-cube` with `grep -n` and `sed -n` only, `S` = `@cubejs-backend/server-core/dist/src/core/server.js`, `CA` =
+`…/server-core/dist/src/core/CompilerApi.js`, `G` = `@cubejs-backend/api-gateway/dist/src/gateway.js`). Nothing stopped
+the package: (c) finds nothing keyed on the subject alone, (d) finds only CubeBI's own data, and (e) holds for every
+forwarded route.
+
+- a. Every place that decides a request's role or builds the token for Cube from a session: the gate
+  `platform/src/permissions.ts:205`–`:216` (`roleOfClaims(session.claims)` at `:210`, the refusal hook at `:216`);
+  `roleOf` `permissions.ts:180`–`:184` (exported, no caller in `src/` or the tests); the Cube proxy's `forwardToCube`
+  `platform/src/cubeProxy.ts:103`–`:117` (the role at `:108`, its decision at `:109`, the refusal hook at `:111`, the
+  token at `:117`) and `cubeTokenFor` `cubeProxy.ts:67`–`:74` (groups and country from `cubeIdentity(session.claims)` at
+  `:73`, the role as given); `GET /api/me` `platform/src/routes/auth.ts:337`–`:358` (roles `:345`, role `:346`, groups
+  `:352`, permissions `:355`). The rules they call: `roleOfClaims` `platform/src/roles.ts:69`–`:73` and `cubeIdentity`
+  `platform/src/cubeIdentity.ts:84`–`:94` (whose other caller, `platform/src/oidc.ts:223`, reads a raw ID token, never a
+  session). Nothing else reads a session's role, groups or country: the refusal recorder `audit.ts:391`–`:400` writes the
+  role it is given; `actorOf` `audit.ts:312`–`:316` reads the subject and username only; `charts.ts`, `dashboards.ts` and
+  `queryLog.ts` read no claim; `app.ts:69` (CSRF) reads the CSRF token only; `session.ts:436` (default deny) only whether
+  there is a session.
+- b. The statements that delete session rows or store claims (`platform/src/sessionStore.ts`) and who calls them:
+  `recordCheck` (SQL `:153`–`:157`, function `:262`–`:265`; `poolStore` `session.ts:130`; called once, by the session
+  check, `session.ts:381`–`:387`; it answers only whether one row changed); `deleteOne` (SQL `:158`, `deleteSession`
+  `:268`–`:270`), with two callers: the session check's `#end` through `poolStore.deleteOne` (`session.ts:131`,
+  `:404`–`:414`; ended for `unreadable` `:353`, `invalid_grant` `:364`, `no_id_token` `:372`, `sub_changed` `:373`), and
+  `createExclusive`'s sign-in transaction (`session.ts:171`, `if (replaced) await deleteSession(db, replaced)`: the row of
+  the session cookie that came with the callback, `routes/auth.ts:289`–`:303`); `deleteForPlainSignOut` (SQL
+  `:159`–`:164`, `takePlainSignOutSessions` `:273`–`:287`; `poolStore.signOut` `session.ts:144`, from
+  `POST /api/auth/logout` `routes/auth.ts:380`, whose `sign-out` record is written after the commit at `:382`);
+  `deleteByUser` (SQL `:165`; `deleteUserSessions` `:290`–`:292`, no caller in `src/`; `takeUserSessions` `:295`–`:301`,
+  from `poolStore.signOutEverywhere` `session.ts:199`, from `POST /api/auth/logout-everywhere` `routes/auth.ts:410`, its
+  record at `:411`); `purgeExpired` (SQL `:166`–`:168`, `purgeExpiredSessions` `:315`–`:317`, `startSessionPurge`
+  `:329`–`:340`, started by `platform/src/server.ts:24` with the pool alone, while the audit writer is built inside
+  `createApp`, `app.ts:54`). `session-ended` is written by `#end` (`session.ts:404`–`:414`): the delete first, then, only
+  when it removed the row (`if (!deleted) return 'ended'`), `audit.after(…)` with the row's person, never awaited.
+- c. Nothing keys a result, a compiled model or a refresh on the token's `sub` alone. `cube/cube.js`'s exports
+  (`:691`–`:722`) are `checkSqlAuth`, `contextToGroups`, `queryRewrite`, `contextToApiScopes` and `logger`: no
+  `contextToAppId`, `contextToOrchestratorId`, `scheduledRefreshContexts` or `extendContext`, so Cube's defaults hold: one
+  application id (`S:95`, `process.env.CUBEJS_APP || 'STANDALONE'`) and one orchestrator (`S:143`–`:145`, `'STANDALONE'`)
+  for every token, one compiled model for all. The applicable access policies are cached per cube under an MD5 of the
+  whole request context (`CA:377`–`:385`, `JSON.stringify(context)`: the security context with its groups and user
+  attributes), never the subject alone; the SQL cache's key is the query after `applyRowLevelSecurity` (`CA:279`–`:290`,
+  `G:1228`), which holds the policies' row filters and masks, so another set of groups or another country is another key;
+  the result cache is keyed by that SQL. The model reads `securityContext` only in access-policy conditions
+  (`cube/model/views/sales.yml`, `orders_overview.yml`: `cubeCloud.groups` and `cubeCloud.userAttributes`); the subject
+  is read only by the query log's record (`cube/cube.js:413`–`:420`, `user_sub`), a log, not a cache.
+- d. Every data source Cube reads is CubeBI's own: one Postgres data source, `docker-compose.yml:36`–`:41`
+  (`CUBEJS_DB_TYPE` postgres, host `db`, database `warehouse`, user `cube_reader`; the live `cubebi-cube`'s environment,
+  read with `docker inspect -f`, holds the same), and Cube Store (`:42`, CubeBI's own `cubebi-cubestore`, the
+  pre-aggregations of that data). The model reads `sales.customers`, `sales.orders`, `sales.products` and
+  `sales.order_items` (`cube/model/cubes/*.yml`), the sample data of `db/init/sql/warehouse.sql:6`–`:34`; no
+  `data_source:` in the model, no `driverFactory` and no `CUBEJS_DATASOURCES`.
+- e. The routes the platform forwards to Cube, the lowest role the permission table lets through, and the scopes Cube
+  asserts (ADR 0034's table, read from Cube's code) against `API_SCOPES_BY_ROLE` (`cube/cube.js:669`–`:676`: viewer and
+  explorer `meta`, `data`; developer and admin `meta`, `data`, `sql`): `load` viewer, `data`; `meta` viewer, `meta`;
+  `meta` with a query string developer, `meta`; `cubesql` developer, `data` (and `sql` for a statement Cube pushes down);
+  `cubesql/params` developer, `data` and `meta`; `convert-query` developer, `sql`; `sql-filters` developer, `sql` and
+  `meta`; `sql` developer, `sql`; `dry-run` developer, `data`; the cancel route viewer, none. Both conditions of D-1.4-y
+  hold: the admin role's scopes hold every lower role's (they equal the developer's, which hold the viewer's and the
+  explorer's), and no route passes the gate for a role whose scopes refuse it (the viewer's and the explorer's routes
+  assert `data`, `meta` or nothing; every route that asserts `sql` is a developer's).
+
+**Steps 2 to 8: what was built.**
+
+- The context and its validation: `platform/src/viewAs.ts` (new): `parseViewAs` (exactly `role`, `groups`, `country`;
+  0 to 20 names, no duplicate, stored sorted; a name 1 to 64 characters, ASCII letters and digits, and inside also space,
+  `.`, `_`, `:` and `-`; a name that matches `verify.sh`'s token scan refused, pass 12 S3), `identityFor` (the context's
+  role, groups and country only while the session holds one and its real role is `admin` at that request; a stored value
+  that fails the validator decided as Viewer, no group, no country), `FAIL_CLOSED_CONTEXT`.
+- Where it lives and where it is read: `platform/migrations/0006_view_as.sql` (`sessions.view_as jsonb`, nullable, no
+  default, a check that a value is a JSON object; the audit log's action check replaced by one that also lists
+  `view-as.start` and `view-as.stop`). Every place of fact (a) now takes the identity from `identityFor`: the gate
+  (`permissions.ts`, with the mark `realRole` on the two new entries), `roleOf`, `forwardToCube` and `cubeTokenFor`
+  (`cubeProxy.ts`: the token's groups and country from `identityFor`, its subject the session's own, its role the real
+  role, D-1.4-y), and `GET /api/me` (`routes/auth.ts`: `role` and `permissions` the decided ones, new `realRole` and
+  `viewAs`, `groups` and `roles` the person's own). Nothing under `cube/` changed.
+- The routes: `platform/src/routes/viewAs.ts` (new), wired in `app.ts`: `POST` and `DELETE /api/admin/view-as`, each one
+  conditional statement on the caller's own row (`sessionStore.ts`: `viewAsStart`, `viewAsStop`, and `viewAsHeld` to
+  tell 409 from 401) in one transaction with its audit record.
+- The ends the admin does not make (`sessionStore.ts`, `session.ts`, `routes/auth.ts`, `server.ts`): `recordCheck` takes
+  "the real role is admin" as a parameter and reads the old `view_as` under the row's lock in the same statement
+  (a CTE with `FOR UPDATE`), clearing it and reporting `view_as_ended` only when it changed a non-null value; `deleteOne`,
+  `deleteForPlainSignOut`, `deleteByUser` and `purgeExpired` return each deleted row's person and whether it held a
+  context; `role-lost`, `session-ended`, `signed-out` and `expired` are written after the fact (the purge's writer is
+  built in `server.ts` with `auditLog(pool, …)` beside `createApp`'s); `replaced` in the sign-in's transaction
+  (`createExclusive`), for the deleted row's person.
+- Audit (`platform/src/audit.ts`): the two actions, the detail kinds `names`, `name-or-null` and `view-as-reason` (six
+  reasons), each checked by `auditRecord()`; `viewAsEndRecorder`.
+- Tests: `platform/test/viewAs.test.ts` (new, 22 cases) and cases added to `permissions.test.ts` (the gate under a
+  `viewer` context; the assertion "No route uses admin yet" became "exactly the two view-as entries need `admin`, and
+  exactly those two are decided with the real role"), `cubeProxy.test.ts` (the token under a context; the existing case
+  "the token carries the role the gate used: each of the four roles" unchanged), `sessionStore.test.ts` (the statements'
+  new returns, the `expired` writer), `audit.test.ts` (the two actions; the action list now read from 0006),
+  `migrate.test.ts` (the file list); `tests/api/view-as.mjs` (new), the context pass added to
+  `tests/api/access-matrix.mjs` (by addition only: no existing case, identity or expected answer edited), the two
+  entries in `tests/api/roles.mjs`; `scripts/test-api.sh` (user 17, the test admin: realm role `admin`, France, no
+  group; the sixth container `cubebi-apitest-viewas` and its operations), `scripts/verify.sh` (the two schema checks of
+  `sessions`, `AUDIT_ACTIONS_SQL`, the two routes in the default-deny list; its self-test's case "a CHECK that allows
+  another action" anchored on the new last action), `scripts/test-migrations.sh` (0006 on a database at 0005 that holds
+  session and audit rows, and case S: the view-as statements, `purgeExpired` with and without a context among them),
+  `scripts/test-restore-runbook.sh` (`pre-sessions` deletes `0006` too and expects six runner lines).
+- Docs: ADR 0036; the restated sentences (principle 5 of `docs/design/platform.md`, ADR 0031's "Later (ADR 0036)",
+  `docs/reference/configuration.md`'s role section, the two rows of `docs/guide/security.md`, `docs/guide/demo-users.md`);
+  ADR 0032's "Later" line to rule 2; the places that say the token carries the role the gate decided (ADR 0034 and
+  ADR 0028 "Later" lines, the security page's two rows, `platform.md`, the configuration reference's two places, and the
+  comments of `cubeIdentity.ts`, `cubeProxy.ts` and `roles.ts`; the comment in `cube/cube.js` stays and ADR 0036 says
+  how it is read); the security page's new section, its item 17 of "What must never change" (no item reworded) and its
+  "Known gaps" entry; the configuration reference (the routes, `GET /api/me`, the column, the two actions and their
+  detail, the new program); the upgrade note and the way back in `docs/runbooks/rebuild.md`; the ADR index and the
+  site's navigation; `CLAUDE.md`'s `test-api.sh` comment (the new program); the roadmap line of 1.4.6 (unticked, with
+  a note that package 8 is built).
+
+**Files changed outside the plan's list, and why.** `tests/api/auth.test.mjs`: its existing assertion on the exact keys of
+`GET /api/me` had to gain `realRole` and `viewAs` (and checks their values for a developer without a context);
+`platform/test/helpers/memory.ts`: the in-memory stand-in of the session store follows the store's changed returns
+(`CheckOutcome`, `EndedRow`, `SignedOutSession`) and the `replaced` path; `platform/test/session.test.ts` and
+`platform/test/auth.test.ts`: one line each for `deleteOne`'s new return and `GET /api/me`'s new keys. The plan's "their
+tests" covers the platform test files; the API test file is the one outside it.
+
+**Problems and fixes** (the first builder's, from its transcript as kept in the orchestrator's copy; and this run's).
+
+- The type check first failed on the store stand-in's `recordCheck` (its old return type), and the first unit run then
+  failed six existing cases (1009 passed), each from a changed shape, not a changed rule: `loadSession`'s mapping (the
+  new `viewAs`), the actions' table in `audit.test.ts`, `GET /api/me`'s keys in `platform/test/auth.test.ts`, the
+  permission table's two assertions on `admin`, and `session.test.ts`'s `deleteOne` (a row, not `true`). Each was changed to the new shape; no expectation of an existing
+  rule was weakened.
+- A new test's role list was typed `string[]` (a type error); the bodies the strict JSON parser refuses itself (`null`,
+  a bare string, text that is not JSON) answer the parser's 400 before the route reads them, so the unit case sends
+  those apart from the ones `parseViewAs` refuses; a sign-out answers 200, not 204, in the new sign-out case. Lint: one
+  needless type assertion in `audit.ts`; the format check: Prettier on the changed files.
+- `verify.sh --self-test` failed one assertion (205 passed, 1 failed): its case "a CHECK that allows another action"
+  replaced the text after `'refused'::text]`, which is no longer the last action; it now anchors on
+  `'view-as.stop'::text]`. Then 206 passed.
+- **The interruption.** After the quick checks, the unit negative controls and the two control runs on the copy, and
+  before the final rehearsal and any report, the host rebooted. The first builder's scratch folder, which held its
+  logs, was lost with it. The orchestrator committed the tree as it stood as the checkpoint `e45d630` and copied the
+  result lines of that builder's commands, unchanged, from its session transcript into one file
+  (`interrupted-run-results.txt`). A second `opus-builder` (Opus 5.5) finished the package from `e45d630`: it checked
+  the tree against the plan, ran the quick checks and the five unit negative controls again, and ran the final proof.
+  The two control runs on the copy were not run again: their result lines below come from that file, not from a kept
+  log.
+- The second builder's one change to the checked tree: `scripts/test-api.sh` no longer allows the view-as program the
+  operation `auditnew`, which it never asks for (the header comment and the configuration reference already listed the
+  operations without it).
+
+**Negative controls** (each planted, shown to fail its named case, taken out, proved out by SHA-256)
+
+- **By unit tests**, run by the second builder on the finished tree (`controls-unit.sh` in its scratch folder: the plant
+  applied by an exact replacement, the test file run in `cubebi-unit1-platform`, the file put back from a copy, its
+  hash compared; log `final-controls-unit.log`), each "vitest exit 1" and each "plant out, sha256 … equals the one
+  before":
+  1. The real-role condition removed from `identityFor`: `viewAs.test.ts` "with a context and any other real role: the
+     real identity, the context not applied" fails (1 failed, 21 passed).
+  2. The stop route's entry decided with the effective role (its `realRole` mark removed): `permissions.test.ts` "the stop
+     is let through (decided with the real role): 204, no refusal" fails, and the table case "only the generic Cube
+     route is decided in the proxy, and every other entry names a permission" (2 failed, 28 passed).
+  3. The start route's entry decided with the effective role: "a second start is let through to its 409 (decided with
+     the real role), with no refused record" fails, and the same table case (2 failed, 28 passed).
+  4. The name form widened (any 1 to 64 characters but control characters): `viewAs.test.ts` "the name form: 1 to 64
+     characters, letters and digits at both ends, space . _ : - inside" fails, with four more (each refusal; the
+     fail-closed stored value; the start record's detail; the malformed body) (5 failed, 17 passed).
+  5. The role in the token taken from the context (`identity.role` for `identity.realRole` in `forwardToCube`):
+     `cubeProxy.test.ts` "the token under a view-as context: subject and role the admin's own, groups and country the
+     context's" fails (1 failed, 43 passed).
+  The first builder had run the same five before the interruption with the same named failures and counts (its result
+  lines are in the orchestrator's copy).
+- **On the copy** (the first builder, before the interruption; `KEEP=1 ./scripts/rehearse-rebuild.sh --worktree` with
+  the plants in the working tree, then the plants taken out and each file's SHA-256 shown equal to the one before, and
+  the copy removed). **The logs of these two runs were lost in the host's reboot; the lines below come from the first
+  builder's session transcript as the orchestrator copied them**, not from a kept log. The files these plants touched
+  (`platform/src/routes/viewAs.ts`, `sessionStore.ts`, `session.ts`) are, in the checkpoint `e45d630` and at the end of
+  this package, byte for byte the files those runs restored (their SHA-256 equal the "before" hashes the runs printed),
+  so the controls hold for the code as committed.
+  - Three plants together: (A) the start's audit record written after the commit, not in the transaction; (B) the
+    context stored by person, not by session; (C) the `role-lost` record written without the statement's report.
+    `verify.sh` "All 199 checks passed."; session cases 78 passed; "Authorisation test matrix: 215 passed, 7 failed
+    (163 s)" (the seven context-pass starts answered 409: plant B, one admin's seven sessions sharing one context);
+    roles 317 passed, 0 failed (365 s); audit 26 passed, 0 failed (76 s); "View as: 53 passed, 15 failed (127 s)",
+    among them B's named case "the second session under a context of the first: GET /api/me shows no context, and its
+    answers are the admin's own" and C's named case "… writes no view-as.stop (wanted 0, got 1)" (and "none more after
+    two further checks …: wanted 1, got 4"). A's named case failed only through B (the start answered 409, not 201),
+    so A was run alone, as the plan says.
+  - Plant A alone: `verify.sh` 199 passed; "Authorisation test matrix: 348 passed, 0 failed (159 s)"; roles 317 passed
+    (337 s); audit 26 passed (72 s); "View as: 65 passed, 3 failed (117 s)": "with every audit insert failing: a start
+    answers 500 (wanted 500, got 201)", "… GET /api/me shows no context, the row holds none, the answers are the
+    admin's own" (the context was stored and applied without its record) and "a context started before the constraint:
+    201 (wanted 201, got 409)" (that context still held). Every other program passed.
+
+**What the owner should know before it is merged** (the plan's words):
+
+- With this feature a realm role alone, `admin`, is enough to read every row and every unmasked member of CubeBI's own
+  data that some combination of groups and country can read, whatever groups the admin is in. That is what "view as"
+  means (O18); the audit log is the control.
+- It ends two sentences as they stand today: design principle 5, "Built-in roles decide which features a person may use,
+  never which rows they see", and ADR 0031's "No data widening (rule 4)", "A role only removes features; it can never
+  add rows or unmask a member". Both are restated in this pull request: a role decides features; the admin role holds
+  one feature, "view as", that reads CubeBI's own data as any context, audited.
+- Under a context the gate decides with the context's role and Cube's API scopes with the admin's own; ADR 0034 said the
+  two never differ within one request (D-1.4-y).
+- The audit trail has limits, listed under "Known gaps" of the security page. Until task 1.7.2 (the audit screen) the
+  log is read with SQL only.
+- Between this package and package 9 the feature has no menu entry and no banner: it is reachable through the API only,
+  and an admin who starts a context that way sees the app of that context until they stop it or sign out.
+- Also: D-1.4-x to D-1.4-aa were taken by the orchestrator for the owner (open to change until the build is merged); a
+  stored group name is text an admin types, kept forever in the audit log, bounded by the form (20 names of 64
+  characters) but not kept free of words.
+
+**How it was verified** (the second builder's runs, on the finished tree; logs `final-…` in its scratch folder. The
+tracked tree, the build log aside, hashed before and after the final proof: unchanged.)
+
+- Platform, in `cubebi-unit1-platform` (the Node image pinned in `scripts/test-api.sh`, `platform/` mounted, no
+  network, the host user): `npm run typecheck`, `lint`, `format:check` and `test` exit 0; 28 files, 1043 tests passed
+  (27 files and 1009 before this package; the new file `test/viewAs.test.ts`). `bash -n` on the four changed scripts.
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 206 assertions passed, 0 failed (206 before).
+- `./scripts/test-migrations.sh`: 149 checks passed, 0 failed (126 before; 80 s).
+- The five unit negative controls above.
+- The final proof, one script: `CUBEBI_SLOT=1 ./scripts/rehearse-rebuild.sh --upgrade-from 3db9b4f --worktree` (exit 0,
+  3303 s): the upgrade recreated 3 containers and the unchanged second deploy 0; "The saved content is unchanged by the
+  upgrade."; the target's `verify.sh` "All 199 checks passed." (unchanged: the two routes join the existing
+  default-deny check, so no count changes; the live stack's 195 and CI's 197 stay as they are, and no page of rule 5
+  changes); "Created seventeen test users"; session cases 78 passed, 0 failed; "Authorisation test matrix: 348 passed,
+  0 failed (65 s)": the existing 215 cells unchanged and 133 new ones of the context pass (7 identities: the start, the
+  stop and the answer after it, and per kind the judged answers and the comparison with the identity's own); "Roles and
+  the permission matrix: 317 passed, 0 failed (170 s)" (307 before: the two view-as cells for each of the five role
+  users); "Audit log: 26 passed, 0 failed (18 s)"; "View as: 68 passed, 0 failed (31 s)" (new); the content hash the
+  same before and after; "API TESTS PASSED (content unchanged, no apitest- object, user, group or audit constraint
+  left)"; "test-restore-runbook: 340 check(s) passed, 0 failed"; "Refusal cases: 0 failed."; "REHEARSAL PASSED."; the
+  copy removed. Then the docs build (`CUBEBI_SLOT=1`, the command of `CLAUDE.md`): "build complete"; then
+  `./scripts/check-secrets.sh`: 12 secret values loaded, no secrets found.
+- **Times beside package 4's** (its orchestrator's rehearsal: the matrix 64 s, the role program 228 s): the matrix 65 s,
+  the role program 170 s, the audit program 18 s, the new program 31 s; the whole API step 819 s (from its start to the
+  restore test's, users and session cases included). The step's new parts add well under a minute, so CI's `stack` job
+  (17m48s on package 4's head) stays far under the plan's 25-minute line. The first builder's control runs, on a busier
+  host, took longer (the matrix 159 to 163 s, the role program 337 to 365 s).
+- **Counts that changed:** unit tests 1009 to 1043 (27 to 28 files); `test-migrations.sh` 126 to 149; the matrix 215 to
+  348 (215 unchanged, 133 added); the role program 307 to 317; the view-as program 68 (new); `test-api.sh`'s realm users
+  sixteen to seventeen and its Node containers five to six. Unchanged: `verify.sh` (195 live, 199 on a copy, 197 in CI),
+  its self-test 206, the session cases 78, the audit program 26, the restore runbook test 340.
+- Not verified here: CI's own run and the deploy (the orchestrator's); the `expired` end on a running stack (as the plan
+  says, by `test-migrations.sh` and a unit case only).
+
+### Fix round 1 (G1 pass 1: B1, S1 to S3 and the notes)
+
+Built by `opus-builder` (Opus 5.5) in slot 1 from `c5ec982`, on the findings of
+`docs/history/reviews/2026-12-19-g1-1.4.6-view-as-server.md`.
+
+- **B1 (`scripts/test-realm.sh --idp` expected migration 0005).** The `--idp` block's check now expects `0006` and also
+  reads the new column: "the migrations of this tree applied (bi_app at 0006, sessions with its issuer column, not
+  null, and its view_as column, nullable)", against `0006 t f`, with a comment that a new migration changes this line.
+  Why neither builder of the package had run it: the plan's list of what changes with a migration named four places
+  and not this one, the rehearsal and `test-api.sh` do not run `test-realm.sh`, and the package's quick checks were
+  those of its plan (the script runs only in CI's `idp` job). The plan now names it as the fifth place (the
+  orchestrator's).
+- **S1 (the view-as program skipped its fail-closed cases on any error).** `tests/api/view-as.mjs` now skips them only
+  when `test-api.sh` answers its live-stack refusal (the text `refused: the fail-closed case does not run on the live
+  stack`), as `tests/api/audit.mjs` does; any other answer (`error psql`, `error not allowed`, …) stops the program,
+  which counts as a failure. Two checks are new: the first "add" answers that the constraint is on (`'1'`), and so
+  does the second ("the constraint is on audit_log again"), so the program has 70 checks (68 before). The flag that
+  makes the program drop the constraint at its end is set before each "add", so that an "add" whose answer failed is
+  still followed by the (idempotent) drop; the live-stack refusal clears it again.
+- **S2 (39 references of the security page pointed at the wrong lines).** Every `file:line` reference on
+  `docs/guide/security.md` into a file this package changed (39 in `app.ts`, `audit.ts`, `cubeIdentity.ts`,
+  `cubeProxy.ts`, `permissions.ts`, `roles.ts`, `routes/auth.ts`, `session.ts` and `sessionStore.ts`) was taken back to
+  the line it named at `3db9b4f` and moved to the line that holds the same text now (34; one, `session.ts:6`, had not
+  moved), or, where the package changed that statement, to the statement that took its place (5, by hand:
+  `cubeProxy.ts:119`, `const role = identity.role;`, for the role, `:129` for the token's `Authorization`, twice;
+  `sessionStore.ts:155` for `COLUMNS` and `:206` for `deleteByUser`). The page's reference list is otherwise the same
+  as at `3db9b4f` (98 references), and no reference into another changed file (`scripts/…`, `tests/…`) carries a line
+  number. A check of the round's own reads the recorded list and fails unless every moved reference is on the page and
+  its line starts with the recorded text, and unless every reference on the page names an existing, non-blank line:
+  "39 recorded moves checked, 98 references on the page checked, 0 failed"; run on the page as it was at `3db9b4f`,
+  the same check fails (40 failed).
+- **S3 (the sentence "nobody has a country").** `docs/reference/configuration.md` (`CUBEBI_OIDC_COUNTRY_CLAIM`) now
+  adds "except under an admin's view-as context, audited, which carries the country the admin chose (task 1.4.6, ADR
+  0036)", and ADR 0035's table row for the claim names the same exception. No other page says that nobody has a
+  country with the value `-`.
+- **Notes.** `scripts/verify.sh`'s label of the audit log's constraint check reads "the CHECK constraints of
+  migrations 0004 and 0006 (action as 0006 replaced it, outcome, object_type)"; the check and the count are
+  unchanged. `deleteUserSessions` (`platform/src/sessionStore.ts`) has a comment that it has no caller, answers only a
+  count, and that a later caller must end the contexts it deletes with their `view-as.stop` records (no code change).
+
+**Verified.**
+
+- `bash -n` on `scripts/test-realm.sh`, `scripts/verify.sh` and `scripts/test-api.sh`; `node --check` of
+  `tests/api/view-as.mjs` (in a container of the pinned Node image, no network).
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: "Self-test: 206 assertion(s) passed, 0 failed."
+- Platform, in `cubebi-unit1-platform` (no network, the host user): `npm run typecheck`, `lint` and `format:check`
+  exit 0; `npm test` 28 files, 1043 tests passed.
+- `CUBEBI_SLOT=1 ./scripts/test-realm.sh --idp`: "test-realm --idp: 57 check(s) passed, 0 failed, in 130 s." (140 s
+  with the image builds; the line of B1 passed).
+- The final proof, one script: `KEEP=1 CUBEBI_SLOT=1 ./scripts/rehearse-rebuild.sh --upgrade-from 3db9b4f --worktree`
+  (exit 0, 3655 s): the upgrade recreated 3 containers and the second deploy 0; "The saved content is unchanged by the
+  upgrade."; "All 199 checks passed."; session cases 78 passed, 0 failed; "Authorisation test matrix: 348 passed, 0
+  failed"; "Roles and the permission matrix: 317 passed, 0 failed"; "Audit log: 26 passed, 0 failed"; "View as: 70
+  passed, 0 failed (112 s)", with "the constraint apitest_audit_fail_closed is on audit_log" and "... the constraint
+  is on audit_log again"; "API TESTS PASSED (content unchanged, no apitest- object, user, group or audit constraint
+  left)."; "test-restore-runbook: 340 check(s) passed, 0 failed."; "Refusal cases: 0 failed."; "REHEARSAL PASSED.".
+- **The control of S1, on the kept copy.** `failclosed` was planted out of the view-as program's allowed operations
+  in `scripts/test-api.sh` (`run_coprocess 'auditmax|audit|row|setback|idle|unseal|role|hash'`), and
+  `CUBEBI_SLOT=1 CUBEBI_URL=http://127.0.0.1:18560 ./scripts/test-api.sh` ran against the copy: exit 1, "View as: 40
+  passed, 1 failed", with "FAIL  the view-as program stopped: @ask failclosed: error not allowed" and no SKIP line
+  (before this round the same answer gave a SKIP line and 0 failed); the programs before it passed (the matrix 348,
+  the role program 317, the audit program 26, each 0 failed). The plant was taken out: the file's SHA-256 equals the
+  one before the plant, and its blob equals `HEAD:scripts/test-api.sh`.
+- The copy removed with `./scripts/rehearse-rebuild.sh --remove` ("The rehearsal copy is removed."); the docs build
+  (`CUBEBI_SLOT=1`, the command of `CLAUDE.md`): "build complete"; `./scripts/check-secrets.sh`: 12 secret values
+  loaded, no secrets found. The working tree's hashes were the same before and after the proof (the build log
+  excepted, written afterwards).
+- Not verified here: CI's own run (its `idp` job ran here only as `test-realm.sh --idp` on this host) and the deploy.
+
+### Review outcome (orchestrator, 2026-12-19)
+
+- **G1, security tier, two passes.** Pass 1 on `3db9b4f..0b28d0a`: changes required (1 blocker, 3 should fix, 8
+  notes), nothing found in the product code. Fix round 1 answered all of it (above). Scoped pass 2 on
+  `c5ec982..edfb7fd`: approve, no blocker, no should fix, seven notes. Approved head `edfb7fd`. Both reports are filed
+  unchanged under `docs/history/reviews/` (`2026-12-19-g1-1.4.6-view-as-server.md` and `…-pass-2.md`). One fix round
+  of the two the gate allows was used.
+- **B1 was a hole in the plan, not in the builders' work:** the plan's list of what a new migration changes named four
+  places and not `scripts/test-realm.sh --idp`, which only CI's `idp` job runs. The plan now names it as the fifth
+  place, for every later migration.
+- **Pass 2's notes:** none is fixed here. Two are carried on the Phase 1 roadmap page to the next package that changes
+  the platform's files: the comment at `cubeIdentity()` on a null country key, and a check of the security page's
+  `file:line` references kept in the repository. The others (the unchecked answers of the two constraint drops, which
+  the next check catches; a reference that names the start of a statement) are accepted as they stand.
+- **The interrupted build and the missing comparison (D-1.4-ac).** The host rebooted while the first builder ran. No
+  fingerprint comparison exists for that run: the "before" capture went with the scratch folder, and the reboot
+  restarted every container. The orchestrator checked instead that the live containers were those of the last deploy
+  by id, that `.env` equalled the copy taken at that deploy and `backups/` held nothing newer, that every other
+  checkout was clean with nothing staged, that no copy or test object of the slot was left, that the live stack passed
+  `verify.sh` (195), and, from the builder's session transcript, that each of its 224 commands was inside its limits.
+  **The owner accepted the work on these checks on 2026-12-19** ("yes accept"), against the offered alternative of
+  building the package again. The control runs on the copy are on record only as lines of that transcript; pass 1
+  compared their "plant out" hashes with the committed files and found them equal.
+- **The other four comparisons held:** the second builder's, the fix round's (both "Rule holds for the builder") and
+  the two reviewers' ("Rule holds for the reviewer"). Their warnings were other projects' containers, networks and
+  volumes, some of which went away, among them unnamed volumes. Attributed by the orchestrator to those projects' own
+  work: the builders' and reviewers' commands, read from their transcripts, named none of them and held no prune,
+  no hand-typed compose command and no removal; Docker's log puts those containers' stops at times of their own,
+  none at a removal by a builder; each builder's one removal was its own copy through the rehearsal script, whose log
+  names only `cubebi-rb1` objects; and the same projects' stacks came up again in the same windows.
+- **Decided for the owner, who was away for most of the day** (standing instruction of 2026-12-15 and 2026-12-17;
+  each can be changed by a later package): D-1.4-x to D-1.4-aa in the plan, and D-1.4-ad (the reviewers' read-only
+  commands). D-1.4-ac is the owner's own.
+- **What the owner was told before the merge,** in the plan's words: the admin role alone is now enough to read any
+  row of CubeBI's own data some context can read, which ends design principle 5 and ADR 0031's rule 4 as they stood;
+  under a context the gate decides with the context's role and Cube's API scopes with the admin's own, an exception
+  to one sentence of ADR 0034; the audit log is read with SQL until task 1.7.2; and until package 9 the feature is
+  reachable through the API only, without a banner.
+- **The orchestrator's records after the reboot:** the slot log and every capture are kept in a second place outside
+  `/tmp` from this package on.

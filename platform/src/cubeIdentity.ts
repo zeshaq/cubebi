@@ -10,9 +10,11 @@
 //   non-empty string.
 // - The token for Cube: a new one for every forwarded request, HS256 with CUBEJS_API_SECRET (as Cube verifies it), valid
 //   for five minutes, carrying only sub, cubeCloud.groups, cubeCloud.userAttributes (the attributes a policy reads:
-//   country, when the session has one), cubebi.role (the role the gate decided for the request, which Cube's
+//   country, when the session has one), cubebi.role (the role the gate decided for the request; under a view-as context,
+//   the admin's own role, while the gate decides with the context's, plan 1.4 package 8, ADR 0036; which Cube's
 //   contextToApiScopes maps to API scopes and nothing else reads: plan 1.4 package 7, D-1.4-k, ADR 0034), iat and exp.
-//   Never a name, an e-mail address or the ID token (rule 3).
+//   Never a name, an e-mail address or the ID token (rule 3). Under a view-as context the groups and the country are the
+//   context's (src/viewAs.ts, identityFor), the subject the session's own.
 //
 // Since plan 1.4 package 4 (task 1.4.8, ADR 0035) the names of the groups and country claims in the ID token are
 // settings (src/config.ts, ClaimNames): src/oidc.ts passes them where the raw claims are read. The session row keeps its
@@ -104,8 +106,9 @@ export function groupsWarningLine(sub: unknown, problem: GroupsProblem): string 
 
 /**
  * The payload of a token for Cube: exactly sub, cubeCloud.groups, cubeCloud.userAttributes, cubebi.role, iat and exp.
- * cubebi.role is the role the gate decided for the request (src/cubeProxy.ts passes the value it compared), for Cube's
- * API scopes only (cube/cube.js, contextToApiScopes): it sits outside cubeCloud, so nothing Cube reads by itself (groups,
+ * cubebi.role is the role the gate decided for the request (src/cubeProxy.ts passes the session's real role, which without
+ * a view-as context is the value it compared; under a view-as context, the admin's own role, while the gate decides with
+ * the context's, ADR 0036), for Cube's API scopes only (cube/cube.js, contextToApiScopes): it sits outside cubeCloud, so nothing Cube reads by itself (groups,
  * user attributes, access policies) changes meaning, and it never decides rows or masks.
  */
 export interface CubeTokenPayload {

@@ -252,7 +252,7 @@ describe('the audit record of an ended session (plan 1.7 package 1, rule 3)', ()
     s.refresher.answer = () => new Promise((r) => (release = () => r(tokens('made-up-other-sub'))));
     const r = s.checker.resolve(s.cookie);
     await settle();
-    expect(await s.store.deleteOne(s.idHash)).toBe(true);
+    expect(await s.store.deleteOne(s.idHash)).not.toBeNull();
     release();
     expect((await r).kind).toBe('none');
     await settle();

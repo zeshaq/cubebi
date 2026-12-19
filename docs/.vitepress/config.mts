@@ -57,6 +57,7 @@ const adrs = [
   ['0033-ui-components', '0033 Our own interface parts'],
   ['0034-api-scopes-per-role', '0034 API scopes per role inside Cube'],
   ['0035-identity-provider-settings', '0035 The identity provider as settings'],
+  ['0036-view-as', '0036 "View as" for admins'],
 ]
 
 export default defineConfig({

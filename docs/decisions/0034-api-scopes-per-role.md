@@ -32,6 +32,14 @@ The owner answered two questions on 2026-12-18 ("yes to all", each with the opti
 
 ## Decision
 
+**Later (ADR 0036, 2026-12-19):** under a view-as context (task 1.4.6, D-1.4-y, [ADR 0036](/decisions/0036-view-as)) the
+token carries the role the gate decided for the request; under a view-as context, the admin's own role, while the gate
+decides with the context's: by design two roles within one request, an exception to the sentence "so the gate and Cube
+never decide on two different roles within one request" below, taken by the orchestrator for the owner. It only ever
+gives Cube the higher role of a person who really holds it, and the admin role's scopes hold every lower role's (fact (e)
+of plan 1.4 package 8). The decision's own text is not rewritten, and the comment at the scopes hook in `cube/cube.js`
+is read with this exception.
+
 **The token.** The payload the platform signs for Cube is exactly `{ sub, cubeCloud: { groups, userAttributes },
 cubebi: { role }, iat, exp }` (`platform/src/cubeIdentity.ts`). The role is the value the gate compared for that
 request, from the same session row (`platform/src/cubeProxy.ts` passes it to the signer), so the gate and Cube never

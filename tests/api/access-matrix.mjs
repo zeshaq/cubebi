@@ -31,9 +31,18 @@
 // identities and kinds that failed; the last line on stdout is "@done <passed> <failed>". Nothing is written but
 // query-log rows and the audit rows (plan 1.7 package 1) its test users' sign-ins, sign-outs and any refusals by role
 // leave, which are never deleted (the log is append-only); cookies, CSRF tokens and Cube tokens are never printed.
+//
+// The context pass (plan 1.4 package 8, task 1.4.6, ADR 0036), added after the passes above and changing none of them:
+// the test admin (realm user 17 of test-api.sh: the realm role admin, country B, no group, whose own answers differ in
+// rows from every identity here) starts, in a session of its own per identity, a view-as context with each realm
+// identity's role (developer), groups and country, sends every case through the proxy, and every answer is judged by
+// that identity's expectations and compared with the identity's own proxy answers; after the stop, one request answers
+// as the test admin's own identity again (country B's rows, cost masked). The three token-only identities cannot be
+// expressed as a context. Its sign-ins, starts, stops and sign-outs leave audit rows too.
 import readline from 'node:readline';
 import { A, B, MASKED, cubeViaProxy, judgeNoValue, judgeRefusal, judgeRows, parseAnswer, sameAnswer } from './access-lib.mjs';
 import { logout, me, signIn, testUser } from './lib.mjs';
+import { BASE } from './lib.mjs';
 
 const GROUP = process.env.APITEST_GROUP || '';
 
@@ -472,6 +481,80 @@ async function main() {
   const gid = IDENTITIES.find((x) => x.code === 'G');
   compareAll(gid, 'the same answers as country A alone, direct', g.direct, a.direct);
   compareAll(gid, 'the same answers as country A alone, proxy', g.proxy, a.proxy);
+  await contextPass(results);
+}
+
+// ---- The context pass (plan 1.4 package 8) ------------------------------------------------------------------------------
+// The country of each realm identity's context (the groups are the identity's own, the role developer, as test-api.sh
+// gives users 5 to 11).
+const CONTEXT_COUNTRY = { FA: A, A, ALL: A, ALLF: A, FN: null, N: null, G: A };
+const ADMIN_USER = 17;
+const ORIGIN = new URL(BASE).origin;
+
+/** A start or a stop of a view-as context in a session (CSRF token and Origin always). */
+async function viewAs(session, method, body) {
+  const headers = { origin: ORIGIN, 'x-csrf-token': session.csrf, cookie: session.jar.header('/api/admin/view-as') };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const res = await fetch(`${BASE}/api/admin/view-as`, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000),
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* 204 has no body */ }
+  return { status: res.status, json };
+}
+
+/** The test admin's own answer: sales by country, country B's row only, cost masked (no group). */
+const OWN_QUERY = JSON.stringify({ measures: v('sales', ['revenue', 'units', 'line_count', 'cost']), dimensions: ['sales.country'] });
+function ownJudge(r) {
+  const want = grouped('sales-served', 'all', ['country'], SALES_SUM, (x) => x.country === B);
+  if (!want.length) return ["the database has no rows of country B (the test would pass vacuously)"];
+  return judgeRows(r, { rows: want, dims: ['country'], int: 'line_count', exact: ['units', 'line_count'], decimals: { revenue: 0.05, cost: 0.05 }, masked: ['cost'], served: true });
+}
+
+async function contextPass(results) {
+  const admin = testUser(ADMIN_USER);
+  const ids = IDENTITIES.filter((x) => x.user !== null);
+  // One session of the test admin per identity, all signed in before any is used or signed out.
+  const sessions = new Map();
+  try {
+    for (const id of ids) {
+      const { jar } = await signIn(admin);
+      const m = await me(jar);
+      if (m.status !== 200 || typeof m.body?.csrfToken !== 'string') throw new Error(`the test admin: GET /api/me answered ${m.status}`);
+      sessions.set(id.code, { jar, csrf: m.body.csrfToken, me: m.body });
+    }
+    const answers = new Map();
+    await Promise.all(ids.map(async (id) => {
+      const s = sessions.get(id.code);
+      const context = { role: 'developer', groups: id.groups, country: CONTEXT_COUNTRY[id.code] };
+      const stored = { ...context, groups: [...context.groups].sort() };
+      const started = await viewAs(s, 'POST', context);
+      cell(id, null, "context pass: the test admin's session (realRole admin, no context) starts this identity's context: 201 with it",
+        s.me.realRole === 'admin' && s.me.viewAs === null && started.status === 201 && JSON.stringify(started.json) === JSON.stringify(stored)
+          ? [] : [`realRole ${s.me.realRole}, viewAs ${JSON.stringify(s.me.viewAs)}, HTTP ${started.status}`]);
+      if (started.status !== 201) return;
+      try {
+        answers.set(id.code, await proxyAnswers(id, s));
+      } finally {
+        const stopped = await viewAs(s, 'DELETE');
+        cell(id, null, 'context pass: the stop answers 204', stopped.status === 204 ? [] : [`HTTP ${stopped.status}`]);
+      }
+      cell(id, null, "context pass: after the stop, a request answers as the test admin's own identity (country B, cost masked)",
+        ownJudge(await cubeViaProxy(s, 'load', OWN_QUERY)));
+    }));
+    for (const id of ids) {
+      const ctx = answers.get(id.code);
+      if (!ctx) continue;
+      judgeAll(id, "proxy under the test admin's view-as context", ctx);
+      compareAll(id, "view-as context = the identity's own session through the proxy", ctx, results.get(id.code).proxy);
+    }
+  } finally {
+    for (const [code, s] of sessions) {
+      sessions.delete(code);
+      await logout(s.jar, s.csrf).catch(() => {});
+    }
+  }
 }
 
 try {

@@ -16,6 +16,14 @@
 // loaded, checked or handed back for revocation under another, and a refresh token is only ever sent to the provider
 // it came from. deleteOne (one row by its exact id_hash: a session ended, or the previous cookie's row at a sign-in)
 // and the purge of expired and idle rows take none: they only remove rows. One database belongs to one issuer.
+//
+// A session may hold a "view as" context (plan 1.4 package 8, task 1.4.6, migration 0006_view_as.sql, ADR 0036): the
+// column view_as, null for none, read only through src/viewAs.ts (identityFor). It is set and cleared by one conditional
+// statement each (viewAsStart, viewAsStop), on the caller's own row, in the transaction of its audit record
+// (src/routes/viewAs.ts). Every statement that removes a context without the admin asking reports it, so that its
+// view-as.stop record is written exactly when a context ended: recordCheck (the real role is no longer admin: it clears
+// view_as and reports whether it changed a non-null value, read under the row's lock), and deleteOne,
+// deleteForPlainSignOut, deleteByUser and purgeExpired (each deleted row's person and whether it held a context).
 import type pg from 'pg';
 
 /** The state of an unexpired session, by the age of its last successful check with Keycloak (D-1.3-c). */
@@ -38,6 +46,11 @@ export interface SessionRow {
   claims: Record<string, unknown>;
   csrfToken: string;
   refreshEnc: Buffer;
+  /**
+   * The stored view-as context (public.sessions.view_as), as stored; null or absent: none. Read only through
+   * identityFor (src/viewAs.ts), which validates it at every request (plan 1.4 package 8).
+   */
+  viewAs?: unknown;
 }
 
 /** A loaded session: the row, its state, and whether last_seen_at is a minute old (touch it). */
@@ -75,6 +88,22 @@ export interface SealedSessionToken {
   refreshEnc: Buffer;
 }
 
+/** A deleted row's person, and whether it held a view-as context (its view-as.stop record is written then). */
+export interface EndedRow {
+  userSub: string;
+  username: string;
+  hadViewAs: boolean;
+}
+
+/** A session a sign-out deleted: its sealed token (for the revocation) and its person. */
+export type SignedOutSession = SealedSessionToken & EndedRow;
+
+/** What recording a check did: whether the row was recorded, and whether that ended a view-as context (role-lost). */
+export interface CheckOutcome {
+  recorded: boolean;
+  viewAsEnded: boolean;
+}
+
 /** The transaction rejected a sign-in whose whole-second auth_time was not later than this cut-off. */
 export class AuthTimeBeforeCutoff extends Error {
   readonly minAuthTime: number;
@@ -86,13 +115,17 @@ export class AuthTimeBeforeCutoff extends Error {
   }
 }
 
-/** What a successful check records: the new sealed refresh token, and the claims and names of the new ID token. */
+/**
+ * What a successful check records: the new sealed refresh token, and the claims and names of the new ID token; and
+ * whether the real role of those claims is admin (plan 1.4 package 8: when it is not, the row's view-as context ends).
+ */
 export interface CheckRecord {
   refreshEnc: Buffer;
   claims: Record<string, unknown>;
   username: string;
   displayName: string;
   email: string;
+  realRoleIsAdmin: boolean;
 }
 
 /** Anything that runs a parameterised query: a pg.Pool or a pg.Client. */
@@ -119,7 +152,9 @@ export const SESSION_LIMITS = {
 /** The first key of lockUser's advisory lock: the ASCII bytes of "sess" read as one number. */
 export const USER_LOCK_NAMESPACE = 0x73657373;
 
-const COLUMNS = 'id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, refresh_enc';
+const COLUMNS = 'id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, refresh_enc, view_as';
+/** What a statement that deletes rows returns of each: its person and whether it held a view-as context. */
+const ENDED = 'user_sub, username, view_as IS NOT NULL AS had_view_as';
 
 /**
  * The statements, one SQL statement each. Parameters are values only; every time is now() or derived from it, except
@@ -150,22 +185,40 @@ export const SESSION_SQL = {
     'WHERE id_hash = $1 AND issuer = $2 AND expires_at > now() AND next_check_at <= now() ' +
     `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}' ` +
     `AND validated_at <= now() - interval '${SESSION_LIMITS.checkAfter}' RETURNING refresh_enc`,
+  // $8: whether the real role of the new claims is admin (plan 1.4 package 8). When it is not, view_as is cleared, and
+  // the statement reports whether it changed a non-null view_as to null: the old value is read in the same statement
+  // under the row's lock (FOR UPDATE), so a start that commits meanwhile is either waited for and seen, or not yet there.
   recordCheck:
-    'UPDATE public.sessions SET validated_at = now(), ' +
+    'WITH old AS (SELECT id_hash, view_as FROM public.sessions WHERE id_hash = $1 AND issuer = $7 ' +
+    `AND expires_at > now() AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}' FOR UPDATE) ` +
+    'UPDATE public.sessions s SET validated_at = now(), ' +
     `next_check_at = now() + interval '${SESSION_LIMITS.checkAfter}', refresh_enc = $2, claims = $3, ` +
-    'username = $4, display_name = $5, email = $6 WHERE id_hash = $1 AND issuer = $7 AND expires_at > now() ' +
-    `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}'`,
-  deleteOne: 'DELETE FROM public.sessions WHERE id_hash = $1',
+    'username = $4, display_name = $5, email = $6, view_as = CASE WHEN $8::boolean THEN s.view_as ELSE NULL END ' +
+    'FROM old WHERE s.id_hash = old.id_hash ' +
+    'RETURNING (old.view_as IS NOT NULL AND NOT $8::boolean) AS view_as_ended',
+  deleteOne: `DELETE FROM public.sessions WHERE id_hash = $1 RETURNING ${ENDED}`,
   deleteForPlainSignOut:
     'DELETE FROM public.sessions WHERE user_sub = $2 AND issuer = $4 AND (' +
     'id_hash = $1 OR (' +
     '$3::text IS NOT NULL AND idp_sid = $3 AND auth_time <= ' +
     '(SELECT at FROM public.signed_out_everywhere WHERE user_sub = $2)' +
-    ')) RETURNING id_hash, refresh_enc',
-  deleteByUser: 'DELETE FROM public.sessions WHERE user_sub = $1 AND issuer = $2 RETURNING id_hash, refresh_enc',
+    `)) RETURNING id_hash, refresh_enc, ${ENDED}`,
+  deleteByUser: `DELETE FROM public.sessions WHERE user_sub = $1 AND issuer = $2 RETURNING id_hash, refresh_enc, ${ENDED}`,
   purgeExpired:
     'DELETE FROM public.sessions WHERE expires_at <= now() ' +
-    `OR last_seen_at <= now() - interval '${SESSION_LIMITS.idleAfter}'`,
+    `OR last_seen_at <= now() - interval '${SESSION_LIMITS.idleAfter}' RETURNING ${ENDED}`,
+  // A view-as context set on the caller's own row only while it holds none, and cleared only while it holds one (plan
+  // 1.4 package 8): one conditional statement each, so two starts at once give one change; viewAsHeld then tells a row
+  // that holds one (409) from a row that is gone (401).
+  viewAsStart:
+    'UPDATE public.sessions SET view_as = $2 WHERE id_hash = $1 AND issuer = $3 AND expires_at > now() ' +
+    `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}' AND view_as IS NULL`,
+  viewAsStop:
+    'UPDATE public.sessions SET view_as = NULL WHERE id_hash = $1 AND issuer = $2 AND expires_at > now() ' +
+    `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}' AND view_as IS NOT NULL`,
+  viewAsHeld:
+    'SELECT view_as IS NOT NULL AS held FROM public.sessions WHERE id_hash = $1 AND issuer = $2 ' +
+    `AND expires_at > now() AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}'`,
   readSignOutCutoff:
     'SELECT floor(extract(epoch from at))::bigint AS at FROM public.signed_out_everywhere WHERE user_sub = $1',
   upsertSignOutCutoff:
@@ -187,6 +240,7 @@ interface DbRow {
   claims: Record<string, unknown>;
   csrf_token: string;
   refresh_enc: Buffer;
+  view_as: unknown;
   state: SessionState;
   touch_due: boolean;
 }
@@ -235,6 +289,7 @@ export async function loadSession(db: Queryable, idHash: Buffer, issuer: string)
       claims: r.claims,
       csrfToken: r.csrf_token,
       refreshEnc: r.refresh_enc,
+      viewAs: r.view_as ?? null,
     },
     state: r.state,
     touchDue: r.touch_due,
@@ -257,16 +312,47 @@ export async function claimCheck(db: Queryable, idHash: Buffer, issuer: string):
 
 /**
  * Records a successful check: validated now, the next one due in 60 seconds, the new sealed refresh token, and the
- * claims and names of the new ID token. False when the row is gone (a sign-out meanwhile), expired or idle.
+ * claims and names of the new ID token; and, when the real role is no longer admin, the row's view-as context cleared.
+ * recorded is false when the row is gone (a sign-out meanwhile), expired or idle; viewAsEnded is true only when this
+ * statement changed a non-null view_as to null (the role-lost record is written then and only then).
  */
-export async function recordCheck(db: Queryable, idHash: Buffer, r: CheckRecord, issuer: string): Promise<boolean> {
-  const values = [idHash, r.refreshEnc, JSON.stringify(r.claims), r.username, r.displayName, r.email, issuer];
-  return ((await db.query(SESSION_SQL.recordCheck, values)).rowCount ?? 0) === 1;
+export async function recordCheck(
+  db: Queryable,
+  idHash: Buffer,
+  r: CheckRecord,
+  issuer: string,
+): Promise<CheckOutcome> {
+  const values = [
+    idHash,
+    r.refreshEnc,
+    JSON.stringify(r.claims),
+    r.username,
+    r.displayName,
+    r.email,
+    issuer,
+    r.realRoleIsAdmin,
+  ];
+  const { rows } = await db.query<{ view_as_ended: boolean }>(SESSION_SQL.recordCheck, values);
+  const row = rows.length === 1 ? rows[0] : undefined;
+  return { recorded: row !== undefined, viewAsEnded: row?.view_as_ended === true };
 }
 
-/** Deletes one session. True when there was one. */
-export async function deleteSession(db: Queryable, idHash: Buffer): Promise<boolean> {
-  return ((await db.query(SESSION_SQL.deleteOne, [idHash])).rowCount ?? 0) === 1;
+interface EndedDbRow {
+  user_sub: string;
+  username: string;
+  had_view_as: boolean;
+}
+const endedRow = (r: EndedDbRow): EndedRow => ({
+  userSub: r.user_sub,
+  username: r.username,
+  hadViewAs: r.had_view_as === true,
+});
+
+/** Deletes one session: its person and whether it held a view-as context, or null when there was none. */
+export async function deleteSession(db: Queryable, idHash: Buffer): Promise<EndedRow | null> {
+  const { rows } = await db.query<EndedDbRow>(SESSION_SQL.deleteOne, [idHash]);
+  const r = rows.length === 1 ? rows[0] : undefined;
+  return r ? endedRow(r) : null;
 }
 
 /** Deletes this browser's current and same-sid pre-cut-off replacement rows of the issuer, returning their sealed tokens. */
@@ -276,28 +362,51 @@ export async function takePlainSignOutSessions(
   userSub: string,
   idpSid: string | null,
   issuer: string,
-): Promise<SealedSessionToken[]> {
-  const { rows } = await db.query<{ id_hash: Buffer; refresh_enc: Buffer }>(SESSION_SQL.deleteForPlainSignOut, [
-    idHash,
-    userSub,
-    idpSid,
-    issuer,
-  ]);
-  return rows.map((r) => ({ idHash: r.id_hash, refreshEnc: r.refresh_enc }));
+): Promise<SignedOutSession[]> {
+  const { rows } = await db.query<SignedOutDbRow>(SESSION_SQL.deleteForPlainSignOut, [idHash, userSub, idpSid, issuer]);
+  return rows.map(signedOut);
 }
 
-/** Deletes every session of a user (by sub) under the issuer. Answers how many. */
+interface SignedOutDbRow extends EndedDbRow {
+  id_hash: Buffer;
+  refresh_enc: Buffer;
+}
+const signedOut = (r: SignedOutDbRow): SignedOutSession => ({
+  idHash: r.id_hash,
+  refreshEnc: r.refresh_enc,
+  ...endedRow(r),
+});
+
+/**
+ * Deletes every session of a user (by sub) under the issuer. Answers how many.
+ * It has no caller (G1 pass 1 of plan 1.4 package 8). It answers only a count, so it cannot tell which deleted rows
+ * held a view-as context: a later caller must end those contexts with their view-as.stop records (ADR 0036; as the
+ * platform's other ends do, from the statement's own rows, e.g. takeUserSessions), or use a statement that does.
+ */
 export async function deleteUserSessions(db: Queryable, userSub: string, issuer: string): Promise<number> {
   return (await db.query(SESSION_SQL.deleteByUser, [userSub, issuer])).rowCount ?? 0;
 }
 
-/** Deletes every session of a user under the issuer and returns their sealed refresh tokens. */
-export async function takeUserSessions(db: Queryable, userSub: string, issuer: string): Promise<SealedSessionToken[]> {
-  const { rows } = await db.query<{ id_hash: Buffer; refresh_enc: Buffer }>(SESSION_SQL.deleteByUser, [
-    userSub,
-    issuer,
-  ]);
-  return rows.map((r) => ({ idHash: r.id_hash, refreshEnc: r.refresh_enc }));
+/** Deletes every session of a user under the issuer and returns their sealed refresh tokens and persons. */
+export async function takeUserSessions(db: Queryable, userSub: string, issuer: string): Promise<SignedOutSession[]> {
+  const { rows } = await db.query<SignedOutDbRow>(SESSION_SQL.deleteByUser, [userSub, issuer]);
+  return rows.map(signedOut);
+}
+
+/** Sets the row's view-as context while it holds none (plan 1.4 package 8). True when this statement set it. */
+export async function startViewAs(db: Queryable, idHash: Buffer, context: unknown, issuer: string): Promise<boolean> {
+  return ((await db.query(SESSION_SQL.viewAsStart, [idHash, JSON.stringify(context), issuer])).rowCount ?? 0) === 1;
+}
+
+/** Clears the row's view-as context while it holds one. True when this statement cleared it. */
+export async function stopViewAs(db: Queryable, idHash: Buffer, issuer: string): Promise<boolean> {
+  return ((await db.query(SESSION_SQL.viewAsStop, [idHash, issuer])).rowCount ?? 0) === 1;
+}
+
+/** Whether the row in use holds a view-as context; null when there is no such row (gone, expired or idle). */
+export async function viewAsHeld(db: Queryable, idHash: Buffer, issuer: string): Promise<boolean | null> {
+  const { rows } = await db.query<{ held: boolean }>(SESSION_SQL.viewAsHeld, [idHash, issuer]);
+  return rows.length === 1 ? rows[0]?.held === true : null;
 }
 
 /** The user's whole-second latest sign-out cut-off, or null when none is recorded. */
@@ -311,9 +420,10 @@ export async function upsertSignOutCutoff(db: Queryable, userSub: string): Promi
   await db.query(SESSION_SQL.upsertSignOutCutoff, [userSub]);
 }
 
-/** Deletes every expired or idle session. Answers how many. */
-export async function purgeExpiredSessions(db: Queryable): Promise<number> {
-  return (await db.query(SESSION_SQL.purgeExpired)).rowCount ?? 0;
+/** Deletes every expired or idle session. Answers how many, and the person of each deleted row that held a context. */
+export async function purgeExpiredSessions(db: Queryable): Promise<{ count: number; viewAsEnded: EndedRow[] }> {
+  const { rows, rowCount } = await db.query<EndedDbRow>(SESSION_SQL.purgeExpired);
+  return { count: rowCount ?? 0, viewAsEnded: rows.map(endedRow).filter((r) => r.hadViewAs) };
 }
 
 /** The code a failed purge is logged with: the error's SQLSTATE or system code, never its message. */
@@ -324,14 +434,21 @@ export function failureCode(e: unknown): string {
 
 /**
  * Starts the housekeeping: the purge runs once now and then every 10 minutes (pass 2 note 7: a restart must not
- * leave expired or idle rows for a whole interval). A failure is logged by its code only. Answers a function that stops it.
+ * leave expired or idle rows for a whole interval). A failure is logged by its code only. onViewAsEnded is called once
+ * per deleted row that held a view-as context (plan 1.4 package 8: its view-as.stop record, reason expired, written
+ * after the fact with the purge's time; src/server.ts wires it). Answers a function that stops it.
  */
 export function startSessionPurge(
   db: Queryable,
   log: (line: string) => void = (line) => console.error(line),
+  onViewAsEnded: (row: EndedRow) => void = () => {},
 ): () => void {
   const run = (): void => {
-    purgeExpiredSessions(db).catch((e: unknown) => log(`session purge failed: ${failureCode(e)}`));
+    purgeExpiredSessions(db)
+      .then((r) => {
+        for (const row of r.viewAsEnded) onViewAsEnded(row);
+      })
+      .catch((e: unknown) => log(`session purge failed: ${failureCode(e)}`));
   };
   run();
   const timer = setInterval(run, SESSION_LIMITS.purgeEveryMs);
