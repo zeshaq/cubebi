@@ -9075,3 +9075,36 @@ Built by `opus-builder` (Opus 5.5) in slot 1 from `c5ec982`, on the findings of
   reachable through the API only, without a banner.
 - **The orchestrator's records after the reboot:** the slot log and every capture are kept in a second place outside
   `/tmp` from this package on.
+
+### Merge and deploy (orchestrator, 2026-12-19)
+
+- **Pull request #60**, merged as `ac6881f`. Approved head `edfb7fd` (G1, security tier, scoped pass 2); the one later
+  commit, `cbc84ec`, holds records and planning files only (the build log, the filed review, the plan and the roadmap
+  page, by `git diff --name-only edfb7fd..cbc84ec`), and the head contained `origin/main` after the orchestrator's
+  fetch. The secret check over the whole range was clean and loaded the secret values.
+- **CI on `cbc84ec`, all six jobs green:** `static` 1m10s, `idp` 2m44s (the job pass 1's blocker was about),
+  `stack` 25m35s, `restore` 26m56s, `restore-keycloak` 13m6s, `keycloak` 40m28s; the docs deploy passed.
+- **The `stack` job crossed the plan's 25-minute line** (its own limit is 30 minutes). Against the run of package 4's
+  head (17m48s): the API tests took 1017 s where they took 702 s, and every step this package did not change was
+  slower too (the build and start 246 s for 178 s, `verify.sh` 74 s for 52 s, the guard self-tests 97 s for 74 s),
+  by about a third each. At that rate the earlier job would have taken a little over 24 minutes on this runner, so
+  most of the eight minutes are the runner and about one minute is the new cases (on this host the new program ran
+  32 s and the matrix 70 s for 64 s). No limit was raised. Carried to the plan of roadmap task 1.1.10, the next
+  planned: where the API programs run in CI, so that the job does not come near its limit on a slow runner. The owner
+  was told.
+- **The orchestrator's rehearsal from the commit** (`rehearse-rebuild.sh --upgrade-from 3db9b4f cbc84ec`, slot 1): "The
+  saved content is unchanged by the upgrade.", "All 199 checks passed.", session cases 78 passed, the authorisation
+  matrix 348 passed (70 s), roles and the permission matrix 317 passed (191 s), the audit log 26 passed, view as 70
+  passed (32 s), "API TESTS PASSED", the restore runbook 340 passed, refusal cases 0 failed, "REHEARSAL PASSED."; the
+  copy was removed.
+- **Deploy** at `cbc84ec` from the main checkout: the socket check passed; backup stamp `20261219T113820Z-cbc84ec` (the
+  app database, the Keycloak database and `.env`); no `.env` key was missing; `docker compose up -d --build --wait
+  --remove-orphans` exited 0 and recreated `cubebi-platform` and the one-shot `cubebi-migrate`, nothing else.
+  `cubebi-migrate` applied `0006_view_as.sql`; `bi_app` is at version 0006; no session and no audit row was changed.
+  The live check with `CUBEBI_EXPECT_TREE=1`: "All 195 checks passed." The hash of the saved content was the same
+  before and after. After the host's reboot earlier in the day the live stack had come back by itself and passed the
+  same 195 checks.
+- **Fingerprint comparisons:** four held; for the first builder's run none exists, which the owner accepted
+  (D-1.4-ac, the review outcome above).
+- **Open after this package:** the client part (plan 1.4 package 9), after task 1.1.10; until then the feature is
+  reachable through the API only. Task 1.4.6 stays unticked.
