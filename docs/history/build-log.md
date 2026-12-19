@@ -9034,3 +9034,44 @@ Built by `opus-builder` (Opus 5.5) in slot 1 from `c5ec982`, on the findings of
   loaded, no secrets found. The working tree's hashes were the same before and after the proof (the build log
   excepted, written afterwards).
 - Not verified here: CI's own run (its `idp` job ran here only as `test-realm.sh --idp` on this host) and the deploy.
+
+### Review outcome (orchestrator, 2026-12-19)
+
+- **G1, security tier, two passes.** Pass 1 on `3db9b4f..0b28d0a`: changes required (1 blocker, 3 should fix, 8
+  notes), nothing found in the product code. Fix round 1 answered all of it (above). Scoped pass 2 on
+  `c5ec982..edfb7fd`: approve, no blocker, no should fix, seven notes. Approved head `edfb7fd`. Both reports are filed
+  unchanged under `docs/history/reviews/` (`2026-12-19-g1-1.4.6-view-as-server.md` and `…-pass-2.md`). One fix round
+  of the two the gate allows was used.
+- **B1 was a hole in the plan, not in the builders' work:** the plan's list of what a new migration changes named four
+  places and not `scripts/test-realm.sh --idp`, which only CI's `idp` job runs. The plan now names it as the fifth
+  place, for every later migration.
+- **Pass 2's notes:** none is fixed here. Two are carried on the Phase 1 roadmap page to the next package that changes
+  the platform's files: the comment at `cubeIdentity()` on a null country key, and a check of the security page's
+  `file:line` references kept in the repository. The others (the unchecked answers of the two constraint drops, which
+  the next check catches; a reference that names the start of a statement) are accepted as they stand.
+- **The interrupted build and the missing comparison (D-1.4-ac).** The host rebooted while the first builder ran. No
+  fingerprint comparison exists for that run: the "before" capture went with the scratch folder, and the reboot
+  restarted every container. The orchestrator checked instead that the live containers were those of the last deploy
+  by id, that `.env` equalled the copy taken at that deploy and `backups/` held nothing newer, that every other
+  checkout was clean with nothing staged, that no copy or test object of the slot was left, that the live stack passed
+  `verify.sh` (195), and, from the builder's session transcript, that each of its 224 commands was inside its limits.
+  **The owner accepted the work on these checks on 2026-12-19** ("yes accept"), against the offered alternative of
+  building the package again. The control runs on the copy are on record only as lines of that transcript; pass 1
+  compared their "plant out" hashes with the committed files and found them equal.
+- **The other four comparisons held:** the second builder's, the fix round's (both "Rule holds for the builder") and
+  the two reviewers' ("Rule holds for the reviewer"). Their warnings were other projects' containers, networks and
+  volumes, some of which went away, among them unnamed volumes. Attributed by the orchestrator to those projects' own
+  work: the builders' and reviewers' commands, read from their transcripts, named none of them and held no prune,
+  no hand-typed compose command and no removal; Docker's log puts those containers' stops at times of their own,
+  none at a removal by a builder; each builder's one removal was its own copy through the rehearsal script, whose log
+  names only `cubebi-rb1` objects; and the same projects' stacks came up again in the same windows.
+- **Decided for the owner, who was away for most of the day** (standing instruction of 2026-12-15 and 2026-12-17;
+  each can be changed by a later package): D-1.4-x to D-1.4-aa in the plan, and D-1.4-ad (the reviewers' read-only
+  commands). D-1.4-ac is the owner's own.
+- **What the owner was told before the merge,** in the plan's words: the admin role alone is now enough to read any
+  row of CubeBI's own data some context can read, which ends design principle 5 and ADR 0031's rule 4 as they stood;
+  under a context the gate decides with the context's role and Cube's API scopes with the admin's own, an exception
+  to one sentence of ADR 0034; the audit log is read with SQL until task 1.7.2; and until package 9 the feature is
+  reachable through the API only, without a banner.
+- **The orchestrator's records after the reboot:** the slot log and every capture are kept in a second place outside
+  `/tmp` from this package on.

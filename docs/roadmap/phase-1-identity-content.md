@@ -206,3 +206,8 @@ providers. See the [backlog](backlog).
 - 2026-12-19: Task 1.4.6 reworded and split (plan 1.4, revisions 16 and 17, packages 8 and 9): the admin chooses a security
   context (a role, groups and a country), not a person (D-1.4-x, taken for the owner under the standing instruction);
   the server part is built first, the client part after task 1.1.10.
+- 2026-12-19: Task 1.4.6's first package (plan 1.4 package 8, the server part) left two small items from its review
+  (G1, security, pass 2), carried to the next package that changes the platform's files (task 1.7.2 as planned): the
+  comment at `cubeIdentity()` that a null country key "means nobody has a country" gains the view-as exception, and the
+  security page's `file:line` references get a check kept in the repository (the fix round's lived in a scratch
+  folder), so that added lines cannot make them stale unnoticed.
