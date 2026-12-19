@@ -229,3 +229,6 @@ providers. See the [backlog](backlog).
   from a scratch folder), the refusal's text checked in the self-test's older address cases, and one header sentence of
   `test-api.sh` ("before anything else is done") that is no longer exact. The security tier's path list in the
   [workflow](/guide/workflow) should also name `scripts/test-api.sh`, which now decides what CI runs.
+- 2026-12-20: Plan 1.4 package 10 merged (pull request #63): CI runs nine jobs, `stack` took 7m46s and the two `api` jobs
+  12m57s and 11m17s. Task 1.1.10 planned as package 9 of plan 1.1; its plan answers the two questions carried to it
+  (neither the session cases nor `restore` needs work now).
