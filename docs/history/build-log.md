@@ -8689,3 +8689,34 @@ written after it):
   01:49Z. The owner was told.
 - **D-1.4-w:** both reviewers' read-only commands outside their list (in pass 1 three `node -e` probes inside the live
   `cubebi-platform`, each a process of its own that wrote nothing), accepted under the owner's standing instruction.
+
+### Merge and deploy (orchestrator, 2026-12-19)
+
+- **Pull request #57**, merged as `c3d62f0`. Approved head `211bdfa` (G1, security tier, scoped pass 2); the one later
+  commit, `710daee`, holds records and planning files only (the build log, the filed review and the plan, by
+  `git diff --name-only 211bdfa..710daee`), and the head contained `origin/main` after the orchestrator's fetch. The
+  secret check over the whole range was clean and loaded the secret values.
+- **CI on `710daee`, all six jobs green:** `static` 1m8s, `idp` 2m21s (the new job: sign-in through a second provider),
+  `stack` 17m48s, `restore` 21m36s, `restore-keycloak` 14m47s, `keycloak` 37m12s; the docs deploy passed.
+- **The orchestrator's rehearsal from the commit** (`rehearse-rebuild.sh --upgrade-from f34f480 710daee`, slot 1): "The
+  saved content is unchanged by the upgrade.", "All 199 checks passed.", session cases 78 passed, the authorisation
+  matrix 215 passed (64 s), roles and the permission matrix 307 passed (228 s), the audit log 26 passed, "API TESTS
+  PASSED", the restore runbook 340 passed, refusal cases 0 failed, "REHEARSAL PASSED."; the copy was removed.
+- **Deploy** at `710daee` from the main checkout: the socket check passed; backup stamp `20261219T035246Z-710daee` (the
+  app database, the Keycloak database and `.env`); no `.env` key was missing (the fourteen new settings are optional and
+  stay unset, so the live stack keeps signing in through its own Keycloak); `docker compose up -d --build --wait
+  --remove-orphans` exited 0 and recreated `cubebi-platform` and the one-shot `cubebi-migrate`, nothing else.
+  `cubebi-migrate` applied `0005_session_issuer.sql`; `bi_app` is at version 0005. The live check with
+  `CUBEBI_EXPECT_TREE=1`: "All 195 checks passed." The hash of the saved content was the same before and after.
+- **Sessions:** migration 0005 empties the `sessions` table, as the plan says, so every session ends once at this
+  deploy. The table held no row at the time, so nobody was signed out. The backup runbook never saves session rows and
+  every restore empties them; deploying an earlier commit does not take the migration back. The owner was told before
+  the deploy.
+- **Every fingerprint comparison of the package held** (two builders', two reviewers'); the attribution of the
+  warnings is in the review outcome above.
+- **Decided for the owner, who was away** (standing instruction of 2026-12-15 and 2026-12-17; each can be changed by a
+  later package): D-1.4-o to D-1.4-s and D-1.4-u in the plan, and D-1.4-w. The sixth CI job adds a restriction to the
+  merge rule and is reported to the owner here.
+- **Carried:** the proxy's cookie rule and a changed cookie prefix (task 5.10.4); for the deployment that will set
+  another provider, three questions to pass on (O20): whether its client has a secret, whether its tokens carry a
+  country, and whether it needs the provider's own sign-out page.
