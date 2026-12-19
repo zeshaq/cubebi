@@ -3,13 +3,13 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
-**Last updated:** 2026-12-19 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress:
+**Last updated:** 2026-12-20 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress:
 epics 1.2 (Keycloak) and 1.3 (sign-in and sessions) are done and live, and so is epic 1.1 (engineering baseline) except
-the later task 1.1.9. Of epic 1.4 (per-user data security, replanned for DataMesh, O10 to O13), 1.4.6 is half done
-("view as" for admins: its server part is live since 2026-12-19, its client part follows task 1.1.10; 1.4.5, API scopes per role inside Cube, and 1.4.8, the identity provider as settings, are live since 2026-12-19); built-in roles (1.5.1), the audit log (1.7.1) and Keycloak's admin events (1.7.3) are live; the security page
+the later tasks 1.1.9 to 1.1.12. Of epic 1.4 (per-user data security, replanned for DataMesh, O10 to O13), 1.4.6 is half done
+("view as" for admins: its server part is live since 2026-12-19, its client part follows the browser driver, the first part of 1.1.10; 1.4.5, API scopes per role inside Cube, and 1.4.8, the identity provider as settings, are live since 2026-12-19); built-in roles (1.5.1), the audit log (1.7.1) and Keycloak's admin events (1.7.3) are live; the security page
 (1.8.7) is published. Phase 2 was started early on the owner's word with epic 2.0 (interface foundations, which changes
 no data path): epic 2.0 is complete and live (2.0.1 to 2.0.4, 2026-12-18); what it leaves open is listed on the
-Phase 2 page. Next, on the owner's word of 2026-12-18: back to Phase 1 with 1.4.5 and 1.4.8 (both done), then 1.4.6 (server part done; then 1.1.10 and the client part) and 1.7.2. The owner
+Phase 2 page. Next, on the owner's word of 2026-12-18: back to Phase 1 with 1.4.5 and 1.4.8 (both done), then 1.4.6 (server part done, and the API tests run in CI jobs of their own since 2026-12-20; now 1.1.10 in two packages, then the client part) and 1.7.2. The owner
 answered the two decisions 1.4.5 waited for on 2026-12-18 (plan 1.4, D-1.4-k and D-1.4-l), and added the process tasks
 1.1.10 to 1.1.12 (a browser driver in the repository, a trial of a cheaper builder model, a shorter `CLAUDE.md`); 1.1.10
 comes before the next interface package.

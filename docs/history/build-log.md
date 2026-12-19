@@ -9258,3 +9258,14 @@ the step 5 round as well, because nothing under `scripts/` or `.github/` changed
   case needs a user that is not root.
 - The first builder reported one stray read-only command that named a path in the main checkout which does not exist; it
   read nothing, and it is accepted under the owner's standing word on read-only slips.
+
+### Merge record (orchestrator, 2026-12-20)
+
+- Merged as pull request #63 (`04cf766`) at head `64d97b4` (approved head `0e5314c`; the later commit is records only).
+  Nothing to deploy: no product file changed; the live stack passed 195 of 195 before the merge.
+- **CI on the pull request, nine jobs green:** `stack` 7m46s of 15 minutes, `api (core)` 12m57s and `api (roles)` 11m17s
+  of 20, `api-sets` 4 s, `restore` 23m09s, `restore-keycloak` 12m52s, `keycloak` 46m57s, `idp` 2m46s, `static` 1m06s.
+- **The proofs only a fresh stack can give:** `api (roles)` printed "Audit log: 26 passed, 0 failed" (step 5, on real ids), and
+  each set passed on a stack that never had a full run. The scan read 251 records (`core`) and 180 (`roles`): no secret,
+  no JWT.
+- The orchestrator's rehearsal from that commit, `--upgrade-from 9da6c97`: "REHEARSAL PASSED.".
