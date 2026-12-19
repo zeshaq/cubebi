@@ -9108,3 +9108,112 @@ Built by `opus-builder` (Opus 5.5) in slot 1 from `c5ec982`, on the findings of
   (D-1.4-ac, the review outcome above).
 - **Open after this package:** the client part (plan 1.4 package 9), after task 1.1.10; until then the feature is
   reachable through the API only. Task 1.4.6 stays unticked.
+
+## 2026-12-19 · Plan 1.4 package 10 (part of task 1.4.6): the API tests in two CI jobs
+
+Branch `p1-1.4-6-api-ci-jobs` from `9da6c97`, slot 1, security tier, builder `opus-builder` (Claude Opus 5.5). It is the
+plan revision the 25-minute line for `stack` asked for, built. D-1.4-b's choice made again (D-1.4-ae): more jobs, no
+raised limit, and limits that are themselves the line. No product file changed; nothing to deploy.
+
+### Facts first (step 1; read from the code before any change, one corrected by the final proof)
+
+**(a) What `scripts/test-api.sh` runs, in its order, and what each program needs.**
+
+| Program | Of the script's setup | Of the programs before it |
+|---|---|---|
+| the `node --test` files | users 1 to 4; the first administrator's check (`first-admin.test.mjs`); the internal token's length | nothing |
+| `sessions.mjs` | users 1 to 4 (it disables 3 and deletes 4, which nothing after it uses) | it waits a second because the `node --test` files may have just signed user 1 out; same set |
+| `access-matrix.mjs` | users 5 to 11 and 17, the made-up group | nothing |
+| `roles.mjs` | users 12 to 16 (it changes the roles of 14 and 16 only) | nothing: it makes its own chart and dashboard |
+| `audit.mjs` | users 12 and 13 with the roles they were created with; the passwords of users 1 to 16 | every assertion counts from a mark of its own. Its last scan reads the records of every program before it. **And its check of the records' order needs the `core` programs to have run (below)** |
+| `view-as.mjs` | users 12, 13 and 17 | nothing: marks of its own; user 17's role is put back by itself |
+
+The first dependency is the audit program's scan, which the plan names and step 2 answers. **There is a second one, which
+the reading before the build missed and the final proof found; it is open** ("The second dependency", below). The
+plan says to stop and report in that case: the package is built and proved, and not ready to be merged as it stands.
+
+One more thing was looked at because the role program compares the text of a Semantic SQL answer with that of the same
+request sent again: a statement no test sends was sent three times in a row to the copy's Cube, and the first,
+uncached answer was the same text as the next two.
+
+**(b) What must be true of the stack before it starts.** The schema at migration 0006 and a realm with `finance`,
+`all-countries` and the four roles (the script refuses otherwise), sample data, and the pre-aggregation built in
+full: until its last partition is there, totals are partial with no error. `verify.sh` waits for that, and runs before
+the API tests in the rehearsal and, until now, in `stack`; each `api` job runs the same `verify.sh` first.
+
+**(c) Where the script's refusals are tested.** `scripts/slots.sh --self-test`: the slot binding (exit 2, its own text, no
+docker call) and the foreign addresses and prefixes, in a throwaway repository with a stub docker. The new refusals are
+tested there.
+
+**(d) Every page and comment that names CI's jobs, their number or their limits:** the head of `ci.yml` and the comment at
+`stack`'s limit; `CLAUDE.md`'s CI paragraph (three times "six"); `docs/guide/workflow.md`, "What CI is green means";
+`docs/guide/repository.md`'s line on `.github/`; `docs/reference/configuration.md`, "API tests"; ADR 0031's sentence on
+`stack`'s limit. `docs/design/operating-model.md` and condition 5 in `docs/guide/workflow.md` say that the workflow
+`ci.yml` builds, verifies and runs the API tests, which stays true, and name no job. `docs/plans/1.5-roles.md` holds the
+25-minute line itself, which the new text says it replaces. The other mentions of `stack` (the demo users in the
+configuration reference) are unchanged facts.
+
+### What was done
+
+- **`scripts/test-api.sh`:** one table names every program and its set (`core`, `roles`), with a list of the libraries
+  beside it; both are checked against the tests folder, both ways, in every run and before the allow-list.
+  `--set <name>` runs one set, `--list-sets` prints the names. The programs that ran are recorded by what started them (the
+  name handed to `node`) and compared with the table before the verdict. The script's own scan of the run's audit
+  records runs after the test users are removed, in every run. The last line names a set as a part.
+- **`scripts/slots.sh --self-test`:** 49 new assertions: the arguments, `--list-sets`, the tests folder's cases and seven
+  planted copies of the script, each with its exit status, its own text and an uncalled stub docker, each beside a
+  passing baseline.
+- **`.github/workflows/ci.yml`:** "API tests" left `stack`; `api-sets` (5 minutes) and the matrix job `api` (20 minutes) are
+  new; `stack` went from 30 minutes to 15. The limits carry the plan's words on what an overrun means.
+- **Pages:** those of fact (d), and the script's header. `CLAUDE.md` changed in the CI paragraph and the `test-api.sh` line of
+  the commands block only.
+
+Beyond the plan's text, in the same approach: the table also refuses a listed library that is missing, a program that is
+also a library, a set named twice and a table without the `*.test.mjs` entry; an unselected first-administrator test is
+said to send no password.
+
+### The second dependency (open): `api (roles)` would fail on every fresh stack
+
+- **What it is.** `tests/api/audit.mjs` labels each record's object by comparing its id with the chart's id, then the
+  dashboard's, then the tile's, without looking at the record's object type. Charts, dashboards and tiles are numbered
+  by three counters of their own, so a tile whose number equals the chart's is labelled `chart`, and the case "the records,
+  in order: each action with its object type, id and detail" fails. The audit log itself is right.
+- **Why the split meets it.** After `seed-demo.sh` a fresh stack has 7 charts, 7 tiles and 1 dashboard. The role program
+  creates 5 charts and 4 tiles, so the audit program's chart gets number 13 and its second tile number 13 as well. In the
+  whole run the `core` programs create more charts than tiles first, and the counters lie apart.
+- **How it was found.** On the kept copy the sixth control failed for a second reason: after several runs of the
+  shortened set the counters had met. The control's plant cannot act before the programs have ended.
+- **Proved on the copy.** With the three counters set to the offsets of a fresh stack (`setval` only, no row changed),
+  `--set roles` failed with that one case (audit 25 passed, 1 failed). With the same offsets and a scratch copy of the tests
+  folder (`CUBEBI_TESTS_DIR`) in which the label also compares the object type, one line, it passed (audit 26 passed).
+- **Not fixed here.** The plan says that no program is edited, and that another dependency is reported. The proposed fix is
+  that one line of `tests/api/audit.mjs`. It makes the case stricter, not looser.
+
+### Verified
+
+- **One rehearsal** (`KEEP=1`, `--upgrade-from 9da6c97 --worktree`, slot 1, 3532 s, beside the Kimi self-test for its first
+  part): "All 199 checks passed.", the `node --test` files 86 of 86, session cases 78, the matrix 348, the role program
+  317, the audit program 26, view as 70, each 0 failed and as on the base; the scan read 435 records: no secret, no JWT,
+  435 with a test user's name; "API TESTS PASSED (…)"; the restore runbook 340 passed; "REHEARSAL PASSED.".
+- **The sets on the kept copy.** `--set core` (598 s): 86, 78 and 348, 251 records scanned, "API TEST SET core PASSED (a part,
+  not the whole run; …)". `--set roles` (605 s): 317, 26 and 70, 184 records scanned, "API TEST SET roles PASSED (…)". The content
+  hash was the same before and after each, and nothing was left behind.
+- **Seven negative controls on the kept copy,** planted in the worktree's script one at a time with `--set roles` shortened to
+  the audit and view-as programs. The shortened script without a fault passed first (57 records). Each control ended
+  with exit 1 and "API TEST SET roles FAILED.", every program green and exactly one reason: a made-up JWT shape in a record
+  ("1 record(s) hold a JWT shape"); a test user's generated password in a record ("1 record(s) hold the client secret, the
+  session key or a test user's password"); a read that fails ("audit_log could not be read"); a mark that leaves no
+  record ("there is no record after the mark"); an empty client secret ("KEYCLOAK_PLATFORM_CLIENT_SECRET is empty or
+  missing"); the call of the view-as program removed ("the programs that ran are not those of the table: wanted
+  audit.mjs view-as.mjs; ran audit.mjs"); user names that are not this run's ("the same search finds none of this run's
+  user names"). After each, the script's SHA-256 equalled the one the rehearsal ran. The client-secret control's first run
+  is the one that met the second dependency; it was run again with the counters far apart.
+- **The scan's other refusals,** on made-up values without Docker, with the functions taken from the script: 16 of 16
+  (a missing or empty session key, password or user name, a search that cannot run and so gives no number, and the
+  cases above).
+- `./scripts/slots.sh --self-test`: 248 of 248. `./scripts/run-kimi.sh --self-test`: 296 of 296.
+  `./scripts/test-restore-runbook.sh --self-test` (it reads `ci.yml`): 306 of 306. The docs build: complete.
+- **`ci.yml`:** parsed; the shared steps of `api` equal `stack`'s; no expression in a script's text; the step of
+  `api-sets` run as written gives `["core", "roles"]`, and exits 2 when the script fails and 1 when it prints nothing.
+  The words on an overrun are the plan's in all five places, compared by a script.
+- **Not verified:** CI itself (the nine jobs and their times), and a set on a stack that never had a full run.

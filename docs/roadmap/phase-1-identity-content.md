@@ -221,3 +221,6 @@ providers. See the [backlog](backlog).
 - 2026-12-19: Plan 1.4 revision 20 (gate P pass 13 on package 10): the limits of CI's `stack` and `api` jobs become the
   line past which a plan revision is due, so an overrun fails CI. Two questions go to the plan of task 1.1.10: whether
   the session cases need to be faster, and the time of CI's `restore` job (26m56s of 35 minutes).
+- 2026-12-19: Task 1.4.6's second package built (plan 1.4 package 10): the API tests leave CI's `stack` job and run in two
+  jobs of their own, `api (core)` and `api (roles)`, whose limits, like `stack`'s, are the line past which a plan revision
+  is due. It ticks nothing; the client part (package 9) is still to come, after task 1.1.10.

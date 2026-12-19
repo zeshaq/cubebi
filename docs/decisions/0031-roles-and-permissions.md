@@ -135,7 +135,8 @@ permission.
 - The API tests' users now need roles: `scripts/test-api.sh` gives each the lowest role its tests need and adds five role
   users and `tests/api/roles.mjs`, which checks the whole table as each role, the unmatched and encoded requests, that
   refusals change no content, and a role raised and lowered. That adds kcadm runs (each starts a JVM) and time to CI's
-  `stack` job, whose limit goes from 20 to 30 minutes. On slot 1's copy (2026-12-14, the same host, one after the
+  `stack` job, whose limit goes from 20 to 30 minutes (since plan 1.4 package 10 the API tests run in CI jobs of their own,
+  `api`, and `stack`'s limit is 15 minutes). On slot 1's copy (2026-12-14, the same host, one after the
   other) the API stage of the rehearsal took 552 s for the unchanged `HEAD` and 866 s with this change: the role program
   155 s, the five users and twelve role assignments 26 s (users created 67 s against 41 s), the clean-up of the five
   more users about 4 s, and the rest the host's own variance between the two runs (the unchanged session cases took 443 s

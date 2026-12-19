@@ -4,6 +4,21 @@
 #   CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh     # a throwaway copy (rehearse-rebuild.sh KEEP=1)
 #   CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-api.sh             # the stack on 18450: CI's own stack, or on the
 #                                                               # owner's word only (the tests write)
+#   ... ./scripts/test-api.sh --set core | --set roles          # only that set's programs (a part, not the whole run)
+#   ./scripts/test-api.sh --list-sets                           # the sets' names, one per line, and nothing else
+#
+# The sets (plan 1.4 package 10). One table (API_SETS below) names every program this script runs and its set: "core" is
+# the node --test files, sessions.mjs and access-matrix.mjs; "roles" is roles.mjs, audit.mjs and view-as.mjs. Without an
+# argument every program runs, in one order (the rehearsal, the builders, a kept copy). --set <name> runs only that
+# set's; the setup (all seventeen users, the group, the first administrator's check), the content hash, the leftover
+# checks, the scan of the run's audit records and the clean-up are the same in every case. CI runs one job `api` per name
+# that --list-sets prints, each on a stack of its own (.github/workflows/ci.yml), so no set may need what another leaves.
+# The table is checked against the tests folder in every run and by --list-sets, before anything is created: every *.mjs
+# file that is not a *.test.mjs is a program in exactly one set or a library (API_LIBRARIES), and every name is a file
+# there; otherwise the run is refused, and --list-sets prints no name. Before the verdict the programs that ran must be
+# exactly those of the table (or of the set), or the run fails. A new program is added to one set here; a new library
+# to the list. The last line names what ran: "API TESTS PASSED (...)" or "API TESTS FAILED." for the whole run,
+# "API TEST SET <name> PASSED (a part, not the whole run; ...)" or "API TEST SET <name> FAILED." for a set.
 #
 # The tests create and delete their own objects (names start with apitest-). So that they never write to the live
 # stack by accident, the address is checked against an allow-list before anything else is done:
@@ -66,7 +81,7 @@
 # matrix's queries group it (sample data, not secret). Its results go to stderr, its last line on stdout is
 # "@done <passed> <failed>".
 #
-# The roles and the permission matrix (plan 1.5 package 1, task 1.5.1, ADR 0031): tests/api/roles.mjs runs last, in a
+# The roles and the permission matrix (plan 1.5 package 1, task 1.5.1, ADR 0031): tests/api/roles.mjs runs next, in a
 # fourth container (cubebi-apitest-roles), as a coprocess in the same way. It signs in as users 12 to 16 and sends every
 # entry of the permission table as each of them, and asks this script for six operations: "hash" (the content hash,
 # below), "setback" (as for the session cases), "direct" (a request to the platform's own port, as for the session
@@ -110,15 +125,25 @@
 # "failclosed" (the audit program's constraint, refused on the live stack as there) and "hash"; the matrix (above) also
 # signs in as user 17 for its context pass.
 #
+# No secret in an audit record (plan 1.4 package 10): after the last program, once the test users are removed (some records
+# are written after the answer, so the last ones need that moment), this script reads every audit record written since it
+# started and searches the text for the stack's client secret and session key, the password of each of the seventeen
+# users and a JWT shape. This is done in every run, whole or set, so it covers the records of every program that ran; the
+# audit program's own scan (above) covers what came before it and its own cookies. The values reach grep on a pipe, and
+# only counts are printed. The run fails on a hit, and when the search proves nothing: a read that failed, no record, a
+# value to search for that is empty or missing, a count that is no number, or the same search finding none of this run's
+# user names in the records (the positive control).
+#
 # The six Node containers are cubebi-apitest, cubebi-apitest-sessions, cubebi-apitest-matrix, cubebi-apitest-roles,
 # cubebi-apitest-audit and cubebi-apitest-viewas (in slot N cubebi-apitestN, cubebi-apitestN-sessions,
 # cubebi-apitestN-matrix, cubebi-apitestN-roles, cubebi-apitestN-audit and cubebi-apitestN-viewas); they get CUBEBI_SLOT,
 # and tests/api/lib.mjs repeats the slot's allow-list.
 #
 # Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
-# this tree's tests/api; a scratch copy of the tests for trying a deliberately broken one).
-# Exit status: 0 all passed; 1 a test failed, the content changed or apitest- objects (or users, or a group) exist; 2
-# refused or unusable.
+# this tree's tests/api; a scratch copy of the tests for trying a deliberately broken one; the table is checked against it).
+# Exit status: 0 all passed (or the sets were listed); 1 a test failed, the content changed, apitest- objects (or users,
+# or a group) exist, the scan of the audit records failed or a program of the table did not run; 2 refused or unusable
+# (an unknown set or argument and a table that does not fit the tests folder among them, before anything is created).
 # Needs: bash, docker, openssl, python3, sha256sum.
 set -euo pipefail
 
@@ -140,6 +165,77 @@ VIEWAS_CONTAINER="cubebi-apitest$SLOT_SFX-viewas"
 AUDIT_FAIL_CONSTRAINT=apitest_audit_fail_closed
 COPY_PORT4="$(slot_port4 "$SLOT")"
 
+# ---- 0b. The sets of programs, and the arguments (plan 1.4 package 10; the header above) --------------------------
+# One line per set: "<name>: <programs>". '*.test.mjs' stands for all the node --test files, which run as one program.
+API_SETS='core: *.test.mjs sessions.mjs access-matrix.mjs
+roles: roles.mjs audit.mjs view-as.mjs'
+# The modules the programs import; never run.
+API_LIBRARIES='lib.mjs access-lib.mjs'
+SET_NAMES=()          # the sets, in the table's order
+PROGRAMS=()           # every program of the table
+declare -A SET_OF=()  # program -> its set
+# check_table: the table and the library list against the tests folder, both ways; refuses (exit 2) on any difference.
+check_table() {
+  local LC_ALL=C line name entry listing f
+  local -a entries libraries
+  listing="$(find "$tests_dir" -maxdepth 1 -name '*.mjs' ! -type d -printf '%f\n' 2>/dev/null)" ||
+    refuse "the tests folder $tests_dir could not be listed."
+  [ -n "$listing" ] || refuse "the tests folder $tests_dir holds no *.mjs file."
+  while IFS= read -r line; do
+    [[ "$line" =~ ^([a-z][a-z0-9-]*):(.*)$ ]] ||
+      refuse "the table of sets: the line '$line' does not begin with a set name ([a-z][a-z0-9-]*) and a colon."
+    name="${BASH_REMATCH[1]}"
+    read -ra entries <<<"${BASH_REMATCH[2]}"
+    for f in "${SET_NAMES[@]}"; do [ "$f" != "$name" ] || refuse "the table of sets names the set $name twice."; done
+    [ "${#entries[@]}" -gt 0 ] || refuse "the table of sets: the set $name holds no program."
+    SET_NAMES+=("$name")
+    for entry in "${entries[@]}"; do
+      [ -z "${SET_OF[$entry]:-}" ] || refuse "the table of sets names $entry twice (sets ${SET_OF[$entry]} and $name); a program is in exactly one set."
+      if [ "$entry" = '*.test.mjs' ]; then
+        compgen -G "$tests_dir/*.test.mjs" >/dev/null || refuse "no *.test.mjs files in $tests_dir"
+      else
+        case "$entry" in *.test.mjs) refuse "the table of sets names $entry; the node --test files are the one entry *.test.mjs." ;; esac
+        [ -f "$tests_dir/$entry" ] || refuse "the table of sets names $entry (set $name), which is not a file in $tests_dir."
+      fi
+      SET_OF["$entry"]="$name"; PROGRAMS+=("$entry")
+    done
+  done <<<"$API_SETS"
+  read -ra libraries <<<"$API_LIBRARIES"
+  for entry in "${libraries[@]}"; do
+    [ -z "${SET_OF[$entry]:-}" ] || refuse "$entry is both a program (set ${SET_OF[$entry]}) and a listed library."
+    [ -f "$tests_dir/$entry" ] || refuse "the list of libraries names $entry, which is not a file in $tests_dir."
+  done
+  while IFS= read -r f; do
+    case "$f" in
+      *.test.mjs) [ -n "${SET_OF['*.test.mjs']:-}" ] || refuse "$f in $tests_dir is run by no set (the table lacks the entry *.test.mjs)." ;;
+      *) [ -n "${SET_OF[$f]:-}" ] || [[ " $API_LIBRARIES " == *" $f "* ]] ||
+          refuse "$f in $tests_dir is in no set of the table and not a listed library; add it to API_SETS or API_LIBRARIES in scripts/test-api.sh." ;;
+    esac
+  done <<<"$listing"
+}
+USAGE="usage: test-api.sh [--set <name> | --list-sets]"
+mode=all; API_SET=""
+case "${1:-}" in
+  "") [ $# -eq 0 ] || refuse "unexpected argument '$*' ($USAGE)" ;;
+  --list-sets) [ $# -eq 1 ] || refuse "unexpected argument '$2' after --list-sets ($USAGE)"; mode=list ;;
+  --set)
+    [ -n "${2:-}" ] || refuse "--set needs the name of a set ($USAGE; --list-sets prints the names)"
+    [ $# -eq 2 ] || refuse "unexpected argument '$3' after --set $2 ($USAGE)"
+    mode=set; API_SET="$2" ;;
+  *) refuse "unexpected argument '$1' ($USAGE)" ;;
+esac
+tests_dir="${CUBEBI_TESTS_DIR:-$(dirname "$0")/../tests/api}"
+tests_dir="$(realpath -e -- "$tests_dir" 2>/dev/null)" || refuse "no tests folder: ${CUBEBI_TESTS_DIR:-tests/api}"
+check_table
+if [ "$mode" = list ]; then printf '%s\n' "${SET_NAMES[@]}"; exit 0; fi
+# RUN: the programs of this run. RAN: those that ran, each recorded by what started it, compared with RUN at the end.
+RUN=(); RAN=()
+for p in "${PROGRAMS[@]}"; do
+  if [ "$mode" = all ] || [ "${SET_OF[$p]}" = "$API_SET" ]; then RUN+=("$p"); fi
+done
+[ "${#RUN[@]}" -gt 0 ] || refuse "unknown set '$API_SET'; the sets are: ${SET_NAMES[*]}."
+selected() { local p; for p in "${RUN[@]}"; do if [ "$p" = "$1" ]; then return 0; fi; done; return 1; }
+
 # ---- 1. The allow-list. Nothing above this block sends a request or runs docker. -------------------------------
 url="${CUBEBI_URL:-http://127.0.0.1:18450}"
 url="${url%/}"
@@ -160,10 +256,6 @@ fi
 export CUBEBI_URL="$url"
 
 # ---- 2. Everything below acts on the stack the allow-list chose. ------------------------------------------------
-tests_dir="${CUBEBI_TESTS_DIR:-$(dirname "$0")/../tests/api}"
-tests_dir="$(realpath -e -- "$tests_dir" 2>/dev/null)" || refuse "no tests folder: ${CUBEBI_TESTS_DIR:-tests/api}"
-compgen -G "$tests_dir/*.test.mjs" >/dev/null || refuse "no *.test.mjs files in $tests_dir"
-
 psql_q() { docker exec "$prefix-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
 
 # leftovers: the number of charts and dashboards whose name starts with apitest-.
@@ -180,6 +272,7 @@ content_hash() {
 }
 
 echo "API tests against $target: $url (containers $prefix-…)"
+if [ "$mode" = set ]; then echo "Only the set $API_SET (a part, not the whole run): ${RUN[*]}"; fi
 before_left="$(leftovers)" || refuse "could not read $prefix-db (is the stack running?)"
 [ "$before_left" = 0 ] || {
   echo "test-api: $before_left apitest- chart(s) or dashboard(s) already exist on $prefix-db; refusing to run." >&2
@@ -310,7 +403,11 @@ case "$first_admin" in
   pending)
     export CUBEBI_FIRST_ADMIN_PASSWORD
     unset CUBEBI_FIRST_ADMIN_SKIP   # a value from the caller's environment must not skip the test
-    echo "First administrator: UPDATE_PASSWORD pending and no failed sign-in; its sign-in test sends the .env first password." ;;
+    if selected '*.test.mjs'; then
+      echo "First administrator: UPDATE_PASSWORD pending and no failed sign-in; its sign-in test sends the .env first password."
+    else
+      echo "First administrator: UPDATE_PASSWORD pending and no failed sign-in; its sign-in test is not in this set, so no password is sent for owner."
+    fi ;;
   "skip: "*)
     unset CUBEBI_FIRST_ADMIN_PASSWORD
     export CUBEBI_FIRST_ADMIN_SKIP="${first_admin#skip: }"
@@ -464,17 +561,23 @@ echo "Created seventeen test users in realm cubebi (apitest-user-…; 5 to 11 wi
 # file signs in; signIn's one next-second retry handles a sequential sign-out in that second. The session suite and unit
 # tests retain the deliberate concurrent/racing cases.
 rc=0
-docker run --rm --name "$CONTAINER" --network host --read-only --user node \
-  -v "$tests_dir:/tests/api:ro" -w /tests \
-  -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
-  -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
-  -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
-  "$NODE_IMAGE" node --test --test-concurrency=1 --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
+if selected '*.test.mjs'; then
+  docker run --rm --name "$CONTAINER" --network host --read-only --user node \
+    -v "$tests_dir:/tests/api:ro" -w /tests \
+    -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
+    -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
+    -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
+    "$NODE_IMAGE" node --test --test-concurrency=1 --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
+  RAN+=('*.test.mjs')
+fi
 
 # ---- 4. The session cases that need psql or kcadm.sh (tests/api/sessions.mjs, as a coprocess) --------------------
 # answer <operation> <arguments...>: one operation for sessions.mjs; prints "ok <answer>" or "error <why>". Every
 # argument is checked against a fixed pattern before it reaches SQL or kcadm.sh.
 admin_sql() { docker exec "$prefix-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At -c "$1" 2>/dev/null; }
+# audit_records: every audit record written since this run started, as text, one per line ("auditscan" and the scan at the
+# end of the run).
+audit_records() { admin_sql "select coalesce(string_agg(t::text, E'\\n' order by t.id), '') from public.audit_log t where id > $audit_mark"; }
 MARKS=()
 # A direct request to the platform's unpublished port, for package 4's internal-path refusals. The JSON request (which
 # may hold a session cookie) is passed by environment name only; only the status and fixed JSON error body come back.
@@ -798,7 +901,7 @@ answer() {
       local secrets
       secrets="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)"$'\n'"$(env_value CUBEBI_SESSION_KEY)" || true
       [ "$(printf '%s\n' "$secrets" | grep -c .)" = 2 ] || { unset secrets; echo "error no KEYCLOAK_PLATFORM_CLIENT_SECRET or CUBEBI_SESSION_KEY to scan for"; return; }
-      out="$(admin_sql "select coalesce(string_agg(t::text, E'\\n' order by t.id), '') from public.audit_log t where id > $audit_mark")" ||
+      out="$(audit_records)" ||
         { unset secrets; echo "error psql"; return; }
       echo "ok $(printf '%s\n' "$out" | grep -c . || true) $(printf '%s\n' "$out" | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "$secrets") || true) $(printf '%s\n' "$out" | grep -cE 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.' || true)"
       unset secrets ;;
@@ -833,9 +936,10 @@ answer() {
 # run_coprocess <allowed operations> <docker run arguments...>: runs one Node container as a coprocess. Each line
 # "@ask <operation> <arguments>" it writes is answered on its stdin (only the operations allowed for it, a regular
 # expression; any other is answered "error not allowed"), "@done <passed> <failed>" sets CO_PASSED and CO_FAILED, and
-# every other line is printed. Without an "@done" line the run counts as failed.
+# every other line is printed. Without an "@done" line the run counts as failed. The program it ran (the last argument)
+# is recorded in RAN for the check at the end.
 run_coprocess() {
-  local allowed="$1" co_pid co_in co_out line
+  local allowed="$1" co_pid co_in co_out line program="${!#}"
   local -a req
   shift
   CO_PASSED=0; CO_FAILED=1
@@ -855,67 +959,119 @@ run_coprocess() {
   done
   wait "$co_pid" 2>/dev/null || true
   exec {co_in}<&- {co_out}>&-
+  RAN+=("${program##*/}")
 }
-echo "Session cases (tests/api/sessions.mjs; psql and kcadm.sh asked of this script):"
-run_coprocess 'setback|expire|unseal|idle|aftercutoff|row|rowscan|count|kcsessions|disable|delete|adminlogout|group|ungroup|clearrows|cutoff|readcutoff|direct|purge|mark|log|logall' \
-  -i --rm --name "$SESSIONS_CONTAINER" --network host --read-only --user node \
-  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
-  -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
-  -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
-  "$NODE_IMAGE" node api/sessions.mjs
-echo "Session cases: $CO_PASSED passed, $CO_FAILED failed."
-[ "$CO_FAILED" = 0 ] || rc=1
+if selected sessions.mjs; then
+  echo "Session cases (tests/api/sessions.mjs; psql and kcadm.sh asked of this script):"
+  run_coprocess 'setback|expire|unseal|idle|aftercutoff|row|rowscan|count|kcsessions|disable|delete|adminlogout|group|ungroup|clearrows|cutoff|readcutoff|direct|purge|mark|log|logall' \
+    -i --rm --name "$SESSIONS_CONTAINER" --network host --read-only --user node \
+    -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
+    -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
+    -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
+    "$NODE_IMAGE" node api/sessions.mjs
+  echo "Session cases: $CO_PASSED passed, $CO_FAILED failed."
+  [ "$CO_FAILED" = 0 ] || rc=1
+fi
 
 # ---- 5. The authorisation test matrix (tests/api/access-matrix.mjs, as a coprocess; plan 1.4 package 6) -------------
-echo "Authorisation test matrix (tests/api/access-matrix.mjs; Cube directly and the database's side asked of this script):"
-m_start=$SECONDS
-run_coprocess 'cube|truth' \
-  -i --rm --name "$MATRIX_CONTAINER" --network host --read-only --user node \
-  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e APITEST_GROUP \
-  -e APITEST_USER_5 -e APITEST_PASSWORD_5 -e APITEST_USER_6 -e APITEST_PASSWORD_6 \
-  -e APITEST_USER_7 -e APITEST_PASSWORD_7 -e APITEST_USER_8 -e APITEST_PASSWORD_8 \
-  -e APITEST_USER_9 -e APITEST_PASSWORD_9 -e APITEST_USER_10 -e APITEST_PASSWORD_10 \
-  -e APITEST_USER_11 -e APITEST_PASSWORD_11 -e APITEST_USER_17 -e APITEST_PASSWORD_17 \
-  "$NODE_IMAGE" node api/access-matrix.mjs
-echo "Authorisation test matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - m_start)) s)."
-[ "$CO_FAILED" = 0 ] || rc=1
+if selected access-matrix.mjs; then
+  echo "Authorisation test matrix (tests/api/access-matrix.mjs; Cube directly and the database's side asked of this script):"
+  m_start=$SECONDS
+  run_coprocess 'cube|truth' \
+    -i --rm --name "$MATRIX_CONTAINER" --network host --read-only --user node \
+    -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e APITEST_GROUP \
+    -e APITEST_USER_5 -e APITEST_PASSWORD_5 -e APITEST_USER_6 -e APITEST_PASSWORD_6 \
+    -e APITEST_USER_7 -e APITEST_PASSWORD_7 -e APITEST_USER_8 -e APITEST_PASSWORD_8 \
+    -e APITEST_USER_9 -e APITEST_PASSWORD_9 -e APITEST_USER_10 -e APITEST_PASSWORD_10 \
+    -e APITEST_USER_11 -e APITEST_PASSWORD_11 -e APITEST_USER_17 -e APITEST_PASSWORD_17 \
+    "$NODE_IMAGE" node api/access-matrix.mjs
+  echo "Authorisation test matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - m_start)) s)."
+  [ "$CO_FAILED" = 0 ] || rc=1
+fi
 
 # ---- 6. The roles and the permission matrix (tests/api/roles.mjs, as a coprocess; plan 1.5 package 1) ----------------
-echo "Roles and the permission matrix (tests/api/roles.mjs; the content hash, set-backs, direct requests, role changes, admin events and Cube's API scopes asked of this script):"
-r_start=$SECONDS
-run_coprocess 'hash|setback|direct|role|adminevents|scope' \
-  -i --rm --name "$ROLES_CONTAINER" --network host --read-only --user node \
-  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
-  -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \
-  -e APITEST_USER_14 -e APITEST_PASSWORD_14 -e APITEST_USER_15 -e APITEST_PASSWORD_15 \
-  -e APITEST_USER_16 -e APITEST_PASSWORD_16 \
-  "$NODE_IMAGE" node api/roles.mjs
-echo "Roles and the permission matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - r_start)) s)."
-[ "$CO_FAILED" = 0 ] || rc=1
+if selected roles.mjs; then
+  echo "Roles and the permission matrix (tests/api/roles.mjs; the content hash, set-backs, direct requests, role changes, admin events and Cube's API scopes asked of this script):"
+  r_start=$SECONDS
+  run_coprocess 'hash|setback|direct|role|adminevents|scope' \
+    -i --rm --name "$ROLES_CONTAINER" --network host --read-only --user node \
+    -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
+    -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \
+    -e APITEST_USER_14 -e APITEST_PASSWORD_14 -e APITEST_USER_15 -e APITEST_PASSWORD_15 \
+    -e APITEST_USER_16 -e APITEST_PASSWORD_16 \
+    "$NODE_IMAGE" node api/roles.mjs
+  echo "Roles and the permission matrix: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - r_start)) s)."
+  [ "$CO_FAILED" = 0 ] || rc=1
+fi
 
 # ---- 7. The audit log (tests/api/audit.mjs, as a coprocess; plan 1.7 package 1) ---------------------------------------
-echo "Audit log (tests/api/audit.mjs; audit_log read, the append-only and fail-closed cases and the content hash asked of this script):"
-a_start=$SECONDS
-run_coprocess 'hash|auditmax|audit|auditnew|auditrun|auditscan|appendonly|failclosed' \
-  -i --rm --name "$AUDIT_CONTAINER" --network host --read-only --user node \
-  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
-  $(for n in $(seq 1 16); do printf -- '-e APITEST_USER_%s -e APITEST_PASSWORD_%s ' "$n" "$n"; done) \
-  "$NODE_IMAGE" node api/audit.mjs
-echo "Audit log: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - a_start)) s)."
-[ "$CO_FAILED" = 0 ] || rc=1
+if selected audit.mjs; then
+  echo "Audit log (tests/api/audit.mjs; audit_log read, the append-only and fail-closed cases and the content hash asked of this script):"
+  a_start=$SECONDS
+  run_coprocess 'hash|auditmax|audit|auditnew|auditrun|auditscan|appendonly|failclosed' \
+    -i --rm --name "$AUDIT_CONTAINER" --network host --read-only --user node \
+    -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
+    $(for n in $(seq 1 16); do printf -- '-e APITEST_USER_%s -e APITEST_PASSWORD_%s ' "$n" "$n"; done) \
+    "$NODE_IMAGE" node api/audit.mjs
+  echo "Audit log: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - a_start)) s)."
+  [ "$CO_FAILED" = 0 ] || rc=1
+fi
 
 # ---- 8. "View as" (tests/api/view-as.mjs, as a coprocess; plan 1.4 package 8) ------------------------------------------
-echo "View as (tests/api/view-as.mjs; audit_log, session rows, set-backs, idle and unsealed rows, role changes, the fail-closed constraint and the content hash asked of this script):"
-v_start=$SECONDS
-run_coprocess 'auditmax|audit|row|setback|idle|unseal|role|failclosed|hash' \
-  -i --rm --name "$VIEWAS_CONTAINER" --network host --read-only --user node \
-  -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
-  -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \
-  -e APITEST_USER_17 -e APITEST_PASSWORD_17 \
-  "$NODE_IMAGE" node api/view-as.mjs
-echo "View as: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - v_start)) s)."
-[ "$CO_FAILED" = 0 ] || rc=1
+if selected view-as.mjs; then
+  echo "View as (tests/api/view-as.mjs; audit_log, session rows, set-backs, idle and unsealed rows, role changes, the fail-closed constraint and the content hash asked of this script):"
+  v_start=$SECONDS
+  run_coprocess 'auditmax|audit|row|setback|idle|unseal|role|failclosed|hash' \
+    -i --rm --name "$VIEWAS_CONTAINER" --network host --read-only --user node \
+    -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
+    -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \
+    -e APITEST_USER_17 -e APITEST_PASSWORD_17 \
+    "$NODE_IMAGE" node api/view-as.mjs
+  echo "View as: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - v_start)) s)."
+  [ "$CO_FAILED" = 0 ] || rc=1
+fi
 
+# ---- 9. After the programs: the content, what is left, the programs that ran, and the scan of the run's audit records -----
+# lines_with <text> <values>: how many lines of the text hold one of the values (one per line). Both reach grep on pipes,
+# never a command line. It prints nothing when grep could not search (exit above 1), which is then no number.
+lines_with() {
+  local n rc=0
+  n="$(printf '%s\n' "$1" | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "$2"))" || rc=$?
+  if [ "$rc" -le 1 ]; then printf '%s' "$n"; fi
+}
+# scan_audit_records: the scan of the header above ("No secret in an audit record"): prints counts only; 1 on a hit and
+# whenever the search proves nothing.
+scan_audit_records() {
+  local key n v var values="" names="" wanted=0 text records hits jwts own
+  scan_failed() { echo "test-api: the scan of this run's audit records failed: $*" >&2; }
+  for key in KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_SESSION_KEY; do
+    v="$(env_value "$key")" || v=""
+    [ -n "$v" ] || { scan_failed "$key is empty or missing in the stack's .env, so it cannot be searched for."; return 1; }
+    values+="$v"$'\n'; wanted=$((wanted + 1))
+  done
+  while IFS='|' read -r n _; do
+    var="APITEST_PASSWORD_$n"; v="${!var:-}"
+    [ -n "$v" ] || { scan_failed "the password of test user $n is empty or missing, so it cannot be searched for."; return 1; }
+    values+="$v"$'\n'; wanted=$((wanted + 1))
+    var="APITEST_USER_$n"; v="${!var:-}"
+    [ -n "$v" ] || { scan_failed "the name of test user $n is empty or missing (the positive control needs it)."; return 1; }
+    names+="$v"$'\n'
+  done <<<"$TEST_USERS"
+  values="${values%$'\n'}"; names="${names%$'\n'}"   # no empty pattern, which would match every line
+  text="$(audit_records)" || { scan_failed "audit_log could not be read on $prefix-db."; return 1; }
+  records="$(printf '%s\n' "$text" | grep -c .)" || true
+  hits="$(lines_with "$text" "$values")" || hits=""
+  jwts="$(printf '%s\n' "$text" | grep -cE 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.')" || true
+  own="$(lines_with "$text" "$names")" || own=""
+  for n in "$records" "$hits" "$jwts" "$own"; do
+    [[ "$n" =~ ^[0-9]+$ ]] || { scan_failed "a count is not a number."; return 1; }
+  done
+  echo "Audit records of this run: $records read; $hits hold the client secret, the session key or a test user's password ($wanted values searched for), $jwts a JWT; $own hold a test user's name (the positive control)."
+  [ "$records" -gt 0 ] || { scan_failed "there is no record after the mark of this run's start, so nothing was searched."; return 1; }
+  [ "$own" -gt 0 ] || { scan_failed "the same search finds none of this run's user names (the positive control), so it proves nothing."; return 1; }
+  [ "$hits" -eq 0 ] || { scan_failed "$hits record(s) hold the client secret, the session key or a test user's password."; return 1; }
+  [ "$jwts" -eq 0 ] || { scan_failed "$jwts record(s) hold a JWT shape."; return 1; }
+}
 h2="$(content_hash)" || { echo "test-api: could not take the content hash after the tests." >&2; exit 1; }
 echo "Content hash after:  $h2"
 after_left="$(leftovers)" || { echo "test-api: could not count apitest- objects after the tests." >&2; exit 1; }
@@ -926,11 +1082,20 @@ groups_left="$(test_groups)" || groups_left="unreadable"
 constraint_left="$(fail_constraint)" || constraint_left="unreadable"
 drop_fail_constraint
 status=0
+scan_audit_records || status=1
+run_list="$(printf '%s\n' "${RUN[@]}" | LC_ALL=C sort)"; ran_list="$(printf '%s\n' "${RAN[@]}" | LC_ALL=C sort)"
+if [ "$run_list" != "$ran_list" ]; then
+  echo "test-api: the programs that ran are not those of the table: wanted $(printf '%s' "$run_list" | tr '\n' ' '); ran $(printf '%s' "${ran_list:-none}" | tr '\n' ' ')." >&2; status=1
+fi
 if [ "$constraint_left" != 0 ]; then echo "test-api: the constraint $AUDIT_FAIL_CONSTRAINT was left on audit_log (or could not be read); it is dropped now." >&2; status=1; fi
 if [ -n "$users_left" ]; then echo "test-api: apitest-user- users are left in realm cubebi (or could not be listed)." >&2; status=1; fi
 if [ -n "$groups_left" ]; then echo "test-api: apitest-group- groups are left in realm cubebi (or could not be listed)." >&2; status=1; fi
 if [ "$rc" -ne 0 ]; then echo "test-api: the tests failed (node exit $rc)." >&2; status=1; fi
 if [ "$h1" != "$h2" ]; then echo "test-api: the saved content changed during the tests." >&2; status=1; fi
 if [ "$after_left" != 0 ]; then echo "test-api: $after_left apitest- object(s) were left behind." >&2; status=1; fi
-if [ "$status" -eq 0 ]; then echo "API TESTS PASSED (content unchanged, no apitest- object, user, group or audit constraint left)."; else echo "API TESTS FAILED."; fi
+if [ "$mode" = set ]; then
+  if [ "$status" -eq 0 ]; then echo "API TEST SET $API_SET PASSED (a part, not the whole run; content unchanged, no apitest- object, user, group or audit constraint left)."; else echo "API TEST SET $API_SET FAILED."; fi
+else
+  if [ "$status" -eq 0 ]; then echo "API TESTS PASSED (content unchanged, no apitest- object, user, group or audit constraint left)."; else echo "API TESTS FAILED."; fi
+fi
 exit "$status"
