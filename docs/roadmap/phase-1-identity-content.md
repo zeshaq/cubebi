@@ -211,3 +211,6 @@ providers. See the [backlog](backlog).
   comment at `cubeIdentity()` that a null country key "means nobody has a country" gains the view-as exception, and the
   security page's `file:line` references get a check kept in the repository (the fix round's lived in a scratch
   folder), so that added lines cannot make them stale unnoticed.
+- 2026-12-19: Task 1.4.6's server part (plan 1.4 package 8) merged (pull request #60) and live the same day. CI's
+  `stack` job took 25m35s on its head, against a limit of 30 minutes: the plan of task 1.1.10 also decides where the
+  API programs run in CI, so that the job stays clear of its limit on a slow runner.
