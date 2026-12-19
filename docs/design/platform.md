@@ -61,7 +61,11 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
 
 ## Identity and data security
 
-1. Users sign in through Keycloak (OIDC authorization code + PKCE, as the confidential client `bi-platform`).
+1. Users sign in through Keycloak (OIDC authorization code + PKCE, as the confidential client `bi-platform`). Every fact
+   about the provider (its issuer and five addresses, the client, the scope, the claim and role names, and the cookies'
+   prefix) is a setting whose default is CubeBI's own Keycloak (task 1.4.8,
+   [ADR 0035](/decisions/0035-identity-provider-settings)), so a deployment can sign people in through another provider
+   without a code change; sessions carry their issuer. Switching an install to another provider is task 5.10.5.
    `cubebi-platform` keeps the session on the server (table `sessions`, the refresh token sealed) and gives the browser
    only an opaque HTTP-only cookie and the session's CSRF token; it checks the session with Keycloak after every 60
    seconds of use, expires sessions after 30 minutes idle or 10 hours after the password, and signs out by revoking the

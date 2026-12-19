@@ -56,6 +56,7 @@ const adrs = [
   ['0032-audit-log', '0032 The audit log'],
   ['0033-ui-components', '0033 Our own interface parts'],
   ['0034-api-scopes-per-role', '0034 API scopes per role inside Cube'],
+  ['0035-identity-provider-settings', '0035 The identity provider as settings'],
 ]
 
 export default defineConfig({

@@ -75,8 +75,8 @@
 #               and before `docker compose up` (the order of its lines, also checked by the self-test).
 #   pre-sessions  a dump from before migration 0002 (no table sessions, signed_out_everywhere or audit_log, no trigger
 #               function audit_log_append_only, schema_migrations at 0001): the restore succeeds, the runner applies 0002,
-#               0003 and 0004, and the tables are there, empty and owned by bi_app (plan 1.7 package 1: audit_log with
-#               its trigger).
+#               0003, 0004 and 0005, and the tables are there, empty and owned by bi_app (plan 1.7 package 1: audit_log
+#               with its trigger; plan 1.4 package 4: sessions with its issuer).
 #   two         a dump taken while a set-aside schema existed (as backups before 2026-12-03 could be): after its
 #               restore there are two set-aside schemas; a backup now leaves both out; drop and put-back refuse;
 #               drop-older refuses the newest and an unset OLDER, drops the older one; put it back.
@@ -1019,13 +1019,14 @@ leftovers() {
   psql_q -c "select (select count(*) from public.charts where name like 'apitest-%') + (select count(*) from public.dashboards where name like 'apitest-%')" 2>/dev/null || echo unreadable
 }
 # add_test_session <name>: a made-up session row (plan 1.3 package 1) whose user_sub is apitest-restore-<name>; it would
-# not expire for an hour, so the platform's purge never removes it. Its sealed value is made up too (version byte 1).
+# not expire for an hour, so the platform's purge never removes it. Its sealed value is made up too (version byte 1), and
+# so is its issuer (migration 0005, plan 1.4 package 4): the row is never loaded through the platform.
 add_test_session() {
   psql_q -c "insert into public.sessions (id_hash, user_sub, username, csrf_token, refresh_enc, auth_time, validated_at,
-      next_check_at, expires_at)
+      next_check_at, expires_at, issuer)
     values (sha256(convert_to('apitest-restore-session-$1', 'UTF8')), 'apitest-restore-$1', 'apitest-restore-$1',
       repeat('c', 43), '\\x01'::bytea || sha256(convert_to('apitest-restore-sealed-$1', 'UTF8')), now(), now(),
-      now() + interval '60 seconds', now() + interval '1 hour')" >/dev/null
+      now() + interval '60 seconds', now() + interval '1 hour', 'apitest-restore-issuer')" >/dev/null
 }
 # add_test_audit <name>: a made-up audit row whose actor_sub and actor_name are apitest-restore-<name> (G1 pass 2 of
 # plan 1.7 package 1, note 1), written as the test writes its charts (psql in <prefix>-db as the admin role; the trigger
@@ -1505,7 +1506,7 @@ fi
 if want pre-sessions; then
   echo "Case pre-sessions: a dump from before migration 0002 (neither later session table, no audit log)"
   backup
-  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only(); DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003', '0004')"
+  scratch_db "$ROOT/$NEW_DUMP" "DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only(); DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003', '0004', '0005')"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/pre-sessions.dump"
   drop_scratch
   check "pre-sessions: the dump has no sessions, signed_out_everywhere or audit_log table, and no audit_log_append_only function" \
@@ -1514,8 +1515,8 @@ if want pre-sessions; then
   backup
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-sessions.dump"
-  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002, 0003 and 0004" \
-    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql, 0003_sign_out_everywhere\.sql, 0004_audit_log\.sql|applied 0002_sessions\.sql|applied 0003_sign_out_everywhere\.sql|applied 0004_audit_log\.sql' || true)" 4
+  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002, 0003, 0004 and 0005" \
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql, 0003_sign_out_everywhere\.sql, 0004_audit_log\.sql, 0005_session_issuer\.sql|applied 0002_sessions\.sql|applied 0003_sign_out_everywhere\.sql|applied 0004_audit_log\.sql|applied 0005_session_issuer\.sql' || true)" 5
   check "pre-sessions: the three later tables are there, empty and owned by bi_app" \
     "$(sessions_rows) $(psql_q -c "select string_agg(pg_get_userbyid(relowner), ',' order by relname) from pg_class where oid in (to_regclass('public.sessions'), to_regclass('public.signed_out_everywhere'), to_regclass('public.audit_log'))") $(psql_q -c "select count(*) from public.signed_out_everywhere") $(psql_q -c "select count(*) from public.audit_log")" "0 bi_app,bi_app,bi_app 0 0"
   check "pre-sessions: audit_log's trigger is there and enabled" \

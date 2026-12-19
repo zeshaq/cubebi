@@ -197,6 +197,24 @@ services:
       KEYCLOAK_PUBLIC_URL: *keycloak-public-url
       KEYCLOAK_URL: http://keycloak:8080/auth
       KEYCLOAK_PLATFORM_CLIENT_SECRET: ${KEYCLOAK_PLATFORM_CLIENT_SECRET:?set in .env (scripts/init-env.sh --add-missing)}
+      # The identity provider as settings (plan 1.4 package 4, ADR 0035): all optional and empty by default, which the
+      # platform reads as unset, so it signs people in through CubeBI's own Keycloak above exactly as before. The five
+      # addresses come all together or not at all; CUBEBI_OIDC_CA_FILE names a file inside this container, which the
+      # deploying side mounts (nothing is mounted here). docs/reference/configuration.md lists every rule.
+      CUBEBI_OIDC_ISSUER: ${CUBEBI_OIDC_ISSUER:-}
+      CUBEBI_OIDC_AUTHORIZATION_URL: ${CUBEBI_OIDC_AUTHORIZATION_URL:-}
+      CUBEBI_OIDC_TOKEN_URL: ${CUBEBI_OIDC_TOKEN_URL:-}
+      CUBEBI_OIDC_JWKS_URL: ${CUBEBI_OIDC_JWKS_URL:-}
+      CUBEBI_OIDC_REVOCATION_URL: ${CUBEBI_OIDC_REVOCATION_URL:-}
+      CUBEBI_OIDC_CLIENT_ID: ${CUBEBI_OIDC_CLIENT_ID:-}
+      CUBEBI_OIDC_CLIENT_SECRET: ${CUBEBI_OIDC_CLIENT_SECRET:-}
+      CUBEBI_OIDC_SCOPES: ${CUBEBI_OIDC_SCOPES:-}
+      CUBEBI_OIDC_CA_FILE: ${CUBEBI_OIDC_CA_FILE:-}
+      CUBEBI_OIDC_GROUPS_CLAIM: ${CUBEBI_OIDC_GROUPS_CLAIM:-}
+      CUBEBI_OIDC_COUNTRY_CLAIM: ${CUBEBI_OIDC_COUNTRY_CLAIM:-}
+      CUBEBI_OIDC_ROLES_CLAIM: ${CUBEBI_OIDC_ROLES_CLAIM:-}
+      CUBEBI_OIDC_ROLE_NAMES: ${CUBEBI_OIDC_ROLE_NAMES:-}
+      CUBEBI_COOKIE_PREFIX: ${CUBEBI_COOKIE_PREFIX:-}
     networks: [cubebi-net]
 
   # One-shot (db/setup/, ADR 0022): Keycloak's role and database in cubebi-db, as cubebi_admin, on every `up`, before

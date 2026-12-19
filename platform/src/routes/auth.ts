@@ -1,13 +1,15 @@
 // The sign-in routes (plan 1.3, package 2 steps 4 to 9; ADR 0025):
-//   GET  /api/auth/login?return_to=<hash route>   starts a sign-in (302 to Keycloak), or goes back if signed in
-//   GET  /api/auth/callback                         Keycloak's redirect: redeems the code, creates the session
+//   GET  /api/auth/login?return_to=<hash route>   starts a sign-in (302 to the identity provider: CubeBI's own
+//                                                   Keycloak by default, plan 1.4 package 4), or goes back if signed in
+//   GET  /api/auth/callback                         the provider's redirect: redeems the code, creates the session
 //   GET  /api/me                                    the signed-in person, their role and permissions, the CSRF token
 //   POST /api/auth/logout                           ends this session and this browser's Keycloak session
 //   POST /api/auth/logout-everywhere                ends every session of this user, then revokes each in parallel
 // They are mounted on their own router, case-sensitive and strict, before the JSON body parser, so their behaviour does
 // not depend on either. Errors are answered with fixed bodies or fixed codes and logged through src/authLog.ts only
 // (rule 3), never through wrap() or the last error handler. Every answer is marked Cache-Control: no-store. Every URL
-// they build is made from CUBEBI_PUBLIC_URL and KEYCLOAK_PUBLIC_URL, never from the request's Host (rule 4).
+// they build is made from CUBEBI_PUBLIC_URL and the provider's configured addresses (src/config.ts), never from the
+// request's Host (rule 4). The cookies' names come from CUBEBI_COOKIE_PREFIX (d.cookies).
 // The audit log (plan 1.7 package 1, ADR 0032): a sign-in's record is written in the store's sign-in transaction
 // (src/session.ts); a failed sign-in is recorded only on the four failures after the code was redeemed, which carry a
 // subject Keycloak vouched for (no_sid, no_refresh_token, auth_time, store; every earlier failure stays in the auth log
@@ -19,6 +21,7 @@ import { writeAuthLog, type AuthLogSink } from '../authLog.js';
 import {
   clearSessionCookieHeader,
   newToken,
+  type CookieNames,
   sessionCookieHeader,
   sessionCookieValue,
   sessionIdHash,
@@ -41,7 +44,6 @@ import { AuthTimeBeforeCutoff, failureCode, type CreatedSession, type SealedSess
 import {
   expireHeader,
   isYoung,
-  MARKER_COOKIE,
   markerHeader,
   openSignin,
   randomValue,
@@ -60,6 +62,8 @@ export type SigninError = 'state' | 'expired' | 'denied' | 'failed';
 export interface AuthDeps {
   /** CUBEBI_PUBLIC_URL. */
   publicUrl: string;
+  /** The names of the three cookies, from CUBEBI_COOKIE_PREFIX (src/cookies.ts; plan 1.4 package 4, D-1.4-s). */
+  cookies: CookieNames;
   store: SessionStoreApi;
   sealer: Sealer;
   oidc: Pick<Oidc, 'authorizationUrl' | 'redeem' | 'revoke'>;
@@ -112,8 +116,8 @@ export function registerAuth(app: Express, d: AuthDeps): void {
   };
 
   const finishSignOut = (req: Request, res: Response): void => {
-    const cookies = [clearSessionCookieHeader(), markerHeader(d.sealer, seconds(d.clock.now()))];
-    for (const name of signinCookies(req.headers.cookie).keys()) cookies.push(expireHeader(name));
+    const cookies = [clearSessionCookieHeader(d.cookies), markerHeader(d.sealer, seconds(d.clock.now()), d.cookies)];
+    for (const name of signinCookies(req.headers.cookie, d.cookies).keys()) cookies.push(expireHeader(name));
     res.append('Set-Cookie', cookies).status(200).json({});
   };
 
@@ -139,7 +143,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       codeChallenge: await pkceChallenge(s.verifier),
       promptLogin,
     });
-    return { cookie: signinCookieHeader(d.sealer, s), location };
+    return { cookie: signinCookieHeader(d.sealer, s, d.cookies), location };
   };
 
   // ---- GET /api/auth/login (step 4) ----------------------------------------------------------------------------------
@@ -157,7 +161,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         const back = returnTo(req.query.return_to);
         // Already signed in (any unexpired row, no check with Keycloak): back to the app, no new sign-in, so other
         // tabs keep their CSRF token.
-        const current = sessionCookieValue(req.headers.cookie);
+        const current = sessionCookieValue(req.headers.cookie, d.cookies);
         const currentSession = current ? await d.store.load(sessionIdHash(current)) : null;
         if (currentSession) {
           redirect(res, `${d.publicUrl}/${back}`);
@@ -173,9 +177,9 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         // name sent twice; keep the newest three besides the new one (S10).
         const now = d.clock.now();
         const kept: { name: string; issuedAt: number }[] = [];
-        for (const [name, values] of signinCookies(req.headers.cookie)) {
+        for (const [name, values] of signinCookies(req.headers.cookie, d.cookies)) {
           const s = values.length === 1 ? openSignin(d.sealer, name, values[0] ?? '') : null;
-          if (s && s.state && signinCookieName(s.state) === name && isYoung(s, now)) {
+          if (s && s.state && signinCookieName(s.state, d.cookies) === name && isYoung(s, now)) {
             kept.push({ name, issuedAt: s.issued_at });
           } else cookies.push(expireHeader(name));
         }
@@ -185,12 +189,12 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         // for the password. One that does not open (a rotated key, a damaged or planted value, two of them) fails
         // closed with now, and is replaced by a marker that holds now, which is at least as strict (it is never
         // expired here; only a callback that succeeded expires it).
-        const marker = readMarker(d.sealer, req.headers.cookie);
+        const marker = readMarker(d.sealer, req.headers.cookie, d.cookies);
         let minAuthTime: number | null = null;
         if (typeof marker === 'number') minAuthTime = marker;
         else if (marker === 'unreadable') {
           minAuthTime = seconds(now);
-          cookies.push(markerHeader(d.sealer, minAuthTime));
+          cookies.push(markerHeader(d.sealer, minAuthTime, d.cookies));
         }
         const started = await startSignin(back, minAuthTime, false, marker !== 'absent' || staleSessionCookie);
         cookies.push(started.cookie);
@@ -221,8 +225,8 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         const states = params.getAll('state');
         const state = states.length === 1 ? (states[0] ?? '') : '';
         if (state === '') return fail('state', 'no_state');
-        const name = signinCookieName(state);
-        const values = signinCookies(req.headers.cookie).get(name);
+        const name = signinCookieName(state, d.cookies);
+        const values = signinCookies(req.headers.cookie, d.cookies).get(name);
         if (!values) return fail('state', 'no_cookie');
         if (values.length !== 1) return fail('state', 'two_cookies', name);
         const signin = openSignin(d.sealer, name, values[0] ?? '');
@@ -235,7 +239,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         // The earliest acceptable auth_time: the later of the sign-in's own and the marker that comes with this
         // callback (gate P pass 7 S1: a sign-in started before a sign-out). A marker that does not open, or two of
         // them, counts as now.
-        const marker = readMarker(d.sealer, req.headers.cookie);
+        const marker = readMarker(d.sealer, req.headers.cookie, d.cookies);
         const markerTime = marker === 'absent' ? null : marker === 'unreadable' ? seconds(now) : marker;
         const floors = [signin.min_auth_time, markerTime].filter((t): t is number => t !== null);
         const minAuthTime = floors.length ? Math.max(...floors) : null;
@@ -279,7 +283,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
         // this request is deleted first (no fixation).
         const value = newToken();
         const idHash = sessionIdHash(value);
-        const previous = sessionCookieValue(req.headers.cookie);
+        const previous = sessionCookieValue(req.headers.cookie, d.cookies);
         let created: CreatedSession;
         try {
           created = await d.store.createExclusive(
@@ -317,9 +321,9 @@ export function registerAuth(app: Express, d: AuthDeps): void {
           });
           return;
         }
-        const cookies = [expireHeader(name), sessionCookieHeader(value, created.maxAgeSeconds)];
+        const cookies = [expireHeader(name), sessionCookieHeader(value, created.maxAgeSeconds, d.cookies)];
         // The marker is expired only here, with the answer of a callback that succeeded.
-        if (marker !== 'absent') cookies.push(expireHeader(MARKER_COOKIE));
+        if (marker !== 'absent') cookies.push(expireHeader(d.cookies.marker));
         redirect(res, `${d.publicUrl}/${signin.return_to}`, cookies);
       },
       failedNavigation,
@@ -362,7 +366,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
     PATHS.logout,
     guarded(d.log, async (req, res) => {
       res.set('Cache-Control', 'no-store');
-      const value = sessionCookieValue(req.headers.cookie);
+      const value = sessionCookieValue(req.headers.cookie, d.cookies);
       const loaded = value ? await d.store.load(sessionIdHash(value)) : null;
       if (!value || !loaded) {
         res.status(401).json(NOT_SIGNED_IN);

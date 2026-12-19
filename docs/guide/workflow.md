@@ -56,7 +56,8 @@ builds, starts and verifies the stack and runs the API tests on every pull reque
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
 secret check that counts for condition 3 is still the orchestrator's local run before the push. Every job of
-`ci.yml` must pass; it has five: `stack`, `restore`, `restore-keycloak`, `keycloak` and `static`. Since package 4 there were two: `stack` (the
+`ci.yml` must pass; it has six: `stack`, `restore`, `restore-keycloak`, `keycloak`, `idp` and `static` (`idp`, since
+package 4 of epic 1.4, runs `./scripts/test-realm.sh --idp`, the proof with a second identity provider). Since package 4 there were two: `stack` (the
 above) and `static` (the platform service's unit tests, lint, type-check and format check). Since package 5,
 `stack` also runs `./scripts/test-restore-runbook.sh` (the backup and restore runbook's blocks as written, on the
 runner's own stack) and `./scripts/test-migrations.sh`, and

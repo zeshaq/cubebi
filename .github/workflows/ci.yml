@@ -1,6 +1,6 @@
-name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tests; platform static checks)
+name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tests; second-provider proof; platform static checks)
 
-# Five jobs run side by side, and all five must pass. `stack`: every pull request, and every push to main, is built,
+# Six jobs run side by side, and all six must pass. `stack`: every pull request, and every push to main, is built,
 # started and verified on the runner's own throwaway stack, with the API and migration tests and the self-tests of the
 # guard and stack scripts. `restore` and `restore-keycloak`: each builds and starts a throwaway stack of its own and
 # runs scripts/test-restore-runbook.sh on it, the app database's cases in the first and the Keycloak database's in the
@@ -9,8 +9,9 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # --self-test, which need no running stack (each builds its own images from this tree and starts its own
 # cubebi-kctest-..., cubebi-proxytest-... or cubebi-kimitest-... containers), and the self-tests of scripts/slots.sh and
 # scripts/check-clean-merge.sh (plan 1.1 package 8; cubebi-slottest-... dummies and throwaway repositories); a job of
-# their own because together they take over 20 minutes on a hosted runner. CI always runs in slot 0 (no slot worktree
-# exists in a checkout of the runner, so CUBEBI_SLOT needs no value). `static`: the platform
+# their own because together they take over 20 minutes on a hosted runner. `idp`: scripts/test-realm.sh --idp, the proof
+# with a second identity provider (plan 1.4 package 4; a job of its own, D-1.4-b). CI always runs in slot 0 (no slot
+# worktree exists in a checkout of the runner, so CUBEBI_SLOT needs no value). `static`: the platform
 # service's static checks (unit tests, lint, type-check, format check), the hook tests of tests/cube/, and the client's
 # web tests of tests/web/ (the design tokens' contrast and requireLabel, plan 2.0 package 1; the dashboard's change
 # rules and Explore's query rules, packages 3 and 4), which fail when fewer test files ran than tests/web/ holds.
@@ -482,6 +483,50 @@ jobs:
           docker ps -a --filter 'name=^cubebi-kimitest-' || true
           for c in $(docker ps -a --filter 'name=^cubebi-kctest-' --filter 'name=^cubebi-proxytest-' --filter 'name=^cubebi-kimitest-' --format '{{.Names}}' 2>/dev/null); do
             case "$c" in cubebi-kctest-* | cubebi-proxytest-* | cubebi-kimitest-*) ;; *) continue ;; esac
+            echo "::group::$c (last 80 lines)"
+            docker logs --tail 80 "$c" 2>&1 || true
+            echo "::endgroup::"
+          done
+
+  # The proof with a second identity provider (plan 1.4 package 4, task 1.4.8, ADR 0035; owner decision D-1.4-b: a job of
+  # its own, so the keycloak job gains nothing): scripts/test-realm.sh --idp on throwaway objects of its own
+  # (cubebi-kctest-..., an internal network, no published port, made-up secrets): it builds Keycloak's, cubebi-db-setup's
+  # and the platform's images from this tree (the platform's npm ci needs the network), runs the Postgres image pinned in
+  # docker-compose.yml, the Caddy image pinned in proxy/Dockerfile (the https back channel, with authorities it makes at
+  # start) and the Node image pinned in scripts/test-api.sh (the stub Cube upstream and the flow driver), proves sign-in,
+  # the token for Cube, a session check, sign-out and the refusals through another realm, client, claim names, group
+  # names and issuer, and removes everything it made. It took 2m43s on the host (2026-12-19, its final run), most of it
+  # Keycloak's start and the one-minute wait for a session check; perhaps twice that on a runner. No .env, no repository
+  # secrets.
+  idp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          persist-credentials: false  # leave no token in .git/config for the steps below
+
+      - name: Tool versions
+        run: |
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          bash --version | head -n 1
+          openssl version
+          python3 --version
+
+      - name: Second-provider proof (test-realm.sh --idp)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: ./scripts/test-realm.sh --idp
+
+      # The script removes its objects when it exits, so this shows only what was left behind.
+      - name: On failure, show the cubebi-kctest containers and their last log lines
+        if: failure() || cancelled()  # also when the job hits its time limit
+        run: |
+          docker ps -a --filter 'name=^cubebi-kctest-' || true
+          for c in $(docker ps -a --filter 'name=^cubebi-kctest-' --format '{{.Names}}' 2>/dev/null); do
+            case "$c" in cubebi-kctest-*) ;; *) continue ;; esac
             echo "::group::$c (last 80 lines)"
             docker logs --tail 80 "$c" 2>&1 || true
             echo "::endgroup::"

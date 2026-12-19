@@ -3,6 +3,9 @@
 # realm's security settings and the demo users (package 4) on throwaway containers. Run locally and in CI:
 #
 #   TMPDIR=<scratch folder> ./scripts/test-realm.sh
+#   TMPDIR=<scratch folder> ./scripts/test-realm.sh --idp   # only the proof with a second identity provider (plan 1.4
+#                                                           # package 4, task 1.4.8; the --idp block below; CI job idp)
+#   Any other argument, or more than one, is refused (exit 2) before anything is started.
 #
 # What it does:
 #   1. Builds from this tree, under their own tags: cubebi-kctest-db-setup:local, cubebi-kctest-keycloak:local,
@@ -101,7 +104,7 @@
 # reaches a container only through its environment, passed by name (-e NAME), or on stdin; outputs are printed only
 # after they were checked to hold no secret.
 #
-# Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up.
+# Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up, or an unknown argument.
 # Needs: bash, docker, openssl, python3, ps. Takes a few minutes (case N waits a minute for a lockout to end).
 set -uo pipefail
 
@@ -132,6 +135,11 @@ TEST_USER="apitest-realm-user"
 HEALTH='exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n 1 <&3 | grep -q " 200"'
 
 die() { echo "test-realm: $*" >&2; exit 2; }
+# One argument at most, and only a known one: a mistyped flag would otherwise run the ordinary cases (nothing started).
+case "$#:${1:-}" in
+  0: | 1:--idp | 1:--cleanup-only) ;;
+  *) die "unknown arguments (the script takes none, --idp or --cleanup-only); nothing started" ;;
+esac
 [ -n "$PG_IMAGE" ] || die "could not read the pinned postgres image from docker-compose.yml"
 [ -n "$NODE_IMAGE" ] || die "could not read the pinned Node image from scripts/test-api.sh"
 [ -n "$KC_HEAP" ] || die "could not read JAVA_OPTS_KC_HEAP from docker-compose.yml"
@@ -156,11 +164,17 @@ remove_objects() {
   done
   docker network rm "$NET" >/dev/null 2>&1 || true
   docker image rm "${TEST_IMAGES[@]}" >/dev/null 2>&1 || true
+  # The named volumes of --idp (the authorities' certificates and the driver's jars); none exists without the flag.
+  for c in $(docker volume ls --filter "name=^$PFX-" --format '{{.Name}}'); do
+    case "$c" in "$PFX"-*) docker volume rm "$c" >/dev/null 2>&1 || true ;; esac
+  done
 }
 if [ "${1:-}" = --cleanup-only ]; then
   [ -n "$SLOT_TEST_PREFIX" ] || die "--cleanup-only is for the self-test of scripts/slots.sh (test-prefix mode) only"
   echo "objects of slot $SLOT: $(leftovers | paste -sd, -)"; remove_objects; echo "left: $(leftovers | paste -sd, -)"; exit 0
 fi
+# --idp (plan 1.4 package 4): only the proof with a second identity provider (the block before the cases below).
+IDP_MODE=0; [ "${1:-}" = --idp ] && IDP_MODE=1
 left="$(leftovers)"
 [ -z "$left" ] || die "objects of an earlier run exist; remove them first: $(printf '%s' "$left" | paste -sd, -)"
 
@@ -204,6 +218,359 @@ show() {
 }
 has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }
 ALL_OUTPUT=""
+
+# ---- --idp: the proof with a second identity provider (plan 1.4 package 4, task 1.4.8; ADR 0035) ----------------------
+# Only this proof runs with the flag; without it nothing below runs and the script does what it did before. It needs
+# no running stack: on its own internal network (the same names and subnet as the cases below, so the two never run at
+# once in one slot) it starts a throwaway Postgres (Keycloak's database and bi_app, the migrations applied by the
+# platform image's runner), a second Keycloak from this tree's image whose realm idp-proof, client, claim names,
+# role-carrying group names and issuer differ from CubeBI's own in every setting, made by the test through the admin API
+# (tests/realm/idp-flow.mjs, never a numbered realm script), behind an https back channel: the pinned Caddy image of
+# proxy/ with certificates from a made-up authority it makes at start (a second authority beside it for the "another
+# authority" case), the certificates copied to a volume for the platform and never written on the host or in the tree;
+# a second Caddy that answers for another host name with that authority's certificate for idp-backchannel; a stub Cube
+# upstream from the pinned Node image that records each Authorization header and holds a port that never
+# answers (tests/realm/idp-stub.mjs); a throwaway cubebi-platform built from this tree, restarted with each setting
+# under test; and the flow driver (tests/realm/idp-flow.mjs) in a container. The provider's public address is a made-up
+# loopback address, https://127.0.0.1:18951/auth, reached by the driver inside the network; the platform's own is
+# http://127.0.0.1:18950. Every secret is made up for the run and passed by name; every output is checked for them.
+if [ "$IDP_MODE" = 1 ]; then
+  IDP_T0=$SECONDS
+  IMG_PLAT="$PFX-platform:local"; TEST_IMAGES+=("$IMG_PLAT")
+  PLAT="$PFX-platform"; TLS="$PFX-tls"; TLS2="$PFX-tls-other-name"; STUB="$PFX-cube"; CA_VOL="$PFX-idp-ca"
+  STATE_VOL="$PFX-idp-state"; CADDY_VOL="$PFX-idp-caddy"
+  CADDY_IMAGE="$(sed -n 's/^FROM \(caddy:[^ ]*@sha256:[0-9a-f]\{64\}\)$/\1/p' proxy/Dockerfile | head -n 1)"
+  [ -n "$CADDY_IMAGE" ] || die "could not read the pinned Caddy image from proxy/Dockerfile"
+  [ -f tests/realm/idp-flow.mjs ] && [ -f tests/realm/idp-stub.mjs ] || die "tests/realm/idp-flow.mjs or idp-stub.mjs is missing"
+  IDP_REALM="idp-proof"; IDP_CLIENT="idp-proof-client"; IDP_PUBLIC="https://127.0.0.1:18951/auth"
+  IDP_ISSUER="$IDP_PUBLIC/realms/$IDP_REALM"
+  IDP_OIDC="https://idp-backchannel/auth/realms/$IDP_REALM/protocol/openid-connect"
+  IDP_PREFIX="idpproof"
+  ROLE_NAMES="viewer=/idp-role-viewer,explorer=/idp-role-explorer,developer=/idp-role-developer,admin=/idp-role-admin"
+  export APP_DB_PASSWORD CUBE_SECRET CUBEBI_SESSION_KEY IDP_ADMIN_PASSWORD CUBEBI_OIDC_CLIENT_SECRET
+  APP_DB_PASSWORD="$(rand)"; CUBE_SECRET="$(rand 32)"; CUBEBI_SESSION_KEY="$(rand 32)"; OIDC_CLIENT_SECRET="$(rand 32)"
+  CUBEBI_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET"   # the platform's name for it, passed by name (-e NAME)
+  IDP_ADMIN_PASSWORD="$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
+  remember "$APP_DB_PASSWORD"; remember "$CUBE_SECRET"; remember "$CUBEBI_SESSION_KEY"; remember "$OIDC_CLIENT_SECRET"
+
+  # field <path> [default]: one field of the JSON on stdin (dotted, list indexes as numbers); a string as itself,
+  # anything else as compact JSON; NOT-JSON when the input is not one JSON document.
+  field() { python3 -I -c 'import json,sys
+try:
+    d = json.loads(sys.stdin.read())
+except ValueError:
+    print("NOT-JSON"); sys.exit(0)
+for k in sys.argv[1].split("."):
+    if isinstance(d, list) and k.isdigit(): d = d[int(k)] if int(k) < len(d) else None
+    elif isinstance(d, dict): d = d.get(k)
+    else: d = None
+print(d if isinstance(d, str) else json.dumps(d, separators=(",", ":"), sort_keys=True))' "$1"; }
+  # step <n> <path>: a field of the n-th step of the last driver run.
+  step() { printf '%s' "$R_OUT" | field "steps.$1.$2"; }
+  # drive <options as JSON>: one run of tests/realm/idp-flow.mjs (R_OUT: its stdout); its output is checked for secrets.
+  drive() {
+    local rc=0 err
+    R_OUT="$(docker run -i --rm --name "$NODE_C" --network "$NET" --memory 256m -v "$STATE_VOL:/state" \
+      -e IDP_ADMIN_PASSWORD -e OIDC_PASSWORD -e OIDC_CLIENT_SECRET -e CUBE_SECRET \
+      "$NODE_IMAGE" node --input-type=module - "$1" <tests/realm/idp-flow.mjs 2>"$OIDC_ERR")" || rc=$?
+    err="$(cat "$OIDC_ERR")"; : >"$OIDC_ERR"
+    ALL_OUTPUT+="$R_OUT"$'\n'"$err"$'\n'
+    if [ "$(leaks "$R_OUT$err")" != 0 ]; then echo "    (driver output withheld: it holds a secret)"; failures=$((failures + 1)); R_OUT='{}'; fi
+    [ -z "$err" ] || { echo "    (stderr of the driver:)"; printf '%s\n' "$err" | head -n 5 | sed 's/^/    | /'; }
+    [ "$rc" -eq 0 ] || echo "    (the driver exited $rc)"
+    [ -z "$(printf '%s' "$R_OUT" | field error | grep -vx null)" ] || echo "    (driver error: $(printf '%s' "$R_OUT" | field error))"
+  }
+  MAP='{"127.0.0.1:18950":"platform:8080","127.0.0.1:18951":"keycloak:8080"}'
+  steps() { drive "{\"action\":\"steps\",\"map\":$MAP,\"publicUrl\":\"$APP_URL\",\"prefix\":\"$IDP_PREFIX\",\"realm\":\"$IDP_REALM\",\"steps\":$1}"; }
+  # The platform's log, kept across restarts (each container's log is read before it is removed).
+  PLAT_LOG=""
+  plat_log() { printf '%s\n%s' "$PLAT_LOG" "$(docker logs "$PLAT" 2>&1)"; }
+  # count_in <text> <fixed string>: lines of the text holding it.
+  count_in() { printf '%s\n' "$1" | grep -cF -- "$2" || true; }
+  tls_count() { docker logs "$TLS" 2>&1 | grep -cF "\"uri\":\"$1" || true; }
+  stub_count() { docker exec "$STUB" wget -qO- http://127.0.0.1:4000/__records 2>/dev/null | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo unreadable; }
+  sessions_sql() { docker exec "$DB" psql -X -U cubebi_admin -d bi_app -Atc "$1" 2>/dev/null; }
+  # The full settings of the second provider (each differs from CubeBI's own default).
+  IDP_ENV=(-e CUBEBI_OIDC_ISSUER="$IDP_ISSUER" -e CUBEBI_OIDC_AUTHORIZATION_URL="$IDP_ISSUER/protocol/openid-connect/auth"
+    -e CUBEBI_OIDC_TOKEN_URL="$IDP_OIDC/token" -e CUBEBI_OIDC_JWKS_URL="$IDP_OIDC/certs"
+    -e CUBEBI_OIDC_REVOCATION_URL="$IDP_OIDC/revoke" -e CUBEBI_OIDC_CLIENT_ID="$IDP_CLIENT"
+    -e CUBEBI_OIDC_CLIENT_SECRET -e CUBEBI_OIDC_SCOPES="openid profile"
+    -e CUBEBI_OIDC_GROUPS_CLAIM=member_of -e CUBEBI_OIDC_COUNTRY_CLAIM=region -e CUBEBI_OIDC_ROLES_CLAIM=member_of
+    -e CUBEBI_OIDC_ROLE_NAMES="$ROLE_NAMES" -e CUBEBI_COOKIE_PREFIX="$IDP_PREFIX")
+  # platform <label> [-e KEY=value ...]: (re)starts the platform with the full settings, the CA file of the first
+  # authority, and the given changes after them (a later -e of the same key wins); waits until it answers.
+  platform() {
+    local label="$1"; shift
+    if docker inspect "$PLAT" >/dev/null 2>&1; then PLAT_LOG+="$(docker logs "$PLAT" 2>&1)"$'\n'; docker rm -fv "$PLAT" >/dev/null; fi
+    APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@db:5432/bi_app" CUBEJS_API_SECRET="$CUBE_SECRET" \
+      docker run -d --name "$PLAT" --network "$NET" --network-alias platform --memory 512m -v "$CA_VOL:/ca:ro" \
+      -e APP_DB_URL -e CUBEJS_API_SECRET -e CUBEBI_SESSION_KEY -e KEYCLOAK_PLATFORM_CLIENT_SECRET \
+      -e PORT=8080 -e CUBE_URL=http://cube:4000 -e CUBEBI_PUBLIC_URL="$APP_URL" -e KEYCLOAK_PUBLIC_URL="$APP_URL/auth" \
+      -e KEYCLOAK_URL=http://keycloak:8080/auth "${IDP_ENV[@]}" -e CUBEBI_OIDC_CA_FILE=/ca/local.pem "$@" "$IMG_PLAT" >/dev/null ||
+      die "could not start $PLAT ($label)"
+    local t0=$SECONDS
+    until docker exec "$PLAT" wget -qO- http://127.0.0.1:8080/api/health >/dev/null 2>&1; do
+      if [ "$(docker inspect -f '{{.State.Running}}' "$PLAT" 2>/dev/null)" != true ] || [ $((SECONDS - t0)) -ge 60 ]; then
+        docker logs "$PLAT" 2>&1 | tail -n 3 | sed 's/^/    | /'; die "$PLAT did not start ($label)"
+      fi
+      sleep 1
+    done
+    echo "  ....  $PLAT started: $label"
+  }
+
+  echo "== Build the images from this tree (Keycloak, cubebi-db-setup, the platform)"
+  docker build -q -t "$IMG_SETUP" db/setup >/dev/null || die "the build of $IMG_SETUP failed"
+  docker build -q --target server -t "$IMG_KC" keycloak >/dev/null || die "the build of $IMG_KC failed"
+  docker build -q -t "$IMG_PLAT" -f platform/Dockerfile . >/dev/null || die "the build of $IMG_PLAT failed"
+  docker image inspect "$NODE_IMAGE" >/dev/null 2>&1 || docker pull -q "$NODE_IMAGE" >/dev/null || die "could not pull $NODE_IMAGE"
+  docker image inspect "$CADDY_IMAGE" >/dev/null 2>&1 || docker pull -q "$CADDY_IMAGE" >/dev/null || die "could not pull $CADDY_IMAGE"
+  docker network create --internal --subnet "$SUBNET" "$NET" >/dev/null || die "could not create $NET"
+  docker volume create "$CA_VOL" >/dev/null && docker volume create "$STATE_VOL" >/dev/null &&
+    docker volume create "$CADDY_VOL" >/dev/null || die "could not create the volumes"
+  OIDC_ERR="$(mktemp "${TMPDIR:-/tmp}/$PFX-oidc-stderr.XXXXXX")" || die "could not create a temporary file in ${TMPDIR:-/tmp}"
+
+  echo "== Throwaway Postgres, Keycloak's database, bi_app and its migrations"
+  docker run -d --name "$DB" --network "$NET" --network-alias db --memory 512m -e POSTGRES_USER=cubebi_admin \
+    -e POSTGRES_PASSWORD -e POSTGRES_DB=postgres "$PG_IMAGE" >/dev/null || die "could not start $DB"
+  for _ in $(seq 1 60); do docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin 2>/dev/null && break; sleep 1; done
+  docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin || die "$DB did not become ready"
+  OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --memory 256m --tmpfs /var/lib/postgresql/data \
+    -e PGHOST=db -e PGUSER=cubebi_admin -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD "$IMG_SETUP" 2>&1)" ||
+    { show "$OUT"; die "cubebi-db-setup failed"; }
+  ALL_OUTPUT+="$OUT"$'\n'
+  # bi_app as the first-start script makes it (db/init): a role and a database it owns; the password on stdin.
+  printf "CREATE ROLE bi_app LOGIN PASSWORD '%s';\n" "$APP_DB_PASSWORD" |
+    docker exec -i "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres >/dev/null || die "could not create bi_app"
+  docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres -c "CREATE DATABASE bi_app OWNER bi_app" >/dev/null ||
+    die "could not create the database bi_app"
+  OUT="$(APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@db:5432/bi_app" docker run --rm --name "$PFX-migrate" --network "$NET" \
+    -e APP_DB_URL "$IMG_PLAT" node dist/migrate-main.js 2>&1)" || { show "$OUT"; die "the migrations failed"; }
+  ALL_OUTPUT+="$OUT"$'\n'
+  check "the migrations of this tree applied (bi_app at 0005, sessions with its issuer column)" \
+    "$(sessions_sql "select max(version) from schema_migrations") $(sessions_sql "select attnotnull from pg_attribute where attrelid = 'public.sessions'::regclass and attname = 'issuer'")" "0005 t"
+
+  KC_DB_PASSWORD="$KEYCLOAK_DB_PASSWORD" KC_BOOTSTRAP_ADMIN_PASSWORD="$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD" \
+    docker run -d --name "$KC" --network "$NET" --network-alias keycloak --memory 1536m --cpus 2 \
+    -e KC_DB_URL=jdbc:postgresql://db:5432/keycloak -e KC_DB_USERNAME=keycloak -e KC_DB_PASSWORD \
+    -e KC_HTTP_ENABLED=true -e KC_HOSTNAME="$IDP_PUBLIC" -e KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true \
+    -e KC_BOOTSTRAP_ADMIN_USERNAME="$BOOT_USER" -e KC_BOOTSTRAP_ADMIN_PASSWORD \
+    -e JAVA_OPTS_KC_HEAP="$KC_HEAP" "$IMG_KC" >/dev/null || die "could not start $KC"
+
+  echo "== The https back channel (Caddy, pinned in proxy/Dockerfile; authorities made at its start) and the stub Cube"
+  # The first Caddy makes the two authorities and the certificate of idp-backchannel in its data volume; a second one,
+  # started once they exist, answers as idp-other-name with that same certificate (the configured authority's, for
+  # another host name) and forwards to Keycloak like the first, so only the client's host-name check can refuse it.
+  CADDYFILE="{
+	admin off
+	pki {
+		ca other {
+			name \"made-up other authority\"
+		}
+	}
+}
+https://idp-backchannel {
+	tls internal
+	log {
+		output stderr
+		format json
+	}
+	redir /redirect/* $IDP_OIDC/token 307
+	reverse_proxy keycloak:8080
+}
+https://idp-otherca {
+	tls {
+		issuer internal {
+			ca other
+		}
+	}
+	respond \"made-up\" 200
+}"
+  CADDYFILE="$CADDYFILE" docker run -d --name "$TLS" --network "$NET" --network-alias idp-backchannel \
+    --network-alias idp-otherca --memory 256m -v "$CADDY_VOL:/data" -e CADDYFILE "$CADDY_IMAGE" \
+    sh -c 'printf "%s\n" "$CADDYFILE" >/etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile' \
+    >/dev/null || die "could not start $TLS"
+  STUB_SRC="$(cat tests/realm/idp-stub.mjs)" docker run -d --name "$STUB" --network "$NET" --network-alias cube \
+    --network-alias idp-hang --memory 128m -e STUB_SRC "$NODE_IMAGE" sh -c 'exec node --input-type=module -e "$STUB_SRC"' \
+    >/dev/null || die "could not start $STUB"
+  ok=no
+  for _ in $(seq 1 60); do
+    if docker exec "$TLS" sh -c 'test -s /data/caddy/pki/authorities/local/root.crt && test -s /data/caddy/pki/authorities/other/root.crt && ls /data/caddy/certificates/local/idp-backchannel/idp-backchannel.crt' >/dev/null 2>&1; then ok=yes; break; fi
+    sleep 1
+  done
+  [ "$ok" = yes ] || die "$TLS made no certificates"
+  CERT_DIR=/certs/caddy/certificates/local/idp-backchannel
+  CADDYFILE2="{
+	admin off
+	auto_https disable_redirects
+}
+https://idp-other-name {
+	tls $CERT_DIR/idp-backchannel.crt $CERT_DIR/idp-backchannel.key
+	log {
+		output stderr
+		format json
+	}
+	reverse_proxy keycloak:8080
+}"
+  CADDYFILE="$CADDYFILE2" docker run -d --name "$TLS2" --network "$NET" --network-alias idp-other-name --memory 256m \
+    -v "$CADDY_VOL:/certs:ro" -e XDG_DATA_HOME=/tmp/caddy-data -e XDG_CONFIG_HOME=/tmp/caddy-config -e CADDYFILE "$CADDY_IMAGE" \
+    sh -c 'printf "%s\n" "$CADDYFILE" >/etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile' \
+    >/dev/null || die "could not start $TLS2"
+  # The two roots (certificates, never a key) to the volume the platform mounts read-only.
+  for a in local other; do
+    docker exec "$TLS" cat "/data/caddy/pki/authorities/$a/root.crt" |
+      docker run -i --rm --name "$PFX-ca-copy" --network none -v "$CA_VOL:/ca" "$NODE_IMAGE" sh -c "cat >/ca/$a.pem && chmod 644 /ca/$a.pem" ||
+      die "could not copy the $a authority"
+  done
+  check "the volume holds the two authorities' certificates and no key" \
+    "$(docker run --rm --name "$PFX-ca-copy" --network none -v "$CA_VOL:/ca:ro" "$NODE_IMAGE" sh -c 'ls /ca | paste -sd, -; grep -c "BEGIN CERTIFICATE" /ca/local.pem /ca/other.pem | cut -d: -f2 | paste -sd, -; grep -l "PRIVATE KEY" /ca/* | wc -l')" \
+    "$(printf 'local.pem,other.pem\n1,1\n0')"
+
+  t0=$SECONDS
+  until docker exec "$KC" bash -c "$HEALTH" 2>/dev/null; do
+    [ $((SECONDS - t0)) -lt 240 ] || die "$KC did not become ready within 240 s"
+    sleep 2
+  done
+  echo "  ....  $KC ready after $((SECONDS - t0)) s"
+
+  echo "== The second provider's realm $IDP_REALM (through the admin API, by the driver)"
+  USERS='[{"username":"apitest-idp-viewer","groups":["/idp-role-viewer","/finance"],"region":"Germany"},
+    {"username":"apitest-idp-explorer","groups":["/idp-role-explorer"],"region":"France"},
+    {"username":"apitest-idp-developer","groups":["/idp-role-developer"]},
+    {"username":"apitest-idp-admin","groups":["/idp-role-admin","/idp-role-viewer"]},
+    {"username":"apitest-idp-norole","groups":["/finance"],"region":"Spain"},
+    {"username":"apitest-idp-nogroup","groups":[],"region":"Italy"},
+    {"username":"apitest-idp-case","groups":["/IDP-Role-Admin"]}]'
+  drive "$(printf '{"action":"setup","map":%s,"adminUser":"%s","realm":"%s","clientId":"%s","redirectUri":"%s/api/auth/callback","groups":["idp-role-viewer","idp-role-explorer","idp-role-developer","idp-role-admin","IDP-Role-Admin","finance"],"users":%s,"groupsClaim":"member_of","countryClaim":"region"}' \
+    "$MAP" "$BOOT_USER" "$IDP_REALM" "$IDP_CLIENT" "$APP_URL" "$(printf '%s' "$USERS" | tr -d '\n')")"
+  check "the realm, its user profile (200), six groups, the client and seven users are created (201 each)" \
+    "$(printf '%s' "$R_OUT" | field setup.realm) $(printf '%s' "$R_OUT" | field setup.profile) $(printf '%s' "$R_OUT" | field setup.groups) $(printf '%s' "$R_OUT" | field setup.client) $(printf '%s' "$R_OUT" | field setup.users)" \
+    "201 200 [201,201,201,201,201,201] 201 [201,201,201,201,201,201,201]"
+  check "  ... the users hold their groups and regions as set" \
+    "$(printf '%s' "$R_OUT" | field setup.readBack.apitest-idp-viewer) $(printf '%s' "$R_OUT" | field setup.readBack.apitest-idp-case) $(printf '%s' "$R_OUT" | field setup.readBack.apitest-idp-nogroup)" \
+    '{"groups":["/finance","/idp-role-viewer"],"region":"Germany"} {"groups":["/IDP-Role-Admin"],"region":null} {"groups":[],"region":"Italy"}'
+
+  echo "Case IDP1: sign-in, the token for Cube, a session check, sign-out and sign-out everywhere with the second provider"
+  platform "the second provider's settings, its authority's file"
+  check "the platform's log says nothing about its configuration (it started)" "$(plat_log | grep -c 'Configuration error' || true)" 0
+  T0="$(tls_count "/auth/realms/$IDP_REALM/protocol/openid-connect/revoke")"
+  S='['
+  for u in viewer explorer developer admin norole nogroup case; do
+    S+="{\"do\":\"signin\",\"jar\":\"$u\",\"user\":\"apitest-idp-$u\"},{\"do\":\"me\",\"jar\":\"$u\"},{\"do\":\"cube\",\"jar\":\"$u\"},"
+  done
+  S+='{"do":"default-prefix","jar":"viewer"},{"do":"rename","user":"apitest-idp-viewer","firstName":"Checked"},'
+  S+='{"do":"wait-check","jar":"viewer","from":"Apitest apitest-idp-viewer","limitMs":150000},{"do":"cube","jar":"viewer"},'
+  S+='{"do":"logout","jar":"viewer"},{"do":"me","jar":"viewer"},'
+  S+='{"do":"signin","jar":"explorer2","user":"apitest-idp-explorer"},{"do":"logout-everywhere","jar":"explorer"},'
+  S+='{"do":"me","jar":"explorer"},{"do":"me","jar":"explorer2"}]'
+  steps "$S"
+  # Each user: steps 3i (signin), 3i+1 (me), 3i+2 (cube).
+  i=0
+  for spec in "viewer|viewer|finance,idp-role-viewer|Germany" "explorer|explorer|idp-role-explorer|France" \
+      "developer|developer|idp-role-developer|-" "admin|admin|idp-role-admin,idp-role-viewer|-" "norole|viewer|finance|Spain" \
+      "nogroup|viewer||Italy" "case|viewer|IDP-Role-Admin|-"; do
+    IFS='|' read -r u role groups country <<<"$spec"
+    s=$((3 * i)); m=$((s + 1)); c=$((s + 2)); i=$((i + 1))
+    want_groups="[$(printf '%s' "$groups" | sed 's/[^,][^,]*/"&"/g')]"
+    want_attrs="{}"; [ "$country" = - ] || want_attrs="{\"country\":\"$country\"}"
+    check "apitest-idp-$u signs in (one login): back on the app with a session; the sign-in and session cookies are idpproof_, no other" \
+      "$(step $s final) $(step $s session) $(step $s logins) $(step $s platformCookies | python3 -I -c 'import json,re,sys
+n = json.load(sys.stdin)
+ok = n and all(x.startswith("idpproof_") for x in n) and any(re.fullmatch("idpproof_signin_[0-9a-f]{8}", x) for x in n) and "idpproof_session" in n
+print("idpproof-only" if ok else "other:" + ",".join(n))')" \
+      "#/dashboards true 1 idpproof-only"
+    check "  ... /api/me: role $role, the groups read through member_of" "$(step $m status) $(step $m role) $(step $m groups)" "200 $role $want_groups"
+    check "  ... the token the stub Cube upstream got verifies with the made-up secret (HS256, 300 s) and carries exactly sub, cubeCloud, cubebi, iat, exp" \
+      "$(step $c status) $(step $c forwarded) $(step $c tokens.0.verified) $(step $c tokens.0.alg) $(step $c tokens.0.lifetime) $(step $c tokens.0.keys)" \
+      '200 1 true HS256 300 ["cubeCloud","cubebi","exp","iat","sub"]'
+    check "  ... its sub is the person's, groups and country through the other claim names, the role mapped from the group name" \
+      "$( [ "$(step $c tokens.0.payload.sub)" = "$(step $m sub)" ] && echo same-sub) $(step $c tokens.0.payload.cubeCloud) $(step $c tokens.0.payload.cubebi)" \
+      "same-sub {\"groups\":$want_groups,\"userAttributes\":$want_attrs} {\"role\":\"$role\"}"
+  done
+  NOGROUP_SUB="$(step 16 sub)"
+  check "the person in no group: the groups claim missing is written once, at sign-in, with the subject only" \
+    "$(count_in "$(plat_log)" "cube identity: groups claim missing, no groups (subject $NOGROUP_SUB)")" 1
+  check "the session cookie's value under the default name cubebi_session is no session (401)" "$(step 21 held) $(step 21 status)" "true 401"
+  check "after a session check (waited for on the name the check stores, not a sleep), /api/me shows the new name" \
+    "$(step 22 status) $(step 23 status) $(step 23 displayName)" "204 200 Checked apitest-idp-viewer"
+  echo "    (the check came $(step 23 afterMs) ms after the rename)"
+  check "  ... and the token for Cube still carries the same groups, country and role" \
+    "$(step 24 tokens.0.verified) $(step 24 tokens.0.payload.cubeCloud) $(step 24 tokens.0.payload.cubebi)" \
+    'true {"groups":["finance","idp-role-viewer"],"userAttributes":{"country":"Germany"}} {"role":"viewer"}'
+  check "  ... the platform logged the check by its outcome" "$( [ "$(count_in "$(plat_log)" 'session check ok')" -ge 1 ] && echo yes)" yes
+  check "sign-out: 200, the session cookie removed and the marker set, both idpproof_; then 401" \
+    "$(step 25 status) $(step 25 cookies) $(step 26 status)" '200 ["idpproof_session","idpproof_signed_out"] 401'
+  check "sign-out everywhere ends both of explorer's browsers (200, then 401 for each)" \
+    "$(step 27 final) $(step 28 status) $(step 29 status) $(step 30 status)" "#/dashboards 200 401 401"
+  check "every refresh token was revoked at the provider's revocation address through the back channel (three: one sign-out, two everywhere)" \
+    "$(count_in "$(plat_log)" 'sign-out revocation ok') $(( $(tls_count "/auth/realms/$IDP_REALM/protocol/openid-connect/revoke") - T0 ))" "3 3"
+  check "every session row carries the configured issuer" \
+    "$(sessions_sql "select count(*) filter (where issuer = '$IDP_ISSUER') || '/' || count(*) from public.sessions")" \
+    "$(sessions_sql "select count(*) || '/' || count(*) from public.sessions")"
+  check "no cookie with the default prefix was ever set" "$(printf '%s' "$R_OUT" | grep -c 'cubebi_signin_\|cubebi_signed_out\|"cubebi_session"' || true)" 0
+
+  echo "Case IDP2: the country claim set to - (the provider carries none)"
+  platform "country claim -" -e CUBEBI_OIDC_COUNTRY_CLAIM=-
+  steps '[{"do":"forget","jar":"viewer"},{"do":"signin","jar":"viewer","user":"apitest-idp-viewer"},{"do":"cube","jar":"viewer"},
+    {"do":"signin","jar":"keep","user":"apitest-idp-norole"},{"do":"me","jar":"keep"}]'
+  check "the same person signs in again; the token for Cube carries no country, the same groups and role" \
+    "$(step 1 final) $(step 2 tokens.0.verified) $(step 2 tokens.0.payload.cubeCloud) $(step 2 tokens.0.payload.cubebi)" \
+    '#/dashboards true {"groups":["finance","idp-role-viewer"],"userAttributes":{}} {"role":"viewer"}'
+  check "a session kept for the next case (apitest-idp-norole, under the configured issuer)" "$(step 3 session) $(step 4 status)" "true 200"
+
+  echo "Case IDP3: the platform restarted with another issuer value: the kept session and a new sign-in"
+  OTHER_ISSUER="$IDP_PUBLIC/realms/$IDP_REALM-other"
+  platform "another issuer" -e CUBEBI_OIDC_ISSUER="$OTHER_ISSUER"
+  R0="$(tls_count "/auth/realms/$IDP_REALM/protocol/openid-connect/revoke")"
+  K0="$(tls_count "/auth/realms/$IDP_REALM/protocol/openid-connect/token")"
+  N0="$(sessions_sql "select count(*) from public.sessions where issuer = '$IDP_ISSUER' and username = 'apitest-idp-norole'")"
+  steps '[{"do":"me","jar":"keep"},{"do":"logout","jar":"keep"},{"do":"logout-everywhere","jar":"keep"},
+    {"do":"signin","jar":"fresh","user":"apitest-idp-explorer"}]'
+  check "a session made under the first issuer is not loaded under the other: /api/me, sign-out and sign-out everywhere answer 401" \
+    "$(step 0 status) $(step 1 status) $(step 2 status)" "401 401 401"
+  check "  ... no call reached the revocation address, and the rows are still there under their own issuer" \
+    "$(( $(tls_count "/auth/realms/$IDP_REALM/protocol/openid-connect/revoke") - R0 )) $([ "$N0" -ge 1 ] 2>/dev/null && echo "$N0") $(sessions_sql "select count(*) from public.sessions where issuer = '$IDP_ISSUER' and username = 'apitest-idp-norole'")" "0 $N0 $N0"
+  check "a callback from the provider is refused on its iss parameter, before the code is redeemed (no token request), nothing signed" \
+    "$(step 3 final) $(step 3 session) $(( $(tls_count "/auth/realms/$IDP_REALM/protocol/openid-connect/token") - K0 )) $(count_in "$(plat_log)" 'sign-in failed: failed (oauth_invalid_response)')" \
+    "#/sign-in?error=failed false 0 1"
+
+  # transport <label> <expected log code> [-e ...]: the platform restarted with that change; one sign-in must fail
+  # closed, classified in the log by that code, with no session row and no token for Cube.
+  transport() {
+    local label="$1" code="$2"; shift 2
+    platform "$label" "$@"
+    local rows0 stub0 log0
+    rows0="$(sessions_sql "select count(*) from public.sessions")"; stub0="$(stub_count)"; log0="$(count_in "$(plat_log)" "sign-in failed: failed ($code)")"
+    steps '[{"do":"forget","jar":"t"},{"do":"signin","jar":"t","user":"apitest-idp-developer"},{"do":"cube","jar":"t"}]'
+    check "$label: sign-in fails closed, classified ($code), nothing signed, no session row" \
+      "$(step 1 final) $(step 1 session) $(( $(count_in "$(plat_log)" "sign-in failed: failed ($code)") - log0 )) $(step 2 status) $(sessions_sql "select count(*) from public.sessions") $(stub_count)" \
+      "#/sign-in?error=failed false 1 401 $rows0 $stub0"
+  }
+  echo "Case IDP4: the back channel's transport (D-1.4-u)"
+  transport "without the certificate file (Node's own trust)" tls_untrusted -e CUBEBI_OIDC_CA_FILE=
+  transport "with another authority's file" tls_untrusted -e CUBEBI_OIDC_CA_FILE=/ca/other.pem
+  transport "a certificate of the configured authority for another host name" tls_host_name \
+    -e CUBEBI_OIDC_TOKEN_URL="https://idp-other-name/auth/realms/$IDP_REALM/protocol/openid-connect/token"
+  transport "a back channel that does not answer" timeout -e CUBEBI_OIDC_TOKEN_URL=https://idp-hang:8443/token
+  check "  ... cut at the 5-second limit (the callback took 5 to 7 s)" \
+    "$(ms="$(step 1 callbackMs)"; [ "$ms" -ge 5000 ] 2>/dev/null && [ "$ms" -lt 7000 ] && echo in-limit || echo "out: $ms")" in-limit
+  K0="$(tls_count "/auth/realms/$IDP_REALM/protocol/openid-connect/token")"
+  D0="$(tls_count "/redirect/token")"
+  transport "a 3xx from the token address" oauth_response_is_not_conform -e CUBEBI_OIDC_TOKEN_URL=https://idp-backchannel/redirect/token
+  check "  ... the redirect was answered once and not followed (no request reached the address it named)" \
+    "$(( $(tls_count "/redirect/token") - D0 )) $(( $(tls_count "/auth/realms/$IDP_REALM/protocol/openid-connect/token") - K0 ))" "1 0"
+
+  echo "Case IDP5: no secret in any output"
+  PLAT_LOG="$(plat_log)"
+  check "no secret in the platform's log (every run), Caddy's, Keycloak's or Postgres's, or the driver's output" \
+    "$(leaks "$PLAT_LOG")/$(leaks "$(docker logs "$TLS" 2>&1)")/$(leaks "$(docker logs "$KC" 2>&1)")/$(leaks "$(docker logs "$DB" 2>&1)")/$(leaks "$ALL_OUTPUT")" "0/0/0/0/0"
+  check "the platform's log holds only lines of its allow-list or its start line (no URL, token or code)" \
+    "$(printf '%s\n' "$PLAT_LOG" | grep -v '^$' | grep -cvE '^(cubebi-platform listening on 8080|session check (ok|ended: [a-z_]+|failed: [a-z_]+)|sign-out revocation (ok|failed: [a-z_]+)|sign-in (failed: [a-z]+( \([a-z_]+\))?|retried: auth_time)|cube identity: groups claim (missing|malformed), no groups \(subject [A-Za-z0-9_-]+\))$' || true)" 0
+
+  echo
+  echo "test-realm --idp: $passes check(s) passed, $failures failed, in $((SECONDS - IDP_T0)) s."
+  [ "$failures" -eq 0 ] || exit 1
+  exit 0
+fi
 
 echo "== Build the images from this tree"
 docker build -q -t "$IMG_SETUP" db/setup >/dev/null || die "the build of $IMG_SETUP failed"

@@ -5,7 +5,7 @@
   "description": "CubeBI platform service: the control-plane API, the Cube proxy and (until the proxy exists) the client's files",
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -20,7 +20,8 @@
     "express": "5.3.0",
     "jsonwebtoken": "9.0.3",
     "openid-client": "6.9.1",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "undici": "8.14.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

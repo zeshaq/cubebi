@@ -76,6 +76,25 @@ describe('the library and its versions (step 1)', () => {
     );
     expect(copies.sort()).toEqual(Object.keys(pinned).sort());
   });
+
+  it('the lockfile holds exactly undici 8.14.1 with its integrity value, once (plan 1.4 package 4, D-1.4-u)', () => {
+    const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')) as {
+      packages: Record<string, { version?: string; integrity?: string; dependencies?: Record<string, string> }>;
+    };
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    expect(pkg.dependencies.undici).toBe('8.14.1');
+    expect(lock.packages['node_modules/undici']?.version).toBe('8.14.1');
+    expect(lock.packages['node_modules/undici']?.integrity).toBe(
+      'sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==',
+    );
+    // It brings no package of its own, and no second copy of it exists anywhere in the tree.
+    expect(lock.packages['node_modules/undici']?.dependencies).toBeUndefined();
+    expect(Object.keys(lock.packages).filter((p) => /(^|\/)node_modules\/undici$/.test(p))).toEqual([
+      'node_modules/undici',
+    ]);
+  });
 });
 
 describe('the configuration (steps 1 and 2)', () => {

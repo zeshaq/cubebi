@@ -21,8 +21,8 @@ tests/web/       Tests of the client's design tokens (contrast, the CSS blocks),
                  the negative case)
 .github/         workflows: ci.yml (jobs stack: build, start, verify, API and migration tests; restore and
                  restore-keycloak: the restore runbook test, app and Keycloak cases, each on a stack of its own;
-                 keycloak: Keycloak and realm tests; static: platform checks, hook tests and web tests) and
-                 deploy-docs.yml
+                 keycloak: Keycloak and realm tests; idp: the proof with a second identity provider,
+                 test-realm.sh --idp; static: platform checks, hook tests and web tests) and deploy-docs.yml
 docs/            This documentation site (VitePress), deployed to Cloudflare Pages:
                  guide, design, roadmap, decisions, history, runbooks, reference, research;
                  plans/ and history/reviews/ are kept in git but not published

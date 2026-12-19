@@ -181,6 +181,22 @@ back to an older commit needs a restore of `bi_app` from the backup taken before
 ([Backup and restore](/runbooks/backup-restore)). The same rule applies once package 5's `0003_sign_out_everywhere.sql`
 has been applied: after the live deploy, the way back is an owner-decided restore, not a redeploy of older code.
 
+**Upgrading an existing install to task 1.4.8** (the identity provider as settings,
+[ADR 0035](/decisions/0035-identity-provider-settings)): no `.env` key is added (the fourteen new keys are optional and
+unset), so `./scripts/init-env.sh --add-missing` prints that none were missing. Take the usual backup first, then the
+usual `docker compose up -d --build --wait --remove-orphans`: `cubebi-migrate` applies `0005_session_issuer.sql`, which
+**deletes every session** (everyone signs in once more; no saved content changes) and adds the column `issuer`, and
+`cubebi-platform` is rebuilt and recreated. The migration cannot be rolled back by redeploying an earlier commit: the
+earlier `cubebi-migrate` refuses the database (it holds a version it does not know), and the earlier platform could
+not write the table; the way back is an owner-decided restore of `bi_app` from that backup
+([Backup and restore](/runbooks/backup-restore)).
+
+**Going back after a deploy that changed the token for Cube** (task 1.4.5 added the role to it,
+[ADR 0034](/decisions/0034-api-scopes-per-role)): roll the platform and Cube back together, from the same earlier
+commit (`docker compose up -d --build --wait` of that checkout rebuilds both), never one of them alone: an earlier
+platform's tokens carry no role, which the later Cube's hook refuses on every scoped route, and a later platform's
+tokens meet an earlier Cube that ignores the role.
+
 **Which containers an upgrade recreates.** Compose recreates a container when its configuration or its image id
 differs. `cubebi-db` and `cubebi-cubestore` run pulled images pinned by digest and are recreated only when their own
 service changes; neither may be recreated by an upgrade that does not change them (Cube Store's volume holds the
@@ -454,6 +470,44 @@ the run did not create it) holds a renamed compose file. With the reference anch
 sets `CUBEBI_EXPECT_REFERENCE=1`, so a dataset that no longer matches the reference fingerprint fails the rehearsal.
 `TMPDIR` must be neither the repository, nor one of its parents, nor inside it; the script checks that before it
 makes a folder.
+
+## Signing in through another identity provider
+
+By default CubeBI signs people in through its own Keycloak, and nothing below is needed. To use another OpenID Connect
+provider (task 1.4.8, [ADR 0035](/decisions/0035-identity-provider-settings); every key and rule is in
+[Configuration](/reference/configuration#the-identity-provider)). The live stack does not use another provider before
+task [5.10.5](/roadmap/phase-5-ops-modeling-lakes), the live switch; until then these steps are for a copy or a test:
+
+1. Register CubeBI at the provider as a **confidential** client with standard flow and PKCE S256, the redirect URI
+   `<CUBEBI_PUBLIC_URL>/api/auth/callback`, and a client secret of at least 32 letters, digits or `. _ ~ -`. Check the
+   provider against the list "What another provider must offer" in ADR 0035 first: the `iss` parameter, `auth_time` and
+   `max_age`, RS256, `sid`, a refresh token for `openid`, ID tokens on refresh **with the groups, roles and country claims
+   again**, `prompt=login`, `invalid_grant` for a disabled person, revocation, and a clock within one second of this
+   host's.
+2. Set in `.env` all five addresses (`CUBEBI_OIDC_ISSUER`, `…_AUTHORIZATION_URL`, `…_TOKEN_URL`, `…_JWKS_URL`,
+   `…_REVOCATION_URL`, from the provider's own documentation, never from a discovery document), `CUBEBI_OIDC_CLIENT_ID`
+   and `CUBEBI_OIDC_CLIENT_SECRET`; the claim names (`CUBEBI_OIDC_GROUPS_CLAIM`, `…_COUNTRY_CLAIM` or `-`,
+   `…_ROLES_CLAIM`) and the provider's four role names (`CUBEBI_OIDC_ROLE_NAMES`; name the role groups distinctly, so
+   that no other group matches by accident); `CUBEBI_COOKIE_PREFIX` when another application shares the host name (only
+   with the five addresses; while CubeBI's own Keycloak is still in the stack, its pages then receive the app's cookies
+   if a browser opens them, so leave `/auth` and the admin listener alone); and,
+   for a provider whose certificates come from a private authority, `CUBEBI_OIDC_CA_FILE` with the authority's
+   certificate mounted into `cubebi-platform` by the deploying side. Leave these keys out of a checkout where commits are
+   made: `check-secrets.sh` treats every `.env` value of 8 or more characters as a secret.
+3. Changing an install's issuer is a new install as far as people's identities go (one database belongs to one
+   issuer): sessions of the old issuer are no longer loaded, and the audit log and sign-out cut-offs carry no issuer.
+   Deploy with the usual `docker compose up -d --build --wait --remove-orphans`. A refused setting stops
+   `cubebi-platform`; `docker logs cubebi-platform` names the key (`Configuration error: …`), never a value.
+4. **Sign in once, then read the platform's log** (`docker logs cubebi-platform`): `sign-in failed: <code> (<reason>)`
+   names a failed requirement; `cube identity: groups claim missing` (written at sign-in only) means the groups claim
+   name or the provider's mapping is wrong. Check `/api/me` (the role and the groups). **Look again after the first
+   minute**, when the first session check has replaced the claims: a provider that leaves the claims out of refreshed ID
+   tokens turns everyone into a Viewer with no groups then, and logs nothing. Do the same after any change to the
+   provider's claim mapping.
+5. **A provider clock that is off** shows as: sign-in after a sign-out failing with `sign-in failed: failed (auth_time)`
+   for every browser of that person (the provider is behind); or, for a provider whose ID tokens carry `nbf`, some
+   sign-ins and session checks failing near a second boundary (the provider is ahead). Fix the clock; no tolerance is
+   configured.
 
 ## Troubleshooting
 

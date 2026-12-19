@@ -8383,3 +8383,309 @@ a stack that has it until `main` is merged into that branch (its tokens name no 
   2026-12-19, before the merge.
 - **Still to pass on (O20):** a deployment that signs its own tokens for this Cube adds the claim `cubebi.role`; a
   branch that predates this package takes a merge of `main` before its `verify.sh` is run against the live stack.
+
+## 2026-12-19 · Phase 1, epic 1.4, package 4: the identity provider as settings
+
+Task 1.4.8, plan `docs/plans/1.4-data-security.md` package 4 (revision 15, approved at gate P pass 10 at `c4a443b`;
+D-1.4-o to D-1.4-s and D-1.4-u taken by the orchestrator for the owner on 2026-12-19), built by `opus-builder` (Opus 5.5)
+in slot 1 on branch `p1-1.4-8-idp-settings`, from `f34f480`. [ADR 0035](/decisions/0035-identity-provider-settings).
+
+**Step 1: the facts, before any product change** (from `HEAD` `f34f480`; the pinned library read in
+`platform/node_modules`, `O` = `oauth4webapi/build/index.js` 3.8.9, `C` = `openid-client/build/index.js` 6.9.1). One fact
+differed from the plan's wording in a way its step 2 covers (below, b); nothing stopped the package.
+
+- a. The provider facts held as constants (search of `platform/src/` for `Keycloak`, `'bi-platform'`, `'cubebi'`,
+  `realms/`, `'openid'`, `'groups'`, `'country'`, `'roles'` and the cookie constants): the realm `oidc.ts:30`, the issuer
+  and the five addresses `oidc.ts:69`–`:81` (`oidcEndpoints`), the client id `oidc.ts:28`, used at `:113` and in the
+  `azp` check at `:215`, the client's authentication `oidc.ts:113` (`ClientSecretBasic`, the secret from
+  `config.ts:113`), the scope `oidc.ts:43`, the claims `cubeIdentity.ts:20` (`GROUPS_CLAIM`), `:22` (`COUNTRY_CLAIM`)
+  and `roles.ts:19` (`ROLES_CLAIM`), the cookies `cookies.ts:11` (`cubebi_session`) and `signinCookies.ts:16`, `:17`,
+  `:19` (`cubebi_signin_`, `cubebi_signed_out`, the name pattern), the seals' associated data following the names
+  (`signinCookies.ts:57`, `:66`, `:113`), `allowInsecureRequests` always (`oidc.ts:116`); the other files that name one:
+  `app.ts:50`–`:56` (the `Oidc` built from the three `KEYCLOAK_*` values) and `config.ts:111`–`:113`; `audit.ts`,
+  `session.ts`, `sessionStore.ts`, `signinCookies.ts` and `routes/auth.ts` name Keycloak in comments only. Text that
+  names Keycloak to the person, in the whole repository: only `web/client/src/AuthViews.jsx:54` ("Keycloak does not need
+  to be opened"), not changed (`web/` is out of scope; ADR 0035 lists it).
+- a2. What the code requires of a provider (file and line): the `iss` parameter (`oidc.ts:107`, `O:2088`–`:2096`);
+  `auth_time` with `max_age` (`oidc.ts:268`, `:285`, `O:1476`–`:1478`, `routes/auth.ts:252`); RS256 (`oidc.ts:41`,
+  `:110`, `O:2028`–`:2036`) with the signature checked against the keys address (`oidc.ts:114`); PKCE S256
+  (`oidc.ts:267`); HTTP Basic (`oidc.ts:113`) with a secret of the realm driver's shape (`config.ts:164`–`:171`); `sid`
+  (`routes/auth.ts:265`, `no_sid`); a refresh token at sign-in (`:266`, `no_refresh_token`); an ID token in every refresh
+  answer (`session.ts:365`, `no_id_token`), whose claims replace the row's (`session.ts:374`–`:380`); and, beyond the
+  plan's list: the refreshed ID token's `sub` equal to the session's (`session.ts:366`, `sub_changed`), `invalid_grant`
+  as the error value that ends a session (`session.ts:357`; every other error keeps the row), rotation tolerated
+  (`session.ts:371`), `prompt=login` with a new `auth_time` (`routes/auth.ts:269`–`:275`), revocation
+  (`oidc.ts:296`–`:297`, `routes/auth.ts:93`–`:103`), `aud` holding the client and `azp` absent or equal
+  (`oidc.ts:215`), `nonce` and `state` echoed (`oidc.ts:282`–`:283`), the redirect URI registered (`oidc.ts:79`), and the
+  clock (tolerance 0, `oidc.ts:39`, `:111`; the platform's own strict comparison `routes/auth.ts:269`). All are in ADR
+  0035's table with what the person sees without them.
+- b. The pinned library: no redirect followed (every back-channel request has `redirect: 'manual'`, `O:232`, `:962`,
+  `:1171`, `:1644`; a non-200 answer is `OAUTH_RESPONSE_IS_NOT_CONFORM`, `O:926`–`:938`); the `iss` parameter required
+  when the metadata says so (`O:2088`) and compared exactly (`O:2091`); `auth_time` required with `maxAge`
+  (`O:1476`–`:1478`, `:1983`); only the configured algorithm (`O:2028`–`:2036`); the time limit an
+  `AbortSignal.timeout` handed to the custom fetch (`C:201`–`:202`, `:265`–`:266`); responses checked loosely by their
+  `toStringTag` (`O:7`–`:18`), so undici's own `Response` passes. **One fact differs from the plan's step 2 wording**
+  ("the library asks for [`allowInsecureRequests`] only for the addresses it calls"): the permission is one flag per
+  configuration (`C:754`–`:756`), and `buildAuthorizationUrl` checks the authorization address against it too
+  (`C:1114`–`:1117`, `O:633`–`:656`). Applied within step 2's intent: the flag is given only when the authorization
+  address or a back-channel address is `http`; the proof uses an `https` issuer and authorization address, so its
+  `https` back channel runs without it, as the plan wanted. A probe on the pinned Node image (Node 22.23.5, bundled
+  undici 6.29.1) with `undici` 8.14.1 installed in the scratch folder and authorities made there at run time (removed):
+  `Agent({ connect: { ca } })` with `fetch(url, { …init, dispatcher })`: the right authority 200; the same authority for
+  another host name `ERR_TLS_CERT_ALTNAME_INVALID`; another authority and Node's own `fetch` (system trust)
+  `UNABLE_TO_VERIFY_LEAF_SIGNATURE`; `redirect: 'manual'` gave the 302 and its target was requested 0 times; a hang cut
+  at 5,002 ms (`TimeoutError`); through `refreshTokenGrant`: `invalid_grant` as `ResponseBodyError`, a 302 as
+  `OAUTH_RESPONSE_IS_NOT_CONFORM`, a hang as `OAUTH_TIMEOUT` after 5,007 ms. **No per-call authority without a
+  dependency**: Node 22.23.5 has no `undici` module (`require('undici')`: `MODULE_NOT_FOUND`) and no public dispatcher
+  constructor; `tls.setDefaultCACertificates` exists but changes the whole process (as `NODE_EXTRA_CA_CERTS`); a
+  hand-written fetch over `node:https` is what the plan excludes. So D-1.4-u stands. The registry (2026-12-19): `undici`
+  `latest` 8.14.1 (engines `node >=22.19.0`), line 7 at 7.30.5; chosen 8.14.1.
+- c. Sign-in starts by navigation: `web/client/src/api.js:62` (`window.location.assign`). The client's only `<form>` is
+  `web/client/src/pages/Dashboards.jsx:40` (creating a dashboard, its own submit handler), not a sign-in. `proxy/` does
+  not change.
+- d. The `https` back channel from pinned images: `caddy:2.11.9-alpine@sha256:003a9780…` (`proxy/Dockerfile:17`) with
+  `tls internal` makes a root and an intermediate at its start and issues the site's certificate; a second named
+  authority (`pki { ca other }`) gives the "another authority" file. Probed in a `--network none` container named
+  `cubebi-kctest1-caddyprobe` (removed), then used by the proof.
+
+**What was done** (steps 2 to 9)
+
+- Settings (`platform/src/config.ts`): the fourteen keys of step 2, read there only (`loadProvider`), with
+  `defaultProviderSettings` built from `KEYCLOAK_PUBLIC_URL`, `KEYCLOAK_URL` and `CUBEBI_PUBLIC_URL` exactly as the
+  former constants (`oidcEndpoints`, the realm and the client id moved here from `oidc.ts`, which re-exports them); the
+  validation of step 3, each refusal naming its key and never a value (also spaces and control characters in an address,
+  which the URL parser would trim while the issuer is compared as written); the new secret `oidcClientSecret` in
+  `SECRET_CONFIG_FIELDS`; and, beyond the plan's rules (below, problems), a cookie prefix other than `cubebi` only with
+  another provider's addresses. `docker-compose.yml` passes the fourteen keys with empty defaults; `.env.example` lists them
+  commented out; `scripts/init-env.sh` says it makes none.
+- Where they are used (step 4): `oidc.ts` builds the library's configuration from the settings (no discovery; the
+  checks unchanged), gives `allowInsecureRequests` only when the authorization or a back-channel address is `http`, and
+  with `CUBEBI_OIDC_CA_FILE` sets `undici` 8.14.1's `fetch` with a dispatcher that trusts exactly the file's certificates
+  as the library's custom fetch (`caFetch`); a failed TLS connection is classified `tls_untrusted`, `tls_host_name` or
+  `tls_other`. The claim names apply in `idClaims` and `cubeIdentity` (one own top-level key each; the row keeps its
+  fixed keys), the role names in `rolesFromClaim` (exact match, then ADR 0031's rules), the client id in the `azp` check.
+  The cookie names come from `cookieNames(prefix)` (`cookies.ts`), passed by `app.ts` to the session middleware and the
+  sign-in routes; the seals' associated data follows the names. `undici` 8.14.1 added to `platform/package.json` and the
+  lock file by `npm install --save-exact` inside a throwaway `cubebi-unit1-npm` container from the pinned Node image with
+  only `platform/` mounted: the lock file gained the one dependency line and `node_modules/undici` (version 8.14.1,
+  integrity `sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==`, license
+  MIT, engines `node >=22.19.0`), nothing else; a unit test pins it beside `openid-client`.
+- Sessions carry their issuer (step 5): migration `0005_session_issuer.sql` deletes every session and adds `issuer
+  text NOT NULL` with no default. `sessionStore.ts`: `create` writes it (`$11`), and `load`, `touch`, `claimCheck`,
+  `recordCheck`, `deleteForPlainSignOut` and `deleteByUser` take it as their last parameter; `deleteOne` and the purge do
+  not. `poolStore` is bound to the configured issuer. **Migration 0005 ends every session at the deploy and cannot be
+  rolled back by redeploying `main`** (the earlier `cubebi-migrate` refuses the database, and the earlier platform could
+  not write the table); the way back is a restore of `bi_app` from the backup the deploy takes first.
+- **Two expectations of `verify.sh` changed, like for like** (no check added or removed; the counts stay 195 live, 199
+  on a copy, 197 in CI): "bi_app has the table sessions, owned by bi_app, with exactly the columns of migrations 0002
+  and 0005" (the written list gains `issuer text not null` last; the label names both migrations), and "sessions can
+  hold no token in clear: …" (the text and JSON columns expected are
+  `claims,csrf_token,display_name,email,idp_sid,issuer,user_sub,username`, and `issuer` joins the columns scanned for a
+  JWT-shaped value). `test-restore-runbook.sh`: the made-up session row names `issuer` (a made-up value; the row is
+  never loaded through the platform), and case `pre-sessions` deletes `0005` too and expects five lines of the runner
+  (0005 applied as well); the number of its checks is unchanged. Step 8's comments in `verify.sh` (the access
+  identities' tokens also hold the role `developer`) and the roll-back line (`docs/runbooks/rebuild.md`: the platform
+  and Cube are rolled back together after a deploy that changed the token for Cube).
+- The proof (step 7): `scripts/test-realm.sh --idp`, a block of its own that runs before the realm cases and exits
+  (without the flag nothing of it runs), with `tests/realm/idp-flow.mjs` (the browser and the provider's administrator)
+  and `tests/realm/idp-stub.mjs` (the stub Cube upstream and the silent port); CI job `idp` (`.github/workflows/ci.yml`),
+  and the job count five to six in `CLAUDE.md`'s CI paragraph, `docs/guide/workflow.md` and `ci.yml`'s header, with
+  `CLAUDE.md`'s `test-realm.sh` line; "Merge only when all five hold" left as it is.
+- Documents (step 9): ADR 0035 (with `docs/decisions/index.md` and the sidebar), one pointer line each in ADR 0025 and
+  ADR 0031, `docs/reference/configuration.md` (the keys, defaults and rules, the cookie names by prefix, the `issuer`
+  column and the statements that take it, `test-realm.sh --idp`, the `check-secrets.sh` warning),
+  `docs/reference/versions.md` (`undici`, and `openid-client`'s missing row), `docs/guide/repository.md` (job `idp`),
+  `docs/guide/security.md` (two rows in "Sessions, sign-in and CSRF", the provider named beside Keycloak, the trust
+  boundary, and the line references of the files that moved; "What must never change" untouched),
+  `docs/design/platform.md` (one sentence in "Identity and data security"; the "No outbound traffic" line untouched),
+  `docs/runbooks/rebuild.md` (the upgrade note, the roll-back line, and the section "Signing in through another
+  identity provider"), the roadmap tick.
+
+**Problems and fixes**
+
+- The pinned library checks the authorization address against `allowInsecureRequests` too (step 1b): the flag is given
+  when the authorization or a back-channel address is `http`, and the proof's issuer is `https` so that its back
+  channel runs without it.
+- The first unit-level controls failed for another reason (vitest could not write its temporary config into a
+  read-only `node_modules`); rerun on a scratch copy of `platform/` with its own `node_modules`. The first plant of "the
+  certificate file ignored" (`false && …`) did not compile, so the proof stopped at the platform's build (exit 2, not a
+  result); replaced by using Node's own `fetch` in its place.
+- The first form of the "another host name" case (the back channel's IP address, no SNI) refused the certificate, but
+  with host-name checking switched off the sign-in still failed for another reason (no site for that host), which made
+  the control weaker than it should be. A second Caddy now answers as `idp-other-name` with the configured authority's
+  certificate for `idp-backchannel` and forwards to Keycloak: with checking on the sign-in is refused (`tls_host_name`);
+  with it off the sign-in succeeds (the control).
+- The platform forwards the token for Cube as the whole `Authorization` header (no `Bearer`), as Cube reads it; the
+  proof's first check expected a prefix and was corrected to verify the header as sent.
+- Found in the build, beyond the plan: `cubebi-proxy` removes the app's cookies on the way to CubeBI's own Keycloak by
+  the name `cubebi_…` (`proxy/Caddyfile`; `test-proxy.sh` case E), so another `CUBEBI_COOKIE_PREFIX` with CubeBI's own
+  Keycloak would have handed them to Keycloak unseen. Within the plan's scope (`proxy/` unchanged) and failing closed: a
+  prefix other than `cubebi` is refused at start unless the five addresses are set (unit test and control). The limit
+  that remains (another provider, another prefix, CubeBI's own Keycloak still in the stack until 5.10.4) is in ADR 0035
+  and the configuration page.
+- Addresses with spaces or control characters are refused (the URL parser would trim them while the issuer is compared
+  as written).
+
+**Negative controls** (each planted, its test run, the file put back from a copy and proved by its SHA-256)
+
+- In a scratch copy of `platform/` (unit tests, the pinned Node image, no network): the issuer comparison on session
+  load removed (`AND issuer = $2` made `AND $2::text IS NOT NULL`): 1 test failed ("the load of a request names the
+  configured issuer"); the authorization address allowed on another origin: 3 failed (another host, port, scheme); the
+  role mapping made case-insensitive: 6 failed (in `provider.test.ts`, `roles.test.ts`, `permissions.test.ts`,
+  `cubeProxy.test.ts`); another cookie prefix allowed with CubeBI's own Keycloak: 1 failed. Each copy put back equal by
+  hash to the worktree's file (run again on the final code: the same results).
+- In the worktree, put back by hash: the issuer left out of `deleteByUser` (`sessionStore.ts`, SHA-256 `4711e783…`
+  before and after): `test-migrations.sh` 125 passed, 1 failed ("deleteByUser under one issuer: …"); the issuer
+  comparison on load removed, the same file: 125 passed, 1 failed ("the row of each issuer loads under its own issuer
+  only"); the certificate file ignored (`oidc.ts`, Node's own `fetch` in place of `caFetch`, SHA-256 `8d0a0a1e…` before
+  and after): `test-realm.sh --idp` failed every sign-in of IDP1 (`#/sign-in?error=failed`, no session); host-name
+  checking switched off on the new transport (`checkServerIdentity: () => undefined`, the same file): 56 passed, 1
+  failed, the sign-in through the certificate for another host name **succeeded** (`#/dashboards`, a session row, a
+  token for Cube).
+- `verify.sh`'s view of a `sessions` table without the issuer column: on the kept copy of the final rehearsal, the
+  column dropped in `cubebi-rb1-db` (the table emptied first), then `verify.sh`: 6 of 199 failed, among them both checks of
+  step 5 ("… with exactly the columns of migrations 0002 and 0005" and "sessions can hold no token in clear …"); the other
+  four are the route checks that send a made-up session cookie, which the platform of 0005 cannot look up in a table
+  without the column (503 for 401), as expected for that state. The copy was removed after.
+
+**How it was verified**
+
+- Platform, in `cubebi-unit1-platform` (the Node image pinned in `scripts/test-api.sh`, `platform/` mounted, no
+  network, the host user): `npm test` 25 files, 1004 tests passed (23 files, 872 before; the new files
+  `test/provider.test.ts` and `test/providerInsecure.test.ts`); `npm run lint`, `npm run typecheck`,
+  `npm run format:check` exit 0. The existing tests' expectations changed only for the new issuer (the statements'
+  values and `claimCheck`'s text), the configuration's defaults (the provider's fields, which are the former
+  constants, and the secret field list) and the list of migration files. `node --check` on both new `tests/realm/`
+  files; `bash -n` on every changed script.
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: 206 passed, 0 failed. `./scripts/test-restore-runbook.sh
+  --self-test`: 306 passed. `./scripts/init-env.sh --self-test`: 39 passed.
+- `./scripts/test-migrations.sh`: 126 passed, 0 failed (90 s).
+- `./scripts/test-realm.sh --idp`: 57 passed, 0 failed (the proof 149 s, the whole run with its image builds 163 s on
+  the host); the session check came 59 s after the rename. `./scripts/test-realm.sh` without the flag: "Realm tests:
+  173 passed, 0 failed" (as before). `./scripts/test-proxy.sh`: 98 passed, 0 failed.
+- The final rehearsal, run once on the finished tree with nothing changed in the worktree while it ran (checked by
+  hash): `CUBEBI_SLOT=1 KEEP=1 ./scripts/rehearse-rebuild.sh --upgrade-from f34f480 --worktree`: the content hash the
+  same after seeding and after the upgrade ("The saved content is unchanged by the upgrade."); the upgrade recreated 3
+  containers (`cubebi-rb1-db` for the copy's folder, `cubebi-rb1-migrate` and `cubebi-rb1-platform` for the new image)
+  and the unchanged second deploy 0; the target's `verify.sh` "All 199 checks passed."; API tests: session cases 78
+  passed, 0 failed; the matrix 215 passed, 0 failed; the role program 307 passed, 0 failed; the audit program 26 passed,
+  0 failed; "API TESTS PASSED (content unchanged, no apitest- object, user, group or audit constraint left)";
+  "test-restore-runbook: 340 check(s) passed, 0 failed"; the deployed-configuration refusal cases passed; "REHEARSAL
+  PASSED." (70 minutes). On the kept copy then: `verify.sh` with the six variables "All 199 checks passed." (its schema
+  section: both changed checks and the version 0005 passing); the restore test's `undo`, `sessions` and
+  `pre-sessions` cases 62 passed, 0 failed; the control above; `--remove`: no `cubebi-rb1-…` container, volume, network
+  or folder left.
+- The docs site built with the command of `CLAUDE.md` (`CUBEBI_SLOT=1`); `./scripts/check-secrets.sh` clean.
+
+**Release risk (O20).** A deployment that signs people in through another provider sets the keys of step 2 (all five
+addresses, the client and its secret, the claim and role names, and the certificate file when the provider's
+certificates come from a private authority) and checks the provider against ADR 0035's list; with none set nothing
+changes. The deploy of this package ends every session once (migration 0005) and is not undone by redeploying an earlier
+commit.
+
+### Fix round 1 (G1 pass 1: B1, S1, S2, notes 1, 2, 4 and 5)
+
+Built by `opus-builder` (Opus 5.5) in slot 1 from `83cf366`, on the findings of
+`docs/history/reviews/2026-12-19-g1-1.4.8-idp-settings.md`.
+
+- **B1 (the code made to match D-1.4-u).** The fact: `undici` 8, when it loads and finds its own global slot
+  `Symbol.for('undici.globalDispatcher.2')` unset (always on Node 22), writes a new `Agent` there and a wrapper of it
+  into `Symbol.for('undici.globalDispatcher.1')`, where Node 22's own `fetch` (bundled `undici` 6.29.1) reads its
+  dispatcher. The static `import` in `platform/src/oidc.ts` so moved every `fetch` of the platform (the Cube proxy's,
+  the default back channel to CubeBI's own Keycloak) onto `undici` 8.14.1 in every deployment. Now `oidc.ts` has a type
+  import only and `loadUndici()`, called by `caFetch` (only with `CUBEBI_OIDC_CA_FILE`): it loads the package through
+  `createRequire`, puts both slots back to what they held before the load (also when the load throws), and throws when
+  one cannot be put back, so the platform does not start (fail closed). Probes in the pinned image first: touching
+  `fetch` does not install Node's dispatcher (the slot stays empty until the first call); a slot put back to empty is
+  filled by Node's own `Agent` at the first call; a slot put back to Node's `Agent` stays it; Node 22's bundle never reads
+  the second slot. In the vitest worker Node's dispatcher is already in place; in a plain Node process that loads the
+  platform's modules, as `server.ts` does, it is not when the configuration is built.
+- **The test, written first:** `platform/test/transport.test.ts` (4 cases) and `platform/test/transportPlanted.test.ts`
+  (1 case). In the test process: without the file (CubeBI's own Keycloak, an `http` provider, an `https` provider)
+  `undici` is not in the module cache and both slots are unchanged; with the file and Node's `Agent` in place, the slot
+  holds the same object after the load and after a real `fetch`. In a plain Node process each (the real `src/` modules
+  through Node's type stripping, `.js` imports resolved to `.ts`, `loadConfig` and `createApp` as `server.ts`):
+  without the file `undici` is never loaded; with it, both slots stay empty through the load and the first `fetch` to a
+  local server installs a dispatcher that is no `undici` 8 class. Planted: a recording dispatcher put in the slot
+  before the load is still the one the global `fetch` calls afterwards (the local server gets no request), and the back
+  channel's fetch does not call it. **At `83cf366`'s `oidc.ts`: 5 of 5 failed** (`final-b1-at-head.log`: `undici`
+  loaded without the file; the planted dispatcher replaced by the wrapper; in the plain process with the file, the
+  `fetch` went through an `undici` 8 class). With the fix: 5 of 5 passed.
+- **Negative controls** (each planted in `oidc.ts`, both files run, the file put back from a copy and proved by SHA-256
+  `6718fee2…` before and after): the slots not put back: 3 failed, 2 passed (the platform's own check threw "could not
+  be put back"); the slots not put back and that check disabled: 3 failed, 2 passed, on the tests' own assertions (the
+  wrapper in place of Node's `Agent` and of the planted dispatcher, `slotsKept` false); `loadUndici()` called at module
+  load: 2 failed (both "without the file" cases), 3 passed.
+- Texts: the header of `oidc.ts`; ADR 0035's D-1.4-u, with a paragraph on how the global dispatcher is kept; the
+  `CUBEBI_OIDC_CA_FILE` row of `docs/reference/configuration.md`; the `undici` row of `docs/reference/versions.md`; the
+  identity-provider row of `docs/guide/security.md` (and the code lines it and its two neighbours cite in `oidc.ts`,
+  moved by the change).
+- **S1.** `docs/guide/security.md`: the cookie row of "The single entry" and the trust boundary "The proxy and
+  Keycloak" say the proxy removes the app's cookies by their default names only; "Known gaps" has the limit, closed by
+  task 5.10.4. No item of "What must never change" changed.
+- **S2.** `scripts/test-realm.sh --idp`: `CUBEBI_OIDC_CLIENT_SECRET` exported from `OIDC_CLIENT_SECRET` and passed by
+  name. No other secret of the block is passed by value (`APP_DB_URL`, the database and admin passwords, the session key
+  and Cube's secret already were by name).
+- **Notes.** `platform/package.json` `engines.node` `>=22.19.0` (and the lock file's root entry, written by
+  `npm install --package-lock-only --offline` in `cubebi-unit1-platform`: that one line changed), stated in the versions
+  page. `test-realm.sh` refuses any argument other than none, `--idp` or `--cleanup-only`, or more than one, with exit
+  2 before anything starts (the script has no place for its own refusal cases; the refusal is shown by one run below).
+  The configuration page's back-channel row: the `http` rule checks the shape only, so an `http` address is safe only for
+  a container of the same network. The runbook section "Signing in through another identity provider": the live stack
+  does not use another provider before task 5.10.5.
+
+**How it was verified** (one proof script, the tree's files hashed before and after it: unchanged; this build-log part
+written after it):
+
+- In `cubebi-unit1-platform`: `npm test` 27 files, 1009 tests passed; lint, typecheck and format check exit 0;
+  `bash -n scripts/test-realm.sh` exit 0.
+- `./scripts/test-realm.sh --idpp`: exit 2, "unknown arguments …; nothing started", no `cubebi-kctest1-…` container
+  before or after.
+- `./scripts/test-realm.sh --idp`: 57 passed, 0 failed (160 s), the certificate-file cases among them, with the lazy
+  load. The full `test-realm.sh` was not run (the script changed only in the `--idp` block, its header and the argument
+  check; CI's `keycloak` job runs it).
+- `./scripts/slots.sh --self-test`: 199 assertions passed (it runs `test-realm.sh --cleanup-only` and the bare
+  binding refusal). `./scripts/run-kimi.sh --self-test`: 296 passed, 0 failed.
+- The docs site built with the command of `CLAUDE.md` (`CUBEBI_SLOT=1`).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --upgrade-from f34f480 --worktree`: "The saved content is unchanged by the
+  upgrade."; the upgrade recreated 3 containers and the second deploy 0; "All 199 checks passed."; session cases 78,
+  the matrix 215, the role program 307, the audit program 26 passed, 0 failed; "API TESTS PASSED"; "test-restore-runbook:
+  340 check(s) passed, 0 failed"; "REHEARSAL PASSED." (73 minutes). On the kept copy: `verify.sh` with the six variables
+  "All 199 checks passed."; inside `cubebi-rb1-platform`, a `node` process of its own that builds the configuration and
+  the app from `/app/dist` with the container's (default) settings: `undici` not loaded, both slots empty, the installed
+  `undici` 8.14.1. `--remove`: the copy removed.
+- `./scripts/check-secrets.sh` (last, after this part was written).
+
+### Review outcome (orchestrator, 2026-12-19)
+
+- **G1, security tier, pass 1** (`fable-reviewer`, reported Fable 5.2) on `f34f480..aa1c1f5`: **changes required**, one
+  blocker, two "should fix", eight notes. Report: `docs/history/reviews/2026-12-19-g1-1.4.8-idp-settings.md`. All three
+  findings and four of the notes went to fix round 1 (above), built by a fresh `opus-builder` (reported Opus 5.5).
+- **B1 and decision D-1.4-u.** The reviewer offered two ways: make the code match the decision, or take the fact to
+  the owner and reword the decision. The orchestrator took the first, so D-1.4-u stands as it was taken for the owner:
+  `undici` carries only the provider's back-channel calls, and only when `CUBEBI_OIDC_CA_FILE` is set.
+- **G1, security tier, pass 2, scoped** (`fable-reviewer`, reported Fable 5.2) on `aa1c1f5..211bdfa`: **approve**, no
+  blocker, no "should fix", six notes; B1, S1 and S2 closed. Report:
+  `docs/history/reviews/2026-12-19-g1-1.4.8-idp-settings-pass-2.md`. Approved head: `211bdfa`.
+- **Notes of pass 2, accepted as they are.** The built image with a certificate file is shown in two halves (the proof
+  with a second provider, and the unit tests on `src/`). ADR 0035's new paragraph says the package is loaded "inside
+  the back channel's fetch": it is loaded when the configuration is built at start, as the same paragraph's "refusing to
+  start" says. Two of the new tests load `src/` through Node's type stripping, so a later source file with an enum or a
+  parameter property fails them loudly, and one relies on the test runner having installed Node's dispatcher; both fail
+  loudly, never silently. The security page names one way to close the cookie-prefix limit and roadmap task 5.10.4
+  two.
+- **Reported to the owner on 2026-12-19, before the merge:** the decisions taken for them (D-1.4-o to D-1.4-s and
+  D-1.4-u); the builder's additions to the plan (the `http` flag also for an `http` authorization address, which the
+  library forces; a cookie prefix other than `cubebi` refused without another provider's addresses; addresses with
+  spaces or control characters refused); the cookie-prefix limit (S1), carried to task 5.10.4; the sixth CI job; and
+  that the deploy ends every session once.
+- **Fingerprint comparisons.** All four held: the build's and fix round 1's ("Rule holds for the builder") and both
+  review passes' ("Rule holds for the reviewer", the two fingerprints identical each time). The build's 40 warnings
+  were other projects' test stacks, recreated by their own runs. Fix round 1's 62 warnings were another project's
+  stack going away (48 containers, 4 named volumes and 7 unnamed ones). Attributed to that project's own session:
+  the builder ran no command that names it; Docker's log shows those containers stopping from 02:29:43Z, while the
+  builder's proof was on its read-only `verify.sh` step and before it removed its own copy at 02:31:10Z; the log of
+  that removal names only `cubebi-rb1` objects; and Docker's log shows that project's own deploy of a new stack at
+  01:49Z. The owner was told.
+- **D-1.4-w:** both reviewers' read-only commands outside their list (in pass 1 three `node -e` probes inside the live
+  `cubebi-platform`, each a process of its own that wrote nothing), accepted under the owner's standing instruction.

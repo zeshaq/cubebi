@@ -61,7 +61,9 @@ CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API te
 CUBEBI_SLOT=N TMPDIR=<scratch> ./scripts/test-migrations.sh   # migration runner on a throwaway Postgres (cubebi-migtest-…)
 CUBEBI_SLOT=N ./scripts/test-keycloak.sh # cubebi-db-setup and the realm driver on throwaway containers (cubebi-kctest-…)
 CUBEBI_SLOT=N TMPDIR=<scratch> ./scripts/test-realm.sh   # the realm scripts and driver: refusals, standard flow, PKCE
-                                         # (cubebi-kctest-…; one temporary file, cubebi-kctest-oidc-stderr.XXXXXX, in TMPDIR)
+                                         # (cubebi-kctest-…; one temporary file, cubebi-kctest-oidc-stderr.XXXXXX, in TMPDIR);
+                                         # with --idp only the proof with a second identity provider (plan 1.4 package 4:
+                                         # another realm, client, claims and issuer, an https back channel; CI job idp)
 CUBEBI_SLOT=N ./scripts/test-proxy.sh    # the proxy's entry point and the one address on throwaway containers
                                          # (cubebi-proxytest-…, internal network, no published port)
 CUBEBI_SLOT=0 ./scripts/seed-demo.sh     # demo dashboard on the live stack (skips if one exists); refused outside the main
@@ -263,8 +265,8 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   taken over the ordered rows of `charts`, `dashboards` and `dashboard_items` through
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
-- **CI** (`.github/workflows/ci.yml`) runs five jobs side by side on every pull request and push to `main`, and all
-  five must pass: `stack` builds, starts and verifies the stack and runs the API tests, `./scripts/test-migrations.sh`,
+- **CI** (`.github/workflows/ci.yml`) runs six jobs side by side on every pull request and push to `main`, and all
+  six must pass: `stack` builds, starts and verifies the stack and runs the API tests, `./scripts/test-migrations.sh`,
   `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
   self-tests; `restore` and `restore-keycloak` each build and start a stack of their own and run
   `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`) and the Keycloak database's (`kc`);
@@ -273,9 +275,10 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   `cubebi-kimitest-…` images and containers), and the self-tests of `./scripts/slots.sh` and
   `./scripts/check-clean-merge.sh`; it also runs on a change to `kimi/**`, `AGENTS.md`, `.claude/agents/**`,
   `CLAUDE.md`, `docs/guide/workflow.md` or `docs/reference/versions.md` (the files that self-test reads), even one that
-  is Markdown only (the workflow runs then, all five jobs); `static` runs the platform's unit tests, lint, type-check and format
+  is Markdown only (the workflow runs then, all six jobs); `idp` runs `./scripts/test-realm.sh --idp` (the proof with a
+  second identity provider, its own `cubebi-kctest-…` containers, no stack); `static` runs the platform's unit tests, lint, type-check and format
   check, the hook tests in `tests/cube/`, and the web tests in `tests/web/` (failing when fewer test files ran than the
-  folder holds). "CI is green" (merge condition 5) means this workflow (all five jobs)
+  folder holds). "CI is green" (merge condition 5) means this workflow (all six jobs)
   and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md` (that
   runs the workflow, and a change to a marked block of that page is reviewed as code, standard tier or above) or one

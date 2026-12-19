@@ -92,14 +92,18 @@ security-tier package. The image's Node base is upgraded with the platform's (se
 ## Platform service dependencies
 
 Locked in `platform/package-lock.json`; installed with `npm ci` (the image installs the runtime dependencies only,
-`npm ci --omit=dev`). The three runtime dependencies and the 90 packages they pull in are the versions the web
-server's lock resolved before the move to `platform/` (task 1.1.4).
+`npm ci --omit=dev`). The first three runtime dependencies and the 90 packages they pull in are the versions the web
+server's lock resolved before the move to `platform/` (task 1.1.4); `openid-client` came with sign-in (plan 1.3) and
+`undici` with the identity provider as settings (plan 1.4 package 4, D-1.4-u), each pinned with its integrity value in
+a unit test (`platform/test/oidc.test.ts`).
 
 | Package | Version | Role |
 |---|---|---|
 | express | 5.3.0 | HTTP server (runtime) |
 | pg | 8.23.1 | Postgres client (runtime) |
 | jsonwebtoken | 9.0.3 | Signs Cube tokens (runtime) |
+| openid-client | 6.9.1 | The OpenID Connect client of sign-in (runtime), with `oauth4webapi` 3.8.9 and `jose` 6.3.0 ([ADR 0025](/decisions/0025-sign-in-and-sessions)) |
+| undici | 8.14.1 | The back channel's transport, only when `CUBEBI_OIDC_CA_FILE` is set: loaded then only, on demand, with Node's own global dispatcher put back, so every other `fetch` of the platform stays on Node's own (runtime; from the Node.js project, no dependencies of its own; integrity `sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==`; its line 8 needs Node 22.19 or later, which `platform/package.json`'s `engines` requires (`>=22.19.0`), the image has 22.23.5; [ADR 0035](/decisions/0035-identity-provider-settings)) |
 | typescript | 6.0.3 | Compiler and type-check (`npm run build`, `npm run typecheck`), `strict` on. TypeScript 7 is not used yet: `typescript-eslint` 8.74 supports TypeScript below 6.1 |
 | vitest | 5.1.2 | Unit tests (`npm test`) |
 | eslint | 10.16.0 | Lint (`npm run lint`) |
