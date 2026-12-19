@@ -28,7 +28,7 @@ not fix anything. The operating model you work in is `docs/design/operating-mode
   same conditions as `1845x` above; read-only `docker exec` and `docker logs` on containers named `cubebi-rb-…`,
   and `docker inspect` on them only with `-f` and named fields; and `./scripts/verify.sh` against the copy with
   the variables the orchestrator gives you. You never run `./scripts/rehearse-rebuild.sh` in any mode,
-  `./scripts/test-api.sh`, or `docker stop` or `docker start`, and you never change the copy.
+  `./scripts/test-api.sh`, `./scripts/test-ui.sh`, or `docker stop` or `docker start`, and you never change the copy.
 - **Slots** (plan 1.1 package 8). When your brief names a slot, read its commit range with `git show <commit>:<path>`
   or from the worktree your brief names, never from the main checkout's files. You may probe only that slot's kept
   copy (its ports and `cubebi-rbN-…` containers, as for `cubebi-rb-…` today), and nothing of another slot. Run
@@ -107,7 +107,7 @@ Output for gate P:
 |---|---|
 | **Light** (documentation only, or trivial with no behaviour) | Read the diff; check that the docs are true against the code they describe; check that no link, path or command in them is wrong. If you find code or behaviour that is not trivial, raise the tier and say so |
 | **Standard** (everything else) | The full method below |
-| **Security** (sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools; and the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `.github/workflows/`, `.gitattributes`; and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`) | The full method, with the security pass ("What to look for", security part) done first and in full. A scoped pass follows each fix round |
+| **Security** (sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools; and the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`; and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`) | The full method, with the security pass ("What to look for", security part) done first and in full. A scoped pass follows each fix round |
 
 G2 and G3 use at least the standard depth across their whole range, and the security depth for any part of the
 range that falls in the security tier.
@@ -153,7 +153,7 @@ before that commit's evidence: the first pass of the package, and the pass on th
   floor, so a Kimi patch cannot have changed it (check that it did not).
 - **Read as code**, because it runs when the evidence is taken: `package.json` scripts and every lockfile change,
   `.npmrc`, `.nvmrc`, `.envrc`, `.vscode/**`, Dockerfiles (including a `# syntax=` line), new or changed files under
-  `tests/cube/` and `tests/realm/`, and under `docs/` any `<script setup>` block, data loader (`*.data.*`),
+  `tests/cube/`, `tests/realm/` and `tests/ui/`, and under `docs/` any `<script setup>` block, data loader (`*.data.*`),
   `@include` comment and `<<<` snippet import (they read files by path at build time).
 - Any finding on Kimi's files (blocker or should fix) goes back to a Kimi round; say which file. A pass that ends with
   an open blocker on Kimi's files does not release the commit.

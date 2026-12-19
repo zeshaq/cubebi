@@ -94,7 +94,9 @@ with `--unforced`, then `--live` twice) and its self-test. Since package 7 of ep
 floor must cover) and `docs/reference/versions.md` (the Kimi Code pin, which must equal `kimi/kimi-version.txt`).
 Since package 1 of epic 2.0, `static` also runs the web tests in `tests/web/` (`node --test 'tests/web/*.test.mjs'`: the
 client's design tokens and their contrast, `requireLabel`, the dashboard's change rules and Explore's query rules), and
-that step fails when fewer test files ran than `tests/web/` holds.
+that step fails when fewer test files ran than `tests/web/` holds. Since package 9 of epic 1.1, `static` also checks the
+syntax of every file of `tests/ui/` (`node --check`) and `stack` runs `./scripts/test-ui.sh --self-test`; the browser checks
+themselves run in the rehearsal, not in CI.
 
 The orchestrator **stops and asks the owner** when:
 
@@ -385,7 +387,8 @@ The order of a Kimi package takes the place of loop steps 4 to 8; it is the one 
    the package needs on the protected floor that is not security tier (a runbook block, a script, an ADR), from Kimi's
    report. It does not change Kimi's files (it reports a problem instead) and runs no `npm` or `node` on the host; it
    may run `./scripts/rehearse-rebuild.sh --worktree` to prove the tests it writes, since the pass of step 3 has ended.
-   The orchestrator commits it separately, without the Kimi trailer.
+   The orchestrator commits it separately, without the Kimi trailer. An interface package of Kimi's gets its UI checks here:
+   `tests/ui/` is on the protected floor, so `opus-builder` writes them.
 5. **Only now the evidence check** (loop step 5): the rehearsal (`--worktree`, which runs the API tests and the restore
    runbook test), `./scripts/verify.sh` on the copy, screenshots of a UI change (Chrome may run on the host now, since
    the client code has been read), the hook tests in `tests/cube/` (only in their `--network none` container), and the
@@ -536,7 +539,7 @@ it without a gate P review of that change.
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour. Not a change to a marked block (`# runbook-block: …`) of `docs/runbooks/backup-restore.md`: that is code, reviewed at standard or above | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
 
 A **scoped pass** follows every fix round that changed code, configuration, scripts or documentation content
 (loop step 8), at every tier. It is scoped to the earlier report and the fix commits; it does not reopen what was
@@ -566,7 +569,7 @@ discarded and run again (and the owner is told, as for any broken limit).
    to `127.0.0.1:1855x` under the same read-only conditions as `1845x`, run read-only `docker exec` and
    `docker logs` on `cubebi-rb-…` containers and `docker inspect` on them only with `-f` and named fields, and run
    `./scripts/verify.sh` against the copy with the variables the orchestrator gives it. It never runs
-   `./scripts/rehearse-rebuild.sh` in any mode, `./scripts/test-api.sh`, or `docker stop` or `docker start`, and
+   `./scripts/rehearse-rebuild.sh` in any mode, `./scripts/test-api.sh`, `./scripts/test-ui.sh`, or `docker stop` or `docker start`, and
    never changes the copy.
 3. Each finding has a severity (**blocker**, **should fix**, **note**), a place, a concrete failure scenario and a
    suggested fix. The review ends with a verdict: **approve** or **changes required**.

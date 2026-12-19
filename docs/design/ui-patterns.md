@@ -41,13 +41,15 @@ behaviour, and the look is the one defined by the tokens below.
 
 ## Rules for every interface change
 
-- **R1, browser runs.** Headless Chrome runs only against the builder's slot's copy, never the live address, with its
+- **R1, browser runs.** `./scripts/test-ui.sh` ([reference](/reference/configuration#interface-checks-test-ui-sh),
+  [ADR 0037](/decisions/0037-browser-driver-in-a-container)) is the way to drive a browser: Chromium in a container of
+  ours, only against the builder's slot's copy, never the live address. A browser run outside it has its
   profile, home, XDG folders and temporary folder in the slot's scratch folder (rule 11 of the 1.3 plan, with its
-  check that nothing new appears in the real home). Demo users sign in with the copy's own values, passed by file and
-  never printed.
+  check that nothing new appears in the real home). Demo users sign in with the copy's own values, never printed.
 - **R2, scripted assertions.** Every keyboard, state and layout check is a script that prints one pass or fail line:
   at least the Tab order as a list of accessible names, the focused element after Escape, no console error, and no
-  horizontal overflow at 390 px. Screenshots in light and dark are looked at as well, never instead.
+  horizontal overflow at 390 px. Screenshots in light and dark are looked at as well, never instead. The checks live in
+  `tests/ui/pages/`, one file per area, and an interface package adds its own there ([below](#adding-checks)).
 - **R3, no new dependency.** `web/package.json` and `web/package-lock.json` stay as they are. Icons are CubeBI's own
   inline SVG (`ui/icons.jsx`): no icon package, font or fetched file.
 - **R4, strings.** A part keeps its texts in one `strings` object at the top of its module, never inline in markup, so
@@ -58,6 +60,38 @@ behaviour, and the look is the one defined by the tokens below.
   for a failed Cube call (see [Errors and their reference](#errors-and-their-reference)); never for an `/api` error.
 - **R6, labels unchanged.** "Charts" stays "Charts" until task 1.6.1 renames it, and every role sees exactly the items
   it sees today.
+
+### Adding checks
+
+A file of `tests/ui/pages/` exports one function. The runner calls it four times: light and dark, at 1280 px (`desktop`)
+and 390 px (`narrow`). Each `t.check(name, fn)` prints one line, and a console error, an uncaught exception, a request to
+another origin or an unexpected browser dialog fails the check that was running, whatever the check itself looked at.
+
+```js
+import { escapeFromAccountMenu, fits, showsTheme, tabOrder } from '../shell.mjs';
+
+export default async function example(t) {
+  await t.check('the Tab order, the theme and the width', async () => {
+    const page = await t.page('demo-viewer');       // signed in, in this round's theme and width
+    await page.goto('#/charts');                    // waits until the page shows its data
+    await tabOrder(t, page, 'demo-viewer', ['…']);  // the shell's names first, then the page's own
+    await showsTheme(t, page);
+    await fits(t, page);                            // no horizontal overflow
+    await t.shot(page, 'list');                     // <file>-list-<theme>-<width>.png
+    await escapeFromAccountMenu(t, page, 'demo-viewer');
+  });
+}
+```
+
+- Every file has at least R2's lines, and at least one check that runs in each of the four rounds: the script fails a run
+  in which a file has none.
+- Imports come only from `tests/ui/`. The texts a check expects are written in the check, not read from the client.
+- No literal id: a page is reached as a person reaches it, or by an object the check made. What a check makes is named
+  with `t.name('…')` and deleted again by the check; anything left fails the run, and the script deletes it.
+- A check starts by opening its own page, so that it can run alone and be repeated. It waits for a state
+  (`page.waitFor`, `page.settled`), never for a time.
+- `demo-finance` belongs to `signin-shell.mjs`, which signs it out everywhere. The other files do not use it.
+- A new area is a new file: nothing has to be registered. Try it with `--only <file>`; the whole run is the proof.
 
 ## The parts
 

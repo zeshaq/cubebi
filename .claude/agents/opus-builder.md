@@ -84,7 +84,8 @@ prove the tests you write.
    last, `CUBEBI_ENV_FILE`, names the copy's own `.env`; without it the checks that read the env file fail and no
    secret from a file is sent). Add checks for new behaviour that must keep working, including the refusal case (wrong token, missing
    token, other user, bad input), not only success. For user-interface changes, take headless Chrome screenshots
-   in light and dark and look at them. Two standing rules for tests (rules 4 and 5 of the 1.1 plan):
+   in light and dark and look at them: add checks to `tests/ui/pages/` and run `./scripts/test-ui.sh` on your copy, which
+   takes the screenshots. Two standing rules for tests (rules 4 and 5 of the 1.1 plan):
    - **Tests never use a literal id.** A "missing" object is one the test created and then deleted itself (serial
      ids are not reused). Every object a test creates is named `apitest-…` and deleted again, also when the test
      fails, including an object a refusal case created because the server wrongly accepted it.

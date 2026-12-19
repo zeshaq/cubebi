@@ -30,7 +30,7 @@
 # ---- The table ------------------------------------------------------------------------------------------------------
 
 # The fixed test families and their third subnet octet in slot 0 (- for a family without a network of its own).
-SLOT_FAMILIES="migtest:12 kctest:13 proxytest:14 kimitest:17 selftest:- rrtest:- apitest:- hooktest:- docs-build:-"
+SLOT_FAMILIES="migtest:12 kctest:13 proxytest:14 kimitest:17 selftest:- rrtest:- apitest:- uitest:- hooktest:- docs-build:-"
 
 slot_sfx() { if [ "$1" = 0 ]; then printf ''; else printf '%s' "$1"; fi; }
 # slot_base: the start of every name (cubebi-, or the test prefix).
@@ -65,7 +65,7 @@ slot_of_name() {
   if [[ "$n" =~ ^cubebi-rb-  ]]; then echo "0 copy"; return; fi
   if [[ "$n" =~ ^cubebi-rb([1-3])- ]]; then echo "${BASH_REMATCH[1]} copy"; return; fi
   if [[ "$n" =~ ^cubebi-(migtest|kctest|proxytest|kimitest|selftest|rrtest|apitest)([1-3]?)- ]] ||
-     [[ "$n" =~ ^cubebi-(apitest|hooktest|docs-build)([1-3]?)$ ]] || [[ "$n" =~ ^cubebi-(slottest)([1-3]?)- ]]; then
+     [[ "$n" =~ ^cubebi-(apitest|uitest|hooktest|docs-build)([1-3]?)$ ]] || [[ "$n" =~ ^cubebi-(slottest)([1-3]?)- ]]; then
     s="${BASH_REMATCH[2]}"; echo "${s:-0} test"; return
   fi
   if [[ "$n" =~ ^cubebi-kimi-(home|guard)([1-3]?)$ ]]; then s="${BASH_REMATCH[2]}"; echo "${s:-0} kimi-standing"; return; fi
@@ -207,6 +207,7 @@ _slot_table() {
 SLOT_SCRIPTS='scripts/rehearse-rebuild.sh --remove
 scripts/verify.sh --deploy-only
 scripts/test-api.sh
+scripts/test-ui.sh
 scripts/seed-demo.sh
 scripts/seed-users.sh --unforced
 scripts/test-restore-runbook.sh
@@ -278,6 +279,12 @@ cubebi-rrtest2-x 2_test
 cubebi-apitest 0_test
 cubebi-apitest1 1_test
 cubebi-apitest2-sessions 2_test
+cubebi-uitest 0_test
+cubebi-uitest1 1_test
+cubebi-uitest3 3_test
+cubebi-uitest4 -_none
+cubebi-uitest-x -_none
+cubebi-uitests -_none
 cubebi-hooktest3 3_test
 cubebi-docs-build 0_test
 cubebi-docs-build2 2_test
@@ -398,9 +405,9 @@ EOF
     done
   done <<<"$SLOT_SCRIPTS"
 
-  echo "One slot's prefix with another slot's ports (verify.sh, test-api.sh, seed-demo.sh): refused before any docker call"
+  echo "One slot's prefix with another slot's ports (verify.sh, test-api.sh, test-ui.sh, seed-demo.sh): refused before any docker call"
   local spec url pfx
-  for script in scripts/verify.sh scripts/test-api.sh scripts/seed-demo.sh; do
+  for script in scripts/verify.sh scripts/test-api.sh scripts/test-ui.sh scripts/seed-demo.sh; do
     for spec in "http://127.0.0.1:18570|" "http://127.0.0.1:18560|cubebi-rb2" "http://127.0.0.1:18550|" \
       "http://127.0.0.1:18560|cubebi-rb" "http://127.0.0.1:18460|"; do
       url="${spec%%|*}"; pfx="${spec#*|}"

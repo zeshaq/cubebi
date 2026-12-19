@@ -42,6 +42,7 @@ one's status is updated to say so.
 | [0034](0034-api-scopes-per-role) | API scopes per role inside Cube | Accepted (D-1.4-k and D-1.4-l answered by the owner on 2026-12-18) | 2026-12-18 |
 | [0035](0035-identity-provider-settings) | The identity provider as settings | Accepted (D-1.4-o to D-1.4-s and D-1.4-u taken for the owner on 2026-12-19) | 2026-12-19 |
 | [0036](0036-view-as) | "View as" for admins | Accepted (D-1.4-x to D-1.4-aa taken for the owner on 2026-12-19) | 2026-12-19 |
+| [0037](0037-browser-driver-in-a-container) | The interface checks drive a browser in a container of ours | Accepted (D-1.1-u1 taken for the owner on 2026-12-20) | 2026-12-20 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

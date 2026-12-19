@@ -165,7 +165,7 @@ keeps a copy of the head running for the review and says so in the brief. The re
 against `127.0.0.1:1855x` under the same read-only conditions as `1845x`; read-only `docker exec` and
 `docker logs` on containers named `cubebi-rb-…`, and `docker inspect` on them only with `-f` and named fields; and
 `./scripts/verify.sh` against the copy with the variables the orchestrator gives it. It never runs
-`./scripts/rehearse-rebuild.sh` in any mode, `./scripts/test-api.sh`, or `docker stop` or `docker start`, and it
+`./scripts/rehearse-rebuild.sh` in any mode, `./scripts/test-api.sh`, `./scripts/test-ui.sh`, or `docker stop` or `docker start`, and it
 never changes the copy. Its other limits are unchanged.
 
 **Slots** (plan 1.1 package 8). When its brief names a slot, the reviewer reads the commit range with
@@ -279,7 +279,7 @@ G1 has three tiers. The orchestrator proposes the tier in the plan; the reviewer
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh` | The full method with the security pass first, and a confirming pass after fixes |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of `docs/guide/workflow.md`, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh` | The full method with the security pass first, and a confirming pass after fixes |
 
 A scoped pass follows every fix round (loop step 8). A review whose fingerprint comparison failed is discarded
 and run again.

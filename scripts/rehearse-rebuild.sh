@@ -46,6 +46,9 @@
 #      tree's), and runs the tree's own scripts/verify.sh against the copy (with CUBEBI_ENV_FILE
 #      naming the copy's own .env), then the tree's own
 #      scripts/test-api.sh (the API tests) when the tree has one; an older commit without it is verified only. Then
+#      the tree's own scripts/test-ui.sh, whole, when the tree has one (the browser checks of plan 1.1 package 9, with
+#      CUBEBI_UI_TESTS_DIR unset): its screenshots go into .rehearsal-ui/ of the copy's folder and go with it, so only a
+#      kept copy keeps them. Then
 #      the tree's own scripts/test-restore-runbook.sh when the tree has one, from the copy's folder: it runs the
 #      backup and restore runbook's blocks as written against the copy (it stops and starts the copy's platform,
 #      and restores the copy's content). verify.sh runs with CUBEBI_EXPECT_TREE=1, so Cube must run the tree's files.
@@ -54,7 +57,7 @@
 #      image-id check. The tree and the image's name are put back afterwards; nothing is recreated.
 #      --upgrade-from takes a hash of the saved content (charts, dashboards, dashboard_items) after seeding and
 #      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh,
-#      test-api.sh and test-restore-runbook.sh. It also lists the containers the upgrade recreated, created and
+#      test-api.sh, test-ui.sh and test-restore-runbook.sh. It also lists the containers the upgrade recreated, created and
 #      removed, with what differed for each recreated one (Compose configuration hash, image, folder), and fails if it
 #      recreated the Cube Store container; then it deploys the target again, unchanged, from the same folder (as every
 #      live deploy is made), lists what that recreated, and fails if it recreated the database or Cube Store.
@@ -655,6 +658,8 @@ cleanup() {
     fi
     echo "Run the API tests against it (they create and delete apitest- objects on the copy only):"
     echo "  CUBEBI_SLOT=$SLOT CUBEBI_URL=$P_URL ./scripts/test-api.sh"
+    echo "Run the browser checks against it (the same objects rule; TMPDIR as now; screenshots in a new folder there):"
+    echo "  CUBEBI_SLOT=$SLOT ./scripts/test-ui.sh"
     if [ -n "$keep_dir" ] && [ -f "$keep_dir/scripts/test-restore-runbook.sh" ]; then
       echo "Run the restore runbook test against it (from the copy's folder; it stops and starts the copy's platform):"
       echo "  (cd $keep_dir && CUBEBI_SLOT=$SLOT CUBEBI_URL=$P_URL ./scripts/test-restore-runbook.sh)"
@@ -788,6 +793,16 @@ api_test_tree() { # api_test_tree <tree>: the tree's own test-api.sh against the
   fi
   (cd "$1" && env -u CUBEBI_TESTS_ALLOW_LIVE -u CUBEBI_TESTS_DIR CUBEBI_SLOT="$SLOT" CUBEBI_PREFIX="$PROJECT" \
     CUBEBI_URL="$P_URL" ./scripts/test-api.sh)
+}
+
+ui_test_tree() { # ui_test_tree <tree>: the tree's own test-ui.sh, whole, against the copy, if the tree has one (plan 1.1
+  # package 9). TMPDIR is handed over, because slot 0 may rehearse a commit without one; the screenshots lie in the tree.
+  if [ ! -f "$1/scripts/test-ui.sh" ]; then
+    echo "This tree has no scripts/test-ui.sh (an older commit); the browser checks are skipped."
+    return 0
+  fi
+  (cd "$1" && env -u CUBEBI_UI_TESTS_DIR CUBEBI_SLOT="$SLOT" CUBEBI_PREFIX="$PROJECT" CUBEBI_URL="$P_URL" \
+    TMPDIR="$TMP_BASE" ./scripts/test-ui.sh --shots "$1/.rehearsal-ui")
 }
 
 seed_users_tree() { # seed_users_tree <tree>: the tree's own scripts/seed-users.sh on the copy, if it has one: the demo
@@ -946,7 +961,7 @@ self_test() {
   run remove_dir "$tmp/${DIR_PREFIX}Ab12Cd" found
   expect "a found matching folder with a renamed compose file is deleted" 0 "$rc"
   [ -e "$tmp/${DIR_PREFIX}Ab12Cd" ] && rc=1 || rc=0; expect "  ... and is gone" 0 "$rc"
-  [ -d "$tmp/t" ] && [ -d "$ROOT/.git" ] && rc=0 || rc=1; expect "nothing else was deleted" 0 "$rc"
+  [ -d "$tmp/t" ] && [ -e "$ROOT/.git" ] && rc=0 || rc=1; expect "nothing else was deleted" 0 "$rc"
 
   echo "A failed docker compose down, and where folders are made"
   mkdir "$tmp/${DIR_PREFIX}Df12Gh"; cp "$tmp/t/docker-compose.yml" "$tmp/${DIR_PREFIX}Df12Gh/docker-compose.yml"
@@ -1018,6 +1033,16 @@ $PROJECT-realm id7 h7 sha256:i7 /b"
   expect "a recreated Cube Store fails" 1 "$rc"
   rc=0; recreation_report "$before" "$after" "$PROJECT-db $PROJECT-cubestore" >/dev/null 2>&1 || rc=1
   expect "in the redeploy step, a recreated database fails too" 1 "$rc"
+
+  echo "The browser checks' step (plan 1.1 package 9), on made-up trees"
+  mkdir -p "$tmp/ui-none" "$tmp/ui-some/scripts"
+  run ui_test_tree "$tmp/ui-none"; expect "a tree without scripts/test-ui.sh (an older commit) is skipped, and says so" "0 yes" \
+    "$rc $(case "$out" in *"has no scripts/test-ui.sh"*) echo yes ;; *) echo no ;; esac)"
+  printf '%s\n' '#!/bin/sh' 'echo "dir=${CUBEBI_UI_TESTS_DIR-unset} tmp=$TMPDIR url=$CUBEBI_URL args=$*"' 'exit 1' >"$tmp/ui-some/scripts/test-ui.sh"
+  chmod +x "$tmp/ui-some/scripts/test-ui.sh"
+  rc=0; out="$(export CUBEBI_UI_TESTS_DIR=/made/up; unset TMPDIR; ui_test_tree "$tmp/ui-some")" || rc=$?
+  expect "a tree with one: the whole run, CUBEBI_UI_TESTS_DIR unset, TMPDIR handed over, screenshots in the tree; its failure is the step's" \
+    "1 dir=unset tmp=$TMP_BASE url=$P_URL args=--shots $tmp/ui-some/.rehearsal-ui" "$rc $out"
 
   echo "Slots (plan 1.1 package 8): slot 1's and slot 2's copies, and what each must refuse"
   slot_names 1
@@ -1146,6 +1171,8 @@ if [ "$mode" = upgrade ]; then
   verify_tree "$B" || status=$?
   echo "== 7. API tests with the target tree's own test-api.sh"
   api_test_tree "$B" || status=$?
+  echo "== 7b. Browser checks with the target tree's own test-ui.sh"
+  ui_test_tree "$B" || status=$?
   echo "== 8. Restore runbook test with the target tree's own test-restore-runbook.sh"
   restore_test_tree "$B" || status=$?
   echo "== 9. Refusal cases of the deployed-configuration checks (target tree)"
@@ -1157,6 +1184,8 @@ else
   verify_tree "$A" || status=$?
   echo "== 6. API tests"
   api_test_tree "$A" || status=$?
+  echo "== 6b. Browser checks"
+  ui_test_tree "$A" || status=$?
   echo "== 7. Restore runbook test"
   restore_test_tree "$A" || status=$?
   echo "== 8. Refusal cases of the deployed-configuration checks"

@@ -44,10 +44,12 @@ docs/postcss.config.*
 docs/.postcssrc*
 docs/.config/**
 
-# CI, scripts, and what the scripts run on the host or mount into a container with host networking.
+# CI, scripts, and what the scripts run on the host or mount into a container with host networking; tests/ui is built
+# into an image and mounted into a container on a copy's network, with a demo password (ADR 0037).
 .github/**
 scripts/**
 tests/api/**
+tests/ui/**
 docs/runbooks/backup-restore.md
 
 # The stack's security-relevant configuration.
