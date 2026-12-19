@@ -58,7 +58,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | ~~1.4.3~~ | ~~Per-user SQL API: `checkSqlAuth` validates personal access tokens against the platform; remove the shared user~~ Retired 2026-12-12 (O17): on DataMesh, SQL tools reach governed data through DataMesh; see 1.4.10 | ~~M~~ | | retired |
 | ~~1.4.4~~ | ~~Personal access tokens: create, list, revoke; hashed at rest~~ Retired 2026-12-12 (O17) | ~~S~~ | | retired |
 | 1.4.5 | API scopes per role with `contextToApiScopes` (who may use `meta`, `data`, `sql`, `jobs`). Carried into this package, the next at the security tier (epic 2.0's closing review, 2026-12-18): the descriptions of `tests/web/` in `CLAUDE.md`, `docs/guide/workflow.md` and the header of `ci.yml` name only the first two test files | S | 1.4.1, 1.5.1 | ✅ |
-| 1.4.6 | "View as user" for admins (security-context testing), audited; on CubeBI's own data only (O18) | M | 1.4.1, 1.7.1 | ☐ |
+| 1.4.6 | "View as" for admins (security-context testing: the admin chooses a role, groups and a country, not a person; plan 1.4, D-1.4-x), audited; on CubeBI's own data only (O18). Built in two packages of plan 1.4: the server part (package 8), then, after task 1.1.10, the client part (package 9), which ticks the task | M | 1.4.1, 1.7.1 | ☐ |
 | 1.4.7 | Authorisation test matrix: users × queries across REST and cubesql on CubeBI's own data, run in CI; the governed path is proven by DataMesh's own journey run against CubeBI | M | 1.4.2, 1.4.10 | ✅ |
 | 1.4.8 | The identity provider as settings, so that CubeBI can sign in through DataMesh's: every endpoint, the client, the certificate authority, the cookie name and the claim and group names are settings; CubeBI's own Keycloak stays the default for development, CI and the copies (O11, O16). The live switch is 5.10.5. Carried from 1.4.5's review (G1, 2026-12-19): the comments in `scripts/verify.sh` that still say the access identities' tokens hold only the subject, the groups and the country (they also hold the role `developer`), and the advice to roll the platform and Cube back together, which belongs in a runbook | M | 1.3.1 | ✅ |
 | ~~1.4.9~~ | ~~Governed measures through DataMesh's measures service, asked as the person~~ Moved 2026-12-12 to task 5.10.3 (O21) | ~~L~~ | | retired |
@@ -203,3 +203,6 @@ providers. See the [backlog](backlog).
 - 2026-12-19: Task 1.4.5's review (G1, security) left two small items, carried on task 1.4.8, the next package that
   changes `scripts/verify.sh`.
 - 2026-12-19: Task 1.4.5 completed by package 7 of `docs/plans/1.4-data-security.md` (pull request #54), live the same day.
+- 2026-12-19: Task 1.4.6 reworded and split (plan 1.4, revisions 16 and 17, packages 8 and 9): the admin chooses a security
+  context (a role, groups and a country), not a person (D-1.4-x, taken for the owner under the standing instruction);
+  the server part is built first, the client part after task 1.1.10.
