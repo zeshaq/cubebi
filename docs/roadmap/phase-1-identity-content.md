@@ -221,3 +221,11 @@ providers. See the [backlog](backlog).
 - 2026-12-19: Plan 1.4 revision 20 (gate P pass 13 on package 10): the limits of CI's `stack` and `api` jobs become the
   line past which a plan revision is due, so an overrun fails CI. Two questions go to the plan of task 1.1.10: whether
   the session cases need to be faster, and the time of CI's `restore` job (26m56s of 35 minutes).
+- 2026-12-19: Task 1.4.6's second package built (plan 1.4 package 10): the API tests leave CI's `stack` job and run in two
+  jobs of their own, `api (core)` and `api (roles)`, whose limits, like `stack`'s, are the line past which a plan revision
+  is due. It ticks nothing; the client part (package 9) is still to come, after task 1.1.10.
+- 2026-12-19: Plan 1.4 package 10 left three small items from its review to the next change of `scripts/test-api.sh` or
+  `scripts/slots.sh`: a permanent test that the scan of the audit records finds a planted value (the cases were run once,
+  from a scratch folder), the refusal's text checked in the self-test's older address cases, and one header sentence of
+  `test-api.sh` ("before anything else is done") that is no longer exact. The security tier's path list in the
+  [workflow](/guide/workflow) should also name `scripts/test-api.sh`, which now decides what CI runs.

@@ -1,20 +1,27 @@
 name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tests; second-provider proof; platform static checks)
 
-# Six jobs run side by side, and all six must pass. `stack`: every pull request, and every push to main, is built,
-# started and verified on the runner's own throwaway stack, with the API and migration tests and the self-tests of the
-# guard and stack scripts. `restore` and `restore-keycloak`: each builds and starts a throwaway stack of its own and
-# runs scripts/test-restore-runbook.sh on it, the app database's cases in the first and the Keycloak database's in the
-# second (package 3 of the 1.2 plan moved the test out of `stack`, which it would have taken past its time limit).
-# `keycloak`: scripts/test-keycloak.sh, scripts/test-realm.sh, scripts/test-proxy.sh and scripts/run-kimi.sh
-# --self-test, which need no running stack (each builds its own images from this tree and starts its own
-# cubebi-kctest-..., cubebi-proxytest-... or cubebi-kimitest-... containers), and the self-tests of scripts/slots.sh and
-# scripts/check-clean-merge.sh (plan 1.1 package 8; cubebi-slottest-... dummies and throwaway repositories); a job of
-# their own because together they take over 20 minutes on a hosted runner. `idp`: scripts/test-realm.sh --idp, the proof
-# with a second identity provider (plan 1.4 package 4; a job of its own, D-1.4-b). CI always runs in slot 0 (no slot
-# worktree exists in a checkout of the runner, so CUBEBI_SLOT needs no value). `static`: the platform
-# service's static checks (unit tests, lint, type-check, format check), the hook tests of tests/cube/, and the client's
-# web tests of tests/web/ (the design tokens' contrast and requireLabel, plan 2.0 package 1; the dashboard's change
-# rules and Explore's query rules, packages 3 and 4), which fail when fewer test files ran than tests/web/ holds.
+# Eight jobs run side by side and a ninth is a small one that two of them wait for; every job must pass. `stack`: every
+# pull request, and every push to main, is built, started and verified on the runner's own throwaway stack, with the
+# migration tests, the demo users' seed and the self-tests of the guard and stack scripts. `api-sets` and `api` (plan
+# 1.4 package 10): the API tests, which no longer run in `stack`. `api-sets` asks scripts/test-api.sh --list-sets for
+# the sets of its programs, and `api` is one job per name it prints (two today: `api (core)`, the node --test files,
+# the session cases and the authorisation test matrix; `api (roles)`, the role, audit and view-as programs), each on a
+# throwaway stack it builds, starts and verifies itself. So the sets that CI runs and the script's cannot differ, and a
+# set added there is a job here without a change to this file. `stack` and `api` have limits that are lines: see the
+# comment at each, which says what a job stopped at its limit means. `restore` and `restore-keycloak`: each builds and
+# starts a throwaway stack of its own and runs scripts/test-restore-runbook.sh on it, the app database's cases in the
+# first and the Keycloak database's in the second (package 3 of the 1.2 plan moved the test out of `stack`, which it
+# would have taken past its time limit). `keycloak`: scripts/test-keycloak.sh, scripts/test-realm.sh,
+# scripts/test-proxy.sh and scripts/run-kimi.sh --self-test, which need no running stack (each builds its own images
+# from this tree and starts its own cubebi-kctest-..., cubebi-proxytest-... or cubebi-kimitest-... containers), and the
+# self-tests of scripts/slots.sh and scripts/check-clean-merge.sh (plan 1.1 package 8; cubebi-slottest-... dummies and
+# throwaway repositories); a job of their own because together they take over 20 minutes on a hosted runner. `idp`:
+# scripts/test-realm.sh --idp, the proof with a second identity provider (plan 1.4 package 4; a job of its own,
+# D-1.4-b). CI always runs in slot 0 (no slot worktree exists in a checkout of the runner, so CUBEBI_SLOT needs no
+# value). `static`: the platform service's static checks (unit tests, lint, type-check, format check), the hook tests
+# of tests/cube/, and the client's web tests of tests/web/ (the design tokens' contrast and requireLabel, plan 2.0
+# package 1; the dashboard's change rules and Explore's query rules, packages 3 and 4), which fail when fewer test
+# files ran than tests/web/ holds.
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
 # one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
@@ -133,15 +140,17 @@ jobs:
 
   stack:
     runs-on: ubuntu-latest
-    # Measured on a hosted runner (run 47367365498, 2026-12-04): set-up, checkout and the secret check under 10
-    # seconds, build and start 3m26s, verify 39s, API tests 24s, migration tests 35s, plus the self-tests (on made-up
-    # files, no Docker; well under two minutes): about 7 minutes without the restore runbook test (14m26s in that run),
-    # which package 3 of the 1.2 plan moved into the two jobs below. The job has grown since: 16m56s on pull request
-    # #37 (the authorisation test matrix), against the 20 minutes it had then. Plan 1.5 package 1 adds the role users,
-    # their kcadm.sh runs (each starts a JVM) and the role program (ADR 0031), so the limit is 30. A run over 25 minutes
-    # means a plan revision before the merge (plan 1.5, package 1, step 8), so 30 is a ceiling for the variance of
-    # shared runners, not room to grow into.
-    timeout-minutes: 30
+    # Measured on a slow hosted runner (pull request #60, 2026-12-19, 25m35s with the API tests, which now run in the
+    # `api` jobs below): build and start 246 s, verify.sh 74 s, test-migrations.sh 63 s, seed-users.sh 30 s, the
+    # self-tests 97 s. About 9 minutes are expected on such a runner.
+    #
+    # The limit is the line (plan 1.4 package 10, D-1.4-ae): an overrun stops the job, so CI is not green.
+    # A `stack` or `api` job stopped at its limit, on any run of any head of the pull request, means a plan revision
+    # (gate P, scoped) before that pull request is merged. No later run clears it, on the same head or a newer one, and
+    # a slow runner is no exception: only the approved revision does, and the pull request names it. A run of `main`
+    # stopped at its limit is answered the same way before the next pull request that runs this workflow is merged.
+    # This replaces the 25-minute line for `stack` of plan 1.5.
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -221,10 +230,6 @@ jobs:
           ss -Hltn | awk '$4 ~ /:(18450|18456)$/'
           CUBEBI_EXPECT_REFERENCE=1 CUBEBI_EXPECT_HOSTS=1 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh
 
-      # The runner's stack is its own throwaway, so the live-address allow-list is opened for it.
-      - name: API tests (test-api.sh)
-        run: CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-api.sh
-
       # The migration runner's refusal cases, on a throwaway Postgres of its own (cubebi-migtest-..., made-up
       # passwords, an internal network); it removes everything it made.
       - name: Migration tests (test-migrations.sh)
@@ -255,6 +260,110 @@ jobs:
           ./scripts/rehearse-rebuild.sh --self-test
           ./scripts/verify.sh --self-test
           ./scripts/test-restore-runbook.sh --self-test
+
+      - name: On failure, show the containers and their last log lines
+        if: failure() || cancelled()  # also when the job hits its time limit
+        run: |
+          docker compose ps -a || true
+          for c in $(docker compose ps -a --format '{{.Name}}' 2>/dev/null); do
+            echo "::group::$c (last 80 lines)"
+            docker logs --tail 80 "$c" 2>&1 || true
+            echo "::endgroup::"
+          done
+
+  # The names of the sets of API programs, from the table in scripts/test-api.sh itself (plan 1.4 package 10), as a JSON
+  # list for the matrix of `api` below. The script checks its table against tests/api first and prints no name when they
+  # differ (exit 2), which fails this job, so `api` does not run and CI is not green. No Docker, no .env, no stack.
+  api-sets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sets: ${{ steps.sets.outputs.sets }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          persist-credentials: false  # leave no token in .git/config for the steps below
+
+      - name: The sets of API programs (test-api.sh --list-sets)
+        id: sets
+        run: |
+          names="$(./scripts/test-api.sh --list-sets)"
+          sets="$(printf '%s\n' "$names" | python3 -I -c '
+          import json, sys
+          names = [line for line in sys.stdin.read().splitlines() if line]
+          if not names:
+              sys.exit("test-api.sh --list-sets printed no set")
+          print(json.dumps(names))')"
+          echo "sets: $sets"
+          echo "sets=$sets" >>"$GITHUB_OUTPUT"
+
+  # The API tests (tests/api/), one job per set of programs, each on a stack of its own, so that neither set can lean on
+  # what the other left behind (plan 1.4 package 10; D-1.4-b's choice made again: more jobs, no raised limit). The whole
+  # run, every set in one go, is the rehearsal's (scripts/rehearse-rebuild.sh). No secret check here (it runs once, in
+  # `stack`).
+  api:
+    needs: api-sets
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # one set's failure does not hide the other's result
+      matrix:
+        set: ${{ fromJSON(needs.api-sets.outputs.sets) }}
+    # Expected on a runner as slow as pull request #60's (2026-12-19), from that run's times: `api (core)` about 16
+    # minutes, `api (roles)` about 15 (build and start 246 s, verify.sh 74 s, the test users 71 s, the set's programs, and
+    # the clean-up with the last checks 75 s).
+    #
+    # The limit is the line (plan 1.4 package 10, D-1.4-ae): an overrun stops the job, so CI is not green.
+    # A `stack` or `api` job stopped at its limit, on any run of any head of the pull request, means a plan revision
+    # (gate P, scoped) before that pull request is merged. No later run clears it, on the same head or a newer one, and
+    # a slow runner is no exception: only the approved revision does, and the pull request names it. A run of `main`
+    # stopped at its limit is answered the same way before the next pull request that runs this workflow is merged.
+    # This replaces the 25-minute line for `stack` of plan 1.5.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          persist-credentials: false  # leave no token in .git/config for the steps below
+
+      - name: Tool versions
+        run: |
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker compose version
+          git --version
+          python3 --version
+          ss --version
+
+      # Two made-up host names in CUBEBI_ALLOWED_HOSTS (as the rehearsal writes them), so that verify.sh's checks of
+      # listed names run; with CUBEBI_EXPECT_HOSTS=1 below, an empty list fails them instead of skipping them.
+      - name: Create .env (secrets generated in this run only; two made-up host names)
+        run: |
+          SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=' .env
+          sed -i 's/^CUBEBI_ALLOWED_HOSTS=$/CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example/' .env
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example' .env
+
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait
+
+      - name: Seed the demo dashboard
+        run: ./scripts/seed-demo.sh
+
+      # As `stack` runs it, for what the API tests need of it: it waits until the pre-aggregation is built (before that,
+      # totals are partial with no error), and a stack that does not verify is not worth testing.
+      - name: Verify (verify.sh)
+        run: |
+          ss -Hltn | awk '$4 ~ /:(18450|18456)$/'
+          CUBEBI_EXPECT_REFERENCE=1 CUBEBI_EXPECT_HOSTS=1 CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh
+
+      # The runner's stack is its own throwaway, so the live-address allow-list is opened for it. The set's name comes
+      # from the matrix through the environment; it is never written into the script text.
+      - name: API tests, one set (test-api.sh --set)
+        env:
+          API_SET: ${{ matrix.set }}
+        run: CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-api.sh --set "$API_SET"
 
       - name: On failure, show the containers and their last log lines
         if: failure() || cancelled()  # also when the job hits its time limit

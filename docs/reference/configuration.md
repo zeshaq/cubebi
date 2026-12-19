@@ -351,7 +351,7 @@ only `1855x`, so its rehearsal and `--upgrade-from` run in slot 0. A clone witho
 | `CUBEBI_TESTS_ALLOW_LIVE` | unset | `test-api.sh` and `test-restore-runbook.sh`. `1` also accepts the live address (`http://127.0.0.1:18450`; never `localhost`, since plan 1.3 package 0). Only the owner may ask for it on this host, because the tests write (the restore test removes and restores the saved content); CI sets it for the runner's own throwaway stack |
 | `CUBEBI_RESTORE_CASES` | all: `success,second,unset,unreadable,wrong-dump,damaged,earlier,refused,undo,older,two,kc-success,kc-second,kc-unset,kc-unreadable,kc-damaged,kc-undo,kc-handmade,kc-newer` | `test-restore-runbook.sh`: run only these cases, in the fixed order (for example one failure case at a time against an older text of the runbook). The group names `app` and `kc` stand for all the app database's cases and all the Keycloak database's; CI's two jobs name the groups, so a new case runs there too, and the self-test fails when the two lists in `ci.yml` together are not every case |
 | `DEMO_USERS_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD` | unset | `seed-users.sh --from-environment` only (the tests): the two passwords from the environment instead of the env file |
-| `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of `*.test.mjs` files to run (for example a scratch copy with a deliberately broken assertion) |
+| `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of the test programs to run (for example a scratch copy with a deliberately broken assertion). It must hold exactly the programs and libraries of the script's table ([API tests](#api-tests)), or the run is refused (exit 2) |
 | `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
 | `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the six variables above for it, `CUBEBI_URL` to `CUBEBI_ENV_FILE`, with `CUBEBI_SLOT`; `rehearse-rebuild.sh --remove` with the same slot and `TMPDIR` removes it) |
 | `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX`, in slot N `cubebi-rehearsalN-XXXXXX`, is made; `--worktree` refuses to run when it is unset, and every mode but `--self-test` refuses, before anything else runs, a `TMPDIR` that is the repository, one of its parents or inside it, or, in any slot, the main checkout, a slot worktree (`<main>-slot1` to `-slot3`), one of their parents or inside one; in slot N it must be set and be the slot's scratch folder, a folder named `slotN`), `slots.sh --self-test` and `check-clean-merge.sh --self-test` (their throwaway repositories `cubebi-slottest.XXXXXX` and `cubebi-cleanmerge-selftest.XXXXXX`; removed), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged, newer and other-install dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards), `test-realm.sh` (one file `cubebi-kctest-oidc-stderr.XXXXXX`, in slot N `cubebi-kctestN-oidc-stderr.XXXXXX`, the stderr of case D's runs; removed when it exits), `run-kimi.sh` (required, never the repository, inside it or a parent of it, nor the main checkout or a slot worktree or inside one; for a real run in slot N, the slot's scratch folder `slotN`: the run folder `kimi-<UTC time>-XXXX`, kept; `--build`'s export `cubebi-kimi-build.XXXXXX`, removed; the self-test's `cubebi-kimitest.XXXXXX`, removed). `verify.sh` uses none: it creates no file or folder anywhere, also with `--self-test` |
@@ -435,9 +435,47 @@ slot's copy, `18550+10N` to `18559+10N`, prefix `cubebi-rbN`, and the containers
 or any Docker command runs. Then, through
 `docker exec <prefix>-db psql`, it refuses to run if an `apitest-` chart or dashboard already exists, and takes a
 SHA-256 of the ordered rows of `charts`, `dashboards` and `dashboard_items` (only the hash is printed). After the
-tests it takes the hash again. Exit 0 when every test passed, the hash is unchanged and no `apitest-` object is
-left; 1 otherwise; 2 when refused or the stack cannot be read. The rehearsal runs it after `verify.sh`, and so does
-CI.
+tests it takes the hash again. Exit 0 when every test passed, the hash is unchanged, no `apitest-` object is
+left, the scan below found nothing and every program of the table ran; 1 otherwise; 2 when refused or the stack cannot be
+read. The rehearsal runs it after `verify.sh`, whole; CI runs it after `verify.sh` in its two `api` jobs, one set each.
+
+**The sets** (plan 1.4 package 10). One table in the script names every program and its set; a list beside it names the
+libraries (`lib.mjs`, `access-lib.mjs`).
+
+| Argument | What runs | Last line |
+|---|---|---|
+| none | Every program, in the order of this section (the rehearsal, a builder, a kept copy) | `API TESTS PASSED (…)` or `API TESTS FAILED.` |
+| `--set core` | The `node --test` files (`*.test.mjs`), `sessions.mjs` and `access-matrix.mjs` | `API TEST SET core PASSED (a part, not the whole run; …)` or `API TEST SET core FAILED.` |
+| `--set roles` | `roles.mjs`, `audit.mjs` and `view-as.mjs` | The same with `roles` |
+| `--list-sets` | Nothing: it checks the table and prints the sets' names, one per line, exit 0. It needs no address and no Docker | The last name |
+
+Anything else (an unknown set, a second argument, `--set` without a name) is refused with exit 2 before the
+allow-list is read. The setup (all seventeen users, the group, the first administrator's check), the content hash,
+the leftover checks, the scan and the clean-up are the same for a set as for the whole run.
+
+In every run and for `--list-sets`, before anything is created, the table is checked against the tests folder in use,
+both ways: every `*.mjs` file that is not a `*.test.mjs` is a program in exactly one set or a listed library, and
+every name of the table and of the list is a file there. A difference, an empty or unreadable folder, a set without a
+program or a set name outside `[a-z][a-z0-9-]*` is refused with exit 2 and a message that names the file or the set,
+and `--list-sets` then prints no name. Before the verdict the programs that ran must be exactly those of the table
+(or of the set), or the run fails. `./scripts/slots.sh --self-test` holds the refusal cases.
+
+In CI the job `api-sets` turns `--list-sets` into the matrix of the job `api`, so `api (core)` and `api (roles)` each
+run one set on a stack of their own; neither may need what the other leaves. The limits of CI's `stack` (15 minutes)
+and `api` jobs (20 minutes) are lines, so an overrun fails CI. A `stack` or `api` job stopped at its limit, on any
+run of any head of the pull request, means a plan revision (gate P, scoped) before that pull request is merged. No
+later run clears it, on the same head or a newer one, and a slow runner is no exception: only the approved revision
+does, and the pull request names it. A run of `main` stopped at its limit is answered the same way before the next
+pull request that runs this workflow is merged. This replaces the 25-minute line for `stack` of plan 1.5.
+
+**No secret in an audit record** (plan 1.4 package 10). After the last program, once the test users are removed (some
+records are written after the answer), the script reads every audit record written since it started and searches the text
+for the stack's `KEYCLOAK_PLATFORM_CLIENT_SECRET` and `CUBEBI_SESSION_KEY`, the password of each of the seventeen users
+and a JWT shape. It does so in every run, whole or set, so the records of every program that ran are covered; the audit
+program's own scan (below) reads what was written up to its own end and also searches for its own cookies. The values
+reach `grep` on a pipe, never a command line, and only counts are printed. The run fails on a hit, and when the search
+would prove nothing: the read failed, there is no record, a value to search for is empty or missing, a count is not a
+number, or the same search, given this run's user names, finds none of them (the positive control).
 
 **Sign-in** (plan 1.3 package 2). `test-api.sh` finds the stack's own `.env` from the working-directory label of
 `<prefix>-db` (as `verify.sh` does): the copy's, or CI's. It refuses (exit 2) when that file is missing or unreadable

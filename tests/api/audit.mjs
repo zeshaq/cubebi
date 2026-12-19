@@ -179,7 +179,7 @@ async function main() {
     const C = String(chartId);
     const D = String(dashId);
     check('the records, in order: each action with its object type, id and detail (ids compared, not printed)',
-      rows.map(s).map((x) => [x[0], x[1], x[2], x[3] === C ? 'chart' : x[3] === D ? 'dashboard' : x[3] === String(itemId) ? 'item' : x[3] === String(again.json?.id) ? 'item2' : 'other',
+      rows.map(s).map((x) => [x[0], x[1], x[2], x[2] === 'chart' && x[3] === C ? 'chart' : x[2] === 'dashboard' && x[3] === D ? 'dashboard' : x[2] === 'dashboard_item' && x[3] === String(itemId) ? 'item' : x[2] === 'dashboard_item' && x[3] === String(again.json?.id) ? 'item2' : 'other',
         x[4].dashboard_id === undefined ? x[4] : { ...x[4], dashboard_id: x[4].dashboard_id === dashId ? 'dashboard' : 'other' }]),
       [
         ['chart.create', 'ok', 'chart', 'chart', {}],

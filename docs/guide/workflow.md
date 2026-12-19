@@ -56,9 +56,24 @@ builds, starts and verifies the stack and runs the API tests on every pull reque
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
 secret check that counts for condition 3 is still the orchestrator's local run before the push. Every job of
-`ci.yml` must pass; it has six: `stack`, `restore`, `restore-keycloak`, `keycloak`, `idp` and `static` (`idp`, since
-package 4 of epic 1.4, runs `./scripts/test-realm.sh --idp`, the proof with a second identity provider). Since package 4 there were two: `stack` (the
-above) and `static` (the platform service's unit tests, lint, type-check and format check). Since package 5,
+`ci.yml` must pass; it has nine: `stack`, `api-sets`, `api (core)`, `api (roles)`, `restore`, `restore-keycloak`,
+`keycloak`, `idp` and `static` (`idp`, since package 4 of epic 1.4, runs `./scripts/test-realm.sh --idp`, the proof with a
+second identity provider). The API tests run in the two `api` jobs since package 10 of epic 1.4 and no longer in `stack`:
+`api-sets` runs `./scripts/test-api.sh --list-sets`, which prints the names of the sets from the script's own table, and
+there is one `api` job per name, so a set added to the table runs in CI without a change to `ci.yml`. Each `api` job
+builds, starts and verifies a stack of its own and runs `./scripts/test-api.sh --set <name>` on it: `core` is the
+`node --test` files, the session cases and the authorisation test matrix, `roles` the role, audit and view-as programs.
+A set is a part, not the whole run: the rehearsal and the orchestrator's runs use no argument.
+
+**A CI job stopped at its limit.** The limits of `stack` (15 minutes) and of each `api` job (20 minutes) are lines,
+so an overrun fails CI without anyone reading a time. A `stack` or `api` job stopped at its limit, on any run of any
+head of the pull request, means a plan revision (gate P, scoped) before that pull request is merged. No later run
+clears it, on the same head or a newer one, and a slow runner is no exception: only the approved revision does, and
+the pull request names it. A run of `main` stopped at its limit is answered the same way before the next pull request
+that runs this workflow is merged. This replaces the 25-minute line for `stack` of plan 1.5.
+
+How the jobs came about: since package 4 of epic 1.1 there were two: `stack` (the
+above, then with the API tests) and `static` (the platform service's unit tests, lint, type-check and format check). Since package 5,
 `stack` also runs `./scripts/test-restore-runbook.sh` (the backup and restore runbook's blocks as written, on the
 runner's own stack) and `./scripts/test-migrations.sh`, and
 `static` runs the hook tests in `tests/cube/`. Since package 6, a pull request that changes

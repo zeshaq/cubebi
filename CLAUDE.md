@@ -39,8 +39,9 @@ CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:1855
 ./scripts/slots.sh --table               # the closed table of names, ports and subnets per slot; CUBEBI_SLOT=N TMPDIR=<scratch>
                                          # ./scripts/slots.sh --self-test: the binding, every slot-aware script's refusals and
                                          # cleanups (cubebi-slottest… dummies, in a throwaway repository only)
-CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh   # API tests (tests/api/) against a copy; refuses
-                                         # 18450 and localhost;
+CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh [--set core|roles]   # API tests (tests/api/)
+                                         # against a copy; --set runs one set of the programs (CI's api jobs), a part, not
+                                         # the whole run; refuses 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
                                          # signs in with apitest-user-… users (and one apitest-group-… group) it creates and deletes in
                                          # realm cubebi, each with the lowest realm role its tests need; runs the authorisation test
@@ -267,20 +268,30 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   taken over the ordered rows of `charts`, `dashboards` and `dashboard_items` through
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
-- **CI** (`.github/workflows/ci.yml`) runs six jobs side by side on every pull request and push to `main`, and all
-  six must pass: `stack` builds, starts and verifies the stack and runs the API tests, `./scripts/test-migrations.sh`,
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: one `api` job per set that
+  `./scripts/test-api.sh --list-sets` prints (two today, nine jobs in all), and every job must pass: `stack` builds, starts
+  and verifies the stack and runs `./scripts/test-migrations.sh`,
   `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
-  self-tests; `restore` and `restore-keycloak` each build and start a stack of their own and run
+  self-tests, not the API tests; `api-sets` runs `./scripts/test-api.sh --list-sets` and hands the names to `api`; `api (core)`
+  and `api (roles)` each build, start and verify a stack of their own and run `./scripts/test-api.sh --set` with that set on
+  it (`core`: the `node --test` files, the session cases and the authorisation test matrix; `roles`: the role, audit and
+  view-as programs); `restore` and `restore-keycloak` each build and start a stack of their own and run
   `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`) and the Keycloak database's (`kc`);
   `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-realm.sh`, `./scripts/test-proxy.sh` and
   `./scripts/run-kimi.sh --self-test` (no stack: they build their own `cubebi-kctest-…`, `cubebi-proxytest-…` and
   `cubebi-kimitest-…` images and containers), and the self-tests of `./scripts/slots.sh` and
   `./scripts/check-clean-merge.sh`; it also runs on a change to `kimi/**`, `AGENTS.md`, `.claude/agents/**`,
   `CLAUDE.md`, `docs/guide/workflow.md` or `docs/reference/versions.md` (the files that self-test reads), even one that
-  is Markdown only (the workflow runs then, all six jobs); `idp` runs `./scripts/test-realm.sh --idp` (the proof with a
+  is Markdown only (the workflow runs then, every job); `idp` runs `./scripts/test-realm.sh --idp` (the proof with a
   second identity provider, its own `cubebi-kctest-…` containers, no stack); `static` runs the platform's unit tests, lint, type-check and format
   check, the hook tests in `tests/cube/`, and the web tests in `tests/web/` (failing when fewer test files ran than the
-  folder holds). "CI is green" (merge condition 5) means this workflow (all six jobs)
+  folder holds). The limits of `stack` (15 minutes) and `api` (20) are lines, so an overrun fails CI.
+  A `stack` or `api` job stopped at its limit, on any run of any head of the pull request, means a plan revision
+  (gate P, scoped) before that pull request is merged. No later run clears it, on the same head or a newer one, and a
+  slow runner is no exception: only the approved revision does, and the pull request names it. A run of `main`
+  stopped at its limit is answered the same way before the next pull request that runs this workflow is merged. This
+  replaces the 25-minute line for `stack` of plan 1.5.
+  "CI is green" (merge condition 5) means this workflow (every job)
   and the docs deploy; a pull request that changes only `docs/` or Markdown files has no run of
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md` (that
   runs the workflow, and a change to a marked block of that page is reviewed as code, standard tier or above) or one

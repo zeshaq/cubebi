@@ -417,6 +417,90 @@ EOF
   expect "seed-demo.sh in slot 1 with its own address and prefix gets past the allow-list (to the stub docker)" "yes" \
     "$([ -e "$tmp/docker-calls" ] && grep -q 'cubebi-rb1-db' "$tmp/docker-calls" && echo yes || echo no)"
 
+  # test-api.sh's sets (plan 1.4 package 10). Each case runs as CI's job api-sets does (no address, no prefix, no
+  # CUBEBI_TESTS_ALLOW_LIVE) and checks the exit status, the script's own text and that the stub docker was not called: a
+  # case that only looked at the status would also pass on the allow-list's refusal, which is exit 2 too.
+  echo "test-api.sh's sets: the arguments, --list-sets and the table against the tests folder, before the allow-list"
+  local api_dir api_args want_text api_copy="$M/scripts/test-api-planted.sh" live_text="that is the live stack"
+  api_run() { # api_run <script> <tests folder or -> [arguments...]: sets rc, out (stdout) and err (stderr)
+    local s="$1" d="$2"; shift 2
+    rm -f "$tmp/docker-calls"
+    out="$(cd "$M" && if [ "$d" = - ]; then unset CUBEBI_TESTS_DIR; else export CUBEBI_TESTS_DIR="$d"; fi
+      env -u CUBEBI_URL -u CUBEBI_PREFIX -u CUBEBI_TESTS_ALLOW_LIVE CUBEBI_SLOT=0 TMPDIR="$tmp" PATH="$tmp/bin:$PATH" \
+        bash "$s" "$@" 2>"$tmp/api-err")" && rc=0 || rc=$?
+    err="$(cat "$tmp/api-err")"
+  }
+  local err
+  api_refused() { # api_refused <what> <text>: the last api_run was refused with that text, printed nothing, asked no docker
+    expect "$1: exit 2, its own text, no name printed, no docker call" "2 yes yes no" \
+      "$rc $(case "$err" in *"$2"*) echo yes ;; *) echo no ;; esac) $([ -z "$out" ] && echo yes || echo no) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+  }
+  api_run "$M/scripts/test-api.sh" - --list-sets
+  expect "--list-sets prints exactly core and roles, nothing else: exit 0, no docker call" "0 core roles (end) no" \
+    "$rc $(printf '%s\n' "$out" | tr '\n' ' ')(end)${err:+ stderr} $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+  while IFS='|' read -r api_args want_text; do
+    # shellcheck disable=SC2086 # the arguments are fixed words
+    api_run "$M/scripts/test-api.sh" - $api_args
+    api_refused "test-api.sh ${api_args:-(no argument)}" "$want_text"
+  done <<EOF
+--set nosuch|unknown set 'nosuch'; the sets are: core roles.
+--set cor|unknown set 'cor'
+--set|--set needs the name of a set
+--set core roles|unexpected argument 'roles' after --set core
+--list-sets core|unexpected argument 'core' after --list-sets
+core|unexpected argument 'core'
+|$live_text
+--set core|$live_text
+--set roles|$live_text
+EOF
+  api_run "$M/scripts/test-api.sh" - --set ""
+  api_refused "test-api.sh --set with an empty name" "--set needs the name of a set"
+  api_run "$M/scripts/test-api.sh" - ""
+  api_refused "test-api.sh with an empty argument" "unexpected argument ''"
+  # The tests folder of the case's own, by a normal start and by --list-sets.
+  api_dir="$tmp/api-tests"
+  api_both() { # api_both <what> <script> <tests folder or -> <text>
+    api_run "$2" "$3"; api_refused "$1, a normal start" "$4"
+    api_run "$2" "$3" --list-sets; api_refused "$1, --list-sets" "$4"
+  }
+  fresh_tests() { rm -rf -- "$tmp/api-tests"; cp -R -- "$M/tests/api" "$tmp/api-tests"; }
+  fresh_tests
+  api_run "$M/scripts/test-api.sh" "$api_dir" --list-sets
+  expect "a copy of the tests folder, unchanged: --list-sets prints both sets (the baseline of the cases below)" "0 core roles " \
+    "$rc $(printf '%s\n' "$out" | tr '\n' ' ')"
+  : >"$api_dir/apitest-new-program.mjs"
+  api_both "a new program in no set and no library" "$M/scripts/test-api.sh" "$api_dir" "apitest-new-program.mjs in $api_dir is in no set of the table"
+  fresh_tests; rm -- "$api_dir/view-as.mjs"
+  api_both "a program of the table missing from the folder" "$M/scripts/test-api.sh" "$api_dir" "the table of sets names view-as.mjs (set roles), which is not a file in $api_dir"
+  fresh_tests; rm -- "$api_dir/access-lib.mjs"
+  api_both "a listed library missing from the folder" "$M/scripts/test-api.sh" "$api_dir" "the list of libraries names access-lib.mjs, which is not a file in $api_dir"
+  fresh_tests; rm -- "$api_dir/"*.test.mjs
+  api_both "a folder without a *.test.mjs file" "$M/scripts/test-api.sh" "$api_dir" "no *.test.mjs files in $api_dir"
+  rm -rf -- "$api_dir"; mkdir -p "$api_dir"
+  api_both "an empty tests folder" "$M/scripts/test-api.sh" "$api_dir" "the tests folder $api_dir holds no *.mjs file"
+  fresh_tests; chmod 0 "$api_dir"
+  api_both "an unreadable tests folder" "$M/scripts/test-api.sh" "$api_dir" "the tests folder $api_dir could not be listed"
+  chmod 700 "$api_dir"; rm -rf -- "$api_dir"
+  api_both "a tests folder that does not exist" "$M/scripts/test-api.sh" "$api_dir" "no tests folder: $api_dir"
+  # Planted copies of the script: each differs from the script, and the unplanted copy beside them is the baseline.
+  cp -- "$M/scripts/test-api.sh" "$api_copy"
+  api_run "$api_copy" - --list-sets
+  expect "an unplanted copy of the script: --list-sets prints both sets (the baseline of the plants below)" "0 core roles " \
+    "$rc $(printf '%s\n' "$out" | tr '\n' ' ')"
+  api_plant() { # api_plant <what> <sed program> <text>
+    sed "$2" "$M/scripts/test-api.sh" >"$api_copy"
+    expect "the plant is in the copy ($1)" differs "$(cmp -s "$M/scripts/test-api.sh" "$api_copy" && echo same || echo differs)"
+    api_both "planted: $1" "$api_copy" - "$3"
+  }
+  api_plant "a program taken out of the table" "s/^roles: roles.mjs audit.mjs view-as.mjs'\$/roles: roles.mjs audit.mjs'/" "view-as.mjs in $M/tests/api is in no set of the table"
+  api_plant "a program put in both sets" "s/^roles: roles.mjs /roles: roles.mjs sessions.mjs /" "the table of sets names sessions.mjs twice (sets core and roles)"
+  api_plant "a set left without a program" "s/^roles: roles.mjs audit.mjs view-as.mjs'\$/roles:'/" "the set roles holds no program"
+  api_plant "a set name outside [a-z][a-z0-9-]*" "s/^roles: roles.mjs /Roles: roles.mjs /" "the line 'Roles: roles.mjs audit.mjs view-as.mjs' does not begin with a set name"
+  api_plant "a set named twice" "s/^roles: roles.mjs /core: roles.mjs /" "the table of sets names the set core twice"
+  api_plant "a program that is also a listed library" "s/^API_LIBRARIES='lib.mjs /API_LIBRARIES='lib.mjs roles.mjs /" "roles.mjs is both a program (set roles) and a listed library"
+  api_plant "a table without the *.test.mjs entry" "s/^API_SETS='core: \*\.test\.mjs /API_SETS='core: /" "is run by no set (the table lacks the entry *.test.mjs)"
+  rm -f -- "$api_copy"
+
   echo "Slot-specific refusals"
   rm -f "$tmp/docker-calls"
   out="$(cd "$M-slot1" && env -u CUBEBI_URL CUBEBI_SLOT=1 TMPDIR="$tmp" PATH="$tmp/bin:$PATH" bash "$M-slot1/scripts/seed-demo.sh" 2>&1)" &&

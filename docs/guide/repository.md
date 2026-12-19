@@ -19,7 +19,8 @@ tests/web/       Tests of the client's design tokens (contrast, the CSS blocks),
                  parts (what a change sends, its error and retry rules, freshness) and Explore's (the stored query,
                  what a save sends, the suggested name, the search; node --test, no dependencies; fixtures/ holds
                  the negative case)
-.github/         workflows: ci.yml (jobs stack: build, start, verify, API and migration tests; restore and
+.github/         workflows: ci.yml (jobs stack: build, start, verify, migration tests and the scripts' self-tests;
+                 api-sets and one api job per set of API programs, each on a stack of its own; restore and
                  restore-keycloak: the restore runbook test, app and Keycloak cases, each on a stack of its own;
                  keycloak: Keycloak and realm tests; idp: the proof with a second identity provider,
                  test-realm.sh --idp; static: platform checks, hook tests and web tests) and deploy-docs.yml
