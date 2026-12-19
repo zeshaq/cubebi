@@ -9244,3 +9244,17 @@ the step 5 round as well, because nothing under `scripts/` or `.github/` changed
   other three labels was read, not seen to matter.
 - **Not verified:** CI itself (the nine jobs and their times), and a set on a stack that never had a full run. Both come
   with the pull request; the merge record quotes `api (roles)`'s "Audit log: 26 passed, 0 failed".
+
+### Review outcome (orchestrator, 2026-12-19)
+
+- **G1, security tier, one pass** on `9da6c97..0e5314c`: approve, no blocker, no should fix, eight notes; no fix round.
+  The report is filed unchanged as `docs/history/reviews/2026-12-19-g1-1.4.6-api-ci-jobs.md`.
+- **Both builder comparisons and the reviewer's held.** The other projects' containers, networks and volumes that came and
+  went while the builders ran are those projects' own test stacks; the second builder's commands named none of them.
+- **Carried on the Phase 1 roadmap page,** to the next change of `scripts/test-api.sh` or `scripts/slots.sh`: a permanent
+  test of the scan's failing branches (its 16 offline cases live in a scratch folder only), the older allow-list cases of
+  the self-test checked by their text too, and one header sentence of `test-api.sh` that the argument checks made stale.
+- **Accepted as they stand:** the scan searches for the plan's list of values only, and the self-test's unreadable-folder
+  case needs a user that is not root.
+- The first builder reported one stray read-only command that named a path in the main checkout which does not exist; it
+  read nothing, and it is accepted under the owner's standing word on read-only slips.
