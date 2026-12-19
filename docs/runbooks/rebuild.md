@@ -191,6 +191,19 @@ earlier `cubebi-migrate` refuses the database (it holds a version it does not kn
 not write the table; the way back is an owner-decided restore of `bi_app` from that backup
 ([Backup and restore](/runbooks/backup-restore)).
 
+**Upgrading an existing install to task 1.4.6, the server part** ("view as" for admins,
+[ADR 0036](/decisions/0036-view-as)): no `.env` key is added, so `./scripts/init-env.sh --add-missing` prints that none
+were missing. Take the usual backup first, then the usual `docker compose up -d --build --wait --remove-orphans`:
+`cubebi-migrate` applies `0006_view_as.sql`, which adds the nullable column `view_as` to `sessions` (existing sessions
+stay, with none) and replaces the audit log's action check by one that also lists `view-as.start` and `view-as.stop`
+(no row is changed, the append-only trigger is not touched), and `cubebi-platform` is rebuilt and recreated; nothing
+under `cube/` changes, so no Cube container is recreated. **The way back** is not a redeploy of an earlier commit: the
+earlier `cubebi-migrate` refuses a database that holds 0006 ("migrated by newer code") and exits 1, and
+`cubebi-platform` waits for it, so the platform would stay down. The way back is an owner-decided restore of `bi_app`
+from the backup taken before the deploy ([Backup and restore](/runbooks/backup-restore)), which also puts the audit
+log back to that time. Short of that, a bad build is answered by a fix on top: with no context stored, every request is
+decided exactly as before.
+
 **Going back after a deploy that changed the token for Cube** (task 1.4.5 added the role to it,
 [ADR 0034](/decisions/0034-api-scopes-per-role)): roll the platform and Cube back together, from the same earlier
 commit (`docker compose up -d --build --wait` of that checkout rebuilds both), never one of them alone: an earlier

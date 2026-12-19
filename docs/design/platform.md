@@ -84,8 +84,9 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    `{ sub, cubeCloud: { groups: [...], userAttributes: {...} } }`. Built in task 1.4.1
    ([ADR 0028](/decisions/0028-per-user-cube-tokens)): a new token for every forwarded request, HS256, five minutes, for
    the person of the session, with `iat` and `exp` and nothing else (`userAttributes` holds only `country`), except
-   `cubebi.role`, the role the gate decided for the request, which Cube's `contextToApiScopes` maps to API scopes (task
-   1.4.5, [ADR 0034](/decisions/0034-api-scopes-per-role)): `viewer` and `explorer` get `meta` and `data`, `developer`
+   `cubebi.role`, the role the gate decided for the request (under a view-as context, the admin's own role, while the
+   gate decides with the context's; task 1.4.6, [ADR 0036](/decisions/0036-view-as)), which Cube's `contextToApiScopes`
+   maps to API scopes (task 1.4.5, [ADR 0034](/decisions/0034-api-scopes-per-role)): `viewer` and `explorer` get `meta` and `data`, `developer`
    and `admin` also `sql`, a token without a role none, and no role `graphql` or `jobs`. Groups and
    country come from the ID token through fail-closed claim rules: a missing or malformed groups claim gives no groups,
    never a guess.
@@ -98,8 +99,11 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    security for every user, including the AI agent, deliveries and alerts, which run as the owner.
 4. Content permissions (who can open a dashboard) are separate from data permissions (what rows they see). Sharing
    content never widens data access.
-5. Built-in roles decide which features a person may use, never which rows they see (task 1.5.1,
-   [ADR 0031](/decisions/0031-roles-and-permissions)). The four realm roles reach the platform in the ID token's `roles`
+5. A role decides which features a person may use; the admin role holds one feature, "view as", that reads CubeBI's
+   own data as any context, audited (task 1.4.6, [ADR 0036](/decisions/0036-view-as); built-in roles since task 1.5.1,
+   [ADR 0031](/decisions/0031-roles-and-permissions)). Under a view-as context, which an admin starts for one of their
+   own sessions, that session is decided with the context's role and its tokens carry the context's groups and country,
+   under the admin's own subject and role. The four realm roles reach the platform in the ID token's `roles`
    claim; fail-closed claim rules keep the known ones, the highest counts, and a person with none is a Viewer. One
    permission table in `platform/src/permissions.ts` names, for every method and route pattern, the permission it needs
    (Viewer: view dashboards and charts and run their queries; Explorer: also Explore and saving; Developer: also semantic

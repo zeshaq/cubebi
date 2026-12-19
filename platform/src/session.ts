@@ -32,12 +32,20 @@
 // sign-in that cannot be recorded fails as when the store fails; a session ended by a check gets its record after the
 // row is deleted (AuditLog.after, which never blocks or changes the answer). This module only calls the AuditLog it is
 // given (src/audit.ts), so it imports nothing of that module but its types.
+//
+// A view-as context (plan 1.4 package 8, task 1.4.6, ADR 0036) that ends without the admin asking gets one view-as.stop
+// record with its reason, only when the statement itself reports that it removed one: role-lost (the check's
+// recordCheck, when the real role of the new claims is no longer admin; after the fact), session-ended (beside the
+// session-ended record of a check that ends the session; after the fact), and replaced (the sign-in transaction's delete
+// of the row whose cookie came with the callback; in that transaction, as the sign-in's own record, and for the deleted
+// row's person, never the person signing in). A role that comes back does not bring the context back.
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type pg from 'pg';
 import type { AuditLog, SessionEndReason } from './audit.js';
 import { writeAuthLog, type AuthLogSink } from './authLog.js';
 import { sessionCookieValue, sessionIdHash, type CookieNames } from './cookies.js';
 import { classifyCallError, type Tokens } from './oidc.js';
+import { roleOfClaims } from './roles.js';
 import type { Sealer } from './seal.js';
 import {
   AuthTimeBeforeCutoff,
@@ -53,12 +61,14 @@ import {
   takeUserSessions,
   touchSession,
   upsertSignOutCutoff,
+  type CheckOutcome,
   type CheckRecord,
   type CreatedSession,
+  type EndedRow,
   type LoadedSession,
   type NewSession,
-  type SealedSessionToken,
   type SessionRow,
+  type SignedOutSession,
 } from './sessionStore.js';
 
 /** The answers of the middleware that are not a session. Fixed bodies: they say nothing about the session. */
@@ -94,18 +104,21 @@ export interface SessionStoreApi {
   load(idHash: Buffer): Promise<LoadedSession | null>;
   touch(idHash: Buffer): Promise<boolean>;
   claimCheck(idHash: Buffer): Promise<Buffer | null>;
-  recordCheck(idHash: Buffer, record: CheckRecord): Promise<boolean>;
-  deleteOne(idHash: Buffer): Promise<boolean>;
-  /** Records a cut-off and returns this browser's current and same-sid pre-cut-off replacement tokens. */
-  signOut(idHash: Buffer, userSub: string, idpSid: string | null): Promise<SealedSessionToken[]>;
+  /** Records a check; says whether it recorded and whether it ended a view-as context (plan 1.4 package 8). */
+  recordCheck(idHash: Buffer, record: CheckRecord): Promise<CheckOutcome>;
+  /** Deletes one row: its person and whether it held a view-as context, or null when there was none. */
+  deleteOne(idHash: Buffer): Promise<EndedRow | null>;
+  /** Records a cut-off and returns this browser's current and same-sid pre-cut-off replacement tokens and persons. */
+  signOut(idHash: Buffer, userSub: string, idpSid: string | null): Promise<SignedOutSession[]>;
   /**
    * Creates a session in one transaction that holds the advisory lock of its user (step 6), first deleting the row
    * of the session cookie that came with the callback, if any (no fixation), and writes its sign-in audit record in the
-   * same transaction (plan 1.7 package 1).
+   * same transaction (plan 1.7 package 1); and, when the deleted row held a view-as context, its view-as.stop record
+   * with the reason replaced, for that row's person (plan 1.4 package 8).
    */
   createExclusive(session: Omit<NewSession, 'issuer'>, replaced: Buffer | null): Promise<CreatedSession>;
   /** Records the cut-off and deletes all of the user's rows under the same advisory lock used by createExclusive. */
-  signOutEverywhere(userSub: string): Promise<SealedSessionToken[]>;
+  signOutEverywhere(userSub: string): Promise<SignedOutSession[]>;
 }
 
 /**
@@ -168,7 +181,17 @@ export function poolStore(
         const cutOff = await readSignOutCutoff(db, session.userSub);
         const authTime = Math.floor(session.authTime.getTime() / 1000);
         if (cutOff !== null && !(authTime > cutOff)) throw new AuthTimeBeforeCutoff(cutOff);
-        if (replaced) await deleteSession(db, replaced);
+        if (replaced) {
+          const gone = await deleteSession(db, replaced);
+          // A context ended by this sign-in: its record in this transaction, for the deleted row's person (pass 12, S2).
+          if (gone?.hadViewAs) {
+            await audit.write(db, {
+              actor: { sub: gone.userSub, name: gone.username },
+              action: 'view-as.stop',
+              detail: { reason: 'replaced' },
+            });
+          }
+        }
         const created = await createSession(db, { ...session, issuer });
         // The sign-in's record, in the same transaction: no session without its record (rule 3 of plan 1.7).
         await audit.write(db, { actor: { sub: session.userSub, name: session.username }, action: 'sign-in' });
@@ -378,17 +401,28 @@ export class SessionChecker {
       Buffer.from(tokens.refreshToken ?? refreshToken, 'utf8'),
       idHash,
     );
-    const recorded = await this.#store.recordCheck(idHash, {
+    const claims = { groups: c.groups, roles: c.roles, country: c.country };
+    const outcome = await this.#store.recordCheck(idHash, {
       refreshEnc,
-      claims: { groups: c.groups, roles: c.roles, country: c.country },
+      claims,
       username: c.username,
       displayName: c.displayName,
       email: c.email,
+      // The real role of the new claims (plan 1.4 package 8): when it is not admin, the row's view-as context ends.
+      realRoleIsAdmin: roleOfClaims(claims) === 'admin',
     });
     // The row is gone (a sign-out while the check ran, pass 5 note 1): the request answers 401.
-    if (!recorded) {
+    if (!outcome.recorded) {
       writeAuthLog(this.#log, 'session check ended: row_gone');
       return 'ended';
+    }
+    // Only when the statement reports that it cleared a context (pass 11, S2): never at a check without one.
+    if (outcome.viewAsEnded) {
+      void this.#audit.after({
+        actor: { sub: row.userSub, name: c.username },
+        action: 'view-as.stop',
+        detail: { reason: 'role-lost' },
+      });
     }
     writeAuthLog(this.#log, 'session check ok');
     return 'ok';
@@ -410,6 +444,14 @@ export class SessionChecker {
       action: 'session-ended',
       detail: { reason: why },
     });
+    // The row held a view-as context: one view-as.stop beside session-ended (plan 1.4 package 8).
+    if (deleted.hadViewAs) {
+      void this.#audit.after({
+        actor: { sub: row.userSub, name: row.username },
+        action: 'view-as.stop',
+        detail: { reason: 'session-ended' },
+      });
+    }
     return 'ended';
   }
 }

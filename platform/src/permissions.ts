@@ -21,13 +21,19 @@
 //   - the generic Cube route's entries are "decided in the proxy": the gate passes them to that handler only, which
 //     decides the Cube permission on the decoded path (cubePermission) before anything is forwarded, and forwardToCube
 //     refuses to forward without a decided permission the person's role holds.
+// - "View as" (plan 1.4 package 8, task 1.4.6, ADR 0036): the role every entry is compared with is the one identityFor
+//   (src/viewAs.ts) gives, the context's while the session holds one and its real role is admin; the two entries that
+//   start and stop a context are marked realRole and compared with the session's real role, so an admin in a viewer
+//   context can always stop it and is answered 409, not 403, on a second start. A refusal names the role it was decided
+//   with (under a context, the context's).
 // The pattern matching is the router's own (an Express router, case-sensitive and strict, as the app's), with its own
 // decoding of the path. Every route of the gate's router is registered for every method and looks the method up in the
 // table itself, so the router never builds its automatic answer to OPTIONS from the gate's patterns.
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
-import { ROLE_ORDER, roleOfClaims, type Role } from './roles.js';
+import { ROLE_ORDER, type Role } from './roles.js';
 import { isPublicRoute, NOT_SIGNED_IN, sessionOf } from './session.js';
 import type { SessionRow } from './sessionStore.js';
+import { identityFor } from './viewAs.js';
 
 /** Every named permission and the lowest role that holds it (D-1.5-b; cube.semantic-sql by D-1.5-f). */
 export const PERMISSIONS = {
@@ -96,6 +102,7 @@ export const PATHS = {
   dashboardItem: '/api/dashboards/:id/items/:itemId',
   dashboardOrder: '/api/dashboards/:id/order',
   queryLog: '/api/query-log',
+  viewAs: '/api/admin/view-as',
   cubeCancel: '/cubejs-api/v1/running-query/:id',
   cubeOne: '/cubejs-api/v1/:a',
   cubeTwo: '/cubejs-api/v1/:a/:b',
@@ -111,6 +118,8 @@ export interface RouteEntry {
   method: TableMethod;
   path: string;
   permission: Permission | typeof DECIDED_IN_PROXY;
+  /** Decided with the session's real role, never a view-as context's (only the start and stop of a context). */
+  realRole?: true;
 }
 
 const read = (path: string, permission: Permission): RouteEntry[] => [
@@ -141,6 +150,9 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
   { method: 'DELETE', path: PATHS.dashboardItem, permission: 'content.write' },
   { method: 'PUT', path: PATHS.dashboardOrder, permission: 'content.write' },
   ...read(PATHS.queryLog, 'query-log.read'),
+  // Start and stop a view-as context (plan 1.4 package 8): an admin's, decided with the real role.
+  { method: 'POST', path: PATHS.viewAs, permission: 'admin', realRole: true },
+  { method: 'DELETE', path: PATHS.viewAs, permission: 'admin', realRole: true },
   { method: 'DELETE', path: PATHS.cubeCancel, permission: 'cube.cancel' },
   { method: 'ALL', path: PATHS.cubeOne, permission: DECIDED_IN_PROXY },
   { method: 'ALL', path: PATHS.cubeTwo, permission: DECIDED_IN_PROXY },
@@ -177,10 +189,10 @@ export function hasQueryString(req: Request): boolean {
   return req.originalUrl.includes('?');
 }
 
-/** The effective role of the request's session (src/roles.ts), or null without a session. */
+/** The role the request's session is decided with (identityFor, src/viewAs.ts), or null without a session. */
 export function roleOf(res: Response): Role | null {
   const session = sessionOf(res);
-  return session ? roleOfClaims(session.claims) : null;
+  return session ? identityFor(session).role : null;
 }
 
 /**
@@ -207,7 +219,8 @@ export function requirePermission(table: readonly RouteEntry[], onRefused: Refus
         res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
         return;
       }
-      const role = roleOfClaims(session.claims);
+      const identity = identityFor(session);
+      const role = entry.realRole ? identity.realRole : identity.role;
       if (entry.permission === DECIDED_IN_PROXY || roleHolds(role, entry.permission)) {
         next('router');
         return;

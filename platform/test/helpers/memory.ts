@@ -3,12 +3,14 @@
 import type { Clock, SessionStoreApi } from '../../src/session.js';
 import {
   AuthTimeBeforeCutoff,
+  type CheckOutcome,
   type CheckRecord,
   type CreatedSession,
+  type EndedRow,
   type LoadedSession,
   type NewSession,
-  type SealedSessionToken,
   type SessionRow,
+  type SignedOutSession,
 } from '../../src/sessionStore.js';
 
 /** A clock whose time moves only when the test says; sleeps resolve when it passes their time. */
@@ -68,6 +70,13 @@ interface Stored {
   expiresAt: number;
 }
 
+/** A deleted row's person, and whether it held a view-as context (as the store's statements return it). */
+const ended = (row: SessionRow): EndedRow => ({
+  userSub: row.userSub,
+  username: row.username,
+  hadViewAs: row.viewAs !== null && row.viewAs !== undefined,
+});
+
 /** A pg-like error with a SQLSTATE code and a message that must never be shown or logged. */
 export function dbError(): Error {
   return Object.assign(new Error('made-up failure postgres://bi_app:made-up-password@db:5432/bi_app'), {
@@ -85,6 +94,8 @@ export class MemoryStore implements SessionStoreApi {
   locks: string[] = [];
   /** Whole-second latest sign-out cut-offs, keyed by sub. */
   cutoffs = new Map<string, number>();
+  /** The persons of rows createExclusive deleted while they held a view-as context (plan 1.4 package 8). */
+  replacedViewAs: EndedRow[] = [];
 
   constructor(readonly clock: Clock) {}
 
@@ -146,14 +157,15 @@ export class MemoryStore implements SessionStoreApi {
     });
   }
 
-  recordCheck(idHash: Buffer, r: CheckRecord): Promise<boolean> {
+  recordCheck(idHash: Buffer, r: CheckRecord): Promise<CheckOutcome> {
     return Promise.resolve().then(() => {
       this.#go('recordCheck');
       const s = this.get(idHash);
       const now = this.clock.now();
-      if (!s || s.expiresAt <= now || s.lastSeenAt <= now - 30 * 60_000) return false;
+      if (!s || s.expiresAt <= now || s.lastSeenAt <= now - 30 * 60_000) return { recorded: false, viewAsEnded: false };
       s.validatedAt = now;
       s.nextCheckAt = now + 60_000;
+      const held = s.row.viewAs !== null && s.row.viewAs !== undefined;
       s.row = {
         ...s.row,
         refreshEnc: r.refreshEnc,
@@ -161,30 +173,34 @@ export class MemoryStore implements SessionStoreApi {
         username: r.username,
         displayName: r.displayName,
         email: r.email,
+        viewAs: r.realRoleIsAdmin ? (s.row.viewAs ?? null) : null,
       };
-      return true;
+      return { recorded: true, viewAsEnded: held && !r.realRoleIsAdmin };
     });
   }
 
-  deleteOne(idHash: Buffer): Promise<boolean> {
+  deleteOne(idHash: Buffer): Promise<EndedRow | null> {
     return Promise.resolve().then(() => {
       this.#go('deleteOne');
-      return this.rows.delete(idHash.toString('hex'));
+      const s = this.get(idHash);
+      if (!s) return null;
+      this.rows.delete(idHash.toString('hex'));
+      return ended(s.row);
     });
   }
 
-  signOut(idHash: Buffer, userSub: string, idpSid: string | null): Promise<SealedSessionToken[]> {
+  signOut(idHash: Buffer, userSub: string, idpSid: string | null): Promise<SignedOutSession[]> {
     return Promise.resolve().then(() => {
       this.#go('signOut');
       this.locks.push(userSub);
       const cutOff = Math.floor(this.clock.now() / 1000);
       this.cutoffs.set(userSub, cutOff);
-      const deleted: SealedSessionToken[] = [];
+      const deleted: SignedOutSession[] = [];
       for (const [key, stored] of this.rows) {
         const sameBrowserReplacement =
           idpSid !== null && stored.row.idpSid === idpSid && stored.authTime <= cutOff * 1000;
         if (stored.row.userSub !== userSub || (key !== idHash.toString('hex') && !sameBrowserReplacement)) continue;
-        deleted.push({ idHash: stored.row.idHash, refreshEnc: stored.row.refreshEnc });
+        deleted.push({ idHash: stored.row.idHash, refreshEnc: stored.row.refreshEnc, ...ended(stored.row) });
         this.rows.delete(key);
       }
       return deleted;
@@ -198,7 +214,12 @@ export class MemoryStore implements SessionStoreApi {
       const cutOff = this.cutoffs.get(n.userSub);
       const authTime = Math.floor(n.authTime.getTime() / 1000);
       if (cutOff !== undefined && !(authTime > cutOff)) throw new AuthTimeBeforeCutoff(cutOff);
-      if (replaced) this.rows.delete(replaced.toString('hex'));
+      if (replaced) {
+        const gone = this.get(replaced);
+        if (gone && gone.row.viewAs !== null && gone.row.viewAs !== undefined)
+          this.replacedViewAs.push(ended(gone.row));
+        this.rows.delete(replaced.toString('hex'));
+      }
       const now = this.clock.now();
       const key = n.idHash.toString('hex');
       if (this.rows.has(key)) throw Object.assign(new Error('duplicate key'), { code: '23505' });
@@ -214,6 +235,7 @@ export class MemoryStore implements SessionStoreApi {
           claims: n.claims,
           csrfToken: n.csrfToken,
           refreshEnc: n.refreshEnc,
+          viewAs: null,
         },
         authTime: n.authTime.getTime(),
         createdAt: now,
@@ -226,15 +248,15 @@ export class MemoryStore implements SessionStoreApi {
     });
   }
 
-  signOutEverywhere(userSub: string): Promise<SealedSessionToken[]> {
+  signOutEverywhere(userSub: string): Promise<SignedOutSession[]> {
     return Promise.resolve().then(() => {
       this.#go('signOutEverywhere');
       this.locks.push(userSub);
       this.cutoffs.set(userSub, Math.floor(this.clock.now() / 1000));
-      const deleted: SealedSessionToken[] = [];
+      const deleted: SignedOutSession[] = [];
       for (const [key, stored] of this.rows) {
         if (stored.row.userSub !== userSub) continue;
-        deleted.push({ idHash: stored.row.idHash, refreshEnc: stored.row.refreshEnc });
+        deleted.push({ idHash: stored.row.idHash, refreshEnc: stored.row.refreshEnc, ...ended(stored.row) });
         this.rows.delete(key);
       }
       return deleted;

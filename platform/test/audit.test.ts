@@ -42,6 +42,8 @@ import { FakeClock, MemoryStore, settle } from './helpers/memory.js';
 
 const ACTOR = { sub: 'made-up-sub', name: 'made-up-user' };
 const MIGRATION = new URL('../migrations/0004_audit_log.sql', import.meta.url);
+/** The migration whose action check is the table's today (plan 1.4 package 8 replaced 0004's). */
+const ACTIONS_MIGRATION = new URL('../migrations/0006_view_as.sql', import.meta.url);
 
 /** A valid input for each action. */
 const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
@@ -71,6 +73,12 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   },
   'dashboard.order': { actor: ACTOR, action: 'dashboard.order', objectId: 3, detail: { dashboard_id: 3 } },
   refused: { actor: ACTOR, action: 'refused', objectId: 'POST /api/charts', detail: { role: 'viewer' } },
+  'view-as.start': {
+    actor: ACTOR,
+    action: 'view-as.start',
+    detail: { role: 'viewer', groups: ['finance', 'made-up group'], country: 'Germany' },
+  },
+  'view-as.stop': { actor: ACTOR, action: 'view-as.stop', detail: { reason: 'stopped' } },
 };
 
 const refusedFor = (input: AuditInput): string => {
@@ -84,11 +92,17 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it('the actions are exactly the CHECK of migration 0004, in the same order', async () => {
+  it("the actions are exactly the CHECK of migration 0006 (which replaced 0004's), in the same order", async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
-    const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(sql)?.[1] ?? '';
+    const now = await readFile(ACTIONS_MIGRATION, 'utf8');
+    const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
     expect([...check.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_ACTIONS]);
+    // 0004's list is the same without the two view-as actions (plan 1.4 package 8 added them last).
+    const first = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(sql)?.[1] ?? '';
+    expect([...first.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
+      AUDIT_ACTIONS.filter((a) => !a.startsWith('view-as.')),
+    );
     expect(Object.keys(ACTION_SPEC)).toEqual([...AUDIT_ACTIONS]);
     expect(sql).toContain("CHECK (outcome IN ('ok', 'refused', 'failed'))");
     expect(sql).toContain("CHECK (object_type IN ('chart', 'dashboard', 'dashboard_item', 'route'))");
@@ -147,6 +161,8 @@ describe('auditRecord: every action and its detail keys', () => {
       'dashboard.item.remove': 'ok dashboard_item dashboard_id',
       'dashboard.order': 'ok dashboard dashboard_id',
       refused: 'refused route role',
+      'view-as.start': 'ok - role,groups,country',
+      'view-as.stop': 'ok - reason',
     });
   });
 

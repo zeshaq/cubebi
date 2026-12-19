@@ -7,7 +7,9 @@
 //   2. No secrets, no data: a record holds who (the subject and the username at the time, nothing else of the person),
 //      what (an action of AUDIT_ACTIONS), the outcome and the object's type (all three fixed per action, ACTION_SPEC),
 //      the object's id (a positive integer, or for a refusal the name of a permission table entry, never a raw path),
-//      and detail (only the keys the action names, each a code from a fixed list or a number). auditRecord() checks
+//      and detail (only the keys the action names, each a code from a fixed list or a number; and, since plan 1.4 package 8
+//      (ADR 0036), the context of a view-as.start: a list of names and one name or null, each of the fixed form of
+//      src/viewAs.ts, the one detail taken from a request body). auditRecord() checks
 //      every field before anything is written and refuses anything else (AuditRecordRefused); writeAudit() inserts only
 //      records auditRecord() built, and fails unless the insert reports exactly one row (AuditNotStored). That is the
 //      count the insert reports, not the table's content: a rule that inserts elsewhere, or a BEFORE INSERT trigger
@@ -32,6 +34,7 @@ import {
 import { ROLE_ORDER } from './roles.js';
 import { sessionOf } from './session.js';
 import { failureCode } from './sessionStore.js';
+import { isViewAsName, VIEW_AS_MAX_GROUPS } from './viewAs.js';
 
 /** Every action the table accepts (its CHECK audit_log_action_check lists the same; a new one needs a migration). */
 export const AUDIT_ACTIONS = [
@@ -51,6 +54,8 @@ export const AUDIT_ACTIONS = [
   'dashboard.item.remove',
   'dashboard.order',
   'refused',
+  'view-as.start',
+  'view-as.stop',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -68,11 +73,29 @@ export type SignInFailureReason = (typeof SIGN_IN_FAILURE_REASONS)[number];
 export const SESSION_END_REASONS = ['invalid_grant', 'sub_changed', 'no_id_token', 'unreadable'] as const;
 export type SessionEndReason = (typeof SESSION_END_REASONS)[number];
 
+/** Why a view-as context ended (plan 1.4 package 8): the admin's stop, and the five ends the platform makes or sees. */
+export const VIEW_AS_STOP_REASONS = [
+  'stopped',
+  'role-lost',
+  'signed-out',
+  'session-ended',
+  'expired',
+  'replaced',
+] as const;
+export type ViewAsStopReason = (typeof VIEW_AS_STOP_REASONS)[number];
+
 /** The username is cut to this many characters (code points). */
 export const ACTOR_NAME_MAX = 255;
 
-/** The kinds of a detail value: a code from one of the lists above, or a number. */
-type DetailKind = 'sign-in-reason' | 'end-reason' | 'role' | 'id' | 'count';
+/**
+ * The kinds of a detail value: a code from one of the lists above, a number, or (view-as.start, plan 1.4 package 8) a
+ * list of names or one name or null, each name of the fixed form of src/viewAs.ts.
+ */
+type DetailKind =
+  'sign-in-reason' | 'end-reason' | 'view-as-reason' | 'role' | 'id' | 'count' | 'names' | 'name-or-null';
+
+/** A detail value as stored. */
+export type DetailValue = string | number | null | readonly string[];
 
 interface ActionSpec {
   outcome: AuditOutcome;
@@ -99,11 +122,18 @@ export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
   'dashboard.item.remove': { outcome: 'ok', objectType: 'dashboard_item', detail: { dashboard_id: 'id' } },
   'dashboard.order': { outcome: 'ok', objectType: 'dashboard', detail: { dashboard_id: 'id' } },
   refused: { outcome: 'refused', objectType: 'route', detail: { role: 'role' } },
+  'view-as.start': {
+    outcome: 'ok',
+    objectType: null,
+    detail: { role: 'role', groups: 'names', country: 'name-or-null' },
+  },
+  'view-as.stop': { outcome: 'ok', objectType: null, detail: { reason: 'view-as-reason' } },
 };
 
-const CODES: Readonly<Record<'sign-in-reason' | 'end-reason' | 'role', ReadonlySet<string>>> = {
+const CODES: Readonly<Record<'sign-in-reason' | 'end-reason' | 'view-as-reason' | 'role', ReadonlySet<string>>> = {
   'sign-in-reason': new Set(SIGN_IN_FAILURE_REASONS),
   'end-reason': new Set(SESSION_END_REASONS),
+  'view-as-reason': new Set(VIEW_AS_STOP_REASONS),
   role: new Set(ROLE_ORDER),
 };
 
@@ -136,7 +166,7 @@ export interface AuditRecord {
   readonly outcome: AuditOutcome;
   readonly objectType: AuditObjectType | null;
   readonly objectId: string | null;
-  readonly detail: Readonly<Record<string, string | number>>;
+  readonly detail: Readonly<Record<string, DetailValue>>;
 }
 
 /** A record refused by rule 2. Its message names the field, never a value; failureCode() logs it as record_refused. */
@@ -163,14 +193,25 @@ function positiveId(v: unknown): number | null {
   return null;
 }
 
-function detailValue(kind: DetailKind, v: unknown): string | number | null {
+/** The value of a detail key of a kind, or REFUSED. */
+const REFUSED = Symbol('refused');
+function detailValue(kind: DetailKind, v: unknown): DetailValue | typeof REFUSED {
   switch (kind) {
     case 'id':
-      return typeof v === 'number' ? positiveId(v) : null;
+      return (typeof v === 'number' ? positiveId(v) : null) ?? REFUSED;
     case 'count':
-      return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+      return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : REFUSED;
+    case 'names': {
+      // At most 20 names of the fixed form, no duplicate (plan 1.4 package 8, step 6); a copy is kept.
+      if (!Array.isArray(v) || v.length > VIEW_AS_MAX_GROUPS) return REFUSED;
+      const names = v as unknown[];
+      if (!names.every(isViewAsName) || new Set(names).size !== names.length) return REFUSED;
+      return Object.freeze([...names]);
+    }
+    case 'name-or-null':
+      return v === null || isViewAsName(v) ? v : REFUSED;
     default:
-      return typeof v === 'string' && CODES[kind].has(v) ? v : null;
+      return typeof v === 'string' && CODES[kind].has(v) ? v : REFUSED;
   }
 }
 
@@ -218,11 +259,11 @@ export function auditRecord(input: AuditInput): AuditRecord {
   const given = Object.keys(raw);
   const wanted = Object.keys(spec.detail);
   if (given.length !== wanted.length || !wanted.every((k) => own(raw, k))) throw new AuditRecordRefused('detail');
-  const detail: Record<string, string | number> = {};
+  const detail: Record<string, DetailValue> = {};
   for (const key of wanted) {
     const kind = spec.detail[key] as DetailKind;
     const value = detailValue(kind, (raw as Record<string, unknown>)[key]);
-    if (value === null) throw new AuditRecordRefused(`detail.${key}`);
+    if (value === REFUSED) throw new AuditRecordRefused(`detail.${key}`);
     detail[key] = value;
   }
 
@@ -339,6 +380,20 @@ export function auditLog(pool: AuditQueryable, log: AuthLogSink): AuditLog {
         writeAuthLog(log, auditFailureLine(e));
       }
     },
+  };
+}
+
+/**
+ * The after-the-fact view-as.stop record of a deleted row that held a view-as context (plan 1.4 package 8): for that
+ * row's person, with the reason. src/server.ts gives it to the purge (expired), src/routes/auth.ts uses it for the rows a
+ * sign-out deleted (signed-out). Never throws (AuditLog.after).
+ */
+export function viewAsEndRecorder(
+  audit: Pick<AuditLog, 'after'>,
+  reason: ViewAsStopReason,
+): (row: { userSub: string; username: string }) => void {
+  return (row) => {
+    void audit.after({ actor: { sub: row.userSub, name: row.username }, action: 'view-as.stop', detail: { reason } });
   };
 }
 

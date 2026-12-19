@@ -396,6 +396,54 @@ describe('the Cube token', () => {
       expect(roleSent(cube.seen[0])).toBe('explorer');
     });
 
+    // Plan 1.4 package 8 (task 1.4.6, D-1.4-y): under a view-as context the gate decides with the context's role, and
+    // the token carries the context's groups and country, the admin's own subject and the admin's own role.
+    it("the token under a view-as context: subject and role the admin's own, groups and country the context's", async () => {
+      now = 1_000_000;
+      const context = { role: 'viewer', groups: ['all-countries', 'finance'], country: 'Germany' };
+      session = {
+        userSub: 'made-up-sub-admin',
+        claims: { groups: [], roles: ['admin'], country: 'France' },
+        viewAs: context,
+      };
+      expect((await request(port, 'GET', '/cubejs-api/v1/load')).status).toBe(200);
+      const claims = verified(bearer(cube.seen[0] ?? {}), now);
+      expect(Object.keys(claims).sort()).toEqual(['cubeCloud', 'cubebi', 'exp', 'iat', 'sub']);
+      expect([claims.sub, claims.cubebi, claims.cubeCloud]).toEqual([
+        'made-up-sub-admin',
+        { role: 'admin' },
+        { groups: ['all-countries', 'finance'], userAttributes: { country: 'Germany' } },
+      ]);
+      // A context without a country: no country in the token.
+      session = { ...session, viewAs: { ...context, country: null } };
+      cube.seen.length = 0;
+      await request(port, 'GET', '/cubejs-api/v1/load');
+      expect(verified(bearer(cube.seen[0] ?? {}), now).cubeCloud).toEqual({
+        groups: ['all-countries', 'finance'],
+        userAttributes: {},
+      });
+      // The gate decides with the context's role: a Developer's route is refused, nothing sent, the refusal names viewer.
+      cube.seen.length = 0;
+      refusals.length = 0;
+      expect((await request(port, 'GET', '/cubejs-api/v1/sql')).status).toBe(403);
+      expect(cube.seen).toEqual([]);
+      expect(refusals).toEqual(['made-up-sub-admin viewer cube sql']);
+      // A session whose real role is not admin: the stored context is ignored, its own identity and role are sent.
+      session = {
+        userSub: 'made-up-sub-dev',
+        claims: { groups: ['finance'], roles: ['developer'], country: 'France' },
+        viewAs: context,
+      };
+      cube.seen.length = 0;
+      expect((await request(port, 'GET', '/cubejs-api/v1/sql')).status).toBe(200);
+      const own = verified(bearer(cube.seen[0] ?? {}), now);
+      expect([own.sub, own.cubebi, own.cubeCloud]).toEqual([
+        'made-up-sub-dev',
+        { role: 'developer' },
+        { groups: ['finance'], userAttributes: { country: 'France' } },
+      ]);
+    });
+
     it('without a session nothing is signed or sent: 401', async () => {
       session = null;
       const answer = await request(port, 'GET', '/cubejs-api/v1/meta');

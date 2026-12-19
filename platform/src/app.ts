@@ -7,6 +7,8 @@
 // before the general Cube route, then the 404s and error handler. The audit log (plan 1.7 package 1, src/audit.ts) is
 // wired here: the store writes a sign-in's record in its transaction, the session checker, the sign-in routes and the
 // refusal hook of the gate and the Cube proxy write theirs after the fact, and the content routes in their transactions.
+// The view-as routes (plan 1.4 package 8, src/routes/viewAs.ts) write theirs in their transactions too, and the ends of a
+// context the platform makes or sees are recorded by the store, the session checker and the sign-out routes.
 import express, { type Express } from 'express';
 import type pg from 'pg';
 import { auditLog, refusalRecorder, type AuditLog } from './audit.js';
@@ -22,6 +24,7 @@ import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { registerCharts } from './routes/charts.js';
 import { registerDashboards } from './routes/dashboards.js';
 import { registerQueryLog } from './routes/queryLog.js';
+import { registerViewAs } from './routes/viewAs.js';
 import { Sealer } from './seal.js';
 import { csrfGuard } from './csrf.js';
 import { defaultDeny, poolStore, realClock, requireSession, SessionChecker, sessionOf } from './session.js';
@@ -91,6 +94,8 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
   registerCharts(app, pool);
   registerDashboards(app, pool);
+  // Start and stop a view-as context (plan 1.4 package 8), on this issuer's sessions only.
+  registerViewAs(app, pool, config.provider.issuer);
 
   app.get(
     '/api/health',

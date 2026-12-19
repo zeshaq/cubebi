@@ -8720,3 +8720,69 @@ written after it):
 - **Carried:** the proxy's cookie rule and a changed cookie prefix (task 5.10.4); for the deployment that will set
   another provider, three questions to pass on (O20): whether its client has a secret, whether its tokens carry a
   country, and whether it needs the provider's own sign-out page.
+
+## 2026-12-19 · Phase 1, epic 1.4, package 8: "view as" for admins, the server part
+
+Task 1.4.6 (first half), plan `docs/plans/1.4-data-security.md` package 8 (revision 18, approved at gate P pass 12 at
+`78a2d46`; D-1.4-x to D-1.4-aa taken by the orchestrator for the owner on 2026-12-19), built by `opus-builder` (Opus 5.5)
+in slot 1 on branch `p1-1.4-6-view-as-server`, from `3db9b4f`. [ADR 0036](/decisions/0036-view-as).
+
+**Step 1: the facts, before any product change** (from `HEAD` `3db9b4f`; Cube 1.8.35's installed code read inside the
+live `cubebi-cube` with `grep -n` and `sed -n` only, `S` = `@cubejs-backend/server-core/dist/src/core/server.js`, `CA` =
+`…/server-core/dist/src/core/CompilerApi.js`, `G` = `@cubejs-backend/api-gateway/dist/src/gateway.js`). Nothing stopped
+the package: (c) finds nothing keyed on the subject alone, (d) finds only CubeBI's own data, and (e) holds for every
+forwarded route.
+
+- a. Every place that decides a request's role or builds the token for Cube from a session: the gate
+  `platform/src/permissions.ts:205`–`:216` (`roleOfClaims(session.claims)` at `:210`, the refusal hook at `:216`);
+  `roleOf` `permissions.ts:180`–`:184` (exported, no caller in `src/` or the tests); the Cube proxy's `forwardToCube`
+  `platform/src/cubeProxy.ts:103`–`:117` (the role at `:108`, its decision at `:109`, the refusal hook at `:111`, the
+  token at `:117`) and `cubeTokenFor` `cubeProxy.ts:67`–`:74` (groups and country from `cubeIdentity(session.claims)` at
+  `:73`, the role as given); `GET /api/me` `platform/src/routes/auth.ts:337`–`:358` (roles `:345`, role `:346`, groups
+  `:352`, permissions `:355`). The rules they call: `roleOfClaims` `platform/src/roles.ts:69`–`:73` and `cubeIdentity`
+  `platform/src/cubeIdentity.ts:84`–`:94` (whose other caller, `platform/src/oidc.ts:223`, reads a raw ID token, never a
+  session). Nothing else reads a session's role, groups or country: the refusal recorder `audit.ts:391`–`:400` writes the
+  role it is given; `actorOf` `audit.ts:312`–`:316` reads the subject and username only; `charts.ts`, `dashboards.ts` and
+  `queryLog.ts` read no claim; `app.ts:69` (CSRF) reads the CSRF token only; `session.ts:436` (default deny) only whether
+  there is a session.
+- b. The statements that delete session rows or store claims (`platform/src/sessionStore.ts`) and who calls them:
+  `recordCheck` (SQL `:153`–`:157`, function `:262`–`:265`; `poolStore` `session.ts:130`; called once, by the session
+  check, `session.ts:381`–`:387`; it answers only whether one row changed); `deleteOne` (SQL `:158`, `deleteSession`
+  `:268`–`:270`), with two callers: the session check's `#end` through `poolStore.deleteOne` (`session.ts:131`,
+  `:404`–`:414`; ended for `unreadable` `:353`, `invalid_grant` `:364`, `no_id_token` `:372`, `sub_changed` `:373`), and
+  `createExclusive`'s sign-in transaction (`session.ts:171`, `if (replaced) await deleteSession(db, replaced)`: the row of
+  the session cookie that came with the callback, `routes/auth.ts:289`–`:303`); `deleteForPlainSignOut` (SQL
+  `:159`–`:164`, `takePlainSignOutSessions` `:273`–`:287`; `poolStore.signOut` `session.ts:144`, from
+  `POST /api/auth/logout` `routes/auth.ts:380`, whose `sign-out` record is written after the commit at `:382`);
+  `deleteByUser` (SQL `:165`; `deleteUserSessions` `:290`–`:292`, no caller in `src/`; `takeUserSessions` `:295`–`:301`,
+  from `poolStore.signOutEverywhere` `session.ts:199`, from `POST /api/auth/logout-everywhere` `routes/auth.ts:410`, its
+  record at `:411`); `purgeExpired` (SQL `:166`–`:168`, `purgeExpiredSessions` `:315`–`:317`, `startSessionPurge`
+  `:329`–`:340`, started by `platform/src/server.ts:24` with the pool alone, while the audit writer is built inside
+  `createApp`, `app.ts:54`). `session-ended` is written by `#end` (`session.ts:404`–`:414`): the delete first, then, only
+  when it removed the row (`if (!deleted) return 'ended'`), `audit.after(…)` with the row's person, never awaited.
+- c. Nothing keys a result, a compiled model or a refresh on the token's `sub` alone. `cube/cube.js`'s exports
+  (`:691`–`:722`) are `checkSqlAuth`, `contextToGroups`, `queryRewrite`, `contextToApiScopes` and `logger`: no
+  `contextToAppId`, `contextToOrchestratorId`, `scheduledRefreshContexts` or `extendContext`, so Cube's defaults hold: one
+  application id (`S:95`, `process.env.CUBEJS_APP || 'STANDALONE'`) and one orchestrator (`S:143`–`:145`, `'STANDALONE'`)
+  for every token, one compiled model for all. The applicable access policies are cached per cube under an MD5 of the
+  whole request context (`CA:377`–`:385`, `JSON.stringify(context)`: the security context with its groups and user
+  attributes), never the subject alone; the SQL cache's key is the query after `applyRowLevelSecurity` (`CA:279`–`:290`,
+  `G:1228`), which holds the policies' row filters and masks, so another set of groups or another country is another key;
+  the result cache is keyed by that SQL. The model reads `securityContext` only in access-policy conditions
+  (`cube/model/views/sales.yml`, `orders_overview.yml`: `cubeCloud.groups` and `cubeCloud.userAttributes`); the subject
+  is read only by the query log's record (`cube/cube.js:413`–`:420`, `user_sub`), a log, not a cache.
+- d. Every data source Cube reads is CubeBI's own: one Postgres data source, `docker-compose.yml:36`–`:41`
+  (`CUBEJS_DB_TYPE` postgres, host `db`, database `warehouse`, user `cube_reader`; the live `cubebi-cube`'s environment,
+  read with `docker inspect -f`, holds the same), and Cube Store (`:42`, CubeBI's own `cubebi-cubestore`, the
+  pre-aggregations of that data). The model reads `sales.customers`, `sales.orders`, `sales.products` and
+  `sales.order_items` (`cube/model/cubes/*.yml`), the sample data of `db/init/sql/warehouse.sql:6`–`:34`; no
+  `data_source:` in the model, no `driverFactory` and no `CUBEJS_DATASOURCES`.
+- e. The routes the platform forwards to Cube, the lowest role the permission table lets through, and the scopes Cube
+  asserts (ADR 0034's table, read from Cube's code) against `API_SCOPES_BY_ROLE` (`cube/cube.js:669`–`:676`: viewer and
+  explorer `meta`, `data`; developer and admin `meta`, `data`, `sql`): `load` viewer, `data`; `meta` viewer, `meta`;
+  `meta` with a query string developer, `meta`; `cubesql` developer, `data` (and `sql` for a statement Cube pushes down);
+  `cubesql/params` developer, `data` and `meta`; `convert-query` developer, `sql`; `sql-filters` developer, `sql` and
+  `meta`; `sql` developer, `sql`; `dry-run` developer, `data`; the cancel route viewer, none. Both conditions of D-1.4-y
+  hold: the admin role's scopes hold every lower role's (they equal the developer's, which hold the viewer's and the
+  explorer's), and no route passes the gate for a role whose scopes refuse it (the viewer's and the explorer's routes
+  assert `data`, `meta` or nothing; every route that asserts `sql` is a developer's).

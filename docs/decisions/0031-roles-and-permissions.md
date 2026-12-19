@@ -65,6 +65,9 @@ A role decides which features of CubeBI a person may use. Which rows they see st
 - **No data widening (rule 4): a role never reaches Cube.** The token the platform signs for Cube
   ([ADR 0028](/decisions/0028-per-user-cube-tokens)) is unchanged; no access policy and nothing in `cube/` changes. A
   role only removes features; it can never add rows or unmask a member.
+  **Later (ADR 0036, 2026-12-19):** a role decides which features a person may use; the admin role holds one feature,
+  "view as", that reads CubeBI's own data as any context, audited (task 1.4.6,
+  [ADR 0036](/decisions/0036-view-as)). The decision's own text above is not rewritten.
 - **The client follows the server (rule 6).** It hides what the role cannot use from the `permissions` `GET /api/me` now
   returns (with `role`), never from role names: the Explore page and the save, edit, delete and "add to dashboard"
   controls without `content.write`, the "Generated SQL" tab and the Model page without `cube.sql`. A role without

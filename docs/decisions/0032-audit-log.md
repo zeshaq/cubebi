@@ -39,6 +39,12 @@ row, and the search of task 1.7.2 will only select. A statement-level trigger, `
 `public.audit_log_append_only()` `BEFORE UPDATE OR DELETE OR TRUNCATE` and raises the fixed error `audit_log is
 append-only`, for every role, the owner included. The tests' clean-up never deletes an audit row either.
 
+**Later (ADR 0036, 2026-12-19), to rule 2 below:** a `view-as.start` record holds names of a fixed form taken from the
+request (the context's group names and country, task 1.4.6, [ADR 0036](/decisions/0036-view-as)), the one exception to
+"never a request body, only fixed codes and numbers". The form keeps out markup, control characters and anything long;
+it does not keep out words: an admin can write words of their own, up to 20 names of 64 characters, into this log, which
+is kept forever.
+
 **Rule 2: no secrets, no data.** A record holds who, what, when, the outcome, and the object's type and id; never a
 token, cookie, code, state, password, session id or its hash, an IP address, query text, generated SQL, a row or value of
 the warehouse, a request body or an error message. For the person it holds the subject and the username as they are at
