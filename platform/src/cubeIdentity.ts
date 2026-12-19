@@ -13,13 +13,32 @@
 //   country, when the session has one), cubebi.role (the role the gate decided for the request, which Cube's
 //   contextToApiScopes maps to API scopes and nothing else reads: plan 1.4 package 7, D-1.4-k, ADR 0034), iat and exp.
 //   Never a name, an e-mail address or the ID token (rule 3).
+//
+// Since plan 1.4 package 4 (task 1.4.8, ADR 0035) the names of the groups and country claims in the ID token are
+// settings (src/config.ts, ClaimNames): src/oidc.ts passes them where the raw claims are read. The session row keeps its
+// fixed keys groups and country, and is read by them (the default names below), with no second mapping.
 import jwt from 'jsonwebtoken';
 import type { Role } from './roles.js';
 
-/** The ID-token claim that carries a person's groups (Keycloak's group mapper of bi-platform, full path off). */
+/**
+ * The key under which the session row stores the groups, and the default ID-token claim that carries them (Keycloak's
+ * group mapper of bi-platform, full path off; CUBEBI_OIDC_GROUPS_CLAIM changes the claim, never the row's key).
+ */
 export const GROUPS_CLAIM = 'groups';
-/** The ID-token claim that carries a person's country (the user attribute country of realm cubebi). */
+/**
+ * The key under which the session row stores the country, and the default ID-token claim (the user attribute country of
+ * realm cubebi; CUBEBI_OIDC_COUNTRY_CLAIM changes the claim, or with - says the provider carries none).
+ */
 export const COUNTRY_CLAIM = 'country';
+
+/** Where cubeIdentity finds the groups and the country: a claim name each, or null for a country nobody has. */
+export interface IdentityKeys {
+  groups: string;
+  country: string | null;
+}
+
+/** The session row's own keys (and the default claim names). */
+export const ROW_KEYS: Readonly<IdentityKeys> = { groups: GROUPS_CLAIM, country: COUNTRY_CLAIM };
 /** How long a token signed for Cube is valid, in seconds. A new one is signed for every request; none is kept. */
 export const CUBE_TOKEN_LIFETIME_SECONDS = 300;
 
@@ -51,17 +70,27 @@ export function countryFromClaim(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
+/** A claim read as an own property of the object, never through its prototype or as a path. */
+function own(c: Readonly<Record<string, unknown>>, key: string): unknown {
+  return Object.prototype.hasOwnProperty.call(c, key) ? c[key] : undefined;
+}
+
 /**
  * The claim rules over an ID token's raw claims (or a session row's stored claims; anything that is not an object holds
  * no claim). onGroupsProblem is called once when the groups claim gave an empty list because it was missing or
- * malformed.
+ * malformed. keys names the claims (the provider's, for a raw ID token; the row's own by default); a null country key
+ * means nobody has a country (CUBEBI_OIDC_COUNTRY_CLAIM=-), so every policy that needs one gives no rows (rule 2).
  */
-export function cubeIdentity(claims: unknown, onGroupsProblem?: (problem: GroupsProblem) => void): CubeIdentity {
+export function cubeIdentity(
+  claims: unknown,
+  onGroupsProblem?: (problem: GroupsProblem) => void,
+  keys: Readonly<IdentityKeys> = ROW_KEYS,
+): CubeIdentity {
   const c: Readonly<Record<string, unknown>> =
     typeof claims === 'object' && claims !== null && !Array.isArray(claims) ? (claims as Record<string, unknown>) : {};
-  const { groups, problem } = groupsFromClaim(c[GROUPS_CLAIM]);
+  const { groups, problem } = groupsFromClaim(own(c, keys.groups));
   if (problem && onGroupsProblem) onGroupsProblem(problem);
-  return { groups, country: countryFromClaim(c[COUNTRY_CLAIM]) };
+  return { groups, country: keys.country === null ? null : countryFromClaim(own(c, keys.country)) };
 }
 
 /** A subject fit for the log: word characters and dashes, at most 64 (Keycloak's are UUIDs); anything else is not shown. */

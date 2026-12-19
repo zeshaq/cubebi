@@ -44,6 +44,8 @@ function fakeDb(answer: { rows?: unknown[]; rowCount?: number | null } | Error):
 }
 
 const ID = randomBytes(32);
+/** A made-up configured issuer (plan 1.4 package 4: every statement that reads rows for use takes it). */
+const ISS = 'https://idp.example.invalid/realms/made-up';
 
 describe('the statements', () => {
   it('are one SQL statement each (no semicolon)', () => {
@@ -64,7 +66,7 @@ describe('the statements', () => {
 
   it('claims a check only for an unexpired, non-idle row whose check is due', () => {
     expect(SESSION_SQL.claimCheck).toBe(
-      "UPDATE public.sessions SET next_check_at = now() + interval '10 seconds' WHERE id_hash = $1 AND expires_at > " +
+      "UPDATE public.sessions SET next_check_at = now() + interval '10 seconds' WHERE id_hash = $1 AND issuer = $2 AND expires_at > " +
         "now() AND next_check_at <= now() AND last_seen_at > now() - interval '30 minutes' " +
         "AND validated_at <= now() - interval '60 seconds' RETURNING refresh_enc",
     );
@@ -99,6 +101,7 @@ describe('the functions', () => {
       csrfToken: 'c'.repeat(43),
       refreshEnc: Buffer.from([1, 2, 3]),
       authTime,
+      issuer: ISS,
     });
     expect(calls).toEqual([
       {
@@ -114,6 +117,7 @@ describe('the functions', () => {
           'c'.repeat(43),
           Buffer.from([1, 2, 3]),
           authTime,
+          ISS,
         ],
       },
     ]);
@@ -137,6 +141,7 @@ describe('the functions', () => {
         csrfToken: 'c'.repeat(43),
         refreshEnc: Buffer.from([1]),
         authTime: new Date(),
+        issuer: ISS,
       }),
     ).rejects.toThrow('creating a session returned no row');
   });
@@ -151,8 +156,8 @@ describe('the functions', () => {
 
   it('loadSession answers null ("none") when no row comes back', async () => {
     const { db, calls } = fakeDb({ rows: [] });
-    expect(await loadSession(db, ID)).toBeNull();
-    expect(calls).toEqual([{ text: SESSION_SQL.load, values: [ID] }]);
+    expect(await loadSession(db, ID, ISS)).toBeNull();
+    expect(calls).toEqual([{ text: SESSION_SQL.load, values: [ID, ISS] }]);
   });
 
   it('loadSession maps the row and its state', async () => {
@@ -173,7 +178,7 @@ describe('the functions', () => {
         },
       ],
     });
-    expect(await loadSession(db, ID)).toEqual({
+    expect(await loadSession(db, ID, ISS)).toEqual({
       row: {
         idHash: ID,
         userSub: 's',
@@ -191,35 +196,37 @@ describe('the functions', () => {
   });
 
   it('claimCheck answers the sealed refresh token to the winner and null to a loser', async () => {
-    expect(await claimCheck(fakeDb({ rows: [{ refresh_enc: Buffer.from([7]) }], rowCount: 1 }).db, ID)).toEqual(
+    expect(await claimCheck(fakeDb({ rows: [{ refresh_enc: Buffer.from([7]) }], rowCount: 1 }).db, ID, ISS)).toEqual(
       Buffer.from([7]),
     );
-    expect(await claimCheck(fakeDb({ rows: [], rowCount: 0 }).db, ID)).toBeNull();
+    expect(await claimCheck(fakeDb({ rows: [], rowCount: 0 }).db, ID, ISS)).toBeNull();
   });
 
   it('recordCheck, touchSession and deleteSession say whether a row was changed', async () => {
     const won = fakeDb({ rowCount: 1 });
     const rec = { refreshEnc: Buffer.from([5]), claims: { roles: [] }, username: 'u', displayName: 'D', email: 'e@x' };
-    expect(await recordCheck(won.db, ID, rec)).toBe(true);
+    expect(await recordCheck(won.db, ID, rec, ISS)).toBe(true);
     expect(won.calls[0]).toEqual({
       text: SESSION_SQL.recordCheck,
-      values: [ID, Buffer.from([5]), '{"roles":[]}', 'u', 'D', 'e@x'],
+      values: [ID, Buffer.from([5]), '{"roles":[]}', 'u', 'D', 'e@x', ISS],
     });
     expect(SESSION_SQL.recordCheck).toContain('username = $4, display_name = $5, email = $6 WHERE id_hash = $1');
-    expect(await recordCheck(fakeDb({ rowCount: 0 }).db, ID, rec)).toBe(false);
-    expect(await touchSession(fakeDb({ rowCount: 1 }).db, ID)).toBe(true);
-    expect(await touchSession(fakeDb({ rowCount: 0 }).db, ID)).toBe(false);
+    expect(await recordCheck(fakeDb({ rowCount: 0 }).db, ID, rec, ISS)).toBe(false);
+    expect(await touchSession(fakeDb({ rowCount: 1 }).db, ID, ISS)).toBe(true);
+    expect(await touchSession(fakeDb({ rowCount: 0 }).db, ID, ISS)).toBe(false);
     expect(await deleteSession(fakeDb({ rowCount: 1 }).db, ID)).toBe(true);
     expect(await deleteSession(fakeDb({ rowCount: null }).db, ID)).toBe(false);
   });
 
   it('deleteUserSessions answers how many went; takeUserSessions returns their sealed tokens', async () => {
     const byUser = fakeDb({ rowCount: 3 });
-    expect(await deleteUserSessions(byUser.db, 'made-up-sub')).toBe(3);
-    expect(byUser.calls[0]).toEqual({ text: SESSION_SQL.deleteByUser, values: ['made-up-sub'] });
+    expect(await deleteUserSessions(byUser.db, 'made-up-sub', ISS)).toBe(3);
+    expect(byUser.calls[0]).toEqual({ text: SESSION_SQL.deleteByUser, values: ['made-up-sub', ISS] });
     const taken = fakeDb({ rows: [{ id_hash: ID, refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
-    expect(await takeUserSessions(taken.db, 'made-up-sub')).toEqual([{ idHash: ID, refreshEnc: Buffer.from([1, 2]) }]);
-    expect(taken.calls[0]).toEqual({ text: SESSION_SQL.deleteByUser, values: ['made-up-sub'] });
+    expect(await takeUserSessions(taken.db, 'made-up-sub', ISS)).toEqual([
+      { idHash: ID, refreshEnc: Buffer.from([1, 2]) },
+    ]);
+    expect(taken.calls[0]).toEqual({ text: SESSION_SQL.deleteByUser, values: ['made-up-sub', ISS] });
     const purge = fakeDb({ rowCount: 2 });
     expect(await purgeExpiredSessions(purge.db)).toBe(2);
     expect(purge.calls[0]?.text).toBe(SESSION_SQL.purgeExpired);
@@ -228,12 +235,12 @@ describe('the functions', () => {
 
   it('takePlainSignOutSessions targets the current hash and non-null same-sid pre-cut-off replacements', async () => {
     const db = fakeDb({ rows: [{ id_hash: ID, refresh_enc: Buffer.from([1, 2]) }], rowCount: 1 });
-    expect(await takePlainSignOutSessions(db.db, ID, 'made-up-sub', 'made-up-sid')).toEqual([
+    expect(await takePlainSignOutSessions(db.db, ID, 'made-up-sub', 'made-up-sid', ISS)).toEqual([
       { idHash: ID, refreshEnc: Buffer.from([1, 2]) },
     ]);
     expect(db.calls[0]).toEqual({
       text: SESSION_SQL.deleteForPlainSignOut,
-      values: [ID, 'made-up-sub', 'made-up-sid'],
+      values: [ID, 'made-up-sub', 'made-up-sid', ISS],
     });
     expect(SESSION_SQL.deleteForPlainSignOut).toContain('$3::text IS NOT NULL AND idp_sid = $3 AND auth_time <=');
     expect(SESSION_SQL.deleteForPlainSignOut).toContain('RETURNING id_hash, refresh_enc');

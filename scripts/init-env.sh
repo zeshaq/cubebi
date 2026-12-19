@@ -29,6 +29,9 @@ set -euo pipefail
 # The keys and how a value is made, in the order a new .env lists them. .env.example must list the same keys.
 # CUBEJS_SQL_PASSWORD is no longer made (plan 1.4 package 3, task 1.4.10, ADR 0029): Cube's SQL protocol has no login.
 # An existing .env keeps the unused key; --add-missing never removes a line.
+# The fourteen optional keys of the identity provider (CUBEBI_OIDC_* and CUBEBI_COOKIE_PREFIX, plan 1.4 package 4, ADR
+# 0035) are not made here and not added by --add-missing: .env.example lists them commented out, and with none set the
+# platform signs people in through CubeBI's own Keycloak as before.
 KEYS=(POSTGRES_PASSWORD CUBE_READER_PASSWORD APP_DB_PASSWORD CUBEJS_API_SECRET CUBEBI_INTERNAL_TOKEN
   SEED_ANCHOR_DATE CUBEBI_ALLOWED_HOSTS KEYCLOAK_DB_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_ADMIN_PASSWORD
   KEYCLOAK_PLATFORM_CLIENT_SECRET DEMO_USERS_PASSWORD CUBEBI_SESSION_KEY CUBEBI_FIRST_ADMIN_PASSWORD)

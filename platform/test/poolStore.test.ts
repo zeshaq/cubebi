@@ -93,9 +93,11 @@ function fakePool(
 }
 
 /** The store on a pool, with the audit log's writer on the same pool (as src/app.ts wires it). */
-const poolStore = (pool: pg.Pool, log: AuthLogSink = () => {}) => storeOn(pool, log, auditLog(pool, log));
+/** A made-up configured issuer (plan 1.4 package 4). */
+const ISS = 'https://idp.example.invalid/realms/made-up';
+const poolStore = (pool: pg.Pool, log: AuthLogSink = () => {}) => storeOn(pool, log, auditLog(pool, log), ISS);
 
-const session = (): NewSession => ({
+const session = (): Omit<NewSession, 'issuer'> => ({
   idHash: randomBytes(32),
   userSub: 'made-up-sub',
   idpSid: null,
@@ -126,6 +128,8 @@ describe('poolStore.createExclusive', () => {
     expect(queries[1]?.values).toEqual(['made-up-sub']);
     expect(queries[2]?.values).toEqual(['made-up-sub']);
     expect(queries[3]?.values).toEqual([old]);
+    // The new row carries the configured issuer, as the last value (plan 1.4 package 4).
+    expect(queries[4]?.values?.at(-1)).toBe(ISS);
     // The sign-in's audit record (plan 1.7 package 1): the subject and username of the session, nothing else of it.
     expect(queries[5]?.values).toEqual(['made-up-sub', 'u', 'sign-in', 'ok', null, null, '{}']);
     expect(released).toEqual([false]);
@@ -246,7 +250,7 @@ describe('poolStore.createExclusive', () => {
       undefined,
       ['made-up-sub'],
       ['made-up-sub'],
-      [id, 'made-up-sub', 'made-up-sid'],
+      [id, 'made-up-sub', 'made-up-sid', ISS],
       undefined,
     ]);
     expect(f.queries.map((q) => q.text)).not.toContain(SESSION_SQL.deleteByUser);
@@ -264,6 +268,8 @@ describe('poolStore.createExclusive', () => {
       SESSION_SQL.deleteByUser,
       'COMMIT',
     ]);
+    // The user's rows of the configured issuer only (plan 1.4 package 4).
+    expect(f.queries[3]?.values).toEqual(['made-up-sub', ISS]);
     expect(tokens).toHaveLength(1);
     expect(tokens[0]?.refreshEnc).toEqual(Buffer.from([1, 2]));
     expect(f.released).toEqual([false]);

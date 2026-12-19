@@ -9,6 +9,13 @@
 // Package 2 of plan 1.3 uses it from the sign-in routes (src/routes/auth.ts) and the session middleware
 // (src/session.ts). scripts/test-migrations.sh runs these statements, taken from the built module (SESSION_SQL),
 // against a throwaway Postgres.
+//
+// Sessions carry their issuer (plan 1.4 package 4, migration 0005_session_issuer.sql, ADR 0035): create writes the
+// configured issuer, and every statement that reads or changes rows for use takes it as its last parameter (load,
+// touch, claimCheck, recordCheck, deleteForPlainSignOut, deleteByUser), so a session made under one issuer is never
+// loaded, checked or handed back for revocation under another, and a refresh token is only ever sent to the provider
+// it came from. deleteOne (one row by its exact id_hash: a session ended, or the previous cookie's row at a sign-in)
+// and the purge of expired and idle rows take none: they only remove rows. One database belongs to one issuer.
 import type pg from 'pg';
 
 /** The state of an unexpired session, by the age of its last successful check with Keycloak (D-1.3-c). */
@@ -52,6 +59,8 @@ export interface NewSession {
   csrfToken: string;
   refreshEnc: Buffer;
   authTime: Date;
+  /** The configured issuer (plan 1.4 package 4); the column has no default, so a session without one is refused. */
+  issuer: string;
 }
 
 /** What creating a session answers: when it expires, and the cookie's Max-Age (seconds from now(), in SQL). */
@@ -119,8 +128,8 @@ const COLUMNS = 'id_hash, user_sub, idp_sid, username, display_name, email, clai
 export const SESSION_SQL = {
   create:
     'INSERT INTO public.sessions (id_hash, user_sub, idp_sid, username, display_name, email, claims, csrf_token, ' +
-    'refresh_enc, auth_time, validated_at, next_check_at, expires_at) ' +
-    'VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), ' +
+    'refresh_enc, auth_time, issuer, validated_at, next_check_at, expires_at) ' +
+    'VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), ' +
     `now() + interval '${SESSION_LIMITS.checkAfter}', least(now(), $10) + interval '${SESSION_LIMITS.maxLifetime}') ` +
     // The cookie's Max-Age, from the database's clock like every other time (ADR 0025): whole seconds to expires_at.
     'RETURNING expires_at, greatest(0, floor(extract(epoch from (expires_at - now()))))::integer AS max_age',
@@ -130,30 +139,30 @@ export const SESSION_SQL = {
     `WHEN validated_at >= now() - interval '${SESSION_LIMITS.serveWithoutCheckFor}' THEN 'due' ` +
     "ELSE 'overdue' END AS state, " +
     `last_seen_at <= now() - interval '${SESSION_LIMITS.touchEvery}' AS touch_due ` +
-    'FROM public.sessions WHERE id_hash = $1 AND expires_at > now() ' +
+    'FROM public.sessions WHERE id_hash = $1 AND issuer = $2 AND expires_at > now() ' +
     `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}'`,
   touch:
-    'UPDATE public.sessions SET last_seen_at = now() WHERE id_hash = $1 AND expires_at > now() ' +
+    'UPDATE public.sessions SET last_seen_at = now() WHERE id_hash = $1 AND issuer = $2 AND expires_at > now() ' +
     `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}' ` +
     `AND last_seen_at <= now() - interval '${SESSION_LIMITS.touchEvery}'`,
   claimCheck:
     `UPDATE public.sessions SET next_check_at = now() + interval '${SESSION_LIMITS.claimFor}' ` +
-    'WHERE id_hash = $1 AND expires_at > now() AND next_check_at <= now() ' +
+    'WHERE id_hash = $1 AND issuer = $2 AND expires_at > now() AND next_check_at <= now() ' +
     `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}' ` +
     `AND validated_at <= now() - interval '${SESSION_LIMITS.checkAfter}' RETURNING refresh_enc`,
   recordCheck:
     'UPDATE public.sessions SET validated_at = now(), ' +
     `next_check_at = now() + interval '${SESSION_LIMITS.checkAfter}', refresh_enc = $2, claims = $3, ` +
-    'username = $4, display_name = $5, email = $6 WHERE id_hash = $1 AND expires_at > now() ' +
+    'username = $4, display_name = $5, email = $6 WHERE id_hash = $1 AND issuer = $7 AND expires_at > now() ' +
     `AND last_seen_at > now() - interval '${SESSION_LIMITS.idleAfter}'`,
   deleteOne: 'DELETE FROM public.sessions WHERE id_hash = $1',
   deleteForPlainSignOut:
-    'DELETE FROM public.sessions WHERE user_sub = $2 AND (' +
+    'DELETE FROM public.sessions WHERE user_sub = $2 AND issuer = $4 AND (' +
     'id_hash = $1 OR (' +
     '$3::text IS NOT NULL AND idp_sid = $3 AND auth_time <= ' +
     '(SELECT at FROM public.signed_out_everywhere WHERE user_sub = $2)' +
     ')) RETURNING id_hash, refresh_enc',
-  deleteByUser: 'DELETE FROM public.sessions WHERE user_sub = $1 RETURNING id_hash, refresh_enc',
+  deleteByUser: 'DELETE FROM public.sessions WHERE user_sub = $1 AND issuer = $2 RETURNING id_hash, refresh_enc',
   purgeExpired:
     'DELETE FROM public.sessions WHERE expires_at <= now() ' +
     `OR last_seen_at <= now() - interval '${SESSION_LIMITS.idleAfter}'`,
@@ -198,6 +207,7 @@ export async function createSession(db: Queryable, s: NewSession): Promise<Creat
     s.csrfToken,
     s.refreshEnc,
     s.authTime,
+    s.issuer,
   ]);
   const r = rows[0];
   if (!r) throw new Error('creating a session returned no row');
@@ -209,9 +219,9 @@ export async function lockUser(db: Queryable, userSub: string): Promise<void> {
   await db.query(SESSION_SQL.lockUser, [userSub]);
 }
 
-/** Loads an unexpired, non-idle session with its state; null ("none") otherwise. */
-export async function loadSession(db: Queryable, idHash: Buffer): Promise<LoadedSession | null> {
-  const { rows } = await db.query<DbRow>(SESSION_SQL.load, [idHash]);
+/** Loads an unexpired, non-idle session of the issuer with its state; null ("none") otherwise. */
+export async function loadSession(db: Queryable, idHash: Buffer, issuer: string): Promise<LoadedSession | null> {
+  const { rows } = await db.query<DbRow>(SESSION_SQL.load, [idHash, issuer]);
   const r = rows[0];
   if (!r) return null;
   return {
@@ -232,16 +242,16 @@ export async function loadSession(db: Queryable, idHash: Buffer): Promise<Loaded
 }
 
 /** Writes last_seen_at = now(), at most once a minute. True when it wrote. */
-export async function touchSession(db: Queryable, idHash: Buffer): Promise<boolean> {
-  return ((await db.query(SESSION_SQL.touch, [idHash])).rowCount ?? 0) === 1;
+export async function touchSession(db: Queryable, idHash: Buffer, issuer: string): Promise<boolean> {
+  return ((await db.query(SESSION_SQL.touch, [idHash, issuer])).rowCount ?? 0) === 1;
 }
 
 /**
  * Claims the check of a session that is due or overdue and that nobody is checking: one UPDATE, which only one
  * request can win. Answers the sealed refresh token to the winner, null to everyone else.
  */
-export async function claimCheck(db: Queryable, idHash: Buffer): Promise<Buffer | null> {
-  const { rows } = await db.query<{ refresh_enc: Buffer }>(SESSION_SQL.claimCheck, [idHash]);
+export async function claimCheck(db: Queryable, idHash: Buffer, issuer: string): Promise<Buffer | null> {
+  const { rows } = await db.query<{ refresh_enc: Buffer }>(SESSION_SQL.claimCheck, [idHash, issuer]);
   return rows[0]?.refresh_enc ?? null;
 }
 
@@ -249,8 +259,8 @@ export async function claimCheck(db: Queryable, idHash: Buffer): Promise<Buffer 
  * Records a successful check: validated now, the next one due in 60 seconds, the new sealed refresh token, and the
  * claims and names of the new ID token. False when the row is gone (a sign-out meanwhile), expired or idle.
  */
-export async function recordCheck(db: Queryable, idHash: Buffer, r: CheckRecord): Promise<boolean> {
-  const values = [idHash, r.refreshEnc, JSON.stringify(r.claims), r.username, r.displayName, r.email];
+export async function recordCheck(db: Queryable, idHash: Buffer, r: CheckRecord, issuer: string): Promise<boolean> {
+  const values = [idHash, r.refreshEnc, JSON.stringify(r.claims), r.username, r.displayName, r.email, issuer];
   return ((await db.query(SESSION_SQL.recordCheck, values)).rowCount ?? 0) === 1;
 }
 
@@ -259,29 +269,34 @@ export async function deleteSession(db: Queryable, idHash: Buffer): Promise<bool
   return ((await db.query(SESSION_SQL.deleteOne, [idHash])).rowCount ?? 0) === 1;
 }
 
-/** Deletes this browser's current and same-sid pre-cut-off replacement rows, returning their sealed tokens. */
+/** Deletes this browser's current and same-sid pre-cut-off replacement rows of the issuer, returning their sealed tokens. */
 export async function takePlainSignOutSessions(
   db: Queryable,
   idHash: Buffer,
   userSub: string,
   idpSid: string | null,
+  issuer: string,
 ): Promise<SealedSessionToken[]> {
   const { rows } = await db.query<{ id_hash: Buffer; refresh_enc: Buffer }>(SESSION_SQL.deleteForPlainSignOut, [
     idHash,
     userSub,
     idpSid,
+    issuer,
   ]);
   return rows.map((r) => ({ idHash: r.id_hash, refreshEnc: r.refresh_enc }));
 }
 
-/** Deletes every session of a user (by sub). Answers how many. */
-export async function deleteUserSessions(db: Queryable, userSub: string): Promise<number> {
-  return (await db.query(SESSION_SQL.deleteByUser, [userSub])).rowCount ?? 0;
+/** Deletes every session of a user (by sub) under the issuer. Answers how many. */
+export async function deleteUserSessions(db: Queryable, userSub: string, issuer: string): Promise<number> {
+  return (await db.query(SESSION_SQL.deleteByUser, [userSub, issuer])).rowCount ?? 0;
 }
 
-/** Deletes every session of a user and returns their sealed refresh tokens. */
-export async function takeUserSessions(db: Queryable, userSub: string): Promise<SealedSessionToken[]> {
-  const { rows } = await db.query<{ id_hash: Buffer; refresh_enc: Buffer }>(SESSION_SQL.deleteByUser, [userSub]);
+/** Deletes every session of a user under the issuer and returns their sealed refresh tokens. */
+export async function takeUserSessions(db: Queryable, userSub: string, issuer: string): Promise<SealedSessionToken[]> {
+  const { rows } = await db.query<{ id_hash: Buffer; refresh_enc: Buffer }>(SESSION_SQL.deleteByUser, [
+    userSub,
+    issuer,
+  ]);
   return rows.map((r) => ({ idHash: r.id_hash, refreshEnc: r.refresh_enc }));
 }
 

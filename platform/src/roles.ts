@@ -1,6 +1,8 @@
 // The role claim rules (plan 1.5 package 1, task 1.5.1; ADR 0031), beside the groups and country rules of
-// src/cubeIdentity.ts, so that a later package (task 1.4.8) can point all of the claim names at another provider's in one
-// place (rule 3 of the plan).
+// src/cubeIdentity.ts. Since plan 1.4 package 4 (task 1.4.8, D-1.4-p, ADR 0035) the claim that carries role names and the
+// provider's name for each role are settings (src/config.ts): where the raw ID token is read, an entry is a role when it
+// equals the provider's name for that role exactly; ADR 0031's rules below then apply unchanged. The session row stores
+// the roles' own names, under its fixed key roles, and is read by them with no second mapping.
 //
 // - The rules are applied where the ID token's raw claims are read (src/oidc.ts, idClaims, at sign-in and at every
 //   session check), so the session row stores their result in claims.roles. They fail closed: a roles claim that is
@@ -15,7 +17,12 @@
 // decided for the request, which cube/cube.js's contextToApiScopes alone reads and maps to API scopes: no access policy,
 // model file, contextToGroups or queryRewrite reads it, so it never adds rows or unmasks a member.
 
-/** The ID-token claim that carries a person's realm roles (Keycloak's realm-role mapper of bi-platform). */
+import type { RoleNames } from './config.js';
+
+/**
+ * The key under which the session row stores the roles, and the default ID-token claim that carries role names
+ * (Keycloak's realm-role mapper of bi-platform; CUBEBI_OIDC_ROLES_CLAIM changes the claim, never the row's key).
+ */
 export const ROLES_CLAIM = 'roles';
 
 /** The four built-in roles, lowest first. */
@@ -30,16 +37,21 @@ export function isRole(value: unknown): value is Role {
   return typeof value === 'string' && KNOWN.has(value);
 }
 
+/** Each role's own name: how the session row stores roles, and the provider's names when none are configured. */
+const OWN_NAMES: RoleNames = { viewer: 'viewer', explorer: 'explorer', developer: 'developer', admin: 'admin' };
+
 /**
  * The known roles of a raw claim, sorted and without duplicates. An empty list for a missing claim, a value that is not a
- * list, a list with any entry that is not a string, or a list with no known role.
+ * list, a list with any entry that is not a string, or a list with no known role. names maps each role to the name that
+ * stands for it in the claim (the provider's, D-1.4-p; each role's own by default): an entry is that role when it equals
+ * the name exactly (case-sensitive); any other string entry is ignored (a groups claim holds other groups too).
  */
-export function rolesFromClaim(value: unknown): Role[] {
+export function rolesFromClaim(value: unknown, names: RoleNames = OWN_NAMES): Role[] {
   if (!Array.isArray(value)) return [];
   const found = new Set<Role>();
   for (const entry of value as unknown[]) {
     if (typeof entry !== 'string') return [];
-    if (isRole(entry)) found.add(entry);
+    for (const role of ROLE_ORDER) if (names[role] === entry) found.add(role);
   }
   return [...found].sort();
 }

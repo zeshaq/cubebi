@@ -29,6 +29,7 @@ made-up files.
 | `CUBEBI_SESSION_KEY` | `cubebi-platform` | The session key ([ADR 0025](/decisions/0025-sign-in-and-sessions)): exactly 64 hexadecimal characters (32 bytes; `init-env.sh` makes it with `openssl rand -hex 32`, also under `--add-missing`). HKDF-SHA256 derives from it one key per use (the refresh token in `sessions`, and from package 2 the sign-in cookie and the signed-out marker). Compose refuses to start without it (`${CUBEBI_SESSION_KEY:?…}`), and the platform refuses any other shape. Changing it ends every session at its next request and every sign-in in progress: that is the rotation. `verify.sh` fails when the env file has none, and searches the logs for it like every other value |
 | `CUBEBI_FIRST_ADMIN_PASSWORD` | `cubebi-realm` | Temporary password of the once-only `owner` in realm `cubebi` (plan 1.3 package 4): 20–128 characters, no control character, not `owner`; `init-env.sh` makes 48 hexadecimal characters. Used only when `cubebi_first_admin` is absent and no exact owner exists; sent in JSON on stdin. It stays in `.env` and backup env copies as a dead value after the password change, but an older dump can restore the temporary credential and make it valid again |
 | `CUBEBI_ALLOWED_HOSTS` | `cubebi-proxy`, `cubebi-platform` | Not a secret. Extra host names the app answers to, comma-separated, without ports (for example a name that points at `127.0.0.1`). Plain host names only: the proxy refuses to start on an entry with a port, a wildcard or any character other than letters, digits, dots and hyphens. Empty by default; see [Host check](#host-check) |
+| `CUBEBI_OIDC_*`, `CUBEBI_COOKIE_PREFIX` | `cubebi-platform` | Optional, fourteen keys: the identity provider as settings (plan 1.4 package 4, [ADR 0035](/decisions/0035-identity-provider-settings)); with none set the platform signs people in through CubeBI's own Keycloak exactly as before. `.env.example` lists them commented out and `init-env.sh` generates none (so `--add-missing` adds none). Every key, default and rule: [The identity provider](#the-identity-provider). `check-secrets.sh` treats every `.env` value of 8 or more characters as a secret, so leave these unset in a checkout where commits are made (a provider address would otherwise be refused in every commit that names it); changing that list changes a guard and is the owner's |
 
 Changing a database password in `.env` after the first start does not change it in Postgres; alter the role too
 (except `KEYCLOAK_DB_PASSWORD`, which `cubebi-db-setup` reconciles on every `up`).
@@ -40,8 +41,9 @@ Set in `docker-compose.yml` from the keys above. The service reads and checks th
 (`platform/src/config.ts`). A problem stops it with exit status 1 and a message on the container log that names
 the variable and never prints its value (`Configuration error: APP_DB_URL is malformed: …`). The fields of the loaded
 configuration that hold a secret (`CUBEJS_API_SECRET`, `APP_DB_URL`, `CUBEBI_INTERNAL_TOKEN`, `CUBEBI_SESSION_KEY`,
-`KEYCLOAK_PLATFORM_CLIENT_SECRET`) are not enumerable, so a configuration that reached a log by mistake would print
-none of them (a unit test checks `util.inspect` and `JSON.stringify`). The platform asks Keycloak nothing at start.
+`KEYCLOAK_PLATFORM_CLIENT_SECRET`, and the client secret sent to the provider, `CUBEBI_OIDC_CLIENT_SECRET` or its
+default) are not enumerable, so a configuration that reached a log by mistake would print none of them (a unit test
+checks `util.inspect` and `JSON.stringify`). The platform asks the identity provider nothing at start.
 
 | Variable | Default | Checked at start |
 |---|---|---|
@@ -56,6 +58,40 @@ none of them (a unit test checks `util.inspect` and `JSON.stringify`). The platf
 | `KEYCLOAK_PLATFORM_CLIENT_SECRET` | none | Required: at least 32 letters, digits or `. _ ~ -` (the realm driver's rule). The message never holds the value |
 | `PORT` | `8080` | A port number from 1 to 65535 |
 | `CUBE_URL` | `http://cube:4000` | An `http://` or `https://` URL |
+
+The three `KEYCLOAK_*` keys stay required while the stack holds CubeBI's own Keycloak; with another provider's addresses
+set (below) they are not used for sign-in.
+
+#### The identity provider
+
+Plan 1.4 package 4, task 1.4.8 ([ADR 0035](/decisions/0035-identity-provider-settings)): every fact about the identity
+provider is a setting whose default is CubeBI's own Keycloak, as before. All fourteen keys are optional;
+`docker-compose.yml` passes each to `cubebi-platform` with an empty default, and **an empty value means unset**. They are
+read in `platform/src/config.ts` only; a key that is refused stops the platform at start with a message that names it
+and never holds a value. No discovery document is read.
+
+| Variable | Default | Checked at start |
+|---|---|---|
+| `CUBEBI_OIDC_ISSUER` | `KEYCLOAK_PUBLIC_URL/realms/cubebi` | The exact `iss` of the provider's tokens and authorization responses, used as written (no normalisation). Absolute, no user part, query (an empty `?` included) or fragment; `https`, or `http` only on host `127.0.0.1` |
+| `CUBEBI_OIDC_AUTHORIZATION_URL` | the issuer + `/protocol/openid-connect/auth` | Where the browser is sent. The issuer's rules, and on the issuer's origin (scheme, host and port) |
+| `CUBEBI_OIDC_TOKEN_URL`, `CUBEBI_OIDC_JWKS_URL`, `CUBEBI_OIDC_REVOCATION_URL` | `KEYCLOAK_URL/realms/cubebi/protocol/openid-connect/token`, `…/certs`, `…/revoke` | The back channel. Absolute, no user part, query or fragment; `https` for any host, or `http` only for a single-label host name that begins with a letter (a container name on the stack's own network; an all-digit or `0x…` label, which the URL parser reads as an address, is refused) |
+| *the five above* | | All five or none: a partial set stops the platform, naming the missing keys (D-1.4-o) |
+| `CUBEBI_OIDC_CLIENT_ID` | `bi-platform` | 1 to 255 letters, digits, `_`, `-` or `.`. Also the value `azp` must have when an ID token carries it |
+| `CUBEBI_OIDC_CLIENT_SECRET` | `KEYCLOAK_PLATFORM_CLIENT_SECRET` | Sent with HTTP Basic (D-1.4-r). At least 32 letters, digits or `. _ ~ -`; **required when the five addresses are set**, so the Keycloak client's secret is never sent to another provider by default. Never printed |
+| `CUBEBI_OIDC_SCOPES` | `openid` | Names of lower-case letters, digits, `_`, `.`, `:` and `-` separated by single spaces; `openid` must be among them; `offline_access` is refused (D-1.3-l) |
+| `CUBEBI_OIDC_CA_FILE` | unset | A path inside `cubebi-platform` to a PEM file; `docker-compose.yml` mounts nothing (the deploying side mounts the file). It must be readable and hold at least one certificate, every certificate block in it parsing; it is refused when no back-channel address in use is `https`. When set, every call to the provider goes through `undici` 8.14.1's `fetch` with a dispatcher that trusts exactly these certificates (host-name checking, the 5-second limit and "no redirect followed" unchanged); no other outbound call's trust changes (D-1.4-u). Unset: Node's own `fetch`, as before |
+| `CUBEBI_OIDC_GROUPS_CLAIM` | `groups` | The ID-token claim of the groups. 1 to 255 letters, digits, `_`, `-` or `.`; one top-level key read as an own property (a `.` is part of the name, never a path) |
+| `CUBEBI_OIDC_COUNTRY_CLAIM` | `country` | The same rule; the value `-` means the provider carries no such claim: nobody has a country, so every policy that needs one gives no rows |
+| `CUBEBI_OIDC_ROLES_CLAIM` | `roles` | The same rule; may name the same claim as the groups |
+| `CUBEBI_OIDC_ROLE_NAMES` | each role's own name | Exactly four pairs `viewer=<name>,explorer=<name>,developer=<name>,admin=<name>`, in any order, each role once, four different names, each 1 to 64 letters, digits, `_`, `-` or `.` with an optional leading `/` (D-1.4-p). An entry of the roles claim equal to a name, exactly and case-sensitively, is that role; other entries are ignored; the highest role counts; none is a Viewer |
+| `CUBEBI_COOKIE_PREFIX` | `cubebi` | A letter, then letters, digits or `_`, at most 32 (so never `__`). Names the three cookies `<prefix>_session`, `<prefix>_signin_<8 hex>` and `<prefix>_signed_out` (D-1.4-s). A prefix other than `cubebi` is refused unless the five addresses are set: CubeBI's own Keycloak is reached through `cubebi-proxy`, which removes the app's cookies on the way to it by the name `cubebi_…` only (`proxy/Caddyfile`). With another provider and another prefix, CubeBI's own Keycloak, still in the stack until task 5.10.4, receives the app's cookies if a browser opens its pages (`/auth`, the admin listener): a limit until the live switch |
+
+The claim names apply only where the ID token's raw claims are read (at sign-in and at every session check); the
+session row stores its fixed keys `groups`, `roles` and `country` and is read by them. The library's permission for
+plain `http` (`allowInsecureRequests`) is given only when the authorization address or a back-channel address is
+`http` (the defaults, by ADR 0021, until task 6.1.5). A failed TLS connection to the provider is logged by a fixed word:
+`tls_untrusted`, `tls_host_name` or `tls_other`. What another provider must offer, and what the person sees without it,
+is in ADR 0035.
 
 ### `cubebi-proxy`
 
@@ -689,6 +725,31 @@ answers the read-only calls and fails every other one; with it, the Keycloak res
 from a newer Keycloak and a version that cannot be read, and lets an older or equal one through to
 `docker compose stop keycloak`.
 
+### The second-provider proof (`test-realm.sh --idp`)
+
+`CUBEBI_SLOT=N TMPDIR=<scratch> ./scripts/test-realm.sh --idp` (plan 1.4 package 4; CI job `idp`) runs only the proof of
+[the identity provider as settings](#the-identity-provider); without the flag the script runs its realm cases as
+before. On its slot's `cubebi-kctest…` family and internal network, with no published port, it starts a throwaway
+Postgres (Keycloak's database, `bi_app` with this tree's migrations), a second Keycloak from this tree's image with a
+realm `idp-proof` the test makes through the admin API (client `idp-proof-client`, groups claim `member_of`, country
+claim `region`, the roles carried as the groups `/idp-role-…`, issuer `https://127.0.0.1:18951/auth/realms/idp-proof`, a
+made-up loopback address), an `https` back channel from the Caddy image pinned in `proxy/Dockerfile` with certificates
+of a made-up authority it makes at start (and a second authority for the "another authority" case; the two root
+certificates are copied to the volume `<family>-idp-ca`, never to the host or the tree; Caddy's own data, keys
+included, stays in the volume `<family>-idp-caddy`), a second Caddy that answers for another host name with the first
+authority's certificate for the back channel's name, a stub Cube upstream from the
+pinned Node image that records each `Authorization` header and holds a port that never answers
+(`tests/realm/idp-stub.mjs`), a platform built from this tree and restarted for each setting under test, and the flow
+driver `tests/realm/idp-flow.mjs` (its browser jars in the volume `<family>-idp-state`). The cases: sign-in for seven
+made-up `apitest-idp-…` users (one per role, two roles, no role group, no group, a role group in other letter case),
+the token for Cube verified with the made-up secret and its exact keys, the cookies of the prefix `idpproof` and none
+of the default one, a session check waited for on the name it stores, sign-out and sign-out everywhere with every
+refresh token revoked through the back channel; the country claim `-`; another issuer value (a kept session answered
+401 with no revocation, and a callback refused on its `iss` before the code is redeemed); and on the back channel no
+authority file, another authority's, a certificate for another host name, a hang (cut at 5 s) and a 3xx (not
+followed), each failing closed and classified in the log; then no secret in any log or output. It removes everything
+it made, also on failure; exit 0 when every check passed, 1 otherwise, 2 when it could not be set up.
+
 ### Proxy tests (`test-proxy.sh`)
 
 `./scripts/test-proxy.sh` (plan 1.3 package 0; CI's `keycloak` job runs it) builds the proxy image from the tree as
@@ -1091,7 +1152,9 @@ dashboard that does not exist answers 404.
 ### Sign-in
 
 Plan 1.3 package 2 ([ADR 0025](/decisions/0025-sign-in-and-sessions)): the OpenID Connect authorization-code flow with
-PKCE `S256`, `state` and `nonce`, as the confidential client `bi-platform` of realm `cubebi`, through the library
+PKCE `S256`, `state` and `nonce`, as the confidential client `bi-platform` of realm `cubebi` by default (since task
+1.4.8 the provider, the client, the scope, the claim names and the cookies' prefix are settings:
+[The identity provider](#the-identity-provider); the names below are the defaults), through the library
 `openid-client` 6.9.1 (with `oauth4webapi` 3.8.9 and `jose` 6.3.0, pinned in `platform/package-lock.json`; a unit test
 fails on any other version or integrity value). The browser never holds a token. The routes are case-sensitive and
 strict (no trailing slash), mounted before the JSON body parser, and every answer is marked `Cache-Control: no-store`.
@@ -1103,8 +1166,8 @@ strict (no trailing slash), mounted before the JSON body parser, and every answe
 | `GET /api/auth/login` | On any `Host` but the one address: 302 to the same path and query on `CUBEBI_PUBLIC_URL`, nothing set. With an unexpired session (no check with Keycloak): 302 to the return address. Otherwise new random `state`, `nonce` and PKCE verifier (32 bytes each), the sign-in cookie, and 302 to the authorization endpoint with `client_id`, `response_type=code`, `redirect_uri`, `scope=openid`, `state`, `nonce`, `code_challenge`, `code_challenge_method=S256`, `max_age=36000`, and `prompt=login` when a signed-out marker came with the request or a session cookie came without a loadable row (deleted by a plain sign-out still in its revocation window, or idle, expired, ended by a check or emptied by a restore), even if revocation hangs or fails. The committed sign-out cut-off, not a later login-start timestamp, supplies the callback's minimum, so a fresh password entered in the same second as login start is accepted. Earlier sign-in cookies that do not open or are older than 10 minutes are removed, and only the newest three are kept besides the new one. Starting a sign-in writes no session or sign-in row to the database |
 | Return address | `return_to` is kept only when it matches `^#/[A-Za-z0-9_/-]{0,200}$`, else `#/dashboards`; after sign-in the redirect is `CUBEBI_PUBLIC_URL/` plus it, never anything from the callback's query |
 | `GET /api/auth/callback` | On any `Host` but the one address: 302 to `CUBEBI_PUBLIC_URL/#/sign-in?error=failed`, no cookie read or set. The sign-in cookie named for the query's `state` must be there once, open, hold that same `state` and be younger than 10 minutes. The callback URL is rebuilt from `CUBEBI_PUBLIC_URL` and the query, and the library redeems the code. The ID token must also carry a non-empty, non-blank `sid`; a missing, null, empty or blank one ends at `#/sign-in?error=failed` with no session row. Refresh of a legacy null-sid row remains valid. The earliest acceptable `auth_time` is the later of the sign-in cookie's and the signed-out marker's that comes with the callback (a marker that does not open, or two, count as now); an ID token whose `auth_time` is not later is refused, and one new sign-in with `prompt=login` is started; a second refusal ends at the sign-in page. The transaction also reads the user's latest sign-out `signed_out_everywhere.at` under the same advisory lock as session creation and applies the later of that whole-second cut-off and the marker, with the same single retry. Every plain sign-out writes that cut-off as well as sign-out everywhere. Success: the sign-in cookie removed, the marker expired, the row of a session cookie that came with the request deleted, the session created in that transaction, the session cookie set, 302 to the return address. Failure (a failure of the session store included): no session, the sign-in cookie removed when there was one, the marker left as it is, 302 to `#/sign-in?error=` `state`, `expired`, `denied` or `failed` |
-| The sign-in cookie | `cubebi_signin_<first 8 hexadecimal characters of the SHA-256 of state>`, sealed `{state, nonce, verifier, return_to, issued_at, min_auth_time, retried}` with its name as associated data; `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600` |
-| The signed-out marker | `cubebi_signed_out`, sealed `{signed_out_at}` with its name as associated data, set by every sign-out; `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=36000`; expired only by a callback that succeeded. At the login route one that does not open (a rotated key, a damaged or planted value) is replaced by one that holds now |
+| The sign-in cookie | `<prefix>_signin_<first 8 hexadecimal characters of the SHA-256 of state>` (`cubebi_signin_…` by default), sealed `{state, nonce, verifier, return_to, issued_at, min_auth_time, retried}` with its name as associated data; `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=600` |
+| The signed-out marker | `<prefix>_signed_out` (`cubebi_signed_out` by default), sealed `{signed_out_at}` with its name as associated data, set by every sign-out; `HttpOnly; Secure; SameSite=Lax; Path=/api/auth; Max-Age=36000`; expired only by a callback that succeeded. At the login route one that does not open (a rotated key, a damaged or planted value) is replaced by one that holds now |
 | The check (`platform/src/session.ts`, mounted globally in package 4) | **fresh**: served; **due**: the request that wins the claim refreshes at the internal token endpoint before it is served, the others are served at once; **overdue**: the winner refreshes, every other request waits for the outcome (an in-process promise, or the row re-read every 250 ms, claiming the next check itself once `next_check_at` has passed), at most 7 seconds: served when the session is fresh again, 401 when the row is gone, 503 `{"error":"Sign-in service unavailable"}` otherwise. A refresh answered `invalid_grant`, or an ID token with another `sub`, or none, ends the session (row deleted, 401); any other failure keeps the row, and the next attempt waits 10 seconds. A failure of the database answers 503 `{"error":"Session store unavailable"}` |
 | `GET /api/me` | `sub`, `username`, `displayName`, `email`, `groups`, `roles` (the known roles of the claim, by the role claim rules), `role` (the effective role), `permissions` (the sorted names of the permissions it holds), `csrfToken` |
 | `POST /api/auth/logout` | The row found by its cookie (no check with Keycloak, so it works while Keycloak hangs) and the CSRF check. One transaction under the user's advisory lock upserts the sign-out cut-off and deletes the current row plus same-non-null-`sid` replacements whose `auth_time` is at or before it. Other browsers' different `sid` rows survive, but the cut-off is the user's: their next sign-in on a Keycloak session from before it gets `prompt=login` (accepted by the owner, G2 pass 3 S1). After commit, the originally loaded and returned sealed tokens are deduplicated, opened and revoked in parallel (5 seconds at most each); the session cookie is removed, the signed-out marker set, every sign-in cookie that came with the request removed; 200 `{}`, whatever the revocation outcomes. A login carrying the deleted row's cookie gets `prompt=login` even during or after a failed revocation. 401 without a session, 403 on a CSRF refusal. A callback in another tab that commits before this request loads its row leaves the request with no row: 401, nothing recorded, the replacement session valid. The client recovers (one `GET /api/me`, then the sign-out again with that session's CSRF token; see the client paragraph under "Session and CSRF gate" above); another client must retry itself. No URL of Keycloak's, no token, no end-session page |
@@ -1216,7 +1279,7 @@ The table `schema_migrations` in `bi_app`, created by the runner and owned by `b
 The shape of `schema_migrations` is written in the runner (`CREATE_TABLE` in `migrate.ts`), not in a migration
 file, and is as frozen as an applied migration: a change to the table is a new migration file. A unit test pins the
 SHA-256 of every applied file (`0001_baseline.sql`: `333b695f…f5d6`; `0002_sessions.sql`: `ad79a7a9…6cd7`; a file is added
-once a deploy has applied it, so `0004_audit_log.sql` joins after its deploy), and `.gitattributes` sets
+once a deploy has applied it, so `0004_audit_log.sql` and `0005_session_issuer.sql` join after their deploys), and `.gitattributes` sets
 `platform/migrations/*.sql -text`, so git never converts their line endings.
 
 `./scripts/test-migrations.sh` (run in CI; set `TMPDIR` to the session's scratch folder when you run it) builds the
@@ -1228,7 +1291,10 @@ refused with nothing changed; two runners that wait for the lock at the same mom
 `pg_locks` shows both waiting) apply each file once; a file with `COMMIT` is reported as not rolled back, and what it
 really left (its tables, no row) is checked; `node dist/migrate.js` started directly exits 2 and says to use the entry
 file, which still runs the runner; and the real `0002_sessions.sql`, `0003_sign_out_everywhere.sql` and
-`0004_audit_log.sql` on a `bi_app` at `0001`, with every statement of the session store, the 29/31-minute idle boundaries, cut-off upsert/read, plain
+`0004_audit_log.sql` on a `bi_app` at `0001`, then `0005_session_issuer.sql` on that `bi_app` at `0004` holding session
+rows (it applies, leaves no row, adds `issuer` with no default and refuses a row without one), with every statement of
+the session store run with the issuer (and, with two rows of one user under two issuers, `load`, `claimCheck`,
+`recordCheck`, `touch`, `deleteForPlainSignOut` and `deleteByUser` under one issuer return and change only its row), the 29/31-minute idle boundaries, cut-off upsert/read, plain
 sign-out's delete (the current row and same-`sid` rows at or before the cut-off go; another `sid`, a null `sid`, a
 same-`sid` row after the cut-off and another user's row stay), and the callback/sign-out advisory-lock race (see [Sessions](#sessions)); and
 the audit log ([Audit log](#audit-log)): its columns, `CHECK` constraints, indexes, trigger and function, the writer's one
@@ -1242,8 +1308,9 @@ removes everything it made. Exit 0 when every check passed, 1 otherwise. The bac
 ### Sessions
 
 The table `sessions` in `bi_app` (migration `0002_sessions.sql`, plan 1.3 package 1,
-[ADR 0025](/decisions/0025-sign-in-and-sessions)), owned by `bi_app`, one row per signed-in browser, created by the
-callback of a sign-in ([Sign-in](#sign-in)).
+[ADR 0025](/decisions/0025-sign-in-and-sessions); `0005_session_issuer.sql`, plan 1.4 package 4,
+[ADR 0035](/decisions/0035-identity-provider-settings)), owned by `bi_app`, one row per signed-in browser, created by
+the callback of a sign-in ([Sign-in](#sign-in)).
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -1259,18 +1326,20 @@ callback of a sign-in ([Sign-in](#sign-in)).
 | `validated_at` | `timestamptz` | The last successful check with Keycloak |
 | `next_check_at` | `timestamptz` | No check is started before this (a claim moves it 10 seconds ahead) |
 | `expires_at` | `timestamptz` | `least(created_at, auth_time) + 10 hours` (indexed) |
+| `issuer` | `text`, not null, no default | The configured issuer the session was made under (`CUBEBI_OIDC_ISSUER` or its default). Migration 0005 deleted every session that existed (a frozen migration cannot know an install's issuer), so everyone signed in once more; it cannot be rolled back by redeploying an earlier commit, whose platform cannot write the table |
 
 | Item | Value |
 |---|---|
 | States (`load`, in SQL with `now()`) | **fresh**: `validated_at` at most 60 seconds old, served; **due**: 60 to 70 seconds, served and a check claimed; **overdue**: older, never served before a check succeeds; **none**: no row, `expires_at` passed, or `last_seen_at` not later than 30 minutes ago |
 | Statements (`platform/src/sessionStore.ts`, `SESSION_SQL`) | create (returning `expires_at` and the cookie's `Max-Age`, whole seconds from `now()`), load, touch (at most once a minute), claim a check (one `UPDATE … WHERE next_check_at <= now() AND validated_at <= now() - interval '60 seconds' … RETURNING refresh_enc`: one winner, no lock held while Keycloak is asked), record a check (the new sealed refresh token, the claims and the names), delete one, delete a plain sign-out's current/same-sid pre-cut-off rows while returning sealed
 tokens, delete a user's while returning sealed tokens, purge expired or idle, read/upsert the latest sign-out cut-off, and the user's lock (`pg_advisory_xact_lock(<"sess">, hashtext(sub))`, held by the transactions that create a session, sign out this browser or sign out everywhere). Each is one statement; every comparison with the time is made with `now()` |
+| The issuer in the statements | Every statement that reads or changes rows for use takes the configured issuer as its last parameter: `load`, `touch`, `claimCheck`, `recordCheck`, `deleteForPlainSignOut` and `deleteByUser`, so a session made under one issuer is never loaded, checked or handed back for revocation under another, and a refresh token is only ever sent to the provider it came from. `create` writes it. `deleteOne` (one row by its exact `id_hash`) and the purge take none. **One database belongs to one issuer**: `sub` is unique per issuer only, and `audit_log` and `signed_out_everywhere` carry no issuer, so changing an install's issuer is a new install as far as people's identities go |
 | Housekeeping | The platform purges expired or 30-minute-idle rows when it starts and then every 10 minutes; a failure is logged as `session purge failed: <code>` (the error's code, never its message) |
 | Sealing (`platform/src/seal.ts`) | HKDF-SHA256 from `CUBEBI_SESSION_KEY`, one `info` label per use (`cubebi seal v1: refresh token`, `… sign-in cookie`, `… signed-out marker`); AES-256-GCM, a random 96-bit nonce per value, version byte 1, associated data (the row's `id_hash`, or a cookie's name). A wrong key, purpose or associated data, a changed byte, another version or a cut value does not open |
-| Cookie (`platform/src/cookies.ts`) | `cubebi_session=<43 base64url characters>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=<seconds to expires_at>`, no `Domain`. Parsed by hand: two `cubebi_session` cookies, or a value of any other shape, mean no session (so a second one with another path, or one marked `Partitioned`, set by another local user's listener on `127.0.0.1`, locks the owner out until the browser's cookies for `127.0.0.1` are deleted, which also signs out of Keycloak and every other app on that address, or until the planted cookie expires; task 6.1.5's `__Host-` prefix closes the other-path route only: [ADR 0025](/decisions/0025-sign-in-and-sessions#consequences), point 3 of the shared-loopback risk) |
+| Cookie (`platform/src/cookies.ts`) | `<prefix>_session` (`cubebi_session` by default, `CUBEBI_COOKIE_PREFIX`) `=<43 base64url characters>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=<seconds to expires_at>`, no `Domain`. Parsed by hand: two `cubebi_session` cookies, or a value of any other shape, mean no session (so a second one with another path, or one marked `Partitioned`, set by another local user's listener on `127.0.0.1`, locks the owner out until the browser's cookies for `127.0.0.1` are deleted, which also signs out of Keycloak and every other app on that address, or until the planted cookie expires; task 6.1.5's `__Host-` prefix closes the other-path route only: [ADR 0025](/decisions/0025-sign-in-and-sessions#consequences), point 3 of the shared-loopback risk) |
 | CSRF (`platform/src/csrf.ts`) | Every method but `GET`, `HEAD`, `OPTIONS` needs `X-CSRF-Token` equal to the session's token (constant time), `Origin` equal to `CUBEBI_PUBLIC_URL`, and `Sec-Fetch-Site`, when sent, `same-origin`; otherwise `403 {"error":"Request refused"}`. Mounted on `POST /api/auth/logout` (package 2); package 4 mounts it everywhere |
 | Backups and restores | The backup block dumps `bi_app` with `--exclude-table-data=public.sessions` (the table, never a row); the restore block empties `sessions` after the dump is restored and before the stack starts, and the put-back block in its transaction ([runbook](/runbooks/backup-restore)) |
-| `verify.sh` | The table's owner and exact columns; its only text or JSON columns are the seven above, no row holds a JWT-shaped value in them, and every `refresh_enc` starts with version byte 1 (only names and a count are read out). It also fails if any row is more than 15 minutes past absolute expiry or 45 minutes idle (the 30-minute limit plus the 10-minute purge interval and a five-minute margin); startup purge keeps a just-deployed stack from failing |
+| `verify.sh` | The table's owner and exact columns; its only text or JSON columns are the eight above (with `issuer`), no row holds a JWT-shaped value in them, and every `refresh_enc` starts with version byte 1 (only names and a count are read out). It also fails if any row is more than 15 minutes past absolute expiry or 45 minutes idle (the 30-minute limit plus the 10-minute purge interval and a five-minute margin); startup purge keeps a just-deployed stack from failing |
 
 ### Sign-out cut-offs
 

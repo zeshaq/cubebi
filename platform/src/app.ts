@@ -12,6 +12,7 @@ import type pg from 'pg';
 import { auditLog, refusalRecorder, type AuditLog } from './audit.js';
 import { consoleSink } from './authLog.js';
 import type { Config } from './config.js';
+import { cookieNames } from './cookies.js';
 import { registerCubeProxy } from './cubeProxy.js';
 import { requirePermission, ROUTE_TABLE } from './permissions.js';
 import { finalErrorHandler, wrap } from './errors.js';
@@ -30,7 +31,7 @@ import { defaultDeny, poolStore, realClock, requireSession, SessionChecker, sess
  * after-the-fact writer (the records of sign-outs, ended sessions, failed sign-ins and refusals). The store's sign-in
  * record and the content routes' records are always written on the pool, in their transactions.
  */
-export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl' | 'audit'>> & {
+export type AuthOverrides = Partial<Omit<AuthDeps, 'checker' | 'publicUrl' | 'audit' | 'cookies'>> & {
   oidc?: Oidc;
   audit?: Pick<AuditLog, 'after'>;
 };
@@ -45,18 +46,15 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // unchanged; this guard stays for requests from inside the network.
   app.use(hostGuard(allowedHosts(config.extraAllowedHosts)));
 
-  // Sign-in, sign-out and GET /api/me (plan 1.3 package 2). Nothing is asked of Keycloak at start.
+  // Sign-in, sign-out and GET /api/me (plan 1.3 package 2). Nothing is asked of the identity provider at start. Its
+  // settings, the client secret and the cookies' prefix come from the configuration (plan 1.4 package 4, ADR 0035).
   const log = overrides.log ?? consoleSink;
-  const oidc =
-    overrides.oidc ??
-    new Oidc(
-      { keycloakPublicUrl: config.keycloakPublicUrl, keycloakUrl: config.keycloakUrl, publicUrl: config.publicUrl },
-      config.platformClientSecret,
-      { log },
-    );
+  const oidc = overrides.oidc ?? new Oidc(config.provider, config.oidcClientSecret, { log });
+  const cookies = cookieNames(config.cookiePrefix);
   const audit = auditLog(pool, log);
   const after = overrides.audit ?? audit;
-  const store = overrides.store ?? poolStore(pool, log, audit);
+  // The store is bound to the configured issuer: sessions of another issuer are never loaded, checked or revoked here.
+  const store = overrides.store ?? poolStore(pool, log, audit, config.provider.issuer);
   const sealer = overrides.sealer ?? new Sealer(config.sessionKey);
   const clock = overrides.clock ?? realClock;
   const checker = new SessionChecker({ store, sealer, oidc, clock, log, audit: after });
@@ -66,7 +64,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
 
   // Default deny before the body parser: an unauthenticated malformed or oversized body is still 401. Logout is the
   // one route whose session load deliberately skips the Keycloak check; the gate and CSRF check still apply to it.
-  app.use(requireSession(checker));
+  app.use(requireSession(checker, cookies));
   app.use(defaultDeny);
   const csrf = csrfGuard(new URL(config.publicUrl).origin, (_req, res) => sessionOf(res)?.csrfToken);
   app.use((req, res, next) => {
@@ -79,7 +77,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // The permission gate (src/permissions.ts, ADR 0031): after the session, default deny and CSRF, before every route.
   app.use(requirePermission(ROUTE_TABLE, onRefused));
 
-  registerAuth(app, { publicUrl: config.publicUrl, store, sealer, oidc, checker, clock, log, audit: after });
+  registerAuth(app, { publicUrl: config.publicUrl, cookies, store, sealer, oidc, checker, clock, log, audit: after });
 
   app.use(express.json({ limit: '1mb' }));
   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.

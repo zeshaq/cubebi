@@ -2,6 +2,8 @@
 
 **Status:** Accepted · **Date:** 2026-12-14 · **Applies from:** epic 1.5, package 1 (task 1.5.1)
 
+**Later (2026-12-19):** since task 1.4.8 the claim that carries role names and the provider's name for each role are settings (defaults `roles` and the roles' own names); the rules below apply to the mapped names unchanged ([ADR 0035](/decisions/0035-identity-provider-settings)).
+
 **Later (2026-12-18):** since task 1.4.5 the role reaches Cube as the token's `cubebi.role`, for its API scopes only, and "no data widening" is held by the checks [ADR 0034](/decisions/0034-api-scopes-per-role) names; this record's decision is not rewritten.
 
 ## Context

@@ -42,6 +42,22 @@ describe('loadConfig', () => {
       publicUrl: PUBLIC_URL,
       keycloakPublicUrl: `${PUBLIC_URL}/auth`,
       keycloakUrl: 'http://keycloak:8080/auth',
+      // Plan 1.4 package 4: with none of the provider's keys set, exactly the values the platform held as constants.
+      provider: {
+        external: false,
+        issuer: `${PUBLIC_URL}/auth/realms/cubebi`,
+        authorizationUrl: `${PUBLIC_URL}/auth/realms/cubebi/protocol/openid-connect/auth`,
+        tokenUrl: 'http://keycloak:8080/auth/realms/cubebi/protocol/openid-connect/token',
+        jwksUrl: 'http://keycloak:8080/auth/realms/cubebi/protocol/openid-connect/certs',
+        revocationUrl: 'http://keycloak:8080/auth/realms/cubebi/protocol/openid-connect/revoke',
+        redirectUri: `${PUBLIC_URL}/api/auth/callback`,
+        clientId: 'bi-platform',
+        scope: 'openid',
+        caCertificates: null,
+        claims: { groups: 'groups', country: 'country', roles: 'roles' },
+        roleNames: { viewer: 'viewer', explorer: 'explorer', developer: 'developer', admin: 'admin' },
+      },
+      cookiePrefix: 'cubebi',
     });
     // The secret fields are there but not enumerable (below), so toEqual does not see them.
     expect(c.cubeApiSecret).toBe(SECRET);
@@ -49,6 +65,8 @@ describe('loadConfig', () => {
     expect(c.internalToken).toBe('');
     expect(c.sessionKey.equals(Buffer.from(SESSION_KEY, 'hex'))).toBe(true);
     expect(c.platformClientSecret).toBe(CLIENT_SECRET);
+    // The client secret sent to the provider defaults to the Keycloak client's.
+    expect(c.oidcClientSecret).toBe(CLIENT_SECRET);
     expect(c.sessionKey.length).toBe(32);
   });
 
@@ -60,6 +78,7 @@ describe('loadConfig', () => {
       'internalToken',
       'sessionKey',
       'platformClientSecret',
+      'oidcClientSecret',
     ]);
     const keyBytes = Buffer.from(SESSION_KEY, 'hex');
     const printed = [

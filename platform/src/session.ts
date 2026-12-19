@@ -36,7 +36,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type pg from 'pg';
 import type { AuditLog, SessionEndReason } from './audit.js';
 import { writeAuthLog, type AuthLogSink } from './authLog.js';
-import { sessionCookieValue, sessionIdHash } from './cookies.js';
+import { sessionCookieValue, sessionIdHash, type CookieNames } from './cookies.js';
 import { classifyCallError, type Tokens } from './oidc.js';
 import type { Sealer } from './seal.js';
 import {
@@ -103,24 +103,31 @@ export interface SessionStoreApi {
    * of the session cookie that came with the callback, if any (no fixation), and writes its sign-in audit record in the
    * same transaction (plan 1.7 package 1).
    */
-  createExclusive(session: NewSession, replaced: Buffer | null): Promise<CreatedSession>;
+  createExclusive(session: Omit<NewSession, 'issuer'>, replaced: Buffer | null): Promise<CreatedSession>;
   /** Records the cut-off and deletes all of the user's rows under the same advisory lock used by createExclusive. */
   signOutEverywhere(userSub: string): Promise<SealedSessionToken[]>;
 }
 
 /**
- * The store on the bi_app pool. The transaction of createExclusive holds a client checked out of the pool; while it
+ * The store on the bi_app pool, for one issuer (the configured one, plan 1.4 package 4): every session it creates carries
+ * it, and every statement that reads or changes rows for use takes it (src/sessionStore.ts), so a session of another
+ * issuer is "none" here. The transaction of createExclusive holds a client checked out of the pool; while it
  * is checked out the pool's own listener is off, so a lost connection there (while waiting for the user's lock, or
  * between BEGIN and COMMIT) would be an 'error' event nobody listens to, which stops the process (G1 of package 2,
  * S2). A listener of its own marks the client broken (it is released as broken, so the pool drops it) and logs the
  * failure by its code only; it is removed before the release, when the pool puts its own back.
  */
-export function poolStore(pool: pg.Pool, log: AuthLogSink, audit: Pick<AuditLog, 'write'>): SessionStoreApi {
+export function poolStore(
+  pool: pg.Pool,
+  log: AuthLogSink,
+  audit: Pick<AuditLog, 'write'>,
+  issuer: string,
+): SessionStoreApi {
   return {
-    load: (idHash) => loadSession(pool, idHash),
-    touch: (idHash) => touchSession(pool, idHash),
-    claimCheck: (idHash) => claimCheck(pool, idHash),
-    recordCheck: (idHash, record) => recordCheck(pool, idHash, record),
+    load: (idHash) => loadSession(pool, idHash, issuer),
+    touch: (idHash) => touchSession(pool, idHash, issuer),
+    claimCheck: (idHash) => claimCheck(pool, idHash, issuer),
+    recordCheck: (idHash, record) => recordCheck(pool, idHash, record, issuer),
     deleteOne: (idHash) => deleteSession(pool, idHash),
     signOut: async (idHash, userSub, idpSid) => {
       const db = await pool.connect();
@@ -134,7 +141,7 @@ export function poolStore(pool: pg.Pool, log: AuthLogSink, audit: Pick<AuditLog,
         await db.query('BEGIN');
         await lockUser(db, userSub);
         await upsertSignOutCutoff(db, userSub);
-        const tokens = await takePlainSignOutSessions(db, idHash, userSub, idpSid);
+        const tokens = await takePlainSignOutSessions(db, idHash, userSub, idpSid, issuer);
         await db.query('COMMIT');
         return tokens;
       } catch (e) {
@@ -162,7 +169,7 @@ export function poolStore(pool: pg.Pool, log: AuthLogSink, audit: Pick<AuditLog,
         const authTime = Math.floor(session.authTime.getTime() / 1000);
         if (cutOff !== null && !(authTime > cutOff)) throw new AuthTimeBeforeCutoff(cutOff);
         if (replaced) await deleteSession(db, replaced);
-        const created = await createSession(db, session);
+        const created = await createSession(db, { ...session, issuer });
         // The sign-in's record, in the same transaction: no session without its record (rule 3 of plan 1.7).
         await audit.write(db, { actor: { sub: session.userSub, name: session.username }, action: 'sign-in' });
         await db.query('COMMIT');
@@ -189,7 +196,7 @@ export function poolStore(pool: pg.Pool, log: AuthLogSink, audit: Pick<AuditLog,
         await db.query('BEGIN');
         await lockUser(db, userSub);
         await upsertSignOutCutoff(db, userSub);
-        const tokens = await takeUserSessions(db, userSub);
+        const tokens = await takeUserSessions(db, userSub, issuer);
         await db.query('COMMIT');
         return tokens;
       } catch (e) {
@@ -433,14 +440,17 @@ export function defaultDeny(req: Request, res: Response, next: NextFunction): vo
   res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
 }
 
-/** The middleware: a session, or 401, or 503 with a fixed body. Every answer it gives is marked no-store. */
-export function requireSession(checker: SessionChecker): RequestHandler {
+/**
+ * The middleware: a session, or 401, or 503 with a fixed body. Every answer it gives is marked no-store. names: the
+ * cookies' names (CUBEBI_COOKIE_PREFIX, src/cookies.ts); a cookie of another prefix is no session cookie.
+ */
+export function requireSession(checker: SessionChecker, names: CookieNames): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     if (isPublicRoute(req)) {
       next();
       return;
     }
-    const value = sessionCookieValue(req.headers.cookie);
+    const value = sessionCookieValue(req.headers.cookie, names);
     if (!value) {
       res.set('Cache-Control', 'no-store').status(401).json(NOT_SIGNED_IN);
       return;

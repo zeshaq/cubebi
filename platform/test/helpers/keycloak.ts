@@ -102,8 +102,26 @@ export function hang(signal?: AbortSignal | null): Promise<Response> {
 
 export const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
+/** What a stand-in provider answers as: its addresses and the client it knows (CubeBI's own Keycloak by default). */
+export interface FakeProviderShape {
+  issuer: string;
+  token: string;
+  jwks: string;
+  revocation: string;
+  redirectUri: string;
+  clientId: string;
+  clientSecret: string;
+}
+
 export class FakeKeycloak {
+  /** The addresses and the client of this stand-in (plan 1.4 package 4: another provider's in some tests). */
+  shape: FakeProviderShape;
   key = newKey();
+
+  constructor(shape: Partial<FakeProviderShape> = {}) {
+    this.shape = { ...ENDPOINTS, clientId: 'bi-platform', clientSecret: CLIENT_SECRET, ...shape };
+  }
+
   /** Every request the library sent: the URL, the method, the form parameters and the Authorization header. */
   requests: { url: string; method: string; form: URLSearchParams; authorization: string | null }[] = [];
   codes = new Map<string, PendingCode>();
@@ -131,9 +149,9 @@ export class FakeKeycloak {
   idTokenClaims(account: Account, nonce: string, authTime: number): Record<string, unknown> {
     const now = nowSeconds();
     const c: Record<string, unknown> = {
-      iss: ENDPOINTS.issuer,
-      aud: 'bi-platform',
-      azp: 'bi-platform',
+      iss: this.shape.issuer,
+      aud: this.shape.clientId,
+      azp: this.shape.clientId,
       sub: account.sub,
       sid: 'made-up-sid',
       exp: now + 300,
@@ -181,18 +199,18 @@ export class FakeKeycloak {
       .toString()
       .split(':')
       .map((x) => decodeURIComponent(x));
-    const clientOk = id === 'bi-platform' && secret === CLIENT_SECRET;
-    if (url === ENDPOINTS.jwks) {
+    const clientOk = id === this.shape.clientId && secret === this.shape.clientSecret;
+    if (url === this.shape.jwks) {
       const jwk = this.key.publicKey.export({ format: 'jwk' });
       return json(200, { keys: [{ ...jwk, kid: this.key.kid, alg: 'RS256', use: 'sig' }] });
     }
-    if (url === ENDPOINTS.revocation) {
+    if (url === this.shape.revocation) {
       if (this.onRevoke) return this.onRevoke(init.signal);
       const rec = this.refreshTokens.get(form.get('token') ?? '');
       if (rec) rec.revoked = true;
       return new Response(null, { status: 200 });
     }
-    if (url !== ENDPOINTS.token) return json(404, { error: 'not_found' });
+    if (url !== this.shape.token) return json(404, { error: 'not_found' });
     if (!clientOk) return json(401, { error: 'unauthorized_client' });
     const grant = form.get('grant_type');
     if (grant === 'authorization_code') {
@@ -203,7 +221,7 @@ export class FakeKeycloak {
       if (createHash('sha256').update(verifier).digest('base64url') !== pending.challenge) {
         return json(400, { error: 'invalid_grant', error_description: 'PKCE verification failed' });
       }
-      if (form.get('redirect_uri') !== ENDPOINTS.redirectUri) return json(400, { error: 'invalid_grant' });
+      if (form.get('redirect_uri') !== this.shape.redirectUri) return json(400, { error: 'invalid_grant' });
       const normal = (): Response =>
         this.#tokens(
           { account: pending.account, authTime: pending.authTime, nonce: pending.nonce, revoked: false },

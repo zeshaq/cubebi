@@ -5,6 +5,11 @@ package 2 added sign-in, the session check and sign-out; package 4 added default
 timeout and sign-out everywhere) · **Date:** 2026-12-05,
 sign-in 2026-12-06, default deny 2026-12-08, idle and sign-out everywhere 2026-12-09 · **Applies from:** Phase 1 (epic 1.3, tasks 1.3.1 to 1.3.4)
 
+**Later (2026-12-19):** since task 1.4.8 the provider's issuer, addresses, client, scope, claim names and the cookies'
+prefix are settings whose defaults are the values below, sessions carry their issuer, and the clock tolerance of 0
+seconds was weighed for a provider on another host and kept ([ADR 0035](/decisions/0035-identity-provider-settings));
+this record's decision is not rewritten.
+
 ## Context
 
 Epic 1.3 puts every request for data behind a sign-in with Keycloak ([ADR 0010](/decisions/0010-keycloak-identity),

@@ -46,7 +46,8 @@
 # cubesql/params, convert-query, sql-filters) are checked with a token this script signs.
 #
 # Access policies on the sample model (plan 1.4 package 2, task 1.4.2, ADR 0030): with tokens this script signs inside
-# <prefix>-platform for made-up apitest-verify-… subjects (only the subject, cubeCloud.groups and the country), each of
+# <prefix>-platform for made-up apitest-verify-… subjects (only the subject, cubeCloud.groups, the country and, since
+# plan 1.4 package 7, the role developer in cubebi.role), each of
 # six identities (finance with country A, country A alone, all-countries, all-countries with finance, finance without
 # a country, no group and no country; A is Germany) asks the view sales through load and cubesql, in shapes served by
 # the pre-aggregation revenue_by_day and in shapes that are not (usedPreAggregations in the answer), and the answers are
@@ -1614,8 +1615,8 @@ cube_inside() {
 }
 # ---- Access policies on the sample model (plan 1.4 package 2, task 1.4.2, ADR 0030) ------------------------------------
 # The identities of the acceptance checks are made-up apitest-verify-… subjects in tokens signed inside <prefix>-platform
-# with its own CUBEJS_API_SECRET (rule 4 of plan 1.4), as the data checks' tokens are; only the subject, the groups and
-# the country are in them (rule 3). ACCESS_PY builds the requests (requests), ACCESS_JS sends them from inside
+# with its own CUBEJS_API_SECRET (rule 4 of plan 1.4), as the data checks' tokens are; only the subject, the groups,
+# the country and the role developer in cubebi.role (plan 1.4 package 7, ADR 0034) are in them (rule 3). ACCESS_PY builds the requests (requests), ACCESS_JS sends them from inside
 # <prefix>-platform to http://cube:4000 and prints a summary of each answer (never a token, never the secret), and
 # ACCESS_PY judges the summaries against the database's own sums for the same rows (judge), printing one line per check:
 # "ok<TAB>label" or "bad<TAB>label<TAB>why". Only counts, sums compared as "=", masks and errors are printed.
@@ -3132,36 +3133,38 @@ echo "Schema of bi_app"
 newest_file=$(docker exec "$P-platform" ls -1 /app/migrations 2>/dev/null | newest_migration)
 db_version=$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select max(version) from schema_migrations" 2>/dev/null)
 check_schema_version "$newest_file" "$db_version"
-# The sessions table (migration 0002_sessions.sql, plan 1.3 package 1, ADR 0025): owned by bi_app, with exactly the
-# columns of that file (name, type, NOT NULL, in order). Written here, not read from the file, so a table that drifted
-# from it fails. A missing table gives no row and fails.
+# The sessions table (migration 0002_sessions.sql, plan 1.3 package 1, ADR 0025; and 0005_session_issuer.sql, plan 1.4
+# package 4, ADR 0035, which adds issuer last): owned by bi_app, with exactly the columns of those files (name, type, NOT
+# NULL, in order). Written here, not read from the files, so a table that drifted from them fails. A missing table
+# gives no row and fails.
 SESSIONS_COLUMNS="id_hash bytea not null,user_sub text not null,idp_sid text null,username text not null"
 SESSIONS_COLUMNS+=",display_name text not null,email text not null,claims jsonb not null,csrf_token text not null"
 SESSIONS_COLUMNS+=",refresh_enc bytea not null,auth_time timestamp with time zone not null"
 SESSIONS_COLUMNS+=",created_at timestamp with time zone not null,last_seen_at timestamp with time zone not null"
 SESSIONS_COLUMNS+=",validated_at timestamp with time zone not null,next_check_at timestamp with time zone not null"
-SESSIONS_COLUMNS+=",expires_at timestamp with time zone not null"
-check "bi_app has the table sessions, owned by bi_app, with exactly the columns of migration 0002" \
+SESSIONS_COLUMNS+=",expires_at timestamp with time zone not null,issuer text not null"
+check "bi_app has the table sessions, owned by bi_app, with exactly the columns of migrations 0002 and 0005" \
   "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||
       (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
          case when a.attnotnull then ' not null' else ' null' end, ',' order by a.attnum)
        from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped)
     from pg_class c where c.oid = to_regclass('public.sessions')" 2>/dev/null)" "bi_app|$SESSIONS_COLUMNS"
 # No column of sessions holds a token in clear (rule 1 of plan 1.3): the only columns of a text or JSON type are the
-# identity, the names, the claims and the CSRF token; no row holds a JWT-shaped value (eyJ….….) in any of them; and
+# identity, the names, the claims, the CSRF token and the issuer (0005); no row holds a JWT-shaped value (eyJ….….) in
+# any of them; and
 # every refresh_enc is a sealed value (version byte 1, at least the 29 bytes of version, nonce and tag), never a token.
 # Only counts and column names are printed, never a value.
-check "sessions can hold no token in clear: text and JSON columns are only the identity, names, claims and CSRF token, none holds a JWT-shaped value, every refresh_enc is sealed" \
+check "sessions can hold no token in clear: text and JSON columns are only the identity, names, claims, CSRF token and issuer, none holds a JWT-shaped value, every refresh_enc is sealed" \
   "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select
       (select coalesce(string_agg(attname, ',' order by attname), '') from pg_attribute
        where attrelid = to_regclass('public.sessions') and attnum > 0 and not attisdropped
          and atttypid in ('text'::regtype, 'varchar'::regtype, 'bpchar'::regtype, 'name'::regtype, 'json'::regtype,
                           'jsonb'::regtype, 'xml'::regtype))
       || '|' || (select count(*) from public.sessions
-       where concat_ws(' ', user_sub, idp_sid, username, display_name, email, claims::text, csrf_token)
+       where concat_ws(' ', user_sub, idp_sid, username, display_name, email, claims::text, csrf_token, issuer)
                ~ 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.'
           or octet_length(refresh_enc) < 29 or get_byte(refresh_enc, 0) <> 1)" 2>/dev/null)" \
-  "claims,csrf_token,display_name,email,idp_sid,user_sub,username|0"
+  "claims,csrf_token,display_name,email,idp_sid,issuer,user_sub,username|0"
 # Migration 0003 (plan 1.3 package 5): one cut-off per user sub, with the database's timestamp of sign-out everywhere.
 check "bi_app has signed_out_everywhere, owned by bi_app, with exactly user_sub and at" \
   "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||

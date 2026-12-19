@@ -191,7 +191,7 @@ export class MemoryStore implements SessionStoreApi {
     });
   }
 
-  createExclusive(n: NewSession, replaced: Buffer | null): Promise<CreatedSession> {
+  createExclusive(n: Omit<NewSession, 'issuer'>, replaced: Buffer | null): Promise<CreatedSession> {
     return Promise.resolve().then(() => {
       this.#go('createExclusive');
       this.locks.push(n.userSub);
