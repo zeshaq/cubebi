@@ -8965,3 +8965,72 @@ tracked tree, the build log aside, hashed before and after the final proof: unch
   its self-test 206, the session cases 78, the audit program 26, the restore runbook test 340.
 - Not verified here: CI's own run and the deploy (the orchestrator's); the `expired` end on a running stack (as the plan
   says, by `test-migrations.sh` and a unit case only).
+
+### Fix round 1 (G1 pass 1: B1, S1 to S3 and the notes)
+
+Built by `opus-builder` (Opus 5.5) in slot 1 from `c5ec982`, on the findings of
+`docs/history/reviews/2026-12-19-g1-1.4.6-view-as-server.md`.
+
+- **B1 (`scripts/test-realm.sh --idp` expected migration 0005).** The `--idp` block's check now expects `0006` and also
+  reads the new column: "the migrations of this tree applied (bi_app at 0006, sessions with its issuer column, not
+  null, and its view_as column, nullable)", against `0006 t f`, with a comment that a new migration changes this line.
+  Why neither builder of the package had run it: the plan's list of what changes with a migration named four places
+  and not this one, the rehearsal and `test-api.sh` do not run `test-realm.sh`, and the package's quick checks were
+  those of its plan (the script runs only in CI's `idp` job). The plan now names it as the fifth place (the
+  orchestrator's).
+- **S1 (the view-as program skipped its fail-closed cases on any error).** `tests/api/view-as.mjs` now skips them only
+  when `test-api.sh` answers its live-stack refusal (the text `refused: the fail-closed case does not run on the live
+  stack`), as `tests/api/audit.mjs` does; any other answer (`error psql`, `error not allowed`, …) stops the program,
+  which counts as a failure. Two checks are new: the first "add" answers that the constraint is on (`'1'`), and so
+  does the second ("the constraint is on audit_log again"), so the program has 70 checks (68 before). The flag that
+  makes the program drop the constraint at its end is set before each "add", so that an "add" whose answer failed is
+  still followed by the (idempotent) drop; the live-stack refusal clears it again.
+- **S2 (39 references of the security page pointed at the wrong lines).** Every `file:line` reference on
+  `docs/guide/security.md` into a file this package changed (39 in `app.ts`, `audit.ts`, `cubeIdentity.ts`,
+  `cubeProxy.ts`, `permissions.ts`, `roles.ts`, `routes/auth.ts`, `session.ts` and `sessionStore.ts`) was taken back to
+  the line it named at `3db9b4f` and moved to the line that holds the same text now (34; one, `session.ts:6`, had not
+  moved), or, where the package changed that statement, to the statement that took its place (5, by hand:
+  `cubeProxy.ts:119`, `const role = identity.role;`, for the role, `:129` for the token's `Authorization`, twice;
+  `sessionStore.ts:155` for `COLUMNS` and `:206` for `deleteByUser`). The page's reference list is otherwise the same
+  as at `3db9b4f` (98 references), and no reference into another changed file (`scripts/…`, `tests/…`) carries a line
+  number. A check of the round's own reads the recorded list and fails unless every moved reference is on the page and
+  its line starts with the recorded text, and unless every reference on the page names an existing, non-blank line:
+  "39 recorded moves checked, 98 references on the page checked, 0 failed"; run on the page as it was at `3db9b4f`,
+  the same check fails (40 failed).
+- **S3 (the sentence "nobody has a country").** `docs/reference/configuration.md` (`CUBEBI_OIDC_COUNTRY_CLAIM`) now
+  adds "except under an admin's view-as context, audited, which carries the country the admin chose (task 1.4.6, ADR
+  0036)", and ADR 0035's table row for the claim names the same exception. No other page says that nobody has a
+  country with the value `-`.
+- **Notes.** `scripts/verify.sh`'s label of the audit log's constraint check reads "the CHECK constraints of
+  migrations 0004 and 0006 (action as 0006 replaced it, outcome, object_type)"; the check and the count are
+  unchanged. `deleteUserSessions` (`platform/src/sessionStore.ts`) has a comment that it has no caller, answers only a
+  count, and that a later caller must end the contexts it deletes with their `view-as.stop` records (no code change).
+
+**Verified.**
+
+- `bash -n` on `scripts/test-realm.sh`, `scripts/verify.sh` and `scripts/test-api.sh`; `node --check` of
+  `tests/api/view-as.mjs` (in a container of the pinned Node image, no network).
+- `CUBEBI_SLOT=1 ./scripts/verify.sh --self-test`: "Self-test: 206 assertion(s) passed, 0 failed."
+- Platform, in `cubebi-unit1-platform` (no network, the host user): `npm run typecheck`, `lint` and `format:check`
+  exit 0; `npm test` 28 files, 1043 tests passed.
+- `CUBEBI_SLOT=1 ./scripts/test-realm.sh --idp`: "test-realm --idp: 57 check(s) passed, 0 failed, in 130 s." (140 s
+  with the image builds; the line of B1 passed).
+- The final proof, one script: `KEEP=1 CUBEBI_SLOT=1 ./scripts/rehearse-rebuild.sh --upgrade-from 3db9b4f --worktree`
+  (exit 0, 3655 s): the upgrade recreated 3 containers and the second deploy 0; "The saved content is unchanged by the
+  upgrade."; "All 199 checks passed."; session cases 78 passed, 0 failed; "Authorisation test matrix: 348 passed, 0
+  failed"; "Roles and the permission matrix: 317 passed, 0 failed"; "Audit log: 26 passed, 0 failed"; "View as: 70
+  passed, 0 failed (112 s)", with "the constraint apitest_audit_fail_closed is on audit_log" and "... the constraint
+  is on audit_log again"; "API TESTS PASSED (content unchanged, no apitest- object, user, group or audit constraint
+  left)."; "test-restore-runbook: 340 check(s) passed, 0 failed."; "Refusal cases: 0 failed."; "REHEARSAL PASSED.".
+- **The control of S1, on the kept copy.** `failclosed` was planted out of the view-as program's allowed operations
+  in `scripts/test-api.sh` (`run_coprocess 'auditmax|audit|row|setback|idle|unseal|role|hash'`), and
+  `CUBEBI_SLOT=1 CUBEBI_URL=http://127.0.0.1:18560 ./scripts/test-api.sh` ran against the copy: exit 1, "View as: 40
+  passed, 1 failed", with "FAIL  the view-as program stopped: @ask failclosed: error not allowed" and no SKIP line
+  (before this round the same answer gave a SKIP line and 0 failed); the programs before it passed (the matrix 348,
+  the role program 317, the audit program 26, each 0 failed). The plant was taken out: the file's SHA-256 equals the
+  one before the plant, and its blob equals `HEAD:scripts/test-api.sh`.
+- The copy removed with `./scripts/rehearse-rebuild.sh --remove` ("The rehearsal copy is removed."); the docs build
+  (`CUBEBI_SLOT=1`, the command of `CLAUDE.md`): "build complete"; `./scripts/check-secrets.sh`: 12 secret values
+  loaded, no secrets found. The working tree's hashes were the same before and after the proof (the build log
+  excepted, written afterwards).
+- Not verified here: CI's own run (its `idp` job ran here only as `test-realm.sh --idp` on this host) and the deploy.

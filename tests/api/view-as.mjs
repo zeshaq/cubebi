@@ -248,16 +248,22 @@ async function main() {
 
   section('No context without its record (the fail-closed constraint; a copy or CI only)');
   {
-    let skip = null;
+    // Skipped only on test-api.sh's live-stack refusal, as in audit.mjs (G1 pass 1 S1): any other answer ("error psql",
+    // "error not allowed", ...) stops the program, which counts as a failure, so these cases are never left out quietly.
+    // failclosedAdded is set before each "add", so that a failed answer still has the constraint dropped at the end
+    // (the drop is idempotent); only the live-stack refusal clears it again.
+    let added = null;
+    failclosedAdded = true;
     try {
-      await ask('failclosed', 'add');
-      failclosedAdded = true;
+      added = await ask('failclosed', 'add');
     } catch (e) {
-      skip = String(e.message);
+      if (String(e.message).includes('refused: the fail-closed case does not run on the live stack')) {
+        failclosedAdded = false;
+        section('  SKIP  the fail-closed cases: not run on the live stack (prefix cubebi without CI=true)');
+      } else throw e;
     }
-    if (skip) {
-      section(`  SKIP  the fail-closed cases: ${skip.slice(0, 160)}`);
-    } else {
+    if (added !== null) {
+      check('the constraint apitest_audit_fail_closed is on audit_log', added, '1');
       const start = await send(a, 'POST', PATH, CONTEXT);
       check('with every audit insert failing: a start answers 500', start.status, 500);
       check('  ... GET /api/me shows no context, the row holds none, the answers are the admin\'s own',
@@ -265,8 +271,8 @@ async function main() {
       await ask('failclosed', 'drop');
       failclosedAdded = false;
       check('a context started before the constraint: 201', (await send(a, 'POST', PATH, CONTEXT)).status, 201);
-      await ask('failclosed', 'add');
       failclosedAdded = true;
+      check('  ... the constraint is on audit_log again', await ask('failclosed', 'add'), '1');
       const stop = await send(a, 'DELETE', PATH);
       check('  ... then with every audit insert failing: a stop answers 500', stop.status, 500);
       check("  ... GET /api/me still shows the context, the row holds it, the answers are still the context's",

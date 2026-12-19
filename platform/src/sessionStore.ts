@@ -377,7 +377,12 @@ const signedOut = (r: SignedOutDbRow): SignedOutSession => ({
   ...endedRow(r),
 });
 
-/** Deletes every session of a user (by sub) under the issuer. Answers how many. */
+/**
+ * Deletes every session of a user (by sub) under the issuer. Answers how many.
+ * It has no caller (G1 pass 1 of plan 1.4 package 8). It answers only a count, so it cannot tell which deleted rows
+ * held a view-as context: a later caller must end those contexts with their view-as.stop records (ADR 0036; as the
+ * platform's other ends do, from the statement's own rows, e.g. takeUserSessions), or use a statement that does.
+ */
 export async function deleteUserSessions(db: Queryable, userSub: string, issuer: string): Promise<number> {
   return (await db.query(SESSION_SQL.deleteByUser, [userSub, issuer])).rowCount ?? 0;
 }

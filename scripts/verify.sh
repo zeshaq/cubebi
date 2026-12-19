@@ -642,7 +642,7 @@ audit_log_part() { printf '%s\n' "$1" | sed -n "s/^$2|//p" | head -n 1; }
 # audit_log_checks <readout>: the four checks of the audit log on a readout (the self-test passes canned ones). A readout
 # that is not exactly the six keys, once each, in order, fails all four (G1 pass 2 S1).
 AL_C1="bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004"
-AL_C2="audit_log carries exactly the CHECK constraints of migration 0004 (action, outcome, object_type), no other"
+AL_C2="audit_log carries exactly the CHECK constraints of migrations 0004 and 0006 (action as 0006 replaced it, outcome, object_type), no other"
 AL_C3="audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only(); it is the table's only trigger, and the table has no rule"
 AL_C4="public.audit_log_append_only() is the migration's: plpgsql, returns trigger, its source's SHA-256 pinned here"
 audit_log_checks() {

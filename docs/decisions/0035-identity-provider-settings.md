@@ -80,7 +80,7 @@ every key, default and rule is in [Configuration](/reference/configuration#the-i
 | `CUBEBI_OIDC_CLIENT_SECRET` | `KEYCLOAK_PLATFORM_CLIENT_SECRET` | the secret sent with HTTP Basic; required with the five addresses |
 | `CUBEBI_OIDC_SCOPES` | `openid` | the scope asked for |
 | `CUBEBI_OIDC_CA_FILE` | unset | a PEM file inside the container: the only authorities the back channel trusts |
-| `CUBEBI_OIDC_GROUPS_CLAIM`, `…_COUNTRY_CLAIM`, `…_ROLES_CLAIM` | `groups`, `country`, `roles` | the claim names; country `-` means the provider has none |
+| `CUBEBI_OIDC_GROUPS_CLAIM`, `…_COUNTRY_CLAIM`, `…_ROLES_CLAIM` | `groups`, `country`, `roles` | the claim names; country `-` means the provider has none (nobody has a country then, except under an admin's view-as context, audited, which carries the country the admin chose; [ADR 0036](/decisions/0036-view-as)) |
 | `CUBEBI_OIDC_ROLE_NAMES` | each role's own name | `viewer=<name>,explorer=<name>,developer=<name>,admin=<name>` |
 | `CUBEBI_COOKIE_PREFIX` | `cubebi` | the three cookies' names |
 
