@@ -49,7 +49,19 @@ development, CI and the copies.
   `sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==`, no dependencies of
   its own, checked by a unit test beside `openid-client`'s); its `fetch` with a dispatcher that trusts the file's
   certificates is the transport of the provider's back channel **only when `CUBEBI_OIDC_CA_FILE` is set**. Without the
-  key the transport is Node's own, as before. Not taken: a hand-written `fetch` over `node:https` in the path that
+  key the package is never loaded and the transport is Node's own, as before; with it, every other outbound call of the
+  process (the Cube proxy's among them) keeps Node's own `fetch` and dispatcher.
+
+  How the global dispatcher is kept (found at G1, pass 1): `undici` 8, when it loads and finds its own global slot
+  (`Symbol.for('undici.globalDispatcher.2')`) unset, which is always the case on Node 22, puts a new `Agent` there and a
+  wrapper of it in the older slot `Symbol.for('undici.globalDispatcher.1')`, which is where Node 22's own `fetch` (its
+  bundled `undici` 6) reads its dispatcher. A plain `import` of the package would so move every `fetch` of the process
+  onto `undici` 8.14.1, in every deployment. The platform therefore loads the package only on demand, inside the
+  back channel's fetch for the certificate file (`loadUndici` in `platform/src/oidc.ts`), and puts both slots back to
+  what they held before the load, refusing to start when one cannot be put back; `undici`'s own `fetch` is always
+  handed the file's dispatcher. `platform/test/transport.test.ts` and `transportPlanted.test.ts` load the real modules
+  without and with the file, in a test process and in plain Node processes as the platform starts, and fail when what
+  the global `fetch` dispatches through changes. Not taken: a hand-written `fetch` over `node:https` in the path that
   carries the client secret, the codes and the refresh tokens; and `NODE_EXTRA_CA_CERTS`, which adds the authority to
   the trust of every outbound call of the process. It is one more thing the build downloads (task 5.10.4's list).
 

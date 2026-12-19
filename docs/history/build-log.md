@@ -8582,3 +8582,76 @@ addresses, the client and its secret, the claim and role names, and the certific
 certificates come from a private authority) and checks the provider against ADR 0035's list; with none set nothing
 changes. The deploy of this package ends every session once (migration 0005) and is not undone by redeploying an earlier
 commit.
+
+### Fix round 1 (G1 pass 1: B1, S1, S2, notes 1, 2, 4 and 5)
+
+Built by `opus-builder` (Opus 5.5) in slot 1 from `83cf366`, on the findings of
+`docs/history/reviews/2026-12-19-g1-1.4.8-idp-settings.md`.
+
+- **B1 (the code made to match D-1.4-u).** The fact: `undici` 8, when it loads and finds its own global slot
+  `Symbol.for('undici.globalDispatcher.2')` unset (always on Node 22), writes a new `Agent` there and a wrapper of it
+  into `Symbol.for('undici.globalDispatcher.1')`, where Node 22's own `fetch` (bundled `undici` 6.29.1) reads its
+  dispatcher. The static `import` in `platform/src/oidc.ts` so moved every `fetch` of the platform (the Cube proxy's,
+  the default back channel to CubeBI's own Keycloak) onto `undici` 8.14.1 in every deployment. Now `oidc.ts` has a type
+  import only and `loadUndici()`, called by `caFetch` (only with `CUBEBI_OIDC_CA_FILE`): it loads the package through
+  `createRequire`, puts both slots back to what they held before the load (also when the load throws), and throws when
+  one cannot be put back, so the platform does not start (fail closed). Probes in the pinned image first: touching
+  `fetch` does not install Node's dispatcher (the slot stays empty until the first call); a slot put back to empty is
+  filled by Node's own `Agent` at the first call; a slot put back to Node's `Agent` stays it; Node 22's bundle never reads
+  the second slot. In the vitest worker Node's dispatcher is already in place; in a plain Node process that loads the
+  platform's modules, as `server.ts` does, it is not when the configuration is built.
+- **The test, written first:** `platform/test/transport.test.ts` (4 cases) and `platform/test/transportPlanted.test.ts`
+  (1 case). In the test process: without the file (CubeBI's own Keycloak, an `http` provider, an `https` provider)
+  `undici` is not in the module cache and both slots are unchanged; with the file and Node's `Agent` in place, the slot
+  holds the same object after the load and after a real `fetch`. In a plain Node process each (the real `src/` modules
+  through Node's type stripping, `.js` imports resolved to `.ts`, `loadConfig` and `createApp` as `server.ts`):
+  without the file `undici` is never loaded; with it, both slots stay empty through the load and the first `fetch` to a
+  local server installs a dispatcher that is no `undici` 8 class. Planted: a recording dispatcher put in the slot
+  before the load is still the one the global `fetch` calls afterwards (the local server gets no request), and the back
+  channel's fetch does not call it. **At `83cf366`'s `oidc.ts`: 5 of 5 failed** (`final-b1-at-head.log`: `undici`
+  loaded without the file; the planted dispatcher replaced by the wrapper; in the plain process with the file, the
+  `fetch` went through an `undici` 8 class). With the fix: 5 of 5 passed.
+- **Negative controls** (each planted in `oidc.ts`, both files run, the file put back from a copy and proved by SHA-256
+  `6718fee2…` before and after): the slots not put back: 3 failed, 2 passed (the platform's own check threw "could not
+  be put back"); the slots not put back and that check disabled: 3 failed, 2 passed, on the tests' own assertions (the
+  wrapper in place of Node's `Agent` and of the planted dispatcher, `slotsKept` false); `loadUndici()` called at module
+  load: 2 failed (both "without the file" cases), 3 passed.
+- Texts: the header of `oidc.ts`; ADR 0035's D-1.4-u, with a paragraph on how the global dispatcher is kept; the
+  `CUBEBI_OIDC_CA_FILE` row of `docs/reference/configuration.md`; the `undici` row of `docs/reference/versions.md`; the
+  identity-provider row of `docs/guide/security.md` (and the code lines it and its two neighbours cite in `oidc.ts`,
+  moved by the change).
+- **S1.** `docs/guide/security.md`: the cookie row of "The single entry" and the trust boundary "The proxy and
+  Keycloak" say the proxy removes the app's cookies by their default names only; "Known gaps" has the limit, closed by
+  task 5.10.4. No item of "What must never change" changed.
+- **S2.** `scripts/test-realm.sh --idp`: `CUBEBI_OIDC_CLIENT_SECRET` exported from `OIDC_CLIENT_SECRET` and passed by
+  name. No other secret of the block is passed by value (`APP_DB_URL`, the database and admin passwords, the session key
+  and Cube's secret already were by name).
+- **Notes.** `platform/package.json` `engines.node` `>=22.19.0` (and the lock file's root entry, written by
+  `npm install --package-lock-only --offline` in `cubebi-unit1-platform`: that one line changed), stated in the versions
+  page. `test-realm.sh` refuses any argument other than none, `--idp` or `--cleanup-only`, or more than one, with exit
+  2 before anything starts (the script has no place for its own refusal cases; the refusal is shown by one run below).
+  The configuration page's back-channel row: the `http` rule checks the shape only, so an `http` address is safe only for
+  a container of the same network. The runbook section "Signing in through another identity provider": the live stack
+  does not use another provider before task 5.10.5.
+
+**How it was verified** (one proof script, the tree's files hashed before and after it: unchanged; this build-log part
+written after it):
+
+- In `cubebi-unit1-platform`: `npm test` 27 files, 1009 tests passed; lint, typecheck and format check exit 0;
+  `bash -n scripts/test-realm.sh` exit 0.
+- `./scripts/test-realm.sh --idpp`: exit 2, "unknown arguments …; nothing started", no `cubebi-kctest1-…` container
+  before or after.
+- `./scripts/test-realm.sh --idp`: 57 passed, 0 failed (160 s), the certificate-file cases among them, with the lazy
+  load. The full `test-realm.sh` was not run (the script changed only in the `--idp` block, its header and the argument
+  check; CI's `keycloak` job runs it).
+- `./scripts/slots.sh --self-test`: 199 assertions passed (it runs `test-realm.sh --cleanup-only` and the bare
+  binding refusal). `./scripts/run-kimi.sh --self-test`: 296 passed, 0 failed.
+- The docs site built with the command of `CLAUDE.md` (`CUBEBI_SLOT=1`).
+- `KEEP=1 ./scripts/rehearse-rebuild.sh --upgrade-from f34f480 --worktree`: "The saved content is unchanged by the
+  upgrade."; the upgrade recreated 3 containers and the second deploy 0; "All 199 checks passed."; session cases 78,
+  the matrix 215, the role program 307, the audit program 26 passed, 0 failed; "API TESTS PASSED"; "test-restore-runbook:
+  340 check(s) passed, 0 failed"; "REHEARSAL PASSED." (73 minutes). On the kept copy: `verify.sh` with the six variables
+  "All 199 checks passed."; inside `cubebi-rb1-platform`, a `node` process of its own that builds the configuration and
+  the app from `/app/dist` with the container's (default) settings: `undici` not loaded, both slots empty, the installed
+  `undici` 8.14.1. `--remove`: the copy removed.
+- `./scripts/check-secrets.sh` (last, after this part was written).

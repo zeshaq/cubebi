@@ -5,6 +5,7 @@
 #   TMPDIR=<scratch folder> ./scripts/test-realm.sh
 #   TMPDIR=<scratch folder> ./scripts/test-realm.sh --idp   # only the proof with a second identity provider (plan 1.4
 #                                                           # package 4, task 1.4.8; the --idp block below; CI job idp)
+#   Any other argument, or more than one, is refused (exit 2) before anything is started.
 #
 # What it does:
 #   1. Builds from this tree, under their own tags: cubebi-kctest-db-setup:local, cubebi-kctest-keycloak:local,
@@ -103,7 +104,7 @@
 # reaches a container only through its environment, passed by name (-e NAME), or on stdin; outputs are printed only
 # after they were checked to hold no secret.
 #
-# Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up.
+# Exit status: 0 every case passed; 1 a case failed; 2 the test could not be set up, or an unknown argument.
 # Needs: bash, docker, openssl, python3, ps. Takes a few minutes (case N waits a minute for a lockout to end).
 set -uo pipefail
 
@@ -134,6 +135,11 @@ TEST_USER="apitest-realm-user"
 HEALTH='exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n 1 <&3 | grep -q " 200"'
 
 die() { echo "test-realm: $*" >&2; exit 2; }
+# One argument at most, and only a known one: a mistyped flag would otherwise run the ordinary cases (nothing started).
+case "$#:${1:-}" in
+  0: | 1:--idp | 1:--cleanup-only) ;;
+  *) die "unknown arguments (the script takes none, --idp or --cleanup-only); nothing started" ;;
+esac
 [ -n "$PG_IMAGE" ] || die "could not read the pinned postgres image from docker-compose.yml"
 [ -n "$NODE_IMAGE" ] || die "could not read the pinned Node image from scripts/test-api.sh"
 [ -n "$KC_HEAP" ] || die "could not read JAVA_OPTS_KC_HEAP from docker-compose.yml"
@@ -241,8 +247,9 @@ if [ "$IDP_MODE" = 1 ]; then
   IDP_OIDC="https://idp-backchannel/auth/realms/$IDP_REALM/protocol/openid-connect"
   IDP_PREFIX="idpproof"
   ROLE_NAMES="viewer=/idp-role-viewer,explorer=/idp-role-explorer,developer=/idp-role-developer,admin=/idp-role-admin"
-  export APP_DB_PASSWORD CUBE_SECRET CUBEBI_SESSION_KEY IDP_ADMIN_PASSWORD
+  export APP_DB_PASSWORD CUBE_SECRET CUBEBI_SESSION_KEY IDP_ADMIN_PASSWORD CUBEBI_OIDC_CLIENT_SECRET
   APP_DB_PASSWORD="$(rand)"; CUBE_SECRET="$(rand 32)"; CUBEBI_SESSION_KEY="$(rand 32)"; OIDC_CLIENT_SECRET="$(rand 32)"
+  CUBEBI_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET"   # the platform's name for it, passed by name (-e NAME)
   IDP_ADMIN_PASSWORD="$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
   remember "$APP_DB_PASSWORD"; remember "$CUBE_SECRET"; remember "$CUBEBI_SESSION_KEY"; remember "$OIDC_CLIENT_SECRET"
 
@@ -287,7 +294,7 @@ print(d if isinstance(d, str) else json.dumps(d, separators=(",", ":"), sort_key
   IDP_ENV=(-e CUBEBI_OIDC_ISSUER="$IDP_ISSUER" -e CUBEBI_OIDC_AUTHORIZATION_URL="$IDP_ISSUER/protocol/openid-connect/auth"
     -e CUBEBI_OIDC_TOKEN_URL="$IDP_OIDC/token" -e CUBEBI_OIDC_JWKS_URL="$IDP_OIDC/certs"
     -e CUBEBI_OIDC_REVOCATION_URL="$IDP_OIDC/revoke" -e CUBEBI_OIDC_CLIENT_ID="$IDP_CLIENT"
-    -e CUBEBI_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" -e CUBEBI_OIDC_SCOPES="openid profile"
+    -e CUBEBI_OIDC_CLIENT_SECRET -e CUBEBI_OIDC_SCOPES="openid profile"
     -e CUBEBI_OIDC_GROUPS_CLAIM=member_of -e CUBEBI_OIDC_COUNTRY_CLAIM=region -e CUBEBI_OIDC_ROLES_CLAIM=member_of
     -e CUBEBI_OIDC_ROLE_NAMES="$ROLE_NAMES" -e CUBEBI_COOKIE_PREFIX="$IDP_PREFIX")
   # platform <label> [-e KEY=value ...]: (re)starts the platform with the full settings, the CA file of the first

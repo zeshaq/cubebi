@@ -24,14 +24,18 @@
 //   (buildAuthorizationUrl), so an http authorization address needs it as well.
 // - The transport (D-1.4-u): with CUBEBI_OIDC_CA_FILE set, every call to the provider goes through undici's fetch with a
 //   dispatcher of its own that trusts the file's certificates and no others; host-name checking, the time limit and
-//   "no redirect followed" (the library sends redirect: 'manual') stay. Without the key the library uses Node's own
-//   fetch, as before, and no other outbound call's trust changes in either case.
+//   "no redirect followed" (the library sends redirect: 'manual') stay. Without the key the package undici is never
+//   loaded and the library uses Node's own fetch, as before. In both cases every other outbound call (the Cube proxy's,
+//   and any other fetch in the process) keeps Node's own fetch and dispatcher, its transport and its trust: undici is
+//   loaded on demand by loadUndici(), which puts back the global dispatcher that undici replaces when it loads
+//   (test/transport.test.ts, test/transportPlanted.test.ts).
 // - Every call has a time limit of 5 seconds; the platform starts without the provider (nothing is fetched at start).
 //
 // The browser never holds a token (rule 1): this module hands its callers the ID token's claims and the refresh token
 // only. The access token and the ID token itself are dropped here.
+import { createRequire } from 'node:module';
 import * as client from 'openid-client';
-import { Agent, fetch as undiciFetch } from 'undici';
+import type * as Undici from 'undici';
 import { consoleSink, writeAuthLog, type AuthLogSink } from './authLog.js';
 import {
   CLIENT_ID,
@@ -74,12 +78,46 @@ export function needsInsecureRequests(p: ProviderSettings): boolean {
 }
 
 /**
+ * Where Node's own fetch reads its dispatcher (Node 22 bundles undici 6, which reads the first) and where undici 8 keeps
+ * its own (a later Node that bundles undici 8 would read it). undici 8 writes both when it loads and finds the second
+ * unset: the first becomes a wrapper of its own Agent, which would move every fetch of the process onto it.
+ */
+const GLOBAL_DISPATCHER_KEYS = [Symbol.for('undici.globalDispatcher.1'), Symbol.for('undici.globalDispatcher.2')];
+
+let undiciModule: typeof Undici | null = null;
+
+/**
+ * The package undici, loaded on the first call only (only when CUBEBI_OIDC_CA_FILE is set, D-1.4-u), with both global
+ * dispatcher slots put back to what they held before the load: Node's own fetch keeps its dispatcher. Throws, and the
+ * platform does not start, when a slot cannot be put back. undici's own fetch is always given a dispatcher here.
+ */
+export function loadUndici(): typeof Undici {
+  if (undiciModule) return undiciModule;
+  const slots = globalThis as unknown as Record<symbol, unknown>;
+  const saved = GLOBAL_DISPATCHER_KEYS.map((key) => slots[key]);
+  let loaded: typeof Undici;
+  try {
+    loaded = createRequire(import.meta.url)('undici') as typeof Undici;
+  } finally {
+    GLOBAL_DISPATCHER_KEYS.forEach((key, i) => {
+      if (slots[key] !== saved[i]) slots[key] = saved[i];
+    });
+  }
+  if (GLOBAL_DISPATCHER_KEYS.some((key, i) => slots[key] !== saved[i])) {
+    throw new Error('undici replaced the global dispatcher and it could not be put back');
+  }
+  undiciModule = loaded;
+  return loaded;
+}
+
+/**
  * The fetch of the back channel when CUBEBI_OIDC_CA_FILE is set (D-1.4-u): undici's fetch with one dispatcher whose TLS
  * connections trust exactly these certificates (Node's ca option replaces the default authorities); host-name
  * checking is Node's default and stays on. The library's own options (method, headers, body, redirect: 'manual',
  * signal) are passed on unchanged.
  */
 export function caFetch(caCertificates: string): client.CustomFetch {
+  const { Agent, fetch: undiciFetch } = loadUndici();
   const dispatcher = new Agent({ connect: { ca: caCertificates, rejectUnauthorized: true } });
   return (url, options) => undiciFetch(url, { ...options, dispatcher }) as unknown as Promise<Response>;
 }

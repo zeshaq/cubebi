@@ -103,7 +103,7 @@ a unit test (`platform/test/oidc.test.ts`).
 | pg | 8.23.1 | Postgres client (runtime) |
 | jsonwebtoken | 9.0.3 | Signs Cube tokens (runtime) |
 | openid-client | 6.9.1 | The OpenID Connect client of sign-in (runtime), with `oauth4webapi` 3.8.9 and `jose` 6.3.0 ([ADR 0025](/decisions/0025-sign-in-and-sessions)) |
-| undici | 8.14.1 | The back channel's transport, only when `CUBEBI_OIDC_CA_FILE` is set (runtime; from the Node.js project, no dependencies of its own; integrity `sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==`; its line 8 needs Node 22.19 or later, the image has 22.23.5; [ADR 0035](/decisions/0035-identity-provider-settings)) |
+| undici | 8.14.1 | The back channel's transport, only when `CUBEBI_OIDC_CA_FILE` is set: loaded then only, on demand, with Node's own global dispatcher put back, so every other `fetch` of the platform stays on Node's own (runtime; from the Node.js project, no dependencies of its own; integrity `sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==`; its line 8 needs Node 22.19 or later, which `platform/package.json`'s `engines` requires (`>=22.19.0`), the image has 22.23.5; [ADR 0035](/decisions/0035-identity-provider-settings)) |
 | typescript | 6.0.3 | Compiler and type-check (`npm run build`, `npm run typecheck`), `strict` on. TypeScript 7 is not used yet: `typescript-eslint` 8.74 supports TypeScript below 6.1 |
 | vitest | 5.1.2 | Unit tests (`npm test`) |
 | eslint | 10.16.0 | Lint (`npm run lint`) |

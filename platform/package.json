@@ -5,7 +5,7 @@
   "description": "CubeBI platform service: the control-plane API, the Cube proxy and (until the proxy exists) the client's files",
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

@@ -475,7 +475,8 @@ makes a folder.
 
 By default CubeBI signs people in through its own Keycloak, and nothing below is needed. To use another OpenID Connect
 provider (task 1.4.8, [ADR 0035](/decisions/0035-identity-provider-settings); every key and rule is in
-[Configuration](/reference/configuration#the-identity-provider)):
+[Configuration](/reference/configuration#the-identity-provider)). The live stack does not use another provider before
+task [5.10.5](/roadmap/phase-5-ops-modeling-lakes), the live switch; until then these steps are for a copy or a test:
 
 1. Register CubeBI at the provider as a **confidential** client with standard flow and PKCE S256, the redirect URI
    `<CUBEBI_PUBLIC_URL>/api/auth/callback`, and a client secret of at least 32 letters, digits or `. _ ~ -`. Check the
