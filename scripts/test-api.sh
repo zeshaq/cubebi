@@ -907,7 +907,7 @@ echo "Audit log: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - a_start)) s)
 # ---- 8. "View as" (tests/api/view-as.mjs, as a coprocess; plan 1.4 package 8) ------------------------------------------
 echo "View as (tests/api/view-as.mjs; audit_log, session rows, set-backs, idle and unsealed rows, role changes, the fail-closed constraint and the content hash asked of this script):"
 v_start=$SECONDS
-run_coprocess 'auditmax|audit|auditnew|row|setback|idle|unseal|role|failclosed|hash' \
+run_coprocess 'auditmax|audit|row|setback|idle|unseal|role|failclosed|hash' \
   -i --rm --name "$VIEWAS_CONTAINER" --network host --read-only --user node \
   -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE \
   -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \
