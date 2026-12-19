@@ -8655,3 +8655,37 @@ written after it):
   the app from `/app/dist` with the container's (default) settings: `undici` not loaded, both slots empty, the installed
   `undici` 8.14.1. `--remove`: the copy removed.
 - `./scripts/check-secrets.sh` (last, after this part was written).
+
+### Review outcome (orchestrator, 2026-12-19)
+
+- **G1, security tier, pass 1** (`fable-reviewer`, reported Fable 5.2) on `f34f480..aa1c1f5`: **changes required**, one
+  blocker, two "should fix", eight notes. Report: `docs/history/reviews/2026-12-19-g1-1.4.8-idp-settings.md`. All three
+  findings and four of the notes went to fix round 1 (above), built by a fresh `opus-builder` (reported Opus 5.5).
+- **B1 and decision D-1.4-u.** The reviewer offered two ways: make the code match the decision, or take the fact to
+  the owner and reword the decision. The orchestrator took the first, so D-1.4-u stands as it was taken for the owner:
+  `undici` carries only the provider's back-channel calls, and only when `CUBEBI_OIDC_CA_FILE` is set.
+- **G1, security tier, pass 2, scoped** (`fable-reviewer`, reported Fable 5.2) on `aa1c1f5..211bdfa`: **approve**, no
+  blocker, no "should fix", six notes; B1, S1 and S2 closed. Report:
+  `docs/history/reviews/2026-12-19-g1-1.4.8-idp-settings-pass-2.md`. Approved head: `211bdfa`.
+- **Notes of pass 2, accepted as they are.** The built image with a certificate file is shown in two halves (the proof
+  with a second provider, and the unit tests on `src/`). ADR 0035's new paragraph says the package is loaded "inside
+  the back channel's fetch": it is loaded when the configuration is built at start, as the same paragraph's "refusing to
+  start" says. Two of the new tests load `src/` through Node's type stripping, so a later source file with an enum or a
+  parameter property fails them loudly, and one relies on the test runner having installed Node's dispatcher; both fail
+  loudly, never silently. The security page names one way to close the cookie-prefix limit and roadmap task 5.10.4
+  two.
+- **Reported to the owner on 2026-12-19, before the merge:** the decisions taken for them (D-1.4-o to D-1.4-s and
+  D-1.4-u); the builder's additions to the plan (the `http` flag also for an `http` authorization address, which the
+  library forces; a cookie prefix other than `cubebi` refused without another provider's addresses; addresses with
+  spaces or control characters refused); the cookie-prefix limit (S1), carried to task 5.10.4; the sixth CI job; and
+  that the deploy ends every session once.
+- **Fingerprint comparisons.** All four held: the build's and fix round 1's ("Rule holds for the builder") and both
+  review passes' ("Rule holds for the reviewer", the two fingerprints identical each time). The build's 40 warnings
+  were other projects' test stacks, recreated by their own runs. Fix round 1's 62 warnings were another project's
+  stack going away (48 containers, 4 named volumes and 7 unnamed ones). Attributed to that project's own session:
+  the builder ran no command that names it; Docker's log shows those containers stopping from 02:29:43Z, while the
+  builder's proof was on its read-only `verify.sh` step and before it removed its own copy at 02:31:10Z; the log of
+  that removal names only `cubebi-rb1` objects; and Docker's log shows that project's own deploy of a new stack at
+  01:49Z. The owner was told.
+- **D-1.4-w:** both reviewers' read-only commands outside their list (in pass 1 three `node -e` probes inside the live
+  `cubebi-platform`, each a process of its own that wrote nothing), accepted under the owner's standing instruction.
