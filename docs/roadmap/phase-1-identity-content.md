@@ -214,3 +214,7 @@ providers. See the [backlog](backlog).
 - 2026-12-19: Task 1.4.6's server part (plan 1.4 package 8) merged (pull request #60) and live the same day. CI's
   `stack` job took 25m35s on its head, against a limit of 30 minutes: the plan of task 1.1.10 also decides where the
   API programs run in CI, so that the job stays clear of its limit on a slow runner.
+- 2026-12-19: The CI time of task 1.4.6's server part is answered by a package of its own (plan 1.4 package 10: the
+  API tests in two CI jobs), built next, and no longer by the plan of task 1.1.10. A `stack` job over 25 minutes
+  means a plan revision before the merge (plan 1.5 package 1); the server part was merged with 25m35s before that
+  revision was written, which the orchestrator recorded as its mistake and reported to the owner.
