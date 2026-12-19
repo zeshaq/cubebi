@@ -9087,8 +9087,9 @@ Built by `opus-builder` (Opus 5.5) in slot 1 from `c5ec982`, on the findings of
 - **The `stack` job crossed the plan's 25-minute line** (its own limit is 30 minutes). Against the run of package 4's
   head (17m48s): the API tests took 1017 s where they took 702 s, and every step this package did not change was
   slower too (the build and start 246 s for 178 s, `verify.sh` 74 s for 52 s, the guard self-tests 97 s for 74 s),
-  so about a third of the difference is the runner and the rest the new cases. On this host the whole API step was
-  819 s in the builder's rehearsal. No limit was raised. Carried to the plan of roadmap task 1.1.10, the next
+  by about a third each. At that rate the earlier job would have taken a little over 24 minutes on this runner, so
+  most of the eight minutes are the runner and about one minute is the new cases (on this host the new program ran
+  32 s and the matrix 70 s for 64 s). No limit was raised. Carried to the plan of roadmap task 1.1.10, the next
   planned: where the API programs run in CI, so that the job does not come near its limit on a slow runner. The owner
   was told.
 - **The orchestrator's rehearsal from the commit** (`rehearse-rebuild.sh --upgrade-from 3db9b4f cbc84ec`, slot 1): "The
