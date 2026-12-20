@@ -95,7 +95,8 @@ with `--unforced`, then `--live` twice) and its self-test. Since package 7 of ep
 `kimi/**`, `AGENTS.md`, `.claude/agents/**`, `CLAUDE.md`, this page (the security tier's paths, which the protected
 floor must cover) and `docs/reference/versions.md` (the Kimi Code pin, which must equal `kimi/kimi-version.txt`).
 Since package 1 of epic 2.0, `static` also runs the web tests in `tests/web/` (`node --test 'tests/web/*.test.mjs'`: the
-client's design tokens and their contrast, `requireLabel`, the dashboard's change rules and Explore's query rules), and
+client's design tokens and their contrast, `requireLabel`, the dashboard's change rules, Explore's query rules and the rules
+of "view as"), and
 that step fails when fewer test files ran than `tests/web/` holds. Since package 9 of epic 1.1, `static` also checks the
 syntax of every file of `tests/ui/` (`node --check`) and `stack` runs `./scripts/test-ui.sh --self-test`; the browser checks
 themselves run in the rehearsal, not in CI.

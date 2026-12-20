@@ -2,10 +2,21 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { loadAgain, stopViewAs } from '../api.js';
 import Button from './Button.jsx';
 import Dialog from './Dialog.jsx';
+import Icon from './icons.jsx';
+import Tooltip from './Tooltip.jsx';
 
 // What an active "view as" context shows on every page of the shell (plan 1.4 package 9, ADR 0036): the banner with its
-// stop, above the session-service banner; the same sentence in the narrow screen's open navigation (ContextLine, placed by
-// Shell.jsx), which covers the banner; and the notice of a page that is held back (App.jsx, useSessionInStep).
+// stop, above the session-service banner; the sign of the context in the shell (below); and the notice of a page that is held
+// back (App.jsx, useSessionInStep).
+//
+// The banner scrolls away with the page, the shell does not. So the shell always shows one sign with the same sentence, in
+// the form it has room for (placed by Shell.jsx): the line under the head of the open rail (ContextLine), an icon in the
+// collapsed rail (ContextIcon), one cut line in the narrow screen's bar (ContextBarLine).
+//
+// The banner is where the sentence is read out. The rail's line only repeats it (`repeats`), so it is hidden from assistive
+// technology, except while it scrolls and so takes a Tab stop. The icon and the cut line do not show the whole sentence, so
+// each is one image named by it; the icon's tooltip is not a description of it as well. None is a live region. So the
+// sentence is met at most twice on a page, and never announced by a sign.
 //
 // The banner's `text` is the sentence of the latest answer of GET /api/me (contextSentence, from `viewAs` alone), also while
 // the page itself still shows an older one. It cannot be dismissed, and it is a display only: the server decides every
@@ -31,7 +42,7 @@ const strings = {
  * The sentence of a context, at most a few lines high (styles.css) and then scrolling. It takes a Tab stop only while it
  * scrolls, so that every name can be reached by keyboard.
  */
-export function ContextLine({ text, className = '' }) {
+export function ContextLine({ text, className = '', repeats = false }) {
   const box = useRef(null);
   const [scrolls, setScrolls] = useState(false);
   useLayoutEffect(() => {
@@ -46,11 +57,25 @@ export function ContextLine({ text, className = '' }) {
     <div
       ref={box}
       className={['context-line', className].filter(Boolean).join(' ')}
-      {...(scrolls ? { tabIndex: 0, role: 'group', 'aria-label': strings.names } : {})}
+      {...(scrolls ? { tabIndex: 0, role: 'group', 'aria-label': strings.names } : { 'aria-hidden': repeats || undefined })}
     >
       {text}
     </div>
   );
+}
+
+/** The sign in the collapsed rail. It takes a Tab stop, so that its tooltip can be reached by keyboard. */
+export function ContextIcon({ text }) {
+  return (
+    <Tooltip text={text} placement="beside" describes={false}>
+      <span className="rail-sign" role="img" aria-label={text} tabIndex={0}><Icon name="viewAs" /></span>
+    </Tooltip>
+  );
+}
+
+/** The sign in the narrow screen's bar: one line, cut with an ellipsis where the room ends. */
+export function ContextBarLine({ text }) {
+  return <span className="bar-context" role="img" aria-label={text}>{text}</span>;
 }
 
 export default function ViewAsBanner({ text, csrf, unsaved }) {

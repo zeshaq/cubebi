@@ -9685,7 +9685,8 @@ Every file under `web/client/src/` that this package added or changed, searched 
   context role: with the reload left out after a start (Developer) only "a start as a Developer in finance" fails; with the banner read from
   `permissions` (Admin) only "a context whose role is Admin shows the banner too" fails; each in all four rounds, the other 56 checks pass. The same copy
   held the three old faults of the client, and `dashboard.mjs` named each: the legend's colour in all four rounds, the overlapping labels
-  and "Delete dashboard" outside the window at 390 px. The tree was put back and is the one from before the faults, by one hash over 485 files.
+  and "Delete dashboard" outside the window at 390 px. The tree was put back once the copy had been exported, before its browser checks ran, and was then the one from
+  before the faults, by one hash over 485 files.
   That copy's rehearsal was ended by hand after its browser checks.
 - **The runner:** a check that had started a context and met a made-up `net::ERR_NETWORK_CHANGED` was repeated and passed, its line says that one
   context was stopped; one that failed for another reason had its context stopped, and the next check found none. **The count:** a run whose
@@ -9708,4 +9709,27 @@ Every file under `web/client/src/` that this package added or changed, searched 
 ### For the roadmap, not changed here
 
 - At 390 px the donut's legend lies over the edge of the ring on the demo dashboard ("Orders by channel"), as before this package.
-- The banner scrolls with the page. Keeping it in view on a long page needs a decision on Explore's own fixed columns.
+- The banner scrolls with the page. The review found that nothing then says that a context is active: answered in fix round 1, below,
+  with a sign in the shell; the banner itself is as it was.
+
+### Fix round 1
+
+After the G1 security review (one "should fix", S1, and four of its notes).
+
+- **S1, the banner scrolls out of view.** The shell now always shows the sentence too, from the same answer as the banner: a line under the head of
+  the open rail, an eye with a tooltip in the collapsed rail, one cut line in the narrow bar. What is read out, and how often, is on the
+  [patterns page](/design/ui-patterns#view-as). The guide, the security page and the patterns page say what holds.
+- **A 401 on the ask.** Once a 401 has sent the browser to sign-in, the page asks nothing more for that minute (`sentToSignIn`), so a
+  second 401 cannot show the "Sign-in could not keep a session" view while the page leaves.
+- **A start or stop whose answer is lost.** After any that failed, the tab asks `GET /api/me` again. Not after one that was dropped while it waited.
+- **`tests/web/view-as.test.mjs`** prints the file it tests. The workflow page and the header of `ci.yml` name the view-as tests;
+  the same words for `CLAUDE.md` were left to the orchestrator.
+- **New checks** in `view-as.mjs`, all rounds: the sign at the end of the demo dashboard (and with the rail collapsed), the lost answers, the ended
+  session. The checks of 20 long names, of the Admin context and of the held tab look at the sign too.
+- **Controls,** one copy, three faults that hold in the dark theme only, so that its light rounds are the baseline: 8 of 182 checks failed,
+  four in each dark round. Without the sign: the long page ("not on the page") and the held tab with a new chart. Without the ask after a failure: the
+  lost answers. Without the guard after a 401: the ended session was asked for twice, not once (the wrong view itself did not appear in that run). The tree
+  was put back once the copy had been exported, proved by the same hash over 486 files.
+- **Verified:** `tests/web/` 84 of 84. Final rehearsal (`--upgrade-from 6f74a5b --worktree`, 3834 s): 199 checks of `verify.sh`, the API tests with their counts as before,
+  "UI CHECKS PASSED: 182 checks in 8 files" (386 s of the run's 900), the restore runbook 340 passed, "REHEARSAL PASSED.". The
+  self-tests of `test-ui.sh` (110), `slots.sh` (271) and `run-kimi.sh` (298), 0 failed. The docs build: complete. Screenshots looked at in both themes and widths.

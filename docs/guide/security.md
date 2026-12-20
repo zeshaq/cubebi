@@ -153,13 +153,15 @@ with the context, and every end the platform makes or sees with its reason. In t
 menu ([View as](/guide/view-as)).
 
 **The banner is a display, not a control.** While a context is active, every page of the app shows "Viewing as: …" with
-"Stop viewing as" at its top (it scrolls with the page). The client draws it from `realRole` and `viewAs` of `GET /api/me`; the server decides every request, with
-or without a banner, and a hidden or shown entry gives no right. A page can lag: it asks `GET /api/me` again when its tab or
-window is looked at again, when the address changes, after a refusal by role, and when another tab of the same browser started or
-stopped a context, never by a timer (which would keep a session that is left alone from ending). So until the next of
-these a page can show older answers, and an older banner or none, when a context started or ended without such a tab: the
+"Stop viewing as" at its top. The banner scrolls with the page; a sign with the same sentence stays in view at every scroll
+position, in the navigation rail or, on a narrow screen, in the bar across the top. The client draws both from `viewAs` of the
+latest `GET /api/me`; the server decides every request, with or without a banner, and a hidden or shown entry gives no right.
+A page can lag: it asks `GET /api/me` again when its tab or window is looked at again, when the address changes, after a
+refusal by role, after a start or stop of its own that failed (the answer may have been lost), and when another tab of the same
+browser started or stopped a context, never by a timer (which would keep a session that is left alone from ending). So until the next of
+these a page can show older answers, and an older banner and sign or none, when a context started or ended without such a tab: the
 admin role was lost, or the routes were called directly. A page with unsaved changes, or one that loaded again less than 10 seconds before,
-is not loaded again by itself: its banner follows at once, and a notice says that what it shows may be from before. A context
+is not loaded again by itself: its banner and sign follow at once, and a notice says that what it shows may be from before. A context
 started outside the app (a request with the session's cookie and CSRF token) is in the audit log like any other.
 
 Two limits of the form: a real group whose name does not fit it (1 to 64 characters, ASCII letters and digits, and

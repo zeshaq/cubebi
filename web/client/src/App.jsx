@@ -5,7 +5,7 @@ import Dashboards from './pages/Dashboards.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Model from './pages/Model.jsx';
 import ChartView from './pages/ChartView.jsx';
-import { api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn, setSession } from './api.js';
+import { api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn, sentToSignIn, setSession } from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
 import { asksAgain, contextSentence, offersViewAs, pageStep } from './components/viewAs.js';
 import NoAccess from './ui/NoAccess.jsx';
@@ -45,14 +45,16 @@ function NotForRole() {
  * banner, the entry and the rail's line always follow, and whether the page is held back with the notice.
  *
  * - GET /api/me is asked again when the tab becomes visible or the window gets focus, when the address changes, after a 403
- *   with the role refusal, and when another tab of this browser started or stopped a context; for an admin, and for anyone
- *   while a context is shown (asksAgain). Nothing is asked by a timer: a request every so often would keep a session that is
+ *   with the role refusal, after a start or stop of this tab that failed (its answer may have been lost), and when another
+ *   tab of this browser started or stopped a context; for an admin, and for anyone while a context is shown (asksAgain). Nothing is asked by a timer: a request every so often would keep a session that is
  *   left alone from ending. One request at a time; whatever comes while one runs makes one more.
  * - When the answer differs from the drawn one in the subject, a role or the context, the page loads again. It is held back
  *   when this tab loaded again a few seconds ago, or holds unsaved changes: then the page keeps the user and the permissions
  *   it was drawn with, so that an open chart is not swapped for NoAccess, and the notice says so. The one timer here waits
  *   for that time's end; it asks nothing and only looks at the latest answer (pageStep).
  * - A 401 and a 503 go the way every request's do; any other failure changes nothing, and the next occasion asks again.
+ *   Once a 401, of this or of another request, has sent the browser to sign-in, nothing is asked while it leaves: a second
+ *   401 would show the view of a browser that keeps no session.
  */
 function useSessionInStep(drawn, unsaved) {
   const [latest, setLatest] = useState(drawn);
@@ -68,7 +70,7 @@ function useSessionInStep(drawn, unsaved) {
       if (event?.type === 'message') missed.current = true;
       return;
     }
-    if (!asksAgain(l) && !asksAgain(d)) return;
+    if ((!asksAgain(l) && !asksAgain(d)) || sentToSignIn()) return;
     if (asking.current) {
       asking.current.again = true;
       return;
@@ -86,7 +88,7 @@ function useSessionInStep(drawn, unsaved) {
       }
     } catch (e) {
       // After a sign-out of this tab its own view is shown, so a 401 that arrives then sends nobody to the sign-in.
-      if (e.status === 401 && stillHere()) redirectToSignIn();
+      if (e.status === 401 && stillHere() && !sentToSignIn()) redirectToSignIn();
     } finally {
       asking.current = null;
       if (run.again && stillHere()) ask();
@@ -106,12 +108,14 @@ function useSessionInStep(drawn, unsaved) {
     window.addEventListener('focus', ask);
     window.addEventListener('hashchange', ask);
     window.addEventListener('cubebi-role-refused', ask);
+    window.addEventListener('cubebi-view-as-failed', ask);
     const noMessages = onSessionChanged(ask);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', ask);
       window.removeEventListener('hashchange', ask);
       window.removeEventListener('cubebi-role-refused', ask);
+      window.removeEventListener('cubebi-view-as-failed', ask);
       noMessages();
     };
   }, [ask]);

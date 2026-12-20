@@ -4,7 +4,7 @@ import { setThemePref } from '../theme.js';
 import IconButton from './IconButton.jsx';
 import Icon from './icons.jsx';
 import Tooltip from './Tooltip.jsx';
-import { ContextLine } from './ViewAsBanner.jsx';
+import { ContextBarLine, ContextIcon, ContextLine } from './ViewAsBanner.jsx';
 
 // The app shell (pattern 1 of plan 2.0, task 2.0.2): one left navigation rail, grouped by task, with the account menu and
 // the theme at its foot, and the page beside it. Only a signed-in person sees it: the sign-in, signed-out, unsupported and
@@ -25,8 +25,9 @@ import { ContextLine } from './ViewAsBanner.jsx';
 // own way out (G1 of plan 2.0 package 2, S1 and S2).
 //
 // `context` is the sentence of an active "view as" context ('' for none; plan 1.4 package 9). Its banner is the first thing
-// of `banner`, in the page column, which the open overlay covers and makes inert; so the open overlay itself shows the
-// sentence under its head. `account(collapsed, closeNavigation)` draws the account menu; closeNavigation closes an open
+// of `banner`, in the page column: it scrolls away with the page, and the open overlay covers it and makes it inert. The
+// rail and the bar stay, so each shows the sentence in the form it has room for: the open rail (the overlay too) a line
+// under its head, the collapsed rail an icon, the bar one cut line. `account(collapsed, closeNavigation)` draws the account menu; closeNavigation closes an open
 // overlay without moving focus, for an item that opens something beside the page ("View as…"), which takes focus itself.
 
 const strings = {
@@ -229,6 +230,7 @@ export default function Shell({ section, account, banner, context = '', waits = 
             onClick={() => setOverlay(true)}
           />
           <a href="#/dashboards" className="brand">{strings.brand}</a>
+          {context && <ContextBarLine text={context} />}
         </header>
       )}
       {open && <div className="rail-scrim" aria-hidden="true" onClick={closeOverlay} />}
@@ -240,7 +242,8 @@ export default function Shell({ section, account, banner, context = '', waits = 
           </a>
           {narrow && <IconButton icon="close" label={strings.close} onClick={closeOverlay} />}
         </div>
-        {open && context && <ContextLine text={context} className="rail-context" />}
+        {context && collapsed && <ContextIcon text={context} />}
+        {context && !collapsed && (open || !narrow) && <ContextLine text={context} className="rail-context" repeats={!narrow} />}
         <div className="rail-items">
           {groups.map(([group, items]) => (
             <div key={group} className="rail-group">

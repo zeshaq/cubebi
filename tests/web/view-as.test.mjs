@@ -2,16 +2,18 @@
 // sentence, who gets the entry, whose page asks again, and when a page loads again, is held back or stays.
 // Node's built-in test runner, no dependency: node --test 'tests/web/*.test.mjs'
 //
-// CUBEBI_VIEW_AS_MODULE names another copy of the module, for the negative controls (a deliberately broken copy).
+// CUBEBI_VIEW_AS_MODULE names another copy of the module, for the negative controls (a deliberately broken copy). The line
+// "view-as.test.mjs tests <file>" in the output says which one was tested.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = new URL('../../', import.meta.url);
 const file = process.env.CUBEBI_VIEW_AS_MODULE
   ? pathToFileURL(process.env.CUBEBI_VIEW_AS_MODULE).href
   : new URL('web/client/src/components/viewAs.js', root).href;
+console.log(`view-as.test.mjs tests ${fileURLToPath(file)}${process.env.CUBEBI_VIEW_AS_MODULE ? ' (CUBEBI_VIEW_AS_MODULE is set)' : ''}`);
 const { ROLES, HOLD_MS, contextBody, contextSentence, offersViewAs, asksAgain, differs, reloadHeld, pageStep } = await import(file);
 
 // Answers of GET /api/me, as platform/src/routes/auth.ts gives them (only the keys read here, and the two that must not be).

@@ -32,6 +32,29 @@ const seen = (page, box) => page.eval((s) => {
   return el.innerText.replace(/\s+/g, ' ').trim();
 }, box);
 const bannerText = (page) => seen(page, `${BANNER} .context-line`);
+
+// The sign of a context in what does not scroll away: the open rail's line, the collapsed rail's icon, the narrow bar's line.
+const SIGNS = ['.rail-context', '.rail-sign', '.bar-context'];
+const signText = (t, page) => seen(page, t.narrow ? '.bar-context' : '.rail-context');
+const signs = async (page) => (await Promise.all(SIGNS.map((s) => page.count(s)))).reduce((a, b) => a + b, 0);
+
+/** What Chromium tells assistive technology about an element: "role: name", "(text)" for plain text, or "(hidden)" (aria-hidden, inert). */
+async function told(page, selector) {
+  const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(selector)})` });
+  if (!result.objectId) return 'not on the page';
+  const { nodes } = await page.send('Accessibility.getPartialAXTree', { objectId: result.objectId, fetchRelatives: false });
+  const { ignored, ignoredReasons = [], role, name } = nodes[0];
+  if (ignored) return ignoredReasons.some((r) => /hidden|inert/i.test(r.name)) ? '(hidden)' : '(text)';
+  return name?.value ? `${role.value}: ${name.value}` : '(text)';
+}
+
+/** The page at its end, where the banner is out of view; without that a check of the sign proves nothing. */
+async function toTheEnd(t, page, text) {
+  await page.eval(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitFor(() => window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1, 'the page to be at its end');
+  t.ok(await bannerText(page) !== text, 'the banner is still in view at the end of the page, so this check proves nothing');
+}
+
 const railItems = (page) => page.eval(() => [...document.querySelectorAll('.rail-items a')].map((a) => a.textContent.trim()));
 const toTheTop = (page) => page.eval(() => window.scrollTo(0, 0));
 
@@ -204,6 +227,124 @@ export default async function viewAs(t) {
     await stopIn(t, page);
   });
 
+  await t.check('a long page at its end: a sign of the context is in view, with the rail open, collapsed, and in the narrow bar; gone after the stop', async () => {
+    const page = await t.page(USER);
+    await page.goto('#/charts');
+    t.equal(await signs(page), 0, 'the number of signs without a context');
+    await startIn(t, page, GERMANY);
+    await numbers(page);
+    await toTheEnd(t, page, GERMANY_TEXT);
+    t.equal([await signText(t, page), await signs(page)], [GERMANY_TEXT, 1], 'the sign at the end of the page, and the number of signs');
+    if (t.narrow) {
+      t.equal(await told(page, '.bar-context'), `image: ${GERMANY_TEXT}`, 'what the bar\'s sign is read as');
+      t.equal(await page.eval(() => {
+        const bar = document.querySelector('.shell-bar').getBoundingClientRect();
+        const sign = document.querySelector('.bar-context');
+        const r = sign.getBoundingClientRect();
+        const line = parseFloat(getComputedStyle(sign).fontSize) * 2;
+        return [bar.top, bar.height, r.right <= window.innerWidth, r.height < line + 8];
+      }), [0, 52, true, true], 'the bar\'s top and height, and whether the sign ends inside the window and has one line');
+    } else {
+      t.equal(await told(page, '.rail-context'), '(hidden)', 'what the open rail\'s line is read as: the banner says it');
+      await page.click('.rail-toggle', 'Collapse navigation');
+      try {
+        await page.waitFor(() => document.querySelector('.app').dataset.rail === 'collapsed', 'the rail to collapse');
+        await toTheEnd(t, page, GERMANY_TEXT);
+        t.equal([await seen(page, '.rail-sign'), await signs(page)], ['', 1], 'what covers the icon at the end of the page (nothing), and the number of signs');
+        t.equal(await told(page, '.rail-sign'), `image: ${GERMANY_TEXT}`, 'what the icon is read as');
+        t.equal(await page.count('.rail-sign[aria-describedby]'), 0, 'the number of descriptions that repeat its name');
+        await page.focus('.rail-sign');
+        t.equal(await page.text('.rail-sign + .tooltip:not([hidden])'), GERMANY_TEXT, 'the tooltip when the icon has focus');
+        await page.press('Escape');
+        t.equal(await page.count('.rail-sign + .tooltip:not([hidden])'), 0, 'the tooltip after Escape');
+        await page.hover('.rail-sign');
+        await page.waitFor(() => document.querySelector('.rail-sign + .tooltip:not([hidden])'), 'the tooltip under the mouse');
+        await page.mouseAway();
+        t.equal((await page.tabOrder()).slice(0, 4), ['CubeBI', GERMANY_TEXT, ...PEOPLE['demo-viewer'].items], 'the first names of the Tab order');
+        await t.shot(page, 'collapsed');
+        await stopIn(t, page);
+        t.equal(await signs(page), 0, 'the number of signs after the stop, the rail collapsed');
+      } finally {
+        // The choice is kept in the browser, which later checks use too.
+        await page.eval(() => localStorage.removeItem('cubebi-rail'));
+      }
+      await startQuietly(t, page, GERMANY);
+      await page.goto('#/charts');
+      t.equal(await signText(t, page), GERMANY_TEXT, 'the sign with the rail open again');
+    }
+    await stopIn(t, page);
+    t.equal(await signs(page), 0, 'the number of signs after the stop');
+  });
+
+  await t.check('a start and a stop whose answer is lost: the tab asks again, and shows what holds', async () => {
+    const page = await t.page(USER);
+    await page.goto('#/charts');
+    // The platform gets the request and acts on it; the page gets a network error in place of the answer, once: the
+    // runner's own stop, after a failure, has to get through. No time of an earlier load is kept, so that the page is not held back.
+    const loseAnswer = () => page.eval((path) => {
+      sessionStorage.removeItem('cubebi-loaded-again');
+      const real = window.fetch;
+      window.fetch = (url, init) => {
+        if (url !== path) return real(url, init);
+        window.fetch = real;
+        return real(url, init).then((r) => r.text()).then(() => { throw new TypeError('Failed to fetch'); });
+      };
+    }, PATH);
+    await openPanel(t, page);
+    await fillPanel(page, GERMANY);
+    await mark(page);
+    await loseAnswer();
+    await page.click(`${PANEL} button`, 'Start viewing as');
+    await loadedAgain(page, 'the page to load again after a start whose answer was lost');
+    await page.settled();
+    t.equal([await bannerText(page), await railItems(page)], [GERMANY_TEXT, PEOPLE['demo-viewer'].items], 'the banner and the navigation after the lost start');
+    await mark(page);
+    await loseAnswer();
+    await page.click(`${BANNER} button`, 'Stop viewing as');
+    await loadedAgain(page, 'the page to load again after a stop whose answer was lost');
+    await page.settled();
+    t.equal([await page.count(BANNER), await railItems(page), await active(page)], [0, PEOPLE[USER].items, null], 'the banner, the navigation and the context after the lost stop');
+    t.equal(page.requests.filter((r) => r.path === PATH).map((r) => r.method), ['POST', 'DELETE'], 'the requests sent');
+  });
+
+  await t.check('a session that has ended, noticed on the return to the tab: asked once, then the sign-in, with no other view between', async () => {
+    const page = await t.page(USER);
+    await page.goto('#/charts');
+    await mark(page);
+    // The session does live, so the sign-in comes back by itself. The 401 is given in the page, a moment later, and more occasions to
+    // ask arrive before and just after it. What happened is kept in sessionStorage, which outlives the document.
+    await page.eval(() => {
+      const note = (what) => sessionStorage.setItem('cubebi-ui-noted', `${sessionStorage.getItem('cubebi-ui-noted') || ''}${what} `);
+      const look = () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('focus'));
+      };
+      sessionStorage.removeItem('cubebi-ui-noted');
+      const real = window.fetch;
+      window.fetch = (url, init) => {
+        if (url !== '/api/me') return real(url, init);
+        note('asked');
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            resolve(new Response('{"error":"Not signed in"}', { status: 401, headers: { 'Content-Type': 'application/json' } }));
+            setTimeout(look, 0);
+          }, 200);
+        });
+      };
+      window.addEventListener('cubebi-sign-in-unsupported', () => note('unsupported'));
+      look();
+    });
+    await loadedAgain(page, 'the page to be back from the sign-in');
+    await page.settled();
+    t.equal(page.requests.filter((r) => r.path === '/api/auth/login').length, 1, 'the number of times the browser was sent to the sign-in');
+    t.equal(await page.eval(() => {
+      const noted = sessionStorage.getItem('cubebi-ui-noted');
+      sessionStorage.removeItem('cubebi-ui-noted');
+      return noted;
+    }), 'asked ', 'what the page did before it left');
+    t.equal([await page.hash(), await railItems(page)], ['#/charts', PEOPLE[USER].items], 'the address and the navigation after the sign-in');
+  });
+
   await t.check('a name the server refuses: its sentence, the fields kept, nothing started', async () => {
     const page = await t.page(USER);
     await page.goto('#/charts');
@@ -321,13 +462,13 @@ export default async function viewAs(t) {
     await mark(tab);
     await startIn(t, page, GERMANY);
     await tab.waitFor((s) => document.querySelector(s), 'the notice in the tab with the chart', { args: [NOTICE] });
-    t.equal([await tab.text(NOTICE), await bannerText(tab)], [`${CHANGED} ${UNSAVED} Load again`, GERMANY_TEXT], 'the notice and the banner');
+    t.equal([await tab.text(NOTICE), await bannerText(tab), await signText(t, tab)], [`${CHANGED} ${UNSAVED} Load again`, GERMANY_TEXT, GERMANY_TEXT], 'the notice, the banner and the sign');
     t.equal([await same(tab), await chosen(tab), await tab.count('.no-access')], [true, fields, 0], 'whether the tab stayed, its fields and its refusals');
     await fits(t, tab);
     await t.shot(tab, 'unsaved');
     await stopIn(t, page);
     await tab.waitFor((a, b) => !document.querySelector(a) && !document.querySelector(b), 'the notice and the banner to go once the context is over', { args: [NOTICE, BANNER] });
-    t.equal([await same(tab), await chosen(tab)], [true, fields], 'whether the tab stayed, and its fields');
+    t.equal([await same(tab), await chosen(tab), await signs(tab)], [true, fields, 0], 'whether the tab stayed, its fields and the signs');
     await startIn(t, page, GERMANY);
     await tab.waitFor((s) => document.querySelector(s), 'the notice again', { args: [NOTICE] });
     await tab.click(`${NOTICE} button`, 'Load again');
@@ -457,18 +598,17 @@ export default async function viewAs(t) {
     await page.goto('#/model');
     await startIn(t, page, { role: 'admin', groups: ['sales', 'finance'], country: 'France' });
     await page.settled();
-    t.equal([await bannerText(page), await railItems(page)], [text, PEOPLE[USER].items], 'the banner and the navigation');
+    t.equal([await bannerText(page), await signText(t, page), await railItems(page)], [text, text, PEOPLE[USER].items], 'the banner, the sign and the navigation');
     await fits(t, page);
     if (t.narrow) {
       await openNavigation(t, page);
       t.equal(await seen(page, '.rail .rail-context'), text, 'the line in the open navigation');
+      t.equal([await told(page, '.rail .rail-context'), await told(page, '.bar-context')], ['(text)', '(hidden)'], 'what the line is read as, and the bar\'s sign behind the open navigation');
       t.ok(await bannerText(page) !== text, 'the open navigation does not cover the banner, so this check proves nothing');
       await t.shot(page, 'navigation');
       await page.press('Escape');
       await page.waitFor(() => !document.querySelector('.app').dataset.overlay, 'the navigation to close');
       t.equal([await page.active(), await bannerText(page)], ['Open navigation', text], 'the active element after one Escape, and the banner');
-    } else {
-      t.equal(await page.count('.rail-context'), 0, 'the number of lines in the rail beside the page');
     }
     await stopIn(t, page);
   });
@@ -495,7 +635,32 @@ export default async function viewAs(t) {
     await page.press('End');
     await page.waitFor((s) => document.querySelector(s).scrollTop > 0, 'the text to scroll by keyboard', { args: [line] });
     await t.shot(page, 'long');
+    const whole = await page.text(line);
+    if (!t.narrow) {
+      const rail = await reach('.rail .rail-context');
+      t.ok(rail.high < 80 && rail.scrolls && !rail.wide && rail.tab === 0, `the rail's line: ${JSON.stringify(rail)}`);
+      t.equal([await told(page, '.rail .rail-context'), await seen(page, '.rail-items a')], ['group: The context you view as', 'Dashboards'], 'what the line is read as while it scrolls, and the first item of the rail');
+      await page.click('.rail-toggle', 'Collapse navigation');
+      try {
+        await page.focus('.rail-sign');
+        t.equal(await page.text('.rail-sign + .tooltip:not([hidden])'), whole, 'the tooltip of the collapsed rail\'s icon');
+        t.equal(await page.eval(() => {
+          const r = document.querySelector('.rail-sign + .tooltip').getBoundingClientRect();
+          return [r.left >= 0, r.top >= 0, r.right <= window.innerWidth, r.bottom <= window.innerHeight];
+        }), [true, true, true, true], 'whether the tooltip is inside the window: left, top, right, bottom');
+        await fits(t, page);
+        await t.shot(page, 'long-collapsed');
+      } finally {
+        await page.eval(() => localStorage.removeItem('cubebi-rail'));
+      }
+    }
     if (t.narrow) {
+      const bar = await page.eval(() => {
+        const r = document.querySelector('.bar-context').getBoundingClientRect();
+        return { left: r.left, right: r.right, bar: document.querySelector('.shell-bar').getBoundingClientRect().height };
+      });
+      t.ok(bar.bar === 52 && bar.left > 80 && bar.right <= 390, `the bar's sign: ${JSON.stringify(bar)}`);
+      t.equal([await seen(page, '.bar-context'), await told(page, '.bar-context')], [whole, `image: ${whole}`], 'the bar\'s sign, and what it is read as');
       await openNavigation(t, page);
       const rail = await reach('.rail .rail-context');
       t.ok(rail.high < 80 && rail.scrolls && !rail.wide, `the navigation's line: ${JSON.stringify(rail)}`);

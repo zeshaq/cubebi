@@ -68,6 +68,15 @@ export function redirectToSignIn(returnTo = currentRoute()) {
   return true;
 }
 
+/**
+ * Whether this page has sent the browser to sign-in less than a minute ago. The page still runs until that navigation
+ * commits, and a second redirect in that time is taken for a browser that keeps no session, so what asks by itself
+ * (App.jsx) stays quiet meanwhile.
+ */
+export function sentToSignIn() {
+  return Boolean(memoryLoop) && Date.now() - memoryLoop.at < LOOP_WINDOW_MS;
+}
+
 // ---- Loading the page again (plan 1.4 package 9, D-1.4-ag) ----------------------------------------------------------
 // A start and a stop of "view as" change who the answers are for, so the page loads again and nothing of it keeps an answer
 // of the other identity. When this tab last did so is kept in sessionStorage, which is the tab's own; App.jsx holds back
@@ -272,6 +281,8 @@ export async function signOutSession(everywhere, { signal, onWait } = {}) {
 // entry follow that answer, also on a page that still shows an older one. A 201 and a 204 tell the other tabs of this
 // browser: the message carries nothing, it only makes them ask GET /api/me themselves. A browser without BroadcastChannel
 // has no message; its tabs then notice at their next focus, change of address or role refusal.
+// A request that failed may have been acted on all the same (the answer was lost on the way), so this tab then asks GET
+// /api/me again (App.jsx). Not after an AbortError: that request was dropped while it waited and the platform had refused it.
 let channel = null;
 try {
   channel = new BroadcastChannel('cubebi-session');
@@ -286,15 +297,19 @@ export function onSessionChanged(fn) {
 const VIEW_AS = '/api/admin/view-as';
 const tellOtherTabs = () => channel?.postMessage(null);
 
-export async function startViewAs(context, options) {
-  await api.post(VIEW_AS, context, options);
+async function change(request) {
+  try {
+    await request;
+  } catch (e) {
+    if (e?.name !== 'AbortError') emit('cubebi-view-as-failed');
+    throw e;
+  }
   tellOtherTabs();
 }
 
-export async function stopViewAs(options) {
-  await api.del(VIEW_AS, options);
-  tellOtherTabs();
-}
+export const startViewAs = (context, options) => change(api.post(VIEW_AS, context, options));
+
+export const stopViewAs = (options) => change(api.del(VIEW_AS, options));
 
 let metaPromise;
 export function loadMeta(force = false) {

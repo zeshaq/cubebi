@@ -20,9 +20,9 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # D-1.4-b). CI always runs in slot 0 (no slot worktree exists in a checkout of the runner, so CUBEBI_SLOT needs no
 # value). `static`: the platform service's static checks (unit tests, lint, type-check, format check), the hook tests
 # of tests/cube/, and the client's web tests of tests/web/ (the design tokens' contrast and requireLabel, plan 2.0
-# package 1; the dashboard's change rules and Explore's query rules, packages 3 and 4), which fail when fewer test
-# files ran than tests/web/ holds; and the syntax of tests/ui/ (plan 1.1 package 9: the browser checks themselves run in
-# the rehearsal, on a copy).
+# package 1; the dashboard's change rules and Explore's query rules, packages 3 and 4; the rules of "view as", plan 1.4
+# package 9), which fail when fewer test files ran than tests/web/ holds; and the syntax of tests/ui/ (plan 1.1 package
+# 9: the browser checks themselves run in the rehearsal, on a copy).
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
 # one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs

@@ -17,8 +17,10 @@ When the server refuses the context, its sentence appears beside the button and 
 
 ## While it is active
 
-- Every page shows a banner, for example "Viewing as: Viewer · no groups · country: Germany". It stays until you stop. On a
-  small screen the open navigation shows the same sentence.
+- Every page shows a banner at its top, for example "Viewing as: Viewer · no groups · country: Germany". It cannot be
+  closed; it goes when you stop. When you scroll down, the banner leaves the screen but a sign with the same sentence stays:
+  in the navigation, under the name CubeBI. With the navigation collapsed the sign is an eye; point at it to read the
+  sentence. On a small screen it stands in the bar at the top, cut to one line. **Stop viewing as** is in the banner: scroll up.
 - The navigation, the pages, the refusals and the numbers are those of the context. As a Viewer you have no Explore, and its
   address answers "Your role does not allow this".
 - It holds for this browser's sign-in: every tab of CubeBI in this browser follows. Your other browsers, and other people,

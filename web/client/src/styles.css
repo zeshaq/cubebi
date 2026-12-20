@@ -229,9 +229,10 @@ button.link:hover { text-decoration: underline; background: none; }
 .auth-card { width: min(560px, 100%); display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 28px; }
 .auth-card p { margin: 0; line-height: 1.55; }
 .session-service { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; padding: 10px 20px; background: var(--wash); border-bottom: 1px solid var(--border); }
-/* "View as" (plan 1.4 package 9): the banner above every page while a context is active, the line with the same sentence in
-   the narrow screen's open navigation, and the notice of a page that is held back. The names wrap; beyond a few lines they
-   scroll inside their box, so that the page, and in the navigation its items, stay in reach below. */
+/* "View as" (plan 1.4 package 9): the banner above every page while a context is active, the sign of it in the rail or the
+   narrow screen's bar, which stay in view when the banner has scrolled away, and the notice of a page that is held back. In
+   the banner and the open rail the names wrap; beyond a few lines they scroll inside their box, so that the page, and in the
+   navigation its items, stay in reach below. The bar has one line and cuts it. */
 .view-as-banner {
   display: flex; align-items: center; justify-content: center; gap: var(--space-2) var(--space-4); flex-wrap: wrap;
   padding: 10px 20px; background: var(--wash); border-bottom: 2px solid var(--accent);
@@ -242,6 +243,14 @@ button.link:hover { text-decoration: underline; background: none; }
 .rail-context {
   flex: none; max-height: calc(4.5em + 2 * var(--space-1)); padding: var(--space-1) var(--space-2); background: var(--wash);
   border-left: 3px solid var(--accent); font-size: var(--text-s);
+}
+.rail-sign {
+  display: flex; padding: var(--space-2); border: 1px solid var(--accent); border-radius: var(--radius-s);
+  background: var(--wash); color: var(--ink);
+}
+.bar-context {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: var(--space-1) var(--space-2); background: var(--wash); border-left: 3px solid var(--accent); font-size: var(--text-s);
 }
 .view-changed-notice {
   display: flex; align-items: center; justify-content: center; gap: var(--space-2) var(--space-4); flex-wrap: wrap;
@@ -400,6 +409,11 @@ button.link:hover { text-decoration: underline; background: none; }
 .rail-items .tooltip-anchor { display: flex; }
 .rail-items .tooltip-anchor > a { flex: 1; }
 .tooltip-right { left: calc(100% + 8px); top: 50%; transform: translateY(-50%); }
+/* A text that can be long (the names of a context), beside its control and down from its top, wrapped. */
+.tooltip-beside {
+  left: calc(100% + 8px); top: 0; transform: none; width: max-content; max-width: min(480px, calc(100vw - 80px));
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
+}
 .shell-bar { display: none; }
 .rail-scrim { display: none; }
 @media (max-width: 767px) {

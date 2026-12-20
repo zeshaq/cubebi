@@ -85,6 +85,13 @@ const PATHS = {
       <path d="M2.75 14c.6-2.6 2.75-4.25 5.25-4.25s4.65 1.65 5.25 4.25" />
     </>
   ),
+  // The sign of an active "view as" context in the collapsed rail: an eye.
+  viewAs: (
+    <>
+      <path d="M1.5 8C3 5.1 5.3 3.75 8 3.75S13 5.1 14.5 8C13 10.9 10.7 12.25 8 12.25S3 10.9 1.5 8z" />
+      <circle cx="8" cy="8" r="2" />
+    </>
+  ),
   theme: (
     <>
       <circle cx="8" cy="8" r="5.75" />
