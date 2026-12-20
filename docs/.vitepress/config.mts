@@ -118,6 +118,7 @@ export default defineConfig({
           { text: 'Security', link: '/guide/security' },
           { text: 'Semantic model', link: '/guide/semantic-model' },
           { text: 'Demo users', link: '/guide/demo-users' },
+          { text: 'View as', link: '/guide/view-as' },
           { text: 'Repository layout', link: '/guide/repository' },
           { text: 'How we work', link: '/guide/workflow' },
         ],

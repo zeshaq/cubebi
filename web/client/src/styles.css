@@ -73,11 +73,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .error { color: var(--danger); white-space: pre-wrap; }
 .empty { color: var(--ink-2); padding: 32px 8px; text-align: center; }
 
-input, select, button, .button {
+input, select, button, .button, textarea {
   font: inherit; color: var(--ink); background: var(--surface);
   border: 1px solid var(--control-border); border-radius: 6px; padding: 6px 10px; min-height: 32px;
 }
-input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible, .context-line:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 button, .button { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 button:hover, .button:hover { background: var(--wash); }
 button:disabled, button[aria-disabled="true"] { opacity: .45; cursor: default; }
@@ -97,7 +97,8 @@ button.link:hover { text-decoration: underline; background: none; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
 .field.inline { flex-direction: row; align-items: center; gap: 8px; }
-.field select, .field input { color: var(--ink); font-size: 14px; }
+.field select, .field input, .field textarea { color: var(--ink); font-size: 14px; }
+.field textarea { resize: vertical; }
 
 .list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
 .list-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--hairline); }
@@ -228,6 +229,33 @@ button.link:hover { text-decoration: underline; background: none; }
 .auth-card { width: min(560px, 100%); display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding: 28px; }
 .auth-card p { margin: 0; line-height: 1.55; }
 .session-service { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; padding: 10px 20px; background: var(--wash); border-bottom: 1px solid var(--border); }
+/* "View as" (plan 1.4 package 9): the banner above every page while a context is active, the sign of it in the rail or the
+   narrow screen's bar, which stay in view when the banner has scrolled away, and the notice of a page that is held back. In
+   the banner and the open rail the names wrap; beyond a few lines they scroll inside their box, so that the page, and in the
+   navigation its items, stay in reach below. The bar has one line and cuts it. */
+.view-as-banner {
+  display: flex; align-items: center; justify-content: center; gap: var(--space-2) var(--space-4); flex-wrap: wrap;
+  padding: 10px 20px; background: var(--wash); border-bottom: 2px solid var(--accent);
+}
+.context-line { line-height: 1.5; overflow-wrap: anywhere; overflow-y: auto; }
+.view-as-banner .context-line { min-width: 0; max-height: 6em; font-weight: 600; }
+.view-as-stop { display: flex; align-items: center; gap: var(--space-2) var(--space-3); flex-wrap: wrap; }
+.rail-context {
+  flex: none; max-height: calc(4.5em + 2 * var(--space-1)); padding: var(--space-1) var(--space-2); background: var(--wash);
+  border-left: 3px solid var(--accent); font-size: var(--text-s);
+}
+.rail-sign {
+  display: flex; padding: var(--space-2); border: 1px solid var(--accent); border-radius: var(--radius-s);
+  background: var(--wash); color: var(--ink);
+}
+.bar-context {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: var(--space-1) var(--space-2); background: var(--wash); border-left: 3px solid var(--accent); font-size: var(--text-s);
+}
+.view-changed-notice {
+  display: flex; align-items: center; justify-content: center; gap: var(--space-2) var(--space-4); flex-wrap: wrap;
+  padding: 10px 20px; background: var(--wash); border-bottom: 1px solid var(--border);
+}
 
 /* Interface parts (web/client/src/ui; plan 2.0 package 1, ADR 0033). Colours only through the token variables: outside
    the three blocks above, tests/web/contrast.test.mjs fails on any colour literal. */
@@ -241,10 +269,14 @@ button.link:hover { text-decoration: underline; background: none; }
 /* Menu: the account menu today */
 .menu { position: relative; }
 .menu-popover {
-  position: absolute; right: 0; top: calc(100% + var(--space-2)); min-width: 220px; z-index: 20;
+  position: absolute; top: calc(100% + var(--space-2)); z-index: 20;
+  min-width: min(220px, var(--menu-room)); max-width: var(--menu-room);
   display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: var(--space-4);
   background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius-l); box-shadow: var(--shadow-pop);
 }
+/* The side with more room, chosen as the menu opens, and that room (ui/Menu.jsx). */
+.menu-popover-start { left: 0; }
+.menu-popover-end { right: 0; }
 .menu-header { display: flex; flex-direction: column; gap: var(--space-1); overflow-wrap: anywhere; }
 .menu-items { display: flex; flex-direction: column; gap: 10px; }
 .menu-items button { justify-content: center; }
@@ -283,6 +315,10 @@ button.link:hover { text-decoration: underline; background: none; }
 }
 .side-panel-head h2 { margin: 0; }
 .side-panel-body { flex: 1; overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.view-as-text { margin: 0; line-height: 1.5; }
+.view-as-hint { margin: var(--space-1) 0 0; }
+.view-as-foot { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: var(--space-2); flex: 1; min-width: 0; }
+.view-as-foot .error { flex: 1 1 100%; margin: 0; overflow-wrap: anywhere; }
 .side-panel-foot {
   display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--hairline);
@@ -373,6 +409,11 @@ button.link:hover { text-decoration: underline; background: none; }
 .rail-items .tooltip-anchor { display: flex; }
 .rail-items .tooltip-anchor > a { flex: 1; }
 .tooltip-right { left: calc(100% + 8px); top: 50%; transform: translateY(-50%); }
+/* A text that can be long (the names of a context), beside its control and down from its top, wrapped. */
+.tooltip-beside {
+  left: calc(100% + 8px); top: 0; transform: none; width: max-content; max-width: min(480px, calc(100vw - 80px));
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
+}
 .shell-bar { display: none; }
 .rail-scrim { display: none; }
 @media (max-width: 767px) {

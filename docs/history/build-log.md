@@ -9620,3 +9620,130 @@ rehearsal of the committed head is the orchestrator's.
   `restore-keycloak` 13m48s, `keycloak` 57m29s of 90, `idp` 2m34s, `static` 1m02s.
 - The full rehearsal of that commit by the orchestrator, `--upgrade-from 47258d9`: "REHEARSAL PASSED.", with 199 checks, the API tests, 102 browser
   checks and the restore runbook.
+
+## 2026-12-20 · Plan 1.4 package 9 (second half of task 1.4.6): "view as" for admins, the client part
+
+Built in slot 1 from `6f74a5b` (plan revision 28, security tier). An admin starts a context from the account menu, every page shows it, and
+the other open tabs of the browser follow. It ticks task 1.4.6. Nothing under `platform/`, `cube/`, `proxy/`, `tests/api/` or `web/package.json` changed.
+
+### What was done
+
+- **The pure parts,** `components/viewAs.js` with `tests/web/view-as.test.mjs` (14 cases): the body sent, the sentence, who gets the
+  entry, whose page asks again, whether two answers differ, and load, hold or neither.
+- **The entry and the panel** (D-1.4-af): "View as…" in `UserMenu`, `ui/ViewAsPanel.jsx` in a portal. **The banner,** the line in the
+  narrow screen's open navigation and the notice: `ui/ViewAsBanner.jsx`.
+- **Staying in step** (D-1.4-ag and ah): `useSessionInStep` in `App.jsx`; the message between tabs, the time of the last load and the two requests
+  in `api.js`. Explore and the dashboard tell the app when they hold something unsaved.
+- **The three faults of the first browser runs:** the menu opens towards the side with more room and is never wider than it; the donut's legend has
+  the charts' text colour; the value axis hides labels that would overlap. `dashboard.mjs` touches "Delete dashboard" and looks at all three.
+- **The browser driver** (additions): `page.tab()`; the runner closes a check's tabs and stops the context a failed or repeated check left;
+  `test-ui.sh` counts the copy's sessions with a context before and after the run.
+- **The quick copy's table:** three refused rows, the same three paths in the self-test, one clause of its comment and of the reference's row.
+- **Docs:** the guide page [View as](/guide/view-as), a section of the interface patterns, the security page, the reference, the demo users' page and
+  a "Later" paragraph of ADR 0036.
+
+### The client's files against the quick copy's table
+
+Every file under `web/client/src/` that this package added or changed, searched for the session, the CSRF token, `realRole`, `viewAs`,
+`BroadcastChannel`, `sessionStorage`, `location.reload`, `can(` and the permissions:
+
+| File | What it holds | Row |
+|---|---|---|
+| `components/viewAs.js` (new) | who gets the entry, what is shown, when a page loads again | refused, new |
+| `ui/ViewAsPanel.jsx` (new) | the start, with the CSRF token handed to it | refused, new |
+| `ui/ViewAsBanner.jsx` (new) | the stop, with the CSRF token handed to it | refused, new |
+| `App.jsx`, `AuthViews.jsx`, `api.js`, `ui/Shell.jsx` | the session, the token, the message, the time, the entry | refused before |
+| `pages/Explore.jsx`, `pages/Dashboard.jsx` | `can()` as before, and a true or false for "unsaved" | allowed |
+| `ui/Menu.jsx`, `components/Chart.jsx`, `styles.css` | nothing of these | allowed |
+
+### Problems and fixes
+
+- **A page that loads again by itself never came to rest in the driver** (once in 120 checks: "waited 90 s … (GET /api/me)"). A request of the
+  old document is dropped by the load, and Chromium does not say so. The driver now forgets the requests of a document that was replaced
+  (`Page.frameNavigated`). Control: ten reloads with five requests running fail in all four rounds with the old driver and pass with the new one.
+- **The banner's check at 390 px failed on a saved chart** because the page was scrolled to the chart types: the banner and the notice stand at the top of
+  the page column and scroll with it, as the session-service banner does. The check scrolls up first; the patterns page says it.
+- **A held page and the CSRF token.** A held page keeps its user and permissions, but the banner's stop must work with the latest answer. Both requests
+  take the latest token; the page's own saves take a newer token only when it is the same person's.
+- **A message before the first answer** (another tab starts a context while a page loads) would have been lost; it is kept, and the page asks once.
+- **One slip on the host, without effect.** A here-document closed early and some of its lines ran in the shell: an unknown command and `expect` with
+  file names that do not exist. Nothing was written. From then on such files were written with the editor's tool.
+
+### Departures from the plan
+
+- **The sentence beside the refusal.** The server's sentence is shown as written, after "The context could not be started: " (and "could not be
+  stopped"), because some of them ("Internal server error") do not say what failed.
+- **Two checks more than the plan names:** a dashboard whose change failed to save is not loaded away, and the 409 at both requests. The answers a
+  copy cannot be made to give (500, 403, the sign-in service's 503) are given in the page, in place of the server.
+- **`driver.mjs` changed in one more place** (the first problem above).
+
+### Verified
+
+- **`tests/web/`:** 84 of 84. Two controls on a scratch copy of `components/viewAs.js`, each beside the passing baseline: the entry shown for every role
+  (2 cases fail), the sentence read from `role` (1 case fails, "no sentence without a context").
+- **`view-as.mjs`,** 16 checks in four rounds (64), on a kept copy. **Controls in one copy,** built from the worktree with two faults, each for one
+  context role: with the reload left out after a start (Developer) only "a start as a Developer in finance" fails; with the banner read from
+  `permissions` (Admin) only "a context whose role is Admin shows the banner too" fails; each in all four rounds, the other 56 checks pass. The same copy
+  held the three old faults of the client, and `dashboard.mjs` named each: the legend's colour in all four rounds, the overlapping labels
+  and "Delete dashboard" outside the window at 390 px. The tree was put back once the copy had been exported, before its browser checks ran, and was then the one from
+  before the faults, by one hash over 485 files.
+  That copy's rehearsal was ended by hand after its browser checks.
+- **The runner:** a check that had started a context and met a made-up `net::ERR_NETWORK_CHANGED` was repeated and passed, its line says that one
+  context was stopped; one that failed for another reason had its context stopped, and the next check found none. **The count:** a run whose
+  checks all pass and that leaves a context fails ("1 session(s) hold a "view as" context after the run"), and the next run on that copy is
+  refused. `test-ui.sh --self-test`: 110 passed, 0 failed, nine of them the new rows.
+- **The role lost during a context,** once, by a script: the role taken from `demo-admin` with `kcadm.sh`, one change of address 65 s later, and the page
+  was the person's own (a Viewer's, no banner); the last audit record says `role-lost`; the role was given back and `seed-users.sh` found the user as listed.
+- **An unattended tab,** once, by a script: five minutes under a context, the session row's `last_seen_at` the same before and after, no request in
+  `requests.txt`; looked at again, the page asked once more and the row moved.
+- **The quick copy's table:** `rehearse-rebuild.sh --self-test` 344 passed, 0 failed (335 before). Without each of the three rows in turn, only the case of
+  that path fails; the script was put back, the same hash. `slots.sh --self-test`: 271, 0 failed.
+- **Final rehearsal** of the clean tree (`--upgrade-from 6f74a5b --worktree`, slot 1, 3832 s): 199 checks of `verify.sh`, "API TESTS PASSED",
+  "UI CHECKS PASSED: 170 checks in 8 files" (366 s of the run's 900; before this package 98 s for 102 checks), the restore runbook 340 passed, "REHEARSAL PASSED.".
+  The API counts are those of the rehearsal before (session cases 78, the matrix 348, roles 317, audit 26, view as 70). `view-as.mjs` alone takes 264 s:
+  it loads pages again and again, and the hold costs 10 s a round. That is more than the two minutes the plan expected.
+- **Screenshots** looked at in light and dark, at both widths. The docs build: complete.
+- **Read only, not tried:** the 401 of both requests (it goes the way every request's does: to the sign-in).
+- **Not verified:** CI itself.
+
+### For the roadmap, not changed here
+
+- At 390 px the donut's legend lies over the edge of the ring on the demo dashboard ("Orders by channel"), as before this package.
+- The banner scrolls with the page. The review found that nothing then says that a context is active: answered in fix round 1, below,
+  with a sign in the shell; the banner itself is as it was.
+
+### Fix round 1
+
+After the G1 security review (one "should fix", S1, and four of its notes).
+
+- **S1, the banner scrolls out of view.** The shell now always shows the sentence too, from the same answer as the banner: a line under the head of
+  the open rail, an eye with a tooltip in the collapsed rail, one cut line in the narrow bar. What is read out, and how often, is on the
+  [patterns page](/design/ui-patterns#view-as). The guide, the security page and the patterns page say what holds.
+- **A 401 on the ask.** Once a 401 has sent the browser to sign-in, the page asks nothing more for that minute (`sentToSignIn`), so a
+  second 401 cannot show the "Sign-in could not keep a session" view while the page leaves.
+- **A start or stop whose answer is lost.** After any that failed, the tab asks `GET /api/me` again. Not after one that was dropped while it waited.
+- **`tests/web/view-as.test.mjs`** prints the file it tests. The workflow page and the header of `ci.yml` name the view-as tests;
+  the same words for `CLAUDE.md` were left to the orchestrator.
+- **New checks** in `view-as.mjs`, all rounds: the sign at the end of the demo dashboard (and with the rail collapsed), the lost answers, the ended
+  session. The checks of 20 long names, of the Admin context and of the held tab look at the sign too.
+- **Controls,** one copy, three faults that hold in the dark theme only, so that its light rounds are the baseline: 8 of 182 checks failed,
+  four in each dark round. Without the sign: the long page ("not on the page") and the held tab with a new chart. Without the ask after a failure: the
+  lost answers. Without the guard after a 401: the ended session was asked for twice, not once (the wrong view itself did not appear in that run). The tree
+  was put back once the copy had been exported, proved by the same hash over 486 files.
+- **Verified:** `tests/web/` 84 of 84. Final rehearsal (`--upgrade-from 6f74a5b --worktree`, 3834 s): 199 checks of `verify.sh`, the API tests with their counts as before,
+  "UI CHECKS PASSED: 182 checks in 8 files" (386 s of the run's 900), the restore runbook 340 passed, "REHEARSAL PASSED.". The
+  self-tests of `test-ui.sh` (110), `slots.sh` (271) and `run-kimi.sh` (298), 0 failed. The docs build: complete. Screenshots looked at in both themes and widths.
+
+### Review outcome (orchestrator, 2026-12-20)
+
+- **G1, security tier, two passes.** Pass 1 on `6f74a5b..3c5a099`: approve, one should fix, eight notes. Fix round 1; pass 2 on `484185a..7349524`:
+  approve, eight notes, none to fix. Approved head `7349524`. Both reports are filed unchanged under `docs/history/reviews/`
+  (`2026-12-20-g1-1.4.6-view-as-client.md` and `…-pass-2.md`). One fix round of the two the gate allows was used.
+- **Every fingerprint comparison held.** The other projects' objects that came and went are their own.
+- **The build's slip** (lines of a here-document ran as unknown commands on the host) wrote nothing and tried to write nothing; it is accepted under the
+  owner's standing word on read-only slips.
+- **To report to the owner as added restrictions:** the three refused rows of the quick copy's table and the count of contexts in `test-ui.sh`.
+- **Carried to the next change of the client:** when a session has ended, the "Sign-in could not keep a session" view can still flash if the ask's 401
+  comes before another request's (guarding the redirect in `fetchWithAuth` would close it); at 390 px the bar's sign cuts the country; the donut's
+  legend lies over the ring at 390 px. **To the next change of the files:** the tests of `tests/web/` as `CLAUDE.md` (task 1.1.12) and the comment above
+  the "Web tests" step of `ci.yml` describe them, without the view-as rules.

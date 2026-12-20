@@ -288,7 +288,7 @@ function MemberGroup({ title, members, isChosen, onToggle }) {
   );
 }
 
-export default function Explore({ chartId, navigate }) {
+export default function Explore({ chartId, navigate, tellUnsaved }) {
   const [handed] = useState(() => takeHandoff(chartId));
   const [meta, setMeta] = useState(handed?.meta || null);
   const [metaError, setMetaError] = useState(null);
@@ -434,6 +434,13 @@ export default function Explore({ chartId, navigate }) {
   const runsStored = Boolean(saved) && runQuery === saved.query;
   const limit = limitField(q, runsStored);
   const dirty = Boolean(changes?.any);
+  // For the app around the page: a new chart with anything chosen, or a saved one that differs, is not loaded away.
+  const unsaved = saved ? dirty : holdsChoices(q);
+  useEffect(() => {
+    const key = root;
+    tellUnsaved(key, unsaved);
+    return () => tellUnsaved(key, false);
+  }, [unsaved, tellUnsaved]);
 
   const say = (message) => setToast((t) => ({ id: t.id + 1, message }));
   const update = (fn) => setQ((prev) => fn(prev));

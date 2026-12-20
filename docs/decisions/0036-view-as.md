@@ -8,6 +8,14 @@ package 9) · **Changes:** [ADR 0031](/decisions/0031-roles-and-permissions) ("N
 [ADR 0034](/decisions/0034-api-scopes-per-role) (an exception to one sentence of its decision) and
 [ADR 0028](/decisions/0028-per-user-cube-tokens) (the token's groups and country under a context)
 
+**Later (2026-12-20, package 9, the client part; D-1.4-af to D-1.4-ah, taken by the orchestrator for the owner, reported and open to
+change before that package's merge):** the form is in a side panel, not in a dialog (a dialog only asks "are you sure?", pattern
+3 of the [interface patterns](/design/ui-patterns#view-as)) (af); a start and a stop load the page again, and another tab
+that holds unsaved changes is not loaded away but shows a notice, with the banner following (ag); no timer asks whether the
+context still holds, since a request every so often would keep a session that is left alone from ending: the page asks on what
+the person does (ah). So the sentences below that say there is no menu entry and no banner describe the time between the
+two packages.
+
 ## Context
 
 Task 1.4.6 asks for "view as user": an admin checks what a person would see, so that access policies and role limits

@@ -233,7 +233,36 @@ export class Browser {
     return page;
   }
 
+  /**
+   * A second tab beside `first`, in its browser context: the two share the cookies, the sign-in and the BroadcastChannel,
+   * each has its own sessionStorage. A window of its own, so that neither is a hidden tab. It is one of `pages`, so its
+   * errors and requests are the running check's.
+   */
+  async newTab(first) {
+    const { browserContextId } = first;
+    const { targetId } = await this.send('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: true });
+    const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
+    const page = new Page(this, { targetId, sessionId, browserContextId });
+    page.isTab = true;
+    this.#sessions.set(sessionId, page);
+    this.pages.add(page);
+    await page.open({ theme: first.theme, width: first.width });
+    return page;
+  }
+
+  /** Closes a tab of newTab() alone: disposing of the browser context would end the first page's sign-in. */
+  async closeTab(page) {
+    this.pages.delete(page);
+    this.#sessions.delete(page.sessionId);
+    await this.send('Target.closeTarget', { targetId: page.targetId });
+  }
+
   async closePage(page) {
+    if (page.isTab) {
+      await this.closeTab(page);
+      return;
+    }
+    for (const p of [...this.pages]) if (p.isTab && p.browserContextId === page.browserContextId) await this.closeTab(p);
     this.pages.delete(page);
     this.#sessions.delete(page.sessionId);
     for (const [user, p] of this.contexts) if (p === page) this.contexts.delete(user);
@@ -307,6 +336,7 @@ export class Page {
     this.networkErrors = []; // since the check began: the error texts of failed loads
     this.requests = []; // since the check began: { method, origin, path, status }
     this.inFlight = new Map();
+    this.loaders = new WeakMap(); // the document each of these requests belongs to (Chromium's loader id)
     this.allowed = [];
     this.onDialog = null;
     this.dialogs = [];
@@ -314,6 +344,11 @@ export class Page {
 
   send(method, params, limit) {
     return this.browser.send(method, params, this.sessionId, limit);
+  }
+
+  /** A second tab of this browser, in this page's theme and width. The runner closes it when the check ends (run.mjs). */
+  tab() {
+    return this.browser.newTab(this);
   }
 
   async open({ theme, width }) {
@@ -353,10 +388,17 @@ export class Page {
         const at = { method: params.request.method, ...place(params.request.url), status: 0 };
         if (['data:', 'blob:', 'about:'].includes(at.origin)) break;
         this.inFlight.set(params.requestId, at);
+        this.loaders.set(at, params.loaderId);
         this.requests.push(at);
         if (at.origin !== this.browser.base) this.problem(`a request to another origin: ${at.method} ${at.origin}${at.path}`);
         break;
       }
+      case 'Page.frameNavigated':
+        // The page itself is another document now. What the one before it had asked for and not yet got was dropped with it,
+        // and Chromium does not always say so: a page that loads again by itself would never come to rest.
+        if (params.frame.parentId) break;
+        for (const [id, at] of this.inFlight) if (this.loaders.get(at) !== params.frame.loaderId) this.inFlight.delete(id);
+        break;
       case 'Network.responseReceived': {
         const at = this.inFlight.get(params.requestId);
         if (at) at.status = params.response.status;

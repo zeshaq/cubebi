@@ -36,6 +36,11 @@ export function setSession(user) {
   try { sessionStorage.removeItem(LOOP_KEY); } catch { /* Storage may be unavailable. */ }
 }
 
+/** The CSRF token of a newer GET /api/me of the same person; the permissions stay the ones the page was drawn with. */
+export function keepCsrfToken(me) {
+  csrfToken = me?.csrfToken || '';
+}
+
 export function clearSession() {
   csrfToken = '';
   permissions = new Set();
@@ -61,6 +66,44 @@ export function redirectToSignIn(returnTo = currentRoute()) {
   try { sessionStorage.setItem(LOOP_KEY, JSON.stringify(previous)); } catch { /* The fallback is enough for this page. */ }
   window.location.assign(`/api/auth/login?return_to=${encodeURIComponent(returnTo)}`);
   return true;
+}
+
+/**
+ * Whether this page has sent the browser to sign-in less than a minute ago. The page still runs until that navigation
+ * commits, and a second redirect in that time is taken for a browser that keeps no session, so what asks by itself
+ * (App.jsx) stays quiet meanwhile.
+ */
+export function sentToSignIn() {
+  return Boolean(memoryLoop) && Date.now() - memoryLoop.at < LOOP_WINDOW_MS;
+}
+
+// ---- Loading the page again (plan 1.4 package 9, D-1.4-ag) ----------------------------------------------------------
+// A start and a stop of "view as" change who the answers are for, so the page loads again and nothing of it keeps an answer
+// of the other identity. When this tab last did so is kept in sessionStorage, which is the tab's own; App.jsx holds back
+// the loads it decides by itself for a few seconds after one (components/viewAs.js), so that no loop can arise. Where
+// storage is unavailable nothing survives a load, so the opening of this document counts as one.
+const LOADED_KEY = 'cubebi-loaded-again';
+let loadedMemory = null;
+try {
+  sessionStorage.getItem(LOADED_KEY);
+} catch {
+  loadedMemory = Date.now();
+}
+
+/** When this tab last loaded its page again, in milliseconds; null when no time is kept. */
+export function lastLoadAgain() {
+  try {
+    const at = Number(sessionStorage.getItem(LOADED_KEY));
+    if (at > 0) return at;
+  } catch { /* The time in memory is the one kept then. */ }
+  return loadedMemory;
+}
+
+/** Loads the page again at the same address, and keeps the time. */
+export function loadAgain() {
+  loadedMemory = Date.now();
+  try { sessionStorage.setItem(LOADED_KEY, String(loadedMemory)); } catch { /* Kept in memory until the load. */ }
+  window.location.reload();
 }
 
 const retryChanged = () => emit('cubebi-session-retry', { count: pending.size });
@@ -121,6 +164,10 @@ async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDo
     throw e;
   }
   if (res.status === 401 && options.redirect401 !== false) redirectToSignIn();
+  if (res.status === 403) {
+    // The refusal by role: what the page was drawn with may be out of date (App.jsx asks GET /api/me again).
+    res.clone().json().then((body) => { if (body?.error === ROLE_REFUSAL) emit('cubebi-role-refused'); }, () => {});
+  }
   if (res.status === 503) {
     const sessionUnavailable = await res.clone().json()
       .then((body) => body?.error === 'Sign-in service unavailable')
@@ -169,7 +216,7 @@ export const cubeApi = cube('via-proxy', {
 
 async function req(method, url, body, options = {}) {
   const headers = body !== undefined ? { 'Content-Type': 'application/json' } : {};
-  if (UNSAFE.has(method)) headers['X-CSRF-Token'] = csrfToken;
+  if (UNSAFE.has(method)) headers['X-CSRF-Token'] = options.csrf ?? csrfToken;
   const res = await fetchWithAuth(url, {
     method,
     headers,
@@ -228,6 +275,41 @@ export async function signOutSession(everywhere, { signal, onWait } = {}) {
   clearSession();
   return done;
 }
+
+// ---- View as (plan 1.4 package 9, ADR 0036) ---------------------------------------------------------------------------
+// The two requests an admin's panel and banner send. `csrf` is the token of the latest GET /api/me: the banner and the
+// entry follow that answer, also on a page that still shows an older one. A 201 and a 204 tell the other tabs of this
+// browser: the message carries nothing, it only makes them ask GET /api/me themselves. A browser without BroadcastChannel
+// has no message; its tabs then notice at their next focus, change of address or role refusal.
+// A request that failed may have been acted on all the same (the answer was lost on the way), so this tab then asks GET
+// /api/me again (App.jsx). Not after an AbortError: that request was dropped while it waited and the platform had refused it.
+let channel = null;
+try {
+  channel = new BroadcastChannel('cubebi-session');
+} catch { /* No channel: see above. */ }
+
+/** Calls `fn` when another tab started or stopped a context; returns the function that ends it. */
+export function onSessionChanged(fn) {
+  channel?.addEventListener('message', fn);
+  return () => channel?.removeEventListener('message', fn);
+}
+
+const VIEW_AS = '/api/admin/view-as';
+const tellOtherTabs = () => channel?.postMessage(null);
+
+async function change(request) {
+  try {
+    await request;
+  } catch (e) {
+    if (e?.name !== 'AbortError') emit('cubebi-view-as-failed');
+    throw e;
+  }
+  tellOtherTabs();
+}
+
+export const startViewAs = (context, options) => change(api.post(VIEW_AS, context, options));
+
+export const stopViewAs = (options) => change(api.del(VIEW_AS, options));
 
 let metaPromise;
 export function loadMeta(force = false) {

@@ -66,13 +66,14 @@ function buildOption(resultSet, query, type, pal) {
     textStyle: { color: pal.ink, fontFamily: FONT, fontSize: 12 },
     extraCssText: 'box-shadow: 0 2px 8px rgba(0,0,0,.12); border-radius: 6px;',
   };
+  const legendText = { textStyle: { color: pal.ink2 }, pageTextStyle: { color: pal.ink2 } };
   const base = {
     color: pal.series,
     backgroundColor: 'transparent',
     textStyle: { fontFamily: FONT, color: pal.ink2 },
     animationDuration: 250,
     legend: multi
-      ? { top: 0, left: 0, type: 'scroll', icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: pal.ink2 }, pageTextStyle: { color: pal.ink2 } }
+      ? { top: 0, left: 0, type: 'scroll', icon: 'roundRect', itemWidth: 10, itemHeight: 10, ...legendText }
       : { show: false },
   };
 
@@ -89,7 +90,8 @@ function buildOption(resultSet, query, type, pal) {
     const total = data.reduce((t, x) => t + x.value, 0) || 1;
     return {
       ...base,
-      legend: { ...base.legend, show: true, type: 'scroll', orient: 'vertical', right: 0, top: 'middle' },
+      // A donut has one series, so base.legend holds nothing but show: false: the text colour is given here too.
+      legend: { ...base.legend, ...legendText, show: true, type: 'scroll', orient: 'vertical', right: 0, top: 'middle' },
       tooltip: {
         ...tooltipBase, trigger: 'item',
         formatter: (p) => `${p.marker}${esc(p.name)}<br/><b>${esc(formatNumber(p.value, s.meta))}</b> · ${((p.value / total) * 100).toFixed(1)}%`,
@@ -115,7 +117,7 @@ function buildOption(resultSet, query, type, pal) {
   const valAxis = {
     type: 'value',
     splitLine: { lineStyle: { color: pal.grid, type: 'solid', width: 1 } },
-    axisLabel: { color: pal.ink2, formatter: fmtAxis },
+    axisLabel: { color: pal.ink2, formatter: fmtAxis, hideOverlap: true },
   };
   const labelSingle = !multi && rows.length <= 12;
 

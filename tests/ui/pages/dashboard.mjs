@@ -1,6 +1,6 @@
 // One dashboard: the demo one in view mode (as a Viewer and an Explorer), and the edit mode on a dashboard this file makes
 // and deletes again, so nothing saved before is touched.
-import { escapeFromAccountMenu, fits, showsTheme, tabOrder } from '../shell.mjs';
+import { escapeFromAccountMenu, fits, showsTheme, tabOrder, touchMenuItem } from '../shell.mjs';
 
 const DEMO = 'Sales overview';
 const DIALOG = 'dialog.dialog[open]';
@@ -28,6 +28,35 @@ export default async function dashboard(t) {
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'view');
+  });
+
+  await t.check('the donut\'s legend has the theme\'s text colour, and no two labels of a value axis overlap', async () => {
+    const page = await t.page('demo-viewer');
+    await openDemo(page);
+    const drawn = await page.eval((donut, bars) => {
+      const tile = (name) => [...document.querySelectorAll('.tile')].find((e) => e.querySelector('.tile-title').innerText === name);
+      const texts = (name) => [...tile(name).querySelectorAll('svg text')].filter((e) => e.textContent.trim());
+      // The theme's colour for a chart's texts, as the browser computes it.
+      const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = 'var(--ink-2)';
+      const ink = getComputedStyle(probe).color;
+      probe.remove();
+      // The value axis of a bar chart that lies on its side is the lowest row of texts.
+      const axis = (name) => {
+        const all = texts(name).map((e) => ({ text: e.textContent, r: e.getBoundingClientRect() }));
+        const low = Math.max(...all.map((x) => x.r.bottom));
+        return all.filter((x) => low - x.r.bottom < 4).sort((a, b) => a.r.left - b.r.left);
+      };
+      return {
+        ink,
+        legend: texts(donut).map((e) => [e.textContent, getComputedStyle(e).fill]),
+        labels: bars.map((name) => axis(name).map((x) => x.text)),
+        overlaps: bars.flatMap((name) => axis(name).flatMap((x, i, row) => (i && row[i - 1].r.right > x.r.left ? [`${name}: ${row[i - 1].text} and ${x.text}`] : []))),
+      };
+    }, 'Orders by channel', ['Revenue by category', 'Return rate by country']);
+    t.ok(drawn.legend.length >= 2, `the legend of the donut has ${drawn.legend.length} name(s)`);
+    t.ok(drawn.labels.every((row) => row.length >= 2), `the value axes have the labels ${JSON.stringify(drawn.labels)}`);
+    t.equal([drawn.overlaps, drawn.legend.filter(([, fill]) => fill !== drawn.ink)], [[], []], `the labels that overlap, and the names of the legend in another colour than ${drawn.ink}`);
   });
 
   await t.check('a Viewer: another date range marks the view, and "Reset to saved" takes the mark away', async () => {
@@ -102,11 +131,9 @@ export default async function dashboard(t) {
     t.equal(await page.active(), settings, 'the active element after Escape in the panel');
 
     await page.click('.more-menu > button', 'More actions');
-    // By keyboard, which works at both widths: at 390 px the open menu lies partly outside the window, on its left (found by
-    // this check's first run; the client's to fix), so the mouse cannot reach the item there.
     await page.waitFor(() => document.activeElement?.getAttribute('role') === 'menuitem', 'focus on the first menu item');
     t.equal(await page.active(), 'Delete dashboard', 'the active element in the open menu');
-    await page.press('Enter');
+    await touchMenuItem(t, page, '.more-menu', ['Delete dashboard'], 'Delete dashboard');
     await page.waitFor((s) => document.querySelector(s), 'the dialog', { args: [DIALOG] });
     t.equal([await page.text(`${DIALOG} .dialog-body`), await page.active()], [`Delete “${name}”? Saved charts are kept.`, 'Cancel'], 'the question and the active element');
     await page.click(`${DIALOG} button`, 'Delete dashboard');

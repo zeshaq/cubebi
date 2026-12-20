@@ -94,6 +94,11 @@ export default async function example(t) {
   repeat a check can get (`net::ERR_NETWORK_CHANGED`) the runner removes the charts and dashboards its first attempt made,
   by those names. A package whose checks create anything else extends that (`tests/ui/run.mjs`), and the count and the hash
   in `test-ui.sh`.
+- A check that starts a "view as" context stops it again. It belongs to a session that other checks use, so after a check
+  that started one and failed, and before a repeat, the runner stops it and the line says so; `test-ui.sh` refuses to run
+  while a session of the copy holds one, and fails when one is left at the end. Never clear one with `psql`: make a new copy.
+- `page.tab()` opens a second tab beside a page: the same cookies, sign-in and `BroadcastChannel`, a `sessionStorage` of its
+  own. Its console errors and requests are the check's too, and the runner closes it when the check ends.
 - A check starts by opening its own page, so that it can run alone and be repeated. It waits for a state
   (`page.waitFor`, `page.settled`), never for a time.
 - `demo-finance` belongs to `signin-shell.mjs`, which signs it out everywhere. The other files do not use it.
@@ -105,11 +110,13 @@ export default async function example(t) {
 |---|---|---|---|
 | Button | `ui/Button.jsx` | Every action button; with `href`, a link that looks like a button (navigation only). Variants: default, `primary`, `danger`, `link`, `link-danger`. `type="button"` unless told otherwise | Native button |
 | IconButton | `ui/IconButton.jsx` | A button that shows only an icon. Its `label` is required: `requireLabel` (`ui/a11y.js`) throws in every build when it is missing. The label is also its native tooltip | Native button |
-| Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu, and a page header's "more" menu: Explore's "Save as new"). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on |
-| Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it. With `describes={false}` it only shows a name that is already the control's (the collapsed rail's items) and is hidden from assistive technology, so the name is not read twice | Shown on focus; Escape hides it |
-| SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3; the dashboard's tile settings). Not modal. `focusKey` names what it shows: when it changes while the panel is open (another tile's Settings), the panel counts as opened again for the new thing | Takes focus (its close button) when it opens, and again when `focusKey` changes; Escape or its close button closes it and returns focus to the control that last opened it |
+| Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu, and a page header's "more" menu: Explore's "Save as new"). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on. The open menu starts from the side of its button that has more room in the window, measured as it opens, and is never wider than that room, so that a finger reaches every item at 390 px (the account menu in the rail always opens to the right) |
+| Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it. With `describes={false}` it only shows a name that is already the control's (the collapsed rail's items) and is hidden from assistive technology, so the name is not read twice. `placement="beside"` is for a long text: it wraps, beside the control and down from its top | Shown on focus; Escape hides it |
+| SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3; the dashboard's tile settings, and the panel of [View as](#view-as)). Not modal. `focusKey` names what it shows: when it changes while the panel is open (another tile's Settings), the panel counts as opened again for the new thing | Takes focus (its close button) when it opens, and again when `focusKey` changes; Escape or its close button closes it and returns focus to the control that last opened it |
 | Dialog | `ui/Dialog.jsx` | A confirmation: "Sign out everywhere?", "Delete this?". One exception holds a field: Explore's save dialog, which asks for a new chart's name (D-2.0-d). `initialFocus` (a ref) names the control focus starts on, and `describedBy` the element that describes the dialog (default: its body) | Modal; opens on Cancel, or on the `initialFocus` target when one is given (the save dialog's name field, its text selected so that typing replaces it; Enter there confirms); Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request). With `cancelable`, Cancel and Escape still work while it is busy, for an action not yet sent that can still be dropped (the dashboard's delete waiting for the saves before it). `onCancel` may be called twice for one close (a cancel event the browser does not let it stop, then its own check of the close), so a caller's handler must be safe to call twice. It is rendered into the page's body (a portal), so a hidden container (the closed navigation overlay) never hides an open dialog |
 | Shell | `ui/Shell.jsx` | The app around every page of a signed-in person: the navigation rail (pattern 1) with the account menu and the theme at its foot, and the page beside it. See [The shell](#the-shell) | The rail's links in order, then the theme, the account menu and the collapse button. Narrow screens: the menu button opens an overlay that holds focus; Escape, its close button or an item closes it and returns focus to the menu button |
+| ViewAsPanel | `ui/ViewAsPanel.jsx` | An admin's "View as…" ([View as](#view-as)): a SidePanel, drawn into the page's body (a portal, as Dialog), since the menu that opens it stands in the rail | As SidePanel; when it closes focus returns to the account menu's button, on a narrow screen to "Open navigation" |
+| ViewAsBanner | `ui/ViewAsBanner.jsx` | The banner of an active context; the sign of it that stays in view, one of three forms (`ContextLine` in the open rail, `ContextIcon` in the collapsed one, `ContextBarLine` in the narrow screen's bar); and the notice of a page that is held back (`ViewChangedNotice`) | A region named "Viewing as". Its text, and the rail's line, take a Tab stop only while they scroll; the icon always takes one, for its tooltip |
 | PageHeader | `ui/PageHeader.jsx` | The top of every page (pattern 2): `crumbs` (the pages above, as links), the title (or `heading`, an editable name in its place), then `controls` (what changes the view, such as a date range), `primary`, `share` and `more` (the items of a "more" menu, behind an icon button named "More actions") in that order | Native links and buttons; the "more" menu is a Menu |
 | Toast | `ui/Toast.jsx` | A note that an action finished. It leaves by itself (6 seconds) and can be dismissed. A failure is never only a toast. Give each toast a new `id`: two toasts with the same text in a row ("Moved", "Moved") are then two, each announced and each given its full time | Announced politely (a new node in the live region per toast); its dismiss button is an IconButton |
 | Tabs | `ui/Tabs.jsx` | Views of one thing: Explore's result (Results, Chart, Query) and its design panel (Fields, Style) | Only the chosen tab is in the Tab order; arrows, Home and End move and choose |
@@ -146,6 +153,56 @@ unsupported and session-retry views stand outside it (`App.jsx`), and so does th
   session-service banner beside the page, with its notice and "Try again", is in reach and not inert behind the overlay;
   not while a modal dialog is open, which then offers its own way out. The rail stays mounted while closed (hidden), so
   nothing the account menu is doing is dropped by closing it.
+
+- **Above the page:** the banner of an active "view as" context, then the notice of a page that is held back, then the
+  session-service banner ([View as](#view-as)). They are in the page column, at its top, and scroll with it. While a context is
+  active the rail, or the narrow screen's bar, holds its sign, which does not scroll away.
+
+## View as
+
+For an admin, since task 1.4.6 (plan 1.4 package 9, [ADR 0036](/decisions/0036-view-as); for a person who uses it: [View
+as](/guide/view-as)). The pure parts (the body sent, the banner's sentence, who gets the entry, whether two answers of `GET
+/api/me` differ, when a reload is held back) are in `components/viewAs.js`, tested in `tests/web/view-as.test.mjs`.
+
+- **The server decides everything.** The entry, the banner and the sign are a display, drawn from `realRole` and
+  `viewAs` of the latest `GET /api/me`, never from `role` or `permissions`: those are the context's while one is active, and
+  an admin who views as a Viewer must still be able to stop.
+- **The entry.** "View as…" stands above "Sign out" in the account menu, only for a person whose own role is admin and while
+  no context is active. On a narrow screen choosing it closes the navigation first.
+- **The panel** (pattern 3: settings go in a side panel, decision D-1.4-af). The role (Viewer first), the groups one per line, the
+  country, what it does, and that unsaved changes of this page are lost. The hints state the form of a name; the client checks
+  none: a refusal is shown beside the button as the server wrote it, and the fields stay. While the request waits for the
+  sign-in service the panel offers "Try again" and "Cancel", as the sign-out dialog does.
+- **The banner** is on every page, above the session-service banner, and cannot be dismissed: "Viewing as: Explorer · groups:
+  finance, sales · country: Germany", with "no groups" and "no country" spelled out, and "Stop viewing as". Long lists wrap
+  and, beyond a few lines, scroll inside the banner. The stop asks first only when the page holds unsaved changes it knows of.
+- **The sign.** The banner scrolls away with the page, so the shell always shows the same sentence too, at every scroll
+  position, on every page and at every width, drawn from the same answer as the banner. There is one sign at a time, in the form there is
+  room for: in the open rail a line under its head (at most three lines, then scrolling), also in the narrow screen's open
+  navigation, which covers the banner; in the collapsed rail an eye whose tooltip is the sentence; in the narrow screen's
+  bar one line beside "CubeBI", cut with an ellipsis. The stop is in the banner only. Below 768 px an open side panel (a tile's
+  settings) covers the whole screen, the sign and the page alike.
+- **Read out by the banner, not again by every sign.** The open rail's line repeats the banner and is hidden from assistive technology, except while it
+  scrolls: it then takes a Tab stop and has to have a name. The icon and the cut line do not show the whole sentence, so each is
+  one image with the sentence as its name, and the icon's tooltip is not its description as well. In the narrow screen's open
+  navigation, behind which everything else is inert, the line is plain text. No sign is a live region, so none is announced by
+  itself. A person who reads through the page meets the sentence at most twice: at such a sign, and in the banner.
+- **A start and a stop load the page again** (D-1.4-ag), so that nothing on it keeps an answer of the other identity.
+- **Other tabs, and a context that ends by itself.** A page asks `GET /api/me` again when its tab becomes visible or its window gets
+  focus, when the address changes, after a refusal by role, after a start or stop of its own that failed (the platform may have
+  acted on it and only the answer was lost), and when another tab of the browser started or stopped a context
+  (a `BroadcastChannel` message that carries nothing). Only an admin's pages do, and any page while a context is shown. No timer asks
+  (D-1.4-ah): it would keep a session that is left alone from ending. Nor is anything asked once a 401 has sent the browser to
+  sign-in and the page is about to go: a second 401 would show the view of a browser that keeps no session. When the answer
+  differs in the subject, a role or the context, the page loads again.
+- **Held back.** The page is not loaded again by itself within 10 seconds of its last such load (kept per tab in
+  `sessionStorage`, `cubebi-loaded-again`), nor while it holds unsaved changes. Then the banner, the entry and the sign
+  follow the latest answer at once, the page keeps the user and the permissions it was drawn with (an open chart is not swapped for
+  `NoAccess`), and a notice says "Your view has changed. What this page shows may be from before.", with "Load again". It
+  goes away when the answer is again the one the page was drawn with; else the page loads when the time is over and nothing
+  unsaved is left.
+- **"Unsaved changes"** are what the pages tell the app (`tellUnsaved`): in Explore a new chart with anything chosen, or a
+  saved chart that differs; on a dashboard a change that is still being saved, or one that failed.
 
 ## The dashboard
 

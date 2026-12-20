@@ -18,6 +18,10 @@
 // by the names it took from t.name(), through the app; when it cannot, the check is not repeated and fails. It is done here
 // and not by each check in a finally, because a check file cannot forget it. A package whose checks create anything else
 // extends removeMade() below, and leftovers() and content_hash() of test-ui.sh.
+// A "view as" context is such a thing (plan 1.4 package 9): it stays with a session that later checks use. When an attempt
+// sent a start of one, the runner stops what is active in the sessions of the open pages, before a repeat and after a check
+// that failed, and the check's line says so; contexts() of test-ui.sh counts what is left on the copy. The tabs a check
+// opened with page.tab() are closed when its attempt ends, also one that failed.
 //
 // Limits: every wait has its own (driver.mjs) and the whole run has RUN_LIMIT. The container ends by itself, also when
 // this process hangs (test-ui.sh starts it under timeout -s KILL) and when the script goes away (its stdin closes).
@@ -33,6 +37,7 @@ const port = Number(process.env.CUBEBI_UI_PORT);
 const upstream = process.env.CUBEBI_UI_UPSTREAM || '';
 const objects = process.env.CUBEBI_UI_OBJECTS || '';
 const SHOTS = '/shots';
+const VIEW_AS = '/api/admin/view-as';
 const files = process.argv.slice(2);
 
 const counts = { pass: 0, fail: 0 };
@@ -87,6 +92,7 @@ class Run {
     this.notes = [];
     this.made = 0;
     this.own = []; // the names t.name() gave to the attempt that runs
+    this.viewedAs = false; // whether the attempt that ran sent a start of a "view as" context
   }
 
   async check(name, fn) {
@@ -104,7 +110,13 @@ class Run {
           why = `${why} | it met ${NETWORK_CHANGED} and was not repeated: ${undone.why}`;
           break;
         }
-        again = `repeated once: ${NETWORK_CHANGED}${undone.removed ? `; ${undone.removed} object(s) of the first attempt were removed` : ''}`;
+        again = `repeated once: ${NETWORK_CHANGED}${undone.removed ? `; ${undone.removed} object(s) of the first attempt were removed` : ''}`
+          + `${undone.stopped ? `; ${undone.stopped} view-as context(s) of the first attempt were stopped` : ''}`;
+      }
+      if (why && this.viewedAs) {
+        const left = await this.#stopContexts(name);
+        if (left.why) why = `${why} | ${left.why}`;
+        else if (left.stopped) this.notes.push(`${left.stopped} view-as context(s) it left were stopped`);
       }
     } finally {
       running = null;
@@ -141,6 +153,14 @@ class Run {
       if (p.networkErrors.includes(NETWORK_CHANGED)) networkChanged = true;
     }
     this.#record(name);
+    this.viewedAs = [...browser.pages].some((p) => p.requests.some((r) => r.method === 'POST' && r.path === VIEW_AS));
+    for (const p of [...browser.pages]) {
+      if (!p.isTab) continue;
+      await browser.closeTab(p).catch((e) => {
+        if (e instanceof StopRun) throw e;
+        why.push(`a tab of the check could not be closed (${oneLine(e?.message || e)})`);
+      });
+    }
     return { why: why.join(' | '), networkChanged };
   }
 
@@ -151,12 +171,52 @@ class Run {
   }
 
   /**
+   * Stops the "view as" context of every session an open page has, with a plain request of that page. Returns how many were
+   * stopped, or why one may still be active.
+   */
+  async #stopContexts(check) {
+    let stopped = 0;
+    const left = [];
+    for (const p of browser.pages) p.begin();
+    for (const page of browser.pages) {
+      try {
+        const r = await page.eval(async (base, path) => {
+          if (window.location.origin !== base) return 'none'; // never opened, so without a session of its own
+          const answer = await fetch('/api/me');
+          const text = await answer.text();
+          if (answer.status === 401) return 'none';
+          if (!answer.ok) return `GET /api/me answered ${answer.status}`;
+          const me = JSON.parse(text);
+          if (!me.viewAs) return 'none';
+          const stop = await fetch(path, { method: 'DELETE', headers: { 'X-CSRF-Token': me.csrfToken } });
+          await stop.text();
+          return stop.status === 204 ? 'stopped' : `the stop answered ${stop.status}`;
+        }, browser.base, VIEW_AS);
+        if (r === 'stopped') stopped += 1;
+        else if (r !== 'none') left.push(r);
+      } catch (e) {
+        if (e instanceof StopRun) throw e;
+        left.push(oneLine(e?.message || e));
+      }
+    }
+    this.#record(`${check}: the view-as contexts it left are stopped`);
+    return { stopped, why: left.length ? `a view-as context it started may still be active (${left.join('; ')})` : '' };
+  }
+
+  /**
    * Removes the charts and dashboards that carry a name the attempt took from t.name(), through the app and as whoever is
    * signed in on one of the open pages (a page without a session, or whose role may not delete, leaves it to the next).
-   * Returns how many went, or why they could not.
+   * Returns how many went, or why they could not. A "view as" context the attempt started is stopped first: under it the
+   * session may not be allowed to delete, and the repeated check would find it active.
    */
   async #removeMade(check) {
-    if (!this.own.length) return { removed: 0, why: '' };
+    let stopped = 0;
+    if (this.viewedAs) {
+      const contexts = await this.#stopContexts(check);
+      if (contexts.why) return { removed: 0, stopped: contexts.stopped, why: contexts.why };
+      stopped = contexts.stopped;
+    }
+    if (!this.own.length) return { removed: 0, stopped, why: '' };
     let removed = 0;
     let why = 'no open page has a session to remove what the first attempt made';
     for (const p of browser.pages) p.begin();
@@ -198,7 +258,7 @@ class Run {
       }
     }
     this.#record(`${check}: what its first attempt made is removed`);
-    return { removed, why };
+    return { removed, stopped, why };
   }
 
   /** A page signed in as this demo user, in the theme and width of this round. The sign-in is kept for later checks. */

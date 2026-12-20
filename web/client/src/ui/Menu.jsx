@@ -13,6 +13,10 @@ import { menuTriggerName } from './a11y.js';
 // string from the calling module's strings object: menuTriggerName (a11y.js) throws, in every build, when it is missing
 // (no build-mode condition here).
 //
+// The popover opens towards the side of the window with more room, measured from the button as it opens, and is never wider
+// than that room, so that no item of it lies outside the window at any width (plan 1.4 package 9). The account menu in the
+// rail always opens to the right: the rail stands at the window's left (styles.css, menu-popover-rail).
+//
 // An item is { id, label, onSelect, danger, disabled, keepOpen }. Choosing an item closes the menu first and returns focus
 // to the trigger, then calls onSelect, so a dialog the item opens takes the trigger as the place to return to. An item
 // with keepOpen leaves the menu open (for an action whose progress or failure is shown in the menu's `status`).
@@ -20,9 +24,18 @@ import { menuTriggerName } from './a11y.js';
 const strings = {
   menu: 'Menu',
 };
+const EDGE = 8; // kept free between the popover and the window's edge
+
+/** Which of the button's sides the popover starts from, and the room it has there. */
+function placeOf(el) {
+  const { left, right } = el.getBoundingClientRect();
+  const toTheRight = document.documentElement.clientWidth - left;
+  return toTheRight > right ? { side: 'start', room: toTheRight - EDGE } : { side: 'end', room: right - EDGE };
+}
 
 export default function Menu({ trigger, triggerLabel, label = strings.menu, items, header, status, className = '', popoverClassName = '' }) {
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState({ side: 'end', room: 0 });
   const wrap = useRef(null);
   const button = useRef(null);
   const itemRefs = useRef([]);
@@ -32,6 +45,10 @@ export default function Menu({ trigger, triggerLabel, label = strings.menu, item
   const triggerId = `${id}-trigger`;
   const triggerName = menuTriggerName(trigger, triggerLabel);
 
+  const openMenu = () => {
+    setPlace(placeOf(button.current));
+    setOpen(true);
+  };
   const enabled = () => items.map((item, i) => (item.disabled ? -1 : i)).filter((i) => i >= 0);
   const focusItem = (index) => itemRefs.current[index]?.focus();
   const close = (returnFocus = true) => {
@@ -60,14 +77,14 @@ export default function Menu({ trigger, triggerLabel, label = strings.menu, item
         const list = enabled();
         focusItem(event.key === 'ArrowDown' ? list[0] : list[list.length - 1]);
         focusOnOpen.current = null;
-      } else setOpen(true);
+      } else openMenu();
     }
   };
   const onTriggerClick = () => {
     if (open) setOpen(false);
     else {
       focusOnOpen.current = 'first';
-      setOpen(true);
+      openMenu();
     }
   };
   const onMenuKey = (event) => {
@@ -112,7 +129,11 @@ export default function Menu({ trigger, triggerLabel, label = strings.menu, item
         {trigger}
       </button>
       {open && (
-        <div className={['menu-popover', popoverClassName].filter(Boolean).join(' ')} onKeyDown={onMenuKey}>
+        <div
+          className={['menu-popover', `menu-popover-${place.side}`, popoverClassName].filter(Boolean).join(' ')}
+          style={{ '--menu-room': `${place.room}px` }}
+          onKeyDown={onMenuKey}
+        >
           {header}
           <div role="menu" id={menuId} aria-label={label} className="menu-items">
             {items.map((item, i) => (

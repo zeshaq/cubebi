@@ -404,7 +404,7 @@ export_checked() { printf '%s\0' "${QUICK_LIST[@]}" | tar -C "$ROOT" --null --no
 # What page code is, for a quick copy. One row per line: a verb and a shell pattern for the whole path, in which * also
 # matches a slash; the first row that matches decides, and a path no row matches is refused, so a new folder is refused
 # until someone adds it here. Refused in the client: the files that hold the session, sign-in, the CSRF token or a
-# decision by role. A page may ask can() and hide a control (the server decides, and CI and the full rehearsal run the API
+# decision by role, or a view-as context. A page may ask can() and hide a control (the server decides, and CI and the full rehearsal run the API
 # tests); a file that comes to hold the session, a view-as context or a role decision joins the refused rows in the
 # package that adds it. Beside page code its checks and docs pages may change, never on their own (D-1.1-u5). The table
 # is a constant: no option and no variable changes it.
@@ -418,6 +418,9 @@ refuse web/client/src/App.jsx
 refuse web/client/src/main.jsx
 refuse web/client/src/ui/Shell.jsx
 refuse web/client/src/ui/NoAccess.jsx
+refuse web/client/src/components/viewAs.js
+refuse web/client/src/ui/ViewAsPanel.jsx
+refuse web/client/src/ui/ViewAsBanner.jsx
 refuse docs/runbooks/*
 refuse docs/guide/workflow.md
 refuse docs/design/operating-model.md
@@ -1204,7 +1207,8 @@ FORMS
   q() { env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$q" -c user.name=self-test -c user.email=self-test@example.invalid "$@"; }
   # Every path here is one the table refuses (one for each row with no wildcard, at least one for each with), or one of no row.
   local refused=(.gitattributes .gitignore web/client/src/api.js web/client/src/AuthViews.jsx web/client/src/App.jsx
-    web/client/src/main.jsx web/client/src/ui/Shell.jsx web/client/src/ui/NoAccess.jsx docs/runbooks/r.md
+    web/client/src/main.jsx web/client/src/ui/Shell.jsx web/client/src/ui/NoAccess.jsx web/client/src/components/viewAs.js
+    web/client/src/ui/ViewAsPanel.jsx web/client/src/ui/ViewAsBanner.jsx docs/runbooks/r.md
     docs/guide/workflow.md docs/design/operating-model.md docs/reference/versions.md docs/.vitepress/config.mts
     docs/.vitepress/theme/note.md docs/package.json docs/package-lock.json docs/roadmap/Tree.vue web/package.json
     web/package-lock.json web/client/index.html web/client/vite.config.js tests/ui/driver.mjs tests/api/a.test.mjs

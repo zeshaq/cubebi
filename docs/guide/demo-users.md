@@ -52,7 +52,7 @@ The access policies on the views `sales` and `orders_overview` (task 1.4.2,
 
 `demo-admin`, by its own identity, sees every row through the group, not through its role: a realm role is not a group
 in the token Cube gets, and `cost` and the margins stay masked for it. As an admin it can also start a "view as" context
-for one of its sessions (task 1.4.6, [ADR 0036](/decisions/0036-view-as); through the API only until the client part):
+for one of its sessions ("View as…" in the account menu, [View as](/guide/view-as)):
 that session then answers as the chosen role, groups and country would, `finance` included, and every start and stop
 is in the audit log. A role decides which features a person may use; the admin role holds this one feature, which reads
 CubeBI's own data as any context, audited. The first administrator `owner` is in `all-countries` too (the realm script `0005_all_countries.sh` on an existing
@@ -77,7 +77,7 @@ Data model from Developer up.
 | Viewer | `demo-ae` … `demo-us`, `demo-finance`, `demo-viewer` | View dashboards and charts and run their queries. The Charts page opens a saved chart in a read-only chart view; a dashboard's date range can be changed for the view, without saving (the page marks it "Changed for this view", with "Reset to saved"). No Explore page, no saving, editing or deleting, no Model page |
 | Explorer | `demo-explorer` | Also the Explore page, saving, editing and deleting charts and dashboards, and adding charts to dashboards. No semantic SQL, no generated SQL, no Model page, no query log |
 | Developer | `demo-developer` | Also semantic SQL through the API (`cubesql` and the three routes beside it; a Developer's since owner decision D-1.5-f, because cubesql's `EXPLAIN` can show the generated SQL), the generated SQL (under Explore's "Query" tab), dry runs, the Model page (and Cube's `meta` with a query string) and the query log |
-| Admin | `demo-admin` | Everything, including "view as" (task 1.4.6: one session answered as a chosen role, groups and country; through the API until its client part), and the admin area (task 1.5.2) and the audit search (task 1.7.2) when they arrive |
+| Admin | `demo-admin` | Everything, including "view as" ([View as](/guide/view-as): one session answered as a chosen role, groups and country), and the admin area (task 1.5.2) and the audit search (task 1.7.2) when they arrive |
 
 A person who signs in with none of the four roles (or with a `roles` claim the platform cannot read) is a Viewer. A
 refusal answers 403 `{"error":"Not allowed for your role"}`, and the app shows "Your role does not allow this". A change of
@@ -85,7 +85,8 @@ role in the admin console takes effect on the server at the person's next sessio
 about 70 seconds): from then on the server allows and refuses by the new role. A page that is already open keeps the
 navigation and controls of the old role until it is reloaded, since the app reads the role's permissions once, when the
 page loads: a person whose role was raised sees no Explore page until a reload, and one whose role was lowered still
-sees it and gets "Your role does not allow this" when saving.
+sees it and gets "Your role does not allow this" when saving. Only an admin's open page follows without a reload by hand,
+the next time they look at it again or go to another page ([View as](/guide/view-as)).
 
 ## Creating them
 

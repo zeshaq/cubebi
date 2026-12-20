@@ -4,6 +4,7 @@ import { setThemePref } from '../theme.js';
 import IconButton from './IconButton.jsx';
 import Icon from './icons.jsx';
 import Tooltip from './Tooltip.jsx';
+import { ContextBarLine, ContextIcon, ContextLine } from './ViewAsBanner.jsx';
 
 // The app shell (pattern 1 of plan 2.0, task 2.0.2): one left navigation rail, grouped by task, with the account menu and
 // the theme at its foot, and the page beside it. Only a signed-in person sees it: the sign-in, signed-out, unsupported and
@@ -22,6 +23,12 @@ import Tooltip from './Tooltip.jsx';
 // starts waiting for the sign-in service while the overlay is open closes it, so that the banner beside the page (its
 // notice and "Try again") is not left inert behind the overlay; not while a modal dialog is open, which then offers its
 // own way out (G1 of plan 2.0 package 2, S1 and S2).
+//
+// `context` is the sentence of an active "view as" context ('' for none; plan 1.4 package 9). Its banner is the first thing
+// of `banner`, in the page column: it scrolls away with the page, and the open overlay covers it and makes it inert. The
+// rail and the bar stay, so each shows the sentence in the form it has room for: the open rail (the overlay too) a line
+// under its head, the collapsed rail an icon, the bar one cut line. `account(collapsed, closeNavigation)` draws the account menu; closeNavigation closes an open
+// overlay without moving focus, for an item that opens something beside the page ("View as…"), which takes focus itself.
 
 const strings = {
   brand: 'CubeBI',
@@ -98,7 +105,7 @@ export function visibleGroups(allowed = can) {
     .filter(([, items]) => items.length > 0);
 }
 
-export default function Shell({ section, account, banner, waits = 0, children }) {
+export default function Shell({ section, account, banner, context = '', waits = 0, children }) {
   const narrow = useNarrow();
   const [collapsedPref, setCollapsedPref] = useState(readCollapsed);
   const [overlay, setOverlay] = useState(false);
@@ -195,6 +202,7 @@ export default function Shell({ section, account, banner, waits = 0, children })
   const onItem = () => {
     if (open) closeOverlay();
   };
+  const closeNavigation = () => setOverlay(false);
 
   const groups = visibleGroups();
   const current = (item) => item.sections.includes(section);
@@ -222,6 +230,7 @@ export default function Shell({ section, account, banner, waits = 0, children })
             onClick={() => setOverlay(true)}
           />
           <a href="#/dashboards" className="brand">{strings.brand}</a>
+          {context && <ContextBarLine text={context} />}
         </header>
       )}
       {open && <div className="rail-scrim" aria-hidden="true" onClick={closeOverlay} />}
@@ -233,6 +242,8 @@ export default function Shell({ section, account, banner, waits = 0, children })
           </a>
           {narrow && <IconButton icon="close" label={strings.close} onClick={closeOverlay} />}
         </div>
+        {context && collapsed && <ContextIcon text={context} />}
+        {context && !collapsed && (open || !narrow) && <ContextLine text={context} className="rail-context" repeats={!narrow} />}
         <div className="rail-items">
           {groups.map(([group, items]) => (
             <div key={group} className="rail-group">
@@ -251,7 +262,7 @@ export default function Shell({ section, account, banner, waits = 0, children })
                 {THEMES.map((t) => <option key={t} value={t}>{strings.themes[t]}</option>)}
               </select>
             )}
-          {account(collapsed)}
+          {account(collapsed, closeNavigation)}
           {!narrow && (
             <IconButton
               className="rail-toggle"
