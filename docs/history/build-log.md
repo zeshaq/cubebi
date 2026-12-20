@@ -9747,3 +9747,60 @@ After the G1 security review (one "should fix", S1, and four of its notes).
   comes before another request's (guarding the redirect in `fetchWithAuth` would close it); at 390 px the bar's sign cuts the country; the donut's
   legend lies over the ring at 390 px. **To the next change of the files:** the tests of `tests/web/` as `CLAUDE.md` (task 1.1.12) and the comment above
   the "Web tests" step of `ci.yml` describe them, without the view-as rules.
+
+## 2026-12-20 · Plan 1.7 package 2 (task 1.7.2): the audit search, and user names in the query log
+
+Built in slot 1 from `7d0167a` (plan revision 12, security tier). Admins can search the audit log, in the app and through
+`GET /api/audit-log`, and each row of `GET /api/query-log` names its person. No migration, no new action, no `.env` key.
+
+### What was done
+
+- **The search:** `platform/src/routes/auditLog.ts`, permission `admin` with the effective role. `auditLogParams()` checks every
+  filter before the database is asked; one bound query, one row more than the limit, which gives `truncated`.
+- **The names:** one correlated subquery in `GET /api/query-log` (`username`, from the subject's latest `sign-in` record).
+- **The page:** `pages/AuditLog.jsx` under a new "Manage" group of the rail, with an icon of its own. Its list of actions is held
+  equal to the platform's by `tests/web/audit-actions.test.mjs`.
+- **The sets:** `audit` and `view-as` left `roles`, so CI has four `api` jobs, eleven jobs in all.
+- **`qlrow` and `qldel`** in `test-api.sh`: one made-up query-log row, for a subject the script makes and its exit trap clears.
+- **Carried items:** the comment at `cubeIdentity()`; the security page's references, each held to a text in
+  `tests/web/security-refs.json` by `tests/web/security-refs.test.mjs`; the header sentence of `test-api.sh`.
+- **The pins** of migrations 0003 to 0006, measured with `sha256sum`: the three values the plan gives are the files'.
+
+### Problems and fixes
+
+- **The security page's references had drifted.** Many pointed at a comment, a closing brace or a bare `ports:` beside the line
+  they meant. Each was pointed at the line its claim rests on before the test was written, not pinned to what stood there.
+- **The first rehearsal failed for a reason outside the code.** The builder's session had every key of a CubeBI `.env` in its
+  environment, set by whatever started it. Compose prefers the environment to the copy's `.env`, so the copy ran with those values
+  while the scripts read the file: the host names, every Keycloak check and the sign-ins failed. The run was stopped, the copy removed
+  with `--remove`, and every later run started without those keys. None of those values is in a log or a changed file (searched for by count). `test-ui.sh --self-test` failed two cases for a like reason (a
+  variable of the launcher that lists the keys' names) and passes in a minimal environment.
+- **Cases that passed as a set and failed in a whole run,** twice: the role program runs before the audit program, so the test admin had
+  older records, and it takes user 14's role away for good. The search cases now start at their own sign-in, and the Developer
+  is user 6, whose role no program changes. In CI, where each set has its own stack, neither would have shown.
+- **What the screenshots showed:** at 1280 px the Detail column was cut off and the form wrapped unevenly. The subject now stands
+  under the name, the last two columns wrap, the fields stand in even columns, and a check fails when the table is cut on a wide screen.
+- **A NUL in a filter** would have reached Postgres and answered 500: it is refused with 400, and so is the year 0000.
+
+### Departures from the plan
+
+- **Eleven CI jobs, not ten:** the plan's count is right for one new set; two make eleven (gate P pass 3 said so).
+- **Two more rows in `slots.sh`'s self-test** (`--set audit` and `--set view-as` at the live address), and the plant "a program taken
+  out of the table" takes `sessions.mjs` out of `core`, since the other sets hold one program each.
+- **Files the plan does not list:** `ui/icons.jsx`, `tests/ui/shell.mjs` (the admin's navigation), and one sentence each in the pages
+  for view as, demo users, the repository, the platform design and the interface patterns, which said the search was still to come.
+- **`tests/ui/run.mjs` is unchanged:** the files of `pages/` are found by themselves.
+
+### Verified
+
+- **Final rehearsal** (`--upgrade-from main --worktree`, slot 1, 4253 s, on the final code): 199 checks of `verify.sh`, "API TESTS PASSED" (86 test
+  files' cases, session cases 78, the matrix 348, roles 327 in 307 s, audit 56 in 29 s, view as 72 in 37 s), "UI CHECKS PASSED: 202 checks in 9
+  files", the restore runbook 340 passed, "REHEARSAL PASSED.". Only this entry was written after it. Four runs before it were stopped
+  for the failures above.
+- **`platform/`:** 29 files, 1118 tests; lint, types and format. **`tests/web/`** 89, `tests/cube/` 44. Two planted faults on a scratch copy, an action
+  left out of the client's list and a line added to `csrf.ts`: exactly the two tests meant for them fail.
+- **Self-tests:** `slots.sh` 273 (271 before), `rehearse-rebuild.sh` 344, `verify.sh` 206, `test-ui.sh` 110, `run-kimi.sh` 298, 0 failed.
+- **The subquery's cost** on the copy: the index on `(actor_sub, at)` is used, 7 ms for 1000 rows.
+- Screenshots looked at in both themes and widths. The docs build: complete.
+- **Not verified:** CI itself; the expected times in `ci.yml` are sums of earlier figures, not a run of these four jobs.
+- **Seen, not changed:** at 390 px a record with a long detail makes a tall row whose text is out of view until the table is scrolled sideways.

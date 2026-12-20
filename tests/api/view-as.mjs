@@ -228,9 +228,13 @@ async function main() {
     if (write.status === 201 && Number.isInteger(write.json?.id)) await send(b, 'DELETE', `/api/charts/${write.json.id}`).catch(() => {});
     const sql = await send(a, 'GET', `/cubejs-api/v1/sql?query=${encodeURIComponent(JSON.stringify({ measures: ['sales.revenue'] }))}`);
     check('under the viewer context: a content write and sql are 403', [write.status, write.text, sql.status, sql.text], [403, REFUSAL, 403, REFUSAL]);
-    const refusals = await poll(ADMIN, since, ofAction('refused'), 2);
+    await poll(ADMIN, since, ofAction('refused'), 2); // in the order they were refused: these two are stored before the next
+    const search = await send(a, 'GET', '/api/audit-log?limit=1');
+    check("  ... and so is the audit search, an admin's (plan 1.7 package 2)", [search.status, search.text], [403, REFUSAL]);
+    const refusals = await poll(ADMIN, since, ofAction('refused'), 3);
     check('  ... their refused records name the role viewer, the test admin as actor',
-      refusals.map((r) => [r.actor_name, r.object_id, r.detail]), [[ADMIN.name, 'POST /api/charts', { role: 'viewer' }], [ADMIN.name, 'cube sql', { role: 'viewer' }]]);
+      refusals.map((r) => [r.actor_name, r.object_id, r.detail]), [[ADMIN.name, 'POST /api/charts', { role: 'viewer' }], [ADMIN.name, 'cube sql', { role: 'viewer' }],
+        [ADMIN.name, 'GET /api/audit-log', { role: 'viewer' }]]);
     const again = await send(a, 'POST', PATH, DEV_CONTEXT);
     check('a second start under the viewer context: 409 (decided with the real role)', again.status, 409);
     check('  ... the stored context is unchanged', await storedViewAs(a), STORED);
@@ -239,11 +243,12 @@ async function main() {
     const after = await meOf(a);
     check('  ... GET /api/me: no context, role admin', [after.viewAs, after.role, after.realRole], [null, 'admin', 'admin']);
     check("  ... its answers are its own again", await whose(a), 'own');
+    check('  ... and the audit search answers 200 again', (await send(a, 'GET', '/api/audit-log?limit=1')).status, 200);
     await sleep(500);
     const recs = await recordsOf(ADMIN, since);
-    check('the records: one view-as.start with the context, two refusals (none for the second start), one view-as.stop stopped',
+    check('the records: one view-as.start with the context, three refusals (none for the second start), one view-as.stop stopped',
       recs.map((r) => (r.action === 'refused' ? ['refused', r.object_id] : startOf(r))),
-      [[ADMIN.name, 'view-as.start', 'ok', null, null, STORED], ['refused', 'POST /api/charts'], ['refused', 'cube sql'], stopOf('stopped')]);
+      [[ADMIN.name, 'view-as.start', 'ok', null, null, STORED], ['refused', 'POST /api/charts'], ['refused', 'cube sql'], ['refused', 'GET /api/audit-log'], stopOf('stopped')]);
   }
 
   section('No context without its record (the fail-closed constraint; a copy or CI only)');

@@ -153,9 +153,12 @@ describe('the table against the routes', () => {
     const cancel = ROUTE_TABLE.findIndex((e) => e.path === PATHS.cubeCancel);
     expect(ROUTE_TABLE[cancel]).toEqual({ method: 'DELETE', path: PATHS.cubeCancel, permission: 'cube.cancel' });
     expect(cancel).toBeLessThan(ROUTE_TABLE.findIndex((e) => e.path === PATHS.cubeTwo));
-    // Exactly the two view-as entries need admin, and exactly those two are decided with the real role (plan 1.4
-    // package 8): an admin in a context of a lower role can always stop it, and a second start reaches its 409.
+    // Exactly the audit search (plan 1.7 package 2) and the two view-as entries need admin, and exactly the view-as two
+    // are decided with the real role (plan 1.4 package 8): an admin in a context of a lower role can always stop it, and
+    // a second start reaches its 409, while the audit search is refused there.
     expect(ROUTE_TABLE.filter((e) => e.permission === 'admin').map((e) => `${e.method} ${e.path}`)).toEqual([
+      `GET ${PATHS.auditLog}`,
+      `HEAD ${PATHS.auditLog}`,
       `POST ${PATHS.viewAs}`,
       `DELETE ${PATHS.viewAs}`,
     ]);
@@ -164,6 +167,7 @@ describe('the table against the routes', () => {
       `DELETE ${PATHS.viewAs}`,
     ]);
     expect(PATHS.viewAs).toBe('/api/admin/view-as');
+    expect(PATHS.auditLog).toBe('/api/audit-log');
   });
 
   it('the keys of the Cube permission map equal CUBE_PATHS exactly', () => {
@@ -457,6 +461,8 @@ describe('the gate, for each role', () => {
     },
     { method: 'GET', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
+    { method: 'GET', path: '/api/audit-log', permission: 'admin', reaches: 'db' },
+    { method: 'HEAD', path: '/api/audit-log', permission: 'admin', reaches: 'db' },
     {
       method: 'DELETE',
       path: '/cubejs-api/v1/running-query/apitest-unit-q',
@@ -694,9 +700,12 @@ describe('the gate, for each role', () => {
       expect(queries).toBe(0);
       refused(await send(s, 'GET', '/cubejs-api/v1/sql?query=%7B%7D'), 'sql under a viewer context');
       expect(cube.seen).toEqual([]);
+      refused(await send(s, 'GET', '/api/audit-log'), 'the audit search under a viewer context');
+      expect(queries).toBe(0);
       expect(audit.short()).toEqual([
         `refused ${s.sub} apitest-unit-admin POST /api/charts {"role":"viewer"}`,
         `refused ${s.sub} apitest-unit-admin cube sql {"role":"viewer"}`,
+        `refused ${s.sub} apitest-unit-admin GET /api/audit-log {"role":"viewer"}`,
       ]);
       // GET /api/me: the context's role and permissions, the real role, the context, the person's own roles.
       const me = JSON.parse((await send(s, 'GET', '/api/me')).body) as Record<string, unknown>;

@@ -102,6 +102,10 @@ describe('readMigrations', () => {
   const APPLIED: Record<string, string> = {
     '0001_baseline.sql': '333b695f9eb587e9efb4d5d6bb5a5d4a10eab7d45d0ac54db0a09a11acadf5d6',
     '0002_sessions.sql': 'ad79a7a92e1ca04f7a9719ad72a463af1519be4b5537801a7c8e759e84896cd7',
+    '0003_sign_out_everywhere.sql': 'd99f0b848757d30c40124d347bf9ec1128796976eb59364dd9acd8aaa098463c',
+    '0004_audit_log.sql': '9cdfcc347bb1c458037f3f8ea113f7ee3f3f59e3c5f8f7a4d54595c2051518e3',
+    '0005_session_issuer.sql': 'd57cf187cc54a1916758adcf7fb3cf64126a715cc64b2d6e7e8a7c8b39eb0792',
+    '0006_view_as.sql': 'f18b791432d0c6992b4a321d4df38b1c82f648e0e246b4e35ab1360498545d48',
   };
 
   it.each(Object.entries(APPLIED))('keeps the bytes of the applied file %s (SHA-256 pinned)', (name, sum) => {

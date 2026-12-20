@@ -472,7 +472,7 @@ or any Docker command runs. Then, through
 SHA-256 of the ordered rows of `charts`, `dashboards` and `dashboard_items` (only the hash is printed). After the
 tests it takes the hash again. Exit 0 when every test passed, the hash is unchanged, no `apitest-` object is
 left, the scan below found nothing and every program of the table ran; 1 otherwise; 2 when refused or the stack cannot be
-read. The rehearsal runs it after `verify.sh`, whole; CI runs it after `verify.sh` in its two `api` jobs, one set each.
+read. The rehearsal runs it after `verify.sh`, whole; CI runs it after `verify.sh` in its four `api` jobs, one set each.
 
 **The sets** (plan 1.4 package 10). One table in the script names every program and its set; a list beside it names the
 libraries (`lib.mjs`, `access-lib.mjs`).
@@ -481,7 +481,9 @@ libraries (`lib.mjs`, `access-lib.mjs`).
 |---|---|---|
 | none | Every program, in the order of this section (the rehearsal, a builder, a kept copy) | `API TESTS PASSED (…)` or `API TESTS FAILED.` |
 | `--set core` | The `node --test` files (`*.test.mjs`), `sessions.mjs` and `access-matrix.mjs` | `API TEST SET core PASSED (a part, not the whole run; …)` or `API TEST SET core FAILED.` |
-| `--set roles` | `roles.mjs`, `audit.mjs` and `view-as.mjs` | The same with `roles` |
+| `--set roles` | `roles.mjs` | The same with `roles` |
+| `--set audit` | `audit.mjs` (a set of its own since plan 1.7 package 2) | The same with `audit` |
+| `--set view-as` | `view-as.mjs` (the same) | The same with `view-as` |
 | `--list-sets` | Nothing: it checks the table and prints the sets' names, one per line, exit 0. It needs no address and no Docker | The last name |
 
 Anything else (an unknown set, a second argument, `--set` without a name) is refused with exit 2 before the
@@ -495,7 +497,7 @@ program or a set name outside `[a-z][a-z0-9-]*` is refused with exit 2 and a mes
 and `--list-sets` then prints no name. Before the verdict the programs that ran must be exactly those of the table
 (or of the set), or the run fails. `./scripts/slots.sh --self-test` holds the refusal cases.
 
-In CI the job `api-sets` turns `--list-sets` into the matrix of the job `api`, so `api (core)` and `api (roles)` each
+In CI the job `api-sets` turns `--list-sets` into the matrix of the job `api`, so `api (core)`, `api (roles)`, `api (audit)` and `api (view-as)` each
 run one set on a stack of their own; neither may need what the other leaves. The limits of CI's `stack` (15 minutes)
 and `api` jobs (20 minutes) are lines, so an overrun fails CI. A `stack` or `api` job stopped at its limit, on any
 run of any head of the pull request, means a plan revision (gate P, scoped) before that pull request is merged. No
@@ -632,7 +634,7 @@ Developer's with its schema line. It prints one line per case and its time.
 
 **The audit log** (plan 1.7 package 1, task 1.7.1, [ADR 0032](/decisions/0032-audit-log)). After the roles,
 `tests/api/audit.mjs` runs in a fifth container (`cubebi-apitest-audit`, in slot N `cubebi-apitestN-audit`) as a coprocess
-in the same way, signed in as users 12 (a Viewer) and 13 (an Explorer). Every assertion reads `audit_log` through an
+in the same way, signed in as users 12 (a Viewer), 13 (an Explorer), 6 (a Developer) and 15 (an Admin). Every assertion about a record reads `audit_log` through an
 operation of `test-api.sh`, and only counts and codes are printed: `auditmax` (the newest record's id), `audit <user>
 <mark>` (that user's records after the mark, by the subject `test-api.sh` reads back by name), `auditnew <mark>` (the
 number of anyone's records after it), `auditrun` (this run's records, from the newest id `test-api.sh` read before the
@@ -656,6 +658,16 @@ owner's live stack that case is skipped and the skip printed. `test-api.sh` refu
 constraint exists, drops it in its exit trap on every exit path, and fails the run if it is still there at the end. The
 clean-up never deletes an audit row: append-only holds in the tests too, and the copies are thrown away; a run with
 `CUBEBI_TESTS_ALLOW_LIVE=1` leaves its test users' audit rows in that stack for good.
+
+Since task 1.7.2 it also proves the search and the names in the query log. The Admin signs in, makes a chart and deletes
+it, and finds exactly those three records through `GET /api/audit-log`, newest first and equal to the stored ones: by
+subject, by a part of the name in capitals (a `_` finds nothing), by action, by outcome, by a window whose start is in it
+and whose end is not, and by a limit, where the answer says whether it is cut; ten values that fail their rule are 400;
+the searches write no record; the Viewer and the Developer are 403 with one `refused` record each. Then the Developer
+reads `GET /api/query-log`: the row of a query the Explorer sent names the Explorer after they signed out, and a subject
+with no `sign-in` record has the `username` `null`. That last row is made by `qlrow` (one row for a made-up subject
+`apitest-query-log-<random>`, the script's own choice) and deleted by `qldel <subject>`, which takes no other subject; the
+exit trap deletes it too, and the run fails when one is left.
 
 **View as** (plan 1.4 package 8, task 1.4.6, [ADR 0036](/decisions/0036-view-as)). After the audit log,
 `tests/api/view-as.mjs` runs in a sixth container (`cubebi-apitest-viewas`, in slot N `cubebi-apitestN-viewas`) as a
@@ -1220,7 +1232,7 @@ view-as context the gate compares the context's role instead, except on the two 
 | `cube.sql` | Developer | Cube `sql` and `dry-run` (the generated SQL, dry runs) |
 | `cube.meta-extended` | Developer | Cube `meta` with any query string (`meta?extended`: the model's internals) |
 | `query-log.read` | Developer | `GET /api/query-log` |
-| `admin` | Admin | Starting and stopping a view-as context (`POST`, `DELETE /api/admin/view-as`, task 1.4.6); later the admin area (task 1.5.2) and the audit search (task 1.7.2) |
+| `admin` | Admin | Starting and stopping a view-as context (`POST`, `DELETE /api/admin/view-as`, task 1.4.6); `GET /api/audit-log`, the audit search (task 1.7.2); later the admin area (task 1.5.2) |
 
 **The gate.** Mounted after the session middleware, default deny and the CSRF check, before every route. The four
 public pairs pass first. Every other request is matched, with the router's own matcher (case-sensitive, strict), against
@@ -1233,6 +1245,7 @@ unmatched):
 | `GET`/`HEAD` of `/api/charts`, `/api/charts/:id`, `/api/dashboards`, `/api/dashboards/:id` | `content.read` |
 | `POST /api/charts`; `PUT`, `DELETE /api/charts/:id`; `POST /api/dashboards`; `PUT`, `DELETE /api/dashboards/:id`; `POST /api/dashboards/:id/items`; `PUT`, `DELETE /api/dashboards/:id/items/:itemId`; `PUT /api/dashboards/:id/order` | `content.write` |
 | `GET`/`HEAD /api/query-log` | `query-log.read` |
+| `GET`/`HEAD /api/audit-log` | `admin`, with the effective role: an admin under a lower role's view-as context is refused |
 | `POST`, `DELETE /api/admin/view-as` | `admin`, decided with the session's real role, never a view-as context's |
 | `DELETE /cubejs-api/v1/running-query/:id` | `cube.cancel` |
 | Any method of `/cubejs-api/v1/:a` and `/cubejs-api/v1/:a/:b` | decided in the proxy, below |
@@ -1343,7 +1356,8 @@ dashboard that does not exist answers 404.
 | `POST /api/dashboards/:id/items` | Add a chart as a tile (`chart_id`, `width` 1 or 2) |
 | `PUT, DELETE /api/dashboards/:id/items/:itemId` | Change width, remove |
 | `PUT /api/dashboards/:id/order` | Reorder tiles (`itemIds`: an array of at most 1000 ids; anything else returns 400) |
-| `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000 |
+| `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000. Each row carries `username`, the name in the latest `sign-in` record of its `user_sub` ([Audit log](#audit-log)), or `null` when there is none (a subject that never signed in, such as `cubebi-verify`, or rows of people whose sign-ins are older than the audit log) |
+| `GET /api/audit-log?actor_sub=&actor_name=&action=&outcome=&from=&to=&limit=` | The audit search, for Admins ([The search](#the-search)) |
 | `POST /internal/query-log` | Receiver for Cube's logger hook, at `http://platform:8080` inside `cubebi-net` only (the proxy answers 404 and never forwards it); needs the `X-Cubebi-Internal` header (403 without it or with a wrong one); a record whose values cannot be built, or that Postgres refuses, is skipped ([details](#query-log-events)) |
 
 ### Sign-in
@@ -1607,7 +1621,26 @@ append-only.
 | Changes made in Keycloak | Not in `audit_log`: CubeBI does not see role, group or attribute changes made in Keycloak's admin console. Since task 1.7.3 Keycloak's own admin events record them in realm `cubebi` (the operation, the resource path with the ids changed, the time, the administrator's user id, client and IP address, for a group-membership change the user's username and e-mail, D-1.7-k, and for a user disabled or enabled the flag's old and new value, D-1.7-l; not which role or attribute value), a second store outside the rules above: it holds an IP address and, in group-membership events, an e-mail address, the master administrator can clear it or turn it off, and it lives in the `keycloak` database ([ADR 0032](/decisions/0032-audit-log); the rest stays open under task 1.8.9) |
 | Backups | In every backup of `bi_app`, rows included; `scripts/test-restore-runbook.sh` checks that a restore of a backup leaves exactly the dump's rows, by their count and the hash of the rows ordered by `id` (only the count and the hash are printed). So that the dump's rows and those from before differ, it writes made-up rows (`actor_sub` and `actor_name` `apitest-restore-<case>-dump` and `-before`) through `psql` in `<prefix>-db`; it can never remove them, so a stack it ran on keeps those not dropped with a set-aside schema ([Restore runbook test](#restore-runbook-test)) |
 | `verify.sh` | Four checks of the catalogue (never of the rows, so they hold on an empty table): `audit_log` is owned by `bi_app` with exactly the columns above (type, `NOT NULL`, default, identity); it carries exactly the three `CHECK` constraints, no other; the trigger `audit_log_append_only` is enabled (`O`), `BEFORE`, per statement, for exactly `UPDATE`, `DELETE` and `TRUNCATE`, with no column list and no `WHEN` condition, and calls `public.audit_log_append_only()`, and it is the table's only trigger and the table has no rule (`pg_rewrite`); that function is `plpgsql`, returns `trigger`, and its source (`pg_proc.prosrc`) has the SHA-256 written in `verify.sh` (`83a10454…5148`). `verify.sh --self-test` fails each on a canned change (a disabled trigger, a missing event, a row-level trigger, a second trigger, a rule, another owner, a missing column, a replaced function body, a `WHEN` condition, an extra `CHECK`, and others) and compares the pinned hash with the migration of its tree. The catalogue is read as six lines, one per key, and no catalogue string is printed as it is: the trigger's function is compared in SQL (its `tgfoid` against `to_regprocedure('public.audit_log_append_only()')`) and printed as a fixed word, and every control character (CR and LF among them) of every value becomes `?`; a readout that is not exactly the six keys, once each, in order, fails all four (G1 pass 2 S1: a function name with a line feed could otherwise add or forge a line). The self-test also fails all four on a stray line after the trigger line, a second `others` line before the real one, and a missing, repeated or out-of-order line |
-| No reading route yet | The audit search and its API are task 1.7.2 (Admins, D-1.5-b) |
+| Who reads it | Admins, through `GET /api/audit-log` (below) and the page [Audit log](/guide/audit-log). Developers read one thing of it: the `username` of `GET /api/query-log` |
+
+#### The search
+
+`GET /api/audit-log` (task 1.7.2, `platform/src/routes/auditLog.ts`; permission `admin`). It only reads, and writes no
+record. Every parameter is optional; the filters given must all hold.
+
+| Parameter | Rule |
+|---|---|
+| `actor_sub` | The subject, exactly; 1 to 255 characters |
+| `actor_name` | A part of the username, whatever its case; 1 to 255 characters, each taken literally (`%`, `_` and `\` too) |
+| `action`, `outcome` | One of the values of the tables above |
+| `from`, `to` | `YYYY-MM-DDTHH:MM`, with seconds and milliseconds or without (`:SS`, `:SS.fff`), and always a zone: `Z` or an offset such as `+05:30` (the `+` sent as `%2B`). `from` is in the window, `to` is not; `from` must not be after `to` |
+| `limit` | A whole number, 100 when left out; under 1 is 1, over 200 is 200 |
+
+The answer is `{ "rows": […], "truncated": … }`, with `Cache-Control: no-store`: the newest rows first (by `at`, then
+`id`), each with the nine columns above (`id` as a string), and `truncated` `true` when more rows match than the limit let
+through. A value that fails its rule, or a parameter given twice, is `400 {"error":"Bad request"}` before the database is
+asked; an unknown parameter is ignored. There is no next page: narrow the window.
+The search by name reads the whole table (only `at` and `actor_sub` with `at` are indexed).
 
 ## Cube configuration hooks in `cube/cube.js`
 

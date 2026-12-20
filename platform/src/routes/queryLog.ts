@@ -1,6 +1,8 @@
 // The query log: POST /internal/query-log receives batches from the logger hook in cube/cube.js; GET /api/query-log
 // lists them (the query-log.read permission: Developer and above, src/permissions.ts). A record whose values cannot be
 // built, or that Postgres refuses, is skipped and counted in the log; the rest of its batch is stored.
+// Each listed row also carries username: the name in its subject's latest sign-in record of audit_log (kept forever, while
+// a session row goes at sign-out), or null without one (plan 1.7 package 2). Nothing else of audit_log is in the answer.
 import { timingSafeEqual } from 'node:crypto';
 import type { Express } from 'express';
 import type pg from 'pg';
@@ -188,12 +190,14 @@ export function registerQueryLog(app: Express, pool: pg.Pool, internalToken: str
       let where = '';
       if (req.query.status === 'success' || req.query.status === 'error') {
         params.push(req.query.status);
-        where = 'WHERE status = $2';
+        where = 'WHERE q.status = $2';
       }
       const { rows } = await pool.query(
-        `SELECT id, at, request_id, status, event, api_type, user_sub, query, sql, duration_ms,
-                used_pre_aggregations, db_type, error
-         FROM query_log ${where} ORDER BY at DESC LIMIT $1`,
+        `SELECT q.id, q.at, q.request_id, q.status, q.event, q.api_type, q.user_sub, q.query, q.sql, q.duration_ms,
+                q.used_pre_aggregations, q.db_type, q.error,
+                (SELECT a.actor_name FROM audit_log a WHERE a.actor_sub = q.user_sub AND a.action = 'sign-in'
+                 ORDER BY a.at DESC, a.id DESC LIMIT 1) AS username
+         FROM query_log q ${where} ORDER BY q.at DESC LIMIT $1`,
         params,
       );
       res.json(rows);

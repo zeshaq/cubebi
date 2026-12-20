@@ -3308,7 +3308,7 @@ ACCESS_SPECS=(
   'GET /api/charts -' 'GET /api/charts/0 -' 'POST /api/charts {}' 'PUT /api/charts/0 {}' 'DELETE /api/charts/0 -'
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
-  'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -'
+  'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
   'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'
   'POST /api/admin/view-as {}' 'DELETE /api/admin/view-as -'
 )

@@ -8,7 +8,7 @@ export const PEOPLE = {
   'demo-developer': { shown: 'Demo Developer', items: ['Dashboards', 'Charts', 'Explore', 'Data model'] },
   'demo-finance': { shown: 'Demo Finance', items: ['Dashboards', 'Charts'] },
   'demo-de': { shown: 'Demo Germany', items: ['Dashboards', 'Charts'] },
-  'demo-admin': { shown: 'Demo Admin', items: ['Dashboards', 'Charts', 'Explore', 'Data model'] },
+  'demo-admin': { shown: 'Demo Admin', items: ['Dashboards', 'Charts', 'Explore', 'Data model', 'Audit log'] },
 };
 
 /** The Tab order's first names: the open rail beside the page, or the narrow screen's bar above it. */

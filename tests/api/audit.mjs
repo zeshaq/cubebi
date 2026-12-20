@@ -1,9 +1,9 @@
 // The audit log (plan 1.7 package 1, task 1.7.1, ADR 0032), step 7 of the plan: run by scripts/test-api.sh as a coprocess
-// after the roles, never by `node --test` (the name does not end in .test.mjs). It signs in as two apitest-user-… users
-// that test-api.sh created for this run (user 12, a Viewer, and user 13, an Explorer) and reads public.audit_log only
-// through test-api.sh's operations, one line "@ask <operation> <arguments>" at a time: "auditmax", "audit <user> <mark>",
-// "auditnew <mark>", "auditrun", "auditscan", "appendonly <update|delete|truncate>", "failclosed <add|drop>" and "hash"
-// (the content hash). The answers are compared here and never printed: a result line holds a label and, on a failure,
+// after the roles, never by `node --test` (the name does not end in .test.mjs). It signs in as apitest-user-… users
+// that test-api.sh created for this run (user 12, a Viewer, and user 13, an Explorer; for the search also 6, a Developer,
+// and 15, an Admin) and reads public.audit_log, apart from the search itself, only through test-api.sh's operations, one line "@ask <operation> <arguments>" at a time: "auditmax", "audit <user> <mark>",
+// "auditnew <mark>", "auditrun", "auditscan", "appendonly <update|delete|truncate>", "failclosed <add|drop>", "qlrow",
+// "qldel <subject>" and "hash" (the content hash). The answers are compared here and never printed: a result line holds a label and, on a failure,
 // counts, booleans or fixed codes only.
 //
 // - No unauthenticated record: twenty callbacks without a cookie, with a made-up code and state, and the requests
@@ -20,17 +20,26 @@
 //   the content hash is unchanged; the constraint is then dropped (and test-api.sh drops it on every exit path).
 // - Append-only: UPDATE, DELETE and TRUNCATE (WHERE false, inside a transaction that is rolled back, as bi_app) each
 //   fail with the trigger's own text.
+// - The search (plan 1.7 package 2, GET /api/audit-log): an Admin finds the records of its own actions by subject, by a part
+//   of the name, by action, by a window of time and by limit, newest first, each equal to the stored record; a value that
+//   fails its rule is 400; a Viewer and a Developer are 403 with a refused record; a search writes no record.
+// - User names in the query log (the same package, GET /api/query-log as the Developer): the row of a query names its
+//   person also after they signed out; a subject without a sign-in record has the username null (a row "qlrow" makes).
 // - No secret in a record: every record of this run (since test-api.sh started) is read back and searched here for this
 //   program's cookie values (the app's and Keycloak's), CSRF tokens and the run's user passwords; test-api.sh searches
 //   the same records for the stack's client secret, session key and a JWT shape.
 // The cleanup deletes the apitest- objects this program made; it never deletes an audit row (append-only holds in tests
 // too). The last line on stdout is "@done <passed> <failed>".
 import readline from 'node:readline';
+import { randomUUID } from 'node:crypto';
 import { BASE, QUERY, browse, Jar, logout, me, signIn, testUser, uniqueName } from './lib.mjs';
 
 const ORIGIN = new URL(BASE).origin;
 const VIEWER = testUser(12);
 const EXPLORER = testUser(13);
+const DEVELOPER = testUser(6); // not user 14, whose role tests/api/roles.mjs takes away earlier in a whole run
+const ADMIN = testUser(15);
+const FLUSH_MS = 20_000; // Cube's hook posts the query log every 2 seconds; allow for a busy host
 const POLL_MS = 5_000;
 
 // ---- The coprocess protocol -------------------------------------------------------------------------------------------
@@ -103,7 +112,7 @@ async function signedIn(user) {
   const m = await me(jar);
   if (m.status !== 200 || typeof m.body?.csrfToken !== 'string') throw new Error(`GET /api/me answered ${m.status}`);
   remember(jar, m.body.csrfToken);
-  return { jar, csrf: m.body.csrfToken };
+  return { jar, csrf: m.body.csrfToken, sub: m.body.sub };
 }
 
 // Objects to delete at the end (charts and dashboards this program made, or a refused POST wrongly accepted).
@@ -113,6 +122,9 @@ const adopt = (kind, a) => { if (a.status >= 200 && a.status < 300 && Number.isI
 // ---- The program -----------------------------------------------------------------------------------------------------------
 let explorer = null;
 let viewer = null;
+let developer = null;
+let admin = null;
+let queryRowSubject = null;
 let failClosedAdded = false;
 
 async function main() {
@@ -276,11 +288,121 @@ async function main() {
   for (const statement of ['update', 'delete', 'truncate']) {
     check(`${statement.toUpperCase()}: the trigger's own error`, await ask('appendonly', statement), 'append-only');
   }
+
+  await searchCases();
+  await queryLogNames();
+}
+
+/** One search as a session: the answer's status and body, the rows' ids as numbers. */
+async function find(s, filters) {
+  const a = await send(s, 'GET', `/api/audit-log?${filters instanceof URLSearchParams ? filters : new URLSearchParams(filters)}`);
+  return { ...a, ids: Array.isArray(a.json?.rows) ? a.json.rows.map((r) => Number(r.id)) : null, truncated: a.json?.truncated };
+}
+
+async function searchCases() {
+  section("The search (GET /api/audit-log): an Admin finds its own actions' records, newest first (user 15)");
+  const before = await mark();
+  admin = await signedIn(ADMIN);
+  const chart = await send(admin, 'POST', '/api/charts', { name: uniqueName('audit-search'), query: QUERY });
+  adopt('charts', chart);
+  await sleep(50); // the window below ends between the two records, compared in milliseconds
+  const gone = await send(admin, 'DELETE', `/api/charts/${chart.json?.id}`);
+  if (gone.status === 204) leftovers.charts.delete(chart.json?.id);
+  const stored = (await recordsOf(ADMIN, before)).reverse();
+  check('the Admin signed in, created a chart and deleted it: three records',
+    stored.map((r) => r.action), ['chart.delete', 'chart.create', 'sign-in']);
+  const [deleted, created, signIn_] = stored.map((r) => r.id);
+  const quiet = await mark();
+
+  const bySub = await find(admin, { actor_sub: admin.sub });
+  // In a whole run the role program used this Admin before, so the subject has older records: those up to the mark are left
+  // out here, and every search below starts at the time of this sign-in.
+  const fresh = (bySub.json?.rows ?? []).filter((r) => Number(r.id) > before);
+  check('by subject: 200, these records first, newest first, and nobody else\'s',
+    [bySub.status, bySub.ids?.slice(0, 3), fresh.length, (bySub.json?.rows ?? []).every((r) => r.actor_sub === admin.sub)], [200, [deleted, created, signIn_], 3, true]);
+  if (fresh.length !== 3) throw new Error('the search did not give the three records the other cases need');
+  const at = (i) => fresh[i].at;
+  const since = { from: at(2) };
+  // Compared here, never printed on a match or a mismatch beyond the booleans.
+  check('  ... each with the fields of the stored record, the subject and a time',
+    fresh.map((r, i) => JSON.stringify([r.actor_name, r.action, r.outcome, r.object_type, r.object_id, r.detail])
+      === JSON.stringify([stored[i].actor_name, stored[i].action, stored[i].outcome, stored[i].object_type, stored[i].object_id, stored[i].detail])
+      && r.actor_sub === admin.sub && !Number.isNaN(Date.parse(r.at)) && Object.keys(r).length === 9), [true, true, true]);
+  check('by a part of the name, in capitals', (await find(admin, { ...since, actor_name: ADMIN.name.slice(-8).toUpperCase() })).ids, [deleted, created, signIn_]);
+  const wild = await find(admin, { actor_name: `${ADMIN.name.slice(0, -1)}_` });
+  check('  ... a _ is no wildcard: nothing', [wild.status, wild.ids], [200, []]);
+  check('by action and subject', (await find(admin, { ...since, actor_sub: admin.sub, action: 'chart.create' })).ids, [created]);
+  check('by outcome and subject', [(await find(admin, { ...since, actor_sub: admin.sub, outcome: 'ok' })).ids, (await find(admin, { ...since, actor_sub: admin.sub, outcome: 'refused' })).ids], [[deleted, created, signIn_], []]);
+  check("by a window from the creation's time to the deletion's: the start is in it, the end is not",
+    (await find(admin, { actor_sub: admin.sub, from: at(1), to: at(0) })).ids, [created]);
+  const cut = await find(admin, { ...since, actor_sub: admin.sub, limit: '2' });
+  check('by limit 2: the two newest, and the answer says it is cut', [cut.ids, cut.truncated], [[deleted, created], true]);
+  const exact = await find(admin, { ...since, actor_sub: admin.sub, limit: '3' });
+  check('by limit 3, exactly as many as there are: not cut', [exact.ids, exact.truncated], [[deleted, created, signIn_], false]);
+  const ends = await find(admin, { actor_sub: admin.sub, from: '0001-01-01T00:00+23:59', to: '9999-12-31T23:59-23:59' });
+  check('from the first to the last time that can be written: 200, all three among them', [ends.status, ends.ids?.slice(0, 3)], [200, [deleted, created, signIn_]]);
+
+  const bad = '{"error":"Bad request"}';
+  for (const [label, query] of [
+    ['an unknown action', 'action=nosuch'], ['an unknown outcome', 'outcome=nosuch'], ['a bare date', 'from=2026-12-01'],
+    ['a time without a zone', 'to=2026-12-01T00:00'], ['a day that does not exist', 'from=2026-02-31T00:00Z'],
+    ['from after to', 'from=2026-12-02T00:00Z&to=2026-12-01T00:00Z'], ['a fractional limit', 'limit=1.5'],
+    ['an empty subject', 'actor_sub='], ['a NUL in the name', 'actor_name=%00'], ['a repeated parameter', 'actor_sub=a&actor_sub=b'],
+  ]) {
+    const a = await send(admin, 'GET', `/api/audit-log?${query}`);
+    check(`${label}: 400 with the fixed body`, [a.status, a.text], [400, bad]);
+  }
+  await sleep(1_500);
+  check('none of these searches wrote a record', await newSince(quiet), 0);
+
+  viewer ??= await signedIn(VIEWER);
+  developer = await signedIn(DEVELOPER);
+  for (const [who, s, user] of [['viewer', viewer, VIEWER], ['developer', developer, DEVELOPER]]) {
+    const since = await mark();
+    const a = await send(s, 'GET', '/api/audit-log?limit=1');
+    check(`the ${who}: 403 with the fixed body`, [a.status, a.text], [403, '{"error":"Not allowed for your role"}']);
+    check('  ... and one refused record, the entry GET /api/audit-log and the role',
+      (await poll(user, since, ofAction('refused'))).map((r) => [r.object_id, r.detail]), [['GET /api/audit-log', { role: who }]]);
+  }
+}
+
+async function queryLogNames() {
+  section('User names in the query log (GET /api/query-log as the Developer, user 6)');
+  const rowsWhere = async (pick) => {
+    const a = await send(developer, 'GET', '/api/query-log?limit=1000');
+    if (a.status !== 200 || !Array.isArray(a.json)) throw new Error(`GET /api/query-log answered ${a.status}`);
+    return a.json.filter(pick);
+  };
+  {
+    const s = await signedIn(EXPLORER);
+    const callerId = `apitest-audit-${randomUUID().slice(0, 8)}`;
+    const path = `/cubejs-api/v1/load?query=${encodeURIComponent(JSON.stringify(QUERY))}`;
+    const load = await fetch(BASE + path, { headers: { cookie: s.jar.header('/cubejs-api/v1/load'), 'x-request-id': callerId }, signal: AbortSignal.timeout(60_000) });
+    await load.text();
+    const out = await logout(s.jar, s.csrf);
+    check('the Explorer sends a query and signs out', [load.status, out.status], [200, 200]);
+    const mine = (r) => (r.request_id ?? '').includes(callerId);
+    const until = Date.now() + FLUSH_MS;
+    let rows = await rowsWhere(mine);
+    while (!rows.length && Date.now() < until) {
+      await sleep(500);
+      rows = await rowsWhere(mine);
+    }
+    check("  ... its row is in the query log, with the Explorer's subject and username, though the session is gone",
+      [rows.length > 0, rows.every((r) => r.user_sub === s.sub && r.username === EXPLORER.name)], [true, true]);
+  }
+  queryRowSubject = await ask('qlrow');
+  const rows = await rowsWhere((r) => r.user_sub === queryRowSubject);
+  check('a subject with no sign-in record: its one row has the username null',
+    [rows.length, rows.map((r) => ('username' in r ? r.username : 'no username field'))], [1, [null]]);
+  check('  ... and the row is deleted again', await ask('qldel', queryRowSubject), '1');
+  queryRowSubject = null;
 }
 
 /** Deletes every adopted object, with the Explorer's session (made anew if needed). */
 async function cleanUp() {
   if (failClosedAdded) await ask('failclosed', 'drop').catch(() => {});
+  if (queryRowSubject) await ask('qldel', queryRowSubject).catch(() => {});
   if (!leftovers.charts.size && !leftovers.dashboards.size) return;
   const writer = explorer ?? (await signedIn(EXPLORER).catch(() => null));
   if (!writer) return;
@@ -314,7 +436,7 @@ try {
   process.stderr.write(`  FAIL  the audit program stopped: ${e && e.message ? e.message.slice(0, 300) : e}\n`);
 } finally {
   await cleanUp().catch(() => {});
-  for (const s of [explorer, viewer]) {
+  for (const s of [explorer, viewer, developer, admin]) {
     if (s) await logout(s.jar, s.csrf).catch(() => {});
   }
   await scan().catch((e) => {

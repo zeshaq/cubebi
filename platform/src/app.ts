@@ -1,4 +1,4 @@
-// The Express application: the sign-in routes, the API for charts, dashboards and the query log, and the Cube proxy.
+// The Express application: the sign-in routes, the API for charts, dashboards, the query log and the audit search, and the Cube proxy.
 // The client's files are served by cubebi-proxy (ADR 0021), which forwards only /api and /cubejs-api here;
 // /internal/query-log is reached inside the network only. The order of the middleware and routes is part of the
 // behaviour: the host guard first, then the session middleware, default deny and CSRF, then the permission gate (plan 1.5
@@ -20,6 +20,7 @@ import { requirePermission, ROUTE_TABLE } from './permissions.js';
 import { finalErrorHandler, wrap } from './errors.js';
 import { allowedHosts, hostGuard } from './hostGuard.js';
 import { Oidc } from './oidc.js';
+import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { registerCharts } from './routes/charts.js';
 import { registerDashboards } from './routes/dashboards.js';
@@ -106,6 +107,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   );
 
   registerQueryLog(app, pool, config.internalToken);
+  registerAuditLog(app, pool);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });

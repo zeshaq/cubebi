@@ -4,6 +4,7 @@ import Charts from './pages/Charts.jsx';
 import Dashboards from './pages/Dashboards.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Model from './pages/Model.jsx';
+import AuditLog from './pages/AuditLog.jsx';
 import ChartView from './pages/ChartView.jsx';
 import { api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn, sentToSignIn, setSession } from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
@@ -220,6 +221,7 @@ export default function App() {
   else if (section === 'chart' && id) page = <ChartView key={id} id={id} />;
   else if (section === 'charts') page = <Charts />;
   else if (section === 'model') page = can('cube.sql') ? <Model /> : <NotForRole />;
+  else if (section === 'audit-log') page = can('admin') ? <AuditLog /> : <NotForRole />;
   else if (section === 'dashboards' && id) page = <Dashboard key={id} id={id} navigate={navigate} tellUnsaved={tellUnsaved} />;
   else page = <Dashboards navigate={navigate} />;
 

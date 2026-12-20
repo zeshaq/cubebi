@@ -35,7 +35,7 @@ plan 1.5 package 2) write through it. The reference lists every action and its `
 ([Audit log](/reference/configuration#audit-log)).
 
 **Rule 1: append-only.** The writer's one statement is an `INSERT`; nothing in the platform updates or deletes an audit
-row, and the search of task 1.7.2 will only select. A statement-level trigger, `audit_log_append_only`, runs
+row, and the search of task 1.7.2 only selects ("Reading the log", below). A statement-level trigger, `audit_log_append_only`, runs
 `public.audit_log_append_only()` `BEFORE UPDATE OR DELETE OR TRUNCATE` and raises the fixed error `audit_log is
 append-only`, for every role, the owner included. The tests' clean-up never deletes an audit row either.
 
@@ -123,6 +123,31 @@ migration that widens the `CHECK`, together with the writer's list.
   table entry and minute, while the map holds fewer than 10,000 pairs). The bound is per session, not per person: a
   person can hold many sessions, and a signed-in person writes one row per sign-in, and an Explorer one per content
   change, at the speed of their requests. The table grows with use, without limit, by D-1.7-a.
+
+## Reading the log
+
+*Added with task 1.7.2 (plan 1.7 package 2, 2026-12-20).*
+
+**Who.** Admins (D-1.5-b of plan 1.5), through `GET /api/audit-log` and the page [Audit log](/guide/audit-log). The gate decides
+with the effective role, so an admin under a lower role's "view as" context ([ADR 0036](/decisions/0036-view-as)) is refused as
+that role would be, and the refusal is recorded.
+
+**The search.** By subject (exact), by a part of the username (literal, whatever its case), by action, by outcome and by a window
+of time (the start in it, the end not), newest first, at most 200 records, with a flag that says when more match. A time
+needs its zone, so a search means the same on every host. Every value is checked before the database is asked, and is
+bound, never part of the statement ([reference](/reference/configuration#the-search)).
+
+**Reading writes nothing.** A search is not an audited event: a record per search would make the log grow by being read, and would
+bury what it is for. So the log does not say who read it.
+
+**The names in the query log.** `GET /api/query-log`, which Developers read, gives each row a `username`: the one in the latest
+`sign-in` record of the row's subject, or `null` without one. The source is this log and not the sessions, because a session's
+row goes at sign-out, and an old query must still name its person. It is the name at the latest sign-in, not at the time of the
+query. With it **usernames, and nothing else of `audit_log`, are readable by Developers**, who could already read the subjects
+and the queries. Under another identity provider a username may be an e-mail address (rule 2).
+
+**Cost.** The search by name reads the whole table, which is kept forever: accepted while the log is small. An index on
+`lower(actor_name)` would be a migration of its own.
 
 ## Keycloak's admin events (task 1.7.3)
 

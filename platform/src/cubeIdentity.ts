@@ -81,7 +81,9 @@ function own(c: Readonly<Record<string, unknown>>, key: string): unknown {
  * The claim rules over an ID token's raw claims (or a session row's stored claims; anything that is not an object holds
  * no claim). onGroupsProblem is called once when the groups claim gave an empty list because it was missing or
  * malformed. keys names the claims (the provider's, for a raw ID token; the row's own by default); a null country key
- * means nobody has a country (CUBEBI_OIDC_COUNTRY_CLAIM=-), so every policy that needs one gives no rows (rule 2).
+ * means nobody has a country (CUBEBI_OIDC_COUNTRY_CLAIM=-), so every policy that needs one gives no rows (rule 2). The
+ * exception is an admin's view-as context: its country is the one the admin chose (src/viewAs.ts, ADR 0036), whatever the
+ * provider carries, so a null country key does not give no rows there.
  */
 export function cubeIdentity(
   claims: unknown,

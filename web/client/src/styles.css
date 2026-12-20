@@ -446,3 +446,16 @@ button.link:hover { text-decoration: underline; background: none; }
 .more-menu > button { justify-content: center; min-width: 32px; padding: var(--space-1); }
 /* The data model's member tables are wider than a narrow screen: they scroll inside their card, not the page. */
 .model-view { overflow-x: auto; }
+/* The audit log: the search form in even columns, as many as fit; the button stands on the fields' line. */
+.audit-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); align-items: end; gap: var(--space-3); }
+.audit-filters .field { min-width: 0; }
+.audit-filters button { justify-self: start; }
+.audit-filters input, .audit-filters select { width: 100%; min-width: 0; }
+.audit-result { position: relative; }
+.audit-truncated { margin: 0 0 var(--space-3); }
+.audit-result .table-wrap { max-height: none; }
+.audit-result td { vertical-align: top; }
+/* An object and its detail may be long: they wrap, so that a wide screen shows the whole table. */
+.audit-result td:nth-child(n + 5) { min-width: 100px; white-space: normal; overflow-wrap: anywhere; }
+.audit-result td:nth-child(6) { min-width: 140px; }
+.audit-subject { display: block; }
