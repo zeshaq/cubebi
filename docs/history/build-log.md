@@ -9733,3 +9733,17 @@ After the G1 security review (one "should fix", S1, and four of its notes).
 - **Verified:** `tests/web/` 84 of 84. Final rehearsal (`--upgrade-from 6f74a5b --worktree`, 3834 s): 199 checks of `verify.sh`, the API tests with their counts as before,
   "UI CHECKS PASSED: 182 checks in 8 files" (386 s of the run's 900), the restore runbook 340 passed, "REHEARSAL PASSED.". The
   self-tests of `test-ui.sh` (110), `slots.sh` (271) and `run-kimi.sh` (298), 0 failed. The docs build: complete. Screenshots looked at in both themes and widths.
+
+### Review outcome (orchestrator, 2026-12-20)
+
+- **G1, security tier, two passes.** Pass 1 on `6f74a5b..3c5a099`: approve, one should fix, eight notes. Fix round 1; pass 2 on `484185a..7349524`:
+  approve, eight notes, none to fix. Approved head `7349524`. Both reports are filed unchanged under `docs/history/reviews/`
+  (`2026-12-20-g1-1.4.6-view-as-client.md` and `…-pass-2.md`). One fix round of the two the gate allows was used.
+- **Every fingerprint comparison held.** The other projects' objects that came and went are their own.
+- **The build's slip** (lines of a here-document ran as unknown commands on the host) wrote nothing and tried to write nothing; it is accepted under the
+  owner's standing word on read-only slips.
+- **To report to the owner as added restrictions:** the three refused rows of the quick copy's table and the count of contexts in `test-ui.sh`.
+- **Carried to the next change of the client:** when a session has ended, the "Sign-in could not keep a session" view can still flash if the ask's 401
+  comes before another request's (guarding the redirect in `fetchWithAuth` would close it); at 390 px the bar's sign cuts the country; the donut's
+  legend lies over the ring at 390 px. **To the next change of the files:** the tests of `tests/web/` as `CLAUDE.md` (task 1.1.12) and the comment above
+  the "Web tests" step of `ci.yml` describe them, without the view-as rules.
