@@ -4,10 +4,12 @@ import Button from './ui/Button.jsx';
 import Dialog from './ui/Dialog.jsx';
 import Menu from './ui/Menu.jsx';
 import Icon from './ui/icons.jsx';
+import ViewAsPanel from './ui/ViewAsPanel.jsx';
 
 // The account menu's texts (rule R4 of plan 2.0: kept together, never inline in markup).
 const USER_MENU = {
   menu: 'Account',
+  viewAs: 'View as…',
   signOut: 'Sign out',
   signingOut: 'Signing out…',
   everywhere: 'Sign out everywhere',
@@ -100,7 +102,13 @@ export function SessionServiceBanner({ count }) {
 // meantime is not left showing while the session lives once the service answers.
 // On a narrow screen a plain "Sign out" that starts waiting closes the navigation overlay (Shell), so the banner's notice
 // and "Try again" are in reach; the dialog's wait keeps the overlay, as the dialog is the way out then.
-export function UserMenu({ user, onSignedOut, compact = false }) {
+//
+// `viewAs` ({ offered, csrf, closeNavigation }) is the admin's entry "View as…" above "Sign out" (plan 1.4 package 9): it is
+// offered by the latest GET /api/me (offersViewAs), never by `user`, the answer the page was drawn with. It opens
+// ui/ViewAsPanel.jsx. On a narrow screen the open navigation, which makes the page inert and holds focus, is closed first.
+// When the panel closes, focus goes to this menu's button, or, where the closed navigation hides it, to the bar's "Open
+// navigation".
+export function UserMenu({ user, onSignedOut, compact = false, viewAs = {} }) {
   const [busy, setBusy] = useState(false);
   const [confirmEverywhere, setConfirmEverywhere] = useState(false);
   const [error, setError] = useState('');
@@ -110,6 +118,20 @@ export function UserMenu({ user, onSignedOut, compact = false }) {
   const waitingNow = useRef(false);
   const sending = useRef(false);
   useEffect(() => () => abort.current?.abort(), []);
+  const [panelWanted, setPanelWanted] = useState(false);
+  const panel = panelWanted && Boolean(viewAs.offered);
+  const root = useRef(null);
+  const panelWas = useRef(false);
+  useEffect(() => {
+    if (!viewAs.offered) setPanelWanted(false);
+    // The panel's own clean-up (SidePanel) runs before this, so this focus is the one that stays.
+    if (panelWas.current && !panel) {
+      const button = root.current?.querySelector('button');
+      const shown = button && button.getClientRects().length > 0;
+      (shown ? button : document.querySelector('.shell-bar button'))?.focus();
+    }
+    panelWas.current = panel;
+  }, [panel, viewAs.offered]);
   // The trigger shows the person's name, or the fixed "Account" as its visible text when there is no name at all (an
   // empty, icon-like trigger is what Menu refuses without a fixed label, menuTriggerName).
   const name = String(user.displayName || '').trim() || String(user.username || '').trim();
@@ -159,6 +181,15 @@ export function UserMenu({ user, onSignedOut, compact = false }) {
     setConfirmEverywhere(false);
   };
   const items = [
+    ...(viewAs.offered ? [{
+      id: 'view-as',
+      label: USER_MENU.viewAs,
+      disabled: Boolean(busy),
+      onSelect: () => {
+        viewAs.closeNavigation?.();
+        setPanelWanted(true);
+      },
+    }] : []),
     {
       id: 'sign-out',
       label: busy === 'one' ? USER_MENU.signingOut : USER_MENU.signOut,
@@ -176,7 +207,7 @@ export function UserMenu({ user, onSignedOut, compact = false }) {
     },
   ];
   return (
-    <>
+    <div ref={root}>
       <Menu
         className="user-menu"
         popoverClassName="menu-popover-rail"
@@ -206,6 +237,7 @@ export function UserMenu({ user, onSignedOut, compact = false }) {
       >
         <p>{USER_MENU.confirmText}</p>
       </Dialog>
-    </>
+      {panel && <ViewAsPanel csrf={viewAs.csrf} onClose={() => setPanelWanted(false)} />}
+    </div>
   );
 }

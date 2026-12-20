@@ -412,7 +412,7 @@ untracked files included. A moved file counts with both its paths. The table is 
 
 | Verdict | Paths |
 |---|---|
-| Refused | any `.gitattributes` or `.gitignore`; in `web/client/src/`: `api.js`, `AuthViews.jsx`, `App.jsx`, `main.jsx`, `ui/Shell.jsx`, `ui/NoAccess.jsx` (the session, sign-in, the CSRF token and the decisions by role); `docs/runbooks/**`, `docs/guide/workflow.md`, `docs/design/operating-model.md`, `docs/reference/versions.md`, `docs/.vitepress/**`, `docs/package.json`, `docs/package-lock.json` |
+| Refused | any `.gitattributes` or `.gitignore`; in `web/client/src/`: `api.js`, `AuthViews.jsx`, `App.jsx`, `main.jsx`, `ui/Shell.jsx`, `ui/NoAccess.jsx`, `components/viewAs.js`, `ui/ViewAsPanel.jsx`, `ui/ViewAsBanner.jsx` (the session, sign-in, the CSRF token and the decisions by role, or a view-as context); `docs/runbooks/**`, `docs/guide/workflow.md`, `docs/design/operating-model.md`, `docs/reference/versions.md`, `docs/.vitepress/**`, `docs/package.json`, `docs/package-lock.json` |
 | Allowed | `web/client/src/**`, `web/client/public/**`, `tests/web/**`, `tests/ui/pages/**`, files ending in `.md` under `docs/` |
 | Refused | everything else |
 
@@ -908,19 +908,26 @@ reach are the copy's own containers, anything the host or another project publis
 internet by address. A start is refused while a container of that name exists.
 
 **Verdict.** The script decides, not the container: exit status 0, the runner's end line with the counts the script read
-itself, no `FAIL` line, at least one `PASS` line per file, theme and width, an unchanged SHA-256 of the saved content, and
-no `apitest-` chart or dashboard before or after. Objects are named `apitest-ui-<8 hex>-…`; any left over fail the run and
+itself, no `FAIL` line, at least one `PASS` line per file, theme and width, an unchanged SHA-256 of the saved content, no
+`apitest-` chart or dashboard before or after, and no session of the copy that holds a "view as" context before or after
+(`view_as IS NOT NULL`, counted with `psql`; a count that cannot be read is refused before the run and fails it after).
+Objects are named `apitest-ui-<8 hex>-…`; any left over fail the run and
 are then deleted, by that exact prefix, under `SET ROLE bi_app`.
 
 **What is repeated.** Two things, once each, and the line says so. A check that failed and met
 `net::ERR_NETWORK_CHANGED`: the runner first removes the charts and dashboards the first attempt made, by their names and
-through the app, and when it cannot, the check is not repeated and fails. And a password that Keycloak asks for again
+through the app, and when it cannot, the check is not repeated and fails. It also stops a "view as" context the attempt
+started, before a repeat and after a check that failed. And a password that Keycloak asks for again
 because the sign-in fell in the whole second of the user's last sign-out (it is given in the next second, as the platform
 requires). A password Keycloak refused is never sent again: the run stops with exit 2.
 
 **Limits.** 30 seconds per wait, 90 where Cube answers, 15 minutes for the whole run. The container enforces the last one
 itself and ends when the script goes away, killed or not. After a `kill -9` of the script its objects stay, and the next
-run refuses: make a new copy.
+run refuses: make a new copy. The same holds for a context that was left; it also goes with its session (30 idle minutes,
+then the purge, every 10). Nothing clears one by hand: the platform's own stop has an audit record.
+
+**A second tab.** `page.tab()` opens one in the first page's browser context: the same cookies and `BroadcastChannel`, its
+own `sessionStorage`. The runner watches it like every page and closes it when the check ends.
 
 **Secrets.** The password is the first line the script writes to the container's stdin. It is in no process's environment in
 the container, on no command line and in no field of `docker inspect`. The runner holds it in memory and types it into
@@ -928,8 +935,8 @@ Keycloak's form, so the page that shows the form gets it as it would from a pers
 with exit 2. The output is shown once the run has ended and only when the password is not in it; a file of the screenshot
 folder that holds it is deleted; both fail the run. `requests.txt` holds each request's method, origin, path and status, never a query, a header or a body.
 
-Exit 0 passed; 1 a check failed, the content changed, objects were there or left, or a secret was found; 2 refused,
-unusable, or stopped (Keycloak refused a password).
+Exit 0 passed; 1 a check failed, the content changed, objects were there or left, a context was left, or a secret was
+found; 2 refused (a context that is active already included), unusable, or stopped (Keycloak refused a password).
 
 ### Kimi launcher (`run-kimi.sh`)
 
@@ -1269,14 +1276,16 @@ Charts, an Explorer also Explore, and a Developer and an Admin also Data model. 
 cannot use, typed into the address bar, shows "Your role does not allow this". The client reads `GET /api/me` once per
 page load: after a change of role, the server follows at the session's next check (above), but an open page keeps the
 old role's navigation and controls until it is reloaded (a raised person sees no Explore page, a lowered one still sees
-it and gets the role message when saving).
+it and gets the role message when saving). Not so for an admin, or while a view-as context is shown: such a page asks
+`GET /api/me` again on what the person does and loads again when the role or the context changed ([View as](#view-as)).
 
 `verify.sh` checks that the account the first-administrator marker names holds the realm role `admin` (above, [Realm
 `cubebi`](#realm-cubebi)). `tests/api/roles.mjs` checks the whole table as each role ([API tests](#api-tests)).
 
 ### View as
 
-Task 1.4.6, first half (plan 1.4 package 8, [ADR 0036](/decisions/0036-view-as); D-1.4-x to D-1.4-aa). An admin asks
+Task 1.4.6 (plan 1.4 packages 8 and 9, [ADR 0036](/decisions/0036-view-as); D-1.4-x to D-1.4-ah; how to use it: [View
+as](/guide/view-as)). An admin asks
 CubeBI to answer one of their own sessions as a chosen **context** would be answered, to test access policies and role
 limits without a second account. CubeBI's own data only (O18): no request to governed data ever carries a context.
 
@@ -1287,7 +1296,7 @@ limits without a second account. CubeBI's own data only (O18): no request to gov
 | `DELETE /api/admin/view-as` | Needs the real role `admin` and the CSRF token. `204`; `409 {"error":"No view-as context is active"}` when the session holds none. In one transaction with its `view-as.stop` record (`stopped`): `500` and the context stays when it cannot be written |
 | While it is active | Only for a session whose real role is `admin` at that request: every other route of that session is decided with the context's role (`GET /api/me`'s `role` and `permissions` follow it, `realRole` and `viewAs` show the rest); the token for Cube carries the context's groups and country, the session's own subject and the admin's own role (D-1.4-y). Other sessions of the admin and every other person are not touched. A stored value that fails the validator is decided as Viewer with no group and no country |
 | It ends | When the admin stops it; when the session ends (sign-out, sign-out everywhere, a check that ends the session, the purge, a sign-in that replaces the row); or at the first session check after the admin role is lost (about a minute); a role that comes back does not bring it back. Each end writes one `view-as.stop` with its reason ([Audit log](#audit-log)). No time limit of its own |
-| Not yet | No menu entry and no banner until the client part (plan 1.4 package 9): reachable through the API only |
+| In the app | "View as…" in an admin's account menu, a banner with "Stop viewing as" on every page while a context is active, and the other open tabs of the browser following ([Interface patterns](/design/ui-patterns#view-as)). A display drawn from `GET /api/me`; this table's routes decide. The client keeps the time a tab last loaded again for this in the browser's `sessionStorage` (`cubebi-loaded-again`) and tells its other tabs with a message that carries nothing (`BroadcastChannel` `cubebi-session`); nothing of either reaches the server |
 
 ### Host check
 

@@ -33,8 +33,8 @@
 #
 # The script decides, not the container. It lists the check files itself, and prints "UI CHECKS PASSED" only when the
 # container ended with 0, the runner's end line is there and its counts equal the lines read here, no line is FAIL, every
-# file has at least one PASS for each theme and width, the saved content is unchanged (a hash) and no apitest- object was
-# left. Otherwise the reasons and "UI CHECKS FAILED.". A run with --only or with CUBEBI_UI_TESTS_DIR ends in
+# file has at least one PASS for each theme and width, the saved content is unchanged (a hash), no apitest- object was
+# left and no session of the copy holds a "view as" context. Otherwise the reasons and "UI CHECKS FAILED.". A run with --only or with CUBEBI_UI_TESTS_DIR ends in
 # "UI CHECKS of … PASSED (a part, not the whole run)".
 #
 # Time: every wait in the browser has a limit (30 s, 90 s where Cube answers) and the whole run has one of 15 minutes. The
@@ -52,13 +52,19 @@
 # exists. At the end it counts them, fails on any, deletes those of this run (that exact prefix and random part,
 # in a psql session under SET ROLE bi_app), and counts again. The delete also runs when the script is interrupted. After a
 # kill -9 of the script the container ends, but the objects stay and the next run refuses: make a new copy.
+# A "view as" context (plan 1.4 package 9) belongs to a session, and the runner stops one that a failed check left. The
+# copy's sessions with a context are counted before the run (any, or a count that cannot be read: refused) and after it
+# (the same: failed). Nothing clears one: the platform's own stop writes an audit record, a change by hand would not. A copy
+# that refuses for this reason is replaced through rehearse-rebuild.sh, or waited out (the session's 30 idle minutes, then
+# the purge, every 10).
 #
 # Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_PREFIX (optional, must match), TMPDIR (required: the slot's scratch folder, in
 # slot N a folder named slotN; never a checkout, inside one or a parent of one, nor another slot's scratch folder),
 # CUBEBI_UI_TESTS_DIR (a scratch copy of tests/ui under TMPDIR, for trying a deliberately broken check; its Dockerfile is
 # never built: the image always comes from this tree's).
-# Exit status: 0 passed (or listed, cleaned); 1 a check failed, the content changed, a secret was found or objects were
-# left; 2 refused or unusable (an argument, an address, a folder, the Dockerfile: before any docker command).
+# Exit status: 0 passed (or listed, cleaned); 1 a check failed, the content changed, a secret was found, or objects or a
+# "view as" context were left; 2 refused or unusable (an argument, an address, a folder, the Dockerfile: before any docker
+# command; a context that is active on the copy already).
 # Needs: bash, docker, git, openssl, sha256sum, od.
 set -euo pipefail
 
@@ -231,7 +237,7 @@ holds_secret() {
 
 # ---- 3. The self-test ----------------------------------------------------------------------------------------------
 self_test() {
-  local passes=0 failures=0 tmp rc out err calls text spec args url repo good made
+  local passes=0 failures=0 tmp rc out err calls text spec args url repo good made before after want ran
   expect() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; passes=$((passes + 1));
              else printf '  FAIL  %s (wanted %s, got %s)\n' "$1" "$2" "$3"; failures=$((failures + 1)); fi; }
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/cubebi-uitest-selftest.XXXXXX")" && tmp="$(cd "$tmp" && pwd -P)"
@@ -394,7 +400,18 @@ EOF
 case "$1 $2" in
   "ps "* | "image inspect") exit 0 ;;
   "build "*) cat >/dev/null; exit 0 ;;
-  "exec "*) case "$*" in *"select (select count"*) echo 0 ;; *) echo '[]' ;; esac; exit 0 ;;
+  "exec "*)
+    case "$*" in
+      *"view_as is not null"*)
+        # The sessions with a context, by itself: the first time UI_STUB_BEFORE, then UI_STUB_AFTER (unset: 0). "fails" is
+        # a database that does not answer; any other text is printed as it is.
+        if [ -e "$UI_STUB/asked" ]; then left="${UI_STUB_AFTER-0}"; else left="${UI_STUB_BEFORE-0}"; : >"$UI_STUB/asked"; fi
+        [ "$left" != fails ] || exit 1
+        echo "$left" ;;
+      *"select (select count"*) echo 0 ;;
+      *) echo '[]' ;;
+    esac
+    exit 0 ;;
   "inspect "*) case "$*" in *NetworkSettings*) echo "cubebi-rb-net " ;; *) echo "$UI_STUB/copy" ;; esac; exit 0 ;;
   "run "*) ;;
   *) echo "stub $*"; exit 1 ;;
@@ -426,6 +443,34 @@ EOF
     expect "the whole run passes, with the password as the first line of stdin; its value and its variable's name in no argument and no variable" "0 yes 0 0 0 0 yes" \
       "$rc $(case "$out" in *"UI CHECKS PASSED: "*) echo yes ;; *) echo no ;; esac) $(held)"
     expect "  ... nor is the value shown" 0 "$(printf '%s\n%s\n' "$out" "$err" | grep -cF -- "$pw")"
+
+    echo "The sessions with a \"view as\" context, counted before and after the run (the same stub)"
+    counted() { # counted <before> <after>: a whole run on the stub; sets rc, out, err and ran (whether docker run was called)
+      rm -f "$stub/seen" "$stub/asked"
+      run_ui PATH="$stub/bin:$PATH" UI_STUB="$stub" UI_STUB_BEFORE="$1" UI_STUB_AFTER="$2" --
+      if [ -e "$stub/seen" ]; then ran=yes; else ran=no; fi
+    }
+    in_out() { case "$out" in *"$1"*) echo yes ;; *) echo no ;; esac; }
+    counted 0 0
+    expect "the baseline: none before, none after: the run passes" "0 yes yes" "$rc $ran $(in_out "UI CHECKS PASSED: ")"
+    while IFS='|' read -r before want; do
+      counted "$before" 0
+      expect "before the run '$before': refused (exit 2), for that reason, and nothing ran" "2 no yes no" "$rc $ran $(has "$want") $(in_out "UI CHECKS")"
+    done <<'EOF'
+fails|could not count the sessions with a "view as" context
+|could not count the sessions with a "view as" context
+two|could not count the sessions with a "view as" context
+1|1 session(s) of cubebi-rb-db hold a "view as" context
+EOF
+    while IFS='|' read -r after want; do
+      counted 0 "$after"
+      expect "after the run '$after': failed (exit 1), for that reason" "1 yes yes yes" "$rc $ran $(in_out "$want") $(in_out "UI CHECKS FAILED.")"
+    done <<'EOF'
+fails|the sessions with a "view as" context could not be counted after the run
+|the sessions with a "view as" context could not be counted after the run
+two|the sessions with a "view as" context could not be counted after the run
+1|1 session(s) hold a "view as" context after the run
+EOF
   fi
 
   expect "the runner's own limit (RUN_LIMIT in tests/ui/run.mjs) is this script's" "$((RUN_LIMIT / 60))" \
@@ -551,6 +596,13 @@ psql_q() { docker exec "$COPY-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_
 leftovers() {
   psql_q -c "select (select count(*) from charts where name like 'apitest-%') + (select count(*) from dashboards where name like 'apitest-%')"
 }
+# contexts: the number of sessions that hold a "view as" context; returns 1 when it is not read as a number.
+contexts() {
+  local n
+  n="$(psql_q -c "select count(*) from sessions where view_as is not null" 2>/dev/null)" || return 1
+  [[ "$n" =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "$n"
+}
 # content_hash: rule 5 of the 1.1 plan, as in test-api.sh: only the hash leaves the function.
 content_hash() {
   local out
@@ -568,6 +620,9 @@ before_left="$(leftovers)" || refuse "could not read $COPY-db (is the copy runni
   echo "test-ui: they are left from a run that was killed, or were made by hand; make a new copy." >&2
   exit 1
 }
+before_contexts="$(contexts)" || refuse "could not count the sessions with a \"view as\" context on $COPY-db"
+[ "$before_contexts" = 0 ] ||
+  refuse "$before_contexts session(s) of $COPY-db hold a \"view as\" context already; make a new copy, or wait until the sessions have ended (up to 40 minutes). Nothing clears one by hand."
 h1="$(content_hash)" || refuse "could not take the content hash on $COPY-db"
 docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$COPY-proxy" 2>/dev/null | tr ' ' '\n' | grep -qx -- "$COPY-net" ||
   refuse "$COPY-proxy is not attached to $COPY-net"
@@ -666,6 +721,11 @@ if [ "$after_left" != 0 ]; then
   fail "$after_left apitest- object(s) were left by the checks"
   delete_own || fail "this run's objects could not be deleted"
   echo "test-ui: after deleting this run's ($OBJECTS-…): $(leftovers || echo "an unknown number") left"
+fi
+if after_contexts="$(contexts)"; then
+  [ "$after_contexts" = 0 ] || fail "$after_contexts session(s) hold a \"view as\" context after the run"
+else
+  fail "the sessions with a \"view as\" context could not be counted after the run"
 fi
 h2="$(content_hash)" || h2="(could not be read)"
 echo "Content hash after:  $h2"

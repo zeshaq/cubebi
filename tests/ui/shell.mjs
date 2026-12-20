@@ -7,6 +7,8 @@ export const PEOPLE = {
   'demo-explorer': { shown: 'Demo Explorer', items: ['Dashboards', 'Charts', 'Explore'] },
   'demo-developer': { shown: 'Demo Developer', items: ['Dashboards', 'Charts', 'Explore', 'Data model'] },
   'demo-finance': { shown: 'Demo Finance', items: ['Dashboards', 'Charts'] },
+  'demo-de': { shown: 'Demo Germany', items: ['Dashboards', 'Charts'] },
+  'demo-admin': { shown: 'Demo Admin', items: ['Dashboards', 'Charts', 'Explore', 'Data model'] },
 };
 
 /** The Tab order's first names: the open rail beside the page, or the narrow screen's bar above it. */
@@ -27,15 +29,15 @@ export async function openNavigation(t, page) {
   await page.waitFor(() => document.querySelector('.app')?.dataset.overlay === 'open', 'the navigation to open');
 }
 
-/** Opens the account menu by keyboard, closes it with Escape, and says where focus is: on its button. */
-export async function escapeFromAccountMenu(t, page, user) {
+/** Opens the account menu by keyboard (an admin's first item is "View as…"), closes it with Escape, and says where focus is: on its button. */
+export async function escapeFromAccountMenu(t, page, user, firstItem = 'Sign out') {
   const { shown } = PEOPLE[user];
   await openNavigation(t, page);
   if (t.narrow) t.equal(await page.active(), 'Dashboards', 'the active element once the navigation is open');
   await page.focus('.user-menu > button');
   await page.press('Enter');
   await page.waitFor(() => document.activeElement?.getAttribute('role') === 'menuitem', 'focus on the first menu item');
-  t.equal(await page.active(), 'Sign out', 'the active element in the open account menu');
+  t.equal(await page.active(), firstItem, 'the active element in the open account menu');
   await page.press('Escape');
   await page.waitFor(() => !document.querySelector('.user-menu [role=menu]'), 'the account menu to close');
   t.equal(await page.active(), shown, 'the active element after Escape');
@@ -43,6 +45,30 @@ export async function escapeFromAccountMenu(t, page, user) {
   await page.press('Escape');
   await page.waitFor(() => !document.querySelector('.app').dataset.overlay, 'the navigation to close');
   t.equal(await page.active(), 'Open navigation', 'the active element after Escape in the navigation');
+}
+
+/**
+ * The items of the open menu inside `menu` all lie inside the window, as `items` (its whole texts, in order); then a finger
+ * touches the one named `touch`. An item whose middle the finger cannot reach fails.
+ */
+export async function touchMenuItem(t, page, menu, items, touch) {
+  await page.waitFor((s) => document.querySelector(`${s} [role=menuitem]`), 'the open menu', { args: [menu] });
+  const found = await page.eval((s, wanted) => {
+    const room = document.documentElement.clientWidth;
+    const all = [...document.querySelectorAll(`${s} [role=menuitem]`)].map((e) => ({ e, r: e.getBoundingClientRect(), name: e.innerText.trim() }));
+    const box = document.querySelector(`${s} .menu-popover`).getBoundingClientRect();
+    const out = all.filter(({ e, r }) => r.left < 0 || r.right > room || !e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)));
+    const { r } = all.find((x) => x.name === wanted) || all[0];
+    return {
+      names: all.map((x) => x.name), out: out.map((x) => x.name), box: box.left >= 0 && box.right <= room,
+      x: r.left + r.width / 2, y: r.top + r.height / 2,
+    };
+  }, menu, touch);
+  t.equal([found.names, found.out, found.box], [items, [], true], 'the items of the menu, those outside the window or covered, and whether the menu lies inside it');
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: found.x, y: found.y }] });
+  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 }
 
 /** No wider than the window: on the narrow screen of rule R2, and on the wide one too. */

@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Explore from './pages/Explore.jsx';
 import Charts from './pages/Charts.jsx';
 import Dashboards from './pages/Dashboards.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Model from './pages/Model.jsx';
 import ChartView from './pages/ChartView.jsx';
-import { api, can, redirectToSignIn, setSession } from './api.js';
+import { api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn, setSession } from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
+import { asksAgain, contextSentence, offersViewAs, pageStep } from './components/viewAs.js';
 import NoAccess from './ui/NoAccess.jsx';
 import ErrorState from './ui/ErrorState.jsx';
 import Shell from './ui/Shell.jsx';
+import ViewAsBanner, { ViewChangedNotice } from './ui/ViewAsBanner.jsx';
 
 function useHash() {
   const [hash, setHash] = useState(window.location.hash || '#/dashboards');
@@ -37,6 +39,114 @@ function NotForRole() {
   );
 }
 
+/**
+ * Keeps the page in step with what the session is decided with (plan 1.4 package 9, D-1.4-ag and D-1.4-ah). `drawn` is the
+ * answer of GET /api/me the page was drawn with (null while nobody is signed in). It gives the latest answer, which the
+ * banner, the entry and the rail's line always follow, and whether the page is held back with the notice.
+ *
+ * - GET /api/me is asked again when the tab becomes visible or the window gets focus, when the address changes, after a 403
+ *   with the role refusal, and when another tab of this browser started or stopped a context; for an admin, and for anyone
+ *   while a context is shown (asksAgain). Nothing is asked by a timer: a request every so often would keep a session that is
+ *   left alone from ending. One request at a time; whatever comes while one runs makes one more.
+ * - When the answer differs from the drawn one in the subject, a role or the context, the page loads again. It is held back
+ *   when this tab loaded again a few seconds ago, or holds unsaved changes: then the page keeps the user and the permissions
+ *   it was drawn with, so that an open chart is not swapped for NoAccess, and the notice says so. The one timer here waits
+ *   for that time's end; it asks nothing and only looks at the latest answer (pageStep).
+ * - A 401 and a 503 go the way every request's do; any other failure changes nothing, and the next occasion asks again.
+ */
+function useSessionInStep(drawn, unsaved) {
+  const [latest, setLatest] = useState(drawn);
+  const [held, setHeld] = useState(false);
+  const [tick, setTick] = useState(0);
+  const now = useRef({ drawn: null, latest: null });
+  const asking = useRef(null); // { again } while a request runs
+  const missed = useRef(false); // another tab's message before the first answer was here
+
+  const ask = useCallback(async (event) => {
+    const { drawn: d, latest: l } = now.current;
+    if (!d) {
+      if (event?.type === 'message') missed.current = true;
+      return;
+    }
+    if (!asksAgain(l) && !asksAgain(d)) return;
+    if (asking.current) {
+      asking.current.again = true;
+      return;
+    }
+    const run = { again: false };
+    asking.current = run;
+    const stillHere = () => now.current.drawn === d;
+    try {
+      const me = await api.get('/api/me', { redirect401: false });
+      if (stillHere()) {
+        // A newer token of the same person is the one their next save needs. Another person's is never handed to this page.
+        if (me.sub === d.sub) keepCsrfToken(me);
+        now.current.latest = me;
+        setLatest(me);
+      }
+    } catch (e) {
+      // After a sign-out of this tab its own view is shown, so a 401 that arrives then sends nobody to the sign-in.
+      if (e.status === 401 && stillHere()) redirectToSignIn();
+    } finally {
+      asking.current = null;
+      if (run.again && stillHere()) ask();
+    }
+  }, []);
+
+  useEffect(() => {
+    now.current = { drawn, latest: drawn };
+    setLatest(drawn);
+    if (drawn && missed.current) ask();
+    missed.current = false;
+  }, [drawn, ask]);
+
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') ask(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', ask);
+    window.addEventListener('hashchange', ask);
+    window.addEventListener('cubebi-role-refused', ask);
+    const noMessages = onSessionChanged(ask);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', ask);
+      window.removeEventListener('hashchange', ask);
+      window.removeEventListener('cubebi-role-refused', ask);
+      noMessages();
+    };
+  }, [ask]);
+
+  useEffect(() => {
+    if (!drawn || !latest) {
+      setHeld(false);
+      return undefined;
+    }
+    const { step, wait } = pageStep({ drawn, latest, now: Date.now(), last: lastLoadAgain(), unsaved });
+    setHeld(step === 'hold');
+    if (step === 'load') loadAgain();
+    if (step !== 'hold' || !wait) return undefined;
+    const timer = setTimeout(() => setTick((n) => n + 1), wait);
+    return () => clearTimeout(timer);
+  }, [drawn, latest, unsaved, tick]);
+
+  return { latest: latest || drawn, held };
+}
+
+/**
+ * Whether an open page holds unsaved changes, told by the pages themselves: Explore and the dashboard call the function it
+ * gives with a key of their own and true or false.
+ */
+function useUnsaved() {
+  const keys = useRef(new Set());
+  const [unsaved, setUnsaved] = useState(false);
+  const tell = useCallback((key, value) => {
+    if (value) keys.current.add(key);
+    else keys.current.delete(key);
+    setUnsaved(keys.current.size > 0);
+  }, []);
+  return [unsaved, tell];
+}
+
 export default function App() {
   const hash = useHash();
   const path = hash.split('?')[0];
@@ -48,6 +158,8 @@ export default function App() {
   const [unsupported, setUnsupported] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const [startupAttempt, setStartupAttempt] = useState(0);
+  const [unsaved, tellUnsaved] = useUnsaved();
+  const { latest, held } = useSessionInStep(user, unsaved);
 
   useEffect(() => {
     const retry = (event) => setRetryCount(event.detail.count);
@@ -100,11 +212,11 @@ export default function App() {
   }
 
   let page;
-  if (section === 'explore') page = can('content.write') ? <Explore key={id || 'new'} chartId={id} navigate={navigate} /> : <NotForRole />;
+  if (section === 'explore') page = can('content.write') ? <Explore key={id || 'new'} chartId={id} navigate={navigate} tellUnsaved={tellUnsaved} /> : <NotForRole />;
   else if (section === 'chart' && id) page = <ChartView key={id} id={id} />;
   else if (section === 'charts') page = <Charts />;
   else if (section === 'model') page = can('cube.sql') ? <Model /> : <NotForRole />;
-  else if (section === 'dashboards' && id) page = <Dashboard key={id} id={id} navigate={navigate} />;
+  else if (section === 'dashboards' && id) page = <Dashboard key={id} id={id} navigate={navigate} tellUnsaved={tellUnsaved} />;
   else page = <Dashboards navigate={navigate} />;
 
   const onSignedOut = (everywhere = false) => {
@@ -113,12 +225,27 @@ export default function App() {
     window.location.hash = '#/signed-out';
   };
 
+  const context = contextSentence(latest);
   return (
     <Shell
       section={section}
-      banner={<SessionServiceBanner count={retryCount} />}
+      banner={(
+        <>
+          {context && <ViewAsBanner text={context} csrf={latest.csrfToken} unsaved={unsaved} />}
+          <ViewChangedNotice shown={held} unsaved={unsaved} onLoadAgain={loadAgain} />
+          <SessionServiceBanner count={retryCount} />
+        </>
+      )}
+      context={context}
       waits={retryCount}
-      account={(compact) => <UserMenu user={user} onSignedOut={onSignedOut} compact={compact} />}
+      account={(compact, closeNavigation) => (
+        <UserMenu
+          user={user}
+          onSignedOut={onSignedOut}
+          compact={compact}
+          viewAs={{ offered: offersViewAs(latest), csrf: latest.csrfToken, closeNavigation }}
+        />
+      )}
     >
       {page}
     </Shell>

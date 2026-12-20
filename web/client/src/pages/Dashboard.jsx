@@ -248,7 +248,7 @@ function MetaInput({ value, onLeave, ...rest }) {
 
 const closedDelete = { open: false, busy: false, queued: false, error: '', waiting: null };
 
-export default function Dashboard({ id, navigate }) {
+export default function Dashboard({ id, navigate, tellUnsaved }) {
   const writes = can('content.write');
   const path = `/api/dashboards/${id}`;
   const [d, setD] = useState(null);
@@ -267,6 +267,7 @@ export default function Dashboard({ id, navigate }) {
   const [toast, setToast] = useState({ id: 0, message: '' });
   const [del, setDel] = useState(closedDelete);
   const queue = useRef(Promise.resolve());
+  const [queued, setQueued] = useState(0); // the tasks of the queue that have not ended
   const addRef = useRef(null);
   const shownIds = useRef([]);
   const alive = useRef(true); // false once the page is left: a request that ends later moves nobody anywhere
@@ -306,6 +307,18 @@ export default function Dashboard({ id, navigate }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // For the app around the page: a change in the queue, or one that failed and was not settled, is not loaded away (a change
+  // that was saved and only not read again is). Left with changes still in the queue, it says so until they have ended.
+  const unsaved = queued > 0 || Object.values(errors).some((e) => !e.reloadOnly);
+  useEffect(() => { tellUnsaved(queue, unsaved); }, [unsaved, tellUnsaved]);
+  useEffect(() => () => {
+    const settle = () => {
+      const last = queue.current;
+      last.then(() => { if (queue.current === last) tellUnsaved(queue, false); else settle(); });
+    };
+    settle();
+  }, [tellUnsaved]);
 
   // The panel's tile vanished (removed, here or by a reload): the panel closes and focus goes to the next tile's
   // Settings, else the previous one's, else "Add saved chart…". The closing panel's own effects run first, so this wins.
@@ -360,7 +373,8 @@ export default function Dashboard({ id, navigate }) {
 
   // ---- The save queue ------------------------------------------------------------------------------------------------
   const enqueue = (task) => {
-    const next = queue.current.then(task).catch(() => {});
+    setQueued((n) => n + 1);
+    const next = queue.current.then(task).catch(() => {}).finally(() => setQueued((n) => n - 1));
     queue.current = next;
     return next;
   };
