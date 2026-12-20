@@ -8,7 +8,8 @@
 #                                           # the default is a new folder there, its path printed
 #   ./scripts/test-ui.sh --list             # the check files, one per line, and nothing else
 #   ./scripts/test-ui.sh --clean            # removes the image and a container left under its name; no check runs
-#   ./scripts/test-ui.sh --self-test        # the refusals (a stub docker that must not be called) and the verdict, no stack
+#   ./scripts/test-ui.sh --self-test        # the refusals (a stub docker that must not be called), the password's way to
+#                                           # docker run (a stub docker that answers as a copy would), the verdict; no stack
 #
 # The address: CUBEBI_URL, or the slot's copy when it is unset. Only the app's port of that copy is accepted
 # (http://127.0.0.1:18550, in slot N 18550+10N). The live address is refused always: no variable opens it (rule R1 of plan
@@ -398,8 +399,11 @@ case "$1 $2" in
   "run "*) ;;
   *) echo "stub $*"; exit 1 ;;
 esac
-printf '%s\n' "$*" >"$UI_STUB/args"; env >"$UI_STUB/env"
-IFS= read -r line; printf '%s\n' "$line" >"$UI_STUB/line"
+# What it counts is all it writes: no argument, no variable and no line of stdin reaches a file.
+made_up="$(sed -n 's/^DEMO_USERS_PASSWORD=//p' "$UI_STUB/copy/.env")"
+hits() { printf '%s ' "$(printf '%s\n' "$args" | grep -cF -- "$1")" "$(env | grep -cF -- "$1")"; }
+args="$*"; IFS= read -r line
+{ hits "$made_up"; hits DEMO_USERS_PASSWORD; [ "$line" = "$made_up" ] && echo yes || echo no; } >"$UI_STUB/seen"
 n=0
 for f; do
   case "$f" in /*) continue ;; *.mjs) ;; *) continue ;; esac
@@ -412,18 +416,16 @@ EOF
      [ "$("$stub/bin/docker" probe x)" != "stub probe x" ]; then
     expect "the stub is the docker this case runs; without it the case is not run" yes no
   else
-    held() { # held: in how many arguments and variables of docker run the value is, and whether it was the first line of stdin
-      printf '%s %s %s' "$(grep -cF -- "$pw" "$stub/args")" "$(grep -cF -- "$pw" "$stub/env")" \
-        "$([ "$(cat "$stub/line")" = "$pw" ] && echo yes || echo no)"
-    }
-    printf '\n' | env UI_STUB="$stub" PLANTED="$pw" "$stub/bin/docker" run "$pw" >/dev/null
-    expect "the baseline: planted as an argument and in a variable, it is found in both, and not on stdin" "1 1 no" "$(held)"
-    rm -f "$stub/args" "$stub/env" "$stub/line"
+    # held: what the stub counted at docker run: the value in its arguments and its environment, the variable's name in
+    # both, and whether the value was the first line of stdin.
+    held() { cat "$stub/seen" 2>/dev/null || echo "docker run was not called"; }
+    printf '\n' | env UI_STUB="$stub" DEMO_USERS_PASSWORD="$pw" "$stub/bin/docker" run "DEMO_USERS_PASSWORD=$pw" >/dev/null
+    expect "the baseline: planted as an argument and in a variable, value and name are found in both, and not on stdin" "1 1 1 1 no" "$(held)"
+    rm -f "$stub/seen"
     run_ui PATH="$stub/bin:$PATH" UI_STUB="$stub" --
-    expect "the whole run passes, with the password as the first line of stdin, in no argument and no variable" "0 yes 0 0 yes" \
+    expect "the whole run passes, with the password as the first line of stdin; its value and its variable's name in no argument and no variable" "0 yes 0 0 0 0 yes" \
       "$rc $(case "$out" in *"UI CHECKS PASSED: "*) echo yes ;; *) echo no ;; esac) $(held)"
-    expect "  ... nor is the variable's name handed over, nor the value shown" "0 0 0" \
-      "$(grep -c DEMO_USERS_PASSWORD "$stub/args") $(grep -c DEMO_USERS_PASSWORD "$stub/env") $(printf '%s\n%s\n' "$out" "$err" | grep -cF -- "$pw")"
+    expect "  ... nor is the value shown" 0 "$(printf '%s\n%s\n' "$out" "$err" | grep -cF -- "$pw")"
   fi
 
   expect "the runner's own limit (RUN_LIMIT in tests/ui/run.mjs) is this script's" "$((RUN_LIMIT / 60))" \

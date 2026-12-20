@@ -58,7 +58,7 @@ CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh [--set cor
                                          # (tests/api/view-as.mjs, ADR 0036: a test admin's view-as context, its refusals, records
                                          # and ends; the matrix also runs its cases under that admin's contexts). Audit rows are never deleted: a run
                                          # with CUBEBI_TESTS_ALLOW_LIVE=1 leaves its test users' audit rows in that stack for good
-CUBEBI_SLOT=N TMPDIR=<scratch> ./scripts/test-ui.sh [--only <file>] [--shots <folder>]   # the browser checks (tests/ui/pages/)
+CUBEBI_SLOT=N TMPDIR=<slot's scratch> ./scripts/test-ui.sh [--only <file>] [--shots <folder>]   # the browser checks (tests/ui/pages/)
                                          # on the slot's copy: light and dark, 1280 and 390 px, with screenshots; Chromium in a
                                          # container on the copy's network (ADR 0037); refuses the live address always; the
                                          # rehearsal runs it whole; --list, --clean (removes the image), --self-test

@@ -9403,3 +9403,23 @@ control takes 35 seconds for its 16 checks. The rehearsal that had already passe
 - **The rehearsal of the final tree** (`--upgrade-from 98f90d9 --worktree`, 3704 s): 199 checks, "API TESTS PASSED",
   "UI CHECKS PASSED: 102 checks in 7 files" (98 s), the restore runbook 340 passed, "REHEARSAL PASSED.". The docs build:
   complete.
+
+### Fix round 2 (after the scoped G1 pass 2)
+
+The pass approved with two "should fix", both brought by round 1. Both are fixed, and three of its notes. Only tests, the
+script's self-test and documentation changed: what `test-ui.sh` does in a run is the same.
+
+| Finding | Fix |
+|---|---|
+| **S1, five rows of the `slots.sh` self-test could no longer fail on what they name.** They gave slot 1 a `TMPDIR` that `test-ui.sh` has refused since round 1, also with exit 2 | They have a `TMPDIR` it accepts, and each checks the text of its own refusal. A new row is their baseline: slot 1's own address and prefix reach the stub docker, on the sealed `PATH` |
+| **S2, `CLAUDE.md` gave a command the script refuses in slots 1 to 3** | `TMPDIR=<slot's scratch>`. No other page gives the command with the wrong folder |
+| Notes | What `--self-test` does is described as it is now, in the script's header and the reference. Its stub docker counts the hits itself and writes only the counts, so no environment reaches a file; its baseline now plants the variable's name too. The reference says that from a rehearsal's copy folder only the folder's name is checked |
+
+**Verified** (slot 1; no copy and no rehearsal in this round):
+
+- **Controls,** each in a scratch copy of the tree with one change: with the address check of `test-ui.sh` switched off for
+  slot 1, the three address rows fail; with the prefix check switched off, the two prefix rows fail. With both switched off,
+  the old `slots.sh` still passes all its 270: the finding. With the password handed to `docker run` as a variable, the
+  self-test of `test-ui.sh` fails.
+- **Self-tests,** each 0 failed: `test-ui.sh` 101, `slots.sh` 271, `rehearse-rebuild.sh` 111, `run-kimi.sh` 298. The docs
+  build: complete.
