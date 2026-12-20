@@ -9335,8 +9335,10 @@ The plan changes nothing in `web/`. For the roadmap:
 - **On that kept copy:** the whole run passed three times (98, 98 and 97 s, 102 checks each, the content hash unchanged). The
   pictures of all areas were looked at, light and dark, at both widths.
 - **The container during a run** (`docker inspect -f` of named fields, `docker top`): no capability, `no-new-privileges`, a
-  read-only root, the host user's id, no port, `cubebi-rb1-net` as its only network, its arguments and processes without
-  the password, and no Chromium process with the key in its environment (the runner's has it: the baseline). From inside,
+  read-only root, the host user's id, no port, `cubebi-rb1-net` as its only network, and its arguments and command lines
+  without the password. Its environment did hold the password then: the runner's process had it, and one of the 13 processes
+  counted as Chromium's, most likely the probe's own shell, which the search matched (corrected in fix round 1, which took
+  the password out of every environment). From inside,
   the network's gateway refused 18450 to 18456 and the live proxy's address on `cubebi-net` gave no answer in 4 s, each
   between two probes that reached `cubebi-rb1-proxy:8080`. The host's TCP listeners were the same before and during the
   run; some UDP sockets with random ports change by themselves, also without a run.
@@ -9360,3 +9362,44 @@ The plan changes nothing in `web/`. For the roadmap:
   PASSED", "UI CHECKS PASSED: 102 checks in 7 files" (98 s, against an aim of 5 minutes), the restore runbook 340 passed,
   "REHEARSAL PASSED.". `scripts/` and `tests/ui/` did not change while it ran or after it. The docs build: complete.
 - **Not verified:** CI itself (the two new steps run with the pull request).
+
+### Fix round 1 (after the G1 security review, pass 1)
+
+The review approved with two "should fix"; both are fixed, and three of its notes.
+
+| Finding | Fix |
+|---|---|
+| **S1, the password stayed readable to Chromium's processes.** It came in an environment variable. The runner deleted the variable, but a process's first environment stays in `/proc/<pid>/environ`, and the container's first process and `timeout` had it too | It is the first line of the container's stdin, read by the runner before anything else; no variable holds it. The end of stdin still ends the container. An empty line, stdin that ends without a line, and 30 s without one each stop the run with exit 2 and a text |
+| **S2, a repeated check left what its first attempt had made,** so the repeat that should save a run failed it | The runner removes it before the second attempt: the charts and dashboards with the names that attempt took from `t.name()`, through the app, as whoever is signed in. The line says how many went. When it cannot remove them, the check is not repeated and fails, with that reason. It is in the runner and not in a `finally` of each check, because a later check file cannot forget it |
+| Note: `TMPDIR` was not guarded | The rules of `rehearse-rebuild.sh` (no checkout, none of its parents, nothing inside one; in slot N a folder named `slotN`), and in slot 0 no folder named `slot1` to `slot3` |
+| Notes: two lists | `kimi/builder.md` names `tests/ui/`; the orchestrator's stack operations name `test-ui.sh` against a copy |
+
+**A permanent test of S1** is in `test-ui.sh --self-test`: the whole script runs against a stub docker, which finds the
+made-up password in no argument and no variable of `docker run`, and as the first line of its stdin. Planted in both, it is
+found in both (the baseline).
+
+**A problem on the way.** The control for S2 first took 90 seconds per repeated check on the copy (2 seconds without a
+stack). A Viewer's page may not delete, and the runner did not read the body of that refusal; Chromium counts a request
+whose answer was not read as still running, so the wait for an idle page ran to its limit. Every body is read now, and the
+control takes 35 seconds for its 16 checks. The rehearsal that had already passed was run again for it.
+
+**Verified** (slot 1, on the kept copy of the last rehearsal unless it says otherwise):
+
+- **Where the password is, during a whole run.** A probe that leaves itself out read the environment and the command line of
+  every process of the container (the container's first process, `timeout`, the runner, Chromium with its helpers): none
+  holds the value or the variable's name, and all 22 could be read (one more had already ended). Baseline: a process started with a planted variable and
+  one with a planted argument are found, one each. `docker inspect`, every field: 0 lines with the value, 1 with a value that
+  is there. The script's and the docker client's environments and command lines on the host: none.
+- **S2:** the named error once, after a dashboard was made, and once after a chart was made with an unsaved change on the page,
+  with a Viewer's page open that may not delete: passed in all four rounds, each line says it was repeated and that one object was
+  removed, nothing left, the hash unchanged. Baseline, the same control with the removal switched off: 11 checks fail
+  and 9 objects are left.
+- **Without a stack:** an empty line, no line, and stdin held open without one: exit 2, each with its text. A removal that is
+  refused, or without a session: the check fails and is not repeated.
+- **One wrong password:** exit 2, sent once, one `LOGIN_ERROR` in Keycloak's log. **Interrupts:** after TERM the script ended in
+  1.4 s, no container and no object left; after `kill -9` the container was gone in 1 s, the object stayed and the next
+  run refused.
+- **Self-tests,** each 0 failed: `test-ui.sh` 101, `slots.sh` 270, `rehearse-rebuild.sh` 111, `run-kimi.sh` 298.
+- **The rehearsal of the final tree** (`--upgrade-from 98f90d9 --worktree`, 3704 s): 199 checks, "API TESTS PASSED",
+  "UI CHECKS PASSED: 102 checks in 7 files" (98 s), the restore runbook 340 passed, "REHEARSAL PASSED.". The docs build:
+  complete.

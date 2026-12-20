@@ -40,16 +40,20 @@
 # container enforces the last one itself (timeout -s KILL), and it ends when this script goes away, killed or not: the
 # script holds its stdin open, and nothing else does.
 #
-# Secrets: the password reaches the container by name only (-e NAME), never a command line. The output is held back until
-# the run has ended and is printed only when the password is not in it (the value goes to grep on a pipe; only the count is used); every
-# file of the screenshot folder is searched too, and one that holds it is deleted. A hit fails the run.
+# Secrets: the password reaches the container as the first line of its stdin: it is in no process's environment there, on no
+# command line and in no field of docker inspect. The runner keeps it in memory and types it into the sign-in form. The
+# output is held back until the run has ended and is printed only when the password is not in it (the value goes to grep on
+# a pipe; only the count is used); every file of the screenshot folder is searched too, and one that holds it is deleted.
+# A hit fails the run.
 #
-# Leftovers: the objects of the checks are named apitest-ui-<random>-…. The run refuses to start while an apitest- chart or
-# dashboard exists. At the end it counts them, fails on any, deletes those of this run (that exact prefix and random part,
+# Leftovers: the objects of the checks are named apitest-ui-<random>-…. A check that is repeated (tests/ui/run.mjs) has what
+# its first attempt made removed first, by the runner. The run refuses to start while an apitest- chart or dashboard
+# exists. At the end it counts them, fails on any, deletes those of this run (that exact prefix and random part,
 # in a psql session under SET ROLE bi_app), and counts again. The delete also runs when the script is interrupted. After a
 # kill -9 of the script the container ends, but the objects stay and the next run refuses: make a new copy.
 #
-# Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_PREFIX (optional, must match), TMPDIR (required: the slot's scratch folder),
+# Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_PREFIX (optional, must match), TMPDIR (required: the slot's scratch folder, in
+# slot N a folder named slotN; never a checkout, inside one or a parent of one, nor another slot's scratch folder),
 # CUBEBI_UI_TESTS_DIR (a scratch copy of tests/ui under TMPDIR, for trying a deliberately broken check; its Dockerfile is
 # never built: the image always comes from this tree's).
 # Exit status: 0 passed (or listed, cleaned); 1 a check failed, the content changed, a secret was found or objects were
@@ -138,6 +142,31 @@ list_pages() {
 
 # under_tmp <path>: whether the resolved path lies in TMPDIR (not TMPDIR itself).
 under_tmp() { case "$1/" in "$TMP_BASE"/?*) return 0 ;; esac; return 1; }
+
+# tmp_problem <resolved TMPDIR>: the rules of rehearse-rebuild.sh for the folder a script writes in: not the repository,
+# one of its parents or inside it, nor (in any slot) the main checkout or a slot worktree, whether it exists or not; in
+# slot N a folder named slotN. Also refused in slot 0: a folder named slot1 to slot3, which is another slot's. Inside a
+# rehearsal's copy folder ROOT is that folder, which lies in TMPDIR by design, so only its slot's name is checked there.
+# Prints why and returns 1, or prints nothing.
+tmp_problem() {
+  local b="${1%/}/" base n t what
+  base="$(basename -- "$1")"
+  if [ "$SLOT" != 0 ]; then
+    [ "$base" = "slot$SLOT" ] || { echo "TMPDIR ($1) is not slot $SLOT's scratch folder (a folder named slot$SLOT)"; return 1; }
+  elif [[ "$base" =~ ^slot[1-3]$ ]]; then
+    echo "TMPDIR ($1) is the scratch folder of another slot"; return 1
+  fi
+  [ "$SLOT_KIND" != copy ] || return 0
+  for n in - 0 1 2 3; do
+    case "$n" in
+      -) t="$ROOT"; what="the repository" ;;
+      0) t="$SLOT_MAIN"; what="the main checkout" ;;
+      *) t="$SLOT_MAIN-slot$n"; what="slot $n's worktree" ;;
+    esac
+    case "$t/" in "$b"*) echo "TMPDIR ($1) is $what or one of its parents"; return 1 ;; esac
+    case "$b" in "$t"/*) echo "TMPDIR ($1) is inside $what"; return 1 ;; esac
+  done
+}
 
 # ---- 2. The verdict ------------------------------------------------------------------------------------------------
 
@@ -284,7 +313,26 @@ EOF
   run_ui -- --shots "$tmp/scratch/link/shots"; refused "  ... by a symbolic link in TMPDIR" "is not under TMPDIR"
   run_ui -- --shots "$tmp/scratch"; refused "TMPDIR itself as the --shots folder" "is not under TMPDIR"
   run_ui -- --shots "$tmp/scratch/full"; refused "a --shots folder that holds something" "is not empty"
-  run_ui TMPDIR= --; refused "TMPDIR unset" "TMPDIR"
+  run_ui TMPDIR= --; refused "TMPDIR unset" "TMPDIR must be set"
+  run_ui TMPDIR="$repo" --; refused "TMPDIR = the checkout" "is the repository or one of its parents"
+  run_ui TMPDIR="$repo/scripts" --; refused "TMPDIR inside the checkout" "is inside the repository"
+  expect "  ... by a relative path (TMPDIR=.): refused, and no folder was made there" "2 yes 0 0" \
+    "$(run_ui TMPDIR=. --; echo "$rc $(has "is the repository") $calls") $(find "$repo" -name 'cubebi-ui-shots*' | wc -l)"
+  run_ui TMPDIR="$tmp" --; refused "TMPDIR = a parent of the checkout" "is the repository or one of its parents"
+  run_ui TMPDIR=/ --; refused "TMPDIR = /" "is the repository or one of its parents"
+  mkdir -p "$repo-slot2/x" "$tmp/other/slot1"; ln -s "$repo/tests" "$tmp/other/link"
+  run_ui TMPDIR="$repo-slot2" --; refused "TMPDIR = a slot worktree" "is slot 2's worktree"
+  run_ui TMPDIR="$repo-slot2/x" --; refused "TMPDIR inside a slot worktree" "is inside slot 2's worktree"
+  run_ui TMPDIR="$tmp/other/link" --; refused "TMPDIR a symbolic link into the checkout" "is inside the repository"
+  run_ui TMPDIR="$tmp/other/slot1" --; refused "another slot's scratch folder" "is the scratch folder of another slot"
+  in_slot() { # in_slot <kind> <slot> <TMPDIR>: what tmp_problem says there, with the throwaway repository as the main checkout
+    ( SLOT="$2"; SLOT_KIND="$1"; SLOT_MAIN="$repo"; ROOT="$repo-slot$2"; tmp_problem "$3" || true )
+  }
+  expect "in slot 1 its own scratch folder is accepted" "" "$(in_slot worktree 1 "$tmp/other/slot1")"
+  expect "  ... slot 2's is refused" "TMPDIR ($tmp/other/slot2) is not slot 1's scratch folder (a folder named slot1)" "$(in_slot worktree 1 "$tmp/other/slot2")"
+  expect "  ... and a folder named slot1 inside the main checkout" "TMPDIR ($repo/slot1) is inside the main checkout" "$(in_slot worktree 1 "$repo/slot1")"
+  expect "in slot 1's copy folder the rehearsal's TMPDIR, its parent, is accepted" "" \
+    "$( SLOT=1; SLOT_KIND=copy; SLOT_MAIN=""; ROOT="$tmp/other/slot1/cubebi-rehearsal1-Ab12Cd"; tmp_problem "$tmp/other/slot1")"
   cp -R "$ROOT/tests/ui" "$tmp/outside/ui"
   run_ui CUBEBI_UI_TESTS_DIR="$tmp/outside/ui" --; refused "CUBEBI_UI_TESTS_DIR outside TMPDIR" "is not under TMPDIR"
   cp -R "$ROOT/tests/ui" "$tmp/scratch/ui"
@@ -333,6 +381,50 @@ EOF
   sed 's/^NODE_IMAGE=/NODE_IMAGE_X=/' "$ROOT/scripts/test-api.sh" >"$repo/scripts/test-api.sh"
   run_ui --; refused "no pinned Node image in scripts/test-api.sh" "pins no one Node image"
   unset -f docker
+  cp -- "$ROOT/scripts/test-api.sh" "$repo/scripts/test-api.sh"
+
+  echo "How the password (a made-up one) reaches docker run: a whole run on a stub docker that answers as a copy would"
+  local stub="$tmp/stub" pw
+  pw="made-up-$(openssl rand -hex 8)"
+  mkdir -p "$stub/bin" "$stub/copy"
+  printf 'DEMO_USERS_PASSWORD=%s\n' "$pw" >"$stub/copy/.env"
+  cat >"$stub/bin/docker" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+  "ps "* | "image inspect") exit 0 ;;
+  "build "*) cat >/dev/null; exit 0 ;;
+  "exec "*) case "$*" in *"select (select count"*) echo 0 ;; *) echo '[]' ;; esac; exit 0 ;;
+  "inspect "*) case "$*" in *NetworkSettings*) echo "cubebi-rb-net " ;; *) echo "$UI_STUB/copy" ;; esac; exit 0 ;;
+  "run "*) ;;
+  *) echo "stub $*"; exit 1 ;;
+esac
+printf '%s\n' "$*" >"$UI_STUB/args"; env >"$UI_STUB/env"
+IFS= read -r line; printf '%s\n' "$line" >"$UI_STUB/line"
+n=0
+for f; do
+  case "$f" in /*) continue ;; *.mjs) ;; *) continue ;; esac
+  for r in "light desktop" "light narrow" "dark desktop" "dark narrow"; do echo "  PASS  $f [$r] made up"; n=$((n + 1)); done
+done
+echo "UI-END pass=$n fail=0"
+EOF
+  chmod +x "$stub/bin/docker"
+  if [ "$(env PATH="$stub/bin:$PATH" bash --noprofile --norc -c 'command -v docker')" != "$stub/bin/docker" ] ||
+     [ "$("$stub/bin/docker" probe x)" != "stub probe x" ]; then
+    expect "the stub is the docker this case runs; without it the case is not run" yes no
+  else
+    held() { # held: in how many arguments and variables of docker run the value is, and whether it was the first line of stdin
+      printf '%s %s %s' "$(grep -cF -- "$pw" "$stub/args")" "$(grep -cF -- "$pw" "$stub/env")" \
+        "$([ "$(cat "$stub/line")" = "$pw" ] && echo yes || echo no)"
+    }
+    printf '\n' | env UI_STUB="$stub" PLANTED="$pw" "$stub/bin/docker" run "$pw" >/dev/null
+    expect "the baseline: planted as an argument and in a variable, it is found in both, and not on stdin" "1 1 no" "$(held)"
+    rm -f "$stub/args" "$stub/env" "$stub/line"
+    run_ui PATH="$stub/bin:$PATH" UI_STUB="$stub" --
+    expect "the whole run passes, with the password as the first line of stdin, in no argument and no variable" "0 yes 0 0 yes" \
+      "$rc $(case "$out" in *"UI CHECKS PASSED: "*) echo yes ;; *) echo no ;; esac) $(held)"
+    expect "  ... nor is the variable's name handed over, nor the value shown" "0 0 0" \
+      "$(grep -c DEMO_USERS_PASSWORD "$stub/args") $(grep -c DEMO_USERS_PASSWORD "$stub/env") $(printf '%s\n%s\n' "$out" "$err" | grep -cF -- "$pw")"
+  fi
 
   expect "the runner's own limit (RUN_LIMIT in tests/ui/run.mjs) is this script's" "$((RUN_LIMIT / 60))" \
     "$(sed -n 's/^const RUN_LIMIT = \([0-9]*\) \* 60_000;$/\1/p' "$ROOT/tests/ui/run.mjs")"
@@ -424,6 +516,7 @@ fi
 if [ "$mode" = run ] || [ -n "${CUBEBI_UI_TESTS_DIR:-}" ]; then
   [ -n "${TMPDIR:-}" ] && TMP_BASE="$(realpath -e -- "$TMPDIR" 2>/dev/null)" && [ -d "$TMP_BASE" ] ||
     refuse "TMPDIR must be set to the slot's scratch folder (the screenshots go there)"
+  why="$(tmp_problem "$TMP_BASE")" || refuse "$why; set TMPDIR to the slot's scratch folder"
 fi
 TESTS="$ROOT/tests/ui"
 if [ -n "${CUBEBI_UI_TESTS_DIR:-}" ]; then
@@ -529,20 +622,23 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
 t0="$(date +%s)"
-# The container's stdin is a pipe whose one writing end this shell holds: when the script goes away, however it ends, the
-# runner sees the end of its stdin and stops. The output is read by the shell itself (no child holds that pipe meanwhile).
+# The container's stdin is a pipe whose one writing end this shell holds. Its first line is the password, written by the
+# shell's own printf, so no command line and no environment has it. When the script goes away, however it ends, the runner
+# sees the end of its stdin and stops. The output is read by the shell itself (no child holds that pipe meanwhile).
 ui_pid=""; output=""; rc=0
 started=1
 coproc UI {
-  DEMO_USERS_PASSWORD="$DEMO_PW" CUBEBI_UI_PORT="$COPY_PORT" CUBEBI_UI_UPSTREAM="$COPY-proxy" CUBEBI_UI_OBJECTS="$OBJECTS" \
+  CUBEBI_UI_PORT="$COPY_PORT" CUBEBI_UI_UPSTREAM="$COPY-proxy" CUBEBI_UI_OBJECTS="$OBJECTS" \
     exec docker run -i --rm --init --name "$CONTAINER" --network "$COPY-net" --read-only --user "$(id -u):$(id -g)" \
     --cap-drop ALL --security-opt no-new-privileges --memory 2g --memory-swap 2g --pids-limit 2048 \
     --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 -v "$TESTS:/ui:ro" -v "$SHOTS:/shots" -w /ui \
-    -e DEMO_USERS_PASSWORD -e CUBEBI_UI_PORT -e CUBEBI_UI_UPSTREAM -e CUBEBI_UI_OBJECTS \
+    -e CUBEBI_UI_PORT -e CUBEBI_UI_UPSTREAM -e CUBEBI_UI_OBJECTS \
     "$IMAGE" timeout -s KILL "$KILL_AFTER" node /ui/run.mjs "${RUN[@]}" 2>&1
 }
 ui_pid="$UI_PID"
 exec {from_ui}<&"${UI[0]}" {to_ui}>&"${UI[1]}"
+# In a subshell, so that a container that ended at once costs this line and not the script (SIGPIPE): the verdict says why.
+(printf '%s\n' "$DEMO_PW" >&"$to_ui") 2>/dev/null || true
 echo "Running ${#RUN[@]} check file(s); the output is shown when the run has ended and was searched for the password."
 IFS= read -r -d '' output <&"$from_ui" || true
 wait "$ui_pid" || rc=$?

@@ -45,7 +45,8 @@ behaviour, and the look is the one defined by the tokens below.
   [ADR 0037](/decisions/0037-browser-driver-in-a-container)) is the way to drive a browser: Chromium in a container of
   ours, only against the builder's slot's copy, never the live address. A browser run outside it has its
   profile, home, XDG folders and temporary folder in the slot's scratch folder (rule 11 of the 1.3 plan, with its
-  check that nothing new appears in the real home). Demo users sign in with the copy's own values, never printed.
+  check that nothing new appears in the real home). Demo users sign in with the copy's own values, passed by file or
+  stdin (`test-ui.sh` writes the password to its container's stdin) and never printed.
 - **R2, scripted assertions.** Every keyboard, state and layout check is a script that prints one pass or fail line:
   at least the Tab order as a list of accessible names, the focused element after Escape, no console error, and no
   horizontal overflow at 390 px. Screenshots in light and dark are looked at as well, never instead. The checks live in
@@ -89,7 +90,10 @@ export default async function example(t) {
 - `tabOrder` fails at a control without an accessible name. It leaves out a box that Chromium stops at only because its
   content scrolls (a wide table at 390 px).
 - No literal id: a page is reached as a person reaches it, or by an object the check made. What a check makes is named
-  with `t.name('…')` and deleted again by the check; anything left fails the run, and the script deletes it.
+  with `t.name('…')` and deleted again by the check; anything left fails the run, and the script deletes it. Before the one
+  repeat a check can get (`net::ERR_NETWORK_CHANGED`) the runner removes the charts and dashboards its first attempt made,
+  by those names. A package whose checks create anything else extends that (`tests/ui/run.mjs`), and the count and the hash
+  in `test-ui.sh`.
 - A check starts by opening its own page, so that it can run alone and be repeated. It waits for a state
   (`page.waitFor`, `page.settled`), never for a time.
 - `demo-finance` belongs to `signin-shell.mjs`, which signs it out everywhere. The other files do not use it.

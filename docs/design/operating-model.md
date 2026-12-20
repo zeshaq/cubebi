@@ -107,9 +107,10 @@ Under automatic merging, a pull request that targets another unmerged branch is 
   updating pull requests, watching CI and the docs deploy, and merging and tagging under the standing instruction
   above.
 - **Stack operations:** `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh` in every mode for the evidence
-  check; and, as the only role that changes the live stack, the backup and the deploy of an approved head
-  (`docker compose up -d --build --wait --remove-orphans`; a change to Cube's model or `cube.js` goes live through
-  the same command, which rebuilds Cube's image, ADR 0024), in the order of loop step 10.
+  check (and `./scripts/test-api.sh` and `./scripts/test-ui.sh` against a copy); and, as the only role that changes the
+  live stack, the backup and the deploy of an approved head (`docker compose up -d --build --wait --remove-orphans`; a
+  change to Cube's model or `cube.js` goes live through the same command, which rebuilds Cube's image, ADR 0024), in the
+  order of loop step 10.
 - **Guard scripts:** the fingerprint and secret checks described below.
 
 Everything else, including a one-line fix, goes to a builder.

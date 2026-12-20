@@ -549,6 +549,15 @@ EOF
       "$rc $(case "$out" in *"TMPDIR ("*") is inside"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
     rmdir "$tdir"
   done
+  # test-ui.sh writes its screenshots under TMPDIR: the same rules (G1 pass 1 of package 9, notes).
+  for tdir in "$tmp" "$tmp/slot2" "$M/slot1" "$M-slot2/slot1" "$M-slot1/slot1"; do
+    mkdir -p "$tdir"; rm -f "$tmp/docker-calls"
+    out="$(cd "$M-slot1" && env -u CUBEBI_URL -u CUBEBI_PREFIX -u CUBEBI_UI_TESTS_DIR CUBEBI_SLOT=1 TMPDIR="$tdir" PATH="$tmp/bin:$PATH" \
+      bash "$M-slot1/scripts/test-ui.sh" 2>&1)" && rc=0 || rc=$?
+    expect "test-ui.sh in slot 1 with TMPDIR $([ "$tdir" = "$tmp" ] && echo "not named slot1" || echo "${tdir#"$tmp"/}"): refused (exit 2), no docker call" "2 yes no" \
+      "$rc $(case "$out" in *"TMPDIR ("*") is not slot 1's scratch folder"* | *"TMPDIR ("*") is inside"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+    case "$tdir" in "$M"*) rmdir "$tdir" ;; esac
+  done
 
   echo "tests/api/lib.mjs: the slot's copy ports only (in the pinned Node image, no network)"
   local node_image

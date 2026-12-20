@@ -4,8 +4,9 @@
 //
 // What it records and prints. A request is recorded as method, origin and path: never its query, headers or body (a
 // sign-in has the password in its body and a code in its query). Every text that reaches the output goes through
-// oneLine(): one line, no control character, no query of an address, at most 200 characters. The demo users' password is
-// held by the Browser alone, typed over the pipe, and is not in Chromium's environment or on its command line.
+// oneLine(): one line, no control character, no query of an address, at most 200 characters. The demo users' password
+// comes on this container's stdin (run.mjs), is held by the Browser alone and goes to Chromium only as the text typed into
+// Keycloak's form, over the pipe: it is in no process's environment and on no command line.
 //
 // Waits are for a state, never for a time, and each has a limit (LIMIT, 30 s; CUBE_LIMIT, 90 s where Cube answers), so a
 // state that never comes is a failure with its own text.
@@ -144,7 +145,7 @@ export class Browser {
 
   async start() {
     for (const d of ['profile', 'config', 'cache', 'tmp']) mkdirSync(`${this.home}/${d}`, { recursive: true });
-    // Nothing of this process's environment: a renderer inherits Chromium's (the password is in this process's).
+    // Nothing of this process's environment: a renderer inherits Chromium's.
     const env = {
       PATH: '/usr/local/bin:/usr/bin:/bin',
       HOME: this.home,
@@ -465,6 +466,15 @@ export class Page {
         const open = [...this.inFlight.values()].map((r) => `${r.method} ${r.path}`).join(', ');
         throw new CheckError(`waited ${limit / 1000} s for the page to come to rest (${open || 'the document kept changing'})`);
       }
+    }
+  }
+
+  /** Waits until no request of this page is running. */
+  async idle({ limit = CUBE_LIMIT } = {}) {
+    const end = Date.now() + limit;
+    while (this.inFlight.size) {
+      if (Date.now() > end) throw new CheckError(`waited ${limit / 1000} s for ${[...this.inFlight.values()].map((r) => `${r.method} ${r.path}`).join(', ')}`);
+      await new Promise((r) => { setTimeout(r, 40); });
     }
   }
 
