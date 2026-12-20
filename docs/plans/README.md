@@ -38,7 +38,9 @@ a field out.
   the live `.env` at the deploy; a builder never writes it.
 - **Containers and volumes:** which `cubebi-…` services are rebuilt or restarted, and any throwaway container.
 - **Acceptance checks:** what proves it, including the refusal cases (wrong token, missing token, other user, bad
-  input). Name the new `verify.sh` checks.
+  input). Name the new `verify.sh` checks. A package that adds cases to a CI job states the job's last time, its limit and
+  the expected time; when the estimate is within 5 minutes of the limit, the package splits the job and does not raise
+  the limit. A stricter line written at the job's limit in `ci.yml` goes before this one.
 - **Risks:** what could go wrong, and how the plan guards against it.
 - **Out of scope:** what this package deliberately does not do, and where it goes instead.
 - **Parallel:** independent of <packages> | alone. Independent only when the package's expected files are

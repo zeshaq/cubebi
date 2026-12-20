@@ -21,7 +21,8 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # value). `static`: the platform service's static checks (unit tests, lint, type-check, format check), the hook tests
 # of tests/cube/, and the client's web tests of tests/web/ (the design tokens' contrast and requireLabel, plan 2.0
 # package 1; the dashboard's change rules and Explore's query rules, packages 3 and 4), which fail when fewer test
-# files ran than tests/web/ holds.
+# files ran than tests/web/ holds; and the syntax of tests/ui/ (plan 1.1 package 9: the browser checks themselves run in
+# the rehearsal, on a copy).
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
 # one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
@@ -137,6 +138,16 @@ jobs:
             echo "fewer test files ran than tests/web holds" >&2
             exit 1
           fi
+
+      # The browser checks themselves run in the rehearsal, on a copy (plan 1.1 package 9, ADR 0037). Here only the syntax of
+      # every module of tests/ui/, one file at a time; the step fails when there is none to check.
+      - name: Syntax of the interface checks (node --check tests/ui)
+        working-directory: .
+        run: |
+          n=0
+          while IFS= read -r f; do node --check "$f"; n=$((n + 1)); done < <(find tests/ui -type f -name '*.mjs' | sort)
+          echo "tests/ui modules checked: $n"
+          [ "$n" -gt 0 ]
 
   stack:
     runs-on: ubuntu-latest
@@ -260,6 +271,7 @@ jobs:
           ./scripts/rehearse-rebuild.sh --self-test
           ./scripts/verify.sh --self-test
           ./scripts/test-restore-runbook.sh --self-test
+          ./scripts/test-ui.sh --self-test
 
       - name: On failure, show the containers and their last log lines
         if: failure() || cancelled()  # also when the job hits its time limit
@@ -381,8 +393,10 @@ jobs:
   restore:
     runs-on: ubuntu-latest
     # Measured on a hosted runner (run 47367365498, 2026-12-04): build and start 3m26s, restore runbook test 14m26s
-    # (the same cases as here, then in `stack`); on the host these cases took 10m50s on 2026-12-05. About 18 minutes;
-    # 35 leaves about 90 percent margin.
+    # (the same cases as here, then in `stack`); on the host these cases took 10m50s on 2026-12-05. The whole job took
+    # 26m56s (pull request #60, a slow runner, 2026-12-19) and 23m09s (#63, 2026-12-20), so 35 leaves 8 to 12
+    # minutes; a package that adds cases here states the expected time, and splits the job when that comes within 5
+    # minutes of the limit (docs/plans/README.md).
     timeout-minutes: 35
     permissions:
       contents: read

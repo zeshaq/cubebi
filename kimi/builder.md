@@ -71,11 +71,11 @@ Where the container limits below are stricter than the common limits, the contai
   `npm run lint`, `npm run typecheck` and `npm run format:check` in `platform/`, and `npm ci` and `npm run build` in
   `web/`. Report each command with its exit code.
 - **Protected paths.** You do not create, change, delete or rename any path matched by `kimi/protected-paths.txt`:
-  the launcher rejects the whole patch if you do. That list includes `scripts/`, `tests/api/`, the roadmap
-  (`docs/roadmap/`), the build log (`docs/history/`), the decision records, the plans, `CLAUDE.md`, `AGENTS.md`,
+  the launcher rejects the whole patch if you do. That list includes `scripts/`, `tests/api/`, `tests/ui/`, the
+  roadmap (`docs/roadmap/`), the build log (`docs/history/`), the decision records, the plans, `CLAUDE.md`, `AGENTS.md`,
   `.claude/`, `kimi/` and every file directly in the repository root except `README.md`. So **put the roadmap tick
-  and the build-log text in your report**, and the orchestrator writes them; the API tests a package needs are
-  written by the other builder in a second step, from your report.
+  and the build-log text in your report**, and the orchestrator writes them; the API tests and the browser checks
+  a package needs are written by the other builder in a second step, from your report.
 - **Not in the patch.** You do not create `.kimi-code/` or `.kimi/` anywhere in `/work`, and you do not touch
   `/work/.git` (the launcher builds the patch from its own copy of the commit, so a commit you make is still in the
   patch, and anything under `.git` is ignored). No symlink, no nested repository, no binary file, no file over 5 MB:

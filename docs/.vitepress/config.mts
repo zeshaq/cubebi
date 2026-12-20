@@ -58,6 +58,7 @@ const adrs = [
   ['0034-api-scopes-per-role', '0034 API scopes per role inside Cube'],
   ['0035-identity-provider-settings', '0035 The identity provider as settings'],
   ['0036-view-as', '0036 "View as" for admins'],
+  ['0037-browser-driver-in-a-container', '0037 The browser driver'],
 ]
 
 export default defineConfig({

@@ -30,7 +30,7 @@
 # ---- The table ------------------------------------------------------------------------------------------------------
 
 # The fixed test families and their third subnet octet in slot 0 (- for a family without a network of its own).
-SLOT_FAMILIES="migtest:12 kctest:13 proxytest:14 kimitest:17 selftest:- rrtest:- apitest:- hooktest:- docs-build:-"
+SLOT_FAMILIES="migtest:12 kctest:13 proxytest:14 kimitest:17 selftest:- rrtest:- apitest:- uitest:- hooktest:- docs-build:-"
 
 slot_sfx() { if [ "$1" = 0 ]; then printf ''; else printf '%s' "$1"; fi; }
 # slot_base: the start of every name (cubebi-, or the test prefix).
@@ -65,7 +65,7 @@ slot_of_name() {
   if [[ "$n" =~ ^cubebi-rb-  ]]; then echo "0 copy"; return; fi
   if [[ "$n" =~ ^cubebi-rb([1-3])- ]]; then echo "${BASH_REMATCH[1]} copy"; return; fi
   if [[ "$n" =~ ^cubebi-(migtest|kctest|proxytest|kimitest|selftest|rrtest|apitest)([1-3]?)- ]] ||
-     [[ "$n" =~ ^cubebi-(apitest|hooktest|docs-build)([1-3]?)$ ]] || [[ "$n" =~ ^cubebi-(slottest)([1-3]?)- ]]; then
+     [[ "$n" =~ ^cubebi-(apitest|uitest|hooktest|docs-build)([1-3]?)$ ]] || [[ "$n" =~ ^cubebi-(slottest)([1-3]?)- ]]; then
     s="${BASH_REMATCH[2]}"; echo "${s:-0} test"; return
   fi
   if [[ "$n" =~ ^cubebi-kimi-(home|guard)([1-3]?)$ ]]; then s="${BASH_REMATCH[2]}"; echo "${s:-0} kimi-standing"; return; fi
@@ -207,6 +207,7 @@ _slot_table() {
 SLOT_SCRIPTS='scripts/rehearse-rebuild.sh --remove
 scripts/verify.sh --deploy-only
 scripts/test-api.sh
+scripts/test-ui.sh
 scripts/seed-demo.sh
 scripts/seed-users.sh --unforced
 scripts/test-restore-runbook.sh
@@ -278,6 +279,12 @@ cubebi-rrtest2-x 2_test
 cubebi-apitest 0_test
 cubebi-apitest1 1_test
 cubebi-apitest2-sessions 2_test
+cubebi-uitest 0_test
+cubebi-uitest1 1_test
+cubebi-uitest3 3_test
+cubebi-uitest4 -_none
+cubebi-uitest-x -_none
+cubebi-uitests -_none
 cubebi-hooktest3 3_test
 cubebi-docs-build 0_test
 cubebi-docs-build2 2_test
@@ -371,11 +378,11 @@ EOF
   }
   stub_is_docker "$tmp/bin:$PATH" "$tmp/docker-calls" ||
     { echo "slots: --self-test stopped: the stub $tmp/bin/docker is not the docker the cases would run (cannot be run, or another docker comes first); no case was run" >&2; return 2; }
-  # The cases that get past every check to a docker call (seed-demo.sh) run with a PATH that holds only the stub and the
+  # The cases that get past every check to a docker call (seed-demo.sh, test-ui.sh) run with a PATH that holds only the stub and the
   # tools they need, so they cannot reach the real docker at all, stub or not.
   local t tp
   mkdir -p "$tmp/sbin"
-  for t in bash sh env git dirname basename cat tail head sed grep tr cut; do
+  for t in bash sh env git dirname basename cat tail head sed grep tr cut realpath find sort wc; do
     tp="$(command -v "$t")" && [ "${tp#/}" != "$tp" ] && ln -s "$tp" "$tmp/sbin/$t" ||
       { echo "slots: --self-test stopped: $t is not an executable on PATH" >&2; return 2; }
   done
@@ -398,7 +405,7 @@ EOF
     done
   done <<<"$SLOT_SCRIPTS"
 
-  echo "One slot's prefix with another slot's ports (verify.sh, test-api.sh, seed-demo.sh): refused before any docker call"
+  echo "One slot's prefix with another slot's ports (verify.sh, test-api.sh, test-ui.sh, seed-demo.sh): refused before any docker call"
   local spec url pfx
   for script in scripts/verify.sh scripts/test-api.sh scripts/seed-demo.sh; do
     for spec in "http://127.0.0.1:18570|" "http://127.0.0.1:18560|cubebi-rb2" "http://127.0.0.1:18550|" \
@@ -411,6 +418,27 @@ EOF
         "2 no" "$rc $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
     done
   done
+  # test-ui.sh refuses a TMPDIR not named slot1 with exit 2 too, so its cases have one it accepts, and each checks the
+  # text of its own refusal (G1 pass 2 of package 9, S1). First the baseline: what they differ from reaches docker.
+  local ui_text
+  rm -f "$tmp/docker-calls"
+  out="$(cd "$M-slot1" && env -u CUBEBI_UI_TESTS_DIR CUBEBI_SLOT=1 CUBEBI_URL=http://127.0.0.1:18560 CUBEBI_PREFIX=cubebi-rb1 \
+    TMPDIR="$tmp/slot1" PATH="$tmp/sbin" bash "$M-slot1/scripts/test-ui.sh" 2>&1)" && rc=0 || rc=$?
+  expect "scripts/test-ui.sh in slot 1 with its own address and prefix gets past the checks (to the stub docker, cubebi-rb1-db)" "2 yes yes" \
+    "$rc $(case "$out" in *"could not read cubebi-rb1-db"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && grep -q '^exec cubebi-rb1-db ' "$tmp/docker-calls" && echo yes || echo no)"
+  while IFS='|' read -r url pfx ui_text; do
+    rm -f "$tmp/docker-calls"
+    out="$(cd "$M-slot1" && env -u CUBEBI_PREFIX -u CUBEBI_UI_TESTS_DIR CUBEBI_SLOT=1 CUBEBI_URL="$url" ${pfx:+CUBEBI_PREFIX="$pfx"} \
+      TMPDIR="$tmp/slot1" PATH="$tmp/bin:$PATH" bash "$M-slot1/scripts/test-ui.sh" 2>&1)" && rc=0 || rc=$?
+    expect "scripts/test-ui.sh in slot 1 with CUBEBI_URL=$url${pfx:+ CUBEBI_PREFIX=$pfx}: refused (exit 2) with its own text, no docker call" \
+      "2 yes no" "$rc $(case "$out" in *"$ui_text"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+  done <<'EOF'
+http://127.0.0.1:18570||http://127.0.0.1:18570 is the copy of another slot; slot 1's is
+http://127.0.0.1:18560|cubebi-rb2|CUBEBI_PREFIX=cubebi-rb2 does not match http://127.0.0.1:18560
+http://127.0.0.1:18550||http://127.0.0.1:18550 is the copy of another slot; slot 1's is
+http://127.0.0.1:18560|cubebi-rb|CUBEBI_PREFIX=cubebi-rb does not match http://127.0.0.1:18560
+http://127.0.0.1:18460||CUBEBI_URL=http://127.0.0.1:18460 is not the address of slot 1's copy
+EOF
   rm -f "$tmp/docker-calls"
   out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 CUBEBI_URL=http://127.0.0.1:18560 CUBEBI_PREFIX=cubebi-rb1 TMPDIR="$tmp" \
     PATH="$tmp/sbin" bash "$M-slot1/scripts/seed-demo.sh" 2>&1)" && rc=0 || rc=$?
@@ -541,6 +569,15 @@ EOF
     expect "rehearse-rebuild.sh in slot 1 with TMPDIR ${tdir#"$tmp"/} (named slot1, inside a checkout): refused, no docker call" "1 yes no" \
       "$rc $(case "$out" in *"TMPDIR ("*") is inside"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
     rmdir "$tdir"
+  done
+  # test-ui.sh writes its screenshots under TMPDIR: the same rules (G1 pass 1 of package 9, notes).
+  for tdir in "$tmp" "$tmp/slot2" "$M/slot1" "$M-slot2/slot1" "$M-slot1/slot1"; do
+    mkdir -p "$tdir"; rm -f "$tmp/docker-calls"
+    out="$(cd "$M-slot1" && env -u CUBEBI_URL -u CUBEBI_PREFIX -u CUBEBI_UI_TESTS_DIR CUBEBI_SLOT=1 TMPDIR="$tdir" PATH="$tmp/bin:$PATH" \
+      bash "$M-slot1/scripts/test-ui.sh" 2>&1)" && rc=0 || rc=$?
+    expect "test-ui.sh in slot 1 with TMPDIR $([ "$tdir" = "$tmp" ] && echo "not named slot1" || echo "${tdir#"$tmp"/}"): refused (exit 2), no docker call" "2 yes no" \
+      "$rc $(case "$out" in *"TMPDIR ("*") is not slot 1's scratch folder"* | *"TMPDIR ("*") is inside"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+    case "$tdir" in "$M"*) rmdir "$tdir" ;; esac
   done
 
   echo "tests/api/lib.mjs: the slot's copy ports only (in the pinned Node image, no network)"

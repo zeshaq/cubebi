@@ -58,6 +58,10 @@ CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh [--set cor
                                          # (tests/api/view-as.mjs, ADR 0036: a test admin's view-as context, its refusals, records
                                          # and ends; the matrix also runs its cases under that admin's contexts). Audit rows are never deleted: a run
                                          # with CUBEBI_TESTS_ALLOW_LIVE=1 leaves its test users' audit rows in that stack for good
+CUBEBI_SLOT=N TMPDIR=<slot's scratch> ./scripts/test-ui.sh [--only <file>] [--shots <folder>]   # the browser checks (tests/ui/pages/)
+                                         # on the slot's copy: light and dark, 1280 and 390 px, with screenshots; Chromium in a
+                                         # container on the copy's network (ADR 0037); refuses the live address always; the
+                                         # rehearsal runs it whole; --list, --clean (removes the image), --self-test
 (cd <copy> && CUBEBI_SLOT=N TMPDIR=<scratch> CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-restore-runbook.sh)   # the
                                          # backup and restore runbook's blocks as written, on a copy (the rehearsal runs it);
                                          # refuses 18450; the copy folder's slot is the one its name says
@@ -285,7 +289,7 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   is Markdown only (the workflow runs then, every job); `idp` runs `./scripts/test-realm.sh --idp` (the proof with a
   second identity provider, its own `cubebi-kctest-…` containers, no stack); `static` runs the platform's unit tests, lint, type-check and format
   check, the hook tests in `tests/cube/`, and the web tests in `tests/web/` (failing when fewer test files ran than the
-  folder holds). The limits of `stack` (15 minutes) and `api` (20) are lines, so an overrun fails CI.
+  folder holds), and `node --check` over `tests/ui/`. The limits of `stack` (15 minutes) and `api` (20) are lines, so an overrun fails CI.
   A `stack` or `api` job stopped at its limit, on any run of any head of the pull request, means a plan revision
   (gate P, scoped) before that pull request is merged. No later run clears it, on the same head or a newer one, and a
   slow runner is no exception: only the approved revision does, and the pull request names it. A run of `main`
@@ -299,7 +303,8 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   `docs/guide/workflow.md`, `docs/reference/versions.md`): such a pull request runs the workflow, and condition 5
   means both. CI has no `.env`, so the secret check that counts for merging is
   still the orchestrator's local run before the push.
-- For UI changes, look at the running app (headless Chrome screenshots, light and dark).
+- For UI changes, look at the running app (headless Chrome screenshots, light and dark): add checks to
+  `tests/ui/pages/` and run `./scripts/test-ui.sh` on a copy, which takes the screenshots (ADR 0037).
 - In the same pull request: tick the roadmap task, add a build-log entry (including problems and fixes), add an
   ADR for real choices, and update affected docs (`docs/reference/configuration.md` for any setting, port,
   endpoint or table).

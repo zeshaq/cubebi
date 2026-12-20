@@ -1468,6 +1468,7 @@ docs/.config/**	docs/.config/postcssrc.mjs	docs/guide/.config/postcssrc.mjs
 .github/**	.github/workflows/ci.yml	docs/github/ci.yml
 scripts/**	scripts/run-kimi.sh	web/scripts/x.sh
 tests/api/**	tests/api/new.test.mjs	tests/cube/new.test.mjs
+tests/ui/**	tests/ui/pages/new.mjs	tests/web/new.test.mjs
 docs/runbooks/backup-restore.md	docs/runbooks/backup-restore.md	docs/runbooks/rebuild.md
 cube/cube.js	cube/cube.js	cube/model/views.yml
 .env.example	.env.example	web/.env.example
@@ -1518,12 +1519,14 @@ docs/history/**	docs/history/build-log.md	docs/guide/history.md
     [ -n "$(match "$sample" || true)" ] || missing+=" $t"
   done
   expect "every path in the security row is in the protected list (missing:${missing:- none})" "" "$missing"
-  # What a script under scripts/ runs on the host or mounts into a container with host networking.
-  local exec_paths="tests/api/new.test.mjs tests/api/lib.mjs docs/runbooks/backup-restore.md scripts/verify.sh
+  # What a script under scripts/ runs on the host, builds an image from, or mounts into a container with host networking or
+  # on a copy's network (tests/ui, ADR 0037).
+  local exec_paths="tests/api/new.test.mjs tests/api/lib.mjs tests/ui/driver.mjs tests/ui/run.mjs tests/ui/shell.mjs
+    tests/ui/Dockerfile tests/ui/pages/new.mjs docs/runbooks/backup-restore.md scripts/verify.sh
     docker-compose.yml db/init/02.sql keycloak/realm/0099_x.sh proxy/Caddyfile cube/cube.js .env.example"
   missing=""
   for t in $exec_paths; do [ -n "$(match "$t" || true)" ] || missing+=" $t"; done
-  expect "every tree path a script runs on the host or mounts with host networking is protected (missing:${missing:- none})" "" "$missing"
+  expect "every tree path a script runs on the host, builds from, or mounts into a test container is protected (missing:${missing:- none})" "" "$missing"
 
   echo "Static: every python3 call under scripts/ runs isolated (-I)"
   local calls

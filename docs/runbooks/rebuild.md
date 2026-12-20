@@ -408,7 +408,9 @@ It exports the tree to a new folder `cubebi-rehearsal-XXXXXX` under `$TMPDIR` (d
 resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x (`127.0.0.1:1845x` and `localhost:1845x`
 become `1855x`), generates new secrets, builds and seeds it,
 runs the tree's own verify script against it and then the tree's own API tests (`scripts/test-api.sh`, when the
-tree has it; an older commit without it is verified only) and the tree's own restore runbook test
+tree has it; an older commit without it is verified only), the tree's own browser checks (`scripts/test-ui.sh`, whole,
+when the tree has it, [reference](/reference/configuration#interface-checks-test-ui-sh); the screenshots go into
+`.rehearsal-ui/` of the copy's folder and are removed with it) and the tree's own restore runbook test
 (`scripts/test-restore-runbook.sh`, when the tree has it, from the copy's folder: it runs the
 [backup and restore](/runbooks/backup-restore) blocks as written against the copy), then the refusal cases of
 `verify.sh`'s deployed-configuration checks (when the tree has them): it changes the copy's `cube.js`, adds a model
@@ -432,8 +434,8 @@ The modes:
   (a commit, `HEAD` by default, or the working tree with `--worktree`) up over the same containers and volumes with
   `--remove-orphans`. The target tree gets the first tree's `.env`, to which the target's own
   `scripts/init-env.sh --add-missing` adds the keys the target needs (as on the live `.env` before such a deploy). It fails if the hash changed or the content is
-  empty, and then runs the **target tree's own** `verify.sh` and, if the target has one, its own `test-api.sh`, so
-  a roll-back rehearsal checks old code with old checks.
+  empty, and then runs the **target tree's own** `verify.sh` and, if the target has one, its own `test-api.sh`
+  and `test-ui.sh`, so a roll-back rehearsal checks old code with old checks.
 - **`KEEP=1`** leaves the copy running and prints the six variables that point `verify.sh` at it
   (`CUBEBI_PREFIX`, `CUBEBI_URL`, `CUBE_URL`, `CUBEBI_SUBNET`, `CUBEBI_ADMIN_URL`, the copy's admin listener on 18556,
   and `CUBEBI_ENV_FILE`, the copy's own `.env`), with
@@ -444,7 +446,10 @@ The modes:
   outside the folder the copy's `cubebi-rb-db` container was started from (the live `.env`, for example). Run the
   API tests against it from the repository with
   `CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh` (they create and delete `apitest-` objects on the copy
-  only). Remove the copy with `./scripts/rehearse-rebuild.sh --remove`; a new run also replaces it.
+  only), and the browser checks with `./scripts/test-ui.sh` (with `TMPDIR` set; `--only <file>` for one area). A kept copy
+  keeps the rehearsal's screenshots. Remove the copy with `./scripts/rehearse-rebuild.sh --remove`; a new run also
+  replaces it. Neither works while a `test-ui.sh` runs, because its container is attached to the copy's network: let it
+  end, or remove a container left over with `./scripts/test-ui.sh --clean`.
 - **`--remove`** removes a kept copy with the same guards. With no copy present it changes nothing and says so.
   If the folder the copy was started from is gone (a reboot cleared the scratch folder, while the containers came
   back), it removes the copy through a fresh renamed export of `HEAD`, since Compose finds the containers by their
