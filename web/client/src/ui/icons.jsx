@@ -66,6 +66,13 @@ const PATHS = {
       <path d="M3 3.75v8.5c0 .97 2.24 1.75 5 1.75s5-.78 5-1.75v-8.5M3 8c0 .97 2.24 1.75 5 1.75S13 8.97 13 8" />
     </>
   ),
+  // The audit log: a list of records on a sheet.
+  audit: (
+    <>
+      <rect x="3" y="2" width="10" height="12" rx="1.5" />
+      <path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3" />
+    </>
+  ),
   menu: <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />,
   collapse: (
     <>

@@ -1,13 +1,14 @@
 name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tests; second-provider proof; platform static checks)
 
-# Eight jobs run side by side and a ninth is a small one that two of them wait for; every job must pass. `stack`: every
+# Ten jobs run side by side and an eleventh is a small one that four of them wait for; every job must pass. `stack`: every
 # pull request, and every push to main, is built, started and verified on the runner's own throwaway stack, with the
 # migration tests, the demo users' seed and the self-tests of the guard and stack scripts. `api-sets` and `api` (plan
 # 1.4 package 10): the API tests, which no longer run in `stack`. `api-sets` asks scripts/test-api.sh --list-sets for
-# the sets of its programs, and `api` is one job per name it prints (two today: `api (core)`, the node --test files,
-# the session cases and the authorisation test matrix; `api (roles)`, the role, audit and view-as programs), each on a
-# throwaway stack it builds, starts and verifies itself. So the sets that CI runs and the script's cannot differ, and a
-# set added there is a job here without a change to this file. `stack` and `api` have limits that are lines: see the
+# the sets of its programs, and `api` is one job per name it prints (four today: `api (core)`, the node --test
+# files, the session cases and the authorisation test matrix; `api (roles)`, the role program; `api (audit)`, the audit
+# program; `api (view-as)`, the view-as program; the last two left `roles` with plan 1.7 package 2), each on a throwaway
+# stack it builds, starts and verifies itself. So the sets that CI runs and the script's cannot differ, and a set added there
+# is a job here without a change to this file. `stack` and `api` have limits that are lines: see the
 # comment at each, which says what a job stopped at its limit means. `restore` and `restore-keycloak`: each builds and
 # starts a throwaway stack of its own and runs scripts/test-restore-runbook.sh on it, the app database's cases in the
 # first and the Keycloak database's in the second (package 3 of the 1.2 plan moved the test out of `stack`, which it
@@ -21,10 +22,10 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # value). `static`: the platform service's static checks (unit tests, lint, type-check, format check), the hook tests
 # of tests/cube/, and the client's web tests of tests/web/ (the design tokens' contrast and requireLabel, plan 2.0
 # package 1; the dashboard's change rules and Explore's query rules, packages 3 and 4; the rules of "view as", plan 1.4
-# package 9), which fail when fewer test files ran than tests/web/ holds; and the syntax of tests/ui/ (plan 1.1 package
+# package 9; the audit page's actions and the security page's references, plan 1.7 package 2), which fail when fewer test files ran than tests/web/ holds; and the syntax of tests/ui/ (plan 1.1 package
 # 9: the browser checks themselves run in the rehearsal, on a copy).
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
-# one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
+# these exceptions. docs/runbooks/backup-restore.md: its marked blocks (`# runbook-block: ...`) are commands an operator
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
 # this workflow, and a change to a marked block of it is reviewed as code, at the standard tier or above
 # (docs/guide/workflow.md). The `paths` lists below are read in order: '**' takes every file, the two negations drop
@@ -33,7 +34,8 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # self-test reads (docs/guide/workflow.md, whose Security row lists the security tier's paths the protected floor must
 # cover, and docs/reference/versions.md, whose Kimi Code row must equal kimi/kimi-version.txt), which run this workflow
 # even when they are Markdown: the self-test reads them (the byte-identical builder limits, the security tier's paths,
-# the version pin).
+# the version pin). docs/guide/security.md (plan 1.7 package 2) is taken back for the same reason: `static` holds every
+# file and line it cites (tests/web/security-refs.test.mjs), so a change to that page alone must run it.
 # It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
 # Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
 on:
@@ -49,6 +51,7 @@ on:
       - 'CLAUDE.md'
       - 'docs/guide/workflow.md'
       - 'docs/reference/versions.md'
+      - 'docs/guide/security.md'
   push:
     branches:
       - main
@@ -63,6 +66,7 @@ on:
       - 'CLAUDE.md'
       - 'docs/guide/workflow.md'
       - 'docs/reference/versions.md'
+      - 'docs/guide/security.md'
   workflow_dispatch:
 
 # One run per ref: a newer run for the same pull request or branch cancels the one it supersedes. On main a run in
@@ -116,8 +120,9 @@ jobs:
         run: node --test 'tests/cube/*.test.mjs'
 
       # The client's design tokens (contrast in both themes, the three CSS blocks equal tokens.js), requireLabel, the
-      # dashboard's change rules and Explore's query rules, with Node's built-in test runner (no install; plan 2.0
-      # packages 1, 3 and 4). tests/web/files-reporter.mjs writes one line
+      # dashboard's change rules, Explore's query rules, the rules of "view as", the audit page's list of actions against
+      # the platform's, and the security page's file:line references, with Node's built-in test runner (no install; plan 2.0
+      # packages 1, 3 and 4, plan 1.4 package 9, plan 1.7 package 2). tests/web/files-reporter.mjs writes one line
       # per test file that ran, beside the normal output; the step fails when fewer files ran than tests/web/ holds
       # (any *.test.* file there, so one the quoted glob does not reach fails instead of passing unseen), and when that
       # count is not a number (the reporter's file missing or unreadable).
@@ -322,9 +327,12 @@ jobs:
       fail-fast: false  # one set's failure does not hide the other's result
       matrix:
         set: ${{ fromJSON(needs.api-sets.outputs.sets) }}
-    # Expected on a runner as slow as pull request #60's (2026-12-19), from that run's times: `api (core)` about 16
-    # minutes, `api (roles)` about 15 (build and start 246 s, verify.sh 74 s, the test users 71 s, the set's programs, and
-    # the clean-up with the last checks 75 s).
+    # Expected on a runner as slow as pull request #60's (2026-12-19): `api (core)` about 16 minutes, `api (roles)` about
+    # 14, `api (audit)` about 10, `api (view-as)` about 10. From that run: build and start 246 s, verify.sh 74 s, the test
+    # users 71 s, the clean-up with the last checks 75 s, and `core`'s programs. The programs of the other three sets from a
+    # run on a busy host (the control run of plan 1.4 package 10 in the build log, 2026-12-19): roles 365 s, audit 76 s,
+    # view-as 127 s, and about a minute for the search and query-log cases `audit` gained with plan 1.7 package 2, which
+    # moved the last two out of `roles`. Not yet measured on a runner.
     #
     # The limit is the line (plan 1.4 package 10, D-1.4-ae): an overrun stops the job, so CI is not green.
     # A `stack` or `api` job stopped at its limit, on any run of any head of the pull request, means a plan revision

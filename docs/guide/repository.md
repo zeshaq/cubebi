@@ -19,8 +19,9 @@ tests/realm/     The standard-flow sign-in client of scripts/test-realm.sh (oidc
 tests/cube/      Tests of the query-log hook in cube/cube.js (node --test, no dependencies)
 tests/web/       Tests of the client's design tokens (contrast, the CSS blocks), requireLabel, the dashboard's pure
                  parts (what a change sends, its error and retry rules, freshness) and Explore's (the stored query,
-                 what a save sends, the suggested name, the search; node --test, no dependencies; fixtures/ holds
-                 the negative case)
+                 what a save sends, the suggested name, the search), the audit page's actions against the platform's, and
+                 the security page's file:line references (security-refs.json holds the text each line must have); node
+                 --test, no dependencies; fixtures/ holds the negative case
 .github/         workflows: ci.yml (jobs stack: build, start, verify, migration tests and the scripts' self-tests;
                  api-sets and one api job per set of API programs, each on a stack of its own; restore and
                  restore-keycloak: the restore runbook test, app and Keycloak cases, each on a stack of its own;

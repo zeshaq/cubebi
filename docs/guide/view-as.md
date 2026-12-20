@@ -51,8 +51,8 @@ admin role. It has no time limit of its own.
 
 Every start is in CubeBI's audit log with your name, the role, the groups and the country, and every end with its reason.
 What you see is logged as your own queries: the query log names you, not the context. The log is kept for good, so use only names of
-groups and countries in the fields. Until the audit screen exists (task [1.7.2](/roadmap/phase-1-identity-content)) an
-administrator of the installation reads it with SQL ([reference](/reference/configuration#audit-log)).
+groups and countries in the fields. Admins read it on the page
+[Audit log](/guide/audit-log): search for the action `view-as.start`. Stop viewing as a lower role first.
 
 More: the rules and limits on the [security page](/guide/security#view-as-admins), the routes in the
 [reference](/reference/configuration#view-as), the choices in [ADR 0036](/decisions/0036-view-as), and a set of users to

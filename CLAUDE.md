@@ -44,8 +44,8 @@ CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:1855
 ./scripts/slots.sh --table               # the closed table of names, ports and subnets per slot; CUBEBI_SLOT=N TMPDIR=<scratch>
                                          # ./scripts/slots.sh --self-test: the binding, every slot-aware script's refusals and
                                          # cleanups (cubebi-slottest… dummies, in a throwaway repository only)
-CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh [--set core|roles]   # API tests (tests/api/)
-                                         # against a copy; --set runs one set of the programs (CI's api jobs), a part, not
+CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh [--set <name>]   # API tests (tests/api/)
+                                         # against a copy; --set core|roles|audit|view-as runs one set of the programs (CI's api jobs), a part, not
                                          # the whole run; refuses 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
                                          # signs in with apitest-user-… users (and one apitest-group-… group) it creates and deletes in
@@ -58,7 +58,8 @@ CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh [--set cor
                                          # only while owner is enabled with UPDATE_PASSWORD pending and no failed sign-in (else that
                                          # test is skipped with the reason; a state it cannot read refuses the run, exit 2)
                                          # and the audit program (tests/api/audit.mjs, ADR 0032: records read through checked
-                                         # operations; its fail-closed case adds the constraint apitest_audit_fail_closed, refused on
+                                         # operations; the Admin's search and the user names in the query log, whose one
+                                         # made-up query_log row it deletes again; its fail-closed case adds the constraint apitest_audit_fail_closed, refused on
                                          # prefix cubebi without CI=true, dropped on every exit), and the view-as program
                                          # (tests/api/view-as.mjs, ADR 0036: a test admin's view-as context, its refusals, records
                                          # and ends; the matrix also runs its cases under that admin's contexts). Audit rows are never deleted: a run
@@ -282,13 +283,13 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: one `api` job per set that
-  `./scripts/test-api.sh --list-sets` prints (two today, nine jobs in all), and every job must pass: `stack` builds, starts
+  `./scripts/test-api.sh --list-sets` prints (four today, eleven jobs in all), and every job must pass: `stack` builds, starts
   and verifies the stack and runs `./scripts/test-migrations.sh`,
   `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
-  self-tests, not the API tests; `api-sets` runs `./scripts/test-api.sh --list-sets` and hands the names to `api`; `api (core)`
-  and `api (roles)` each build, start and verify a stack of their own and run `./scripts/test-api.sh --set` with that set on
-  it (`core`: the `node --test` files, the session cases and the authorisation test matrix; `roles`: the role, audit and
-  view-as programs); `restore` and `restore-keycloak` each build and start a stack of their own and run
+  self-tests, not the API tests; `api-sets` runs `./scripts/test-api.sh --list-sets` and hands the names to `api`; `api (core)`,
+  `api (roles)`, `api (audit)` and `api (view-as)` each build, start and verify a stack of their own and run
+  `./scripts/test-api.sh --set` with that set on it (`core`: the `node --test` files, the session cases and the
+  authorisation test matrix; `roles`, `audit` and `view-as`: the program of that name); `restore` and `restore-keycloak` each build and start a stack of their own and run
   `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`) and the Keycloak database's (`kc`);
   `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-realm.sh`, `./scripts/test-proxy.sh` and
   `./scripts/run-kimi.sh --self-test` (no stack: they build their own `cubebi-kctest-…`, `cubebi-proxytest-…` and
@@ -309,7 +310,8 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md` (that
   runs the workflow, and a change to a marked block of that page is reviewed as code, standard tier or above) or one
   of the files the Kimi launcher's self-test reads (`kimi/**`, `AGENTS.md`, `.claude/agents/**`, `CLAUDE.md`,
-  `docs/guide/workflow.md`, `docs/reference/versions.md`): such a pull request runs the workflow, and condition 5
+  `docs/guide/workflow.md`, `docs/reference/versions.md`), or `docs/guide/security.md` (whose cited files and lines
+  `tests/web/security-refs.test.mjs` checks in `static`): such a pull request runs the workflow, and condition 5
   means both. CI has no `.env`, so the secret check that counts for merging is
   still the orchestrator's local run before the push.
 - For UI changes, look at the running app (headless Chrome screenshots, light and dark): add checks to

@@ -48,7 +48,7 @@ The orchestrator merges only when **all** of these hold:
    Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. The exceptions are the
    restore runbook, `docs/runbooks/backup-restore.md` (its marked blocks are executed by a test, so a change to
    that page runs `ci.yml` and is reviewed as code), and the Markdown files the Kimi launcher's self-test reads
-   (below). A run that has not started or not finished is not green.)
+   (below), and the [security page](/guide/security), whose cited files and lines a web test checks (below). A run that has not started or not finished is not green.)
    GitHub can start a push-triggered run several minutes late (five and a
    half to nine minutes on 2026-12-03), so the orchestrator waits up to ten minutes for it before starting one by
    hand (`workflow_dispatch`).
@@ -58,13 +58,13 @@ builds, starts and verifies the stack and runs the API tests on every pull reque
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
 secret check that counts for condition 3 is still the orchestrator's local run before the push. Every job of
-`ci.yml` must pass; it has nine: `stack`, `api-sets`, `api (core)`, `api (roles)`, `restore`, `restore-keycloak`,
+`ci.yml` must pass; it has eleven: `stack`, `api-sets`, `api (core)`, `api (roles)`, `api (audit)`, `api (view-as)`, `restore`, `restore-keycloak`,
 `keycloak`, `idp` and `static` (`idp`, since package 4 of epic 1.4, runs `./scripts/test-realm.sh --idp`, the proof with a
-second identity provider). The API tests run in the two `api` jobs since package 10 of epic 1.4 and no longer in `stack`:
+second identity provider). The API tests run in the `api` jobs since package 10 of epic 1.4 and no longer in `stack`:
 `api-sets` runs `./scripts/test-api.sh --list-sets`, which prints the names of the sets from the script's own table, and
 there is one `api` job per name, so a set added to the table runs in CI without a change to `ci.yml`. Each `api` job
 builds, starts and verifies a stack of its own and runs `./scripts/test-api.sh --set <name>` on it: `core` is the
-`node --test` files, the session cases and the authorisation test matrix, `roles` the role, audit and view-as programs.
+`node --test` files, the session cases and the authorisation test matrix; `roles`, `audit` and `view-as` (three sets since package 2 of epic 1.7) are the program of that name.
 A set is a part, not the whole run: the rehearsal and the orchestrator's runs use no argument.
 
 **A CI job stopped at its limit.** The limits of `stack` (15 minutes) and of each `api` job (20 minutes) are lines,
@@ -97,7 +97,9 @@ floor must cover) and `docs/reference/versions.md` (the Kimi Code pin, which mus
 Since package 1 of epic 2.0, `static` also runs the web tests in `tests/web/` (`node --test 'tests/web/*.test.mjs'`: the
 client's design tokens and their contrast, `requireLabel`, the dashboard's change rules, Explore's query rules and the rules
 of "view as"), and
-that step fails when fewer test files ran than `tests/web/` holds. Since package 9 of epic 1.1, `static` also checks the
+that step fails when fewer test files ran than `tests/web/` holds. Since package 2 of epic 1.7 those tests also hold every
+file and line that `docs/guide/security.md` cites, so a change to that page runs `ci.yml` too, even alone, and condition 5
+then means both workflows. Since package 9 of epic 1.1, `static` also checks the
 syntax of every file of `tests/ui/` (`node --check`) and `stack` runs `./scripts/test-ui.sh --self-test`; the browser checks
 themselves run in the rehearsal, not in CI.
 

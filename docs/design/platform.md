@@ -122,7 +122,7 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    text or warehouse value. Records are kept forever (D-1.7-a) and append-only: the platform only inserts them, a
    trigger refuses every update, delete and truncate, and `verify.sh` checks that trigger on every run. A content change
    and its record commit together; a sign-in that cannot be recorded fails; a sign-out is never blocked by its record.
-   The search page is task 1.7.2. Changes made in Keycloak's admin console (roles, groups, attributes) are not in
+   Admins search it in the app and through `GET /api/audit-log` (task 1.7.2). Changes made in Keycloak's admin console (roles, groups, attributes) are not in
    `audit_log`: the realm script `0006_admin_events.sh` (task 1.7.3) turns on Keycloak's own admin events in realm
    `cubebi`, a second store in the `keycloak` database that records the operation, the resource path (with the ids of
    the users and groups changed), the time and the administrator's user id, client and IP address, but not which role

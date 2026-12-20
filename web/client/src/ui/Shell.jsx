@@ -33,7 +33,7 @@ import { ContextBarLine, ContextIcon, ContextLine } from './ViewAsBanner.jsx';
 const strings = {
   brand: 'CubeBI',
   navigation: 'Main',
-  groups: { look: 'Look', build: 'Build' },
+  groups: { look: 'Look', build: 'Build', manage: 'Manage' },
   collapse: 'Collapse navigation',
   expand: 'Expand navigation',
   open: 'Open navigation',
@@ -48,14 +48,16 @@ const strings = {
 // current page. The permissions are the top bar's, unchanged (plan 1.5 package 1): Explore needs content.write; the Model
 // page needs cube.sql, as D-1.5-b gives it to Developers. Hidden for display only: the page reads plain meta, which every
 // role needs for its charts, and the server refuses meta's internals (meta with a query string) below Developer. The labels
-// are today's (R6: "Charts" stays "Charts" until task 1.6.1). A "Manage" group joins when the admin pages exist.
+// are today's (R6: "Charts" stays "Charts" until task 1.6.1). "Manage" holds the admin pages: the audit log needs admin
+// (plan 1.7 package 2), so an admin under a lower role's "view as" context does not see it, as the server decides.
 export const NAV = [
   { group: 'look', href: '#/dashboards', label: 'Dashboards', icon: 'dashboards', needs: null, sections: ['dashboards'] },
   { group: 'look', href: '#/charts', label: 'Charts', icon: 'charts', needs: null, sections: ['charts', 'chart'] },
   { group: 'build', href: '#/explore', label: 'Explore', icon: 'explore', needs: 'content.write', sections: ['explore'] },
   { group: 'build', href: '#/model', label: 'Data model', icon: 'model', needs: 'cube.sql', sections: ['model'] },
+  { group: 'manage', href: '#/audit-log', label: 'Audit log', icon: 'audit', needs: 'admin', sections: ['audit-log'] },
 ];
-const GROUPS = ['look', 'build'];
+const GROUPS = ['look', 'build', 'manage'];
 const THEMES = ['system', 'light', 'dark'];
 const NARROW = '(max-width: 767px)';
 const RAIL_KEY = 'cubebi-rail';

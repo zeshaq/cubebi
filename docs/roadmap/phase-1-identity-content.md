@@ -87,7 +87,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 1.7.1 | `audit_log` table and writer: sign-in and sign-out, content changes and refusals by role; the writer that permission changes (1.6.3) and admin actions (1.5.2) use when they arrive (token creation dropped with O17: personal access tokens were retired) | M | 1.3.2, 1.5.1 | ✅ |
-| 1.7.2 | Admin page to search the audit log; the query log shows real user names | S | 1.7.1 | ☐ |
+| 1.7.2 | Admin page to search the audit log; the query log shows real user names | S | 1.7.1 | ✅ |
 | 1.7.3 | Keycloak admin events on in realm `cubebi`: a numbered realm script (ADR 0023) that turns them on, so role and group changes made in Keycloak's admin console are recorded; its plan decides whether the details (representations) are kept, given what they can hold, and how long Keycloak keeps the events; `verify.sh` checks the setting; ADR 0032 says what the events record and what they do not (with representations off, which role, group or attribute value changed is not recorded), and the rest stays open under 1.8.9 (added on the owner's word, 2026-12-15; reworded after gate P of plan 1.7 package 3) | S | 1.7.1 | ✅ |
 
 ### 1.8 Documentation and close-out
@@ -249,3 +249,10 @@ providers. See the [backlog](backlog).
   key, with the same definition and model. Package 10 of plan 1.1 (the quick copy) is approved at gate P.
 - 2026-12-20: Task 1.1.10 done (plan 1.1 packages 9 and 10: the browser driver, pull request #65; the quick copy and the short proof, #68). The client
   part of "view as" (1.4.6, plan 1.4 package 9) is approved at gate P and built next.
+- 2026-12-20: Task 1.7.2 built (plan 1.7 package 2): the audit search for Admins, the user names in the query log, and CI's API
+  tests in four jobs (`core`, `roles`, `audit`, `view-as`). With it the two small items carried from 1.4.6 (the comment at
+  `cubeIdentity()`, the check of the security page's references), and, of the three that plan 1.4 package 10 carried to the next
+  change of `scripts/test-api.sh` or `scripts/slots.sh`, the header sentence. The other two were taken in its fix round 1
+  (2026-12-21): a permanent test that the scan of the audit records finds a planted value (in every run of
+  `scripts/test-api.sh`), and the refusal's text in the older address cases of the self-test of `scripts/slots.sh`. None of
+  the three is carried any more.

@@ -9,8 +9,8 @@ behaviour, and the look is the one defined by the tokens below.
 
 ## The eight patterns
 
-1. **One left navigation rail**, grouped by task: "Look" (Dashboards, Charts) and "Build" (Explore, Data model). A
-   "Manage" group appears only when the admin pages exist. Account and theme sit at its foot. The rail collapses to
+1. **One left navigation rail**, grouped by task: "Look" (Dashboards, Charts), "Build" (Explore, Data model) and
+   "Manage" (Audit log, since task 1.7.2; only an Admin sees it). Account and theme sit at its foot. The rail collapses to
    icons. *(`ui/Shell.jsx`, since task 2.0.2; see [The shell](#the-shell).)*
 2. **One page-header shape:** a breadcrumb, then the title, then the page's actions on the right in a fixed order: the
    primary action (Edit or Save), Share (when it exists), then a "more" menu. *(`ui/PageHeader.jsx`, since task

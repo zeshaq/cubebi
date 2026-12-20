@@ -77,7 +77,7 @@ Data model from Developer up.
 | Viewer | `demo-ae` … `demo-us`, `demo-finance`, `demo-viewer` | View dashboards and charts and run their queries. The Charts page opens a saved chart in a read-only chart view; a dashboard's date range can be changed for the view, without saving (the page marks it "Changed for this view", with "Reset to saved"). No Explore page, no saving, editing or deleting, no Model page |
 | Explorer | `demo-explorer` | Also the Explore page, saving, editing and deleting charts and dashboards, and adding charts to dashboards. No semantic SQL, no generated SQL, no Model page, no query log |
 | Developer | `demo-developer` | Also semantic SQL through the API (`cubesql` and the three routes beside it; a Developer's since owner decision D-1.5-f, because cubesql's `EXPLAIN` can show the generated SQL), the generated SQL (under Explore's "Query" tab), dry runs, the Model page (and Cube's `meta` with a query string) and the query log |
-| Admin | `demo-admin` | Everything, including "view as" ([View as](/guide/view-as): one session answered as a chosen role, groups and country), and the admin area (task 1.5.2) and the audit search (task 1.7.2) when they arrive |
+| Admin | `demo-admin` | Everything, including "view as" ([View as](/guide/view-as): one session answered as a chosen role, groups and country), the [audit log](/guide/audit-log), and the admin area (task 1.5.2) when it arrives |
 
 A person who signs in with none of the four roles (or with a `roles` claim the platform cannot read) is a Viewer. A
 refusal answers 403 `{"error":"Not allowed for your role"}`, and the app shows "Your role does not allow this". A change of
