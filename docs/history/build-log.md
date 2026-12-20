@@ -9445,3 +9445,13 @@ script's self-test and documentation changed: what `test-ui.sh` does in a run is
 - **Carried notes:** a package whose checks create anything but charts and dashboards extends the leftover count, the hash and the removal;
   the demo charts' "last 12 months" over fixed sample data stops having data in January 2028; nothing removes
   `cubebi-uitestN:local` or the default screenshot folders by itself.
+
+### Merge record (orchestrator, 2026-12-20)
+
+- Merged as pull request #65 (`1d41d30`) at head `6b9d99b` (approved head `83049d0`; the later commit is records only). Nothing to
+  deploy; the live stack passed 195 of 195 right before the merge.
+- **The owner accepted the slip of fix round 1 on 2026-12-20** (D-1.1-u4: "yes", to the question with the facts of "Review outcome").
+- CI, nine jobs green: `stack` 6m27s of 15 minutes, `api (core)` 14m38s and `api (roles)` 10m45s of 20, `restore` 19m09s,
+  `restore-keycloak` 17m33s, `keycloak` 52m40s, `idp` 2m50s, `static` 1m11s.
+- The orchestrator's rehearsal of that commit, `--upgrade-from 98f90d9`: 199 checks, the API tests, "UI CHECKS PASSED: 102 checks in 7
+  files", the restore runbook 340, "REHEARSAL PASSED.".
