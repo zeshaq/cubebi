@@ -35,10 +35,11 @@ Where the container limits below are stricter than the common limits, the contai
   No hand-typed `docker compose` command, with or without a project name. No `docker … prune`, no
   `docker volume rm` on anything but your own throwaway volumes, and no docker command on anything not named
   `cubebi-…`.
-- **Docker: your throwaway copy.** Your slot's throwaway copy of the stack (agreed by the owner on 2026-12-03 and
-  2026-12-11) is created, replaced and removed only through `./scripts/rehearse-rebuild.sh` (a normal run,
-  `--worktree`, `KEEP=1`, `--upgrade-from`, `--remove`) with `CUBEBI_SLOT` set to your slot and `TMPDIR` set to your
-  slot's scratch folder; the script checks that everything it touches carries your slot's names (`cubebi-rb-…` in
+- **Docker: your throwaway copy.** Your slot's throwaway copy of the stack (agreed by the owner on 2026-12-03,
+  2026-12-11 and 2026-12-20) is created, replaced and removed only through `./scripts/rehearse-rebuild.sh` (a normal run,
+  `--worktree`, `KEEP=1`, `--upgrade-from`, `--remove`, and, only in a fix round that changes only page code, `--quick`
+  with `--since` (as "Fix rounds" on the workflow page says)) with `CUBEBI_SLOT` set to your slot and `TMPDIR` set to
+  your slot's scratch folder; the script checks that everything it touches carries your slot's names (`cubebi-rb-…` in
   slot 0, `cubebi-rbN-…` in slot N). On your slot's copy containers you run only `docker exec`, `docker logs` and
   `docker inspect -f`. A copy the script cannot remove means stop and report, never typed commands.
 - **Other throwaway containers** are named `cubebi-…`, are never attached to `cubebi-net` or to any network shared

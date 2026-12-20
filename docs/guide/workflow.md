@@ -38,6 +38,8 @@ The orchestrator merges only when **all** of these hold:
    does not, also when the branch holds no merge).
 2. `./scripts/verify.sh` passes on containers that match the head being merged (the approved head, or the
    clean-merged head), and the rehearsal passes where it is required.
+   When a quick copy stood in for a rehearsal anywhere in the package, by a builder or by the orchestrator, the full
+   rehearsal (`REHEARSAL PASSED.`) is required on the head being merged, whatever the paths changed.
 3. The secret check is clean over the whole range being pushed (`./scripts/check-secrets.sh --range`), and it
    actually loaded the secret values.
 4. Every fingerprint comparison for the package held.
@@ -141,8 +143,8 @@ Under automatic merging, a pull request that targets another unmerged branch is 
 - **Git and GitHub:** the branch, checkpoint commits, starting a merge from `main`, pushing, opening and updating
   pull requests, watching CI and the docs deploy, and merging and tagging under the conditions above.
 - **Stack operations:** `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh` in every mode for the evidence
-  check (and `./scripts/test-api.sh` and `./scripts/test-ui.sh` against a copy); and, as the only role that changes
-  the live stack, the backup and the deploy of an approved head (`docker compose up -d --build --wait
+  check, `--quick` only for the evidence check of a round with a short proof (and `./scripts/test-api.sh` and
+  `./scripts/test-ui.sh` against a copy); and, as the only role that changes the live stack, the backup and the deploy of an approved head (`docker compose up -d --build --wait
   --remove-orphans`, which also rebuilds Cube's image and recreates both Cube containers after a model or `cube.js`
   change), in the order of loop step 10.
 - **The guards** below.
@@ -167,9 +169,10 @@ Written into the builder definition and every brief:
   (`docker exec … pg_dump`, `psql` selects, `docker logs`, `docker inspect -f`, `./scripts/verify.sh`). No
   hand-typed `docker compose` command, with or without a project name. No `docker … prune`, no `docker volume rm`
   on anything but its own throwaway volumes, and no docker command on anything not named `cubebi-…`.
-- **Its throwaway copy.** Its slot's throwaway copy of the stack (agreed by the owner on 2026-12-03 and 2026-12-11)
-  is created, replaced and removed only through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`,
-  `KEEP=1`, `--upgrade-from`, `--remove`) with `CUBEBI_SLOT` set to its slot and `TMPDIR` set to its slot's scratch
+- **Its throwaway copy.** Its slot's throwaway copy of the stack (agreed by the owner on 2026-12-03, 2026-12-11 and
+  2026-12-20) is created, replaced and removed only through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`,
+  `KEEP=1`, `--upgrade-from`, `--remove`, and, only in a fix round that changes only page code, `--quick` with `--since`
+  (as "Fix rounds" on the workflow page says)) with `CUBEBI_SLOT` set to its slot and `TMPDIR` set to its slot's scratch
   folder; the script checks that everything it touches carries its slot's names (`cubebi-rb-…` in slot 0,
   `cubebi-rbN-…` in slot N). On its slot's copy containers it runs only `docker exec`, `docker logs` and
   `docker inspect -f`. A copy the script cannot remove means stop and report, never typed commands. It proves container changes on this copy
@@ -241,15 +244,17 @@ fixed.
    - reports. A builder that finishes only part of a package says exactly what remains.
 5. **Evidence check.** The orchestrator compares fingerprints, reads the diff, runs `./scripts/verify.sh` itself on
    a copy built from the tree (`./scripts/rehearse-rebuild.sh --worktree`; the live stack stays on `main` until
-   step 10), and looks at screenshots for UI changes. It runs the secret check. If a check of the work fails, the
+   step 10), and looks at screenshots for UI changes. The copy is a full run of the script; only for a round with a
+   short proof may it be a quick copy (Fix rounds). It runs the secret check. If a check of the work fails, the
    package goes back to a builder as a fix round. **If a fingerprint comparison failed, or a secret is found in
    something already pushed, the orchestrator stops and tells the owner first** (see the stop conditions); that is
    not a fix round.
 6. **Checkpoint commit, then rehearsal.** Right before committing, the orchestrator runs the secret check in its
    default mode (`./scripts/check-secrets.sh`), which scans everything the commit could contain: the changes
    against `HEAD`, staged or not, and untracked files that are not ignored. Then it commits locally. When Compose, images, the seed or
-   scripts changed, it then runs `./scripts/rehearse-rebuild.sh` on that commit; a failure is a fix round. A
-   partial package is committed too, and a new builder continues from it.
+   scripts changed, it then runs `./scripts/rehearse-rebuild.sh` on that commit; a failure is a fix round. After a short
+   proof the rehearsal of the head being merged is required (Fix rounds). A partial package is committed too, and a new
+   builder continues from it.
 7. **Code review (gate G1).** The reviewer is given the commit range from the branch point to the
    checkpoint, and the slot and its worktree's path. Nothing writes to the reviewed slot's worktree and copy, or to
    the live stack, while a review runs. **While any sub-agent is running** (builder or reviewer, in any slot), the
@@ -262,6 +267,20 @@ fixed.
    gate P. Each round ends with its own evidence check and checkpoint commit. **Every fix round that changes code,
    configuration, scripts or documentation content is followed by a reviewer pass**, scoped to the earlier report
    plus the fix commits, whatever the tier and whether or not the first pass had blockers.
+
+   A fix round that changes only page code may use the **short proof**: the web tests; a quick copy
+   (`rehearse-rebuild.sh --quick --since <commit>`); and the whole `test-ui.sh` on that copy, with a new or changed check
+   for each finding a check can show. The script decides what page code is. The commit is the last one whose tree passed
+   a full run of the script: a rehearsal of that commit, or the orchestrator's `--worktree` run of the evidence check on
+   the tree it then committed unchanged. The brief of such a round names the commit, which of the two runs its tree
+   passed and the date; the round's entry repeats them. A commit with neither is never named. The round's build-log entry
+   says "short proof" and names the commit and the paths the script printed. The orchestrator's evidence check of such a
+   round is the same three on its own copy, and it compares the printed paths with its own `git status --short` and
+   `git diff --name-status <commit>`. The round's reviewer pass is unchanged. A quick copy is never used for a package's
+   first build. **After such a round, before the live deploy of step 10, and before the merge when there is no deploy,**
+   the orchestrator runs the script without `--quick` on the head being merged (the approved head, or the clean-merged
+   head; record commits after it need no new run), and it ends in `REHEARSAL PASSED.`. If it does not, the next round has
+   the full proof.
 9. **Integrate.** Before every push, the orchestrator runs `./scripts/check-secrets.sh --range <base>..HEAD` over
    the commits being pushed (added lines and commit messages), with the pull-request text and any report it is
    filing as file arguments. Then it pushes, opens or updates the pull request (what changed, how it was verified,
@@ -269,8 +288,9 @@ fixed.
    roadmap's status tables. Changes under `docs/` get a preview site per branch.
 10. **Deploy, verify, merge.** For a package that changes a container or a script the stack uses, the live deploy
     is the last step before the merge, after the review is approved, CI is green on the approved head, the secret
-    check is clean and every fingerprint comparison held, in the main checkout while no agent runs anywhere
-    ([Parallel packages](#parallel-packages)): when the package adds `.env` keys, run
+    check is clean, every fingerprint comparison held and, after a short proof, the full rehearsal of this head has
+    passed, in the main checkout while no agent runs anywhere ([Parallel packages](#parallel-packages)): when the package
+    adds `.env` keys, run
     `./scripts/init-env.sh --add-missing` on the live `.env` first (it appends only the keys `.env.example` names
     and the file lacks, with generated values, never changes a line that is there, and prints key names only; rule
     5 of the 1.2 plan); back up `bi_app` and `keycloak` with the backup block of the

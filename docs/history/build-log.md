@@ -9455,3 +9455,159 @@ script's self-test and documentation changed: what `test-ui.sh` does in a run is
   `restore-keycloak` 17m33s, `keycloak` 52m40s, `idp` 2m50s, `static` 1m11s.
 - The orchestrator's rehearsal of that commit, `--upgrade-from 98f90d9`: 199 checks, the API tests, "UI CHECKS PASSED: 102 checks in 7
   files", the restore runbook 340, "REHEARSAL PASSED.".
+
+## 2026-12-20 · Plan 1.1 package 10 (second part of task 1.1.10): a quick copy, and the short proof of a client-only fix round
+
+`KEEP=1 ./scripts/rehearse-rebuild.sh --quick --since <commit>` builds, starts, seeds and verifies a copy and stops, for a
+fix round that changed only page code; everything else is refused ([reference](/reference/configuration#the-quick-copy),
+[runbook](/runbooks/rebuild#_7-rehearse-without-risk)). The [workflow](/guide/workflow#the-loop-for-one-work-package), the
+operating model and `CLAUDE.md` say when it may stand in for a rehearsal, and that the head that is merged then needs a full one.
+Built in slot 1 from `47258d9`, in two builder runs: the form, proved against a stand-in docker, and after the checkpoint commit
+its one run on a real copy (D-1.1-u6; "The form on a real copy" below).
+
+### The owner's agreement to a changed builder limit (all 2026-12-20)
+
+- **D-1.1-u2.** Asked: "Do you agree to add `rehearse-rebuild.sh --quick` to what builders may run on their own test copies?"
+  Terms given: it builds, starts, seeds and checks a copy and stops; only for fix rounds that change page code, not sign-in or
+  role code; the script checks the changed files and refuses anything else; the full rehearsal and CI still run on the final
+  version before every merge. Answer: "yes".
+- **D-1.1-u5 and u6.** Asked: "In a quick-copy round, may related tests and documentation change along with the page code?" (never on
+  their own; neither affects how the copy runs) and "May the builder of the quick copy try it out once on a real test copy?" (a
+  small page change, tested and taken out again). Answer: "yes to all three" (the third question was D-1.1-u4, not of this package).
+- The limit now reads, in all five files: "(a normal run, `--worktree`, `KEEP=1`, `--upgrade-from`, `--remove`, and, only in a fix
+  round that changes only page code, `--quick` with `--since` (as "Fix rounds" on the workflow page says))", agreed "on 2026-12-03,
+  2026-12-11 and 2026-12-20". Nothing else of a limit changed.
+
+### What was done
+
+- **The check** compares the commit's files with the target's, entry by entry (path, kind and executable bit, bytes), with the list
+  the export uses, so untracked files count. It prints every path that differs and refuses with exit 2 unless the table in the
+  script allows them all and one lies under `web/client/`. Links, submodules, changed modes, unknown commits, no difference and
+  anything it could not read are refused whatever the table says. The export then takes the list that was checked, and the exported
+  files are compared with the recorded hashes before anything is built.
+- **The run** uses the normal run's own steps up to `verify.sh`. The exit trap prints the last line, so each way out has one of the two.
+- **The argument parsing** is a function, so the self-test runs every form and every refusal.
+- **The file list says when git failed.** `worktree_list` used to ignore a failed `git ls-files`; a `--worktree` export could then
+  have been incomplete without a word. It now fails, in every form that uses it.
+
+### The client, checked for session, view-as and role code (at `47258d9`)
+
+Every file of `web/client/src` and `web/client/public` was searched for the session, the CSRF token, sign-in and sign-out, `/api/me`,
+permissions and roles, "view as", cookies and storage, and every hit was read.
+
+| File | What it holds | In the table |
+|---|---|---|
+| `api.js` | the session, the CSRF token, the permissions, sign-in and sign-out | refused (plan) |
+| `AuthViews.jsx`, `App.jsx`, `main.jsx`, `ui/Shell.jsx` | the sign-in pages and account menu; loading the session and the two page gates by role; the start; the navigation by role | refused (plan) |
+| `ui/NoAccess.jsx` | `isRoleRefusal`, which recognises the server's refusal by role, and its page | **refused, added here** |
+| `pages/Charts.jsx`, `Dashboards.jsx`, `Dashboard.jsx`, `Explore.jsx` | ask `can()` to hide a control; wait for the sign-in service through `api.js` | allowed (the plan's rule) |
+| `pages/Model.jsx`, `ChartView.jsx`, `components/*`, `ui/*` (the others), `theme.js`, `format.js`, `tokens.js`, `styles.css`, `public/theme-init.js` | none: requests through `api.js`; "role" is ARIA or a colour's; storage holds the theme and panel choices | allowed |
+
+There is no "view as" code in the client yet (its client part is plan 1.4 package 9).
+
+### Problems and fixes
+
+- **A link that git ignores.** A folder replaced by a link is listed as one new entry, which is refused; but if an ignore rule covers
+  the link, git lists only the files behind it, as if nothing had happened. The check therefore looks at every folder of a path too.
+- **A signal leaves status 0.** When bash is ended by a signal, its exit trap starts with the status of the last command, which may be
+  0. `QUICK COPY READY` therefore needs the run to have come to its end, not only status 0.
+- **Three of the first tests could not fail** on what they named (found by the controls below): the folder link, a list that git broke off
+  in the middle, and the signal. Each got a test of its own.
+
+### Verified
+
+- **`rehearse-rebuild.sh --self-test`:** 322 assertions, 0 failed (111 before), in 11.3 s against 1.4 s before: about 10 s more in
+  CI's `stack` job. It runs today's twelve forms and their refusals, each refusal of the new form with its status and its own text, the
+  table's refusals once with the table and once with one that allows everything (the positive control: those pass, while a link, a
+  changed mode, an unknown commit, no ancestor and no difference stay refused), and the whole script in a made-up repository with a
+  stand-in `docker`: ready, refused (docker never asked, no folder, an earlier copy untouched), failed in five ways, and a normal run
+- **Controls:** the self-test run on copies of the tree with one change each to the script. Sixteen changes, each caught: a row of the
+  table removed (two) or turned round, "allow" as the default, links or folder links taken for files, other kinds or a changed mode
+  accepted, no need for a client file, no check of the ancestor, a failed `git ls-tree` or `git ls-files` ignored, `KEEP=1` not needed,
+  the last line by status alone or not at all, and no stop after `verify.sh`.
+- **On this repository, read only, without Docker:** the 474 files of `HEAD`, exported with `git archive`, and those of the working tree are
+  the ones the check recorded; this package's own change is refused. Of the last 20 commits that changed `web/client/`, the six of
+  epic 2.0's page work would have been accepted, the others refused, each by a file that names the reason.
+- **Today's forms:** the parsing of `47258d9` and the new function agree on all 2801 sequences of up to four of today's words.
+- **One full rehearsal** of the working tree (`--upgrade-from 47258d9 --worktree`, 3445 s): 199 checks, "API TESTS PASSED", "UI CHECKS
+  PASSED", the restore runbook 340 passed, "REHEARSAL PASSED.". `scripts/` is unchanged since.
+- **The limit is the same in the five files.** The command, and its output:
+
+```sh
+P='(a normal run, `--worktree`, `KEEP=1`, `--upgrade-from`, `--remove`, and, only in a fix round that changes only page code, `--quick` with `--since` (as "Fix rounds" on the workflow page says))'
+D='(agreed by the owner on 2026-12-03, 2026-12-11 and 2026-12-20)'
+for f in CLAUDE.md docs/guide/workflow.md docs/design/operating-model.md .claude/agents/opus-builder.md kimi/builder.md; do
+  t="$(tr -s ' \n' ' ' <"$f")"
+  echo "$f: limit $(grep -oF -- "$P" <<<"$t" | wc -l), dates $(grep -oF -- "$D" <<<"$t" | wc -l), old dates $(grep -oF -- '(agreed by the owner on 2026-12-03 and 2026-12-11)' <<<"$t" | wc -l)"
+done
+```
+
+```
+CLAUDE.md: limit 1, dates 1, old dates 0
+docs/guide/workflow.md: limit 1, dates 1, old dates 0
+docs/design/operating-model.md: limit 1, dates 1, old dates 0
+.claude/agents/opus-builder.md: limit 1, dates 1, old dates 0
+kimi/builder.md: limit 1, dates 1, old dates 0
+```
+
+- **Self-tests,** each 0 failed: `run-kimi.sh` 298 (the common blocks of the two definitions are byte-identical), `slots.sh` 271. The
+  docs build: complete.
+
+### The form on a real copy
+
+The second builder run (2026-12-20, slot 1, on the clean tree of the checkpoint commit `f69dc8d`): the one run the owner allowed
+(D-1.1-u6), three invocations of `KEEP=1 ./scripts/rehearse-rebuild.sh --quick --since HEAD --worktree` and no fourth.
+
+| Planted | Result | Time |
+|---|---|---|
+| a few words in the text of `web/client/src/pages/Model.jsx` | exit 0, that path printed, 199 checks, "QUICK COPY READY (no rehearsal; since f69dc8d: 1 changed path(s), page code only)." | 256 s |
+| `platform/src/x.ts` beside it, the copy standing | exit 2, "platform/src/x.ts is not page code"; no new folder under `TMPDIR`; the copy's ten containers have the same ids and start times | 0.2 s |
+| a syntax error in `Model.jsx` (`x.ts` deleted) | exit 1 at the client's build, "QUICK COPY FAILED."; the earlier copy had been replaced by then | 33 s |
+
+- After the first, the built script the copy served held the planted words, and so did the page in the screenshots. The whole
+  `./scripts/test-ui.sh` on that copy: "UI CHECKS PASSED: 102 checks in 7 files", 101 s. Copy and browser checks together took 357 s;
+  the package's full rehearsal (with `--upgrade-from`) took 3445 s.
+- None of the three printed a line with "REHEARSAL".
+- Afterwards: `--remove` and `test-ui.sh --clean` (no container, volume, network or image of the copy is left), and the planted text
+  taken out by editing. The hash over the 474 files that are tracked, or untracked and not ignored, was the one taken before, and
+  `git status --short` was empty.
+- Seen here: after the build that failed, the `KEEP=1` block still said "the copy is left running" and offered the test
+  commands, although no container existed. Changed for the quick form in fix round 1, below; a normal run prints it as before.
+
+### Fix round 1
+
+After G1 (security) pass 1 (approve; one "should fix", S1). No copy was made: the one quick run on a copy had been used, and the
+rehearsal of the committed head is the orchestrator's.
+
+- **S1.** After `QUICK COPY FAILED.` the script and the runbook still pointed at `test-ui.sh`, and no check asked how the quick copy
+  had ended. Now the reviewer's short-proof check asks for `QUICK COPY READY` with that commit and that number of paths; the rebuild
+  runbook runs `test-ui.sh` only after it; and the `KEEP=1` block of a failed quick copy prints no test command (the restore
+  runbook's included). It says "the copy is left running" only when the copy has a container; otherwise it names what is left, or that
+  Docker could not be read, and how to remove it. The commands of `verify.sh` stay, for looking at the failure. The rule's
+  own paragraph and a normal run's block are unchanged.
+- **The header's exit status.** 2 means "refused, nothing was done" for the quick form only; a full run ends with the status of a
+  step that failed, which may be 2.
+- **The stand-in `docker` of the self-test** now behaves like the real one after a failed build (an image, no container), and
+  has a case of its own for a start that failed with containers made.
+- **Verified:** `rehearse-rebuild.sh --self-test` 335 passed, 0 failed (322 before). Five controls, each one change to the script, each
+  caught: the old block, no look at the containers, the test commands left in, an unreadable Docker taken for "nothing left", and
+  every run treated as a failed quick copy. With the old block only the failed quick copies' cases fail, so those of a normal
+  run hold before and after. `run-kimi.sh` and `slots.sh --self-test`: 298 and 271, 0 failed. The docs build: complete.
+
+### Not done here
+
+- The check of the client is repeated when `main` is merged into this branch and brings a new or renamed file under `web/client/src`.
+
+### Review outcome (orchestrator, 2026-12-20)
+
+- **G1, security tier, two passes.** Pass 1 on `47258d9..bbf5653`: approve, one should fix, seven notes. Fix round 1; pass 2 on `47a1241..0cc062f`:
+  approve, seven notes, none to fix. Approved head `0cc062f`. Both reports are filed unchanged under `docs/history/reviews/`
+  (`2026-12-20-g1-1.1.10-quick-copy.md` and `…-pass-2.md`). One fix round of the two the gate allows was used.
+- **The reviewer ran as a separate process.** The session's own limit for the reviewer's model was reached on 2026-12-20; on the owner's word the
+  same agent definition and model ran as a Claude Code process with an API key, without the orchestrator's notes in its context. From then on
+  the gate log says so in each row.
+- **Every fingerprint comparison held.** In the second run no other project's object changed; in the others, the projects' own test stacks.
+- **Until the rule's paragraph says it, the brief does:** a round with a short proof quotes the line `QUICK COPY READY (…)` in its build-log entry.
+  The reviewer's definition asks for it and "Fix rounds" does not yet; the paragraph goes through gate P with the next change to that page.
+- **Carried to the next change of `scripts/rehearse-rebuild.sh`:** the "could not be read" line sees only the last of four Docker queries; a normal
+  `KEEP=1` run whose build failed still says that the copy is left running (a self-test case pins it).

@@ -48,6 +48,8 @@ The orchestrator merges only when **all** of these hold:
    after the orchestrator's own fetch.
 2. `./scripts/verify.sh` passes on containers that match the head being merged (the approved head, or the
    clean-merged head), and the rehearsal passes where it is required.
+   When a quick copy stood in for a rehearsal anywhere in the package, by a builder or by the orchestrator, the full
+   rehearsal (`REHEARSAL PASSED.`) is required on the head being merged, whatever the paths changed.
 3. The secret check is clean over the whole range being pushed, and it actually loaded the secret values.
 4. Every fingerprint comparison for the package held.
 5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
@@ -107,8 +109,8 @@ Under automatic merging, a pull request that targets another unmerged branch is 
   updating pull requests, watching CI and the docs deploy, and merging and tagging under the standing instruction
   above.
 - **Stack operations:** `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh` in every mode for the evidence
-  check (and `./scripts/test-api.sh` and `./scripts/test-ui.sh` against a copy); and, as the only role that changes the
-  live stack, the backup and the deploy of an approved head (`docker compose up -d --build --wait --remove-orphans`; a
+  check, `--quick` only for the evidence check of a round with a short proof (and `./scripts/test-api.sh` and
+  `./scripts/test-ui.sh` against a copy); and, as the only role that changes the live stack, the backup and the deploy of an approved head (`docker compose up -d --build --wait --remove-orphans`; a
   change to Cube's model or `cube.js` goes live through the same command, which rebuilds Cube's image, ADR 0024), in the
   order of loop step 10.
 - **Guard scripts:** the fingerprint and secret checks described below.
@@ -135,9 +137,10 @@ Written into the builder definition and every brief:
   `/work`). It never reads, writes or runs anything in another checkout of this repository, another slot's worktree
   or scratch folder, or on another slot's copy, test containers, networks or volumes; it never runs `git worktree`.
   It never writes the live `.env`.
-- **Its throwaway copy.** Its slot's throwaway copy of the stack (agreed by the owner on 2026-12-03 and 2026-12-11)
-  is created, replaced and removed only through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`,
-  `KEEP=1`, `--upgrade-from`, `--remove`) with `CUBEBI_SLOT` set to its slot and `TMPDIR` set to its slot's scratch
+- **Its throwaway copy.** Its slot's throwaway copy of the stack (agreed by the owner on 2026-12-03, 2026-12-11 and
+  2026-12-20) is created, replaced and removed only through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`,
+  `KEEP=1`, `--upgrade-from`, `--remove`, and, only in a fix round that changes only page code, `--quick` with `--since`
+  (as "Fix rounds" on the workflow page says)) with `CUBEBI_SLOT` set to its slot and `TMPDIR` set to its slot's scratch
   folder; the script checks that everything it touches carries its slot's names (`cubebi-rb-…` in slot 0,
   `cubebi-rbN-…` in slot N). On its slot's copy containers it runs only `docker exec`, `docker logs` and
   `docker inspect -f`. A copy the script cannot remove means stop and report, never typed commands. The
@@ -210,12 +213,14 @@ describe weaknesses before they are fixed.
    only part of a package says exactly what remains.
 5. **Evidence check.** The orchestrator compares fingerprints, reads the diff, runs `./scripts/verify.sh` itself
    on a copy built from the tree (the live stack stays on `main` until step 10), and looks at screenshots for
-   user-interface changes. It runs the secret check. If a check of the work fails, the package goes back to a builder as a fix
-   round. **If a fingerprint comparison failed, or a secret is found in something already pushed, the orchestrator
+   user-interface changes. The copy is a full run of the script; only for a round with a short proof may it be a
+   quick copy (Fix rounds). It runs the secret check. If a check of the work fails, the package goes back to a builder
+   as a fix round. **If a fingerprint comparison failed, or a secret is found in something already pushed, the orchestrator
    stops and tells the owner first**; that is not a fix round.
 6. **Checkpoint commit, then rehearsal.** The orchestrator commits locally. When Compose, images, the seed or
    scripts changed, it then runs `./scripts/rehearse-rebuild.sh` on that commit, so the rehearsal contains the new
-   work; a failure is a fix round. A partial package is committed too, and a new builder continues from it.
+   work; a failure is a fix round. After a short proof the rehearsal of the head being merged is required (Fix rounds).
+   A partial package is committed too, and a new builder continues from it.
 7. **Code review (gate G1).** The reviewer is given the commit range from the branch point to the checkpoint.
    Nothing writes to the reviewed slot's worktree and copy, or to the live stack, while a review runs. **While any
    sub-agent is running** (builder or reviewer, in any slot), the orchestrator does not fetch, pull, merge into
@@ -227,11 +232,26 @@ describe weaknesses before they are fixed.
    gate P. Each round ends with its own evidence check and checkpoint commit. **Every fix round that changes code,
    configuration, scripts or documentation content is followed by a reviewer pass**, scoped to the earlier report
    plus the fix commits, whatever the tier and whether or not the first pass had blockers.
+
+   A fix round that changes only page code may use the **short proof**: the web tests; a quick copy
+   (`rehearse-rebuild.sh --quick --since <commit>`); and the whole `test-ui.sh` on that copy, with a new or changed check
+   for each finding a check can show. The script decides what page code is. The commit is the last one whose tree passed
+   a full run of the script: a rehearsal of that commit, or the orchestrator's `--worktree` run of the evidence check on
+   the tree it then committed unchanged. The brief of such a round names the commit, which of the two runs its tree
+   passed and the date; the round's entry repeats them. A commit with neither is never named. The round's build-log entry
+   says "short proof" and names the commit and the paths the script printed. The orchestrator's evidence check of such a
+   round is the same three on its own copy, and it compares the printed paths with its own `git status --short` and
+   `git diff --name-status <commit>`. The round's reviewer pass is unchanged. A quick copy is never used for a package's
+   first build. **After such a round, before the live deploy of step 10, and before the merge when there is no deploy,**
+   the orchestrator runs the script without `--quick` on the head being merged (the approved head, or the clean-merged
+   head; record commits after it need no new run), and it ends in `REHEARSAL PASSED.`. If it does not, the next round has
+   the full proof.
 9. **Integrate.** The orchestrator pushes, opens or updates the pull request with a "Review" section (gates,
    findings by severity, anything declined and why), files the review report, and completes the gate log.
 10. **Deploy, verify, merge.** For a package that changes a container or a script the stack uses, the live deploy
     is the last step before the merge, after the review is approved, CI is green on the approved head, the secret
-    check is clean and every fingerprint comparison held: when the package adds `.env` keys, run
+    check is clean, every fingerprint comparison held and, after a short proof, the full rehearsal of this head has
+    passed: when the package adds `.env` keys, run
     `./scripts/init-env.sh --add-missing` on the live `.env` first (it appends only the missing keys and prints
     their names, never a value; from epic 1.2, package 1); back up `bi_app` and `keycloak` with the runbook's backup block (new files with one stamp, never overwriting,
     each checked with `pg_restore --list`) and take the content hash; deploy the approved head with
