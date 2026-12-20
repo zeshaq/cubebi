@@ -392,7 +392,8 @@ TMPDIR=<scratch> ./scripts/rehearse-rebuild.sh --worktree   # the working tree, 
 ./scripts/rehearse-rebuild.sh --upgrade-from HEAD --worktree   # ... or from HEAD to the working tree
 KEEP=1 ./scripts/rehearse-rebuild.sh              # leave the copy running (any mode)
 ./scripts/rehearse-rebuild.sh --remove            # remove a copy left running
-./scripts/rehearse-rebuild.sh --self-test         # the guards and the file list on made-up files; no Docker
+KEEP=1 ./scripts/rehearse-rebuild.sh --quick --since <commit> --worktree   # a quick copy, not a rehearsal (below)
+./scripts/rehearse-rebuild.sh --self-test         # the guards, the file list and the quick form on made-up files; no Docker
 ```
 
 **Slots** (plan 1.1 package 8, [ADR 0027](/decisions/0027-parallel-builders)): the names below are slot 0's, the main
@@ -450,6 +451,16 @@ The modes:
   keeps the rehearsal's screenshots. Remove the copy with `./scripts/rehearse-rebuild.sh --remove`; a new run also
   replaces it. Neither works while a `test-ui.sh` runs, because its container is attached to the copy's network: let it
   end, or remove a container left over with `./scripts/test-ui.sh --clean`.
+- **`--quick --since <commit>`** (with `KEEP=1`, and `--worktree` or a commit, `HEAD` by default) makes a **quick copy**:
+  it exports, renames, builds, starts, seeds and runs `verify.sh` as a normal run does, and stops there. It runs no API,
+  browser, restore or refusal tests, so it is **not a rehearsal**. It exists for a fix round that changes only page code
+  ([How we work](/guide/workflow#the-loop-for-one-work-package), "Fix rounds"), and the head that is merged still needs a
+  full run. Before it exports anything or touches an earlier copy, it compares every file of the commit with the target
+  (path, executable bit, bytes; untracked files included), prints each path that differs, and refuses (exit 2) unless all
+  of them are page code, its checks or docs pages by [its own table](/reference/configuration#the-quick-copy). Its last
+  line before the `KEEP=1` block is `QUICK COPY READY (no rehearsal; since …)` with exit 0, or `QUICK COPY FAILED.` with
+  exit 1; a copy that was started stays in both cases. Then run the whole `./scripts/test-ui.sh` on it, and remove it
+  with `--remove`.
 - **`--remove`** removes a kept copy with the same guards. With no copy present it changes nothing and says so.
   If the folder the copy was started from is gone (a reboot cleared the scratch folder, while the containers came
   back), it removes the copy through a fresh renamed export of `HEAD`, since Compose finds the containers by their

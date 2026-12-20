@@ -34,6 +34,11 @@ CUBEBI_SLOT=N ./scripts/rehearse-rebuild.sh --upgrade-from <ref> [ref|--worktree
                                          # compare content
 CUBEBI_SLOT=N KEEP=1 ./scripts/rehearse-rebuild.sh …   # leave the copy running; CUBEBI_SLOT=N ./scripts/rehearse-rebuild.sh
                                          # --remove (same TMPDIR) removes it
+CUBEBI_SLOT=N TMPDIR=<slot's scratch> KEEP=1 ./scripts/rehearse-rebuild.sh --quick --since <commit> [--worktree|ref]
+                                         # a quick copy, no rehearsal: only for a fix round that changed only page code
+                                         # since <commit> (docs/guide/workflow.md, "Fix rounds"); it builds, seeds and
+                                         # verifies the copy and stops; anything else changed is refused (exit 2); last
+                                         # line QUICK COPY READY (…) or QUICK COPY FAILED., never a rehearsal's
 CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:18556 CUBEBI_ENV_FILE=<copy>/.env ./scripts/verify.sh
                                          # a kept copy: all six variables KEEP=1 prints (slot 0's names shown)
 ./scripts/slots.sh --table               # the closed table of names, ports and subnets per slot; CUBEBI_SLOT=N TMPDIR=<scratch>
@@ -200,9 +205,11 @@ and only in the working folder its brief names for it (on the host: that slot's 
 `TMPDIR` set as the brief says; in Kimi's container: `/work`). It never reads, writes or runs anything in another
 checkout of this repository, another slot's worktree or scratch folder, or on another slot's copy, test containers,
 networks or volumes; it never runs `git worktree`. It never writes the live `.env`. **Its throwaway copy.** Its slot's
-throwaway copy of the stack (agreed by the owner on 2026-12-03 and 2026-12-11) is created, replaced and removed only
-through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`, `KEEP=1`, `--upgrade-from`, `--remove`) with
-`CUBEBI_SLOT` set to its slot and `TMPDIR` set to its slot's scratch folder; the script checks that everything it
+throwaway copy of the stack (agreed by the owner on 2026-12-03, 2026-12-11 and 2026-12-20) is created, replaced and
+removed only through `./scripts/rehearse-rebuild.sh` (a normal run, `--worktree`, `KEEP=1`, `--upgrade-from`,
+`--remove`, and, only in a fix round that changes only page code, `--quick` with `--since` (as "Fix rounds" on the
+workflow page says)) with `CUBEBI_SLOT` set to its slot and `TMPDIR` set to its slot's scratch folder; the script
+checks that everything it
 touches carries its slot's names (`cubebi-rb-…` in slot 0, `cubebi-rbN-…` in slot N). On its slot's copy containers it
 runs only `docker exec`, `docker logs` and `docker inspect -f`. A copy the script cannot remove means stop and report,
 never typed commands.
@@ -266,6 +273,8 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
 
 - Prove it: `./scripts/verify.sh`, plus a new check for new behaviour (in `verify.sh` or `tests/api/`). Test the
   refusal case, not only success.
+- **Short proof:** a fix round that changes only page code may use the short proof (`docs/guide/workflow.md`, "Fix
+  rounds"); the full rehearsal of the head being merged is then required.
 - **Rules for tests** (standing rules for builders, rules 4 and 5 of the 1.1 plan): tests never use a literal id; a
   "missing" object is one the test created and then deleted itself (serial ids are not reused), and test objects
   are named `apitest-…` and deleted also on failure. Saved content is compared by hash, not by count: the hash is
@@ -366,7 +375,9 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   `./scripts/check-clean-merge.sh <approved head> HEAD` passes, run on the pushed head and again right before the
   merge; conditions 2 to 5 then apply to that merged head; for both limbs, the head contains the tip of
   `origin/main` after the orchestrator's own fetch; (2) `./scripts/verify.sh` passes on containers that match the
-  head being merged (the approved head, or the clean-merged head), and the rehearsal where required; (3) the secret
+  head being merged (the approved head, or the clean-merged head), and the rehearsal where required. When a quick copy
+  stood in for a rehearsal anywhere in the package, by a builder or by the orchestrator, the full rehearsal
+  (`REHEARSAL PASSED.`) is required on the head being merged, whatever the paths changed; (3) the secret
   check is clean over the whole
   range pushed and loaded the secret values; (4) every fingerprint comparison for the package held; (5) CI is
   green. A pull request that targets another unmerged branch is merged only after its base is in `main` and it is

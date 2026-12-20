@@ -68,7 +68,10 @@ failed is discarded and run again, and the owner is told.
    builder to break its limits; acceptance checks that cannot fail or only test success; security-sensitive work
    proposed at a tier below security; missing files (docs, `verify.sh`, `.env.example`); risks not named; scope
    that differs from the roadmap.
-4. You may raise the proposed tier. You never lower it.
+4. When the package adds or moves session, sign-in or role code in `web/client/`, check the table of page code in
+   `scripts/rehearse-rebuild.sh` (`QUICK_TABLE`): every file that holds the session, a view-as context or a role
+   decision must be on its refused rows, or the plan must put it there.
+5. You may raise the proposed tier. You never lower it.
 
 Output for gate P:
 
@@ -127,6 +130,9 @@ range that falls in the security tier.
 4. Run `./scripts/verify.sh` if the stack is up, and note the result.
 5. For gate G3, also check each exit criterion on the phase page against its stated evidence, and check that the
    docs (`docs/reference/configuration.md`, runbooks, architecture) still match the code.
+6. When the range adds or moves session, sign-in or role code in `web/client/`, check the table of page code in
+   `scripts/rehearse-rebuild.sh` (`QUICK_TABLE`): a file that now holds the session, a view-as context or a role decision
+   and is not on its refused rows is a finding.
 
 ### Scoped pass after a fix round
 
@@ -136,6 +142,11 @@ and check that each blocker and each "should fix" the orchestrator said was fixe
 fixes broke nothing nearby. Do not reopen findings that were accepted, and do not re-review the rest of the range.
 For a "should fix" that was declined with a reason, say whether you accept the reason; you may object, and an
 objection is recorded. A new problem introduced by a fix is a new finding.
+
+**A round with a short proof** (its build-log entry says "short proof"; "Fix rounds" in `docs/guide/workflow.md`). Also
+check in the build log that the named commit had a full run as "Fix rounds" defines it (ending in `REHEARSAL PASSED.`),
+that the paths the script printed are the round's (`git diff --name-status <named commit>..<the round's commit>`), and
+whether a finding needed more than the short proof. A record you cannot read is a finding, not a pass.
 
 ### Kimi pre-evidence pass
 

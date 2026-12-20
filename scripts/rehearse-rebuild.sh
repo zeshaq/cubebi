@@ -7,7 +7,11 @@
 #                                                        # start <ref>, then bring the target (default: HEAD, or
 #                                                        # the working tree) up over the same containers and volumes
 #   ./scripts/rehearse-rebuild.sh --remove               # remove a copy left running by KEEP=1
-#   ./scripts/rehearse-rebuild.sh --self-test            # the guards and the file list, on made-up files; no Docker
+#   KEEP=1 ./scripts/rehearse-rebuild.sh --quick --since <commit> [git-ref | --worktree]
+#                                                        # a quick copy, no rehearsal: for a fix round that changed
+#                                                        # only page code since <commit>; everything else is refused
+#   ./scripts/rehearse-rebuild.sh --self-test            # the guards, the file list and the quick form, on made-up
+#                                                        # files with a stand-in docker; no Docker
 #   --slot N (any form): the slot (plan 1.1 package 8); the same as CUBEBI_SLOT=N, and refused when the two differ
 #
 # Slots (plan 1.1 package 8, ADR 0027; the table and the binding are in scripts/slots.sh). CUBEBI_SLOT (or --slot) must
@@ -63,6 +67,18 @@
 #      live deploy is made), lists what that recreated, and fails if it recreated the database or Cube Store.
 #   5. Removes the copy: containers, volumes, network, built image and folders.
 #
+# The quick form (--quick --since <commit>, plan 1.1 package 10; docs/guide/workflow.md, "Fix rounds") makes a copy with
+# steps 1 to 3 and, of step 4, the two seeds and verify.sh, and stops: no API, browser, restore or refusal tests. It is not
+# a rehearsal, never prints a rehearsal's last line, and the head that is merged still needs a full run. Before anything is
+# exported or an earlier copy is touched it compares the commit's files with the target's (path, kind and mode, bytes; the
+# working tree's untracked files included) and prints every path that differs. Unless all of them are page code, its checks
+# and docs pages by the table QUICK_TABLE below, with at least one under web/client/, it refuses with exit 2; so it does for
+# a commit that does not exist or is no ancestor of the target, for a link, a submodule or a changed mode, for no difference,
+# and for a list it could not read. The exported files are then compared with what was checked. Its last line before the
+# KEEP=1 block is "QUICK COPY READY (no rehearsal; since <commit>: N changed path(s), page code only)." with exit 0, or
+# "QUICK COPY FAILED." with exit 1, whatever stopped it. The script cannot know whether <commit> passed a full run: the
+# build log names it and the reviewer checks it.
+#
 # Every Compose command goes through one function with the fixed project name cubebi-rb and the copy's own compose
 # file, which repeats the folder and rename checks each time. --remove deletes only folders that match the
 # cubebi-rehearsal-XXXXXX pattern, lie outside the repository and hold a renamed compose file. When the folder a
@@ -72,7 +88,7 @@
 # nor inside it, nor (in any slot) the main checkout, a slot worktree, one of their parents or inside one; that is
 # checked before anything else runs.
 #
-# Exit status: 0 when the copy passed; non-zero otherwise. KEEP=1 leaves the copy running and prints the six
+# Exit status: 0 when the copy passed; non-zero otherwise (2: refused, nothing was done). KEEP=1 leaves the copy running and prints the six
 # variables that point verify.sh at it (CUBEBI_ADMIN_URL is the copy's admin listener, 127.0.0.1:18556; the last,
 # CUBEBI_ENV_FILE, names the copy's own .env, so no live secret is sent to the copy), the test-api.sh command, and `./scripts/rehearse-rebuild.sh --remove` as the way to remove it.
 # Needs: bash, git, tar, docker with compose, curl, python3, openssl, ss. Takes a few minutes.
@@ -114,25 +130,48 @@ ANCHOR="${SEED_ANCHOR_DATE:-2026-12-02}"
 # that each is accepted and that near misses are refused; with CUBEBI_EXPECT_HOSTS=1 an empty list fails there.
 COPY_ALLOWED_HOSTS="alpha.rehearsal.example,beta.rehearsal.example"
 
-usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die() { printf 'rehearse-rebuild: %s\n' "$*" >&2; exit 1; }
+# refuse: a refusal of the quick form (exit 2), before anything is exported, made or removed.
+refuse() { printf 'rehearse-rebuild: refused: %s Nothing was done.\n' "$*" >&2; exit 2; }
 
-mode=run; worktree=0; ref=""; from=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --worktree) worktree=1 ;;
-    --remove) [ "$mode" = run ] || usage; mode=remove ;;
-    --upgrade-from) { [ "$mode" = run ] && [ $# -ge 2 ]; } || usage; mode=upgrade; from="$2"; shift ;;
-    --self-test) [ "$mode" = run ] || usage; mode=self-test ;;
-    --slot) shift ;;   # read above
-    -h | --help) usage ;;
-    -*) echo "rehearse-rebuild: unknown option $1" >&2; usage ;;
-    *) [ -z "$ref" ] || usage; ref="$1" ;;
-  esac
-  shift
-done
-case "$mode" in remove | self-test) { [ "$worktree" = 0 ] && [ -z "$ref" ]; } || usage ;; esac
-{ [ "$worktree" = 1 ] && [ -n "$ref" ]; } && usage
+# parse_args <arguments>: sets mode, worktree, ref, from, quick and since, or prints why (or the usage) and exits 2. It
+# runs nothing and reads only KEEP, so the self-test calls it with every form.
+parse_args() {
+  mode=run; worktree=0; ref=""; from=""; quick=0; since=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --worktree) worktree=1 ;;
+      --remove) [ "$mode" = run ] || usage; mode=remove ;;
+      --upgrade-from) { [ "$mode" = run ] && [ $# -ge 2 ]; } || usage; mode=upgrade; from="$2"; shift ;;
+      --self-test) [ "$mode" = run ] || usage; mode=self-test ;;
+      --quick) quick=1 ;;
+      --since)
+        [ -z "$since" ] || refuse "--since is given twice."
+        case "${2:-}" in "" | -*) refuse "--since needs a commit (the last one whose tree passed a full run of this script)." ;; esac
+        since="$2"; shift ;;
+      --slot) shift ;;   # read above
+      -h | --help) usage ;;
+      -*) echo "rehearse-rebuild: unknown option $1" >&2; usage ;;
+      *) [ -z "$ref" ] || usage; ref="$1" ;;
+    esac
+    shift
+  done
+  if [ "$quick" = 1 ]; then
+    case "$mode" in
+      upgrade) refuse "--quick and --upgrade-from do not go together (an upgrade is a full rehearsal)." ;;
+      remove) refuse "--quick and --remove do not go together." ;;
+      self-test) refuse "--quick and --self-test do not go together." ;;
+    esac
+    [ "$KEEP" = 1 ] || refuse "--quick needs KEEP=1 (a quick copy is made to be looked at and tested, then removed with --remove)."
+    [ -n "$since" ] || refuse "--quick needs --since <commit> (the last one whose tree passed a full run of this script)."
+  elif [ -n "$since" ]; then
+    refuse "--since goes only with --quick."
+  fi
+  case "$mode" in remove | self-test) { [ "$worktree" = 0 ] && [ -z "$ref" ]; } || usage ;; esac
+  if [ "$worktree" = 1 ] && [ -n "$ref" ]; then usage; fi
+}
+parse_args "$@"
 if [ "$worktree" = 1 ]; then
   [ -n "${TMPDIR:-}" ] || die "--worktree needs TMPDIR set to the session's scratch folder (the copy is written there); TMPDIR is unset."
   [ -d "$TMPDIR" ] || die "TMPDIR ($TMPDIR) is not a directory."
@@ -338,18 +377,239 @@ if [ "$mode" != self-test ]; then
 fi
 
 # worktree_list <repo>: NUL-separated paths of the tracked files plus the untracked files that are not ignored,
-# minus tracked files deleted in the working tree.
+# minus tracked files deleted in the working tree. Returns 1 when git could not list them.
 worktree_list() {
   local repo="$1" f
   declare -A gone=()
   while IFS= read -r -d '' f; do gone["$f"]=1; done < <(git -C "$repo" ls-files -z --deleted)
+  wait "$!" || return 1
   while IFS= read -r -d '' f; do
     if [ -z "${gone[$f]:-}" ]; then printf '%s\0' "$f"; fi
   done < <(git -C "$repo" ls-files -z --cached --others --exclude-standard | sort -zu)
+  wait "$!" || return 1
 }
 
 export_commit() { git -C "$ROOT" archive "$1" | tar -x -C "$2"; }
 export_worktree() { worktree_list "$ROOT" | tar -C "$ROOT" --null --no-recursion -T - -cf - | tar -x -C "$1"; }
+# export_checked <dir>: the quick form's export of the working tree: the list quick_check read, not a second one.
+export_checked() { printf '%s\0' "${QUICK_LIST[@]}" | tar -C "$ROOT" --null --no-recursion -T - -cf - | tar -x -C "$1"; }
+
+# ---------------------------------------------------------------------------------------------------------------
+# The quick copy (--quick --since <commit>; plan 1.1 package 10): which changed files it accepts
+
+# What page code is, for a quick copy. One row per line: a verb and a shell pattern for the whole path, in which * also
+# matches a slash; the first row that matches decides, and a path no row matches is refused, so a new folder is refused
+# until someone adds it here. Refused in the client: the files that hold the session, sign-in, the CSRF token or a
+# decision by role. A page may ask can() and hide a control (the server decides, and CI and the full rehearsal run the API
+# tests); a file that comes to hold the session, a view-as context or a role decision joins the refused rows in the
+# package that adds it. Beside page code its checks and docs pages may change, never on their own (D-1.1-u5). The table
+# is a constant: no option and no variable changes it.
+readonly QUICK_TABLE='refuse .gitattributes
+refuse */.gitattributes
+refuse .gitignore
+refuse */.gitignore
+refuse web/client/src/api.js
+refuse web/client/src/AuthViews.jsx
+refuse web/client/src/App.jsx
+refuse web/client/src/main.jsx
+refuse web/client/src/ui/Shell.jsx
+refuse web/client/src/ui/NoAccess.jsx
+refuse docs/runbooks/*
+refuse docs/guide/workflow.md
+refuse docs/design/operating-model.md
+refuse docs/reference/versions.md
+refuse docs/.vitepress/*
+refuse docs/package.json
+refuse docs/package-lock.json
+allow web/client/src/*
+allow web/client/public/*
+allow tests/web/*
+allow tests/ui/pages/*
+allow docs/*.md'
+
+# quick_verdict_of <table> <path>: prints "allow" or "refuse" for the path: the verb of the first row that matches, and
+# "refuse" when none does or the verb is neither.
+quick_verdict_of() {
+  local LC_ALL=C verb pattern
+  while read -r verb pattern; do
+    [ -n "$pattern" ] || continue
+    # shellcheck disable=SC2053  # the right side is a pattern on purpose
+    if [[ "$2" == $pattern ]]; then
+      if [ "$verb" = allow ]; then echo allow; else echo refuse; fi
+      return 0
+    fi
+  done <<<"$1"
+  echo refuse
+}
+
+# The entries of a tree, as [path]="<kind> <hash>" in an associative array the caller names. Kind: file or exec (a plain
+# file, without or with the executable bit; no other bit counts), link, submodule or other. Both readers return 1 when
+# anything could not be read, or when there is nothing to read.
+# quick_read_commit <repo> <commit> <array>
+quick_read_commit() {
+  local line meta kind
+  local -n _into="$3"
+  _into=()
+  while IFS= read -r -d '' line; do
+    meta="${line%%$'\t'*}"
+    case "${meta%% *}" in
+      100755) kind=exec ;; 100*) kind=file ;; 120000) kind=link ;; 160000) kind=submodule ;; *) kind=other ;;
+    esac
+    _into["${line#*$'\t'}"]="$kind ${meta##* }"
+  done < <(git -C "$1" ls-tree -r -z --full-tree "$2" 2>/dev/null)
+  wait "$!" || return 1
+  [ "${#_into[@]}" -gt 0 ]
+}
+# quick_read_files <folder> <array> <path>...: files on disk. The kind is read first and follows no link, neither the
+# entry's nor one of its folders'; only plain files are hashed (git hash-object --no-filters: the bytes as they lie).
+quick_read_files() {
+  local top="$1" p dir kind i out plain=() modes=() hashes=()
+  local -n _into="$2"
+  local -A folder=()
+  shift 2
+  _into=()
+  [ $# -gt 0 ] || return 1
+  # One line per path, in order: the raw mode in hexadecimal. A path that is gone fails the command.
+  out="$(cd "$top" && stat -c %f -- "$@" 2>/dev/null)" || return 1
+  mapfile -t modes <<<"$out"
+  [ "${#modes[@]}" -eq $# ] || return 1
+  i=0
+  for p in "$@"; do
+    case $((16#${modes[$i]} & 0170000)) in
+      $((0100000))) if [ $((16#${modes[$i]} & 0100)) -ne 0 ]; then kind=exec; else kind=file; fi ;;
+      $((0120000))) kind=link ;;
+      $((0040000))) kind=submodule ;;   # git lists a folder only for a submodule or another repository in the tree
+      *) kind=other ;;
+    esac
+    i=$((i + 1))
+    dir="$p"
+    while [ "${dir%/*}" != "$dir" ]; do
+      dir="${dir%/*}"
+      if [ -z "${folder["$dir"]:-}" ]; then
+        if [ -L "$top/$dir" ]; then folder["$dir"]=link; else folder["$dir"]=real; fi
+      fi
+      if [ "${folder["$dir"]}" = link ]; then kind=link; fi
+    done
+    _into["$p"]="$kind -"
+    case "$kind" in file | exec) plain+=("$p") ;; esac
+  done
+  [ "${#plain[@]}" -gt 0 ] || return 0
+  out="$(git -C "$ROOT" hash-object --no-filters -- "${plain[@]/#/$top/}" 2>/dev/null)" || return 1
+  mapfile -t hashes <<<"$out"
+  [ "${#hashes[@]}" -eq "${#plain[@]}" ] || return 1
+  i=0
+  for p in "${plain[@]}"; do
+    [[ "${hashes[$i]}" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || return 1
+    _into["$p"]="${_into["$p"]%% *} ${hashes[$i]}"
+    i=$((i + 1))
+  done
+}
+
+# quick_check <repo> <commit> <target: --worktree or a ref> <table>: compares the commit's tree with the target, entry by
+# entry (path, kind, bytes), prints every path that differs, and returns 0 only when the table allows them all. Otherwise it
+# prints every reason and returns 2. A moved file counts with both paths. It changes nothing. It sets QUICK_SINCE and
+# QUICK_TARGET (commits; the target of --worktree is HEAD), QUICK_N, QUICK_LIST (the working tree's list, which the export
+# then takes) and QUICK_TREE (the target's entries, which the copy's files are compared with).
+quick_check() {
+  local LC_ALL=C repo="$1" target="$3" table="$4" p b t rc shown mark client=0 why=() differ=()
+  local -A base=()
+  QUICK_SINCE=""; QUICK_TARGET=""; QUICK_N=0; QUICK_LIST=(); QUICK_TREE=()
+  no() { printf 'rehearse-rebuild: --quick refused: %s\n' "$1" >&2; }
+  nothing_done() { echo "rehearse-rebuild: a change like this is proved by a full run of this script. Nothing was done." >&2; return 2; }
+
+  if ! QUICK_SINCE="$(git -C "$repo" rev-parse --verify -q "$2^{commit}" 2>/dev/null)" || [ -z "$QUICK_SINCE" ]; then
+    no "--since $2 is not a commit of this repository."; nothing_done; return 2
+  fi
+  t="$target"; [ "$target" != --worktree ] || t=HEAD
+  if ! QUICK_TARGET="$(git -C "$repo" rev-parse --verify -q "$t^{commit}" 2>/dev/null)" || [ -z "$QUICK_TARGET" ]; then
+    no "the target $t is not a commit of this repository."; nothing_done; return 2
+  fi
+  rc=0; git -C "$repo" merge-base --is-ancestor "$QUICK_SINCE" "$QUICK_TARGET" 2>/dev/null || rc=$?
+  case "$rc" in
+    0) ;;
+    1) no "--since ${QUICK_SINCE:0:7} is not an ancestor of the target (${QUICK_TARGET:0:7})."; nothing_done; return 2 ;;
+    *) no "git could not tell whether ${QUICK_SINCE:0:7} is an ancestor of ${QUICK_TARGET:0:7}."; nothing_done; return 2 ;;
+  esac
+  if ! quick_read_commit "$repo" "$QUICK_SINCE" base; then
+    no "the files of commit ${QUICK_SINCE:0:7} could not be read."; nothing_done; return 2
+  fi
+  if [ "$target" = --worktree ]; then
+    mapfile -d '' -t QUICK_LIST < <(worktree_list "$repo" 2>/dev/null)
+    if ! wait "$!" || [ "${#QUICK_LIST[@]}" -eq 0 ]; then
+      no "the list of the working tree's files could not be read."; nothing_done; return 2
+    fi
+    if ! quick_read_files "$repo" QUICK_TREE "${QUICK_LIST[@]}"; then
+      no "a file of the working tree could not be read and hashed."; nothing_done; return 2
+    fi
+  elif ! quick_read_commit "$repo" "$QUICK_TARGET" QUICK_TREE; then
+    no "the files of commit ${QUICK_TARGET:0:7} could not be read."; nothing_done; return 2
+  fi
+
+  while IFS= read -r -d '' p; do
+    b="${base["$p"]:-}"; t="${QUICK_TREE["$p"]:-}"
+    # An entry that is not a plain file is refused wherever it lies, changed or not: neither its bytes nor what it names
+    # can be compared.
+    case "${t%% *}" in "" | file | exec) ;; *) differ+=("$p"); continue ;; esac
+    [ "$b" = "$t" ] || differ+=("$p")
+  done < <(printf '%s\0' "${!base[@]}" "${!QUICK_TREE[@]}" | LC_ALL=C sort -zu)
+  wait "$!" || { no "the two lists of files could not be compared."; nothing_done; return 2; }
+  QUICK_N="${#differ[@]}"
+  if [ "$QUICK_N" -eq 0 ]; then
+    no "nothing differs from commit ${QUICK_SINCE:0:7}."; nothing_done; return 2
+  fi
+
+  echo "Changed since ${QUICK_SINCE:0:7} (A added, M modified, D deleted, T not a plain file or its mode changed): $QUICK_N path(s)"
+  for p in "${differ[@]}"; do
+    b="${base["$p"]:-}"; t="${QUICK_TREE["$p"]:-}"; shown="$p"
+    # Anything but printable ASCII is shown quoted, so always on one line; a line break or control character is refused.
+    case "$p" in *[![:print:]]*) printf -v shown '%q' "$p" ;; esac
+    case "$p" in *[[:cntrl:]]*) why+=("$shown holds a line break or another control character.") ;; esac
+    case "${b%% *}" in "" | file | exec) ;; *) why+=("$shown was not a plain file (${b%% *}) in ${QUICK_SINCE:0:7}.") ;; esac
+    case "${t%% *}" in "" | file | exec) ;; *) why+=("$shown is not a plain file (${t%% *}).") ;; esac
+    if [ -z "$b" ]; then mark=A; elif [ -z "$t" ]; then mark=D; else
+      mark=M
+      if [ "${b%% *}" != "${t%% *}" ]; then mark=T; why+=("$shown changed its mode or kind (${b%% *} to ${t%% *})."); fi
+    fi
+    case "${b%% *} ${t%% *}" in *link* | *submodule* | *other*) mark=T ;; esac
+    printf '  %s  %s\n' "$mark" "$shown"
+    [ "$(quick_verdict_of "$table" "$p")" = allow ] || why+=("$shown is not page code (the table of this script).")
+    case "$p" in web/client/*) client=1 ;; esac
+  done
+  [ "$client" = 1 ] || why+=("no changed path lies under web/client/ (its checks and docs pages never go alone).")
+  [ "${#why[@]}" -gt 0 ] || return 0
+  for p in "${why[@]}"; do no "$p"; done
+  nothing_done
+}
+
+# quick_copy_problems <tree>: compares the exported files with the entries quick_check recorded (QUICK_TREE), before
+# anything in the tree is renamed or built. Prints what differs and returns 1.
+quick_copy_problems() {
+  local tree="$1" p bad=() list=()
+  local -A got=()
+  mapfile -d '' -t list < <(cd "$tree" && find . -mindepth 1 ! -type d -printf '%P\0')
+  wait "$!" || { echo "the files of $tree could not be listed"; return 1; }
+  [ "${#list[@]}" -gt 0 ] || { echo "$tree holds no file"; return 1; }
+  quick_read_files "$tree" got "${list[@]}" || { echo "a file of $tree could not be read and hashed"; return 1; }
+  for p in "${!QUICK_TREE[@]}"; do [ "${got["$p"]:-}" = "${QUICK_TREE["$p"]}" ] || bad+=("$p"); done
+  for p in "${!got[@]}"; do [ -n "${QUICK_TREE["$p"]:-}" ] || bad+=("$p"); done
+  [ "${#bad[@]}" -eq 0 ] && return 0
+  echo "${#bad[@]} file(s) of the export are not what was checked, for example $(printf '%q' "${bad[0]}")"
+  return 1
+}
+
+# quick_verdict <exit status so far>: the last line of a quick copy, printed by the exit trap, so that every way out says
+# one of the two: READY only when the run came to its end (QUICK_DONE=1) with status 0. Sets QUICK_RC (0 or 1).
+QUICK=0; QUICK_DONE=0; QUICK_RC=1; QUICK_N=0; QUICK_SINCE=""; QUICK_TARGET=""; QUICK_LIST=()
+declare -A QUICK_TREE=()
+quick_verdict() {
+  if [ "$QUICK_DONE" = 1 ] && [ "$1" -eq 0 ]; then
+    QUICK_RC=0
+    echo "QUICK COPY READY (no rehearsal; since ${QUICK_SINCE:0:7}: $QUICK_N changed path(s), page code only)."
+  else
+    QUICK_RC=1
+    echo "QUICK COPY FAILED."
+  fi
+}
 
 # set_copy_hosts <env file>: sets CUBEBI_ALLOWED_HOSTS to COPY_ALLOWED_HOSTS in a freshly generated .env (the key
 # init-env.sh writes empty). Returns 1, changing nothing, unless the file has exactly one empty CUBEBI_ALLOWED_HOSTS=.
@@ -632,6 +892,7 @@ COPY_VARS="CUBEBI_PREFIX=$PROJECT CUBEBI_URL=$P_URL CUBE_URL=$P_CUBE CUBEBI_SUBN
 cleanup() {
   local rc=$? t d i in_use keep_dir="" vars
   trap - EXIT
+  if [ "$QUICK" = 1 ]; then quick_verdict "$rc"; rc="$QUICK_RC"; fi
   if [ "$STARTED" = 1 ] && [ "$KEEP" = 1 ]; then
     in_use="$(copy_dirs)"
     for d in "${OWN_DIRS[@]}"; do
@@ -832,9 +1093,336 @@ restore_test_tree() { # restore_test_tree <tree>: the tree's own test-restore-ru
     ./scripts/test-restore-runbook.sh)
 }
 
+# self_test_quick: the argument parsing of every form, the check of the changed files on a made-up repository, and the
+# script itself run whole in another one, with a stand-in docker and ss in front on its PATH and made-up scripts for the
+# seeds and the checks. Called by self_test, whose $tmp, expect and counters it uses.
+self_test_quick() {
+  local out rc p want text row verb pattern found hit allow_all='allow *'
+  has_text() { case "$out" in *"$1"*) echo yes ;; *) echo no ;; esac; }
+  # parsed <KEEP> <arguments>: what parse_args makes of them, in a subshell; sets rc and out.
+  parsed() {
+    local keep="$1"; shift
+    rc=0
+    out="$(KEEP="$keep"; parse_args "$@" 2>&1
+      echo "mode=$mode worktree=$worktree ref=$ref from=$from quick=$quick since=$since")" || rc=$?
+  }
+
+  echo "The arguments: today's forms, and the quick form"
+  while IFS='|' read -r p want; do
+    # shellcheck disable=SC2086  # words on purpose
+    parsed 0 $p
+    expect "'$p' is read as before" "0 $want quick=0 since=" "$rc $out"
+  done <<'FORMS'
+|mode=run worktree=0 ref= from=
+phase-0|mode=run worktree=0 ref=phase-0 from=
+--worktree|mode=run worktree=1 ref= from=
+--upgrade-from main|mode=upgrade worktree=0 ref= from=main
+--upgrade-from main HEAD~1|mode=upgrade worktree=0 ref=HEAD~1 from=main
+--upgrade-from HEAD --worktree|mode=upgrade worktree=1 ref= from=HEAD
+--worktree --upgrade-from HEAD|mode=upgrade worktree=1 ref= from=HEAD
+--remove|mode=remove worktree=0 ref= from=
+--self-test|mode=self-test worktree=0 ref= from=
+--slot 1|mode=run worktree=0 ref= from=
+--slot 1 --worktree|mode=run worktree=1 ref= from=
+--upgrade-from main --slot 2 HEAD|mode=upgrade worktree=0 ref=HEAD from=main
+FORMS
+  while read -r p; do
+    # shellcheck disable=SC2086
+    parsed 0 $p
+    expect "'$p' is refused with the usage, as before" "2 yes" "$rc $(has_text 'rehearse-rebuild.sh --upgrade-from')"
+  done <<'FORMS'
+--remove HEAD
+--remove --worktree
+--self-test HEAD
+--worktree HEAD
+--upgrade-from
+--remove --self-test
+HEAD main
+--unknown
+FORMS
+  parsed 1 --quick --since abc1234; expect "KEEP=1 --quick --since <commit> is read" \
+    "0 mode=run worktree=0 ref= from= quick=1 since=abc1234" "$rc $out"
+  parsed 1 --worktree --since abc1234 --quick; expect "  ... with --worktree, in any order" \
+    "0 mode=run worktree=1 ref= from= quick=1 since=abc1234" "$rc $out"
+  parsed 1 --quick --since abc1234 HEAD~1; expect "  ... and with a ref" \
+    "0 mode=run worktree=0 ref=HEAD~1 from= quick=1 since=abc1234" "$rc $out"
+  while IFS='|' read -r want p text; do
+    # shellcheck disable=SC2086
+    parsed "$want" $p
+    expect "KEEP=$want '$p' is refused, saying why" "2 yes" "$rc $(has_text "$text")"
+  done <<'FORMS'
+0|--quick --since abc1234|--quick needs KEEP=1
+yes|--quick --since abc1234 --worktree|--quick needs KEEP=1
+1|--quick|--quick needs --since <commit>
+1|--quick --worktree|--quick needs --since <commit>
+1|--since abc1234|--since goes only with --quick
+1|--worktree --since abc1234|--since goes only with --quick
+1|--quick --since|--since needs a commit
+1|--quick --since --worktree|--since needs a commit
+1|--quick --since abc1234 --since def5678|--since is given twice
+1|--quick --since abc1234 --upgrade-from main|--quick and --upgrade-from do not go together
+1|--upgrade-from main --since abc1234|--since goes only with --quick
+1|--quick --since abc1234 --remove|--quick and --remove do not go together
+1|--remove --since abc1234|--since goes only with --quick
+1|--quick --since abc1234 --self-test|--quick and --self-test do not go together
+1|--self-test --since abc1234|--since goes only with --quick
+FORMS
+
+  echo "The table of page code (QUICK_TABLE), against this tree"
+  local files=()
+  mapfile -d '' -t files < <(worktree_list "$ROOT")
+  while read -r verb pattern; do
+    case "$pattern" in '*/.gitattributes' | '*/.gitignore') continue ;; esac   # no such file today, on purpose refused
+    found=no
+    for p in "${files[@]}"; do
+      # shellcheck disable=SC2053
+      if [[ "$p" == $pattern ]]; then found=yes; break; fi
+    done
+    expect "the row '$verb $pattern' still names a file of this tree (a renamed file needs its new row)" yes "$found"
+  done <<<"$QUICK_TABLE"
+
+  echo "The check of the changed files, on a made-up repository"
+  local q="$tmp/quick" base
+  q() { env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$q" -c user.name=self-test -c user.email=self-test@example.invalid "$@"; }
+  # Every path here is one the table refuses (one for each row with no wildcard, at least one for each with), or one of no row.
+  local refused=(.gitattributes .gitignore web/client/src/api.js web/client/src/AuthViews.jsx web/client/src/App.jsx
+    web/client/src/main.jsx web/client/src/ui/Shell.jsx web/client/src/ui/NoAccess.jsx docs/runbooks/r.md
+    docs/guide/workflow.md docs/design/operating-model.md docs/reference/versions.md docs/.vitepress/config.mts
+    docs/.vitepress/theme/note.md docs/package.json docs/package-lock.json docs/roadmap/Tree.vue web/package.json
+    web/package-lock.json web/client/index.html web/client/vite.config.js tests/ui/driver.mjs tests/api/a.test.mjs
+    platform/src/server.ts proxy/Caddyfile cube/cube.js scripts/verify.sh docker-compose.yml CLAUDE.md README.md)
+  local allowed=(web/client/src/pages/Page.jsx web/client/src/styles.css web/client/public/logo.svg tests/web/a.test.mjs
+    tests/ui/pages/page.mjs docs/index.md docs/guide/pages.md)
+  mkdir "$q"; q init -q -b main
+  for p in "${refused[@]}" "${allowed[@]}" "web/client/src/pages/Old.jsx"; do
+    mkdir -p "$q/$(dirname "$p")"; printf 'text of %s\n' "$p" >"$q/$p"
+  done
+  printf 'ignored.txt\n' >"$q/.gitignore"; printf '# made up\n' >"$q/.gitattributes"
+  q add -A; q commit -q -m base; base="$(q rev-parse HEAD)"
+  fresh() { q reset -q --hard "$base"; q clean -fdxq; }
+  page() { printf 'changed\n' >>"$q/web/client/src/pages/Page.jsx"; }
+  # checked [since] [target] [table]: quick_check on the made-up repository; sets rc and out.
+  checked() {
+    rc=0; out="$(quick_check "$q" "${1:-$base}" "${2:---worktree}" "${3:-$QUICK_TABLE}" 2>&1)" || rc=$?
+  }
+  local short="${base:0:7}"
+
+  page; checked; expect "a changed page is accepted, and printed" "0 yes yes" \
+    "$rc $(has_text "Changed since $short") $(has_text '  M  web/client/src/pages/Page.jsx')"
+  quick_check "$q" "$base" --worktree "$QUICK_TABLE" >/dev/null 2>&1 || true
+  expect "  ... one path, the commit and the target known" "1 $base $base" "$QUICK_N $QUICK_SINCE $QUICK_TARGET"
+  for p in "${allowed[@]}"; do
+    fresh; page; printf 'changed\n' >>"$q/$p"; checked; expect "a changed $p beside a page is accepted" 0 "$rc"
+  done
+  for p in "${refused[@]}"; do
+    fresh; page; printf '# changed\n' >>"$q/$p"
+    checked; expect "a changed $p is refused, by name" "2 yes yes" \
+      "$rc $(has_text "refused: $p is not page code") $(has_text "  M  $p"$'\n')"
+    checked "" "" "$allow_all"; expect "  ... and let through by a table that allows everything (the control)" 0 "$rc"
+  done
+  fresh; printf 'new\n' >"$q/web/client/src/pages/New.jsx"; checked
+  expect "an untracked page file is accepted" "0 yes" "$rc $(has_text '  A  web/client/src/pages/New.jsx')"
+  while IFS='|' read -r p text; do
+    fresh; page; mkdir -p "$q/$(dirname "$p")"; printf 'new\n' >"$q/$p"
+    checked; expect "an untracked $p is refused ($text)" "2 yes yes" "$rc $(has_text "refused: $p is not page code") $(has_text "  A  $p"$'\n')"
+    checked "" "" "$allow_all"; expect "  ... and let through by the control" 0 "$rc"
+  done <<'PATHS'
+platform/src/x.ts|server code
+newfolder/page.jsx|a folder no row names
+web/client/src/pages/.gitignore|it changes which files the list holds
+web/client/src/.gitattributes|it changes what git exports
+docs/notes.txt|under docs/, not Markdown
+web/client/.env.example|beside the client's source
+PATHS
+  fresh; page; printf 'x\n' >"$q/ignored.txt"; checked; expect "a git-ignored file is no part of either list" "0 no" "$rc $(has_text ignored.txt)"
+  fresh; page; rm "$q/platform/src/server.ts"; checked; expect "a deleted server file is refused" "2 yes yes" \
+    "$rc $(has_text 'refused: platform/src/server.ts is not page code') $(has_text '  D  platform/src/server.ts')"
+  checked "" "" "$allow_all"; expect "  ... and let through by the control" 0 "$rc"
+  fresh; rm "$q/web/client/src/pages/Old.jsx"; checked; expect "a deleted page file is accepted" "0 yes" "$rc $(has_text '  D  web/client/src/pages/Old.jsx')"
+  fresh; mv "$q/platform/src/server.ts" "$q/web/client/src/server.ts"; checked
+  expect "a file moved from platform/ into web/client/src/ is refused, with both paths printed" "2 yes yes yes" \
+    "$rc $(has_text 'refused: platform/src/server.ts is not page code') $(has_text '  D  platform/src/server.ts') $(has_text '  A  web/client/src/server.ts')"
+  checked "" "" "$allow_all"; expect "  ... and let through by the control" 0 "$rc"
+  fresh; page; chmod +x "$q/web/client/src/pages/Old.jsx"; checked
+  expect "a page file whose mode changed is refused" "2 yes" "$rc $(has_text 'web/client/src/pages/Old.jsx changed its mode or kind (file to exec)')"
+  checked "" "" "$allow_all"; expect "  ... under the control too" "2 yes" "$rc $(has_text 'changed its mode')"
+  fresh; page; chmod g+w,o-r "$q/web/client/src/pages/Old.jsx"; checked; expect "  ... but no other bit of the mode counts" "0 no" "$rc $(has_text Old.jsx)"
+  fresh; page; ln -s ../../../platform/src/server.ts "$q/web/client/src/link.js"; checked
+  expect "a symbolic link in web/client/src/ is refused, not followed" "2 yes" "$rc $(has_text 'web/client/src/link.js is not a plain file (link)')"
+  checked "" "" "$allow_all"; expect "  ... under the control too" "2 yes" "$rc $(has_text 'is not a plain file (link)')"
+  fresh; mv "$q/web/client/src/pages" "$tmp/moved-pages"; ln -s "$tmp/moved-pages" "$q/web/client/src/pages"; checked "" "" "$allow_all"
+  expect "a folder replaced by a link to the same files is refused, under the control too" "2 yes" "$rc $(has_text 'is not a plain file (link)')"
+  printf 'web/client/src/pages\n' >>"$q/.git/info/exclude"; checked "" "" "$allow_all"
+  expect "  ... also when git ignores the link itself and lists only the files behind it" "2 yes" \
+    "$rc $(has_text 'web/client/src/pages/Page.jsx is not a plain file (link)')"
+  : >"$q/.git/info/exclude"; rm "$q/web/client/src/pages"; mv "$tmp/moved-pages" "$q/web/client/src/pages"
+  fresh; page; git init -q "$q/web/client/src/nested"; printf 'x\n' >"$q/web/client/src/nested/x.js"; checked "" "" "$allow_all"
+  expect "another repository inside web/client/src/ is refused, under the control too" "2 yes" "$rc $(has_text 'web/client/src/nested/ is not a plain file')"
+  rm -rf -- "$q/web/client/src/nested"
+  fresh; checked; expect "no difference is refused" "2 yes" "$rc $(has_text "nothing differs from commit $short")"
+  checked "" "" "$allow_all"; expect "  ... under the control too" "2 yes" "$rc $(has_text 'nothing differs')"
+  fresh; page
+  for p in 0123456789abcdef0123456789abcdef01234567 no-such-branch; do
+    checked "$p"; expect "an unknown commit ($p) is refused" "2 yes" "$rc $(has_text "--since $p is not a commit of this repository")"
+    checked "$p" "" "$allow_all"; expect "  ... under the control too" "2 yes" "$rc $(has_text 'is not a commit')"
+  done
+  fresh; printf 'changed\n' >>"$q/tests/ui/pages/page.mjs"; checked
+  expect "a tests/ui/pages/ file alone is refused" "2 yes" "$rc $(has_text 'no changed path lies under web/client/')"
+  fresh; printf 'changed\n' >>"$q/docs/index.md"; checked
+  expect "a docs page alone is refused" "2 yes" "$rc $(has_text 'no changed path lies under web/client/')"
+  fresh; page; printf 'changed\n' >>"$q/docs/index.md"; printf 'changed\n' >>"$q/tests/ui/pages/page.mjs"; checked
+  expect "a page with a docs page and a check is accepted, sorted" "0 docs/index.md|tests/ui/pages/page.mjs|web/client/src/pages/Page.jsx" \
+    "$rc $(printf '%s\n' "$out" | sed -n 's/^  M  //p' | paste -sd'|' -)"
+  fresh; printf 'x\n' >"$q/web/client/src/pages/two words.jsx"; checked
+  expect "a path with a space is one path" "0 yes 1" "$rc $(has_text '  A  web/client/src/pages/two words.jsx') $(printf '%s\n' "$out" | grep -c '^  [AMDT]  ')"
+  fresh; mkdir -p "$q/web/client/src/a"$'\n'"platform/src"; printf 'x\n' >"$q/web/client/src/a"$'\n'"platform/src/x.ts"; checked
+  expect "a path with a line break is refused, on one line" "2 yes 1" \
+    "$rc $(has_text 'holds a line break or another control character') $(printf '%s\n' "$out" | grep -c '^  [AMDT]  ')"
+
+  echo "  (a commit as the target)"
+  fresh; page; q commit -qam "a page"; p="$(q rev-parse HEAD)"
+  printf 'x\n' >"$q/platform/src/untracked.ts"
+  checked "$base" "$p"; expect "a commit that changed a page is accepted, whatever lies in the working tree" "0 no" "$rc $(has_text platform)"
+  checked "$p" "$base"; expect "a commit that is no ancestor of the target is refused" "2 yes" "$rc $(has_text 'is not an ancestor of the target')"
+  checked "$p" "$base" "$allow_all"; expect "  ... under the control too" "2 yes" "$rc $(has_text 'is not an ancestor')"
+  checked "$p" "$p"; expect "a commit against itself is no difference" "2 yes" "$rc $(has_text 'nothing differs')"
+  checked "$base" no-such-ref; expect "an unknown target is refused" "2 yes" "$rc $(has_text 'the target no-such-ref is not a commit')"
+  q add -A; q commit -qm "a server file"; checked "$base" HEAD
+  expect "a commit that also added a server file is refused" "2 yes" "$rc $(has_text 'refused: platform/src/untracked.ts is not page code')"
+  q reset -q --hard "$p"; chmod +x "$q/web/client/src/pages/Old.jsx"; ln -s x "$q/web/client/src/l"; q add -A; q commit -qm modes
+  checked "$base" HEAD "$allow_all"; expect "a commit with a changed mode and a link is refused, under the control too" "2 yes yes" \
+    "$rc $(has_text 'changed its mode or kind') $(has_text 'web/client/src/l is not a plain file (link)')"
+  q checkout -q --detach "$base"; q commit -q --allow-empty -m aside; checked "$p"
+  expect "with --worktree, a commit that is no ancestor of HEAD is refused" "2 yes" "$rc $(has_text 'is not an ancestor of the target')"
+
+  echo "  (a list or a hash that cannot be read)"
+  fresh; page
+  # broken <git subcommand> <what it does instead>: quick_check with that one subcommand of git broken.
+  broken() {
+    local sub="$1" how="$2"
+    rc=0
+    out="$(git() { case " $* " in *" $sub "*) eval "$how" ;; *) command git "$@" ;; esac; }
+      quick_check "$q" "$base" --worktree "$allow_all" 2>&1)" || rc=$?
+  }
+  broken ls-tree 'return 128'; expect "the commit's files cannot be listed: refused" "2 yes" "$rc $(has_text 'could not be read')"
+  broken ls-tree 'command git "$@" | head -c 300; return 128'; expect "  ... nor when only some of them came" "2 yes" "$rc $(has_text 'could not be read')"
+  broken ls-tree 'return 0'; expect "  ... nor when the list is empty" "2 yes" "$rc $(has_text 'could not be read')"
+  broken ls-files 'return 128'; expect "the working tree's files cannot be listed: refused" "2 yes" "$rc $(has_text "list of the working tree's files could not be read")"
+  broken 'ls-files -z --cached' 'command git "$@" | head -z -n 5; return 128'; expect "  ... nor when only some of them came" "2 yes" "$rc $(has_text "list of the working tree's files")"
+  broken 'ls-files -z --deleted' 'return 128'; expect "  ... nor when git cannot say which are deleted" "2 yes" "$rc $(has_text 'could not be read')"
+  broken ls-files 'return 0'; expect "  ... nor when the list is empty" "2 yes" "$rc $(has_text 'could not be read')"
+  broken hash-object 'return 128'; expect "a file cannot be hashed: refused" "2 yes" "$rc $(has_text 'could not be read and hashed')"
+  broken hash-object 'command git "$@" | head -n 3'; expect "  ... nor when a hash is missing" "2 yes" "$rc $(has_text 'could not be read and hashed')"
+  broken hash-object 'command git "$@" | sed "s/^..../xxxx/"'; expect "  ... nor when it is no hash" "2 yes" "$rc $(has_text 'could not be read and hashed')"
+  broken merge-base 'return 128'; expect "git cannot tell whether the commit is an ancestor: refused" "2 yes" "$rc $(has_text 'could not tell')"
+  broken nothing ':'; expect "  ... (with nothing broken it is accepted)" 0 "$rc"
+
+  echo "  (the exported files against what was checked)"
+  quick_check "$q" "$base" --worktree "$QUICK_TABLE" >/dev/null 2>&1 || true
+  copied() { rm -rf -- "$tmp/quick-copy"; mkdir "$tmp/quick-copy"; printf '%s\0' "${QUICK_LIST[@]}" | tar -C "$q" --null --no-recursion -T - -cf - | tar -x -C "$tmp/quick-copy"; }
+  copied; run quick_copy_problems "$tmp/quick-copy"; expect "the files as they were checked pass" "0 " "$rc $out"
+  printf 'later\n' >>"$tmp/quick-copy/web/client/src/pages/Page.jsx"; run quick_copy_problems "$tmp/quick-copy"
+  expect "a file that changed after the check is found" "1 yes" "$rc $(has_text 'for example web/client/src/pages/Page.jsx')"
+  copied; printf 'x\n' >"$tmp/quick-copy/more.ts"; run quick_copy_problems "$tmp/quick-copy"; expect "  ... and a file that was not checked" "1 yes" "$rc $(has_text more.ts)"
+  copied; rm "$tmp/quick-copy/cube/cube.js"; run quick_copy_problems "$tmp/quick-copy"; expect "  ... and one that is missing" "1 yes" "$rc $(has_text cube.js)"
+  copied; chmod +x "$tmp/quick-copy/cube/cube.js"; run quick_copy_problems "$tmp/quick-copy"; expect "  ... and one whose mode changed" "1 yes" "$rc $(has_text cube.js)"
+  rm -rf -- "$tmp/quick-copy"; mkdir "$tmp/quick-copy"; run quick_copy_problems "$tmp/quick-copy"; expect "  ... and an empty folder" "1 yes" "$rc $(has_text 'holds no file')"
+
+  echo "The last line of a quick copy (printed by the exit trap)"
+  QUICK_SINCE="$base"; QUICK_N=2
+  expect "READY only at the end of the run and with status 0" \
+    "QUICK COPY READY (no rehearsal; since $short: 2 changed path(s), page code only). 0" "$({ QUICK_DONE=1; quick_verdict 0; echo "$QUICK_RC"; } | paste -sd' ' -)"
+  expect "a run that stopped before its end is FAILED, status 0 or not (a signal)" "QUICK COPY FAILED. 1 QUICK COPY FAILED. 1" \
+    "$({ QUICK_DONE=0; quick_verdict 0; echo "$QUICK_RC"; quick_verdict 143; echo "$QUICK_RC"; } | paste -sd' ' -)"
+  expect "a run that came to its end with another status is FAILED" "QUICK COPY FAILED. 1" "$({ QUICK_DONE=1; quick_verdict 3; echo "$QUICK_RC"; } | paste -sd' ' -)"
+
+  echo "The script run whole, in a made-up repository with a stand-in docker"
+  local m="$tmp/whole/main" sc="$tmp/whole/scratch" bin="$tmp/whole/bin" log="$tmp/whole/docker.log" since folders
+  mkdir -p "$m/scripts" "$m/web/client/src/pages" "$m/platform/src" "$sc" "$bin"
+  cp "$ROOT/scripts/rehearse-rebuild.sh" "$ROOT/scripts/slots.sh" "$m/scripts/"
+  printf 'name: cubebi\nservices:\n  x:\n    container_name: cubebi-x\n' >"$m/docker-compose.yml"
+  printf 'page\n' >"$m/web/client/src/pages/Page.jsx"; printf 'server\n' >"$m/platform/src/server.ts"
+  # The made-up scripts of the tree: each says that it ran, and fails with the status FAIL_<name> gives.
+  printf '%s\n' '#!/bin/sh' '[ -n "${FAIL_init:-}" ] && exit "$FAIL_init"' 'echo CUBEBI_ALLOWED_HOSTS= >.env' >"$m/scripts/init-env.sh"
+  for p in seed-demo seed-users verify test-api test-ui test-restore-runbook; do
+    printf '%s\n' '#!/bin/sh' "echo \"RAN $p; created now: 0;\"" "exit \"\${FAIL_$(printf '%s' "$p" | tr - _):-0}\"" >"$m/scripts/$p.sh"
+  done
+  chmod +x "$m"/scripts/*.sh
+  # docker: writes down every call; `up` is remembered with its folder, which the label query then gives; no container
+  # can be inspected, as on a tree without one-shot services.
+  cat >"$bin/docker" <<'STANDIN'
+#!/bin/bash
+printf '%s\n' "$*" >>"$STANDIN_LOG"
+case " $* " in
+  *" config "*) echo '{"name":"cubebi-rb","services":{"x":{"container_name":"cubebi-rb-x"}}}' ;;
+  *" up "*) printf '%s\n' "$*" | sed 's/.*--project-directory \([^ ]*\) .*/\1/' >"$STANDIN_LOG.up"; echo "Container Started"; exit "${FAIL_up:-0}" ;;
+  *" ps "*working_dir*) cat "$STANDIN_LOG.up" 2>/dev/null ;;
+  *" inspect "*) exit 1 ;;
+esac
+exit 0
+STANDIN
+  printf '#!/bin/sh\nexit 0\n' >"$bin/ss"; chmod +x "$bin/docker" "$bin/ss"
+  m() { env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$m" -c user.name=self-test -c user.email=self-test@example.invalid "$@"; }
+  m init -q -b main; m add -A; m commit -q -m base; since="$(m rev-parse HEAD)"
+  # whole <variables, or -> <arguments>: the made-up repository's own script; sets rc, out, folders (the copies' folders
+  # after it) and calls (how often docker was asked).
+  local calls
+  whole() {
+    local vars=(); [ "$1" = - ] || read -r -a vars <<<"$1"; shift
+    : >"$log"; rc=0
+    out="$(cd "$m" && env -i PATH="$bin:$PATH" HOME="$tmp" TMPDIR="$sc" CUBEBI_SLOT=0 STANDIN_LOG="$log" GIT_CONFIG_GLOBAL=/dev/null \
+      GIT_CONFIG_NOSYSTEM=1 "${vars[@]}" ./scripts/rehearse-rebuild.sh "$@" 2>&1 </dev/null)" || rc=$?
+    folders="$(ls "$sc" | paste -sd' ' -)"; calls="$(wc -l <"$log")"
+  }
+  # last_line: the last line that is not empty before the KEEP=1 block (or of the whole output without one).
+  last_line() { printf '%s\n' "$out" | sed '/^KEEP=1: /,$d' | grep -v '^$' | tail -n 1; }
+  printf 'changed\n' >>"$m/web/client/src/pages/Page.jsx"
+  whole - --quick --since "$since" --worktree
+  expect "without KEEP=1: exit 2, docker never asked, no folder" "2 yes 0 " "$rc $(has_text 'needs KEEP=1') $calls $folders"
+  printf 'x\n' >"$m/platform/src/x.ts"
+  whole KEEP=1 --quick --since "$since" --worktree
+  expect "a planted server file: exit 2 and its name, docker never asked, no folder" "2 yes 0 " \
+    "$rc $(has_text 'refused: platform/src/x.ts is not page code') $calls $folders"
+  expect "  ... and neither of a quick copy's last lines" "no" "$(has_text 'QUICK COPY')"
+  rm "$m/platform/src/x.ts"
+  whole KEEP=1 --quick --since "$since" --worktree
+  expect "a changed page: exit 0 and the last line before the KEEP=1 block" \
+    "0 QUICK COPY READY (no rehearsal; since ${since:0:7}: 1 changed path(s), page code only)." "$rc $(last_line)"
+  expect "  ... both seeds and verify.sh ran, in that order, and nothing after them" "seed-demo seed-users seed-users verify" \
+    "$(printf '%s\n' "$out" | sed -n 's/^RAN \([a-z-]*\);.*/\1/p' | paste -sd' ' -)"
+  expect "  ... the copy stays, with the changed page; the command of the browser checks follows; no rehearsal's line" "changed yes no" \
+    "$(tail -n 1 "$sc/$folders/web/client/src/pages/Page.jsx") $(case "${out#*QUICK COPY READY}" in *"CUBEBI_SLOT=0 ./scripts/test-ui.sh"*) echo yes ;; *) echo no ;; esac) $(has_text REHEARSAL)"
+  p="$folders"; printf 'x\n' >"$m/platform/src/x.ts"
+  whole KEEP=1 --quick --since "$since" --worktree
+  expect "a refusal while that copy stands leaves it alone" "2 0 $p" "$rc $calls $folders"
+  rm "$m/platform/src/x.ts"
+  while IFS='|' read -r want p text; do
+    rm -rf -- "${sc:?}"; mkdir "$sc"
+    whole "KEEP=1 $want" --quick --since "$since" --worktree
+    hit="$([ -n "$folders" ] && echo kept || echo none)"
+    expect "$text: exit 1 and QUICK COPY FAILED., no other last line" "1 QUICK COPY FAILED. no no $p" \
+      "$rc $(last_line) $(has_text REHEARSAL) $(has_text 'QUICK COPY READY') $hit"
+  done <<'WAYS'
+FAIL_verify=3|kept|verify.sh failed
+FAIL_seed_users=1|kept|the demo users' seed failed
+FAIL_seed_demo=7|kept|the demo dashboard's seed failed (the script ends there, set -e)
+FAIL_up=1|kept|the build or the start failed (it ends in die)
+FAIL_init=5|none|the secrets could not be made, before anything started
+WAYS
+  m commit -qam "a page"; whole KEEP=1 --quick --since "$since"
+  expect "a commit as the target (HEAD by default)" "0 QUICK COPY READY (no rehearsal; since ${since:0:7}: 1 changed path(s), page code only)." "$rc $(last_line)"
+  whole KEEP=1 --quick --since HEAD --worktree; expect "nothing changed since the commit: exit 2" "2 yes 0" "$rc $(has_text 'nothing differs') $calls"
+  whole - --worktree
+  expect "a normal run is still a rehearsal, with every step" "0 REHEARSAL PASSED. seed-demo seed-users seed-users verify test-api test-ui test-restore-runbook" \
+    "$rc $(printf '%s\n' "$out" | grep -x 'REHEARSAL [A-Z]*\.') $(printf '%s\n' "$out" | sed -n 's/^RAN \([a-z-]*\);.*/\1/p' | paste -sd' ' -)"
+  expect "  ... and removes its copy" " no" "$folders $(has_text 'QUICK COPY')"
+  whole FAIL_verify=3 --worktree; expect "  ... its failure keeps its own status and line" "3 yes" "$rc $(has_text 'REHEARSAL FAILED.')"
+}
+
 # ---------------------------------------------------------------------------------------------------------------
 # Self-test: the folder test, the textual guards and the file list, on made-up folders and a throwaway repository.
-# It runs no Docker command and never calls the script itself.
+# It runs no Docker command. Only self_test_quick calls a script: a copy of this one in a made-up repository, with a
+# stand-in docker.
 self_test() {
   unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
   local passes=0 failures=0 rc out
@@ -1096,6 +1684,8 @@ $PROJECT-realm id7 h7 sha256:i7 /b"
   [ -d "$sb/cubebi-rehearsal1-Pl0001" ] && rc=0 || rc=1; expect "  ... it still exists" 0 "$rc"
   slot_names "$SLOT"
 
+  self_test_quick
+
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -1114,10 +1704,24 @@ fi
 
 if [ "$mode" = run ]; then
   A_SRC="working tree"
-  if [ "$worktree" = 0 ]; then A_COMMIT="$(resolve_commit "${ref:-HEAD}")"; A_SRC="commit ${A_COMMIT:0:7}"; fi
+  if [ "$quick" = 1 ]; then
+    echo "== 0. Check the changed files (a quick copy is for page code only)"
+    if [ "$worktree" = 1 ]; then A_TARGET=--worktree; else A_TARGET="${ref:-HEAD}"; fi
+    quick_check "$ROOT" "$since" "$A_TARGET" "$QUICK_TABLE" || exit 2
+    QUICK=1   # from here every way out prints one of the two last lines (quick_verdict, in the exit trap)
+    if [ "$worktree" = 0 ]; then A_COMMIT="$QUICK_TARGET"; A_SRC="commit ${A_COMMIT:0:7}"; fi
+  elif [ "$worktree" = 0 ]; then
+    A_COMMIT="$(resolve_commit "${ref:-HEAD}")"; A_SRC="commit ${A_COMMIT:0:7}"
+  fi
   new_tree; A="$NEW_TREE"
   echo "== 1. Export the $A_SRC to $A"
-  if [ "$worktree" = 1 ]; then export_worktree "$A"; else export_commit "$A_COMMIT" "$A"; fi
+  if [ "$worktree" = 0 ]; then export_commit "$A_COMMIT" "$A"
+  elif [ "$quick" = 1 ]; then export_checked "$A"
+  else export_worktree "$A"; fi
+  if [ "$quick" = 1 ]; then
+    why="$(quick_copy_problems "$A")" || die "$why. Nothing was started."
+    echo "The exported files are the ones that were checked."
+  fi
   echo "== 2. Rename resources and check the rename"
   prepare_tree "$A" new
 else
@@ -1182,6 +1786,10 @@ else
   seed_users_tree "$A" || status=1
   echo "== 5. Verify"
   verify_tree "$A" || status=$?
+  if [ "$quick" = 1 ]; then
+    QUICK_DONE=1   # the end of a quick copy: no API, browser, restore or refusal tests, and no rehearsal's last line
+    exit "$status"
+  fi
   echo "== 6. API tests"
   api_test_tree "$A" || status=$?
   echo "== 6b. Browser checks"
