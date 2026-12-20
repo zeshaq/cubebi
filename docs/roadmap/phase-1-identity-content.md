@@ -242,3 +242,8 @@ providers. See the [backlog](backlog).
 - 2026-12-20: The browser driver's first runs found three faults of the client, carried to the client part of "view as" (1.4.6, plan
   1.4 package 9): the dashboard's "More actions" menu opens off the left edge at 390 px; the donut legend is too dark in the dark
   theme; axis labels collide at 390 px.
+- 2026-12-20: The browser driver (plan 1.1 package 9, the first part of 1.1.10) merged (pull request #65). The owner answered the open points
+  of package 10 the same day. Gates wait until 2026-12-24: the reviewer's model is over its usage limit, so no plan or
+  package can be approved before.
+- 2026-12-20: The gates do not wait until 2026-12-24 after all: on the owner's word the reviewer runs as a separate process with an API
+  key, with the same definition and model. Package 10 of plan 1.1 (the quick copy) is approved at gate P.
