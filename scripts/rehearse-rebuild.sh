@@ -88,9 +88,13 @@
 # nor inside it, nor (in any slot) the main checkout, a slot worktree, one of their parents or inside one; that is
 # checked before anything else runs.
 #
-# Exit status: 0 when the copy passed; non-zero otherwise (2: refused, nothing was done). KEEP=1 leaves the copy running and prints the six
+# Exit status: 0 when the copy passed, non-zero otherwise. The quick form: 2 is a refusal, nothing was done; 1 is every other
+# failure. The other forms: a refusal is 2 as well, but 2 alone does not say that nothing was done, since a run ends with the
+# status of a step that failed, which may be 2. KEEP=1 leaves the copy running and prints the six
 # variables that point verify.sh at it (CUBEBI_ADMIN_URL is the copy's admin listener, 127.0.0.1:18556; the last,
-# CUBEBI_ENV_FILE, names the copy's own .env, so no live secret is sent to the copy), the test-api.sh command, and `./scripts/rehearse-rebuild.sh --remove` as the way to remove it.
+# CUBEBI_ENV_FILE, names the copy's own .env, so no live secret is sent to the copy), the commands of the tests, and
+# `./scripts/rehearse-rebuild.sh --remove` as the way to remove it. After "QUICK COPY FAILED." no test command is printed, and
+# when no container of the copy exists it says what is left instead.
 # Needs: bash, git, tar, docker with compose, curl, python3, openssl, ss. Takes a few minutes.
 set -euo pipefail
 
@@ -890,9 +894,10 @@ recreation_report() {
 COPY_VARS="CUBEBI_PREFIX=$PROJECT CUBEBI_URL=$P_URL CUBE_URL=$P_CUBE CUBEBI_SUBNET=$COPY_SUBNET CUBEBI_ADMIN_URL=$P_ADMIN"
 
 cleanup() {
-  local rc=$? t d i in_use keep_dir="" vars
+  local rc=$? t d i in_use keep_dir="" vars left failed_quick=0
+  local remove_hint="Remove it with: CUBEBI_SLOT=$SLOT ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it; TMPDIR as now)"
   trap - EXIT
-  if [ "$QUICK" = 1 ]; then quick_verdict "$rc"; rc="$QUICK_RC"; fi
+  if [ "$QUICK" = 1 ]; then quick_verdict "$rc"; rc="$QUICK_RC"; [ "$rc" -eq 0 ] || failed_quick=1; fi
   if [ "$STARTED" = 1 ] && [ "$KEEP" = 1 ]; then
     in_use="$(copy_dirs)"
     for d in "${OWN_DIRS[@]}"; do
@@ -904,6 +909,15 @@ cleanup() {
       if printf '%s\n' "$in_use" | grep -qxF -- "${OWN_DIRS[$i]}"; then keep_dir="${OWN_DIRS[$i]}"; break; fi
     done
     echo
+    # A failed quick copy: "left running" is said only of a copy that has a container.
+    if [ "$failed_quick" = 1 ]; then
+      if ! left="$(copy_resources 2>/dev/null)"; then
+        echo "KEEP=1: what is left of the failed quick copy could not be read from Docker."; echo "$remove_hint"; exit "$rc"
+      elif ! grep -q '^container ' <<<"$left"; then
+        echo "KEEP=1: the failed quick copy has no container. Left of it: $(paste -sd, - <<<"${left:-nothing}" | sed 's/,/, /g')"
+        echo "$remove_hint"; exit "$rc"
+      fi
+    fi
     echo "KEEP=1: the copy is left running. Folder(s) in use: $(printf '%s\n' "$in_use" | paste -sd' ' -)"
     if [ -n "$keep_dir" ]; then
       vars="$COPY_VARS CUBEBI_ENV_FILE=$keep_dir/.env"
@@ -917,6 +931,10 @@ cleanup() {
     else
       echo "No folder this run made is in use by the copy, so no env file can be named for verify.sh."
     fi
+    if [ "$failed_quick" = 1 ]; then
+      echo "The quick copy failed, so the commands of the tests are left out: fix what failed and make a new quick copy."
+      echo "$remove_hint"; exit "$rc"
+    fi
     echo "Run the API tests against it (they create and delete apitest- objects on the copy only):"
     echo "  CUBEBI_SLOT=$SLOT CUBEBI_URL=$P_URL ./scripts/test-api.sh"
     echo "Run the browser checks against it (the same objects rule; TMPDIR as now; screenshots in a new folder there):"
@@ -925,7 +943,7 @@ cleanup() {
       echo "Run the restore runbook test against it (from the copy's folder; it stops and starts the copy's platform):"
       echo "  (cd $keep_dir && CUBEBI_SLOT=$SLOT CUBEBI_URL=$P_URL ./scripts/test-restore-runbook.sh)"
     fi
-    echo "Remove it with: CUBEBI_SLOT=$SLOT ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it; TMPDIR as now)"
+    echo "$remove_hint"
     exit "$rc"
   fi
   if [ "$STARTED" = 1 ]; then
@@ -1337,7 +1355,7 @@ PATHS
   expect "a run that came to its end with another status is FAILED" "QUICK COPY FAILED. 1" "$({ QUICK_DONE=1; quick_verdict 3; echo "$QUICK_RC"; } | paste -sd' ' -)"
 
   echo "The script run whole, in a made-up repository with a stand-in docker"
-  local m="$tmp/whole/main" sc="$tmp/whole/scratch" bin="$tmp/whole/bin" log="$tmp/whole/docker.log" since folders
+  local left m="$tmp/whole/main" sc="$tmp/whole/scratch" bin="$tmp/whole/bin" log="$tmp/whole/docker.log" since folders
   mkdir -p "$m/scripts" "$m/web/client/src/pages" "$m/platform/src" "$sc" "$bin"
   cp "$ROOT/scripts/rehearse-rebuild.sh" "$ROOT/scripts/slots.sh" "$m/scripts/"
   printf 'name: cubebi\nservices:\n  x:\n    container_name: cubebi-x\n' >"$m/docker-compose.yml"
@@ -1348,15 +1366,20 @@ PATHS
     printf '%s\n' '#!/bin/sh' "echo \"RAN $p; created now: 0;\"" "exit \"\${FAIL_$(printf '%s' "$p" | tr - _):-0}\"" >"$m/scripts/$p.sh"
   done
   chmod +x "$m"/scripts/*.sh
-  # docker: writes down every call; `up` is remembered with its folder, which the label query then gives; no container
-  # can be inspected, as on a tree without one-shot services.
+  # docker: writes down every call; `up` is remembered with its folder, which the label query then gives, and leaves one
+  # container and one image until `down`. With FAIL_up the build failed: an image, no container. With FAIL_wait the
+  # container exists and the start failed. No container can be inspected, as on a tree without one-shot services.
   cat >"$bin/docker" <<'STANDIN'
 #!/bin/bash
 printf '%s\n' "$*" >>"$STANDIN_LOG"
 case " $* " in
   *" config "*) echo '{"name":"cubebi-rb","services":{"x":{"container_name":"cubebi-rb-x"}}}' ;;
-  *" up "*) printf '%s\n' "$*" | sed 's/.*--project-directory \([^ ]*\) .*/\1/' >"$STANDIN_LOG.up"; echo "Container Started"; exit "${FAIL_up:-0}" ;;
+  *" up "*) : >"$STANDIN_LOG.image"; [ -z "${FAIL_up:-}" ] || exit "$FAIL_up"
+    printf '%s\n' "$*" | sed 's/.*--project-directory \([^ ]*\) .*/\1/' >"$STANDIN_LOG.up"; echo "Container Started"; exit "${FAIL_wait:-0}" ;;
+  *" down "*) rm -f "$STANDIN_LOG.up" "$STANDIN_LOG.image" ;;
   *" ps "*working_dir*) cat "$STANDIN_LOG.up" 2>/dev/null ;;
+  *" ps "*"container {{"*) [ ! -e "$STANDIN_LOG.up" ] || echo "container cubebi-rb-x cubebi-rb" ;;
+  " images "*) [ -z "${FAIL_images:-}" ] || exit 1; [ ! -e "$STANDIN_LOG.image" ] || echo "image cubebi-rb-x:local -" ;;
   *" inspect "*) exit 1 ;;
 esac
 exit 0
@@ -1373,6 +1396,13 @@ STANDIN
     out="$(cd "$m" && env -i PATH="$bin:$PATH" HOME="$tmp" TMPDIR="$sc" CUBEBI_SLOT=0 STANDIN_LOG="$log" GIT_CONFIG_GLOBAL=/dev/null \
       GIT_CONFIG_NOSYSTEM=1 "${vars[@]}" ./scripts/rehearse-rebuild.sh "$@" 2>&1 </dev/null)" || rc=$?
     folders="$(ls "$sc" | paste -sd' ' -)"; calls="$(wc -l <"$log")"
+  }
+  # block: which of its lines the KEEP=1 block holds: the first, then the commands of verify.sh and of each test, and --remove.
+  block() {
+    local b="${out#*$'\n'KEEP=1: }" w; [ "$b" != "$out" ] || { echo none; return; }
+    case "$b" in "the copy is left running."*) printf 'running' ;; *) printf '%s' "${b%%$'\n'*}" ;; esac
+    for w in verify test-api test-ui test-restore-runbook; do case "$b" in *"./scripts/$w.sh"*) printf ' %s' "$w" ;; esac; done
+    case "$b" in *"./scripts/rehearse-rebuild.sh --remove"*) echo " --remove" ;; *) echo ;; esac
   }
   # last_line: the last line that is not empty before the KEEP=1 block (or of the whole output without one).
   last_line() { printf '%s\n' "$out" | sed '/^KEEP=1: /,$d' | grep -v '^$' | tail -n 1; }
@@ -1396,27 +1426,42 @@ STANDIN
   whole KEEP=1 --quick --since "$since" --worktree
   expect "a refusal while that copy stands leaves it alone" "2 0 $p" "$rc $calls $folders"
   rm "$m/platform/src/x.ts"
-  while IFS='|' read -r want p text; do
-    rm -rf -- "${sc:?}"; mkdir "$sc"
+  while IFS='|' read -r want p left text; do
+    rm -rf -- "${sc:?}" "$log.up" "$log.image"; mkdir "$sc"
     whole "KEEP=1 $want" --quick --since "$since" --worktree
     hit="$([ -n "$folders" ] && echo kept || echo none)"
     expect "$text: exit 1 and QUICK COPY FAILED., no other last line" "1 QUICK COPY FAILED. no no $p" \
       "$rc $(last_line) $(has_text REHEARSAL) $(has_text 'QUICK COPY READY') $hit"
+    expect "  ... its KEEP=1 block" "$left" "$(block)"
   done <<'WAYS'
-FAIL_verify=3|kept|verify.sh failed
-FAIL_seed_users=1|kept|the demo users' seed failed
-FAIL_seed_demo=7|kept|the demo dashboard's seed failed (the script ends there, set -e)
-FAIL_up=1|kept|the build or the start failed (it ends in die)
-FAIL_init=5|none|the secrets could not be made, before anything started
+FAIL_verify=3|kept|running verify --remove|verify.sh failed
+FAIL_seed_users=1|kept|running verify --remove|the demo users' seed failed
+FAIL_seed_demo=7|kept|running verify --remove|the demo dashboard's seed failed (the script ends there, set -e)
+FAIL_wait=1|kept|running verify --remove|the start failed with a container made (it ends in die)
+FAIL_up=1|none|the failed quick copy has no container. Left of it: image cubebi-rb-x:local --remove|the build failed, no container made
+FAIL_up=1 FAIL_images=1|none|what is left of the failed quick copy could not be read from Docker. --remove|the build failed and Docker no longer answers
+FAIL_init=5|none|none|the secrets could not be made, before anything started
 WAYS
+  rm -rf -- "${sc:?}" "$log.up" "$log.image"; mkdir "$sc"
   m commit -qam "a page"; whole KEEP=1 --quick --since "$since"
   expect "a commit as the target (HEAD by default)" "0 QUICK COPY READY (no rehearsal; since ${since:0:7}: 1 changed path(s), page code only)." "$rc $(last_line)"
+  expect "  ... its KEEP=1 block has every command" "running verify test-api test-ui test-restore-runbook --remove" "$(block)"
   whole KEEP=1 --quick --since HEAD --worktree; expect "nothing changed since the commit: exit 2" "2 yes 0" "$rc $(has_text 'nothing differs') $calls"
   whole - --worktree
   expect "a normal run is still a rehearsal, with every step" "0 REHEARSAL PASSED. seed-demo seed-users seed-users verify test-api test-ui test-restore-runbook" \
     "$rc $(printf '%s\n' "$out" | grep -x 'REHEARSAL [A-Z]*\.') $(printf '%s\n' "$out" | sed -n 's/^RAN \([a-z-]*\);.*/\1/p' | paste -sd' ' -)"
   expect "  ... and removes its copy" " no" "$folders $(has_text 'QUICK COPY')"
   whole FAIL_verify=3 --worktree; expect "  ... its failure keeps its own status and line" "3 yes" "$rc $(has_text 'REHEARSAL FAILED.')"
+  while IFS='|' read -r want p text; do
+    whole "KEEP=1 $want" --worktree
+    expect "a normal run with KEEP=1, $text: its block has every command, as before" "$p running verify test-api test-ui test-restore-runbook --remove" "$rc $(block)"
+  done <<'NORMAL'
+FAIL_verify=0|0|passed
+FAIL_test_ui=2|2|a step that ended with 2 (a status that is no refusal here)
+NORMAL
+  rm -rf -- "${sc:?}" "$log.up" "$log.image"; mkdir "$sc"
+  whole "KEEP=1 FAIL_up=1" --worktree
+  expect "  ... and after a build that failed, unchanged too" "1 running test-api test-ui --remove" "$rc $(block)"
 }
 
 # ---------------------------------------------------------------------------------------------------------------

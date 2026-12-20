@@ -145,8 +145,9 @@ objection is recorded. A new problem introduced by a fix is a new finding.
 
 **A round with a short proof** (its build-log entry says "short proof"; "Fix rounds" in `docs/guide/workflow.md`). Also
 check in the build log that the named commit had a full run as "Fix rounds" defines it (ending in `REHEARSAL PASSED.`),
-that the paths the script printed are the round's (`git diff --name-status <named commit>..<the round's commit>`), and
-whether a finding needed more than the short proof. A record you cannot read is a finding, not a pass.
+that the paths the script printed are the round's (`git diff --name-status <named commit>..<the round's commit>`), that
+the round's quick copy ended in `QUICK COPY READY` for that commit and that number of paths, and whether a finding needed
+more than the short proof. A record you cannot read is a finding, not a pass.
 
 ### Kimi pre-evidence pass
 

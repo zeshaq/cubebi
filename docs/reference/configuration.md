@@ -401,7 +401,7 @@ running ([Rehearse without risk](/runbooks/rebuild#_7-rehearse-without-risk)).
 |---|---|---|
 | `[ref]`, `--worktree` | A full rehearsal of a commit (default `HEAD`) or of the working tree | `REHEARSAL PASSED.` or `REHEARSAL FAILED.` |
 | `--upgrade-from <ref> [ref or --worktree]` | The same, after an upgrade from `<ref>` | the same |
-| `--quick --since <commit> [ref or --worktree]`, only with `KEEP=1` | A quick copy for a fix round that changed only page code since `<commit>`: export, build, start, both seeds, `verify.sh`, and nothing more. Not a rehearsal | `QUICK COPY READY (no rehearsal; since <commit>: N changed path(s), page code only).` with exit 0, `QUICK COPY FAILED.` with exit 1; the `KEEP=1` block follows |
+| `--quick --since <commit> [ref or --worktree]`, only with `KEEP=1` | A quick copy for a fix round that changed only page code since `<commit>`: export, build, start, both seeds, `verify.sh`, and nothing more. Not a rehearsal | `QUICK COPY READY (no rehearsal; since <commit>: N changed path(s), page code only).` with exit 0, `QUICK COPY FAILED.` with exit 1; the `KEEP=1` block follows, without a test command after a failure |
 | `--remove` | Removes the slot's kept copy | `The rehearsal copy is removed.` or "No rehearsal copy found …" |
 | `--self-test` | The script's own checks, no Docker | `Self-test passed.` |
 

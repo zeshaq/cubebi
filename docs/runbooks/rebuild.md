@@ -459,8 +459,9 @@ The modes:
   (path, executable bit, bytes; untracked files included), prints each path that differs, and refuses (exit 2) unless all
   of them are page code, its checks or docs pages by [its own table](/reference/configuration#the-quick-copy). Its last
   line before the `KEEP=1` block is `QUICK COPY READY (no rehearsal; since …)` with exit 0, or `QUICK COPY FAILED.` with
-  exit 1; a copy that was started stays in both cases. Then run the whole `./scripts/test-ui.sh` on it, and remove it
-  with `--remove`.
+  exit 1. Run the whole `./scripts/test-ui.sh` on the copy only after `QUICK COPY READY`, then remove it with `--remove`.
+  After `QUICK COPY FAILED.` the block prints no test command. It says what is left (a copy with containers stays, to look
+  at) and how to remove it: fix what failed and make a new quick copy.
 - **`--remove`** removes a kept copy with the same guards. With no copy present it changes nothing and says so.
   If the folder the copy was started from is gone (a reboot cleared the scratch folder, while the containers came
   back), it removes the copy through a fresh renamed export of `HEAD`, since Compose finds the containers by their

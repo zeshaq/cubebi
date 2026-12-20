@@ -9571,8 +9571,28 @@ The second builder run (2026-12-20, slot 1, on the clean tree of the checkpoint 
 - Afterwards: `--remove` and `test-ui.sh --clean` (no container, volume, network or image of the copy is left), and the planted text
   taken out by editing. The hash over the 474 files that are tracked, or untracked and not ignored, was the one taken before, and
   `git status --short` was empty.
-- Seen, not changed: after a build that failed, the `KEEP=1` block still says "the copy is left running" and offers the test
-  commands, although no container exists. It did so before this package.
+- Seen here: after the build that failed, the `KEEP=1` block still said "the copy is left running" and offered the test
+  commands, although no container existed. Changed for the quick form in fix round 1, below; a normal run prints it as before.
+
+### Fix round 1
+
+After G1 (security) pass 1 (approve; one "should fix", S1). No copy was made: the one quick run on a copy had been used, and the
+rehearsal of the committed head is the orchestrator's.
+
+- **S1.** After `QUICK COPY FAILED.` the script and the runbook still pointed at `test-ui.sh`, and no check asked how the quick copy
+  had ended. Now the reviewer's short-proof check asks for `QUICK COPY READY` with that commit and that number of paths; the rebuild
+  runbook runs `test-ui.sh` only after it; and the `KEEP=1` block of a failed quick copy prints no test command (the restore
+  runbook's included). It says "the copy is left running" only when the copy has a container; otherwise it names what is left, or that
+  Docker could not be read, and how to remove it. The commands of `verify.sh` stay, for looking at the failure. The rule's
+  own paragraph and a normal run's block are unchanged.
+- **The header's exit status.** 2 means "refused, nothing was done" for the quick form only; a full run ends with the status of a
+  step that failed, which may be 2.
+- **The stand-in `docker` of the self-test** now behaves like the real one after a failed build (an image, no container), and
+  has a case of its own for a start that failed with containers made.
+- **Verified:** `rehearse-rebuild.sh --self-test` 335 passed, 0 failed (322 before). Five controls, each one change to the script, each
+  caught: the old block, no look at the containers, the test commands left in, an unreadable Docker taken for "nothing left", and
+  every run treated as a failed quick copy. With the old block only the failed quick copies' cases fail, so those of a normal
+  run hold before and after. `run-kimi.sh` and `slots.sh --self-test`: 298 and 271, 0 failed. The docs build: complete.
 
 ### Not done here
 
