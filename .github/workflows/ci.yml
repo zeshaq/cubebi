@@ -25,7 +25,7 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # package 9; the audit page's actions and the security page's references, plan 1.7 package 2), which fail when fewer test files ran than tests/web/ holds; and the syntax of tests/ui/ (plan 1.1 package
 # 9: the browser checks themselves run in the rehearsal, on a copy).
 # A change that touches only docs/ or Markdown files does not run this workflow (the docs workflow covers docs/), with
-# one exception: docs/runbooks/backup-restore.md. Its marked blocks (`# runbook-block: ...`) are commands an operator
+# these exceptions. docs/runbooks/backup-restore.md: its marked blocks (`# runbook-block: ...`) are commands an operator
 # pastes on the live stack and that ./scripts/test-restore-runbook.sh runs as written, so a change to that page runs
 # this workflow, and a change to a marked block of it is reviewed as code, at the standard tier or above
 # (docs/guide/workflow.md). The `paths` lists below are read in order: '**' takes every file, the two negations drop
@@ -34,7 +34,8 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # self-test reads (docs/guide/workflow.md, whose Security row lists the security tier's paths the protected floor must
 # cover, and docs/reference/versions.md, whose Kimi Code row must equal kimi/kimi-version.txt), which run this workflow
 # even when they are Markdown: the self-test reads them (the byte-identical builder limits, the security tier's paths,
-# the version pin).
+# the version pin). docs/guide/security.md (plan 1.7 package 2) is taken back for the same reason: `static` holds every
+# file and line it cites (tests/web/security-refs.test.mjs), so a change to that page alone must run it.
 # It can also be started by hand (workflow_dispatch), for example when GitHub starts a push-triggered run late.
 # Never pull_request_target: this workflow runs the pull request's own code and must not see repository secrets.
 on:
@@ -50,6 +51,7 @@ on:
       - 'CLAUDE.md'
       - 'docs/guide/workflow.md'
       - 'docs/reference/versions.md'
+      - 'docs/guide/security.md'
   push:
     branches:
       - main
@@ -64,6 +66,7 @@ on:
       - 'CLAUDE.md'
       - 'docs/guide/workflow.md'
       - 'docs/reference/versions.md'
+      - 'docs/guide/security.md'
   workflow_dispatch:
 
 # One run per ref: a newer run for the same pull request or branch cancels the one it supersedes. On main a run in

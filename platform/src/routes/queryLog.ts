@@ -200,7 +200,7 @@ export function registerQueryLog(app: Express, pool: pg.Pool, internalToken: str
          FROM query_log q ${where} ORDER BY q.at DESC LIMIT $1`,
         params,
       );
-      res.json(rows);
+      res.set('Cache-Control', 'no-store').json(rows); // the rows name people (username)
     }),
   );
 }

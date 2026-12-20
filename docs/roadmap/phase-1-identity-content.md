@@ -252,6 +252,7 @@ providers. See the [backlog](backlog).
 - 2026-12-20: Task 1.7.2 built (plan 1.7 package 2): the audit search for Admins, the user names in the query log, and CI's API
   tests in four jobs (`core`, `roles`, `audit`, `view-as`). With it the two small items carried from 1.4.6 (the comment at
   `cubeIdentity()`, the check of the security page's references), and, of the three that plan 1.4 package 10 carried to the next
-  change of `scripts/test-api.sh` or `scripts/slots.sh`, the header sentence. The other two stay carried to the next change of
-  those files: a permanent test that the scan of the audit records finds a planted value, and the refusal's text in the
-  self-test's older address cases.
+  change of `scripts/test-api.sh` or `scripts/slots.sh`, the header sentence. The other two were taken in its fix round 1
+  (2026-12-21): a permanent test that the scan of the audit records finds a planted value (in every run of
+  `scripts/test-api.sh`), and the refusal's text in the older address cases of the self-test of `scripts/slots.sh`. None of
+  the three is carried any more.

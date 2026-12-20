@@ -118,7 +118,8 @@
 # the query log (plan 1.7 package 2): "qlrow" inserts one query_log row for a made-up subject apitest-query-log-<random>,
 # which no sign-in record names, and answers the subject; "qldel" deletes that subject's rows and takes no other. The
 # subject is made by this script before the programs start, so the exit trap deletes its rows also when the program died,
-# and the run fails when one is left. "failclosed add" adds the constraint apitest_audit_fail_closed,
+# the run fails when one is left, and it refuses to start (exit 1) when any apitest-query-log- subject already has a row
+# (an earlier run that was killed). "failclosed add" adds the constraint apitest_audit_fail_closed,
 # CHECK (false) NOT VALID, to audit_log as cubebi_admin, so that every audit insert fails; it is refused on the prefix
 # cubebi unless CI=true (the owner's live stack: the case is skipped and the skip printed). The run refuses to start
 # (exit 1) when that constraint exists already, drops it in its exit trap on every exit path, and fails when it is still
@@ -140,6 +141,9 @@
 # only counts are printed. The run fails on a hit, and when the search proves nothing: a read that failed, no record, a
 # value to search for that is empty or missing, a count that is no number, or the same search finding none of this run's
 # user names in the records (the positive control).
+# That the scan finds what it looks for is proved in every run too (plan 1.7 package 2, scan_self_test): the same
+# function reads made-up records held in memory, clean ones, which it must pass, and then the same with each value
+# planted in turn, which it must fail with a count of exactly one. Nothing planted is ever written to audit_log.
 #
 # The six Node containers are cubebi-apitest, cubebi-apitest-sessions, cubebi-apitest-matrix, cubebi-apitest-roles,
 # cubebi-apitest-audit and cubebi-apitest-viewas (in slot N cubebi-apitestN, cubebi-apitestN-sessions,
@@ -305,6 +309,16 @@ left_constraint="$(fail_constraint)" || refuse "could not read audit_log's const
 [ "$left_constraint" = 0 ] || {
   echo "test-api: the constraint $AUDIT_FAIL_CONSTRAINT exists on audit_log ($prefix-db); refusing to run." >&2
   echo "test-api: it is left from an earlier run or was made by hand; drop it first (every audit insert fails while it is there)." >&2
+  exit 1
+}
+
+# The made-up query-log rows of "qlrow" (plan 1.7 package 2): none may be left from an earlier run, for example one killed
+# before its exit trap ran. This run would not delete them: their subject is random per run.
+left_query_rows="$(psql_q -c "select count(*) from public.query_log where user_sub like 'apitest-query-log-%'")" ||
+  refuse "could not read public.query_log on $prefix-db"
+[ "$left_query_rows" = 0 ] || {
+  echo "test-api: $left_query_rows query_log row(s) of an apitest-query-log- subject already exist on $prefix-db; refusing to run." >&2
+  echo "test-api: they are left from an earlier run or were made by hand; find and delete them first." >&2
   exit 1
 }
 
@@ -1061,10 +1075,10 @@ lines_with() {
   n="$(printf '%s\n' "$1" | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "$2"))" || rc=$?
   if [ "$rc" -le 1 ]; then printf '%s' "$n"; fi
 }
-# scan_audit_records: the scan of the header above ("No secret in an audit record"): prints counts only; 1 on a hit and
-# whenever the search proves nothing.
+# scan_audit_records [reader]: the scan of the header above ("No secret in an audit record"): prints counts only; 1 on a
+# hit and whenever the search proves nothing. The reader prints the records: audit_records, or scan_self_test's own.
 scan_audit_records() {
-  local key n v var values="" names="" wanted=0 text records hits jwts own
+  local reader="${1:-audit_records}" key n v var values="" names="" wanted=0 text records hits jwts own
   scan_failed() { echo "test-api: the scan of this run's audit records failed: $*" >&2; }
   for key in KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_SESSION_KEY; do
     v="$(env_value "$key")" || v=""
@@ -1080,7 +1094,7 @@ scan_audit_records() {
     names+="$v"$'\n'
   done <<<"$TEST_USERS"
   values="${values%$'\n'}"; names="${names%$'\n'}"   # no empty pattern, which would match every line
-  text="$(audit_records)" || { scan_failed "audit_log could not be read on $prefix-db."; return 1; }
+  text="$("$reader")" || { scan_failed "audit_log could not be read on $prefix-db."; return 1; }
   records="$(printf '%s\n' "$text" | grep -c .)" || true
   hits="$(lines_with "$text" "$values")" || hits=""
   jwts="$(printf '%s\n' "$text" | grep -cE 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.')" || true
@@ -1093,6 +1107,43 @@ scan_audit_records() {
   [ "$own" -gt 0 ] || { scan_failed "the same search finds none of this run's user names (the positive control), so it proves nothing."; return 1; }
   [ "$hits" -eq 0 ] || { scan_failed "$hits record(s) hold the client secret, the session key or a test user's password."; return 1; }
   [ "$jwts" -eq 0 ] || { scan_failed "$jwts record(s) hold a JWT shape."; return 1; }
+}
+# scan_self_test: the scan against made-up records (the header above): it must pass clean ones and fail on each planted
+# value, for that value's own reason. The records stay in this shell's memory; on a failure only the case is named,
+# never a record or a value.
+scan_self_test() {
+  local SCAN_TEXT clean key n var cases=0 bad=0
+  scan_planted() { printf '%s\n' "$SCAN_TEXT"; }
+  scan_unreadable() { return 1; }
+  scan_case() { # scan_case <what> <reader> <wanted status> <text its output must hold>
+    local out got=0
+    out="$(scan_audit_records "$2" 2>&1)" || got=$?
+    cases=$((cases + 1))
+    if [ "$got" != "$3" ] || [[ "$out" != *"$4"* ]]; then
+      echo "test-api: the scan's own proof failed: $1 (status $got, wanted $3, or another reason than the case's)." >&2; bad=$((bad + 1))
+    fi
+  }
+  clean="(1,\"made-up time\",made-up-subject,$APITEST_USER_1,sign-in,ok,,,{})"
+  SCAN_TEXT="$clean"
+  scan_case "clean records" scan_planted 0 "1 read; 0 hold the client secret"
+  for key in KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_SESSION_KEY; do
+    SCAN_TEXT="$clean"$'\n'"(2,planted,$(env_value "$key"),)"
+    scan_case "$key planted" scan_planted 1 "2 read; 1 hold the client secret"
+  done
+  while IFS='|' read -r n _; do
+    var="APITEST_PASSWORD_$n"
+    SCAN_TEXT="$clean"$'\n'"(2,planted,${!var},)"
+    scan_case "the password of test user $n planted" scan_planted 1 "2 read; 1 hold the client secret"
+  done <<<"$TEST_USERS"
+  SCAN_TEXT="$clean"$'\n'"(2,planted,eyJtYWRlIjoidXAifQ.eyJtYWRlIjoidXAifQ.made-up,)"
+  scan_case "a JWT shape planted" scan_planted 1 "1 record(s) hold a JWT shape"
+  SCAN_TEXT="(1,made-up,records,that,name,no,test,user)"
+  scan_case "records without a test user's name" scan_planted 1 "finds none of this run's user names"
+  SCAN_TEXT=""
+  scan_case "no record" scan_planted 1 "there is no record after the mark"
+  scan_case "records that cannot be read" scan_unreadable 1 "audit_log could not be read"
+  echo "The scan's own proof: $((cases - bad)) of $cases cases held (clean records pass; each planted value, and records that prove nothing, fail)."
+  [ "$bad" -eq 0 ]
 }
 h2="$(content_hash)" || { echo "test-api: could not take the content hash after the tests." >&2; exit 1; }
 echo "Content hash after:  $h2"
@@ -1107,6 +1158,7 @@ constraint_left="$(fail_constraint)" || constraint_left="unreadable"
 drop_fail_constraint
 status=0
 scan_audit_records || status=1
+scan_self_test || status=1
 run_list="$(printf '%s\n' "${RUN[@]}" | LC_ALL=C sort)"; ran_list="$(printf '%s\n' "${RAN[@]}" | LC_ALL=C sort)"
 if [ "$run_list" != "$ran_list" ]; then
   echo "test-api: the programs that ran are not those of the table: wanted $(printf '%s' "$run_list" | tr '\n' ' '); ran $(printf '%s' "${ran_list:-none}" | tr '\n' ' ')." >&2; status=1

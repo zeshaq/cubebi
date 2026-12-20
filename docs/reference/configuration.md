@@ -513,6 +513,10 @@ program's own scan (below) reads what was written up to its own end and also sea
 reach `grep` on a pipe, never a command line, and only counts are printed. The run fails on a hit, and when the search
 would prove nothing: the read failed, there is no record, a value to search for is empty or missing, a count is not a
 number, or the same search, given this run's user names, finds none of them (the positive control).
+Every run also proves the scan itself (plan 1.7 package 2): the same function reads made-up records held in memory, which
+it must pass when clean and fail, with a count of exactly one, when one of the values is planted in them (each of the
+nineteen in turn, then a JWT shape); it must also fail on no record, on records that name no test user and on a read that
+fails. Nothing planted is written to `audit_log`, and a case that does not hold fails the run.
 
 **Sign-in** (plan 1.3 package 2). `test-api.sh` finds the stack's own `.env` from the working-directory label of
 `<prefix>-db` (as `verify.sh` does): the copy's, or CI's. It refuses (exit 2) when that file is missing or unreadable
@@ -667,7 +671,8 @@ the searches write no record; the Viewer and the Developer are 403 with one `ref
 reads `GET /api/query-log`: the row of a query the Explorer sent names the Explorer after they signed out, and a subject
 with no `sign-in` record has the `username` `null`. That last row is made by `qlrow` (one row for a made-up subject
 `apitest-query-log-<random>`, the script's own choice) and deleted by `qldel <subject>`, which takes no other subject; the
-exit trap deletes it too, and the run fails when one is left.
+exit trap deletes it too, and the run fails when one is left. `test-api.sh` refuses to start (exit 1) when a row of any
+`apitest-query-log-…` subject exists, left by a run that was killed.
 
 **View as** (plan 1.4 package 8, task 1.4.6, [ADR 0036](/decisions/0036-view-as)). After the audit log,
 `tests/api/view-as.mjs` runs in a sixth container (`cubebi-apitest-viewas`, in slot N `cubebi-apitestN-viewas`) as a
@@ -1356,7 +1361,7 @@ dashboard that does not exist answers 404.
 | `POST /api/dashboards/:id/items` | Add a chart as a tile (`chart_id`, `width` 1 or 2) |
 | `PUT, DELETE /api/dashboards/:id/items/:itemId` | Change width, remove |
 | `PUT /api/dashboards/:id/order` | Reorder tiles (`itemIds`: an array of at most 1000 ids; anything else returns 400) |
-| `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000. Each row carries `username`, the name in the latest `sign-in` record of its `user_sub` ([Audit log](#audit-log)), or `null` when there is none (a subject that never signed in, such as `cubebi-verify`, or rows of people whose sign-ins are older than the audit log) |
+| `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000. Each row carries `username`, the name in the latest `sign-in` record of its `user_sub` ([Audit log](#audit-log)), or `null` when there is none (a subject that never signed in, such as `cubebi-verify`, or rows of people whose sign-ins are older than the audit log). The answer carries `Cache-Control: no-store` |
 | `GET /api/audit-log?actor_sub=&actor_name=&action=&outcome=&from=&to=&limit=` | The audit search, for Admins ([The search](#the-search)) |
 | `POST /internal/query-log` | Receiver for Cube's logger hook, at `http://platform:8080` inside `cubebi-net` only (the proxy answers 404 and never forwards it); needs the `X-Cubebi-Internal` header (403 without it or with a wrong one); a record whose values cannot be built, or that Postgres refuses, is skipped ([details](#query-log-events)) |
 

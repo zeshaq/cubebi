@@ -48,7 +48,7 @@ The orchestrator merges only when **all** of these hold:
    Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. The exceptions are the
    restore runbook, `docs/runbooks/backup-restore.md` (its marked blocks are executed by a test, so a change to
    that page runs `ci.yml` and is reviewed as code), and the Markdown files the Kimi launcher's self-test reads
-   (below). A run that has not started or not finished is not green.)
+   (below), and the [security page](/guide/security), whose cited files and lines a web test checks (below). A run that has not started or not finished is not green.)
    GitHub can start a push-triggered run several minutes late (five and a
    half to nine minutes on 2026-12-03), so the orchestrator waits up to ten minutes for it before starting one by
    hand (`workflow_dispatch`).
@@ -97,7 +97,9 @@ floor must cover) and `docs/reference/versions.md` (the Kimi Code pin, which mus
 Since package 1 of epic 2.0, `static` also runs the web tests in `tests/web/` (`node --test 'tests/web/*.test.mjs'`: the
 client's design tokens and their contrast, `requireLabel`, the dashboard's change rules, Explore's query rules and the rules
 of "view as"), and
-that step fails when fewer test files ran than `tests/web/` holds. Since package 9 of epic 1.1, `static` also checks the
+that step fails when fewer test files ran than `tests/web/` holds. Since package 2 of epic 1.7 those tests also hold every
+file and line that `docs/guide/security.md` cites, so a change to that page runs `ci.yml` too, even alone, and condition 5
+then means both workflows. Since package 9 of epic 1.1, `static` also checks the
 syntax of every file of `tests/ui/` (`node --check`) and `stack` runs `./scripts/test-ui.sh --self-test`; the browser checks
 themselves run in the rehearsal, not in CI.
 

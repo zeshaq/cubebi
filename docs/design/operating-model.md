@@ -58,7 +58,8 @@ The orchestrator merges only when **all** of these hold:
    restore runbook, `docs/runbooks/backup-restore.md` (its marked blocks are executed by a test, so a change to
    that page runs `ci.yml` and is reviewed as code), and the files the Kimi launcher's self-test reads, which run
    `ci.yml` even when they are Markdown: `kimi/**`, `AGENTS.md`, `.claude/agents/**`, `CLAUDE.md`,
-   `docs/guide/workflow.md` and `docs/reference/versions.md`. A run that has not started or not finished is not
+   `docs/guide/workflow.md` and `docs/reference/versions.md`; and `docs/guide/security.md`, whose cited files and lines
+   a web test checks. A run that has not started or not finished is not
    green.)
 
 The orchestrator **stops and asks the owner** when:

@@ -406,16 +406,23 @@ EOF
   done <<<"$SLOT_SCRIPTS"
 
   echo "One slot's prefix with another slot's ports (verify.sh, test-api.sh, test-ui.sh, seed-demo.sh): refused before any docker call"
-  local spec url pfx
+  # Each case checks the text of its own refusal too: another exit 2 (the binding's, a missing tool) is not the case's.
+  local spec url pfx why
   for script in scripts/verify.sh scripts/test-api.sh scripts/seed-demo.sh; do
     for spec in "http://127.0.0.1:18570|" "http://127.0.0.1:18560|cubebi-rb2" "http://127.0.0.1:18550|" \
       "http://127.0.0.1:18560|cubebi-rb" "http://127.0.0.1:18460|"; do
       url="${spec%%|*}"; pfx="${spec#*|}"
+      case "$script|$pfx" in
+        scripts/verify.sh\|) why="; got $url " ;;                    # the live prefix (the default) with a copy's address
+        scripts/verify.sh\|*) why="CUBEBI_PREFIX=$pfx is neither the live stack (cubebi) nor slot 1's copy (cubebi-rb1)" ;;
+        *\|) why="refusing CUBEBI_URL=$url: in slot 1 only " ;;
+        *) why="CUBEBI_PREFIX=$pfx does not match $url " ;;
+      esac
       rm -f "$tmp/docker-calls"
-      out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 CUBEBI_URL="$url" ${pfx:+CUBEBI_PREFIX="$pfx"} TMPDIR="$tmp" PATH="$tmp/bin:$PATH" \
+      out="$(cd "$M-slot1" && env -u CUBEBI_PREFIX CUBEBI_SLOT=1 CUBEBI_URL="$url" ${pfx:+CUBEBI_PREFIX="$pfx"} TMPDIR="$tmp" PATH="$tmp/bin:$PATH" \
         bash "$M-slot1/$script" 2>&1)" && rc=0 || rc=$?
-      expect "$script in slot 1 with CUBEBI_URL=$url${pfx:+ CUBEBI_PREFIX=$pfx}: refused (exit 2), no docker call" \
-        "2 no" "$rc $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+      expect "$script in slot 1 with CUBEBI_URL=$url${pfx:+ CUBEBI_PREFIX=$pfx}: refused (exit 2) with its own text, no docker call" \
+        "2 yes no" "$rc $(case "$out" in *"$why"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
     done
   done
   # test-ui.sh refuses a TMPDIR not named slot1 with exit 2 too, so its cases have one it accepts, and each checks the
@@ -539,8 +546,8 @@ EOF
     "$rc $(case "$out" in *"seeded only from the main checkout"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
   out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 CUBEBI_URL=http://127.0.0.1:18450 CUBEBI_PREFIX=cubebi TMPDIR="$tmp" PATH="$tmp/bin:$PATH" \
     bash "$M-slot1/scripts/seed-demo.sh" 2>&1)" && rc=0 || rc=$?
-  expect "  ... and with CUBEBI_URL=http://127.0.0.1:18450 named: refused, no docker call" "2 no" \
-    "$rc $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
+  expect "  ... and with CUBEBI_URL=http://127.0.0.1:18450 named: refused, no docker call" "2 yes no" \
+    "$rc $(case "$out" in *"seeded only from the main checkout"*) echo yes ;; *) echo no ;; esac) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
   rm -f "$tmp/docker-calls"
   out="$(cd "$M" && env -u CUBEBI_URL CUBEBI_SLOT=0 TMPDIR="$tmp" PATH="$tmp/sbin" bash "$M/scripts/seed-demo.sh" 2>&1)" &&
     rc=0 || rc=$?

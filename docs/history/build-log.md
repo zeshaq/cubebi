@@ -9804,3 +9804,27 @@ Built in slot 1 from `7d0167a` (plan revision 12, security tier). Admins can sea
 - Screenshots looked at in both themes and widths. The docs build: complete.
 - **Not verified:** CI itself; the expected times in `ci.yml` are sums of earlier figures, not a run of these four jobs.
 - **Seen, not changed:** at 390 px a record with a long detail makes a tall row whose text is out of view until the table is scrolled sideways.
+
+### Fix round 1 (2026-12-21)
+
+G1 security pass 1 approved the package with two should fixes and two small notes; all four are taken, in slot 1 from `63ffdbe`.
+
+- **S1, the security page in CI's paths:** `docs/guide/security.md` is in both `paths` lists of `ci.yml`, so a change to that page alone
+  runs the workflow and with it `tests/web/security-refs.test.mjs`. `ci.yml`'s header, `CLAUDE.md`, the workflow page and the
+  operating model say so.
+- **S2, the two carried items:**
+  - Every run of `test-api.sh` now proves its scan of the audit records. `scan_self_test` hands the same function made-up records in
+    memory: clean ones pass; the client secret, the session key, each of the seventeen passwords and a JWT shape, planted in turn,
+    each fail with a count of exactly one; no record, records that name no test user and a failed read fail too (24 cases). Nothing planted
+    is written to `audit_log`, whose rows cannot be deleted again.
+  - The older address cases of the `slots.sh` self-test (`verify.sh`, `test-api.sh`, `seed-demo.sh`) check the text of their own refusal,
+    not only exit 2. The roadmap note and the plan's gate log row, which had claimed a reason that was not there, are corrected.
+- **Notes:** `GET /api/query-log` answers `Cache-Control: no-store`; `test-api.sh` refuses to start when a `query_log` row of an
+  `apitest-query-log-…` subject is left.
+
+- **Verified:** the rehearsal (`KEEP=1`, `--upgrade-from main --worktree`, 4187 s) passed: `verify.sh` 199, "API TESTS PASSED" with the
+  scan's own proof at 24 of 24, UI checks 202, the restore runbook 340, "REHEARSAL PASSED.". After it, `verify.sh` on the kept copy
+  passed 199 of 199. A planted `apitest-query-log-…` row made `test-api.sh` refuse to start (exit 1), and the row was then deleted. Five
+  planted faults in the scan (a whole-line match, the hit check off, the JWT pattern broken, the values left out, the positive control
+  off) each made the scan's own proof fail. Other results: `platform/` 1118 tests with lint, types and format; `tests/web/` 89 tests;
+  the self-tests `slots.sh` 273, `verify.sh` 206 and `run-kimi.sh` 298; the docs build.

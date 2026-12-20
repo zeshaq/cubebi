@@ -10,6 +10,7 @@ useSession();
 test('GET /api/query-log answers an array, honours limit and filters by status', async () => {
   const all = await api('GET', '/api/query-log');
   assert.equal(all.status, 200);
+  assert.equal(all.headers.get('cache-control'), 'no-store', 'the rows name people');
   assert.ok(Array.isArray(all.body));
   assert.ok(all.body.length <= 100, 'the default limit is 100');
   const two = await api('GET', '/api/query-log?limit=2');

@@ -310,7 +310,8 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   it, and for it condition 5 means the docs deploy, except one that changes `docs/runbooks/backup-restore.md` (that
   runs the workflow, and a change to a marked block of that page is reviewed as code, standard tier or above) or one
   of the files the Kimi launcher's self-test reads (`kimi/**`, `AGENTS.md`, `.claude/agents/**`, `CLAUDE.md`,
-  `docs/guide/workflow.md`, `docs/reference/versions.md`): such a pull request runs the workflow, and condition 5
+  `docs/guide/workflow.md`, `docs/reference/versions.md`), or `docs/guide/security.md` (whose cited files and lines
+  `tests/web/security-refs.test.mjs` checks in `static`): such a pull request runs the workflow, and condition 5
   means both. CI has no `.env`, so the secret check that counts for merging is
   still the orchestrator's local run before the push.
 - For UI changes, look at the running app (headless Chrome screenshots, light and dark): add checks to

@@ -410,6 +410,7 @@ describe('GET /api/query-log, with a stand-in database (plan 1.7 package 2)', ()
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/query-log`;
       const res = await fetch(`${url}?limit=2&status=error`);
       expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
       expect(await res.json()).toEqual(rows);
     } finally {
       server.close();
