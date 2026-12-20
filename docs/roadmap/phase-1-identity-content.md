@@ -247,3 +247,5 @@ providers. See the [backlog](backlog).
   package can be approved before.
 - 2026-12-20: The gates do not wait until 2026-12-24 after all: on the owner's word the reviewer runs as a separate process with an API
   key, with the same definition and model. Package 10 of plan 1.1 (the quick copy) is approved at gate P.
+- 2026-12-20: Task 1.1.10 done (plan 1.1 packages 9 and 10: the browser driver, pull request #65; the quick copy and the short proof, #68). The client
+  part of "view as" (1.4.6, plan 1.4 package 9) is approved at gate P and built next.
