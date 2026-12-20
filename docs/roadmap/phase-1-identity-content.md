@@ -239,3 +239,6 @@ providers. See the [backlog](backlog).
   decision; it is built after package 9. The client part of "view as" (1.4.6) needs package 9 only, not the tick of 1.1.10.
 - 2026-12-20: Task 1.1.10's first package built (plan 1.1 package 9): `./scripts/test-ui.sh` and `tests/ui/`, run by every
   rehearsal. It ticks nothing; package 10 (the quick copy and the short proof) does.
+- 2026-12-20: The browser driver's first runs found three faults of the client, carried to the client part of "view as" (1.4.6, plan
+  1.4 package 9): the dashboard's "More actions" menu opens off the left edge at 390 px; the donut legend is too dark in the dark
+  theme; axis labels collide at 390 px.

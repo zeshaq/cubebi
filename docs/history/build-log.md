@@ -9423,3 +9423,25 @@ script's self-test and documentation changed: what `test-ui.sh` does in a run is
   self-test of `test-ui.sh` fails.
 - **Self-tests,** each 0 failed: `test-ui.sh` 101, `slots.sh` 271, `rehearse-rebuild.sh` 111, `run-kimi.sh` 298. The docs
   build: complete.
+
+### Review outcome (orchestrator, 2026-12-20)
+
+- **G1, security tier, three passes.** Pass 1 on `98f90d9..da17d2e`: approve, two should fix, eight notes. Fix round 1; pass 2 on
+  `8b71458..55658b7`: approve, pass 1 closed, two new should fix that the fix had brought. Fix round 2; pass 3 on
+  `175687f..83049d0`: approve, four notes, none to fix. Approved head `83049d0`. The three reports are filed unchanged under
+  `docs/history/reviews/` (`2026-12-20-g1-1.1.10-browser-driver…`). Both fix rounds the gate allows were used.
+- **Every fingerprint comparison held.** The other projects' containers, networks and volumes that came and went are their own
+  test stacks; the builders' commands name none of them.
+- **One slip, put to the owner before the merge (D-1.1-u4).** In fix round 1 a here-document in one of the builder's shell
+  commands ended early, so lines meant for a file ran on the host: `chmod +x` on the host's `docker` binary, refused by the
+  system, and `docker probe`, an unknown command. The orchestrator checked it: the binary is unchanged (root's, last changed
+  in April), and nothing else ran. The builder reported it itself. Later briefs say: write files with the edit tools, not with nested
+  here-documents. The owner's answer is in the pull request and the merge record.
+- **An evidence line that looked wrong and was not:** the first probe counted one process with the password's name in its
+  environment; it was the probe's own shell. Fix round 1 removed the variable altogether and the new probe leaves itself out.
+- **Found by the checks in the client, carried to the next package that changes `web/`** (plan 1.4 package 9): at 390 px a dashboard's
+  "More actions" menu opens off the left edge, so "Delete dashboard" cannot be touched (the check uses the keyboard there and stays
+  green until then); in dark the donut legend's names are too dark; at 390 px axis labels run into each other.
+- **Carried notes:** a package whose checks create anything but charts and dashboards extends the leftover count, the hash and the removal;
+  the demo charts' "last 12 months" over fixed sample data stops having data in January 2028; nothing removes
+  `cubebi-uitestN:local` or the default screenshot folders by itself.
