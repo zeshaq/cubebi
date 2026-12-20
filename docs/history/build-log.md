@@ -9611,3 +9611,12 @@ rehearsal of the committed head is the orchestrator's.
   The reviewer's definition asks for it and "Fix rounds" does not yet; the paragraph goes through gate P with the next change to that page.
 - **Carried to the next change of `scripts/rehearse-rebuild.sh`:** the "could not be read" line sees only the last of four Docker queries; a normal
   `KEEP=1` run whose build failed still says that the copy is left running (a self-test case pins it).
+
+### Merge record (orchestrator, 2026-12-20)
+
+- Merged as pull request #68 at head `7b35d8b` (approved head `0cc062f`; the later commit is records only). Nothing to deploy; the live stack
+  passed 195 of 195 right before the merge. Task 1.1.10 is done.
+- CI, nine jobs green: `stack` 6m05s of 15 minutes, `api (core)` 10m49s and `api (roles)` 14m50s of 20, `restore` 26m39s of 35,
+  `restore-keycloak` 13m48s, `keycloak` 57m29s of 90, `idp` 2m34s, `static` 1m02s.
+- The full rehearsal of that commit by the orchestrator, `--upgrade-from 47258d9`: "REHEARSAL PASSED.", with 199 checks, the API tests, 102 browser
+  checks and the restore runbook.
