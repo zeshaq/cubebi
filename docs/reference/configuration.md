@@ -354,7 +354,7 @@ only `1855x`, so its rehearsal and `--upgrade-from` run in slot 0. A clone witho
 | `CUBEBI_TESTS_DIR` | `tests/api` of the script's tree | `test-api.sh`: the folder of the test programs to run (for example a scratch copy with a deliberately broken assertion). It must hold exactly the programs and libraries of the script's table ([API tests](#api-tests)), or the run is refused (exit 2) |
 | `CUBEBI_UI_TESTS_DIR` | unset: `tests/ui` of the script's tree | `test-ui.sh`: a scratch copy of `tests/ui` under `TMPDIR`, for trying a deliberately broken check. Its last line then says "a part, not the whole run". The image is built from the tree's own Dockerfile all the same, and the rehearsal unsets it |
 | `CUBEBI_INTERNAL_TOKEN_LENGTH` | set by `test-api.sh` | The API tests: the length of the stack's internal token, for the "wrong token of the same length" case. `test-api.sh` reads it from `<prefix>-platform` and passes only the length, never the value |
-| `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the six variables above for it, `CUBEBI_URL` to `CUBEBI_ENV_FILE`, with `CUBEBI_SLOT`; `rehearse-rebuild.sh --remove` with the same slot and `TMPDIR` removes it) |
+| `KEEP` | `0` | `rehearse-rebuild.sh` (1 leaves the copy running and prints the six variables above for it, `CUBEBI_URL` to `CUBEBI_ENV_FILE`, with `CUBEBI_SLOT`; `rehearse-rebuild.sh --remove` with the same slot and `TMPDIR` removes it; `--quick` needs it, see [The quick copy](#the-quick-copy)) |
 | `TMPDIR` | `/tmp` | `rehearse-rebuild.sh` (where the copy's folder `cubebi-rehearsal-XXXXXX`, in slot N `cubebi-rehearsalN-XXXXXX`, is made; `--worktree` refuses to run when it is unset, and every mode but `--self-test` refuses, before anything else runs, a `TMPDIR` that is the repository, one of its parents or inside it, or, in any slot, the main checkout, a slot worktree (`<main>-slot1` to `-slot3`), one of their parents or inside one; in slot N it must be set and be the slot's scratch folder, a folder named `slotN`), `slots.sh --self-test` and `check-clean-merge.sh --self-test` (their throwaway repositories `cubebi-slottest.XXXXXX` and `cubebi-cleanmerge-selftest.XXXXXX`; removed), `agent-fingerprint.sh --self-test`, `check-secrets.sh --self-test`, `rehearse-rebuild.sh --self-test` (where the throwaway repository or folders are made; removed afterwards), `test-migrations.sh` (its folder `cubebi-migtest.XXXXXX` of test-only migration files; removed afterwards), `test-restore-runbook.sh` (its folder `cubebi-rrtest.XXXXXX` for the unreadable, damaged, newer and other-install dumps, and `cubebi-rrtest-selftest.XXXXXX` for `--self-test`; removed afterwards), `test-realm.sh` (one file `cubebi-kctest-oidc-stderr.XXXXXX`, in slot N `cubebi-kctestN-oidc-stderr.XXXXXX`, the stderr of case D's runs; removed when it exits), `test-ui.sh` (required: the screenshots' folder `cubebi-ui-shots.XXXXXX`, in slot N `cubebi-ui-shotsN.XXXXXX`, kept, or the one `--shots` names, which must lie under it; refused, before any Docker command, under the same rules as `rehearse-rebuild.sh`, and in slot 0 also a folder named `slot1` to `slot3`; run from a rehearsal's copy folder, which does not know the main checkout, only the folder's name is checked; `cubebi-uitest-selftest.XXXXXX` for `--self-test`, in `/tmp` when it is unset, removed), `run-kimi.sh` (required, never the repository, inside it or a parent of it, nor the main checkout or a slot worktree or inside one; for a real run in slot N, the slot's scratch folder `slotN`: the run folder `kimi-<UTC time>-XXXX`, kept; `--build`'s export `cubebi-kimi-build.XXXXXX`, removed; the self-test's `cubebi-kimitest.XXXXXX`, removed). `verify.sh` uses none: it creates no file or folder anywhere, also with `--self-test` |
 
 ### Guard script options
@@ -391,6 +391,40 @@ short), and how many lines and files it scanned. It also looks for JWTs, Anthrop
 private-key headers, and for an `.env` file among the paths a commit would contain. Exit codes for both scripts:
 0 pass, 1 rule broken or secret found, 2 usage or runtime error (for `check-secrets.sh` also: no secret value could
 be loaded).
+
+### The quick copy
+
+`./scripts/rehearse-rebuild.sh` has these forms. Each takes `--slot N` or `CUBEBI_SLOT`, and `KEEP=1` to leave the copy
+running ([Rehearse without risk](/runbooks/rebuild#_7-rehearse-without-risk)).
+
+| Form | What it does | Last line |
+|---|---|---|
+| `[ref]`, `--worktree` | A full rehearsal of a commit (default `HEAD`) or of the working tree | `REHEARSAL PASSED.` or `REHEARSAL FAILED.` |
+| `--upgrade-from <ref> [ref or --worktree]` | The same, after an upgrade from `<ref>` | the same |
+| `--quick --since <commit> [ref or --worktree]`, only with `KEEP=1` | A quick copy for a fix round that changed only page code since `<commit>`: export, build, start, both seeds, `verify.sh`, and nothing more. Not a rehearsal | `QUICK COPY READY (no rehearsal; since <commit>: N changed path(s), page code only).` with exit 0, `QUICK COPY FAILED.` with exit 1; the `KEEP=1` block follows, without a test command after a failure |
+| `--remove` | Removes the slot's kept copy | `The rehearsal copy is removed.` or "No rehearsal copy found …" |
+| `--self-test` | The script's own checks, no Docker | `Self-test passed.` |
+
+**What a quick copy accepts.** The script compares every file of the commit with the target: path, kind and executable
+bit, and the bytes as they lie (`git hash-object --no-filters`). For `--worktree` the target is the list the export uses,
+untracked files included. A moved file counts with both its paths. The table is a constant of the script
+(`QUICK_TABLE`); no option and no variable changes it. The first row that matches decides:
+
+| Verdict | Paths |
+|---|---|
+| Refused | any `.gitattributes` or `.gitignore`; in `web/client/src/`: `api.js`, `AuthViews.jsx`, `App.jsx`, `main.jsx`, `ui/Shell.jsx`, `ui/NoAccess.jsx` (the session, sign-in, the CSRF token and the decisions by role); `docs/runbooks/**`, `docs/guide/workflow.md`, `docs/design/operating-model.md`, `docs/reference/versions.md`, `docs/.vitepress/**`, `docs/package.json`, `docs/package-lock.json` |
+| Allowed | `web/client/src/**`, `web/client/public/**`, `tests/web/**`, `tests/ui/pages/**`, files ending in `.md` under `docs/` |
+| Refused | everything else |
+
+A client file that comes to hold the session, a view-as context or a decision by role joins the refused rows in the
+package that adds it.
+
+**Refused with exit 2**, the path or the reason named, before anything is exported or an earlier copy is touched: a
+refused path; no changed path under `web/client/` (checks and docs pages never go alone); no difference at all; a commit
+that does not exist or is not an ancestor of the target (`HEAD` for `--worktree`); a symbolic link, a submodule or a
+changed mode; a path with a line break or another control character; a list or a hash that could not be read; `--quick`
+without `KEEP=1` or without `--since`; `--since` without `--quick`; and either with `--upgrade-from`, `--remove` or
+`--self-test`. After the export the copy's files are compared with what was checked, and a difference fails the run.
 
 ### Demo users (`seed-users.sh`)
 
