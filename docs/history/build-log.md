@@ -9597,3 +9597,17 @@ rehearsal of the committed head is the orchestrator's.
 ### Not done here
 
 - The check of the client is repeated when `main` is merged into this branch and brings a new or renamed file under `web/client/src`.
+
+### Review outcome (orchestrator, 2026-12-20)
+
+- **G1, security tier, two passes.** Pass 1 on `47258d9..bbf5653`: approve, one should fix, seven notes. Fix round 1; pass 2 on `47a1241..0cc062f`:
+  approve, seven notes, none to fix. Approved head `0cc062f`. Both reports are filed unchanged under `docs/history/reviews/`
+  (`2026-12-20-g1-1.1.10-quick-copy.md` and `…-pass-2.md`). One fix round of the two the gate allows was used.
+- **The reviewer ran as a separate process.** The session's own limit for the reviewer's model was reached on 2026-12-20; on the owner's word the
+  same agent definition and model ran as a Claude Code process with an API key, without the orchestrator's notes in its context. From then on
+  the gate log says so in each row.
+- **Every fingerprint comparison held.** In the second run no other project's object changed; in the others, the projects' own test stacks.
+- **Until the rule's paragraph says it, the brief does:** a round with a short proof quotes the line `QUICK COPY READY (…)` in its build-log entry.
+  The reviewer's definition asks for it and "Fix rounds" does not yet; the paragraph goes through gate P with the next change to that page.
+- **Carried to the next change of `scripts/rehearse-rebuild.sh`:** the "could not be read" line sees only the last of four Docker queries; a normal
+  `KEEP=1` run whose build failed still says that the copy is left running (a self-test case pins it).
