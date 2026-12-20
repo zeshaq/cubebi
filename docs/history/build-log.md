@@ -9807,7 +9807,7 @@ Built in slot 1 from `7d0167a` (plan revision 12, security tier). Admins can sea
 
 ### Fix round 1 (2026-12-21)
 
-G1 security pass 1 approved the package with two should fixes and two small notes; all four are taken, in slot 1 from `63ffdbe`.
+G1 security pass 1 approved the package with two should fixes and eight notes; both should fixes and two notes are taken, in slot 1 from `63ffdbe`.
 
 - **S1, the security page in CI's paths:** `docs/guide/security.md` is in both `paths` lists of `ci.yml`, so a change to that page alone
   runs the workflow and with it `tests/web/security-refs.test.mjs`. `ci.yml`'s header, `CLAUDE.md`, the workflow page and the
