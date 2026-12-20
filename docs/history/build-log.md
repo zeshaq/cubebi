@@ -9462,8 +9462,8 @@ script's self-test and documentation changed: what `test-ui.sh` does in a run is
 fix round that changed only page code; everything else is refused ([reference](/reference/configuration#the-quick-copy),
 [runbook](/runbooks/rebuild#_7-rehearse-without-risk)). The [workflow](/guide/workflow#the-loop-for-one-work-package), the
 operating model and `CLAUDE.md` say when it may stand in for a rehearsal, and that the head that is merged then needs a full one.
-Built in slot 1 from `47258d9`. This is the first of two builder runs: the form has run only against a stand-in docker. Its one
-run on a real copy follows the checkpoint commit (D-1.1-u6).
+Built in slot 1 from `47258d9`, in two builder runs: the form, proved against a stand-in docker, and after the checkpoint commit
+its one run on a real copy (D-1.1-u6; "The form on a real copy" below).
 
 ### The owner's agreement to a changed builder limit (all 2026-12-20)
 
@@ -9553,8 +9553,27 @@ kimi/builder.md: limit 1, dates 1, old dates 0
 - **Self-tests,** each 0 failed: `run-kimi.sh` 298 (the common blocks of the two definitions are byte-identical), `slots.sh` 271. The
   docs build: complete.
 
+### The form on a real copy
+
+The second builder run (2026-12-20, slot 1, on the clean tree of the checkpoint commit `f69dc8d`): the one run the owner allowed
+(D-1.1-u6), three invocations of `KEEP=1 ./scripts/rehearse-rebuild.sh --quick --since HEAD --worktree` and no fourth.
+
+| Planted | Result | Time |
+|---|---|---|
+| a few words in the text of `web/client/src/pages/Model.jsx` | exit 0, that path printed, 199 checks, "QUICK COPY READY (no rehearsal; since f69dc8d: 1 changed path(s), page code only)." | 256 s |
+| `platform/src/x.ts` beside it, the copy standing | exit 2, "platform/src/x.ts is not page code"; no new folder under `TMPDIR`; the copy's ten containers have the same ids and start times | 0.2 s |
+| a syntax error in `Model.jsx` (`x.ts` deleted) | exit 1 at the client's build, "QUICK COPY FAILED."; the earlier copy had been replaced by then | 33 s |
+
+- After the first, the built script the copy served held the planted words, and so did the page in the screenshots. The whole
+  `./scripts/test-ui.sh` on that copy: "UI CHECKS PASSED: 102 checks in 7 files", 101 s. Copy and browser checks together took 357 s;
+  the package's full rehearsal (with `--upgrade-from`) took 3445 s.
+- None of the three printed a line with "REHEARSAL".
+- Afterwards: `--remove` and `test-ui.sh --clean` (no container, volume, network or image of the copy is left), and the planted text
+  taken out by editing. The hash over the 474 files that are tracked, or untracked and not ignored, was the one taken before, and
+  `git status --short` was empty.
+- Seen, not changed: after a build that failed, the `KEEP=1` block still says "the copy is left running" and offers the test
+  commands, although no container exists. It did so before this package.
+
 ### Not done here
 
-- The run of `--quick` on a real copy (accepted, refused and failing), with the whole `test-ui.sh` on it: the second run of this package,
-  after the checkpoint commit and once (D-1.1-u6). Until then only the self-test's stand-in docker has run the form.
 - The check of the client is repeated when `main` is merged into this branch and brings a new or renamed file under `web/client/src`.
