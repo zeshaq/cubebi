@@ -186,6 +186,11 @@ Work runs in three roles ([operating model](docs/design/operating-model.md), ADR
   launcher, nothing else.
 - **Reviewer** (`.claude/agents/fable-reviewer.md`, Claude Fable): reviews plans and committed code. Read-only.
 
+**Launching an agent:** every launch unsets every name in `.env` (names read from the file, never values) before
+the agent starts, so the agent's environment carries no secret values; the one exception is `ANTHROPIC_API_KEY`
+for a Fable review, set by shell expansion at call time. A launch that skips this is stopped and restarted
+clean (agreed by the owner on 2026-12-21).
+
 **Builder limits** (in the builder definition and every brief): no `git commit`, `push`, `merge`, `tag`,
 `stash`, `reset`, `clean`, `checkout`/`restore` of files or branch switching; no `git config`, no `git remote`,
 nothing written under `.git/`, and that includes the index: no `git add`, `git rm` or `git mv` (it deletes and
