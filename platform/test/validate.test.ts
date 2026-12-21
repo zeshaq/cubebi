@@ -40,10 +40,10 @@ describe('parseId', () => {
 
 describe('body fields', () => {
   it('need refuses an absent or empty field only', () => {
-    expect(refusal(() => need({}, 'chart_id')).message).toBe('chart_id is required');
-    expect(refusal(() => need({ chart_id: '' }, 'chart_id')).status).toBe(400);
-    expect(() => need({ chart_id: null }, 'chart_id')).not.toThrow();
-    expect(() => need({ chart_id: 3 }, 'chart_id')).not.toThrow();
+    expect(refusal(() => need({}, 'report_id')).message).toBe('report_id is required');
+    expect(refusal(() => need({ report_id: '' }, 'report_id')).status).toBe(400);
+    expect(() => need({ report_id: null }, 'report_id')).not.toThrow();
+    expect(() => need({ report_id: 3 }, 'report_id')).not.toThrow();
   });
 
   it('requireString accepts a non-empty string', () => {

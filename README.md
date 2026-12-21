@@ -1,7 +1,7 @@
 # CubeBI
 
 A self-contained BI tool on [Cube](https://cube.dev): a semantic layer over Postgres,
-pre-aggregations in Cube Store, and a web app for exploring data, saving charts and
+pre-aggregations in Cube Store, and a web app for exploring data, saving reports and
 building dashboards.
 
 ## Isolation on this server
@@ -49,18 +49,18 @@ Upgrading an install to a commit that adds `.env` keys (the first administrator 
 run `./scripts/init-env.sh --add-missing` first; it appends only the missing keys and prints their names.
 
 Stop with `docker compose down`. **`docker compose down -v` deletes the data volumes** (sample
-warehouse, saved charts and dashboards) and re-seeds from scratch on next start.
+warehouse, saved reports and dashboards) and re-seeds from scratch on next start.
 
 ## Architecture
 
 ```
 browser ──► cubebi-proxy (Caddy, plain HTTP on 127.0.0.1:18450)
-              ├─ static React app (Explore · Charts · Dashboards · Data model)
+              ├─ static React app (Explore · Reports · Dashboards · Data model)
               ├─ /internal/*     404, never forwarded
               ├─ /auth/*         realm cubebi's sign-in pages only ──► cubebi-keycloak (not published)
               ├─ 127.0.0.1:18456 Keycloak's admin console only (a second listener)
               └─ /api/*, /cubejs-api/* ──► cubebi-platform (Node/Express, TypeScript, :8080, not published)
-                   ├─ /api/*          charts, dashboards, query log ──► Postgres db "bi_app"
+                   ├─ /api/*          reports, dashboards, query log ──► Postgres db "bi_app"
                    └─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,cubesql/params,
                                       convert-query,sql-filters,running-query/:id}
                         proxied with a server-signed JWT ──► cubebi-cube (:4000)
@@ -110,7 +110,7 @@ Port 18451 is Cube's REST API. It needs a JWT signed with `CUBEJS_API_SECRET` fr
 
 ## Not included yet
 
-Still ahead: content permissions per chart and dashboard (epic 1.6), the admin area (task 1.5.2) and HTTPS (task
+Still ahead: content permissions per report and dashboard (epic 1.6), the admin area (task 1.5.2) and HTTPS (task
 6.1.5). Until HTTPS, plain HTTP keeps the loopback-cookie risks recorded in ADR 0025; do not expose the app beyond its
 documented address.
 

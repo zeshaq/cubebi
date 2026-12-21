@@ -143,11 +143,11 @@ function concretePath(path: string): string {
 
 const HARMLESS: Array<[string, string]> = [
   ['GET', '/api/me'],
-  ['GET', '/api/charts'],
-  ['GET', '/api/charts/0'],
-  ['POST', '/api/charts'],
-  ['PUT', '/api/charts/0'],
-  ['DELETE', '/api/charts/0'],
+  ['GET', '/api/reports'],
+  ['GET', '/api/reports/0'],
+  ['POST', '/api/reports'],
+  ['PUT', '/api/reports/0'],
+  ['DELETE', '/api/reports/0'],
   ['GET', '/api/dashboards'],
   ['POST', '/api/dashboards'],
   ['GET', '/api/dashboards/0'],
@@ -223,7 +223,7 @@ describe('default deny and the Express router', () => {
       (
         await send(
           'POST',
-          '/api/charts',
+          '/api/reports',
           { 'content-type': 'application/json' },
           `{"x":"${'a'.repeat(2 * 1024 * 1024)}"}`,
         )
@@ -232,9 +232,9 @@ describe('default deny and the Express router', () => {
   });
 
   it.each([
-    '/Api/Charts',
-    '/API/CHARTS/0',
-    '/api/charts/',
+    '/Api/Reports',
+    '/API/REPORTS/0',
+    '/api/reports/',
     '/Cubejs-Api/v1/meta',
     '/api/auth/callback/x',
     '/api/health/x',
@@ -251,11 +251,11 @@ describe('the order of the gates (plan 1.5 package 1): session, CSRF, then role'
     const session = await signedCookie(); // claims.roles is [], a Viewer (D-1.5-a)
     const body = '{"name":"apitest-unit","query":{}}';
     const json = { 'content-type': 'application/json' };
-    const none = await send('POST', '/api/charts', json, body);
+    const none = await send('POST', '/api/reports', json, body);
     expect([none.status, none.body]).toEqual([401, '{"error":"Not signed in"}']);
-    const badCsrf = await send('POST', '/api/charts', { ...authHeaders(session), ...json, 'x-csrf-token': 'x' }, body);
+    const badCsrf = await send('POST', '/api/reports', { ...authHeaders(session), ...json, 'x-csrf-token': 'x' }, body);
     expect([badCsrf.status, badCsrf.body]).toEqual([403, '{"error":"Request refused"}']);
-    const byRole = await send('POST', '/api/charts', { ...authHeaders(session), ...json }, body);
+    const byRole = await send('POST', '/api/reports', { ...authHeaders(session), ...json }, body);
     expect([byRole.status, byRole.body, byRole.headers['cache-control']]).toEqual([
       403,
       '{"error":"Not allowed for your role"}',
@@ -263,7 +263,7 @@ describe('the order of the gates (plan 1.5 package 1): session, CSRF, then role'
     ]);
     expect(query).not.toHaveBeenCalled();
     // Only the refusal by role is an audit record (plan 1.7 package 1): no record without a session or for a CSRF refusal.
-    expect(audit.short()).toEqual(['refused made-up-user-sub apitest-unit-user POST /api/charts {"role":"viewer"}']);
+    expect(audit.short()).toEqual(['refused made-up-user-sub apitest-unit-user POST /api/reports {"role":"viewer"}']);
   });
 
   it('a Viewer read of an unmatched path is the gate 404, and of the query log 403 by role', async () => {

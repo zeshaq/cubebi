@@ -15,7 +15,7 @@
 //      count the insert reports, not the table's content: a rule that inserts elsewhere, or a BEFORE INSERT trigger
 //      that rewrites the row, still reports one, and is for scripts/verify.sh's catalogue checks to find.
 //   3. Which writes block what: a content change and its record, and a sign-in and its record, go in one transaction
-//      (writeAudit with the caller's client, src/routes/charts.ts, src/routes/dashboards.ts, src/session.ts). A sign-out,
+//      (writeAudit with the caller's client, src/routes/reports.ts, src/routes/dashboards.ts, src/session.ts). A sign-out,
 //      a sign-out everywhere, a session ended by a check, a failed sign-in and a refusal are written after the fact
 //      (AuditLog.after), which never throws: a failure is logged by its code only and the answer is unchanged.
 //   4. Bounded writes: one record per event; only for a known person; refusals at most once per session and table
@@ -36,7 +36,11 @@ import { sessionOf } from './session.js';
 import { failureCode } from './sessionStore.js';
 import { isViewAsName, VIEW_AS_MAX_GROUPS } from './viewAs.js';
 
-/** Every action the table accepts (its CHECK audit_log_action_check lists the same; a new one needs a migration). */
+/**
+ * Every action the table accepts (its CHECK audit_log_action_check lists the same; a new one needs a migration). The
+ * chart.* actions are history: a report was a chart until migration 0007, and the rows from then are kept forever, so
+ * the search still finds them by action. Nothing writes them any more (src/routes/reports.ts writes report.*).
+ */
 export const AUDIT_ACTIONS = [
   'sign-in',
   'sign-in-failed',
@@ -46,6 +50,9 @@ export const AUDIT_ACTIONS = [
   'chart.create',
   'chart.update',
   'chart.delete',
+  'report.create',
+  'report.update',
+  'report.delete',
   'dashboard.create',
   'dashboard.update',
   'dashboard.delete',
@@ -62,7 +69,7 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 export const AUDIT_OUTCOMES = ['ok', 'refused', 'failed'] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
 
-export const AUDIT_OBJECT_TYPES = ['chart', 'dashboard', 'dashboard_item', 'route'] as const;
+export const AUDIT_OBJECT_TYPES = ['chart', 'report', 'dashboard', 'dashboard_item', 'route'] as const;
 export type AuditObjectType = (typeof AUDIT_OBJECT_TYPES)[number];
 
 /** The post-redeem failures of a callback, the only failed sign-ins with a person Keycloak vouched for (rule 4). */
@@ -114,6 +121,9 @@ export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
   'chart.create': { outcome: 'ok', objectType: 'chart', detail: {} },
   'chart.update': { outcome: 'ok', objectType: 'chart', detail: {} },
   'chart.delete': { outcome: 'ok', objectType: 'chart', detail: { cascaded_items: 'count' } },
+  'report.create': { outcome: 'ok', objectType: 'report', detail: {} },
+  'report.update': { outcome: 'ok', objectType: 'report', detail: {} },
+  'report.delete': { outcome: 'ok', objectType: 'report', detail: { cascaded_items: 'count' } },
   'dashboard.create': { outcome: 'ok', objectType: 'dashboard', detail: {} },
   'dashboard.update': { outcome: 'ok', objectType: 'dashboard', detail: {} },
   'dashboard.delete': { outcome: 'ok', objectType: 'dashboard', detail: { cascaded_items: 'count' } },
@@ -226,7 +236,7 @@ function cutName(name: string): string {
  * - the subject: a non-empty string (as public.sessions accepts it);
  * - the username: a string (empty when the token had none), cut to 255 characters;
  * - the action: one of AUDIT_ACTIONS; its outcome and object type are fixed by the action;
- * - the object id: absent for actions without an object; a positive integer for chart, dashboard and dashboard_item;
+ * - the object id: absent for actions without an object; a positive integer for chart, report, dashboard and dashboard_item;
  *   for route the name of a permission table entry (routeEntryNames), never anything else;
  * - detail: a plain object with exactly the action's keys, each a code of its list or a number of its kind.
  */

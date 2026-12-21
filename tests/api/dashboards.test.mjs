@@ -18,7 +18,7 @@ test('POST /api/dashboards creates a dashboard', async (t) => {
 test('GET /api/dashboards lists a dashboard with its tile count', async (t) => {
   const o = objects(t);
   const d = await o.dashboard();
-  const c = await o.chart();
+  const c = await o.report();
   await o.tile(d.id, c.id);
   await o.tile(d.id, c.id, 2);
   const list = await api('GET', '/api/dashboards');
@@ -28,10 +28,10 @@ test('GET /api/dashboards lists a dashboard with its tile count', async (t) => {
   assert.equal(row.item_count, 2);
 });
 
-test('GET /api/dashboards/:id reads a dashboard with its tiles and their charts', async (t) => {
+test('GET /api/dashboards/:id reads a dashboard with its tiles and their reports', async (t) => {
   const o = objects(t);
   const d = await o.dashboard();
-  const c = await o.chart();
+  const c = await o.report();
   const tile = await o.tile(d.id, c.id, 2);
   const res = await api('GET', `/api/dashboards/${d.id}`);
   assert.equal(res.status, 200);
@@ -39,8 +39,8 @@ test('GET /api/dashboards/:id reads a dashboard with its tiles and their charts'
   assert.equal(res.body.items.length, 1);
   assert.equal(res.body.items[0].id, tile.id);
   assert.equal(res.body.items[0].width, 2);
-  assert.equal(res.body.items[0].chart.id, c.id);
-  assert.equal(res.body.items[0].chart.name, c.name);
+  assert.equal(res.body.items[0].report.id, c.id);
+  assert.equal(res.body.items[0].report.name, c.name);
 });
 
 test('PUT /api/dashboards/:id updates name, description and date range', async (t) => {
@@ -57,14 +57,14 @@ test('PUT /api/dashboards/:id updates name, description and date range', async (
   assert.equal(cleared.body.description, '');
 });
 
-test('DELETE /api/dashboards/:id deletes a dashboard and its tiles, not its charts', async (t) => {
+test('DELETE /api/dashboards/:id deletes a dashboard and its tiles, not its reports', async (t) => {
   const o = objects(t);
   const d = await o.dashboard();
-  const c = await o.chart();
+  const c = await o.report();
   await o.tile(d.id, c.id);
   assert.equal((await api('DELETE', `/api/dashboards/${d.id}`)).status, 204);
   assert.equal((await api('GET', `/api/dashboards/${d.id}`)).status, 404);
-  assert.equal((await api('GET', `/api/charts/${c.id}`)).status, 200);
+  assert.equal((await api('GET', `/api/reports/${c.id}`)).status, 200);
 });
 
 test('a dashboard without a name is refused with 400', async (t) => {

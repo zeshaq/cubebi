@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Explore from './pages/Explore.jsx';
-import Charts from './pages/Charts.jsx';
 import Dashboards from './pages/Dashboards.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Model from './pages/Model.jsx';
 import AuditLog from './pages/AuditLog.jsx';
-import ChartView from './pages/ChartView.jsx';
+import Reports from './pages/Reports.jsx';
+import ReportView from './pages/ReportView.jsx';
 import { api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn, sentToSignIn, setSession } from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
 import { asksAgain, contextSentence, offersViewAs, pageStep } from './components/viewAs.js';
@@ -24,8 +24,9 @@ function useHash() {
   return hash;
 }
 
-// The navigation and its permission rules are in the rail (ui/Shell.jsx, NAV; plan 2.0 package 2), unchanged. The routes
-// below are unchanged too, so every saved link still works.
+// The navigation and its permission rules are in the rail (ui/Shell.jsx, NAV; plan 2.0 package 2), unchanged. Reports
+// were charts until plan 1.6 package 1: #/reports and #/reports/<id> replace #/charts and #/chart/<id>, with no alias, so an
+// old link of those two opens the dashboards.
 
 /**
  * The page for an address the role cannot use (typed into the address bar): NoAccess with the role message, not a broken
@@ -51,7 +52,7 @@ function NotForRole() {
  *   left alone from ending. One request at a time; whatever comes while one runs makes one more.
  * - When the answer differs from the drawn one in the subject, a role or the context, the page loads again. It is held back
  *   when this tab loaded again a few seconds ago, or holds unsaved changes: then the page keeps the user and the permissions
- *   it was drawn with, so that an open chart is not swapped for NoAccess, and the notice says so. The one timer here waits
+ *   it was drawn with, so that an open report is not swapped for NoAccess, and the notice says so. The one timer here waits
  *   for that time's end; it asks nothing and only looks at the latest answer (pageStep).
  * - A 401 and a 503 go the way every request's do; any other failure changes nothing, and the next occasion asks again.
  *   Once a 401, of this or of another request, has sent the browser to sign-in, nothing is asked while it leaves: a second
@@ -217,9 +218,9 @@ export default function App() {
   }
 
   let page;
-  if (section === 'explore') page = can('content.write') ? <Explore key={id || 'new'} chartId={id} navigate={navigate} tellUnsaved={tellUnsaved} /> : <NotForRole />;
-  else if (section === 'chart' && id) page = <ChartView key={id} id={id} />;
-  else if (section === 'charts') page = <Charts />;
+  if (section === 'explore') page = can('content.write') ? <Explore key={id || 'new'} reportId={id} navigate={navigate} tellUnsaved={tellUnsaved} /> : <NotForRole />;
+  else if (section === 'reports' && id) page = <ReportView key={id} id={id} />;
+  else if (section === 'reports') page = <Reports />;
   else if (section === 'model') page = can('cube.sql') ? <Model /> : <NotForRole />;
   else if (section === 'audit-log') page = can('admin') ? <AuditLog /> : <NotForRole />;
   else if (section === 'dashboards' && id) page = <Dashboard key={id} id={id} navigate={navigate} tellUnsaved={tellUnsaved} />;

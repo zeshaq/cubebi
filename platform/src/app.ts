@@ -1,4 +1,4 @@
-// The Express application: the sign-in routes, the API for charts, dashboards, the query log and the audit search, and the Cube proxy.
+// The Express application: the sign-in routes, the API for reports, dashboards, the query log and the audit search, and the Cube proxy.
 // The client's files are served by cubebi-proxy (ADR 0021), which forwards only /api and /cubejs-api here;
 // /internal/query-log is reached inside the network only. The order of the middleware and routes is part of the
 // behaviour: the host guard first, then the session middleware, default deny and CSRF, then the permission gate (plan 1.5
@@ -22,9 +22,9 @@ import { allowedHosts, hostGuard } from './hostGuard.js';
 import { Oidc } from './oidc.js';
 import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
-import { registerCharts } from './routes/charts.js';
 import { registerDashboards } from './routes/dashboards.js';
 import { registerQueryLog } from './routes/queryLog.js';
+import { registerReports } from './routes/reports.js';
 import { registerViewAs } from './routes/viewAs.js';
 import { Sealer } from './seal.js';
 import { csrfGuard } from './csrf.js';
@@ -62,7 +62,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   const sealer = overrides.sealer ?? new Sealer(config.sessionKey);
   const clock = overrides.clock ?? realClock;
   const checker = new SessionChecker({ store, sealer, oidc, clock, log, audit: after });
-  // One refusal hook for the gate and the Cube proxy, so that the bound of rule 4 (once per session and entry within 60
+  // One refusal hook for the gate, the Cube proxy and the reports route, so that the bound of rule 4 (once per session and entry within 60
   // seconds, at most 10,000 pairs) is one in this process.
   const onRefused = refusalRecorder(after);
 
@@ -93,7 +93,8 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // Every forwarded Cube request carries a token for the person of the session, signed for that request (plan 1.4
   // package 1, ADR 0028).
   registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
-  registerCharts(app, pool);
+  // The reports route decides one permission from the body (saving Semantic SQL), so it is given the same refusal hook.
+  registerReports(app, pool, onRefused);
   registerDashboards(app, pool);
   // Start and stop a view-as context (plan 1.4 package 8), on this issuer's sessions only.
   registerViewAs(app, pool, config.provider.issuer);

@@ -29,11 +29,11 @@ export const tileWidth = (v: unknown): 1 | 2 => (v === 2 ? 2 : 1);
 export const DASHBOARD_SQL = {
   insert: 'INSERT INTO dashboards (name, description) VALUES ($1,$2) RETURNING *',
   update: 'UPDATE dashboards SET name=$2, description=$3, date_range=$4, updated_at=now() WHERE id=$1 RETURNING *',
-  // As for a chart: the dashboard locked, its tiles deleted and counted by this transaction, then the dashboard.
+  // As for a report: the dashboard locked, its tiles deleted and counted by this transaction, then the dashboard.
   lock: 'SELECT id FROM dashboards WHERE id = $1 FOR UPDATE',
   deleteItems: 'DELETE FROM dashboard_items WHERE dashboard_id = $1',
   delete: 'DELETE FROM dashboards WHERE id = $1',
-  addItem: `INSERT INTO dashboard_items (dashboard_id, chart_id, width, position)
+  addItem: `INSERT INTO dashboard_items (dashboard_id, report_id, width, position)
          SELECT $1, $2, $3, coalesce(max(position) + 1, 0) FROM dashboard_items WHERE dashboard_id = $1
          RETURNING *`,
   touch: 'UPDATE dashboards SET updated_at = now() WHERE id = $1',
@@ -68,8 +68,8 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
         return;
       }
       const items = await pool.query(
-        `SELECT i.id, i.position, i.width, row_to_json(c) AS chart
-         FROM dashboard_items i JOIN charts c ON c.id = i.chart_id
+        `SELECT i.id, i.position, i.width, row_to_json(r) AS report
+         FROM dashboard_items i JOIN reports r ON r.id = i.report_id
          WHERE i.dashboard_id = $1 ORDER BY i.position, i.id`,
         [did],
       );
@@ -141,13 +141,13 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
     PATHS.dashboardItems,
     wrap(async (req, res) => {
       const body = req.body as Body;
-      need(body, 'chart_id');
+      need(body, 'report_id');
       const did = parseId(req.params.id);
-      const chartId = parseId(body.chart_id);
+      const reportId = parseId(body.report_id);
       const actor = actorOf(res);
-      // A missing dashboard or chart is a foreign-key violation, answered 404 by errorAnswer (and rolled back).
+      // A missing dashboard or report is a foreign-key violation, answered 404 by errorAnswer (and rolled back).
       const item = await inTransaction(pool, async (db) => {
-        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.addItem, [did, chartId, tileWidth(body.width)]);
+        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.addItem, [did, reportId, tileWidth(body.width)]);
         await db.query(DASHBOARD_SQL.touch, [did]);
         await writeRecord(db, {
           actor,

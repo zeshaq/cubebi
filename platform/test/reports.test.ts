@@ -1,0 +1,308 @@
+// The reports route (src/routes/reports.ts; plan 1.6 package 1, task 1.6.1, ADR 0039): the fields of a body and every
+// refusal, then through the whole app with a stand-in client: what a create, an update and a delete send, and who may save
+// Semantic SQL (cube.semantic-sql, decided in the route from the body, with the effective role). The records and the
+// roll-back of each write are in audit.test.ts, the gate's own entries in permissions.test.ts. Every value is made up.
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { AUDIT_SQL } from '../src/audit.js';
+import { loadConfig } from '../src/config.js';
+import { newToken, sessionIdHash } from '../src/cookies.js';
+import { HttpError } from '../src/errors.js';
+import type { Oidc } from '../src/oidc.js';
+import { ROUTE_TABLE } from '../src/permissions.js';
+import type { Role } from '../src/roles.js';
+import { MAX_SQL_LENGTH, REPORT_SQL, reportFields } from '../src/routes/reports.js';
+import { Sealer } from '../src/seal.js';
+import type { ViewAsContext } from '../src/viewAs.js';
+import { RecordingAudit } from './helpers/audit.js';
+import { FakeClock, MemoryStore } from './helpers/memory.js';
+
+const query = { measures: ['sales.revenue'] };
+const SQL = 'SELECT country, MEASURE(revenue) FROM sales GROUP BY 1';
+const create = { kindRequired: false };
+const update = { kindRequired: true };
+
+describe('report fields', () => {
+  it('fills the defaults on a create: json, an empty description, a table', () => {
+    expect(reportFields({ name: 'r', query }, create)).toEqual({
+      name: 'r',
+      description: '',
+      query,
+      queryKind: 'json',
+      viz: { type: 'table' },
+    });
+  });
+
+  it('keeps a json query as given, whatever its shape, also one that looks like an sql one', () => {
+    for (const q of [query, {}, { sql: 5, more: true }, { measures: 'x', nested: { a: [1, null] } }]) {
+      expect(reportFields({ name: 'r', query: q }, create).query).toBe(q);
+      expect(reportFields({ name: 'r', query: q, query_kind: 'json' }, update).query).toBe(q);
+    }
+  });
+
+  it('accepts an sql query, up to the longest text', () => {
+    for (const sql of [SQL, 'x'.repeat(MAX_SQL_LENGTH)]) {
+      const fields = reportFields({ name: 'r', query: { sql }, query_kind: 'sql' }, update);
+      expect([fields.queryKind, fields.query]).toEqual(['sql', { sql }]);
+    }
+  });
+
+  it.each([
+    [{ name: null, query }, 'name is required'],
+    [{ query }, 'name is required'],
+    [{ name: '', query }, 'name is required'],
+    [{ name: 5, query }, 'name must be a string'],
+    [{ name: 'r', query: null }, 'query is required'],
+    [{ name: 'r', query: '' }, 'query is required'],
+    [{ name: 'r' }, 'query is required'],
+    [{ name: 'r', query, viz: null }, 'viz must not be null or empty'],
+    [{ name: 'r', query, query_kind: 'SQL' }, 'query_kind must be json or sql'],
+    [{ name: 'r', query, query_kind: '' }, 'query_kind must be json or sql'],
+    [{ name: 'r', query, query_kind: null }, 'query_kind must be json or sql'],
+    [{ name: 'r', query, query_kind: ['sql'] }, 'query_kind must be json or sql'],
+  ])('refuses %j with 400, on a create and an update', (body, message) => {
+    const named = { query_kind: 'json', ...body };
+    expect(() => reportFields(body, create)).toThrow(new HttpError(400, message));
+    expect(() => reportFields(named, update)).toThrow(new HttpError(400, message));
+  });
+
+  it('refuses an update that does not name the kind: it could turn an sql report into a json one', () => {
+    expect(() => reportFields({ name: 'r', query }, update)).toThrow(new HttpError(400, 'query_kind is required'));
+    expect(() => reportFields({ name: 'r', query: { sql: SQL } }, update)).toThrow('query_kind is required');
+  });
+
+  const shape = 'query of an sql report must be an object with the one key sql';
+  const text = 'query.sql must be a non-empty string';
+  it.each([
+    [SQL, shape],
+    [[SQL], shape],
+    [5, shape],
+    [{}, shape],
+    [{ measures: [] }, shape],
+    [{ sql: SQL, extra: 1 }, shape],
+    [{ sql: 5 }, text],
+    [{ sql: null }, text],
+    [{ sql: [SQL] }, text],
+    [{ sql: '' }, text],
+    [{ sql: ' \n\t' }, text],
+    [{ sql: 'x'.repeat(MAX_SQL_LENGTH + 1) }, 'query.sql must be at most 8192 characters'],
+  ])('refuses the sql query %#', (q, message) => {
+    const body = { name: 'r', query: q, query_kind: 'sql' };
+    expect(() => reportFields(body, create)).toThrow(new HttpError(400, message));
+    expect(() => reportFields(body, update)).toThrow(new HttpError(400, message));
+  });
+});
+
+describe('the table entries', () => {
+  it('has the reports, and no /api/charts any more', () => {
+    expect(ROUTE_TABLE.filter((e) => e.path.startsWith('/api/reports')).map((e) => `${e.method} ${e.path}`)).toEqual([
+      'GET /api/reports',
+      'HEAD /api/reports',
+      'GET /api/reports/:id',
+      'HEAD /api/reports/:id',
+      'POST /api/reports',
+      'PUT /api/reports/:id',
+      'DELETE /api/reports/:id',
+    ]);
+    expect(ROUTE_TABLE.filter((e) => e.path.includes('chart'))).toEqual([]);
+  });
+});
+
+describe('through the app', () => {
+  const PUBLIC = 'http://127.0.0.1:18550';
+  const SESSION_KEY = Buffer.alloc(32, 11);
+  const sealer = new Sealer(SESSION_KEY);
+  let server: http.Server;
+  let port = 0;
+  let clock: FakeClock;
+  let store: MemoryStore;
+  let audit: RecordingAudit;
+  let seen: { text: string; values?: unknown[] }[] = [];
+  let found = true;
+
+  const db = {
+    query: (text: string, values?: unknown[]) => {
+      seen.push({ text, values });
+      if (text === REPORT_SQL.deleteItems) return Promise.resolve({ rows: [], rowCount: 3 });
+      if (text === AUDIT_SQL.insert) return Promise.resolve({ rows: [], rowCount: 1 });
+      return Promise.resolve(found ? { rows: [{ id: 41 }], rowCount: 1 } : { rows: [], rowCount: 0 });
+    },
+    on: () => {},
+    off: () => {},
+    release: () => {},
+  };
+  const pool = { query: db.query, connect: () => Promise.resolve(db) } as unknown as pg.Pool;
+
+  beforeAll(async () => {
+    const config = loadConfig({
+      CUBEJS_API_SECRET: 'made-up-cube-secret-for-report-tests',
+      APP_DB_URL: 'postgres://bi_app:made-up@db:5432/bi_app',
+      CUBEBI_PUBLIC_URL: PUBLIC,
+      CUBEBI_SESSION_KEY: SESSION_KEY.toString('hex'),
+      KEYCLOAK_PUBLIC_URL: `${PUBLIC}/auth`,
+      KEYCLOAK_URL: 'http://keycloak:8080/auth',
+      KEYCLOAK_PLATFORM_CLIENT_SECRET: 'made-up-client-secret-0123456789abcdef0123456789',
+    });
+    clock = new FakeClock();
+    store = new MemoryStore(clock);
+    const app = createApp(config, pool, {
+      oidc: {} as Oidc,
+      store,
+      sealer,
+      clock,
+      log: () => {},
+      audit: { after: (input) => audit.after(input) },
+    });
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    port = (server.address() as AddressInfo).port;
+  });
+  afterAll(() => new Promise<void>((r) => server.close(() => r())));
+  beforeEach(() => {
+    audit = new RecordingAudit();
+    seen = [];
+    found = true;
+  });
+
+  async function session(role: Role, viewAs: ViewAsContext | null = null) {
+    const value = newToken();
+    const csrf = newToken();
+    const hash = sessionIdHash(value);
+    await store.createExclusive(
+      {
+        idHash: hash,
+        userSub: `made-up-sub-${role}`,
+        idpSid: 'made-up-idp-session',
+        username: `made-up-${role}`,
+        displayName: 'Made Up',
+        email: 'made-up@example.invalid',
+        claims: { groups: [], roles: [role], country: null },
+        csrfToken: csrf,
+        refreshEnc: sealer.seal('refresh-token', Buffer.from('made-up-refresh-token'), hash),
+        authTime: new Date(clock.now()),
+      },
+      null,
+    );
+    const stored = store.get(hash);
+    if (!stored) throw new Error('no session row');
+    stored.row.viewAs = viewAs;
+    return { value, csrf };
+  }
+
+  function send(s: { value: string; csrf: string }, method: string, path: string, body?: unknown) {
+    const text = body === undefined ? '' : JSON.stringify(body);
+    return new Promise<{ status: number; body: string; cache?: string }>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          method,
+          path,
+          headers: {
+            host: '127.0.0.1:18550',
+            cookie: `cubebi_session=${s.value}`,
+            'x-csrf-token': s.csrf,
+            origin: PUBLIC,
+            'content-type': 'application/json',
+            'content-length': String(Buffer.byteLength(text)),
+          },
+        },
+        (res) => {
+          let data = '';
+          res.on('data', (c: Buffer) => (data += c.toString()));
+          res.on('end', () =>
+            resolve({ status: res.statusCode ?? 0, body: data, cache: res.headers['cache-control'] }),
+          );
+        },
+      );
+      req.on('error', reject);
+      req.end(text);
+    });
+  }
+
+  const json = { name: 'apitest-unit-report', query_kind: 'json', query };
+  const sql = { name: 'apitest-unit-report', query_kind: 'sql', query: { sql: SQL } };
+
+  it('a create stores the person as owner and version 1, whatever the body says', async () => {
+    const a = await send(await session('explorer'), 'POST', '/api/reports', {
+      ...json,
+      owner_sub: 'made-up-other',
+      version: 9,
+    });
+    expect(a.status).toBe(201);
+    const insert = seen.find((q) => q.text === REPORT_SQL.insert);
+    expect(insert?.values).toEqual([json.name, '', query, 'json', { type: 'table' }, 'made-up-sub-explorer']);
+    expect(REPORT_SQL.insert).toMatch(/owner_sub, version\) VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,1\)/);
+  });
+
+  it('an update counts the version and moves updated_at in the one statement, and leaves the owner', async () => {
+    expect((await send(await session('explorer'), 'PUT', '/api/reports/41', json)).status).toBe(200);
+    const sent = seen.find((q) => q.text === REPORT_SQL.update);
+    expect(sent?.values).toEqual([41, json.name, '', query, 'json', { type: 'table' }]);
+    expect(REPORT_SQL.update).toContain('version=version+1, updated_at=now()');
+    expect(REPORT_SQL.update).not.toContain('owner_sub');
+  });
+
+  it('a delete locks the report, deletes and counts its tiles, then the report', async () => {
+    expect((await send(await session('explorer'), 'DELETE', '/api/reports/41')).status).toBe(204);
+    expect(seen.map((q) => q.text)).toEqual([
+      'BEGIN',
+      REPORT_SQL.lock,
+      REPORT_SQL.deleteItems,
+      REPORT_SQL.delete,
+      AUDIT_SQL.insert,
+      'COMMIT',
+    ]);
+    expect(seen.at(-2)?.values?.slice(2)).toEqual(['report.delete', 'ok', 'report', '41', '{"cascaded_items":3}']);
+  });
+
+  it('a delete of a report that does not exist is 204 and writes no record', async () => {
+    found = false;
+    expect((await send(await session('explorer'), 'DELETE', '/api/reports/41')).status).toBe(204);
+    expect(seen.map((q) => q.text)).toEqual(['BEGIN', REPORT_SQL.lock, 'COMMIT']);
+  });
+
+  it.each(['developer', 'admin'] as const)('a %s saves an sql report (POST and PUT)', async (role) => {
+    const s = await session(role);
+    expect((await send(s, 'POST', '/api/reports', sql)).status).toBe(201);
+    expect((await send(s, 'PUT', '/api/reports/41', sql)).status).toBe(200);
+    expect(seen.find((q) => q.text === REPORT_SQL.insert)?.values).toEqual([
+      sql.name,
+      '',
+      { sql: SQL },
+      'sql',
+      { type: 'table' },
+      `made-up-sub-${role}`,
+    ]);
+    expect(audit.records).toEqual([]);
+  });
+
+  const explorerContext: ViewAsContext = { role: 'explorer', groups: [], country: null };
+  it.each([
+    ['an explorer', 'explorer', null, 'explorer'],
+    ['an admin in an explorer context', 'admin', explorerContext, 'explorer'],
+  ] as const)(
+    '%s is refused an sql report on POST and PUT: 403, no-store, nothing sent to the database, one record each',
+    async (_who, role, context, effective) => {
+      const s = await session(role, context);
+      for (const [method, path] of [
+        ['POST', '/api/reports'],
+        ['PUT', '/api/reports/41'],
+      ] as const) {
+        const a = await send(s, method, path, sql);
+        expect([a.status, a.body, a.cache]).toEqual([403, '{"error":"Not allowed for your role"}', 'no-store']);
+      }
+      expect(seen).toEqual([]);
+      const who = `made-up-sub-${role} made-up-${role}`;
+      expect(audit.short()).toEqual([
+        `refused ${who} POST /api/reports {"role":"${effective}"}`,
+        `refused ${who} PUT /api/reports/:id {"role":"${effective}"}`,
+      ]);
+      // The same person still saves a json report.
+      expect((await send(s, 'POST', '/api/reports', json)).status).toBe(201);
+    },
+  );
+});

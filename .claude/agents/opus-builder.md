@@ -92,7 +92,7 @@ prove the tests you write.
    - **Tests never use a literal id.** A "missing" object is one the test created and then deleted itself (serial
      ids are not reused). Every object a test creates is named `apitest-…` and deleted again, also when the test
      fails, including an object a refusal case created because the server wrongly accepted it.
-   - **Saved content is compared by hash, not by count.** The hash is taken over the ordered rows of `charts`,
+   - **Saved content is compared by hash, not by count.** The hash is taken over the ordered rows of `reports`,
      `dashboards` and `dashboard_items` through `docker exec <prefix>-db psql`, and only the hash is printed.
 5. Update the docs the change affects, as listed in `docs/guide/workflow.md` ("Write it down"):
    `docs/reference/configuration.md` for any setting, port, endpoint or table; the guide, runbook and reference

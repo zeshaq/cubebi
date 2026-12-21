@@ -1,6 +1,6 @@
 # The audit log
 
-For admins. CubeBI writes down who signed in and out, who changed which chart or dashboard, who was refused something by
+For admins. CubeBI writes down who signed in and out, who changed which report or dashboard, who was refused something by
 their role, and every use of ["View as"](/guide/view-as). The page **Audit log** (in the navigation under "Manage") lists
 these records, newest first, and lets you search them. People with another role do not see the page, and its address answers
 "Your role does not allow this"; so does an admin who is viewing as a lower role, until they stop.
@@ -13,7 +13,7 @@ Fill in what you know and choose **Search**. All the filters you fill must hold;
 |---|---|
 | Name | A part of the username, in capitals or not: `ann` finds `Joanna`. Every character counts as itself, so `%` and `_` are no wildcards |
 | Subject | The person's identifier, whole. It stands beside the name in the list: copy it from there. It stays the same when a username changes |
-| Action | What happened, for example `sign-in` or `chart.delete` |
+| Action | What happened, for example `sign-in` or `report.delete` |
 | Outcome | `ok`, `refused` (by the person's role) or `failed` (a sign-in that could not be completed) |
 | From, To | A time in your browser's time zone. "From" is part of the window, "To" is not: from the 1st at 00:00 to the 2nd at 00:00 is exactly one day |
 | Show | How many records at most: 25, 50, 100 or 200 |
@@ -28,15 +28,17 @@ no second page: narrow the time or another filter. Without that line you see eve
 | Time | When, in your browser's time zone |
 | Person | The username at that time, and the subject |
 | Action, Outcome | What happened, and how it ended |
-| Object | The kind and number of the chart, dashboard or tile; for a refusal, the route that was refused |
+| Object | The kind and number of the report, dashboard or tile; for a refusal, the route that was refused |
 | Detail | A few fixed facts: the reason a session ended, the role a refusal was decided with, how many tiles a delete removed, or the context of a "View as" |
 
 Every action and its details are in the [reference](/reference/configuration#audit-log).
 
 ## What it does not say
 
-- **Not what was in it.** A record names a chart by its number. It holds no name of a chart, no query, no data, no password and no
-  IP address. A deleted chart's number leads nowhere.
+- **Not what was in it.** A record names a report by its number. It holds no name of a report, no query, no data, no password and no
+  IP address. A deleted report's number leads nowhere.
+- **Reports were charts** until December 2026. Records from then say `chart.create`, `chart.update` or `chart.delete`: choose
+  those actions to find them. New records say `report.…`.
 - **Not every refusal.** The same refusal of the same sign-in is written once a minute at most. A sign-out, an ended session, a
   failed sign-in and a refusal still happen when their record could not be written, so a missing record proves nothing.
 - **Not wrong passwords.** They stay at the sign-in service and never reach CubeBI.

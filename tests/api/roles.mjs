@@ -18,7 +18,7 @@
 //   methods carry the CSRF token and the app's Origin, so that a 403 can only be the gate's, and every refused write
 //   sends a well-formed body. A refused write that was wrongly accepted is adopted and deleted.
 // - The refusals change no content: the content hash is the same before and after them.
-// - Reads of one object use an apitest- chart and dashboard (with one tile) made by the Explorer user and deleted again,
+// - Reads of one object use an apitest- report and dashboard (with one tile) made by the Explorer user and deleted again,
 //   also on failure; allowed writes make and delete objects of their own.
 // - Unmatched and encoded requests, as the Viewer and the Explorer, through the proxy and on the platform's own port,
 //   are never forwarded: each gets its exact answer (403 where the decoded path is listed above the role, 404 with
@@ -179,11 +179,11 @@ const cubeCells = () => [
   ['DELETE', `/cubejs-api/v1/running-query/apitest-roles-${randomUUID().slice(0, 8)}`, 'cube.cancel'],
 ];
 
-/** The reads of the table, on the fixture's chart and dashboard. */
+/** The reads of the table, on the fixture's report and dashboard. */
 const readCells = (fx) => [
   ['GET', '/api/me', 'signed-in'], ['HEAD', '/api/me', 'signed-in'],
-  ['GET', '/api/charts', 'content.read'], ['HEAD', '/api/charts', 'content.read'],
-  ['GET', `/api/charts/${fx.chart.id}`, 'content.read'], ['HEAD', `/api/charts/${fx.chart.id}`, 'content.read'],
+  ['GET', '/api/reports', 'content.read'], ['HEAD', '/api/reports', 'content.read'],
+  ['GET', `/api/reports/${fx.report.id}`, 'content.read'], ['HEAD', `/api/reports/${fx.report.id}`, 'content.read'],
   ['GET', '/api/dashboards', 'content.read'], ['HEAD', '/api/dashboards', 'content.read'],
   ['GET', `/api/dashboards/${fx.dashboard.id}`, 'content.read'], ['HEAD', `/api/dashboards/${fx.dashboard.id}`, 'content.read'],
   ['GET', '/api/query-log?limit=1', 'query-log.read'], ['HEAD', '/api/query-log?limit=1', 'query-log.read'],
@@ -201,40 +201,40 @@ const viewAsCells = () => [
 
 /** The writes of the table, refused: aimed at the fixture with well-formed bodies (a change would move the hash). */
 const refusedWrites = (fx) => [
-  ['POST', '/api/charts', { name: uniqueName('roles-refused'), query: QUERY }],
-  ['PUT', `/api/charts/${fx.chart.id}`, { name: `${fx.chart.name}-changed`, query: QUERY, viz: { type: 'bar' } }],
-  ['DELETE', `/api/charts/${fx.chart.id}`],
+  ['POST', '/api/reports', { name: uniqueName('roles-refused'), query: QUERY }],
+  ['PUT', `/api/reports/${fx.report.id}`, { query_kind: 'json', name: `${fx.report.name}-changed`, query: QUERY, viz: { type: 'bar' } }],
+  ['DELETE', `/api/reports/${fx.report.id}`],
   ['POST', '/api/dashboards', { name: uniqueName('roles-refused') }],
   ['PUT', `/api/dashboards/${fx.dashboard.id}`, { name: `${fx.dashboard.name}-changed`, date_range: 'last 7 days' }],
   ['DELETE', `/api/dashboards/${fx.dashboard.id}`],
-  ['POST', `/api/dashboards/${fx.dashboard.id}/items`, { chart_id: fx.chart.id, width: 2 }],
+  ['POST', `/api/dashboards/${fx.dashboard.id}/items`, { report_id: fx.report.id, width: 2 }],
   ['PUT', `/api/dashboards/${fx.dashboard.id}/items/${fx.item.id}`, { width: 2 }],
   ['DELETE', `/api/dashboards/${fx.dashboard.id}/items/${fx.item.id}`],
   ['PUT', `/api/dashboards/${fx.dashboard.id}/order`, { itemIds: [fx.item.id] }],
 ];
 
 // Objects a refused POST created although it should not have, and objects of the allowed writes: deleted at the end.
-const leftovers = { charts: new Set(), dashboards: new Set() };
+const leftovers = { reports: new Set(), dashboards: new Set() };
 const adopt = (kind, a) => { if (a.status >= 200 && a.status < 300 && Number.isInteger(a.json?.id)) leftovers[kind].add(a.json.id); };
 
 /** The writes of the table, allowed: on objects this identity makes and deletes itself. */
 async function allowedWrites(id, s) {
   const tag = `${id.who}: content.write`;
-  const c = await send(s, 'POST', '/api/charts', { name: uniqueName(`roles-${id.who}`), query: QUERY });
-  adopt('charts', c);
-  allowed(`${tag}: POST /api/charts`, c);
+  const c = await send(s, 'POST', '/api/reports', { name: uniqueName(`roles-${id.who}`), query: QUERY });
+  adopt('reports', c);
+  allowed(`${tag}: POST /api/reports`, c);
   const d = await send(s, 'POST', '/api/dashboards', { name: uniqueName(`roles-${id.who}`) });
   adopt('dashboards', d);
   allowed(`${tag}: POST /api/dashboards`, d);
   if (!Number.isInteger(c.json?.id) || !Number.isInteger(d.json?.id)) {
-    ok(`${tag}: the rest of the writes (no chart or dashboard to write to)`, false, 'skipped');
+    ok(`${tag}: the rest of the writes (no report or dashboard to write to)`, false, 'skipped');
     return;
   }
-  const chart = c.json;
+  const report = c.json;
   const dash = d.json;
-  allowed(`${tag}: PUT /api/charts/:id`, await send(s, 'PUT', `/api/charts/${chart.id}`, { name: chart.name, query: QUERY, viz: { type: 'bar' } }));
+  allowed(`${tag}: PUT /api/reports/:id`, await send(s, 'PUT', `/api/reports/${report.id}`, { query_kind: 'json', name: report.name, query: QUERY, viz: { type: 'bar' } }));
   allowed(`${tag}: PUT /api/dashboards/:id`, await send(s, 'PUT', `/api/dashboards/${dash.id}`, { name: dash.name, date_range: 'last 7 days' }));
-  const item = await send(s, 'POST', `/api/dashboards/${dash.id}/items`, { chart_id: chart.id, width: 1 });
+  const item = await send(s, 'POST', `/api/dashboards/${dash.id}/items`, { report_id: report.id, width: 1 });
   allowed(`${tag}: POST /api/dashboards/:id/items`, item);
   const itemId = item.json?.id;
   allowed(`${tag}: PUT /api/dashboards/:id/items/:itemId`, await send(s, 'PUT', `/api/dashboards/${dash.id}/items/${itemId}`, { width: 2 }));
@@ -243,14 +243,14 @@ async function allowedWrites(id, s) {
   const delDash = await send(s, 'DELETE', `/api/dashboards/${dash.id}`);
   allowed(`${tag}: DELETE /api/dashboards/:id`, delDash);
   if (delDash.status === 204) leftovers.dashboards.delete(dash.id);
-  const delChart = await send(s, 'DELETE', `/api/charts/${chart.id}`);
-  allowed(`${tag}: DELETE /api/charts/:id`, delChart);
-  if (delChart.status === 204) leftovers.charts.delete(chart.id);
+  const delReport = await send(s, 'DELETE', `/api/reports/${report.id}`);
+  allowed(`${tag}: DELETE /api/reports/:id`, delReport);
+  if (delReport.status === 204) leftovers.reports.delete(report.id);
 }
 
 // ---- The program -----------------------------------------------------------------------------------------------------------
 const sessions = new Map(); // who -> { jar, csrf }
-let fixture = null; // { chart, dashboard, item }
+let fixture = null; // { report, dashboard, item }
 
 async function signedIn(user) {
   const { jar } = await signIn(testUser(user));
@@ -268,16 +268,16 @@ async function main() {
       [id.role, id.who === 'none' ? [] : [id.who], permissionsOf(id.role)]);
   }
 
-  // The fixture: a chart and a dashboard with one tile, made by the Explorer.
+  // The fixture: a report and a dashboard with one tile, made by the Explorer.
   const ex = sessions.get('explorer');
-  const chart = await send(ex, 'POST', '/api/charts', { name: uniqueName('roles-chart'), query: QUERY, viz: { type: 'bar' } });
-  adopt('charts', chart);
+  const report = await send(ex, 'POST', '/api/reports', { name: uniqueName('roles-report'), query: QUERY, viz: { type: 'bar' } });
+  adopt('reports', report);
   const dashboard = await send(ex, 'POST', '/api/dashboards', { name: uniqueName('roles-dashboard') });
   adopt('dashboards', dashboard);
-  if (chart.status !== 201 || dashboard.status !== 201) throw new Error(`the Explorer could not make the fixture (${chart.status}, ${dashboard.status})`);
-  const item = await send(ex, 'POST', `/api/dashboards/${dashboard.json.id}/items`, { chart_id: chart.json.id });
+  if (report.status !== 201 || dashboard.status !== 201) throw new Error(`the Explorer could not make the fixture (${report.status}, ${dashboard.status})`);
+  const item = await send(ex, 'POST', `/api/dashboards/${dashboard.json.id}/items`, { report_id: report.json.id });
   if (item.status !== 201) throw new Error(`the Explorer could not add the fixture's tile (${item.status})`);
-  fixture = { chart: chart.json, dashboard: dashboard.json, item: item.json };
+  fixture = { report: report.json, dashboard: dashboard.json, item: item.json };
 
   section('Refusals: every cell above the role is 403 with the fixed body and no-store, and changes no content');
   const before = await ask('hash');
@@ -293,7 +293,7 @@ async function main() {
     if (!holds(id.role, 'content.write')) {
       for (const [method, path, body] of refusedWrites(fixture)) {
         const a = await send(s, method, path, body);
-        if (method === 'POST' && path === '/api/charts') adopt('charts', a);
+        if (method === 'POST' && path === '/api/reports') adopt('reports', a);
         if (method === 'POST' && path === '/api/dashboards') adopt('dashboards', a);
         refused(`${id.who}: ${method} ${path.replace(/\/\d+/g, '/:id')} (content.write)`, a, method);
       }
@@ -388,18 +388,18 @@ async function main() {
   {
     const s = sessions.get('none');
     const user = testUser(16).name;
-    const old = await send(s, 'POST', '/api/charts', { name: uniqueName('roles-raise'), query: QUERY });
-    adopt('charts', old);
-    refused('before: POST /api/charts is 403', old, 'POST');
+    const old = await send(s, 'POST', '/api/reports', { name: uniqueName('roles-raise'), query: QUERY });
+    adopt('reports', old);
+    refused('before: POST /api/reports is 403', old, 'POST');
     const eventsBefore = await adminEvents(user);
     await ask('role', user, 'explorer');
     adminEventChecks('admin events of the grant', eventsBefore, await adminEvents(user), 'CREATE');
     await ask('setback', hashOf(s.jar), 61);
     const m = await me(s.jar);
     check('after the set back, one request (the session check): GET /api/me names explorer', [m.status, m.body?.role], [200, 'explorer']);
-    const now = await send(s, 'POST', '/api/charts', { name: uniqueName('roles-raise'), query: QUERY });
-    adopt('charts', now);
-    check('after: POST /api/charts is 201', now.status, 201);
+    const now = await send(s, 'POST', '/api/reports', { name: uniqueName('roles-raise'), query: QUERY });
+    adopt('reports', now);
+    check('after: POST /api/reports is 201', now.status, 201);
     refused('after: POST cubesql is still 403 (cube.semantic-sql is a Developer\'s, D-1.5-f)',
       await send(s, 'POST', '/cubejs-api/v1/cubesql', { query: SQL }), 'POST');
   }
@@ -495,9 +495,9 @@ async function cleanUp() {
   const writer = ['admin', 'explorer'].map((w) => sessions.get(w)).find(Boolean);
   if (!writer) return;
   if (fixture) leftovers.dashboards.add(fixture.dashboard.id);
-  if (fixture) leftovers.charts.add(fixture.chart.id);
+  if (fixture) leftovers.reports.add(fixture.report.id);
   for (const id of leftovers.dashboards) await send(writer, 'DELETE', `/api/dashboards/${id}`).catch(() => {});
-  for (const id of leftovers.charts) await send(writer, 'DELETE', `/api/charts/${id}`).catch(() => {});
+  for (const id of leftovers.reports) await send(writer, 'DELETE', `/api/reports/${id}`).catch(() => {});
 }
 
 try {

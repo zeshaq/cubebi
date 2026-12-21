@@ -25,7 +25,7 @@ When the server refuses the context, its sentence appears beside the button and 
   address answers "Your role does not allow this".
 - It holds for this browser's sign-in: every tab of CubeBI in this browser follows. Your other browsers, and other people,
   see no difference.
-- A tab with unsaved changes (a chart in Explore that is not saved, a dashboard change that is not stored yet) is not loaded
+- A tab with unsaved changes (a report in Explore that is not saved, a dashboard change that is not stored yet) is not loaded
   again by itself. It says "Your view has changed. What this page shows may be from before." and offers **Load again**, which
   drops what is not saved.
 - What you save or delete while viewing as an Explorer, a Developer or an Admin is really saved or deleted, in your own name.

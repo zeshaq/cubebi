@@ -59,7 +59,7 @@
 #      Then the refusal cases of verify.sh's deployed-configuration checks (refusal_cases below): a changed cube.js and
 #      model do not reach the running Cube and the tree check says so; an image rebuilt but not deployed fails the
 #      image-id check. The tree and the image's name are put back afterwards; nothing is recreated.
-#      --upgrade-from takes a hash of the saved content (charts, dashboards, dashboard_items) after seeding and
+#      --upgrade-from takes a hash of the saved content (reports, dashboards, dashboard_items) after seeding and
 #      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh,
 #      test-api.sh, test-ui.sh and test-restore-runbook.sh. It also lists the containers the upgrade recreated, created and
 #      removed, with what differed for each recreated one (Compose configuration hash, image, folder), and fails if it
@@ -839,16 +839,25 @@ else:
 PY
 }
 
-# content_hash: SHA-256 of the copy's saved content (rule 5 of the 1.1 plan): the ordered rows of charts,
-# dashboards and dashboard_items, read through docker exec as bi_app (never cubebi_ops: the stack may predate that role,
+# content_hash: SHA-256 of the copy's saved content (rule 5 of the 1.1 plan): the ordered rows of reports,
+# dashboards and dashboard_items, every column. Before migration 0007 (plan 1.6 package 1) the reports were the table
+# charts: its rows are then read as 0007 leaves them (query_kind 'json', owner_sub null, version 1, and a tile's chart_id
+# named report_id), so the hashes from before and after an upgrade across 0007 are equal only when it kept every row and
+# gave the new columns exactly those defaults. Read through docker exec as bi_app (never cubebi_ops: the stack may predate that role,
 # ADR 0038). Only the hash is printed; exit 2 if the content is empty.
 content_hash() {
-  local out n
+  local out n reports=reports items=dashboard_items
   out="$(docker exec "$PROJECT-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At \
-    -c "select (select count(*) from charts) + (select count(*) from dashboards) + (select count(*) from dashboard_items)" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from charts t" \
+    -c "select to_regclass('public.reports') is null" 2>/dev/null)" || return 1
+  if [ "$out" = t ]; then
+    reports="(select c.*, 'json'::text as query_kind, null::text as owner_sub, 1 as version from charts c)"
+    items="(select id, dashboard_id, chart_id as report_id, position, width from dashboard_items)"
+  fi
+  out="$(docker exec "$PROJECT-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At \
+    -c "select (select count(*) from $reports t) + (select count(*) from dashboards) + (select count(*) from dashboard_items)" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" 2>/dev/null)" || return 1
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" 2>/dev/null)" || return 1
   n="${out%%$'\n'*}"
   { [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ]; } || return 2
   printf '%s' "${out#*$'\n'}" | sha256sum | cut -c1-64

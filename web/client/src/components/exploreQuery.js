@@ -7,11 +7,11 @@
 // here they are pure functions of the query, and the same choices give the same query, byte for byte, as before (the
 // tests hold the bytes the client of commit 68c44f9 sent).
 //
-// Saving changes only what the person changed (pattern 8 of plan 2.0, step 2 of package 4): a saved chart whose fields,
+// Saving changes only what the person changed (pattern 8 of plan 2.0, step 2 of package 4): a saved report whose fields,
 // time settings, filters, sort and row limit are as loaded stores its query as loaded (queryToStore), whatever its shape
 // (no row limit, `segments`, `timezone`, …); only a change to them stores the query in the builder's shape, with the row
 // limit 500 when it had none. Whether something changed is decided after the same normalising on both sides
-// (queryChanged), so opening a chart and changing nothing never marks it.
+// (queryChanged), so opening a report and changing nothing never marks it.
 //
 // Two things a stored query can hold that the builder's shape cannot are kept in the builder's state so that the page can
 // show them truly and a change to them counts (fix round 1 of the package, after G2 pass 1): `noLimit`, set by normalize
@@ -224,7 +224,7 @@ export function queryChanged(stored, q) {
 
 /**
  * The builder's state once `sent` is stored: what the stored query no longer holds is dropped from it too (the filters
- * kept as stored, and "no row limit" once a limit is stored), so that the chart is not marked changed for it. Anything
+ * kept as stored, and "no row limit" once a limit is stored), so that the report is not marked changed for it. Anything
  * else the person changed meanwhile stays.
  */
 export function afterSave(q, sent) {
@@ -247,8 +247,8 @@ export function resultShown({ ready, resultSet, loadedQuery, error, stopped, dro
 }
 
 /**
- * The query a save stores: for a saved chart (`stored` is its query as loaded or last saved), that query as it is, unless
- * the person changed the fields, time settings, filters, sort or row limit; then, and for a new chart (`stored` null),
+ * The query a save stores: for a saved report (`stored` is its query as loaded or last saved), that query as it is, unless
+ * the person changed the fields, time settings, filters, sort or row limit; then, and for a new report (`stored` null),
  * the builder's query.
  */
 export function queryToStore(stored, q) {
@@ -257,7 +257,7 @@ export function queryToStore(stored, q) {
 }
 
 /**
- * What differs between the chart as last saved ({ name, query, viz }) and the screen ({ name, q, type }): the name
+ * What differs between the report as last saved ({ name, query, viz }) and the screen ({ name, q, type }): the name
  * (trimmed on both sides), the query, the type. `any` is true when one does.
  */
 export function unsavedChanges(saved, screen) {
@@ -268,24 +268,26 @@ export function unsavedChanges(saved, screen) {
 }
 
 /**
- * The body of the PUT that saves a chart (or of the POST of "Save as new", from the same saved chart): the name trimmed,
- * the description as loaded, the query per queryToStore, the stored viz with the type on screen.
+ * The body of the PUT that saves a report (or of the POST of "Save as new", from the same saved report): the name trimmed,
+ * the description as loaded, the kind (Explore holds json queries only, and an update must name it), the query per
+ * queryToStore, the stored viz with the type on screen.
  */
 export function saveBody(saved, screen) {
   return {
     name: String(screen.name ?? '').trim(),
     description: saved.description ?? '',
+    query_kind: 'json',
     query: queryToStore(saved.query, screen.q),
     viz: { ...(saved.viz && typeof saved.viz === 'object' ? saved.viz : {}), type: screen.type },
   };
 }
 
-/** The body of the POST that saves a new chart. */
+/** The body of the POST that saves a new report. */
 export function newBody(name, q, type) {
   return { name: String(name ?? '').trim(), description: '', query: toCubeQuery(q), viz: { type } };
 }
 
-/** What "Save" on a saved chart does: 'name' (an empty name: nothing is sent), 'nothing' (no change) or 'save'. */
+/** What "Save" on a saved report does: 'name' (an empty name: nothing is sent), 'nothing' (no change) or 'save'. */
 export function saveAction(saved, screen) {
   if (!String(screen.name ?? '').trim()) return 'name';
   return unsavedChanges(saved, screen).any ? 'save' : 'nothing';
@@ -294,7 +296,7 @@ export function saveAction(saved, screen) {
 // ---- Names, search, kinds --------------------------------------------------------------------------------------------
 
 /**
- * The suggested name of a new chart: the measures' short titles joined by ", ", then " by " and the dimensions' short
+ * The suggested name of a new report: the measures' short titles joined by ", ", then " by " and the dimensions' short
  * titles, then " per " and the grouping when the time field is grouped ("Revenue, Orders by Country per month"; without
  * dimensions "Revenue per month"). `titleOf(name)` gives a member's short title (its name when unknown). Empty when no
  * field is chosen.

@@ -85,9 +85,9 @@ test('six sign-ins started in one browser leave at most four sign-in cookies; a 
   for (let i = 0; i < 6; i++) await startLogin(jar);
   assert.ok(jar.names('cubebi_signin_').length <= 4, `${jar.names('cubebi_signin_').length} sign-in cookies`);
   const signed = (await signIn(U1)).jar;
-  const r = await startLogin(signed, '#/charts');
+  const r = await startLogin(signed, '#/reports');
   assert.equal(r.status, 302);
-  assert.equal(r.location, `${BASE}/#/charts`);
+  assert.equal(r.location, `${BASE}/#/reports`);
   assert.equal(r.setCookies.length, 0, 'no cookie is set');
 });
 
@@ -181,9 +181,9 @@ test('the callback on another name (Host localhost:<port>, sent to 127.0.0.1) wi
 
 test('the login route on another name: 302 to the one address, nothing set', async () => {
   const port = new URL(BASE).port;
-  const r = await rawRequest('GET', '/api/auth/login?return_to=%23%2Fcharts', { Host: `localhost:${port}` });
+  const r = await rawRequest('GET', '/api/auth/login?return_to=%23%2Freports', { Host: `localhost:${port}` });
   assert.equal(r.status, 302);
-  assert.equal(r.headers.location, `${BASE}/api/auth/login?return_to=%23%2Fcharts`);
+  assert.equal(r.headers.location, `${BASE}/api/auth/login?return_to=%23%2Freports`);
   assert.equal(r.headers['set-cookie'] === undefined, true, 'no cookie is set');
 });
 

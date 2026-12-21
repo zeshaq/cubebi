@@ -225,8 +225,8 @@
 # cubebi-verify. The SQL protocol checks are the exception: a small client in <prefix>-platform (node) signs in at
 # cube:15432 three times, and is refused each time (above). The query log is read through
 # psql in <prefix>-db. The checks of the proxy path itself (an unlisted
-# Cube endpoint, the query-cancel route and its id check, the request id the proxy mints) and of the charts API are in
-# the API tests (tests/api/cube-proxy.test.mjs, tests/api/charts.test.mjs), which sign in.
+# Cube endpoint, the query-cancel route and its id check, the request id the proxy mints) and of the reports API are in
+# the API tests (tests/api/cube-proxy.test.mjs, tests/api/reports.test.mjs), which sign in.
 #
 # It only reads, apart from a handful of test queries (some deliberately failing; the REST ones sent from inside
 # <prefix>-platform to Cube as above, the three refused SQL protocol sign-ins from inside <prefix>-platform at cube:15432) that are
@@ -585,13 +585,16 @@ AUDIT_COLUMNS+=",actor_sub text not null,actor_name text not null,action text no
 AUDIT_COLUMNS+=",object_type text null,object_id text null,detail jsonb not null default '{}'::jsonb"
 AUDIT_ACTIONS_SQL="'sign-in'::text, 'sign-in-failed'::text, 'sign-out'::text, 'sign-out-everywhere'::text"
 AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update'::text, 'chart.delete'::text"
+# Migration 0007_reports.sql (plan 1.6 package 1, ADR 0039) replaced both this constraint and the object type's by ones
+# that add the report's (after the chart's, which stay: their rows are kept forever).
+AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.delete'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.order'::text, 'refused'::text"
 # Migration 0006_view_as.sql (plan 1.4 package 8, ADR 0036) replaced the constraint by one that also lists these two.
 AUDIT_ACTIONS_SQL+=", 'view-as.start'::text, 'view-as.stop'::text"
 AUDIT_CHECKS="audit_log_action_check CHECK ((action = ANY (ARRAY[$AUDIT_ACTIONS_SQL])))"
-AUDIT_CHECKS+=" ; audit_log_object_type_check CHECK ((object_type = ANY (ARRAY['chart'::text, 'dashboard'::text, 'dashboard_item'::text, 'route'::text])))"
+AUDIT_CHECKS+=" ; audit_log_object_type_check CHECK ((object_type = ANY (ARRAY['chart'::text, 'report'::text, 'dashboard'::text, 'dashboard_item'::text, 'route'::text])))"
 AUDIT_CHECKS+=" ; audit_log_outcome_check CHECK ((outcome = ANY (ARRAY['ok'::text, 'refused'::text, 'failed'::text])))"
 AUDIT_TRIGGER="enabled=O timing=BEFORE level=statement events=UPDATE,DELETE,TRUNCATE columns=none when=none function=public.audit_log_append_only()"
 # How many non-internal triggers (audit_log_append_only alone) and rewrite rules (none) the table has (G1 pass 1 S1).
@@ -649,7 +652,7 @@ audit_log_part() { printf '%s\n' "$1" | sed -n "s/^$2|//p" | head -n 1; }
 # audit_log_checks <readout>: the four checks of the audit log on a readout (the self-test passes canned ones). A readout
 # that is not exactly the six keys, once each, in order, fails all four (G1 pass 2 S1).
 AL_C1="bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004"
-AL_C2="audit_log carries exactly the CHECK constraints of migrations 0004 and 0006 (action as 0006 replaced it, outcome, object_type), no other"
+AL_C2="audit_log carries exactly the CHECK constraints of migrations 0004 and 0007 (action and object_type as 0007 replaced them, outcome), no other"
 AL_C3="audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only(); it is the table's only trigger, and the table has no rule"
 AL_C4="public.audit_log_append_only() is the migration's: plpgsql, returns trigger, its source's SHA-256 pinned here"
 audit_log_checks() {
@@ -955,7 +958,7 @@ SIGNIN_REFUSED="/auth /auth/ /auth/admin/ /auth/admin/realms /auth/admin/master/
   /auth/realms/cubebi/protocol/openid-connect/userinfo /auth/realms/cubebi/protocol/openid-connect/auth/x
   /auth/resources/x/admin/keycloak.v2/main.js /auth/health/ready /auth/metrics
   /auth/resources/master/login/en /auth/resources/master/common/en /auth/resources/cubebi/login/en"
-CONSOLE_REFUSED="/ /index.html /api/health /api/charts /internal/query-log /cubejs-api/v1/meta /auth /auth/
+CONSOLE_REFUSED="/ /index.html /api/health /api/reports /internal/query-log /cubejs-api/v1/meta /auth /auth/
   /auth/admin /auth/realms/cubebi/protocol/openid-connect/auth /auth/realms/cubebi/login-actions/authenticate
   /auth/realms/master/.well-known/openid-configuration /auth/realms/master/account /auth/realms/master/
   /auth/health/ready"
@@ -3289,7 +3292,7 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   al_good="owner|bi_app"$'\n'"columns|$AUDIT_COLUMNS"$'\n'"checks|$AUDIT_CHECKS"$'\n'"trigger|$AUDIT_TRIGGER"$'\n'"others|$AUDIT_OTHERS"
   al_good+=$'\n'"function|$AUDIT_FUNCTION"
   pass=0; fail=0; audit_log_checks "$al_good" >/dev/null
-  expect "the readout of migration 0004 (with 0006's action check) passes all four" "4/0" "$pass/$fail"
+  expect "the readout of migration 0004 (with 0007's action and object type checks) passes all four" "4/0" "$pass/$fail"
   # al_case <readout>: pass/fail of the four checks.
   al_case() { pass=0; fail=0; audit_log_checks "$1" >/dev/null; echo "$pass/$fail"; }
   al_n=0; al_fails=0
@@ -3321,6 +3324,7 @@ an extra column~s/^columns|.*/&,ip text null/
 an identity by default~s/identity always/identity by default/
 an extra CHECK~s/^checks|.*/& ; apitest_audit_fail_closed CHECK (false) NOT VALID/
 a missing CHECK (outcome)~s/ ; audit_log_outcome_check [^;]*$//
+a CHECK without the report's object type~s/'chart'::text, 'report'::text, 'dashboard'::text, 'dashboard_item'/'chart'::text, 'dashboard'::text, 'dashboard_item'/
 a CHECK that allows another action~s/'view-as.stop'::text\]/'view-as.stop'::text, 'token.create'::text]/
 a replaced function body~s/source=[0-9a-f]*/source=0000000000000000000000000000000000000000000000000000000000000000/
 a function in another language~s/language=plpgsql/language=sql/
@@ -3709,7 +3713,7 @@ echo "Access controls"
 # Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
-  'GET /api/charts -' 'GET /api/charts/0 -' 'POST /api/charts {}' 'PUT /api/charts/0 {}' 'DELETE /api/charts/0 -'
+  'GET /api/reports -' 'GET /api/reports/0 -' 'POST /api/reports {}' 'PUT /api/reports/0 {}' 'DELETE /api/reports/0 -'
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
@@ -3735,7 +3739,7 @@ for spec in "${ACCESS_SPECS[@]}"; do
 done
 check "every data route (${#ACCESS_SPECS[@]} method/path pairs) is 401 Not signed in without a cookie and with a made-up one" "$wrong" ""
 # Strict, case-sensitive routing does not turn a misspelling into an open route. Both proxy and platform are walked.
-ACCESS_SPELLINGS=(/Api/Charts /API/CHARTS/0 /api/charts/ /Cubejs-Api/v1/meta /api/auth/callback/x /api/health/x /API/me)
+ACCESS_SPELLINGS=(/Api/Reports /API/REPORTS/0 /api/reports/ /Cubejs-Api/v1/meta /api/auth/callback/x /api/health/x /API/me)
 wrong=""
 for path in "${ACCESS_SPELLINGS[@]}"; do
   for cookie in '' "cubebi_session=$ME_MADE_UP_1"; do
@@ -3744,7 +3748,7 @@ for path in "${ACCESS_SPELLINGS[@]}"; do
 done
 check "case, trailing-slash and extra-segment spellings through the proxy are 401 without and with a made-up session" "$wrong" ""
 INSIDE_ACCESS_JS='
-const paths = ["/Api/Charts", "/API/CHARTS/0", "/api/charts/", "/Cubejs-Api/v1/meta", "/api/auth/callback/x", "/api/health/x", "/API/me"];
+const paths = ["/Api/Reports", "/API/REPORTS/0", "/api/reports/", "/Cubejs-Api/v1/meta", "/api/auth/callback/x", "/api/health/x", "/API/me"];
 (async () => { const out = []; for (const path of paths) for (const cookie of ["", "cubebi_session=" + "x".repeat(43)]) {
   const r = await fetch("http://127.0.0.1:8080" + path, { headers: { cookie } }); out.push(r.status + ":" + await r.text());
 } console.log(out.join(" ")); })().catch(() => process.exit(1));
@@ -3755,7 +3759,7 @@ check "the same spellings on the platform port inside the network are 401 withou
 printf -v big_body '%*s' 2097152 ''; big_body="{\"x\":\"$big_body\"}"
 wrong=""
 for body in '{malformed' "$big_body"; do
-  got="$(access_answer POST /api/charts "$body" '')"; [ "$got" = '{"error":"Not signed in"} 401' ] || wrong="$wrong [$got]"
+  got="$(access_answer POST /api/reports "$body" '')"; [ "$got" = '{"error":"Not signed in"} 401' ] || wrong="$wrong [$got]"
 done
 unset big_body
 check "an unauthenticated malformed or 2 MB JSON body is 401 before the body parser, not 400 or 413" "$wrong" ""
@@ -4403,8 +4407,8 @@ read -r _ s1 c1 <<<"$l1"; read -r _ s2 c2 <<<"$l2"
 if [ "${l1%% *}" = OK ] && [ "${l2%% *}" = OK ] && [ "$s1" != "$s2" ] && [ "$c1" != "$c2" ]; then ok "$SI2"
 else bad "$SI2" "first: $l1; second: $l2"; fi
 check "GET /api/auth/login with Host localhost:$B_PORT (sent to 127.0.0.1): 302 to the same path and query on $B, nothing set" \
-  "$(curl -s --max-time 30 -o /dev/null -D - -H "Host: localhost:$B_PORT" "$B/api/auth/login?return_to=%23%2Fcharts" 2>/dev/null |
-    signin_answer redirect "$B" "$B/api/auth/login?return_to=%23%2Fcharts")" OK
+  "$(curl -s --max-time 30 -o /dev/null -D - -H "Host: localhost:$B_PORT" "$B/api/auth/login?return_to=%23%2Freports" 2>/dev/null |
+    signin_answer redirect "$B" "$B/api/auth/login?return_to=%23%2Freports")" OK
 check "GET /api/auth/callback without a sign-in cookie, with a made-up code and state: 302 to $B/#/sign-in?error=state, no session" \
   "$(curl -s --max-time 30 -o /dev/null -D - "$B/api/auth/callback?code=verify-sh-made-up&state=verify-sh-made-up" 2>/dev/null |
     signin_answer callback "$B")" OK

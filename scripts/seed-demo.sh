@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates the demo dashboard "Sales overview" with its seven charts and seven tiles. Skips if any dashboard exists.
+# Creates the demo dashboard "Sales overview" with its seven reports and seven tiles. Skips if any dashboard exists.
 #
 #   ./scripts/seed-demo.sh                                   # the stack on http://127.0.0.1:18450 (containers cubebi-…)
 #   CUBEBI_URL=http://127.0.0.1:18550 ./scripts/seed-demo.sh # a throwaway copy (containers cubebi-rb-…)
@@ -9,9 +9,9 @@
 # `docker exec -i <prefix>-db psql -U bi_app -d bi_app` (the container's local socket, so no password is sent or on a
 # command line), as bi_app, the owner of the tables, in one transaction: it locks the dashboards table against other
 # writers, checks that no dashboard exists (otherwise it writes nothing and says so), and inserts the same rows the
-# API used to make (charts with an empty description, the dashboard without a date range, the tiles at positions 0 to
-# 6), so an install seeded either way holds the same content apart from ids and times. Each chart gets its own creation
-# time, rising in insertion order, so the Charts list shows them in the order the API seed gave. It never changes or
+# API used to make (reports with an empty description, the dashboard without a date range, the tiles at positions 0 to
+# 6), so an install seeded either way holds the same content apart from ids and times. Each report gets its own creation
+# time, rising in insertion order, so the Reports list shows them in the order the API seed gave. It never changes or
 # deletes a row.
 #
 # The container prefix comes from CUBEBI_URL as scripts/test-api.sh chooses it: http://127.0.0.1:1855x (one optional
@@ -42,9 +42,9 @@ if [ "$prefix" = cubebi ] && [ "$SLOT_KIND" != main ]; then
   refuse "refusing the live stack ($url) from $SLOT_TREE, which is not the main checkout ($SLOT_KIND): the live stack is seeded only from the main checkout. Set CUBEBI_URL to the slot's copy (http://127.0.0.1:$(slot_port4 "$SLOT")0)."
 fi
 
-# The same charts as the API-based seed before plan 1.3 package 3, in the same order. Each JSON text is dollar-quoted,
-# so nothing in it needs escaping. Each chart's created_at and updated_at are one clock_timestamp() taken just before
-# its insert: the column default now() is constant inside the transaction, and the Charts list (GET /api/charts, ORDER
+# The same reports (then charts) as the API-based seed before plan 1.3 package 3, in the same order. Each JSON text is
+# dollar-quoted, so nothing in it needs escaping. Each report's created_at and updated_at are one clock_timestamp() taken just before
+# its insert: the column default now() is constant inside the transaction, and the Reports list (GET /api/reports, ORDER
 # BY updated_at DESC, no tie-break) would then show the seven in no set order. With rising times it lists them newest
 # first, as after the API seed (G1 finding S1 of package 3).
 SEED_SQL=$(cat <<'SQL'
@@ -60,43 +60,43 @@ BEGIN
     RETURN;
   END IF;
   ts := clock_timestamp();
-  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Monthly headline', '',
+  INSERT INTO public.reports (name, description, query, viz, created_at, updated_at) VALUES ('Monthly headline', '',
     $j${"measures":["sales.revenue","sales.gross_margin","sales.units"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month","dateRange":"last 12 months"}]}$j$::jsonb,
     $j${"type":"kpi"}$j$::jsonb, ts, ts) RETURNING id INTO k;
   ts := clock_timestamp();
-  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Revenue by channel', '',
+  INSERT INTO public.reports (name, description, query, viz, created_at, updated_at) VALUES ('Revenue by channel', '',
     $j${"measures":["sales.revenue"],"dimensions":["sales.channel"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month","dateRange":"last 12 months"}]}$j$::jsonb,
     $j${"type":"line"}$j$::jsonb, ts, ts) RETURNING id INTO l;
   ts := clock_timestamp();
-  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Revenue by category', '',
+  INSERT INTO public.reports (name, description, query, viz, created_at, updated_at) VALUES ('Revenue by category', '',
     $j${"measures":["sales.revenue"],"dimensions":["sales.category"],"timeDimensions":[{"dimension":"sales.ordered_at","dateRange":"last 12 months"}],"order":{"sales.revenue":"desc"}}$j$::jsonb,
     $j${"type":"hbar"}$j$::jsonb, ts, ts) RETURNING id INTO c;
   ts := clock_timestamp();
-  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Orders by channel', '',
+  INSERT INTO public.reports (name, description, query, viz, created_at, updated_at) VALUES ('Orders by channel', '',
     $j${"measures":["orders_overview.count"],"dimensions":["orders_overview.channel"],"timeDimensions":[{"dimension":"orders_overview.created_at","dateRange":"last 12 months"}]}$j$::jsonb,
     $j${"type":"pie"}$j$::jsonb, ts, ts) RETURNING id INTO p;
   ts := clock_timestamp();
-  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Quarterly revenue by segment', '',
+  INSERT INTO public.reports (name, description, query, viz, created_at, updated_at) VALUES ('Quarterly revenue by segment', '',
     $j${"measures":["sales.revenue"],"dimensions":["sales.segment"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"quarter","dateRange":"last 24 months"}]}$j$::jsonb,
     $j${"type":"stacked"}$j$::jsonb, ts, ts) RETURNING id INTO s;
   ts := clock_timestamp();
-  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Return rate by country', '',
+  INSERT INTO public.reports (name, description, query, viz, created_at, updated_at) VALUES ('Return rate by country', '',
     $j${"measures":["orders_overview.return_rate"],"dimensions":["orders_overview.country"],"timeDimensions":[{"dimension":"orders_overview.created_at","dateRange":"last 12 months"}],"order":{"orders_overview.return_rate":"desc"}}$j$::jsonb,
     $j${"type":"hbar"}$j$::jsonb, ts, ts) RETURNING id INTO r;
   ts := clock_timestamp();
-  INSERT INTO public.charts (name, description, query, viz, created_at, updated_at) VALUES ('Top products', '',
+  INSERT INTO public.reports (name, description, query, viz, created_at, updated_at) VALUES ('Top products', '',
     $j${"measures":["sales.revenue","sales.units","sales.gross_margin"],"dimensions":["sales.product","sales.category"],"timeDimensions":[{"dimension":"sales.ordered_at","dateRange":"last 12 months"}],"order":{"sales.revenue":"desc"},"limit":15}$j$::jsonb,
     $j${"type":"table"}$j$::jsonb, ts, ts) RETURNING id INTO t;
   INSERT INTO public.dashboards (name, description)
     VALUES ('Sales overview', 'Demo dashboard on the seeded retail data.') RETURNING id INTO d;
-  -- The tiles in the order the API seed added them: a wide headline, five narrow charts, a wide table.
-  INSERT INTO public.dashboard_items (dashboard_id, chart_id, width, position) VALUES (d, k, 2, 0);
-  INSERT INTO public.dashboard_items (dashboard_id, chart_id, width, position) VALUES (d, l, 1, 1);
-  INSERT INTO public.dashboard_items (dashboard_id, chart_id, width, position) VALUES (d, c, 1, 2);
-  INSERT INTO public.dashboard_items (dashboard_id, chart_id, width, position) VALUES (d, s, 1, 3);
-  INSERT INTO public.dashboard_items (dashboard_id, chart_id, width, position) VALUES (d, p, 1, 4);
-  INSERT INTO public.dashboard_items (dashboard_id, chart_id, width, position) VALUES (d, r, 1, 5);
-  INSERT INTO public.dashboard_items (dashboard_id, chart_id, width, position) VALUES (d, t, 2, 6);
+  -- The tiles in the order the API seed added them: a wide headline, five narrow ones, a wide table.
+  INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, k, 2, 0);
+  INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, l, 1, 1);
+  INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, c, 1, 2);
+  INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, s, 1, 3);
+  INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, p, 1, 4);
+  INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, r, 1, 5);
+  INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, t, 2, 6);
   PERFORM set_config('cubebi.seed_demo', d::text, true);
 END
 $seed$;

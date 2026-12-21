@@ -286,18 +286,19 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
 - **Rules for tests** (standing rules for builders, rules 4 and 5 of the 1.1 plan): tests never use a literal id; a
   "missing" object is one the test created and then deleted itself (serial ids are not reused), and test objects
   are named `apitest-…` and deleted also on failure. Saved content is compared by hash, not by count: the hash is
-  taken over the ordered rows of `charts`, `dashboards` and `dashboard_items` through
+  taken over the ordered rows of `reports`, `dashboards` and `dashboard_items` through
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: one `api` job per set that
-  `./scripts/test-api.sh --list-sets` prints (four today, eleven jobs in all), and every job must pass: `stack` builds, starts
+  `./scripts/test-api.sh --list-sets` prints (four today, twelve jobs in all), and every job must pass: `stack` builds, starts
   and verifies the stack and runs `./scripts/test-migrations.sh`,
   `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
   self-tests, not the API tests; `api-sets` runs `./scripts/test-api.sh --list-sets` and hands the names to `api`; `api (core)`,
   `api (roles)`, `api (audit)` and `api (view-as)` each build, start and verify a stack of their own and run
   `./scripts/test-api.sh --set` with that set on it (`core`: the `node --test` files, the session cases and the
-  authorisation test matrix; `roles`, `audit` and `view-as`: the program of that name); `restore` and `restore-keycloak` each build and start a stack of their own and run
-  `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`) and the Keycloak database's (`kc`);
+  authorisation test matrix; `roles`, `audit` and `view-as`: the program of that name); `restore`, `restore-0007` and `restore-keycloak` each build and start a stack of their own and run
+  `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`), a dump from before migration 0007 (`old`) and
+  the Keycloak database's (`kc`);
   `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-realm.sh`, `./scripts/test-proxy.sh` and
   `./scripts/run-kimi.sh --self-test` (no stack: they build their own `cubebi-kctest-…`, `cubebi-proxytest-…` and
   `cubebi-kimitest-…` images and containers), and the self-tests of `./scripts/slots.sh` and

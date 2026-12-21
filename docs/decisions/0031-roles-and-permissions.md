@@ -6,6 +6,11 @@
 
 **Later (2026-12-18):** since task 1.4.5 the role reaches Cube as the token's `cubebi.role`, for its API scopes only, and "no data widening" is held by the checks [ADR 0034](/decisions/0034-api-scopes-per-role) names; this record's decision is not rewritten.
 
+**Later (2026-12-21):** since task 1.6.1 the saved charts are reports: in the table below read `/api/reports` for `/api/charts` and
+`#/reports/<id>` for `#/chart/<id>`. `cube.semantic-sql` has a second use, saving a report whose query is Semantic SQL, decided in
+the route from the body and not by the gate, and the client now uses `cubesql` to run such a report
+([ADR 0039](/decisions/0039-report-object)). This record's decision is not rewritten.
+
 ## Context
 
 Realm `cubebi` has carried the realm roles `admin`, `developer`, `explorer` and `viewer` since its first script

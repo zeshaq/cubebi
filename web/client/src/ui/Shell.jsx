@@ -47,12 +47,12 @@ const strings = {
 // Each item: its group, the address, the label, its icon, the permission it needs and the sections that mark it as the
 // current page. The permissions are the top bar's, unchanged (plan 1.5 package 1): Explore needs content.write; the Model
 // page needs cube.sql, as D-1.5-b gives it to Developers. Hidden for display only: the page reads plain meta, which every
-// role needs for its charts, and the server refuses meta's internals (meta with a query string) below Developer. The labels
-// are today's (R6: "Charts" stays "Charts" until task 1.6.1). "Manage" holds the admin pages: the audit log needs admin
+// role needs for its reports, and the server refuses meta's internals (meta with a query string) below Developer. "Reports"
+// was "Charts" until task 1.6.1 (R6). "Manage" holds the admin pages: the audit log needs admin
 // (plan 1.7 package 2), so an admin under a lower role's "view as" context does not see it, as the server decides.
 export const NAV = [
   { group: 'look', href: '#/dashboards', label: 'Dashboards', icon: 'dashboards', needs: null, sections: ['dashboards'] },
-  { group: 'look', href: '#/charts', label: 'Charts', icon: 'charts', needs: null, sections: ['charts', 'chart'] },
+  { group: 'look', href: '#/reports', label: 'Reports', icon: 'reports', needs: null, sections: ['reports'] },
   { group: 'build', href: '#/explore', label: 'Explore', icon: 'explore', needs: 'content.write', sections: ['explore'] },
   { group: 'build', href: '#/model', label: 'Data model', icon: 'model', needs: 'cube.sql', sections: ['model'] },
   { group: 'manage', href: '#/audit-log', label: 'Audit log', icon: 'audit', needs: 'admin', sections: ['audit-log'] },

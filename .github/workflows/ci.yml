@@ -1,6 +1,6 @@
 name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tests; second-provider proof; platform static checks)
 
-# Ten jobs run side by side and an eleventh is a small one that four of them wait for; every job must pass. `stack`: every
+# Eleven jobs run side by side and a twelfth is a small one that four of them wait for; every job must pass. `stack`: every
 # pull request, and every push to main, is built, started and verified on the runner's own throwaway stack, with the
 # migration tests, the demo users' seed and the self-tests of the guard and stack scripts. `api-sets` and `api` (plan
 # 1.4 package 10): the API tests, which no longer run in `stack`. `api-sets` asks scripts/test-api.sh --list-sets for
@@ -9,10 +9,11 @@ name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tes
 # program; `api (view-as)`, the view-as program; the last two left `roles` with plan 1.7 package 2), each on a throwaway
 # stack it builds, starts and verifies itself. So the sets that CI runs and the script's cannot differ, and a set added there
 # is a job here without a change to this file. `stack` and `api` have limits that are lines: see the
-# comment at each, which says what a job stopped at its limit means. `restore` and `restore-keycloak`: each builds and
-# starts a throwaway stack of its own and runs scripts/test-restore-runbook.sh on it, the app database's cases in the
-# first and the Keycloak database's in the second (package 3 of the 1.2 plan moved the test out of `stack`, which it
-# would have taken past its time limit). `keycloak`: scripts/test-keycloak.sh, scripts/test-realm.sh,
+# comment at each, which says what a job stopped at its limit means. `restore`, `restore-0007` and `restore-keycloak`:
+# each builds and starts a throwaway stack of its own and runs scripts/test-restore-runbook.sh on it, the app database's
+# cases in the first, a dump from before migration 0007 in the second (plan 1.6 package 1) and the Keycloak database's in
+# the third (package 3 of the 1.2 plan moved the test out of `stack`, which it would have taken past its time limit).
+# `keycloak`: scripts/test-keycloak.sh, scripts/test-realm.sh,
 # scripts/test-proxy.sh and scripts/run-kimi.sh --self-test, which need no running stack (each builds its own images
 # from this tree and starts its own cubebi-kctest-..., cubebi-proxytest-... or cubebi-kimitest-... containers), and the
 # self-tests of scripts/slots.sh and scripts/check-clean-merge.sh (plan 1.1 package 8; cubebi-slottest-... dummies and
@@ -433,13 +434,65 @@ jobs:
       - name: Seed the demo dashboard
         run: ./scripts/seed-demo.sh
 
-      # The group names app and kc stand for every case of each database (G1 review of package 3, S3), so a case added
-      # to the test runs here without a change to this file; the test's self-test fails if the two lists here together
+      # The group names app, old and kc stand for every case of each (G1 review of package 3, S3), so a case added to
+      # the test runs here without a change to this file; the test's self-test fails if the three lists here together
       # are not every case.
       - name: Restore runbook test, the app database (test-restore-runbook.sh)
         run: |
           CUBEBI_TESTS_ALLOW_LIVE=1 \
             CUBEBI_RESTORE_CASES=app \
+            ./scripts/test-restore-runbook.sh
+
+      - name: On failure, show the containers and their last log lines
+        if: failure() || cancelled()  # also when the job hits its time limit
+        run: |
+          docker compose ps -a || true
+          for c in $(docker compose ps -a --format '{{.Name}}' 2>/dev/null); do
+            echo "::group::$c (last 80 lines)"
+            docker logs --tail 80 "$c" 2>&1 || true
+            echo "::endgroup::"
+          done
+
+  # The same for a dump whose reports are still the table charts (plan 1.6 package 1, migration 0007). A job of its own:
+  # the case takes about 4 minutes, and `restore` took 26m39s of its 35 (pull request #68), so with it that job would come
+  # within 5 minutes of its limit.
+  restore-0007:
+    runs-on: ubuntu-latest
+    # Expected about 9 minutes: build and start 3m26s as measured for `restore` above, the seed, and one case (a backup,
+    # a stop, a restore, a start and a verify.sh run, about 4 minutes, and a second backup). Update this line with the
+    # first run's time.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (tag v4)
+        with:
+          persist-credentials: false  # leave no token in .git/config for the steps below
+
+      - name: Tool versions
+        run: |
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker compose version
+          git --version
+          python3 --version
+
+      - name: Create .env (secrets generated in this run only; two made-up host names)
+        run: |
+          SEED_ANCHOR_DATE=2026-12-02 ./scripts/init-env.sh
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=' .env
+          sed -i 's/^CUBEBI_ALLOWED_HOSTS=$/CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example/' .env
+          grep -qx 'CUBEBI_ALLOWED_HOSTS=alpha.rehearsal.example,beta.rehearsal.example' .env
+
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait
+
+      - name: Seed the demo dashboard
+        run: ./scripts/seed-demo.sh
+
+      - name: Restore runbook test, a dump from before migration 0007 (test-restore-runbook.sh)
+        run: |
+          CUBEBI_TESTS_ALLOW_LIVE=1 \
+            CUBEBI_RESTORE_CASES=old \
             ./scripts/test-restore-runbook.sh
 
       - name: On failure, show the containers and their last log lines

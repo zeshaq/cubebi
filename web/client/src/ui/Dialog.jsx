@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import Button from './Button.jsx';
 
 // A confirmation (pattern 3 of plan 2.0: settings go in a side panel; a dialog asks "are you sure?"), with one exception:
-// Explore's save dialog, which asks for the new chart's name in one field (plan 2.0 package 4, D-2.0-d). It is the
+// Explore's save dialog, which asks for the new report's name in one field (plan 2.0 package 4, D-2.0-d). It is the
 // browser's own modal <dialog>, so focus stays inside it while it is open. It opens with focus on Cancel, the safe answer,
 // unless the caller names a first-focus target (`initialFocus`, a ref: the save dialog's name field), which is then
 // focused and, when it is a text field, its text selected, so that typing replaces it. `describedBy` names the element

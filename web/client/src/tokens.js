@@ -96,7 +96,7 @@ export const SCALE = {
   '--shadow-pop': '0 8px 30px rgba(0, 0, 0, 0.18)',
 };
 
-// Categorical palette of the charts, validated on 2026-12-02 for colour-blind separation and contrast against
+// Categorical palette for charting, validated on 2026-12-02 for colour-blind separation and contrast against
 // both surfaces. The validator was an external tool (the data-visualisation skill bundled with
 // Claude Code); it is not in this repository. It passed in light and dark; a light-mode contrast
 // warning on four hues is the reason every chart also offers a table view. Re-validate before

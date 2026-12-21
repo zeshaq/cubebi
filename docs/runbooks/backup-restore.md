@@ -38,7 +38,7 @@ a manual procedure.
 
 | State | Where | Back it up? |
 |---|---|---|
-| Saved charts, dashboards, query log | Database `bi_app` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes** |
+| Saved reports, dashboards, query log | Database `bi_app` in `cubebi-db` (volume `cubebi-pgdata`) | **Yes** |
 | Sign-in sessions | Table `sessions` in `bi_app` ([ADR 0025](/decisions/0025-sign-in-and-sessions)) | **No.** The backup keeps the table but never a row, and a restore empties it: everyone signs in again |
 | Sign-out cut-offs | Table `signed_out_everywhere` in `bi_app` | **Yes.** Every sign-out writes one. An older restore loses later cut-offs; repeat "Sign out everywhere" for anyone who signed out after the backup |
 | Audit log | Table `audit_log` in `bi_app` ([ADR 0032](/decisions/0032-audit-log)) | **Yes**, in every backup. Kept forever and append-only; a restore puts it back to the backup's time (see the restore's notes) |
@@ -177,12 +177,13 @@ DUMP=backups/bi_app-20261203T101500Z-4bf8e83.dump
 # runbook-block: counts
 docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -U bi_app -d bi_app <<'SQL'
 SELECT s.nspname AS schema,
-  (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.charts', s.nspname), false, true, '')))[1]::text::int AS charts,
+  (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %s',
+    coalesce(to_regclass(format('%I.reports', s.nspname)), to_regclass(format('%I.charts', s.nspname)))), false, true, '')))[1]::text::int AS reports,
   (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboards', s.nspname), false, true, '')))[1]::text::int AS dashboards,
   (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboard_items', s.nspname), false, true, '')))[1]::text::int AS tiles
 FROM pg_namespace s
 WHERE (s.nspname = 'public' OR s.nspname LIKE 'restore\_saved\_%')
-  AND to_regclass(format('%I.charts', s.nspname)) IS NOT NULL
+  AND coalesce(to_regclass(format('%I.reports', s.nspname)), to_regclass(format('%I.charts', s.nspname))) IS NOT NULL
   AND to_regclass(format('%I.dashboards', s.nspname)) IS NOT NULL
   AND to_regclass(format('%I.dashboard_items', s.nspname)) IS NOT NULL
 ORDER BY s.nspname;
@@ -191,7 +192,9 @@ SQL
 
 It prints one line per schema that holds the app's tables: `public` (what the app shows) and, after a restore, the
 set-aside `restore_saved_…` (what it showed before). `./scripts/verify.sh` checks that the stack works; it does not
-look at the saved charts and dashboards, so these counts, and the app itself, are how you check the content.
+look at the saved reports and dashboards, so these counts, and the app itself, are how you check the content. The
+reports were the table `charts` until migration 0007 (task 1.6.1): the blocks count and accept either name, so content
+from before it is seen too.
 
 **4. Restore:**
 
@@ -201,14 +204,16 @@ look at the saved charts and dashboards, so these counts, and the app itself, ar
   set -euo pipefail
   : "${DUMP:?set DUMP to the dump to restore first (step 2); nothing was changed}"
   docker exec -i cubebi-db pg_restore --list < "$DUMP" > /dev/null   # the table of contents reads (not the data)
-  # What the dump holds, from its table of contents: the app's three tables in public, and not Keycloak's table
+  # What the dump holds, from its table of contents: the app's three tables in public (reports was charts
+  # before migration 0007, which cubebi-migrate applies to such a dump below), and not Keycloak's table
   # migration_model (the keycloak dump of a backup sits beside the bi_app dump, with the same stamp).
   holds="$(docker exec -i cubebi-db pg_restore --list < "$DUMP" |
     docker exec -i cubebi-db psql -X -q -At -v ON_ERROR_STOP=1 -U bi_app -d bi_app \
       -c "CREATE TEMP TABLE toc_lines (line text)" \
       -c "\copy toc_lines from pstdin with (format csv, delimiter E'\x01', quote E'\x02')" \
       -c "SELECT CASE WHEN EXISTS (SELECT 1 FROM toc_lines WHERE line ~ ' TABLE [^ ]+ migration_model ') THEN 'keycloak'
-            WHEN (SELECT count(DISTINCT substring(line FROM ' TABLE public (charts|dashboards|dashboard_items) '))
+            WHEN (SELECT count(DISTINCT replace(substring(line FROM
+                ' TABLE public (reports|charts|dashboards|dashboard_items) '), 'charts', 'reports'))
               FROM toc_lines) = 3 THEN 'app' ELSE 'other' END")"
   case "$holds" in
     app) ;;
@@ -217,8 +222,8 @@ look at the saved charts and dashboards, so these counts, and the app itself, ar
         "restore-keycloak block (Restore the Keycloak database). Nothing was changed." >&2
       exit 1 ;;
     *)
-      echo "$DUMP does not hold the app's tables charts, dashboards and dashboard_items in schema public ($holds):" \
-        "is it a bi_app dump? Nothing was changed." >&2
+      echo "$DUMP does not hold the app's tables reports (or charts), dashboards and dashboard_items in schema public" \
+        "($holds): is it a bi_app dump? Nothing was changed." >&2
       exit 1 ;;
   esac
   saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_ops -d bi_app \
@@ -285,9 +290,9 @@ SQL
 ```
 
 - It stops before changing anything when `DUMP` is unset or names a file that cannot be read, when `pg_restore`
-  cannot read the dump's table of contents, when that table of contents does not list the app's tables `charts`,
-  `dashboards` and `dashboard_items` in `public` or lists Keycloak's table `migration_model` (a `keycloak` dump given
-  by mistake: its message names the restore-keycloak block; it is read into a temporary table of the `psql` session,
+  cannot read the dump's table of contents, when that table of contents does not list the app's tables `reports`
+  (or `charts`, their name before migration 0007), `dashboards` and `dashboard_items` in `public` or lists Keycloak's
+  table `migration_model` (a `keycloak` dump given by mistake: its message names the restore-keycloak block; it is read into a temporary table of the `psql` session,
   so nothing is written to the database), when a set-aside schema from an earlier restore still exists (the message
   says which block to use), or when a container does not run the image its `cubebi-…:local` name has now, or one of
   those images does not exist (see [Before you start](#before-you-start-the-folder-and-the-commit-the-stack-runs)).
@@ -315,8 +320,9 @@ SQL
   log's trigger refuses changes to its rows, not the restore's moves of whole schemas.)
 - `docker compose up -d --wait` is the path every deploy takes: it runs `cubebi-migrate` first, and starts the
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
-  `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
-  CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
+  `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump from before migration 0007 holds
+  the table `charts`; `cubebi-migrate` renames it to `reports`, with every row and id. A dump taken by
+  a newer version of CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
 - `./scripts/verify.sh` checks the running stack (197 checks, 201 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
@@ -342,7 +348,7 @@ put-back block is the one to use.
 BEGIN;
 DO $$
 BEGIN
-  IF to_regclass('public.charts') IS NULL OR to_regclass('public.dashboards') IS NULL
+  IF coalesce(to_regclass('public.reports'), to_regclass('public.charts')) IS NULL OR to_regclass('public.dashboards') IS NULL
      OR to_regclass('public.dashboard_items') IS NULL THEN
     RAISE EXCEPTION 'public does not hold the app tables, so the set-aside schema may be the only copy of the content: put it back instead (the put-back block). Nothing was changed.';
   END IF;
@@ -384,10 +390,12 @@ from before the restore; the backup of step 1 does not hold those records either
       docker exec -i cubebi-db psql -X -At -v ON_ERROR_STOP=1 -v saved="$saved" -U bi_app -d bi_app <<'SQL'
 SELECT format('%s schema %s, which holds %s.',
   CASE WHEN s.nspname = 'public' THEN 'About to drop' ELSE 'and put back' END, s.nspname,
-  CASE WHEN to_regclass(format('%I.charts', s.nspname)) IS NULL OR to_regclass(format('%I.dashboards', s.nspname)) IS NULL
+  CASE WHEN coalesce(to_regclass(format('%I.reports', s.nspname)), to_regclass(format('%I.charts', s.nspname))) IS NULL
+         OR to_regclass(format('%I.dashboards', s.nspname)) IS NULL
          OR to_regclass(format('%I.dashboard_items', s.nspname)) IS NULL THEN 'none of the app tables'
-    ELSE format('%s chart(s), %s dashboard(s) and %s tile(s)',
-      (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.charts', s.nspname), false, true, '')))[1],
+    ELSE format('%s report(s), %s dashboard(s) and %s tile(s)',
+      (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %s',
+        coalesce(to_regclass(format('%I.reports', s.nspname)), to_regclass(format('%I.charts', s.nspname)))), false, true, '')))[1],
       (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboards', s.nspname), false, true, '')))[1],
       (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboard_items', s.nspname), false, true, '')))[1])
   END)
@@ -463,7 +471,7 @@ and drop it with this block (by hand, once per older schema):
 BEGIN;
 DO $$
 BEGIN
-  IF to_regclass('public.charts') IS NULL OR to_regclass('public.dashboards') IS NULL
+  IF coalesce(to_regclass('public.reports'), to_regclass('public.charts')) IS NULL OR to_regclass('public.dashboards') IS NULL
      OR to_regclass('public.dashboard_items') IS NULL THEN
     RAISE EXCEPTION 'public does not hold the app tables: put the newest set-aside schema back first. Nothing was changed.';
   END IF;
@@ -755,7 +763,7 @@ tested by `./scripts/test-keycloak.sh` on throwaway containers, not by the runbo
 ## Start completely clean
 
 ```sh
-docker compose down -v      # DELETES both data volumes: warehouse, charts, dashboards, query log, pre-aggregations,
+docker compose down -v      # DELETES both data volumes: warehouse, reports, dashboards, query log, pre-aggregations,
                             # and Keycloak's database: every realm, user, password, one-time-code set-up and key
 ```
 

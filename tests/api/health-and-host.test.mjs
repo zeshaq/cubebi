@@ -20,7 +20,7 @@ test('an allowed Host name is accepted with any port and in any case', async () 
 });
 
 test('a foreign Host header is refused with 403 on every path', async () => {
-  for (const [method, path] of [['GET', '/api/health'], ['GET', '/api/charts'], ['GET', '/'],
+  for (const [method, path] of [['GET', '/api/health'], ['GET', '/api/reports'], ['GET', '/'],
     ['POST', '/internal/query-log'], ['GET', '/cubejs-api/v1/meta']]) {
     const res = await rawRequest(method, path, { Host: 'attacker.example:18450' });
     assert.equal(res.status, 403, `${method} ${path}`);
@@ -42,7 +42,7 @@ test('an unknown /api path answers 404', async () => {
 });
 
 test('a malformed JSON body answers 400', async () => {
-  const res = await api('POST', '/api/charts', '{"name": ');
+  const res = await api('POST', '/api/reports', '{"name": ');
   assert.equal(res.status, 400);
   assert.equal(typeof res.body.error, 'string');
 });

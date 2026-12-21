@@ -2,7 +2,7 @@
 
 ```
 browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allow-list, security headers)
-              ├─ React app (built files): Explore · Charts · Dashboards · Data model
+              ├─ React app (built files): Explore · Reports · Dashboards · Data model
               ├─ /internal/*  404, never forwarded
               ├─ /auth/*  path guard, then only realm cubebi's sign-in pages ──► cubebi-keycloak (:8080, no published port)
               │             └─ its own database "keycloak" in cubebi-db
@@ -10,7 +10,7 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
               └─ /api/*, /cubejs-api/* ──► cubebi-platform  (Node/Express, TypeScript, :8080, no published port)
                    ├─ /api/auth/*, /api/me     sign-in (code flow + PKCE), sessions ──► table "sessions" in "bi_app"
                    │                           token, keys, revocation ──► cubebi-keycloak inside cubebi-net
-                   ├─ /api/*                   charts & dashboards ──► Postgres db "bi_app"
+                   ├─ /api/*                   reports, dashboards ──► Postgres db "bi_app"
                    ├─ /cubejs-api/v1/{load,meta,sql,dry-run,cubesql,convert-query,sql-filters,running-query}
                    │    proxied with a per-person JWT ──► cubebi-cube (Cube Core API, :4000; SQL protocol closed)
                    │                                          ├─ Postgres db "warehouse" (read-only role)
@@ -23,7 +23,7 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
 
 | Service | Image | Role |
 |---|---|---|
-| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `charts`, `dashboards`, `dashboard_items`, the `query_log`, signed-in `sessions` and `signed_out_everywhere` cut-offs; its schema comes only from the migrations (`schema_migrations` records which are applied). |
+| `cubebi-db` | `postgres:16-alpine` | Two databases. `warehouse` holds the business data; Cube reads it as `cube_reader`, a read-only role. `bi_app` holds the app's metadata: `reports`, `dashboards`, `dashboard_items`, the `query_log`, signed-in `sessions` and `signed_out_everywhere` cut-offs; its schema comes only from the migrations (`schema_migrations` records which are applied). |
 | `cubebi-cube` | `cubebi-cube:local`, built from `cube/` on `cubejs/cube:v1.8.35` | Semantic layer in production mode. Compiles the model built into its image (`cube/cube.js` and `cube/model/`, [ADR 0024](/decisions/0024-cube-configuration-in-an-image)), plans SQL and serves the REST API, including semantic SQL over REST (`cubesql`, `cubesql/params`, `convert-query`, `sql-filters`, which run on Cube's SQL interface inside the container). Its SQL protocol (the Postgres wire protocol on `:15432`) has no published port and refuses every sign-in (`checkSqlAuth` in `cube/cube.js`, [ADR 0029](/decisions/0029-sql-protocol-closed)). Does not build pre-aggregations. |
 | `cubebi-cube-refresh` | `cubebi-cube:local`, the same image | Refresh worker: builds and refreshes pre-aggregations, so builds never compete with user queries. |
 | `cubebi-cubestore` | `cubejs/cubestore:v1.8.35` | Stores and serves pre-aggregation rollups. |
@@ -70,7 +70,7 @@ Routing is case-sensitive and strict. The built client remains public code; it r
 After the CSRF check, a role gate (task 1.5.1, [ADR 0031](/decisions/0031-roles-and-permissions)) decides every other
 request by the person's realm role, from one table of routes and permissions: a route the table does not list is 404 to
 everyone, and one above the person's role is `403 {"error":"Not allowed for your role"}`. A person with no role is a
-Viewer: they may read and run dashboards and charts, but saving needs Explorer, and the generated SQL, semantic SQL,
+Viewer: they may read and run dashboards and reports, but saving needs Explorer, and the generated SQL, semantic SQL,
 Cube's `meta` with a query string and the query log need Developer. The table and the roles are in
 [Roles and permissions](/reference/configuration#roles-and-permissions).
 
@@ -94,7 +94,7 @@ Cube's `meta` with a query string and the query log need Developer. The table an
 
 - **Platform service** (`platform/src`, TypeScript with `strict` on, [ADR 0018](/decisions/0018-platform-service)
   and [ADR 0019](/decisions/0019-typescript-for-new-code)): Express 5, `pg`, `jsonwebtoken`. Provides the REST
-  API for charts and dashboards, the Cube proxy and the query-log receiver. The proxy serves the built client.
+  API for reports and dashboards, the Cube proxy and the query-log receiver. The proxy serves the built client.
   `index.html` is never cached; hashed assets are cached permanently. A `Host` allow-list applies to every
   request, followed by session default deny and CSRF before body parsing. Unexpected errors return a generic 500. It checks its environment variables at start and stops with a
   message that names a missing or malformed one, without its value. It shuts down cleanly on `SIGTERM`. Split by

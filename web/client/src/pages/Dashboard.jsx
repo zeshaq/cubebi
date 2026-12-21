@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, can } from '../api.js';
 import Chart, { DataTable } from '../components/Chart.jsx';
+import { isSqlReport, mayRun, reportHref } from '../components/reportQuery.js';
 import useCubeQuery, { lastRefreshTime } from '../components/useCubeQuery.js';
 import {
   addLanded, addWidth, clearDone, clearReloads, deleteCancel, emptyMessage, errorHome, errorKey, errorPlace, errorWhat,
@@ -32,7 +33,7 @@ import Toast from '../ui/Toast.jsx';
 // - A failed change is shown where it was made (under the header for the name, description and date range, under the
 //   toolbar for an add, in the panel for a tile's width, move and removal, in the dialog for the delete), and when that
 //   place is not on screen as the failure arrives (the panel closed or on another tile, edit mode left), under the header,
-//   naming its chart. The page keeps one error per thing (dashboardChanges.js, errorKey), so two failures of different
+//   naming its report. The page keeps one error per thing (dashboardChanges.js, errorKey), so two failures of different
 //   things both stay. The dashboard is read again first, so the page shows the saved state, and only then is "Try again"
 //   offered: it applies that one change again to the dashboard as it now is (never an old body, which would undo a newer
 //   change), and is queued at most once per error (startRetry). When its turn comes it does nothing unless its error is
@@ -63,16 +64,16 @@ const strings = {
   done: 'Done',
   name: 'Dashboard name',
   dateRange: 'Date range',
-  asSaved: 'As saved per chart',
+  asSaved: 'As saved per report',
   viewChanged: 'Changed for this view',
   viewChangedTitle: 'This view uses another date range than the saved one. Nothing is saved.',
   resetView: 'Reset to saved',
   description: 'Description',
-  addChart: 'Add saved chart…',
-  addChartLabel: 'Add saved chart',
-  newChart: 'New chart',
+  addReport: 'Add saved report…',
+  addReportLabel: 'Add saved report',
+  newReport: 'New report',
   deleteDashboard: 'Delete dashboard',
-  deleteText: (name) => `Delete “${name}”? Saved charts are kept.`,
+  deleteText: (name) => `Delete “${name}”? Saved reports are kept.`,
   deleting: 'Deleting…',
   cancel: 'Cancel',
   retry: 'Try again',
@@ -80,22 +81,22 @@ const strings = {
   deleteFailed: 'The dashboard could not be deleted',
   deleteWaitingAutomatic: 'The sign-in service is not answering, so the dashboard has not been deleted yet. CubeBI will try again by itself in a few seconds, which deletes it if the service answers. Try again now, or cancel to keep it.',
   deleteWaiting: 'The sign-in service is not answering, so the dashboard has not been deleted yet. Try again, or cancel to keep it.',
-  emptyWrites: 'This dashboard is empty. Choose Edit to add saved charts.',
-  emptyEditing: 'This dashboard is empty. Add a saved chart, or build a new one.',
+  emptyWrites: 'This dashboard is empty. Choose Edit to add saved reports.',
+  emptyEditing: 'This dashboard is empty. Add a saved report, or build a new one.',
   emptyRead: 'This dashboard is empty.',
   loadFailed: 'The dashboard could not be loaded',
   failed: {
     name: 'The name could not be saved',
     description: 'The description could not be saved',
     date_range: 'The date range could not be saved',
-    add: 'The chart could not be added',
+    add: 'The report could not be added',
     width: 'The width could not be saved',
     move: 'The tile could not be moved',
     remove: 'The tile could not be removed',
   },
-  // The same, shown away from its place (under the header): named by its chart.
+  // The same, shown away from its place (under the header): named by its report.
   failedFor: {
-    add: (name) => `The chart “${name}” could not be added`,
+    add: (name) => `The report “${name}” could not be added`,
     width: (name) => `The width of “${name}” could not be saved`,
     move: (name) => `The tile “${name}” could not be moved`,
     remove: (name) => `The tile “${name}” could not be removed`,
@@ -103,15 +104,15 @@ const strings = {
   reloadFailed: 'The change was saved, but the dashboard could not be reloaded',
   reloadFailedFor: (name) => `The change to “${name}” was saved, but the dashboard could not be reloaded`,
   rereadFailed: 'The dashboard could not be read again either, so the page may not show the saved state.',
-  addLanded: 'The dashboard, read again, holds one more tile of this chart than before: the chart may have been added after all. Check the tiles before trying again.',
+  addLanded: 'The dashboard, read again, holds one more tile of this report than before: the report may have been added after all. Check the tiles before trying again.',
   saved: {
     name: 'Name saved',
     description: 'Description saved',
     date_range: 'Date range saved',
-    add: 'Chart added',
+    add: 'Report added',
     width: 'Width saved',
     move: 'Moved',
-    remove: 'Tile removed. The saved chart is kept.',
+    remove: 'Tile removed. The saved report is kept.',
   },
   settings: 'Settings',
   settingsFor: (name) => `Settings: ${name}`,
@@ -121,20 +122,20 @@ const strings = {
   moveEarlier: 'Move earlier',
   moveLater: 'Move later',
   remove: 'Remove',
-  removeNote: 'Remove takes the tile off this dashboard. The saved chart is kept.',
+  removeNote: 'Remove takes the tile off this dashboard. The saved report is kept.',
   // A tile
   showTable: 'Show table',
   showChart: 'Show chart',
   openExplore: 'Open in Explore',
-  openChart: 'Open the chart',
-  tileFailed: "This chart's data could not be loaded",
-  noFields: 'This chart has no fields yet.',
-  noFieldsWrites: 'This chart has no fields yet. Open it in Explore to choose some.',
+  openReport: 'Open the report',
+  tileFailed: "This report's data could not be loaded",
+  noFields: 'This report has no fields yet.',
+  noFieldsWrites: 'This report has no fields yet. Open it in Explore to choose some.',
   empty: 'No data',
   emptyRange: 'No data for this date range',
   slow: 'Still working…',
   stopWaiting: 'Stop waiting',
-  stopped: 'Stopped waiting for this chart. The query may still be running on the server.',
+  stopped: 'Stopped waiting for this report. The query may still be running on the server.',
   refreshed: 'Data refreshed',
   loaded: 'Loaded',
   loading: 'Loading',
@@ -147,22 +148,28 @@ const META = ['name', 'description', 'date_range'];
 
 function Tile({ item, dateRange, editing, writes, onSettings, settingsOpen }) {
   const [showTable, setShowTable] = useState(false);
+  const sql = isSqlReport(item.report);
+  const allowed = mayRun(item.report, can);
   const query = useMemo(() => {
-    const q = item.chart.query;
-    if (!dateRange || !q.timeDimensions?.length) return q;
+    const q = item.report.query;
+    // An sql report keeps its own range: a dashboard's date range applies to json reports only.
+    if (sql || !dateRange || !q.timeDimensions?.length) return q;
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
-  }, [item.chart.query, dateRange]);
+  }, [item.report.query, sql, dateRange]);
   const {
     loading, slow, stopped, error, reference, retry, stop, resultSet, query: loaded, loadedAt,
-  } = useCubeQuery(query, { slowAfter: SLOW_AFTER });
-  const type = item.chart.viz?.type || 'table';
+  } = useCubeQuery(allowed ? query : null, { slowAfter: SLOW_AFTER, kind: sql ? 'sql' : 'json' });
+  const type = sql ? 'table' : item.report.viz?.type || 'table';
   // The freshness belongs to the result shown: none once the tile has stopped waiting or failed.
   const fresh = resultSet && !stopped && !error ? freshness(lastRefreshTime(resultSet), loadedAt, strings) : null;
   const toggles = !['table', 'kpi'].includes(type);
 
   let body;
-  if (!queryReady(item.chart.query)) {
-    // A chart saved with no measure, dimension or granularity: nothing is ever loaded, so no Skeleton.
+  if (!allowed) {
+    // Semantic SQL for a role without cube.semantic-sql: nothing is asked of Cube, and this is no error.
+    body = <NoAccess compact />;
+  } else if (!sql && !queryReady(item.report.query)) {
+    // A report saved with no measure, dimension or granularity: nothing is ever loaded, so no Skeleton.
     body = <EmptyState message={writes ? strings.noFieldsWrites : strings.noFields} />;
   } else if (error) {
     body = isRoleRefusal(error)
@@ -180,14 +187,14 @@ function Tile({ item, dateRange, editing, writes, onSettings, settingsOpen }) {
   return (
     <section className={`card tile${item.width === 2 ? ' wide' : ''}`} data-tile={item.id}>
       <div className="tile-head">
-        {writes
-          ? <a href={`#/explore/${item.chart.id}`} className="tile-title" title={strings.openExplore}>{item.chart.name}</a>
-          : <a href={`#/chart/${item.chart.id}`} className="tile-title" title={strings.openChart}>{item.chart.name}</a>}
+        <a href={reportHref(item.report, writes)} className="tile-title" title={writes && !sql ? strings.openExplore : strings.openReport}>
+          {item.report.name}
+        </a>
         {editing && (
           <Button
             className="tile-settings"
             data-settings-for={item.id}
-            aria-label={strings.settingsFor(item.chart.name)}
+            aria-label={strings.settingsFor(item.report.name)}
             aria-expanded={settingsOpen}
             onClick={() => onSettings(item.id)}
           >
@@ -254,7 +261,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const [d, setD] = useState(null);
   const current = useRef(null); // the dashboard as it is now, read by the queue when a change's turn comes
   const [viewRange, setViewRange] = useState(undefined);
-  const [charts, setCharts] = useState([]);
+  const [reports, setReports] = useState([]);
   const [loadError, setLoadError] = useState(null);
   const [editing, setEditing] = useState(false);
   const [panelId, setPanelId] = useState(null);
@@ -298,7 +305,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   useEffect(() => {
     alive.current = true;
     load();
-    if (writes) api.get('/api/charts').then(setCharts).catch(() => {});
+    if (writes) api.get('/api/reports').then(setReports).catch(() => {});
     // A delete not yet sent (queued, or waiting for the sign-in service) when the page goes is dropped: nothing would
     // show it any more. One being sent runs to its end, and moves nobody (alive).
     return () => {
@@ -321,7 +328,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   }, [tellUnsaved]);
 
   // The panel's tile vanished (removed, here or by a reload): the panel closes and focus goes to the next tile's
-  // Settings, else the previous one's, else "Add saved chart…". The closing panel's own effects run first, so this wins.
+  // Settings, else the previous one's, else "Add saved report…". The closing panel's own effects run first, so this wins.
   useEffect(() => {
     if (!d) return;
     const ids = d.items.map((i) => i.id);
@@ -385,11 +392,11 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
     if (request.method === 'DELETE') return api.del(request.path);
     throw new TypeError(`Unknown method ${request.method}`);
   };
-  // The chart a change is about, by name, for an error shown away from its place: the tile's chart, or the chart added.
+  // The report a change is about, by name, for an error shown away from its place: the tile's report, or the report added.
   const labelOf = (change) => {
     if (change.kind === 'meta') return '';
-    if (change.kind === 'add') return charts.find((c) => c.id === change.chartId)?.name || '';
-    return current.current?.items.find((i) => i.id === change.itemId)?.chart?.name || '';
+    if (change.kind === 'add') return reports.find((c) => c.id === change.reportId)?.name || '';
+    return current.current?.items.find((i) => i.id === change.itemId)?.report?.name || '';
   };
   // A failure is stored under its thing's key (replacing an older failure of the same thing) and brought into view.
   const failed = (error) => {
@@ -460,7 +467,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           done();
           fail({
             reread: Boolean(again),
-            landed: Boolean(again) && change.kind === 'add' && addLanded(before, again, change.chartId),
+            landed: Boolean(again) && change.kind === 'add' && addLanded(before, again, change.reportId),
             message: e.message,
           });
           return;
@@ -729,17 +736,17 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           />
           <select
             ref={addRef}
-            aria-label={strings.addChartLabel}
+            aria-label={strings.addReportLabel}
             value=""
             onChange={(e) => {
-              const chart = charts.find((x) => String(x.id) === e.target.value);
-              if (chart) save({ kind: 'add', chartId: chart.id, width: addWidth(chart) });
+              const report = reports.find((x) => String(x.id) === e.target.value);
+              if (report) save({ kind: 'add', reportId: report.id, width: addWidth(report) });
             }}
           >
-            <option value="">{strings.addChart}</option>
-            {charts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value="">{strings.addReport}</option>
+            {reports.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <Button href="#/explore">{strings.newChart}</Button>
+          <Button href="#/explore">{strings.newReport}</Button>
         </div>
       )}
       {toolbarErrors.length > 0 && <div className="save-errors">{errorBlocks(toolbarErrors)}</div>}
@@ -763,7 +770,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
       <SidePanel
         open={Boolean(panelItem)}
         focusKey={panelItem ? panelItem.id : null}
-        title={panelItem ? strings.settingsFor(panelItem.chart.name) : ''}
+        title={panelItem ? strings.settingsFor(panelItem.report.name) : ''}
         onClose={() => setPanelId(null)}
       >
         {panelItem && (

@@ -15,7 +15,7 @@ import Skeleton from '../ui/Skeleton.jsx';
 
 const strings = {
   title: 'Audit log',
-  intro: 'Sign-ins, changes to charts and dashboards, refusals and “view as”, newest first. Records are kept forever and cannot be changed.',
+  intro: 'Sign-ins, changes to reports and dashboards, refusals and “view as”, newest first. Records are kept forever and cannot be changed.',
   filters: 'Filters',
   subject: 'Subject',
   name: 'Name',
