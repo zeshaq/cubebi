@@ -419,6 +419,7 @@ refuse web/client/src/main.jsx
 refuse web/client/src/ui/Shell.jsx
 refuse web/client/src/ui/NoAccess.jsx
 refuse web/client/src/components/viewAs.js
+refuse web/client/src/components/reportQuery.js
 refuse web/client/src/ui/ViewAsPanel.jsx
 refuse web/client/src/ui/ViewAsBanner.jsx
 refuse docs/runbooks/*
@@ -1218,7 +1219,7 @@ FORMS
   # Every path here is one the table refuses (one for each row with no wildcard, at least one for each with), or one of no row.
   local refused=(.gitattributes .gitignore web/client/src/api.js web/client/src/AuthViews.jsx web/client/src/App.jsx
     web/client/src/main.jsx web/client/src/ui/Shell.jsx web/client/src/ui/NoAccess.jsx web/client/src/components/viewAs.js
-    web/client/src/ui/ViewAsPanel.jsx web/client/src/ui/ViewAsBanner.jsx docs/runbooks/r.md
+    web/client/src/components/reportQuery.js web/client/src/ui/ViewAsPanel.jsx web/client/src/ui/ViewAsBanner.jsx docs/runbooks/r.md
     docs/guide/workflow.md docs/design/operating-model.md docs/reference/versions.md docs/.vitepress/config.mts
     docs/.vitepress/theme/note.md docs/package.json docs/package-lock.json docs/roadmap/Tree.vue web/package.json
     web/package-lock.json web/client/index.html web/client/vite.config.js tests/ui/driver.mjs tests/api/a.test.mjs

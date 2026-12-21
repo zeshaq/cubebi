@@ -412,7 +412,7 @@ untracked files included. A moved file counts with both its paths. The table is 
 
 | Verdict | Paths |
 |---|---|
-| Refused | any `.gitattributes` or `.gitignore`; in `web/client/src/`: `api.js`, `AuthViews.jsx`, `App.jsx`, `main.jsx`, `ui/Shell.jsx`, `ui/NoAccess.jsx`, `components/viewAs.js`, `ui/ViewAsPanel.jsx`, `ui/ViewAsBanner.jsx` (the session, sign-in, the CSRF token and the decisions by role, or a view-as context); `docs/runbooks/**`, `docs/guide/workflow.md`, `docs/design/operating-model.md`, `docs/reference/versions.md`, `docs/.vitepress/**`, `docs/package.json`, `docs/package-lock.json` |
+| Refused | any `.gitattributes` or `.gitignore`; in `web/client/src/`: `api.js`, `AuthViews.jsx`, `App.jsx`, `main.jsx`, `ui/Shell.jsx`, `ui/NoAccess.jsx`, `components/viewAs.js`, `ui/ViewAsPanel.jsx`, `ui/ViewAsBanner.jsx`, `components/reportQuery.js` (the session, sign-in, the CSRF token and the decisions by role, or a view-as context); `docs/runbooks/**`, `docs/guide/workflow.md`, `docs/design/operating-model.md`, `docs/reference/versions.md`, `docs/.vitepress/**`, `docs/package.json`, `docs/package-lock.json` |
 | Allowed | `web/client/src/**`, `web/client/public/**`, `tests/web/**`, `tests/ui/pages/**`, files ending in `.md` under `docs/` |
 | Refused | everything else |
 

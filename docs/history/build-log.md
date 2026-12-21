@@ -10033,3 +10033,16 @@ The search of the acceptance checks over `platform/src`, `web/client/src`, `scri
 - **Self-tests:** `verify.sh` 210, `rehearse-rebuild.sh` 344, `test-restore-runbook.sh` 307, `test-ui.sh` 110, `slots.sh` 273, `run-kimi.sh` 298, 0 failed.
 - `verify.sh`'s count is unchanged: 197 live, 201 on a copy, 199 in CI.
 - **Not verified:** CI (the time of the new job `restore-0007` is an estimate), and the live stack.
+
+### Fix round 1
+
+G1 (security), pass 1, approved with one should fix, S1: `web/client/src/components/reportQuery.js` holds a decision by role (`mayRun`), and
+the quick copy's table still accepted it as page code.
+
+- **Fixed:** `QUICK_TABLE` in `scripts/rehearse-rebuild.sh` has the row `refuse web/client/src/components/reportQuery.js`, above the `allow` rows, and
+  the file is in the self-test's list of refused paths. A fix round that changes it can no longer use the short proof. This only adds a
+  restriction to a guard script, so it is reported to the owner afterwards.
+- **Left as it was, by the round's scope:** the list of refused files in `docs/reference/configuration.md` (the quick copy's table) does not name
+  `components/reportQuery.js` yet.
+- **Verified:** `rehearse-rebuild.sh --self-test` 347 assertions, 0 failed (344 before): the row names a file of the tree, a change to the file is
+  refused by name, and the control table lets it through. `verify.sh --self-test` 210, 0 failed. No rehearsal: nothing that runs in the stack changed.
