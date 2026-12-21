@@ -826,7 +826,7 @@ hash and that no set-aside database is left. `success`, `second`, `undo` and `se
 holds exactly the restored dump's rows (and `undo` the rows from before it after the put-back), by count and hash; so
 that these compare rows that differ, also on CI's stack where no one has signed in, each writes a made-up audit row
 before the dump it restores is taken and another before the restore (`actor_sub` and `actor_name`
-`apitest-restore-<case>-dump` and `-before`, through `psql` in `<prefix>-db` as the admin role), and checks that the
+`apitest-restore-<case>-dump` and `-before`, through `psql` in `<prefix>-db` as the role `bi_app`), and checks that the
 two states differ. `audit_log` is append-only and the test never removes an audit row: **a stack it ran on keeps
 those made-up rows** unless a set-aside schema it drops holds them or a later restore takes them, and the `older` and
 `pre-sessions` cases leave `audit_log` without the rows it held before them (their dumps have none, and the test

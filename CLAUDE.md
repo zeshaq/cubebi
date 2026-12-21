@@ -186,17 +186,19 @@ Work runs in three roles ([operating model](docs/design/operating-model.md), ADR
   launcher, nothing else.
 - **Reviewer** (`.claude/agents/fable-reviewer.md`, Claude Fable): reviews plans and committed code. Read-only.
 
-**Launching an agent:** every launch unsets every name in `.env` (names read from the file, never values) before
-the agent starts, so the agent's environment carries no secret values; the one exception is `ANTHROPIC_API_KEY`
-for a Fable review, set by shell expansion at call time. A launch that skips this is stopped and restarted
-clean (agreed by the owner on 2026-12-21).
+**Launching an agent:** every launch unsets every name in the main checkout's `.env` (names read from the file, never
+values) before the agent starts, so the agent's environment holds no value of a `.env` key; `ANTHROPIC_API_KEY` is the
+only secret passed, for a Fable review, set by shell expansion at call time. Any other secret in the launching shell is
+unset too. A launch that skips this is stopped and restarted clean (agreed by the owner on 2026-12-21; the clean start in
+`docs/guide/workflow.md`).
 
 **Builder limits** (in the builder definition and every brief): no `git commit`, `push`, `merge`, `tag`,
 `stash`, `reset`, `clean`, `checkout`/`restore` of files or branch switching; no `git config`, no `git remote`,
 nothing written under `.git/`, and that includes the index: no `git add`, `git rm` or `git mv` (it deletes and
 moves files with `rm` and `mv`, and the orchestrator stages); it does not rebuild, restart, recreate, stop or write
 to the live `cubebi-…` containers or their volumes (the orchestrator deploys; read-only commands such as `docker exec … pg_dump`, `psql`
-selects, `docker logs`, `docker inspect -f` and `./scripts/verify.sh` stay allowed); no hand-typed
+selects, `docker logs`, `docker inspect -f` and `./scripts/verify.sh` stay allowed); a session on the database `bi_app`,
+live or on a copy, runs as `cubebi_ops` or `bi_app`, never as `cubebi_admin` (ADR 0038; the reviewer too); no hand-typed
 `docker compose` command, with or without a project name; no `docker … prune`, no `docker volume rm` on anything
 but its own throwaway volumes, no docker command on anything not named `cubebi-…`; other throwaway `cubebi-…`
 containers stay off `cubebi-net` and any network shared with the live stack

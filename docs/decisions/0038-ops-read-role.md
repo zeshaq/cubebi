@@ -41,7 +41,16 @@ So whoever held `bi_app`'s password could wait for the next `./scripts/verify.sh
 - An object planted in `bi_app` runs with the rights of `cubebi_ops` or of `bi_app`, never the superuser's.
 - `cubebi-db-setup` needs `APP_DB_PASSWORD`. Changing that password in `.env` alone now stops the `up` there, with a message,
   where before the migrations failed on it.
-- The scan reads text. A command put together from pieces at run time, or a session typed by hand, is not found.
+- The scan reads text, one file at a time, and refuses what it cannot follow: a session with no user that names `bi_app`, a
+  default of `bi_app`, a database in a variable outside the function that sets it, `pg_dumpall`, psql's `\c`, a connection
+  string. It does **not** find:
+  - a command or a name put together from pieces at run time, or a client whose name is in a variable or a substitution;
+  - `PGUSER`, `PGDATABASE` or `PGSERVICE` exported on an earlier line than the command;
+  - a helper sourced from another file and called with `bi_app` there;
+  - what a file from outside `scripts/`, `docs/runbooks/` and `db/` holds, given to `psql -f`;
+  - `dblink` inside a statement, or another client (`vacuumdb`, a driver).
+- A session typed by hand is not found either. For the agents it is a limit instead: a builder's or a reviewer's session on
+  `bi_app` runs as `cubebi_ops` or `bi_app`.
 - Rights `cubebi_ops` has that no grant of ours gives:
   - it may connect to the database `postgres` and make temporary tables there, because that database keeps Postgres's
     default privileges for everyone;

@@ -130,7 +130,9 @@ Written into the builder definition and every brief:
   switching. A builder that wants to abandon an attempt says so in its report; it does not discard work.
 - **The live stack.** It does not rebuild, restart, recreate, stop or write to the live `cubebi-…` containers or
   their volumes; the orchestrator deploys to the live stack. Read-only commands against it stay allowed
-  (`docker exec … pg_dump`, `psql` selects, `docker logs`, `docker inspect -f`, `./scripts/verify.sh`). No
+  (`docker exec … pg_dump`, `psql` selects, `docker logs`, `docker inspect -f`, `./scripts/verify.sh`). A session it
+  opens on the database `bi_app`, on the live stack or on a copy, runs as `cubebi_ops` or `bi_app`, never as the superuser
+  `cubebi_admin` ([ADR 0038](/decisions/0038-ops-read-role)); the same holds for the reviewer. No
   hand-typed `docker compose` command, with or without a project name. No `docker … prune`, no `docker volume rm`
   on anything but its own throwaway volumes, and no docker command on anything not named `cubebi-…`.
 - **Its slot.** It works in one slot, named in its brief, and only in the working folder the brief names for it (on
@@ -171,7 +173,8 @@ against `127.0.0.1:1855x` under the same read-only conditions as `1845x`; read-o
 `docker logs` on containers named `cubebi-rb-…`, and `docker inspect` on them only with `-f` and named fields; and
 `./scripts/verify.sh` against the copy with the variables the orchestrator gives it. It never runs
 `./scripts/rehearse-rebuild.sh` in any mode, `./scripts/test-api.sh`, `./scripts/test-ui.sh`, or `docker stop` or `docker start`, and it
-never changes the copy. Its other limits are unchanged.
+never changes the copy. A session it opens on the database `bi_app`, live or on the copy, runs as `cubebi_ops` or `bi_app`,
+never as `cubebi_admin`. Its other limits are unchanged.
 
 **Slots** (plan 1.1 package 8). When its brief names a slot, the reviewer reads the commit range with
 `git show <commit>:<path>` or from the worktree the brief names, never from the main checkout's files. It may probe
@@ -207,6 +210,11 @@ describe weaknesses before they are fixed.
    confirms that the slot's throwaway copy does not exist (a builder's first run would replace a copy kept for a
    review) and that the slot's last logged event is an end. The orchestrator takes
    a fingerprint (see "Guards").
+   **The agent's environment.** Before every launch of a builder or a reviewer, the orchestrator
+   unsets every name in the main checkout's `.env` (names read from the file, never values), so the agent's environment
+   holds no value of a `.env` key; `ANTHROPIC_API_KEY` is the only secret passed, for a Fable review, set by shell
+   expansion at call time. Any other secret in the launching shell is unset too. A launch that skips this is stopped and
+   restarted clean.
 4. **Build.** One builder implements the package in its slot's worktree, proves container changes on its slot's
    throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`), runs the checks against that copy with all the variables the script prints (they name the copy's own env file,
    so no live secret is ever sent to a copy), adds

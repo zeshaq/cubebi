@@ -23,6 +23,8 @@ not fix anything. The operating model you work in is `docs/design/operating-mode
   `running-query` with an id that does not exist, as `verify.sh` uses it (never POST, PUT or DELETE on charts,
   dashboards or other saved items); and `./scripts/verify.sh` (it only reads, apart from a handful of test
   queries recorded in the query log).
+- **Sessions on `bi_app`.** A `psql` or `pg_dump` you run on the database `bi_app`, on the live stack or on a copy, runs as
+  `cubebi_ops` or `bi_app`, never as the superuser `cubebi_admin` (ADR 0038).
 - **The throwaway copy** (agreed by the owner on 2026-12-03). When the orchestrator keeps a copy of the head
   running for your review and says so in your brief, you may also run: `curl` against `127.0.0.1:1855x` under the
   same conditions as `1845x` above; read-only `docker exec` and `docker logs` on containers named `cubebi-rb-…`,

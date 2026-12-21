@@ -221,7 +221,8 @@ scan of the sessions table (`eyJ`, then two parts ended by dots) is refused, so 
   `keycloak`, with the roles `cube_reader`, `bi_app` and `keycloak`, the read role `cubebi_ops`, and the superuser
   `cubebi_admin`, used only for setup and for the backup and restore of `keycloak`
   ([ADR 0003](/decisions/0003-one-postgres-two-databases)). No script or runbook opens `bi_app` as the superuser, so code
-  planted there by whoever holds `bi_app`'s password, or carried in a dump, does not run with the superuser's rights;
+  planted there by whoever holds `bi_app`'s password, or carried in a dump, does not run with the superuser's rights when a
+  script or a runbook block runs (a session typed by hand as `cubebi_admin` is not covered);
   `cubebi_ops` reads `bi_app`, writes no table, and has no password, so the published port refuses it
   ([ADR 0038](/decisions/0038-ops-read-role); `verify.sh`: "cubebi_ops reads every table and sequence of bi_app and can
   write none"). None of CubeBI's controls apply

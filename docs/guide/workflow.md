@@ -169,7 +169,9 @@ Written into the builder definition and every brief:
   switching. A builder that wants to abandon an attempt says so in its report; it does not discard work.
 - **The live stack.** It does not rebuild, restart, recreate, stop or write to the live `cubebi-…` containers or
   their volumes; the orchestrator deploys to the live stack. Read-only commands against it stay allowed
-  (`docker exec … pg_dump`, `psql` selects, `docker logs`, `docker inspect -f`, `./scripts/verify.sh`). No
+  (`docker exec … pg_dump`, `psql` selects, `docker logs`, `docker inspect -f`, `./scripts/verify.sh`). A session it
+  opens on the database `bi_app`, on the live stack or on a copy, runs as `cubebi_ops` or `bi_app`, never as the superuser
+  `cubebi_admin` ([ADR 0038](/decisions/0038-ops-read-role)); the same holds for the reviewer. No
   hand-typed `docker compose` command, with or without a project name. No `docker … prune`, no `docker volume rm`
   on anything but its own throwaway volumes, and no docker command on anything not named `cubebi-…`.
 - **Its throwaway copy.** Its slot's throwaway copy of the stack (agreed by the owner on 2026-12-03, 2026-12-11 and
@@ -234,6 +236,11 @@ fixed.
    session, is idle). The orchestrator writes a `slot-event`, exports `scripts/agent-fingerprint.sh` and
    `scripts/slots.sh` from the slot's committed `HEAD` into a folder of its own scratch folder and proves each copy by
    its hash, and takes the slot's fingerprint with those copies into the scratch folder (see [Guards](#guards)).
+   **The agent's environment.** Before every launch of a builder or a reviewer, the orchestrator
+   unsets every name in the main checkout's `.env` (names read from the file, never values), so the agent's environment
+   holds no value of a `.env` key; `ANTHROPIC_API_KEY` is the only secret passed, for a Fable review, set by shell
+   expansion at call time. Any other secret in the launching shell is unset too. A launch that skips this is stopped and
+   restarted clean.
 4. **Build.** One builder implements the package in its slot's worktree, following the isolation and secret rules
    below, then:
    - proves container changes on its slot's throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`) and runs
@@ -502,7 +509,8 @@ builder anywhere.
 **Clean start per slot:** the worktree is clean and on its branch, the slot's copy and test objects are absent, the
 slot's last logged event is an end (a slot with no event in the log, as in a new session, is idle), a `slot-event` is
 written, the fingerprint copies are exported from the slot's committed `HEAD` and proved by hash (see
-[Guards](#guards)) and the slot's fingerprint is taken with them. At most one agent runs in a slot; a review of a slot's range runs only
+[Guards](#guards)) and the slot's fingerprint is taken with them, and the agent is started with a clean environment (step 3
+of the loop). At most one agent runs in a slot; a review of a slot's range runs only
 while that slot has no builder.
 
 **The freeze.** While any agent runs, in any slot, the orchestrator does not fetch, pull, merge into `main`, tag or

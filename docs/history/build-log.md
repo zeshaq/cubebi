@@ -9890,3 +9890,35 @@ Each was put, in the self-test, into a tree that passes; the scan's answer is be
   passes in a minimal environment.
 - `platform/` 1118 tests with lint, types and format; `tests/web/` 89, `tests/cube/` 44; the docs build.
 - **Not verified:** CI, and the live stack: the two new checks pass there only after the deploy that creates the role.
+
+### Fix round 1
+
+Answers G1 pass 1 (security tier, `bd1d86c..734b65b`: approve, three should fixes). Built in slot 1 from `2abe2b9`.
+
+- **S1, an agent's own session on `bi_app`.** The builder's and the reviewer's limits now say that such a session runs as `cubebi_ops` or
+  `bi_app`, never as `cubebi_admin`, on the live stack and on a copy: in both definitions, `kimi/builder.md` (the shared block), `CLAUDE.md`,
+  the workflow page and the operating model. `security.md` claims it for scripts and runbook blocks only.
+- **S2, the scan.** It refuses what it cannot follow, and case 20 plants 24 more lines (34 in all): every form of the finding, and ones found
+  while fixing it (a variable set again, `shift`, `"$@"`, a later `-d`, an allowed variable set to `bi_app`, `pg_restore --create`). A function now
+  has an end, so a line after it is not read as its own. The forms still unread are named in the function's comment and in ADR 0038, and
+  the runbook's sentence points there.
+- **S3, the launch.** The step stands in the clean start of the workflow page and of the operating model, names the main checkout's `.env`, and
+  is reworded there and in `CLAUDE.md`: no value of a `.env` key, and `ANTHROPIC_API_KEY` the only secret passed, for a Fable review. Other
+  secrets of the launching shell are unset too.
+- **Two notes:** "as the admin role" is "as the role `bi_app`" in `configuration.md` and twice in `test-restore-runbook.sh`; the runbook says "a stack
+  without `cubebi_ops`" in place of a date.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| The stricter scan refused lines of this tree | The stand-in `docker` of `test-restore-runbook.sh` matched a `psql` with no user, and `verify.sh` holds planted lines | The stand-in's pattern names `-U bi_app`, as the runbook's command does; the planted lines carry stand-ins for the command names |
+| The scan took 6.6 seconds | A pattern that looked back from every command over the whole file | It looks at the command's own line and its continuations: 0.2 seconds |
+
+**Verified.**
+
+- **Final rehearsal** (`KEEP=1`, `--upgrade-from main --worktree`, slot 1, on the round's final code): 201 checks of `verify.sh`, "API TESTS PASSED"
+  (78, 348, 327, 56 and 72), "UI CHECKS PASSED: 202 checks in 9 files", the restore runbook 340 passed, "REHEARSAL PASSED.". Only this entry
+  was written after it started. Then `verify.sh` again on the kept copy: 201 of 201.
+- `test-keycloak.sh` 63, 0 failed. **Self-tests:** `verify.sh` 209 (case 20 finds all 34 planted lines), `run-kimi.sh` 298 (the shared limits block is
+  the same in both files), `test-restore-runbook.sh` passed. `tests/web/` 89, `tests/cube/` 44; the docs build.
+- `test-restore-runbook.sh` once more by itself on the kept copy: 340 passed, 0 failed.
+- **Not verified:** CI, and the live stack, as above.

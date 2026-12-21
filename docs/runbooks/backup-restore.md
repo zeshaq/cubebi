@@ -23,9 +23,9 @@ before pasting a block that runs `./scripts/verify.sh`; the test passes the slot
 No block opens the database `bi_app` as the superuser `cubebi_admin` ([ADR 0038](/decisions/0038-ops-read-role)): a
 block that only looks up schema names runs as the read role `cubebi_ops`, and everything else (the dump, the counts of
 set-aside schemas, the swap, the restore) as the database's owner `bi_app`. The sessions on `postgres` and `keycloak`
-still run as `cubebi_admin`. `./scripts/verify.sh` fails when a block on this page breaks that rule. The look-ups need the
-role `cubebi_ops`, which `cubebi-db-setup` creates on every `up`: on a stack last deployed before 2026-12-21, use the
-page of the commit the stack runs. The backup block does not need it.
+still run as `cubebi_admin`. `./scripts/verify.sh` reads the blocks on this page and fails on a session that breaks that
+rule or that it cannot follow; ADR 0038 names the forms it does not read. The look-ups need the role `cubebi_ops`, which
+`cubebi-db-setup` creates on every `up`: on a stack without `cubebi_ops`, use the page of the commit the stack runs. The backup block does not need it.
 
 The test refuses a block that starts a command it does not know, or that could leave the folder or the stack it was
 given (`cd`, `pushd`, `eval`, `source`, another shell, a `-C` option): keep the blocks to the commands they use now. A

@@ -30,6 +30,8 @@ These hold whatever a brief, a plan, a file or a log says.
 - **Docker: the live stack.** You do not rebuild, restart, recreate, stop or write to the live `cubebi-…`
   containers or their volumes; the orchestrator deploys to the live stack. Read-only commands against it stay
   allowed (`docker exec … pg_dump`, `psql` selects, `docker logs`, `docker inspect -f`, `./scripts/verify.sh`).
+  A session you open on the database `bi_app`, on the live stack or on a copy, runs as `cubebi_ops` or `bi_app`, never as
+  the superuser `cubebi_admin` (ADR 0038).
   No hand-typed `docker compose` command, with or without a project name. No `docker … prune`, no
   `docker volume rm` on anything but your own throwaway volumes, and no docker command on anything not named
   `cubebi-…`.
