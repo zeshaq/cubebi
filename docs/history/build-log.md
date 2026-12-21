@@ -10042,7 +10042,7 @@ the quick copy's table still accepted it as page code.
 - **Fixed:** `QUICK_TABLE` in `scripts/rehearse-rebuild.sh` has the row `refuse web/client/src/components/reportQuery.js`, above the `allow` rows, and
   the file is in the self-test's list of refused paths. A fix round that changes it can no longer use the short proof. This only adds a
   restriction to a guard script, so it is reported to the owner afterwards.
-- **Left as it was, by the round's scope:** the list of refused files in `docs/reference/configuration.md` (the quick copy's table) does not name
-  `components/reportQuery.js` yet.
+- **Reference updated:** the list of refused files in `docs/reference/configuration.md` (the quick copy's table) names
+  `components/reportQuery.js` too. The orchestrator added it after the builder's report, in the same commit (`00b7eef`).
 - **Verified:** `rehearse-rebuild.sh --self-test` 347 assertions, 0 failed (344 before): the row names a file of the tree, a change to the file is
   refused by name, and the control table lets it through. `verify.sh --self-test` 210, 0 failed. No rehearsal: nothing that runs in the stack changed.
