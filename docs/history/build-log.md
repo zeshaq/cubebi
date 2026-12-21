@@ -10046,3 +10046,12 @@ the quick copy's table still accepted it as page code.
   `components/reportQuery.js` too. The orchestrator added it after the builder's report, in the same commit (`00b7eef`).
 - **Verified:** `rehearse-rebuild.sh --self-test` 347 assertions, 0 failed (344 before): the row names a file of the tree, a change to the file is
   refused by name, and the control table lets it through. `verify.sh --self-test` 210, 0 failed. No rehearsal: nothing that runs in the stack changed.
+
+### Fix round 3
+
+CI on the pushed head failed in one job, `idp` (56 checks passed, 1 failed): `scripts/test-realm.sh` still expected the newest
+migration of the tree to be `0006`, and this package added `0007_reports.sql`.
+
+- **Fixed:** the check after the migrations in `scripts/test-realm.sh` names `bi_app at 0007` and expects `0007 t f`. Nothing else changed.
+- **Verified:** `./scripts/test-realm.sh --idp` exit 0, 57 checks passed, 0 failed; its throwaway containers, volumes, network and images
+  removed. The rest of `test-realm.sh` (job `keycloak`) was not run here.
