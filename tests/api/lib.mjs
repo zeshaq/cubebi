@@ -36,7 +36,7 @@ export const TIMEOUT_MS = 30_000;
 // A name for one test object: apitest-<what>-<random>.
 export const uniqueName = (what) => `${PREFIX}${what}-${randomUUID().slice(0, 8)}`;
 
-// A minimal valid chart query against the public views.
+// A minimal valid report query against the public views.
 export const QUERY = { measures: ['sales.revenue'], dimensions: ['sales.channel'] };
 
 // ---- The session of a test file (plan 1.3 package 3, step 1) ---------------------------------------------------
@@ -125,26 +125,26 @@ export const fakeToken = (length) =>
   ('x' + randomBytes(length).toString('base64url')).slice(0, length);
 
 // objects(t): creates test objects and deletes them when the test ends, passed or failed (t.after). Dashboards go
-// first (their tiles go with them), then charts. adoptChart(res) and adoptDashboard(res) register an object that a
+// first (their tiles go with them), then reports. adoptReport(res) and adoptDashboard(res) register an object that a
 // refusal test's POST created although it should not have (the server answered 2xx with an id), so it is deleted
 // too; call them before asserting on the answer.
 export function objects(t) {
-  const charts = [];
+  const reports = [];
   const dashboards = [];
   t.after(async () => {
     for (const id of dashboards) await api('DELETE', `/api/dashboards/${id}`).catch(() => {});
-    for (const id of charts) await api('DELETE', `/api/charts/${id}`).catch(() => {});
+    for (const id of reports) await api('DELETE', `/api/reports/${id}`).catch(() => {});
   });
   const adopt = (list, res) => {
     if (res && res.status >= 200 && res.status < 300 && res.body && Number.isInteger(res.body.id)) list.push(res.body.id);
   };
   return {
-    adoptChart(res) { adopt(charts, res); },
+    adoptReport(res) { adopt(reports, res); },
     adoptDashboard(res) { adopt(dashboards, res); },
-    async chart(fields = {}) {
-      const res = await api('POST', '/api/charts', { name: uniqueName('chart'), query: QUERY, ...fields });
-      if (res.status !== 201) throw new Error(`creating a chart answered ${res.status}: ${JSON.stringify(res.body)}`);
-      charts.push(res.body.id);
+    async report(fields = {}) {
+      const res = await api('POST', '/api/reports', { name: uniqueName('report'), query: QUERY, ...fields });
+      if (res.status !== 201) throw new Error(`creating a report answered ${res.status}: ${JSON.stringify(res.body)}`);
+      reports.push(res.body.id);
       return res.body;
     },
     async dashboard(fields = {}) {
@@ -153,8 +153,8 @@ export function objects(t) {
       dashboards.push(res.body.id);
       return res.body;
     },
-    async tile(dashboardId, chartId, width) {
-      const body = { chart_id: chartId };
+    async tile(dashboardId, reportId, width) {
+      const body = { report_id: reportId };
       if (width !== undefined) body.width = width;
       const res = await api('POST', `/api/dashboards/${dashboardId}/items`, body);
       if (res.status !== 201) throw new Error(`adding a tile answered ${res.status}: ${JSON.stringify(res.body)}`);
@@ -164,10 +164,10 @@ export function objects(t) {
 }
 
 // Rule 4 of the 1.1 plan: a "missing" object is one this test created and deleted itself.
-export async function deletedChartId(t) {
-  const c = await objects(t).chart();
-  const res = await api('DELETE', `/api/charts/${c.id}`);
-  if (res.status !== 204) throw new Error(`deleting a chart answered ${res.status}`);
+export async function deletedReportId(t) {
+  const c = await objects(t).report();
+  const res = await api('DELETE', `/api/reports/${c.id}`);
+  if (res.status !== 204) throw new Error(`deleting a report answered ${res.status}`);
   return c.id;
 }
 export async function deletedDashboardId(t) {

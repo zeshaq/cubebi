@@ -20,6 +20,8 @@
 //   throughout and its GET /api/me shows no context.
 // - The role gate follows it: under a viewer context a content write and sql are refused, with records naming viewer;
 //   the stop still answers 204; a second start answers 409 and writes no refused record.
+// - Under an explorer context (plan 1.6 package 1) a json report is saved, owned by the admin's own subject, and changing it
+//   to Semantic SQL is refused with a record that names the role explorer; the report is deleted again.
 // - No context without its record (pass 11, B1): with the fail-closed constraint a start answers 500 and nothing is
 //   stored or applied; with a context started before it, a stop answers 500 and the context stays.
 // - Role lost: with the admin role taken away under a context, the next session check ends it (exactly one view-as.stop
@@ -34,7 +36,7 @@
 import { createHash } from 'node:crypto';
 import readline from 'node:readline';
 import { cubeViaProxy } from './access-lib.mjs';
-import { BASE, logout, me, signIn, testUser } from './lib.mjs';
+import { BASE, logout, me, signIn, testUser, uniqueName } from './lib.mjs';
 
 const ORIGIN = new URL(BASE).origin;
 const ADMIN = testUser(17);
@@ -224,8 +226,8 @@ async function main() {
       [m.viewAs, m.realRole, m.role, m.permissions, m.groups, m.roles], [STORED, 'admin', 'viewer', VIEWER_PERMISSIONS, [], ['admin']]);
     check("  ... its answers are the context's (every country, cost shown)", await whose(a), 'context');
     await second('under a context of the first');
-    const write = await send(a, 'POST', '/api/charts', { name: 'apitest-viewas-refused', query: { measures: ['sales.revenue'] } });
-    if (write.status === 201 && Number.isInteger(write.json?.id)) await send(b, 'DELETE', `/api/charts/${write.json.id}`).catch(() => {});
+    const write = await send(a, 'POST', '/api/reports', { name: 'apitest-viewas-refused', query: { measures: ['sales.revenue'] } });
+    if (write.status === 201 && Number.isInteger(write.json?.id)) await send(b, 'DELETE', `/api/reports/${write.json.id}`).catch(() => {});
     const sql = await send(a, 'GET', `/cubejs-api/v1/sql?query=${encodeURIComponent(JSON.stringify({ measures: ['sales.revenue'] }))}`);
     check('under the viewer context: a content write and sql are 403', [write.status, write.text, sql.status, sql.text], [403, REFUSAL, 403, REFUSAL]);
     await poll(ADMIN, since, ofAction('refused'), 2); // in the order they were refused: these two are stored before the next
@@ -233,7 +235,7 @@ async function main() {
     check("  ... and so is the audit search, an admin's (plan 1.7 package 2)", [search.status, search.text], [403, REFUSAL]);
     const refusals = await poll(ADMIN, since, ofAction('refused'), 3);
     check('  ... their refused records name the role viewer, the test admin as actor',
-      refusals.map((r) => [r.actor_name, r.object_id, r.detail]), [[ADMIN.name, 'POST /api/charts', { role: 'viewer' }], [ADMIN.name, 'cube sql', { role: 'viewer' }],
+      refusals.map((r) => [r.actor_name, r.object_id, r.detail]), [[ADMIN.name, 'POST /api/reports', { role: 'viewer' }], [ADMIN.name, 'cube sql', { role: 'viewer' }],
         [ADMIN.name, 'GET /api/audit-log', { role: 'viewer' }]]);
     const again = await send(a, 'POST', PATH, DEV_CONTEXT);
     check('a second start under the viewer context: 409 (decided with the real role)', again.status, 409);
@@ -248,7 +250,28 @@ async function main() {
     const recs = await recordsOf(ADMIN, since);
     check('the records: one view-as.start with the context, three refusals (none for the second start), one view-as.stop stopped',
       recs.map((r) => (r.action === 'refused' ? ['refused', r.object_id] : startOf(r))),
-      [[ADMIN.name, 'view-as.start', 'ok', null, null, STORED], ['refused', 'POST /api/charts'], ['refused', 'cube sql'], ['refused', 'GET /api/audit-log'], stopOf('stopped')]);
+      [[ADMIN.name, 'view-as.start', 'ok', null, null, STORED], ['refused', 'POST /api/reports'], ['refused', 'cube sql'], ['refused', 'GET /api/audit-log'], stopOf('stopped')]);
+  }
+
+  section('An explorer context: a Semantic SQL report is refused as to an Explorer (plan 1.6 package 1)');
+  {
+    const start = await send(a, 'POST', PATH, { role: 'explorer', groups: [], country: null });
+    check('start with the role explorer: 201', start.status, 201);
+    const since = await mark();
+    const own = (await meOf(a)).sub;
+    const made = await send(a, 'POST', '/api/reports', { name: uniqueName('viewas'), query: { measures: ['sales.revenue'] } });
+    try {
+      check("under it a json report is saved, owned by the admin's own subject", [made.status, made.json?.owner_sub === own], [201, true]);
+      const sql = await send(a, 'PUT', `/api/reports/${made.json?.id}`, { name: made.json?.name, query_kind: 'sql', query: { sql: 'SELECT 1' } });
+      check('  ... and changing it to Semantic SQL is 403, decided with the role explorer', [sql.status, sql.text], [403, REFUSAL]);
+      check('  ... with one refused record that names the entry and the role',
+        (await poll(ADMIN, since, ofAction('refused'))).map((r) => [r.actor_name, r.object_id, r.detail]), [[ADMIN.name, 'PUT /api/reports/:id', { role: 'explorer' }]]);
+      const kept = await send(a, 'GET', `/api/reports/${made.json?.id}`);
+      check('  ... and the report is as it was', [kept.json?.query_kind, kept.json?.version], ['json', 1]);
+    } finally {
+      if (Number.isInteger(made.json?.id)) check('  ... it is deleted again', (await send(a, 'DELETE', `/api/reports/${made.json.id}`)).status, 204);
+      check('the stop: 204', (await send(a, 'DELETE', PATH)).status, 204);
+    }
   }
 
   section('No context without its record (the fail-closed constraint; a copy or CI only)');

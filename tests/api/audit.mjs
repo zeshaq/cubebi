@@ -7,16 +7,18 @@
 // counts, booleans or fixed codes only.
 //
 // - No unauthenticated record: twenty callbacks without a cookie, with a made-up code and state, and the requests
-//   verify.sh sends without a session (GET /api/me, POST /api/auth/logout, GET /api/charts), write no record at all.
+//   verify.sh sends without a session (GET /api/me, POST /api/auth/logout, GET /api/reports), write no record at all.
 // - Sign-in and sign-out: a sign-in writes one sign-in record for that subject; a sign-out writes one sign-out record.
-// - Content: creating, changing and deleting a chart writes the three records with the chart's id; a tile's records
+// - Content: creating, changing and deleting a report writes the three records with the report's id; a tile's records
 //   (add, update, remove) and a reorder carry the dashboard's id; deletes carry the number of tiles they removed; a
 //   delete of something already gone writes nothing.
-// - Refusals: a Viewer's refused POST /api/charts writes one refused record with the entry's name and the role;
+// - Refusals: a Viewer's refused POST /api/reports writes one refused record with the entry's name and the role;
 //   repeating it at once writes no second one. A Viewer's refused GET /cubejs-api/v1/sql and GET
 //   /cubejs-api/v1/meta?extended each write one, named "cube sql" and "cube meta"; an unmatched Cube path (404) writes
 //   none. Records written after the answer are polled for, at most 5 seconds.
-// - Fail closed (a copy, or CI): with a CHECK (false) NOT VALID constraint on audit_log, POST /api/charts answers 500 and
+// - Semantic SQL (plan 1.6 package 1): an Explorer's POST /api/reports with query_kind sql is refused in the route, with
+//   the same kind of record, naming the same entry and the role explorer.
+// - Fail closed (a copy, or CI): with a CHECK (false) NOT VALID constraint on audit_log, POST /api/reports answers 500 and
 //   the content hash is unchanged; the constraint is then dropped (and test-api.sh drops it on every exit path).
 // - Append-only: UPDATE, DELETE and TRUNCATE (WHERE false, inside a transaction that is rolled back, as bi_app) each
 //   fail with the trigger's own text.
@@ -115,8 +117,8 @@ async function signedIn(user) {
   return { jar, csrf: m.body.csrfToken, sub: m.body.sub };
 }
 
-// Objects to delete at the end (charts and dashboards this program made, or a refused POST wrongly accepted).
-const leftovers = { charts: new Set(), dashboards: new Set() };
+// Objects to delete at the end (reports and dashboards this program made, or a refused POST wrongly accepted).
+const leftovers = { reports: new Set(), dashboards: new Set() };
 const adopt = (kind, a) => { if (a.status >= 200 && a.status < 300 && Number.isInteger(a.json?.id)) leftovers[kind].add(a.json.id); };
 
 // ---- The program -----------------------------------------------------------------------------------------------------------
@@ -137,7 +139,7 @@ async function main() {
       const a = await browse(new Jar(), `/api/auth/callback?code=apitest-made-up-${i}&state=apitest-made-up-${i}`);
       statuses.add(a.status);
     }
-    for (const [method, path] of [['GET', '/api/me'], ['POST', '/api/auth/logout'], ['GET', '/api/charts'], ['POST', '/api/charts']]) {
+    for (const [method, path] of [['GET', '/api/me'], ['POST', '/api/auth/logout'], ['GET', '/api/reports'], ['POST', '/api/reports']]) {
       const a = await fetch(BASE + path, { method, headers: { origin: ORIGIN }, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
       await a.text();
       statuses.add(a.status);
@@ -165,64 +167,64 @@ async function main() {
   explorer = await signedIn(EXPLORER);
   {
     const before = await mark();
-    const c = await send(explorer, 'POST', '/api/charts', { name: uniqueName('audit-chart'), query: QUERY });
-    adopt('charts', c);
+    const c = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-report'), query: QUERY });
+    adopt('reports', c);
     const d = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-dashboard') });
     adopt('dashboards', d);
-    check('POST /api/charts and POST /api/dashboards answer 201', [c.status, d.status], [201, 201]);
-    const chartId = c.json?.id;
+    check('POST /api/reports and POST /api/dashboards answer 201', [c.status, d.status], [201, 201]);
+    const reportId = c.json?.id;
     const dashId = d.json?.id;
-    const put = await send(explorer, 'PUT', `/api/charts/${chartId}`, { name: c.json?.name, query: QUERY, viz: { type: 'bar' } });
-    const item = await send(explorer, 'POST', `/api/dashboards/${dashId}/items`, { chart_id: chartId });
+    const put = await send(explorer, 'PUT', `/api/reports/${reportId}`, { query_kind: 'json', name: c.json?.name, query: QUERY, viz: { type: 'bar' } });
+    const item = await send(explorer, 'POST', `/api/dashboards/${dashId}/items`, { report_id: reportId });
     const itemId = item.json?.id;
     const width = await send(explorer, 'PUT', `/api/dashboards/${dashId}/items/${itemId}`, { width: 2 });
     const order = await send(explorer, 'PUT', `/api/dashboards/${dashId}/order`, { itemIds: [itemId] });
     const remove = await send(explorer, 'DELETE', `/api/dashboards/${dashId}/items/${itemId}`);
-    const again = await send(explorer, 'POST', `/api/dashboards/${dashId}/items`, { chart_id: chartId });
+    const again = await send(explorer, 'POST', `/api/dashboards/${dashId}/items`, { report_id: reportId });
     const delDash = await send(explorer, 'DELETE', `/api/dashboards/${dashId}`);
     if (delDash.status === 204) leftovers.dashboards.delete(dashId);
-    const delChart = await send(explorer, 'DELETE', `/api/charts/${chartId}`);
-    if (delChart.status === 204) leftovers.charts.delete(chartId);
+    const delReport = await send(explorer, 'DELETE', `/api/reports/${reportId}`);
+    if (delReport.status === 204) leftovers.reports.delete(reportId);
     check('the changes answer as before (200, 201, 200, 204, 204, 201, 204, 204)',
-      [put.status, item.status, width.status, order.status, remove.status, again.status, delDash.status, delChart.status],
+      [put.status, item.status, width.status, order.status, remove.status, again.status, delDash.status, delReport.status],
       [200, 201, 200, 204, 204, 201, 204, 204]);
     const rows = await recordsOf(EXPLORER, before);
     const s = (r) => [r.action, r.outcome, r.object_type, r.object_id, r.detail];
-    const C = String(chartId);
+    const C = String(reportId);
     const D = String(dashId);
     check('the records, in order: each action with its object type, id and detail (ids compared, not printed)',
-      rows.map(s).map((x) => [x[0], x[1], x[2], x[2] === 'chart' && x[3] === C ? 'chart' : x[2] === 'dashboard' && x[3] === D ? 'dashboard' : x[2] === 'dashboard_item' && x[3] === String(itemId) ? 'item' : x[2] === 'dashboard_item' && x[3] === String(again.json?.id) ? 'item2' : 'other',
+      rows.map(s).map((x) => [x[0], x[1], x[2], x[2] === 'report' && x[3] === C ? 'report' : x[2] === 'dashboard' && x[3] === D ? 'dashboard' : x[2] === 'dashboard_item' && x[3] === String(itemId) ? 'item' : x[2] === 'dashboard_item' && x[3] === String(again.json?.id) ? 'item2' : 'other',
         x[4].dashboard_id === undefined ? x[4] : { ...x[4], dashboard_id: x[4].dashboard_id === dashId ? 'dashboard' : 'other' }]),
       [
-        ['chart.create', 'ok', 'chart', 'chart', {}],
+        ['report.create', 'ok', 'report', 'report', {}],
         ['dashboard.create', 'ok', 'dashboard', 'dashboard', {}],
-        ['chart.update', 'ok', 'chart', 'chart', {}],
+        ['report.update', 'ok', 'report', 'report', {}],
         ['dashboard.item.add', 'ok', 'dashboard_item', 'item', { dashboard_id: 'dashboard' }],
         ['dashboard.item.update', 'ok', 'dashboard_item', 'item', { dashboard_id: 'dashboard' }],
         ['dashboard.order', 'ok', 'dashboard', 'dashboard', { dashboard_id: 'dashboard' }],
         ['dashboard.item.remove', 'ok', 'dashboard_item', 'item', { dashboard_id: 'dashboard' }],
         ['dashboard.item.add', 'ok', 'dashboard_item', 'item2', { dashboard_id: 'dashboard' }],
         ['dashboard.delete', 'ok', 'dashboard', 'dashboard', { cascaded_items: 1 }],
-        ['chart.delete', 'ok', 'chart', 'chart', { cascaded_items: 0 }],
+        ['report.delete', 'ok', 'report', 'report', { cascaded_items: 0 }],
       ]);
     const m2 = await mark();
-    const gone = await send(explorer, 'DELETE', `/api/charts/${chartId}`);
+    const gone = await send(explorer, 'DELETE', `/api/reports/${reportId}`);
     const goneDash = await send(explorer, 'DELETE', `/api/dashboards/${dashId}`);
-    const goneChange = await send(explorer, 'PUT', `/api/charts/${chartId}`, { name: uniqueName('audit-gone'), query: QUERY });
+    const goneChange = await send(explorer, 'PUT', `/api/reports/${reportId}`, { query_kind: 'json', name: uniqueName('audit-gone'), query: QUERY });
     check('a delete of what is already gone stays 204 and a change of it 404, and none writes a record',
       [gone.status, goneDash.status, goneChange.status, (await recordsOf(EXPLORER, m2)).length], [204, 204, 404, 0]);
-    // A chart deleted with a tile on a dashboard counts the tile it removed.
-    const c3 = await send(explorer, 'POST', '/api/charts', { name: uniqueName('audit-chart'), query: QUERY });
-    adopt('charts', c3);
+    // A report deleted with a tile on a dashboard counts the tile it removed.
+    const c3 = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-report'), query: QUERY });
+    adopt('reports', c3);
     const d3 = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-dashboard') });
     adopt('dashboards', d3);
-    await send(explorer, 'POST', `/api/dashboards/${d3.json?.id}/items`, { chart_id: c3.json?.id });
-    await send(explorer, 'POST', `/api/dashboards/${d3.json?.id}/items`, { chart_id: c3.json?.id });
+    await send(explorer, 'POST', `/api/dashboards/${d3.json?.id}/items`, { report_id: c3.json?.id });
+    await send(explorer, 'POST', `/api/dashboards/${d3.json?.id}/items`, { report_id: c3.json?.id });
     const m3 = await mark();
-    const del3 = await send(explorer, 'DELETE', `/api/charts/${c3.json?.id}`);
-    if (del3.status === 204) leftovers.charts.delete(c3.json?.id);
-    check('a chart deleted with two tiles: chart.delete carries cascaded_items 2',
-      (await recordsOf(EXPLORER, m3)).map((r) => [r.action, r.detail]), [['chart.delete', { cascaded_items: 2 }]]);
+    const del3 = await send(explorer, 'DELETE', `/api/reports/${c3.json?.id}`);
+    if (del3.status === 204) leftovers.reports.delete(c3.json?.id);
+    check('a report deleted with two tiles: report.delete carries cascaded_items 2',
+      (await recordsOf(EXPLORER, m3)).map((r) => [r.action, r.detail]), [['report.delete', { cascaded_items: 2 }]]);
   }
 
   section('Refusals by role (the Viewer, user 12): one record per session and entry within 60 s, the entry named');
@@ -230,17 +232,17 @@ async function main() {
   {
     const before = await mark();
     const name = uniqueName('audit-refused');
-    const first = await send(viewer, 'POST', '/api/charts', { name, query: QUERY });
-    adopt('charts', first);
-    check("a Viewer's POST /api/charts is refused (403)", first.status, 403);
-    const recs = await poll(VIEWER, before, ofAction('refused', (r) => r.object_id === 'POST /api/charts'));
-    check('  ... one refused record: outcome refused, type route, the entry POST /api/charts, the role viewer',
-      recs.map((r) => [r.outcome, r.object_type, r.object_id, r.detail]), [['refused', 'route', 'POST /api/charts', { role: 'viewer' }]]);
-    const second = await send(viewer, 'POST', '/api/charts', { name, query: QUERY });
-    adopt('charts', second);
+    const first = await send(viewer, 'POST', '/api/reports', { name, query: QUERY });
+    adopt('reports', first);
+    check("a Viewer's POST /api/reports is refused (403)", first.status, 403);
+    const recs = await poll(VIEWER, before, ofAction('refused', (r) => r.object_id === 'POST /api/reports'));
+    check('  ... one refused record: outcome refused, type route, the entry POST /api/reports, the role viewer',
+      recs.map((r) => [r.outcome, r.object_type, r.object_id, r.detail]), [['refused', 'route', 'POST /api/reports', { role: 'viewer' }]]);
+    const second = await send(viewer, 'POST', '/api/reports', { name, query: QUERY });
+    adopt('reports', second);
     await sleep(1_500);
     check('repeating it at once is refused again and writes no second record',
-      [second.status, (await recordsOf(VIEWER, before)).filter((r) => r.action === 'refused' && r.object_id === 'POST /api/charts').length], [403, 1]);
+      [second.status, (await recordsOf(VIEWER, before)).filter((r) => r.action === 'refused' && r.object_id === 'POST /api/reports').length], [403, 1]);
 
     const sql = await send(viewer, 'GET', `/cubejs-api/v1/sql?query=${encodeURIComponent(JSON.stringify(QUERY))}`);
     const meta = await send(viewer, 'GET', '/cubejs-api/v1/meta?extended');
@@ -254,6 +256,19 @@ async function main() {
     await sleep(1_500);
     check('an unmatched Cube path and an unmatched API path answer 404 and write no record',
       [unknown.status, unknownApi.status, await newSince(m2)], [404, 404, 0]);
+  }
+
+  section('A Semantic SQL report refused to the Explorer (plan 1.6 package 1): the record of a permission decided from the body');
+  {
+    const before = await mark();
+    const refusedSql = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-sql'), query_kind: 'sql', query: { sql: 'SELECT 1' } });
+    adopt('reports', refusedSql);
+    check("an Explorer's POST /api/reports with query_kind sql is refused (403, the fixed body)",
+      [refusedSql.status, refusedSql.text], [403, '{"error":"Not allowed for your role"}']);
+    await poll(EXPLORER, before, ofAction('refused'));
+    check('  ... one refused record, the entry POST /api/reports and the role explorer, and no other record',
+      (await recordsOf(EXPLORER, before)).map((r) => [r.action, r.outcome, r.object_type, r.object_id, r.detail]),
+      [['refused', 'refused', 'route', 'POST /api/reports', { role: 'explorer' }]]);
   }
 
   section('Fail closed: a change whose record cannot be written does not happen (a copy, or CI)');
@@ -270,13 +285,13 @@ async function main() {
       failClosedAdded = true;
       check('the constraint apitest_audit_fail_closed is on audit_log', added, '1');
       const before = await ask('hash');
-      const a = await send(explorer, 'POST', '/api/charts', { name: uniqueName('audit-fail-closed'), query: QUERY });
-      adopt('charts', a);
+      const a = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-fail-closed'), query: QUERY });
+      adopt('reports', a);
       const d = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-fail-closed') });
       adopt('dashboards', d);
       // Compared as booleans: a wrongly accepted change's body (the saved row) is never printed.
       const fixed = '{"error":"Internal error"}';
-      check('POST /api/charts and POST /api/dashboards answer 500 with the fixed body',
+      check('POST /api/reports and POST /api/dashboards answer 500 with the fixed body',
         [a.status, a.text === fixed, d.status, d.text === fixed], [500, true, 500, true]);
       check('  ... and the content hash is unchanged (nothing was saved)', (await ask('hash')) === before, true);
       check('the constraint is dropped again', await ask('failclosed', 'drop'), '0');
@@ -303,14 +318,14 @@ async function searchCases() {
   section("The search (GET /api/audit-log): an Admin finds its own actions' records, newest first (user 15)");
   const before = await mark();
   admin = await signedIn(ADMIN);
-  const chart = await send(admin, 'POST', '/api/charts', { name: uniqueName('audit-search'), query: QUERY });
-  adopt('charts', chart);
+  const report = await send(admin, 'POST', '/api/reports', { name: uniqueName('audit-search'), query: QUERY });
+  adopt('reports', report);
   await sleep(50); // the window below ends between the two records, compared in milliseconds
-  const gone = await send(admin, 'DELETE', `/api/charts/${chart.json?.id}`);
-  if (gone.status === 204) leftovers.charts.delete(chart.json?.id);
+  const gone = await send(admin, 'DELETE', `/api/reports/${report.json?.id}`);
+  if (gone.status === 204) leftovers.reports.delete(report.json?.id);
   const stored = (await recordsOf(ADMIN, before)).reverse();
-  check('the Admin signed in, created a chart and deleted it: three records',
-    stored.map((r) => r.action), ['chart.delete', 'chart.create', 'sign-in']);
+  check('the Admin signed in, created a report and deleted it: three records',
+    stored.map((r) => r.action), ['report.delete', 'report.create', 'sign-in']);
   const [deleted, created, signIn_] = stored.map((r) => r.id);
   const quiet = await mark();
 
@@ -331,7 +346,7 @@ async function searchCases() {
   check('by a part of the name, in capitals', (await find(admin, { ...since, actor_name: ADMIN.name.slice(-8).toUpperCase() })).ids, [deleted, created, signIn_]);
   const wild = await find(admin, { actor_name: `${ADMIN.name.slice(0, -1)}_` });
   check('  ... a _ is no wildcard: nothing', [wild.status, wild.ids], [200, []]);
-  check('by action and subject', (await find(admin, { ...since, actor_sub: admin.sub, action: 'chart.create' })).ids, [created]);
+  check('by action and subject', (await find(admin, { ...since, actor_sub: admin.sub, action: 'report.create' })).ids, [created]);
   check('by outcome and subject', [(await find(admin, { ...since, actor_sub: admin.sub, outcome: 'ok' })).ids, (await find(admin, { ...since, actor_sub: admin.sub, outcome: 'refused' })).ids], [[deleted, created, signIn_], []]);
   check("by a window from the creation's time to the deletion's: the start is in it, the end is not",
     (await find(admin, { actor_sub: admin.sub, from: at(1), to: at(0) })).ids, [created]);
@@ -403,12 +418,12 @@ async function queryLogNames() {
 async function cleanUp() {
   if (failClosedAdded) await ask('failclosed', 'drop').catch(() => {});
   if (queryRowSubject) await ask('qldel', queryRowSubject).catch(() => {});
-  if (!leftovers.charts.size && !leftovers.dashboards.size) return;
+  if (!leftovers.reports.size && !leftovers.dashboards.size) return;
   const writer = explorer ?? (await signedIn(EXPLORER).catch(() => null));
   if (!writer) return;
   explorer = writer;
   for (const id of leftovers.dashboards) await send(writer, 'DELETE', `/api/dashboards/${id}`).catch(() => {});
-  for (const id of leftovers.charts) await send(writer, 'DELETE', `/api/charts/${id}`).catch(() => {});
+  for (const id of leftovers.reports) await send(writer, 'DELETE', `/api/reports/${id}`).catch(() => {});
 }
 
 /** The run's records, searched for this program's secrets; and test-api.sh's own scan of them. */

@@ -26,6 +26,9 @@
 //   start and stop a context are marked realRole and compared with the session's real role, so an admin in a viewer
 //   context can always stop it and is answered 409, not 403, on a second start. A refusal names the role it was decided
 //   with (under a context, the context's).
+// - One permission is decided in a route, from the body: saving a report whose query is Semantic SQL needs
+//   cube.semantic-sql beside the entry's content.write (src/routes/reports.ts, plan 1.6 package 1, ADR 0039). Its refusal
+//   is this gate's (refuseByRole, and the refusal hook with the entry's name).
 // The pattern matching is the router's own (an Express router, case-sensitive and strict, as the app's), with its own
 // decoding of the path. Every route of the gate's router is registered for every method and looks the method up in the
 // table itself, so the router never builds its automatic answer to OPTIONS from the gate's patterns.
@@ -79,12 +82,12 @@ export function refuseByRole(res: Response): void {
 
 /**
  * Called after a refusal by role has been answered, with the session, its effective role and the name of the table entry
- * ("POST /api/charts", or "cube sql" for a Cube entry): the audit log's refusal record (src/audit.ts, refusalRecorder).
+ * ("POST /api/reports", or "cube sql" for a Cube entry): the audit log's refusal record (src/audit.ts, refusalRecorder).
  * It must not throw and never changes the answer, which is already sent.
  */
 export type RefusalHook = (session: SessionRow, role: Role, entry: string) => void;
 
-/** The name of a table entry in a refusal record: its method and pattern, "POST /api/charts". */
+/** The name of a table entry in a refusal record: its method and pattern, "POST /api/reports". */
 export const tableEntryName = (e: Pick<RouteEntry, 'method' | 'path'>): string => `${e.method} ${e.path}`;
 /** The name of a Cube entry in a refusal record: "cube " and its key in CUBE_PERMISSIONS, "cube sql". */
 export const cubeEntryName = (path: string): string => `cube ${path}`;
@@ -94,8 +97,8 @@ export const PATHS = {
   me: '/api/me',
   logout: '/api/auth/logout',
   logoutEverywhere: '/api/auth/logout-everywhere',
-  charts: '/api/charts',
-  chart: '/api/charts/:id',
+  reports: '/api/reports',
+  report: '/api/reports/:id',
   dashboards: '/api/dashboards',
   dashboard: '/api/dashboards/:id',
   dashboardItems: '/api/dashboards/:id/items',
@@ -136,13 +139,13 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
   ...read(PATHS.me, 'signed-in'),
   { method: 'POST', path: PATHS.logout, permission: 'signed-in' },
   { method: 'POST', path: PATHS.logoutEverywhere, permission: 'signed-in' },
-  ...read(PATHS.charts, 'content.read'),
-  ...read(PATHS.chart, 'content.read'),
+  ...read(PATHS.reports, 'content.read'),
+  ...read(PATHS.report, 'content.read'),
   ...read(PATHS.dashboards, 'content.read'),
   ...read(PATHS.dashboard, 'content.read'),
-  { method: 'POST', path: PATHS.charts, permission: 'content.write' },
-  { method: 'PUT', path: PATHS.chart, permission: 'content.write' },
-  { method: 'DELETE', path: PATHS.chart, permission: 'content.write' },
+  { method: 'POST', path: PATHS.reports, permission: 'content.write' },
+  { method: 'PUT', path: PATHS.report, permission: 'content.write' },
+  { method: 'DELETE', path: PATHS.report, permission: 'content.write' },
   { method: 'POST', path: PATHS.dashboards, permission: 'content.write' },
   { method: 'PUT', path: PATHS.dashboard, permission: 'content.write' },
   { method: 'DELETE', path: PATHS.dashboard, permission: 'content.write' },

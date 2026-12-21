@@ -9951,3 +9951,107 @@ Answers G1 scoped pass 2 (security tier, `2abe2b9..94a3032`: approve, two new sh
 - **Self-tests:** `verify.sh` 210 (209 before), `test-restore-runbook.sh` 306, `run-kimi.sh` 298, 0 failed. The scan as it was before this
   round, put under the new case 20, misses 17 of the 19 new lines. `tests/web/` 89, `tests/cube/` 44; the docs build.
 - **Not verified:** CI, and the live stack, as above.
+
+## 2026-12-21 · Plan 1.6 package 1 (task 1.6.1): reports become the central object
+
+Built in slot 1 from `b7467ce` (plan revision 3 of the package, security tier). The saved chart is a report now
+([ADR 0039](/decisions/0039-report-object)): in the database, the API, the audit log, the client and the tests. One migration
+(`0007_reports.sql`), no realm script, no `.env` key.
+
+### What was done
+
+- **The migration** renames `charts` to `reports` in place, with its sequence and keys, and `dashboard_items.chart_id` to `report_id`. It adds
+  `query_kind`, `owner_sub` and `version`, and the report's actions and object type to the audit log's two checks. Every `chart.*` value stays.
+- **The API:** `/api/reports` in place of `/api/charts`, with no alias. A create records the owner, an update counts the version and must name
+  `query_kind`. Saving Semantic SQL needs `cube.semantic-sql`, decided in the route from the body with the effective role, with the gate's
+  403 and a `refused` record.
+- **The client:** `#/reports` and `#/reports/<id>`. A Semantic SQL report runs through the Cube client's `cubeSql` and is shown as a table; a role
+  below Developer sees "Your role does not allow this" on the page and on a tile, and nothing is asked of Cube. Explore does not edit one.
+- **The scripts and the runbook:** the content hash reads a stack from before 0007 as the migration leaves it, so it compares across the
+  upgrade. The restore blocks accept a dump from before and after 0007, and a new case `pre-reports` proves it, in a CI job of its own
+  (`restore-0007`, twelve jobs now).
+- `platform/src/cubeProxy.ts` and `web/client/src/api.js` needed no change for `cubesql`.
+
+### The deploy's window
+
+Between `cubebi-migrate` renaming the table and the start of the new platform, the old platform's chart routes, and the dashboards that
+join it, answer 500. A tab opened before the deploy gets 404 for its reports until it is loaded again. Old links to `#/charts` and
+`#/chart/<id>` open the dashboards.
+
+### Problems and fixes
+
+- **Explore did not open.** The rename left one use of `chartId` in `Explore.jsx`, an undefined name, so the page crashed. The client's build and
+  the web tests do not see that; the browser checks did, on the first rehearsal. A lint for undefined names over the client and `tests/`, run by hand
+  with the platform's ESLint, found no other. No job of CI runs such a lint on the client.
+- **The first rehearsal also failed one new API test.** It compared the report inside a dashboard's answer with the report itself, text for text,
+  and the two write their times differently: the tile's come from Postgres (`row_to_json`, microseconds), the report's from JavaScript. As before
+  this package. The test compares them as moments.
+- **Amounts in a Semantic SQL table looked like plain numbers.** Cube names a measure's format in the answer's schema, so the table uses it.
+- **The first rehearsal was stopped** during its browser checks (each check of Explore waited 90 seconds). On its copy the restore cases this
+  package touches ran by themselves: `pre-reports`, `wrong-dump`, `undo`, `older` and `pre-sessions`, 84 checks, 0 failed.
+- **The self-test of `test-ui.sh` fails two cases in the builder's own session,** for the launcher's variable the entry of 2026-12-20 names, and passes in
+  a minimal environment. Every script here ran in one.
+
+### Departures from the plan
+
+- **Files the plan does not list:** `web/client/src/components/reportQuery.js` with `tests/web/report-query.test.mjs` (the rules of the two kinds, and
+  Cube's SQL answer in the form the table view reads), `web/client/src/components/useCubeQuery.js` and `exploreQuery.js`, comments or labels in
+  `Dialog.jsx`, `icons.jsx`, `tokens.js`, `validate.ts` and `errors.ts`, `docs/guide/repository.md`, `docs/design/platform.md`, `docs/index.md`,
+  ADR 0032 (a note) and the sidebar `docs/.vitepress/config.mts`.
+- **`test-api.sh` hands the `node --test` files user 13, the Explorer,** as well as users 1 to 4: none of those four is an Explorer, and the refusal in
+  `reports.test.mjs` needs one.
+- **The view-as case runs in an explorer context, not a viewer's:** a viewer's is refused by the gate before the route reads the body, so it would
+  not show the new rule.
+- **An sql text of white space only is refused** too, like an empty one.
+
+### What still says "charts"
+
+The search of the acceptance checks over `platform/src`, `web/client/src`, `scripts/`, `tests/` and `docs/runbooks/` finds, beside `echarts`:
+
+- **The shape before 0007, by design:** `rehearse-rebuild.sh` and `test-migrations.sh` (the hash, the pinned schema of 0001 to 0006, case R),
+  `test-restore-runbook.sh` (`UNDO_0007`, the cases `older`, `pre-sessions` and `pre-reports`, the refusal's text), and the look-ups and notes of
+  `backup-restore.md` and `rebuild.md`.
+- **The proof that the old path is gone:** `tests/api/reports.test.mjs`.
+- **Comments that say what reports were:** `reports.ts`, `App.jsx`, `auditActions.js`, `Reports.jsx`, `seed-demo.sh`, `explore-query.test.mjs`.
+- **Drawings, not saved objects:** a comment in `tests/ui/driver.mjs` and a message in `explore-query.test.mjs`.
+
+### Verified
+
+- **The dump-based proof** (workflow, "Adding a migration", step 3): a read-only dump of the live `bi_app`, without the session rows, in a throwaway
+  Postgres without a network, upgraded from 0006 to 0007 by the runner. Seven reports with their ids, one dashboard, seven tiles; the content
+  hash is equal before and after; `audit_log`, `query_log` and `signed_out_everywhere` are unchanged; the schema differs only in what 0007
+  names. The container and the dump are removed.
+- `test-migrations.sh` 162, 0 failed (case R is new). The migration's SHA-256 pinned in `migrate.test.ts` is
+  `c8a4f811197dc1acc8262b035514e96b818c11551b45d2987a1ac439c8ead0fd`.
+- **Final rehearsal** (`KEEP=1`, `--upgrade-from main --worktree`, slot 1, on the final code): the seven reports, their ids and the dashboard's tiles the
+  same across the upgrade (the content hash), 201 checks of `verify.sh`, "API TESTS PASSED" (`node --test` 90, session cases 78, the matrix 348,
+  roles 327, audit 58, view as 79), "UI CHECKS PASSED: 214 checks in 9 files", the restore runbook 362 passed, "REHEARSAL PASSED.". After it
+  started only this entry and one word of the getting-started page were written. Then `verify.sh` again on the kept copy: 201 of 201.
+- Screenshots looked at, light and dark, wide and narrow: the list, a report's page, a Semantic SQL report as a table and refused on its page and
+  on a tile, Explore after a save, and a dashboard in edit mode.
+- `platform/` 1157 tests with lint, types and format; `tests/web/` 95, `tests/cube/` 44; the docs build.
+- **Self-tests:** `verify.sh` 210, `rehearse-rebuild.sh` 344, `test-restore-runbook.sh` 307, `test-ui.sh` 110, `slots.sh` 273, `run-kimi.sh` 298, 0 failed.
+- `verify.sh`'s count is unchanged: 197 live, 201 on a copy, 199 in CI.
+- **Not verified:** CI (the time of the new job `restore-0007` is an estimate), and the live stack.
+
+### Fix round 1
+
+G1 (security), pass 1, approved with one should fix, S1: `web/client/src/components/reportQuery.js` holds a decision by role (`mayRun`), and
+the quick copy's table still accepted it as page code.
+
+- **Fixed:** `QUICK_TABLE` in `scripts/rehearse-rebuild.sh` has the row `refuse web/client/src/components/reportQuery.js`, above the `allow` rows, and
+  the file is in the self-test's list of refused paths. A fix round that changes it can no longer use the short proof. This only adds a
+  restriction to a guard script, so it is reported to the owner afterwards.
+- **Reference updated:** the list of refused files in `docs/reference/configuration.md` (the quick copy's table) names
+  `components/reportQuery.js` too. The orchestrator added it after the builder's report, in the same commit (`00b7eef`).
+- **Verified:** `rehearse-rebuild.sh --self-test` 347 assertions, 0 failed (344 before): the row names a file of the tree, a change to the file is
+  refused by name, and the control table lets it through. `verify.sh --self-test` 210, 0 failed. No rehearsal: nothing that runs in the stack changed.
+
+### Fix round 3
+
+CI on the pushed head failed in one job, `idp` (56 checks passed, 1 failed): `scripts/test-realm.sh` still expected the newest
+migration of the tree to be `0006`, and this package added `0007_reports.sql`.
+
+- **Fixed:** the check after the migrations in `scripts/test-realm.sh` names `bi_app at 0007` and expects `0007 t f`. Nothing else changed.
+- **Verified:** `./scripts/test-realm.sh --idp` exit 0, 57 checks passed, 0 failed; its throwaway containers, volumes, network and images
+  removed. The rest of `test-realm.sh` (job `keycloak`) was not run here.

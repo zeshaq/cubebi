@@ -58,7 +58,8 @@ builds, starts and verifies the stack and runs the API tests on every pull reque
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
 secret check that counts for condition 3 is still the orchestrator's local run before the push. Every job of
-`ci.yml` must pass; it has eleven: `stack`, `api-sets`, `api (core)`, `api (roles)`, `api (audit)`, `api (view-as)`, `restore`, `restore-keycloak`,
+`ci.yml` must pass; it has twelve: `stack`, `api-sets`, `api (core)`, `api (roles)`, `api (audit)`, `api (view-as)`, `restore`, `restore-0007`,
+`restore-keycloak`,
 `keycloak`, `idp` and `static` (`idp`, since package 4 of epic 1.4, runs `./scripts/test-realm.sh --idp`, the proof with a
 second identity provider). The API tests run in the `api` jobs since package 10 of epic 1.4 and no longer in `stack`:
 `api-sets` runs `./scripts/test-api.sh --list-sets`, which prints the names of the sets from the script's own table, and
@@ -87,8 +88,9 @@ second fix round), the third job, `keycloak`, runs `./scripts/test-keycloak.sh` 
 side with the other two: they need no running stack (each builds its own `cubebi-kctest-…` images and containers), and
 in `stack` they took it past its time limit. Since package 3 of epic 1.2, the restore runbook test runs in two jobs of
 its own, `restore` (the app database's cases) and `restore-keycloak` (the Keycloak database's `kc-…` cases, each of
-which restarts Keycloak), each on a stack it builds and starts itself; `stack` no longer runs it. Since package 4 of
-epic 1.2 the two jobs name the case groups `app` and `kc`, so a new case runs in CI without a change to `ci.yml`, and
+which restarts Keycloak), each on a stack it builds and starts itself; `stack` no longer runs it. Since package 1 of
+epic 1.6 a third, `restore-0007`, restores a dump from before migration 0007 (the group `old`). Since package 4 of
+epic 1.2 these jobs name the case groups (`app` and `kc` then), so a new case runs in CI without a change to `ci.yml`, and
 `stack` also runs `./scripts/seed-users.sh` on its own stack (refused for the prefix `cubebi` without `--live` and
 with `--unforced`, then `--live` twice) and its self-test. Since package 7 of epic 1.1, `keycloak` also runs
 `./scripts/run-kimi.sh --self-test`, and a change to a file that self-test reads runs `ci.yml` even when it is Markdown:
@@ -209,7 +211,7 @@ Standing rules for builders (rules 4 and 5 of the 1.1 plan):
 - **Tests never use a literal id.** A "missing" object is one the test created and then deleted itself; serial ids
   are not reused. Every object a test creates is named with the `apitest-` prefix and deleted again, also when the
   test fails.
-- **Saved content is compared by hash, not by count.** The hash is taken over the ordered rows of `charts`,
+- **Saved content is compared by hash, not by count.** The hash is taken over the ordered rows of `reports`,
   `dashboards` and `dashboard_items` through `docker exec <prefix>-db psql`, and only the hash is printed
   (`scripts/test-api.sh` and `scripts/rehearse-rebuild.sh --upgrade-from` do this).
 - Tests that write run against a copy only: `./scripts/test-ui.sh` refuses the live address always;

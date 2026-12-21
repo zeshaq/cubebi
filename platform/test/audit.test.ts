@@ -14,6 +14,7 @@ import {
   ACTION_SPEC,
   ACTOR_NAME_MAX,
   AUDIT_ACTIONS,
+  AUDIT_OBJECT_TYPES,
   AUDIT_SQL,
   auditLog,
   auditRecord,
@@ -33,8 +34,8 @@ import { loadConfig } from '../src/config.js';
 import { newToken, sessionIdHash } from '../src/cookies.js';
 import type { Oidc } from '../src/oidc.js';
 import { CUBE_PERMISSIONS, DECIDED_IN_PROXY, ROUTE_TABLE } from '../src/permissions.js';
-import { CHART_SQL } from '../src/routes/charts.js';
 import { DASHBOARD_SQL } from '../src/routes/dashboards.js';
+import { REPORT_SQL } from '../src/routes/reports.js';
 import { Sealer } from '../src/seal.js';
 import type { SessionRow } from '../src/sessionStore.js';
 import { failingPool, RecordingAudit } from './helpers/audit.js';
@@ -42,8 +43,8 @@ import { FakeClock, MemoryStore, settle } from './helpers/memory.js';
 
 const ACTOR = { sub: 'made-up-sub', name: 'made-up-user' };
 const MIGRATION = new URL('../migrations/0004_audit_log.sql', import.meta.url);
-/** The migration whose action check is the table's today (plan 1.4 package 8 replaced 0004's). */
-const ACTIONS_MIGRATION = new URL('../migrations/0006_view_as.sql', import.meta.url);
+/** The migration whose two checks are the table's today (plan 1.6 package 1 replaced 0006's and 0004's). */
+const ACTIONS_MIGRATION = new URL('../migrations/0007_reports.sql', import.meta.url);
 
 /** A valid input for each action. */
 const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
@@ -55,6 +56,9 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'chart.create': { actor: ACTOR, action: 'chart.create', objectId: 7 },
   'chart.update': { actor: ACTOR, action: 'chart.update', objectId: 7 },
   'chart.delete': { actor: ACTOR, action: 'chart.delete', objectId: 7, detail: { cascaded_items: 0 } },
+  'report.create': { actor: ACTOR, action: 'report.create', objectId: 7 },
+  'report.update': { actor: ACTOR, action: 'report.update', objectId: 7 },
+  'report.delete': { actor: ACTOR, action: 'report.delete', objectId: 7, detail: { cascaded_items: 0 } },
   'dashboard.create': { actor: ACTOR, action: 'dashboard.create', objectId: 3 },
   'dashboard.update': { actor: ACTOR, action: 'dashboard.update', objectId: 3 },
   'dashboard.delete': { actor: ACTOR, action: 'dashboard.delete', objectId: 3, detail: { cascaded_items: 2 } },
@@ -72,7 +76,7 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
     detail: { dashboard_id: 3 },
   },
   'dashboard.order': { actor: ACTOR, action: 'dashboard.order', objectId: 3, detail: { dashboard_id: 3 } },
-  refused: { actor: ACTOR, action: 'refused', objectId: 'POST /api/charts', detail: { role: 'viewer' } },
+  refused: { actor: ACTOR, action: 'refused', objectId: 'POST /api/reports', detail: { role: 'viewer' } },
   'view-as.start': {
     actor: ACTOR,
     action: 'view-as.start',
@@ -92,20 +96,21 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it("the actions are exactly the CHECK of migration 0006 (which replaced 0004's), in the same order", async () => {
+  it("the actions are exactly the CHECK of migration 0007 (which replaced 0006's), in the same order", async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
     expect([...check.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_ACTIONS]);
-    // 0004's list is the same without the two view-as actions (plan 1.4 package 8 added them last).
+    // 0004's list is the same without the report actions (0007) and the two view-as actions (0006): no chart action went.
     const first = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(sql)?.[1] ?? '';
     expect([...first.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
-      AUDIT_ACTIONS.filter((a) => !a.startsWith('view-as.')),
+      AUDIT_ACTIONS.filter((a) => !a.startsWith('view-as.') && !a.startsWith('report.')),
     );
     expect(Object.keys(ACTION_SPEC)).toEqual([...AUDIT_ACTIONS]);
     expect(sql).toContain("CHECK (outcome IN ('ok', 'refused', 'failed'))");
-    expect(sql).toContain("CHECK (object_type IN ('chart', 'dashboard', 'dashboard_item', 'route'))");
+    const types = /CONSTRAINT audit_log_object_type_check CHECK \(object_type IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
+    expect([...types.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_OBJECT_TYPES]);
   });
 
   it('the one statement inserts, and nothing in the module updates, deletes or truncates', () => {
@@ -153,6 +158,9 @@ describe('auditRecord: every action and its detail keys', () => {
       'chart.create': 'ok chart ',
       'chart.update': 'ok chart ',
       'chart.delete': 'ok chart cascaded_items',
+      'report.create': 'ok report ',
+      'report.update': 'ok report ',
+      'report.delete': 'ok report cascaded_items',
       'dashboard.create': 'ok dashboard ',
       'dashboard.update': 'ok dashboard ',
       'dashboard.delete': 'ok dashboard cascaded_items',
@@ -212,7 +220,7 @@ describe('auditRecord: every field against hostile input', () => {
 
   it('the action: only one of the list, exactly', () => {
     for (const action of [
-      'chart.read',
+      'report.read',
       'SIGN-IN',
       ' sign-in',
       'sign-in ',
@@ -235,9 +243,9 @@ describe('auditRecord: every field against hostile input', () => {
     expect(refusedFor({ ...VALID['sign-in'], objectId: 5 })).toBe('audit record refused: object_id');
     expect(refusedFor({ ...VALID['sign-out'], objectId: 'x' })).toBe('audit record refused: object_id');
     expect(auditRecord({ ...VALID['sign-in'], objectId: null }).objectId).toBeNull();
-    expect(auditRecord({ ...VALID['chart.create'], objectId: 12 }).objectId).toBe('12');
-    expect(auditRecord({ ...VALID['chart.create'], objectId: '12' }).objectId).toBe('12');
-    expect(auditRecord({ ...VALID['chart.create'], objectId: Number.MAX_SAFE_INTEGER }).objectId).toBe(
+    expect(auditRecord({ ...VALID['report.create'], objectId: 12 }).objectId).toBe('12');
+    expect(auditRecord({ ...VALID['report.create'], objectId: '12' }).objectId).toBe('12');
+    expect(auditRecord({ ...VALID['report.create'], objectId: Number.MAX_SAFE_INTEGER }).objectId).toBe(
       String(Number.MAX_SAFE_INTEGER),
     );
     for (const objectId of [
@@ -253,8 +261,8 @@ describe('auditRecord: every field against hostile input', () => {
       ' 1',
       '1 ',
       '0x10',
-      '12; DROP TABLE charts',
-      '/api/charts/12',
+      '12; DROP TABLE reports',
+      '/api/reports/12',
       '9'.repeat(17),
       null,
       undefined,
@@ -262,28 +270,34 @@ describe('auditRecord: every field against hostile input', () => {
       [1],
       {},
     ]) {
-      expect(refusedFor({ ...VALID['chart.create'], objectId }), JSON.stringify(objectId) ?? 'undefined').toBe(
+      expect(refusedFor({ ...VALID['report.create'], objectId }), JSON.stringify(objectId) ?? 'undefined').toBe(
         'audit record refused: object_id',
       );
     }
   });
 
   it('the object id of a refusal: only a permission table entry name, never a raw path', () => {
-    for (const name of ['POST /api/charts', 'PUT /api/dashboards/:id/order', 'HEAD /api/me', 'cube sql', 'cube meta']) {
+    for (const name of [
+      'POST /api/reports',
+      'PUT /api/dashboards/:id/order',
+      'HEAD /api/me',
+      'cube sql',
+      'cube meta',
+    ]) {
       expect(auditRecord({ ...VALID.refused, objectId: name }).objectId).toBe(name);
     }
     for (const objectId of [
-      '/api/charts',
-      'POST /api/charts/12',
-      'POST /api/charts?x=1',
+      '/api/reports',
+      'POST /api/reports/12',
+      'POST /api/reports?x=1',
       'GET /api/health',
       'GET /api/auth/callback',
       'ALL /cubejs-api/v1/:a',
       'cube context',
       'cube sql?query=x',
       'cube /cubejs-api/v1/sql',
-      'post /api/charts',
-      'POST  /api/charts',
+      'post /api/reports',
+      'POST  /api/reports',
       'x'.repeat(10_000),
       7,
       null,
@@ -316,11 +330,11 @@ describe('auditRecord: every field against hostile input', () => {
       );
     }
     for (const cascaded_items of ['2', -1, 0.5, null]) {
-      expect(refusedFor({ ...VALID['chart.delete'], detail: { cascaded_items } })).toBe(
+      expect(refusedFor({ ...VALID['report.delete'], detail: { cascaded_items } })).toBe(
         'audit record refused: detail.cascaded_items',
       );
     }
-    expect(auditRecord({ ...VALID['chart.delete'], detail: { cascaded_items: 0 } }).detail).toEqual({
+    expect(auditRecord({ ...VALID['report.delete'], detail: { cascaded_items: 0 } }).detail).toEqual({
       cascaded_items: 0,
     });
   });
@@ -396,9 +410,9 @@ describe('writeAudit and the after-the-fact writer', () => {
 
   it('writeRecord throws only the failure code, never the database message (it can hold the failing row)', async () => {
     const { db } = client(true);
-    const e = await writeRecord(db, VALID['chart.create']).catch((x: unknown) => x);
+    const e = await writeRecord(db, VALID['report.create']).catch((x: unknown) => x);
     expect(e).toMatchObject({ name: 'AuditWriteFailed', code: '23514', message: 'audit write failed: 23514' });
-    const refused = await writeRecord(db, { ...VALID['chart.create'], objectId: 'x' }).catch((x: unknown) => x);
+    const refused = await writeRecord(db, { ...VALID['report.create'], objectId: 'x' }).catch((x: unknown) => x);
     expect(refused).toMatchObject({ name: 'AuditWriteFailed', code: 'record_refused' });
   });
 
@@ -410,7 +424,7 @@ describe('writeAudit and the after-the-fact writer', () => {
       expect(e).toMatchObject({ code: 'not_stored', message: 'audit record not stored' });
       expect(seen.map((q) => q.text)).toEqual([AUDIT_SQL.insert]);
     }
-    const thrown = await writeRecord(client(false, 0).db, VALID['chart.create']).catch((x: unknown) => x);
+    const thrown = await writeRecord(client(false, 0).db, VALID['report.create']).catch((x: unknown) => x);
     expect(thrown).toMatchObject({
       name: 'AuditWriteFailed',
       code: 'not_stored',
@@ -451,19 +465,19 @@ describe('the bound of refusal records (rule 4)', () => {
     let now = 1_000_000;
     const l = new RefusalLimiter({ now: () => now });
     expect(REFUSAL_LIMITS).toEqual({ windowMs: 60_000, maxPairs: 10_000 });
-    expect(l.take('s1', 'POST /api/charts')).toBe(true);
-    expect(l.take('s1', 'POST /api/charts')).toBe(false);
+    expect(l.take('s1', 'POST /api/reports')).toBe(true);
+    expect(l.take('s1', 'POST /api/reports')).toBe(false);
     expect(l.take('s1', 'cube sql')).toBe(true);
-    expect(l.take('s2', 'POST /api/charts')).toBe(true);
+    expect(l.take('s2', 'POST /api/reports')).toBe(true);
     now += 59_999;
-    expect(l.take('s1', 'POST /api/charts')).toBe(false);
+    expect(l.take('s1', 'POST /api/reports')).toBe(false);
     now += 1;
-    expect(l.take('s1', 'POST /api/charts')).toBe(true);
+    expect(l.take('s1', 'POST /api/reports')).toBe(true);
     // The window counts from the last record, not from the last refusal.
     now += 30_000;
-    expect(l.take('s1', 'POST /api/charts')).toBe(false);
+    expect(l.take('s1', 'POST /api/reports')).toBe(false);
     now += 30_000;
-    expect(l.take('s1', 'POST /api/charts')).toBe(true);
+    expect(l.take('s1', 'POST /api/reports')).toBe(true);
   });
 
   it('keeps at most maxPairs pairs, dropping the one whose last record is oldest', () => {
@@ -494,16 +508,16 @@ describe('the bound of refusal records (rule 4)', () => {
     let now = 0;
     const hook = refusalRecorder(audit, new RefusalLimiter({ now: () => now }));
     const row = { idHash: randomBytes(32), userSub: 'made-up-sub', username: 'made-up-user' } as SessionRow;
-    hook(row, 'viewer', 'POST /api/charts');
-    hook(row, 'viewer', 'POST /api/charts');
+    hook(row, 'viewer', 'POST /api/reports');
+    hook(row, 'viewer', 'POST /api/reports');
     hook(row, 'explorer', 'cube sql');
     now += 60_000;
-    hook(row, 'viewer', 'POST /api/charts');
+    hook(row, 'viewer', 'POST /api/reports');
     await settle();
     expect(audit.short()).toEqual([
-      'refused made-up-sub made-up-user POST /api/charts {"role":"viewer"}',
+      'refused made-up-sub made-up-user POST /api/reports {"role":"viewer"}',
       'refused made-up-sub made-up-user cube sql {"role":"explorer"}',
-      'refused made-up-sub made-up-user POST /api/charts {"role":"viewer"}',
+      'refused made-up-sub made-up-user POST /api/reports {"role":"viewer"}',
     ]);
   });
 });
@@ -538,10 +552,10 @@ describe('the content routes: each change and its record in one transaction (rul
       );
     }
     if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)) return Promise.resolve({ rows: [], rowCount: 0 });
-    if (text === CHART_SQL.deleteItems || text === DASHBOARD_SQL.deleteItems)
+    if (text === REPORT_SQL.deleteItems || text === DASHBOARD_SQL.deleteItems)
       return Promise.resolve({ rows: [], rowCount: 2 });
     if (text === AUDIT_SQL.insert) return Promise.resolve({ rows: [], rowCount: auditRows });
-    if (text === CHART_SQL.delete || text === DASHBOARD_SQL.delete) {
+    if (text === REPORT_SQL.delete || text === DASHBOARD_SQL.delete) {
       return Promise.resolve({ rows: [], rowCount: 1 });
     }
     return Promise.resolve(found ? { rows: [{ id: 41 }], rowCount: 1 } : { rows: [], rowCount: 0 });
@@ -653,13 +667,13 @@ describe('the content routes: each change and its record in one transaction (rul
     });
   }
 
-  const CHART = { name: 'apitest-unit-chart', query: { measures: ['sales.revenue'] } };
+  const REPORT = { name: 'apitest-unit-report', query_kind: 'json', query: { measures: ['sales.revenue'] } };
   // method, path, body, the answer when it succeeds, and the record's values after the actor: action, outcome,
   // object type, object id, detail.
   const CASES: Array<[string, string, unknown, number, unknown[]]> = [
-    ['POST', '/api/charts', CHART, 201, ['chart.create', 'ok', 'chart', '41', '{}']],
-    ['PUT', '/api/charts/41', CHART, 200, ['chart.update', 'ok', 'chart', '41', '{}']],
-    ['DELETE', '/api/charts/41', undefined, 204, ['chart.delete', 'ok', 'chart', '41', '{"cascaded_items":2}']],
+    ['POST', '/api/reports', REPORT, 201, ['report.create', 'ok', 'report', '41', '{}']],
+    ['PUT', '/api/reports/41', REPORT, 200, ['report.update', 'ok', 'report', '41', '{}']],
+    ['DELETE', '/api/reports/41', undefined, 204, ['report.delete', 'ok', 'report', '41', '{"cascaded_items":2}']],
     ['POST', '/api/dashboards', { name: 'apitest-unit-d' }, 201, ['dashboard.create', 'ok', 'dashboard', '41', '{}']],
     ['PUT', '/api/dashboards/41', { name: 'apitest-unit-d' }, 200, ['dashboard.update', 'ok', 'dashboard', '41', '{}']],
     [
@@ -672,7 +686,7 @@ describe('the content routes: each change and its record in one transaction (rul
     [
       'POST',
       '/api/dashboards/5/items',
-      { chart_id: 41 },
+      { report_id: 41 },
       201,
       ['dashboard.item.add', 'ok', 'dashboard_item', '41', '{"dashboard_id":5}'],
     ],
@@ -745,12 +759,12 @@ describe('the content routes: each change and its record in one transaction (rul
     },
   );
 
-  it('a change that finds nothing writes no record: PUT 404, DELETE 204 (chart, dashboard, tile)', async () => {
+  it('a change that finds nothing writes no record: PUT 404, DELETE 204 (report, dashboard, tile)', async () => {
     found = false;
     const s = await explorer();
     for (const [method, path, body, want] of [
-      ['PUT', '/api/charts/41', CHART, 404],
-      ['DELETE', '/api/charts/41', undefined, 204],
+      ['PUT', '/api/reports/41', REPORT, 404],
+      ['DELETE', '/api/reports/41', undefined, 204],
       ['PUT', '/api/dashboards/41', { name: 'apitest-unit-d' }, 404],
       ['DELETE', '/api/dashboards/41', undefined, 204],
       ['PUT', '/api/dashboards/5/items/41', { width: 2 }, 404],
@@ -768,7 +782,7 @@ describe('the content routes: each change and its record in one transaction (rul
 
   it('a body refused with 400 opens no transaction and writes no record', async () => {
     const s = await explorer();
-    expect((await send(s, 'POST', '/api/charts', { name: '' })).status).toBe(400);
+    expect((await send(s, 'POST', '/api/reports', { name: '' })).status).toBe(400);
     expect((await send(s, 'PUT', '/api/dashboards/5/order', { itemIds: 'x' })).status).toBe(400);
     expect(seen).toEqual([]);
   });

@@ -130,8 +130,8 @@ async function numbers(page) {
   return { total: await page.texts('.kpi-value'), table: await page.texts('.tile table.data-table tbody tr') };
 }
 
-/** Explore with a new chart that holds one field. */
-async function newChart(page) {
+/** Explore with a new report that holds one field. */
+async function newReport(page) {
   await page.goto('#/explore');
   await page.choose('.explore-fields select', 'Sales');
   await page.click('.member', 'Units sold (number)');
@@ -143,7 +143,7 @@ export default async function viewAs(t) {
   for (const user of ['demo-viewer', 'demo-explorer', 'demo-developer']) {
     await t.check(`${user}: no entry, no banner, and the page asks for nothing again`, async () => {
       const page = await t.page(user);
-      await page.goto('#/charts');
+      await page.goto('#/reports');
       const before = page.requests.filter((r) => r.path === '/api/me').length;
       await page.follow('#/dashboards');
       await page.eval(() => window.dispatchEvent(new Event('focus')));
@@ -157,7 +157,7 @@ export default async function viewAs(t) {
 
   await t.check('the panel: by touch from the account menu, its Tab order, Escape, and where focus returns', async () => {
     const page = await t.page(USER);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     const back = t.narrow ? 'Open navigation' : PEOPLE[USER].shown;
     await openNavigation(t, page);
     await page.click('.user-menu > button');
@@ -189,10 +189,10 @@ export default async function viewAs(t) {
     const own = await numbers(page);
     const germany = await numbers(await t.page('demo-de'));
     t.ok(germany.total.length > 0 && germany.table.length > 0, 'demo-de sees no numbers to compare with');
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     await startIn(t, page, GERMANY);
     await page.settled();
-    t.equal([await page.hash(), await bannerText(page)], ['#/charts', GERMANY_TEXT], 'the address and the banner after the start');
+    t.equal([await page.hash(), await bannerText(page)], ['#/reports', GERMANY_TEXT], 'the address and the banner after the start');
     t.equal(await page.count(NOTICE), 0, 'the number of notices');
     t.equal(await railItems(page), PEOPLE['demo-viewer'].items, 'the items of the navigation');
     const viewed = await numbers(page);
@@ -229,7 +229,7 @@ export default async function viewAs(t) {
 
   await t.check('a long page at its end: a sign of the context is in view, with the rail open, collapsed, and in the narrow bar; gone after the stop', async () => {
     const page = await t.page(USER);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     t.equal(await signs(page), 0, 'the number of signs without a context');
     await startIn(t, page, GERMANY);
     await numbers(page);
@@ -269,7 +269,7 @@ export default async function viewAs(t) {
         await page.eval(() => localStorage.removeItem('cubebi-rail'));
       }
       await startQuietly(t, page, GERMANY);
-      await page.goto('#/charts');
+      await page.goto('#/reports');
       t.equal(await signText(t, page), GERMANY_TEXT, 'the sign with the rail open again');
     }
     await stopIn(t, page);
@@ -278,7 +278,7 @@ export default async function viewAs(t) {
 
   await t.check('a start and a stop whose answer is lost: the tab asks again, and shows what holds', async () => {
     const page = await t.page(USER);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     // The platform gets the request and acts on it; the page gets a network error in place of the answer, once: the
     // runner's own stop, after a failure, has to get through. No time of an earlier load is kept, so that the page is not held back.
     const loseAnswer = () => page.eval((path) => {
@@ -309,7 +309,7 @@ export default async function viewAs(t) {
 
   await t.check('a session that has ended, noticed on the return to the tab: asked once, then the sign-in, with no other view between', async () => {
     const page = await t.page(USER);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     await mark(page);
     // The session does live, so the sign-in comes back by itself. The 401 is given in the page, a moment later, and more occasions to
     // ask arrive before and just after it. What happened is kept in sessionStorage, which outlives the document.
@@ -342,12 +342,12 @@ export default async function viewAs(t) {
       sessionStorage.removeItem('cubebi-ui-noted');
       return noted;
     }), 'asked ', 'what the page did before it left');
-    t.equal([await page.hash(), await railItems(page)], ['#/charts', PEOPLE[USER].items], 'the address and the navigation after the sign-in');
+    t.equal([await page.hash(), await railItems(page)], ['#/reports', PEOPLE[USER].items], 'the address and the navigation after the sign-in');
   });
 
   await t.check('a name the server refuses: its sentence, the fields kept, nothing started', async () => {
     const page = await t.page(USER);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     await openPanel(t, page);
     await fillPanel(page, { role: 'explorer', groups: ['finance', '<b>'], country: 'Germany' });
     page.allowStatus(PATH, 400);
@@ -375,7 +375,7 @@ export default async function viewAs(t) {
 
   await t.check('answers a copy cannot be made to give: 500, 403 and the sign-in service\'s 503, at the start and at the stop', async () => {
     const page = await t.page(USER);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     // The page's own fetch answers in place of the server, once per entry of the list, for this one address.
     const plant = (list) => page.eval((path, answers) => {
       window.cubebiUiFetch ??= window.fetch;
@@ -411,7 +411,7 @@ export default async function viewAs(t) {
     t.equal([await sent(), await page.count('.session-service'), await active(page), await same(page)], [4, 0, null, true], 'the requests sent, the requests that wait, the context, and whether the page stayed');
 
     await startQuietly(t, page, GERMANY);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     await mark(page);
     await plant([[500, 'Internal server error'], DOWN]);
     await page.click(`${BANNER} button`, 'Stop viewing as');
@@ -429,8 +429,8 @@ export default async function viewAs(t) {
   await t.check('a second tab\'s start and stop: the first tab follows at once, holds back the second load, and then loads by itself', async () => {
     const first = await t.page(USER);
     const second = await first.tab();
-    await first.goto('#/charts');
-    await second.goto('#/charts');
+    await first.goto('#/reports');
+    await second.goto('#/reports');
     await first.waitFor(() => !(Date.now() - Number(sessionStorage.getItem('cubebi-loaded-again') || 0) < 10_000), 'the first tab\'s last load to be 10 seconds old', { limit: 15_000 });
     await mark(first);
     await startIn(t, second, GERMANY);
@@ -452,16 +452,16 @@ export default async function viewAs(t) {
     await second.settled();
   });
 
-  await t.check('a second tab with a new chart that is not saved is not loaded away; "Load again" does it', async () => {
+  await t.check('a second tab with a new report that is not saved is not loaded away; "Load again" does it', async () => {
     const page = await t.page(USER);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     const tab = await page.tab();
-    await newChart(tab);
+    await newReport(tab);
     const fields = await chosen(tab);
     t.equal(fields.length, 1, 'the number of chosen fields');
     await mark(tab);
     await startIn(t, page, GERMANY);
-    await tab.waitFor((s) => document.querySelector(s), 'the notice in the tab with the chart', { args: [NOTICE] });
+    await tab.waitFor((s) => document.querySelector(s), 'the notice in the tab with the report', { args: [NOTICE] });
     t.equal([await tab.text(NOTICE), await bannerText(tab), await signText(t, tab)], [`${CHANGED} ${UNSAVED} Load again`, GERMANY_TEXT, GERMANY_TEXT], 'the notice, the banner and the sign');
     t.equal([await same(tab), await chosen(tab), await tab.count('.no-access')], [true, fields, 0], 'whether the tab stayed, its fields and its refusals');
     await fits(t, tab);
@@ -478,14 +478,14 @@ export default async function viewAs(t) {
     await stopIn(t, page);
   });
 
-  await t.check('a second tab with a saved chart that differs is not loaded away, and its stop asks first', async () => {
+  await t.check('a second tab with a saved report that differs is not loaded away, and its stop asks first', async () => {
     const page = await t.page(USER);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     const tab = await page.tab();
-    await tab.goto('#/charts');
+    await tab.goto('#/reports');
     const at = (await tab.texts('.list-main strong')).indexOf('Revenue by category');
     await tab.click(`.list-row:nth-child(${at + 1}) .list-main`);
-    await tab.waitFor(() => document.querySelector('.title-input')?.value === 'Revenue by category', 'the chart');
+    await tab.waitFor(() => document.querySelector('.title-input')?.value === 'Revenue by category', 'the report');
     await tab.settled();
     await tab.click('.explore-design [role=tab]', 'Style');
     await tab.click('.explore-design [role=radio]', 'Donut');
@@ -493,7 +493,7 @@ export default async function viewAs(t) {
     const type = () => tab.text('.explore-design [role=radio][aria-checked=true]');
     await mark(tab);
     await startIn(t, page, GERMANY);
-    await tab.waitFor((s) => document.querySelector(s), 'the notice in the tab with the chart', { args: [NOTICE] });
+    await tab.waitFor((s) => document.querySelector(s), 'the notice in the tab with the report', { args: [NOTICE] });
     await toTheTop(tab); // at 390 px the chart types are far down the page, and the banner stands at its top
     t.equal([await bannerText(tab), await same(tab), await type(), await tab.text('[data-unsaved] .badge')], [GERMANY_TEXT, true, 'Donut', 'Unsaved changes'], 'the banner, whether the tab stayed, the chart type and its mark');
     await tab.click(`${BANNER} button`, 'Stop viewing as');
@@ -515,7 +515,7 @@ export default async function viewAs(t) {
   await t.check('a second tab whose dashboard change failed to save is not loaded away', async () => {
     const page = await t.page(USER);
     const name = t.name('dashboard');
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     const tab = await page.tab();
     await tab.goto('#/dashboards');
     await tab.fill('form input', name);
@@ -553,7 +553,7 @@ export default async function viewAs(t) {
     const page = await t.page(USER);
     await page.goto('#/dashboards');
     const other = await page.tab();
-    await other.goto('#/charts');
+    await other.goto('#/reports');
     await startQuietly(t, other, GERMANY);
     t.equal(await page.count(BANNER), 0, 'the banner before the page asked again');
     page.allowStatus('/api/dashboards', 403);
@@ -565,7 +565,7 @@ export default async function viewAs(t) {
     await page.settled();
     await stopQuietly(t, other);
     t.equal(await bannerText(page), GERMANY_TEXT, 'the banner just before the address changes');
-    await page.eval(() => { window.location.hash = '#/charts'; });
+    await page.eval(() => { window.location.hash = '#/reports'; });
     await page.waitFor((s) => !document.querySelector(s), 'the banner to go after the change of address', { args: [BANNER] });
     await page.waitFor((n) => document.querySelectorAll('.rail-items a').length === n, 'the page to be the admin\'s own', { limit: 15_000, args: [PEOPLE[USER].items.length] });
     await page.settled();
@@ -574,9 +574,9 @@ export default async function viewAs(t) {
 
   await t.check('a start and a stop another tab was faster with (409): the page says so or loads again, with what holds now', async () => {
     const page = await t.page(USER);
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     const other = await page.tab();
-    await other.goto('#/charts');
+    await other.goto('#/reports');
     page.allowStatus(PATH, 409);
     await openPanel(t, page);
     await fillPanel(page, { role: 'explorer', groups: [], country: 'France' });
@@ -617,9 +617,9 @@ export default async function viewAs(t) {
     const page = await t.page(USER);
     const names = Array.from({ length: 20 }, (_, i) => `made-up-group-${String(i + 1).padStart(2, '0')}-${'x'.repeat(47)}`);
     t.equal([...new Set(names.map((n) => n.length))], [64], 'the length of the names');
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     await startQuietly(t, page, { role: 'viewer', groups: names, country: null });
-    await page.goto('#/charts');
+    await page.goto('#/reports');
     const line = `${BANNER} .context-line`;
     t.ok((await page.text(line)).includes(`groups: ${names[0]},`) && (await page.text(line)).endsWith(`${names[19]} · no country`), 'the banner names the first and the last group');
     await fits(t, page);
@@ -629,7 +629,7 @@ export default async function viewAs(t) {
     }, s);
     const banner = await reach(line);
     t.ok(banner.high < 120 && banner.scrolls && !banner.wide && banner.tab === 0, `the banner's text: ${JSON.stringify(banner)}`);
-    t.equal(await seen(page, 'h1'), 'Saved charts', 'the page below the banner');
+    t.equal(await seen(page, 'h1'), 'Saved reports', 'the page below the banner');
     await page.focus(line);
     t.equal(await page.active(), 'The context you view as', 'the name of the scrolling text');
     await page.press('End');
@@ -671,6 +671,6 @@ export default async function viewAs(t) {
       await page.waitFor(() => !document.querySelector('.app').dataset.overlay, 'the navigation to close');
     }
     await stopIn(t, page);
-    await tabOrder(t, page, USER, ['New chart', ...(await page.texts('.list-main strong')).flatMap((c) => [new RegExp(`^${c} `), 'Delete'])]);
+    await tabOrder(t, page, USER, ['New report', ...(await page.texts('.list-main strong')).flatMap((c) => [new RegExp(`^${c} `), 'Delete'])]);
   });
 }

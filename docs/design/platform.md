@@ -106,7 +106,7 @@ The former `cubebi-web` container was split into `cubebi-platform` and `cubebi-p
    under the admin's own subject and role. The four realm roles reach the platform in the ID token's `roles`
    claim; fail-closed claim rules keep the known ones, the highest counts, and a person with none is a Viewer. One
    permission table in `platform/src/permissions.ts` names, for every method and route pattern, the permission it needs
-   (Viewer: view dashboards and charts and run their queries; Explorer: also Explore and saving; Developer: also semantic
+   (Viewer: view dashboards and reports and run their queries; Explorer: also Explore and saving; Developer: also semantic
    SQL, the generated SQL, dry runs, the Model page and the query log; Admin: everything). A gate after the session,
    default-deny and CSRF checks refuses what the role does not hold (403, a fixed body) and answers 404 to anything the
    table does not list; the Cube proxy decides its own permission on the decoded path it forwards. The role reaches Cube

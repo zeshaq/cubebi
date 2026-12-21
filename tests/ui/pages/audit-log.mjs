@@ -1,6 +1,6 @@
 // The audit log (#/audit-log, plan 1.7 package 2, ADR 0032), as an Admin, the only role that has it, and as a Viewer, who is
 // refused. The records it reads are the copy's own: at least the demo users' sign-ins. Where a check needs more records
-// than the smallest page of the search holds, it makes them (charts created and deleted again); records are never deleted.
+// than the smallest page of the search holds, it makes them (reports created and deleted again); records are never deleted.
 import { escapeFromAccountMenu, fits, showsTheme, tabOrder } from '../shell.mjs';
 
 const USER = 'demo-admin';
@@ -32,7 +32,7 @@ async function search(page) {
   await page.settled();
 }
 
-/** Makes records until a search for the smallest page is cut: a chart created and deleted writes two. */
+/** Makes records until a search for the smallest page is cut: a report created and deleted writes two. */
 async function enoughRecords(t, page) {
   const names = Array.from({ length: Math.ceil((SMALLEST + 1) / 2) }, () => t.name('audit'));
   const done = await page.eval(async (path, limit, all) => {
@@ -45,9 +45,9 @@ async function enoughRecords(t, page) {
     if ((await ask(`${path}?limit=${limit}`)).body.truncated) return 'enough';
     const headers = { 'X-CSRF-Token': (await ask('/api/me')).body.csrfToken, 'Content-Type': 'application/json' };
     for (const name of all) {
-      const made = await ask('/api/charts', { method: 'POST', headers, body: JSON.stringify({ name, query: { measures: ['sales.revenue'] } }) });
-      if (made.status !== 201) return `a chart was answered ${made.status}`;
-      const gone = await ask(`/api/charts/${made.body.id}`, { method: 'DELETE', headers });
+      const made = await ask('/api/reports', { method: 'POST', headers, body: JSON.stringify({ name, query: { measures: ['sales.revenue'] } }) });
+      if (made.status !== 201) return `a report was answered ${made.status}`;
+      const gone = await ask(`/api/reports/${made.body.id}`, { method: 'DELETE', headers });
       if (gone.status !== 204) return `its deletion was answered ${gone.status}`;
     }
     return (await ask(`${path}?limit=${limit}`)).body.truncated ? 'enough' : 'still not cut';
@@ -149,7 +149,7 @@ export default async function auditLog(t) {
     await page.goto('#/audit-log');
     t.equal(await page.text('.no-access'), 'Not available Your role does not allow this', 'the refusal');
     t.equal(searches(page), 0, 'the number of searches');
-    t.equal(await page.eval(() => [...document.querySelectorAll('.rail-items a')].map((a) => a.textContent.trim())), ['Dashboards', 'Charts'], 'the items of the rail');
+    t.equal(await page.eval(() => [...document.querySelectorAll('.rail-items a')].map((a) => a.textContent.trim())), ['Dashboards', 'Reports'], 'the items of the rail');
     await tabOrder(t, page, 'demo-viewer', []);
     await fits(t, page);
   });

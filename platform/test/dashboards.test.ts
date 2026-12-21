@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../src/errors.js';
-import { chartFields } from '../src/routes/charts.js';
-import { MAX_ORDER_IDS, orderIds, tileWidth } from '../src/routes/dashboards.js';
+import { DASHBOARD_SQL, MAX_ORDER_IDS, orderIds, tileWidth } from '../src/routes/dashboards.js';
 
 describe('reorder ids', () => {
   it('accepts an array of valid ids, also an empty one', () => {
@@ -29,20 +28,9 @@ describe('tile width', () => {
   });
 });
 
-describe('chart fields', () => {
-  const query = { measures: ['sales.revenue'] };
-
-  it('fills the defaults', () => {
-    expect(chartFields({ name: 'c', query })).toEqual({ name: 'c', description: '', query, viz: { type: 'table' } });
-  });
-
-  it.each([
-    [{ name: null, query }, 'name is required'],
-    [{ name: 5, query }, 'name must be a string'],
-    [{ name: 'c', query: null }, 'query is required'],
-    [{ name: 'c' }, 'query is required'],
-    [{ name: 'c', query, viz: null }, 'viz must not be null or empty'],
-  ])('refuses %j with 400', (body, message) => {
-    expect(() => chartFields(body)).toThrow(new HttpError(400, message));
+describe('the tile statements', () => {
+  it('name the report a tile points at (migration 0007), never the old column', () => {
+    expect(DASHBOARD_SQL.addItem).toContain('(dashboard_id, report_id, width, position)');
+    expect(Object.values(DASHBOARD_SQL).join(' ')).not.toMatch(/chart/);
   });
 });

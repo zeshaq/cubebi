@@ -20,7 +20,7 @@ not fix anything. The operating model you work in is `docs/design/operating-mode
   containers named `cubebi-*`; `docker inspect` on them **only with `-f` and named fields** (a bare
   `docker inspect` prints the container's environment, which holds secrets); `curl` against `127.0.0.1:1845x`
   **only for requests that do not create, change or delete saved content**: GET, and the `DELETE` on
-  `running-query` with an id that does not exist, as `verify.sh` uses it (never POST, PUT or DELETE on charts,
+  `running-query` with an id that does not exist, as `verify.sh` uses it (never POST, PUT or DELETE on reports,
   dashboards or other saved items); and `./scripts/verify.sh` (it only reads, apart from a handful of test
   queries recorded in the query log).
 - **Sessions on `bi_app`.** A `psql` or `pg_dump` you run on the database `bi_app`, on the live stack or on a copy, runs as

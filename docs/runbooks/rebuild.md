@@ -14,7 +14,7 @@ How to recreate CubeBI on this host or a new one, from the repository alone.
 |---|---|---|
 | Software | Exactly | Images pinned by digest, npm lockfiles ([bill of materials](/reference/versions)) |
 | Sample warehouse data | Exactly | `SEED_ANCHOR_DATE=2026-12-02` on the pinned Postgres image |
-| Demo charts and dashboard | Exactly | `scripts/seed-demo.sh` |
+| Demo reports and dashboard | Exactly | `scripts/seed-demo.sh` |
 | Semantic model, web app, configuration | Exactly | In git |
 | Secrets | New values each time, by design | `scripts/init-env.sh`. To keep the old ones, restore your own copy of `.env` |
 | Content people created in the app | From a backup only | [Backup and restore](/runbooks/backup-restore) |
@@ -204,6 +204,15 @@ from the backup taken before the deploy ([Backup and restore](/runbooks/backup-r
 log back to that time. Short of that, a bad build is answered by a fix on top: with no context stored, every request is
 decided exactly as before.
 
+**Upgrading an existing install to task 1.6.1** (reports, [ADR 0039](/decisions/0039-report-object)): no `.env` key is added.
+Take the usual backup first, then the usual `docker compose up -d --build --wait --remove-orphans`: `cubebi-migrate` applies
+`0007_reports.sql`, which renames the table `charts` to `reports` in place (every row keeps its id; the new columns get their
+defaults) and `dashboard_items.chart_id` to `report_id`, and adds the report's actions to the audit log's checks, and
+`cubebi-platform` and `cubebi-proxy` are rebuilt and recreated. Between the migration and the start of the new platform, the old
+platform's chart and dashboard pages fail; a browser tab opened before the deploy gets 404 for its reports until it is
+loaded again. **The way back** is, as for 1.4.6, an owner-decided restore of `bi_app` from that backup: the earlier
+`cubebi-migrate` refuses a database that holds 0007.
+
 **Going back after a deploy that changed the token for Cube** (task 1.4.5 added the role to it,
 [ADR 0034](/decisions/0034-api-scopes-per-role)): roll the platform and Cube back together, from the same earlier
 commit (`docker compose up -d --build --wait` of that checkout rebuilds both), never one of them alone: an earlier
@@ -304,7 +313,7 @@ says why). From another machine: `ssh -L 18450:127.0.0.1:18450 <host>` with the 
 
 ## 5. Restore content (optional)
 
-To bring back charts and dashboards from an earlier install, follow
+To bring back reports and dashboards from an earlier install, follow
 [Backup and restore](/runbooks/backup-restore) after section 3 and before section 4. A rebuilt install has new realms
 with only the once-only `owner` created by the driver. Other Keycloak users, their passwords and one-time-code set-ups,
 and the realms' signing keys come back only from the `keycloak` dump of a backup, restored the same way
@@ -431,7 +440,8 @@ The modes:
   tracked files deleted in the working tree. So `.env`, `backups/`, `node_modules` and the docs snapshot never enter
   the copy. It refuses to run when `TMPDIR` is unset, so a builder's copy is written to its scratch folder.
 - **`--upgrade-from <ref>`** starts the copy from `<ref>` and seeds it, takes a hash of the saved content (the
-  ordered rows of `charts`, `dashboards` and `dashboard_items`; only the hash is printed), then brings the target
+  ordered rows of `reports`, `dashboards` and `dashboard_items`, every column, a stack from before migration 0007 read as
+  that migration leaves it; only the hash is printed), then brings the target
   (a commit, `HEAD` by default, or the working tree with `--worktree`) up over the same containers and volumes with
   `--remove-orphans`. The target tree gets the first tree's `.env`, to which the target's own
   `scripts/init-env.sh --add-missing` adds the keys the target needs (as on the live `.env` before such a deploy). It fails if the hash changed or the content is

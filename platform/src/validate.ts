@@ -21,7 +21,7 @@ export function need(body: Body, ...keys: string[]): void {
   }
 }
 
-/** A required text field (a chart's or dashboard's name): absent, null or empty is 400, and so is a non-string. */
+/** A required text field (a report's or dashboard's name): absent, null or empty is 400, and so is a non-string. */
 export function requireString(body: Body, key: string): string {
   const v = body[key];
   if (v === undefined || v === null || v === '') throw new HttpError(400, `${key} is required`);
@@ -29,14 +29,14 @@ export function requireString(body: Body, key: string): string {
   return v;
 }
 
-/** A required JSON field (a chart's query): absent, null or an empty string is 400. */
+/** A required JSON field (a report's query): absent, null or an empty string is 400. */
 export function requireJson(body: Body, key: string): unknown {
   const v = body[key];
   if (v === undefined || v === null || v === '') throw new HttpError(400, `${key} is required`);
   return v;
 }
 
-/** An optional JSON field with a default when absent (a chart's viz); null or an empty string is 400. */
+/** An optional JSON field with a default when absent (a report's viz); null or an empty string is 400. */
 export function optionalJson(body: Body, key: string, fallback: unknown): unknown {
   const v = body[key];
   if (v === undefined) return fallback;

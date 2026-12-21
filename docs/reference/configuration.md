@@ -412,7 +412,7 @@ untracked files included. A moved file counts with both its paths. The table is 
 
 | Verdict | Paths |
 |---|---|
-| Refused | any `.gitattributes` or `.gitignore`; in `web/client/src/`: `api.js`, `AuthViews.jsx`, `App.jsx`, `main.jsx`, `ui/Shell.jsx`, `ui/NoAccess.jsx`, `components/viewAs.js`, `ui/ViewAsPanel.jsx`, `ui/ViewAsBanner.jsx` (the session, sign-in, the CSRF token and the decisions by role, or a view-as context); `docs/runbooks/**`, `docs/guide/workflow.md`, `docs/design/operating-model.md`, `docs/reference/versions.md`, `docs/.vitepress/**`, `docs/package.json`, `docs/package-lock.json` |
+| Refused | any `.gitattributes` or `.gitignore`; in `web/client/src/`: `api.js`, `AuthViews.jsx`, `App.jsx`, `main.jsx`, `ui/Shell.jsx`, `ui/NoAccess.jsx`, `components/viewAs.js`, `ui/ViewAsPanel.jsx`, `ui/ViewAsBanner.jsx`, `components/reportQuery.js` (the session, sign-in, the CSRF token and the decisions by role, or a view-as context); `docs/runbooks/**`, `docs/guide/workflow.md`, `docs/design/operating-model.md`, `docs/reference/versions.md`, `docs/.vitepress/**`, `docs/package.json`, `docs/package-lock.json` |
 | Allowed | `web/client/src/**`, `web/client/public/**`, `tests/web/**`, `tests/ui/pages/**`, files ending in `.md` under `docs/` |
 | Refused | everything else |
 
@@ -456,7 +456,7 @@ without the owner's word.
 
 `./scripts/test-api.sh` runs `tests/api/*.test.mjs` (Node's built-in test runner, no dependencies) in a throwaway
 container `cubebi-apitest` (`--rm`, host network, tests mounted read-only) from the pinned `node:22-alpine` image
-([versions](/reference/versions)). The tests create their own charts, dashboards and tiles, named `apitest-…`, and
+([versions](/reference/versions)). The tests create their own reports, dashboards and tiles, named `apitest-…`, and
 delete them again, also when a test fails; a "missing" object is always one the test created and deleted itself.
 
 Before anything else it checks the slot binding ([Slots](#slots)) and `CUBEBI_URL` against an allow-list:
@@ -468,8 +468,8 @@ slot's copy, `18550+10N` to `18559+10N`, prefix `cubebi-rbN`, and the containers
 `http://127.0.0.1:18450` (container prefix `cubebi`). Every other spelling, `localhost` included (the one address is
 `127.0.0.1`, plan 1.3 package 0; `tests/api/lib.mjs` repeats the rule), is refused (exit 2) before any request is sent
 or any Docker command runs. Then, through
-`docker exec <prefix>-db psql`, it refuses to run if an `apitest-` chart or dashboard already exists, and takes a
-SHA-256 of the ordered rows of `charts`, `dashboards` and `dashboard_items` (only the hash is printed). After the
+`docker exec <prefix>-db psql`, it refuses to run if an `apitest-` report or dashboard already exists, and takes a
+SHA-256 of the ordered rows of `reports`, `dashboards` and `dashboard_items` (only the hash is printed). After the
 tests it takes the hash again. Exit 0 when every test passed, the hash is unchanged, no `apitest-` object is
 left, the scan below found nothing and every program of the table ran; 1 otherwise; 2 when refused or the stack cannot be
 read. The rehearsal runs it after `verify.sh`, whole; CI runs it after `verify.sh` in its four `api` jobs, one set each.
@@ -602,7 +602,7 @@ with a valid context and its stop) and every Cube entry ([Roles and permissions]
 five: an allowed request must not be 401, 403, 404 or 5xx; a
 refused one must be exactly 403, `Cache-Control: no-store`, with the body `{"error":"Not allowed for your role"}` (for a
 `HEAD` request the status and `Cache-Control` only). Unsafe requests carry the CSRF token and the app's `Origin`, and
-refused writes send well-formed bodies aimed at an `apitest-…` chart and dashboard (with one tile) that the Explorer
+refused writes send well-formed bodies aimed at an `apitest-…` report and dashboard (with one tile) that the Explorer
 makes for the run and deletes again, also on failure; allowed writes make and delete objects of their own. The refusals
 change no content: it asks `test-api.sh` for `hash` (the content hash above) before and after them. Unmatched and encoded
 requests (`/cubejs-api/v1/%73ql`, `dry%2Drun`, `cubesql%2Fparams`, `%6Deta?extended`, `HEAD /api/query-log`, `PATCH
@@ -619,7 +619,7 @@ Developer's `meta` with each of those query strings answers 200. `POST
 session at the end. Role changes, both ways: the user with no role is given `explorer`, and the developer's role is
 removed, through the operation `role <user> <viewer|explorer|developer|admin|none>` (`test-api.sh` replaces the user's
 realm roles among the four through `kcadm.sh`; only an `apitest-user-…` user of the pattern); after `setback` and one
-request (the session check), `POST /api/charts` is 201 for the first (and `cubesql` still 403), and `GET /api/query-log`,
+request (the session check), `POST /api/reports` is 201 for the first (and `cubesql` still 403), and `GET /api/query-log`,
 `meta?extended` and `cubesql` 403 for the second, each first shown in its old state. Cube's API scopes (task 1.4.5,
 [ADR 0034](/decisions/0034-api-scopes-per-role)): through the operation `scope <role> <route>` (role one of the four,
 `none` for a token with no `cubebi` claim, or the unknown name `owner`; route one of `load`, `meta`, `sql`,
@@ -646,13 +646,14 @@ tests), `auditscan` (the same records searched in `test-api.sh` for the stack's 
 `CUBEBI_SESSION_KEY`, handed to `grep` on a pipe, and a JWT shape; counts only), `appendonly <update|delete|truncate>`,
 `failclosed <add|drop>` and `hash`. The cases: twenty callbacks without a cookie and with a made-up code and state, and
 four requests without a session, write no record at all; a sign-in writes one `sign-in` record for that subject and a
-sign-out one `sign-out`; creating, changing and deleting a chart, a dashboard and its tiles writes each record with the
+sign-out one `sign-out`; creating, changing and deleting a report, a dashboard and its tiles writes each record with the
 object's id, the tiles' and the reorder's with their dashboard's id, the deletes with the number of tiles they removed
-(two for a chart on two tiles), and a delete or change of what is already gone writes nothing; a Viewer's refused `POST
-/api/charts` writes one `refused` record (entry `POST /api/charts`, role `viewer`), repeating it at once writes no second
-one, a refused `GET /cubejs-api/v1/sql` and `GET /cubejs-api/v1/meta?extended` write one each (`cube sql`, `cube meta`),
+(two for a report on two tiles), and a delete or change of what is already gone writes nothing; a Viewer's refused `POST
+/api/reports` writes one `refused` record (entry `POST /api/reports`, role `viewer`), repeating it at once writes no second
+one, an Explorer's `POST /api/reports` with `query_kind` `sql`, refused in the route, writes one with the same entry and the role
+`explorer`, a refused `GET /cubejs-api/v1/sql` and `GET /cubejs-api/v1/meta?extended` write one each (`cube sql`, `cube meta`),
 and an unmatched Cube or API path (404) writes none; fail closed: with the constraint `apitest_audit_fail_closed`
-(`CHECK (false) NOT VALID`) added to `audit_log`, `POST /api/charts` and `POST /api/dashboards` answer 500 and the
+(`CHECK (false) NOT VALID`) added to `audit_log`, `POST /api/reports` and `POST /api/dashboards` answer 500 and the
 content hash is unchanged, and the constraint is dropped again; `UPDATE`, `DELETE` and `TRUNCATE` (`WHERE false`, inside
 `BEGIN; SET LOCAL ROLE bi_app; …; ROLLBACK` as `bi_app`) each fail with the trigger's own text, safe on any
 address the script accepts; and this run's records hold none of the program's cookie values (the app's and Keycloak's),
@@ -663,7 +664,7 @@ constraint exists, drops it in its exit trap on every exit path, and fails the r
 clean-up never deletes an audit row: append-only holds in the tests too, and the copies are thrown away; a run with
 `CUBEBI_TESTS_ALLOW_LIVE=1` leaves its test users' audit rows in that stack for good.
 
-Since task 1.7.2 it also proves the search and the names in the query log. The Admin signs in, makes a chart and deletes
+Since task 1.7.2 it also proves the search and the names in the query log. The Admin signs in, makes a report and deletes
 it, and finds exactly those three records through `GET /api/audit-log`, newest first and equal to the stored ones: by
 subject, by a part of the name in capitals (a `_` finds nothing), by action, by outcome, by a window whose start is in it
 and whose end is not, and by a limit, where the answer says whether it is cut; ten values that fail their rule are 400;
@@ -717,7 +718,7 @@ token and recorded with the person's subject.
 
 **Package 4's route matrix.** `tests/api/access-control.test.mjs` checks every listed data method/path without a cookie,
 with a made-up one and with a deleted session; strict spellings without and with a session (including an uppercase
-DELETE naming a chart the test created); malformed and 2 MB unauthenticated bodies; every unsafe route with no, wrong or
+DELETE naming a report the test created); malformed and 2 MB unauthenticated bodies; every unsafe route with no, wrong or
 another session's CSRF token, missing/foreign/other-port Origin and cross-site Fetch Metadata; a cross-site form POST;
 and successful writes with the right headers. `tests/api/sessions.mjs` adds an expired session on every proxy route,
 all missing/made-up/expired variants on the platform port, valid-session 404 spellings there, and the public health and
@@ -743,13 +744,13 @@ refresh without `sid`.
 
 ### Demo dashboard (`seed-demo.sh`)
 
-`./scripts/seed-demo.sh` creates the demo dashboard "Sales overview" with seven charts and seven tiles, and does nothing
+`./scripts/seed-demo.sh` creates the demo dashboard "Sales overview" with seven reports and seven tiles, and does nothing
 when any dashboard exists. Since plan 1.3 package 3 (D-1.3-f) it writes the rows with SQL instead of through the API,
 whose routes need a session from package 4 on: one transaction on stdin to
 `docker exec -i <prefix>-db psql -U bi_app -d bi_app` (the container's local socket; no password), which locks `dashboards` against other writers, checks that no
-dashboard exists, and inserts the same rows the API made (charts with an empty description, the dashboard without a
-date range, the tiles at positions 0 to 6). Each chart's `created_at` and `updated_at` are a `clock_timestamp()` taken
-just before its insert (the default `now()` is one value for the whole transaction), so the Charts list, ordered by
+dashboard exists, and inserts the same rows the API made (reports with an empty description, the dashboard without a
+date range, the tiles at positions 0 to 6). Each report's `created_at` and `updated_at` are a `clock_timestamp()` taken
+just before its insert (the default `now()` is one value for the whole transaction), so the Reports list, ordered by
 `updated_at` newest first, shows them in the order the API seed gave. It never changes or deletes a row. The prefix comes from `CUBEBI_URL` (see
 [Script environment variables](#script-environment-variables)); the live stack (`http://127.0.0.1:18450`, the default)
 is seeded only from the main checkout, and refused (exit 2, before any Docker command) from a slot worktree or a copy
@@ -793,13 +794,16 @@ of contents reads, its data does not), `earlier` (the restore run again after a 
 earlier one back; the drop block refuses while `public` holds no app tables and deletes nothing), `refused` (a dump
 with a `schema_migrations` row from a newer version: the migrations refuse and the platform is not started), `undo`
 (put-back after a restore that completed prints what it drops and puts back, and returns the content from before,
-without the session row made before the restore), `older` (a dump with no `schema_migrations` and no `sessions`: the
+without the session row made before the restore), `older` (a dump with no `schema_migrations` and no `sessions`, its reports
+still the table `charts`: the
 runner applies and records every current migration, the content is the dump's), `sessions` (a backup's `bi_app` dump
 lists the table `sessions` and no data for it, and restores with no row; a dump taken another way, holding made-up rows
 that would not expire for an hour, is restored by the block and `sessions` is empty afterwards), `pre-sessions` (a dump
-from before `0002`, without `sessions`, `signed_out_everywhere` or `audit_log`: the runner applies `0002`, `0003` and
-`0004`, and the three tables are there, empty, owned by `bi_app`, with `audit_log`'s trigger enabled),
-`two` (a dump that holds a set-aside schema: after its restore the drop and put-back blocks refuse, a new backup leaves
+from before `0002`, without `sessions`, `signed_out_everywhere` or `audit_log`: the runner applies `0002` to
+`0007`, and the three tables are there, empty, owned by `bi_app`, with `audit_log`'s trigger enabled),
+`pre-reports` (a dump from just before `0007`, with the table `charts` and `schema_migrations` at `0006`: the counts and
+drop-saved blocks, pointed at a scratch database of that shape, see its content; the restore block accepts the dump, the
+runner applies `0007` alone, and the content and the audit rows are the dump's), `two` (a dump that holds a set-aside schema: after its restore the drop and put-back blocks refuse, a new backup leaves
 both set-aside schemas out, `drop-older` refuses the newest and drops the older); every failure case ends with the
 put-back block, and each checks the content hash and `schema_migrations` afterwards. The Keycloak database
 (package 3 of the 1.2 plan): `kc-success` (every backup writes a `keycloak` dump with the `bi_app` dump's stamp; the
@@ -822,7 +826,7 @@ administrator with the password of the folder's `.env`, passed by name only; mad
 every Keycloak case checks the Keycloak hash (the ordered rows of the realms, their attributes, users, credentials,
 clients, roles, groups, keys and migration records, without a client's `last_modified_timestamp`, which the realm
 driver's changes renew; only the hash is printed), the test users, the app's content
-hash and that no set-aside database is left. `success`, `second`, `undo` and `sessions` also check that `audit_log`
+hash and that no set-aside database is left. `success`, `second`, `undo`, `sessions` and `pre-reports` also check that `audit_log`
 holds exactly the restored dump's rows (and `undo` the rows from before it after the put-back), by count and hash; so
 that these compare rows that differ, also on CI's stack where no one has signed in, each writes a made-up audit row
 before the dump it restores is taken and another before the restore (`actor_sub` and `actor_name`
@@ -830,14 +834,15 @@ before the dump it restores is taken and another before the restore (`actor_sub`
 two states differ. `audit_log` is append-only and the test never removes an audit row: **a stack it ran on keeps
 those made-up rows** unless a set-aside schema it drops holds them or a later restore takes them, and the `older` and
 `pre-sessions` cases leave `audit_log` without the rows it held before them (their dumps have none, and the test
-deletes its own backups). Test content is a chart named `apitest-restore-…` and users named
+deletes its own backups). Test content is a report named `apitest-restore-…` and users named
 `apitest-restore-kc-…`. The dumps the blocks write into the folder's `backups/` are removed at the end (only files
-that were not there at the start); the "refused", "older" and "two" cases use a scratch database
+that were not there at the start); the "refused", "older", "pre-sessions", "pre-reports" and "two" cases use a scratch database
 `cubebi_rrtest_future`, and `kc-success` and `kc-newer` one named `cubebi_rrtest_kc`, dropped again. Exit 0 when
 every check passed, 1 otherwise (also when a set-aside schema or database is left), 2 when refused. The rehearsal runs it from the copy's folder after
-the API tests (when the tree has it), and CI runs it with `CUBEBI_TESTS_ALLOW_LIVE=1` in two jobs, each against a
-stack of its own: `restore` with the app's eleven cases (`app`) and `restore-keycloak` with the eight `kc-…` cases
-(`kc`). It refuses to run Keycloak cases when the Keycloak database cannot be read or does not hold the realms
+the API tests (when the tree has it), and CI runs it with `CUBEBI_TESTS_ALLOW_LIVE=1` in three jobs, each against a
+stack of its own: `restore` with the app's thirteen cases (`app`), `restore-0007` with `pre-reports` (`old`; a job of its own,
+since `restore` would come within 5 minutes of its limit with it) and `restore-keycloak` with the eight `kc-…` cases (`kc`),
+so `ci.yml` has twelve jobs. It refuses to run Keycloak cases when the Keycloak database cannot be read or does not hold the realms
 `cubebi` and `master`.
 `--self-test` checks the address allow-list (with a stub `docker` that must never be called for a refused address),
 the compose-file and resolved-configuration checks, the block guards (among them blocks with `cd`, `pushd`, `eval`,
@@ -926,13 +931,13 @@ internet by address. A start is refused while a container of that name exists.
 
 **Verdict.** The script decides, not the container: exit status 0, the runner's end line with the counts the script read
 itself, no `FAIL` line, at least one `PASS` line per file, theme and width, an unchanged SHA-256 of the saved content, no
-`apitest-` chart or dashboard before or after, and no session of the copy that holds a "view as" context before or after
+`apitest-` report or dashboard before or after, and no session of the copy that holds a "view as" context before or after
 (`view_as IS NOT NULL`, counted with `psql`; a count that cannot be read is refused before the run and fails it after).
 Objects are named `apitest-ui-<8 hex>-…`; any left over fail the run and
 are then deleted, by that exact prefix, under `SET ROLE bi_app`.
 
 **What is repeated.** Two things, once each, and the line says so. A check that failed and met
-`net::ERR_NETWORK_CHANGED`: the runner first removes the charts and dashboards the first attempt made, by their names and
+`net::ERR_NETWORK_CHANGED`: the runner first removes the reports and dashboards the first attempt made, by their names and
 through the app, and when it cannot, the check is not repeated and fails. It also stops a "view as" context the attempt
 started, before a repeat and after a check that failed. And a password that Keycloak asks for again
 because the sign-in fell in the whole second of the user's last sign-out (it is given in the next second, as the platform
@@ -1228,12 +1233,12 @@ view-as context the gate compares the context's role instead, except on the two 
 | Permission | Lowest role | What it allows |
 |---|---|---|
 | `signed-in` | Viewer | `GET /api/me`, sign-out and sign-out everywhere |
-| `content.read` | Viewer | Reading charts and dashboards |
+| `content.read` | Viewer | Reading reports and dashboards |
 | `cube.query` | Viewer | Cube `load` (running queries) |
 | `cube.meta` | Viewer | Cube `meta` without any query string |
 | `cube.cancel` | Viewer | `DELETE /cubejs-api/v1/running-query/:id` |
-| `content.write` | Explorer | Saving, editing and deleting charts, dashboards, tiles and their order |
-| `cube.semantic-sql` | Developer | Cube `cubesql`, `cubesql/params`, `convert-query`, `sql-filters` (semantic SQL; a Developer's by D-1.5-f, since cubesql's `EXPLAIN` of a statement it pushes down shows the generated SQL) |
+| `content.write` | Explorer | Saving, editing and deleting reports, dashboards, tiles and their order (a report whose query is Semantic SQL also needs `cube.semantic-sql`) |
+| `cube.semantic-sql` | Developer | Cube `cubesql`, `cubesql/params`, `convert-query`, `sql-filters` (semantic SQL; a Developer's by D-1.5-f, since cubesql's `EXPLAIN` of a statement it pushes down shows the generated SQL); saving a report whose query is Semantic SQL (`POST /api/reports`, `PUT /api/reports/:id` with `query_kind` `sql`), decided in the route from the body ([ADR 0039](/decisions/0039-report-object)) |
 | `cube.sql` | Developer | Cube `sql` and `dry-run` (the generated SQL, dry runs) |
 | `cube.meta-extended` | Developer | Cube `meta` with any query string (`meta?extended`: the model's internals) |
 | `query-log.read` | Developer | `GET /api/query-log` |
@@ -1247,8 +1252,8 @@ unmatched):
 | Method and route | Permission |
 |---|---|
 | `GET`/`HEAD /api/me`, `POST /api/auth/logout`, `POST /api/auth/logout-everywhere` | `signed-in` |
-| `GET`/`HEAD` of `/api/charts`, `/api/charts/:id`, `/api/dashboards`, `/api/dashboards/:id` | `content.read` |
-| `POST /api/charts`; `PUT`, `DELETE /api/charts/:id`; `POST /api/dashboards`; `PUT`, `DELETE /api/dashboards/:id`; `POST /api/dashboards/:id/items`; `PUT`, `DELETE /api/dashboards/:id/items/:itemId`; `PUT /api/dashboards/:id/order` | `content.write` |
+| `GET`/`HEAD` of `/api/reports`, `/api/reports/:id`, `/api/dashboards`, `/api/dashboards/:id` | `content.read` |
+| `POST /api/reports`; `PUT`, `DELETE /api/reports/:id`; `POST /api/dashboards`; `PUT`, `DELETE /api/dashboards/:id`; `POST /api/dashboards/:id/items`; `PUT`, `DELETE /api/dashboards/:id/items/:itemId`; `PUT /api/dashboards/:id/order` | `content.write`; for a report with `query_kind` `sql` the `POST` and the `PUT` also need `cube.semantic-sql`, refused with the same 403 and record |
 | `GET`/`HEAD /api/query-log` | `query-log.read` |
 | `GET`/`HEAD /api/audit-log` | `admin`, with the effective role: an admin under a lower role's view-as context is refused |
 | `POST`, `DELETE /api/admin/view-as` | `admin`, decided with the session's real role, never a view-as context's |
@@ -1275,7 +1280,8 @@ not only those of their dashboards (rows stay the access policies'; the API scop
 Viewer's token on `sql` but not on `load`, see [Cube's API scopes](#cube-s-api-scopes-per-role)). Semantic SQL
 needs Developer (D-1.5-f): cubesql's `EXPLAIN` of a statement cubesql pushes down as SQL (a function or a `CASE` on a
 member) shows the generated SQL, and the gate decides on the path, never on the SQL text, so the four semantic SQL routes
-are refused below Developer on every spelling. No page of the client uses them. And `load`'s answer names, under
+are refused below Developer on every spelling. The client uses one, `cubesql`, to run a report written in Semantic SQL, and
+asks nothing for a role without the permission. And `load`'s answer names, under
 `usedPreAggregations`, the Cube Store table that served the query, to every role (the Explore page shows the name): a
 name, not the generated SQL.
 
@@ -1286,10 +1292,12 @@ and sends no `sql` request without `cube.sql`; plan 2.0 package 4) and the Model
 reads plain `meta`, which every role needs, so it is hidden for display only). Explore's design panel keeps whether it
 is collapsed in the browser's `localStorage` (`cubebi-design`, beside the rail's `cubebi-rail`); nothing of it reaches
 the server. The navigation rail (`web/client/src/ui/Shell.jsx`, plan 2.0 package 2) applies the same
-rules as the top bar it replaced: "Look" holds Dashboards and Charts for every role, "Build" holds Explore (with
+rules as the top bar it replaced: "Look" holds Dashboards and Reports for every role, "Build" holds Explore (with
 `content.write`) and Data model (with `cube.sql`), and a group with no item is left out, so a Viewer sees Dashboards and
-Charts, an Explorer also Explore, and a Developer and an Admin also Data model. The routes are unchanged. A role without `content.write` opens a saved chart in the read-only chart view
-`#/chart/<id>`, and a Viewer's dashboard date-range choice is applied to the view without saving, marked by a badge
+Reports, an Explorer also Explore, and a Developer and an Admin also Data model. A report opens in Explore for a role with `content.write`,
+else on its own page `#/reports/<id>`; one written in Semantic SQL always on its own page, where a role without
+`cube.semantic-sql` sees "Your role does not allow this" (as on a dashboard's tile). `#/charts` and `#/chart/<id>` are gone
+since task 1.6.1, with no alias. And a Viewer's dashboard date-range choice is applied to the view without saving, marked by a badge
 "Changed for this view" with "Reset to saved" while it differs from the saved range (plan 2.0 package 3). A page the role
 cannot use, typed into the address bar, shows "Your role does not allow this". The client reads `GET /api/me` once per
 page load: after a change of role, the server follows at the session's next check (above), but an open page keeps the
@@ -1330,16 +1338,18 @@ domain at `127.0.0.1` (DNS rebinding); such requests carry the foreign name.
 
 ### Errors
 
-Errors are JSON `{"error": "..."}`. A request that references a chart or dashboard that does not exist (a
+Errors are JSON `{"error": "..."}`. A request that references a report or dashboard that does not exist (a
 foreign-key violation) returns 404. Unexpected failures return `500 {"error":"Internal error"}`; the details go
 to the container log only, never to the client.
 
-Request bodies: a chart needs a `name` (a non-empty string) and a `query`; its `viz` may be left out (it defaults to
-a table). A missing `name` or `query`, a `name` that is not a string, and a `query` or `viz` sent as `null` or an
-empty string answer 400. A `query` or `viz` should be a JSON object. As before the platform service, other values
+Request bodies: a report needs a `name` (a non-empty string) and a `query`; its `viz` may be left out (it defaults to
+a table). `query_kind` is `json` (a Cube query; the default of a `POST`) or `sql`, and a `PUT` must name it, else 400: without
+it, an update could turn one kind into the other. For `sql`, `query` must be an object with exactly the key `sql`, a
+non-empty text of at most 8192 characters, else 400. `owner_sub` and `version` in a body are ignored. A missing `name` or `query`, a `name` that is not a string, and a `query` or `viz` sent as `null` or an
+empty string answer 400. The `query` of a `json` report, and any `viz`, should be a JSON object. As before the platform service, other values
 are passed to Postgres as they are: a number or a boolean is stored as that value, a string that holds JSON text is
 stored as the value it holds (`"5"` becomes `5`), an empty array is stored as `{}`, and any other array or a string
-that is not JSON text answers a generic 500. A dashboard needs a `name` (a non-empty string); a missing, `null` or non-string `name` answers 400. Deleting a chart,
+that is not JSON text answers a generic 500. A dashboard needs a `name` (a non-empty string); a missing, `null` or non-string `name` answers 400. Deleting a report,
 dashboard or tile that does not exist answers 204, the same as deleting one that does. Reordering the tiles of a
 dashboard that does not exist answers 404.
 
@@ -1354,11 +1364,11 @@ dashboard that does not exist answers 404.
 | `POST /api/auth/logout` | Signs out this browser (CSRF required); 200 `{}`. Also records the user's sign-out cut-off, so another browser's next sign-in on an older Keycloak session asks for the password |
 | `POST /api/auth/logout-everywhere` | Signs out every session of this user (session, Keycloak check and CSRF required); 200 `{}` |
 | `GET /api/health` | Liveness; checks the database |
-| `GET, POST /api/charts` | List, create saved charts |
-| `GET, PUT, DELETE /api/charts/:id` | Read, replace, delete one |
+| `GET, POST /api/reports` | List, create saved reports ([Reports](#reports)). Until task 1.6.1 this was `/api/charts`, which now answers 404 (401 without a session) |
+| `GET, PUT, DELETE /api/reports/:id` | Read, replace, delete one |
 | `GET, POST /api/dashboards` | List (with tile counts), create |
-| `GET, PUT, DELETE /api/dashboards/:id` | Read with tiles, update name/description/date range, delete |
-| `POST /api/dashboards/:id/items` | Add a chart as a tile (`chart_id`, `width` 1 or 2) |
+| `GET, PUT, DELETE /api/dashboards/:id` | Read with tiles (each with its whole `report`), update name/description/date range, delete |
+| `POST /api/dashboards/:id/items` | Add a report as a tile (`report_id`, `width` 1 or 2) |
 | `PUT, DELETE /api/dashboards/:id/items/:itemId` | Change width, remove |
 | `PUT /api/dashboards/:id/order` | Reorder tiles (`itemIds`: an array of at most 1000 ids; anything else returns 400) |
 | `GET /api/query-log?limit=&status=` | Recent query-log rows; `status` is `success` or `error`; `limit` up to 1000. Each row carries `username`, the name in the latest `sign-in` record of its `user_sub` ([Audit log](#audit-log)), or `null` when there is none (a subject that never signed in, such as `cubebi-verify`, or rows of people whose sign-ins are older than the audit log). The answer carries `Cache-Control: no-store` |
@@ -1452,12 +1462,33 @@ Group names match without a path: a subgroup with the same name as a group grant
 - If Cube cannot be reached, the proxy answers `502 {"error":"Cube is unreachable"}`; the underlying error goes to
   the container log only, never to the client.
 
+## Reports
+
+The table `reports` in `bi_app` ([ADR 0039](/decisions/0039-report-object)): the saved query with how it is shown, the
+object dashboards are made of. It was `charts` until migration `0007_reports.sql` (plan 1.6 package 1, task 1.6.1), which
+renamed the table, its id sequence and its keys in place, so every row kept its id, and `dashboard_items.chart_id` to
+`report_id`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | `serial`, primary key | Never issued twice, also across the rename |
+| `name`, `description` | `text`, not null | Shown; the description is empty by default |
+| `query` | `jsonb`, not null | For `json` a Cube query, stored as given; for `sql` `{"sql": "…"}` |
+| `viz` | `jsonb`, not null | The visual configuration, `{"type": "table"}` by default. A Semantic SQL report is always shown as a table |
+| `created_at`, `updated_at` | `timestamptz` | Creation; the last update |
+| `query_kind` | `text`, not null, `CHECK` `json` or `sql`, default `json` | How the query is written. Saving and running `sql` need `cube.semantic-sql` (Developer) |
+| `owner_sub` | `text`, or null | The subject of the person who created it (the admin's own under "view as"), without the issuer; null for a report from before 0007. An update leaves it. Recorded, not enforced: until task 1.6.3 every holder of `content.write` may change or delete every report. `GET` returns it to every holder of `content.read` |
+| `version` | `int`, not null, default 1 | One more at every update. A counter only: nothing compares it, and no earlier version is kept |
+
+A `json` report runs through Cube's `load`, an `sql` one through `cubesql`, both as the signed-in person, so the access
+policies apply to both. A dashboard's date range applies to its `json` tiles only.
+
 ## Databases
 
 | Database | Role | Tables |
 |---|---|---|
 | `warehouse` | `cube_reader` (read-only) | Schema `sales`: `customers`, `products`, `orders`, `order_items` |
-| `bi_app` | `bi_app` (owner) | `charts`, `dashboards`, `dashboard_items`, `query_log`, `sessions`, `signed_out_everywhere`, `audit_log`, `schema_migrations` |
+| `bi_app` | `bi_app` (owner) | `reports` (`charts` until migration 0007), `dashboards`, `dashboard_items`, `query_log`, `sessions`, `signed_out_everywhere`, `audit_log`, `schema_migrations` |
 | `keycloak` | `keycloak` (owner; created by `cubebi-db-setup`, not by the first-start script) | Keycloak's own tables, created and upgraded by Keycloak. No privilege for `PUBLIC`; `keycloak` has none on `bi_app` or `warehouse`. Backed up with `bi_app` (`backups/keycloak-…dump`, which holds the realms' signing keys and the client secret) and restored by the [runbook](/runbooks/backup-restore#restore-the-keycloak-database); during a restore the previous database is kept as `keycloak_saved_…` until the operator drops it |
 
 **The read role `cubebi_ops`** ([ADR 0038](/decisions/0038-ops-read-role)) is for the scripts' and the runbook's reads of
@@ -1603,8 +1634,8 @@ append-only.
 | `actor_name` | `text` | The username at the time, cut to 255 characters (empty when the token had none); never a display name or an e-mail claim (an identity provider whose usernames are e-mail addresses stores those as usernames) |
 | `action` | `text`, `CHECK` | One of the actions below (the check of `0006_view_as.sql`, which replaced 0004's to add the two view-as actions) |
 | `outcome` | `text`, `CHECK` `ok`, `refused`, `failed` | Fixed per action |
-| `object_type` | `text`, `CHECK` `chart`, `dashboard`, `dashboard_item`, `route`, or null | Fixed per action |
-| `object_id` | `text`, or null | A numeric id; for a refusal the name of the permission table entry (`POST /api/charts`, `cube sql`), never the raw path |
+| `object_type` | `text`, `CHECK` `chart`, `report`, `dashboard`, `dashboard_item`, `route`, or null | Fixed per action |
+| `object_id` | `text`, or null | A numeric id; for a refusal the name of the permission table entry (`POST /api/reports`, `cube sql`), never the raw path |
 | `detail` | `jsonb`, default `{}` | Only the keys of the action, each a fixed code or a number; for `view-as.start`, the context's names of the fixed form (task 1.4.6, the one detail taken from a request body) |
 
 | Action | Outcome, object | `detail` | Written |
@@ -1613,8 +1644,9 @@ append-only.
 | `sign-in-failed` | failed, none | `reason`: `no_sid`, `no_refresh_token`, `auth_time` (after the one retry) or `store` | After the answer, only on those four failures after the code was redeemed, with the redeemed subject. The earlier failures (no state, no cookie, two cookies, an unreadable or other state, expired, denied, the redeem's own errors, `no_id_token`) stay in the auth log only: no person is known for them, and anyone can cause them |
 | `sign-out`, `sign-out-everywhere` | ok, none | none | After their transactions have committed |
 | `session-ended` | ok, none | `reason`: `invalid_grant`, `sub_changed`, `no_id_token`, `unreadable` | After a session check has deleted the row |
-| `chart.create`, `chart.update` | ok, `chart` | none | In the change's transaction |
-| `chart.delete` | ok, `chart` | `cascaded_items`: the tiles the delete removed | In the change's transaction |
+| `report.create`, `report.update` | ok, `report` | none | In the change's transaction |
+| `report.delete` | ok, `report` | `cascaded_items`: the tiles the delete removed | In the change's transaction |
+| `chart.create`, `chart.update`, `chart.delete` | ok, `chart` | as the report's | History: reports were charts until migration `0007_reports.sql`. The records are kept and can be searched; none is written any more |
 | `dashboard.create`, `dashboard.update` | ok, `dashboard` | none | In the change's transaction |
 | `dashboard.delete` | ok, `dashboard` | `cascaded_items` | In the change's transaction |
 | `dashboard.item.add`, `dashboard.item.update`, `dashboard.item.remove` | ok, `dashboard_item` | `dashboard_id` | In the change's transaction |

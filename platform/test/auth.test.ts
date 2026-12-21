@@ -280,9 +280,9 @@ describe('GET /api/auth/login (step 4)', () => {
     await signIn(jar);
     store.checkedAgo(sessionIdHash(jar.get('cubebi_session') ?? ''), 300);
     kc.onRefresh = () => hang();
-    const a = await jar.go('GET', '/api/auth/login?return_to=%23%2Fcharts');
+    const a = await jar.go('GET', '/api/auth/login?return_to=%23%2Freports');
     expect(a.status).toBe(302);
-    expect(a.location).toBe(`${PUBLIC}/#/charts`);
+    expect(a.location).toBe(`${PUBLIC}/#/reports`);
     expect(a.setCookies).toEqual([]);
     expect(kc.requests.filter((r) => r.form.get('grant_type') === 'refresh_token')).toEqual([]);
   });

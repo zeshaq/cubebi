@@ -74,7 +74,7 @@ token). Every unsafe method also needs the session's CSRF token, the exact publi
 it, `Sec-Fetch-Site: same-origin`. The client supplies these for its API and Cube calls. A session-check outage keeps
 the current page and retries once after 10 seconds with a single "Try again" message; it does not redirect to sign-in.
 
-The app's pages sit beside a navigation rail on the left: "Look" (Dashboards, Charts) and, for roles that may build,
+The app's pages sit beside a navigation rail on the left: "Look" (Dashboards, Reports) and, for roles that may build,
 "Build" (Explore, Data model). Its foot holds the theme and the account menu (your name), and a button that collapses it
 to icons; on a narrow screen the rail opens from the menu button at the top.
 
@@ -123,7 +123,7 @@ needed again only by an install that still runs `cubebi-web`.
 :::
 
 ::: danger
-`docker compose down -v` deletes the data volumes: the sample warehouse, saved charts and dashboards.
+`docker compose down -v` deletes the data volumes: the sample warehouse, saved reports and dashboards.
 :::
 
 ## Developing
@@ -157,8 +157,10 @@ Explorer gets `403 {"error":"Not allowed for your role"}`
 
 Sign-in, server-side sessions and roles are in place. The realm role decides which features a person may use (task
 1.5.1, [Roles and permissions](/reference/configuration#roles-and-permissions)): a Viewer reads and runs dashboards and
-charts, an Explorer also saves them, and the generated SQL, semantic SQL and the query log need Developer or Admin. Content has
-no owner yet: every Explorer may change or delete every chart and dashboard until content permissions (1.6). Cube
+reports, an Explorer also saves them, and the generated SQL, semantic SQL and the query log need Developer or Admin. No owner is
+enforced yet: every Explorer may change or delete every report and dashboard until content permissions (1.6.3); a report
+already records who created it. A report written in Semantic SQL (saved through the API) runs for a Developer or Admin only,
+and a dashboard's date range does not apply to its tile. Cube
 receives a short-lived token for each person since task 1.4.1 ([ADR 0028](/decisions/0028-per-user-cube-tokens)), and
 since task 1.4.2 the access policies use it on the sample model: each person sees their own country's rows (the group
 `all-countries` every country's), and only the group `finance` sees the true cost and margin

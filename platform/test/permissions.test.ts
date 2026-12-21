@@ -397,7 +397,7 @@ describe('the gate, for each role', () => {
 
   // Every table entry with a concrete path and a well-formed body, so that the body parser and validation cannot answer
   // first. reaches: what an allowed request must touch (the database, Cube, or neither for the session routes).
-  const CHART = { name: 'apitest-unit-chart', query: { measures: ['sales.revenue'] } };
+  const REPORT = { name: 'apitest-unit-report', query_kind: 'json', query: { measures: ['sales.revenue'] } };
   // fresh: the case ends the session (sign-out), so it gets a session of its own.
   const ENTRY_CASES: Array<{
     method: string;
@@ -411,17 +411,17 @@ describe('the gate, for each role', () => {
     { method: 'POST', path: '/api/auth/logout-everywhere', permission: 'signed-in', reaches: 'none', fresh: true },
     { method: 'GET', path: '/api/me', permission: 'signed-in', reaches: 'none' },
     { method: 'HEAD', path: '/api/me', permission: 'signed-in', reaches: 'none' },
-    { method: 'GET', path: '/api/charts', permission: 'content.read', reaches: 'db' },
-    { method: 'HEAD', path: '/api/charts', permission: 'content.read', reaches: 'db' },
-    { method: 'GET', path: '/api/charts/1', permission: 'content.read', reaches: 'db' },
-    { method: 'HEAD', path: '/api/charts/1', permission: 'content.read', reaches: 'db' },
+    { method: 'GET', path: '/api/reports', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/reports', permission: 'content.read', reaches: 'db' },
+    { method: 'GET', path: '/api/reports/1', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/reports/1', permission: 'content.read', reaches: 'db' },
     { method: 'GET', path: '/api/dashboards', permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards', permission: 'content.read', reaches: 'db' },
     { method: 'GET', path: '/api/dashboards/1', permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1', permission: 'content.read', reaches: 'db' },
-    { method: 'POST', path: '/api/charts', body: CHART, permission: 'content.write', reaches: 'db' },
-    { method: 'PUT', path: '/api/charts/1', body: CHART, permission: 'content.write', reaches: 'db' },
-    { method: 'DELETE', path: '/api/charts/1', permission: 'content.write', reaches: 'db' },
+    { method: 'POST', path: '/api/reports', body: REPORT, permission: 'content.write', reaches: 'db' },
+    { method: 'PUT', path: '/api/reports/1', body: REPORT, permission: 'content.write', reaches: 'db' },
+    { method: 'DELETE', path: '/api/reports/1', permission: 'content.write', reaches: 'db' },
     {
       method: 'POST',
       path: '/api/dashboards',
@@ -440,7 +440,7 @@ describe('the gate, for each role', () => {
     {
       method: 'POST',
       path: '/api/dashboards/1/items',
-      body: { chart_id: 1 },
+      body: { report_id: 1 },
       permission: 'content.write',
       reaches: 'db',
     },
@@ -595,18 +595,24 @@ describe('the gate, for each role', () => {
     const s = await session(who);
     const cases: Array<[string, string, unknown?]> = [
       ['GET', '/api/unknown'],
-      ['GET', '/api/charts/'],
-      ['GET', '/Api/Charts'],
+      // The reports' paths until plan 1.6 package 1: no alias is kept.
+      ['GET', '/api/charts'],
+      ['GET', '/api/charts/1'],
+      ['POST', '/api/charts', REPORT],
+      ['PUT', '/api/charts/1', REPORT],
+      ['DELETE', '/api/charts/1'],
+      ['GET', '/api/reports/'],
+      ['GET', '/Api/Reports'],
       ['POST', '/api/me', {}],
-      ['PATCH', '/api/charts', {}],
-      ['PATCH', '/api/charts/1', {}],
+      ['PATCH', '/api/reports', {}],
+      ['PATCH', '/api/reports/1', {}],
       ['GET', '/api/dashboards/1/items'],
       ['GET', '/api/dashboards/1/order'],
       ['HEAD', '/api/auth/logout'],
       ['GET', '/api/auth/logout'],
       ['POST', '/api/query-log', {}],
       ['DELETE', '/api/query-log'],
-      ['OPTIONS', '/api/charts'],
+      ['OPTIONS', '/api/reports'],
       ['OPTIONS', '/api/me'],
       ['HEAD', '/api/health'],
       ['POST', '/api/health', {}],
@@ -642,8 +648,8 @@ describe('the gate, for each role', () => {
   it('a refusal by role writes one refused record (plan 1.7 package 1): the entry name, the role, at most once per session and entry in 60 s', async () => {
     const s = await session('viewer');
     const sub = `made-up-sub-viewer-${made}`;
-    for (let i = 0; i < 3; i++) refused(await send(s, 'POST', '/api/charts', CHART), 'POST /api/charts');
-    refused(await send(s, 'PUT', '/api/charts/7', CHART), 'PUT /api/charts/7', 'PUT');
+    for (let i = 0; i < 3; i++) refused(await send(s, 'POST', '/api/reports', REPORT), 'POST /api/reports');
+    refused(await send(s, 'PUT', '/api/reports/7', REPORT), 'PUT /api/reports/7', 'PUT');
     refused(await send(s, 'GET', '/cubejs-api/v1/sql?query=%7B%7D'), 'sql');
     refused(await send(s, 'GET', '/cubejs-api/v1/%73ql?query=%7B%7D'), '%73ql');
     refused(await send(s, 'GET', '/cubejs-api/v1/meta?extended'), 'meta?extended');
@@ -654,8 +660,8 @@ describe('the gate, for each role', () => {
     // Allowed requests: no record from the gate either.
     expect((await send(s, 'GET', '/api/me')).status).toBe(200);
     expect(audit.short()).toEqual([
-      `refused ${sub} apitest-unit-viewer POST /api/charts {"role":"viewer"}`,
-      `refused ${sub} apitest-unit-viewer PUT /api/charts/:id {"role":"viewer"}`,
+      `refused ${sub} apitest-unit-viewer POST /api/reports {"role":"viewer"}`,
+      `refused ${sub} apitest-unit-viewer PUT /api/reports/:id {"role":"viewer"}`,
       `refused ${sub} apitest-unit-viewer cube sql {"role":"viewer"}`,
       `refused ${sub} apitest-unit-viewer cube meta {"role":"viewer"}`,
       `refused ${sub} apitest-unit-viewer HEAD /api/query-log {"role":"viewer"}`,
@@ -696,14 +702,14 @@ describe('the gate, for each role', () => {
     it('a content write is refused, with a refused record that names the role viewer and the admin as actor', async () => {
       const s = await adminInViewerContext();
       queries = 0;
-      refused(await send(s, 'POST', '/api/charts', CHART), 'POST /api/charts under a viewer context');
+      refused(await send(s, 'POST', '/api/reports', REPORT), 'POST /api/reports under a viewer context');
       expect(queries).toBe(0);
       refused(await send(s, 'GET', '/cubejs-api/v1/sql?query=%7B%7D'), 'sql under a viewer context');
       expect(cube.seen).toEqual([]);
       refused(await send(s, 'GET', '/api/audit-log'), 'the audit search under a viewer context');
       expect(queries).toBe(0);
       expect(audit.short()).toEqual([
-        `refused ${s.sub} apitest-unit-admin POST /api/charts {"role":"viewer"}`,
+        `refused ${s.sub} apitest-unit-admin POST /api/reports {"role":"viewer"}`,
         `refused ${s.sub} apitest-unit-admin cube sql {"role":"viewer"}`,
         `refused ${s.sub} apitest-unit-admin GET /api/audit-log {"role":"viewer"}`,
       ]);

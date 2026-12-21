@@ -6,7 +6,7 @@
 //   { kind: 'width', itemId, width }      the width asked for (1 half, 2 full)
 //   { kind: 'move', itemId, dir }         -1 one place earlier, +1 one place later
 //   { kind: 'remove', itemId }
-//   { kind: 'add', chartId, width }
+//   { kind: 'add', reportId, width }
 // requestFor builds the one request a change makes from the dashboard as it is at that moment, so a change sent after
 // another (the save queue) or again ("Try again" after a failure, once the dashboard has been read again) applies that one
 // field or that one move to the current dashboard. It never resends an old body, which would undo a newer name,
@@ -49,9 +49,9 @@ export function metaUnchanged(dashboard, field, value) {
 
 const itemIndex = (dashboard, itemId) => dashboard.items.findIndex((i) => i.id === itemId);
 
-/** The width a new tile of this chart gets: full for a table or a number, half otherwise (as before). */
-export function addWidth(chart) {
-  return ['kpi', 'table'].includes(chart?.viz?.type) ? 2 : 1;
+/** The width a new tile of this report gets: full for a table or a number, half otherwise (as before). */
+export function addWidth(report) {
+  return ['kpi', 'table'].includes(report?.viz?.type) ? 2 : 1;
 }
 
 /**
@@ -76,7 +76,7 @@ export function requestFor(dashboard, change) {
     return { method: 'PUT', path: base, body };
   }
   if (change.kind === 'add') {
-    return { method: 'POST', path: `${base}/items`, body: { chart_id: change.chartId, width: change.width === 2 ? 2 : 1 } };
+    return { method: 'POST', path: `${base}/items`, body: { report_id: change.reportId, width: change.width === 2 ? 2 : 1 } };
   }
   const at = itemIndex(dashboard, change.itemId);
   if (at < 0) return null;
@@ -96,22 +96,22 @@ export function requestFor(dashboard, change) {
   return { method: 'PUT', path: `${base}/order`, body: { itemIds: ids } };
 }
 
-/** How many tiles of the dashboard show this chart. */
-export function tilesOfChart(dashboard, chartId) {
-  return (dashboard?.items || []).filter((i) => i.chart?.id === chartId).length;
+/** How many tiles of the dashboard show this report. */
+export function tilesOfReport(dashboard, reportId) {
+  return (dashboard?.items || []).filter((i) => i.report?.id === reportId).length;
 }
 
 /**
  * Whether a failed add was stored all the same (its answer was lost): the dashboard, read again, holds more tiles of
- * that chart than before the add was sent.
+ * that report than before the add was sent.
  */
-export function addLanded(before, after, chartId) {
-  return tilesOfChart(after, chartId) > tilesOfChart(before, chartId);
+export function addLanded(before, after, reportId) {
+  return tilesOfReport(after, reportId) > tilesOfReport(before, reportId);
 }
 
 /**
  * Where focus goes after a tile is removed: the next tile's id, else the previous one's, else null (the caller then
- * focuses "Add saved chart…"). `ids` is the order before the removal.
+ * focuses "Add saved report…"). `ids` is the order before the removal.
  */
 export function focusAfterRemove(ids, removedId) {
   const at = ids.indexOf(removedId);
@@ -123,7 +123,7 @@ export function focusAfterRemove(ids, removedId) {
 
 /**
  * Whether a view's date range differs from the saved one (pattern 7: a changed view is marked). undefined means the
- * view follows the saved range; an empty choice and a missing saved range are the same ("As saved per chart").
+ * view follows the saved range; an empty choice and a missing saved range are the same ("As saved per report").
  */
 export function viewChanged(viewRange, savedRange) {
   if (viewRange === undefined) return false;
@@ -132,7 +132,7 @@ export function viewChanged(viewRange, savedRange) {
 
 /**
  * The empty state's sentence for a tile whose answer has no rows: the date range is named only when the query sent
- * carried one (a chart with no time dimension ignores the dashboard's range, and an access policy can also leave no rows).
+ * carried one (a report with no time dimension ignores the dashboard's range, and an access policy can also leave no rows).
  */
 export function emptyMessage(query, strings) {
   const ranged = (query?.timeDimensions || []).some((t) => t && t.dateRange !== undefined && t.dateRange !== null && t.dateRange !== '');
@@ -141,13 +141,13 @@ export function emptyMessage(query, strings) {
 
 /**
  * Whether a change that just succeeded is "the same thing" as one that failed earlier, so that the earlier error clears
- * (plan 2.0 package 3, step 2): the same field of the dashboard; the same chart added; the same tile's width or removal;
+ * (plan 2.0 package 3, step 2): the same field of the dashboard; the same report added; the same tile's width or removal;
  * the same tile moved the same way. A move the other way, or another tile's change, leaves the error and its "Try again".
  */
 export function sameThing(failed, done) {
   if (!failed || !done || failed.kind !== done.kind) return false;
   if (failed.kind === 'meta') return failed.field === done.field;
-  if (failed.kind === 'add') return failed.chartId === done.chartId;
+  if (failed.kind === 'add') return failed.reportId === done.reportId;
   if (failed.kind === 'move') return failed.itemId === done.itemId && failed.dir === done.dir;
   return failed.itemId === done.itemId;
 }
@@ -164,7 +164,7 @@ export function sameThing(failed, done) {
 export function errorKey(change) {
   if (!change || !KINDS.includes(change.kind)) throw new TypeError(`Unknown change: ${change?.kind}`);
   if (change.kind === 'meta') return `meta:${change.field}`;
-  if (change.kind === 'add') return `add:${change.chartId}`;
+  if (change.kind === 'add') return `add:${change.reportId}`;
   if (change.kind === 'move') return `move:${change.itemId}:${change.dir}`;
   return `${change.kind}:${change.itemId}`;
 }
@@ -194,7 +194,7 @@ export function clearReloads(errors) {
 
 /**
  * "Try again" on the error under `key`: the errors with it marked as retrying, or null when there is nothing to start (no
- * such error, or its retry is already queued). A retry is queued at most once per error, so a double click adds a chart
+ * such error, or its retry is already queued). A retry is queued at most once per error, so a double click adds a report
  * once and moves a tile one place. The retry's own outcome ends the mark: success clears the error, a failure replaces it.
  */
 export function startRetry(errors, key) {
@@ -233,7 +233,7 @@ export function errorHome(change) {
 
 /**
  * Where an error is shown now: at its home while that is on screen (the panel on its own tile, the toolbar in edit mode);
- * otherwise under the header (the panel closed or on another tile, edit mode left), naming its chart. Below 768 px the
+ * otherwise under the header (the panel closed or on another tile, edit mode left), naming its report. Below 768 px the
  * open panel takes the whole width and covers the page: an error placed under the header while it is open is behind the
  * panel then, stays there, and is seen once the panel is closed.
  */
@@ -245,8 +245,8 @@ export function errorPlace(error, { editing, panelItemId }) {
 }
 
 /**
- * The sentence for what failed. Shown away from its home (`outside`), an error of a tile or an add names the chart
- * (error.label, the chart's name when the change was made), since the place no longer says which one it was.
+ * The sentence for what failed. Shown away from its home (`outside`), an error of a tile or an add names the report
+ * (error.label, the report's name when the change was made), since the place no longer says which one it was.
  */
 export function errorWhat(error, strings, outside) {
   const kind = error.change.kind === 'meta' ? error.change.field : error.change.kind;
@@ -285,7 +285,7 @@ export function fieldLeft(field, text, focusValue) {
 }
 
 /**
- * Whether a query can be loaded at all: it names a measure, a dimension or a time dimension with a granularity. A chart
+ * Whether a query can be loaded at all: it names a measure, a dimension or a time dimension with a granularity. A report
  * saved with none of them gets an empty state on its tile, never a Skeleton that waits for a load that is never made.
  * useCubeQuery uses the same test to decide whether to load.
  */

@@ -18,9 +18,9 @@ export default async function signInAndShell(t) {
 
   await t.check('a link opened without a session is kept through the sign-in', async () => {
     const first = await t.fresh();
-    await t.signIn(first, USER, '#/charts');
-    t.equal(await first.hash(), '#/charts', 'the address after the sign-in');
-    t.equal(await first.text('h1'), 'Saved charts', 'the page after the sign-in');
+    await t.signIn(first, USER, '#/reports');
+    t.equal(await first.hash(), '#/reports', 'the address after the sign-in');
+    t.equal(await first.text('h1'), 'Saved reports', 'the page after the sign-in');
     await showsTheme(t, first);
     page = first;
   });

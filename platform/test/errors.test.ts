@@ -8,14 +8,14 @@ describe('errorAnswer', () => {
   });
 
   it('turns a foreign-key violation into 404 without its text', () => {
-    const fk = Object.assign(new Error('insert violates foreign key constraint "dashboard_items_chart_id_fkey"'), {
+    const fk = Object.assign(new Error('insert violates foreign key constraint "dashboard_items_report_id_fkey"'), {
       code: '23503',
     });
     expect(errorAnswer(fk)).toEqual({ status: 404, body: { error: 'Referenced item not found' }, log: false });
   });
 
   it.each([
-    Object.assign(new Error('null value in column "name" of relation "charts" violates not-null constraint'), {
+    Object.assign(new Error('null value in column "name" of relation "reports" violates not-null constraint'), {
       code: '23502',
     }),
     Object.assign(new Error('invalid input syntax for type json'), { code: '22P02' }),

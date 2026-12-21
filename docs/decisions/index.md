@@ -44,6 +44,7 @@ one's status is updated to say so.
 | [0036](0036-view-as) | "View as" for admins | Accepted (D-1.4-x to D-1.4-aa taken for the owner on 2026-12-19) | 2026-12-19 |
 | [0037](0037-browser-driver-in-a-container) | The interface checks drive a browser in a container of ours | Accepted (D-1.1-u1 taken for the owner on 2026-12-20) | 2026-12-20 |
 | [0038](0038-ops-read-role) | A read role for `bi_app`, and no superuser session on it | Accepted | 2026-12-21 |
+| [0039](0039-report-object) | The report object | Accepted | 2026-12-21 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 

@@ -97,20 +97,20 @@ export default async function dashboard(t) {
     await page.press('Enter');
     await page.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the new dashboard', { args: [name] });
     await page.settled();
-    t.equal(await page.text('.empty-state'), 'This dashboard is empty. Choose Edit to add saved charts.', 'the empty dashboard');
+    t.equal(await page.text('.empty-state'), 'This dashboard is empty. Choose Edit to add saved reports.', 'the empty dashboard');
     await page.click('.page-actions button', 'Edit');
-    await page.waitFor(() => document.querySelector('.toolbar select option:nth-child(2)'), 'the saved charts in the toolbar');
-    for (const chart of ['Top products', 'Revenue by channel']) {
+    await page.waitFor(() => document.querySelector('.toolbar select option:nth-child(2)'), 'the saved reports in the toolbar');
+    for (const report of ['Top products', 'Revenue by channel']) {
       const before = await page.count('.tile');
-      await page.choose('.toolbar select', chart);
-      await page.waitFor((n) => document.querySelectorAll('.tile').length === n, `the tile of ${chart}`, { args: [before + 1] });
+      await page.choose('.toolbar select', report);
+      await page.waitFor((n) => document.querySelectorAll('.tile').length === n, `the tile of ${report}`, { args: [before + 1] });
       await page.settled();
     }
     // A toast leaves by itself, so it may be in the Tab order or not: it is dismissed first.
     await page.click('.toast button', 'Dismiss');
     await page.waitFor(() => !document.querySelector('.toast'), 'the toast to go');
     await tabOrder(t, page, 'demo-explorer', [
-      'Dashboards', 'Dashboard name', 'Date range', 'Done', 'More actions', 'Description', 'Add saved chart', 'New chart',
+      'Dashboards', 'Dashboard name', 'Date range', 'Done', 'More actions', 'Description', 'Add saved report', 'New report',
       'Top products', 'Settings: Top products', 'Revenue by channel', 'Settings: Revenue by channel', 'Show table',
     ]);
     await fits(t, page);
@@ -135,7 +135,7 @@ export default async function dashboard(t) {
     t.equal(await page.active(), 'Delete dashboard', 'the active element in the open menu');
     await touchMenuItem(t, page, '.more-menu', ['Delete dashboard'], 'Delete dashboard');
     await page.waitFor((s) => document.querySelector(s), 'the dialog', { args: [DIALOG] });
-    t.equal([await page.text(`${DIALOG} .dialog-body`), await page.active()], [`Delete “${name}”? Saved charts are kept.`, 'Cancel'], 'the question and the active element');
+    t.equal([await page.text(`${DIALOG} .dialog-body`), await page.active()], [`Delete “${name}”? Saved reports are kept.`, 'Cancel'], 'the question and the active element');
     await page.click(`${DIALOG} button`, 'Delete dashboard');
     await page.waitFor(() => window.location.hash === '#/dashboards' && document.querySelector('h1')?.innerText === 'Dashboards', 'the list after the delete');
     await page.settled();

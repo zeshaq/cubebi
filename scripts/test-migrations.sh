@@ -57,7 +57,12 @@
 #           made-up values; the CHECKs refuse an action, outcome and object type outside their lists; as bi_app (the
 #           table's owner) UPDATE, DELETE and TRUNCATE each fail with the trigger's text and change nothing, with WHERE
 #           false too; and the trigger does not stop what the backup and restore runbook does to a schema (ALTER SCHEMA
-#           ... RENAME, DROP SCHEMA ... CASCADE) nor a DROP TABLE.
+#           ... RENAME, DROP SCHEMA ... CASCADE) nor a DROP TABLE;
+#        R. 0007_reports.sql (plan 1.6 package 1) on a bi_app at 0006 that holds charts, tiles and chart.* audit rows, the
+#           chart with the highest id deleted: the saved content is the same with the new columns at their defaults, the
+#           audit rows are kept, the table, its sequence, primary key and foreign key carry the new names, the next id is
+#           above the deleted one, the audit checks accept report.* and chart.* and refuse an unknown action and object
+#           type, and query_kind takes only json and sql.
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -158,13 +163,18 @@ snapshot() {
     app_sql "$1" "select coalesce(string_agg(version || ' ' || name || ' ' || checksum, ',' order by version), '-') from schema_migrations" 2>/dev/null || echo "(no schema_migrations)"
   } | sha256sum | cut -c1-64
 }
-# content_hash <database>: SHA-256 of the ordered rows of charts, dashboards and dashboard_items (as the rehearsal
-# takes it); only the hash is printed.
+# content_hash <database>: SHA-256 of the ordered rows of reports, dashboards and dashboard_items, a database before 0007
+# read as 0007 leaves it (as the rehearsal takes it, scripts/rehearse-rebuild.sh); only the hash is printed.
 content_hash() {
+  local reports=reports items=dashboard_items
+  if [ "$(sql "$1" "select to_regclass('public.reports') is null")" = t ]; then
+    reports="(select c.*, 'json'::text as query_kind, null::text as owner_sub, 1 as version from charts c)"
+    items="(select id, dashboard_id, chart_id as report_id, position, width from dashboard_items)"
+  fi
   docker exec "$DB" psql -X -U cubebi_admin -d "$1" -v ON_ERROR_STOP=1 -At \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from charts t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" | sha256sum | cut -c1-64
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" | sha256sum | cut -c1-64
 }
 # newdb <name>: a database as the first-start script makes bi_app (owner bi_app, PUBLIC revoked, CONNECT and TEMP
 # for bi_app), copied from the untouched bi_app that was saved as migtest_pristine.
@@ -855,6 +865,54 @@ runner migtest_u "$M123S" u1
 check "  ... nor a DROP TABLE of audit_log (as bi_app)" \
   "$(docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_u -At -c "DROP TABLE public.audit_log" -c "DROP FUNCTION public.audit_log_append_only()" 2>&1 | paste -sd' ' -)" \
   "DROP TABLE DROP FUNCTION"
+
+echo "Case R: 0007_reports.sql on a bi_app at 0006 that holds charts, tiles and chart.* audit rows"
+M1234567="$(migdir m1234567 "$ROOT"/platform/migrations/000[1-7]_*.sql)"
+SUM7="$(sha256sum "$ROOT/platform/migrations/0007_reports.sql" | cut -c1-64)"
+newdb migtest_r
+runner migtest_r "$M123456S" r1
+app_sql migtest_r "insert into public.charts (name, description, query, viz) select 'migtest-' || n, 'd' || n, jsonb_build_object('measures', jsonb_build_array('sales.m' || n)), '{\"type\":\"bar\"}' from generate_series(1, 3) n;
+  insert into public.dashboards (name) values ('migtest-dashboard');
+  insert into public.dashboard_items (dashboard_id, chart_id, position, width) select d.id, c.id, c.id, 1 + c.id % 2 from public.dashboards d, public.charts c;
+  delete from public.charts where id = (select max(id) from public.charts);
+  insert into public.audit_log (actor_sub, actor_name, action, outcome, object_type, object_id) select 'migtest-sub', 'u', a, 'ok', 'chart', '1' from unnest(array['chart.create', 'chart.update', 'chart.delete']) a" >/dev/null
+DELETED_ID="$(sql migtest_r "select last_value from public.charts_id_seq")"
+CONTENT_0006="$(content_hash migtest_r)"
+AUDIT_0006="$(sql migtest_r "select count(*) || ' ' || md5(string_agg(t::text, '|' order by id)) from public.audit_log t")"
+check "before: two charts and two tiles are left, the deleted chart had the highest id, and three chart.* records" \
+  "$(sql migtest_r "select (select count(*) from public.charts) || ' ' || (select count(*) from public.dashboard_items) || ' ' || (select max(id) < $DELETED_ID from public.charts) || ' ' || (select count(*) from public.audit_log)")" "2 2 true 3"
+runner migtest_r "$M1234567" r2
+check "the runner applies 0007_reports.sql (and only it) and exits 0" \
+  "$RC $(case "$OUT" in *"at version 0006; applying 0007_reports.sql"*"applied 0007_reports.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
+check "schema_migrations holds 0007 with the checksum of the file's bytes" \
+  "$(sql migtest_r "select version || ' ' || name || ' ' || checksum from schema_migrations where version = '0007'")" "0007 reports $SUM7"
+check "the saved content is the same, with query_kind json, no owner and version 1 (the hash of every column)" "$(content_hash migtest_r)" "$CONTENT_0006"
+check "the audit rows are kept as they were" \
+  "$(sql migtest_r "select count(*) || ' ' || md5(string_agg(t::text, '|' order by id)) from public.audit_log t")" "$AUDIT_0006"
+check "the tables and sequences: reports in place of charts, every one owned by bi_app" "$(owners migtest_r)" \
+  "schema public pg_database_owner,sequence audit_log_id_seq bi_app,sequence dashboard_items_id_seq bi_app,sequence dashboards_id_seq bi_app,sequence query_log_id_seq bi_app,sequence reports_id_seq bi_app,table audit_log bi_app,table dashboard_items bi_app,table dashboards bi_app,table query_log bi_app,table reports bi_app,table schema_migrations bi_app,table sessions bi_app,table signed_out_everywhere bi_app"
+check "the indexes and constraints: the new names, none of a chart, and the foreign key still cascades" \
+  "$(sql migtest_r "select string_agg(conname || ' ' || contype::text || ' ' || confdeltype::text, ',' order by conname) from pg_constraint where conrelid = 'public.reports'::regclass and contype <> 'n' or conname = 'dashboard_items_report_id_fkey'") $(sql migtest_r "select count(*) from pg_class where relname like '%chart%'") $(sql migtest_r "select count(*) from pg_constraint where conname like '%chart%'")" \
+  "dashboard_items_report_id_fkey f c,reports_pkey p  ,reports_query_kind_check c   0 0"
+check "the next report's id is above the deleted chart's: the sequence was not restarted" \
+  "$(app_sql migtest_r "insert into public.reports (name, query) values ('migtest-next', '{}') returning id > $DELETED_ID" | head -n 1)" t
+r_try() { # r_try <statement>: as bi_app; prints INSERT 0 1, or the name of the check it violates
+  docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_r -At -c "$1" 2>&1 |
+    sed -n 's/.*violates check constraint "\([a-z_]*\)".*/\1/p; /^INSERT/p'
+}
+r_audit() { r_try "insert into public.audit_log (actor_sub, actor_name, action, outcome, object_type, object_id) values ('migtest-sub', 'u', '$1', 'ok', '$2', '1')"; }
+check "the audit checks accept report.create, report.update, report.delete with the type report, and still chart.create with chart" \
+  "$(r_audit report.create report) / $(r_audit report.update report) / $(r_audit report.delete report) / $(r_audit chart.create chart)" \
+  "INSERT 0 1 / INSERT 0 1 / INSERT 0 1 / INSERT 0 1"
+check "  ... and refuse an unknown action and an unknown object type" \
+  "$(r_audit report.read report) / $(r_audit report.create folder)" "audit_log_action_check / audit_log_object_type_check"
+check "  ... the append-only trigger is still there and enabled" \
+  "$(sql migtest_r "select tgenabled from pg_trigger where tgrelid = 'public.audit_log'::regclass and tgname = 'audit_log_append_only'")" O
+check "query_kind takes sql and refuses anything but json and sql" \
+  "$(r_try "insert into public.reports (name, query, query_kind) values ('migtest-sql', '{\"sql\":\"SELECT 1\"}', 'sql')") / $(r_try "insert into public.reports (name, query, query_kind) values ('migtest-x', '{}', 'SQL')")" \
+  "INSERT 0 1 / reports_query_kind_check"
+runner migtest_r "$M1234567" r3
+check "a second run finds nothing to apply" "$RC $(case "$OUT" in *"nothing to apply"*) echo yes ;; *) echo no ;; esac)" "0 yes"
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

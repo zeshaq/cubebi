@@ -1,6 +1,6 @@
 // The dashboard's pure parts (plan 2.0 package 3): "nothing changed", one change applied again to the dashboard as it now
 // is, where focus goes after a removal, the Viewer's mark, the empty tile's sentence and the tile's freshness text; and
-// (its fix round 1) the rules for errors, retries, the text fields, a chart with no fields and the delete dialog's Cancel;
+// (its fix round 1) the rules for errors, retries, the text fields, a report with no fields and the delete dialog's Cancel;
 // (its fix round 2) when a queued retry is dropped.
 // Node's built-in test runner, no dependency: node --test 'tests/web/*.test.mjs'
 
@@ -24,9 +24,9 @@ const dash = (over = {}) => ({
   description: 'Monthly',
   date_range: 'last 30 days',
   items: [
-    { id: 11, width: 1, chart: { id: 101 } },
-    { id: 12, width: 2, chart: { id: 102 } },
-    { id: 13, width: 1, chart: { id: 103 } },
+    { id: 11, width: 1, report: { id: 101 } },
+    { id: 12, width: 2, report: { id: 102 } },
+    { id: 13, width: 1, report: { id: 103 } },
   ],
   ...over,
 });
@@ -87,9 +87,9 @@ test('width, remove and add', () => {
   assert.equal(requestFor(d, { kind: 'remove', itemId: 99 }), null, 'a tile that is gone is not removed again');
   assert.equal(requestFor(d, { kind: 'width', itemId: 99, width: 2 }), null);
   assert.equal(requestFor(d, { kind: 'move', itemId: 99, dir: 1 }), null);
-  assert.deepEqual(requestFor(d, { kind: 'add', chartId: 104, width: 2 }),
-    { method: 'POST', path: '/api/dashboards/7/items', body: { chart_id: 104, width: 2 } });
-  assert.equal(requestFor(d, { kind: 'add', chartId: 104, width: 5 }).body.width, 1);
+  assert.deepEqual(requestFor(d, { kind: 'add', reportId: 104, width: 2 }),
+    { method: 'POST', path: '/api/dashboards/7/items', body: { report_id: 104, width: 2 } });
+  assert.equal(requestFor(d, { kind: 'add', reportId: 104, width: 5 }).body.width, 1);
   assert.equal(addWidth({ viz: { type: 'kpi' } }), 2);
   assert.equal(addWidth({ viz: { type: 'table' } }), 2);
   assert.equal(addWidth({ viz: { type: 'line' } }), 1);
@@ -105,7 +105,7 @@ test('requestFor fails closed on what it does not know', () => {
 
 test('an add stored although its answer was lost shows in the re-read', () => {
   const before = dash();
-  const after = dash({ items: [...before.items, { id: 14, width: 1, chart: { id: 101 } }] });
+  const after = dash({ items: [...before.items, { id: 14, width: 1, report: { id: 101 } }] });
   assert.equal(addLanded(before, after, 101), true);
   assert.equal(addLanded(before, before, 101), false);
   assert.equal(addLanded(before, after, 102), false);
@@ -122,8 +122,8 @@ test('an error clears only on a later success of the same thing', () => {
     'a saved move the other way leaves the failed move and its Try again');
   assert.equal(sameThing({ kind: 'move', itemId: 12, dir: 1 }, { kind: 'width', itemId: 12, width: 2 }), false);
   assert.equal(sameThing({ kind: 'remove', itemId: 12 }, { kind: 'remove', itemId: 12 }), true);
-  assert.equal(sameThing({ kind: 'add', chartId: 101, width: 1 }, { kind: 'add', chartId: 101, width: 1 }), true);
-  assert.equal(sameThing({ kind: 'add', chartId: 101, width: 1 }, { kind: 'add', chartId: 102, width: 1 }), false);
+  assert.equal(sameThing({ kind: 'add', reportId: 101, width: 1 }, { kind: 'add', reportId: 101, width: 1 }), true);
+  assert.equal(sameThing({ kind: 'add', reportId: 101, width: 1 }, { kind: 'add', reportId: 102, width: 1 }), false);
   assert.equal(sameThing(undefined, meta('name')), false);
 });
 
@@ -147,7 +147,7 @@ test("the Viewer's changed view is marked until it equals the saved range", () =
   assert.equal(viewChanged('last 30 days', 'last 30 days'), false);
   assert.equal(viewChanged(null, null), false);
   assert.equal(viewChanged('', null), false);
-  assert.equal(viewChanged(null, 'last 30 days'), true, '"As saved per chart" differs from a saved range');
+  assert.equal(viewChanged(null, 'last 30 days'), true, '"As saved per report" differs from a saved range');
 });
 
 test("an empty tile names the date range only when the query sent carried one", () => {
@@ -188,7 +188,7 @@ test('formatClock uses the browser time zone: a fixed zone gives a fixed text', 
 
 const width = (itemId, w = 2) => ({ kind: 'width', itemId, width: w });
 const move = (itemId, dir) => ({ kind: 'move', itemId, dir });
-const fail = (change, extra = {}) => ({ change, label: `chart of ${change.itemId ?? change.chartId ?? change.field}`, message: 'x', reread: true, ...extra });
+const fail = (change, extra = {}) => ({ change, label: `report of ${change.itemId ?? change.reportId ?? change.field}`, message: 'x', reread: true, ...extra });
 
 test('errorKey: two changes share a key exactly when they are the same thing (sameThing)', () => {
   const all = [
@@ -196,7 +196,7 @@ test('errorKey: two changes share a key exactly when they are the same thing (sa
     { kind: 'meta', field: 'description', value: 'a' }, { kind: 'meta', field: 'date_range', value: null },
     width(11, 1), width(11, 2), width(12, 2), move(11, 1), move(11, -1), move(12, 1),
     { kind: 'remove', itemId: 11 }, { kind: 'remove', itemId: 12 },
-    { kind: 'add', chartId: 101, width: 1 }, { kind: 'add', chartId: 101, width: 2 }, { kind: 'add', chartId: 102, width: 1 },
+    { kind: 'add', reportId: 101, width: 1 }, { kind: 'add', reportId: 101, width: 2 }, { kind: 'add', reportId: 102, width: 1 },
   ];
   for (const a of all) {
     for (const b of all) {
@@ -233,7 +233,7 @@ test('B1: an error clears only on a later success of the same thing, or when dis
 
 test('B1: where an error is shown: its own place while that is on screen, otherwise under the header', () => {
   const w = fail(width(11));
-  const add = fail({ kind: 'add', chartId: 101, width: 1 });
+  const add = fail({ kind: 'add', reportId: 101, width: 1 });
   const name = fail({ kind: 'meta', field: 'name', value: 'x' });
   assert.equal(errorPlace(w, { editing: true, panelItemId: 11 }), 'panel');
   assert.equal(errorPlace(w, { editing: true, panelItemId: null }), 'header', 'the panel closed (Escape)');
@@ -248,10 +248,10 @@ test('B1: where an error is shown: its own place while that is on screen, otherw
   assert.equal(errorHome(name.change), 'header');
 });
 
-test('B1: an error shown away from its place names its chart', () => {
+test('B1: an error shown away from its place names its report', () => {
   const strings = {
-    failed: { width: 'The width could not be saved', add: 'The chart could not be added', name: 'The name could not be saved' },
-    failedFor: { width: (n) => `The width of “${n}” could not be saved`, add: (n) => `The chart “${n}” could not be added` },
+    failed: { width: 'The width could not be saved', add: 'The report could not be added', name: 'The name could not be saved' },
+    failedFor: { width: (n) => `The width of “${n}” could not be saved`, add: (n) => `The report “${n}” could not be added` },
     reloadFailed: 'Saved, not reloaded',
     reloadFailedFor: (n) => `Saved “${n}”, not reloaded`,
   };
@@ -261,12 +261,12 @@ test('B1: an error shown away from its place names its chart', () => {
   assert.equal(errorWhat({ ...w, label: '' }, strings, true), 'The width could not be saved', 'no name known: the plain sentence');
   assert.equal(errorWhat({ ...w, reloadOnly: true }, strings, true), 'Saved “Revenue”, not reloaded');
   assert.equal(errorWhat({ ...w, reloadOnly: true }, strings, false), 'Saved, not reloaded');
-  assert.equal(errorWhat({ change: { kind: 'add', chartId: 1 }, label: 'Orders' }, strings, true), 'The chart “Orders” could not be added');
+  assert.equal(errorWhat({ change: { kind: 'add', reportId: 1 }, label: 'Orders' }, strings, true), 'The report “Orders” could not be added');
   assert.equal(errorWhat({ change: { kind: 'meta', field: 'name' }, label: '' }, strings, true), 'The name could not be saved');
 });
 
 test('S1: "Try again" is queued at most once per error, for every kind of change', () => {
-  const kinds = [width(11), move(11, 1), { kind: 'remove', itemId: 11 }, { kind: 'add', chartId: 101, width: 1 },
+  const kinds = [width(11), move(11, 1), { kind: 'remove', itemId: 11 }, { kind: 'add', reportId: 101, width: 1 },
     { kind: 'meta', field: 'description', value: 'x' }];
   for (const change of kinds) {
     const key = errorKey(change);
@@ -368,7 +368,7 @@ test('pending: what a control shows until its change is settled', () => {
   assert.equal(pendingKey({ kind: 'meta', field: 'date_range', value: null }), 'meta:date_range');
   assert.equal(pendingKey(width(11)), 'width:11');
   assert.equal(pendingKey(move(11, 1)), null);
-  assert.equal(pendingKey({ kind: 'add', chartId: 1, width: 1 }), null);
+  assert.equal(pendingKey({ kind: 'add', reportId: 1, width: 1 }), null);
   assert.equal(pendingValue(width(11, 2)), 2);
   assert.equal(pendingValue({ kind: 'meta', field: 'date_range', value: '' }), null);
   assert.equal(pendingValue({ kind: 'meta', field: 'date_range', value: 'last 7 days' }), 'last 7 days');

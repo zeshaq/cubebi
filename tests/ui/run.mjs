@@ -14,7 +14,7 @@
 // uncaught exceptions, requests to another origin and unexpected browser dialogs; each fails the check.
 //
 // One check is repeated, once, and its line says so: one that failed and met net::ERR_NETWORK_CHANGED (build log,
-// 2026-12-17). Nothing else is. Before the second attempt the runner removes the charts and dashboards the first one made,
+// 2026-12-17). Nothing else is. Before the second attempt the runner removes the reports and dashboards the first one made,
 // by the names it took from t.name(), through the app; when it cannot, the check is not repeated and fails. It is done here
 // and not by each check in a finally, because a check file cannot forget it. A package whose checks create anything else
 // extends removeMade() below, and leftovers() and content_hash() of test-ui.sh.
@@ -204,7 +204,7 @@ class Run {
   }
 
   /**
-   * Removes the charts and dashboards that carry a name the attempt took from t.name(), through the app and as whoever is
+   * Removes the reports and dashboards that carry a name the attempt took from t.name(), through the app and as whoever is
    * signed in on one of the open pages (a page without a session, or whose role may not delete, leaves it to the next).
    * Returns how many went, or why they could not. A "view as" context the attempt started is stopped first: under it the
    * session may not be allowed to delete, and the repeated check would find it active.
@@ -237,7 +237,7 @@ class Run {
           if (!me.ok) return null;
           const headers = { 'X-CSRF-Token': JSON.parse(me.text).csrfToken };
           const n = { removed: 0, left: 0 };
-          for (const kind of ['dashboards', 'charts']) {
+          for (const kind of ['dashboards', 'reports']) {
             const list = await ask(`/api/${kind}`);
             if (!list.ok) return null;
             for (const { id } of JSON.parse(list.text).filter((o) => names.includes(o.name))) {

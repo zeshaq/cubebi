@@ -51,7 +51,7 @@ describe('auditLogParams', () => {
       to: '2026-12-02T00:00Z',
       from: '2026-12-01T00:00Z',
       outcome: 'ok',
-      action: 'chart.create',
+      action: 'report.create',
       actor_name: 'ann',
       actor_sub: 's',
     });
@@ -61,7 +61,7 @@ describe('auditLogParams', () => {
     expect(search.values).toEqual([
       's',
       '%ann%',
-      'chart.create',
+      'report.create',
       'ok',
       new Date('2026-12-01T00:00:00Z'),
       new Date('2026-12-02T00:00:00Z'),

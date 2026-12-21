@@ -9,19 +9,19 @@ behaviour, and the look is the one defined by the tokens below.
 
 ## The eight patterns
 
-1. **One left navigation rail**, grouped by task: "Look" (Dashboards, Charts), "Build" (Explore, Data model) and
+1. **One left navigation rail**, grouped by task: "Look" (Dashboards, Reports), "Build" (Explore, Data model) and
    "Manage" (Audit log, since task 1.7.2; only an Admin sees it). Account and theme sit at its foot. The rail collapses to
    icons. *(`ui/Shell.jsx`, since task 2.0.2; see [The shell](#the-shell).)*
 2. **One page-header shape:** a breadcrumb, then the title, then the page's actions on the right in a fixed order: the
    primary action (Edit or Save), Share (when it exists), then a "more" menu. *(`ui/PageHeader.jsx`, since task
    2.0.2.)*
 3. **View and change are separate modes.** Editing opens settings in a **side panel**, not a modal, so the page stays
-   visible. Dialogs are only for confirmations, with one exception: Explore's save dialog, which asks for a new chart's
+   visible. Dialogs are only for confirmations, with one exception: Explore's save dialog, which asks for a new report's
    name (decision D-2.0-d of the 2.0 plan). *(The dashboard, since task 2.0.3: Edit and Done in its header, a tile's
    settings in a side panel, the delete confirmed in a dialog; see [The dashboard](#the-dashboard). Explore, since task
    2.0.4: its design panel is part of the page; see [Explore](#explore).)*
 4. **Every tile has the same chrome:** a title, then on hover or focus a small action row with freshness and a
-   table/chart toggle. The title is the link that opens the chart, so the row has no second "open" control, and a
+   table/chart toggle. The title is the link that opens the report, so the row has no second "open" control, and a
    "more" menu joins the row with its first item (decision D-2.0-c of the 2.0 plan). *(Task 2.0.3.)*
 5. **Every surface has four designed states:**
    - loading: a skeleton, never an endless spinner;
@@ -32,7 +32,7 @@ behaviour, and the look is the one defined by the tokens below.
    `pages/Explore.jsx`, with the presentation choices of decision D-2.0-d of the 2.0 plan; see [Explore](#explore).)*
 7. **A changed view is visible:** a view that differs from the saved one is marked, with "reset to saved". *(The
    dashboard's date range chosen by a Viewer, since task 2.0.3: a badge "Changed for this view" and "Reset to saved".
-   A saved chart in Explore, since task 2.0.4: a badge "Unsaved changes" and "Reset to saved".)*
+   A saved report in Explore, since task 2.0.4: a badge "Unsaved changes" and "Reset to saved".)*
 8. **Robustness:**
    - every wait has a limit and a way out;
    - no scroll bars inside small cards;
@@ -59,7 +59,7 @@ behaviour, and the look is the one defined by the tokens below.
   two client-side gates (Explore without `content.write`, the data model without `cube.sql`), with today's sentence.
   Every other refusal is an `ErrorState`, a CSRF refusal (also a 403) included. An `ErrorState` shows a reference only
   for a failed Cube call (see [Errors and their reference](#errors-and-their-reference)); never for an `/api` error.
-- **R6, labels unchanged.** "Charts" stays "Charts" until task 1.6.1 renames it, and every role sees exactly the items
+- **R6, labels unchanged.** "Charts" is "Reports" since task 1.6.1, and every role sees exactly the items
   it sees today.
 
 ### Adding checks
@@ -74,7 +74,7 @@ import { escapeFromAccountMenu, fits, showsTheme, tabOrder } from '../shell.mjs'
 export default async function example(t) {
   await t.check('the Tab order, the theme and the width', async () => {
     const page = await t.page('demo-viewer');       // signed in, in this round's theme and width
-    await page.goto('#/charts');                    // waits until the page shows its data
+    await page.goto('#/reports');                   // waits until the page shows its data
     await tabOrder(t, page, 'demo-viewer', ['…']);  // the shell's names first, then the page's own
     await showsTheme(t, page);
     await fits(t, page);                            // no horizontal overflow
@@ -91,7 +91,7 @@ export default async function example(t) {
   content scrolls (a wide table at 390 px).
 - No literal id: a page is reached as a person reaches it, or by an object the check made. What a check makes is named
   with `t.name('…')` and deleted again by the check; anything left fails the run, and the script deletes it. Before the one
-  repeat a check can get (`net::ERR_NETWORK_CHANGED`) the runner removes the charts and dashboards its first attempt made,
+  repeat a check can get (`net::ERR_NETWORK_CHANGED`) the runner removes the reports and dashboards its first attempt made,
   by those names. A package whose checks create anything else extends that (`tests/ui/run.mjs`), and the count and the hash
   in `test-ui.sh`.
 - A check that starts a "view as" context stops it again. It belongs to a session that other checks use, so after a check
@@ -113,7 +113,7 @@ export default async function example(t) {
 | Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu, and a page header's "more" menu: Explore's "Save as new"). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on. The open menu starts from the side of its button that has more room in the window, measured as it opens, and is never wider than that room, so that a finger reaches every item at 390 px (the account menu in the rail always opens to the right) |
 | Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it. With `describes={false}` it only shows a name that is already the control's (the collapsed rail's items) and is hidden from assistive technology, so the name is not read twice. `placement="beside"` is for a long text: it wraps, beside the control and down from its top | Shown on focus; Escape hides it |
 | SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3; the dashboard's tile settings, and the panel of [View as](#view-as)). Not modal. `focusKey` names what it shows: when it changes while the panel is open (another tile's Settings), the panel counts as opened again for the new thing | Takes focus (its close button) when it opens, and again when `focusKey` changes; Escape or its close button closes it and returns focus to the control that last opened it |
-| Dialog | `ui/Dialog.jsx` | A confirmation: "Sign out everywhere?", "Delete this?". One exception holds a field: Explore's save dialog, which asks for a new chart's name (D-2.0-d). `initialFocus` (a ref) names the control focus starts on, and `describedBy` the element that describes the dialog (default: its body) | Modal; opens on Cancel, or on the `initialFocus` target when one is given (the save dialog's name field, its text selected so that typing replaces it; Enter there confirms); Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request). With `cancelable`, Cancel and Escape still work while it is busy, for an action not yet sent that can still be dropped (the dashboard's delete waiting for the saves before it). `onCancel` may be called twice for one close (a cancel event the browser does not let it stop, then its own check of the close), so a caller's handler must be safe to call twice. It is rendered into the page's body (a portal), so a hidden container (the closed navigation overlay) never hides an open dialog |
+| Dialog | `ui/Dialog.jsx` | A confirmation: "Sign out everywhere?", "Delete this?". One exception holds a field: Explore's save dialog, which asks for a new report's name (D-2.0-d). `initialFocus` (a ref) names the control focus starts on, and `describedBy` the element that describes the dialog (default: its body) | Modal; opens on Cancel, or on the `initialFocus` target when one is given (the save dialog's name field, its text selected so that typing replaces it; Enter there confirms); Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request). With `cancelable`, Cancel and Escape still work while it is busy, for an action not yet sent that can still be dropped (the dashboard's delete waiting for the saves before it). `onCancel` may be called twice for one close (a cancel event the browser does not let it stop, then its own check of the close), so a caller's handler must be safe to call twice. It is rendered into the page's body (a portal), so a hidden container (the closed navigation overlay) never hides an open dialog |
 | Shell | `ui/Shell.jsx` | The app around every page of a signed-in person: the navigation rail (pattern 1) with the account menu and the theme at its foot, and the page beside it. See [The shell](#the-shell) | The rail's links in order, then the theme, the account menu and the collapse button. Narrow screens: the menu button opens an overlay that holds focus; Escape, its close button or an item closes it and returns focus to the menu button |
 | ViewAsPanel | `ui/ViewAsPanel.jsx` | An admin's "View as…" ([View as](#view-as)): a SidePanel, drawn into the page's body (a portal, as Dialog), since the menu that opens it stands in the rail | As SidePanel; when it closes focus returns to the account menu's button, on a narrow screen to "Open navigation" |
 | ViewAsBanner | `ui/ViewAsBanner.jsx` | The banner of an active context; the sign of it that stays in view, one of three forms (`ContextLine` in the open rail, `ContextIcon` in the collapsed one, `ContextBarLine` in the narrow screen's bar); and the notice of a page that is held back (`ViewChangedNotice`) | A region named "Viewing as". Its text, and the rail's line, take a Tab stop only while they scroll; the icon always takes one, for its tooltip |
@@ -133,10 +133,11 @@ export default async function example(t) {
 `ui/Shell.jsx` holds the navigation rail and the page beside it, for a signed-in person only: the sign-in, signed-out,
 unsupported and session-retry views stand outside it (`App.jsx`), and so does the page shown while `GET /api/me` loads.
 
-- **Items and groups.** "Look": Dashboards, Charts. "Build": Explore, Data model. The permission rules are the ones the
+- **Items and groups.** "Look": Dashboards, Reports. "Build": Explore, Data model. The permission rules are the ones the
   top bar had, unchanged (`NAV` in `Shell.jsx`): Explore needs `content.write`, the Data model page `cube.sql`; a group
   with no item for the role is left out (a Viewer sees only "Look"). The current page's item is marked
-  (`aria-current="page"`); a chart's read-only view marks Charts. The routes did not change, so every saved link works.
+  (`aria-current="page"`); a report's own page marks Reports. `#/reports` and `#/reports/<id>` replaced
+  `#/charts` and `#/chart/<id>` with task 1.6.1, without an alias.
 - **Foot.** The theme (a select; in the collapsed rail an icon button named for the current theme, "Theme: system",
   that moves to the next), the account menu (the person's name; collapsed, an icon named "Account"), and on wide screens
   the button that collapses the rail ("Collapse navigation" / "Expand navigation", with `aria-expanded`).
@@ -197,12 +198,12 @@ as](/guide/view-as)). The pure parts (the body sent, the banner's sentence, who 
   differs in the subject, a role or the context, the page loads again.
 - **Held back.** The page is not loaded again by itself within 10 seconds of its last such load (kept per tab in
   `sessionStorage`, `cubebi-loaded-again`), nor while it holds unsaved changes. Then the banner, the entry and the sign
-  follow the latest answer at once, the page keeps the user and the permissions it was drawn with (an open chart is not swapped for
+  follow the latest answer at once, the page keeps the user and the permissions it was drawn with (an open report is not swapped for
   `NoAccess`), and a notice says "Your view has changed. What this page shows may be from before.", with "Load again". It
   goes away when the answer is again the one the page was drawn with; else the page loads when the time is over and nothing
   unsaved is left.
-- **"Unsaved changes"** are what the pages tell the app (`tellUnsaved`): in Explore a new chart with anything chosen, or a
-  saved chart that differs; on a dashboard a change that is still being saved, or one that failed.
+- **"Unsaved changes"** are what the pages tell the app (`tellUnsaved`): in Explore a new report with anything chosen, or a
+  saved report that differs; on a dashboard a change that is still being saved, or one that failed.
 
 ## The dashboard
 
@@ -211,8 +212,8 @@ the rules for errors, retries, the text fields and the delete dialog's Cancel) a
 and tested in `tests/web/dashboard-changes.test.mjs`.
 
 - **View mode.** The header holds the date range (in both modes; it is not repeated in the edit toolbar) and, with
-  `content.write`, Edit. Each tile shows its title, the link that opens the chart (Explore for a writer, the read-only
-  chart view otherwise), and below it the action row: the freshness and, for a chart that is not a table or a number,
+  `content.write`, Edit. Each tile shows its title, the link that opens the report (Explore for a writer, its own page `#/reports/<id>`
+  otherwise and for every report in Semantic SQL), and below it the action row: the freshness and, for a report that is not a table or a number,
   "Show table" / "Show chart". The row shows on hover and on focus within the tile, and always where the device has no
   hover (`@media (hover: none)`). It is hidden by opacity only, never `display: none`, so it keeps its place and its
   controls stay in the Tab order.
@@ -220,11 +221,11 @@ and tested in `tests/web/dashboard-changes.test.mjs`.
   range is marked (pattern 7): a badge "Changed for this view" and "Reset to saved". Choosing the saved value again
   removes the mark too.
 - **Edit mode.** The header: the editable name, the date range, Done, and "More actions" with "Delete dashboard"
-  (confirmed in a Dialog). The toolbar: the description, "Add saved chart…" and "New chart". Each tile has a Settings
+  (confirmed in a Dialog). The toolbar: the description, "Add saved report…" and "New report". Each tile has a Settings
   button, always visible in edit mode, that opens one side panel named for its tile: the width (half or full), "Move
-  earlier", "Move later" and "Remove" (the saved chart is kept). Another tile's Settings changes the panel's tile and
+  earlier", "Move later" and "Remove" (the saved report is kept). Another tile's Settings changes the panel's tile and
   moves focus into it. Closing returns focus to that tile's Settings; after Remove focus goes to the next tile's
-  Settings, else the previous one's, else "Add saved chart…". A move at the end of the list is `aria-disabled` (not
+  Settings, else the previous one's, else "Add saved report…". A move at the end of the list is `aria-disabled` (not
   `disabled`), so focus stays on it.
 - **Room for the panel.** From 1200 px wide the page column (the session-service banner included) stops where the
   panel starts, so the panel covers no part of the page, its header and toolbar included. Below that it lies over the
@@ -244,7 +245,7 @@ and tested in `tests/web/dashboard-changes.test.mjs`.
 - **A failed save** is shown where it was made: under the header (name, description, date range), under the toolbar
   (an add), in the panel (width, move, remove), in the dialog (the delete). When that place is not on screen as the
   failure arrives (the panel was closed or moved to another tile, or edit mode was left), the error is shown under the
-  header and names its chart ("The width of “Revenue” could not be saved"); it moves back into the panel when that
+  header and names its report ("The width of “Revenue” could not be saved"); it moves back into the panel when that
   tile's Settings is opened. A failure that arrives is scrolled into view if it is not, and is announced (an
   `ErrorState` is an alert). Below 768 px the open panel takes the whole width and covers the page, so an error placed
   under the header while it is open (another tile's, or the name's) is behind the panel then; it stays, and is seen once
@@ -253,14 +254,14 @@ and tested in `tests/web/dashboard-changes.test.mjs`.
   the page shows the saved state, and only then is "Try again" offered. It applies that one change again to the dashboard
   as it now is: the one field, or the one move from the tile's present place. It never resends an old request, which
   would undo a newer name, description, date range or order. It is queued once per error: while it waits or runs the
-  button reads "Trying again…" and further clicks do nothing, so a double click adds a chart once and moves a tile one
+  button reads "Trying again…" and further clicks do nothing, so a double click adds a report once and moves a tile one
   place. When its turn comes it goes ahead only if its error is still the one it was started from: a later successful
   change of the same thing, a newer failure of it, or "Dismiss" cancels it, and nothing is sent. So typing a newer name
   and then pressing "Try again" stores the newer name, never the failed one, and a newer failure stays shown. An add
-  that was stored although its answer was lost shows up in that read, and the message says the chart may have been added
+  that was stored although its answer was lost shows up in that read, and the message says the report may have been added
   after all. When the save worked but the reload after it failed, the message says so and "Try again" repeats only the
   reload; any later successful read of the dashboard clears it too. An error stays until its "Try again" succeeds, it is
-  dismissed ("Dismiss"), or a later successful change of the same thing clears it (the same field; the same chart added;
+  dismissed ("Dismiss"), or a later successful change of the same thing clears it (the same field; the same report added;
   the same tile's width or removal; the same tile moved the same way); closing the panel, changing its tile or leaving
   edit mode never clears it. `NoAccess` replaces the error only for the role refusal (R5), announced as an alert like
   the others; several role refusals in one place are one line with one "Dismiss". When "Dismiss" or a successful "Try
@@ -278,10 +279,13 @@ and tested in `tests/web/dashboard-changes.test.mjs`.
   the page (the browser's Back button) moves nobody to the list; one not yet sent when the page goes is dropped.
 - **A tile's states.** A Skeleton while it loads; the chart; an ErrorState with the call's reference; NoAccess; and,
   for an answer with no rows, "No data for this date range" when the query sent carries a date range, otherwise "No data"
-  (a chart with no time dimension ignores the dashboard's range, and an access policy can leave no rows). A chart saved
-  with no measure, dimension or granularity is never loaded, so its tile says "This chart has no fields yet" (with
+  (a report with no time dimension ignores the dashboard's range, and an access policy can leave no rows). A report saved
+  with no measure, dimension or granularity is never loaded, so its tile says "This report has no fields yet" (with
   "Open it in Explore to choose some" for a writer) instead of a Skeleton. Only the dashboard's tile does this; Explore
-  and the chart view keep theirs.
+  and the report's page keep theirs.
+- **A Semantic SQL report** (`query_kind` `sql`, task 1.6.1) is always a table, on its page and on a tile, and ignores the
+  dashboard's date range. For a role without `cube.semantic-sql` both show `NoAccess` in place of the result, and ask Cube
+  nothing. Explore does not open it for editing: it says so and links to the report's page.
 
 ### Freshness
 
@@ -303,7 +307,7 @@ Cube client as an empty answer). Explore shares the hook and, since task 2.0.4, 
 "Still working…" with **Stop waiting**, and the stopped state replaces the earlier result, its row count and its badge,
 so the rows of the previous query are never shown beside the new fields. "Try again" from the stopped state shows the
 Skeleton until the retry's own answer: the hook still holds the earlier result for the dashboard's tiles, and Explore
-never shows a result it stopped waiting past (`resultShown` in `components/exploreQuery.js`). The chart view gets the abort on a changed query
+never shows a result it stopped waiting past (`resultShown` in `components/exploreQuery.js`). The report view gets the abort on a changed query
 and on leaving, not the notice. A load that is waiting for the sign-in service when it is aborted stays counted in the
 banner until its next retry (`api.js` keeps it; changing that is session code).
 
@@ -315,12 +319,12 @@ are in `components/exploreQuery.js` and tested in `tests/web/explore-query.test.
 before this task sent for the same choices.
 
 **Decision D-2.0-d** (taken for the owner on 2026-12-18, presentation only; the owner may change any of them): the
-design panel's "Fields" tab holds how the chosen fields are used, its "Style" tab the chart type and nothing else (a chart
-stores only its type); the middle tabs are "Results", "Chart" and "Query", a new chart starting on "Results" and a saved
-one opening on "Chart"; a new chart is named in the save dialog, a saved chart keeps its editable name in the header and
-saves without a dialog; a saved chart that differs from what is stored is marked "Unsaved changes" with "Reset to saved";
+design panel's "Fields" tab holds how the chosen fields are used, its "Style" tab the chart type and nothing else (a report
+stores only its type); the middle tabs are "Results", "Chart" and "Query", a new report starting on "Results" and a saved
+one opening on "Chart"; a new report is named in the save dialog, a saved report keeps its editable name in the header and
+saves without a dialog; a saved report that differs from what is stored is marked "Unsaved changes" with "Reset to saved";
 switching the view while fields, filters or a sort are chosen asks first; a result that takes longer than 30 seconds
-offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header, shown only for a saved chart.
+offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header, shown only for a saved report.
 
 - **Three columns.** From 1200 px wide the fields, the result and the design panel stand side by side, and the result
   column is never narrower than 360 px, with the rail open or collapsed. From 901 px to 1199 px there are two columns:
@@ -332,10 +336,10 @@ offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header
   The fields stand in the groups Measures, Dimensions and Time, each a checkbox with a kind icon (number, text, time, yes
   or no) whose kind is also said in words for assistive technology. Time holds one choice: another time field replaces
   the first and keeps the grouping and the date range. The list is exactly the members of the person's own `/meta`
-  answer. A saved chart whose view that answer does not list keeps the view as an option of its own, by its name, with
+  answer. A saved report whose view that answer does not list keeps the view as an option of its own, by its name, with
   a sentence that it is not available to this person, and an empty field list.
-- **The result** (middle): the page header (the breadcrumb, "New chart" or the editable name, the controls, Save, and
-  "More actions" with "Save as new" for a saved chart), then the tabs "Results" (the data table, 200 rows shown),
+- **The result** (middle): the page header (the breadcrumb, "New report" or the editable name, the controls, Save, and
+  "More actions" with "Save as new" for a saved report), then the tabs "Results" (the data table, 200 rows shown),
   "Chart" (the chosen type) and "Query" (the query JSON and, only with `cube.sql`, the generated SQL under it), with the
   row count and the pre-aggregation badge beside them. Results and Chart show the four states; the `sql` request is sent
   only while "Query" is shown, with `cube.sql`, for a query that can be loaded, and has its own Skeleton and ErrorState
@@ -352,46 +356,46 @@ offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header
   `or` or `and`, `{}`, the old `dimension` key, anything without a member name; `keptAsStored`) is one plain line with
   "Remove" (a change), never a row showing another member. While the stored query runs the line says that the filter is
   kept as stored and applies; once a change makes the builder's query run, it says that the filter is not applied to
-  what is shown, that "Reset to saved" brings it back and that Save stores the chart without it: a change to the fields,
+  what is shown, that "Reset to saved" brings it back and that Save stores the report without it: a change to the fields,
   time, filters, sort or row limit stores the builder's shape, which holds no such filter, as before. "+ Add filter"
   filters on the view's first dimension, else its first measure, and is not shown for a view with neither. The row limit
-  (one rule, `limitField`, gives the field's value and what its placeholder says): a saved chart stored without one
+  (one rule, `limitField`, gives the field's value and what its placeholder says): a saved report stored without one
   shows an empty field with "None: Cube's default" while the stored query is the one that runs; in every other state an
   empty field says "500 (the default)", which is what runs and what Save stores. A typed limit, 500 included, is a
   change.
-- **What a save stores.** A chart is still its name, description, query and viz (`viz` holds only the type), through the
-  existing routes. A saved chart's query is stored, run and shown as loaded until the person changes its fields, time
+- **What a save stores.** A report is still its name, description, query and viz (`viz` holds only the type), through the
+  existing routes. A saved report's query is stored, run and shown as loaded until the person changes its fields, time
   settings, filters, sort or row limit; when only the name or the type changed, the `PUT` carries the stored query as it
   was loaded, byte for byte. Only such a change stores the query in the builder's shape: keys the builder does not know
   (`segments`, `timezone`, `offset`, `total`, `ungrouped`) are dropped, and a query without a row limit gets 500. Every
   `PUT` carries the description as loaded, and "Save as new" copies it.
-- **Saving a new chart.** "Save chart" opens the save dialog with one field, "Name", holding a suggested name built from
+- **Saving a new report.** "Save report" opens the save dialog with one field, "Name", holding a suggested name built from
   the chosen fields ("Revenue, Orders by Country per month"; without dimensions "Revenue per month"; empty with no field),
   selected so that typing replaces it; Enter confirms. An empty name sends nothing and says that a name is needed. A
   failure is shown in the dialog, which stays open for "Try again". The `POST` takes `signal` and `onWait`: while it waits
-  for the sign-in service the dialog says so and Cancel drops it unsent. When it succeeds the page moves to the chart's
-  address; the page mounted there takes the saved chart, the toast "Saved" and both tabs from the page that saved it (a
-  value read once, no storage), so the chart is not read again and no skeleton shows. The same after "Save as new",
+  for the sign-in service the dialog says so and Cancel drops it unsent. When it succeeds the page moves to the report's
+  address; the page mounted there takes the saved report, the toast "Saved" and both tabs from the page that saved it (a
+  value read once, no storage), so the report is not read again and no skeleton shows. The same after "Save as new",
   which suggests the current name followed by " (copy)" and leaves the original's row as it was.
-- **Saving a saved chart.** "Save" sends the `PUT` without a dialog; with nothing changed it sends nothing and says so;
+- **Saving a saved report.** "Save" sends the `PUT` without a dialog; with nothing changed it sends nothing and says so;
   with an empty name it sends nothing and says so at the name. A failure is an `ErrorState` under the header with "Try
   again" (which saves what is on screen then) and "Dismiss" (`NoAccess`, announced, only for the role refusal); it clears
   on a later successful save or on dismissal, and nothing on the page is reset by it. One save runs at a time.
 - **Unsaved changes** (pattern 7). While the name (trimmed), the query as it would be stored or the type differs from
   what was loaded or last saved, the header shows "Unsaved changes" and "Reset to saved", which puts the name, the view,
-  the query and the type back. Both sides are compared after the same normalising, so opening a chart and changing
+  the query and the type back. Both sides are compared after the same normalising, so opening a report and changing
   nothing shows no mark, whatever shape its stored query has; undoing a change by hand removes it. "Last saved" is what
   the `PUT` sent: a field changed while the save runs keeps the mark. Leaving the page with unsaved changes asks nothing.
 - **Switching the view** clears the query; when the query holds a field, a filter or a sort, a dialog asks first
   ("Switch view", or Cancel, which keeps the view and the query).
-- **Add to dashboard** (a saved chart only): a labelled select of the dashboards and an "Add" button. Choosing in the
-  select adds nothing (an arrow key on it sends no request); "Add" adds the stored chart, one request at a time (while it
+- **Add to dashboard** (a saved report only): a labelled select of the dashboards and an "Add" button. Choosing in the
+  select adds nothing (an arrow key on it sends no request); "Add" adds the stored report, one request at a time (while it
   runs, or waits for the sign-in service, the button reads "Adding…", is `aria-disabled` and a click does nothing), full
   width for a table or a number and half otherwise, with a toast naming the dashboard (which says that unsaved changes are not in it). A failure
   is an `ErrorState` under the header with "Dismiss". When the list of dashboards cannot be read the control says so and
   offers "Try again".
-- **Opening a saved chart** shows a Skeleton while it is read; a failed read is an `ErrorState` with "Try again", a role
-  refusal `NoAccess`, and a chart that does not exist an empty state with a link to Charts, and no Save.
+- **Opening a saved report** shows a Skeleton while it is read; a failed read is an `ErrorState` with "Try again", a role
+  refusal `NoAccess`, and a report that does not exist an empty state with a link to Reports, and no Save.
 - **Focus** moves on when a control the person used goes away: after "Remove" to the row that takes its place (else the
   one before, else the Fields tab or "+ Add filter"), after "Stop waiting" to "Try again", after a retry of the result to
   the chosen tab, after "Dismiss" or "Reset to saved" to Save (the add error's "Dismiss" to the select). One case is not
@@ -404,7 +408,7 @@ offers "Stop waiting"; "Add to dashboard" stays a labelled control in the header
   chart's options, a filter. The page beside it keeps working, and each change can be seen as it is made.
 - **A dialog** only to confirm a step that is hard to undo or that reaches beyond this page: deleting, signing out of
   every session. It asks one question, names the consequence, and offers the safe answer first (focus starts on
-  Cancel). The one exception is Explore's save dialog (D-2.0-d): naming a new chart is the step before it exists, so
+  Cancel). The one exception is Explore's save dialog (D-2.0-d): naming a new report is the step before it exists, so
   there is no page yet to hold the field. It holds one field, focus starts in it, and Cancel stays the way out.
 - **Neither** for a message: an error is an `ErrorState` where the failure happened, a finished action a toast.
 
@@ -414,7 +418,7 @@ Every surface that loads something shows exactly one of these while it is not sh
 
 - **Loading** is a `Skeleton` in the shape of what is coming. A thin bar may run along the top of a card while new data
   replaces data already shown. Never a spinner with no end: the code that waits owns a limit and a way out (pattern 8).
-- **Empty** is an `EmptyState` whose sentence says what to do next ("Choose Edit to add saved charts"), or, for a role
+- **Empty** is an `EmptyState` whose sentence says what to do next ("Choose Edit to add saved reports"), or, for a role
   that cannot add anything, simply that there is nothing yet.
 - **Error** is an `ErrorState`: what failed ("The dashboards could not be loaded"), the error's own text, and "Try
   again", which repeats the request that failed.
@@ -511,7 +515,7 @@ accent on the wash over `code` 4.26:1). So the light `accent` (and `focus`) beca
   again". No blame, no exclamation marks, no codes without words.
 - **Empty states say what to do next** when the person can do something ("Build one in Explore").
 - **Progress labels end with an ellipsis** ("Signing out…", "Loading…"), and so do options that open more input
-  ("Custom…", "Add saved chart…").
+  ("Custom…", "Add saved report…").
 - **The same name everywhere** for one thing: the page names a thing the way the navigation does (R6).
 - **English only for now**, and every text of a part in its `strings` object (R4).
 

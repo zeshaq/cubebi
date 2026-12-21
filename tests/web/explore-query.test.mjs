@@ -17,8 +17,8 @@ const {
 } = eq;
 
 // ---- The same choices, the same bytes -------------------------------------------------------------------------------
-// Each OLD_BYTES entry is the `query` of the POST /api/charts the old client (commit 68c44f9) sent for that chart of the
-// stored-shape sequence, as it went over the wire (the driver's network log on the old copy, p24/r2 of the build), with
+// Each OLD_BYTES entry is the `query` of the POST /api/charts the old client (commit 68c44f9; reports were charts then)
+// sent for that chart of the stored-shape sequence, as it went over the wire (the driver's network log on the old copy, p24/r2 of the build), with
 // the choices made in the same order below. The value of shape 1's filter is the first suggestion the old client offered.
 const OLD_BYTES = {
   'apitest-p24-shape-1': '{"measures":["sales.revenue","sales.units"],"dimensions":["sales.country"],"timeDimensions":[{"dimension":"sales.ordered_at","granularity":"month","dateRange":"last 12 months"}],"limit":100,"filters":[{"member":"sales.channel","operator":"equals","values":["Marketplace"]}],"order":{"sales.revenue":"asc"}}',
@@ -61,7 +61,7 @@ function shape2() {
   return q;
 }
 
-function typeChart() {
+function typeReport() {
   let q = emptyQuery();
   q = toggleMember(q, 'measures', 'sales.revenue');
   q = toggleMember(q, 'dimensions', 'sales.channel');
@@ -71,9 +71,9 @@ function typeChart() {
 test('the same choices give the query the client of 68c44f9 sent, byte for byte', () => {
   assert.equal(JSON.stringify(toCubeQuery(shape1())), OLD_BYTES['apitest-p24-shape-1'], 'shape 1: two measures, a dimension, a grouped time field with a preset range, a suggested filter value, a sort, a row limit');
   assert.equal(JSON.stringify(toCubeQuery(shape2())), OLD_BYTES['apitest-p24-shape-2'], 'shape 2: a custom date range typed in, an "is set" filter');
-  assert.equal(JSON.stringify(toCubeQuery(typeChart())), OLD_BYTES.type, 'the eight type charts: one measure, one dimension');
-  assert.equal(JSON.stringify(newBody('  apitest-p24-type-pie ', typeChart(), 'pie')),
-    `{"name":"apitest-p24-type-pie","description":"","query":${OLD_BYTES.type},"viz":{"type":"pie"}}`, 'a new chart\'s POST body');
+  assert.equal(JSON.stringify(toCubeQuery(typeReport())), OLD_BYTES.type, 'the eight type charts: one measure, one dimension');
+  assert.equal(JSON.stringify(newBody('  apitest-p24-type-pie ', typeReport(), 'pie')),
+    `{"name":"apitest-p24-type-pie","description":"","query":${OLD_BYTES.type},"viz":{"type":"pie"}}`, 'a new report\'s POST body');
 });
 
 test('the builder\'s steps', () => {
@@ -123,26 +123,26 @@ const SHAPES = {
   builder: { measures: ['sales.revenue'], dimensions: [], timeDimensions: [], limit: 500 },
   noFields: {},
 };
-const chart = (query, over = {}) => ({ id: 1, name: 'Revenue', description: 'Kept as it is', query, viz: { type: 'line', note: 'kept' }, ...over });
+const report = (query, over = {}) => ({ id: 1, name: 'Revenue', description: 'Kept as it is', query, viz: { type: 'line', note: 'kept' }, ...over });
 const screenOf = (saved) => ({ name: saved.name, q: normalize(saved.query), type: saved.viz.type });
 
-test('nothing changed: opening a chart of any stored shape marks nothing, and Save sends nothing', () => {
+test('nothing changed: opening a report of any stored shape marks nothing, and Save sends nothing', () => {
   for (const [shape, query] of Object.entries(SHAPES)) {
-    const saved = chart(query);
+    const saved = report(query);
     const screen = screenOf(saved);
     assert.deepEqual(unsavedChanges(saved, screen), { name: false, query: false, type: false, any: false }, shape);
     assert.equal(saveAction(saved, screen), 'nothing', shape);
     assert.equal(queryToStore(saved.query, screen.q), saved.query, `${shape}: the stored query as loaded, the same object`);
   }
-  assert.equal(unsavedChanges(chart(SHAPES.builder, { name: ' Revenue ' }), { ...screenOf(chart(SHAPES.builder)), name: 'Revenue  ' }).name, false,
+  assert.equal(unsavedChanges(report(SHAPES.builder, { name: ' Revenue ' }), { ...screenOf(report(SHAPES.builder)), name: 'Revenue  ' }).name, false,
     'the name is compared trimmed on both sides');
-  assert.equal(unsavedChanges(chart(SHAPES.builder, { viz: {} }), { ...screenOf(chart(SHAPES.builder)), type: 'table' }).type, false,
+  assert.equal(unsavedChanges(report(SHAPES.builder, { viz: {} }), { ...screenOf(report(SHAPES.builder)), type: 'table' }).type, false,
     'a stored viz without a type is a table, as the page shows it');
 });
 
 test('only the name or the type changed: the PUT carries the stored query as loaded, the description and the rest of viz', () => {
   for (const [shape, query] of Object.entries(SHAPES)) {
-    const saved = chart(query);
+    const saved = report(query);
     const typed = { ...screenOf(saved), type: 'bar' };
     assert.equal(saveAction(saved, typed), 'save', shape);
     const body = saveBody(saved, typed);
@@ -150,17 +150,18 @@ test('only the name or the type changed: the PUT carries the stored query as loa
     assert.equal(JSON.stringify(body.query), JSON.stringify(query), `${shape}: byte for byte`);
     assert.deepEqual(body.viz, { type: 'bar', note: 'kept' });
     assert.equal(body.description, 'Kept as it is');
+    assert.equal(body.query_kind, 'json', 'an update names the kind (the server refuses one without it)');
     const renamed = saveBody(saved, { ...screenOf(saved), name: '  New name ' });
     assert.equal(renamed.name, 'New name');
     assert.equal(renamed.query, saved.query, `${shape}: a rename keeps the query`);
     assert.deepEqual(renamed.viz, { type: 'line', note: 'kept' });
   }
-  assert.equal(saveBody(chart(SHAPES.builder, { description: undefined }), screenOf(chart(SHAPES.builder))).description, '',
+  assert.equal(saveBody(report(SHAPES.builder, { description: undefined }), screenOf(report(SHAPES.builder))).description, '',
     'no description loaded: the empty one the server stores');
 });
 
 test('a changed field stores the builder\'s shape (row limit 500 when it had none); undoing it by hand marks nothing', () => {
-  const saved = chart(SHAPES.unknownKeys);
+  const saved = report(SHAPES.unknownKeys);
   const screen = screenOf(saved);
   const added = { ...screen, q: toggleMember(screen.q, 'dimensions', 'sales.channel') };
   assert.deepEqual(unsavedChanges(saved, added), { name: false, query: true, type: false, any: true });
@@ -170,7 +171,7 @@ test('a changed field stores the builder\'s shape (row limit 500 when it had non
   assert.equal(unsavedChanges(saved, undone).any, false, 'chosen and unchosen again: nothing changed');
   assert.equal(saveBody(saved, undone).query, saved.query, 'and the stored query is sent as it was');
   // A changed row limit, sort, filter or time setting each count.
-  const seed = chart(SHAPES.seedNoLimit);
+  const seed = report(SHAPES.seedNoLimit);
   const s = screenOf(seed);
   assert.equal(queryChanged(seed.query, setLimit(s.q, '25')), true, 'row limit');
   assert.equal(queryChanged(seed.query, setLimit(s.q, '500')), true, 'a typed 500 where none was stored is a change (G2 S3)');
@@ -178,12 +179,12 @@ test('a changed field stores the builder\'s shape (row limit 500 when it had non
   assert.equal(queryChanged(seed.query, setTime(s.q, { granularity: 'week' })), true, 'grouping');
   assert.equal(queryChanged(seed.query, addFilter(s.q, 'sales.channel')), false, 'a filter row with no value is not part of the query');
   assert.equal(queryChanged(seed.query, updateFilter(addFilter(s.q, 'sales.channel'), 0, { values: ['web'] })), true, 'a filter');
-  const arr = chart(SHAPES.arrayOrder);
+  const arr = report(SHAPES.arrayOrder);
   assert.equal(queryChanged(arr.query, setSortDirection(screenOf(arr).q, 'desc')), true, 'Cube\'s array order is read and changed');
 });
 
 test('"last saved" is what the PUT sent: a field changed while it ran keeps the mark', () => {
-  const saved = chart(SHAPES.seedNoLimit);
+  const saved = report(SHAPES.seedNoLimit);
   const sent = { ...screenOf(saved), type: 'bar' };
   const lastSaved = { id: saved.id, ...saveBody(saved, sent) };
   assert.equal(unsavedChanges(lastSaved, sent).any, false, 'what was sent is now saved');
@@ -192,11 +193,11 @@ test('"last saved" is what the PUT sent: a field changed while it ran keeps the 
   assert.equal(saveAction(lastSaved, later), 'save');
 });
 
-test('an empty name sends nothing; a new chart\'s body', () => {
-  const saved = chart(SHAPES.builder);
+test('an empty name sends nothing; a new report\'s body', () => {
+  const saved = report(SHAPES.builder);
   assert.equal(saveAction(saved, { ...screenOf(saved), name: '   ' }), 'name');
   assert.equal(saveAction(saved, { ...screenOf(saved), name: '', type: 'bar' }), 'name', 'an empty name wins over other changes');
-  assert.deepEqual(newBody(' A ', typeChart(), 'kpi'), { name: 'A', description: '', query: toCubeQuery(typeChart()), viz: { type: 'kpi' } });
+  assert.deepEqual(newBody(' A ', typeReport(), 'kpi'), { name: 'A', description: '', query: toCubeQuery(typeReport()), viz: { type: 'kpi' } });
   assert.equal(copyName(' Revenue by channel '), 'Revenue by channel (copy)');
 });
 
@@ -265,7 +266,7 @@ test('the kind of a field', () => {
 // ---- Fix round 1 (G2 pass 1): no row limit, filter groups, the stopped result ---------------------------------------
 
 test('S3: a stored query without a row limit shows none, and a typed 500 is a change that stores limit 500', () => {
-  const saved = chart(SHAPES.seedNoLimit);
+  const saved = report(SHAPES.seedNoLimit);
   const screen = screenOf(saved);
   assert.equal(screen.q.noLimit, true);
   assert.deepEqual(limitField(screen.q, true), { value: '', empty: 'none' }, 'the stored query runs: empty, none stored');
@@ -296,12 +297,12 @@ test('note 1: a filter group is kept as stored, is not a member row, and removin
   assert.equal(keptAsStored(GROUP), true);
   assert.equal(keptAsStored({ and: [] }), true);
   assert.equal(keptAsStored({ member: 'sales.channel', operator: 'set' }), false);
-  const saved = chart({ measures: ['sales.revenue'], filters: [GROUP], limit: 100 });
+  const saved = report({ measures: ['sales.revenue'], filters: [GROUP], limit: 100 });
   const screen = screenOf(saved);
   assert.equal(unsavedChanges(saved, screen).any, false, 'opened: nothing marked');
   assert.equal(queryToStore(saved.query, screen.q), saved.query, 'the group runs and is stored while nothing changed');
   const removed = { ...screen, q: removeFilter(screen.q, 0) };
-  assert.equal(unsavedChanges(saved, removed).query, true, 'removing it marks the chart');
+  assert.equal(unsavedChanges(saved, removed).query, true, 'removing it marks the report');
   assert.equal(saveBody(saved, removed).query.filters, undefined, 'and Save stores the query without it');
   const other = { ...screen, q: setLimit(screen.q, '20') };
   assert.equal(saveBody(saved, other).query.filters, undefined, 'any change stores the builder\'s shape, without the group (as before)');
@@ -326,18 +327,18 @@ test('S2: the result the person stopped waiting past is never shown again; a new
 // ---- Fix round 2 (G2 pass 2): the emptied Row limit, every filter the page cannot draw ------------------------------
 
 test('pass 2, S1: an emptied Row limit says 500, which runs and is saved; "none stored" only while that is true', () => {
-  // A new chart: the field emptied.
+  // A new report: the field emptied.
   const fresh = setLimit(emptyQuery(), '');
   assert.deepEqual(limitField(fresh, false), { value: '', empty: 'default' }, 'empty, and it says 500');
-  assert.equal(toCubeQuery(fresh).limit, 500, 'and 500 is what runs and what Save chart stores');
-  // A chart stored with limit 15, emptied.
-  const fifteen = chart(SHAPES.seedLimited);
+  assert.equal(toCubeQuery(fresh).limit, 500, 'and 500 is what runs and what Save report stores');
+  // A report stored with limit 15, emptied.
+  const fifteen = report(SHAPES.seedLimited);
   const emptied = { ...screenOf(fifteen), q: setLimit(screenOf(fifteen).q, '') };
   assert.deepEqual(limitField(emptied.q, false), { value: '', empty: 'default' });
   assert.equal(unsavedChanges(fifteen, emptied).query, true, 'marked');
   assert.equal(saveBody(fifteen, emptied).query.limit, 500, 'Save stores 500');
-  // The chart stored without a limit: a digit typed and deleted is a change, and the field says 500, not "none".
-  const none = chart(SHAPES.seedNoLimit);
+  // The report stored without a limit: a digit typed and deleted is a change, and the field says 500, not "none".
+  const none = report(SHAPES.seedNoLimit);
   const touched = { ...screenOf(none), q: setLimit(setLimit(screenOf(none).q, '7'), '') };
   const runs = queryToStore(none.query, touched.q) === none.query;
   assert.equal(runs, false, 'the stored query no longer runs');
@@ -354,11 +355,11 @@ test('pass 2, note 2: every filter without a member name is kept as stored, coun
   }
   assert.equal(keptAsStored({ member: 'sales.gone', operator: 'equals', values: ['x'] }), false, 'an unknown member is still a member row (its own option)');
   for (const kept of [{}, { dimension: 'sales.channel', operator: 'equals', values: ['Web'] }]) {
-    const saved = chart({ measures: ['sales.revenue'], filters: [kept], limit: 100 });
+    const saved = report({ measures: ['sales.revenue'], filters: [kept], limit: 100 });
     const screen = screenOf(saved);
     assert.equal(unsavedChanges(saved, screen).any, false, `${JSON.stringify(kept)}: opened, nothing marked`);
     assert.equal(queryToStore(saved.query, screen.q), saved.query, 'it runs as stored');
-    assert.equal(unsavedChanges(saved, { ...screen, q: removeFilter(screen.q, 0) }).query, true, 'removing it marks the chart');
+    assert.equal(unsavedChanges(saved, { ...screen, q: removeFilter(screen.q, 0) }).query, true, 'removing it marks the report');
     const other = { ...screen, q: toggleMember(screen.q, 'measures', 'sales.units') };
     const sent = saveBody(saved, other).query;
     assert.equal(sent.filters, undefined, 'a builder save drops it');

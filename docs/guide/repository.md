@@ -24,7 +24,8 @@ tests/web/       Tests of the client's design tokens (contrast, the CSS blocks),
                  --test, no dependencies; fixtures/ holds the negative case
 .github/         workflows: ci.yml (jobs stack: build, start, verify, migration tests and the scripts' self-tests;
                  api-sets and one api job per set of API programs, each on a stack of its own; restore and
-                 restore-keycloak: the restore runbook test, app and Keycloak cases, each on a stack of its own;
+                 restore-0007,
+                 restore-keycloak: the restore runbook test, app, pre-0007 and Keycloak cases, each on a stack of its own;
                  keycloak: Keycloak and realm tests; idp: the proof with a second identity provider,
                  test-realm.sh --idp; static: platform checks, hook tests, web tests and the syntax of tests/ui/) and deploy-docs.yml
 docs/            This documentation site (VitePress), deployed to Cloudflare Pages:

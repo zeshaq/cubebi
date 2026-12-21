@@ -3,12 +3,12 @@
 
 // The names the demo users carry in the account menu, and the items their roles see (D-1.5-a; R6 of plan 2.0).
 export const PEOPLE = {
-  'demo-viewer': { shown: 'Demo Viewer', items: ['Dashboards', 'Charts'] },
-  'demo-explorer': { shown: 'Demo Explorer', items: ['Dashboards', 'Charts', 'Explore'] },
-  'demo-developer': { shown: 'Demo Developer', items: ['Dashboards', 'Charts', 'Explore', 'Data model'] },
-  'demo-finance': { shown: 'Demo Finance', items: ['Dashboards', 'Charts'] },
-  'demo-de': { shown: 'Demo Germany', items: ['Dashboards', 'Charts'] },
-  'demo-admin': { shown: 'Demo Admin', items: ['Dashboards', 'Charts', 'Explore', 'Data model', 'Audit log'] },
+  'demo-viewer': { shown: 'Demo Viewer', items: ['Dashboards', 'Reports'] },
+  'demo-explorer': { shown: 'Demo Explorer', items: ['Dashboards', 'Reports', 'Explore'] },
+  'demo-developer': { shown: 'Demo Developer', items: ['Dashboards', 'Reports', 'Explore', 'Data model'] },
+  'demo-finance': { shown: 'Demo Finance', items: ['Dashboards', 'Reports'] },
+  'demo-de': { shown: 'Demo Germany', items: ['Dashboards', 'Reports'] },
+  'demo-admin': { shown: 'Demo Admin', items: ['Dashboards', 'Reports', 'Explore', 'Data model', 'Audit log'] },
 };
 
 /** The Tab order's first names: the open rail beside the page, or the narrow screen's bar above it. */

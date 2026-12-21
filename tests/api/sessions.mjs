@@ -186,8 +186,8 @@ async function main() {
     const expiredCookie = `cubebi_session=${expired.get('cubebi_session')}`;
     await ask('expire', hashOf(expired));
     const harmless = [
-      ['GET', '/api/charts'], ['GET', '/api/charts/0'], ['POST', '/api/charts', {}],
-      ['PUT', '/api/charts/0', {}], ['DELETE', '/api/charts/0'], ['GET', '/api/dashboards'],
+      ['GET', '/api/reports'], ['GET', '/api/reports/0'], ['POST', '/api/reports', {}],
+      ['PUT', '/api/reports/0', {}], ['DELETE', '/api/reports/0'], ['GET', '/api/dashboards'],
       ['GET', '/api/dashboards/0'], ['POST', '/api/dashboards', {}], ['PUT', '/api/dashboards/0', {}],
       ['DELETE', '/api/dashboards/0'], ['POST', '/api/dashboards/0/items', {}],
       ['PUT', '/api/dashboards/0/items/0', {}], ['DELETE', '/api/dashboards/0/items/0'],
@@ -205,7 +205,7 @@ async function main() {
     }
     check('an expired session: every listed proxy route 401', proxyStatuses, Array(harmless.length).fill(401));
     check('without, with a made-up and with the expired cookie: every route on the platform port 401', directStatuses, Array(harmless.length * 3).fill(401));
-    const spellings = ['/Api/Charts', '/API/CHARTS/0', '/api/charts/', '/Cubejs-Api/v1/meta', '/api/auth/callback/x', '/api/health/x', '/API/me'];
+    const spellings = ['/Api/Reports', '/API/REPORTS/0', '/api/reports/', '/Cubejs-Api/v1/meta', '/api/auth/callback/x', '/api/health/x', '/API/me'];
     const spellingStatuses = [];
     for (const path of spellings) {
       for (const cookie of ['', expiredCookie]) spellingStatuses.push((await direct('GET', path, { cookie })).status);

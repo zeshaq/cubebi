@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cubeApi, shown } from '../api.js';
 import { queryReady } from './dashboardChanges.js';
+import { sqlReady, sqlResultSet } from './reportQuery.js';
 
-// Whether a query can be loaded: one test for the hook and for the dashboard's tile, which shows an empty state, not a
-// Skeleton, for a chart with no fields (dashboardChanges.js, queryReady).
-const ready = queryReady;
+// How each kind of query is loaded (plan 1.6 package 1): whether it can be (one test for the hook and for the dashboard's
+// tile, which shows an empty state, not a Skeleton, for a report with no fields), and the call of the Cube client.
+const KINDS = {
+  json: { ready: queryReady, load: (query, options) => cubeApi.load(query, options) },
+  sql: { ready: sqlReady, load: (query, options) => cubeApi.cubeSql(query.sql, options).then(sqlResultSet) },
+};
 
 /**
  * The caller's id for one Cube call (plan 2.0 package 1, rule R5): 32 hex characters from the browser's random source,
@@ -25,7 +29,8 @@ const idle = { loading: false, slow: false, stopped: false, error: null, referen
 const isAbort = (e) => e?.name === 'AbortError';
 
 /**
- * Loads a Cube query; re-runs when the query's JSON changes, or when `retry` is called. On a failure, `error` is the text
+ * Loads a report's query, `kind` 'json' (a Cube query) or 'sql' ({ sql }, Semantic SQL); re-runs when the query's JSON
+ * changes, or when `retry` is called. On a failure, `error` is the text
  * to show and `reference` the caller's id of the failed call.
  *
  * Every load gets an AbortSignal (plan 2.0 package 3). The Cube client asks again for as long as Cube answers "Continue
@@ -36,16 +41,17 @@ const isAbort = (e) => e?.name === 'AbortError';
  *
  * With `slowAfter` (milliseconds; the dashboard's tiles and, since plan 2.0 package 4, Explore's result), `slow` turns
  * true when no answer has come by then, and `stop` (Stop waiting) aborts the load and sets `stopped`; `retry` loads
- * again. After a stop the earlier result stays in the state: the caller shows the stopped state in its place. The chart
- * view passes no `slowAfter`: it gets the abort on change and unmount, not the notice. A load that waits for the sign-in service when it is aborted
+ * again. After a stop the earlier result stays in the state: the caller shows the stopped state in its place. The report
+ * page passes no `slowAfter`: it gets the abort on change and unmount, not the notice. A load that waits for the sign-in service when it is aborted
  * stays counted in the banner until its next retry (api.js keeps it; plan 2.0 package 3, step 6).
  */
-export default function useCubeQuery(query, { slowAfter } = {}) {
-  const key = JSON.stringify(query);
+export default function useCubeQuery(query, { slowAfter, kind = 'json' } = {}) {
+  const key = JSON.stringify([kind, query]);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState(idle);
   const stopRef = useRef(() => {});
   useEffect(() => {
+    const { ready, load } = KINDS[kind];
     if (!ready(query)) { setState(idle); return undefined; }
     let live = true;
     const controller = new AbortController();
@@ -54,7 +60,7 @@ export default function useCubeQuery(query, { slowAfter } = {}) {
     if (slowAfter) slowTimer = setTimeout(() => { if (live) setState((s) => ({ ...s, slow: true })); }, slowAfter);
     const t = setTimeout(() => {
       const requestId = newRequestId();
-      cubeApi.load(query, { baseRequestId: requestId, signal: controller.signal })
+      load(query, { baseRequestId: requestId, signal: controller.signal })
         .then((rs) => {
           if (!live) return;
           live = false;

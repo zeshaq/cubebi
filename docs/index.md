@@ -20,5 +20,5 @@ features:
   - title: Fast by default
     details: Rollups built in Cube Store and refreshed on a schedule. Matching queries are answered without touching the warehouse.
   - title: Our own BI product
-    details: Explore, saved charts and dashboards today, and a phased plan to rebuild Cube Cloud's features on open-source Core.
+    details: Explore, saved reports and dashboards today, and a phased plan to rebuild Cube Cloud's features on open-source Core.
 ---

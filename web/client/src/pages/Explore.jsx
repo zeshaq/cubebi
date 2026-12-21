@@ -8,6 +8,7 @@ import {
   setLimit, setSortDirection, setSortMember, setTime, sortEntry, sortable, suggestName, toCubeQuery, toggleMember,
   unsavedChanges, updateFilter, withCurrent,
 } from '../components/exploreQuery.js';
+import { isSqlReport } from '../components/reportQuery.js';
 import useCubeQuery, { newRequestId, usedPreAggregations } from '../components/useCubeQuery.js';
 import { DATE_RANGES, GRANULARITIES } from '../format.js';
 import Badge from '../ui/Badge.jsx';
@@ -27,16 +28,17 @@ import Toast from '../ui/Toast.jsx';
 // Explore in three columns (plan 2.0 package 4, task 2.0.4; pattern 6): the fields (left), the result with its tabs
 // (middle), the design panel (right). The presentation choices of D-2.0-d are the plan's, taken for the owner.
 //
-// - What is stored does not change: a chart is name, description, query and viz (the type). The query rules are pure
-//   functions in components/exploreQuery.js. A saved chart's query is stored, run and shown as loaded until the person
+// - A report whose query is Semantic SQL is not edited here: the page says so and links to the report (plan 1.6 package 1).
+// - What is stored does not change: a report is name, description, query and viz (the type). The query rules are pure
+//   functions in components/exploreQuery.js. A saved report's query is stored, run and shown as loaded until the person
 //   changes its fields, time settings, filters, sort or row limit (queryToStore); every save carries the description as
 //   loaded, and "Save as new" copies it.
-// - A new chart is named in the save dialog (the one dialog that holds a field; ui/Dialog.jsx). Its POST takes `signal`
-//   and `onWait`, so Cancel drops it while it waits for the sign-in service. The page then moves to the chart's address.
+// - A new report is named in the save dialog (the one dialog that holds a field; ui/Dialog.jsx). Its POST takes `signal`
+//   and `onWait`, so Cancel drops it while it waits for the sign-in service. The page then moves to the report's address.
 //   App.jsx mounts a new page there (it keys the page by the id, and does not change): the value `handoff` below, read
-//   once by that mount, gives it the saved chart, the toast, both tabs and the model, so the chart is not read again and
+//   once by that mount, gives it the saved report, the toast, both tabs and the model, so the report is not read again and
 //   no skeleton shows. The search is cleared and the result is loaded again.
-// - A saved chart: the editable name in the header, "Save" without a dialog, "Unsaved changes" with "Reset to saved"
+// - A saved report: the editable name in the header, "Save" without a dialog, "Unsaved changes" with "Reset to saved"
 //   (pattern 7) while the name, the query as it would be stored or the type differs from what was loaded or last saved.
 //   "Last saved" is what the PUT sent. A failed save is an ErrorState under the header with "Try again" (it saves what is
 //   on screen then) and "Dismiss"; it clears on a later successful save or on dismissal. One save runs at a time.
@@ -44,7 +46,7 @@ import Toast from '../ui/Toast.jsx';
 //   ends the browser's requests and replaces the earlier result, its row count and its badge. The Query tab sends `sql`
 //   only while it is shown, with cube.sql, for a query that can be loaded.
 //   A retry from the stopped state never shows the earlier result again (`dropped`, resultShown in exploreQuery.js); the
-//   hook keeps it for the dashboard's tiles and the chart view as before.
+//   hook keeps it for the dashboard's tiles and the report view as before.
 // - "Add" sends one request at a time (`addingRef`). A stored query without a row limit shows an empty Row limit field
 //   while it is the one that runs (an emptied field otherwise says 500, which applies), and a stored filter the page cannot
 //   draw as a member row (a group, `{}`, the old `dimension` key) one plain line that says whether it applies now.
@@ -53,40 +55,42 @@ import Toast from '../ui/Toast.jsx';
 //   does not: focus then falls to the page body.
 
 const strings = {
-  crumbs: 'Charts',
-  newChart: 'New chart',
-  chart: 'Chart',
-  name: 'Chart name',
-  namePlaceholder: 'Untitled chart',
+  crumbs: 'Reports',
+  newReport: 'New report',
+  report: 'Report',
+  name: 'Report name',
+  namePlaceholder: 'Untitled report',
   save: 'Save',
-  saveChart: 'Save chart',
+  saveReport: 'Save report',
   saving: 'Saving…',
   saveAsNew: 'Save as new',
   saved: 'Saved',
-  nothingToSave: 'Nothing to save: the chart is as saved.',
-  nameNeeded: 'Give the chart a name to save it.',
-  saveFailed: 'The chart could not be saved',
+  nothingToSave: 'Nothing to save: the report is as saved.',
+  nameNeeded: 'Give the report a name to save it.',
+  saveFailed: 'The report could not be saved',
   unsaved: 'Unsaved changes',
-  unsavedTitle: 'The chart on screen differs from the saved one.',
+  unsavedTitle: 'The report on screen differs from the saved one.',
   reset: 'Reset to saved',
   dismiss: 'Dismiss',
   retry: 'Try again',
   retrying: 'Trying again…',
   cancel: 'Cancel',
   // The save dialog
-  saveTitle: 'Save chart',
-  saveCopyTitle: 'Save as new chart',
-  saveText: 'Name the chart. You can rename it later.',
-  saveCopyText: 'A new chart is saved under this name. The original stays as it is.',
+  saveTitle: 'Save report',
+  saveCopyTitle: 'Save as new report',
+  saveText: 'Name the report. You can rename it later.',
+  saveCopyText: 'A new report is saved under this name. The original stays as it is.',
   dialogName: 'Name',
-  waitingAutomatic: 'The sign-in service is not answering, so the chart has not been saved yet. CubeBI will try again by itself in a few seconds. Try again now, or cancel.',
-  waiting: 'The sign-in service is not answering, so the chart has not been saved yet. Try again, or cancel.',
+  waitingAutomatic: 'The sign-in service is not answering, so the report has not been saved yet. CubeBI will try again by itself in a few seconds. Try again now, or cancel.',
+  waiting: 'The sign-in service is not answering, so the report has not been saved yet. Try again, or cancel.',
   // Opening
   loadingModel: 'Loading data model…',
   modelFailed: 'Could not load the data model',
-  openFailed: 'The chart could not be opened',
-  missing: 'This chart does not exist. It may have been deleted.',
-  openCharts: 'Open Charts',
+  openFailed: 'The report could not be opened',
+  missing: 'This report does not exist. It may have been deleted.',
+  openReports: 'Open Reports',
+  sqlReport: 'This report is written in Semantic SQL, which Explore cannot edit.',
+  openReport: 'Open the report',
   // Fields (left)
   fields: 'Fields',
   view: 'View',
@@ -144,8 +148,8 @@ const strings = {
   limit: 'Row limit',
   noLimit: "None: Cube's default",
   defaultLimit: '500 (the default)',
-  keptFilter: 'A stored filter this page cannot show in parts, kept as stored. It applies while the chart is as saved.',
-  keptFilterOff: 'A stored filter this page cannot show in parts. It is not applied to what is shown now; Reset to saved brings it back, and Save stores the chart without it.',
+  keptFilter: 'A stored filter this page cannot show in parts, kept as stored. It applies while the report is as saved.',
+  keptFilterOff: 'A stored filter this page cannot show in parts. It is not applied to what is shown now; Reset to saved brings it back, and Save stores the report without it.',
   removeKept: (i) => `Remove filter ${i} (kept as stored)`,
   chartType: 'Chart type',
   // Switching the view
@@ -161,23 +165,23 @@ const strings = {
   adding: 'Adding…',
   dashboardsFailed: 'The dashboards could not be loaded.',
   added: (d) => `Added to “${d}”.`,
-  addedUnsaved: (d) => `Added to “${d}”: the saved chart, without the unsaved changes.`,
-  addFailed: (d) => `The chart could not be added to “${d}”`,
+  addedUnsaved: (d) => `Added to “${d}”: the saved report, without the unsaved changes.`,
+  addFailed: (d) => `The report could not be added to “${d}”`,
 };
 
-const CRUMBS = [{ label: strings.crumbs, href: '#/charts' }];
+const CRUMBS = [{ label: strings.crumbs, href: '#/reports' }];
 // A result with no answer after this long shows "Still working…" with Stop waiting (every wait has a limit and a way out).
 const SLOW_AFTER = 30_000;
 const DESIGN_KEY = 'cubebi-design';
 const KIND_ICON = { number: 'kindNumber', text: 'kindText', time: 'kindTime', boolean: 'kindBoolean' };
 
-// What the page that saved a new chart (or "Save as new") hands to the page App.jsx mounts at the chart's address. Read
+// What the page that saved a new report (or "Save as new") hands to the page App.jsx mounts at the report's address. Read
 // once, by the next mount, and used only when its id matches: no storage, nothing survives a reload.
 let handoff = null;
-function takeHandoff(chartId) {
+function takeHandoff(reportId) {
   const h = handoff;
   handoff = null;
-  return h && chartId && String(h.id) === String(chartId) ? h : null;
+  return h && reportId && String(h.id) === String(reportId) ? h : null;
 }
 
 function readDesignOpen() {
@@ -288,18 +292,18 @@ function MemberGroup({ title, members, isChosen, onToggle }) {
   );
 }
 
-export default function Explore({ chartId, navigate, tellUnsaved }) {
-  const [handed] = useState(() => takeHandoff(chartId));
+export default function Explore({ reportId, navigate, tellUnsaved }) {
+  const [handed] = useState(() => takeHandoff(reportId));
   const [meta, setMeta] = useState(handed?.meta || null);
   const [metaError, setMetaError] = useState(null);
-  // The chart as last loaded or saved ({ id, name, description, query, viz }); null for a new chart.
+  // The report as last loaded or saved ({ id, name, description, query, viz }); null for a new report.
   const [saved, setSaved] = useState(handed?.saved || null);
-  const [opening, setOpening] = useState(chartId && !handed ? { status: 'loading' } : { status: 'ready' });
+  const [opening, setOpening] = useState(reportId && !handed ? { status: 'loading' } : { status: 'ready' });
   const [viewName, setViewName] = useState(handed?.viewName || null);
   const [q, setQ] = useState(handed?.q || emptyQuery());
   const [type, setType] = useState(handed?.type || 'bar');
   const [name, setName] = useState(handed?.saved?.name || '');
-  const [tab, setTab] = useState(handed?.tab || (chartId ? 'chart' : 'results'));
+  const [tab, setTab] = useState(handed?.tab || (reportId ? 'chart' : 'results'));
   const [designTab, setDesignTab] = useState(handed?.designTab || 'fields');
   const [designOpen, setDesignOpen] = useState(readDesignOpen);
   const [search, setSearch] = useState('');
@@ -369,10 +373,15 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
   };
   useEffect(loadModel, []);
 
-  const loadChart = (again = false) => {
+  const loadReport = (again = false) => {
     setOpening((o) => (again ? { ...o, retrying: true } : { status: 'loading' }));
-    api.get(`/api/charts/${chartId}`).then((c) => {
+    api.get(`/api/reports/${reportId}`).then((c) => {
       if (!alive.current) return;
+      // A save here would replace the SQL by a json query, so nothing of the editor is shown for it.
+      if (isSqlReport(c)) {
+        setOpening({ status: 'sql', name: c.name });
+        return;
+      }
       setSaved({ id: c.id, name: c.name, description: c.description ?? '', query: c.query, viz: c.viz || { type: 'table' } });
       setName(c.name);
       setType(c.viz?.type || 'table');
@@ -387,7 +396,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
     });
   };
   useEffect(() => {
-    if (chartId && !handed) loadChart();
+    if (reportId && !handed) loadReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -418,7 +427,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
   const plainDims = view?.dimensions.filter((d) => d.type !== 'time') || [];
   const td = q.timeDimensions[0];
 
-  // The query that is run, shown and saved: a saved chart's query as stored until its fields change (exploreQuery.js).
+  // The query that is run, shown and saved: a saved report's query as stored until its fields change (exploreQuery.js).
   const runQuery = useMemo(() => (saved ? queryToStore(saved.query, q) : toCubeQuery(q)), [saved, q]);
   const ready = queryReady(runQuery);
   const {
@@ -434,7 +443,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
   const runsStored = Boolean(saved) && runQuery === saved.query;
   const limit = limitField(q, runsStored);
   const dirty = Boolean(changes?.any);
-  // For the app around the page: a new chart with anything chosen, or a saved one that differs, is not loaded away.
+  // For the app around the page: a new report with anything chosen, or a saved one that differs, is not loaded away.
   const unsaved = saved ? dirty : holdsChoices(q);
   useEffect(() => {
     const key = root;
@@ -498,8 +507,8 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
   const [sortMember, sortDir] = sortEntry(q);
   const label = (o) => (o.known ? titleOf(o.name) : o.name);
 
-  // ---- Saving a saved chart ------------------------------------------------------------------------------------------
-  const saveChart = async () => {
+  // ---- Saving a saved report ------------------------------------------------------------------------------------------
+  const saveReport = async () => {
     if (savingRef.current) return;
     const screen = { name, q, type };
     const action = saveAction(saved, screen);
@@ -518,7 +527,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
     setSaving(true);
     setNameError(false);
     try {
-      await api.put(`/api/charts/${id}`, body);
+      await api.put(`/api/reports/${id}`, body);
       if (!alive.current) return;
       // "Last saved" is what was sent, not what is on screen now: a field changed meanwhile keeps the mark. What the
       // stored query no longer holds (a filter group, "no row limit") leaves the builder's state too (afterSave).
@@ -547,7 +556,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
     focusAfter(saveButton);
   };
 
-  // ---- The save dialog (a new chart, and "Save as new") --------------------------------------------------------------
+  // ---- The save dialog (a new report, and "Save as new") --------------------------------------------------------------
   const openDialog = (mode) => {
     setDlg({
       open: true,
@@ -583,7 +592,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
     };
     let created;
     try {
-      created = await api.post('/api/charts', body, { signal: controller.signal, onWait });
+      created = await api.post('/api/reports', body, { signal: controller.signal, onWait });
     } catch (e) {
       dlgPhase.current = 'idle';
       if (!alive.current) return;
@@ -620,7 +629,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
   let dlgNotice = dlg.error ? `${strings.saveFailed}: ${dlg.error}` : '';
   if (dlg.waiting) dlgNotice = dlg.waiting.automatic ? strings.waitingAutomatic : strings.waiting;
 
-  // ---- Add to dashboard: the select only chooses; "Add" adds the stored chart ------------------------------------------
+  // ---- Add to dashboard: the select only chooses; "Add" adds the stored report ------------------------------------------
   // One add at a time (G2 pass 1, S1): a click while its request runs, or waits for the sign-in service, does nothing.
   const addToDashboard = async () => {
     if (addingRef.current) return;
@@ -630,7 +639,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
     addingRef.current = true;
     setAdding(true);
     try {
-      await api.post(`/api/dashboards/${target.id}/items`, { chart_id: saved.id, width: addWidth(saved) });
+      await api.post(`/api/dashboards/${target.id}/items`, { report_id: saved.id, width: addWidth(saved) });
       if (!alive.current) return;
       setAddError(null);
       setAddTarget('');
@@ -678,12 +687,20 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
       </div>
     );
   }
+  if (opening.status === 'sql') {
+    return (
+      <div className="page" data-opening="sql">
+        <PageHeader crumbs={CRUMBS} title={opening.name} />
+        <EmptyState message={strings.sqlReport} action={<Button href={`#/reports/${reportId}`}>{strings.openReport}</Button>} />
+      </div>
+    );
+  }
   if (opening.status === 'missing' || opening.status === 'refused' || opening.status === 'error') {
     return (
       <div className="page" data-opening={opening.status}>
-        <PageHeader crumbs={CRUMBS} title={strings.chart} />
+        <PageHeader crumbs={CRUMBS} title={strings.report} />
         {opening.status === 'missing' && (
-          <EmptyState message={strings.missing} action={<Button href="#/charts">{strings.openCharts}</Button>} />
+          <EmptyState message={strings.missing} action={<Button href="#/reports">{strings.openReports}</Button>} />
         )}
         {opening.status === 'refused' && <NoAccess />}
         {opening.status === 'error' && (
@@ -691,7 +708,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
             what={strings.openFailed}
             message={opening.message}
             retrying={Boolean(opening.retrying)}
-            onRetry={() => { if (!opening.retrying) loadChart(true); }}
+            onRetry={() => { if (!opening.retrying) loadReport(true); }}
           />
         )}
       </div>
@@ -818,7 +835,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
       <section className="explore-result">
         <PageHeader
           crumbs={CRUMBS}
-          title={saved ? undefined : strings.newChart}
+          title={saved ? undefined : strings.newReport}
           heading={saved && (
             <input
               ref={nameInput}
@@ -847,9 +864,9 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
               ref={saveButton}
               variant="primary"
               aria-disabled={saving || undefined}
-              onClick={() => (saved ? saveChart() : openDialog('new'))}
+              onClick={() => (saved ? saveReport() : openDialog('new'))}
             >
-              {saved ? (saving ? strings.saving : strings.save) : strings.saveChart}
+              {saved ? (saving ? strings.saving : strings.save) : strings.saveReport}
             </Button>
           )}
           more={saved ? [{ id: 'save-as-new', label: strings.saveAsNew, onSelect: () => openDialog('copy') }] : []}
@@ -863,7 +880,7 @@ export default function Explore({ chartId, navigate, tellUnsaved }) {
                 <Button variant="link" onClick={dismissSaveError}>{strings.dismiss}</Button>
               </div>
             ) : (
-              <ErrorState what={strings.saveFailed} message={saveError} retrying={saving} onRetry={saveChart} onDismiss={dismissSaveError} />
+              <ErrorState what={strings.saveFailed} message={saveError} retrying={saving} onRetry={saveReport} onDismiss={dismissSaveError} />
             )}
           </div>
         )}

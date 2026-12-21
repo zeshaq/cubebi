@@ -53,7 +53,7 @@ const PATHS = {
       <rect x="9" y="7.5" width="5" height="6.5" rx="1" />
     </>
   ),
-  charts: <path d="M2.5 13.5h11M4.5 11V8M8 11V3.5M11.5 11V6" />,
+  reports: <path d="M2.5 13.5h11M4.5 11V8M8 11V3.5M11.5 11V6" />,
   explore: (
     <>
       <circle cx="7" cy="7" r="4.25" />

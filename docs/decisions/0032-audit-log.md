@@ -3,6 +3,10 @@
 **Status:** Accepted · **Date:** 2026-12-15 · **Applies from:** epic 1.7, package 1 (task 1.7.1); Keycloak's admin
 events from package 3 (task 1.7.3)
 
+**Later (2026-12-21):** migration 0007 (task 1.6.1, [ADR 0039](/decisions/0039-report-object)) adds the actions `report.create`,
+`report.update` and `report.delete` and the object type `report`. The `chart.*` actions stay in both checks as history: their
+rows are kept, and no new one is written.
+
 ## Context
 
 Until task 1.7.1, CubeBI kept no audit trail. The platform wrote a fixed-pattern auth log to its container log, which
