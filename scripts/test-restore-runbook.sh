@@ -47,7 +47,7 @@
 # app and kc stand for all the app database's cases and all the Keycloak database's, which is how CI names them):
 #   success     back up; a backup never overwrites a file; change the content; back up again; restore the first
 #               dump: the content and schema_migrations are the dump's, bi_app owns every table and sequence,
-#               public is as a new database has it, the platform is up, the old content is in the set-aside
+#               public is as a new database and cubebi-db-setup leave it, the platform is up, the old content is in the set-aside
 #               schema; drop it.
 #   second      a second backup-and-restore cycle after the first (public is now a recreated schema).
 #   unset       DUMP unset: the restore stops, nothing changed, the platform still runs; put it back (a no-op).
@@ -112,7 +112,7 @@
 # the rows ordered by id (only the count and the hash are printed; G1 pass 1 of plan 1.7 package 1, note 5). So that
 # these compare rows that differ, also on a stack where no one has signed in (CI), each of the four writes a made-up
 # audit row before the dump it restores is taken and another before the restore (actor_sub and actor_name
-# apitest-restore-<case>-dump and -before, through psql in <prefix>-db as the admin role; G1 pass 2, note 1), and
+# apitest-restore-<case>-dump and -before, through psql in <prefix>-db as the role bi_app; G1 pass 2, note 1), and
 # checks that the two states differ. audit_log is append-only and the test never removes an audit row itself: a
 # made-up row stays in the stack unless a set-aside schema the test drops holds it, or a later restore of a dump
 # without it (older, pre-sessions) takes it. Those two cases also leave audit_log without the rows it held before them
@@ -802,7 +802,7 @@ case "$*" in
   "exec -i cubebi-selftest-db pg_restore --list") cat >/dev/null; exit 0 ;;
   "exec -i cubebi-selftest-db pg_restore --data-only --table=migration_model -f -") cat >/dev/null; echo COPY; exit 0 ;;
   "exec -i cubebi-selftest-db psql "*" -d keycloak "*) cat >/dev/null; echo "$STUB_VERSIONS"; exit 0 ;;
-  "exec -i cubebi-selftest-db psql "*" -d bi_app "*) cat >/dev/null; echo "$STUB_HOLDS"; exit 0 ;;
+  "exec -i cubebi-selftest-db psql "*" -U bi_app -d bi_app "*) cat >/dev/null; echo "$STUB_HOLDS"; exit 0 ;;
   "exec cubebi-selftest-db psql "*) exit 0 ;;
   "image inspect -f {{.Id}} cubebi-selftest-"*":local")
     n="${*##*cubebi-selftest-}"; n="$(printf '%s' "${n%:local}" | tr -c 'a-z' '_')"
@@ -971,7 +971,7 @@ bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; [ -z "${2:-}" ] || print
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
 yes_if() { if "$@"; then echo yes; else echo no; fi; }
 
-psql_q() { docker exec -i "$DB" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
+psql_q() { docker exec -i "$DB" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
 # content_hash: SHA-256 of the ordered rows of public.charts, dashboards and dashboard_items; "no-tables" if they
 # cannot be read (an empty public).
 content_hash() {
@@ -1004,13 +1004,13 @@ migrations() {
 }
 saved_schemas() { psql_q -c "select coalesce(string_agg(nspname, ' ' order by nspname), '') from pg_namespace where nspname like 'restore\_saved\_%'"; }
 # owners_ok: every table, sequence and view in public belongs to bi_app (and there are tables), public belongs to
-# pg_database_owner with the privileges of a new database.
+# pg_database_owner with exactly the privileges of a new database and the USAGE cubebi-db-setup gives cubebi_ops (ADR 0038).
 owners_ok() {
   psql_q -c "select (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('r','S','v','m','p','f') and pg_get_userbyid(c.relowner) <> 'bi_app') = 0
     and (select count(*) from pg_tables where schemaname = 'public') >= 5
     and (select pg_get_userbyid(nspowner) = 'pg_database_owner'
-         and nspacl::text = '{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}'
+         and nspacl::text = '{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner,cubebi_ops=U/pg_database_owner}'
          from pg_namespace where nspname = 'public')"
 }
 state() { docker inspect -f '{{.State.Status}} {{.State.ExitCode}}{{if .State.Health}} {{.State.Health.Status}}{{end}}' "$1" 2>/dev/null || echo missing; }
@@ -1029,7 +1029,7 @@ add_test_session() {
       now() + interval '60 seconds', now() + interval '1 hour', 'apitest-restore-issuer')" >/dev/null
 }
 # add_test_audit <name>: a made-up audit row whose actor_sub and actor_name are apitest-restore-<name> (G1 pass 2 of
-# plan 1.7 package 1, note 1), written as the test writes its charts (psql in <prefix>-db as the admin role; the trigger
+# plan 1.7 package 1, note 1), written as the test writes its charts (psql in <prefix>-db as the role bi_app; the trigger
 # refuses UPDATE, DELETE and TRUNCATE, not INSERT). One goes in before the backup whose dump is restored and another
 # before the restore, so the dump's rows and the rows from before differ, also on a stack with no sign-in yet (CI).
 # audit_log is append-only, so the test never removes one: those not dropped with a set-aside schema stay in the stack.
@@ -1245,7 +1245,7 @@ restore_ok() {
       "$(saved="$(saved_schemas)"; [[ "$saved" =~ ^restore_saved_[0-9]{8}_[0-9]{6}$ ]] && audit_state "$saved")" "$4"
   fi
   check "$c: schema_migrations is the dump's" "$(migrations)" "$M0"
-  check "$c: bi_app owns every table and sequence; public is as a new database has it" "$(owners_ok)" t
+  check "$c: bi_app owns every table and sequence; public is as a new database and cubebi-db-setup leave it" "$(owners_ok)" t
   platform_up "$c: the platform is up (running, healthy)"
   check "$c: cubebi-migrate ran again and exited 0" "$(state "$prefix-migrate")" "exited 0"
   saved="$(saved_schemas)"
@@ -1378,7 +1378,7 @@ if want damaged; then
   check "  ... having said that public holds none of the app tables" \
     "$(has "About to drop schema public, which holds none of the app tables.")" yes
   expect_unchanged "damaged, after put-back"
-  check "damaged, after put-back: public is the original schema, as a new database has it" "$(owners_ok)" t
+  check "damaged, after put-back: public is the original schema, as a new database and cubebi-db-setup leave it" "$(owners_ok)" t
   platform_up "damaged, after put-back: the platform is up"
 fi
 
@@ -1447,7 +1447,7 @@ if want undo; then
   check "undo, after put-back: the session row from before the restore did not come back (sessions is empty)" \
     "$(sessions_rows)" 0
   check "undo, after put-back: schema_migrations is as at the start, no set-aside schema" "$(migrations) $(saved_schemas)" "$M0 "
-  check "undo, after put-back: public is as a new database has it, owned by bi_app" "$(owners_ok)" t
+  check "undo, after put-back: public is as a new database and cubebi-db-setup leave it, its tables owned by bi_app" "$(owners_ok)" t
   platform_up "undo, after put-back: the platform is up"
   psql_q -c "delete from public.charts where name = 'apitest-restore-undo'" >/dev/null
   expect_unchanged "undo, after the test chart is deleted"
@@ -1486,7 +1486,7 @@ if want sessions; then
   # A dump taken another way (not the backup block), which holds the rows; and a made-up audit row of this case's own,
   # so the dump's audit rows are not those an earlier case left (older empties the table).
   add_test_audit sessions-dump
-  docker exec "$DB" pg_dump -U cubebi_admin -Fc --exclude-schema='restore_saved_*' bi_app >"$WORK/with-sessions.dump"
+  docker exec "$DB" pg_dump -U bi_app -Fc --exclude-schema='restore_saved_*' bi_app >"$WORK/with-sessions.dump"
   AD="$(audit_state)"
   scratch_db "$WORK/with-sessions.dump" "select 1"
   check "sessions: a dump taken another way holds the two rows" \

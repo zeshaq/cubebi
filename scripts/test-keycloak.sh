@@ -9,11 +9,18 @@
 #      cubebi-kctest-keycloak:local and cubebi-kctest-realm:local (keycloak/, targets server and realm).
 #   2. Starts a throwaway Postgres (the image pinned in docker-compose.yml) named cubebi-kctest-db on its own internal
 #      network cubebi-kctest-net (10.246.13.0/24), with statement logging on for every statement (log_statement=all)
-#      and made-up passwords generated for this run, and creates empty bi_app and warehouse databases.
+#      and made-up passwords generated for this run, and creates role bi_app, the database bi_app it owns and an empty
+#      warehouse.
 #   3. cubebi-db-setup (started as the stack starts it, with a tmpfs at the base image's data folder):
 #        A. a first run creates the role and the database with the expected privileges; keycloak signs in;
 #        A2. the check of PUBLIC's privileges counts a default ACL (datacl NULL) and the next run revokes them again;
-#        B. a second run changes nothing (role, password verifier, databases and privileges compared);
+#        A3. the read role cubebi_ops (ADR 0038): LOGIN and nothing else, no password; it reads tables and sequences of
+#           bi_app made before and after the run and writes none; refused over the network; a role changed by hand is
+#           corrected;
+#        A4. without APP_DB_PASSWORD (exit 2), with a wrong one (exit 5) and while the migrations hold their lock (exit
+#           6, the 10 minutes made 2 seconds) it fails and changes nothing;
+#        B. a second run changes nothing (roles, password verifier, databases, privileges and default privileges
+#           compared);
 #        C. a changed KEYCLOAK_DB_PASSWORD reaches the role on the next run; the old password is refused;
 #        D. with a set-aside keycloak_saved_... database it refuses (exit 3, nothing created or changed, naming the
 #           restore runbook) while keycloak
@@ -116,12 +123,13 @@ trap cleanup EXIT
 # Made-up passwords for this run only (exported: containers get them by name). OLD_* keep earlier values for the checks.
 rand() { openssl rand -hex 18; }
 export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
-export KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD
+export KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD APP_DB_PASSWORD
+APP_DB_PASSWORD="$(rand)"
 POSTGRES_PASSWORD="$(rand)"; KEYCLOAK_DB_PASSWORD="$(rand)"; KEYCLOAK_ADMIN_PASSWORD="$(rand)"
 KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(openssl rand -hex 32)"
 CUBEBI_FIRST_ADMIN_PASSWORD="$(openssl rand -hex 24)"
 SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
-  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$CUBEBI_FIRST_ADMIN_PASSWORD")
+  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$CUBEBI_FIRST_ADMIN_PASSWORD" "$APP_DB_PASSWORD")
 remember() { SECRETS+=("$1"); }
 
 passes=0; failures=0
@@ -137,17 +145,30 @@ show() {
 has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }
 
 sql() { docker exec "$DB" psql -X -U cubebi_admin -d "${2:-postgres}" -v ON_ERROR_STOP=1 -At -c "$1" 2>&1; }
-# state: role, password verifier (as a hash), databases with owner and privileges, and the tables of keycloak.
+# app_sql <sql>: the same on bi_app as its owner, bi_app (never the superuser, ADR 0038).
+app_sql() { docker exec "$DB" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At -c "$1" 2>&1; }
+# ops_state: the role cubebi_ops with its memberships, and every privilege on bi_app's schema, relations and defaults.
+ops_state() {
+  sql "select rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolbypassrls, coalesce(rolpassword, 'none') from pg_authid where rolname = 'cubebi_ops'"
+  sql "select count(*) from pg_auth_members where 'cubebi_ops'::regrole in (roleid, member)"
+  app_sql "select nspname, nspacl from pg_namespace where nspname = 'public'"
+  app_sql "select relname, relkind, relacl from pg_class where relnamespace = 'public'::regnamespace order by relname"
+  app_sql "select defaclrole::regrole, defaclnamespace, defaclobjtype, defaclacl from pg_default_acl order by 3"
+}
+# state: role, password verifier (as a hash), databases with owner and privileges.
 state() {
   sql "select rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolbypassrls, md5(coalesce(rolpassword, '')) from pg_authid where rolname = 'keycloak'"
   sql "select datname, pg_get_userbyid(datdba), coalesce(datacl::text, '-') from pg_database order by datname"
 }
-# run_setup: one run of cubebi-db-setup; sets OUT and RC.
+# run_setup [docker run options and, after "--", arguments of the image...]: one run of cubebi-db-setup; sets OUT and RC.
 run_setup() {
+  local opts=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do opts+=("$1"); shift; done
+  [ $# -eq 0 ] || shift
   RC=0
   OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --memory 256m --tmpfs /var/lib/postgresql/data \
     -e PGHOST=db -e PGUSER=cubebi_admin \
-    -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD "$IMG_SETUP" 2>&1)" || RC=$?
+    -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD -e APP_DB_PASSWORD "${opts[@]}" "$IMG_SETUP" "$@" 2>&1)" || RC=$?
   ALL_OUTPUT+="$OUT"$'\n'
 }
 # kc_signin <password>: 0 if the keycloak role signs in to its database with that password. Through the network name
@@ -170,8 +191,14 @@ docker run -d --name "$DB" --network "$NET" --network-alias db --memory 512m -e 
   die "could not start $DB"
 for _ in $(seq 1 60); do docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin 2>/dev/null && break; sleep 1; done
 docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin || die "$DB did not become ready"
-# As db/init does: no privilege for PUBLIC on bi_app and warehouse.
-for d in bi_app warehouse; do sql "create database $d" >/dev/null; sql "revoke all on database $d from public" >/dev/null; done
+# As db/init does: role bi_app, which owns bi_app (its password on stdin, with statement logging off for the session, as
+# the server logs every statement here), and no privilege for PUBLIC on bi_app and warehouse.
+printf "SET log_statement = 'none';\nSET log_min_error_statement = 'panic';\nCREATE ROLE bi_app LOGIN PASSWORD '%s';\n" "$APP_DB_PASSWORD" |
+  docker exec -i "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres >/dev/null || die "could not create bi_app"
+sql "create database bi_app owner bi_app" >/dev/null; sql "create database warehouse" >/dev/null
+for d in bi_app warehouse; do sql "revoke all on database $d from public" >/dev/null; done
+# A table and a sequence that exist before the first run, as on an install from before ADR 0038.
+app_sql "create table public.apitest_before (id serial, v text)" >/dev/null
 
 echo "Case A: a first run of cubebi-db-setup"
 run_setup; show "$OUT"
@@ -192,10 +219,50 @@ check "database keycloak with its ACL never set (datacl NULL): PUBLIC's CONNECT 
 run_setup; show "$OUT"
 check "  ... and the next run of cubebi-db-setup revokes them again (exit 0, none left)" "$RC $(sql "$PUBLIC_ON_KC")" "0 0"
 
+echo "Case A3: the read role cubebi_ops (ADR 0038)"
+OPS_ROLE="t|f|f|f|f|f|f|none"
+ops_role() { sql "select rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolreplication, rolbypassrls, coalesce(rolpassword, 'none') from pg_authid where rolname = 'cubebi_ops'"; }
+# ops_can <relation> <sequence>: may cubebi_ops SELECT both, and is every write on them refused?
+ops_can() {
+  app_sql "select has_table_privilege('cubebi_ops', '$1', 'SELECT') and has_sequence_privilege('cubebi_ops', '$2', 'SELECT'),
+    has_table_privilege('cubebi_ops', '$1', 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') or has_sequence_privilege('cubebi_ops', '$2', 'USAGE, UPDATE')"
+}
+check "cubebi_ops: LOGIN, nothing else, no password" "$(ops_role)" "$OPS_ROLE"
+check "it reads a table and a sequence made before the run, and writes neither" "$(ops_can public.apitest_before public.apitest_before_id_seq)" "t|f"
+app_sql "create table public.apitest_after (id serial, v text)" >/dev/null
+check "the same for a table and a sequence bi_app makes afterwards (the default privileges)" "$(ops_can public.apitest_after public.apitest_after_id_seq)" "t|f"
+r="$(docker exec "$DB" psql -X -At -U cubebi_ops -d bi_app -c "select count(*) from public.apitest_before" 2>&1)"
+check "it signs in over the container's local socket and reads" "$r" 0
+r="$(docker exec "$DB" psql -X -At -U cubebi_ops -d bi_app -c "insert into public.apitest_before (v) values ('x')" 2>&1)"
+check "an insert is refused with 'permission denied for table'" "$(has "$r" "permission denied for table apitest_before")" yes
+r="$(PGPASSWORD="$(rand)" docker exec -e PGPASSWORD "$DB" psql -X -h db -U cubebi_ops -d bi_app -Atc "select 1" 2>&1)"
+check "over the network, with a made-up password, it is refused" "$(has "$r" 'password authentication failed for user "cubebi_ops"')" yes
+sql "alter role cubebi_ops superuser createdb inherit password 'made-up-by-hand'" >/dev/null
+run_setup
+check "changed by hand (superuser, createdb, inherit, a password): the next run corrects it" "$RC $(ops_role)" "0 $OPS_ROLE"
+
+echo "Case A4: cubebi-db-setup fails closed on bi_app's session (ADR 0038)"
+APP_PW="$APP_DB_PASSWORD"; before="$(state; ops_state)"
+APP_DB_PASSWORD=""; run_setup; show "$OUT"
+check "APP_DB_PASSWORD empty: it exits 2, saying nothing was changed" "$RC $(has "$OUT" "APP_DB_PASSWORD (bi_app's password) is empty or unset; nothing was changed")" "2 yes"
+APP_DB_PASSWORD="$(rand)"; remember "$APP_DB_PASSWORD"; run_setup; show "$OUT"
+check "a wrong APP_DB_PASSWORD: it exits 5, naming the grants it could not make" "$RC $(has "$OUT" "the grants of cubebi_ops on bi_app could not be made as bi_app")" "5 yes"
+APP_DB_PASSWORD="$APP_PW"
+check "  ... and after both the roles, databases and grants are as before" "$(state; ops_state)" "$before"
+# The migration runner's lock, held by another session: the same script with its 10 minutes made 2 seconds.
+LOCK_KEY="$(sed -n "s/^export const LOCK_KEY = '\([0-9]*\)';$/\1/p" platform/src/migrate.ts)"
+docker exec -d -e PGAPPNAME=kctest-lock "$DB" psql -X -U bi_app -d bi_app -c "select pg_advisory_lock(${LOCK_KEY:-0})" -c "select pg_sleep(120)"
+for _ in $(seq 1 50); do [ "$(sql "select count(*) from pg_stat_activity where application_name = 'kctest-lock' and query like '%pg_sleep%'")" = 1 ] && break; sleep 0.2; done
+run_setup --entrypoint /bin/sh -- -c 'sed "s/^SET lock_timeout = .10min.;$/SET lock_timeout = '"'2s'"';/" /usr/local/share/cubebi/db-setup.sh >/tmp/setup.sh && grep -q "= .2s.;" /tmp/setup.sh && exec /bin/sh /tmp/setup.sh'
+show "$OUT"
+check "while the migrations hold their lock (key of platform/src/migrate.ts): it exits 6, saying to run the up again" \
+  "$RC $(has "$OUT" "still hold their lock") $(has "$OUT" "run the same docker compose up again")" "6 yes yes"
+sql "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'kctest-lock'" >/dev/null
+
 echo "Case B: a second run changes nothing"
-before="$(state)"; run_setup; show "$OUT"
+before="$(state; ops_state)"; run_setup; show "$OUT"
 check "it exits 0" "$RC" 0
-check "role, password verifier, databases and privileges are unchanged" "$(state | sha256sum)" "$(printf '%s\n' "$before" | sha256sum)"
+check "roles, password verifier, databases, privileges and default privileges are unchanged" "$({ state; ops_state; } | sha256sum)" "$(printf '%s\n' "$before" | sha256sum)"
 check "  ... and it says the password is unchanged" "$(has "$OUT" "password is unchanged")" yes
 
 echo "Case C: a changed KEYCLOAK_DB_PASSWORD reaches the role"
@@ -209,10 +276,10 @@ echo "Case D: a set-aside keycloak_saved_... database"
 SAVED="keycloak_saved_20261204t000000z"
 sql "alter database keycloak rename to $SAVED" >/dev/null
 refusal() { # refusal <what>: one run must refuse and change nothing
-  local b; b="$(state)"; run_setup; show "$OUT"
+  local b; b="$(state; ops_state)"; run_setup; show "$OUT"
   check "$1: it refuses (exit 3)" "$RC" 3
   check "  ... naming the set-aside database and the restore runbook" "$(has "$OUT" "$SAVED") $(has "$OUT" "docs/runbooks/backup-restore.md")" "yes yes"
-  check "  ... and nothing was created or changed" "$(state | sha256sum)" "$(printf '%s\n' "$b" | sha256sum)"
+  check "  ... and nothing was created or changed" "$({ state; ops_state; } | sha256sum)" "$(printf '%s\n' "$b" | sha256sum)"
 }
 refusal "keycloak missing"
 sql "create database keycloak owner keycloak" >/dev/null

@@ -59,6 +59,7 @@ const adrs = [
   ['0035-identity-provider-settings', '0035 The identity provider as settings'],
   ['0036-view-as', '0036 "View as" for admins'],
   ['0037-browser-driver-in-a-container', '0037 The browser driver'],
+  ['0038-ops-read-role', '0038 A read role for bi_app'],
 ]
 
 export default defineConfig({

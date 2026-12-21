@@ -20,7 +20,7 @@ CUBEBI_SLOT=N ./scripts/…                # slot N (plan 1.1 package 8, ADR 002
                                          # checkout is 0, <repo>-slotN is N); no default while a slot worktree exists, and
                                          # here they always exist (fixed), so every line below that runs a slot-aware script
                                          # carries it. Slot N's copy is cubebi-rbN on 18550+10N to 18556+10N
-CUBEBI_SLOT=N ./scripts/verify.sh        # 195 checks of the running stack (199 on a copy, 197 in CI); run after every change
+CUBEBI_SLOT=N ./scripts/verify.sh        # 197 checks of the running stack (201 on a copy, 199 in CI); run after every change
 CUBEBI_SLOT=0 ./scripts/verify.sh --sockets-only   # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no
                                          # request, writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2
@@ -186,12 +186,19 @@ Work runs in three roles ([operating model](docs/design/operating-model.md), ADR
   launcher, nothing else.
 - **Reviewer** (`.claude/agents/fable-reviewer.md`, Claude Fable): reviews plans and committed code. Read-only.
 
+**Launching an agent:** every launch unsets every name in the main checkout's `.env` (names read from the file, never
+values) before the agent starts, so the agent's environment holds no value of a `.env` key. The only exceptions are
+`ANTHROPIC_API_KEY` for a Fable review, set by shell expansion at call time, and Kimi's sign-in for a Kimi run (ADR 0026).
+A launch that skips this is stopped and restarted clean (agreed by the owner on 2026-12-21; the clean start in
+`docs/guide/workflow.md`).
+
 **Builder limits** (in the builder definition and every brief): no `git commit`, `push`, `merge`, `tag`,
 `stash`, `reset`, `clean`, `checkout`/`restore` of files or branch switching; no `git config`, no `git remote`,
 nothing written under `.git/`, and that includes the index: no `git add`, `git rm` or `git mv` (it deletes and
 moves files with `rm` and `mv`, and the orchestrator stages); it does not rebuild, restart, recreate, stop or write
 to the live `cubebi-…` containers or their volumes (the orchestrator deploys; read-only commands such as `docker exec … pg_dump`, `psql`
-selects, `docker logs`, `docker inspect -f` and `./scripts/verify.sh` stay allowed); no hand-typed
+selects, `docker logs`, `docker inspect -f` and `./scripts/verify.sh` stay allowed); a session on the database `bi_app`,
+live or on a copy, runs as `cubebi_ops` or `bi_app`, never as `cubebi_admin` (ADR 0038; the reviewer too); no hand-typed
 `docker compose` command, with or without a project name; no `docker … prune`, no `docker volume rm` on anything
 but its own throwaway volumes, no docker command on anything not named `cubebi-…`; other throwaway `cubebi-…`
 containers stay off `cubebi-net` and any network shared with the live stack

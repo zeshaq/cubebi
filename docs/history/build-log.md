@@ -9828,3 +9828,126 @@ G1 security pass 1 approved the package with two should fixes and eight notes; b
   planted faults in the scan (a whole-line match, the hit check off, the JWT pattern broken, the values left out, the positive control
   off) each made the scan's own proof fail. Other results: `platform/` 1118 tests with lint, types and format; `tests/web/` 89 tests;
   the self-tests `slots.sh` 273, `verify.sh` 206 and `run-kimi.sh` 298; the docs build.
+
+## 2026-12-21 · Plan 1.1 package 11 (task 1.1.9): no superuser session on `bi_app`
+
+Built in slot 1 from `a0621e4` (plan revision 4 of the package, security tier). No script or runbook opens the database `bi_app` as
+`cubebi_admin` any more ([ADR 0038](/decisions/0038-ops-read-role)). No migration, no realm script, no `.env` key.
+
+### What was done
+
+- **The read role `cubebi_ops`,** made by `cubebi-db-setup` on every `up`: `LOGIN`, nothing else, no password. Its grants are made in one
+  session of `bi_app` under the migration runner's advisory lock. New refusals: exit 2 without `APP_DB_PASSWORD`, 5 when the session or a
+  grant fails, 6 when the lock is held for 10 minutes.
+- **The sessions,** as the plan's table has them: reads of the catalogue and `public` as `cubebi_ops`, everything else as `bi_app`.
+- **Two checks in `verify.sh`** (197 live, 201 on a copy, 199 in CI): the scan for superuser sessions, and the probe of the role.
+- **`test-keycloak.sh`:** cases A3 (the role's rights and refusals, a role changed by hand) and A4 (the three refusals), and case B compares
+  the grants and default privileges too. In `test-realm.sh` both stacks make `bi_app` before the setup image runs.
+
+### Problems and fixes
+
+- **The scan found sessions the plan's table does not have.** `test-migrations.sh` opened the throwaway database `bi_app` as the superuser at six
+  places, some through a helper of a helper. They run as `bi_app` now, so the rule needs no exception for them.
+- **A search for the words was not enough.** `-U cubebi_admin` and the database can stand on two lines, inside a quoted command or in a
+  helper's argument, so the scan parses the arguments and follows helpers to their calls. It refuses a variable it cannot follow.
+- **The first rehearsal failed on the new probe.** Postgres asked `has_sequence_privilege` about an index before the filter on sequences,
+  which is an error; the check failed, as it should on a probe's error. The call stands in a `CASE` now.
+- **The second failed in the restore test, seven times for one reason:** `owners_ok` pins the exact privileges of `public`, which now
+  hold the `USAGE` of `cubebi_ops`. The pinned value has it too, still compared exactly. Both runs were stopped, and the third was whole.
+- **`verify.sh` holds its own planted lines** (the self-test's), which its scan found. They now carry a stand-in for the name.
+
+### The four planted lines of the plan's step 4(a), shown failing
+
+Each was put, in the self-test, into a tree that passes; the scan's answer is beside it. Six more forms are in the self-test.
+
+| Planted line | Answer |
+|---|---|
+| `docker exec "$DB" psql -X -U cubebi_admin -d bi_app -c "select 1"` | `scripts/a.sh:6 psql as cubebi_admin on bi_app` |
+| `docker exec cubebi-db pg_dump -U cubebi_admin -Fc … \` and, on the next line, `--exclude-table-data=public.sessions bi_app` | `docs/runbooks/b.md:3 pg_dump as cubebi_admin on bi_app` |
+| `psql_db bi_app -c "select 1"` | `scripts/a.sh:6 psql_db, a helper that runs as cubebi_admin, on bi_app` |
+| `q bi_app "select 1"` in `db/setup/setup.sh` | `db/setup/setup.sh:7 q on bi_app without -U bi_app` |
+
+### Departures from the plan
+
+- **Files the plan does not list:** `scripts/test-migrations.sh` (above), `docs/guide/architecture.md` and the sidebar
+  `docs/.vitepress/config.mts` (the new record).
+- **The plan says the role has no `USAGE` on a set-aside schema. It has,** on one made after this package: the schema is `public` renamed, and
+  keeps its grants. The sessions still run as the plan's table says, because a schema set aside before has none; ADR 0038 says so.
+- **"Writes nothing" means tables and sequences.** Postgres lets every role that can connect make large objects, and gives everyone `UPDATE` on
+  the view `pg_settings` (the session's own settings), which the probe leaves out by name. ADR 0038 records both.
+
+### Verified
+
+- **Final rehearsal** (`KEEP=1`, `--upgrade-from main --worktree`, slot 1, on the final code): 201 checks of `verify.sh`, "API TESTS PASSED" (session
+  cases 78, the matrix 348, roles 327, audit 56, view as 72), "UI CHECKS PASSED: 202 checks in 9 files", the restore runbook 340 passed,
+  "REHEARSAL PASSED.". Only this entry was written after it. Then `verify.sh` again on the kept copy: 201 of 201.
+- **Thirteen faults planted on a copy**, one at a time and taken back: a write grant on a table, on one column and on a sequence, `SELECT` taken
+  from a table and from a sequence, `CREATE` on `public`, `TEMP` on the database, `CONNECT` on `warehouse`, a membership, `CREATEDB`, a password,
+  `NOLOGIN`, and the role missing. Each failed the probe.
+- `test-keycloak.sh` 63, `test-realm.sh` 173 and with `--idp` 57, `test-migrations.sh` 149, 0 failed.
+- **Self-tests:** `verify.sh` 209 (206 before), `slots.sh` 273, `test-ui.sh` 110, `rehearse-rebuild.sh` and `test-restore-runbook.sh` passed.
+  `test-ui.sh --self-test` fails two cases in the builder's own session, for the launcher's variable the entry of 2026-12-20 names, and
+  passes in a minimal environment.
+- `platform/` 1118 tests with lint, types and format; `tests/web/` 89, `tests/cube/` 44; the docs build.
+- **Not verified:** CI, and the live stack: the two new checks pass there only after the deploy that creates the role.
+
+### Fix round 1
+
+Answers G1 pass 1 (security tier, `bd1d86c..734b65b`: approve, three should fixes). Built in slot 1 from `2abe2b9`.
+
+- **S1, an agent's own session on `bi_app`.** The builder's and the reviewer's limits now say that such a session runs as `cubebi_ops` or
+  `bi_app`, never as `cubebi_admin`, on the live stack and on a copy: in both definitions, `kimi/builder.md` (the shared block), `CLAUDE.md`,
+  the workflow page and the operating model. `security.md` claims it for scripts and runbook blocks only.
+- **S2, the scan.** It refuses what it cannot follow, and case 20 plants 24 more lines (34 in all): every form of the finding, and ones found
+  while fixing it (a variable set again, `shift`, `"$@"`, a later `-d`, an allowed variable set to `bi_app`, `pg_restore --create`). A function now
+  has an end, so a line after it is not read as its own. The forms still unread are named in the function's comment and in ADR 0038, and
+  the runbook's sentence points there.
+- **S3, the launch.** The step stands in the clean start of the workflow page and of the operating model, names the main checkout's `.env`, and
+  is reworded there and in `CLAUDE.md`: no value of a `.env` key, and `ANTHROPIC_API_KEY` the only secret passed, for a Fable review. Other
+  secrets of the launching shell are unset too.
+- **Two notes:** "as the admin role" is "as the role `bi_app`" in `configuration.md` and twice in `test-restore-runbook.sh`; the runbook says "a stack
+  without `cubebi_ops`" in place of a date.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| The stricter scan refused lines of this tree | The stand-in `docker` of `test-restore-runbook.sh` matched a `psql` with no user, and `verify.sh` holds planted lines | The stand-in's pattern names `-U bi_app`, as the runbook's command does; the planted lines carry stand-ins for the command names |
+| The scan took 6.6 seconds | A pattern that looked back from every command over the whole file | It looks at the command's own line and its continuations: 0.2 seconds |
+
+**Verified.**
+
+- **Final rehearsal** (`KEEP=1`, `--upgrade-from main --worktree`, slot 1, on the round's final code): 201 checks of `verify.sh`, "API TESTS PASSED"
+  (78, 348, 327, 56 and 72), "UI CHECKS PASSED: 202 checks in 9 files", the restore runbook 340 passed, "REHEARSAL PASSED.". Only this entry
+  was written after it started. Then `verify.sh` again on the kept copy: 201 of 201.
+- `test-keycloak.sh` 63, 0 failed. **Self-tests:** `verify.sh` 209 (case 20 finds all 34 planted lines), `run-kimi.sh` 298 (the shared limits block is
+  the same in both files), `test-restore-runbook.sh` passed. `tests/web/` 89, `tests/cube/` 44; the docs build.
+- `test-restore-runbook.sh` once more by itself on the kept copy: 340 passed, 0 failed.
+- **Not verified:** CI, and the live stack, as above.
+
+### Fix round 2
+
+Answers G1 scoped pass 2 (security tier, `2abe2b9..94a3032`: approve, two new should fixes). Built in slot 1 from `679716d`.
+
+- **S1, the launch rule.** The sentence about any other secret of the launching shell is gone from `CLAUDE.md`, the workflow page and the operating
+  model. The rule is the one agreed on 2026-12-21: the agent's environment holds no value of a `.env` key. The only exceptions are
+  `ANTHROPIC_API_KEY` for a Fable review and Kimi's sign-in for a Kimi run (ADR 0026).
+- **S2, the scan.** Every form of the finding is found now: a client that is the last word of a line, a substitution, a string or a pipe's side;
+  shortened long options; the value of a long option, and a user given by position; `-C` behind any letters, and `--create` shortened; a default
+  set through `:=` or `=`. So are a few beside them: `--env-file` on the line of a command with no user, a helper's name in quotes, `--db=bi_app`
+  handed to a helper, and `:=` on a variable the scan allows. Case 20 plants 19 more lines (53 in all), and one more tree that must pass.
+- **The forms still unread** are named in the function's comment and in ADR 0038. New there: an option put together at run time, a function that
+  sets its caller's variable, an allowed variable that gets `bi_app` from another variable or a command, and statements that reach `psql` through
+  a pipe or `<`, such as a dump made with `--create`.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Refusing every second plain word flagged nine harmless lines | Messages and comments in the scripts name `psql` in prose | A second word counts as the user when it is `cubebi_admin` or a variable |
+| One heading of `verify.sh` was still refused | "psql in $P-db" reads as a database and a user in a variable | The heading is reworded |
+
+**Verified.**
+
+- **Final rehearsal** (`KEEP=1`, `--upgrade-from main --worktree`, slot 1, on the round's final code): 201 checks of `verify.sh`, the API tests, "UI CHECKS
+  PASSED: 202 checks in 9 files", the restore runbook 340 passed, "REHEARSAL PASSED.". Only this entry was written after it started. Then
+  `verify.sh` again on the kept copy: 201 of 201.
+- **Self-tests:** `verify.sh` 210 (209 before), `test-restore-runbook.sh` 306, `run-kimi.sh` 298, 0 failed. The scan as it was before this
+  round, put under the new case 20, misses 17 of the 19 new lines. `tests/web/` 89, `tests/cube/` 44; the docs build.
+- **Not verified:** CI, and the live stack, as above.

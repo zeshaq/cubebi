@@ -7,7 +7,8 @@
 #                                     # the deployed-configuration rules, the access judge's refusal matcher
 #                                     # (with the texts of tests/api/access-lib.mjs), the first administrator's
 #                                     # role check, the audit log's catalogue checks and realm cubebi's events
-#                                     # settings on canned answers; no stack
+#                                     # settings on canned answers, and the scan for superuser sessions on bi_app on
+#                                     # a planted tree in TMPDIR; no stack
 #   ./scripts/verify.sh --deploy-only # only the five checks of "Deployed configuration" (below)
 #   ./scripts/verify.sh --sockets-only # only the check of the listeners at the app's and the admin port (below): reads
 #                                     # the host's listening-socket table, sends no request, runs no docker command,
@@ -128,6 +129,12 @@
 # each switch present as true or false. It is read from the same read of realm cubebi as the security settings, so it
 # adds no sign-in. It finds the settings changed at its next run, not a clearing of the events themselves.
 # The expected values are written in this script, not read from the realm scripts. A read that fails fails its check.
+#
+# No superuser session on bi_app (plan 1.1 package 11, ADR 0038), two checks: the scripts, the runbooks and db/ of this
+# tree hold no psql, pg_dump or pg_restore that opens bi_app as cubebi_admin; and the read role cubebi_ops can read every
+# table and sequence of bi_app's public schema and write nothing (asked of the catalogue, no write is attempted), has
+# LOGIN alone and no password, belongs to no role and owns nothing, may not connect to warehouse or keycloak, and is
+# refused over the network with a made-up password.
 #
 # Sign-in (plan 1.3 package 2, ADR 0025; none of these signs in, rule 7 of that plan): GET /api/auth/login answers 302 to
 # realm cubebi's authorization endpoint with exactly the parameters the platform sends (PKCE S256, state and nonce of
@@ -608,7 +615,7 @@ AUDIT_FUNCTION="language=plpgsql returns=trigger source=$AUDIT_FUNCTION_SHA"
 # is not found).
 AUDIT_KEYS=$'owner\ncolumns\nchecks\ntrigger\nothers\nfunction'
 audit_log_readout() {
-  docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_admin -d bi_app -At -c "with t as (select to_regclass('public.audit_log')::oid as oid)
+  docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "with t as (select to_regclass('public.audit_log')::oid as oid)
     select r.k || '|' || regexp_replace(r.v, '[[:cntrl:]]', '?', 'g') from ( -- the first row sets the types: text, not name (63 bytes)
     select 1 as n, 'owner'::text as k, coalesce((select pg_get_userbyid(relowner)::text from pg_class where oid = (select oid from t)), 'none') as v
     union all select 2, 'columns', coalesce((select string_agg(a.attname::text || ' ' || format_type(a.atttypid, a.atttypmod) ||
@@ -2152,7 +2159,311 @@ access_inside() {
     echo '{"error":"unreadable: docker exec in the platform container failed"}'
 }
 # qlog_sql <statement>: one read of bi_app's query log through psql in <prefix>-db (as the other reads of bi_app here).
-qlog_sql() { docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "$1" 2>/dev/null; }
+qlog_sql() { docker exec "$P-db" psql -X -U cubebi_ops -d bi_app -Atc "$1" 2>/dev/null; }
+
+# ---- No superuser session on bi_app, and its read role cubebi_ops (plan 1.1 package 11, task 1.1.9, ADR 0038) --------
+# bi_app_session_problems <folder of a tree>: one line "<file>:<line> <why>" for each session on the database bi_app that
+# runs as the superuser, or that cannot be shown not to, or nothing. It reads scripts/, docs/runbooks/ and db/ (lines that
+# are comments apart) and parses the arguments of every psql, pg_dump and pg_restore (also given by a path or in quotes),
+# over continuation lines and quoted text; a shortened long option and a user given by position count too. What it cannot
+# follow it refuses:
+#   - a command as cubebi_admin, or as a user in a variable, must name one of the databases ALLOWED lists. A database in a
+#     variable counts only inside the function that sets it from its own parameter; that function is followed to its calls,
+#     through other functions as well. A parameter's or a variable's default must be an allowed database, and one set
+#     through ${name:=...} is refused;
+#   - a command without a user may not name bi_app, nor a database in a variable that cannot be followed, and takes no
+#     PGUSER, PGDATABASE, PGSERVICE or --env-file on its line. In db/ the environment makes it the superuser, so there
+#     every command not run with -U bi_app must name an allowed database;
+#   - never: pg_dumpall, \c and \connect, a connection string, pg_restore --create as cubebi_admin (each can open bi_app
+#     without -d naming it).
+# It reads text, one file at a time, so it does not find: a command, an option or a name put together from pieces at run
+# time; a client whose name is in a variable or comes from a substitution; PGUSER, PGDATABASE or PGSERVICE set or exported
+# on an earlier line; a helper sourced from another file and called with bi_app there; a function that sets a variable of
+# the function that called it; a variable of ALLOWED that gets bi_app from another variable or a command; statements that
+# reach psql from elsewhere: a file from outside these folders (-f or <), or a pipe, such as a dump made with --create,
+# which holds its own change to bi_app; dblink inside a statement; another client than these four (vacuumdb, a driver); a
+# session typed by hand.
+bi_app_session_problems() {
+  python3 -I - "$1" <<'PY'
+import os, re, sys
+ADMIN = {"cubebi_admin", "$POSTGRES_USER", "${POSTGRES_USER}"}
+# Databases a cubebi_admin session may name (ADR 0038): not bi_app, and no variable but these.
+ALLOWED = re.compile(r"postgres|warehouse|keycloak|\$saved|\$SCRATCH_DB|\$SCRATCH_KC|\$HANDMADE_KC|\$first_saved|migtest_\w+")
+VARIABLES = "saved|SCRATCH_DB|SCRATCH_KC|HANDMADE_KC|first_saved"  # the variables of ALLOWED
+TOOL = re.compile(r"""(?<![\w./$}-])(["']?)(?:[\w.${}-]*/)*(psql|pg_dump(?:all)?|pg_restore)\1(?=[\s<>;|&)"'`]|\\\n|$)""")
+VALUE = {"psql": "cdfFhLopPRTUv", "pg_dump": "deEfFhjnNpStTUZ", "pg_restore": "dfFhIjLnNpPStTU"}
+LONG = {  # the long options that take a value; a tool also accepts each one shortened
+    "psql": "command dbname field-separator file host log-file output port pset record-separator set table-attr username variable",
+    "pg_dump": "compress dbname encoding exclude-schema exclude-table exclude-table-and-children exclude-table-data "
+               "exclude-table-data-and-children extension extra-float-digits file format host include-foreign-data jobs "
+               "lock-wait-timeout port restrict-key role rows-per-insert schema section snapshot superuser table "
+               "table-and-children username",
+    "pg_restore": "dbname exclude-schema file format function host index jobs port restrict-key role schema section superuser "
+                  "table trigger use-list username"}
+DEF = re.compile(r"(?<![\w$./-])(?:function[ \t]+([\w-]+)(?:[ \t]*\([ \t]*\))?|([\w-]+)[ \t]*\([ \t]*\))\s*[{(]")
+
+
+def substitution(s, i):  # s[i:] starts with "$(": the index after its closing parenthesis
+    depth, i = 1, i + 2
+    while i < len(s) and depth:
+        c = s[i]
+        if c == "\\": i += 1
+        elif c == "'": i = s.find("'", i + 1) if s.find("'", i + 1) >= 0 else len(s)
+        elif c == '"': i = quoted(s, i)[1] - 1
+        elif c == "(": depth += 1
+        elif c == ")": depth -= 1
+        i += 1
+    return i
+
+
+def quoted(s, i):  # s[i] is a double quote: the text inside, and the index after the closing one
+    j = i + 1
+    while j < len(s) and s[j] != '"':
+        if s[j] == "\\": j += 2
+        elif s.startswith("$(", j): j = substitution(s, j)
+        else: j += 1
+    return s[i + 1:j], j + 1
+
+
+def words(s, i):
+    """The arguments of the command whose name ends at s[i], up to its end; redirections are left out. A quote inside a
+    word starts a new word (but after name=), so a command written inside a string is read as well."""
+    out, cur = [], ""
+    def end():
+        nonlocal cur
+        if cur: out.append(cur)
+        cur = ""
+    while i < len(s):
+        c = s[i]
+        if s.startswith("\\\n", i): end(); i += 2
+        elif c in " \t": end(); i += 1
+        elif c in "\n;|&)`": break
+        elif c in "<>":
+            end()
+            while i < len(s) and s[i] in "<>&-": i += 1
+            while i < len(s) and s[i] in " \t": i += 1
+            if s.startswith("(", i): i = substitution(s, i - 1)
+            else:
+                while i < len(s) and s[i] not in " \t\n;|)": i = quoted(s, i)[1] if s[i] == '"' else i + 1
+        elif c in "'\"" and cur.endswith("="):  # name="value" is one word
+            if c == '"': w, i = quoted(s, i)
+            else: j = s.find("'", i + 1); j = len(s) if j < 0 else j; w, i = s[i + 1:j], j + 1
+            cur += w; end()
+        elif c == "'":
+            end(); j = s.find("'", i + 1); j = len(s) if j < 0 else j
+            out.append(s[i + 1:j]); i = j + 1
+        elif c == '"': end(); w, i = quoted(s, i); out.append(w)
+        elif s.startswith("$(", i): j = substitution(s, i); cur += s[i:j]; i = j
+        elif c == "\\": cur += s[i + 1:i + 2]; i += 2
+        else: cur += c; i += 1
+    end()
+    return out
+
+
+def session(tool, args):
+    """(user, database, create): the first two as the command names them, None for one it does not name; whether it has
+    --create. A user given by position counts when it is the superuser or a variable; another word there may be prose."""
+    user = db = None
+    create, plain, i = False, [], 0
+    while i < len(args):
+        a = args[i]; i += 1
+        if a == "--": plain += args[i:]; break
+        m = re.fullmatch(r"--([^=]+)(?:=(.*))?", a, re.S)
+        if m:
+            name, v = m.groups()
+            if "create".startswith(name): create = True
+            if any(o.startswith(name) for o in LONG[tool].split()):
+                if not v: v = args[i] if i < len(args) else ""; i += 1
+                if "username".startswith(name): user = v
+                elif "dbname".startswith(name): db = v
+        elif a.startswith("-") and len(a) > 1:
+            for k, letter in enumerate(a[1:], 2):
+                if letter == "C": create = True
+                if letter in VALUE[tool]:
+                    v = a[k:]
+                    if not v: v = args[i] if i < len(args) else ""; i += 1
+                    if letter == "U": user = v
+                    elif letter == "d": db = v
+                    break
+        else: plain.append(a)
+    if tool != "pg_restore":
+        if db is None and plain: db = plain.pop(0)
+        if user is None: user = next((w for w in plain[:2] if w in ADMIN), None)
+        if user is None and plain and plain[0].startswith("$"): user = plain[0]
+    return user, db, create
+
+
+def comment(s, at, sql=False):
+    line = s[s.rfind("\n", 0, at) + 1:]
+    return line.lstrip().startswith(("#", "--") if sql else "#")
+
+
+def body_end(s, m):
+    """Where the function that DEF matched ends: its closing brace when that stands on the same (logical) line, else the
+    next line that starts with one at the definition's indentation; the line's end when there is none."""
+    i, depth = m.end(), 1
+    while i < len(s) and s[i] != "\n":
+        c = s[i]
+        if c == "\\": i += 2; continue
+        if c == "'": j = s.find("'", i + 1); i = len(s) if j < 0 else j + 1; continue
+        if c == '"': i = quoted(s, i)[1]; continue
+        if s.startswith("$(", i): i = substitution(s, i); continue
+        if c in "{(": depth += 1
+        elif c in "})":
+            depth -= 1
+            if not depth: return i
+        i += 1
+    line = s[s.rfind("\n", 0, m.start()) + 1:m.start()]
+    indent = re.match(r"[ \t]*", line)[0]
+    j = re.compile(rf"\n{indent}[}})]").search(s, i)
+    return j.start() if j else i
+
+
+def problems(root):
+    found, seen = [], 0
+    for top in ("scripts", "docs/runbooks", "db"):
+        n = 0
+        for folder, _, names in sorted(os.walk(os.path.join(root, top))):
+            for name in sorted(names):
+                path = os.path.join(folder, name); n += 1
+                s = open(path, encoding="utf-8").read(); rel = os.path.relpath(path, root); sql = name.endswith(".sql")
+                def bad(at, why):
+                    line = f"{rel}:{s.count(chr(10), 0, at) + 1} {why}"
+                    if line not in found: found.append(line)
+                defs = [(m.start(), body_end(s, m), m[1] or m[2]) for m in DEF.finditer(s) if not comment(s, m.start())]
+                # (a function never reaches into the next one at the top level of the file)
+                tops = [d[0] for d in defs if d[0] == 0 or s[d[0] - 1] == "\n"]
+                defs = [(a, min([b] + [t for t in tops if t > a]), f) for a, b, f in defs]
+                def parameters(db, at):
+                    """[(function, number)] when db is a parameter of the function around s[at] ($1, ${2:-postgres}), or a
+                    variable that this function sets from parameters or allowed names only; None when it cannot be shown."""
+                    around = [d for d in defs if d[0] < at < d[1]]
+                    v = re.fullmatch(r"\$(?:(\w+)|\{(\w+)(?::-(\w+))?\})", db or "")
+                    if not around or not v or (v[3] and not ALLOWED.fullmatch(v[3])): return None
+                    start, end, function = max(around)
+                    v = v[1] or v[2]
+                    shifted = lambda i: re.search(r"\b(shift|set)\b", s[start:i])
+                    if v.isdigit(): return None if v == "0" or shifted(at) else [(function, int(v))]
+                    if re.search(rf"\b(for|read|mapfile|readarray|printf|select)\b[^\n;]*(?<![\w$]){v}\b", s[start:end]): return None
+                    out, sets = [], list(re.finditer(rf"(?<![\w$]){v}(\+?=|\[)", s[start:end]))
+                    if not sets or start + sets[0].start() > at: return None
+                    if re.search(rf"\$\{{{v}:?=", s[start:end]): return None  # ${v:=…} sets it as well
+                    for a in sets:
+                        value = re.compile(r"""(["']?)(?:\$(?:(\d)|\{(\d+)(?::-(\w+))?\})|(\w+))\1(?=[\s;)&|]|$)""").match(s, start + a.end())
+                        if a[1] != "=" or not value: return None
+                        for literal in (value[4], value[5]):
+                            if literal and not ALLOWED.fullmatch(literal): return None
+                        number = value[2] or value[3]
+                        if number and (number == "0" or value[1] == "'" or shifted(start + a.start())): return None
+                        if number: out.append((function, int(number)))
+                    return out
+                for m in re.finditer(r"\\c(?:onnect)?(?=[ \t])", s):
+                    if not comment(s, m.start(), sql): bad(m.start(), "a change of the database inside a session")
+                for m in re.finditer(rf"(?<![\w$])({VARIABLES}):?=[\"']?bi_app\b", s):
+                    if not comment(s, m.start(), sql): bad(m.start(), f"${m[1]}, which may be a superuser's database, set to bi_app")
+                helpers = {}
+                for m in TOOL.finditer(s):
+                    if comment(s, m.start(), sql): continue
+                    # (a quote right after the name closes the string the command stands in)
+                    tool, args = m[2], [] if s[m.end():m.end() + 1] in ("'", '"') else words(s, m.end())
+                    if tool.endswith("all"): bad(m.start(), "pg_dumpall, which opens every database"); continue
+                    user, db, create = session(tool, args)
+                    seen += 1
+                    if top == "db":
+                        if user == "bi_app": continue
+                        who = "without -U bi_app"
+                    elif user is None: who = "with no user"
+                    elif user in ADMIN or user.startswith("$"): who = "as cubebi_admin"
+                    else: continue
+                    if user is None and top != "db":
+                        a = s.rfind("\n", 0, m.start())
+                        while a > 0 and s[a - 1] == "\\": a = s.rfind("\n", 0, a)  # (from the start of a continued line)
+                        if re.search(r"\bPG(USER|DATABASE|SERVICE)\b|--env-file\b", s[a + 1:m.start()]):
+                            bad(m.start(), f"{tool} with its user or database in the environment"); continue
+                    elif tool == "pg_restore" and create:
+                        bad(m.start(), f"{tool} --create {who}, which opens the database the dump names"); continue
+                    if db == "bi_app": bad(m.start(), f"{tool} {who} on bi_app"); continue
+                    if db and re.search(r"=|://", db): bad(m.start(), f"{tool} {who} with a connection string"); continue
+                    if db is not None and ALLOWED.fullmatch(db): continue
+                    if user is None and top != "db" and not (db or "").startswith("$"): continue
+                    p = parameters(db, m.start())
+                    if p is None: bad(m.start(), f"{tool} {who} on a database it does not show to be another than bi_app"); continue
+                    for one in p: helpers[one] = True
+                # The calls of each helper; a function that hands its own parameter on is a helper as well.
+                queue = list(helpers)
+                while queue:
+                    helper, k = queue.pop()
+                    for m in re.finditer(rf"(?<![\w./$-])([\"']?){re.escape(helper)}\1(?=[ \t]|\\\n)(?![ \t]*\([ \t]*\))", s):
+                        if comment(s, m.start(), sql): continue
+                        args = words(s, m.end())
+                        db = args[k - 1] if len(args) >= k else ""
+                        if any(re.fullmatch(r"(-\w*d|--d\w*=)?bi_app", a) for a in args):
+                            bad(m.start(), f"{helper}, a helper that may run as cubebi_admin, on bi_app"); continue
+                        unshown = f"{helper}, a helper that may run as cubebi_admin, on a database it does not show to be another than bi_app"
+                        if any(re.search(r"\$\{?[@*]", a) for a in args[:k]): bad(m.start(), unshown); continue
+                        if re.search(r"=.*bi_app|://", db) and " " not in db: bad(m.start(), unshown); continue
+                        if not db.startswith("$") or ALLOWED.fullmatch(db): continue
+                        p = parameters(db, m.start())
+                        if p is None: bad(m.start(), unshown); continue
+                        for one in p:
+                            if one not in helpers: helpers[one] = True; queue.append(one)
+        if not n: found.append(f"{top}/ holds no file")
+    if not seen: found.append("no database session was found at all, so nothing was checked")
+    return found
+
+
+print("\n".join(problems(sys.argv[1])))
+PY
+}
+SS_C="no psql, pg_dump or pg_restore in scripts/, docs/runbooks/ and db/ opens bi_app as cubebi_admin; in db/ each names bi_app as its user"
+# bi_app_session_check <folder of a tree>
+bi_app_session_check() {
+  local out
+  out="$(bi_app_session_problems "$1" 2>&1)" || out="the scan failed: $(printf '%s' "$out" | tail -n 1)"
+  if [ -z "$out" ]; then ok "$SS_C"; else bad "$SS_C" "$(printf '%s\n' "$out" | paste -sd';' - | sed 's/;/; /g')"; fi
+}
+# ops_role_bi_app: what cubebi_ops may do in bi_app, asked of the catalogue as cubebi_ops; no write is attempted. With a
+# search path of pg_catalog, as audit_log_readout, so nothing bi_app creates in public answers for it. One view is left
+# out: pg_catalog.pg_settings, on which every Postgres gives PUBLIC UPDATE (it sets the session's own settings, no row).
+# has_sequence_privilege fails on anything but a sequence, so it stands in a CASE: a WHERE gives no order.
+ops_role_bi_app() {
+  docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -v ON_ERROR_STOP=1 -Atc "select
+    'writable relations ' || (select count(*) from pg_class where relkind in ('r', 'p', 'v', 'm', 'f') and oid <> 'pg_catalog.pg_settings'::regclass
+        and (has_table_privilege('cubebi_ops', oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+          or has_any_column_privilege('cubebi_ops', oid, 'INSERT, UPDATE, REFERENCES'))) ||
+    ', writable sequences ' || (select count(*) from pg_class where case when relkind = 'S' then has_sequence_privilege('cubebi_ops', oid, 'USAGE, UPDATE') else false end) ||
+    ', in public ' || (select case when count(*) filter (where relkind = 'S') > 0 and count(*) filter (where relkind <> 'S') > 0 then 'tables and sequences' else 'too little' end
+          || ', unreadable ' || count(*) filter (where not case when relkind = 'S' then has_sequence_privilege('cubebi_ops', oid, 'SELECT') else has_table_privilege('cubebi_ops', oid, 'SELECT') end)
+        from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p', 'v', 'm', 'f', 'S')) ||
+    ', schemas to create in ' || (select count(*) from pg_namespace where has_schema_privilege('cubebi_ops', oid, 'CREATE')) ||
+    ', create or temp on the database ' || has_database_privilege('cubebi_ops', current_database(), 'CREATE, TEMP')::text ||
+    ', a real read ' || (select case when count(*) > 0 then 'answers' else 'is empty' end from public.schema_migrations)" 2>&1
+}
+OPS_BI_APP="writable relations 0, writable sequences 0, in public tables and sequences, unreadable 0, schemas to create in 0, create or temp on the database false, a real read answers"
+# ops_role_shared: the role itself, from the shared catalogues (cubebi_admin on postgres: pg_authid is the superuser's).
+ops_role_shared() {
+  docker exec "$P-db" psql -X -U cubebi_admin -d postgres -v ON_ERROR_STOP=1 -Atc "select
+    'login ' || rolcanlogin || ', super ' || rolsuper || ', createdb ' || rolcreatedb || ', createrole ' || rolcreaterole ||
+    ', inherit ' || rolinherit || ', replication ' || rolreplication || ', bypassrls ' || rolbypassrls ||
+    ', no password ' || (rolpassword is null) || ', memberships ' || (select count(*) from pg_auth_members m where a.oid in (m.roleid, m.member)) ||
+    ', owns ' || (select count(*) from pg_shdepend where refclassid = 'pg_authid'::regclass and refobjid = a.oid and deptype = 'o') ||
+    ', connect to warehouse ' || has_database_privilege(a.oid, 'warehouse', 'CONNECT') || ', to keycloak ' || has_database_privilege(a.oid, 'keycloak', 'CONNECT')
+    from pg_authid a where rolname = 'cubebi_ops'" 2>&1
+}
+OPS_SHARED="login true, super false, createdb false, createrole false, inherit false, replication false, bypassrls false, no password true, memberships 0, owns 0, connect to warehouse false, to keycloak false"
+OPS_C="cubebi_ops reads every table and sequence of bi_app and can write none, has LOGIN and no password, owns nothing, and is refused over the network"
+# ops_role_check: one check. An error of a probe is a failure of the check, never read as a refusal.
+ops_role_check() {
+  local wrong="" got
+  got="$(ops_role_bi_app)" || got="the probe failed: $got"
+  [ "$got" = "$OPS_BI_APP" ] || wrong+=" in bi_app: $got;"
+  got="$(ops_role_shared)" || got="the probe failed: $got"
+  [ "$got" = "$OPS_SHARED" ] || wrong+=" the role: ${got:-it does not exist};"
+  # Through the network name db, as the published port: inside the container the image trusts 127.0.0.1 and the socket.
+  got="$(PGPASSWORD=made-up-by-verify docker exec -e PGPASSWORD "$P-db" psql -X -h db -U cubebi_ops -d bi_app -Atc 'select 1' 2>&1)"
+  case "$got" in *'password authentication failed for user "cubebi_ops"'*) ;; *) wrong+=" over the network: $got;" ;; esac
+  if [ -z "$wrong" ]; then ok "$OPS_C"; else bad "$OPS_C" "$(printf '%s' "$wrong" | tr '\n' ' ')"; fi
+}
 
 # ---- The listeners at the app's and the admin port (plan 1.3 package 0, D-1.3-i) ------------------------------------
 # read_sockets: the host's listening TCP sockets as `ss -Hltn` prints them (State, Recv-Q, Send-Q, Local
@@ -3095,6 +3406,96 @@ CASES
     "$(case "$(rd events "" "$ev_good")" in *"hold no record of the realm scripts of this tree"*) echo yes ;; *) echo no ;; esac)"
   unset -f mut rd
 
+  # Case 20 (plan 1.1 package 11, ADR 0038): the scan for superuser sessions on bi_app, on a planted tree in a temporary
+  # folder. ADM stands for the superuser's name, @ENVADM@ for the variable that holds it, @PSQL@, @DUMPALL@ and
+  # @RESTORE@ for the commands, @SAVED@ for a variable of ALLOWED and @CONN@ for psql's own \c, so that this file's own
+  # scan does not find the planted lines.
+  echo "Case 20: no superuser session on bi_app (a planted tree)"
+  local ss_dir ss_n=0 ss_fails=0 ss_file ss_line ss_out
+  ss_dir="$(mktemp -d "${TMPDIR:-/tmp}/cubebi-verify-selftest.XXXXXX")" || return 1
+  ss_tree() { # ss_tree <file> <line, \n for a line break>: the clean tree with one more line in one file; prints the scan
+    rm -rf -- "${ss_dir:?}/t"; mkdir -p "$ss_dir/t/scripts" "$ss_dir/t/docs/runbooks" "$ss_dir/t/db/setup"
+    printf '%s\n' 'psql_db() { local d="$1"; shift; docker exec -i "$DB" psql -X -U ADM -d "$d" -At "$@"; }' 'rows() { psql_db "${1:-keycloak}" -c "select 1"; }' \
+      'psql_db postgres -c "select 1 from pg_database where datname = '"'bi_app'"'"' 'docker exec "$DB" pg_dump -U bi_app -Fc bi_app >x' \
+      '# docker exec "$DB" psql -U ADM -d bi_app' >"$ss_dir/t/scripts/a.sh"
+    printf '%s\n' 'docker exec cubebi-db psql -U ADM -d "$saved" -c "select 1"' 'docker exec cubebi-db psql -U cubebi_ops -d bi_app' >"$ss_dir/t/docs/runbooks/b.md"
+    printf '%s\n' 'q() { @PSQL@ -X -d "$1" -c "$2"; }' 'q postgres "select 1"' "psql -d postgres <<'SQL'" 'CREATE DATABASE bi_app OWNER bi_app;' SQL \
+      'psql -X -U bi_app -d bi_app -c "select 1"' >"$ss_dir/t/db/setup/setup.sh"
+    [ -z "$1" ] || printf '%b\n' "$2" >>"$ss_dir/t/$1"
+    find "$ss_dir/t" -type f -exec sed -i -e 's/@ENVADM@/$POSTGRES_USER/g' -e 's/ADM/cubebi_admin/g' -e 's/@PSQL@/psql/g' \
+      -e 's/@DUMPALL@/pg_dumpall/g' -e 's/@RESTORE@/pg_restore/g' -e 's/@SAVED@/saved/g' -e 's/@CONN@/\\c/g' {} +
+    bi_app_session_problems "$ss_dir/t" 2>&1
+  }
+  expect "a tree whose sessions on bi_app run as bi_app or cubebi_ops passes" "" "$(ss_tree "" "")"
+  expect "long options with a value, shortened ones, a bare client and a word at a string's end pass when they are not the superuser on bi_app" "" \
+    "$(ss_tree scripts/a.sh 'docker exec "$DB" psql --command "select 1" --user=ADM --db=postgres\ndocker exec "$DB" psql --user cubebi_ops --db bi_app --set x=1\ncommand -v psql >/dev/null\necho "no psql"\ndocker exec -i "$DB" pg_restore -U ADM -wc -d keycloak <x')"
+  while IFS='~' read -r ss_file ss_line; do
+    [ -n "$ss_file" ] || continue
+    ss_n=$((ss_n + 1)); ss_out="$(ss_tree "$ss_file" "$ss_line")"
+    case "$ss_out" in
+      *$'\n'* | "") echo "        (not caught as one line: $ss_line: $ss_out)" ;;
+      "$ss_file:"*) ss_fails=$((ss_fails + 1)); echo "        $ss_out" ;;
+      *) echo "        (another file named: $ss_out)" ;;
+    esac
+  done <<'CASES'
+scripts/a.sh~docker exec "$DB" psql -X -U ADM -d bi_app -c "select 1"
+docs/runbooks/b.md~docker exec cubebi-db pg_dump -U ADM -Fc --exclude-schema='restore_saved_*' \\\n  --exclude-table-data=public.sessions bi_app >x
+scripts/a.sh~psql_db bi_app -c "select 1"
+db/setup/setup.sh~q bi_app "select 1"
+scripts/a.sh~rows bi_app
+scripts/a.sh~x="$(docker exec "$DB" psql --username=ADM --dbname=bi_app -c 'select 1')"
+scripts/a.sh~docker exec "$DB" sh -c "psql -U ADM bi_app"
+scripts/a.sh~for d in bi_app; do docker exec "$DB" psql -U ADM -d "$d"; done
+scripts/a.sh~docker exec "$DB" pg_restore -d bi_app -U "@ENVADM@" <x
+db/setup/setup.sh~psql -X --username "@ENVADM@" --dbname bi_app -c "select 1"
+scripts/a.sh~rd() { local d="${1:-bi_app}"; docker exec "$DB" psql -X -U ADM -d "$d" -c "select 1"; }\nrd
+scripts/a.sh~rd() { docker exec "$DB" psql -X -U ADM -d "${1:-bi_app}" -c "select 1"; }\nrd
+scripts/a.sh~docker exec -e PGUSER=ADM "$DB" @PSQL@ -X -d bi_app -c "select 1"
+scripts/a.sh~docker exec -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@ -X -c "select 1"
+scripts/a.sh~docker exec "$DB" @PSQL@ -X -d bi_app -c "select 1"
+scripts/a.sh~d=bi_app\ndocker exec "$DB" @PSQL@ -X -d "$d" -c "select 1"
+scripts/a.sh~docker exec "$DB" /usr/local/bin/psql -U ADM -d bi_app -c "select 1"
+scripts/a.sh~docker exec "$DB" "psql" -U ADM -d bi_app -c "select 1"
+scripts/a.sh~rd2 () {\n  docker exec "$DB" psql -X -U ADM -d "$1" -c "select 1"\n}\nrd2 bi_app
+scripts/a.sh~function rd3 {\n  docker exec "$DB" psql -X -U ADM -d "$1" -c "select 1"\n}\nrd3 bi_app
+scripts/a.sh~d=bi_app\ndocker exec "$DB" psql -X -U ADM -d "$d" -c "select 1"
+scripts/a.sh~rd4() {\n  local d="$1"\n  d=bi_app\n  docker exec "$DB" psql -X -U ADM -d "$d" -c "select 1"\n}
+scripts/a.sh~rd5() { shift; docker exec "$DB" psql -X -U ADM -d "$1" -c "select 1"; }\nrd5 x bi_app
+scripts/a.sh~psql_db "$@"
+scripts/a.sh~psql_db postgres -d bi_app
+scripts/a.sh~@SAVED@=bi_app\ndocker exec "$DB" psql -X -U ADM -d "$saved" -c "select 1"
+scripts/a.sh~docker exec "$DB" psql -X -U ADM -v x="postgres" bi_app
+scripts/a.sh~docker exec "$DB" psql -X -U ADM -d postgres -c "@CONN@ bi_app" -c "select 1"
+scripts/a.sh~docker exec "$DB" @DUMPALL@ -U ADM >x
+scripts/a.sh~docker exec "$DB" @PSQL@ "dbname=bi_app user=ADM" -c "select 1"
+scripts/a.sh~docker exec -i "$DB" @RESTORE@ -U ADM --create -d postgres <x
+db/setup/setup.sh~d=bi_app\npsql -X -d "$d" -c "select 1"
+db/setup/setup.sh~@PSQL@ -X "dbname=bi_app" -c "select 1"
+db/setup/setup.sh~psql -X -c "select 1"
+scripts/a.sh~echo "select 1" | docker exec -i -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@
+scripts/a.sh~x="$(echo "select 1" | docker exec -i -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@)"
+scripts/a.sh~docker exec -i "$DB" sh -c "PGUSER=ADM PGDATABASE=bi_app @PSQL@" <x
+scripts/a.sh~docker exec -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@>x
+scripts/a.sh~docker exec -i -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@; true
+scripts/a.sh~docker exec -i -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@|cat
+scripts/a.sh~docker exec -i --env-file x "$DB" @PSQL@ -X -c "select 1"
+scripts/a.sh~docker exec "$DB" psql -X --user=ADM --db=bi_app -c "select 1"
+scripts/a.sh~docker exec "$DB" psql -X --us ADM --d bi_app -c "select 1"
+scripts/a.sh~docker exec "$DB" @PSQL@ --command "select 1" bi_app ADM
+scripts/a.sh~docker exec "$DB" @PSQL@ --comm "select 1" "$d" "$u"
+scripts/a.sh~docker exec "$DB" @PSQL@ -X -- bi_app ADM
+scripts/a.sh~docker exec -i "$DB" @RESTORE@ -U ADM -wC -d postgres <x
+scripts/a.sh~docker exec -i "$DB" @RESTORE@ -U ADM --creat -d postgres <x
+scripts/a.sh~rd6() { local d="$1"; : "${d:=bi_app}"; docker exec "$DB" psql -X -U ADM -d "$d" -c "select 1"; }\nrd6 ""
+scripts/a.sh~rd7() { local d="$1"; : "${d=bi_app}"; docker exec "$DB" psql -X -U ADM -d "$d" -c "select 1"; }\nrd7
+scripts/a.sh~: "${@SAVED@:=bi_app}"
+scripts/a.sh~"psql_db" bi_app -c "select 1"
+scripts/a.sh~psql_db postgres --db=bi_app
+CASES
+  expect "each of $ss_n planted sessions (direct, a dump over two lines, a helper, q in db/setup, a helper of a helper, long options in a substitution, inside a quoted command, a loop variable, pg_restore, --dbname in db/, and the forms that cannot be followed: a default, no user, a user or database in the environment, a path, name () {, function name {, a variable set elsewhere or again, shift, \$@, a later -d, an allowed variable set to bi_app, a change of the database, every database, a connection string, a restore that creates its database, a client that ends its line, a substitution, a string or a pipe's side, an environment file, shortened long options, a user given by position, a default set through :=, a helper's name in quotes) is found, by file" "$ss_n" "$ss_fails"
+  expect "a tree without the folders is a failure, not a pass" 4 "$(mkdir -p "$ss_dir/empty"; bi_app_session_problems "$ss_dir/empty" | grep -c .)"
+  rm -rf -- "${ss_dir:?}"; unset -f ss_tree
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -3134,7 +3535,7 @@ deployed_config_checks
 
 echo "Schema of bi_app"
 newest_file=$(docker exec "$P-platform" ls -1 /app/migrations 2>/dev/null | newest_migration)
-db_version=$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select max(version) from schema_migrations" 2>/dev/null)
+db_version=$(docker exec "$P-db" psql -X -U cubebi_ops -d bi_app -Atc "select max(version) from schema_migrations" 2>/dev/null)
 check_schema_version "$newest_file" "$db_version"
 # The sessions table (migration 0002_sessions.sql, plan 1.3 package 1, ADR 0025; 0005_session_issuer.sql, plan 1.4
 # package 4, ADR 0035, which adds issuer; and 0006_view_as.sql, plan 1.4 package 8, ADR 0036, which adds view_as last):
@@ -3147,7 +3548,7 @@ SESSIONS_COLUMNS+=",created_at timestamp with time zone not null,last_seen_at ti
 SESSIONS_COLUMNS+=",validated_at timestamp with time zone not null,next_check_at timestamp with time zone not null"
 SESSIONS_COLUMNS+=",expires_at timestamp with time zone not null,issuer text not null,view_as jsonb null"
 check "bi_app has the table sessions, owned by bi_app, with exactly the columns of migrations 0002, 0005 and 0006" \
-  "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||
+  "$(docker exec "$P-db" psql -X -U cubebi_ops -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||
       (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
          case when a.attnotnull then ' not null' else ' null' end, ',' order by a.attnum)
        from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped)
@@ -3159,7 +3560,7 @@ check "bi_app has the table sessions, owned by bi_app, with exactly the columns 
 # every refresh_enc is a sealed value (version byte 1, at least the 29 bytes of version, nonce and tag), never a token.
 # Only counts and column names are printed, never a value.
 check "sessions can hold no token in clear: text and JSON columns are only the identity, names, claims, CSRF token, issuer and view-as context, none holds a JWT-shaped value, every refresh_enc is sealed" \
-  "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select
+  "$(docker exec "$P-db" psql -X -U cubebi_ops -d bi_app -Atc "select
       (select coalesce(string_agg(attname, ',' order by attname), '') from pg_attribute
        where attrelid = to_regclass('public.sessions') and attnum > 0 and not attisdropped
          and atttypid in ('text'::regtype, 'varchar'::regtype, 'bpchar'::regtype, 'name'::regtype, 'json'::regtype,
@@ -3171,7 +3572,7 @@ check "sessions can hold no token in clear: text and JSON columns are only the i
   "claims,csrf_token,display_name,email,idp_sid,issuer,user_sub,username,view_as|0"
 # Migration 0003 (plan 1.3 package 5): one cut-off per user sub, with the database's timestamp of sign-out everywhere.
 check "bi_app has signed_out_everywhere, owned by bi_app, with exactly user_sub and at" \
-  "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||
+  "$(docker exec "$P-db" psql -X -U cubebi_ops -d bi_app -Atc "select pg_get_userbyid(c.relowner) || '|' ||
       (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
          case when a.attnotnull then ' not null' else ' null' end, ',' order by a.attnum)
        from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped)
@@ -3180,9 +3581,12 @@ check "bi_app has signed_out_everywhere, owned by bi_app, with exactly user_sub 
 # The audit log (migration 0004_audit_log.sql, plan 1.7 package 1, ADR 0032): four checks of the catalogue, never of
 # the rows (they hold on an empty table, and print no record): audit_log_checks below.
 audit_log_checks "$(audit_log_readout)"
+# Its read role and the sessions the scripts open on it (ADR 0038).
+bi_app_session_check .
+ops_role_check
 # The purge runs at start and every 10 minutes. Allow that interval plus five minutes; an unreadable count fails too.
 check "no session is more than 15 minutes past absolute expiry or 45 minutes idle (30-minute limit, purge and margin)" \
-  "$(docker exec "$P-db" psql -X -U cubebi_admin -d bi_app -Atc "select count(*) from public.sessions
+  "$(docker exec "$P-db" psql -X -U cubebi_ops -d bi_app -Atc "select count(*) from public.sessions
     where expires_at <= now() - interval '15 minutes'
        or last_seen_at <= now() - interval '45 minutes'" 2>/dev/null)" 0
 
@@ -4090,7 +4494,7 @@ check "the running queryRewrite of $P-cube refuses a join condition naming a mem
 unset JOIN_HOOK_JS
 
 
-echo "Query log (read through psql in $P-db)"
+echo "Query log (read in $P-db through psql)"
 # This script's queries are sent from inside $P-platform with its own token (cube_inside), so Cube's hook records them
 # with user_sub cubebi-verify. Rows newer than the id read before the queries must include some with that subject.
 LQ="queries made by this script were recorded, with user_sub cubebi-verify"

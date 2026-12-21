@@ -591,7 +591,7 @@ NODE_IMAGE="$(pinned_node "$ROOT/scripts/test-api.sh")" || refuse "scripts/test-
 why="$(dockerfile_problem "$ROOT/tests/ui/Dockerfile" "$NODE_IMAGE")" || refuse "tests/ui/Dockerfile: $why. Nothing was built."
 
 # ---- 5. The copy ---------------------------------------------------------------------------------------------------
-psql_q() { docker exec "$COPY-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
+psql_q() { docker exec "$COPY-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
 # leftovers: the number of charts and dashboards whose name starts with apitest- (as test-api.sh counts them).
 leftovers() {
   psql_q -c "select (select count(*) from charts where name like 'apitest-%') + (select count(*) from dashboards where name like 'apitest-%')"

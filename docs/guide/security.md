@@ -114,8 +114,8 @@ token's role does not hold.
 
 | What holds | Code | Shown by |
 |---|---|---|
-| `cubebi-proxy` is the single entry for browsers: it publishes `127.0.0.1:18450` (the app) and `127.0.0.1:18456` (Keycloak's admin console); the platform and Keycloak publish no port. Two other ports are published on loopback, Cube's API (`127.0.0.1:18451`) and Postgres (`127.0.0.1:18452`): see the trust boundaries | `docker-compose.yml:355`, `:120`, `:70` | `verify.sh`: "cubebi-proxy publishes the app's address", "cubebi-platform publishes no port", "cubebi-keycloak publishes no port" |
-| Every published port is bound to `127.0.0.1` | `docker-compose.yml:70`, `:120`, `:355` | `verify.sh`: "every published port is bound to localhost only" |
+| `cubebi-proxy` is the single entry for browsers: it publishes `127.0.0.1:18450` (the app) and `127.0.0.1:18456` (Keycloak's admin console); the platform and Keycloak publish no port. Two other ports are published on loopback, Cube's API (`127.0.0.1:18451`) and Postgres (`127.0.0.1:18452`): see the trust boundaries | `docker-compose.yml:356`, `:120`, `:70` | `verify.sh`: "cubebi-proxy publishes the app's address", "cubebi-platform publishes no port", "cubebi-keycloak publishes no port" |
+| Every published port is bound to `127.0.0.1` | `docker-compose.yml:70`, `:120`, `:356` | `verify.sh`: "every published port is bound to localhost only" |
 | A request whose `Host` name is not allowed is refused (403) on every path, by the proxy and again by the platform | `proxy/Caddyfile:152`; `platform/src/hostGuard.ts:27` | `verify.sh`: "a foreign Host is refused on / (403)", "localhost.attacker.example is refused (403)", "in the network, the platform's own host guard refuses a foreign Host"; `tests/api/health-and-host.test.mjs`: "a foreign Host header is refused with 403 on every path" |
 | `/internal` is never forwarded by the proxy (404 in every spelling); inside the network the query-log receiver refuses a missing or wrong token | `proxy/Caddyfile:159`; `platform/src/routes/queryLog.ts:17` | `verify.sh`: "… through the proxy is 404, without a token and with the valid one", "in the network, the platform refuses /internal/query-log without a token", "… a wrong token of the same length" |
 | Every response outside `/auth` carries exactly four security headers: a `Content-Security-Policy` that allows no inline script and sets `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `X-Frame-Options: DENY` | `proxy/Caddyfile:46` | `verify.sh`: "index.html has no inline script and loads /theme-init.js as a classic script", "the four headers are also exact, once each, on an asset, /api/health, a 404, a 403 and /internal" |
@@ -184,7 +184,7 @@ scan of the sessions table (`eyJ`, then two parts ended by dots) is refused, so 
 
 | What holds | Code | Shown by |
 |---|---|---|
-| Keycloak's database role is refused on `bi_app`, and `bi_app` on Keycloak's database; `PUBLIC` has no privilege on Keycloak's database | `db/setup/setup.sh:90` | `verify.sh`: "cubebi-keycloak's role is refused on bi_app, and bi_app on keycloak: 'permission denied for database'", "cubebi-keycloak's database keycloak is owned by keycloak, and PUBLIC has no privilege on it" |
+| Keycloak's database role is refused on `bi_app`, and `bi_app` on Keycloak's database; `PUBLIC` has no privilege on Keycloak's database | `db/setup/setup.sh:95` | `verify.sh`: "cubebi-keycloak's role is refused on bi_app, and bi_app on keycloak: 'permission denied for database'", "cubebi-keycloak's database keycloak is owned by keycloak, and PUBLIC has no privilege on it" |
 | Cube reads the warehouse as `cube_reader`, whose grants are `CONNECT` on the database, `USAGE` on the schema `sales` and `SELECT` on its tables: read grants only | `db/init/sql/warehouse.sql:137` | Not covered by a test |
 
 ## Trust boundaries
@@ -218,8 +218,14 @@ scan of the sessions table (`eyJ`, then two parts ended by dots) is refused, so 
 - **The host and the database.** `cubebi-db` publishes Postgres on `127.0.0.1:18452`
   ([ADR 0002](/decisions/0002-isolation-on-shared-host)), so every local user of the host can reach it. A sign-in
   there needs a role's password (not covered by a test). It serves three databases, `warehouse`, `bi_app` and
-  `keycloak`, with the roles `cube_reader`, `bi_app` and `keycloak`, and the superuser `cubebi_admin`, used only for
-  setup, backup and restore ([ADR 0003](/decisions/0003-one-postgres-two-databases)). None of CubeBI's controls apply
+  `keycloak`, with the roles `cube_reader`, `bi_app` and `keycloak`, the read role `cubebi_ops`, and the superuser
+  `cubebi_admin`, used only for setup and for the backup and restore of `keycloak`
+  ([ADR 0003](/decisions/0003-one-postgres-two-databases)). No script or runbook opens `bi_app` as the superuser, so code
+  planted there by whoever holds `bi_app`'s password, or carried in a dump, does not run with the superuser's rights when a
+  script or a runbook block runs (a session typed by hand as `cubebi_admin` is not covered);
+  `cubebi_ops` reads `bi_app`, writes no table, and has no password, so the published port refuses it
+  ([ADR 0038](/decisions/0038-ops-read-role); `verify.sh`: "cubebi_ops reads every table and sequence of bi_app and can
+  write none"). None of CubeBI's controls apply
   there: whoever holds a role's password reads what that role may read, with no row filter, no mask and no audit
   record, and the superuser's password reads everything, the whole warehouse and the session and audit tables
   included. The passwords are kept in `.env` (hard rule 2).

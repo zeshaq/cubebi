@@ -113,14 +113,14 @@
 # program and are never sent in a statement), "auditscan" (the same records searched here for the stack's client secret
 # and session key, handed to grep on a pipe, and for a JWT shape; only the counts come back), "appendonly
 # <update|delete|truncate>" (the statement with WHERE false inside BEGIN; SET LOCAL ROLE bi_app; ...; ROLLBACK, as
-# cubebi_admin: answers which error it met, so it changes nothing even if the trigger were missing, on any address this
+# bi_app: answers which error it met, so it changes nothing even if the trigger were missing, on any address this
 # script accepts), "failclosed <add|drop>", "hash", "qlrow" and "qldel <subject>". The last two are for the user names in
 # the query log (plan 1.7 package 2): "qlrow" inserts one query_log row for a made-up subject apitest-query-log-<random>,
 # which no sign-in record names, and answers the subject; "qldel" deletes that subject's rows and takes no other. The
 # subject is made by this script before the programs start, so the exit trap deletes its rows also when the program died,
 # the run fails when one is left, and it refuses to start (exit 1) when any apitest-query-log- subject already has a row
 # (an earlier run that was killed). "failclosed add" adds the constraint apitest_audit_fail_closed,
-# CHECK (false) NOT VALID, to audit_log as cubebi_admin, so that every audit insert fails; it is refused on the prefix
+# CHECK (false) NOT VALID, to audit_log as bi_app, so that every audit insert fails; it is refused on the prefix
 # cubebi unless CI=true (the owner's live stack: the case is skipped and the skip printed). The run refuses to start
 # (exit 1) when that constraint exists already, drops it in its exit trap on every exit path, and fails when it is still
 # there at the end, as for the users and the group. The cleanup never deletes an audit row: append-only holds in the
@@ -269,7 +269,7 @@ fi
 export CUBEBI_URL="$url"
 
 # ---- 2. Everything below acts on the stack the allow-list chose. ------------------------------------------------
-psql_q() { docker exec "$prefix-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
+psql_q() { docker exec "$prefix-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
 
 # leftovers: the number of charts and dashboards whose name starts with apitest-.
 leftovers() {
@@ -603,7 +603,7 @@ fi
 # ---- 4. The session cases that need psql or kcadm.sh (tests/api/sessions.mjs, as a coprocess) --------------------
 # answer <operation> <arguments...>: one operation for sessions.mjs; prints "ok <answer>" or "error <why>". Every
 # argument is checked against a fixed pattern before it reaches SQL or kcadm.sh.
-admin_sql() { docker exec "$prefix-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At -c "$1" 2>/dev/null; }
+admin_sql() { docker exec "$prefix-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At -c "$1" 2>/dev/null; }
 # audit_records: every audit record written since this run started, as text, one per line ("auditscan" and the scan at the
 # end of the run).
 audit_records() { admin_sql "select coalesce(string_agg(t::text, E'\\n' order by t.id), '') from public.audit_log t where id > $audit_mark"; }
@@ -947,7 +947,7 @@ answer() {
         truncate) stmt="TRUNCATE public.audit_log" ;;
       esac
       out="$(printf 'BEGIN;\nSET LOCAL ROLE bi_app;\n%s;\nROLLBACK;\n' "$stmt" |
-        docker exec -i "$prefix-db" psql -X -U cubebi_admin -d bi_app -At 2>&1)" || { echo "error psql"; return; }
+        docker exec -i "$prefix-db" psql -X -U bi_app -d bi_app -At 2>&1)" || { echo "error psql"; return; }
       if printf '%s\n' "$out" | grep -qx 'ERROR:  audit_log is append-only'; then echo "ok append-only"
       elif printf '%s\n' "$out" | grep -q '^ERROR:'; then echo "ok other"
       else echo "ok none"; fi ;;

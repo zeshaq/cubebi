@@ -62,7 +62,7 @@
     "keycloak/realm/0004_no_offline_access.sh:39": "kc delete \"clients/$cid/optional-client-scopes/$sid\"",
     "keycloak/realm/0003_security.sh:28": "\"bruteForceProtected\": true",
     "keycloak/realm/0003_security.sh:51": "{\"directAccessGrantsEnabled\":false}",
-    "docker-compose.yml:355": "127.0.0.1:18450:",
+    "docker-compose.yml:356": "127.0.0.1:18450:",
     "docker-compose.yml:70": "127.0.0.1:18452:5432",
     "proxy/Caddyfile:152": "@foreign not host localhost 127.0.0.1 ::1",
     "platform/src/hostGuard.ts:27": "export function hostGuard(",
@@ -90,7 +90,7 @@
     "platform/src/audit.ts:373": "export function auditLog(",
     "platform/src/audit.ts:446": "export function refusalRecorder(",
     "platform/src/session.ts:197": "action: 'sign-in' });",
-    "db/setup/setup.sh:90": "REVOKE ALL ON DATABASE keycloak FROM PUBLIC;",
+    "db/setup/setup.sh:95": "REVOKE ALL ON DATABASE keycloak FROM PUBLIC;",
     "db/init/sql/warehouse.sql:137": "GRANT SELECT ON ALL TABLES IN SCHEMA sales TO cube_reader;"
   },
   "notReferences": [
