@@ -20,6 +20,13 @@ The blocks run in the main checkout (slot 0). While slot worktrees exist (plan 1
 [ADR 0027](/decisions/0027-parallel-builders)) the scripts have no default slot, so export `CUBEBI_SLOT=0` in the shell
 before pasting a block that runs `./scripts/verify.sh`; the test passes the slot to the blocks itself.
 
+No block opens the database `bi_app` as the superuser `cubebi_admin` ([ADR 0038](/decisions/0038-ops-read-role)): a
+block that only looks up schema names runs as the read role `cubebi_ops`, and everything else (the dump, the counts of
+set-aside schemas, the swap, the restore) as the database's owner `bi_app`. The sessions on `postgres` and `keycloak`
+still run as `cubebi_admin`. `./scripts/verify.sh` fails when a block on this page breaks that rule. The look-ups need the
+role `cubebi_ops`, which `cubebi-db-setup` creates on every `up`: on a stack last deployed before 2026-12-21, use the
+page of the commit the stack runs. The backup block does not need it.
+
 The test refuses a block that starts a command it does not know, or that could leave the folder or the stack it was
 given (`cd`, `pushd`, `eval`, `source`, another shell, a `-C` option): keep the blocks to the commands they use now. A
 change to a marked block is reviewed as code, at the standard tier or above.
@@ -56,7 +63,7 @@ In bash, with the repository folder as the current folder:
   mkdir -p backups
   chmod 700 backups                   # also when the folder was made by hand: it holds secrets
   stamp="$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
-  docker exec cubebi-db pg_dump -U cubebi_admin -Fc --exclude-schema='restore_saved_*' \
+  docker exec cubebi-db pg_dump -U bi_app -Fc --exclude-schema='restore_saved_*' \
     --exclude-table-data=public.sessions bi_app > "backups/bi_app-$stamp.dump"   # sessions: the table, never a row
   docker exec -i cubebi-db pg_restore --list < "backups/bi_app-$stamp.dump" > /dev/null
   docker exec cubebi-db pg_dump -U cubebi_admin -Fc keycloak > "backups/keycloak-$stamp.dump"   # signing keys, client secret
@@ -168,7 +175,7 @@ DUMP=backups/bi_app-20261203T101500Z-4bf8e83.dump
 
 ```sh
 # runbook-block: counts
-docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app <<'SQL'
+docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -U bi_app -d bi_app <<'SQL'
 SELECT s.nspname AS schema,
   (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.charts', s.nspname), false, true, '')))[1]::text::int AS charts,
   (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.dashboards', s.nspname), false, true, '')))[1]::text::int AS dashboards,
@@ -197,7 +204,7 @@ look at the saved charts and dashboards, so these counts, and the app itself, ar
   # What the dump holds, from its table of contents: the app's three tables in public, and not Keycloak's table
   # migration_model (the keycloak dump of a backup sits beside the bi_app dump, with the same stamp).
   holds="$(docker exec -i cubebi-db pg_restore --list < "$DUMP" |
-    docker exec -i cubebi-db psql -X -q -At -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app \
+    docker exec -i cubebi-db psql -X -q -At -v ON_ERROR_STOP=1 -U bi_app -d bi_app \
       -c "CREATE TEMP TABLE toc_lines (line text)" \
       -c "\copy toc_lines from pstdin with (format csv, delimiter E'\x01', quote E'\x02')" \
       -c "SELECT CASE WHEN EXISTS (SELECT 1 FROM toc_lines WHERE line ~ ' TABLE [^ ]+ migration_model ') THEN 'keycloak'
@@ -214,7 +221,7 @@ look at the saved charts and dashboards, so these counts, and the app itself, ar
         "is it a bi_app dump? Nothing was changed." >&2
       exit 1 ;;
   esac
-  saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app \
+  saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_ops -d bi_app \
     -c "SELECT string_agg(nspname, ' ') FROM pg_namespace WHERE nspname LIKE 'restore\_saved\_%'")"
   if [ -n "$saved" ]; then
     echo "A set-aside schema from an earlier restore exists ($saved). If that restore failed, or you have not" \
@@ -249,7 +256,7 @@ look at the saved charts and dashboards, so these counts, and the app itself, ar
   fi
   saved="restore_saved_$(date -u +%Y%m%d_%H%M%S)"
   docker compose stop platform                                       # no writes while the content is swapped
-  docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v saved="$saved" -U cubebi_admin -d bi_app <<'SQL'
+  docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v saved="$saved" -U bi_app -d bi_app <<'SQL'
 BEGIN;
 ALTER SCHEMA public RENAME TO :"saved";
 CREATE SCHEMA public AUTHORIZATION pg_database_owner;
@@ -261,7 +268,7 @@ SQL
   docker exec -i cubebi-db pg_restore -U bi_app -d bi_app --no-owner --no-privileges --single-transaction < "$DUMP"
   # No restore brings a session back, whatever the dump holds: empty sessions before anything starts (a dump from
   # before the table existed has none; cubebi-migrate then creates it empty).
-  docker exec -i cubebi-db psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app <<'SQL'
+  docker exec -i cubebi-db psql -X -q -v ON_ERROR_STOP=1 -U bi_app -d bi_app <<'SQL'
 DO $$
 BEGIN
   IF to_regclass('public.sessions') IS NOT NULL THEN
@@ -287,6 +294,9 @@ SQL
 - The rename and the new `public` are one transaction: either the current content is set aside and an empty `public`
   exists, or nothing changed. The new `public` is exactly as a new database has it (owned by `pg_database_owner`,
   which in `bi_app` is its owner `bi_app`, with `USAGE` for everyone), so `bi_app` can create tables in it.
+- The swap runs as `bi_app` too: it owns the database, so it is a member of `pg_database_owner` and may rename and create
+  `public`. The new `public` gives the read role `cubebi_ops` its rights back by itself: `USAGE` is everyone's there,
+  `SELECT` comes from `bi_app`'s default privileges as the tables are created, and the `up` at the end grants both again.
 - `pg_restore` runs as `bi_app` itself, so `bi_app` owns every restored table and sequence, and in one transaction:
   if the data is damaged, nothing of the dump is restored and `public` stays empty.
 - **No session comes back.** Right after `pg_restore`, and before anything starts, the block empties `sessions` if the
@@ -307,7 +317,7 @@ SQL
   platform only if the migrations exited with status 0. A dump taken before versioned migrations existed has no
   `schema_migrations`; the baseline `0001` changes nothing in it and is recorded. A dump taken by a newer version of
   CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (195 checks, 199 on a copy), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (197 checks, 201 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://127.0.0.1:18450`) and at the counts (step 3).
@@ -322,13 +332,13 @@ put-back block is the one to use.
 # runbook-block: drop-saved
 (
   set -euo pipefail
-  saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app \
+  saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_ops -d bi_app \
     -c "SELECT string_agg(nspname, ' ') FROM pg_namespace WHERE nspname LIKE 'restore\_saved\_%'")"
   case "$saved" in
     "") echo "No set-aside schema: nothing to drop." ;;
     *" "*) echo "More than one set-aside schema ($saved): see Two set-aside schemas. Nothing was changed." >&2; exit 1 ;;
     *)
-      docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v saved="$saved" -U cubebi_admin -d bi_app <<'SQL'
+      docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v saved="$saved" -U bi_app -d bi_app <<'SQL'
 BEGIN;
 DO $$
 BEGIN
@@ -365,13 +375,13 @@ from before the restore; the backup of step 1 does not hold those records either
 # runbook-block: put-back
 (
   set -euo pipefail
-  saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app \
+  saved="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_ops -d bi_app \
     -c "SELECT string_agg(nspname, ' ') FROM pg_namespace WHERE nspname LIKE 'restore\_saved\_%'")"
   case "$saved" in
     "") echo "No set-aside schema: the content was never moved, so there is nothing to put back." ;;
     *" "*) echo "More than one set-aside schema ($saved): see Two set-aside schemas. Nothing was changed." >&2; exit 1 ;;
     *)
-      docker exec -i cubebi-db psql -X -At -v ON_ERROR_STOP=1 -v saved="$saved" -U cubebi_admin -d bi_app <<'SQL'
+      docker exec -i cubebi-db psql -X -At -v ON_ERROR_STOP=1 -v saved="$saved" -U bi_app -d bi_app <<'SQL'
 SELECT format('%s schema %s, which holds %s.',
   CASE WHEN s.nspname = 'public' THEN 'About to drop' ELSE 'and put back' END, s.nspname,
   CASE WHEN to_regclass(format('%I.charts', s.nspname)) IS NULL OR to_regclass(format('%I.dashboards', s.nspname)) IS NULL
@@ -386,7 +396,7 @@ WHERE s.nspname IN ('public', :'saved')
 ORDER BY s.nspname <> 'public';
 SQL
       docker compose stop platform
-      docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v saved="$saved" -U cubebi_admin -d bi_app <<'SQL'
+      docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v saved="$saved" -U bi_app -d bi_app <<'SQL'
 BEGIN;
 DROP SCHEMA IF EXISTS public CASCADE;
 ALTER SCHEMA :"saved" RENAME TO public;
@@ -442,14 +452,14 @@ and drop it with this block (by hand, once per older schema):
 (
   set -euo pipefail
   : "${OLDER:?set OLDER to the older set-aside schema first; nothing was changed}"
-  newest="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_admin -d bi_app \
+  newest="$(docker exec cubebi-db psql -X -At -v ON_ERROR_STOP=1 -U cubebi_ops -d bi_app \
     -c "SELECT coalesce(max(nspname), '') FROM pg_namespace WHERE nspname LIKE 'restore\_saved\_%'")"
   case "$OLDER" in
     "$newest") echo "$OLDER is the newest set-aside schema (or there is none): use step 6 or the put-back block for it. Nothing was changed." >&2; exit 1 ;;
     restore_saved_*) ;;
     *) echo "$OLDER is not the name of a set-aside schema. Nothing was changed." >&2; exit 1 ;;
   esac
-  docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v older="$OLDER" -U cubebi_admin -d bi_app <<'SQL'
+  docker exec -i cubebi-db psql -X -v ON_ERROR_STOP=1 -v older="$OLDER" -U bi_app -d bi_app <<'SQL'
 BEGIN;
 DO $$
 BEGIN

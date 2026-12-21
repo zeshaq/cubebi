@@ -238,6 +238,7 @@ services:
       PGDATABASE: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env (scripts/init-env.sh --add-missing)}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set in .env}   # its session on bi_app runs as bi_app (ADR 0038)
     tmpfs:
       - /var/lib/postgresql/data
     networks: [cubebi-net]

@@ -840,10 +840,11 @@ PY
 }
 
 # content_hash: SHA-256 of the copy's saved content (rule 5 of the 1.1 plan): the ordered rows of charts,
-# dashboards and dashboard_items, read through docker exec. Only the hash is printed; exit 2 if the content is empty.
+# dashboards and dashboard_items, read through docker exec as bi_app (never cubebi_ops: the stack may predate that role,
+# ADR 0038). Only the hash is printed; exit 2 if the content is empty.
 content_hash() {
   local out n
-  out="$(docker exec "$PROJECT-db" psql -X -U cubebi_admin -d bi_app -v ON_ERROR_STOP=1 -At \
+  out="$(docker exec "$PROJECT-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At \
     -c "select (select count(*) from charts) + (select count(*) from dashboards) + (select count(*) from dashboard_items)" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from charts t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \

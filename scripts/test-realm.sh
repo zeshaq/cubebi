@@ -199,12 +199,15 @@ trap cleanup EXIT
 rand() { openssl rand -hex "${1:-18}"; }
 export POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD
 export KEYCLOAK_PLATFORM_CLIENT_SECRET OIDC_PASSWORD OIDC_CLIENT_SECRET DEMO_USERS_PASSWORD OIDC_NEW_PASSWORD CUBEBI_FIRST_ADMIN_PASSWORD
+export APP_DB_PASSWORD
+APP_DB_PASSWORD="$(rand)"
 POSTGRES_PASSWORD="$(rand)"; KEYCLOAK_DB_PASSWORD="$(rand)"; KEYCLOAK_ADMIN_PASSWORD="$(rand)"
 KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD="$(rand)"; KEYCLOAK_PLATFORM_CLIENT_SECRET="$(rand 32)"; OIDC_PASSWORD="$(rand)"
 DEMO_USERS_PASSWORD="$(rand 24)"; OIDC_NEW_PASSWORD="$(rand)"; CUBEBI_FIRST_ADMIN_PASSWORD="$(rand 24)"
 OIDC_CLIENT_SECRET=""
 SECRETS=("$POSTGRES_PASSWORD" "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_ADMIN_PASSWORD" "$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
-  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$OIDC_PASSWORD" "$DEMO_USERS_PASSWORD" "$OIDC_NEW_PASSWORD" "$CUBEBI_FIRST_ADMIN_PASSWORD")
+  "$KEYCLOAK_PLATFORM_CLIENT_SECRET" "$OIDC_PASSWORD" "$DEMO_USERS_PASSWORD" "$OIDC_NEW_PASSWORD" "$CUBEBI_FIRST_ADMIN_PASSWORD"
+  "$APP_DB_PASSWORD")
 remember() { SECRETS+=("$1"); }
 
 passes=0; failures=0
@@ -218,6 +221,14 @@ show() {
 }
 has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }
 ALL_OUTPUT=""
+# make_bi_app: role bi_app and a database it owns, as the first-start script makes them (db/init), before cubebi-db-setup
+# runs: its grants for cubebi_ops are made as bi_app (ADR 0038). The password goes on stdin.
+make_bi_app() {
+  printf "CREATE ROLE bi_app LOGIN PASSWORD '%s';\n" "$APP_DB_PASSWORD" |
+    docker exec -i "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres >/dev/null || die "could not create bi_app"
+  docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres -c "CREATE DATABASE bi_app OWNER bi_app" >/dev/null ||
+    die "could not create the database bi_app"
+}
 
 # ---- --idp: the proof with a second identity provider (plan 1.4 package 4, task 1.4.8; ADR 0035) ----------------------
 # Only this proof runs with the flag; without it nothing below runs and the script does what it did before. It needs
@@ -247,11 +258,11 @@ if [ "$IDP_MODE" = 1 ]; then
   IDP_OIDC="https://idp-backchannel/auth/realms/$IDP_REALM/protocol/openid-connect"
   IDP_PREFIX="idpproof"
   ROLE_NAMES="viewer=/idp-role-viewer,explorer=/idp-role-explorer,developer=/idp-role-developer,admin=/idp-role-admin"
-  export APP_DB_PASSWORD CUBE_SECRET CUBEBI_SESSION_KEY IDP_ADMIN_PASSWORD CUBEBI_OIDC_CLIENT_SECRET
-  APP_DB_PASSWORD="$(rand)"; CUBE_SECRET="$(rand 32)"; CUBEBI_SESSION_KEY="$(rand 32)"; OIDC_CLIENT_SECRET="$(rand 32)"
+  export CUBE_SECRET CUBEBI_SESSION_KEY IDP_ADMIN_PASSWORD CUBEBI_OIDC_CLIENT_SECRET
+  CUBE_SECRET="$(rand 32)"; CUBEBI_SESSION_KEY="$(rand 32)"; OIDC_CLIENT_SECRET="$(rand 32)"
   CUBEBI_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET"   # the platform's name for it, passed by name (-e NAME)
   IDP_ADMIN_PASSWORD="$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD"
-  remember "$APP_DB_PASSWORD"; remember "$CUBE_SECRET"; remember "$CUBEBI_SESSION_KEY"; remember "$OIDC_CLIENT_SECRET"
+  remember "$CUBE_SECRET"; remember "$CUBEBI_SESSION_KEY"; remember "$OIDC_CLIENT_SECRET"
 
   # field <path> [default]: one field of the JSON on stdin (dotted, list indexes as numbers); a string as itself,
   # anything else as compact JSON; NOT-JSON when the input is not one JSON document.
@@ -289,7 +300,7 @@ print(d if isinstance(d, str) else json.dumps(d, separators=(",", ":"), sort_key
   count_in() { printf '%s\n' "$1" | grep -cF -- "$2" || true; }
   tls_count() { docker logs "$TLS" 2>&1 | grep -cF "\"uri\":\"$1" || true; }
   stub_count() { docker exec "$STUB" wget -qO- http://127.0.0.1:4000/__records 2>/dev/null | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))' 2>/dev/null || echo unreadable; }
-  sessions_sql() { docker exec "$DB" psql -X -U cubebi_admin -d bi_app -Atc "$1" 2>/dev/null; }
+  sessions_sql() { docker exec "$DB" psql -X -U cubebi_ops -d bi_app -Atc "$1" 2>/dev/null; }
   # The full settings of the second provider (each differs from CubeBI's own default).
   IDP_ENV=(-e CUBEBI_OIDC_ISSUER="$IDP_ISSUER" -e CUBEBI_OIDC_AUTHORIZATION_URL="$IDP_ISSUER/protocol/openid-connect/auth"
     -e CUBEBI_OIDC_TOKEN_URL="$IDP_OIDC/token" -e CUBEBI_OIDC_JWKS_URL="$IDP_OIDC/certs"
@@ -334,15 +345,11 @@ print(d if isinstance(d, str) else json.dumps(d, separators=(",", ":"), sort_key
     -e POSTGRES_PASSWORD -e POSTGRES_DB=postgres "$PG_IMAGE" >/dev/null || die "could not start $DB"
   for _ in $(seq 1 60); do docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin 2>/dev/null && break; sleep 1; done
   docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin || die "$DB did not become ready"
+  make_bi_app
   OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --memory 256m --tmpfs /var/lib/postgresql/data \
-    -e PGHOST=db -e PGUSER=cubebi_admin -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD "$IMG_SETUP" 2>&1)" ||
+    -e PGHOST=db -e PGUSER=cubebi_admin -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD -e APP_DB_PASSWORD "$IMG_SETUP" 2>&1)" ||
     { show "$OUT"; die "cubebi-db-setup failed"; }
   ALL_OUTPUT+="$OUT"$'\n'
-  # bi_app as the first-start script makes it (db/init): a role and a database it owns; the password on stdin.
-  printf "CREATE ROLE bi_app LOGIN PASSWORD '%s';\n" "$APP_DB_PASSWORD" |
-    docker exec -i "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres >/dev/null || die "could not create bi_app"
-  docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres -c "CREATE DATABASE bi_app OWNER bi_app" >/dev/null ||
-    die "could not create the database bi_app"
   OUT="$(APP_DB_URL="postgres://bi_app:$APP_DB_PASSWORD@db:5432/bi_app" docker run --rm --name "$PFX-migrate" --network "$NET" \
     -e APP_DB_URL "$IMG_PLAT" node dist/migrate-main.js 2>&1)" || { show "$OUT"; die "the migrations failed"; }
   ALL_OUTPUT+="$OUT"$'\n'
@@ -641,9 +648,10 @@ docker run -d --name "$DB" --network "$NET" --network-alias db --memory 512m -e 
   die "could not start $DB"
 for _ in $(seq 1 60); do docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin 2>/dev/null && break; sleep 1; done
 docker exec "$DB" pg_isready -q -h 127.0.0.1 -U cubebi_admin || die "$DB did not become ready"
-for d in bi_app warehouse; do docker exec "$DB" psql -X -U cubebi_admin -d postgres -qc "create database $d" >/dev/null; done
+make_bi_app
+docker exec "$DB" psql -X -U cubebi_admin -d postgres -qc "create database warehouse" >/dev/null
 OUT="$(PGPASSWORD="$POSTGRES_PASSWORD" docker run --rm --name "$SETUP" --network "$NET" --memory 256m --tmpfs /var/lib/postgresql/data \
-  -e PGHOST=db -e PGUSER=cubebi_admin -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD "$IMG_SETUP" 2>&1)" ||
+  -e PGHOST=db -e PGUSER=cubebi_admin -e PGDATABASE=postgres -e PGPASSWORD -e KEYCLOAK_DB_PASSWORD -e APP_DB_PASSWORD "$IMG_SETUP" 2>&1)" ||
   { show "$OUT"; die "cubebi-db-setup failed"; }
 ALL_OUTPUT+="$OUT"$'\n'
 KC_DB_PASSWORD="$KEYCLOAK_DB_PASSWORD" KC_BOOTSTRAP_ADMIN_PASSWORD="$KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD" \

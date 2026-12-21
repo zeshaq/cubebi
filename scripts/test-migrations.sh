@@ -147,12 +147,15 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$
 
 # sql <database> <statement>: one statement as the superuser, unaligned output.
 sql() { docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U cubebi_admin -d "$1" -At -c "$2"; }
+# app_sql <database> <statement>: the same as bi_app, the owner. Every session on the database bi_app itself runs as it,
+# also here (ADR 0038; scripts/verify.sh checks it).
+app_sql() { docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d "$1" -At -c "$2"; }
 # snapshot <database>: a hash of the schema (pg_dump --schema-only, without its random \restrict line) and of the
 # rows of schema_migrations.
 snapshot() {
   {
-    docker exec "$DB" pg_dump -U cubebi_admin --schema-only -d "$1" | grep -vE '^\\(un)?restrict '
-    sql "$1" "select coalesce(string_agg(version || ' ' || name || ' ' || checksum, ',' order by version), '-') from schema_migrations" 2>/dev/null || echo "(no schema_migrations)"
+    docker exec "$DB" pg_dump -U bi_app --schema-only -d "$1" | grep -vE '^\\(un)?restrict '
+    app_sql "$1" "select coalesce(string_agg(version || ' ' || name || ' ' || checksum, ',' order by version), '-') from schema_migrations" 2>/dev/null || echo "(no schema_migrations)"
   } | sha256sum | cut -c1-64
 }
 # content_hash <database>: SHA-256 of the ordered rows of charts, dashboards and dashboard_items (as the rehearsal
@@ -189,7 +192,7 @@ runner() {
   case "$OUT" in *"$APP_DB_PASSWORD"*) bad "the runner's output does not contain the password" ;; esac
 }
 owners() { # owners <database>: "<kind> <name> <owner>" for every table and sequence in public, and the schema
-  sql "$1" "select string_agg(k || ' ' || n || ' ' || o, ',' order by k, n) from (
+  app_sql "$1" "select string_agg(k || ' ' || n || ' ' || o, ',' order by k, n) from (
     select case c.relkind when 'r' then 'table' when 'S' then 'sequence' else c.relkind::text end k, c.relname n,
            pg_get_userbyid(c.relowner) o
     from pg_class c join pg_namespace s on s.oid = c.relnamespace
@@ -217,7 +220,7 @@ for _ in $(seq 1 120); do
   sleep 2
 done
 [ "$ready" = yes ] || { docker logs --tail 30 "$DB" >&2; die "the first-start script did not finish"; }
-check "the first-start script leaves bi_app empty" "$(sql bi_app "select count(*) from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public'")" 0
+check "the first-start script leaves bi_app empty" "$(app_sql bi_app "select count(*) from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public'")" 0
 sql postgres "CREATE DATABASE migtest_pristine TEMPLATE bi_app OWNER bi_app" >/dev/null
 
 # Migration files: the real ones, and test-only files for the cases.
@@ -240,9 +243,9 @@ check "the runner exits 0" "$RC" 0
 check "the tables exist, owned by bi_app, and the schema by pg_database_owner" "$(owners bi_app)" \
   "schema public pg_database_owner,sequence charts_id_seq bi_app,sequence dashboard_items_id_seq bi_app,sequence dashboards_id_seq bi_app,sequence query_log_id_seq bi_app,table charts bi_app,table dashboard_items bi_app,table dashboards bi_app,table query_log bi_app,table schema_migrations bi_app"
 check "schema_migrations holds 0001 with the checksum of the file's bytes" \
-  "$(sql bi_app "select string_agg(version || ' ' || name || ' ' || checksum, ',') from schema_migrations")" "0001 baseline $SUM1"
+  "$(app_sql bi_app "select string_agg(version || ' ' || name || ' ' || checksum, ',') from schema_migrations")" "0001 baseline $SUM1"
 check "the indexes have the names of an existing install" \
-  "$(sql bi_app "select string_agg(indexname, ',' order by indexname) from pg_indexes where schemaname = 'public'")" \
+  "$(app_sql bi_app "select string_agg(indexname, ',' order by indexname) from pg_indexes where schemaname = 'public'")" \
   "charts_pkey,dashboard_items_dashboard_id_position_idx,dashboard_items_pkey,dashboards_pkey,query_log_at_idx,query_log_pkey,query_log_status_idx,schema_migrations_pkey"
 before="$(snapshot bi_app)"
 runner bi_app "$M1" a2
