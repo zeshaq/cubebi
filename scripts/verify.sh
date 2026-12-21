@@ -2165,19 +2165,24 @@ qlog_sql() { docker exec "$P-db" psql -X -U cubebi_ops -d bi_app -Atc "$1" 2>/de
 # bi_app_session_problems <folder of a tree>: one line "<file>:<line> <why>" for each session on the database bi_app that
 # runs as the superuser, or that cannot be shown not to, or nothing. It reads scripts/, docs/runbooks/ and db/ (lines that
 # are comments apart) and parses the arguments of every psql, pg_dump and pg_restore (also given by a path or in quotes),
-# over continuation lines and quoted text. What it cannot follow it refuses:
+# over continuation lines and quoted text; a shortened long option and a user given by position count too. What it cannot
+# follow it refuses:
 #   - a command as cubebi_admin, or as a user in a variable, must name one of the databases ALLOWED lists. A database in a
 #     variable counts only inside the function that sets it from its own parameter; that function is followed to its calls,
-#     through other functions as well. A parameter's or a variable's default must be an allowed database;
+#     through other functions as well. A parameter's or a variable's default must be an allowed database, and one set
+#     through ${name:=...} is refused;
 #   - a command without a user may not name bi_app, nor a database in a variable that cannot be followed, and takes no
-#     PGUSER, PGDATABASE or PGSERVICE on its line. In db/ the environment makes it the superuser, so there every command
-#     not run with -U bi_app must name an allowed database;
+#     PGUSER, PGDATABASE, PGSERVICE or --env-file on its line. In db/ the environment makes it the superuser, so there
+#     every command not run with -U bi_app must name an allowed database;
 #   - never: pg_dumpall, \c and \connect, a connection string, pg_restore --create as cubebi_admin (each can open bi_app
 #     without -d naming it).
-# It reads text, one file at a time, so it does not find: a command or a name put together from pieces at run time; a client
-# whose name is in a variable or comes from a substitution; PGUSER, PGDATABASE or PGSERVICE exported on an earlier line; a
-# helper sourced from another file and called with bi_app there; what a file given to psql -f from outside these folders
-# holds; dblink inside a statement; another client than these four (vacuumdb, a driver); a session typed by hand.
+# It reads text, one file at a time, so it does not find: a command, an option or a name put together from pieces at run
+# time; a client whose name is in a variable or comes from a substitution; PGUSER, PGDATABASE or PGSERVICE set or exported
+# on an earlier line; a helper sourced from another file and called with bi_app there; a function that sets a variable of
+# the function that called it; a variable of ALLOWED that gets bi_app from another variable or a command; statements that
+# reach psql from elsewhere: a file from outside these folders (-f or <), or a pipe, such as a dump made with --create,
+# which holds its own change to bi_app; dblink inside a statement; another client than these four (vacuumdb, a driver); a
+# session typed by hand.
 bi_app_session_problems() {
   python3 -I - "$1" <<'PY'
 import os, re, sys
@@ -2185,8 +2190,16 @@ ADMIN = {"cubebi_admin", "$POSTGRES_USER", "${POSTGRES_USER}"}
 # Databases a cubebi_admin session may name (ADR 0038): not bi_app, and no variable but these.
 ALLOWED = re.compile(r"postgres|warehouse|keycloak|\$saved|\$SCRATCH_DB|\$SCRATCH_KC|\$HANDMADE_KC|\$first_saved|migtest_\w+")
 VARIABLES = "saved|SCRATCH_DB|SCRATCH_KC|HANDMADE_KC|first_saved"  # the variables of ALLOWED
-TOOL = re.compile(r"""(?<![\w./$}-])(["']?)(?:[\w.${}-]*/)*(psql|pg_dumpall|pg_dump|pg_restore)\1(?=[ \t<]|\\\n)""")
+TOOL = re.compile(r"""(?<![\w./$}-])(["']?)(?:[\w.${}-]*/)*(psql|pg_dump(?:all)?|pg_restore)\1(?=[\s<>;|&)"'`]|\\\n|$)""")
 VALUE = {"psql": "cdfFhLopPRTUv", "pg_dump": "deEfFhjnNpStTUZ", "pg_restore": "dfFhIjLnNpPStTU"}
+LONG = {  # the long options that take a value; a tool also accepts each one shortened
+    "psql": "command dbname field-separator file host log-file output port pset record-separator set table-attr username variable",
+    "pg_dump": "compress dbname encoding exclude-schema exclude-table exclude-table-and-children exclude-table-data "
+               "exclude-table-data-and-children extension extra-float-digits file format host include-foreign-data jobs "
+               "lock-wait-timeout port restrict-key role rows-per-insert schema section snapshot superuser table "
+               "table-and-children username",
+    "pg_restore": "dbname exclude-schema file format function host index jobs port restrict-key role schema section superuser "
+                  "table trigger use-list username"}
 DEF = re.compile(r"(?<![\w$./-])(?:function[ \t]+([\w-]+)(?:[ \t]*\([ \t]*\))?|([\w-]+)[ \t]*\([ \t]*\))\s*[{(]")
 
 
@@ -2248,21 +2261,24 @@ def words(s, i):
 
 
 def session(tool, args):
-    """(user, database) as the command names them; None for one it does not name."""
+    """(user, database, create): the first two as the command names them, None for one it does not name; whether it has
+    --create. A user given by position counts when it is the superuser or a variable; another word there may be prose."""
     user = db = None
-    plain, i = [], 0
+    create, plain, i = False, [], 0
     while i < len(args):
         a = args[i]; i += 1
-        m = re.fullmatch(r"--(username|dbname)(?:=(.*))?", a, re.S)
+        if a == "--": plain += args[i:]; break
+        m = re.fullmatch(r"--([^=]+)(?:=(.*))?", a, re.S)
         if m:
-            v = m.group(2)
-            if not v: v = args[i] if i < len(args) else ""; i += 1
-            if m.group(1) == "username": user = v
-            else: db = v
-        elif a.startswith("--"):
-            if a.endswith("="): i += 1
+            name, v = m.groups()
+            if "create".startswith(name): create = True
+            if any(o.startswith(name) for o in LONG[tool].split()):
+                if not v: v = args[i] if i < len(args) else ""; i += 1
+                if "username".startswith(name): user = v
+                elif "dbname".startswith(name): db = v
         elif a.startswith("-") and len(a) > 1:
             for k, letter in enumerate(a[1:], 2):
+                if letter == "C": create = True
                 if letter in VALUE[tool]:
                     v = a[k:]
                     if not v: v = args[i] if i < len(args) else ""; i += 1
@@ -2270,8 +2286,11 @@ def session(tool, args):
                     elif letter == "d": db = v
                     break
         else: plain.append(a)
-    if db is None and plain and tool != "pg_restore": db = plain[0]
-    return user, db
+    if tool != "pg_restore":
+        if db is None and plain: db = plain.pop(0)
+        if user is None: user = next((w for w in plain[:2] if w in ADMIN), None)
+        if user is None and plain and plain[0].startswith("$"): user = plain[0]
+    return user, db, create
 
 
 def comment(s, at, sql=False):
@@ -2328,6 +2347,7 @@ def problems(root):
                     if re.search(rf"\b(for|read|mapfile|readarray|printf|select)\b[^\n;]*(?<![\w$]){v}\b", s[start:end]): return None
                     out, sets = [], list(re.finditer(rf"(?<![\w$]){v}(\+?=|\[)", s[start:end]))
                     if not sets or start + sets[0].start() > at: return None
+                    if re.search(rf"\$\{{{v}:?=", s[start:end]): return None  # ${v:=…} sets it as well
                     for a in sets:
                         value = re.compile(r"""(["']?)(?:\$(?:(\d)|\{(\d+)(?::-(\w+))?\})|(\w+))\1(?=[\s;)&|]|$)""").match(s, start + a.end())
                         if a[1] != "=" or not value: return None
@@ -2339,14 +2359,15 @@ def problems(root):
                     return out
                 for m in re.finditer(r"\\c(?:onnect)?(?=[ \t])", s):
                     if not comment(s, m.start(), sql): bad(m.start(), "a change of the database inside a session")
-                for m in re.finditer(rf"(?<![\w$])({VARIABLES})=[\"']?bi_app\b", s):
+                for m in re.finditer(rf"(?<![\w$])({VARIABLES}):?=[\"']?bi_app\b", s):
                     if not comment(s, m.start(), sql): bad(m.start(), f"${m[1]}, which may be a superuser's database, set to bi_app")
                 helpers = {}
                 for m in TOOL.finditer(s):
                     if comment(s, m.start(), sql): continue
-                    tool, args = m[2], words(s, m.end())
-                    if tool == "pg_dumpall": bad(m.start(), "pg_dumpall, which opens every database"); continue
-                    user, db = session(tool, args)
+                    # (a quote right after the name closes the string the command stands in)
+                    tool, args = m[2], [] if s[m.end():m.end() + 1] in ("'", '"') else words(s, m.end())
+                    if tool.endswith("all"): bad(m.start(), "pg_dumpall, which opens every database"); continue
+                    user, db, create = session(tool, args)
                     seen += 1
                     if top == "db":
                         if user == "bi_app": continue
@@ -2357,9 +2378,9 @@ def problems(root):
                     if user is None and top != "db":
                         a = s.rfind("\n", 0, m.start())
                         while a > 0 and s[a - 1] == "\\": a = s.rfind("\n", 0, a)  # (from the start of a continued line)
-                        if re.search(r"\bPG(USER|DATABASE|SERVICE)\b", s[a + 1:m.start()]):
+                        if re.search(r"\bPG(USER|DATABASE|SERVICE)\b|--env-file\b", s[a + 1:m.start()]):
                             bad(m.start(), f"{tool} with its user or database in the environment"); continue
-                    elif tool == "pg_restore" and any(re.fullmatch(r"--create|-[aceOsvx1]*C.*", a) for a in args):
+                    elif tool == "pg_restore" and create:
                         bad(m.start(), f"{tool} --create {who}, which opens the database the dump names"); continue
                     if db == "bi_app": bad(m.start(), f"{tool} {who} on bi_app"); continue
                     if db and re.search(r"=|://", db): bad(m.start(), f"{tool} {who} with a connection string"); continue
@@ -2372,11 +2393,11 @@ def problems(root):
                 queue = list(helpers)
                 while queue:
                     helper, k = queue.pop()
-                    for m in re.finditer(rf"(?<![\w./$-]){re.escape(helper)}(?=[ \t]|\\\n)(?![ \t]*\([ \t]*\))", s):
+                    for m in re.finditer(rf"(?<![\w./$-])([\"']?){re.escape(helper)}\1(?=[ \t]|\\\n)(?![ \t]*\([ \t]*\))", s):
                         if comment(s, m.start(), sql): continue
                         args = words(s, m.end())
                         db = args[k - 1] if len(args) >= k else ""
-                        if any(re.fullmatch(r"(-\w*d|--dbname=)?bi_app", a) for a in args):
+                        if any(re.fullmatch(r"(-\w*d|--d\w*=)?bi_app", a) for a in args):
                             bad(m.start(), f"{helper}, a helper that may run as cubebi_admin, on bi_app"); continue
                         unshown = f"{helper}, a helper that may run as cubebi_admin, on a database it does not show to be another than bi_app"
                         if any(re.search(r"\$\{?[@*]", a) for a in args[:k]): bad(m.start(), unshown); continue
@@ -3406,6 +3427,8 @@ CASES
     bi_app_session_problems "$ss_dir/t" 2>&1
   }
   expect "a tree whose sessions on bi_app run as bi_app or cubebi_ops passes" "" "$(ss_tree "" "")"
+  expect "long options with a value, shortened ones, a bare client and a word at a string's end pass when they are not the superuser on bi_app" "" \
+    "$(ss_tree scripts/a.sh 'docker exec "$DB" psql --command "select 1" --user=ADM --db=postgres\ndocker exec "$DB" psql --user cubebi_ops --db bi_app --set x=1\ncommand -v psql >/dev/null\necho "no psql"\ndocker exec -i "$DB" pg_restore -U ADM -wc -d keycloak <x')"
   while IFS='~' read -r ss_file ss_line; do
     [ -n "$ss_file" ] || continue
     ss_n=$((ss_n + 1)); ss_out="$(ss_tree "$ss_file" "$ss_line")"
@@ -3449,8 +3472,27 @@ scripts/a.sh~docker exec -i "$DB" @RESTORE@ -U ADM --create -d postgres <x
 db/setup/setup.sh~d=bi_app\npsql -X -d "$d" -c "select 1"
 db/setup/setup.sh~@PSQL@ -X "dbname=bi_app" -c "select 1"
 db/setup/setup.sh~psql -X -c "select 1"
+scripts/a.sh~echo "select 1" | docker exec -i -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@
+scripts/a.sh~x="$(echo "select 1" | docker exec -i -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@)"
+scripts/a.sh~docker exec -i "$DB" sh -c "PGUSER=ADM PGDATABASE=bi_app @PSQL@" <x
+scripts/a.sh~docker exec -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@>x
+scripts/a.sh~docker exec -i -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@; true
+scripts/a.sh~docker exec -i -e PGUSER=ADM -e PGDATABASE=bi_app "$DB" @PSQL@|cat
+scripts/a.sh~docker exec -i --env-file x "$DB" @PSQL@ -X -c "select 1"
+scripts/a.sh~docker exec "$DB" psql -X --user=ADM --db=bi_app -c "select 1"
+scripts/a.sh~docker exec "$DB" psql -X --us ADM --d bi_app -c "select 1"
+scripts/a.sh~docker exec "$DB" @PSQL@ --command "select 1" bi_app ADM
+scripts/a.sh~docker exec "$DB" @PSQL@ --comm "select 1" "$d" "$u"
+scripts/a.sh~docker exec "$DB" @PSQL@ -X -- bi_app ADM
+scripts/a.sh~docker exec -i "$DB" @RESTORE@ -U ADM -wC -d postgres <x
+scripts/a.sh~docker exec -i "$DB" @RESTORE@ -U ADM --creat -d postgres <x
+scripts/a.sh~rd6() { local d="$1"; : "${d:=bi_app}"; docker exec "$DB" psql -X -U ADM -d "$d" -c "select 1"; }\nrd6 ""
+scripts/a.sh~rd7() { local d="$1"; : "${d=bi_app}"; docker exec "$DB" psql -X -U ADM -d "$d" -c "select 1"; }\nrd7
+scripts/a.sh~: "${@SAVED@:=bi_app}"
+scripts/a.sh~"psql_db" bi_app -c "select 1"
+scripts/a.sh~psql_db postgres --db=bi_app
 CASES
-  expect "each of $ss_n planted sessions (direct, a dump over two lines, a helper, q in db/setup, a helper of a helper, long options in a substitution, inside a quoted command, a loop variable, pg_restore, --dbname in db/, and the forms that cannot be followed: a default, no user, a user or database in the environment, a path, name () {, function name {, a variable set elsewhere or again, shift, \$@, a later -d, an allowed variable set to bi_app, a change of the database, every database, a connection string, a restore that creates its database) is found, by file" "$ss_n" "$ss_fails"
+  expect "each of $ss_n planted sessions (direct, a dump over two lines, a helper, q in db/setup, a helper of a helper, long options in a substitution, inside a quoted command, a loop variable, pg_restore, --dbname in db/, and the forms that cannot be followed: a default, no user, a user or database in the environment, a path, name () {, function name {, a variable set elsewhere or again, shift, \$@, a later -d, an allowed variable set to bi_app, a change of the database, every database, a connection string, a restore that creates its database, a client that ends its line, a substitution, a string or a pipe's side, an environment file, shortened long options, a user given by position, a default set through :=, a helper's name in quotes) is found, by file" "$ss_n" "$ss_fails"
   expect "a tree without the folders is a failure, not a pass" 4 "$(mkdir -p "$ss_dir/empty"; bi_app_session_problems "$ss_dir/empty" | grep -c .)"
   rm -rf -- "${ss_dir:?}"; unset -f ss_tree
 
@@ -4452,7 +4494,7 @@ check "the running queryRewrite of $P-cube refuses a join condition naming a mem
 unset JOIN_HOOK_JS
 
 
-echo "Query log (read through psql in $P-db)"
+echo "Query log (read in $P-db through psql)"
 # This script's queries are sent from inside $P-platform with its own token (cube_inside), so Cube's hook records them
 # with user_sub cubebi-verify. Rows newer than the id read before the queries must include some with that subject.
 LQ="queries made by this script were recorded, with user_sub cubebi-verify"

@@ -42,12 +42,18 @@ So whoever held `bi_app`'s password could wait for the next `./scripts/verify.sh
 - `cubebi-db-setup` needs `APP_DB_PASSWORD`. Changing that password in `.env` alone now stops the `up` there, with a message,
   where before the migrations failed on it.
 - The scan reads text, one file at a time, and refuses what it cannot follow: a session with no user that names `bi_app`, a
-  default of `bi_app`, a database in a variable outside the function that sets it, `pg_dumpall`, psql's `\c`, a connection
-  string. It does **not** find:
-  - a command or a name put together from pieces at run time, or a client whose name is in a variable or a substitution;
-  - `PGUSER`, `PGDATABASE` or `PGSERVICE` exported on an earlier line than the command;
+  default of `bi_app`, a default set through `${name:=…}`, a database in a variable outside the function that sets it, a
+  user or database in the environment on the command's line, `pg_restore --create`, `pg_dumpall`,
+  psql's `\c`, a connection string. A shortened long option and a user given by position count too. It does **not** find:
+  - a command, an option or a name put together from pieces at run time, or a client whose name is in a variable or a
+    substitution;
+  - `PGUSER`, `PGDATABASE` or `PGSERVICE` set or exported on an earlier line than the command;
   - a helper sourced from another file and called with `bi_app` there;
-  - what a file from outside `scripts/`, `docs/runbooks/` and `db/` holds, given to `psql -f`;
+  - a function that sets a variable of the function that called it;
+  - one of the variables the scan allows as a database (`$saved` and the restore test's), when it gets `bi_app` from another
+    variable or a command;
+  - statements that reach `psql` from elsewhere: a file from outside `scripts/`, `docs/runbooks/` and `db/` (`-f` or `<`),
+    or a pipe, such as a dump made with `--create`, which holds its own change to `bi_app`;
   - `dblink` inside a statement, or another client (`vacuumdb`, a driver).
 - A session typed by hand is not found either. For the agents it is a limit instead: a builder's or a reviewer's session on
   `bi_app` runs as `cubebi_ops` or `bi_app`.

@@ -9922,3 +9922,32 @@ Answers G1 pass 1 (security tier, `bd1d86c..734b65b`: approve, three should fixe
   the same in both files), `test-restore-runbook.sh` passed. `tests/web/` 89, `tests/cube/` 44; the docs build.
 - `test-restore-runbook.sh` once more by itself on the kept copy: 340 passed, 0 failed.
 - **Not verified:** CI, and the live stack, as above.
+
+### Fix round 2
+
+Answers G1 scoped pass 2 (security tier, `2abe2b9..94a3032`: approve, two new should fixes). Built in slot 1 from `679716d`.
+
+- **S1, the launch rule.** The sentence about any other secret of the launching shell is gone from `CLAUDE.md`, the workflow page and the operating
+  model. The rule is the one agreed on 2026-12-21: the agent's environment holds no value of a `.env` key. The only exceptions are
+  `ANTHROPIC_API_KEY` for a Fable review and Kimi's sign-in for a Kimi run (ADR 0026).
+- **S2, the scan.** Every form of the finding is found now: a client that is the last word of a line, a substitution, a string or a pipe's side;
+  shortened long options; the value of a long option, and a user given by position; `-C` behind any letters, and `--create` shortened; a default
+  set through `:=` or `=`. So are a few beside them: `--env-file` on the line of a command with no user, a helper's name in quotes, `--db=bi_app`
+  handed to a helper, and `:=` on a variable the scan allows. Case 20 plants 19 more lines (53 in all), and one more tree that must pass.
+- **The forms still unread** are named in the function's comment and in ADR 0038. New there: an option put together at run time, a function that
+  sets its caller's variable, an allowed variable that gets `bi_app` from another variable or a command, and statements that reach `psql` through
+  a pipe or `<`, such as a dump made with `--create`.
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Refusing every second plain word flagged nine harmless lines | Messages and comments in the scripts name `psql` in prose | A second word counts as the user when it is `cubebi_admin` or a variable |
+| One heading of `verify.sh` was still refused | "psql in $P-db" reads as a database and a user in a variable | The heading is reworded |
+
+**Verified.**
+
+- **Final rehearsal** (`KEEP=1`, `--upgrade-from main --worktree`, slot 1, on the round's final code): 201 checks of `verify.sh`, the API tests, "UI CHECKS
+  PASSED: 202 checks in 9 files", the restore runbook 340 passed, "REHEARSAL PASSED.". Only this entry was written after it started. Then
+  `verify.sh` again on the kept copy: 201 of 201.
+- **Self-tests:** `verify.sh` 210 (209 before), `test-restore-runbook.sh` 306, `run-kimi.sh` 298, 0 failed. The scan as it was before this
+  round, put under the new case 20, misses 17 of the 19 new lines. `tests/web/` 89, `tests/cube/` 44; the docs build.
+- **Not verified:** CI, and the live stack, as above.

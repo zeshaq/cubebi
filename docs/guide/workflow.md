@@ -238,9 +238,8 @@ fixed.
    its hash, and takes the slot's fingerprint with those copies into the scratch folder (see [Guards](#guards)).
    **The agent's environment.** Before every launch of a builder or a reviewer, the orchestrator
    unsets every name in the main checkout's `.env` (names read from the file, never values), so the agent's environment
-   holds no value of a `.env` key; `ANTHROPIC_API_KEY` is the only secret passed, for a Fable review, set by shell
-   expansion at call time. Any other secret in the launching shell is unset too. A launch that skips this is stopped and
-   restarted clean.
+   holds no value of a `.env` key. The only exceptions are `ANTHROPIC_API_KEY` for a Fable review, set by shell expansion
+   at call time, and Kimi's sign-in for a Kimi run (ADR 0026). A launch that skips this is stopped and restarted clean.
 4. **Build.** One builder implements the package in its slot's worktree, following the isolation and secret rules
    below, then:
    - proves container changes on its slot's throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`) and runs

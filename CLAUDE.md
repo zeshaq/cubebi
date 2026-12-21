@@ -187,9 +187,9 @@ Work runs in three roles ([operating model](docs/design/operating-model.md), ADR
 - **Reviewer** (`.claude/agents/fable-reviewer.md`, Claude Fable): reviews plans and committed code. Read-only.
 
 **Launching an agent:** every launch unsets every name in the main checkout's `.env` (names read from the file, never
-values) before the agent starts, so the agent's environment holds no value of a `.env` key; `ANTHROPIC_API_KEY` is the
-only secret passed, for a Fable review, set by shell expansion at call time. Any other secret in the launching shell is
-unset too. A launch that skips this is stopped and restarted clean (agreed by the owner on 2026-12-21; the clean start in
+values) before the agent starts, so the agent's environment holds no value of a `.env` key. The only exceptions are
+`ANTHROPIC_API_KEY` for a Fable review, set by shell expansion at call time, and Kimi's sign-in for a Kimi run (ADR 0026).
+A launch that skips this is stopped and restarted clean (agreed by the owner on 2026-12-21; the clean start in
 `docs/guide/workflow.md`).
 
 **Builder limits** (in the builder definition and every brief): no `git commit`, `push`, `merge`, `tag`,
