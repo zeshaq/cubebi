@@ -6,7 +6,7 @@ next: false
 # HTTP API
 
 This page describes the requests CubeBI's platform service answers: what to send, and what comes back. It was checked against commit
-`be5d4a1`. If this page and the code differ, the code is right: `ROUTE_TABLE` in `platform/src/permissions.ts` holds every
+`be5d4a1`, and what it says about folders against the change that added them (task 1.6.2). If this page and the code differ, the code is right: `ROUTE_TABLE` in `platform/src/permissions.ts` holds every
 route and the permission it needs, and the handlers are in `platform/src/routes/`.
 
 **Ignore fields you do not know.** A later version may add a field to an answer.
@@ -75,6 +75,7 @@ An error that Cube itself answers has Cube's own text and status.
 | 400 | `<field> is required` | The field is missing or empty |
 | 400 | `<field> must be a string` | A name that is not text |
 | 400 | `<field> must not be null or empty` | A `viz` that is null or empty |
+| 400 | `<field> must be null or a positive integer` | A `folder_id` or `parent_id` that is neither null nor a whole number from 1 to 2147483647. A number as text, such as `"7"`, is refused too |
 | 400 | Other texts | Named with their route below |
 | 400 | The JSON parser's own message | The body is not valid JSON, or not an object or a list. This text is not fixed |
 | 401 | `Not signed in` | No session, or one that has ended |
@@ -82,8 +83,8 @@ An error that Cube itself answers has Cube's own text and status.
 | 403 | `Not allowed for your role` | The role does not hold the permission |
 | 403 | `Host not allowed` | The request was sent to a host name the app does not expect. The proxy checks the name first, and answers the same |
 | 404 | `Not found` | No such object, or no such path |
-| 404 | `Referenced item not found` | A new tile names a dashboard or report that does not exist |
-| 409 | Two texts | Only [view as](#view-as) |
+| 404 | `Referenced item not found` | A new tile names a dashboard or report that does not exist, or something is put in a folder that does not exist |
+| 409 | Other texts | Only [folders](#folders) and [view as](#view-as) |
 | 413 | The JSON parser's own message | The body is over 1 MB. This text is not fixed |
 | 500 | `Internal error` | Something failed inside. The text never says what |
 | 502 | `Cube is unreachable` | The platform got no answer from Cube |
@@ -151,7 +152,7 @@ A report is a saved query and how to show it. Its query is of one of two kinds: 
 | `GET /api/reports` | `content.read` | 200 with a list of reports, the last changed first |
 | `GET /api/reports/:id` | `content.read` | 200 with the report, or 404 |
 | `POST /api/reports` | `content.write` | 201 with the new report |
-| `PUT /api/reports/:id` | `content.write` | 200 with the changed report, or 404 |
+| `PUT /api/reports/:id` | `content.write` | 200 with the changed report, or 404. With `folder_id` alone it only moves the report ([Folders](#put-something-in-a-folder)) |
 | `DELETE /api/reports/:id` | `content.write` | 204, also when there was no such report. Its tiles go from every dashboard |
 
 To save a report of the kind `sql`, a person also needs `cube.semantic-sql`. Without it the answer is the 403 for roles. This is decided after the
@@ -166,9 +167,10 @@ body and the id have been checked.
 | `query_kind` | `json` or `sql` | `json` | 400 |
 | `viz` | an object: how to show the result. `type` is the kind of chart | `{"type":"table"}` | `{"type":"table"}`: the old value is lost |
 | `description` | text | empty | empty: the old value is lost |
+| `folder_id` | id of a [folder](#folders), or null for none | Not read on a `POST`: a new report is in no folder | The report stays in its folder |
 
-So a `PUT` sends the whole report, not only what changed. The platform stores a `json` query and `viz` as they are and does not check that Cube accepts
-them. On a `PUT` the body is checked before the id.
+So a `PUT` sends the whole report, not only what changed; only its folder may be left out. The platform stores a `json` query and `viz` as they are and does not check that Cube accepts
+them. A `PUT` is checked in this order: `folder_id`, the id, the other fields.
 
 The 400 texts of a report, beside the shared ones:
 
@@ -187,7 +189,8 @@ The 400 texts of a report, beside the shared ones:
 | `query_kind` | text | `json` or `sql` |
 | `viz` | object | What was sent, or the default |
 | `owner_sub` | text or null | The `sub` of the person who created it. Null for a report from before owners were recorded. A body cannot set it |
-| `version` | number | 1 for a new report, and one more at every `PUT`. A body cannot set it, and nothing compares it: the last write wins |
+| `version` | number | 1 for a new report, and one more at every `PUT`, also one that only moves it. A body cannot set it, and nothing compares it: the last write wins |
+| `folder_id` | number or null | The folder it is in. Null: in none, so it is shown at Home |
 | `created_at`, `updated_at` | time | |
 
 ```json
@@ -201,7 +204,8 @@ The 400 texts of a report, beside the shared ones:
   "updated_at": "2026-12-22T10:05:00.000Z",
   "query_kind": "json",
   "owner_sub": "00000000-0000-4000-8000-000000000001",
-  "version": 2
+  "version": 2,
+  "folder_id": 7
 }
 ```
 
@@ -212,7 +216,7 @@ The 400 texts of a report, beside the shared ones:
 | `GET /api/dashboards` | `content.read` | 200 with a list of dashboards, the last changed first, each with `item_count` |
 | `GET /api/dashboards/:id` | `content.read` | 200 with the dashboard and its `items`, or 404 |
 | `POST /api/dashboards` | `content.write` | 201 with the new dashboard |
-| `PUT /api/dashboards/:id` | `content.write` | 200 with the changed dashboard, or 404 |
+| `PUT /api/dashboards/:id` | `content.write` | 200 with the changed dashboard, or 404. With `folder_id` alone it only moves the dashboard ([Folders](#put-something-in-a-folder)) |
 | `DELETE /api/dashboards/:id` | `content.write` | 204, also when there was no such dashboard. Its tiles go too, their reports stay |
 
 **What to send:**
@@ -222,6 +226,7 @@ The 400 texts of a report, beside the shared ones:
 | `name` | text, not empty | 400 | 400 |
 | `description` | text | empty | empty: the old value is lost |
 | `date_range` | text, a date range as Cube reads it, such as `last 6 months` | Not read on a `POST`: a new dashboard has none | null: the old value is lost |
+| `folder_id` | id of a [folder](#folders), or null for none | Not read on a `POST`: a new dashboard is in no folder | The dashboard stays in its folder |
 
 The platform stores `date_range` and does nothing with it. The client puts it in place of the date range of each tile's Cube query.
 
@@ -233,6 +238,7 @@ The platform stores `date_range` and does nothing with it. The client puts it in
 | `name`, `description` | text | Always |
 | `date_range` | text or null | Always |
 | `created_at`, `updated_at` | time | Always |
+| `folder_id` | number or null | Always. The folder it is in. Null: in none, so it is shown at Home |
 | `item_count` | number | Only in the list |
 | `items` | list of [tiles](#tiles), in their order | Only in the answer for one dashboard |
 
@@ -244,6 +250,7 @@ The platform stores `date_range` and does nothing with it. The client puts it in
   "date_range": "last 6 months",
   "created_at": "2026-12-22T10:00:00.000Z",
   "updated_at": "2026-12-22T10:10:00.000Z",
+  "folder_id": null,
   "items": [
     {
       "id": 31,
@@ -259,7 +266,8 @@ The platform stores `date_range` and does nothing with it. The client puts it in
         "updated_at": "2026-12-22T10:05:00.654321+00:00",
         "query_kind": "json",
         "owner_sub": "00000000-0000-4000-8000-000000000001",
-        "version": 2
+        "version": 2,
+        "folder_id": 7
       }
     }
   ]
@@ -294,6 +302,90 @@ own `POST` or `PUT` it has the ids instead:
 ```json
 { "id": 31, "dashboard_id": 4, "report_id": 12, "position": 0, "width": 2 }
 ```
+
+## Folders
+
+Folders keep reports and dashboards in order. They protect nothing: everyone with `content.read` sees every folder, and everyone with `content.write`
+may change every one. The rules are in [Folders](/reference/configuration#folders).
+
+| Request | Permission | Answer |
+|---|---|---|
+| `GET /api/folders` | `content.read` | 200 with the whole tree: a list of the folders that are in no other folder, each with its `children`. An empty list when there is none |
+| `POST /api/folders` | `content.write` | 201 with the new folder. 404 `Referenced item not found` when `parent_id` names no folder |
+| `PUT /api/folders/:id` | `content.write` | 200 with the changed folder. 404 `Not found` when there is no such folder, 404 `Referenced item not found` when `parent_id` names none |
+| `DELETE /api/folders/:id` | `content.write` | 204, also when there was no such folder. 409 while a folder, a report or a dashboard is in it |
+
+There is no `GET` for one folder, and the tree does not hold what is in the folders: the lists of reports and dashboards do, by their `folder_id`.
+
+**What to send.** The body has no fields but these two. Another one is 400.
+
+| Field | Type | Left out on `POST` | Left out on `PUT` |
+|---|---|---|---|
+| `name` | text, not blank, at most 200 characters. Space at its ends is taken off. Two folders may have the same name, also in the same place | 400 | The name stays |
+| `parent_id` | id of the folder it goes into, or null for none | null | The folder stays where it is |
+
+A `PUT` needs at least one of the two. On a `PUT` the body is checked before the id. The `:id` of these paths is digits only, without a sign, a space or
+a leading zero; any other is 400 `bad id`.
+
+The texts of a folder, beside the shared ones:
+
+- 400 `only name and parent_id can be given`
+- 400 `name or parent_id is required`, on a `PUT`
+- 400 `name must be at most 200 characters`
+- 400 `name must not contain a NUL character`
+- 409 `Folders can be at most 10 levels deep`, on a `POST` or a `PUT`. A folder that is in no other is level 1, and a move counts the folders inside the moved one
+- 409 `A folder cannot be moved into itself or a folder inside it`, on a `PUT`
+- 409 `Folder is not empty`, on a `DELETE`
+
+**What comes back:**
+
+| Field | Type | Where |
+|---|---|---|
+| `id` | number | Always |
+| `name` | text | Always |
+| `parent_id` | number or null | Always. The folder it is in |
+| `owner_sub` | text | Always. The `sub` of the person who created it. A change by someone else leaves it |
+| `created_at`, `updated_at` | time | Always |
+| `children` | list of folders, each in this form | Only in the tree. Empty for a folder with no folder in it |
+
+At every level the folders are ordered by name, without regard to capitals ([the exact order](/reference/configuration#folders)).
+
+```json
+[
+  {
+    "id": 7,
+    "name": "Sales",
+    "parent_id": null,
+    "owner_sub": "00000000-0000-4000-8000-000000000001",
+    "created_at": "2026-12-22T10:00:00.000Z",
+    "updated_at": "2026-12-22T10:00:00.000Z",
+    "children": [
+      {
+        "id": 9,
+        "name": "Europe",
+        "parent_id": 7,
+        "owner_sub": "00000000-0000-4000-8000-000000000001",
+        "created_at": "2026-12-22T10:01:00.000Z",
+        "updated_at": "2026-12-22T10:01:00.000Z",
+        "children": []
+      }
+    ]
+  }
+]
+```
+
+### Put something in a folder
+
+`PUT /api/reports/:id` or `PUT /api/dashboards/:id` with the one field `folder_id` moves the report or dashboard and leaves the rest of it as it is.
+Null takes it out of its folder.
+
+```json
+{ "folder_id": 7 }
+```
+
+It needs `content.write` alone, also for a report of the kind `sql`. The answer is that of any `PUT`: 200 with the whole report or dashboard, 404 `Not found`
+when there is none, 404 `Referenced item not found` when the folder does not exist. It counts as a change, so `updated_at` moves and a report's `version` goes up by
+one. With any other field beside `folder_id` it is a whole save, with every rule of one.
 
 ## View as
 

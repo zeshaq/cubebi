@@ -297,12 +297,14 @@ export default async function home(t) {
       const long = made.named(start + 'm'.repeat(200 - start.length));
       const other = await made.folder(t.name('other'));
       await page.goto('#/home');
+      const posts = () => page.requests.filter((r) => r.method === 'POST').length;
+      const before = posts(); // the folder made above
       await page.click('.page-actions button', 'New folder');
       await page.waitFor((s) => document.querySelector(s), 'the panel', { args: [PANEL] });
       await page.fill(`${PANEL} input`, `${long}m`);
       await press(page, 'Create');
       await waitsFor(page, `${PANEL} [role=alert]`, 'The name is too long. It can have at most 200 characters.');
-      t.equal([page.requests.filter((r) => r.method === 'POST').length, await page.active()], [0, 'Create'], 'the requests for a name of 201 characters, and the active element');
+      t.equal([posts() - before, await page.active()], [0, 'Create'], 'the requests for a name of 201 characters, and the active element');
       await page.fill(`${PANEL} input`, long);
       // The page stays in use beside the panel on a wide screen; on a narrow one the panel covers it.
       if (!t.narrow) {
