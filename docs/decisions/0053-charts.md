@@ -43,6 +43,10 @@ Three facts limit the choice:
 - **Limits with a note:** eight series, never a ninth colour. Every chart keeps its table.
 - **A drawing has the role `img` and a name** with its type, the titles of the model and counts, never a value of the data.
 
+**Not built yet** (state of package 1, 2026-12-22): the platform's check of `viz.options` comes with package 2 of the plan. That the client
+drops what it cannot use, and that a renamed series keeps its colour, come with package 8. In this state no page passes options to a
+chart, no series can be renamed, and all colours go by sorted name.
+
 ## Consequences
 
 - A new type is one new file. Two packages that each add one do not meet.

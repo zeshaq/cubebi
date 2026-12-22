@@ -3,8 +3,9 @@
 //
 // fixtures/charts/*.json were made once, before the types existed: made-up answers read through @cubejs-client/core 1.8.36, and for
 // each the option that the one buildOption of that time (Chart.jsx at 2d97f09) gave for six types in the two palettes of
-// palettes.json. A function in an option is recorded as { called: [{ args, answer }] }, a NaN as the text "NaN". So the test
-// needs neither the client nor ECharts, and a change of the palette does not reach it.
+// palettes.json. A function in an option is recorded as { called: [{ args, answer }] }, a NaN as the text "NaN", and an exception
+// of that buildOption as { threw: message }. So the test needs neither the client nor ECharts, and a change of the palette does
+// not reach it.
 // Node's built-in test runner, no dependency: node --test 'tests/web/*.test.mjs'
 
 import { test } from 'node:test';
@@ -173,7 +174,7 @@ function written(value, record) {
 }
 
 test('the recorded answers cover the cases of the plan', () => {
-  assert.ok(results.length >= 13, `only ${results.length} results are recorded`);
+  assert.ok(results.length >= 15, `only ${results.length} results are recorded`);
   for (const [name, r] of results) assert.deepEqual(Object.keys(r.drawn), ['light', 'dark'], name);
 });
 
@@ -183,6 +184,8 @@ for (const [name, r] of results) {
       assert.deepEqual(Object.keys(types), ['line', 'area', 'bar', 'stacked', 'hbar', 'pie']);
       for (const [id, { cutFrom, option }] of Object.entries(types)) {
         const drawn = draw(registry.typeOf(id), r, palettes[mode]);
+        // The one drawing that differs from its record on purpose: a donut without a series. The test after these says how.
+        if (id === 'pie' && !r.seriesNames.length) continue;
         assert.deepEqual(written(drawn.option, option), option, `${id}, ${mode}`);
         assert.deepEqual(drawn.notes, cutFrom ? [`Showing the first 8 of ${cutFrom} series. Filter, or use the table view for all.`] : [], `${id}, ${mode}: the notes`);
       }
@@ -211,11 +214,14 @@ test('a query without a measure, or without a category, is today\'s sentence for
   assert.equal(say('table', {}).view, 'Table');
 });
 
-test('a donut over months without a single row is a sentence (it was an exception before the registry)', () => {
-  const r = recorded('absent-period');
-  const empty = { ...r, rawData: [], seriesNames: [], chartPivot: r.chartPivot.map(({ x, xValues }) => ({ x, xValues })) };
-  assert.deepEqual(draw(registry.typeOf('pie'), empty, palettes.light), { text: 'No data for this chart.' });
-  assert.deepEqual(draw(registry.typeOf('line'), empty, palettes.light).option.series, []);
+test('a donut without a single row is a sentence (before the registry an exception over months, and else an empty ring)', () => {
+  for (const mode of ['light', 'dark']) {
+    assert.ok(recorded('no-rows-months').drawn[mode].pie.threw);
+    assert.deepEqual(recorded('no-rows-categories').drawn[mode].pie.option.series[0].data, []);
+    for (const name of ['no-rows-months', 'no-rows-categories']) {
+      assert.deepEqual(draw(registry.typeOf('pie'), recorded(name), palettes[mode]), { text: 'No data for this chart.' }, `${name}, ${mode}`);
+    }
+  }
 });
 
 // ---- Names, units, escaping ------------------------------------------------------------------------------------------------

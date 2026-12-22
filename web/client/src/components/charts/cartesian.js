@@ -15,10 +15,11 @@ const compact = (meta) => (v) => formatNumber(v, meta, { compact: true });
  *   horizontal  bars lie on their side, the categories from top to bottom
  *   stacked     the bars of a category stand on each other
  *   area        a wash under each line
+ *   bars        what the type draws when there is no series to say it (a result without a row): true for bars
  */
-export function cartesian({ categories, series, pal, horizontal = false, stacked = false, area = false }) {
+export function cartesian({ categories, series, pal, horizontal = false, stacked = false, area = false, bars = false }) {
   const multi = series.length > 1;
-  const hasBars = series.some((s) => s.as === 'bar');
+  const hasBars = series.length ? series.some((s) => s.as === 'bar') : bars;
   const catAxis = {
     type: 'category', data: categories,
     axisLine: { lineStyle: { color: pal.axis } }, axisTick: { show: false },
@@ -92,6 +93,7 @@ export function sameForAll({ resultSet, shape, pal, as, kind, ...look }) {
         name: s.name, meta: s.meta, as, data: rows.map((r) => (r[s.key] === null || r[s.key] === undefined ? null : Number(r[s.key]))),
       })),
       pal,
+      bars: as === 'bar',
       ...look,
     }),
     notes,

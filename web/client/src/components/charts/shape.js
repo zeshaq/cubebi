@@ -19,8 +19,8 @@ export function describe(resultSet, query) {
   return { ann, td, grouped, dims, measures, xKey, pivotConfig, measureMeta, xLabel };
 }
 
-/** The currency of an amount whose measure names none (D-2.6-d). */
-const DEFAULT_CURRENCY = 'USD';
+/** The currency of an amount whose measure names none (D-2.6-d). Exported, so that there is one: package 3's formats take it from here. */
+export const DEFAULT_CURRENCY = 'USD';
 
 /**
  * The unit of a measure, from its annotation. Two measures belong on one scale only when their units are equal:
