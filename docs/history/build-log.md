@@ -10171,4 +10171,10 @@ The step on moved lines comes last, so until then `security-refs.test.mjs` faile
 
 Lint, types and format passed on the corrected route and audit action. What the recipes change in `scripts/` and `tests/api/` was written and not run: it needs a stack.
 
-The review outcome is the orchestrator's to add.
+**Review outcome (orchestrator, 2026-12-22)**
+
+- **G1 pass 1** (standard, `be5d4a1..2654e57`): approve, 0 blockers, 3 should fix, 8 notes; all taken in fix round 1.
+- **G1 pass 2** (scoped, `4c330e5..38439bb`): approve, 0 / 0 / 4. **Approved head: `38439bb`.** The reviewer confirms the builder's correction on `LOWEST`. Reviewer: `fable-reviewer`,
+  reported Claude Fable 5.2, both times.
+- Fingerprint comparisons of both reviews and both builder runs: no rule broken; the items to attribute were the logged work of the other slots.
+- Merged while agents work in other slots, by the owner's word of 2026-12-22 (change log of the phase 1 page).
