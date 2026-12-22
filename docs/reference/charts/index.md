@@ -100,8 +100,8 @@ All paths are under `web/client/src/components/`.
 6. **Test it** in `tests/web/`: options for normal, empty, missing, negative and single values, and markup in a name. Add a browser check in
    `tests/ui/pages/`. A component that no page shows yet gets a case file for the render check (below).
 
-The registry refuses a file whose `id` is not its name, a repeated `id` or `order`, both or neither of `build` and `view`, an unknown word
-in `uses`, and a settings file without a type. The message names the file. `tests/web/charts-registry.test.mjs` finds the new file by
+The registry refuses a file whose `id` is not its name, a repeated `id` or `order`, both or neither of `build` and `view`, a type without a
+`label`, an `order`, a `problem` or `uses`, an unknown word in `uses`, and a settings file without a type. The message names the file. `tests/web/charts-registry.test.mjs` finds the new file by
 itself.
 
 ### Rows
