@@ -10204,6 +10204,21 @@ and the docs (C). They found nothing serious. Every finding was fixed (Claude Op
   self-tests of `verify.sh` (213) and `test-restore-runbook.sh` (307), 0 failed.
 - **Migration 0008 as it is now on a dump of the live `bi_app`:** content hash and audit hash equal.
 - **Not verified:** CI, and the live stack.
+
+**Review outcome (orchestrator, 2026-12-22)**
+
+- **Critics before the review.** Three general-purpose agents on Claude Opus 5.6 read the commit `d169008` by `git show`, as slot 0, with orders to
+  find defects and write nothing; two of them ran one throwaway container without a network. The comparison around them broke no rule. The working rules define no
+  such agent and the owner had not been asked for it, so the step is not repeated unless the owner agrees to it as a rule.
+- **G1 pass 1** (security, `2d97f09..093331f`): approve, 0 blockers, 1 should fix, 7 notes. Reviewer: `fable-reviewer`, reported Claude Fable 5.2. The should fix asked for
+  these records.
+- **The comparison around that review failed on two refs** (`p2-2.6-7-palette`, here and at the remote): the orchestrator's own commit and push of another
+  branch from slot 3, logged as such and shown by the reflog, which the guard could not attribute because slot 3 had changed its branch since. No file of this range was
+  touched. Accepted under the owner's standing word of 2026-12-22 for failures proven to be the orchestrator's own and harmless, and reported.
+- **The container names above:** the failed comparison they caused is the one in the entry on the developer guide (task 1.8.12); the owner accepted it on 2026-12-22.
+- **For task 1.6.3:** nothing limits the number of folders, and `GET /api/folders` returns the whole tree. **For a new major version of Postgres:** a refused delete may come
+  with another code (23001), as ADR 0040 says to check.
+
 ## 2026-12-22 · Plan 1.8 package 6 (task 1.8.12): the developer guide and the HTTP API page
 
 Built in slot 3 from `be5d4a1` (standard tier), documentation only, beside folders (task 1.6.2) and package 5 by the owner's exception D-1.6-j.
