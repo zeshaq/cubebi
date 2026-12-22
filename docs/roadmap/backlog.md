@@ -23,6 +23,7 @@ Sizes are for one engineer: **S** days · **M** 1–2 weeks · **L** 3–6 weeks
 | Per-user OAuth to data sources | M–L | Only matters for sources with their own per-user security | 5.6.3 |
 | Slack app (interactive), deliveries to Google Sheets | M each | Need outbound SaaS connections, which is off by default for this product | Phase 4 |
 | More languages and right-to-left layout | M | See decision O7 | Phase 2 |
+| Trial of a cheaper Claude model as builder, under the same limits, guards and gates, with its fix rounds and cost compared with an Opus build (task 1.1.11 until 2026-12-22) | S | It saves usage, not time; security tier, because it changes who may build | Nothing |
 
 ## Possible later
 

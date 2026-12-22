@@ -10055,3 +10055,25 @@ migration of the tree to be `0006`, and this package added `0007_reports.sql`.
 - **Fixed:** the check after the migrations in `scripts/test-realm.sh` names `bi_app at 0007` and expects `0007 t f`. Nothing else changed.
 - **Verified:** `./scripts/test-realm.sh --idp` exit 0, 57 checks passed, 0 failed; its throwaway containers, volumes, network and images
   removed. The rest of `test-realm.sh` (job `keycloak`) was not run here.
+
+### Merge and deploy (orchestrator, recorded 2026-12-22)
+
+Written the day after, from the logs, by the session that took over; what those do not show is said.
+
+- **Pull request #73**, merged as `a220ae1` on 2026-12-22 at 03:53 (+06). Its head was `6efa743`; the approved head was `00b7eef`.
+- **Merge condition 1 did not hold.** After the approval, fix round 2 changed this entry and fix round 3 one check of `scripts/test-realm.sh`,
+  and the pull request was merged without the scoped pass both needed; `check-clean-merge.sh` fails on that range for the same reason.
+  The pass ran on 2026-12-22 and approved both commits (0 blockers, 3 should fix;
+  `docs/history/reviews/2026-12-22-g1-1.6.1-pass-3.md`). It cannot make the condition hold afterwards. The owner accepted the merge on 2026-12-22, as a one-off.
+- **The orchestrator's rehearsal** (`--upgrade-from e7a9515`, slot 1) passed at 01:41, before fix round 3: 201 checks, "API TESTS PASSED", 214 browser
+  checks, the restore runbook 362, "REHEARSAL PASSED.". Round 3 changed no file that an image holds or the rehearsal runs.
+- **The runs before it failed**, all with the same lines (the proxy's accepted names, the sign-in to realm `master`, the realm reads). The
+  cause was the session, not the tree: its shell held the values of the live `.env`, which overrode the copy's own file. With every
+  `.env` name unset the same tree passed. The launch rule in `CLAUDE.md` names this for agents; it holds for the orchestrator's shell too.
+- **CI on `6efa743`**, all twelve jobs green: `api (core)` 13:00, `restore-0007` 5:03 (new), `keycloak` 57:59. On `main`: `api (core)` 14:27, `keycloak`
+  40:08. The run before, on fix round 2's head, failed in `idp`, which is what fix round 3 answers.
+- **Deploy:** backup stamp `20261221T214956Z-e7a9515`; `cubebi-migrate` applied `0007_reports.sql` at 03:50 (+06); `cubebi-platform` and
+  `cubebi-proxy` were recreated. The logs kept do not show the content hash before and after the deploy, so it is not claimed here. On
+  2026-12-22 `verify.sh` passed on the live stack for the orchestrator and for both reviewers of that day: "All 197 checks passed."
+- **Commit trailers:** the commits of #71 to #73 carry `Co-authored-by: Qwen-Coder`. The gate log names who built and who reviewed
+  (Opus and Fable). The trailer suggests that the orchestrating session ran in another tool; nothing in the repository proves it. Since 2026-12-22 only Claude models are used, on the owner's word.
