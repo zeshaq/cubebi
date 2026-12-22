@@ -61,6 +61,7 @@ const adrs = [
   ['0037-browser-driver-in-a-container', '0037 The browser driver'],
   ['0038-ops-read-role', '0038 A read role for bi_app'],
   ['0039-report-object', '0039 The report object'],
+  ['0040-folders', '0040 Folders'],
 ]
 
 export default defineConfig({

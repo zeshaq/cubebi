@@ -260,7 +260,7 @@ export default async function viewAs(t) {
         await page.hover('.rail-sign');
         await page.waitFor(() => document.querySelector('.rail-sign + .tooltip:not([hidden])'), 'the tooltip under the mouse');
         await page.mouseAway();
-        t.equal((await page.tabOrder()).slice(0, 4), ['CubeBI', GERMANY_TEXT, ...PEOPLE['demo-viewer'].items], 'the first names of the Tab order');
+        t.equal((await page.tabOrder()).slice(0, 2 + PEOPLE['demo-viewer'].items.length), ['CubeBI', GERMANY_TEXT, ...PEOPLE['demo-viewer'].items], 'the first names of the Tab order');
         await t.shot(page, 'collapsed');
         await stopIn(t, page);
         t.equal(await signs(page), 0, 'the number of signs after the stop, the rail collapsed');
@@ -561,7 +561,7 @@ export default async function viewAs(t) {
     await page.press('Enter');
     await page.waitFor((s) => document.querySelector(s), 'the banner after the refusal by role', { args: [BANNER] });
     t.equal(await bannerText(page), GERMANY_TEXT, 'the banner');
-    await page.waitFor((s) => !document.querySelector(s) && document.querySelectorAll('.rail-items a').length === 2, 'the page to be a Viewer\'s', { limit: 15_000, args: [NOTICE] });
+    await page.waitFor((s, n) => !document.querySelector(s) && document.querySelectorAll('.rail-items a').length === n, 'the page to be a Viewer\'s', { limit: 15_000, args: [NOTICE, PEOPLE['demo-viewer'].items.length] });
     await page.settled();
     await stopQuietly(t, other);
     t.equal(await bannerText(page), GERMANY_TEXT, 'the banner just before the address changes');
@@ -639,7 +639,7 @@ export default async function viewAs(t) {
     if (!t.narrow) {
       const rail = await reach('.rail .rail-context');
       t.ok(rail.high < 80 && rail.scrolls && !rail.wide && rail.tab === 0, `the rail's line: ${JSON.stringify(rail)}`);
-      t.equal([await told(page, '.rail .rail-context'), await seen(page, '.rail-items a')], ['group: The context you view as', 'Dashboards'], 'what the line is read as while it scrolls, and the first item of the rail');
+      t.equal([await told(page, '.rail .rail-context'), await seen(page, '.rail-items a')], ['group: The context you view as', 'Home'], 'what the line is read as while it scrolls, and the first item of the rail');
       await page.click('.rail-toggle', 'Collapse navigation');
       try {
         await page.focus('.rail-sign');
@@ -664,7 +664,7 @@ export default async function viewAs(t) {
       await openNavigation(t, page);
       const rail = await reach('.rail .rail-context');
       t.ok(rail.high < 80 && rail.scrolls && !rail.wide, `the navigation's line: ${JSON.stringify(rail)}`);
-      t.equal(await seen(page, '.rail-items a'), 'Dashboards', 'the first item of the navigation');
+      t.equal(await seen(page, '.rail-items a'), 'Home', 'the first item of the navigation');
       await fits(t, page);
       await t.shot(page, 'long-navigation');
       await page.press('Escape');

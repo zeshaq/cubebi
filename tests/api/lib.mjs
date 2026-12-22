@@ -125,15 +125,17 @@ export const fakeToken = (length) =>
   ('x' + randomBytes(length).toString('base64url')).slice(0, length);
 
 // objects(t): creates test objects and deletes them when the test ends, passed or failed (t.after). Dashboards go
-// first (their tiles go with them), then reports. adoptReport(res) and adoptDashboard(res) register an object that a
-// refusal test's POST created although it should not have (the server answered 2xx with an id), so it is deleted
-// too; call them before asserting on the answer.
+// first (their tiles go with them), then reports, then folders (removeFolders), which must be empty. adoptReport(res),
+// adoptDashboard(res) and adoptFolder(res) register an object that a refusal test's POST created although it should not
+// have (the server answered 2xx with an id), so it is deleted too; call them before asserting on the answer.
 export function objects(t) {
   const reports = [];
   const dashboards = [];
+  const folders = [];
   t.after(async () => {
     for (const id of dashboards) await api('DELETE', `/api/dashboards/${id}`).catch(() => {});
     for (const id of reports) await api('DELETE', `/api/reports/${id}`).catch(() => {});
+    await removeFolders(folders, api).catch(() => {});
   });
   const adopt = (list, res) => {
     if (res && res.status >= 200 && res.status < 300 && res.body && Number.isInteger(res.body.id)) list.push(res.body.id);
@@ -141,6 +143,7 @@ export function objects(t) {
   return {
     adoptReport(res) { adopt(reports, res); },
     adoptDashboard(res) { adopt(dashboards, res); },
+    adoptFolder(res) { adopt(folders, res); },
     async report(fields = {}) {
       const res = await api('POST', '/api/reports', { name: uniqueName('report'), query: QUERY, ...fields });
       if (res.status !== 201) throw new Error(`creating a report answered ${res.status}: ${JSON.stringify(res.body)}`);
@@ -153,6 +156,12 @@ export function objects(t) {
       dashboards.push(res.body.id);
       return res.body;
     },
+    async folder(fields = {}) {
+      const res = await api('POST', '/api/folders', { name: uniqueName('folder'), ...fields });
+      if (res.status !== 201) throw new Error(`creating a folder answered ${res.status}: ${JSON.stringify(res.body)}`);
+      folders.push(res.body.id);
+      return res.body;
+    },
     async tile(dashboardId, reportId, width) {
       const body = { report_id: reportId };
       if (width !== undefined) body.width = width;
@@ -161,6 +170,20 @@ export function objects(t) {
       return res.body;
     },
   };
+}
+
+/** Every folder of a tree (GET /api/folders), each one after the folders inside it. */
+export const leavesFirst = (tree) => tree.flatMap((f) => [...leavesFirst(f.children), f]);
+
+/**
+ * Deletes the folders of these ids, the innermost first, by the tree as it is now (a test may have moved them). send(method,
+ * path) answers { status, body } or, in the coprocess programs, { status, json }.
+ */
+export async function removeFolders(ids, send) {
+  const mine = new Set(ids);
+  if (!mine.size) return;
+  const tree = await send('GET', '/api/folders');
+  for (const { id } of leavesFirst(tree.body ?? tree.json)) if (mine.has(id)) await send('DELETE', `/api/folders/${id}`).catch(() => {});
 }
 
 // Rule 4 of the 1.1 plan: a "missing" object is one this test created and deleted itself.
@@ -175,6 +198,12 @@ export async function deletedDashboardId(t) {
   const res = await api('DELETE', `/api/dashboards/${d.id}`);
   if (res.status !== 204) throw new Error(`deleting a dashboard answered ${res.status}`);
   return d.id;
+}
+export async function deletedFolderId(t) {
+  const f = await objects(t).folder();
+  const res = await api('DELETE', `/api/folders/${f.id}`);
+  if (res.status !== 204) throw new Error(`deleting a folder answered ${res.status}`);
+  return f.id;
 }
 
 // ---- Sign-in (plan 1.3 package 2, step 12) -----------------------------------------------------------------------

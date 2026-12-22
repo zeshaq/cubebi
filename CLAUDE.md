@@ -20,7 +20,7 @@ CUBEBI_SLOT=N ./scripts/…                # slot N (plan 1.1 package 8, ADR 002
                                          # checkout is 0, <repo>-slotN is N); no default while a slot worktree exists, and
                                          # here they always exist (fixed), so every line below that runs a slot-aware script
                                          # carries it. Slot N's copy is cubebi-rbN on 18550+10N to 18556+10N
-CUBEBI_SLOT=N ./scripts/verify.sh        # 197 checks of the running stack (201 on a copy, 199 in CI); run after every change
+CUBEBI_SLOT=N ./scripts/verify.sh        # 199 checks of the running stack (203 on a copy, 201 in CI); run after every change
 CUBEBI_SLOT=0 ./scripts/verify.sh --sockets-only   # only the check that nothing but 127.0.0.1 listens at 18450/18456 (no
                                          # request, writes nothing; fails while the proxy is down); before every live deploy.
                                          # Its "All 1 checks passed" is not merge condition 2
@@ -45,7 +45,7 @@ CUBEBI_SLOT=N CUBEBI_PREFIX=cubebi-rb … CUBEBI_ADMIN_URL=http://127.0.0.1:1855
                                          # ./scripts/slots.sh --self-test: the binding, every slot-aware script's refusals and
                                          # cleanups (cubebi-slottest… dummies, in a throwaway repository only)
 CUBEBI_SLOT=N CUBEBI_URL=http://127.0.0.1:18550 ./scripts/test-api.sh [--set <name>]   # API tests (tests/api/)
-                                         # against a copy; --set core|roles|audit|view-as runs one set of the programs (CI's api jobs), a part, not
+                                         # against a copy; --set core|sessions|roles|audit|view-as runs one set of the programs (CI's api jobs), a part, not
                                          # the whole run; refuses 18450 and localhost;
                                          # reads the copy's own .env (from <prefix>-db's working-directory label) and
                                          # signs in with apitest-user-… users (and one apitest-group-… group) it creates and deletes in
@@ -286,17 +286,17 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
 - **Rules for tests** (standing rules for builders, rules 4 and 5 of the 1.1 plan): tests never use a literal id; a
   "missing" object is one the test created and then deleted itself (serial ids are not reused), and test objects
   are named `apitest-…` and deleted also on failure. Saved content is compared by hash, not by count: the hash is
-  taken over the ordered rows of `reports`, `dashboards` and `dashboard_items` through
+  taken over the ordered rows of `folders`, `reports`, `dashboards` and `dashboard_items` through
   `docker exec <prefix>-db psql`, and only the hash is printed. Tests that write run against a copy only (`test-api.sh` refuses the live
   address unless the owner asks for `CUBEBI_TESTS_ALLOW_LIVE=1`).
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and push to `main`: one `api` job per set that
-  `./scripts/test-api.sh --list-sets` prints (four today, twelve jobs in all), and every job must pass: `stack` builds, starts
+  `./scripts/test-api.sh --list-sets` prints (five today, thirteen jobs in all), and every job must pass: `stack` builds, starts
   and verifies the stack and runs `./scripts/test-migrations.sh`,
   `./scripts/seed-users.sh` (refused without `--live` and with `--unforced`, then `--live` twice) and the guard and stack scripts'
   self-tests, not the API tests; `api-sets` runs `./scripts/test-api.sh --list-sets` and hands the names to `api`; `api (core)`,
-  `api (roles)`, `api (audit)` and `api (view-as)` each build, start and verify a stack of their own and run
-  `./scripts/test-api.sh --set` with that set on it (`core`: the `node --test` files, the session cases and the
-  authorisation test matrix; `roles`, `audit` and `view-as`: the program of that name); `restore`, `restore-0007` and `restore-keycloak` each build and start a stack of their own and run
+  `api (sessions)`, `api (roles)`, `api (audit)` and `api (view-as)` each build, start and verify a stack of their own and run
+  `./scripts/test-api.sh --set` with that set on it (`core`: the `node --test` files and the
+  authorisation test matrix; `sessions`: the session cases; `roles`, `audit` and `view-as`: the program of that name); `restore`, `restore-0007` and `restore-keycloak` each build and start a stack of their own and run
   `./scripts/test-restore-runbook.sh` on it, the app database's cases (`app`), a dump from before migration 0007 (`old`) and
   the Keycloak database's (`kc`);
   `keycloak` runs `./scripts/test-keycloak.sh`, `./scripts/test-realm.sh`, `./scripts/test-proxy.sh` and

@@ -231,12 +231,17 @@ async function main() {
     const sql = await send(a, 'GET', `/cubejs-api/v1/sql?query=${encodeURIComponent(JSON.stringify({ measures: ['sales.revenue'] }))}`);
     check('under the viewer context: a content write and sql are 403', [write.status, write.text, sql.status, sql.text], [403, REFUSAL, 403, REFUSAL]);
     await poll(ADMIN, since, ofAction('refused'), 2); // in the order they were refused: these two are stored before the next
+    const folder = await send(a, 'POST', '/api/folders', { name: uniqueName('viewas-refused') });
+    if (folder.status === 201) await send(b, 'DELETE', `/api/folders/${folder.json?.id}`).catch(() => {});
+    const seen = await send(a, 'GET', '/api/folders');
+    check('  ... and so is making a folder, while the folders are read (200; plan 1.6 package 2)', [folder.status, folder.text, seen.status], [403, REFUSAL, 200]);
+    await poll(ADMIN, since, ofAction('refused'), 3);
     const search = await send(a, 'GET', '/api/audit-log?limit=1');
     check("  ... and so is the audit search, an admin's (plan 1.7 package 2)", [search.status, search.text], [403, REFUSAL]);
-    const refusals = await poll(ADMIN, since, ofAction('refused'), 3);
+    const refusals = await poll(ADMIN, since, ofAction('refused'), 4);
     check('  ... their refused records name the role viewer, the test admin as actor',
       refusals.map((r) => [r.actor_name, r.object_id, r.detail]), [[ADMIN.name, 'POST /api/reports', { role: 'viewer' }], [ADMIN.name, 'cube sql', { role: 'viewer' }],
-        [ADMIN.name, 'GET /api/audit-log', { role: 'viewer' }]]);
+        [ADMIN.name, 'POST /api/folders', { role: 'viewer' }], [ADMIN.name, 'GET /api/audit-log', { role: 'viewer' }]]);
     const again = await send(a, 'POST', PATH, DEV_CONTEXT);
     check('a second start under the viewer context: 409 (decided with the real role)', again.status, 409);
     check('  ... the stored context is unchanged', await storedViewAs(a), STORED);
@@ -248,9 +253,9 @@ async function main() {
     check('  ... and the audit search answers 200 again', (await send(a, 'GET', '/api/audit-log?limit=1')).status, 200);
     await sleep(500);
     const recs = await recordsOf(ADMIN, since);
-    check('the records: one view-as.start with the context, three refusals (none for the second start), one view-as.stop stopped',
+    check('the records: one view-as.start with the context, four refusals (none for the second start), one view-as.stop stopped',
       recs.map((r) => (r.action === 'refused' ? ['refused', r.object_id] : startOf(r))),
-      [[ADMIN.name, 'view-as.start', 'ok', null, null, STORED], ['refused', 'POST /api/reports'], ['refused', 'cube sql'], ['refused', 'GET /api/audit-log'], stopOf('stopped')]);
+      [[ADMIN.name, 'view-as.start', 'ok', null, null, STORED], ['refused', 'POST /api/reports'], ['refused', 'cube sql'], ['refused', 'POST /api/folders'], ['refused', 'GET /api/audit-log'], stopOf('stopped')]);
   }
 
   section('An explorer context: a Semantic SQL report is refused as to an Explorer (plan 1.6 package 1)');
@@ -268,6 +273,12 @@ async function main() {
         (await poll(ADMIN, since, ofAction('refused'))).map((r) => [r.actor_name, r.object_id, r.detail]), [[ADMIN.name, 'PUT /api/reports/:id', { role: 'explorer' }]]);
       const kept = await send(a, 'GET', `/api/reports/${made.json?.id}`);
       check('  ... and the report is as it was', [kept.json?.query_kind, kept.json?.version], ['json', 1]);
+      const folder = await send(a, 'POST', '/api/folders', { name: uniqueName('viewas') });
+      const deleted = folder.status === 201 ? await send(a, 'DELETE', `/api/folders/${folder.json?.id}`) : null;
+      check("under it a folder is made, owned by the admin's own subject, and deleted again", [folder.status, folder.json?.owner_sub === own, deleted?.status], [201, true, 204]);
+      const records = (await recordsOf(ADMIN, since)).filter((r) => r.action.startsWith('folder.'));
+      check('  ... with the admin as actor of both records', records.map((r) => [r.actor_name, r.action, r.object_id === String(folder.json?.id)]),
+        [[ADMIN.name, 'folder.create', true], [ADMIN.name, 'folder.delete', true]]);
     } finally {
       if (Number.isInteger(made.json?.id)) check('  ... it is deleted again', (await send(a, 'DELETE', `/api/reports/${made.json.id}`)).status, 204);
       check('the stop: 204', (await send(a, 'DELETE', PATH)).status, 204);

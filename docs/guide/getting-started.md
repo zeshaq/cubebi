@@ -17,7 +17,7 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 197 checks of the whole stack; should end with "All 197 checks passed."
+./scripts/verify.sh             # 199 checks of the whole stack; should end with "All 199 checks passed."
 ```
 
 For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no
@@ -74,9 +74,16 @@ token). Every unsafe method also needs the session's CSRF token, the exact publi
 it, `Sec-Fetch-Site: same-origin`. The client supplies these for its API and Cube calls. A session-check outage keeps
 the current page and retries once after 10 seconds with a single "Try again" message; it does not redirect to sign-in.
 
-The app's pages sit beside a navigation rail on the left: "Look" (Dashboards, Reports) and, for roles that may build,
+The app's pages sit beside a navigation rail on the left: "Look" (Home, Dashboards, Reports) and, for roles that may build,
 "Build" (Explore, Data model). Its foot holds the theme and the account menu (your name), and a button that collapses it
 to icons; on a narrow screen the rail opens from the menu button at the top.
+
+**Home** keeps reports and dashboards in folders. Open a folder to see what is in it; the links above its name lead back.
+Whoever may save reports also finds **New folder** there, **Move** beside each report and dashboard, and a menu on each folder to rename, move
+or delete it. Only an empty folder can be deleted, and folders go ten levels deep at most. The pages Dashboards and Reports still list
+everything, wherever it is filed. **Folders only keep things in order. They hide nothing and share nothing:** everyone who uses CubeBI sees
+every folder and what is in it, and everyone who may save reports can change them all
+([permissions for folders](/roadmap/phase-1-identity-content) come with task 1.6.3).
 
 A session ends after **30 minutes without a request**, and at most 10 hours after the password was given. The account
 menu's **Sign out** ends this browser's session and makes its next sign-in require the password. Your sessions in other browsers
@@ -158,7 +165,8 @@ Explorer gets `403 {"error":"Not allowed for your role"}`
 Sign-in, server-side sessions and roles are in place. The realm role decides which features a person may use (task
 1.5.1, [Roles and permissions](/reference/configuration#roles-and-permissions)): a Viewer reads and runs dashboards and
 reports, an Explorer also saves them, and the generated SQL, semantic SQL and the query log need Developer or Admin. No owner is
-enforced yet: every Explorer may change or delete every report and dashboard until content permissions (1.6.3); a report
+enforced yet: every Explorer may change or delete every report, dashboard and folder until content permissions (1.6.3), and filing something in a
+folder does not hide it; a report
 already records who created it. A report written in Semantic SQL (saved through the API) runs for a Developer or Admin only,
 and a dashboard's date range does not apply to its tile. Cube
 receives a short-lived token for each person since task 1.4.1 ([ADR 0028](/decisions/0028-per-user-cube-tokens)), and

@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../src/errors.js';
-import { need, optionalJson, parseId, requireJson, requireString } from '../src/validate.js';
+import {
+  isPlacementOnly,
+  MAX_DB_ID,
+  need,
+  onlyKeys,
+  optionalJson,
+  parseDbId,
+  parseId,
+  referenceField,
+  requireJson,
+  requireLabel,
+  requireString,
+} from '../src/validate.js';
 
 function refusal(fn: () => unknown): HttpError {
   try {
@@ -35,6 +47,75 @@ describe('parseId', () => {
     expect(parseId('0x10')).toBe(16);
     expect(parseId('1e3')).toBe(1000);
     expect(parseId(true)).toBe(1);
+  });
+});
+
+describe('parseDbId', () => {
+  it('accepts the decimal digits of a positive integer up to the largest of the column', () => {
+    expect([parseDbId('1'), parseDbId('42'), parseDbId(String(MAX_DB_ID))]).toEqual([1, 42, 2147483647]);
+  });
+
+  it.each(['0', '-1', '+1', '01', '1.5', '1e3', '0x10', ' 5', '5 ', '', 'abc', '2147483648', '9'.repeat(30), '\u0665'])(
+    'refuses %j with 400 "bad id"',
+    (v) => {
+      const e = refusal(() => parseDbId(v));
+      expect([e.status, e.message]).toEqual([400, 'bad id']);
+    },
+  );
+
+  it.each([undefined, null, 5, true, ['5'], {}])('refuses %j, which is not a path segment', (v) => {
+    expect(refusal(() => parseDbId(v)).status).toBe(400);
+  });
+});
+
+describe('referenceField', () => {
+  it('tells absent, none and a reference apart', () => {
+    expect(referenceField({}, 'folder_id')).toBeUndefined();
+    expect(referenceField({ folder_id: null }, 'folder_id')).toBeNull();
+    expect(referenceField({ folder_id: 7 }, 'folder_id')).toBe(7);
+    expect(referenceField({ folder_id: MAX_DB_ID }, 'folder_id')).toBe(2147483647);
+  });
+
+  it.each([0, -1, 1.5, 2147483648, 1e300, '7', '', true, false, [], [7], {}])(
+    'refuses %j with 400, also what parseId would coerce',
+    (v) => {
+      const e = refusal(() => referenceField({ folder_id: v }, 'folder_id'));
+      expect([e.status, e.message]).toEqual([400, 'folder_id must be null or a positive integer']);
+    },
+  );
+});
+
+describe('the keys of a body', () => {
+  it('isPlacementOnly: exactly the key folder_id', () => {
+    expect(isPlacementOnly({ folder_id: 7 })).toBe(true);
+    expect(isPlacementOnly({ folder_id: null })).toBe(true);
+    for (const body of [{}, { name: 'x' }, { folder_id: 7, name: 'x' }, { folder_id: 7, extra: null }])
+      expect(isPlacementOnly(body)).toBe(false);
+  });
+
+  it('onlyKeys refuses any other key', () => {
+    expect(() => onlyKeys({}, ['name'])).not.toThrow();
+    expect(() => onlyKeys({ name: 1 }, ['name', 'parent_id'])).not.toThrow();
+    const e = refusal(() => onlyKeys({ name: 1, Name: 2 }, ['name', 'parent_id']));
+    expect([e.status, e.message]).toEqual([400, 'only name and parent_id can be given']);
+  });
+});
+
+describe('requireLabel', () => {
+  it('trims, and counts code points', () => {
+    expect(requireLabel({ name: '  a b ' }, 'name', 3)).toBe('a b');
+    expect(requireLabel({ name: '\u{1F4C1}'.repeat(3) }, 'name', 3)).toBe('\u{1F4C1}'.repeat(3));
+  });
+
+  it.each([
+    [{}, 'name is required'],
+    [{ name: ' \t\u00a0' }, 'name is required'],
+    [{ name: 5 }, 'name must be a string'],
+    [{ name: 'abcd' }, 'name must be at most 3 characters'],
+    [{ name: 'a\0' }, 'name must not contain a NUL character'],
+  ])('refuses %j with 400', (body, message) => {
+    const e = refusal(() => requireLabel(body, 'name', 3));
+    expect([e.status, e.message]).toEqual([400, message]);
   });
 });
 

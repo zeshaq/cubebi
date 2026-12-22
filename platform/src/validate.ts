@@ -43,3 +43,51 @@ export function optionalJson(body: Body, key: string, fallback: unknown): unknow
   if (v === null || v === '') throw new HttpError(400, `${key} must not be null or empty`);
   return v;
 }
+
+/** The largest id a column of type int (serial) holds. */
+export const MAX_DB_ID = 2_147_483_647;
+
+/**
+ * An id from the path, strictly: a positive decimal integer without a sign, space or leading zero that a serial column can
+ * hold, else 400 "bad id" (the folder routes; the older routes keep parseId's lenient reading).
+ */
+export function parseDbId(v: unknown): number {
+  const n = typeof v === 'string' && /^[1-9][0-9]{0,9}$/.test(v) ? Number(v) : Number.NaN;
+  if (!(n <= MAX_DB_ID)) throw new HttpError(400, 'bad id');
+  return n;
+}
+
+/**
+ * An optional reference to a row (parent_id, folder_id): undefined when the body does not name it, null for none, or a JSON
+ * number that is a positive integer a serial column can hold. Anything else is 400, also what parseId would coerce.
+ */
+export function referenceField(body: Body, key: string): number | null | undefined {
+  const v = body[key];
+  if (v === undefined || v === null) return v;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > MAX_DB_ID) {
+    throw new HttpError(400, `${key} must be null or a positive integer`);
+  }
+  return v;
+}
+
+/** Whether the body names a folder and nothing else: the form that only files a report or dashboard (ADR 0040). */
+export function isPlacementOnly(body: Body): boolean {
+  const keys = Object.keys(body);
+  return keys.length === 1 && keys[0] === 'folder_id';
+}
+
+/** Refuses (400) a body with any key but these. */
+export function onlyKeys(body: Body, keys: readonly string[]): void {
+  if (!Object.keys(body).every((k) => keys.includes(k))) {
+    throw new HttpError(400, `only ${keys.join(' and ')} can be given`);
+  }
+}
+
+/** A required label, trimmed: not empty, at most max characters (code points), and no NUL, which Postgres cannot store. */
+export function requireLabel(body: Body, key: string, max: number): string {
+  const label = requireString(body, key).trim();
+  if (label === '') throw new HttpError(400, `${key} is required`);
+  if (label.includes('\0')) throw new HttpError(400, `${key} must not contain a NUL character`);
+  if (Array.from(label).length > max) throw new HttpError(400, `${key} must be at most ${max} characters`);
+  return label;
+}

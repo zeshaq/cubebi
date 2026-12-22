@@ -43,8 +43,8 @@ import { FakeClock, MemoryStore, settle } from './helpers/memory.js';
 
 const ACTOR = { sub: 'made-up-sub', name: 'made-up-user' };
 const MIGRATION = new URL('../migrations/0004_audit_log.sql', import.meta.url);
-/** The migration whose two checks are the table's today (plan 1.6 package 1 replaced 0006's and 0004's). */
-const ACTIONS_MIGRATION = new URL('../migrations/0007_reports.sql', import.meta.url);
+/** The migration whose two checks are the table's today (plan 1.6 package 2 replaced 0007's). */
+const ACTIONS_MIGRATION = new URL('../migrations/0008_folders.sql', import.meta.url);
 
 /** A valid input for each action. */
 const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
@@ -59,6 +59,9 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
   'report.create': { actor: ACTOR, action: 'report.create', objectId: 7 },
   'report.update': { actor: ACTOR, action: 'report.update', objectId: 7 },
   'report.delete': { actor: ACTOR, action: 'report.delete', objectId: 7, detail: { cascaded_items: 0 } },
+  'folder.create': { actor: ACTOR, action: 'folder.create', objectId: 5 },
+  'folder.update': { actor: ACTOR, action: 'folder.update', objectId: 5 },
+  'folder.delete': { actor: ACTOR, action: 'folder.delete', objectId: 5 },
   'dashboard.create': { actor: ACTOR, action: 'dashboard.create', objectId: 3 },
   'dashboard.update': { actor: ACTOR, action: 'dashboard.update', objectId: 3 },
   'dashboard.delete': { actor: ACTOR, action: 'dashboard.delete', objectId: 3, detail: { cascaded_items: 2 } },
@@ -96,16 +99,22 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it("the actions are exactly the CHECK of migration 0007 (which replaced 0006's), in the same order", async () => {
+  it("the actions are exactly the CHECK of migration 0008 (which replaced 0007's), in the same order", async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
     expect([...check.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_ACTIONS]);
-    // 0004's list is the same without the report actions (0007) and the two view-as actions (0006): no chart action went.
+    // 0007's list is the same without the folder actions, and 0004's also without the report actions (0007) and the two
+    // view-as actions (0006): nothing went.
+    const before = await readFile(new URL('../migrations/0007_reports.sql', import.meta.url), 'utf8');
+    const seventh = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(before)?.[1] ?? '';
+    expect([...seventh.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
+      AUDIT_ACTIONS.filter((a) => !a.startsWith('folder.')),
+    );
     const first = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(sql)?.[1] ?? '';
     expect([...first.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
-      AUDIT_ACTIONS.filter((a) => !a.startsWith('view-as.') && !a.startsWith('report.')),
+      AUDIT_ACTIONS.filter((a) => !/^(view-as|report|folder)\./.test(a)),
     );
     expect(Object.keys(ACTION_SPEC)).toEqual([...AUDIT_ACTIONS]);
     expect(sql).toContain("CHECK (outcome IN ('ok', 'refused', 'failed'))");
@@ -161,6 +170,9 @@ describe('auditRecord: every action and its detail keys', () => {
       'report.create': 'ok report ',
       'report.update': 'ok report ',
       'report.delete': 'ok report cascaded_items',
+      'folder.create': 'ok folder ',
+      'folder.update': 'ok folder ',
+      'folder.delete': 'ok folder ',
       'dashboard.create': 'ok dashboard ',
       'dashboard.update': 'ok dashboard ',
       'dashboard.delete': 'ok dashboard cascaded_items',
@@ -674,6 +686,11 @@ describe('the content routes: each change and its record in one transaction (rul
     ['POST', '/api/reports', REPORT, 201, ['report.create', 'ok', 'report', '41', '{}']],
     ['PUT', '/api/reports/41', REPORT, 200, ['report.update', 'ok', 'report', '41', '{}']],
     ['DELETE', '/api/reports/41', undefined, 204, ['report.delete', 'ok', 'report', '41', '{"cascaded_items":2}']],
+    ['PUT', '/api/reports/41', { folder_id: 6 }, 200, ['report.update', 'ok', 'report', '41', '{}']],
+    ['POST', '/api/folders', { name: 'apitest-unit-f' }, 201, ['folder.create', 'ok', 'folder', '41', '{}']],
+    ['PUT', '/api/folders/41', { name: 'apitest-unit-f' }, 200, ['folder.update', 'ok', 'folder', '41', '{}']],
+    ['DELETE', '/api/folders/41', undefined, 204, ['folder.delete', 'ok', 'folder', '41', '{}']],
+    ['PUT', '/api/dashboards/41', { folder_id: null }, 200, ['dashboard.update', 'ok', 'dashboard', '41', '{}']],
     ['POST', '/api/dashboards', { name: 'apitest-unit-d' }, 201, ['dashboard.create', 'ok', 'dashboard', '41', '{}']],
     ['PUT', '/api/dashboards/41', { name: 'apitest-unit-d' }, 200, ['dashboard.update', 'ok', 'dashboard', '41', '{}']],
     [
@@ -759,13 +776,17 @@ describe('the content routes: each change and its record in one transaction (rul
     },
   );
 
-  it('a change that finds nothing writes no record: PUT 404, DELETE 204 (report, dashboard, tile)', async () => {
+  it('a change that finds nothing writes no record: PUT 404, DELETE 204 (report, folder, dashboard, tile)', async () => {
     found = false;
     const s = await explorer();
     for (const [method, path, body, want] of [
       ['PUT', '/api/reports/41', REPORT, 404],
       ['DELETE', '/api/reports/41', undefined, 204],
+      ['PUT', '/api/reports/41', { folder_id: 6 }, 404],
+      ['PUT', '/api/folders/41', { name: 'apitest-unit-f' }, 404],
+      ['DELETE', '/api/folders/41', undefined, 204],
       ['PUT', '/api/dashboards/41', { name: 'apitest-unit-d' }, 404],
+      ['PUT', '/api/dashboards/41', { folder_id: null }, 404],
       ['DELETE', '/api/dashboards/41', undefined, 204],
       ['PUT', '/api/dashboards/5/items/41', { width: 2 }, 404],
       ['DELETE', '/api/dashboards/5/items/41', undefined, 204],
@@ -784,6 +805,8 @@ describe('the content routes: each change and its record in one transaction (rul
     const s = await explorer();
     expect((await send(s, 'POST', '/api/reports', { name: '' })).status).toBe(400);
     expect((await send(s, 'PUT', '/api/dashboards/5/order', { itemIds: 'x' })).status).toBe(400);
+    expect((await send(s, 'POST', '/api/folders', { name: ' ' })).status).toBe(400);
+    expect((await send(s, 'PUT', '/api/reports/5', { folder_id: '6' })).status).toBe(400);
     expect(seen).toEqual([]);
   });
 });

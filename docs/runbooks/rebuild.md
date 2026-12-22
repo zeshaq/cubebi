@@ -213,6 +213,13 @@ platform's chart and dashboard pages fail; a browser tab opened before the deplo
 loaded again. **The way back** is, as for 1.4.6, an owner-decided restore of `bi_app` from that backup: the earlier
 `cubebi-migrate` refuses a database that holds 0007.
 
+**Upgrading an existing install to task 1.6.2** (folders, [ADR 0040](/decisions/0040-folders)): no `.env` key is added. Take the usual
+backup first, then the usual `docker compose up -d --build --wait --remove-orphans`: `cubebi-migrate` applies `0008_folders.sql`, which
+adds the table `folders` and the empty column `folder_id` to `reports` and `dashboards` (so everything starts at Home, and no
+row is changed otherwise) and the folder's actions to the audit log's checks, and `cubebi-platform` and `cubebi-proxy` are rebuilt and
+recreated. **The way back** is, as for 1.6.1, an owner-decided restore of `bi_app` from that backup: the earlier `cubebi-migrate` refuses a
+database that holds 0008.
+
 **Going back after a deploy that changed the token for Cube** (task 1.4.5 added the role to it,
 [ADR 0034](/decisions/0034-api-scopes-per-role)): roll the platform and Cube back together, from the same earlier
 commit (`docker compose up -d --build --wait` of that checkout rebuilds both), never one of them alone: an earlier
@@ -288,7 +295,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 197 checks (201 on a copy, 199 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 199 checks (203 on a copy, 201 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -440,8 +447,8 @@ The modes:
   tracked files deleted in the working tree. So `.env`, `backups/`, `node_modules` and the docs snapshot never enter
   the copy. It refuses to run when `TMPDIR` is unset, so a builder's copy is written to its scratch folder.
 - **`--upgrade-from <ref>`** starts the copy from `<ref>` and seeds it, takes a hash of the saved content (the
-  ordered rows of `reports`, `dashboards` and `dashboard_items`, every column, a stack from before migration 0007 read as
-  that migration leaves it; only the hash is printed), then brings the target
+  ordered rows of `folders`, `reports`, `dashboards` and `dashboard_items`, every column, a stack from before migrations 0007 and
+  0008 read as they leave it; only the hash is printed), then brings the target
   (a commit, `HEAD` by default, or the working tree with `--worktree`) up over the same containers and volumes with
   `--remove-orphans`. The target tree gets the first tree's `.env`, to which the target's own
   `scripts/init-env.sh --add-missing` adds the keys the target needs (as on the live `.env` before such a deploy). It fails if the hash changed or the content is

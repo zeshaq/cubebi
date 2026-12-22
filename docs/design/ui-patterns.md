@@ -91,8 +91,8 @@ export default async function example(t) {
   content scrolls (a wide table at 390 px).
 - No literal id: a page is reached as a person reaches it, or by an object the check made. What a check makes is named
   with `t.name('…')` and deleted again by the check; anything left fails the run, and the script deletes it. Before the one
-  repeat a check can get (`net::ERR_NETWORK_CHANGED`) the runner removes the reports and dashboards its first attempt made,
-  by those names. A package whose checks create anything else extends that (`tests/ui/run.mjs`), and the count and the hash
+  repeat a check can get (`net::ERR_NETWORK_CHANGED`) the runner removes the reports, dashboards and folders its first attempt
+  made, by those names. A package whose checks create anything else extends that (`tests/ui/run.mjs`), and the count and the hash
   in `test-ui.sh`.
 - A check that starts a "view as" context stops it again. It belongs to a session that other checks use, so after a check
   that started one and failed, and before a repeat, the runner stops it and the line says so; `test-ui.sh` refuses to run
@@ -133,8 +133,8 @@ export default async function example(t) {
 `ui/Shell.jsx` holds the navigation rail and the page beside it, for a signed-in person only: the sign-in, signed-out,
 unsupported and session-retry views stand outside it (`App.jsx`), and so does the page shown while `GET /api/me` loads.
 
-- **Items and groups.** "Look": Dashboards, Reports. "Build": Explore, Data model. The permission rules are the ones the
-  top bar had, unchanged (`NAV` in `Shell.jsx`): Explore needs `content.write`, the Data model page `cube.sql`; a group
+- **Items and groups.** "Look": Home (since task 1.6.2), Dashboards, Reports. "Build": Explore, Data model. The permission rules are the ones the
+  top bar had, unchanged (`NAV` in `Shell.jsx`): Home needs `content.read`, which every role holds, Explore `content.write`, the Data model page `cube.sql`; a group
   with no item for the role is left out (a Viewer sees only "Look"). The current page's item is marked
   (`aria-current="page"`); a report's own page marks Reports. `#/reports` and `#/reports/<id>` replaced
   `#/charts` and `#/chart/<id>` with task 1.6.1, without an alias.
@@ -204,6 +204,28 @@ as](/guide/view-as)). The pure parts (the body sent, the banner's sentence, who 
   unsaved is left.
 - **"Unsaved changes"** are what the pages tell the app (`tellUnsaved`): in Explore a new report with anything chosen, or a
   saved report that differs; on a dashboard a change that is still being saved, or one that failed.
+
+## Home
+
+`pages/Home.jsx` (`#/home`, a folder `#/home/<id>`), since task 1.6.2 ([ADR 0040](/decisions/0040-folders)). Its pure parts (the way to
+a folder, the places something may go, the bodies it sends, what a failure says) are in `components/folders.js` and tested in
+`tests/web/folders.test.mjs`. An empty address still opens Dashboards.
+
+- **One place.** The folders, dashboards and reports in it, each a list under its heading; a list without a row has no heading.
+  A sentence at the top says that folders neither hide nor share anything. A folder's page has the folders above it as breadcrumbs.
+- **Three reads,** each with its own skeleton, error and "Try again". A place is called empty only when all three have answered. A
+  folder's page shows nothing else until the folders are known; a folder that does not exist offers the way back to Home.
+- **With `content.write`:** "New folder" (the primary action, for the folder that is open), "Move" on each report and dashboard, and a menu
+  on each folder (Rename, Move, Delete), which an open folder has under "More actions".
+- **New folder, Rename and Move** open the side panel (pattern 3), whose form Enter submits. The page makes room for it as
+  the dashboard does (below) and stays in use: another row's Move takes the panel over. Move's picker lists Home and every folder
+  by its whole path ("Sales / Europe"), without the moved folder and what is inside it; equal paths carry their number. Choosing
+  the place it already has sends nothing. **Delete** asks in a Dialog.
+- **A failure** stays in the panel or dialog, in the server's words (too deep, into its own branch); a folder that is not empty adds what
+  to do. The lists are read again behind it, so a place that is gone leaves the picker, which then shows a place that still exists.
+- **While the sign-in service does not answer,** the panel or dialog says that nothing has been changed yet; "Try again" sends the one
+  request now, Cancel or Escape drops it.
+- **Focus** returns to the control that opened the panel or dialog, and to "New folder" when its row has gone.
 
 ## The dashboard
 

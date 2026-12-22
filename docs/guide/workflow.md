@@ -58,14 +58,14 @@ builds, starts and verifies the stack and runs the API tests on every pull reque
 the docs deploy. A pull request that changes only files under `docs/` or Markdown files has no run of `ci.yml`; for
 it, condition 5 means the docs deploy. The secret check in CI sees no `.env` (it looks for token shapes only), so the
 secret check that counts for condition 3 is still the orchestrator's local run before the push. Every job of
-`ci.yml` must pass; it has twelve: `stack`, `api-sets`, `api (core)`, `api (roles)`, `api (audit)`, `api (view-as)`, `restore`, `restore-0007`,
+`ci.yml` must pass; it has thirteen: `stack`, `api-sets`, `api (core)`, `api (sessions)`, `api (roles)`, `api (audit)`, `api (view-as)`, `restore`, `restore-0007`,
 `restore-keycloak`,
 `keycloak`, `idp` and `static` (`idp`, since package 4 of epic 1.4, runs `./scripts/test-realm.sh --idp`, the proof with a
 second identity provider). The API tests run in the `api` jobs since package 10 of epic 1.4 and no longer in `stack`:
 `api-sets` runs `./scripts/test-api.sh --list-sets`, which prints the names of the sets from the script's own table, and
 there is one `api` job per name, so a set added to the table runs in CI without a change to `ci.yml`. Each `api` job
 builds, starts and verifies a stack of its own and runs `./scripts/test-api.sh --set <name>` on it: `core` is the
-`node --test` files, the session cases and the authorisation test matrix; `roles`, `audit` and `view-as` (three sets since package 2 of epic 1.7) are the program of that name.
+`node --test` files and the authorisation test matrix; `sessions` (since package 2 of epic 1.6) is the session cases; `roles`, `audit` and `view-as` (three sets since package 2 of epic 1.7) are the program of that name.
 A set is a part, not the whole run: the rehearsal and the orchestrator's runs use no argument.
 
 **A CI job stopped at its limit.** The limits of `stack` (15 minutes) and of each `api` job (20 minutes) are lines,
@@ -211,8 +211,8 @@ Standing rules for builders (rules 4 and 5 of the 1.1 plan):
 - **Tests never use a literal id.** A "missing" object is one the test created and then deleted itself; serial ids
   are not reused. Every object a test creates is named with the `apitest-` prefix and deleted again, also when the
   test fails.
-- **Saved content is compared by hash, not by count.** The hash is taken over the ordered rows of `reports`,
-  `dashboards` and `dashboard_items` through `docker exec <prefix>-db psql`, and only the hash is printed
+- **Saved content is compared by hash, not by count.** The hash is taken over the ordered rows of `folders`,
+  `reports`, `dashboards` and `dashboard_items` through `docker exec <prefix>-db psql`, and only the hash is printed
   (`scripts/test-api.sh` and `scripts/rehearse-rebuild.sh --upgrade-from` do this).
 - Tests that write run against a copy only: `./scripts/test-ui.sh` refuses the live address always;
   `./scripts/test-api.sh` and `./scripts/test-restore-runbook.sh` accept
@@ -780,7 +780,8 @@ The schema of `bi_app` changes only through a new file in `platform/migrations/`
    taken read-only and kept in the slot's scratch folder, never in the repository or `backups/` (rule 3 of the
    1.1 plan). Compare `pg_dump --schema-only` before and after, and the content hash, as package 5 did.
 4. Prove it on a copy (`./scripts/rehearse-rebuild.sh --worktree`, then `--upgrade-from main`); `verify.sh` checks
-   that the database reached the new number. Add tests for the behaviour that depends on it.
+   that the database reached the new number. Add tests for the behaviour that depends on it. A new migration also changes the
+   version `./scripts/test-realm.sh --idp` expects, so run that before the push.
 5. **Never edit a file once it has been applied anywhere**, and that includes a live deploy attempt that was rolled
    back: from the moment a deploy has reached `cubebi-migrate`, the file is frozen, and a correction is a new
    migration. The runner refuses an applied file whose bytes changed (even only its line endings). Once a file has

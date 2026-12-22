@@ -48,8 +48,8 @@
 # A hit fails the run.
 #
 # Leftovers: the objects of the checks are named apitest-ui-<random>-…. A check that is repeated (tests/ui/run.mjs) has what
-# its first attempt made removed first, by the runner. The run refuses to start while an apitest- report or dashboard
-# exists. At the end it counts them, fails on any, deletes those of this run (that exact prefix and random part,
+# its first attempt made removed first, by the runner. The run refuses to start while an apitest- report, dashboard
+# or folder exists. At the end it counts them, fails on any, deletes those of this run (that exact prefix and random part,
 # in a psql session under SET ROLE bi_app), and counts again. The delete also runs when the script is interrupted. After a
 # kill -9 of the script the container ends, but the objects stay and the next run refuses: make a new copy.
 # A "view as" context (plan 1.4 package 9) belongs to a session, and the runner stops one that a failed check left. The
@@ -592,9 +592,9 @@ why="$(dockerfile_problem "$ROOT/tests/ui/Dockerfile" "$NODE_IMAGE")" || refuse 
 
 # ---- 5. The copy ---------------------------------------------------------------------------------------------------
 psql_q() { docker exec "$COPY-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
-# leftovers: the number of reports and dashboards whose name starts with apitest- (as test-api.sh counts them).
+# leftovers: the number of reports, dashboards and folders whose name starts with apitest- (as test-api.sh counts them).
 leftovers() {
-  psql_q -c "select (select count(*) from reports where name like 'apitest-%') + (select count(*) from dashboards where name like 'apitest-%')"
+  psql_q -c "select (select count(*) from reports where name like 'apitest-%') + (select count(*) from dashboards where name like 'apitest-%') + (select count(*) from folders where name like 'apitest-%')"
 }
 # contexts: the number of sessions that hold a "view as" context; returns 1 when it is not read as a number.
 contexts() {
@@ -608,7 +608,8 @@ content_hash() {
   local out
   out="$(psql_q -c "select coalesce(json_agg(t order by t.id), '[]') from reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" 2>/dev/null)" || return 1
+    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from folders t" 2>/dev/null)" || return 1
   printf '%s' "$out" | sha256sum | cut -c1-64
 }
 
@@ -616,7 +617,7 @@ content_hash() {
   refuse "a container named $CONTAINER already exists (another run?); it is not removed automatically (test-ui.sh --clean removes it)"
 before_left="$(leftovers)" || refuse "could not read $COPY-db (is the copy running? KEEP=1 ./scripts/rehearse-rebuild.sh --worktree)"
 [ "$before_left" = 0 ] || {
-  echo "test-ui: $before_left apitest- report(s) or dashboard(s) already exist on $COPY-db; refusing to run." >&2
+  echo "test-ui: $before_left apitest- report(s), dashboard(s) or folder(s) already exist on $COPY-db; refusing to run." >&2
   echo "test-ui: they are left from a run that was killed, or were made by hand; make a new copy." >&2
   exit 1
 }
@@ -649,9 +650,15 @@ echo "Image: $IMAGE $(docker image inspect -f '{{.Id}}' "$IMAGE")"
 # ---- 6. The run ----------------------------------------------------------------------------------------------------
 OBJECTS="apitest-ui-$(openssl rand -hex 4)"
 [[ "$OBJECTS" =~ ^apitest-ui-[0-9a-f]{8}$ ]] || refuse "no random name for this run's objects"
-# delete_own: this run's reports and dashboards, by that exact prefix, as the app's own role.
+# delete_own: this run's dashboards and reports, then its folders, by that exact prefix, as the app's own role. The folders
+# go leaves first in the tree they form now (a check may have moved them): each round deletes those that hold nothing.
 delete_own() {
-  psql_q -q -c "begin; set local role bi_app; delete from dashboards where name like '$OBJECTS-%'; delete from reports where name like '$OBJECTS-%'; commit" >/dev/null
+  psql_q -q -c "begin; set local role bi_app; delete from dashboards where name like '$OBJECTS-%'; delete from reports where name like '$OBJECTS-%';
+    do \$\$ begin loop
+      delete from folders f where f.name like '$OBJECTS-%' and not exists (select from folders c where c.parent_id = f.id)
+        and not exists (select from reports r where r.folder_id = f.id) and not exists (select from dashboards d where d.folder_id = f.id);
+      exit when not found;
+    end loop; end \$\$; commit" >/dev/null
 }
 started=0; judged=0
 on_exit() {

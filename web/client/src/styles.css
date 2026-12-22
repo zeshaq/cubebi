@@ -446,6 +446,16 @@ button.link:hover { text-decoration: underline; background: none; }
 .more-menu > button { justify-content: center; min-width: 32px; padding: var(--space-1); }
 /* The data model's member tables are wider than a narrow screen: they scroll inside their card, not the page. */
 .model-view { overflow-x: auto; }
+/* Home: the folders, dashboards and reports of one place, each kind a list under its heading. */
+.home { position: relative; }
+.home-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.home-list h2 { margin: 0; }
+.home .list-main { min-width: 0; overflow-wrap: anywhere; }
+.home-folder { display: inline-flex; align-items: center; gap: var(--space-2); }
+.home-folder .icon { flex: none; color: var(--ink-2); }
+.home-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.home-form p { margin: 0; overflow-wrap: anywhere; }
+.home-form select, .home-form input { width: 100%; min-width: 0; }
 /* The audit log: the search form in even columns, as many as fit; the button stands on the fields' line. */
 .audit-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); align-items: end; gap: var(--space-3); }
 .audit-filters .field { min-width: 0; }

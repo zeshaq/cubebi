@@ -1,5 +1,7 @@
 // /api/dashboards: dashboards and their tiles (dashboard_items). The patterns are the permission table's
 // (src/permissions.ts).
+// A dashboard is in at most one folder, as a report is (folder_id; src/routes/reports.ts, ADR 0040); where its tiles' reports
+// are filed is their own.
 // Every change is written in one transaction with its audit record (plan 1.7 package 1, rule 3; src/audit.ts): a failed
 // audit insert rolls the change back and is answered 500 with errorAnswer's fixed body. A change that changes nothing
 // (an update or delete of something that does not exist) writes no record. A tile's records carry its dashboard's id.
@@ -9,7 +11,7 @@ import { actorOf, writeRecord } from '../audit.js';
 import { inTransaction } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
 import { PATHS } from '../permissions.js';
-import { need, parseId, requireString, type Body } from '../validate.js';
+import { isPlacementOnly, need, parseId, referenceField, requireString, type Body } from '../validate.js';
 
 /** At most this many ids in one reorder. */
 export const MAX_ORDER_IDS = 1000;
@@ -28,7 +30,11 @@ export const tileWidth = (v: unknown): 1 | 2 => (v === 2 ? 2 : 1);
 /** The statements of the changes (the unit tests answer them in a stand-in client). */
 export const DASHBOARD_SQL = {
   insert: 'INSERT INTO dashboards (name, description) VALUES ($1,$2) RETURNING *',
-  update: 'UPDATE dashboards SET name=$2, description=$3, date_range=$4, updated_at=now() WHERE id=$1 RETURNING *',
+  // The folder is kept in the statement itself unless the body named one ($5), so that a move made meanwhile stays.
+  update:
+    'UPDATE dashboards SET name=$2, description=$3, date_range=$4, ' +
+    'folder_id=CASE WHEN $5::boolean THEN $6::int ELSE folder_id END, updated_at=now() WHERE id=$1 RETURNING *',
+  place: 'UPDATE dashboards SET folder_id=$2, updated_at=now() WHERE id=$1 RETURNING *',
   // As for a report: the dashboard locked, its tiles deleted and counted by this transaction, then the dashboard.
   lock: 'SELECT id FROM dashboards WHERE id = $1 FOR UPDATE',
   deleteItems: 'DELETE FROM dashboard_items WHERE dashboard_id = $1',
@@ -96,16 +102,21 @@ export function registerDashboards(app: Express, pool: pg.Pool): void {
     PATHS.dashboard,
     wrap(async (req, res) => {
       const body = req.body as Body;
-      const name = requireString(body, 'name');
+      const folderId = referenceField(body, 'folder_id');
       const did = parseId(req.params.id);
+      let change: { text: string; values: unknown[] };
+      if (isPlacementOnly(body)) {
+        change = { text: DASHBOARD_SQL.place, values: [did, folderId] };
+      } else {
+        const name = requireString(body, 'name');
+        const placed = [folderId !== undefined, folderId ?? null];
+        const values = [did, name, body.description ?? '', body.date_range || null, ...placed];
+        change = { text: DASHBOARD_SQL.update, values };
+      }
       const actor = actorOf(res);
       const dashboard = await inTransaction(pool, async (db) => {
-        const { rows } = await db.query<{ id: number }>(DASHBOARD_SQL.update, [
-          did,
-          name,
-          body.description ?? '',
-          body.date_range || null,
-        ]);
+        // A folder that does not exist is a foreign-key violation, answered 404 by errorAnswer (and rolled back).
+        const { rows } = await db.query<{ id: number }>(change.text, change.values);
         if (rows[0]) await writeRecord(db, { actor, action: 'dashboard.update', objectId: rows[0].id });
         return rows[0];
       });
