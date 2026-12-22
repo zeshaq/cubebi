@@ -99,6 +99,10 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.6.6 | A chart-type recommendation when a query changes | S | | ☐ |
 | 2.6.7 | Bring a palette validator (colour-blind separation, contrast on both surfaces) into the repository and run it in CI, so the palette in `web/client/src/theme.js` can be re-checked | S | | ☐ |
 
+**2.6.1, first part (charts package 1, 2026-12-22):** every chart type is a file of its own under `web/client/src/components/charts/types/`
+([Charts](/reference/charts/), [ADR 0053](/decisions/0053-charts)). No new type yet, and the existing ones look as before, except that an
+unknown type is now a table and a donut over a time range without any row says so.
+
 ### 2.7 Explore upgrades
 
 | ID | Task | Size | Depends on | Status |
