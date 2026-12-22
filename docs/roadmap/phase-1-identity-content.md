@@ -102,11 +102,11 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.8.5 | A progress page on the docs site: how much of the roadmap is done, by task count and by size-weighted effort, per phase and per epic, generated from these pages (added on the owner's word, 2026-12-06) | S | 1.8.4 | ✅ |
 | 1.8.6 | Licence: Apache-2.0 (`LICENSE`, a short notice in the README and on the docs site) (O19) | S | | ✅ |
 | 1.8.7 | A security page: what protects data in CubeBI (the per-user Cube token, the views' access policies and masking, the query hook's refusals, the closed SQL login), the trust boundaries, what must never change, and the known gaps, each linked to its ADR; and `SECURITY.md`, how to report a vulnerability in this public repository (added on the owner's word, 2026-12-14) | S | 1.4.7 | ✅ |
-| 1.8.8 | The architecture and semantic-model guides brought up to date with epic 1.4: per-user tokens, access policies and masking, the query hook, the closed SQL login, and how to add a view or measure safely (every view carries a policy) (added on the owner's word, 2026-12-14) | S | 1.4.7 | ☐ |
+| 1.8.8 | The architecture and semantic-model guides brought up to date with epic 1.4: per-user tokens, access policies and masking, the query hook, the closed SQL login, and how to add a view or measure safely (every view carries a policy) (added on the owner's word, 2026-12-14) | S | 1.4.7 | ✅ |
 | 1.8.9 | A known-limitations page: every accepted gap, carried note and "answered, not changed" item of the plans and reviews, each with its source and the task that would close it, and a step of the workflow that keeps it current (added on the owner's word, 2026-12-14) | S |  | ☐ |
 | 1.8.10 | Releases: a changelog, release notes for each release, an upgrade guide for an existing install, and, for an operator who builds CubeBI from a pinned commit, the build steps, lock files and a list of everything downloaded (added on the owner's word, 2026-12-14) | M |  | ☐ |
 | 1.8.11 | A private record, outside this public repository, of the details of the environments CubeBI is deployed into (addresses, names, contacts), kept in DataMesh's own private repository (O23) with a rule for who keeps it current; the repository says only that it exists (added on the owner's word, 2026-12-14) | S |  | ☐ |
-| 1.8.12 | A developer guide: a module map of the platform service and the web client; how to add a route, a page, a migration, a realm script or a `verify.sh` check; and the request and response formats of the HTTP API (added on the owner's word, 2026-12-14) | M |  | ☐ |
+| 1.8.12 | A developer guide: a module map of the platform service and the web client; how to add a route, a page, a migration, a realm script or a `verify.sh` check; and the request and response formats of the HTTP API (added on the owner's word, 2026-12-14) | M |  | ✅ |
 | 1.8.13 | Docs that people can read: `docs/reference/configuration.md` split into the operator's reference and the test and tooling reference, and a short contributor guide (`CONTRIBUTING.md`) that sums up the working rules for a person rather than an agent (added on the owner's word, 2026-12-14) | M |  | ☐ |
 
 ## Exit criteria
@@ -270,3 +270,7 @@ providers. See the [backlog](backlog).
   work, live deploys still wait for a pause; (5) a standing acceptance of a failed fingerprint comparison when the orchestrator can prove that one of its own
   agents caused it and that nothing was harmed, each one reported. The rules pages change with the task, at the security
   tier; until then the changes rest on this entry. Planning of phases 2 to 4 starts at once; what is built of it waits as open pull requests for the tag of phase 1.
+- 2026-12-22: Task 1.8.12 built (plan 1.8 package 6): the [developer guide](/guide/developer) and the [HTTP API](/reference/http-api)
+  page. Their sidebar entries wait for the first later package that opens the site's configuration (follow-up F1 of plan 1.8).
+- 2026-12-22: Task 1.8.8 built (plan 1.8 package 5): the architecture guide follows a request from a person to their rows, and the
+  semantic-model guide says who sees what and how to add a measure, a dimension or a view without showing anyone more.

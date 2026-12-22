@@ -1,0 +1,473 @@
+---
+prev: false
+next: false
+---
+
+# HTTP API
+
+This page describes the requests CubeBI's platform service answers: what to send, and what comes back. It was checked against commit
+`be5d4a1`. If this page and the code differ, the code is right: `ROUTE_TABLE` in `platform/src/permissions.ts` holds every
+route and the permission it needs, and the handlers are in `platform/src/routes/`.
+
+**Ignore fields you do not know.** A later version may add a field to an answer.
+
+The rules behind the formats are in the configuration reference: [sessions and CSRF](/reference/configuration#session-and-csrf-gate),
+[roles and permissions](/reference/configuration#roles-and-permissions), [sign-in](/reference/configuration#sign-in). To change the API,
+read the [developer guide](/guide/developer#add-a-route).
+
+## What every call shares
+
+### Address and session
+
+The base address is `http://127.0.0.1:18450`, or the value of `CUBEBI_PUBLIC_URL` where it is set to another. Every path is
+case-sensitive and has no slash at its end.
+
+There is no API key. A caller signs in through the browser and then sends the session cookie, `cubebi_session` unless
+`CUBEBI_COOKIE_PREFIX` changes its first part. Without a valid session every route here but the health check is 401. Two paths are for the browser
+only and no client calls them for data: `GET /api/auth/login` sends it to the sign-in page, and `GET /api/auth/callback` is where it
+comes back. `POST /internal/query-log` is for Cube only, inside the stack's network; the proxy never passes it on.
+
+### Requests that change something
+
+Every request but `GET`, `HEAD` and `OPTIONS` needs these headers, a Cube query sent with `POST` too:
+
+| Header | Value |
+|---|---|
+| `X-CSRF-Token` | The `csrfToken` of `/api/me`. It belongs to the session |
+| `Origin` | Exactly the app's address. A browser sends it by itself |
+| `Sec-Fetch-Site` | If it is sent, it must be `same-origin`. A browser sends it by itself |
+
+From a script on one of the app's own pages:
+
+```js
+const me = await (await fetch('/api/me')).json();
+const answer = await fetch('/api/reports', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrfToken },
+  body: JSON.stringify({ name: 'Revenue by channel', query: { measures: ['sales.revenue'], dimensions: ['sales.channel'] } }),
+});
+```
+
+### Bodies, ids and times
+
+- **Bodies** are a JSON object with `Content-Type: application/json`, at most 1 MB. A body of another type is not read: it counts as `{}`. Unknown
+  fields are ignored, except where a route below says otherwise.
+- **Ids** are JSON numbers. The `id` of a row of the query log and of the audit log is a string, because it can grow larger than a
+  JSON number holds exactly.
+- **Times** are UTC, in the form `2026-12-22T10:00:00.000Z`. The one exception is the `report` inside a dashboard's tile:
+  there a time has up to six digits after the second and an offset, such as `2026-12-22T10:00:00.123456+00:00`.
+- **Lists** come whole. No list has pages. The two logs have a `limit`.
+- **`HEAD`** works for every `GET` under `/api/` but the health check and the two sign-in paths: the same status and headers, no body.
+- **`GET` again.** An answer to `GET` carries an `ETag`. Send it back in `If-None-Match`, and an answer that is still the same is 304 with no body.
+
+### Errors
+
+An error is a JSON object with one field, `error`. The texts below are fixed, unless the table says otherwise, so a program may compare them.
+An error that Cube itself answers has Cube's own text and status.
+
+```json
+{ "error": "name is required" }
+```
+
+| Status | Text | When |
+|---|---|---|
+| 400 | `bad id` | An id in the path or the body is not a whole number above 0. On the cancel route: the id has a character it may not have |
+| 400 | `<field> is required` | The field is missing or empty |
+| 400 | `<field> must be a string` | A name that is not text |
+| 400 | `<field> must not be null or empty` | A `viz` that is null or empty |
+| 400 | Other texts | Named with their route below |
+| 400 | The JSON parser's own message | The body is not valid JSON, or not an object or a list. This text is not fixed |
+| 401 | `Not signed in` | No session, or one that has ended |
+| 403 | `Request refused` | A header of the table above is missing or wrong. The text does not say which |
+| 403 | `Not allowed for your role` | The role does not hold the permission |
+| 403 | `Host not allowed` | The request was sent to a host name the app does not expect. The proxy checks the name first, and answers the same |
+| 404 | `Not found` | No such object, or no such path |
+| 404 | `Referenced item not found` | A new tile names a dashboard or report that does not exist |
+| 409 | Two texts | Only [view as](#view-as) |
+| 413 | The JSON parser's own message | The body is over 1 MB. This text is not fixed |
+| 500 | `Internal error` | Something failed inside. The text never says what |
+| 502 | `Cube is unreachable` | The platform got no answer from Cube |
+| 503 | `Sign-in service unavailable` | The session could not be checked with the identity provider. Send the request again later |
+| 503 | `Session store unavailable` | The session could not be read. Send the request again later |
+
+The checks run in this order: host name, session, CSRF, permission, then the body. So a request without a session is 401, whatever its body holds.
+
+### Permissions
+
+A person has one role in effect. Each role holds everything the role before it holds.
+
+| Lowest role | Permissions |
+|---|---|
+| Viewer | `signed-in`, `content.read`, `cube.query`, `cube.meta`, `cube.cancel` |
+| Explorer | `content.write` |
+| Developer | `cube.semantic-sql`, `cube.sql`, `cube.meta-extended`, `query-log.read` |
+| Admin | `admin` |
+
+## The signed-in person
+
+| Request | Permission | Answer |
+|---|---|---|
+| `GET /api/me` | `signed-in` | 200 with the person |
+| `POST /api/auth/logout` | `signed-in` | 200 `{}`. Ends this browser's session |
+| `POST /api/auth/logout-everywhere` | `signed-in` | 200 `{}`. Ends every session of the person |
+
+Neither sign-out needs a body.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sub` | text | The person's id at the identity provider. Compare people by this, not by name |
+| `username`, `displayName`, `email` | text | May be empty |
+| `groups` | list of texts | The person's own groups |
+| `roles` | list of texts | The person's own roles |
+| `role` | text | The role requests are decided with now: `viewer`, `explorer`, `developer` or `admin` |
+| `realRole` | text | The person's own role. It differs from `role` only while [view as](#view-as) is active |
+| `permissions` | list of texts | What `role` holds, sorted |
+| `viewAs` | object or null | The active context: `role`, `groups`, `country` |
+| `csrfToken` | text | For `X-CSRF-Token` |
+
+```json
+{
+  "sub": "00000000-0000-4000-8000-000000000001",
+  "username": "ann",
+  "displayName": "Ann Example",
+  "email": "ann@example.com",
+  "groups": ["finance"],
+  "roles": ["explorer"],
+  "role": "explorer",
+  "realRole": "explorer",
+  "permissions": ["content.read", "content.write", "cube.cancel", "cube.meta", "cube.query", "signed-in"],
+  "viewAs": null,
+  "csrfToken": "made-up-value"
+}
+```
+
+## Reports
+
+A report is a saved query and how to show it. Its query is of one of two kinds: `json`, a Cube query, or `sql`, a text in Semantic SQL
+([Reports](/reference/configuration#reports)).
+
+| Request | Permission | Answer |
+|---|---|---|
+| `GET /api/reports` | `content.read` | 200 with a list of reports, the last changed first |
+| `GET /api/reports/:id` | `content.read` | 200 with the report, or 404 |
+| `POST /api/reports` | `content.write` | 201 with the new report |
+| `PUT /api/reports/:id` | `content.write` | 200 with the changed report, or 404 |
+| `DELETE /api/reports/:id` | `content.write` | 204, also when there was no such report. Its tiles go from every dashboard |
+
+To save a report of the kind `sql`, a person also needs `cube.semantic-sql`. Without it the answer is the 403 for roles. This is decided after the
+body and the id have been checked.
+
+**What to send**, for `POST` and `PUT`:
+
+| Field | Type | Left out on `POST` | Left out on `PUT` |
+|---|---|---|---|
+| `name` | text, not empty | 400 | 400 |
+| `query` | `json`: a Cube query, as an object. `sql`: an object with the one key `sql`, a text that is not blank, at most 8192 characters | 400 | 400 |
+| `query_kind` | `json` or `sql` | `json` | 400 |
+| `viz` | an object: how to show the result. `type` is the kind of chart | `{"type":"table"}` | `{"type":"table"}`: the old value is lost |
+| `description` | text | empty | empty: the old value is lost |
+
+So a `PUT` sends the whole report, not only what changed. The platform stores a `json` query and `viz` as they are and does not check that Cube accepts
+them. On a `PUT` the body is checked before the id.
+
+The 400 texts of a report, beside the shared ones:
+
+- `query_kind is required` and `query_kind must be json or sql`
+- `query of an sql report must be an object with the one key sql`
+- `query.sql must be a non-empty string`
+- `query.sql must be at most 8192 characters`
+
+**What comes back:**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | number | |
+| `name`, `description` | text | |
+| `query` | object | What was sent. The order of the fields inside may differ |
+| `query_kind` | text | `json` or `sql` |
+| `viz` | object | What was sent, or the default |
+| `owner_sub` | text or null | The `sub` of the person who created it. Null for a report from before owners were recorded. A body cannot set it |
+| `version` | number | 1 for a new report, and one more at every `PUT`. A body cannot set it, and nothing compares it: the last write wins |
+| `created_at`, `updated_at` | time | |
+
+```json
+{
+  "id": 12,
+  "name": "Revenue by channel",
+  "description": "",
+  "query": { "measures": ["sales.revenue"], "dimensions": ["sales.channel"] },
+  "viz": { "type": "bar" },
+  "created_at": "2026-12-22T10:00:00.000Z",
+  "updated_at": "2026-12-22T10:05:00.000Z",
+  "query_kind": "json",
+  "owner_sub": "00000000-0000-4000-8000-000000000001",
+  "version": 2
+}
+```
+
+## Dashboards
+
+| Request | Permission | Answer |
+|---|---|---|
+| `GET /api/dashboards` | `content.read` | 200 with a list of dashboards, the last changed first, each with `item_count` |
+| `GET /api/dashboards/:id` | `content.read` | 200 with the dashboard and its `items`, or 404 |
+| `POST /api/dashboards` | `content.write` | 201 with the new dashboard |
+| `PUT /api/dashboards/:id` | `content.write` | 200 with the changed dashboard, or 404 |
+| `DELETE /api/dashboards/:id` | `content.write` | 204, also when there was no such dashboard. Its tiles go too, their reports stay |
+
+**What to send:**
+
+| Field | Type | Left out on `POST` | Left out on `PUT` |
+|---|---|---|---|
+| `name` | text, not empty | 400 | 400 |
+| `description` | text | empty | empty: the old value is lost |
+| `date_range` | text, a date range as Cube reads it, such as `last 6 months` | Not read on a `POST`: a new dashboard has none | null: the old value is lost |
+
+The platform stores `date_range` and does nothing with it. The client puts it in place of the date range of each tile's Cube query.
+
+**What comes back:**
+
+| Field | Type | Where |
+|---|---|---|
+| `id` | number | Always |
+| `name`, `description` | text | Always |
+| `date_range` | text or null | Always |
+| `created_at`, `updated_at` | time | Always |
+| `item_count` | number | Only in the list |
+| `items` | list of [tiles](#tiles), in their order | Only in the answer for one dashboard |
+
+```json
+{
+  "id": 4,
+  "name": "Sales overview",
+  "description": "",
+  "date_range": "last 6 months",
+  "created_at": "2026-12-22T10:00:00.000Z",
+  "updated_at": "2026-12-22T10:10:00.000Z",
+  "items": [
+    {
+      "id": 31,
+      "position": 0,
+      "width": 2,
+      "report": {
+        "id": 12,
+        "name": "Revenue by channel",
+        "description": "",
+        "query": { "measures": ["sales.revenue"], "dimensions": ["sales.channel"] },
+        "viz": { "type": "bar" },
+        "created_at": "2026-12-22T10:00:00.123456+00:00",
+        "updated_at": "2026-12-22T10:05:00.654321+00:00",
+        "query_kind": "json",
+        "owner_sub": "00000000-0000-4000-8000-000000000001",
+        "version": 2
+      }
+    }
+  ]
+}
+```
+
+## Tiles
+
+A tile shows one report on one dashboard. In the paths, `:id` is the dashboard and `:itemId` is the tile, not the report.
+
+| Request | Permission | Answer |
+|---|---|---|
+| `POST /api/dashboards/:id/items` | `content.write` | 201 with the new tile, at the end. 404 `Referenced item not found` when the dashboard or the report does not exist |
+| `PUT /api/dashboards/:id/items/:itemId` | `content.write` | 200 with the changed tile. 404 when this dashboard has no such tile |
+| `DELETE /api/dashboards/:id/items/:itemId` | `content.write` | 204, also when there was no such tile. The report stays |
+| `PUT /api/dashboards/:id/order` | `content.write` | 204. 404 when there is no such dashboard |
+
+**What to send:**
+
+| Request | Field | Type | Left out |
+|---|---|---|---|
+| `POST` of a tile | `report_id` | id of a report | 400 `report_id is required` |
+| `POST` and `PUT` of a tile | `width` | 2 for a wide tile. Anything but the number 2 is stored as 1 | 1, also on a `PUT` |
+| The order | `itemIds` | list of tile ids, at most 1000, in the order wanted | 400 `itemIds must be an array of at most 1000 ids` |
+
+A `PUT` of a tile changes only its width. In the order, each tile gets its place in the list as its position, counted from 0. An id that is not a tile
+of this dashboard is ignored without an error, and a tile that is not in the list keeps the position it had. So send all of them.
+
+**What comes back** has two forms. Inside a dashboard a tile has `id`, `position`, `width` and `report`, the whole report. As the answer to its
+own `POST` or `PUT` it has the ids instead:
+
+```json
+{ "id": 31, "dashboard_id": 4, "report_id": 12, "position": 0, "width": 2 }
+```
+
+## View as
+
+An admin can have their own session answered as another role, set of groups and country would be. What that does is in
+[View as](/reference/configuration#view-as).
+
+| Request | Permission | Answer |
+|---|---|---|
+| `POST /api/admin/view-as` | `admin`, by the person's own role | 201 with the context |
+| `DELETE /api/admin/view-as` | `admin`, by the person's own role | 204 |
+
+The body has exactly these three fields. Another field, or one left out, is 400.
+
+| Field | Type |
+|---|---|
+| `role` | `viewer`, `explorer`, `developer` or `admin` |
+| `groups` | list of up to 20 different names. It may be empty. It comes back sorted |
+| `country` | a name, or null |
+
+A name has 1 to 64 characters: letters `A` to `Z` in either case, digits, and inside the name also a space, `.`, `_`, `:` and `-`. A name that looks
+like a token is refused.
+
+```json
+{ "role": "viewer", "groups": ["finance"], "country": "Germany" }
+```
+
+- 400 `Not a view-as context: role, groups and country of the fixed form`
+- 409 `A view-as context is already active; stop it first`, on a start
+- 409 `No view-as context is active`, on a stop
+- 401 when the session ended while the request ran
+
+## Query log
+
+`GET /api/query-log` needs `query-log.read`. It answers 200 with a list, the newest first.
+
+| Parameter | Rule |
+|---|---|
+| `limit` | A whole number. 100 when it is left out, is 0 or is not a number. Otherwise kept within 1 to 1000 |
+| `status` | `success` or `error`. Any other value is ignored, and the list is not filtered |
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | |
+| `at` | time | When the record was made |
+| `request_id` | text or null | The request's id ([Cube requests](#cube-requests)) |
+| `status` | text | `success` or `error` |
+| `event` | text | The name Cube gives the event |
+| `api_type` | text or null | Which of Cube's interfaces was asked |
+| `user_sub` | text or null | The `sub` of the person who asked |
+| `query` | object or null | The query. In place of one that is too large or too deep, an object with `"omitted": true` ([Query-log events](/reference/configuration#query-log-events)) |
+| `sql` | text or null | The SQL Cube generated. A long one is cut |
+| `duration_ms` | number or null | |
+| `used_pre_aggregations` | true or false | |
+| `db_type` | text or null | |
+| `error` | text or null | |
+| `username` | text or null | The person's username at their latest sign-in. Null when no sign-in is recorded |
+
+```json
+[
+  {
+    "id": "5120",
+    "at": "2026-12-22T10:00:00.000Z",
+    "request_id": "00000000-0000-4000-8000-0000000000aa-my-run-7",
+    "status": "success",
+    "event": "Load Request Success",
+    "api_type": "rest",
+    "user_sub": "00000000-0000-4000-8000-000000000001",
+    "query": { "measures": ["sales.revenue"] },
+    "sql": "SELECT …",
+    "duration_ms": 42,
+    "used_pre_aggregations": true,
+    "db_type": "postgres",
+    "error": null,
+    "username": "ann"
+  }
+]
+```
+
+## Audit log
+
+`GET /api/audit-log` needs `admin`, by the role in effect: an admin who views as a lower role is refused. It answers 200 with an
+object, never a list.
+
+Every parameter is optional, and all that are given must hold.
+
+| Parameter | Rule |
+|---|---|
+| `actor_sub` | The person's `sub`, exactly. 1 to 255 characters |
+| `actor_name` | Part of the username, in any case. 1 to 255 characters |
+| `action`, `outcome` | One of the values in [Audit log](/reference/configuration#audit-log) |
+| `from`, `to` | A time with its zone: `2026-12-22T10:00Z`, with seconds and milliseconds or without, `Z` or an offset such as `+06:00` (write the `+` as `%2B`). `from` is included, `to` is not. `from` must not be after `to` |
+| `limit` | A whole number. 100 when it is left out. Kept within 1 to 200 |
+
+A value that breaks its rule, or a parameter given twice, is 400 `Bad request`. An unknown parameter is ignored.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `rows` | list | The records, the newest first |
+| `truncated` | true or false | True when more records match than the limit let through. Narrow the time to see them: there is no next page |
+
+Each record has:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | |
+| `at` | time | |
+| `actor_sub`, `actor_name` | text | The person, and their username at that time |
+| `action` | text | |
+| `outcome` | text | `ok`, `refused` or `failed` |
+| `object_type`, `object_id` | text or null | What it was done to. `object_id` is text also when it is a number |
+| `detail` | object | Depends on the action. Often empty |
+
+```json
+{
+  "rows": [
+    {
+      "id": "90210",
+      "at": "2026-12-22T10:00:00.000Z",
+      "actor_sub": "00000000-0000-4000-8000-000000000001",
+      "actor_name": "ann",
+      "action": "report.delete",
+      "outcome": "ok",
+      "object_type": "report",
+      "object_id": "12",
+      "detail": { "cascaded_items": 1 }
+    }
+  ],
+  "truncated": false
+}
+```
+
+## Health
+
+`GET /api/health` needs no session. It answers 200 when the platform can reach its database, else 500. It says nothing about Cube.
+
+```json
+{ "ok": true }
+```
+
+## Cube requests
+
+The platform passes these requests on to Cube and answers with Cube's status and text. What a body and an answer hold is Cube's, described in Cube's own
+documentation. Which rows a person gets is decided inside Cube, by the access policies of the views.
+
+| Request | Permission | What it does |
+|---|---|---|
+| `POST /cubejs-api/v1/load` | `cube.query` | Runs a query: `{"query": {…}}` |
+| `GET /cubejs-api/v1/meta` | `cube.meta` | The views, and their measures and dimensions. With anything after a `?`, even nothing, it needs `cube.meta-extended` |
+| `POST /cubejs-api/v1/sql` | `cube.sql` | The SQL Cube would run for a query |
+| `POST /cubejs-api/v1/dry-run` | `cube.sql` | Checks a query without running it |
+| `POST /cubejs-api/v1/cubesql` | `cube.semantic-sql` | Runs a text in Semantic SQL: `{"query": "SELECT …"}` |
+| `POST /cubejs-api/v1/cubesql/params` | `cube.semantic-sql` | Names the `:name` placeholders of such a text and their types |
+| `POST /cubejs-api/v1/convert-query` | `cube.semantic-sql` | Turns such a text into a Cube query. It needs both `"input": "sql"` and `"output": "rest"` beside `query` |
+| `POST /cubejs-api/v1/sql-filters` | `cube.semantic-sql` | Adds filters to such a text: `query` and `add` |
+| `DELETE /cubejs-api/v1/running-query/:id` | `cube.cancel` | Stops a running query |
+
+The table shows one method for each path. The platform passes on any other method too, under the same rule for the permission, and Cube decides what it
+answers; only the cancel route takes `DELETE` alone. `load`, `sql`, `dry-run` and `sql-filters` also take a `GET`, with the query in the
+parameter `query` of the address. A `GET` needs no CSRF token. `sql-filters` then lists the filters the text already has. Any other path under `/cubejs-api/v1/` is 404.
+
+What the platform adds:
+
+- **The person's token.** The platform signs one for every request. A caller never sends one, and a caller's own `Authorization` header is not passed on.
+- **The request id.** Send `x-request-id` with 1 to 64 letters, digits, `_` or `-`, and the query log's `request_id` holds it after an id of
+  the platform's; Cube may add an ending of its own. Any other value is dropped.
+- **Its own errors:** 400 `bad id` for the cancel route, where an id has 1 to 200 letters, digits, `_` or `-`, and 502 when Cube cannot be reached.
+
+Two of Cube's answers are easy to misread:
+
+- **"Continue wait".** A query that takes long is answered 200 with `{"error": "Continue wait"}`. It is not a failure. Send the same
+  request again until another answer comes. The library `@cubejs-client/core` does this by itself.
+- **`cubesql` answers lines, not one JSON value.** Each line is a JSON object: first the columns, then the rows in one or more lines with `data`.
+  An error can arrive as a line with `error` in an answer whose status is 200, so read the lines before you trust the status.
+
+```json
+{ "query": { "measures": ["sales.revenue"], "dimensions": ["sales.channel"] } }
+```
