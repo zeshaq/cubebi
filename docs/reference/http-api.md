@@ -71,7 +71,7 @@ An error that Cube itself answers has Cube's own text and status.
 
 | Status | Text | When |
 |---|---|---|
-| 400 | `bad id` | An id in the path or the body is not a whole number above 0. On the cancel route: the id has a character it may not have |
+| 400 | `bad id` | An id in the path or the body is not a whole number from 1 to 2147483647. On the cancel route: the id has a character it may not have |
 | 400 | `<field> is required` | The field is missing or empty |
 | 400 | `<field> must be a string` | A name that is not text |
 | 400 | `<field> must not be null or empty` | A `viz` that is null or empty |

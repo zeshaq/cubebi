@@ -62,7 +62,9 @@
 #               holds no app tables, and deletes nothing; put it back: the content is what it was.
 #   refused     a dump from a newer version (a schema_migrations row no file has): the migrations refuse, `up`
 #               fails, the platform is not started; put it back: everything is as before.
-#   undo        (with a report in a nested folder, plan 1.6 package 2) put-back after a restore that completed: it prints what it is about to drop and put back, and the
+#   undo        (with a report in a nested folder, plan 1.6 package 2) put-back after a restore that completed. First the backup
+#               that holds them is restored into the scratch database: the content is all there. After the restore the counts
+#               block prints the counts of both schemas; put-back prints what it is about to drop and put back, and the
 #               content from before the restore is back, without the session row the test made before the restore
 #               (plan 1.3 package 1: put-back empties sessions too).
 #   older       a dump with no schema_migrations (taken before versioned migrations, so without the tables sessions,
@@ -983,11 +985,11 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$
 yes_if() { if "$@"; then echo yes; else echo no; fi; }
 
 psql_q() { docker exec -i "$DB" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
-# content_hash: SHA-256 of the ordered rows of public.reports, dashboards and dashboard_items; "no-tables" if they
-# cannot be read (an empty public).
+# content_hash [database]: SHA-256 of the ordered rows of public.reports, dashboards, dashboard_items and folders (default
+# those of bi_app); "no-tables" if they cannot be read (an empty public).
 content_hash() {
   local out
-  out="$(psql_q -c "select coalesce(json_agg(t order by t.id), '[]') from public.reports t" \
+  out="$(psql_q -d "${1:-bi_app}" -c "select coalesce(json_agg(t order by t.id), '[]') from public.reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from public.dashboards t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from public.dashboard_items t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from public.folders t" 2>/dev/null)" || { echo no-tables; return 0; }
@@ -1483,6 +1485,7 @@ fi
 if want undo; then
   echo "Case undo: put-back after a restore that completed"
   add_test_audit undo-dump; backup; D="$NEW_DUMP"; AD="$(audit_state)"; undo_counts="$(counts_now)"
+  undo_more="$(awk '{ print $1 + 1, $2, $3, $4 + 2 }' <<<"$undo_counts")"   # one report and two folders more
   add_test_report undo; HU1="$(content_hash)"
   inner="$(add_test_folders undo)"; HU2="$(content_hash)"
   psql_q -c "update public.reports set folder_id = $inner where name = 'apitest-restore-undo'" >/dev/null
@@ -1491,6 +1494,10 @@ if want undo; then
     "$(printf '%s\n' "$H0" "$HU1" "$HU2" "$HU" | grep -E '^[0-9a-f]{64}$' | sort -u | grep -c .)" 4
   add_test_session undo
   add_test_audit undo-before; backup; AB="$(audit_state)"
+  scratch_db "$ROOT/$NEW_DUMP" "select 1"
+  check "undo: a backup taken now restores the nested folders and the filed report too (the content hash of a scratch database)" \
+    "$(content_hash "$SCRATCH_DB")" "$HU"
+  drop_scratch
   run_block restore DUMP="$D"
   check "undo: the dump's audit rows and those from before the restore differ (each has a made-up row of its own)" \
     "$(yes_if [ "$AD" != "$AB" ])" yes
@@ -1498,11 +1505,15 @@ if want undo; then
   check "undo: the restore block exits 0, with the dump's content and the content from before set aside" \
     "$RC $(content_hash) $(saved="$(saved_schemas)"; [ -n "$saved" ] && saved_hash "$saved")" "0 $H0 $HU"
   platform_up "undo: the platform is up after the restore"
+  run_block counts
+  check "undo: the counts block prints the counts of public and of the set-aside schema (one report and two folders more)" \
+    "$(printf '%s\n' "$OUT" | sed -nE 's/^ (public|restore_saved_[0-9_]+) +\| +([0-9]+) \| +([0-9]+) \| +([0-9]+) \| ([0-9]+) *$/\1 \2 \3 \4 \5/p' | paste -sd'|' -)" \
+    "public $undo_counts|$(saved_schemas) $undo_more"
   run_block put-back
   check "undo: the put-back block exits 0" "$RC" 0
   check "  ... having printed what it was about to drop (public, with its counts) and what it put back (one report and two folders more)" \
     "$(printf '%s\n' "$OUT" | sed -nE 's/^(About to drop schema public|and put back schema restore_saved_[0-9_]+), which holds ([0-9]+) report\(s\), ([0-9]+) dashboard\(s\), ([0-9]+) tile\(s\) and ([0-9]+) folder\(s\)\.$/\2 \3 \4 \5/p' | paste -sd'|' -)" \
-    "$undo_counts|$(awk '{ print $1 + 1, $2, $3, $4 + 2 }' <<<"$undo_counts")"
+    "$undo_counts|$undo_more"
   check "undo, after put-back: the content is the one from before the restore, the folders and the report's place included" \
     "$(content_hash) $(psql_q -c "select count(*) from public.reports where name = 'apitest-restore-undo' and folder_id = $inner")" "$HU 1"
   check "undo, after put-back: audit_log holds exactly the rows from before the restore (count and hash)" "$(audit_state)" "$AB"

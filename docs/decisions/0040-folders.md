@@ -33,7 +33,8 @@ Reports and dashboards stood in two flat lists. Task 1.6.2 lets people file them
 - **The foreign keys decide a delete.** Deleting is one `DELETE`; the database's refusal becomes the 409. This holds also
   when something is filed in the folder at the same moment: either the filing is refused (404) or the delete (409).
 - **Filing has a form of its own.** `PUT /api/reports/:id` and `PUT /api/dashboards/:id` take `folder_id` in a full save, and
-  a body with exactly that one key changes the place and nothing else.
+  a body with exactly that one key changes the place and nothing else a person saved. It is a change like any other: the time
+  of the last update moves.
   - A full save without `folder_id` keeps the place, also one changed since the page was loaded.
   - The one-key form is a change of metadata also for an `sql` report, so an Explorer may file one. Saving or running its SQL
     still needs `cube.semantic-sql`, as ADR 0039 says: any further field makes it a full save, with every check of one.

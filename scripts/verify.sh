@@ -171,7 +171,7 @@
 #
 # Folders (plan 1.6 package 2, task 1.6.2, ADR 0040): two checks of bi_app's catalogue, never of the rows (no name is
 # printed), read as cubebi_ops: the table folders is owned by bi_app with exactly the columns, defaults, primary key and
-# three CHECK constraints of migration 0008; and reports and dashboards each have folder_id (int, nullable, no default),
+# three CHECK constraints of migration 0008, and no unique constraint (a name may come twice); and reports and dashboards each have folder_id (int, nullable, no default),
 # the three references to folders (a parent, a report's and a dashboard's folder) are validated and ON DELETE RESTRICT, so
 # that no delete can take content with it, and each referencing column has its index, valid.
 #
@@ -690,7 +690,7 @@ FOLDERS_PLACES+=";dashboards_folder_id_fkey on dashboards validated FOREIGN KEY 
 FOLDERS_PLACES+=" ; folders_parent_id_fkey on folders validated FOREIGN KEY (parent_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
 FOLDERS_PLACES+=" ; reports_folder_id_fkey on reports validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
 FOLDERS_PLACES+=";dashboards_folder_id_idx valid btree (folder_id) ; folders_parent_id_idx valid btree (parent_id) ; reports_folder_id_idx valid btree (folder_id)"
-FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migration 0008"
+FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migration 0008, and no unique constraint"
 FO_C2="reports and dashboards have folder_id (nullable), and the three references to folders are validated, ON DELETE RESTRICT and indexed (migration 0008)"
 # folders_readout: two lines "<key>|<value>" (table, places) read from bi_app's catalogue, or nothing on failure. As
 # audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?".
@@ -706,7 +706,7 @@ folders_readout() {
     select 1 as n, 'table'::text as k, concat_ws(';', coalesce((select pg_get_userbyid(relowner)::text from pg_class where oid = (select f from t)), 'none'),
         coalesce((select string_agg(def, ',' order by attnum) from cols where attrelid = (select f from t)), 'none'),
         coalesce((select string_agg(conname::text || ' ' || pg_get_constraintdef(oid), ' ; ' order by conname::text collate \"C\")
-          from pg_constraint where conrelid = (select f from t) and contype in ('c', 'p')), 'none')) as v
+          from pg_constraint where conrelid = (select f from t) and contype in ('c', 'p', 'u')), 'none')) as v
     union all select 2, 'places', concat_ws(';',
         coalesce((select string_agg(rel || '.' || def, ',' order by rel) from cols
           where col = 'folder_id' and (attrelid = (select r from t) or attrelid = (select d from t))), 'none'),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { api, can } from '../api.js';
 import { HOME, destinations, failure, inFolder, pathText, pathTo, placeOf, requestFor } from '../components/folders.js';
 import { reportHref } from '../components/reportQuery.js';
@@ -26,8 +26,13 @@ import { describeReport } from './Reports.jsx';
 //   Dialog. One request per action. While it waits for the sign-in service, "Try again" sends it now and Cancel drops it. A
 //   failure stays where the person is looking until they try again or cancel. After any end but a dropped one the three lists
 //   are read again, so that a folder someone else deleted is gone from the page and the picker.
+// - Choosing what the open panel already shows (New folder again, the same row's Move) keeps what was typed or chosen and brings
+//   the focus back into it. Focus never ends on nothing: it returns to the control that opened the panel or dialog, else goes to
+//   "New folder", or to "Go to Home" on the page of a folder that is gone.
 // - Moving a report or dashboard sends its new place only (components/folders.js), never the rest of it.
 // - Without content.write (a Viewer) the page only shows. The server decides; the page hides.
+
+const MAX_NAME = 200; // characters (code points), as the server counts them (platform/src/routes/folders.ts)
 
 const strings = {
   home: 'Home',
@@ -63,8 +68,10 @@ const strings = {
   },
   createIn: (path) => `The folder is made in: ${path}`,
   isIn: (path) => `It is now in: ${path}`,
+  chosen: (path) => `Chosen: ${path}`,
   name: 'Name',
   nameNeeded: 'Give the folder a name.',
+  nameTooLong: `The name is too long. It can have at most ${MAX_NAME} characters.`,
   destination: 'Move to',
   confirm: { create: 'Create', rename: 'Save', move: 'Move', delete: 'Delete folder' },
   busy: { create: 'Creating…', rename: 'Saving…', move: 'Moving…', delete: 'Deleting…' },
@@ -122,7 +129,11 @@ function ListState({ name, list, onRetry }) {
   return list.rows ? null : <Skeleton lines={2} label={strings.loading[name]} />;
 }
 
-const CLOSED = { act: null, kind: 'folder', thing: null, folderId: null, name: '', place: HOME, busy: false, waiting: null, error: '' };
+const CLOSED = { act: null, kind: 'folder', thing: null, folderId: null, name: '', place: HOME, busy: false, waiting: null, error: '', opening: 0 };
+
+// Whether the open folder was just deleted: its page ends with it, so the page of the folder it was in, which opens next, says
+// so (the toast) and takes the focus. Read once, as that page opens.
+let openFolderDeleted = false;
 
 export default function Home({ id, navigate }) {
   const writes = can('content.write');
@@ -132,7 +143,8 @@ export default function Home({ id, navigate }) {
   const abort = useRef(null);
   const alive = useRef(true); // false once the page is left: an action that ends later moves nobody anywhere
   const newButton = useRef(null);
-  const wantsFocus = useRef(false); // an action ended: if its row went, focus goes to the page's first action
+  const homeButton = useRef(null); // "Go to Home", on the page of a folder that is not there
+  const wantsFocus = useRef(false); // the panel or dialog closed: if the control that opened it went, focus goes to the page's first action
   const tree = lists.folders.rows;
   const path = tree && id !== undefined ? pathTo(tree, id) : [];
   const folder = path?.length ? path[path.length - 1] : null;
@@ -140,6 +152,11 @@ export default function Home({ id, navigate }) {
 
   useEffect(() => {
     alive.current = true;
+    if (openFolderDeleted) {
+      openFolderDeleted = false;
+      wantsFocus.current = true;
+      setToast({ id: 1, message: strings.done.delete });
+    }
     return () => {
       alive.current = false;
       abort.current?.abort(); // drops a request that still waits for the sign-in service; one being sent runs to its end
@@ -150,12 +167,20 @@ export default function Home({ id, navigate }) {
   useEffect(() => {
     if (!wantsFocus.current || ask.act || NAMES.some((name) => lists[name].loading)) return;
     wantsFocus.current = false;
-    if (document.activeElement === document.body) newButton.current?.focus();
+    if (document.activeElement === document.body) (newButton.current || homeButton.current)?.focus();
   }, [lists, ask.act]);
 
   const open = (act, kind = 'folder', thing = null) => {
     if (ask.busy) return; // its request runs: the open panel shows it
-    setAsk({ ...CLOSED, act, kind, thing, folderId: here, name: act === 'rename' ? thing.name : '', place: thing ? placeOf(kind, thing) : HOME });
+    setAsk((a) => {
+      const opening = a.opening + 1; // counted, so that the panel takes the focus each time (its focusKey)
+      if (a.act === act && a.kind === kind && a.thing?.id === thing?.id) return { ...a, opening }; // open already: nothing typed is lost
+      return { ...CLOSED, act, kind, thing, folderId: here, name: act === 'rename' ? thing.name : '', place: thing ? placeOf(kind, thing) : HOME, opening };
+    });
+  };
+  const close = () => {
+    wantsFocus.current = true;
+    setAsk(CLOSED);
   };
   // What the open panel is about, as the lists hold it now (they may have been read again while it was open).
   const newestOf = (kind, thing) => (kind === 'folder'
@@ -179,9 +204,13 @@ export default function Home({ id, navigate }) {
       setAsk((a) => ({ ...a, error: strings.nameNeeded }));
       return;
     }
+    if ((act === 'create' || act === 'rename') && Array.from(ask.name.trim()).length > MAX_NAME) {
+      setAsk((a) => ({ ...a, error: strings.nameTooLong }));
+      return;
+    }
     const request = requestFor({ ...ask, thing, place });
     if (!request) {
-      setAsk(CLOSED); // nothing to change, so nothing is sent
+      close(); // nothing to change, so nothing is sent
       return;
     }
     const controller = new AbortController();
@@ -198,7 +227,7 @@ export default function Home({ id, navigate }) {
     } catch (e) {
       if (!alive.current) return;
       if (e?.name === 'AbortError') {
-        setAsk(CLOSED); // dropped while it waited: the platform had refused it, so nothing was changed
+        close(); // dropped while it waited: the platform had refused it, so nothing was changed
         return;
       }
       setAsk((a) => ({ ...a, busy: false, waiting: null, error: failure(act, e, strings.failures) }));
@@ -207,11 +236,11 @@ export default function Home({ id, navigate }) {
     }
     if (!alive.current) return;
     if (act === 'delete' && kind === 'folder' && thing.id === here) {
+      openFolderDeleted = true;
       navigate(thing.parent_id === null ? '#/home' : `#/home/${thing.parent_id}`); // the open folder is gone: to the one it was in
       return;
     }
-    wantsFocus.current = true;
-    setAsk(CLOSED);
+    close();
     setToast((t) => ({ id: t.id + 1, message: strings.done[act] }));
     read();
   };
@@ -220,7 +249,7 @@ export default function Home({ id, navigate }) {
   // Safe to call twice (ui/Dialog.jsx). While the request is being sent its outcome follows, and nothing closes.
   const cancel = () => {
     if (ask.waiting) abort.current?.abort();
-    else if (!ask.busy) setAsk(CLOSED);
+    else if (!ask.busy) close();
   };
 
   let waiting = '';
@@ -236,9 +265,10 @@ export default function Home({ id, navigate }) {
     return p && (about ? strings.isIn(whole(p)) : strings.createIn(whole(p)));
   };
 
+  // The same key in both layouts below: the open panel stays the same one when the open folder turns out to be gone.
   const parts = (
-    <>
-      <SidePanel open={Boolean(inPanel)} title={inPanel ? strings.panel[ask.act](about?.name) : ''} focusKey={`${ask.act} ${ask.kind} ${ask.thing?.id}`} onClose={cancel}>
+    <Fragment key="parts">
+      <SidePanel open={Boolean(inPanel)} title={inPanel ? strings.panel[ask.act](about?.name) : ''} focusKey={ask.opening} onClose={cancel}>
         <form
           className="home-form"
           onSubmit={(e) => {
@@ -249,11 +279,14 @@ export default function Home({ id, navigate }) {
           {inPanel && placeText() && <p className="muted small">{placeText()}</p>}
           {noPicker && <ListState name="folders" list={lists.folders} onRetry={() => read(['folders'])} />}
           {ask.act === 'move' ? tree && (
-            <Field label={strings.destination}>
-              <select value={place} aria-disabled={ask.busy || undefined} onChange={(e) => change({ place: e.target.value })}>
-                {places.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </Field>
+            <>
+              <Field label={strings.destination}>
+                <select value={place} aria-disabled={ask.busy || undefined} onChange={(e) => change({ place: e.target.value })}>
+                  {places.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </Field>
+              <p className="small">{strings.chosen(places.find(({ value }) => value === place).label)}</p>
+            </>
           ) : (
             <Field label={strings.name}>
               <input value={ask.name} readOnly={ask.busy} onChange={(e) => change({ name: e.target.value })} />
@@ -281,7 +314,7 @@ export default function Home({ id, navigate }) {
         <p>{ask.act === 'delete' && strings.deleteText(about.name)}</p>
       </Dialog>
       <Toast id={toast.id} message={toast.message} tone="success" onDismiss={() => setToast((t) => ({ ...t, message: '' }))} />
-    </>
+    </Fragment>
   );
 
   // A folder's name and place are only known with the tree, so its page waits for that read.
@@ -290,7 +323,7 @@ export default function Home({ id, navigate }) {
       <div className={`page home${inPanel ? ' with-panel' : ''}`}>
         <PageHeader crumbs={[{ label: strings.home, href: '#/home' }]} title={strings.folders} />
         {tree
-          ? <EmptyState message={strings.missing} action={<Button href="#/home">{strings.back}</Button>} />
+          ? <EmptyState message={strings.missing} action={<Button href="#/home" ref={homeButton}>{strings.back}</Button>} />
           : <ListState name="folders" list={lists.folders} onRetry={() => read(['folders'])} />}
         {parts}
       </div>

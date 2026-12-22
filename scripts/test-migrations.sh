@@ -70,6 +70,9 @@
 #           of a move, with the statements of the built module (FOLDER_SQL): two opposite moves (A into B, B into A) wait
 #           behind a third session's lock, both seen in pg_locks, and one commits and the other is refused; and a control,
 #           the same two moves without the lock statement, both checked before either is written, which makes the cycle.
+#           Then 0008 beside a request of the platform before it: a transaction that has locked a dashboard, as adding a tile
+#           does first, waits until the runner waits for it and then adds the tile. Both end; and a control, the same file
+#           without its LOCK TABLE statement, where Postgres ends one of the two with "deadlock detected".
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -1036,6 +1039,48 @@ check "with the lock: both moves wait for the table, then one is made and the ot
   "$(f_race lock "LOCK TABLE public.folders IN SHARE ROW EXCLUSIVE MODE" "l.locktype = 'relation' and l.relation = 'public.folders'::regclass")" "yes 2 00 moved,refused 0"
 check "the control, the same moves without the lock, both checked before either is written: both are made, and both folders are lost in a cycle" \
   "$(f_race barrier "SELECT pg_advisory_xact_lock(162)" "l.locktype = 'advisory'")" "yes 2 00 moved,moved 2"
+
+echo "Case F: 0008_folders.sql while the platform before it adds a tile"
+mkdir -p "$WORK/unlocked"; grep -v '^LOCK TABLE ' "$ROOT/platform/migrations/0008_folders.sql" >"$WORK/unlocked/0008_folders.sql"
+M8UNLOCKED="$(migdir m8unlocked "$ROOT"/platform/migrations/000[1-7]_*.sql "$WORK/unlocked/0008_folders.sql")"
+# f_deploy <database> <migrations folder>: a bi_app at 0007 with one report and one dashboard; a session holds the dashboard's
+# row as the foreign-key check of a new tile does, waits until another session (the runner) waits for a table, and adds the
+# tile, whose own checks need dashboards and reports. Sets RESULT to "<the session was ready> <the runner's exit code, 0 or 1>
+# <the session's outcome> <deadlocks reported> <tiles> <version>".
+f_deploy() {
+  local ready=no pid out n
+  newdb "$1"
+  runner "$1" "$M1234567" l1
+  app_sql "$1" "insert into public.reports (name, query) values ('migtest-r', '{}'); insert into public.dashboards (name) values ('migtest-d')" >/dev/null
+  docker exec -i -e PGAPPNAME=migtest-old-platform "$DB" psql -X -q -v ON_ERROR_STOP=1 -U bi_app -d "$1" -At >"$WORK/$1.out" 2>&1 <<'SQL' & pid=$!
+BEGIN;
+SELECT id AS d FROM public.dashboards FOR KEY SHARE \gset
+DO $$ BEGIN
+  FOR n IN 1..600 LOOP
+    IF EXISTS (SELECT FROM pg_locks l WHERE NOT l.granted AND l.locktype = 'relation' AND l.pid <> pg_backend_pid()) THEN RETURN; END IF;
+    PERFORM pg_sleep(0.1);
+  END LOOP;
+  RAISE EXCEPTION 'nobody waited';
+END $$;
+INSERT INTO public.dashboard_items (dashboard_id, report_id) SELECT :d, id FROM public.reports;
+COMMIT;
+\echo added
+SQL
+  for _ in $(seq 1 100); do
+    [ "$(sql "$1" "select count(*) from pg_stat_activity where application_name = 'migtest-old-platform' and state = 'active' and query like 'DO %'")" = 1 ] && { ready=yes; break; }
+    sleep 0.1
+  done
+  runner "$1" "$2" l2
+  wait "$pid" || true
+  out="$(cat "$WORK/$1.out")"
+  n="$(printf '%s\n%s\n' "$OUT" "$out" | grep -c 'deadlock detected' || true)"
+  RESULT="$ready $RC $(case "$out" in added) echo added ;; *) echo failed ;; esac) $n $(sql "$1" "select count(*) from public.dashboard_items") $(sql "$1" "select max(version) from public.schema_migrations")"
+}
+f_deploy migtest_l "$M12345678"
+check "the runner waits for the request, the tile is added, and 0008 is applied" "$RESULT" "yes 0 added 0 1 0008"
+f_deploy migtest_m "$M8UNLOCKED"
+check "the control, 0008 without its LOCK TABLE statement: Postgres ends one of the two (deadlock detected)" \
+  "$(case "$RESULT" in "yes 1 added 1 1 0007" | "yes 0 failed 1 0 0008") echo "one of the two" ;; *) echo "$RESULT" ;; esac)" "one of the two"
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

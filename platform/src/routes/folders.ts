@@ -1,6 +1,6 @@
 // /api/folders: the folders reports and dashboards are filed in (plan 1.6 package 2, task 1.6.2, ADR 0040). The patterns
 // are the permission table's (src/permissions.ts).
-// - The tree: each folder points to its parent, null for one at the root (Home). GET answers the whole tree; the lists of
+// - The tree: each folder points to its parent, null for one at the root (Home). GET answers the whole tree, by name; the lists of
 //   reports and dashboards carry folder_id. Everyone with content.read sees every folder, and everyone with content.write
 //   may change every one: folders organise, they protect nothing (until task 1.6.3).
 // - Creating, renaming and moving take a table lock first, so that they happen one after the other. The check of a move
@@ -40,7 +40,7 @@ export type FolderNode = FolderRow & { children: FolderNode[] };
 
 /** The statements (the unit tests answer them in a stand-in client; scripts/test-migrations.sh runs a move's on Postgres). */
 export const FOLDER_SQL = {
-  list: 'SELECT * FROM folders ORDER BY name, id',
+  list: 'SELECT * FROM folders ORDER BY lower(name), name, id',
   /** First in every transaction that creates or changes a folder. It conflicts with itself and with a delete, not with reads. */
   lock: 'LOCK TABLE public.folders IN SHARE ROW EXCLUSIVE MODE',
   /**

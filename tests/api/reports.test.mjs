@@ -79,9 +79,9 @@ test('PUT without a name or a query is refused with 400 and changes nothing', as
   assert.equal((await api('GET', `/api/reports/${c.id}`)).body.name, c.name);
 });
 
-test('bad report ids are refused with 400', async () => {
-  for (const bad of ['abc', '0', '-1', '1.5', '1e3x']) {
-    for (const [method, body] of [['GET'], ['PUT', { query_kind: 'json', name: uniqueName('badid'), query: QUERY }], ['DELETE']]) {
+test('bad report ids are refused with 400, also one above what the database can hold', async () => {
+  for (const bad of ['abc', '0', '-1', '1.5', '1e3x', '2147483648']) {
+    for (const [method, body] of [['GET'], ['PUT', { query_kind: 'json', name: uniqueName('badid'), query: QUERY }], ['PUT', { folder_id: null }], ['DELETE']]) {
       const res = await api(method, `/api/reports/${bad}`, body);
       assert.equal(res.status, 400, `${method} /api/reports/${bad}`);
       assert.deepEqual(res.body, { error: 'bad id' });

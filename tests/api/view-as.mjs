@@ -265,6 +265,8 @@ async function main() {
     const since = await mark();
     const own = (await meOf(a)).sub;
     const made = await send(a, 'POST', '/api/reports', { name: uniqueName('viewas'), query: { measures: ['sales.revenue'] } });
+    let folder = null;
+    let deleted = null;
     try {
       check("under it a json report is saved, owned by the admin's own subject", [made.status, made.json?.owner_sub === own], [201, true]);
       const sql = await send(a, 'PUT', `/api/reports/${made.json?.id}`, { name: made.json?.name, query_kind: 'sql', query: { sql: 'SELECT 1' } });
@@ -273,13 +275,14 @@ async function main() {
         (await poll(ADMIN, since, ofAction('refused'))).map((r) => [r.actor_name, r.object_id, r.detail]), [[ADMIN.name, 'PUT /api/reports/:id', { role: 'explorer' }]]);
       const kept = await send(a, 'GET', `/api/reports/${made.json?.id}`);
       check('  ... and the report is as it was', [kept.json?.query_kind, kept.json?.version], ['json', 1]);
-      const folder = await send(a, 'POST', '/api/folders', { name: uniqueName('viewas') });
-      const deleted = folder.status === 201 ? await send(a, 'DELETE', `/api/folders/${folder.json?.id}`) : null;
+      folder = await send(a, 'POST', '/api/folders', { name: uniqueName('viewas') });
+      deleted = folder.status === 201 ? await send(a, 'DELETE', `/api/folders/${folder.json?.id}`) : null;
       check("under it a folder is made, owned by the admin's own subject, and deleted again", [folder.status, folder.json?.owner_sub === own, deleted?.status], [201, true, 204]);
       const records = (await recordsOf(ADMIN, since)).filter((r) => r.action.startsWith('folder.'));
       check('  ... with the admin as actor of both records', records.map((r) => [r.actor_name, r.action, r.object_id === String(folder.json?.id)]),
         [[ADMIN.name, 'folder.create', true], [ADMIN.name, 'folder.delete', true]]);
     } finally {
+      if (folder?.status === 201 && deleted?.status !== 204) await send(a, 'DELETE', `/api/folders/${folder.json?.id}`).catch(() => {});
       if (Number.isInteger(made.json?.id)) check('  ... it is deleted again', (await send(a, 'DELETE', `/api/reports/${made.json.id}`)).status, 204);
       check('the stop: 204', (await send(a, 'DELETE', PATH)).status, 204);
     }

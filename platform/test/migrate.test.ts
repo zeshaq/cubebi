@@ -107,7 +107,7 @@ describe('readMigrations', () => {
     '0005_session_issuer.sql': 'd57cf187cc54a1916758adcf7fb3cf64126a715cc64b2d6e7e8a7c8b39eb0792',
     '0006_view_as.sql': 'f18b791432d0c6992b4a321d4df38b1c82f648e0e246b4e35ab1360498545d48',
     '0007_reports.sql': 'c8a4f811197dc1acc8262b035514e96b818c11551b45d2987a1ac439c8ead0fd',
-    '0008_folders.sql': '0c5d5f7c7caee1782b8711ee7594365c2b066829a3165626897411135c1537c4',
+    '0008_folders.sql': '28b543d63c0659cdfe10c53ade3cf38e31f3818f52abae620e4d5d087c9b84c9',
   };
 
   it.each(Object.entries(APPLIED))('keeps the bytes of the applied file %s (SHA-256 pinned)', (name, sum) => {

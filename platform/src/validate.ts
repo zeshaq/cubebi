@@ -4,13 +4,16 @@ import { HttpError } from './errors.js';
 /** A request body after the JSON parser: always an object (server.ts turns a missing body into {}). */
 export type Body = Record<string, unknown>;
 
+/** The largest id a column of type int (serial) holds. */
+export const MAX_DB_ID = 2_147_483_647;
+
 /**
- * An id from the path or the body: a positive integer, else 400 "bad id". As before the rewrite, the value goes
- * through Number(), so ' 5 ', '0x10', '1e3' and true are accepted as 5, 16, 1000 and 1.
+ * An id from the path or the body: a positive integer that a serial column can hold, else 400 "bad id". As before the
+ * rewrite, the value goes through Number(), so ' 5 ', '0x10', '1e3' and true are accepted as 5, 16, 1000 and 1.
  */
 export function parseId(v: unknown): number {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'bad id');
+  if (!Number.isInteger(n) || n < 1 || n > MAX_DB_ID) throw new HttpError(400, 'bad id');
   return n;
 }
 
@@ -43,9 +46,6 @@ export function optionalJson(body: Body, key: string, fallback: unknown): unknow
   if (v === null || v === '') throw new HttpError(400, `${key} must not be null or empty`);
   return v;
 }
-
-/** The largest id a column of type int (serial) holds. */
-export const MAX_DB_ID = 2_147_483_647;
 
 /**
  * An id from the path, strictly: a positive decimal integer without a sign, space or leading zero that a serial column can
@@ -83,10 +83,13 @@ export function onlyKeys(body: Body, keys: readonly string[]): void {
   }
 }
 
-/** A required label, trimmed: not empty, at most max characters (code points), and no NUL, which Postgres cannot store. */
+/**
+ * A required label, trimmed: not blank, at most max characters (code points), and no NUL, which Postgres cannot store. Blank
+ * is what the table's check (name ~ '\S') calls blank: also U+0085, which trim() leaves.
+ */
 export function requireLabel(body: Body, key: string, max: number): string {
   const label = requireString(body, key).trim();
-  if (label === '') throw new HttpError(400, `${key} is required`);
+  if (/^[\s\u0085]*$/.test(label)) throw new HttpError(400, `${key} is required`);
   if (label.includes('\0')) throw new HttpError(400, `${key} must not contain a NUL character`);
   if (Array.from(label).length > max) throw new HttpError(400, `${key} must be at most ${max} characters`);
   return label;
