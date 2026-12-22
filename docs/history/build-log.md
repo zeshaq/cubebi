@@ -10252,3 +10252,58 @@ configuration, model or container change.
 - **The owner accepted that explanation** on 2026-12-22, so merge condition 4 holds. In the same answer they agreed that documentation pull requests may be
   merged while agents work in other slots. This one is: `main` moves on GitHub only, and no local ref moves while an agent runs.
 - `./scripts/verify.sh` on the live stack before the merge: "All 197 checks passed." The range holds no file the stack uses.
+## 2026-12-22 · Plan 2.6 charts package 4 (task 2.6.7): the palette and its validator
+
+Plan `docs/plans/2.6-charts.md`, package 4, with the hue limit added after gate P. Built by `opus-builder` (Claude Opus 5.6) in slot 2 on branch
+`p2-2.6-7-palette`, from `d50cd37`. Standard tier. Built before Phase 1 is tagged: the pull request waits for the tag `phase-1`.
+
+**What was done**
+
+- **The rules** are in `tests/web/palette-rules.mjs`, which imports nothing: OKLab, the colour-blindness matrices, WCAG contrast, and one check per
+  row of the plan's table. All constants were compared with the authors' own pages; no code comes from another program (D-2.6-i). The file is also a
+  command, to try a colour: exit 0, 1 on a failure, 2 when it could not judge.
+- **The test** `tests/web/palette.test.mjs` runs them on `tokens.js` in both themes, in CI's `static` with the other web tests.
+- **`tokens.js`:** `CHART` gained `ramp`, `steps` and `diverging` per theme, with the plan's values. `down` is now the theme's `danger`: the old light
+  value was 4.41:1 as text, the new one is 5.53:1 (dark: 5.99:1). The eight series colours did not change.
+- [Chart colours](/reference/charts/palette): which colour does which work, the rules, how to change one. It is in no menu yet; package 10 adds it.
+- 2.6.7 ticked on the phase 2 page.
+
+**The numbers.** The formulas give the plan's values, all within 0.1, and no limit was moved:
+
+| Closest pair | Light, plan | Light, measured | Dark, plan | Dark, measured |
+|---|---|---|---|---|
+| Neighbours, colour-blind | 11.8 | 11.78 | 10.1 | 10.15 |
+| Neighbours, normal vision | 20.5 | 20.48 | 21.1 | 21.06 |
+| First three, all pairs, colour-blind | 12.6 | 12.61 | 12.8 | 12.77 |
+| First three, all pairs, normal vision | 23.0 | 22.97 | 19.4 | 19.36 |
+
+The hues of the blue ramp lie 7.0 degrees apart, those of the red arms under 1.
+
+**Choices the plan left open**
+
+- The four light colours that may stay below 3:1 are listed twice: in the rules, so that the command accepts the present palette, and in the test,
+  with their ratios. A fifth needs a change in both.
+- A grey has no hue, so a grey step in a ramp fails "one hue" by that name.
+
+**Problems and fixes**
+
+- **The red beside the orange breaks four rules, not one.** Wherever the red is put beside the orange, the pair is also among the first three
+  colours, and it is too close for colour-blind people too (7.1). The case therefore expects exactly those four, and the text with the plan's 9.4.
+  To see each distance rule fail alone, two cases were added: neighbours that only a colour-blind person confuses, and neighbours close only with normal vision.
+- Three of the first example colours in the test were guessed and gave other values than expected (a hue, a lightness, a gap). The examples were
+  corrected from the measured values, not the rules.
+
+**How it was verified**
+
+- `node --test 'tests/web/*.test.mjs'`: 131 of 131, 9 test files ran of 9 in the folder (8 before); `contrast.test.mjs` unchanged, 18 of 18. The new
+  file: 36 of 36 in 1.2 s, 25 of them palettes with one fault, each expected to fail for exactly the rules named.
+- **The test itself:** in scratch copies, 39 single faults were made in the rules and in `tokens.js` (each limit loosened, each rule skipped, a digit of
+  a matrix changed, the matrices applied to the wrong form of RGB, a colour changed). The test failed on every one. One further fault, a darker last
+  step in the dark theme, passed at first and rightly: it is still 2:1. With a colour that is below, the test fails, and that case is now in it.
+- `./scripts/rehearse-rebuild.sh --worktree` in slot 2: "REHEARSAL PASSED.", with "All 201 checks passed.", "API TESTS PASSED" and "UI CHECKS PASSED:
+  214 checks in 9 files".
+- **A falling number, looked at** in both themes at 1280 and 390 px, on the demo dashboard over the last 30 days: the red is the theme's `danger`, read
+  from the page. That check was a scratch file and is not in the repository.
+- The docs build: exit 0. The main script of the client is 1,520.83 kB, 0.46 kB more than before (1,520.37). It was over the 1,500 kB at which
+  the build prints a warning before this package too.
+- **Not verified:** how `ramp`, `steps` and `diverging` look in a chart. No chart draws with them before packages 5 and 6.

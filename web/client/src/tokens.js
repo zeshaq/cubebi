@@ -96,20 +96,36 @@ export const SCALE = {
   '--shadow-pop': '0 8px 30px rgba(0, 0, 0, 0.18)',
 };
 
-// Categorical palette for charting, validated on 2026-12-02 for colour-blind separation and contrast against
-// both surfaces. The validator was an external tool (the data-visualisation skill bundled with
-// Claude Code); it is not in this repository. It passed in light and dark; a light-mode contrast
-// warning on four hues is the reason every chart also offers a table view. Re-validate before
-// changing any colour. Surface, ink, muted ink and grid are the colour roles above.
+// The chart colours. docs/reference/charts/palette.md says which colour does which work and how to change one;
+// tests/web/palette.test.mjs checks them in both themes, in CI: colour-blind and normal distance, lightness, chroma and
+// contrast on the surface (its rules are in tests/web/palette-rules.mjs). Four light series colours are below 3:1 on the
+// surface, which is the reason every chart also offers a table view. Surface, ink, muted ink and grid are the colour
+// roles above.
+
+/** One blue from light to dark: the size of a value. */
+const BLUES = [
+  '#cce3fd', '#b6d5f8', '#9dc8f7', '#84b9f3', '#6aabf1', '#519ced', '#338ced',
+  '#257de0', '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e',
+];
+
+/** Per theme: `series` in their fixed order; `ramp`, the lowest value to the highest (the lowest is nearest the surface);
+ *  `steps`, the first stage to the last; `diverging`, the lowest value to the highest with zero in the middle; `up` and
+ *  `down`, a change written as text. */
 export const CHART = {
   light: {
     series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],
+    ramp: BLUES,
+    steps: ['#0e3d7e', '#1757ac', '#2370cd', '#519ced', '#84b9f3'],
+    diverging: ['#be403e', '#ea877f', '#fcd6d2', '#efefef', '#cce3fd', '#6aabf1', '#2370cd'],
     surface: THEMES.light.surface, ink: THEMES.light.text, ink2: THEMES.light.muted, grid: THEMES.light.divider,
-    axis: '#c2c2c2', spark: '#c2c2c2', up: '#006c10', down: '#dc3c3d',
+    axis: '#c2c2c2', spark: '#c2c2c2', up: '#006c10', down: THEMES.light.danger,
   },
   dark: {
     series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
+    ramp: [...BLUES].reverse(),
+    steps: ['#b6d5f8', '#84b9f3', '#519ced', '#2370cd', '#1757ac'],
+    diverging: ['#ee9b94', '#d04947', '#892223', '#383838', '#0f4a96', '#257de0', '#84b9f3'],
     surface: THEMES.dark.surface, ink: THEMES.dark.text, ink2: THEMES.dark.muted, grid: THEMES.dark.divider,
-    axis: '#474747', spark: '#474747', up: '#53c556', down: '#eb6263',
+    axis: '#474747', spark: '#474747', up: '#53c556', down: THEMES.dark.danger,
   },
 };
