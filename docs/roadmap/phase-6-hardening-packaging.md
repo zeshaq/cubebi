@@ -54,7 +54,7 @@ touches the same area.
 |---|---|---|---|---|
 | 6.5.1 | Load test: a realistic mix of dashboard views for a target number of concurrent users; record the results | M | | ☐ |
 | 6.5.2 | Tune query concurrency, connection pools and Cube Store; publish a sizing guide (users → CPU, memory, disk) | M | 6.5.1 | ☐ |
-| 6.5.3 | Front-end performance: bundle splitting, lazy-loaded chart library, large-table virtualisation | S | | ☐ |
+| 6.5.3 | Front-end performance: bundle splitting, lazy-loaded chart library, large-table virtualisation. The chart library is brought forward to Phase 2 (plan 2.6 charts, package 5, D-2.6-j); pages one by one, ECharts in parts and compression in the proxy stay here | S | | ☐ |
 
 ### 6.6 Documentation and release
 

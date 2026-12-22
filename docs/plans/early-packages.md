@@ -8,4 +8,5 @@
 6. **Borders between the epics** (settled at gate P, 2026-12-22): `components/Chart.jsx` belongs to 2.6 charts package 1; `components/DataTable.jsx`, once that package has created it, to 2.6 tables; totals from extra queries to 2.6 tables package 3; period arithmetic to 2.7 package 1; the picks of a cross-filter to 2.3, and their change into Cube filters to 2.4 package 1; schedules and their one store to 4.4 and 4.1 package 4; the AI tools to the platform (3.1).
 
 **The size of the client** has two lines for every package that adds client code: S6 of plan 2.6 (charts), 900 kB for what `index.html`
-loads and 1,200 kB for the file with ECharts. Until package 5 of that plan has split the script, a package reports how much it adds.
+loads and 1,200 kB for the file with ECharts. Until package 5 of that plan has split the script, a package reports how much it adds. From then on
+the browser run checks both lines; over one, the package waits for a plan revision before its merge.
