@@ -10252,3 +10252,61 @@ configuration, model or container change.
 - **The owner accepted that explanation** on 2026-12-22, so merge condition 4 holds. In the same answer they agreed that documentation pull requests may be
   merged while agents work in other slots. This one is: `main` moves on GitHub only, and no local ref moves while an agent runs.
 - `./scripts/verify.sh` on the live stack before the merge: "All 197 checks passed." The range holds no file the stack uses.
+## 2026-12-22 · Plan 4.4 package 2 (part of tasks 4.5.1, 4.5.2, 4.5.3, 4.5.5): the rules of alerts
+
+Plan `docs/plans/4.4-deliveries-alerts.md`, package 2, approved at gate P at `d50cd37`, with the block "Settled after gate P" of its revision 2. Built by
+`opus-builder` (Claude Opus 5.6) in slot 3 on branch `p4-4.5-1-alert-rules`, from `d50cd37`. Standard tier. An early package: its pull request waits for the tag
+of Phase 1. No task is ticked: package 7 of the plan runs these rules and ticks them.
+
+**What was done.** Three modules in `platform/src/alerts/`, pure functions that nothing calls yet:
+
+- **`target.ts`**: whether a report can be watched, or the one reason why not, and the Cube query of a check. Every key of the report's query is
+  carried over whole, filters and segments first, except the measures, what only shapes a table (order, limit, offset, total, response format)
+  and, with a grouping, the date range. A key the module does not know is carried too, so that Cube refuses it instead of the alert losing it. With a
+  grouping the last complete periods are asked for as two explicit local times; without one the report's own range is passed on word for word.
+- **`evaluate.ts`**: whether the condition holds at one check. A missing period is "no data", never zero. An answer of another shape than the query
+  asked for (a week that starts on a Sunday, two rows for one period) is an error, not "no data".
+- **`state.ts`**: what a series of checks means and what the owner is told; what makes the state start again; the limit of a snooze.
+
+**Points the plan leaves open, and how they were settled**
+
+- **One event at most.** When an answer ends a trouble and the condition has an event of its own, only that one is given. The end of a firing the owner never
+  heard of gives none.
+- **"Once for each kind"** is kept as the list of kinds that were told. A single yes or no would tell again when errors and missing data take turns.
+- **The number of a start** ("the third time this week") is fixed when it starts. Counted when it is told, a firing that a long snooze held back would be number 0.
+- **A snooze is measured by when a check ends,** its order among checks by when it began.
+- **`begin` takes the check itself,** with its time, so that a check from before the look at the creation does not count either.
+- **A check that began at the same moment** as the last one counted is the same check given twice, and changes nothing.
+- **An hour the clocks skip** is a period without rows: once a year, one hourly check says "no data", which is told only at the third in a row.
+
+**Problems and fixes**
+
+- The first version turned a report's own relative range ("last 12 months") into dates as well, following the settled sentence "never Cube's
+  relative phrases", and refused ranges in free English with a ninth reason. Gate P pass 2 made the sentence exact: dates are for the periods the
+  module asks for itself. The translation and the reason were removed, and the first rehearsal, already under way, was stopped and run again.
+- The brief said that `too-few-values` is never told; the settled block says that the third check in a row is told whatever the reason. The block
+  was followed.
+- The random series took 4.7 of the 5 seconds a test may take by default. That test has a limit of its own now, 60 seconds.
+- One planted fault (a local time with a "Z" let through by the pattern) was not caught, because two further guards refuse it. With
+  the guards taken out one by one the tests do catch it.
+
+**How it was verified**
+
+- On the pinned Node image: `npm ci && npm test && npm run lint && npm run typecheck && npm run format:check`, exit 0, 1370 tests in 33 files, 213 of them in the three
+  new files. `tests/web/` 95 and `tests/cube/` 44, as before.
+- 10,000 random series (seed 20261222), half of them with a snooze, against a second count that keeps no state. Each step is also made from the state written
+  to JSON and read again, and followed by an overtaken check that must change nothing.
+- **Controls:** one fault at a time, planted in a copy of the modules: 38, each caught by at least one test. Among them the two of the plan:
+  - "no data" made to set `quiet`: 6 tests fail, among them "gives the same two with no data in between";
+  - the owner's knowledge ignored after a snooze: 8 tests fail, seven of them in "a snooze".
+- **Cube's own check of a query** (`normalizeQuery` of the pinned Cube image, no network): the queries of every grouping and none, for each rule, 21 in all, are accepted, and
+  the dates come out as they were written.
+- `./scripts/rehearse-rebuild.sh --worktree` on the final code: "REHEARSAL PASSED.", with 201 checks of `verify.sh` and 214 browser checks, as before. Two earlier
+  runs do not count: a module, and then two comments and a list in the tests, changed under them. The first was stopped. The second did not stop at once, and
+  ended in "REHEARSAL FAILED." when the next run replaced its copy.
+- **Beyond the plan, on that copy:** the built modules asked the running Cube for the sample revenue at every grouping, for the three rules, planned for midnight on
+  15 June 2026. In UTC every answer has the form `evaluate` expects: hours as well, weeks from Monday, 31 rows for "unusual" by hour, day and week.
+- **Found there, for package 7:** a report with a time zone other than UTC fails for every grouping but the hour, and without one ("No pre-aggregation partitions were built yet"), because summaries are built
+  for UTC only (`CUBEJS_SCHEDULED_REFRESH_TIMEZONES` in `docker-compose.yml`). Explore stores no time zone, so only a report saved through the API can have one. The report fails in
+  the same way, and its alert says "error".
+- **Not verified:** the numbers against the database; package 7 does that for each grouping.
