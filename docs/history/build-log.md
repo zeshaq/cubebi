@@ -10077,3 +10077,50 @@ Written the day after, from the logs, by the session that took over; what those 
   2026-12-22 `verify.sh` passed on the live stack for the orchestrator and for both reviewers of that day: "All 197 checks passed."
 - **Commit trailers:** the commits of #71 to #73 carry `Co-authored-by: Qwen-Coder`. The gate log names who built and who reviewed
   (Opus and Fable). The trailer suggests that the orchestrating session ran in another tool; nothing in the repository proves it. Since 2026-12-22 only Claude models are used, on the owner's word.
+
+## 2026-12-22 · Plan 1.8 package 5 (task 1.8.8): the architecture and semantic-model guides
+
+Plan `docs/plans/1.8-documentation.md`, package 5, approved at gate P at `dce6bdc`. Built by `opus-builder` (Claude Opus 5.6) in slot 2 on
+branch `p1-1.8-8-guides`, from `be5d4a1`, beside folders (1.6.2) by the owner's exception D-1.6-j. Standard tier, documentation only: no code,
+configuration, model or container change.
+
+**What was done**
+
+- **[Architecture](/guide/architecture).** Each row of the plan's table is corrected: the diagram names no pages and shows what `/api` serves
+  today; the database, the platform and Keycloak rows; the provider as a setting; the four roles, the Admin included, as a table; semantic SQL in the
+  request flow; the libraries, the order of the middleware, the modules by concern and the client's own parts. A new section, "From a person
+  to their rows", follows one request in eight steps, each with its decision record: session, gate, token, Cube's own check, API scopes, access
+  policies and masks, query hook, query log. It says what a role decides and what a country or group decides, what "view as" changes, and
+  which two ways do not start at the session (Cube's API port and Postgres, both on loopback).
+- **[Semantic model](/guide/semantic-model).** The missing members and the masks; why a rollup needs `country`; new sections "Who sees what",
+  "Adding a measure or dimension", "Adding a view" and "Rules for both"; "Changing the model" with the proof on a copy and the warning
+  about renaming a member. The recipes copy no policy text: they point at the two view files.
+- 1.8.8 ticked on the phase 1 page.
+
+**Where the pages say more than the plan**
+
+- A new or renamed view also changes `tests/ui/pages/model.mjs`, which expects exactly the two views on the Data model page. The plan's list
+  did not have it.
+- `tests/web/security-refs.json` also expects `public: false` on the third line of every file in `cube/model/cubes/`, so a new cube file must have it there.
+- The true values of a masked measure come from two places: `scripts/verify.sh` and the queries in `scripts/test-api.sh` that the matrix is judged with.
+
+**Problems and fixes**
+
+- The first link to the workflow's review section named an anchor that does not exist (`#review-gates`). Corrected before the first docs build, by reading the page's
+  headings. VitePress would not have found it: it checks pages, not anchors. The plan's `docs-check.py` does.
+- The first copy of `docs-check.py` was cut short, because the script holds three backticks in its own text. It was taken again by whole
+  lines, up to the line that closes the block.
+
+**How it was verified**
+
+- The docs build of `CLAUDE.md` in slot 2: exit 0. Then the plan's `docs-check.py` on both pages: 0 bad. It reads `claims.tsv`, one line for every
+  corrected row, new claim and view member the pages name. On scratch copies with one claim changed and one path misspelt it exits 1 and
+  names both.
+- The plan's other checks: the six decision records are linked, no "Two databases", every masked measure is on a line that says so, no anchor of
+  these pages is used elsewhere before or after, no count that folders changes, no private detail.
+- Both pages were compared by reading with "What must never change", "Trust boundaries" and "View as" of the [security page](/guide/security), and
+  the recipes with the two view files.
+- **Commands the pages show.** `./scripts/rehearse-rebuild.sh --worktree`: not run, the package has no copy; read from the script.
+  `docker compose up -d --build`: not run, only the orchestrator deploys. `npm test`, `npm run lint`, `npm run typecheck` and `npm run format:check`: not run,
+  no code changed; they are the scripts of `platform/package.json`.
+- **Not verified:** the two recipes, as a whole. They were read from the model and the tests, and the page says so.
