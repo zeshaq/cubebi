@@ -194,7 +194,7 @@ check_compose_text() {
   { [ -f "$f" ] && [ ! -L "$f" ]; } || { echo "no compose file at $f"; return 1; }
   names="$(grep -E '^name:' "$f" || true)"
   [ "$names" = "name: $p" ] || { echo "$f does not declare exactly one 'name: $p' (it has: ${names:-none})"; return 1; }
-  if [[ "$p" =~ ^cubebi-rb([1-3]?)$ ]]; then
+  if [[ "$p" =~ ^cubebi-rb($SLOT_N_RE?)$ ]]; then
     n="${BASH_REMATCH[1]:-0}"
     leftover="$(grep -oE 'cubebi-[a-z0-9-]*' "$f" | grep -vE "^$p(-|\$)" | sort -u | tr '\n' ' ' || true)"
     [ -z "$leftover" ] || { echo "$f still names the live stack or another slot's copy: $leftover"; return 1; }
@@ -500,12 +500,12 @@ PY
 adapt_blocks() {
   python3 -I -c "$COMMAND_GUARD_PY"'
 import json, re, sys
-prefix = sys.argv[1]
+prefix, slot_n = sys.argv[1], sys.argv[2]   # slot_n: the pattern of the slots 1 to 9 (scripts/slots.sh)
 blocks = json.load(sys.stdin)
 bad = []
 for name, text in blocks.items():
     if prefix != "cubebi":
-        text = re.sub(r"\bcubebi-(?!rb[1-3]?-)(?=[a-z])", prefix + "-", text)
+        text = re.sub(r"\bcubebi-(?!rb" + slot_n + r"?-)(?=[a-z])", prefix + "-", text)
     why = command_guard(text)
     if why:
         bad.append("%s: %s" % (name, why))
@@ -530,7 +530,7 @@ for name, text in blocks.items():
 if bad:
     print("; ".join(bad)); sys.exit(1)
 print(json.dumps(blocks))
-' "$1"
+' "$1" "$SLOT_N_RE"
 }
 
 # check_resolved <prefix>: the JSON of `docker compose config` on stdin resolves to that project and container names.
@@ -667,7 +667,7 @@ self_test() {
     out="$(choose_target http://127.0.0.1:18450 1 "")"; expect "the stack on 18450 with CUBEBI_TESTS_ALLOW_LIVE=1" "cubebi cubebi http://127.0.0.1:18450" "$out"
   fi
   local o
-  for o in 0 1 2 3; do
+  for o in $SLOT_ALL; do
     [ "$o" != "$SLOT" ] || continue
     rc=0; choose_target "http://127.0.0.1:$(slot_port "$o" 18550)" 0 "" >/dev/null || rc=$?
     expect "slot $o's copy address in slot $SLOT is refused" 1 "$rc"
@@ -699,6 +699,17 @@ self_test() {
   rc=0; check_compose_text "$tmp/r5.yml" cubebi-rb2 >/dev/null || rc=$?; expect "  ... a file with slot 1's subnet is refused for cubebi-rb2" 1 "$rc"
   sed 's/127\.0\.0\.1:18570/127.0.0.1:18560/' "$tmp/r4.yml" >"$tmp/r6.yml"
   rc=0; check_compose_text "$tmp/r6.yml" cubebi-rb2 >/dev/null || rc=$?; expect "  ... and one with slot 1's port" 1 "$rc"
+  # Slots 4 and 5 (plan 1.1 package 12): a two-figure octet and .111, which begins like slot 0's .11.
+  local sk so
+  for sk in 4 5; do
+    so="$(slot_octet "$sk" 11)"
+    sed -E "s/^name: cubebi\$/name: cubebi-rb$sk/; s/cubebi-/cubebi-rb$sk-/g; s/name: cubebi-rb$sk-rb$sk/name: cubebi-rb$sk/; s/10\.246\.10\./10.246.$so./g; s/127\.0\.0\.1:1845/127.0.0.1:$(slot_port4 "$sk")/g" "$tmp/c.yml" >"$tmp/r7.yml"
+    rc=0; check_compose_text "$tmp/r7.yml" "cubebi-rb$sk" >/dev/null || rc=$?; expect "slot $sk's renamed compose file passes for cubebi-rb$sk" 0 "$rc"
+    rc=0; check_compose_text "$tmp/r7.yml" cubebi-rb >/dev/null || rc=$?; expect "  ... and is refused for slot 0's prefix" 1 "$rc"
+    rc=0; check_compose_text "$tmp/r.yml" "cubebi-rb$sk" >/dev/null || rc=$?; expect "  ... slot 0's is refused for cubebi-rb$sk" 1 "$rc"
+    sed "s/10\.246\.$so\./10.246.11./" "$tmp/r7.yml" >"$tmp/r8.yml"
+    rc=0; check_compose_text "$tmp/r8.yml" "cubebi-rb$sk" >/dev/null || rc=$?; expect "  ... and its own with slot 0's subnet" 1 "$rc"
+  done
   echo "Another Compose file name in the folder (plan 1.1 package 7)"
   rc=0; other_compose_files "$ROOT" >/dev/null || rc=$?; expect "this tree holds no Compose file but docker-compose.yml" 0 "$rc"
   local n i=0 cf
@@ -757,6 +768,12 @@ self_test() {
   rc=0; extract_blocks "$tmp/rb.md" >/dev/null || rc=$?; expect "a runbook with a block missing is refused" 1 "$rc"
 
   echo "The allow-list of what a block may start a command with (a block that could leave its folder or stack)"
+  # A name that carries a slot already is not renamed again (cubebi-rb4-db, never cubebi-rb4-rb4-db).
+  local ab
+  for ab in cubebi-rb4 cubebi-rb9; do
+    rc=0; out="$(printf '{"x": "docker exec %s-db true\\ndocker exec cubebi-db true"}' "$ab" | adapt_blocks "$ab")" || rc=$?
+    expect "a block naming $ab-db beside cubebi-db, for $ab: both are $ab-db" "0 {\"x\": \"docker exec $ab-db true\\ndocker exec $ab-db true\"}" "$rc $out"
+  done
   # guard_one <block text>: the exit status of adapt_blocks for a copy; the reason is kept in $tmp/why.
   guard_one() {
     local rc=0

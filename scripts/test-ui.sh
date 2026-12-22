@@ -152,7 +152,7 @@ under_tmp() { case "$1/" in "$TMP_BASE"/?*) return 0 ;; esac; return 1; }
 
 # tmp_problem <resolved TMPDIR>: the rules of rehearse-rebuild.sh for the folder a script writes in: not the repository,
 # one of its parents or inside it, nor (in any slot) the main checkout or a slot worktree, whether it exists or not; in
-# slot N a folder named slotN. Also refused in slot 0: a folder named slot1 to slot3, which is another slot's. Inside a
+# slot N a folder named slotN. Also refused in slot 0: a folder named slot1 to slot9, which is another slot's. Inside a
 # rehearsal's copy folder ROOT is that folder, which lies in TMPDIR by design, so only its slot's name is checked there.
 # Prints why and returns 1, or prints nothing.
 tmp_problem() {
@@ -160,11 +160,11 @@ tmp_problem() {
   base="$(basename -- "$1")"
   if [ "$SLOT" != 0 ]; then
     [ "$base" = "slot$SLOT" ] || { echo "TMPDIR ($1) is not slot $SLOT's scratch folder (a folder named slot$SLOT)"; return 1; }
-  elif [[ "$base" =~ ^slot[1-3]$ ]]; then
+  elif [[ "$base" =~ ^slot$SLOT_N_RE$ ]]; then
     echo "TMPDIR ($1) is the scratch folder of another slot"; return 1
   fi
   [ "$SLOT_KIND" != copy ] || return 0
-  for n in - 0 1 2 3; do
+  for n in - $SLOT_ALL; do
     case "$n" in
       -) t="$ROOT"; what="the repository" ;;
       0) t="$SLOT_MAIN"; what="the main checkout" ;;
@@ -283,8 +283,12 @@ self_test() {
   run_ui CUBEBI_URL=http://127.0.0.1:18450 CUBEBI_TESTS_ALLOW_LIVE=1 CI=true --
   refused "the live address with CUBEBI_TESTS_ALLOW_LIVE=1" "is the live stack"
   run_ui CUBEBI_URL=http://127.0.0.1:18456 --; refused "the live admin listener" "is the live stack"
-  for url in http://127.0.0.1:18560 http://127.0.0.1:18570 http://127.0.0.1:18580; do
+  for url in http://127.0.0.1:18560 http://127.0.0.1:18570 http://127.0.0.1:18580 http://127.0.0.1:18590 http://127.0.0.1:18599 \
+    http://127.0.0.1:18600 http://127.0.0.1:18640 http://127.0.0.1:18649; do
     run_ui CUBEBI_URL=$url --; refused "another slot's copy ($url)" "is the copy of another slot"
+  done
+  for url in http://127.0.0.1:18540 http://127.0.0.1:18549 http://127.0.0.1:18650; do
+    run_ui CUBEBI_URL=$url --; refused "a port that is no slot's ($url)" "is not the address of"
   done
   for url in http://127.0.0.1:18551 http://127.0.0.1:18552 http://127.0.0.1:18554 http://127.0.0.1:18556; do
     run_ui CUBEBI_URL=$url --; refused "another port of the copy ($url)" "is not the app's port"
@@ -332,10 +336,16 @@ EOF
   run_ui TMPDIR="$repo-slot2/x" --; refused "TMPDIR inside a slot worktree" "is inside slot 2's worktree"
   run_ui TMPDIR="$tmp/other/link" --; refused "TMPDIR a symbolic link into the checkout" "is inside the repository"
   run_ui TMPDIR="$tmp/other/slot1" --; refused "another slot's scratch folder" "is the scratch folder of another slot"
+  mkdir -p "$tmp/other/slot4" "$tmp/other/slot9" "$repo-slot9/x"
+  run_ui TMPDIR="$tmp/other/slot4" --; refused "slot 4's scratch folder" "is the scratch folder of another slot"
+  run_ui TMPDIR="$tmp/other/slot9" --; refused "slot 9's scratch folder" "is the scratch folder of another slot"
+  run_ui TMPDIR="$repo-slot9/x" --; refused "TMPDIR inside slot 9's worktree" "is inside slot 9's worktree"
   in_slot() { # in_slot <kind> <slot> <TMPDIR>: what tmp_problem says there, with the throwaway repository as the main checkout
     ( SLOT="$2"; SLOT_KIND="$1"; SLOT_MAIN="$repo"; ROOT="$repo-slot$2"; tmp_problem "$3" || true )
   }
   expect "in slot 1 its own scratch folder is accepted" "" "$(in_slot worktree 1 "$tmp/other/slot1")"
+  expect "in slot 9 its own is accepted, slot 1's is not" "|TMPDIR ($tmp/other/slot1) is not slot 9's scratch folder (a folder named slot9)" \
+    "$(in_slot worktree 9 "$tmp/other/slot9")|$(in_slot worktree 9 "$tmp/other/slot1")"
   expect "  ... slot 2's is refused" "TMPDIR ($tmp/other/slot2) is not slot 1's scratch folder (a folder named slot1)" "$(in_slot worktree 1 "$tmp/other/slot2")"
   expect "  ... and a folder named slot1 inside the main checkout" "TMPDIR ($repo/slot1) is inside the main checkout" "$(in_slot worktree 1 "$repo/slot1")"
   expect "in slot 1's copy folder the rehearsal's TMPDIR, its parent, is accepted" "" \
@@ -550,11 +560,14 @@ TMP_BASE=""
 if [ "$mode" = run ]; then
   url="${CUBEBI_URL:-$COPY_URL}"; url="${url%/}"
   if [ "$url" != "$COPY_URL" ]; then
+    # Another slot's copy: any port of the copies' range (18550 to 18649, scripts/slots.sh) but this slot's own ten.
+    if [[ "$url" =~ ^http://127\.0\.0\.1:$SLOT_COPY_PORT_RE$ ]] && [[ "$url" != http://127.0.0.1:"$(slot_port4 "$SLOT")"? ]]; then
+      refuse "$url is the copy of another slot; slot $SLOT's is $COPY_URL"
+    fi
     case "$url" in
       http://localhost:* | http://localhost) refuse "CUBEBI_URL=$url: the one address is $COPY_URL, never localhost" ;;
       http://127.0.0.1:1845[0-9]) refuse "$url is the live stack: the checks sign people out and write, and no variable opens it. Point CUBEBI_URL at the slot's copy ($COPY_URL)" ;;
       http://127.0.0.1:"$(slot_port4 "$SLOT")"[0-9]) refuse "$url is not the app's port of the copy, which is $COPY_URL" ;;
-      http://127.0.0.1:185[5-8][0-9]) refuse "$url is the copy of another slot; slot $SLOT's is $COPY_URL" ;;
       *) refuse "CUBEBI_URL=$url is not the address of slot $SLOT's copy ($COPY_URL)" ;;
     esac
   fi

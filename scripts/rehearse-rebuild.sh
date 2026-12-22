@@ -17,12 +17,24 @@
 # Slots (plan 1.1 package 8, ADR 0027; the table and the binding are in scripts/slots.sh). CUBEBI_SLOT (or --slot) must
 # be the slot of the tree this script lies in (unset means slot 0 only in the main checkout while no slot worktree
 # exists). Slot 0 is the copy described below (cubebi-rb, 1855x, 10.246.11.0/24, folders cubebi-rehearsal-XXXXXX). Slot N
-# (1 to 3) is the copy cubebi-rbN on 127.0.0.1:18550+10N to 18556+10N and 10.246.(11+20N).0/24, its folders
+# (1 to 9) is the copy cubebi-rbN on 127.0.0.1:18550+10N to 18556+10N and 10.246.(11+20N).0/24, its folders
 # cubebi-rehearsalN-XXXXXX, and TMPDIR must be set and be that slot's scratch folder (a folder named slotN). Every name,
 # port, subnet and folder pattern below is the slot's; a name, subnet or port of another slot left in a compose file
 # fails the guards like a live one, and the cleanup and --remove touch only the slot's own objects and folders. The
-# trees' own scripts run with CUBEBI_SLOT set. A tree from before package 8 cannot run in slot 1 to 3 (its scripts
-# know only 1855x): rehearse such a tree, or --upgrade-from it, in slot 0.
+# trees' own scripts run with CUBEBI_SLOT set. A tree from before package 8 runs in slot 0 only (its scripts know only
+# 1855x), one from before package 12 in the first four slots only (its scripts refuse a higher number): rehearse such a
+# tree, or --upgrade-from it, there.
+#
+# Machine load (plan 1.1 package 12, D-1.1-w9). Before a copy is made (a normal run, --upgrade-from and --quick; not
+# --remove or --self-test), once the arguments have been read and before anything is exported:
+#   - Tickets. The run takes one of the files <scratch>/tickets/1, 2, ... (<scratch>: the folder TMPDIR lies in) with a
+#     lock and holds it until it ends, however it ends; so many rehearsals run at once as there are files. With none free it
+#     waits, says so every minute, and after 90 minutes ends with exit 2. The orchestrator makes the files, and makes them
+#     again after a restart of the host; this script never writes there. Without them slots 1 to 9 refuse (exit 2); slot 0
+#     (CI, a clone without slots) says "no cap" and goes on. If the holder of the ticket ended during the run, a line
+#     before the last one says so; the verdict and the exit status stay.
+#   - Free disk. TMPDIR and Docker's data folder must have 200 GB free, 20 GB in slot 0; less, or a size that cannot be
+#     read, is refused (exit 2). No option and no variable lowers the line.
 #
 # What a run does:
 #   1. Exports the tree into a new folder named cubebi-rehearsal-XXXXXX under $TMPDIR (default /tmp). A commit is
@@ -95,7 +107,7 @@
 # CUBEBI_ENV_FILE, names the copy's own .env, so no live secret is sent to the copy), the commands of the tests, and
 # `./scripts/rehearse-rebuild.sh --remove` as the way to remove it. After "QUICK COPY FAILED." no test command is printed, and
 # when no container of the copy exists it says what is left instead.
-# Needs: bash, git, tar, docker with compose, curl, python3, openssl, ss. Takes a few minutes.
+# Needs: bash, git, tar, df (GNU), docker with compose, curl, python3, openssl, ss (the self-test: flock too). Takes a few minutes.
 set -euo pipefail
 
 ROOT="$(realpath "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)")"
@@ -105,7 +117,7 @@ ROOT="$(realpath "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)")"
 for ((i = 1; i <= $#; i++)); do
   if [ "${!i}" = --slot ]; then
     j=$((i + 1)); want="${!j:-}"
-    [[ "$want" =~ ^[0-3]$ ]] || { echo "rehearse-rebuild: --slot takes 0, 1, 2 or 3" >&2; exit 2; }
+    [[ "$want" =~ ^$SLOT_RE$ ]] || { echo "rehearse-rebuild: --slot takes one digit, 0 to 9" >&2; exit 2; }
     if [ -n "${CUBEBI_SLOT:-}" ] && [ "$CUBEBI_SLOT" != "$want" ]; then
       echo "rehearse-rebuild: --slot $want and CUBEBI_SLOT=$CUBEBI_SLOT differ" >&2; exit 2
     fi
@@ -117,8 +129,8 @@ slot_bind "$ROOT" rehearse-rebuild.sh || exit 2
 slot_names() {
   local n="$1" p
   PROJECT="$(slot_copy_project "$n")"
-  PORT4="$(slot_port4 "$n")"                        # 1855, 1856, 1857 or 1858
-  OCTET="$(slot_octet "$n" 11)"                     # 11, 31, 51 or 71
+  PORT4="$(slot_port4 "$n")"                        # 1855 in slot 0 to 1864 in slot 9
+  OCTET="$(slot_octet "$n" 11)"                     # 11 in slot 0, 31, 51, ... 191 in slot 9
   P_URL="http://127.0.0.1:$(slot_port "$n" 18550)"
   P_CUBE="http://127.0.0.1:$(slot_port "$n" 18551)"
   P_ADMIN="http://127.0.0.1:$(slot_port "$n" 18556)"
@@ -136,7 +148,8 @@ COPY_ALLOWED_HOSTS="alpha.rehearsal.example,beta.rehearsal.example"
 
 usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die() { printf 'rehearse-rebuild: %s\n' "$*" >&2; exit 1; }
-# refuse: a refusal of the quick form (exit 2), before anything is exported, made or removed.
+# refuse: a refusal of the quick form, or for want of a ticket or of disk (exit 2), before anything is exported, made or
+# removed.
 refuse() { printf 'rehearse-rebuild: refused: %s Nothing was done.\n' "$*" >&2; exit 2; }
 
 # parse_args <arguments>: sets mode, worktree, ref, from, quick and since, or prints why (or the usage) and exits 2. It
@@ -230,9 +243,9 @@ check_text() {
   leftover="$(grep -oE 'cubebi-[a-z0-9-]*' "$f" | grep -vE "^$PROJECT(-|\$)" | sort -u | tr '\n' ' ' || true)"
   [ -z "$leftover" ] || { echo "real resource names remain in the compose file: $leftover"; return 1; }
   if grep -qE '10\.246\.10\.|127\.0\.0\.1:1845|localhost:1845' "$f"; then echo "the real subnet or ports remain in the compose file"; return 1; fi
-  # Another slot's subnet or ports (plan 1.1 package 8): every 10.246.x. is this slot's, every 1855x to 1858x port too.
+  # Another slot's subnet or ports (plan 1.1 package 8): every 10.246.x. is this slot's, every port of the copies' range (18550 to 18649) too.
   leftover="$( { grep -oE '10\.246\.[0-9]+\.' "$f" | grep -vx "10\.246\.$OCTET\." || true
-    grep -oE '(127\.0\.0\.1|localhost):185[5-8][0-9]' "$f" | grep -vE ":$PORT4[0-9]\$" || true; } | sort -u | tr '\n' ' ')"
+    grep -oE "(127\.0\.0\.1|localhost):$SLOT_COPY_PORT_RE" "$f" | grep -vE ":$PORT4[0-9]\$" || true; } | sort -u | tr '\n' ' ')"
   [ -z "$leftover" ] || { echo "another slot's subnet or ports are in the compose file: $leftover"; return 1; }
   return 0
 }
@@ -243,8 +256,9 @@ RESOLVED_PY='
 import json, os, re, sys
 tree, project, subnet, port4 = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
 pre = project + "-"
-# Another slot copy address (plan 1.1 package 8): a host and a port of 18550-18589 outside the ten of this slot.
-OTHER_SLOT = re.compile(r"(?<![A-Za-z0-9.-])(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):(185[5-8])[0-9](?![0-9])")
+# Another slot copy address (plan 1.1 package 8): a host and a port of the copies (SLOT_COPY_PORT_RE of slots.sh, the
+# fifth argument) outside the ten of this slot.
+OTHER_SLOT = re.compile(r"(?<![A-Za-z0-9.-])(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):(?P<port>" + sys.argv[5] + r")(?![0-9])")
 # A host (a name, an IPv4 address or a bracketed IPv6 address) followed by a port of the live range 18450-18459, not
 # part of a longer word or number; digits that merely contain 1845 (a hex secret) do not match.
 LIVE_ADDRESS = re.compile(r"(?<![A-Za-z0-9.-])(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):1845[0-9](?![0-9])")
@@ -298,7 +312,7 @@ for name, s in services.items():
     for key, value in env.items():
         if value is not None and LIVE_ADDRESS.search(str(value)):
             bad.append("service %s: environment %s names a 1845x address of the live stack" % (name, key))
-        if value is not None and any(m.group(1) != port4 for m in OTHER_SLOT.finditer(str(value))):
+        if value is not None and any(m.group("port")[:4] != port4 for m in OTHER_SLOT.finditer(str(value))):
             bad.append("service %s: environment %s names another slot%ss copy address" % (name, key, chr(39)))
 for kind in ("volumes", "networks"):
     for key, v in (cfg.get(kind) or {}).items():
@@ -317,7 +331,7 @@ for kind in ("secrets", "configs"):
 if bad:
     print("; ".join(bad)); sys.exit(1)
 '
-resolved_problems() { python3 -I -c "$RESOLVED_PY" "$1" "$PROJECT" "$COPY_SUBNET" "$PORT4"; }
+resolved_problems() { python3 -I -c "$RESOLVED_PY" "$1" "$PROJECT" "$COPY_SUBNET" "$PORT4" "$SLOT_COPY_PORT_RE"; }
 
 # check_resolved <tree>: the guard on what Compose will actually use. Compose resolves the file with the tree's
 # .env (read-only `config`), and every name, port, subnet, mount and environment value is checked. Prints why and
@@ -347,7 +361,7 @@ compose() {
 }
 
 # tmp_base_ok <dir>: the folder copy folders are made in must be neither the repository, nor one of its parents,
-# nor inside it; nor, in any slot, the main checkout or a slot worktree (<main>-slot1 to -slot3, whether it exists or
+# nor inside it; nor, in any slot, the main checkout or a slot worktree (<main>-slot1 to -slot9, whether it exists or
 # not), one of their parents or inside one (G1 pass 1 of package 8, notes). Prints why and returns 1 otherwise.
 # Every mode but --self-test checks it at the start, and new_tree again before mktemp, so a refused TMPDIR leaves no
 # empty folder behind.
@@ -356,7 +370,7 @@ tmp_base_ok() {
   case "$ROOT/" in "$b"*) echo "TMPDIR ($1) is the repository or one of its parents"; return 1 ;; esac
   case "$b" in "$ROOT"/*) echo "TMPDIR ($1) is inside the repository"; return 1 ;; esac
   if [ -n "${SLOT_MAIN:-}" ]; then
-    for n in 0 1 2 3; do
+    for n in $SLOT_ALL; do
       if [ "$n" = 0 ]; then t="$SLOT_MAIN"; else t="$SLOT_MAIN-slot$n"; fi
       case "$t/" in "$b"*) echo "TMPDIR ($1) is $([ "$n" = 0 ] && echo "the main checkout" || echo "slot $n's worktree") or one of its parents"; return 1 ;; esac
       case "$b" in "$t"/*) echo "TMPDIR ($1) is inside $([ "$n" = 0 ] && echo "the main checkout" || echo "slot $n's worktree")"; return 1 ;; esac
@@ -379,6 +393,115 @@ new_tree() {
 if [ "$mode" != self-test ]; then
   why="$(tmp_base_ok "$TMP_BASE")" || die "$why; set TMPDIR to the slot's scratch folder. Nothing was done."
 fi
+
+# ---------------------------------------------------------------------------------------------------------------
+# Machine load: the ticket and the free disk (plan 1.1 package 12)
+
+TICKET_DIR="$(dirname -- "$TMP_BASE")/tickets"
+TICKET_FD=""      # the pipe from the ticket's holder; empty: no ticket was taken
+TICKET_SAID=0
+# The holder: a process of its own, because a lock on a handle this script opened would pass to every program it starts, and
+# one left running would keep the ticket. It takes the first free file, says so, and ends as soon as its parent is no longer
+# this script. It ignores the signals a terminal or a stopped run sends to the whole group, so the ticket is still held
+# while the copy is removed. Arguments: the pid of this script, how long to wait, how often to say so, the files.
+TICKET_PY='
+import fcntl, os, signal, sys, time
+os.closerange(3, 256)
+parent, wait, every, paths = int(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3]), sys.argv[4:]
+for s in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGQUIT):
+    signal.signal(s, signal.SIG_IGN)
+def say(text):
+    print(text, flush=True)
+def fail(path, e):
+    say("error %s: %s" % (path, e.strerror)); sys.exit(1)
+fds, start, said = [], time.monotonic(), None
+for p in paths:
+    try:
+        fds.append((p, os.open(p, os.O_RDONLY)))
+    except OSError as e:
+        fail(p, e)
+while os.getppid() == parent:
+    for p, fd in fds:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            continue
+        except OSError as e:
+            fail(p, e)
+        say("held %s %d" % (os.path.basename(p), os.getpid()))
+        while os.getppid() == parent:
+            time.sleep(0.25)
+        sys.exit(0)
+    waited = time.monotonic() - start
+    if waited >= wait:
+        say("timeout"); sys.exit(0)
+    if said is None or waited - said >= every:
+        say("waiting %d" % (waited // 60)); said = waited
+    time.sleep(0.5)
+'
+# ticket_files <folder>: its tickets, the plain files named by a number, in order. Nothing for a folder that is missing.
+ticket_files() {
+  local f
+  for f in "$1"/*; do
+    if [[ "${f##*/}" =~ ^[1-9][0-9]*$ ]] && [ -f "$f" ]; then printf '%s\n' "${f##*/}"; fi
+  done | sort -n | sed "s|^|$1/|"
+}
+# take_ticket <folder> <seconds to wait> <seconds between two messages>: takes a ticket for this shell and leaves its
+# holder running, or refuses.
+take_ticket() {
+  local dir="$1" me="$BASHPID" files=() line
+  mapfile -t files < <(ticket_files "$dir")
+  if [ "${#files[@]}" -eq 0 ]; then
+    [ "$SLOT" = 0 ] || refuse "the tickets folder $dir is missing or holds no ticket, and without one a rehearsal in slot $SLOT would run past the cap (D-1.1-w9). The orchestrator makes it: mkdir -p $dir && (cd $dir && touch 1 2 3 4 5 6)."
+    echo "No tickets in $dir: no cap on how many rehearsals run at once (slot 0)."
+    return 0
+  fi
+  exec {TICKET_FD}< <(exec python3 -I -c "$TICKET_PY" "$me" "$2" "$3" "${files[@]}" </dev/null 2>/dev/null)
+  while IFS= read -r -u "$TICKET_FD" line; do
+    case "$line" in
+      "held "*) read -r _ line me <<<"$line"; echo "Ticket $line of ${#files[@]} taken in $dir (holder process $me)."; return 0 ;;
+      "waiting "*) echo "All ${#files[@]} tickets in $dir are taken: waiting for one (${line#* } minute(s) so far)." ;;
+      timeout) refuse "no ticket in $dir came free in $(($2 / 60)) minutes." ;;
+      *) refuse "a ticket could not be opened or locked (${line#error })." ;;
+    esac
+  done
+  refuse "the holder of the ticket ended before it had one."
+}
+# ticket_note: one line when a ticket was taken and its holder no longer lives (its pipe is at its end: only the holder has
+# the other side). Said once, before the last line of the run.
+ticket_note() {
+  local rc=0 x
+  if [ -z "$TICKET_FD" ] || [ "$TICKET_SAID" = 1 ]; then return 0; fi
+  IFS= read -r -t 0.2 -u "$TICKET_FD" x || rc=$?
+  if [ "$rc" -le 128 ]; then
+    TICKET_SAID=1
+    echo "Ticket lost: its holder ended during this run, so another rehearsal may have run past the cap. The result below stands."
+  fi
+  return 0
+}
+
+# disk_free <path>: the free bytes there, a plain number, or nothing and 1.
+disk_free() {
+  local b
+  b="$(df -B1 --output=avail -- "$1" 2>/dev/null | tail -n 1 | tr -d ' ')" || return 1
+  [[ "$b" =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "$b"
+}
+# disk_check: refuses unless TMPDIR and Docker's data folder have the space a rehearsal may need. The build cache fills the
+# disk every project on the host shares, and no rule lets us prune it.
+disk_check() {
+  local need=200 root p b
+  [ "$SLOT" != 0 ] || need=20
+  root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)" && [ "${root#/}" != "$root" ] || refuse "Docker's data folder could not be read (docker info), so its free space is unknown."
+  for p in "$TMP_BASE" "$root"; do
+    if [ "$p" = "$root" ] && [ ! -e "$p" ]; then echo "Docker's data folder $p is not on this host: its free space is not checked."; continue; fi
+    b="$(disk_free "$p")" || refuse "the free space of $p could not be read."
+    [ "${#b}" -gt 15 ] || [ "$b" -ge $((need * 1000 * 1000 * 1000)) ] ||
+      refuse "$p has $((b / 1000000000)) GB free, under the $need GB a rehearsal in slot $SLOT needs (D-1.1-w9)."
+  done
+}
+# machine_ready: both, before a copy is made. The disk is read again after the ticket, which may have taken long to come.
+machine_ready() { disk_check; take_ticket "$TICKET_DIR" 5400 60; disk_check; }
 
 # worktree_list <repo>: NUL-separated paths of the tracked files plus the untracked files that are not ignored,
 # minus tracked files deleted in the working tree. Returns 1 when git could not list them.
@@ -917,6 +1040,7 @@ cleanup() {
   local rc=$? t d i in_use keep_dir="" vars left failed_quick=0
   local remove_hint="Remove it with: CUBEBI_SLOT=$SLOT ./scripts/rehearse-rebuild.sh --remove   (a new run also replaces it; TMPDIR as now)"
   trap - EXIT
+  ticket_note
   if [ "$QUICK" = 1 ]; then quick_verdict "$rc"; rc="$QUICK_RC"; [ "$rc" -eq 0 ] || failed_quick=1; fi
   if [ "$STARTED" = 1 ] && [ "$KEEP" = 1 ]; then
     in_use="$(copy_dirs)"
@@ -1382,40 +1506,51 @@ PATHS
   printf 'name: cubebi\nservices:\n  x:\n    container_name: cubebi-x\n' >"$m/docker-compose.yml"
   printf 'page\n' >"$m/web/client/src/pages/Page.jsx"; printf 'server\n' >"$m/platform/src/server.ts"
   # The made-up scripts of the tree: each says that it ran, and fails with the status FAIL_<name> gives.
+  # verify with KILL_HOLDER (the file the run's output goes to): it ends the ticket's holder that output names.
   printf '%s\n' '#!/bin/sh' '[ -n "${FAIL_init:-}" ] && exit "$FAIL_init"' 'echo CUBEBI_ALLOWED_HOSTS= >.env' >"$m/scripts/init-env.sh"
   for p in seed-demo seed-users verify test-api test-ui test-restore-runbook; do
     printf '%s\n' '#!/bin/sh' "echo \"RAN $p; created now: 0;\"" "exit \"\${FAIL_$(printf '%s' "$p" | tr - _):-0}\"" >"$m/scripts/$p.sh"
   done
+  sed -i '2i [ -z "${KILL_HOLDER:-}" ] || kill -9 "$(sed -n "s/.*(holder process \\([0-9]*\\)).*/\\1/p" "$KILL_HOLDER")"' "$m/scripts/verify.sh"
   chmod +x "$m"/scripts/*.sh
   # docker: writes down every call; `up` is remembered with its folder, which the label query then gives, and leaves one
   # container and one image until `down`. With FAIL_up the build failed: an image, no container. With FAIL_wait the
   # container exists and the start failed. No container can be inspected, as on a tree without one-shot services.
   cat >"$bin/docker" <<'STANDIN'
 #!/bin/bash
+[ "$1" != info ] || { [ -z "${FAIL_info:-}" ] || exit 1; echo "$STANDIN_ROOT"; exit 0; }   # no call that changes anything
 printf '%s\n' "$*" >>"$STANDIN_LOG"
+P="${STANDIN_PROJECT:-cubebi-rb}"
 case " $* " in
-  *" config "*) echo '{"name":"cubebi-rb","services":{"x":{"container_name":"cubebi-rb-x"}}}' ;;
+  *" config "*) echo '{"name":"'"$P"'","services":{"x":{"container_name":"'"$P"'-x"}}}' ;;
   *" up "*) : >"$STANDIN_LOG.image"; [ -z "${FAIL_up:-}" ] || exit "$FAIL_up"
     printf '%s\n' "$*" | sed 's/.*--project-directory \([^ ]*\) .*/\1/' >"$STANDIN_LOG.up"; echo "Container Started"; exit "${FAIL_wait:-0}" ;;
   *" down "*) rm -f "$STANDIN_LOG.up" "$STANDIN_LOG.image" ;;
   *" ps "*working_dir*) cat "$STANDIN_LOG.up" 2>/dev/null ;;
-  *" ps "*"container {{"*) [ ! -e "$STANDIN_LOG.up" ] || echo "container cubebi-rb-x cubebi-rb" ;;
-  " images "*) [ -z "${FAIL_images:-}" ] || exit 1; [ ! -e "$STANDIN_LOG.image" ] || echo "image cubebi-rb-x:local -" ;;
+  *" ps "*"container {{"*) [ ! -e "$STANDIN_LOG.up" ] || echo "container $P-x $P" ;;
+  " images "*) [ -z "${FAIL_images:-}" ] || exit 1; [ ! -e "$STANDIN_LOG.image" ] || echo "image $P-x:local -" ;;
   *" inspect "*) exit 1 ;;
 esac
 exit 0
 STANDIN
-  printf '#!/bin/sh\nexit 0\n' >"$bin/ss"; chmod +x "$bin/docker" "$bin/ss"
+  # df: the free bytes DF_TMP and DF_DOCKER give (500 GB when unset) for TMPDIR and for Docker's data folder.
+  printf '%s\n' '#!/bin/sh' 'for a; do last="$a"; done; echo "Avail"' \
+    'if [ "$last" = "$STANDIN_ROOT" ]; then echo " ${DF_DOCKER:-500000000000}"; else echo " ${DF_TMP:-500000000000}"; fi' >"$bin/df"
+  printf '#!/bin/sh\nexit 0\n' >"$bin/ss"; chmod +x "$bin/docker" "$bin/ss" "$bin/df"
+  mkdir "$tmp/whole/docker-root"
   m() { env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$m" -c user.name=self-test -c user.email=self-test@example.invalid "$@"; }
   m init -q -b main; m add -A; m commit -q -m base; since="$(m rev-parse HEAD)"
   # whole <variables, or -> <arguments>: the made-up repository's own script; sets rc, out, folders (the copies' folders
-  # after it) and calls (how often docker was asked).
-  local calls
+  # after it) and calls (how often docker was asked, "docker info" left out). It runs in slot $WS (0 when unset), from that
+  # slot's checkout, with $sc as its scratch folder.
+  local calls WS="" wout="$tmp/whole/out"
   whole() {
-    local vars=(); [ "$1" = - ] || read -r -a vars <<<"$1"; shift
+    local vars=() w="$m${WS:+-slot$WS}"; [ "$1" = - ] || read -r -a vars <<<"$1"; shift
     : >"$log"; rc=0
-    out="$(cd "$m" && env -i PATH="$bin:$PATH" HOME="$tmp" TMPDIR="$sc" CUBEBI_SLOT=0 STANDIN_LOG="$log" GIT_CONFIG_GLOBAL=/dev/null \
-      GIT_CONFIG_NOSYSTEM=1 "${vars[@]}" ./scripts/rehearse-rebuild.sh "$@" 2>&1 </dev/null)" || rc=$?
+    (cd "$w" && env -i PATH="$bin:$PATH" HOME="$tmp" TMPDIR="$sc" CUBEBI_SLOT="${WS:-0}" STANDIN_LOG="$log" STANDIN_PROJECT="cubebi-rb$WS" \
+      STANDIN_ROOT="$tmp/whole/docker-root" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "${vars[@]}" \
+      ./scripts/rehearse-rebuild.sh "$@" >"$wout" 2>&1 </dev/null) || rc=$?
+    out="$(cat "$wout")"
     folders="$(ls "$sc" | paste -sd' ' -)"; calls="$(wc -l <"$log")"
   }
   # block: which of its lines the KEEP=1 block holds: the first, then the commands of verify.sh and of each test, and --remove.
@@ -1483,6 +1618,119 @@ NORMAL
   rm -rf -- "${sc:?}" "$log.up" "$log.image"; mkdir "$sc"
   whole "KEEP=1 FAIL_up=1" --worktree
   expect "  ... and after a build that failed, unchanged too" "1 running test-api test-ui --remove" "$rc $(block)"
+
+  echo "Tickets and free disk, the script run whole in slots 0, 1 and 9 (plan 1.1 package 12)"
+  rm -f "$log.up" "$log.image"; m worktree add -q --detach "$m-slot1" HEAD; m worktree add -q --detach "$m-slot9" HEAD
+  local sl td="$tmp/whole/tickets" gb=1000000000
+  # at <slot>: the next runs are in that slot, with its own empty scratch folder.
+  at() { WS="${1#0}"; sc="$tmp/whole/$([ "$1" = 0 ] && echo scratch || echo "slot$1")"; rm -rf -- "${sc:?}"; mkdir "$sc"; }
+  for sl in 1 9; do
+    at "$sl"
+    for text in missing empty; do
+      rm -rf -- "${td:?}"; [ "$text" = missing ] || { mkdir "$td"; : >"$td/notes.txt"; }
+      whole - --worktree
+      expect "slot $sl, tickets folder $text: exit 2, 'Nothing was done', the line that makes it, no docker call, no folder" "2 yes yes 0 " \
+        "$rc $(has_text 'Nothing was done.') $(has_text "mkdir -p $td && (cd $td && touch 1 2 3 4 5 6)") $calls $folders"
+    done
+    whole KEEP=1 --upgrade-from HEAD --worktree; expect "  ... --upgrade-from is refused too" "2 yes 0 " "$rc $(has_text 'holds no ticket') $calls $folders"
+    printf 'changed\n' >>"$m-slot$sl/web/client/src/pages/Page.jsx"
+    whole KEEP=1 --quick --since HEAD --worktree
+    expect "  ... and --quick, with neither of its last lines" "2 yes no 0 " "$rc $(has_text 'holds no ticket') $(has_text 'QUICK COPY') $calls $folders"
+    whole - --remove; expect "  ... but --remove asks for none" "0 yes" "$rc $(has_text 'No rehearsal copy found')"
+  done
+  at 0
+  for text in missing empty; do
+    rm -rf -- "${td:?}"; [ "$text" = missing ] || mkdir "$td"
+    whole - --worktree; expect "slot 0, tickets folder $text: it says 'no cap' and passes" "0 yes yes" "$rc $(has_text 'no cap') $(has_text 'REHEARSAL PASSED.')"
+  done
+  mkdir -p "$td"; (cd "$td" && touch 1 2 3 4 5 6)
+  for sl in 0 1 9; do
+    at "$sl"; whole - --worktree
+    expect "slot $sl with tickets: one is taken, the run passes, and no word of a lost one" "0 yes yes no" \
+      "$rc $(has_text 'Ticket 1 of 6 taken') $(has_text 'REHEARSAL PASSED.') $(has_text 'Ticket lost')"
+    rc=0; until_true 5 ticket_free "$td/1" || rc=$?; expect "  ... and is free again after it" 0 "$rc"
+  done
+  at 1; whole "KILL_HOLDER=$wout" --worktree
+  expect "the holder ended during the run: the line before the last one says so; verdict and exit status stay" \
+    "0 Ticket lost: REHEARSAL PASSED." "$rc $(printf '%s\n' "$out" | grep -B1 -x 'REHEARSAL PASSED.' | cut -c1-17 | sed 's/^Ticket lost:.*/Ticket lost:/' | paste -sd' ' -)"
+  at 1; whole "KILL_HOLDER=$wout FAIL_verify=3" --worktree
+  expect "  ... a failed run too" "3 yes yes" "$rc $(has_text 'Ticket lost') $(has_text 'REHEARSAL FAILED.')"
+  at 1; whole "KEEP=1 KILL_HOLDER=$wout" --quick --since HEAD --worktree
+  expect "  ... and a quick copy, whose last line is the last one still" "0 1 QUICK COPY READY" \
+    "$rc $(printf '%s\n' "$out" | grep -c '^Ticket lost') $(last_line | cut -c1-16)"
+  rm -f "$log.up" "$log.image"
+  # Free disk: under, at and above each line, for TMPDIR and for Docker's data folder.
+  while read -r sl want p text; do
+    at "$sl"; whole "$p" --worktree
+    if [ "$want" = 0 ]; then expect "slot $sl with $p ($text): goes on" "0 yes" "$rc $(has_text 'REHEARSAL PASSED.')"
+    else expect "slot $sl with $p ($text): refused, nothing done" "2 yes yes 0 " "$rc $(has_text 'Nothing was done.') $(has_text "GB free, under the $([ "$sl" = 0 ] && echo 20 || echo 200) GB") $calls $folders"; fi
+  done <<WAYS
+1 2 DF_TMP=$((200 * gb - 1)) one byte under
+1 0 DF_TMP=$((200 * gb)) at the line
+1 0 DF_TMP=$((201 * gb)) above
+9 2 DF_DOCKER=$((200 * gb - 1)) one byte under
+9 0 DF_DOCKER=$((200 * gb)) at the line
+0 2 DF_TMP=$((20 * gb - 1)) one byte under
+0 0 DF_TMP=$((20 * gb)) at the line
+0 0 DF_DOCKER=$((21 * gb)) above
+0 2 DF_DOCKER=$((20 * gb - 1)) one byte under
+WAYS
+  for p in DF_TMP=- DF_DOCKER=lots DF_TMP=-5 FAIL_info=1 "STANDIN_ROOT="; do
+    at 1; whole "$p" --worktree
+    expect "slot 1 with a size that cannot be read ($p): refused" "2 yes yes 0 " "$rc $(has_text 'could not be read') $(has_text 'Nothing was done.') $calls $folders"
+  done
+  at 1; whole "STANDIN_ROOT=$tmp/whole/not-here" --worktree
+  expect "a data folder that is not on this host (Docker in a virtual machine): said, not checked" "0 yes" "$rc $(has_text 'is not on this host')"
+  at 1; whole "DF_TMP=1" --remove; expect "--remove asks for no disk" 0 "$rc"
+}
+
+# until_true <seconds> <command...>: tries it until it is true; ticket_free <file>: nobody holds that ticket.
+until_true() { local end=$((SECONDS + $1)); shift; until "$@"; do [ "$SECONDS" -lt "$end" ] || return 1; sleep 0.1; done; }
+ticket_free() { flock -n "$1" true; }
+
+# self_test_tickets: the ticket functions among real processes. Called by self_test, whose $tmp and expect it uses.
+self_test_tickets() {
+  local d="$tmp/t-scratch/tickets" k pids=() kids=() rc out
+  mkdir -p "$d"; (cd "$d" && touch 1 2 3 4 5 6 notes.txt); mkdir "$d/7"
+  said() { grep -q "$2" "$tmp/taker$1" 2>/dev/null; }
+  # taker <n> <seconds to wait>: a shell of its own that takes a ticket, starts a child that outlives it and waits.
+  taker() {
+    ( SLOT=1; take_ticket "$d" "$2" 1; sleep 120 </dev/null >/dev/null 2>&1 & echo $! >"$tmp/kid$1"; wait "$!" ) >"$tmp/taker$1" 2>&1 &
+    pids[$1]=$!
+  }
+  echo "Tickets: seven takers, six tickets"
+  for k in 1 2 3 4 5 6; do taker "$k" 60; done
+  for k in 1 2 3 4 5 6; do until_true 10 said "$k" '^Ticket ' || true; done
+  expect "six takers hold the six tickets, one each" "1 2 3 4 5 6" "$(sed -n 's/^Ticket \([0-9]*\) of 6 taken.*/\1/p' "$tmp"/taker[1-6] | sort -n | paste -sd' ' -)"
+  taker 7 60; until_true 10 said 7 'waiting for one (0 minute(s) so far)' || true
+  expect "the seventh waits, and says so" "yes no" "$(said 7 'All 6 tickets' && echo yes || echo no) $(said 7 '^Ticket ' && echo yes || echo no)"
+  rc=0; out="$( (SLOT=1; take_ticket "$d" 1 1) 2>&1)" || rc=$?
+  expect "one that waited its whole time ends with exit 2 and 'Nothing was done'" "2 yes" "$rc $(case "$out" in *"waiting for one"*"came free in"*"Nothing was done."*) echo yes ;; *) echo no ;; esac)"
+  k="$(sed -n 's/^Ticket \([0-9]*\) of 6.*/\1/p' "$tmp/taker3")"
+  kill -9 "${pids[3]}"; wait "${pids[3]}" 2>/dev/null || true; until_true 10 said 7 '^Ticket ' || true
+  expect "a taker ended with kill -9, its child still running: the seventh has its ticket" "$k yes" \
+    "$(sed -n 's/^Ticket \([0-9]*\) of 6.*/\1/p' "$tmp/taker7") $(kill -0 "$(cat "$tmp/kid3")" 2>/dev/null && echo yes || echo no)"
+  k="$(sed -n 's/.*(holder process \([0-9]*\)).*/\1/p' "$tmp/taker7")"
+  kill -TERM "$k"; kill -INT "$k"; sleep 0.6
+  expect "a holder does not end by the signals a stopped run gets with it" yes "$(kill -0 "$k" 2>/dev/null && echo yes || echo no)"
+  for k in 1 2 4 5 6 7; do kill -9 "${pids[$k]}" 2>/dev/null || true; done
+  wait "${pids[@]}" 2>/dev/null || true
+  for k in 1 2 3 4 5 6; do until_true 5 ticket_free "$d/$k" || out="ticket $k is still held"; done
+  expect "all takers gone: every ticket is free, though their children run on" "yes 7" \
+    "$(case "$out" in *"still held"*) echo no ;; *) echo yes ;; esac) $(for k in 1 2 3 4 5 6 7; do kill -0 "$(cat "$tmp/kid$k")" 2>/dev/null && echo x; done | grep -c x)"
+  ( SLOT=1; take_ticket "$d" 5 1; sleep 120 </dev/null >/dev/null 2>&1 & echo $! >"$tmp/kid8" ) >"$tmp/taker8" 2>&1
+  rc=0; until_true 2 ticket_free "$d/1" || rc=$?
+  expect "a script that ends with a child still running has given its ticket back" "0 yes" "$rc $(kill -0 "$(cat "$tmp/kid8")" 2>/dev/null && echo yes || echo no)"
+  ( exec {k}<"$d/1"; flock -n "$k"; sleep 120 </dev/null >/dev/null 2>&1 & echo $! >"$tmp/kid9" )
+  rc=0; until_true 2 ticket_free "$d/1" || rc=$?
+  expect "  ... the control: a handle the script opened itself is kept by that child" 1 "$rc"
+  mapfile -t kids < <(cat "$tmp"/kid[1-9]); kill "${kids[@]}" 2>/dev/null || true
+  chmod 0 "$d/1"
+  if [ "$(id -u)" != 0 ]; then
+    rc=0; out="$( (SLOT=1; take_ticket "$d" 5 1) 2>&1)" || rc=$?
+    expect "a ticket that cannot be opened: refused, not waited for" "2 yes" "$rc $(case "$out" in *"could not be opened or locked"*"Nothing was done."*) echo yes ;; *) echo no ;; esac)"
+  fi
+  chmod 644 "$d/1"
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1491,7 +1739,7 @@ NORMAL
 # stand-in docker.
 self_test() {
   unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
-  local passes=0 failures=0 rc out
+  local passes=0 failures=0 rc out p
   tmp="$(realpath "$(mktemp -d "$TMP_BASE/cubebi-rehearsal-selftest.XXXXXX")")"
   # The cases below are written for slot 0's names; the slot cases at the end switch to slots 1 and 2 (functions only).
   slot_names 0
@@ -1640,7 +1888,9 @@ self_test() {
   run tmp_base_ok "$tmp/mainco/slot1"; expect "TMPDIR inside the main checkout (a folder named slot1 there) is refused" 1 "$rc"
   run tmp_base_ok "$tmp/mainco-slot2/x/slot1"; expect "TMPDIR inside another slot's worktree is refused" 1 "$rc"
   run tmp_base_ok "$tmp/mainco-slot3"; expect "TMPDIR = a slot worktree is refused" 1 "$rc"
-  run tmp_base_ok "$tmp/mainco-slot4/slot1"; expect "a folder beside them that is no slot's (mainco-slot4) passes" 0 "$rc"
+  run tmp_base_ok "$tmp/mainco-slot4/slot1"; expect "TMPDIR inside slot 4's worktree is refused" 1 "$rc"
+  run tmp_base_ok "$tmp/mainco-slot9"; expect "TMPDIR = slot 9's worktree is refused" 1 "$rc"
+  run tmp_base_ok "$tmp/mainco-slot10/slot1"; expect "a folder beside them that is no slot's (mainco-slot10) passes" 0 "$rc"
   run tmp_base_ok "$tmp/scratch/slot1"; expect "a slot's scratch folder outside every checkout passes" 0 "$rc"
   SLOT_MAIN="$sm_keep"
 
@@ -1712,14 +1962,29 @@ $PROJECT-realm id7 h7 sha256:i7 /b"
   run check_text "$tmp/s1-port.yml"; expect "slot 1's file with slot 2's port is refused" 1 "$rc"
   sed 's/127\.0\.0\.1:18560/127.0.0.1:18550/' "$tmp/s1/docker-compose.yml" >"$tmp/s1-port0.yml"
   run check_text "$tmp/s1-port0.yml"; expect "slot 1's file with slot 0's port is refused" 1 "$rc"
+  local k
+  for k in 18590 18599 18640 18649; do
+    sed "s/127\.0\.0\.1:18560/127.0.0.1:$k/" "$tmp/s1/docker-compose.yml" >"$tmp/s1-port9.yml"
+    run check_text "$tmp/s1-port9.yml"; expect "slot 1's file with the port $k of slot $(((k - 18550) / 10)) is refused as another slot's" "1 yes" \
+      "$rc $(case "$out" in *"another slot's subnet or ports"*"127.0.0.1:$k"*) echo yes ;; *) echo no ;; esac)"
+  done
+  for k in 18540 18549 18650; do
+    { cat "$tmp/s1/docker-compose.yml"; printf '# 127.0.0.1:%s\n' "$k"; } >"$tmp/s1-none.yml"
+    run check_text "$tmp/s1-none.yml"; expect "the port $k is no slot's: not taken for another slot's" "0 " "$rc $out"
+  done
   { cat "$tmp/s1/docker-compose.yml"; printf '  extra:\n    name: cubebi-rb2-pgdata\n'; } >"$tmp/s1-name.yml"
   run check_text "$tmp/s1-name.yml"; expect "slot 1's file naming a volume of slot 2's copy is refused" 1 "$rc"
   run resolved_problems "$tmp" < <(resolved_json '{"KC_URL":"http://127.0.0.1:18560/auth"}')
   expect "a resolved configuration of slot 1 with its own address passes" 0 "$rc"
-  for value in "http://127.0.0.1:18570/auth" "http://localhost:18550" "http://[::1]:18586"; do
+  for value in "http://127.0.0.1:18570/auth" "http://localhost:18550" "http://[::1]:18586" "http://127.0.0.1:18590/auth" \
+    "http://localhost:18646" "http://[::1]:18649"; do
     run resolved_problems "$tmp" < <(resolved_json "{\"KC_URL\":\"$value\"}")
     expect "an environment value naming another slot's copy address ($value) is refused in slot 1" "1 yes" \
       "$rc $(case "$out" in *"names another slot"*) echo yes ;; *) echo no ;; esac)"
+  done
+  for value in "http://127.0.0.1:18549" "http://127.0.0.1:18650" "x185901" "18590"; do
+    run resolved_problems "$tmp" < <(resolved_json "{\"KC_URL\":\"$value\"}")
+    expect "a value that is no copy's address ($value) passes" "0 " "$rc $out"
   done
   run resolved_problems "$tmp" < <(printf '{"name":"cubebi-rb1","services":{"p":{"container_name":"cubebi-rb1-p","ports":[{"host_ip":"127.0.0.1","published":"18550"}]}}}')
   expect "slot 1 publishing slot 0's port is refused" 1 "$rc"
@@ -1732,14 +1997,26 @@ $PROJECT-realm id7 h7 sha256:i7 /b"
   expect "slot 0's resource filter takes no cubebi-rb1-… or cubebi-rb2-… object" "container cubebi-rb-db|network cubebi-rb-net" \
     "$(printf '%s\n' 'container cubebi-rb-db cubebi-rb' 'container cubebi-rb1-db cubebi-rb1' 'volume cubebi-rb2-pgdata -' \
       'network cubebi-rb-net cubebi-rb' 'network cubebi-rbx-net -' | filter_copy_resources | paste -sd'|' -)"
+  # Slots 5, 6 and 8: their .111, .131 and .171 begin like slot 0's .11, .13 and .17.
+  for k in 5 6 8; do
+    slot_names "$k"; mkdir "$tmp/s$k"; cp "$ROOT/docker-compose.yml" "$tmp/s$k/docker-compose.yml"; rename_tree "$tmp/s$k"
+    run check_text "$tmp/s$k/docker-compose.yml"; expect "slot $k's renamed compose file passes for slot $k" 0 "$rc"
+    run check_text "$tmp/t/docker-compose.yml"; expect "  ... slot 0's is refused there" 1 "$rc"
+    sed 's/10\.246\.'"$OCTET"'\./10.246.11./' "$tmp/s$k/docker-compose.yml" >"$tmp/s$k-net.yml"
+    run check_text "$tmp/s$k-net.yml"; expect "  ... and its own with slot 0's subnet alone" "1 yes" "$rc $(case "$out" in *"another slot's subnet or ports"*) echo yes ;; *) echo no ;; esac)"
+    p="$OCTET"; slot_names 0
+    run check_text "$tmp/s$k/docker-compose.yml"; expect "  ... slot $k's is refused in slot 0" 1 "$rc"
+    sed 's/10\.246\.11\./10.246.'"$p"'./' "$tmp/t/docker-compose.yml" >"$tmp/s0-net$k.yml"
+    run check_text "$tmp/s0-net$k.yml"; expect "  ... and slot 0's own with the subnet .$p alone" "1 yes" "$rc $(case "$out" in *"another slot's subnet or ports"*) echo yes ;; *) echo no ;; esac)"
+  done
   # Planted folders of other slots in one scratch folder: each slot's stray-folder search finds only its own.
-  local sb="$tmp/strays" d k
+  local sb="$tmp/strays" d
   mkdir "$sb"
-  for k in 0 1 2; do
+  for k in $SLOT_ALL; do
     d="$sb/cubebi-rehearsal$(slot_sfx "$k")-Pl000$k"; mkdir "$d"
     slot_names "$k"; cp "$ROOT/docker-compose.yml" "$d/docker-compose.yml"; rename_tree "$d"
   done
-  for k in 0 1 2; do
+  for k in $SLOT_ALL; do
     slot_names "$k"
     expect "slot $k's stray-folder search finds only its own planted folder" "cubebi-rehearsal$(slot_sfx "$k")-Pl000$k" \
       "$(TMP_BASE="$sb"; OWN_DIRS=(); stray_dirs | xargs -r -n1 basename | paste -sd' ' -)"
@@ -1750,6 +2027,7 @@ $PROJECT-realm id7 h7 sha256:i7 /b"
   [ -d "$sb/cubebi-rehearsal1-Pl0001" ] && rc=0 || rc=1; expect "  ... it still exists" 0 "$rc"
   slot_names "$SLOT"
 
+  self_test_tickets
   self_test_quick
 
   echo "Self-test: $passes assertion(s) passed, $failures failed."
@@ -1774,11 +2052,13 @@ if [ "$mode" = run ]; then
     echo "== 0. Check the changed files (a quick copy is for page code only)"
     if [ "$worktree" = 1 ]; then A_TARGET=--worktree; else A_TARGET="${ref:-HEAD}"; fi
     quick_check "$ROOT" "$since" "$A_TARGET" "$QUICK_TABLE" || exit 2
+    machine_ready   # a refusal here is still one before anything was done: exit 2, no last line of a quick copy
     QUICK=1   # from here every way out prints one of the two last lines (quick_verdict, in the exit trap)
     if [ "$worktree" = 0 ]; then A_COMMIT="$QUICK_TARGET"; A_SRC="commit ${A_COMMIT:0:7}"; fi
   elif [ "$worktree" = 0 ]; then
     A_COMMIT="$(resolve_commit "${ref:-HEAD}")"; A_SRC="commit ${A_COMMIT:0:7}"
   fi
+  if [ "$quick" = 0 ]; then machine_ready; fi
   new_tree; A="$NEW_TREE"
   echo "== 1. Export the $A_SRC to $A"
   if [ "$worktree" = 0 ]; then export_commit "$A_COMMIT" "$A"
@@ -1794,6 +2074,7 @@ else
   A_COMMIT="$(resolve_commit "$from")"
   B_SRC="working tree"
   if [ "$worktree" = 0 ]; then B_COMMIT="$(resolve_commit "${ref:-HEAD}")"; B_SRC="commit ${B_COMMIT:0:7}"; fi
+  machine_ready
   new_tree; A="$NEW_TREE"; new_tree; B="$NEW_TREE"
   echo "== 1. Export commit ${A_COMMIT:0:7} to $A and the target ($B_SRC) to $B"
   export_commit "$A_COMMIT" "$A"
@@ -1866,5 +2147,6 @@ else
   refusal_cases "$A" || status=$?
 fi
 
+ticket_note
 if [ "$status" -eq 0 ]; then echo "REHEARSAL PASSED."; else echo "REHEARSAL FAILED."; fi
 exit "$status"

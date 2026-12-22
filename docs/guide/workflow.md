@@ -216,7 +216,7 @@ Standing rules for builders (rules 4 and 5 of the 1.1 plan):
   (`scripts/test-api.sh` and `scripts/rehearse-rebuild.sh --upgrade-from` do this).
 - Tests that write run against a copy only: `./scripts/test-ui.sh` refuses the live address always;
   `./scripts/test-api.sh` and `./scripts/test-restore-runbook.sh` accept
-  only a copy's address (the `1855x` ports; in slot N only that slot's copy, `1856x` to `1858x`) unless the owner asks
+  only a copy's address (the `1855x` ports; in slot N only that slot's copy, `1856x` in slot 1 to `1864x` in slot 9) unless the owner asks
   for `CUBEBI_TESTS_ALLOW_LIVE=1` (`test-restore-runbook.sh` refuses the live address in a slot's worktree whatever it
   says).
 
@@ -236,7 +236,7 @@ fixed.
    the orchestrator confirms that the slot's throwaway copy does not exist (a builder's first run would replace a copy
    kept for a review) and that the slot's last logged event is an end (a slot with no event in the log, as in a new
    session, is idle). The orchestrator writes a `slot-event`, exports `scripts/agent-fingerprint.sh` and
-   `scripts/slots.sh` from the slot's committed `HEAD` into a folder of its own scratch folder and proves each copy by
+   `scripts/slots.sh` from `origin/main` into a folder of its own scratch folder and proves each copy by
    its hash, and takes the slot's fingerprint with those copies into the scratch folder (see [Guards](#guards)).
    **The agent's environment.** Before every launch of a builder or a reviewer, the orchestrator
    unsets every name in the main checkout's `.env` (names read from the file, never values), so the agent's environment
@@ -347,7 +347,7 @@ again if it touches code, configuration, scripts or documentation content. Plann
 **Decision tasks.** Where a roadmap task is a decision (for example 1.1.1), the orchestrator sets out the options,
 the owner decides, and a builder records the ADR. No code review tier applies; the ADR gets a light G1.
 
-**Up to three builders, one per slot** ([Parallel packages](#parallel-packages)); packages that run alone have no
+**Up to nine builders, one per slot** ([Parallel packages](#parallel-packages)); packages that run alone have no
 other agent beside them. Read-only research sub-agents may run alongside builders. A `scripts/run-kimi.sh` run is a
 builder.
 
@@ -372,7 +372,7 @@ The order of a Kimi package takes the place of loop steps 4 to 8; it is the one 
 
 1. **Run.** Before every Kimi run the orchestrator removes the slot's kept copy (the clean-start rule of step 3; the
    launcher refuses while a container of its own slot's copy exists, `cubebi-rbN-…`) and takes its fingerprint, with
-   the copies of the guard scripts exported from the slot's committed `HEAD` and proved by hash (step 3 of the loop).
+   the copies of the guard scripts exported from `origin/main` and proved by hash (step 3 of the loop).
    Then, in the slot's worktree, `./scripts/run-kimi.sh --package <plan> <n> <brief> --slot N --slot-log <log>`, with
    `TMPDIR` set to the slot's scratch folder and the brief outside the repository. Kimi runs only in slots 1 to 3
    (D-1.1-p10). The brief is a file in the slot's scratch folder (Kimi reads it as
@@ -454,13 +454,13 @@ evidence check still counts for D-1.1-k2).
 ## Parallel packages
 
 Since task 1.1.8 ([ADR 0027](/decisions/0027-parallel-builders); plan 1.1 package 8, the owner's decisions D-1.1-p1 to
-p10) up to three builders work at the same time, one per **slot**, on packages the plan marks as independent. Merges,
+p10) several builders work at the same time, since task 1.1.13 ([ADR 0042](/decisions/0042-nine-slots-and-building-ahead)) up to nine, one per **slot**, on packages the plan marks as independent. Merges,
 live deploys, G2 and G3 stay one at a time.
 
-**Slots.** A slot is 1, 2 or 3 (`CUBEBI_SLOT`). Each has a fixed git worktree beside the repository (`<repo>-slotN`), a
+**Slots.** A slot is one digit, 1 to 9 (`CUBEBI_SLOT`). Each has a fixed git worktree beside the repository (`<repo>-slotN`), a
 scratch folder (`<scratch>/slotN`; slot 0's is `<scratch>/slot0` in the same way, and a slot-0 builder's `TMPDIR` is that
 folder), a throwaway copy on its own ports and subnet (`cubebi-rbN` on `18550+10N` to
-`18556+10N`, `10.246.(11+20N).0/24`), its own test names and subnets (`cubebi-kctestN-…`, …), its own Kimi run, network
+`18556+10N`, `10.246.(11+20N).0/24`), its own test names and subnets (`cubebi-kctestN-…`, …), in slots 1 to 3 its own Kimi run, network
 and volumes, and its own fingerprint; `./scripts/slots.sh --table` prints the closed table, and the
 [configuration reference](/reference/configuration#slots) lists it. **Slot 0** is the main checkout and today's names
 (`cubebi-rb` on `1855x`, …): the orchestrator's folder, CI's, and the place for the evidence of trees from before task
@@ -509,9 +509,11 @@ builder anywhere.
 
 **Clean start per slot:** the worktree is clean and on its branch, the slot's copy and test objects are absent, the
 slot's last logged event is an end (a slot with no event in the log, as in a new session, is idle), a `slot-event` is
-written, the fingerprint copies are exported from the slot's committed `HEAD` and proved by hash (see
+written, the fingerprint copies are exported from `origin/main` and proved by hash (see
 [Guards](#guards)) and the slot's fingerprint is taken with them, and the agent is started with a clean environment (step 3
-of the loop). At most one agent runs in a slot; a review of a slot's range runs only
+of the loop). The tickets folder `<scratch>/tickets` with its files `1` to `6` exists: a rehearsal in slots 1 to 9 is
+refused without it, and after a restart of the host the orchestrator makes it again
+([rehearsal](/runbooks/rebuild#_7-rehearse-without-risk)). At most one agent runs in a slot; a review of a slot's range runs only
 while that slot has no builder.
 
 **The freeze.** While any agent runs, in any slot, the orchestrator does not fetch, pull, merge into `main`, tag or
@@ -625,19 +627,19 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
 - **Fingerprint** (format v8; `capture <file> --repo <the slot's worktree> --slot N --slot-log <log>` before and
   after every sub-agent, then `compare <before> <after> --role reviewer|builder`). **Which copy runs:** never the
   script in the watched slot's worktree, which that slot's builder may change. At the slot's clean start the
-  orchestrator exports `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from the slot's committed `HEAD` side by
+  orchestrator exports `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from `origin/main` side by
   side into a folder of its own scratch folder (never a work tree, never a slot's scratch folder `<scratch>/slotN`, slot
   0's `<scratch>/slot0` included), as a command of its own, with the line of `CLAUDE.md`'s commands block:
 
   ```sh
   F=<scratch>/fp-slotN; W=<slot's worktree>; mkdir -p "$F" || exit 1; for f in agent-fingerprint.sh slots.sh; do
-    h="$(git -C "$W" rev-parse --verify -q "HEAD:scripts/$f")" && git -C "$W" show "$h" >"$F/$f" &&
+    h="$(git -C "$W" rev-parse --verify -q "refs/remotes/origin/main:scripts/$f")" && git -C "$W" show "$h" >"$F/$f" &&
     [ "$(git hash-object --no-filters -- "$F/$f")" = "$h" ] || { echo "guard copy $f: not exported and proved; stop" >&2; exit 1; }
   done; echo "guard copies proved: $F"
   ```
 
   It stops with exit 1 at the first export that fails (a wrong or removed worktree, a file missing at `HEAD`) and
-  proves each copy: `git hash-object` of the copy must equal `git -C <worktree> rev-parse HEAD:scripts/<file>`. Without
+  proves each copy: `git hash-object` of the copy must equal `git -C <worktree> rev-parse refs/remotes/origin/main:scripts/<file>`. Without
   its last line, "guard copies proved", there are no copies, and nothing is captured or logged with them (an empty copy
   would exit 0 and print nothing; the fingerprint script itself refuses, exit 2, when the `slots.sh` beside it is
   missing, empty or does not define the binding). The orchestrator takes both captures, the comparison and the
@@ -738,13 +740,14 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   general-purpose fallback for Kimi. The orchestrator also records, in the gate log, the agent type and model it
   started.
 - **A Kimi run** (`scripts/run-kimi.sh`, [A Kimi package](#a-kimi-package)) takes its own "before" and "after"
-  captures with copies of both guard scripts (and `scripts/slots.sh`) from the slot worktree's `HEAD`, with
+  captures with copies of both guard scripts (and `scripts/slots.sh`) from the slot worktree's `HEAD` (the one exception
+  to "from `origin/main`": the launcher takes its own), with
   `--slot N` and the `--slot-log` it was given, runs `compare --role builder` and prints it in full (CHECK items of
   any slot give exit 4, attribute), and
   scans the stream, standard error, the patch and the exported session with the secret check (`--values-file` adds
   the token fields of Kimi's own sign-in; a run is refused before, and rejected after, when none could be read, so
   the scan never compares nothing). The orchestrator still takes its own fingerprint before and after the run,
-  as for any builder, with its own copies exported from the slot's committed `HEAD` and proved by hash (above); a run
+  as for any builder, with its own copies exported from `origin/main` and proved by hash (above); a run
   counts as a running sub-agent.
 - **Where sessions start:** the orchestrator is started in the repository folder, so the named agent definitions
   and their tool restrictions load. The fallback (a general-purpose sub-agent with the model set explicitly and
@@ -858,8 +861,8 @@ The host is shared ([ADR 0002](/decisions/0002-isolation-on-shared-host)).
 - Ports are published on `127.0.0.1` only, from the `1845x` range. Check a port is free before using it, and add
   it to the [configuration reference](/reference/configuration).
 - The throwaway copies and test networks of the slots (hard rule 1 in `CLAUDE.md`; the closed table of
-  `scripts/slots.sh` and the [configuration reference](/reference/configuration#slots)) use `1855x` to `1858x` and
-  `10.246.11` to `.78`, and Kimi's networks `10.246.36`, `.56` and `.76`; every script that creates them checks its
+  `scripts/slots.sh` and the [configuration reference](/reference/configuration#slots)) use `1855x` to `1864x` and
+  `10.246.11` to `.198`, and Kimi's networks `10.246.36`, `.56` and `.76`; every script that creates them checks its
   ports are free, and its cleanups touch only its own slot's names.
 - Never read from, restart or reconfigure another project's containers, networks or volumes.
 - New services are added to `docker-compose.yml` with a pinned image digest.

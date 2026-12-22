@@ -9,16 +9,18 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before } from 'node:test';
 
 // Only 127.0.0.1, never localhost: the one address (plan 1.3 package 0, rule 6 of that plan). A copy's ports depend on
-// the slot (plan 1.1 package 8): slot N's copy is on 18550+10N to 18559+10N (1855x, 1856x, 1857x, 1858x), and
-// test-api.sh passes CUBEBI_SLOT; another slot's ports, or no slot, are refused.
+// the slot (plan 1.1 package 8): slot N's copy is on 18550+10N to 18559+10N (1855x in slot 0 to 1864x in slot 9), and
+// test-api.sh passes CUBEBI_SLOT; another slot's ports, or no slot, are refused. This file cannot source scripts/slots.sh,
+// so it has the list of slots itself; the self-test of that script fails when the two differ (plan 1.1 package 12).
+const SLOTS = '0 1 2 3 4 5 6 7 8 9'.split(' ');
 const LIVE_URL = /^http:\/\/127\.0\.0\.1:18450$/;
 
 function baseUrl() {
   const raw = process.env.CUBEBI_URL;
   if (!raw) throw new Error('CUBEBI_URL is not set; run the tests through ./scripts/test-api.sh');
   const slot = process.env.CUBEBI_SLOT;
-  if (!/^[0-3]$/.test(slot ?? '')) {
-    throw new Error(`CUBEBI_SLOT ${JSON.stringify(slot ?? null)} is not 0, 1, 2 or 3; run the tests through ./scripts/test-api.sh`);
+  if (!SLOTS.includes(slot)) {
+    throw new Error(`CUBEBI_SLOT ${JSON.stringify(slot ?? null)} is not one of ${SLOTS.join(' ')}; run the tests through ./scripts/test-api.sh`);
   }
   const copyUrl = new RegExp(`^http://127\\.0\\.0\\.1:${1855 + Number(slot)}[0-9]$`);
   const url = raw.replace(/\/$/, '');

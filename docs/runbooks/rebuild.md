@@ -413,13 +413,31 @@ KEEP=1 ./scripts/rehearse-rebuild.sh --quick --since <commit> --worktree   # a q
 ```
 
 **Slots** (plan 1.1 package 8, [ADR 0027](/decisions/0027-parallel-builders)): the names below are slot 0's, the main
-checkout's. In slot N (1 to 3), run it from the slot's worktree with `CUBEBI_SLOT=N` (or `--slot N`) and `TMPDIR` set to
+checkout's. In slot N (1 to 9), run it from the slot's worktree with `CUBEBI_SLOT=N` (or `--slot N`) and `TMPDIR` set to
 the slot's scratch folder (a folder named `slotN`): the copy is then `cubebi-rbN` on `127.0.0.1:18550+10N` to
 `18556+10N` and `10.246.(11+20N).0/24`, its folders `cubebi-rehearsalN-XXXXXX`, and a name, port or subnet of another
 slot fails the guards like a live one. `CUBEBI_SLOT` must be the slot of the tree the script lies in; while any slot
 worktree exists it has no default (the main checkout needs `CUBEBI_SLOT=0`). `KEEP=1` prints the slot with the six
-variables. A tree from before task 1.1.8 knows only `1855x`, so rehearse it (and `--upgrade-from` it) in slot 0. See
+variables. A tree from before task 1.1.8 knows only `1855x`, so rehearse it (and `--upgrade-from` it) in slot 0; one from
+before task 1.1.13 knows the slots up to 3, so rehearse it (and `--upgrade-from` it) in slot 0, 1, 2 or 3. See
 [Slots](/reference/configuration#slots).
+
+**Tickets and free disk** (plan 1.1 package 12, [ADR 0042](/decisions/0042-nine-slots-and-building-ahead)). Before a copy is
+made (a normal run, `--upgrade-from` and `--quick`; not `--remove` or `--self-test`), and before anything is exported:
+
+- **Free disk.** `TMPDIR` and Docker's data folder must each have 200 GB free, in slot 0 20 GB. Less is refused (exit 2,
+  "Nothing was done"), and so is a size that cannot be read. A data folder that is not on this host (Docker in a virtual
+  machine) is said and not checked. No option and no variable lowers the line.
+- **A ticket.** The run locks one of the files `<scratch>/tickets/1`, `2`, … (`<scratch>` is the folder `TMPDIR` lies in) and
+  holds it until it ends, however it ends. Their number, six today, is how many rehearsals run at once. With none free it
+  waits, says so every minute, and after 90 minutes ends with exit 2 and "Nothing was done". A copy kept with `KEEP=1`
+  holds no ticket once the run has ended.
+- **No tickets.** In slots 1 to 9 a missing folder, or one without a file named by a number, is refused (exit 2) with the
+  line that makes it. Slot 0 says "no cap" and goes on, so CI and a clone without slots need none. The orchestrator makes
+  the files, and makes them again after a restart of the host has emptied the scratch folder:
+  `mkdir -p <scratch>/tickets && (cd <scratch>/tickets && touch 1 2 3 4 5 6)`.
+- **"Ticket lost"** before the last line: the process that held the ticket ended during the run, so another rehearsal may
+  have run past the cap. The verdict and the exit status are those of the rehearsal all the same.
 
 It exports the tree to a new folder `cubebi-rehearsal-XXXXXX` under `$TMPDIR` (default `/tmp`), renames every
 resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x (`127.0.0.1:1845x` and `localhost:1845x`

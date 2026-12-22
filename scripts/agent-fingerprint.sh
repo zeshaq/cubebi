@@ -7,9 +7,9 @@
 #   ./scripts/agent-fingerprint.sh slot-event <log> <slot> agent-start|agent-end|orch-start|orch-end <what>
 #   ./scripts/agent-fingerprint.sh --self-test
 #
-# The orchestrator runs copies of this script and of slots.sh, exported side by side from the watched slot's committed
-# HEAD into a folder of its own scratch folder (never the copy in that slot's worktree, which its builder may change),
-# with --repo naming the slot's worktree (the main checkout for slot 0): such a copy lies in no repository and binds
+# The orchestrator runs copies of this script and of slots.sh, exported side by side from origin/main (approved code,
+# the same version for every slot; D-1.1-w8) into a folder of its own scratch folder (never the copy in that slot's
+# worktree, which its builder may change), with --repo naming the slot's worktree (the main checkout for slot 0): such a copy lies in no repository and binds
 # to --repo's slot (G1 pass 1 of package 8, S1). compare and slot-event have no binding.
 # Options for capture: --repo <path> (default: this tree), --env-file <path> (default: the main checkout's .env),
 # --no-docker (leave out the Docker sections; both captures must then use it, and compare says Docker was not
@@ -70,7 +70,9 @@
 #             capture with the time of the event that set it, and the events of the window between the captures.
 #   both      another slot (not S): quiet, any change to its worktree, index, .git entry, branch refs, copy or test
 #             objects, or a worktree of it added or removed, is a failure; not quiet, each is a CHECK item with its old
-#             and new value. A worktree that is no slot's, added, removed or changed, is a failure.
+#             and new value. A worktree that is no slot's, added, removed or changed, is a failure, and so is any change
+#             to a slot whose state was not read (one in neither list). After the items, one line for each other slot says
+#             how many are that slot's.
 #   both      a change to the meta records (the captures were taken of another repository or slot, with other options,
 #             or by another copy of this script or of slots.sh) is a failure; so is a change to slot S's .git entry.
 #   both      a volume that is not throwaway (a live one, or Kimi's cubebi-kimi-home… and cubebi-kimi-guard…) removed or
@@ -115,6 +117,8 @@ for _fn in slot_bind slot_tree_info slot_of_name; do
   declare -F "$_fn" >/dev/null || slots_broken "does not define $_fn"
 done
 unset _fn
+# The list of slots and its patterns come from there too (plan 1.1 package 12); without them a slot would go unread.
+[ -n "${SLOT_ALL:-}" ] && [ -n "${SLOT_RE:-}" ] && [ -n "${SLOT_N_RE:-}" ] || slots_broken "does not define the list of slots"
 repo="$(cd "$SCRIPT_DIR/.." && pwd)"
 env_file=""
 docker_on=1
@@ -143,7 +147,7 @@ FORMAT=v8
 # Containers of the live stack that run once and then stay in state "exited" by design (docker-compose.yml).
 ONE_SHOT="cubebi-migrate cubebi-db-setup cubebi-realm"
 END_MARKER=$'end\tcapture\tcomplete'
-EVENT_RE=$'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\t[0-3]\t(agent|orch)-(start|end)\t[^\t]+$'
+EVENT_RE=$'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\t'"$SLOT_RE"$'\t(agent|orch)-(start|end)\t[^\t]+$'
 # One record per line: section <TAB> key <TAB> value. Lines starting with # are comments and are not compared.
 rec() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
 sha() { sha256sum | cut -c1-64; }
@@ -153,7 +157,7 @@ EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 # bind_capture: the slot binding of the --repo folder (scripts/slots.sh), with --slot taking the place of CUBEBI_SLOT.
 bind_capture() {
   if [ -n "$slot_opt" ]; then
-    [[ "$slot_opt" =~ ^[0-3]$ ]] || die "--slot takes 0, 1, 2 or 3"
+    [[ "$slot_opt" =~ ^$SLOT_RE$ ]] || die "--slot takes one digit, 0 to 9"
     if [ -n "${CUBEBI_SLOT:-}" ] && [ "$CUBEBI_SLOT" != "$slot_opt" ]; then die "--slot $slot_opt and CUBEBI_SLOT=$CUBEBI_SLOT differ"; fi
     export CUBEBI_SLOT="$slot_opt"
   fi
@@ -165,11 +169,9 @@ bind_capture() {
 
 # wt_label <path>: the slot label of a worktree path: 0 (the main checkout), N (<main>-slotN), or x-<hash>.
 wt_label() {
-  case "$1" in
-    "$MAIN") echo 0 ;;
-    "$MAIN"-slot[123]) echo "${1##*-slot}" ;;
-    *) echo "x-$(printf '%s' "$1" | sha | cut -c1-12)" ;;
-  esac
+  if [ "$1" = "$MAIN" ]; then echo 0
+  elif [[ "$1" =~ ^"$MAIN"-slot($SLOT_N_RE)$ ]]; then echo "${BASH_REMATCH[1]}"
+  else echo "x-$(printf '%s' "$1" | sha | cut -c1-12)"; fi
 }
 
 # worktree_records <label> <path>: v7's records of one work tree, each key starting with the label.
@@ -513,7 +515,7 @@ capture() {
 # slot_event <log> <slot> <event> <what...>: appends one event to the slot state log (plan 1.1 package 8).
 slot_event() {
   local log="$1" s="$2" ev="$3" what="$4" ln last="" n=0 l_slot l_ev
-  [[ "$s" =~ ^[0-3]$ ]] || die "slot-event: a slot is 0, 1, 2 or 3 (got '$s')"
+  [[ "$s" =~ ^$SLOT_RE$ ]] || die "slot-event: a slot is one digit, 0 to 9 (got '$s')"
   case "$ev" in agent-start | agent-end | orch-start | orch-end) ;; *) die "slot-event: the event is agent-start, agent-end, orch-start or orch-end (got '$ev')" ;; esac
   [ -n "$what" ] || die "slot-event: say what the event is (a short text)"
   [[ ! "$what" =~ [[:cntrl:]] ]] || die "slot-event: the text holds a tab, a newline or another control character"
@@ -562,11 +564,11 @@ compare() {
   local -a other_names=()
   local S
   S="$(awk -F'\t' '$1 == "meta" && $2 == "slot" { print $3; exit }' "$before")"
-  [[ "$S" =~ ^[0-3]$ ]] || die "$before records no slot"
+  [[ "$S" =~ ^$SLOT_RE$ ]] || die "$before records no slot"
 
   # ---- The slot state log: appended only, well formed; the states at "before", the window, the quiet slots ----
   local slog
-  slog="$(python3 -I - "$before" "$after" "$EVENT_RE" "$S" <<'PY'
+  slog="$(python3 -I - "$before" "$after" "$EVENT_RE" "$S" "$SLOT_ALL" <<'PY'
 import base64, re, sys
 def lines(path):
     out, n, nl = {}, None, "yes"
@@ -580,7 +582,7 @@ def lines(path):
             nl = p[2]
     return [out[i] for i in sorted(out)], n, nl
 b, bn, bnl = lines(sys.argv[1]); a, an, anl = lines(sys.argv[2])
-rx, S = re.compile(sys.argv[3]), sys.argv[4]
+rx, S, SLOTS = re.compile(sys.argv[3]), sys.argv[4], sys.argv[5].split()
 bad = []
 if bn is None or an is None or bn != len(b) or an != len(a):
     bad.append("a capture holds no complete slot log record")
@@ -602,7 +604,7 @@ def state(evs):
 st = state([l for l in b if rx.match(l)])
 window = [l for l in a[len(b):]] if a[:len(b)] == b else []
 busy = set()
-for s in "0123":
+for s in SLOTS:
     e, t, w = st.get(s, ("", "", ""))
     if e.endswith("-start"):
         busy.add(s)
@@ -610,7 +612,7 @@ for l in window:
     p = l.split("\t")
     if len(p) >= 2:
         busy.add(p[1])
-for s in "0123":
+for s in SLOTS:
     e, t, w = st.get(s, ("", "", ""))
     desc = "idle (no event)" if not e else ("busy: %s at %s (%s)" % (e, t, w) if e.endswith("-start") else "idle: %s at %s (%s)" % (e, t, w))
     print("STATE\t%s\t%s\t%s" % (s, "quiet" if s not in busy else "not-quiet", desc))
@@ -631,6 +633,10 @@ PY
   printf '%s\n' "$slog" | awk -F'\t' '$1 == "EVENT" { print "  Event in the window: " $2 }'
   # is_quiet <slot>: the slot was quiet during the run.
   is_quiet() { case " $quiet " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+  # is_busy <slot>: it is known not to have been quiet. A slot of neither list is not taken for a busy one.
+  is_busy() { case " $nonquiet " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+  # The items of each other slot, for the line per slot after the list.
+  declare -A OF_FAIL=() OF_CHECK=()
 
   # ---- The slot of every branch: checked out in a worktree of that slot in either capture (pass 3 S2) ----
   declare -A BR_SLOTS=()
@@ -643,7 +649,8 @@ PY
     case "$1" in
       x-*) level=FAIL; text="$text (a worktree that is no slot's)" ;;
       *) if is_quiet "$1"; then level=FAIL; text="$text (slot $1 was quiet during the run)"
-         else level=CHECK; text="$text (slot $1 was not quiet: attribute it to the logged events)"; fi ;;
+         elif is_busy "$1"; then level=CHECK; text="$text (slot $1 was not quiet: attribute it to the logged events)"
+         else level=FAIL; text="$text (slot $1's state was not read: it is in neither the quiet nor the busy list)"; fi ;;
     esac
   }
 
@@ -694,7 +701,7 @@ PY
         printf '  %-5s %s\n' WARN "$text"
         continue ;;
     esac
-    # rslot: the slot a record belongs to (0 to 3, x-… for a worktree of no slot), or empty for the shared records.
+    # rslot: the slot a record belongs to (one of SLOT_ALL, x-… for a worktree of no slot), or empty for the shared records.
     rslot=""; ownrec=1
     case "$section" in
       wt | head | branch | diff | index | gitentry) rslot="$key" ;;
@@ -708,8 +715,8 @@ PY
         if [ -n "$br" ] && [ "$br" != main ] && [ "$br" != HEAD ] && [ -n "${BR_SLOTS[$br]:-}" ]; then
           # A branch checked out in slot S, or in a worktree of no slot, keeps today's rule (a failure).
           case " ${BR_SLOTS[$br]} " in *" $S "* | *" x-"*) rslot="$S" ;; *) rslot="${BR_SLOTS[$br]# }"; rslot="${rslot%% *}" ;; esac
-          # A branch seen in two other slots: the stricter of them decides (any quiet one fails).
-          for bl in ${BR_SLOTS[$br]}; do if is_quiet "$bl"; then rslot="$bl"; fi; done
+          # A branch seen in two other slots: the stricter of them decides (any one that is not known to be busy fails).
+          for bl in ${BR_SLOTS[$br]}; do if ! is_busy "$bl"; then rslot="$bl"; fi; done
         fi ;;
     esac
     [ -z "$rslot" ] || [ "$rslot" = "$S" ] || ownrec=0
@@ -738,6 +745,7 @@ PY
       if [ "$section" = network-member ] && [ "$kind" = added ] && [[ "${key#* }" != cubebi-* ]]; then
         level=FAIL; text="a container of another project joined the cubebi network ${key%% *}: ${key#* }"
       fi
+      if [ "$level" = FAIL ]; then OF_FAIL[$rslot]=$((${OF_FAIL[$rslot]:-0} + 1)); else OF_CHECK[$rslot]=$((${OF_CHECK[$rslot]:-0} + 1)); fi
     else
       case "$section" in
         meta) level=FAIL; text="the captures were taken differently: $key (was '$old', now '$new')" ;;
@@ -829,6 +837,12 @@ PY
     fi
   done
 
+  # One line per other slot: with nine busy slots the list above is long.
+  local o
+  for o in $SLOT_ALL; do
+    [ "$o" = "$S" ] ||
+      echo "  Items of slot $o: $((${OF_FAIL[$o]:-0} + ${OF_CHECK[$o]:-0})) (${OF_FAIL[$o]:-0} failure(s), ${OF_CHECK[$o]:-0} to check)"
+  done
   if [ "$total" -eq 0 ] && [ "$fails" -eq 0 ]; then echo "  The two fingerprints are identical."; fi
   if [ "${#other_names[@]}" -gt 0 ]; then
     local n plus=() minus=() changed=()
@@ -1528,6 +1542,22 @@ self_test() {
   expect "a tag moved: failure" "1 0" "$rc $(has 'FAIL  ref changed: refs/tags/v-selftest')"
   ev 0 orch-end "records done"
 
+  echo "Case 36b: the objects-only fetch (plan 1.1 package 13, approach 3) moves nothing a capture records; a plain fetch does"
+  local R36="$tmp/r36" U36="$tmp/r36-upstream" new36
+  mkdir "$U36"; g8 "$U36" init -q -b main; printf 'one\n' >"$U36/a.txt"; cp "$tmp/repo/docker-compose.yml" "$U36/docker-compose.yml"; g8 "$U36" add -A; g8 "$U36" commit -q -m init
+  g8 "$tmp" clone -q "$U36" "$R36"
+  printf 'two\n' >>"$U36/a.txt"; g8 "$U36" commit -q -am "merged on the other side"; new36="$(g8 "$U36" rev-parse HEAD)"
+  c36() { "$0" --repo "$R36" --slot 0 --no-docker capture "$tmp/$1" >/dev/null; }
+  c36 f0.txt
+  g8 "$R36" -c gc.auto=0 -c maintenance.auto=false -c remote.origin.followRemoteHEAD=never fetch -q --refmap= --no-tags --no-write-fetch-head origin refs/heads/main
+  c36 f1.txt
+  cmp f0.txt f1.txt reviewer
+  expect "the objects-only fetch: the commit is here, and the two captures are identical" "0 0 0" \
+    "$(g8 "$R36" cat-file -e "$new36^{commit}" 2>/dev/null && echo 0 || echo 1) $rc $(has 'The two fingerprints are identical')"
+  g8 "$R36" fetch -q origin main; c36 f2.txt
+  cmp f1.txt f2.txt builder
+  expect "  ... the control, a plain 'git fetch origin main': failure" "1 0" "$rc $(has 'FAIL  ref changed: refs/remotes/origin/main')"
+
   echo "Case 37: the slot log rewritten rather than appended, and slot-event's refusals"
   c8 l0.txt
   cp "$LOG" "$tmp/log.keep"
@@ -1540,6 +1570,7 @@ self_test() {
   head -n 2 "$tmp/log.keep" >"$LOG"; c8 l3.txt; cp "$tmp/log.keep" "$LOG"
   cmp l0.txt l3.txt builder
   expect "a slot log cut short: failure" 1 "$rc"
+  local bad
   ev 2 agent-start "one"
   if out="$("$0" slot-event "$LOG" 2 agent-start "two" 2>&1)"; then rc=0; else rc=$?; fi
   expect "slot-event refuses a start while one is open" "2 0" "$rc $(has 'a start while one is open is refused')"
@@ -1547,8 +1578,10 @@ self_test() {
   expect "slot-event refuses an end that does not match the open start" "2 0" "$rc $(has 'an end with no start is refused')"
   if out="$("$0" slot-event "$LOG" 3 agent-end "x" 2>&1)"; then rc=0; else rc=$?; fi
   expect "slot-event refuses an end with no start" 2 "$rc"
-  if out="$("$0" slot-event "$LOG" 4 agent-start "x" 2>&1)"; then rc=0; else rc=$?; fi
-  expect "slot-event refuses slot 4" 2 "$rc"
+  for bad in 10 01 "" x ²; do
+    if out="$("$0" slot-event "$LOG" "$bad" agent-start "x" 2>&1)"; then rc=0; else rc=$?; fi
+    expect "slot-event refuses slot '$bad'" "2 0" "$rc $(has 'a slot is one digit, 0 to 9')"
+  done
   if out="$("$0" slot-event "$LOG" 2 agent-end "done" 2>&1)"; then rc=0; else rc=$?; fi
   expect "slot-event appends a fitting end and prints the event count" "0 0" "$rc $(has "holds $(wc -l <"$LOG") event(s)")"
   cp "$LOG" "$tmp/log.keep"; printf 'not an event\n' >>"$LOG"
@@ -1661,10 +1694,11 @@ self_test() {
   # fpb <arguments...>: runs the copy beside the broken slots.sh; sets out and rc.
   fpb() { if out="$(CUBEBI_SLOT=1 bash "$FPB/agent-fingerprint.sh" "$@" 2>&1)"; then rc=0; else rc=$?; fi; }
   log_lines="$(wc -l <"$LOG")"
-  for bwhat in "missing|is missing or unreadable" "empty|is empty" "nobind|does not define slot_bind"; do
+  for bwhat in "missing|is missing or unreadable" "empty|is empty" "nobind|does not define slot_bind" "nolist|does not define the list of slots"; do
     case "${bwhat%%|*}" in
       missing) rm -f "$FPB/slots.sh" ;;
       empty) : >"$FPB/slots.sh" ;;
+      nolist) sed 's/^SLOT_ALL=.*/SLOT_ALL=""/' "$SCRIPT_DIR/slots.sh" >"$FPB/slots.sh" ;;
       nobind) printf '%s\n' '# not the slot table' 'slot_sfx() { :; }' >"$FPB/slots.sh" ;;
     esac
     fpb --repo "$M8-slot1" --slot 1 --slot-log "$LOG" --no-docker capture "$tmp/c42-${bwhat%%|*}.txt"
@@ -1683,6 +1717,11 @@ self_test() {
   mkdir -p "$R43/scripts"; g8 "$R43" init -q -b main
   cp "$SCRIPT_DIR/$(basename -- "$0")" "$R43/scripts/agent-fingerprint.sh"; cp "$SCRIPT_DIR/slots.sh" "$R43/scripts/slots.sh"
   g8 "$R43" add -A; g8 "$R43" commit -q -m "guard scripts"
+  # origin/main holds the approved guards; the worktree's own HEAD (a branch) then changes both of them.
+  g8 "$R43" update-ref refs/remotes/origin/main HEAD
+  g8 "$R43" switch -q -c pkg43
+  for xf in agent-fingerprint.sh slots.sh; do printf '# changed on the branch\n' >>"$R43/scripts/$xf"; done
+  g8 "$R43" commit -q -am "a changed guard"
   # xline <copy folder> <worktree>: the block from CLAUDE.md with its two placeholders filled in (empty if not found).
   xline() {
     python3 -I - "$SCRIPT_DIR/../CLAUDE.md" "$1" "$2" <<'XPY'
@@ -1713,17 +1752,89 @@ XPY
   xrun "$xf" "$R43"
   expect "a right worktree: exit 0, 'guard copies proved', the next command runs" "0 0 0" \
     "$xrc $(case "$xout" in *"guard copies proved: $xf"*) echo 0 ;; *) echo 1 ;; esac) $(case "$xout" in *"AFTER the export"*) echo 0 ;; *) echo 1 ;; esac)"
-  expect "  ... each copy is the blob at HEAD, byte for byte" "0 0" \
-    "$(for f in agent-fingerprint.sh slots.sh; do [ "$(git hash-object --no-filters -- "$xf/$f")" = "$(g8 "$R43" rev-parse "HEAD:scripts/$f")" ] && echo 0 || echo 1; done | paste -sd' ' -)"
+  expect "  ... each copy is the blob on origin/main, byte for byte" "0 0" \
+    "$(for f in agent-fingerprint.sh slots.sh; do [ "$(git hash-object --no-filters -- "$xf/$f")" = "$(g8 "$R43" rev-parse "refs/remotes/origin/main:scripts/$f")" ] && echo 0 || echo 1; done | paste -sd' ' -)"
+  expect "  ... and neither is the changed one the worktree's HEAD holds" "0 0" \
+    "$(for f in agent-fingerprint.sh slots.sh; do [ "$(git hash-object --no-filters -- "$xf/$f")" != "$(g8 "$R43" rev-parse "HEAD:scripts/$f")" ] && echo 0 || echo 1; done | paste -sd' ' -)"
   xf="$tmp/fp-x43b"
   xrun "$xf" "$tmp/no-such-worktree"
   expect "a wrong worktree path: exit 1, it says stop, the next command does not run, no proved line" "1 0 1 1" \
     "$xrc $(case "$xout" in *"not exported and proved; stop"*) echo 0 ;; *) echo 1 ;; esac) $(case "$xout" in *"AFTER the export"*) echo 0 ;; *) echo 1 ;; esac) $(case "$xout" in *"guard copies proved"*) echo 0 ;; *) echo 1 ;; esac)"
-  g8 "$R43" rm -q scripts/slots.sh; g8 "$R43" commit -q -m "no slots.sh"
+  g8 "$R43" rm -q scripts/slots.sh; g8 "$R43" commit -q -m "no slots.sh"; g8 "$R43" update-ref refs/remotes/origin/main HEAD
   xf="$tmp/fp-x43c"
   xrun "$xf" "$R43"
-  expect "a HEAD without scripts/slots.sh: exit 1, the next command does not run" "1 1" \
+  expect "an origin/main without scripts/slots.sh: exit 1, the next command does not run" "1 1" \
     "$xrc $(case "$xout" in *"AFTER the export"*) echo 0 ;; *) echo 1 ;; esac)"
+  g8 "$R43" update-ref -d refs/remotes/origin/main
+  xf="$tmp/fp-x43d"
+  xrun "$xf" "$R43"
+  expect "a repository without origin/main: exit 1, the next command does not run" "1 1" \
+    "$xrc $(case "$xout" in *"AFTER the export"*) echo 0 ;; *) echo 1 ;; esac)"
+
+  echo "Case 44: nine slots (plan 1.1 package 12): worktrees 1, 7 and 9, one named -slot10, and the containers started by hand"
+  local M9="$tmp/r9" LOG9="$tmp/slot-state-9.log" sl
+  mkdir "$M9"; g8 "$M9" init -q -b main
+  printf 'one\n' >"$M9/tracked.txt"; printf '.env\nbackups/\n' >"$M9/.gitignore"; cp "$tmp/repo/docker-compose.yml" "$M9/docker-compose.yml"
+  g8 "$M9" add -A; g8 "$M9" commit -q -m init
+  for sl in 1 7 9; do g8 "$M9" worktree add -q -b "nine$sl" "$M9-slot$sl" main; done
+  # c9 <file>: a capture of slot 1's worktree; ev9 <event...>: an event in this case's own log.
+  c9() { "$0" --repo "$M9-slot1" --slot 1 --slot-log "$LOG9" --no-docker capture "$tmp/$1" >/dev/null; }
+  ev9() { if out="$("$0" slot-event "$LOG9" "$@" 2>&1)"; then rc=0; else rc=$?; fi; }
+  c9 n9a.txt
+  expect "worktrees 7 and 9 carry their slot's label" "0 0" \
+    "$(grep -q $'^branch\t7\trefs/heads/nine7$' "$tmp/n9a.txt" && echo 0 || echo 1) $(grep -q $'^branch\t9\trefs/heads/nine9$' "$tmp/n9a.txt" && echo 0 || echo 1)"
+  printf 'x\n' >>"$M9-slot7/tracked.txt"; c9 n9b.txt
+  cmp n9a.txt n9b.txt builder
+  expect "a change in quiet slot 7: failure" 1 "$rc"
+  expect "  ... because slot 7 was quiet, as the states say" "0 0" \
+    "$(has '(slot 7 was quiet during the run)') $(has 'Slot 7 at the before capture: idle (no event); during the run: quiet')"
+  expect "  ... with the number of items of each other slot" "0 0" "$(has 'Items of slot 7: 2 (2 failure(s), 0 to check)') $(has 'Items of slot 9: 0 (0 failure(s), 0 to check)')"
+  ev9 7 agent-start "builder in slot 7"
+  expect "an event of slot 7 is logged" "0 0" "$rc $(has 'slot 7 agent-start logged')"
+  ev9 9 orch-start "slot 9's first use"
+  expect "an event of slot 9 is logged" "0 0" "$rc $(has 'holds 2 event(s)')"
+  ev9 10 orch-start "x"
+  expect "an event of slot 10 is refused, and the log keeps its two lines" "2 2" "$rc $(wc -l <"$LOG9")"
+  c9 n9c.txt; printf 'y\n' >>"$M9-slot7/tracked.txt"; printf 'y\n' >>"$M9-slot9/tracked.txt"; c9 n9d.txt
+  cmp n9c.txt n9d.txt builder
+  expect "a change in busy slots 7 and 9: no failure, CHECK items" "0 0 0" \
+    "$rc $(has "CHECK slot 7's working tree, diff changed") $(has "CHECK slot 9's working tree, diff changed")"
+  expect "  ... slot 9's event is read back with its state, and each slot's items are counted" "0 0 0" \
+    "$(has 'Slot 9 at the before capture: busy: orch-start at ') $(has 'Items of slot 7: 1 (0 failure(s), 1 to check)') $(has 'Items of slot 9: 2 (0 failure(s), 2 to check)')"
+  # An event of slot 10 in the log (not written by slot-event) is no event line.
+  cp "$LOG9" "$tmp/log9.keep"; printf '2026-12-22T10:00:00Z\t10\torch-start\tx\n' >>"$LOG9"; c9 n9e.txt; cp "$tmp/log9.keep" "$LOG9"
+  cmp n9d.txt n9e.txt builder
+  expect "an event of slot 10 found in the log: failure" "1 0" "$rc $(has 'line 3 of the after slot log is not an event line')"
+  g8 "$M9" worktree add -q --detach "$M9-slot10" main; c9 n9f.txt
+  cmp n9d.txt n9f.txt builder
+  expect "a worktree named -slot10 is no slot's: failure, whatever the log says" "1 0" "$rc $(has "(a worktree that is no slot's)")"
+  # Containers a builder starts by hand: cubebi-selftestN-<check> follows slot N's state; a name of no row fails a reviewer.
+  local h7 h10 hu
+  h7=$'container\tcubebi-selftest7-x\tslot 7 test; id 1212121212121212aaaa, started 2026-12-22T10:00:00Z, state running'
+  h10=$'container\tcubebi-selftest10-x\tid 1313131313131313aaaa, started 2026-12-22T10:00:00Z, state running'
+  hu=$'container\tcubebi-unit7-x\tid 1414141414141414aaaa, started 2026-12-22T10:00:00Z, state running'
+  mk n9a.txt n9g.txt "$cubebi"; mk n9a.txt n9h.txt "$cubebi"$'\n'"$h7"
+  cmp n9g.txt n9h.txt reviewer
+  expect "cubebi-selftest7-x appeared while slot 7 was quiet: failure, as slot 7's" "1 0" "$rc $(has 'FAIL  cubebi container of slot 7 (7 test) new: cubebi-selftest7-x')"
+  mk n9d.txt n9i.txt "$cubebi"; mk n9d.txt n9j.txt "$cubebi"$'\n'"$h7"
+  cmp n9i.txt n9j.txt reviewer
+  expect "  ... while slot 7 was not quiet: a CHECK item, for a reviewer in slot 1 too" "0 0" "$rc $(has 'CHECK cubebi container of slot 7 (7 test) new: cubebi-selftest7-x')"
+  mk n9d.txt n9k.txt "$cubebi"$'\n'"$h10"; mk n9d.txt n9l.txt "$cubebi"$'\n'"$hu"
+  cmp n9i.txt n9k.txt reviewer
+  expect "cubebi-selftest10-x is in no row: a failure for a reviewer, whoever was busy" "1 0" "$rc $(has 'FAIL  cubebi container new: cubebi-selftest10-x')"
+  cmp n9i.txt n9l.txt reviewer
+  expect "cubebi-unit7-x is in no row: the same" "1 0" "$rc $(has 'FAIL  cubebi container new: cubebi-unit7-x')"
+  # A slot in neither list. A copy of the guard whose list of slots ends early: a change there is never a CHECK item.
+  local FPS="$tmp/fp-short"
+  mkdir "$FPS"; cp "$SCRIPT_DIR/$(basename -- "$0")" "$FPS/agent-fingerprint.sh"
+  sed 's/^SLOT_ALL=.*/SLOT_ALL="0 1 2 9"/' "$SCRIPT_DIR/slots.sh" >"$FPS/slots.sh"
+  if out="$(bash "$FPS/agent-fingerprint.sh" compare "$tmp/n9a.txt" "$tmp/n9b.txt" --role builder 2>&1)"; then rc=0; else rc=$?; fi
+  expect "a slot that is in neither the quiet nor the busy list: failure, and it says so" "1 0 1" \
+    "$rc $(has "(slot 7's state was not read") $(has "CHECK slot 7's")"
+  g8 "$M9-slot7" commit -q -am "on nine7"; c9 n9m.txt
+  if out="$(bash "$FPS/agent-fingerprint.sh" compare "$tmp/n9d.txt" "$tmp/n9m.txt" --role builder 2>&1)"; then rc=0; else rc=$?; fi
+  expect "  ... its branch too, though that slot has an event in the log" "1 0" \
+    "$rc $(has "FAIL  ref of slot 7's branch changed: refs/heads/nine7")"
 
   echo "Case 29: git diff HEAD cannot be read"
   printf 'three\n' >>"$tmp/repo/tracked.txt"

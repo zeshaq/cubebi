@@ -320,11 +320,11 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
 - **Fingerprint** (`scripts/agent-fingerprint.sh`, taken by the orchestrator before and after every sub-agent,
   written to the orchestrator's scratch folder and never inside a work tree). The orchestrator never runs the copy in
   the watched slot's worktree, which that slot's builder may change: at the clean start it exports
-  `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from the slot's committed `HEAD` into a folder of its own
+  `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from `origin/main` (ADR 0042: approved code guards, never a branch's) into a folder of its own
   scratch folder, and takes both captures, the comparison and the slot-log events with those copies
   (`capture <file> --repo <the slot's worktree> --slot N --slot-log <log>`; G1 pass 1 of package 8, S1). The export is
   the line in `CLAUDE.md`'s commands block: it stops (exit 1) at a failed export and proves each copy (`git
-  hash-object` of the copy equals `git -C <worktree> rev-parse HEAD:scripts/<file>`); with no "guard copies proved" line
+  hash-object` of the copy equals `git -C <worktree> rev-parse refs/remotes/origin/main:scripts/<file>`); with no "guard copies proved" line
   there are no copies (G1 pass 2, S5). The copies, the captures and the slot log lie outside every `<scratch>/slotN`,
   slot 0's `<scratch>/slot0` included. A capture, an event or a comparison counts only with its own output line (a
   comparison only with its verdict line, "Rule holds", "NOT DECIDED" or "RULE BROKEN"), never by its exit status
@@ -367,7 +367,7 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   for step two of a Kimi package Opus; Kimi K3.1 Pro for Kimi). A Kimi report is accepted only from a
   `scripts/run-kimi.sh` run, with the version and model it recorded; there is no general-purpose fallback for Kimi.
   The orchestrator also records, in the gate log, the agent type and model it started.
-- **A Kimi run** takes its own fingerprint before and after (copies of both guard scripts from `HEAD`), compares
+- **A Kimi run** takes its own fingerprint before and after (its own copies of both guard scripts, from its slot's `HEAD`), compares
   with the builder's rule, and scans the stream, standard error, the patch and the exported session for secrets,
   Kimi's own token fields included. The orchestrator's own fingerprint around the run is taken as for any builder.
 - **Where sessions start:** the orchestrator is started in the repository folder, so the named agent definitions
@@ -413,10 +413,10 @@ owner agreed on 2026-12-08 that Kimi builds, Fable keeps every review and Claude
 
 ## Parallel work
 
-Up to three builders, one per slot (plan 1.1 package 8, ADR 0027; the workflow page's "Parallel packages" has the
-procedure); packages that run alone have no other agent beside them. Each slot (1, 2 or 3) has a fixed git worktree
+Up to nine builders, one per slot (plan 1.1 packages 8 and 12, ADR 0027 and ADR 0042; the workflow page's "Parallel packages" has the
+procedure); packages that run alone have no other agent beside them. Each slot (1 to 9) has a fixed git worktree
 beside the repository (`<repo>-slotN`), a scratch folder, a throwaway copy on its own ports and subnet, its own test
-names and Kimi objects, and its own fingerprint, bracketed by events the orchestrator writes to a slot state log. The
+names, in slots 1 to 3 its own Kimi objects, and its own fingerprint, bracketed by events the orchestrator writes to a slot state log. The
 main checkout is the orchestrator's (slot 0 in the log): deploys, backups, roll-backs and records happen there, and
 no builder works in it. Merges, live deploys, G2 and G3 stay one at a time, while no agent runs.
 
