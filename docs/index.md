@@ -9,6 +9,9 @@ hero:
       text: Get started
       link: /guide/getting-started
     - theme: alt
+      text: Developer guide
+      link: /guide/developer
+    - theme: alt
       text: Roadmap
       link: /roadmap/
     - theme: alt
