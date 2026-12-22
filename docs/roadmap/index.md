@@ -3,16 +3,14 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
-**Last updated:** 2026-12-20 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress:
-epics 1.2 (Keycloak) and 1.3 (sign-in and sessions) are done and live, and so is epic 1.1 (engineering baseline) except
-the later tasks 1.1.9, 1.1.11 and 1.1.12. Of epic 1.4 (per-user data security, replanned for DataMesh, O10 to O13), 1.4.6 is half done
-("view as" for admins: its server part is live since 2026-12-19, its client part follows the browser driver, the first part of 1.1.10; 1.4.5, API scopes per role inside Cube, and 1.4.8, the identity provider as settings, are live since 2026-12-19); built-in roles (1.5.1), the audit log (1.7.1) and Keycloak's admin events (1.7.3) are live; the security page
-(1.8.7) is published. Phase 2 was started early on the owner's word with epic 2.0 (interface foundations, which changes
-no data path): epic 2.0 is complete and live (2.0.1 to 2.0.4, 2026-12-18); what it leaves open is listed on the
-Phase 2 page. Next, on the owner's word of 2026-12-18: back to Phase 1 with 1.4.5 and 1.4.8 (both done), then 1.4.6 (server part done, and the API tests run in CI jobs of their own since 2026-12-20; 1.1.10 done on 2026-12-20; now the client part) and 1.7.2. The owner
-answered the two decisions 1.4.5 waited for on 2026-12-18 (plan 1.4, D-1.4-k and D-1.4-l), and added the process tasks
-1.1.10 to 1.1.12 (a browser driver in the repository, a trial of a cheaper builder model, a shorter `CLAUDE.md`); 1.1.10
-comes before the next interface package.
+**Last updated:** 2026-12-22 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress:
+epics 1.2 (Keycloak), 1.3 (sign-in and sessions), 1.4 (per-user data security) and 1.7 (audit) are done and live, and so is
+epic 1.1 (engineering baseline) except task 1.1.12. Built-in roles (1.5.1) are live, and since 2026-12-22 reports are the
+central object (1.6.1). Next, up to three packages at a time: folders (1.6.2) beside the architecture and model guides
+(1.8.8) and the developer guide (1.8.12); then content permissions (1.6.3) beside the release pages (1.8.10); then the admin
+area (1.5.2), sharing and its proofs (1.6.4, 1.6.5) and the rest of epic 1.8. Phase 2 was started early with epic 2.0
+(interface foundations), which is complete and live; what it leaves open is listed on the Phase 2 page. Epics 2.1 and 2.2 are
+being drafted, to be built after Phase 1 is tagged.
 
 ## How to read this
 
@@ -36,7 +34,7 @@ comes before the next interface package.
 | | Milestone | What the user gets | Phase | Rough effort | Status |
 |---|---|---|---|---|---|
 | M0 | **Foundations** | A working single-user BI tool on Cube Core, a repo, a docs site, and a researched plan | [Phase 0](phase-0-foundations) | done | ✅ Complete |
-| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epics 1.2 and 1.3 done; 1.1, 1.4, 1.5, 1.7 and 1.8 in part) |
+| M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epics 1.2, 1.3, 1.4 and 1.7 done; 1.1, 1.5, 1.6 and 1.8 in part) |
 | M2 | **Dashboards people want to use** | A real dashboard builder: controls, cross-filtering, drill-through, richer charts and tables, dashboards as files | [Phase 2](phase-2-dashboards) | 6–9 weeks | In progress (epic 2.0 done) |
 | M3 | **Ask your data** | A governed AI analyst that answers questions with charts, plus an agent on every dashboard | [Phase 3](phase-3-ai-agent) | 5–7 weeks | Not started |
 | M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | Not started |
