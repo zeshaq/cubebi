@@ -4,8 +4,9 @@
 //
 //   node tests/web/palette-rules.mjs "<hex,hex,…>" --theme light|dark [--pairs all] [--steps]
 //
-// tries a list of colours: as series in this order (neighbours are compared, or every pair with --pairs all), or with
-// --steps as ordered steps. Exit 0: every rule holds. 1: a rule fails. 2: something it cannot read, so nothing was judged.
+// tries a list of colours: as series in this order (--pairs all: in any order, so that each two of them are held to the
+// distances of neighbours), or with --steps as ordered steps.
+// Exit 0: every rule holds. 1: a rule fails. 2: something it cannot read, so nothing was judged.
 //
 // Written from the published sources, not from another program (D-2.6-i):
 // - OKLab: Björn Ottosson, "A perceptual color space for image processing" (2020, matrices as updated on 2021-01-25),
@@ -21,6 +22,7 @@
 export const LIMITS = {
   cvdDistance: 8, // under protanopia and under deuteranopia
   normalDistance: 15,
+  everyPairDistance: { light: 9, dark: 6 }, // any two series colours, side by side or not, with normal vision
   lightness: { light: [0.43, 0.78], dark: [0.48, 0.70] }, // of a series colour
   chroma: 0.10, // of a series colour, at least
   surfaceContrast: 3, // a series colour on the surface
@@ -36,7 +38,7 @@ export const LIMITS = {
 export const SURFACES = { light: '#ffffff', dark: '#191919' };
 
 /** The series colours that may stay below 3:1 on the surface, because every chart has a table. The test names them again,
- *  each with its ratio, so a fifth needs a change in both places. */
+ *  each with its ratio, so a fifth needs a change in both places, and on the page. */
 export const BELOW_SURFACE_CONTRAST = { light: ['#f47230', '#00b894', '#f2a600', '#ee7fac'], dark: [] };
 
 // ---- Colour arithmetic -------------------------------------------------------------------------------------------------
@@ -142,7 +144,15 @@ function checkDistances(pairs, name) {
   return problems;
 }
 export const checkNeighbours = (colours) => checkDistances(neighbours(readList(colours, 2, 'neighbours')), 'neighbours');
-export const checkAllPairs = (colours) => checkDistances(allPairs(readList(colours, 2, 'all pairs')), 'all pairs');
+/** Colours that may meet in any order, such as the first three series: each two are held to the distances of neighbours. */
+export const checkAnyOrder = (colours, name = 'in any order') => checkDistances(allPairs(readList(colours, 2, name)), name);
+
+/** Every pair of the series, side by side or not: a smaller distance than that of neighbours, and with normal vision only. */
+export function checkEveryPair(colours, theme) {
+  const limit = LIMITS.everyPairDistance[readTheme(theme)];
+  return allPairs(readList(colours, 2, 'every pair')).filter(([a, b]) => !(distance(a, b) >= limit))
+    .map(([a, b]) => ({ rule: 'every pair: normal distance', text: `${a} and ${b} are ${distance(a, b).toFixed(1)} apart, at least ${limit}` }));
+}
 
 /** Each series colour by itself: its lightness, its chroma, and its contrast with the surface. */
 export function checkSeriesColours(colours, theme) {
@@ -202,9 +212,11 @@ export function checkSteps(colours, theme) {
   return problems;
 }
 
-/** Below and above a middle: an odd number of colours, lowest to highest, the grey middle between two arms. */
-export function checkDiverging(colours) {
+/** Below and above a middle: an odd number of colours, lowest to highest, the grey middle between two arms. Both arms go
+ *  towards the surface, and the middle is the colour nearest to it, so that zero is the weakest mark. */
+export function checkDiverging(colours, theme) {
   readList(colours, 3, 'diverging');
+  const surface = SURFACES[readTheme(theme)];
   if (colours.length % 2 === 0) throw new Error(`diverging: an odd number of colours is needed, got ${colours.length}`);
   const half = (colours.length - 1) / 2;
   const low = colours.slice(0, half);
@@ -215,10 +227,21 @@ export function checkDiverging(colours) {
     const gap = Math.abs(lightness(a) - lightness(b));
     if (!(gap <= LIMITS.armLightness)) problems.push({ rule: 'diverging: arms equal in lightness', text: `${a} and ${b} are ${gap.toFixed(3)} apart in lightness, at most ${LIMITS.armLightness}` });
   });
+  for (const [name, arm] of [['low', low], ['high', [...high].reverse()]]) { // each from its end to the step beside the middle
+    const change = neighbours(arm.map(lightness)).map(([a, b]) => b - a);
+    if (!change.every((d) => (theme === 'light' ? d > 0 : d < 0))) {
+      problems.push({ rule: 'diverging: direction', text: `from its end to the middle the lightness of the ${name} arm goes ${arm.map((c) => lightness(c).toFixed(3)).join(', ')}, not ${theme === 'light' ? 'up' : 'down'} at every step` });
+    }
+  }
   problems.push(...checkOneHue(low, 'diverging, low arm'), ...checkOneHue(high, 'diverging, high arm'));
   problems.push(...checkDistances([[colours[0], colours[colours.length - 1]]], 'diverging ends'));
   const grey = chroma(colours[half]);
   if (!(grey < LIMITS.greyChroma)) problems.push({ rule: 'diverging: grey middle', text: `${colours[half]} has chroma ${grey.toFixed(3)}, under ${LIMITS.greyChroma}` });
+  const middle = contrast(colours[half], surface);
+  for (const c of [...low, ...high]) {
+    const ratio = contrast(c, surface);
+    if (!(ratio > middle)) problems.push({ rule: 'diverging: middle', text: `the middle ${colours[half]} is ${middle.toFixed(2)}:1 on the surface and ${c} is ${ratio.toFixed(2)}:1; the middle must be the lowest` });
+  }
   return problems;
 }
 
@@ -233,11 +256,12 @@ export function checkText(colour, theme, name = 'text') {
 export function checkChart(chart, theme) {
   return [
     ...checkNeighbours(chart.series),
-    ...checkAllPairs(readList(chart.series, 3, 'series').slice(0, 3)),
+    ...checkAnyOrder(readList(chart.series, 3, 'series').slice(0, 3), 'first three, in any order'),
+    ...checkEveryPair(chart.series, theme),
     ...checkSeriesColours(chart.series, theme),
     ...checkSteps(chart.steps, theme),
     ...checkRamp(chart.ramp),
-    ...checkDiverging(chart.diverging),
+    ...checkDiverging(chart.diverging, theme),
     ...checkText(chart.up, theme, 'up'),
     ...checkText(chart.down, theme, 'down'),
   ];
@@ -251,7 +275,7 @@ const USAGE = 'usage: node tests/web/palette-rules.mjs "<hex,hex,…>" --theme l
 export function run(args) {
   let list;
   let theme;
-  let everyPair = false;
+  let anyOrder = false;
   let steps = false;
   try {
     const rest = [...args];
@@ -261,7 +285,7 @@ export function run(args) {
       else if (arg === '--pairs') {
         const which = rest.shift();
         if (which !== 'all') throw new Error(`--pairs takes the word all, not ${JSON.stringify(which)}`);
-        everyPair = true;
+        anyOrder = true;
       } else if (arg === '--steps') steps = true;
       else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`);
       else if (list) throw new Error('give the colours as one text, separated by commas');
@@ -269,19 +293,20 @@ export function run(args) {
     }
     if (!list) throw new Error('no colours given');
     if (!theme) throw new Error('--theme is missing');
-    if (steps && everyPair) throw new Error('--pairs all is for series, not for --steps');
+    if (steps && anyOrder) throw new Error('--pairs all is for series, not for --steps');
 
     const problems = steps ? checkSteps(list, theme)
-      : [...(everyPair ? checkAllPairs(list) : checkNeighbours(list)), ...checkSeriesColours(list, theme)];
+      : [...(anyOrder ? checkAnyOrder(list) : checkNeighbours(list)), ...checkEveryPair(list, theme), ...checkSeriesColours(list, theme)];
     const lines = list.map((c) => {
       const ratio = contrast(c, SURFACES[theme]);
       const allowed = !steps && ratio < LIMITS.surfaceContrast && BELOW_SURFACE_CONTRAST[theme].includes(c.toLowerCase());
       return `${c}  lightness ${lightness(c).toFixed(3)}  chroma ${chroma(c).toFixed(3)}  ${ratio.toFixed(2)}:1 on ${SURFACES[theme]}${allowed ? ' (below 3:1, allowed by name)' : ''}`;
     });
     if (!steps) {
-      const pairs = (everyPair ? allPairs : neighbours)(list);
-      const least = (f) => Math.min(...pairs.map(([a, b]) => f(a, b))).toFixed(1);
-      lines.push(`${everyPair ? 'all pairs' : 'neighbours'}: closest ${least(cvdDistance)} colour-blind, ${least(distance)} normal`);
+      const pairs = (anyOrder ? allPairs : neighbours)(list);
+      const least = (of, f) => Math.min(...of.map(([a, b]) => f(a, b))).toFixed(1);
+      lines.push(`${anyOrder ? 'in any order' : 'neighbours'}: closest ${least(pairs, cvdDistance)} colour-blind, ${least(pairs, distance)} normal`);
+      lines.push(`every pair: closest ${least(allPairs(list), distance)} normal`);
     }
     for (const p of problems) lines.push(`FAIL ${p.rule}: ${p.text}`);
     lines.push(problems.length ? `${problems.length} problem(s)` : 'Every rule holds.');

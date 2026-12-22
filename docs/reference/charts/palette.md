@@ -32,10 +32,13 @@ surface, `#ffffff` in the light theme and `#191919` in the dark.
 |---|---|
 | `series`, each beside the next | At least 8 apart colour-blind and 15 with normal vision |
 | `series`, each by itself | OKLab lightness 0.43 to 0.78 (light theme) or 0.48 to 0.70 (dark), chroma at least 0.10, contrast at least 3:1 |
-| The first three of `series`, every pair | The same two distances |
+| The first three of `series`, in any order | The same two distances for each two of them, because a scatter chart can put any two side by side |
+| `series`, every pair | With normal vision at least 9 apart (light theme) or 6 (dark), side by side or not |
 | `ramp` | Lightness in one direction, one hue |
 | `steps` | Lightness in one direction, at least 0.06 from step to step, one hue, every step at least 2:1 |
 | `diverging` | The two arms equal in lightness step by step (within 0.01), one hue in each arm, the two ends 8 and 15 apart, a middle with a chroma under 0.01 |
+| `diverging`, direction | Along each arm, from its end to the step beside the middle, the lightness goes towards the surface at every step: up in the light theme, down in the dark |
+| `diverging`, middle | The middle has the lowest contrast with the surface of the whole set, so that zero is the weakest mark |
 | `up`, `down` | At least 4.5:1, because they are text |
 
 "One hue" means that the OKLab hue angles lie at most 10 degrees apart. A grey has no hue, so it fails that rule.
@@ -51,8 +54,21 @@ How close the present colours come to the limits:
 | Closest neighbours, normal vision | 20.5 | 21.1 | 15 |
 | Closest pair of the first three, colour-blind | 12.6 | 12.8 | 8 |
 | Closest pair of the first three, normal vision | 23.0 | 19.4 | 15 |
+| Closest pair of all eight, normal vision (the orange and the red) | 9.4 | 6.5 | 9 light, 6 dark |
+
+The middle of `diverging` is 1.15:1 on the surface in the light theme and 1.50:1 in the dark. The next weakest step is 1.31:1 and 1.94:1.
 
 With the fourth colour, the closest pair falls to 12.4 with normal vision in the light theme and to 9.8 in the dark. That is why a scatter chart stops at three.
+
+**What these rules do not cover.** The colour-blind distance is kept only between neighbours and among the first three. "Every pair"
+is a rule for normal vision only. Two series colours further apart in the list can look the same to a colour-blind person:
+
+| Theme | Pairs under 8, of 28 | The closest |
+|---|---|---|
+| Light | 4 | The second and the sixth, orange and green: 3.6 under protanopia |
+| Dark | 10 | The third and the fifth, teal and pink: 0.4 under deuteranopia. The first and the seventh, blue and violet: 1.4 under protanopia |
+
+So in a chart with more than three series, the tooltip and the table tell the series apart for these readers, not the colour.
 
 ## Changing a colour
 
@@ -62,9 +78,9 @@ With the fourth colour, the closest pair falls to 12.4 with normal vision in the
    node tests/web/palette-rules.mjs "#257de0,#f47230,#00b894" --theme light
    ```
 
-   It judges the colours as series in the order given. `--pairs all` compares every pair and not only neighbours; `--steps`
-   judges them as ordered steps. It ends with 0 when every rule holds, 1 when one fails (each named on a line with `FAIL`),
-   and 2 when it could not judge, for example because a value is not written as `#rrggbb`.
+   It judges the colours as series in the order given. `--pairs all` judges them in any order: each two
+   are held to the distances of neighbours, as the first three must be. `--steps` judges them as ordered steps. It ends with 0
+   when every rule holds, 1 when one fails (each named on a line with `FAIL`), and 2 when it could not judge, for example because a value is not written as `#rrggbb`.
 2. Give the whole list, not only the new colour: a colour is judged beside its neighbours. The two themes are separate lists;
    change and try both.
 3. Change `web/client/src/tokens.js` and run the test:
@@ -73,8 +89,11 @@ With the fourth colour, the closest pair falls to 12.4 with normal vision in the
    node --test 'tests/web/*.test.mjs'
    ```
 
-   `ramp` and `diverging` are judged by the test only. The test also holds the measured distances of the table above and the
-   four exceptions with their ratios. When a new colour changes them on purpose, change them there and on this page.
+   `ramp` and `diverging` are judged by the test only. When a new colour changes the figures on purpose:
+   - The four exceptions stand in three places: `BELOW_SURFACE_CONTRAST` in `tests/web/palette-rules.mjs`,
+     `tests/web/palette.test.mjs` (each with its ratio), and this page. Change all three.
+   - The distances of the table "How close the present colours come to the limits" stand in
+     `tests/web/palette.test.mjs` and on this page. Change both. The other measured figures stand on this page only, and no test compares them.
 4. Look at the charts in both themes. The rules find colours that are too close or too pale. They do not find ugly ones.
 
 A colour is changed to meet the rules. The limits were set before the test was written; changing one is a decision of its

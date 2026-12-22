@@ -10307,3 +10307,24 @@ The hues of the blue ramp lie 7.0 degrees apart, those of the red arms under 1.
 - The docs build: exit 0. The main script of the client is 1,520.83 kB, 0.46 kB more than before (1,520.37). It was over the 1,500 kB at which
   the build prints a warning before this package too.
 - **Not verified:** how `ramp`, `steps` and `diverging` look in a chart. No chart draws with them before packages 5 and 6.
+
+**Fixes after the first review** (G1 pass 1 on `d50cd37..ede0566`; built by `opus-builder`, Claude Opus 5.6, in slot 3)
+
+- **Two of the eight colours could be the same and the test passed,** when they were not side by side. The plan's revision 4 adds a rule: every pair of
+  the series at least 9 apart in the light theme and 6 in the dark, with normal vision. The closest today are the orange and the red, 9.4 and 6.5. The
+  command judges it too. The older rule for the first three series, called "all pairs" until now, is "first three, in any order" in the
+  messages and on the page, so that the two are not confused.
+- **A diverging set could have its arms out of order, or a strong colour at zero.** Two more rules of revision 4: along each arm the lightness goes towards
+  the surface at every step, and the middle has the lowest contrast with the surface of the whole set (1.15:1 light, 1.50:1 dark).
+- **The size line.** The plan's old line of 1,490 kB for the client's script was already crossed before this package (1,520.37 kB); revision 4 of the
+  plan replaces it, and this package adds 0.46 kB.
+- **The page** says what the rules do not cover: the colour-blind distance holds between neighbours and among the first three only, and further apart the
+  dark teal and pink are 0.4 apart under deuteranopia. Its steps name all three places that hold the four exceptions.
+- **A wrong source in a comment of the test:** the OKLab article prints no values for the primary colours of sRGB; they follow from its matrices.
+- `tokens.js` did not change. Reversing the diverging set (blue below zero) still breaks no rule: the plan has none for it, and only the cases
+  that quote today's values fail.
+
+How it was verified: `node --test 'tests/web/*.test.mjs'`: 144 of 144, 9 test files; the palette's file: 49 of 49, 38 of them palettes with one fault.
+In scratch copies, nine faults in `tokens.js`, among them those that the review saw pass, now fail "every rule holds" and name the new rule; 14 faults in the
+new rules themselves each fail the test. No rehearsal in this round: no client, platform or stack file changed. The full one comes when the branch is
+brought up to `main`.
