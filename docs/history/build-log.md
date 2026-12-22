@@ -10124,3 +10124,17 @@ configuration, model or container change.
   `docker compose up -d --build`: not run, only the orchestrator deploys. `npm test`, `npm run lint`, `npm run typecheck` and `npm run format:check`: not run,
   no code changed; they are the scripts of `platform/package.json`.
 - **Not verified:** the two recipes, as a whole. They were read from the model and the tests, and the page says so.
+
+**Fix round 1** (after G1 pass 1, `docs/history/reviews/2026-12-22-g1-1.8.8-pass-1.md`; built by `opus-builder`, Claude Opus 5.6)
+
+- **Found, S1:** the part for a sensitive measure assumed a view that already masks. Followed on `orders_overview`, where no policy masks, it
+  would have left the measure open to everyone with a country, with no failing check. **Changed:** the part now says that its list is for
+  `sales`, and that in a view where no policy masks all policies are first replaced with those of `sales.yml`, with the measure's own
+  cases. "Replaced", not only "given": the old policies grant every member unmasked.
+- **Found, S2:** "Look for these two yourself" read as a complete list and left out the plainest miss. **Changed:** the list is no longer
+  closed, and it begins with a sensitive member that was added to a view and never masked.
+- **Three of the notes:** a provider with only some of its five addresses set stops the platform at start; whoever holds the API secret chooses the
+  groups, the country and the role of a token for port 18451; the matrix's pins for aggregates of a masked measure are observed on a copy, not
+  copied, and never pin a value for someone who must not see it.
+- **Verified:** the docs build in slot 2 and the package's whole acceptance block again on the final pages, with 14 new lines in `claims.tsv`.
+  The recipes are still not run as a whole.

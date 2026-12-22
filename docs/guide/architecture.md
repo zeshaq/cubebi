@@ -38,8 +38,9 @@ browser ──► cubebi-proxy  (Caddy, plain HTTP on 127.0.0.1:18450; Host allo
 
 How sign-in and sessions work ([ADR 0025](/decisions/0025-sign-in-and-sessions)). The identity provider is a setting
 ([ADR 0035](/decisions/0035-identity-provider-settings)): with none of its addresses set, it is CubeBI's own Keycloak,
-which the steps below describe. Another provider is used only when all five of its addresses are set; the settings are
-in the [configuration reference](/reference/configuration#the-identity-provider).
+which the steps below describe. Another provider is used only when all five of its addresses are set; with only some of
+them set, the platform stops at start and names the missing ones. The settings are in the
+[configuration reference](/reference/configuration#the-identity-provider).
 
 1. `GET /api/auth/login` makes a `state`, a `nonce` and a PKCE verifier, seals them into a short-lived cookie, and sends
    the browser to realm `cubebi`'s sign-in page at `http://127.0.0.1:18450/auth/…` (through the proxy).
@@ -159,7 +160,8 @@ both are written to the audit log. How to use it: [View as](/guide/view-as).
 the stack can reach them. Both are among the [trust boundaries](/guide/security#trust-boundaries) of the security page:
 
 - **Cube's API port** (`127.0.0.1:18451`). It needs a valid token, signed with the API secret. From Cube's token check
-  on, every step above applies; the session, the gate and the proxy's checks do not.
+  on, every step above applies; the session, the gate and the proxy's checks do not. Whoever holds that secret chooses
+  the groups, the country and the role the token carries.
 - **Postgres** (`127.0.0.1:18452`). It needs the password of a database role, and nothing else protects it. Whoever has
   one reads all that role may read: no access policy, no mask and no audit record applies.
 

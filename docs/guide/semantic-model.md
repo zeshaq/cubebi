@@ -74,11 +74,18 @@ These steps were read from the model and the tests. They have not been run as a 
 **A sensitive measure** is masked in the same change that adds it to the view. The masks hide it from everyone outside
 `finance`; a measure that `finance` may not see either needs a plan of its own.
 
+The list below is for `sales`, whose policies already mask. In a view where no policy masks (today `orders_overview`),
+first replace all of the view's policies with those of `cube/model/views/sales.yml` and give the measure its own cases, as
+steps 3 and 4 of [Adding a view](#adding-a-view) say. There the two `MASKED` lists stay as they are: they are for `sales`
+only. The last point, the table in the reference, applies to every view.
+
 - Add it to `member_level.excludes` **and** to `member_masking.includes` of **every** policy of the view that masks. The
   last one, which gives no rows, is one of them.
 - Add it to both lists named `MASKED`: in `tests/api/access-lib.mjs` and in `scripts/verify.sh`. Add its expected values
   too, beside the list in `scripts/verify.sh`, in `tests/api/access-matrix.mjs`, and in the queries of
-  `scripts/test-api.sh` that read the true values from the database.
+  `scripts/test-api.sh` that read the true values from the database. The results the matrix pins for aggregates of a
+  masked measure depend on its type: take them from what a copy answers for the new measure, not from another measure,
+  and never pin a value for someone who must not see it.
 - Add it to the table under
   [Access policies of the views](/reference/configuration#access-policies-of-the-views) in the reference.
 
@@ -129,8 +136,10 @@ together. It also expects `public: false` on the third line of every cube file.
 **What catches a mistake.** The check `access, rule 6` in `scripts/verify.sh` asks every view that Cube lists as a person
 with no group and no country, and fails when it gets a value or an error back. So a view without policies does not pass.
 
-**What does not catch a mistake.** Look for these two yourself:
+**What does not catch a mistake.** The checks miss at least these, so look for them yourself:
 
+- a sensitive member that was added to a view, `sales` included, and never masked: the checks know only the measures on
+  the `MASKED` lists, so nothing notices one that is in no policy's masks and on no list;
 - a policy that is too wide for people who do have a group or a country;
 - a sensitive measure shown unmasked in any view other than `sales`, because both `MASKED` lists cover that view only.
   Such a view gets its masking policies and its own cases in both files in the same change.
