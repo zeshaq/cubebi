@@ -10077,3 +10077,78 @@ Written the day after, from the logs, by the session that took over; what those 
   2026-12-22 `verify.sh` passed on the live stack for the orchestrator and for both reviewers of that day: "All 197 checks passed."
 - **Commit trailers:** the commits of #71 to #73 carry `Co-authored-by: Qwen-Coder`. The gate log names who built and who reviewed
   (Opus and Fable). The trailer suggests that the orchestrating session ran in another tool; nothing in the repository proves it. Since 2026-12-22 only Claude models are used, on the owner's word.
+
+## 2026-12-22 · Plan 1.8 package 5 (task 1.8.8): the architecture and semantic-model guides
+
+Plan `docs/plans/1.8-documentation.md`, package 5, approved at gate P at `dce6bdc`. Built by `opus-builder` (Claude Opus 5.6) in slot 2 on
+branch `p1-1.8-8-guides`, from `be5d4a1`, beside folders (1.6.2) by the owner's exception D-1.6-j. Standard tier, documentation only: no code,
+configuration, model or container change.
+
+**What was done**
+
+- **[Architecture](/guide/architecture).** Each row of the plan's table is corrected: the diagram names no pages and shows what `/api` serves
+  today; the database, the platform and Keycloak rows; the provider as a setting; the four roles, the Admin included, as a table; semantic SQL in the
+  request flow; the libraries, the order of the middleware, the modules by concern and the client's own parts. A new section, "From a person
+  to their rows", follows one request in eight steps, each with its decision record: session, gate, token, Cube's own check, API scopes, access
+  policies and masks, query hook, query log. It says what a role decides and what a country or group decides, what "view as" changes, and
+  which two ways do not start at the session (Cube's API port and Postgres, both on loopback).
+- **[Semantic model](/guide/semantic-model).** The missing members and the masks; why a rollup needs `country`; new sections "Who sees what",
+  "Adding a measure or dimension", "Adding a view" and "Rules for both"; "Changing the model" with the proof on a copy and the warning
+  about renaming a member. The recipes copy no policy text: they point at the two view files.
+- 1.8.8 ticked on the phase 1 page.
+
+**Where the pages say more than the plan**
+
+- A new or renamed view also changes `tests/ui/pages/model.mjs`, which expects exactly the two views on the Data model page. The plan's list
+  did not have it.
+- `tests/web/security-refs.json` also expects `public: false` on the third line of every file in `cube/model/cubes/`, so a new cube file must have it there.
+- The true values of a masked measure come from two places: `scripts/verify.sh` and the queries in `scripts/test-api.sh` that the matrix is judged with.
+
+**Problems and fixes**
+
+- The first link to the workflow's review section named an anchor that does not exist (`#review-gates`). Corrected before the first docs build, by reading the page's
+  headings. VitePress would not have found it: it checks pages, not anchors. The plan's `docs-check.py` does.
+- The first copy of `docs-check.py` was cut short, because the script holds three backticks in its own text. It was taken again by whole
+  lines, up to the line that closes the block.
+
+**How it was verified**
+
+- The docs build of `CLAUDE.md` in slot 2: exit 0. Then the plan's `docs-check.py` on both pages: 0 bad. It reads `claims.tsv`, one line for every
+  corrected row, new claim and view member the pages name. On scratch copies with one claim changed and one path misspelt it exits 1 and
+  names both.
+- The plan's other checks: the six decision records are linked, no "Two databases", every masked measure is on a line that says so, no anchor of
+  these pages is used elsewhere before or after, no count that folders changes, no private detail.
+- Both pages were compared by reading with "What must never change", "Trust boundaries" and "View as" of the [security page](/guide/security), and
+  the recipes with the two view files.
+- **Commands the pages show.** `./scripts/rehearse-rebuild.sh --worktree`: not run, the package has no copy; read from the script.
+  `docker compose up -d --build`: not run, only the orchestrator deploys. `npm test`, `npm run lint`, `npm run typecheck` and `npm run format:check`: not run,
+  no code changed; they are the scripts of `platform/package.json`.
+- **Not verified:** the two recipes, as a whole. They were read from the model and the tests, and the page says so.
+
+**Fix round 1** (after G1 pass 1, `docs/history/reviews/2026-12-22-g1-1.8.8-pass-1.md`; built by `opus-builder`, Claude Opus 5.6)
+
+- **Found, S1:** the part for a sensitive measure assumed a view that already masks. Followed on `orders_overview`, where no policy masks, it
+  would have left the measure open to everyone with a country, with no failing check. **Changed:** the part now says that its list is for
+  `sales`, and that in a view where no policy masks all policies are first replaced with those of `sales.yml`, with the measure's own
+  cases. "Replaced", not only "given": the old policies grant every member unmasked.
+- **Found, S2:** "Look for these two yourself" read as a complete list and left out the plainest miss. **Changed:** the list is no longer
+  closed, and it begins with a sensitive member that was added to a view and never masked.
+- **Three of the notes:** a provider with only some of its five addresses set stops the platform at start; whoever holds the API secret chooses the
+  groups, the country and the role of a token for port 18451; the matrix's pins for aggregates of a masked measure are observed on a copy, not
+  copied, and never pin a value for someone who must not see it.
+- **Verified:** the docs build in slot 2 and the package's whole acceptance block again on the final pages, with 14 new lines in `claims.tsv`.
+  The recipes are still not run as a whole.
+
+**Review outcome (orchestrator, 2026-12-22)**
+
+- **G1 pass 1** (standard, `be5d4a1..c5d7828`): approve, 0 blockers, 2 should fix, both fixed in fix round 1.
+- **G1 pass 2** (scoped, `449fd77..b7dc860`): approve, 0 / 0 / 6. **Approved head: `b7dc860`.** Reviewer: `fable-reviewer`, reported Claude Fable 5.2.
+- **One run of pass 2 is not counted.** It approved too, but its fingerprint comparison failed: "cubebi container new: cubebi-unit1-syn". The builder of
+  folders in slot 1 had started it for a syntax check, under a name that is not in the slot table (`cubebi-unit1-…` where `cubebi-selftest1-…` belongs).
+  Its command gave it no network and a read-only mount of slot 1's worktree, and only that builder's commands name it. The builder changed its names, no container of
+  the old names was left, and the pass was run again by a fresh reviewer. That comparison broke no rule. The failed one is put to the owner, who alone
+  can accept the explanation; the pull request is not merged before that.
+- The other comparisons of the package broke no rule; the items to attribute were the logged work of the other slots.
+- **The owner accepted that explanation** on 2026-12-22, so merge condition 4 holds. In the same answer they agreed that documentation pull requests may be
+  merged while agents work in other slots. This one is: `main` moves on GitHub only, and no local ref moves while an agent runs.
+- `./scripts/verify.sh` on the live stack before the merge: "All 197 checks passed." The range holds no file the stack uses.
