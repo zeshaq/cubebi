@@ -29,6 +29,8 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.10 | A browser driver for interface checks, kept in the repository: one script that drives headless Chrome against a slot's copy (signs in as the demo users, runs each page's checks, takes the light and dark screenshots), so that an interface package adds its checks to it and no longer writes a driver of its own in a scratch folder. Its plan also decides the shorter proof for a fix round that changes only the client: which checks stand in for the full rehearsal in that round, with the full rehearsal and CI still run on the head that is merged (added on the owner's word, 2026-12-18, from the measured cost of epic 2.0's builds). Carried here from plan 1.4 package 10: whether the API tests' session cases need to be faster, and the time of CI's `restore` job (26m56s of 35 minutes) | M | | ✅ |
 | ~~1.1.11~~ | ~~Trial of a cheaper Claude model as builder: one light- or standard-tier package built through a second builder definition on Claude Sonnet, under the same limits, guards and gates as `opus-builder`, with its fix rounds and its cost compared with an Opus build of the same size; security-tier packages stay with `opus-builder`. It changes the rule that a builder is `opus-builder` or Kimi (`CLAUDE.md`, the operating model, ADR 0017), so it is planned and reviewed at the security tier (added on the owner's word, 2026-12-18)~~ Moved 2026-12-22 to the [backlog](backlog) on the owner's word | ~~S~~ | | retired |
 | 1.1.12 | Shorten `CLAUDE.md`, which every agent loads whole: the long notes on each command move to a reference page it links to; no rule, limit or merge condition is removed or reworded. Security tier, because the file holds the rules and the Kimi launcher's self-test reads it; after 1.1.10 (added on the owner's word, 2026-12-18) | S | | ☐ |
+| 1.1.13 | Nine build slots instead of three, building ahead on a finished package before it is merged, packages with disjoint files side by side whatever they change, and documentation merged while agents work (added on the owner's word, 2026-12-22) | M | 1.1.8 | ☐ |
+| 1.1.14 | Three API faults: a null report description, an id above 2147483647 and a fractional query-log `limit` answer 400 and name the value, instead of 500 (added on the owner's word, 2026-12-22; plan 2.7, "API faults") | S | 1.6.2 | ☐ |
 
 ### 1.2 Keycloak
 
@@ -262,7 +264,23 @@ providers. See the [backlog](backlog).
   save usage, which is not short now, and it would hold up the phase. The rest of the phase is planned for up to three builders
   at a time. The owner agreed to one exception to "Parallel packages": docs-only packages may run beside a package with a
   migration, for 1.8.8 and 1.8.12 beside 1.6.2, and 1.8.10 beside 1.6.3 (plan 1.6, D-1.6-j).
+- 2026-12-22: Task 1.1.13 added on the owner's word. They agreed to five changes of the working rules, to get more done early:
+  (1) nine build slots instead of three; (2) building ahead: the next package starts on a finished one before that one is merged, and is
+  updated and proven again when a review changes it; (3) packages that share no files run side by side, also when one of them changes the
+  database, CI or the guard scripts, with one database change in work per chain; (4) documentation pull requests are merged while agents
+  work, live deploys still wait for a pause; (5) a standing acceptance of a failed fingerprint comparison when the orchestrator can prove that one of its own
+  agents caused it and that nothing was harmed, each one reported. The rules pages change with the task, at the security
+  tier; until then the changes rest on this entry. Planning of phases 2 to 4 starts at once; what is built of it waits as open pull requests for the tag of phase 1.
 - 2026-12-22: Task 1.8.12 built (plan 1.8 package 6): the [developer guide](/guide/developer) and the [HTTP API](/reference/http-api)
   page. Their sidebar entries wait for the first later package that opens the site's configuration (follow-up F1 of plan 1.8).
 - 2026-12-22: Task 1.8.8 built (plan 1.8 package 5): the architecture guide follows a request from a person to their rows, and the
   semantic-model guide says who sees what and how to add a measure, a dimension or a view without showing anyone more.
+- 2026-12-22: The owner answered the open questions of the plans ("yes to all", each with its reasons and risk before them):
+  (1) the failed fingerprint comparison of slot 0 after gate P of the plans of phases 1 to 4 is accepted, and the same cause for the three builds
+  then running (1.6.2, 2.6.7, 4.5.1): another session of the owner's fetched in the main checkout at 13:09, which moved `origin/main` and
+  remote-tracking refs; the other refs were the orchestrator's own logged commits and pushes; (2) gate P pass 2 of plans 2.3, 2.6 (tables) and 2.8
+  counts, though each reviewer wrote one scratch file outside the repository; (3) scheduled jobs and alerts may use access rights confirmed within
+  the last 24 hours while a person is signed out (plan 4.4); (4) a 15-minute key, approved in the browser, for the command-line dashboard tool (plan 2.8,
+  Q1); (5) task 1.1.14 added, built right after folders; (6) the three readings of plan 1.1 package 13: the objects-only fetch of `main` while agents
+  work, a review that counts after a failed comparison whose cause is proven harmless and lies outside what was reviewed, and packages without shared files side
+  by side also when they change the Docker setup, the agents' instructions or the rule pages.
