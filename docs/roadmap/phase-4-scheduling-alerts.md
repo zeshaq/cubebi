@@ -16,8 +16,8 @@ anything on screen can be downloaded as an image or PDF.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 4.1.1 | Decide O6. `worker/` service (`cubebi-worker`) with a Postgres-backed job queue: retries with back-off, timeouts, concurrency limits **Reworked 2026-12-08 (O14):** a small job runner for CubeBI's own jobs only; no channel or queue design beyond that. | M | 1.1.4 | ☐ |
-| 4.1.2 | Schedules: cron expression plus time zone, next-run preview, pause and resume, missed-run policy after downtime | M | 4.1.1 | ☐ |
-| 4.1.3 | Run history with status, duration and error; admin page; failed-run notification to the owner | M | 4.1.2 | ☐ |
+| 4.1.2 | Schedules: four forms (hourly, daily, weekly, monthly) with a time zone, next-run preview, pause and resume, missed-run policy after downtime | M | 4.1.1 | ☐ |
+| 4.1.3 | Run history with status, duration and error; admin page; a failed run is told to the owner in the inbox (4.6) | M | 4.1.2 | ☐ |
 | 4.1.4 | Every job runs as its owner: the worker asks the platform for the owner's Cube token; a disabled owner stops the job **Reworked 2026-12-08 (O12):** the job reaches governed data through DataMesh as its named person; a person losing access stops the job. | M | 4.1.1, 1.4.1 | ☐ |
 
 ### 4.2 Renderer
@@ -26,7 +26,7 @@ anything on screen can be downloaded as an image or PDF.
 |---|---|---|---|---|
 | 4.2.1 | `cubebi-renderer`: headless Chromium (Playwright) with fonts baked in; no outbound network | M | | ☐ |
 | 4.2.2 | Print routes in the web app that render a dashboard or report with the same components, sized for paper | M | 2.2.1 | ☐ |
-| 4.2.3 | Short-lived, single-purpose render tokens bound to an owner and a dashboard | S | 4.1.4 | ☐ |
+| 4.2.3 | Short-lived, single-purpose render tickets bound to the person who receives the file and to one report or dashboard | S | 4.1.4 | ☐ |
 | 4.2.4 | Download buttons: PNG and PDF for a tile and a whole dashboard; a permission that controls who may download | S | 4.2.2, 1.5.1 | ☐ |
 | 4.2.5 | Visual checks in CI: rendered demo dashboard compared with a stored reference | S | 4.2.2 | ☐ |
 
@@ -85,15 +85,20 @@ trusted or ignored.
 
 1. A scheduled delivery of the demo dashboard arrives as a PDF that matches the on-screen dashboard.
 2. An alert fires exactly once when its condition starts to hold, and again only after it has recovered.
-3. Deliveries and alerts owned by a restricted user contain only that user's data; disabling the user stops them.
+3. A delivery holds only the data of the person who receives it, an alert only its owner's. Once CubeBI knows that a person is disabled, or 24 hours after the provider last confirmed their rights, nothing runs for them and no file reaches them.
 4. A failed job is visible in the run history and the owner is told.
 5. The renderer and worker make no outbound connections other than to configured channels.
 
 ## Out of scope for this phase
 
-Deliveries to Google Sheets, a native Slack app, per-recipient data ("bursting"), SMS. See the [backlog](backlog).
+Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog).
 
 ## Change log
 
 - 2026-12-02: Page created.
 - 2026-12-08: Scope changed on the owner's word after O10 ("cubebi will always run on Datamesh") and O11–O15 (defaults): channels (4.3) replaced by DataMesh's; 4.4.3 dropped (no pre-aggregations on DataMesh data); 4.1 reduced to CubeBI's own jobs, run as the person through DataMesh. Rendering, deliveries, alert rules, the inbox and scheduled AI tasks stay.
+- 2026-12-22: Changes decided by the orchestrator under the owner's standing approval and reported to the owner (plans 4.1 and 4.4, gate P):
+  (1) **4.1.2:** a schedule is one of four forms (hourly, daily, weekly, monthly) with a time zone; no cron expression now. A cron text can be added later as a further form.
+  (2) **4.1.3 and 4.2.3:** the owner is told of a failed run in the inbox, and a render ticket is bound to the person who receives the file.
+  (3) **4.4.2:** recipients are people of this install; external addresses are not built, with or without an Admin's permission, until the owner decides otherwise. Each recipient gets the file made with their own access, so "per-recipient data" is no longer out of scope.
+  (4) **Exit criterion 3** is reworded to match; its 24 hours are the owner's own answer of 2026-12-22 (plan 4.4).

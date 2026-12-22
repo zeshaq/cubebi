@@ -104,7 +104,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 2.7.1 | Top N with an "Other" bucket; fill missing dates; totals row. Carried from epic 2.0: the Explore items listed under the 2.0 table | M | | ☐ |
-| 2.7.2 | Period-over-period comparison (`compareDateRange`) | S | | ☐ |
+| 2.7.2 | Period-over-period comparison (a second query for the earlier period) | S | | ☐ |
 | 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ☐ |
 | 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ☐ |
 | 2.7.5 | Calculated fields in a report (ad-hoc expressions over existing members) | M | 2.7.3 | ☐ |
@@ -159,3 +159,4 @@ Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Pha
 - 2026-12-02: Added 2.6.7 (palette validator in the repository), from the Phase 0 G3 review.
 - 2026-12-16: Added epic 2.0 (UI foundations) on the owner's word.
 - 2026-12-18: Epic 2.0's closing review (G2): the items it leaves open are listed under the 2.0 table and noted on 2.2.1 and 2.7.6.
+- 2026-12-22: 2.7.2 names a second query in place of `compareDateRange` (plan 2.7, D-2.7-c).
