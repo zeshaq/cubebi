@@ -1,12 +1,16 @@
 # Semantic model
 
-The model lives in `cube/model/` as YAML. It is the single place where business logic is defined.
+The model lives in `cube/model/` as YAML. It is the single place where business logic is defined, and the place where
+it is decided who sees which rows and which measures.
 
 ## Cubes (internal, `public: false`)
 
+A cube describes one set of rows: where they come from, their dimensions and measures, and the joins to other cubes.
+People and the app never query a cube; a query that names one is refused. The table names the members to know first; the files in `cube/model/cubes/` are the full list.
+
 | Cube | Source | Highlights |
 |---|---|---|
-| `line_items` | `sales.order_items` joined to orders (order date) and products (unit cost) | `revenue` (net of discount), `units`, `cost`, `gross_profit`, `gross_margin` |
+| `line_items` | `sales.order_items` joined to orders (order date) and products (unit cost) | `revenue` (net of discount), `units`, `line_count`, `discount_rate`; and `cost`, `gross_profit`, `gross_margin`, which the view `sales` masks ([Who sees what](#who-sees-what)) |
 | `orders` | `sales.orders` | `count`, `completed_count`, `returned_count`, `return_rate`, `customers_count` |
 | `customers` | `sales.customers` | segment, country, city, signup date |
 | `products` | `sales.products` | name, category, brand, list price |
@@ -15,21 +19,149 @@ Joins: `line_items → orders → customers`, `line_items → products`.
 
 ## Views (what users and the app see)
 
-- **`sales`**: order-line grain. Revenue, units, cost, profit and margin, by category, brand, product, channel,
-  status, country, city and segment.
-- **`orders_overview`**: order grain. Order counts, return rate and buying customers, by channel, status and
-  customer attributes.
+A view picks members from the cubes and fixes how they are joined. It also carries the **access policies** that decide
+who sees which of its rows and which measures are masked. The two view files are the full list of members:
+
+- **`sales`** (`cube/model/views/sales.yml`): order-line grain. Measures such as `revenue`, `units` and `line_count`;
+  the masked measures `cost`, `gross_profit` and `gross_margin`; the order date `ordered_at` and the `discount_rate` of
+  the line; and dimensions such as `category`, `brand`, `channel`, `status`, `country`, `city` and `segment`. The
+  product's name is the member `product`.
+- **`orders_overview`** (`cube/model/views/orders_overview.yml`): order grain. Measures such as `count`, `return_rate`
+  and `customers_count` (buying customers), by `created_at`, `channel`, `status`, `country`, `city` and `segment`.
+  Nothing in it is masked.
+
+## Who sees what
+
+Each view decides this from two things in the person's token: their groups and their country. How they get there is in
+[Architecture](/guide/architecture), under "From a person to their rows". In short:
+
+- A person with a country sees that country's rows.
+- The group `all-countries` lifts that filter: its members see every row.
+- A person with no country who is not in `all-countries` sees no rows. They get an empty answer, not an error.
+- In `sales`, the measures `cost`, `gross_profit` and `gross_margin` are masked for everyone outside the group `finance`.
+  Masked means the value comes back as null.
+- `finance` lifts the masks and nothing else: its members still see only the rows of their country, unless they are in
+  `all-countries` too.
+
+The role (Viewer, Explorer, Developer, Admin) plays no part here. The full table is in the reference, under
+[Access policies of the views](/reference/configuration#access-policies-of-the-views); the reasons are in
+[ADR 0030](/decisions/0030-access-policies).
 
 ## Pre-aggregation
 
 `line_items.revenue_by_day` is a daily rollup of revenue, units, line count and cost. It is split by category,
 brand, channel, status, country and segment, partitioned by month, and refreshed hourly. In Explore, queries that
-hit it show a ⚡ badge.
+hit it show a badge with its name.
+
+**A rollup needs `country`.** A person's row filter adds `country` to every query they send, and a rollup can answer only
+queries whose members it holds. A rollup without `country` would therefore serve only people in the group
+`all-countries`, who have no row filter. For everyone else Cube would read Postgres instead.
+
+## Adding a measure or dimension
+
+These steps were read from the model and the tests. They have not been run as a whole.
+
+1. Define the member in its cube, in `cube/model/cubes/`, with a `title` where the name is not clear and a `description`.
+2. Add it to the view's `includes`, in `cube/model/views/`. **From then on everyone who may query the view sees it.** The
+   policies that mask grant every member they do not exclude, so a new member is open unless you close it.
+3. Ask: does it hold cost or margin, or anything else that not everyone may see, or could someone work that out from it?
+   Cost per unit does; so does revenue minus profit. If the answer is yes, or you are not sure, the member is sensitive:
+   follow the part for it below before you go on.
+4. Build a ratio from additive measures, as `gross_margin` is built from `revenue` and `cost`. Put the additive measures
+   in a rollup, never the ratio.
+5. Read [Rules for both](#rules-for-both), then prove the change as [Changing the model](#changing-the-model) says.
+
+**A sensitive measure** is masked in the same change that adds it to the view. The masks hide it from everyone outside
+`finance`; a measure that `finance` may not see either needs a plan of its own.
+
+The list below is for `sales`, whose policies already mask. In a view where no policy masks (today `orders_overview`),
+first replace all of the view's policies with those of `cube/model/views/sales.yml` and give the measure its own cases, as
+steps 3 and 4 of [Adding a view](#adding-a-view) say. There the two `MASKED` lists stay as they are: they are for `sales`
+only. The last point, the table in the reference, applies to every view.
+
+- Add it to `member_level.excludes` **and** to `member_masking.includes` of **every** policy of the view that masks. The
+  last one, which gives no rows, is one of them.
+- Add it to both lists named `MASKED`: in `tests/api/access-lib.mjs` and in `scripts/verify.sh`. Add its expected values
+  too, beside the list in `scripts/verify.sh`, in `tests/api/access-matrix.mjs`, and in the queries of
+  `scripts/test-api.sh` that read the true values from the database. The results the matrix pins for aggregates of a
+  masked measure depend on its type: take them from what a copy answers for the new measure, not from another measure,
+  and never pin a value for someone who must not see it.
+- Add it to the table under
+  [Access policies of the views](/reference/configuration#access-policies-of-the-views) in the reference.
+
+**A sensitive dimension** is not added this way. The masks, both `MASKED` lists and the matrix cover measures only. Such a
+dimension waits for a plan at the security tier that has shown, on a copy, that it is masked for every identity.
+
+## Adding a view
+
+These steps were read from the model and the tests. They have not been run as a whole.
+
+1. Create the view in `cube/model/views/`, on cubes that stay `public: false`. Give it a `title` and a `description`.
+2. Give it the member `country`. The policies filter on it. A view that cannot have it needs a decision and a decision
+   record (ADR) first.
+3. Copy the access policies of an existing view: of `cube/model/views/orders_overview.yml` when nothing in the new view
+   is sensitive, of `cube/model/views/sales.yml` when something is. Copy **all** of them, the last one included: it is the
+   one that gives no rows to a person with no country (it fails closed). Leave the long conditions exactly as they are.
+   They are written so that a token with missing or odd claims matches only that last policy, instead of causing an error
+   in every view.
+4. When you copied `sales.yml`, replace the measures in `member_level.excludes` and `member_masking.includes` with the
+   sensitive measures of the new view, the same ones in every policy that masks. They need their own cases in
+   `scripts/verify.sh` and `tests/api/access-matrix.mjs`: the two `MASKED` lists cover the view `sales` only.
+5. Change what names the views today:
+   - the check "model exposes exactly the two public views" in `scripts/verify.sh`;
+   - the authorisation test matrix, `tests/api/access-matrix.mjs`;
+   - the browser check of the Data model page, `tests/ui/pages/model.mjs`;
+   - the table under [Access policies of the views](/reference/configuration#access-policies-of-the-views) in the
+     reference.
+6. Read [Rules for both](#rules-for-both), then prove the change as [Changing the model](#changing-the-model) says.
+
+## Rules for both
+
+**The security page.** [Security](/guide/security) names the two views, and it cites lines of the model files by number.
+`tests/web/security-refs.json` holds the same numbers with the text each line must have. A line added above a policy, or a
+changed `excludes` list, makes `tests/web/security-refs.test.mjs` fail until the page and that file are corrected
+together. It also expects `public: false` on the third line of every cube file.
+
+**Rules that must not be broken** (from [What must never change](/guide/security#what-must-never-change)):
+
+- Every view carries its own access policies.
+- A group that a policy names has a name that no other group in the directory has. Group names reach Cube without their
+  path, so a second group of the same name would get the same rights.
+- A row filter does not name a member that is masked for the same person. Whoever needs that first revisits the rule for
+  join conditions in the query hook (`queryRewrite` in `cube/cube.js`).
+- No policy and no model file reads the person's role, and neither do `queryRewrite` and `contextToGroups` in
+  `cube/cube.js`. Rows and masks follow groups and country only.
+- `checkAuth` is not defined in `cube/cube.js`. Such a hook replaces Cube's own check of the token.
+
+**What catches a mistake.** The check `access, rule 6` in `scripts/verify.sh` asks every view that Cube lists as a person
+with no group and no country, and fails when it gets a value or an error back. So a view without policies does not pass.
+
+**What does not catch a mistake.** The checks miss at least these, so look for them yourself:
+
+- a sensitive member that was added to a view, `sales` included, and never masked: the checks know only the measures on
+  the `MASKED` lists, so nothing notices one that is in no policy's masks and on no list;
+- a policy that is too wide for people who do have a group or a country;
+- a sensitive measure shown unmasked in any view other than `sales`, because both `MASKED` lists cover that view only.
+  Such a view gets its masking policies and its own cases in both files in the same change.
+
+**The review.** A change to a view's policies or masks is a change of permissions. It is reviewed at the
+[security tier](/guide/workflow#independent-review-gates).
 
 ## Changing the model
 
-Edit the YAML, then run `docker compose up -d --build`: the model and `cube/cube.js` are built into the image
-`cubebi-cube:local`, so the rebuild is what brings a change to both Cube containers, which it recreates
-([ADR 0024](/decisions/0024-cube-configuration-in-an-image)). Cube runs in production mode and does not watch model
-files: it compiles the model when it starts. (File watching exists only in development mode, which
-disables authentication and is never used here.) Write a `description` on views and members: the app shows it, and future AI features will depend on it.
+Cube does not read the YAML from the working tree. The model and `cube/cube.js` are built into the image
+`cubebi-cube:local` ([ADR 0024](/decisions/0024-cube-configuration-in-an-image)), and Cube compiles the model when it
+starts. It does not watch model files. (File watching exists only in development mode, which disables authentication and
+is never used here.)
+
+1. **Edit the YAML.** Write a `description` on views and members: the app shows it, and future AI features will depend
+   on it.
+2. **Do not rename or remove a member without looking for its users.** A saved report stores the names of the members it
+   queries, and nothing rewrites them: after a rename, those reports fail. Access policies, rollups and tests name
+   members too.
+3. **Prove it on a copy.** `./scripts/rehearse-rebuild.sh --worktree` builds a separate copy of the whole stack from your
+   working tree, runs `scripts/verify.sh`, the API tests and the browser checks on it, among others, and removes it. `TMPDIR` must name a
+   scratch folder outside the repository; the
+   [workflow](/guide/workflow) says which, and when `CUBEBI_SLOT` is needed.
+4. **Deploy it.** `docker compose up -d --build` rebuilds the image and recreates both Cube containers. No separate
+   restart is needed.
