@@ -10138,3 +10138,14 @@ configuration, model or container change.
   copied, and never pin a value for someone who must not see it.
 - **Verified:** the docs build in slot 2 and the package's whole acceptance block again on the final pages, with 14 new lines in `claims.tsv`.
   The recipes are still not run as a whole.
+
+**Review outcome (orchestrator, 2026-12-22)**
+
+- **G1 pass 1** (standard, `be5d4a1..c5d7828`): approve, 0 blockers, 2 should fix, both fixed in fix round 1.
+- **G1 pass 2** (scoped, `449fd77..b7dc860`): approve, 0 / 0 / 6. **Approved head: `b7dc860`.** Reviewer: `fable-reviewer`, reported Claude Fable 5.2.
+- **One run of pass 2 is not counted.** It approved too, but its fingerprint comparison failed: "cubebi container new: cubebi-unit1-syn". The builder of
+  folders in slot 1 had started it for a syntax check, under a name that is not in the slot table (`cubebi-unit1-…` where `cubebi-selftest1-…` belongs).
+  Its command gave it no network and a read-only mount of slot 1's worktree, and only that builder's commands name it. The builder changed its names, no container of
+  the old names was left, and the pass was run again by a fresh reviewer. That comparison broke no rule. The failed one is put to the owner, who alone
+  can accept the explanation; the pull request is not merged before that.
+- The other comparisons of the package broke no rule; the items to attribute were the logged work of the other slots.
