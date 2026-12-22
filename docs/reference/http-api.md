@@ -57,13 +57,13 @@ const answer = await fetch('/api/reports', {
 - **Times** are UTC, in the form `2026-12-22T10:00:00.000Z`. The one exception is the `report` inside a dashboard's tile:
   there a time has up to six digits after the second and an offset, such as `2026-12-22T10:00:00.123456+00:00`.
 - **Lists** come whole. No list has pages. The two logs have a `limit`.
-- **`HEAD`** works for every `GET` under `/api/` but the health check: the same status and headers, no body.
+- **`HEAD`** works for every `GET` under `/api/` but the health check and the two sign-in paths: the same status and headers, no body.
 - **`GET` again.** An answer to `GET` carries an `ETag`. Send it back in `If-None-Match`, and an answer that is still the same is 304 with no body.
 
 ### Errors
 
-An error is a JSON object with one field, `error`. The texts below are fixed, so a program may compare them. An error that Cube itself answers has
-Cube's own text and status.
+An error is a JSON object with one field, `error`. The texts below are fixed, unless the table says otherwise, so a program may compare them.
+An error that Cube itself answers has Cube's own text and status.
 
 ```json
 { "error": "name is required" }
@@ -84,7 +84,7 @@ Cube's own text and status.
 | 404 | `Not found` | No such object, or no such path |
 | 404 | `Referenced item not found` | A new tile names a dashboard or report that does not exist |
 | 409 | Two texts | Only [view as](#view-as) |
-| 413 | `request entity too large` | The body is over 1 MB |
+| 413 | The JSON parser's own message | The body is over 1 MB. This text is not fixed |
 | 500 | `Internal error` | Something failed inside. The text never says what |
 | 502 | `Cube is unreachable` | The platform got no answer from Cube |
 | 503 | `Sign-in service unavailable` | The session could not be checked with the identity provider. Send the request again later |
@@ -450,8 +450,9 @@ documentation. Which rows a person gets is decided inside Cube, by the access po
 | `POST /cubejs-api/v1/sql-filters` | `cube.semantic-sql` | Adds filters to such a text: `query` and `add` |
 | `DELETE /cubejs-api/v1/running-query/:id` | `cube.cancel` | Stops a running query |
 
-`load` and `sql-filters` also take a `GET`, with the query in the parameter `query` of the address. A `GET` needs no CSRF token. `sql-filters` then lists the
-filters the text already has. Any other path under `/cubejs-api/v1/` is 404.
+The table shows one method for each path. The platform passes on any other method too, under the same rule for the permission, and Cube decides what it
+answers; only the cancel route takes `DELETE` alone. `load`, `sql`, `dry-run` and `sql-filters` also take a `GET`, with the query in the
+parameter `query` of the address. A `GET` needs no CSRF token. `sql-filters` then lists the filters the text already has. Any other path under `/cubejs-api/v1/` is 404.
 
 What the platform adds:
 

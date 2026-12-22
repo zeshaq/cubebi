@@ -37,9 +37,11 @@ Install the packages of each folder once, then run its tests. The platform servi
   from the app's own address ([the CSRF rule](/reference/configuration#session-and-csrf-gate)). Pages that only read work. To
   try a change that writes, use the built app of a copy.
 - **The unit tests have no database.** A stand-in answers their queries, so they never run your SQL. The API tests run
-  it, and `./scripts/test-migrations.sh` runs the migrations.
+  it, on a copy (below).
+- **The migrations have a test of their own:** `CUBEBI_SLOT=N TMPDIR=<scratch folder> ./scripts/test-migrations.sh`. It starts a
+  throwaway Postgres and needs no copy.
 
-These run against a **copy**: a second, throwaway stack built from your working tree.
+The commands below use a **copy**: a second, throwaway stack built from your working tree.
 
 ```sh
 # Build the copy, check it, run the API, browser and restore tests on it, then remove it
@@ -148,8 +150,12 @@ export function registerNotes(app: Express, pool: pg.Pool): void {
 
 1. **Pattern.** Add the path to `PATHS` in `platform/src/permissions.ts`: `notes: '/api/notes'`.
 2. **Permission.** Add its entries to `ROUTE_TABLE` in the same file. `...read(PATHS.notes, 'content.read')` gives `GET` and
-   `HEAD`. Every other method is one entry: `{ method: 'POST', path: PATHS.notes, permission: 'content.write' }`. A new
-   permission goes into `PERMISSIONS`, with the lowest role that holds it.
+   `HEAD`. Every other method is one entry: `{ method: 'POST', path: PATHS.notes, permission: 'content.write' }`.
+   - **Two patterns that match one path,** such as `/api/notes/export` and `/api/notes/:id`: the first that has the request's method
+     decides, in the table and among the handlers. Put the fixed path first in both.
+   - **A new permission** goes into `PERMISSIONS`, with the lowest role that holds it, and into its copies: the lists and `LOWEST` in
+     `platform/test/permissions.test.ts`, `LOWEST` in `tests/api/roles.mjs`, the list in `tests/api/auth.test.mjs` when a Developer
+     holds it, and the permission tables of the two pages of step 10.
 3. **Handler.** Write it in a file of `platform/src/routes/`, always inside `wrap`. Check ids with `parseId` and fields with
    `requireString` and the others of `platform/src/validate.ts`. Pass values to SQL as parameters, never as part of the text.
 4. **A handler that changes something** does it in `inTransaction` and calls `writeRecord` with `actorOf(res)` inside the same
@@ -157,14 +163,17 @@ export function registerNotes(app: Express, pool: pg.Pool): void {
    to follow. If no audit action fits, [add one](#add-an-audit-action).
 5. **Register it.** Call `registerNotes(app, pool)` in `platform/src/app.ts`, after the body parser, beside the other `register…` calls.
 6. **Gate cases.** Add a case to `ENTRY_CASES` in `platform/test/permissions.test.ts` for each table entry: one for `GET` and one for
-   `HEAD`. The test then sends the request as each role.
+   `HEAD`. The test then sends the request as each role. An entry that needs `admin` also joins the list of admin entries in the same file,
+   in the table's order. An entry under `/api/reports` also joins the list in `platform/test/reports.test.ts`.
 7. **API tests.** Add them in `tests/api/`. A file whose name ends in `.test.mjs` is found by itself. Any other program has to join a set
-   in `API_SETS` of `scripts/test-api.sh`.
+   in `API_SETS` of `scripts/test-api.sh`, and needs a section there that starts it, like the one that begins with `if selected roles.mjs`.
 8. **Lists written by hand.** Add the route to `ACCESS_SPECS` in `scripts/verify.sh` (every data route refuses a request
    without a session), to `HARMLESS` in `tests/api/access-control.test.mjs`, and to the lists of allowed and refused requests in
    `tests/api/roles.mjs`.
 9. **Lines that moved.** Do [this step](#when-lines-move) last.
-10. **Docs.** Add the route to the [HTTP API](/reference/http-api).
+10. **Docs.** Add the route to the [HTTP API](/reference/http-api) and to three places of the configuration reference: the table of
+    permissions and the table of methods and routes, both under [Roles and permissions](/reference/configuration#roles-and-permissions),
+    and the table of methods and paths under [Errors](/reference/configuration#errors).
 
 **Test the refusals:** no session (401), a role below the permission (403, and nothing changed), a bad id and a bad body (400), and an
 object that does not exist (404).
@@ -173,9 +182,12 @@ object that does not exist (404).
 |---|---|
 | The entry in `ROUTE_TABLE` | `platform/test/permissions.test.ts`: "every method and pattern createApp registers has exactly one table entry, or is one of the four public pairs". In the app the route is 404 for everyone |
 | The gate cases | `platform/test/permissions.test.ts`: "covers every table entry with at least one case" |
+| An entry that needs `admin`, in the list of step 6 | `platform/test/permissions.test.ts`: "only the generic Cube route is decided in the proxy, and every other entry names a permission" |
+| A new permission's copies | `platform/test/permissions.test.ts`: "each permission and its lowest role", among others, and `npm run typecheck`. For the two files in `tests/api/`, from the code: `./scripts/test-api.sh` on a copy. For the tables on the pages: nothing |
 | The security page's lines | `tests/web/security-refs.test.mjs`: "every referenced line holds its text" |
 | The set of a new test program | From the code: `./scripts/test-api.sh` refuses to run and names the file |
-| The lists of step 8, the API page | Nothing |
+| The section that starts it | From the code: `./scripts/test-api.sh` fails at its end, "the programs that ran are not those of the table" |
+| The lists of step 8, the API page, the configuration reference | Nothing |
 
 **Review tier:** security, because the permission table changes.
 
@@ -186,7 +198,13 @@ object that does not exist (404).
    new type of object needs the same for `audit_log_object_type_check`. Keep every old value: rows that hold them are kept forever.
 2. **Platform.** In `platform/src/audit.ts`, add the action to `AUDIT_ACTIONS`, in the migration's order, and to `ACTION_SPEC`: its outcome,
    its object type and the keys of its detail. A new object type goes into `AUDIT_OBJECT_TYPES`.
-3. **Unit test.** In `platform/test/audit.test.ts`, add a valid input to `VALID`, and point `ACTIONS_MIGRATION` at the new file.
+3. **Unit test.** In `platform/test/audit.test.ts`:
+   - Add a valid input to `VALID`, and point `ACTIONS_MIGRATION` at the new file.
+   - Add the action to the list in "the outcome and object type per action, …".
+   - "the actions are exactly the CHECK of migration …" also compares the first migration's list with today's actions, leaving out those added
+     since. Leave the new action out there too.
+   - The same test reads the object types from the file `ACTIONS_MIGRATION` names. If your migration does not replace
+     `audit_log_object_type_check`, let the test read them from the file that last did.
 4. **Client.** Add the action to `web/client/src/components/auditActions.js`, in the same order. The search form reads that list.
 5. **`verify.sh`.** Update the text of the constraints in `scripts/verify.sh`: `AUDIT_ACTIONS_SQL`, and `AUDIT_CHECKS` for an object type.
 6. **Write the record** where the action happens, and add a case to `tests/api/audit.mjs`.
@@ -199,7 +217,7 @@ A record never holds a token, a password, the text of a query or a row of the wa
 | Forgotten | What fails |
 |---|---|
 | Everything but step 2 | `platform/test/audit.test.ts`: "the actions are exactly the CHECK of migration …", "the outcome and object type per action, as plan 1.7 step 2 names them", and the two tests that check a valid input and an extra detail key for each action. `tests/web/audit-actions.test.mjs`: "the client's actions are the platform's, in the same order". `npm run typecheck` |
-| `ACTION_SPEC` | `npm run typecheck` |
+| `ACTION_SPEC` | `npm run typecheck`, and the same four tests of `platform/test/audit.test.ts` |
 | The text in `scripts/verify.sh` | From the code: the check of the table's constraints, in `./scripts/verify.sh` on a copy |
 | The security page's lines | `tests/web/security-refs.test.mjs`: "every referenced line holds its text" |
 
@@ -279,7 +297,9 @@ there is no way down. These change together with the new file in `platform/migra
 | The pinned SHA-256 | Nothing |
 | A case in `scripts/test-migrations.sh`, a new table in the content hash | Nothing (from the code) |
 
-**Review tier:** standard. Security when the change is about sign-in, sessions or permissions, or touches `scripts/verify.sh`.
+**Review tier:** standard. Security when the change is about sign-in, sessions or permissions, or touches a script on that
+list, such as `scripts/verify.sh`. A table of saved content always does: three of the scripts of step 6 are on it, `scripts/rehearse-rebuild.sh`,
+`scripts/test-api.sh` and `scripts/test-ui.sh`.
 
 ## Add a realm script
 

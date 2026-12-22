@@ -10114,7 +10114,8 @@ On an export of the branch, in the container `cubebi-hooktest3` without a networ
 - **A step the plan did not name.** `scripts/test-restore-runbook.sh` expects `0007` to be the only migration applied after a dump from before it, so a
   new migration needs a change there. Read in the script, not run. The guide's migration recipe has it.
 - **Faults found in the API,** left as they are and not written on the page as a contract: a report's `description: null`, an id above 2147483647
-  and a query-log `limit` such as `1.5`. By the code each ends as a 500. No copy was built, so none was seen on a real database.
+  and a query-log `limit` such as `1.5`. The fault with large ids also applies to a tile's id, to `report_id` and to `itemIds`, which take the same path
+  through the code. By the code each ends as a 500. No copy was built, so none was seen on a real database.
 
 ### Commands the pages show
 
@@ -10142,5 +10143,32 @@ On an export of the branch, in the container `cubebi-hooktest3` without a networ
 - **The fields** of a report, a dashboard, both forms of a tile, the query log and the audit log equal the columns of the migrations or
   the `SELECT` lists.
 - **Not verified:** anything on a running stack.
+
+### Fix round 1
+
+The three "should fix" findings and seven notes of G1 pass 1 (`docs/history/reviews/2026-12-22-g1-1.8.12-pass-1.md`).
+
+- **Route recipe:** the three tables of the configuration reference, the copies of a new permission, the list of admin entries, the section that starts a
+  new test program, and which of two overlapping patterns decides.
+- **Audit recipe:** the two lists of `audit.test.ts` that name every action. Following it showed a third gap, which the review did not name: the same test
+  reads the object types from the file `ACTIONS_MIGRATION` names, and finds none when the new migration replaces only the actions' constraint.
+- **Migration recipe:** the tier line names the scripts of the content hash that are on the security list. The set-up section says that
+  `./scripts/test-migrations.sh` needs no copy.
+- **A correction to the finding on `LOWEST` in `tests/api/roles.mjs`:** forgetting it does fail, in `./scripts/test-api.sh`, because the program compares it
+  with the permissions of `/api/me`. The guide says so, from the code. `tests/api/auth.test.mjs` holds such a list too.
+- **API page:** which Cube paths also take a `GET` (read in the gateway of the pinned Cube image, which has one for `dry-run` too), the 413 text as not
+  fixed, and `HEAD` on the sign-in paths.
+
+Both recipes were followed on an export of the branch, as in the trials above, first as they stood and then as corrected.
+The step on moved lines comes last, so until then `security-refs.test.mjs` failed too:
+
+| Recipe | As it stood | Corrected |
+|---|---|---|
+| A route that reads, for `admin` | One unit test fails: "only the generic Cube route is decided in the proxy, …" | All pass: 1157, 44 and 95 tests |
+| The same route with a new permission | Five tests of `permissions.test.ts` and the type check fail | All pass: 1157, 44 and 95 |
+| An audit action for an existing object type | Two tests of `audit.test.ts` fail; with the two lists alone, still one | All pass: 1159, 44 and 95 |
+| The audit action without its `ACTION_SPEC` entry | Four tests of `audit.test.ts` and the type check fail | |
+
+Lint, types and format passed on the corrected route and audit action. What the recipes change in `scripts/` and `tests/api/` was written and not run: it needs a stack.
 
 The review outcome is the orchestrator's to add.
