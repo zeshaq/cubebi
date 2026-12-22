@@ -10064,7 +10064,7 @@ Written the day after, from the logs, by the session that took over; what those 
 - **Merge condition 1 did not hold.** After the approval, fix round 2 changed this entry and fix round 3 one check of `scripts/test-realm.sh`,
   and the pull request was merged without the scoped pass both needed; `check-clean-merge.sh` fails on that range for the same reason.
   The pass ran on 2026-12-22 and approved both commits (0 blockers, 3 should fix;
-  `docs/history/reviews/2026-12-22-g1-1.6.1-pass-3.md`). It cannot make the condition hold afterwards, so the merge was put to the owner.
+  `docs/history/reviews/2026-12-22-g1-1.6.1-pass-3.md`). It cannot make the condition hold afterwards. The owner accepted the merge on 2026-12-22, as a one-off.
 - **The orchestrator's rehearsal** (`--upgrade-from e7a9515`, slot 1) passed at 01:41, before fix round 3: 201 checks, "API TESTS PASSED", 214 browser
   checks, the restore runbook 362, "REHEARSAL PASSED.". Round 3 changed no file that an image holds or the rehearsal runs.
 - **The runs before it failed**, all with the same lines (the proxy's accepted names, the sign-in to realm `master`, the realm reads). The
