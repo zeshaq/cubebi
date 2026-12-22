@@ -10149,3 +10149,6 @@ configuration, model or container change.
   the old names was left, and the pass was run again by a fresh reviewer. That comparison broke no rule. The failed one is put to the owner, who alone
   can accept the explanation; the pull request is not merged before that.
 - The other comparisons of the package broke no rule; the items to attribute were the logged work of the other slots.
+- **The owner accepted that explanation** on 2026-12-22, so merge condition 4 holds. In the same answer they agreed that documentation pull requests may be
+  merged while agents work in other slots. This one is: `main` moves on GitHub only, and no local ref moves while an agent runs.
+- `./scripts/verify.sh` on the live stack before the merge: "All 197 checks passed." The range holds no file the stack uses.
