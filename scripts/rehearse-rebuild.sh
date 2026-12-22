@@ -398,7 +398,8 @@ fi
 # Machine load: the ticket and the free disk (plan 1.1 package 12)
 
 TICKET_DIR="$(dirname -- "$TMP_BASE")/tickets"
-TICKET_FD=""      # the pipe from the ticket's holder; empty: no ticket was taken
+TICKET_FD=""      # the pipe from the ticket's holder
+TICKET_HELD=0     # 1 once the holder has said that it has a ticket (a refusal while waiting has lost none)
 TICKET_SAID=0
 # The holder: a process of its own, because a lock on a handle this script opened would pass to every program it starts, and
 # one left running would keep the ticket. It takes the first free file, says so, and ends as soon as its parent is no longer
@@ -459,7 +460,7 @@ take_ticket() {
   exec {TICKET_FD}< <(exec python3 -I -c "$TICKET_PY" "$me" "$2" "$3" "${files[@]}" </dev/null 2>/dev/null)
   while IFS= read -r -u "$TICKET_FD" line; do
     case "$line" in
-      "held "*) read -r _ line me <<<"$line"; echo "Ticket $line of ${#files[@]} taken in $dir (holder process $me)."; return 0 ;;
+      "held "*) read -r _ line me <<<"$line"; TICKET_HELD=1; echo "Ticket $line of ${#files[@]} taken in $dir (holder process $me)."; return 0 ;;
       "waiting "*) echo "All ${#files[@]} tickets in $dir are taken: waiting for one (${line#* } minute(s) so far)." ;;
       timeout) refuse "no ticket in $dir came free in $(($2 / 60)) minutes." ;;
       *) refuse "a ticket could not be opened or locked (${line#error })." ;;
@@ -471,7 +472,7 @@ take_ticket() {
 # the other side). Said once, before the last line of the run.
 ticket_note() {
   local rc=0 x
-  if [ -z "$TICKET_FD" ] || [ "$TICKET_SAID" = 1 ]; then return 0; fi
+  if [ "$TICKET_HELD" = 0 ] || [ "$TICKET_SAID" = 1 ]; then return 0; fi
   IFS= read -r -t 0.2 -u "$TICKET_FD" x || rc=$?
   if [ "$rc" -le 128 ]; then
     TICKET_SAID=1
@@ -1704,8 +1705,9 @@ self_test_tickets() {
   expect "six takers hold the six tickets, one each" "1 2 3 4 5 6" "$(sed -n 's/^Ticket \([0-9]*\) of 6 taken.*/\1/p' "$tmp"/taker[1-6] | sort -n | paste -sd' ' -)"
   taker 7 60; until_true 10 said 7 'waiting for one (0 minute(s) so far)' || true
   expect "the seventh waits, and says so" "yes no" "$(said 7 'All 6 tickets' && echo yes || echo no) $(said 7 '^Ticket ' && echo yes || echo no)"
-  rc=0; out="$( (SLOT=1; take_ticket "$d" 1 1) 2>&1)" || rc=$?
-  expect "one that waited its whole time ends with exit 2 and 'Nothing was done'" "2 yes" "$rc $(case "$out" in *"waiting for one"*"came free in"*"Nothing was done."*) echo yes ;; *) echo no ;; esac)"
+  rc=0; out="$( (SLOT=1; trap ticket_note EXIT; take_ticket "$d" 1 1) 2>&1)" || rc=$?
+  expect "one that waited its whole time ends with exit 2 and 'Nothing was done', and speaks of no lost ticket" "2 yes" \
+    "$rc $(case "$out" in *"Ticket lost"*) echo no ;; *"waiting for one"*"came free in"*"Nothing was done.") echo yes ;; *) echo no ;; esac)"
   k="$(sed -n 's/^Ticket \([0-9]*\) of 6.*/\1/p' "$tmp/taker3")"
   kill -9 "${pids[3]}"; wait "${pids[3]}" 2>/dev/null || true; until_true 10 said 7 '^Ticket ' || true
   expect "a taker ended with kill -9, its child still running: the seventh has its ticket" "$k yes" \
@@ -1727,8 +1729,8 @@ self_test_tickets() {
   mapfile -t kids < <(cat "$tmp"/kid[1-9]); kill "${kids[@]}" 2>/dev/null || true
   chmod 0 "$d/1"
   if [ "$(id -u)" != 0 ]; then
-    rc=0; out="$( (SLOT=1; take_ticket "$d" 5 1) 2>&1)" || rc=$?
-    expect "a ticket that cannot be opened: refused, not waited for" "2 yes" "$rc $(case "$out" in *"could not be opened or locked"*"Nothing was done."*) echo yes ;; *) echo no ;; esac)"
+    rc=0; out="$( (SLOT=1; trap ticket_note EXIT; take_ticket "$d" 5 1) 2>&1)" || rc=$?
+    expect "a ticket that cannot be opened: refused, not waited for" "2 yes" "$rc $(case "$out" in *"Ticket lost"*) echo no ;; *"could not be opened or locked"*"Nothing was done."*) echo yes ;; *) echo no ;; esac)"
   fi
   chmod 644 "$d/1"
 }

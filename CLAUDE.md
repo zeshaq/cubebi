@@ -96,9 +96,9 @@ F=<scratch>/fp-slotN; W=<slot's worktree>; mkdir -p "$F" || exit 1; for f in age
 done; echo "guard copies proved: $F"
                                          # orchestrator, at a slot's clean start, as a command of its own: copies of both
                                          # guard scripts from origin/main (as last fetched; never from the slot's branch,
-                                         # ADR 0042), each proved equal to its blob, in its
-                                         # own scratch folder outside every slot's scratch folder <scratch>/slotN (slot 0's
-                                         # <scratch>/slot0 included); a failed export exits 1 and stops; without the line
+                                         # ADR 0042), each proved equal to its blob, in its own
+                                         # scratch folder outside every <scratch>/slotN (slot 0's <scratch>/slot0
+                                         # included); a failed export exits 1 and stops; without the line
                                          # "guard copies proved" there are no copies to run
 bash "$F/agent-fingerprint.sh" capture <file> --repo <slot's worktree> --slot N --slot-log <log>   # repo and stack
                                          # fingerprint of slot N with those copies (never the script in the slot's worktree;
@@ -348,11 +348,13 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   and run again. Record the review in the pull request, the plan's gate log (with the approved head commit and the
   agent type and model you started) and `docs/history/reviews/`.
 - **Guards:** never run the fingerprint script in the watched slot's worktree, which that slot's builder may change:
-  at the clean start export `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from `origin/main` (never from the slot's branch)
-  side by side into a folder of your own scratch folder (never a work tree, never a slot's scratch folder
+  at the clean start export `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from `origin/main`
+  (never from the slot's branch) side by side into a folder of your own scratch folder (never a work tree, never a
+  slot's scratch folder
   `<scratch>/slotN`, slot 0's `<scratch>/slot0` included) with the export line of the commands block, which stops
   (exit 1) at a failed export and proves each copy (`git hash-object` of the copy equals
-  `git -C <worktree> rev-parse refs/remotes/origin/main:scripts/<file>`); no line "guard copies proved", no copies. Take every capture, the
+  `git -C <worktree> rev-parse refs/remotes/origin/main:scripts/<file>`); no line "guard copies proved", no
+  copies. Take every capture, the
   comparison and the slot-log events with those copies:
   `capture <file> --repo <the slot's worktree> --slot N --slot-log <log>` (the main checkout for slot 0) into the
   scratch folder (never inside a work tree, never inside a `<scratch>/slotN`, and the slot log neither) before and after

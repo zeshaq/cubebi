@@ -1835,6 +1835,13 @@ XPY
   if out="$(bash "$FPS/agent-fingerprint.sh" compare "$tmp/n9d.txt" "$tmp/n9m.txt" --role builder 2>&1)"; then rc=0; else rc=$?; fi
   expect "  ... its branch too, though that slot has an event in the log" "1 0" \
     "$rc $(has "FAIL  ref of slot 7's branch changed: refs/heads/nine7")"
+  # That branch moves from slot 7 (busy) to slot 9, which another short list leaves out: the unread slot decides.
+  g8 "$M9-slot9" commit -q -am "on nine9"; g8 "$M9-slot7" switch -q --detach; g8 "$M9-slot9" switch -q nine7
+  printf 'z\n' >>"$M9-slot9/tracked.txt"; g8 "$M9-slot9" commit -q -am "nine7, from slot 9"; c9 n9o.txt
+  sed 's/^SLOT_ALL=.*/SLOT_ALL="0 1 2 7"/' "$SCRIPT_DIR/slots.sh" >"$FPS/slots.sh"
+  if out="$(bash "$FPS/agent-fingerprint.sh" compare "$tmp/n9m.txt" "$tmp/n9o.txt" --role builder 2>&1)"; then rc=0; else rc=$?; fi
+  expect "  ... and a branch that a busy slot and an unread one both had: failure, as the unread one's" "1 0 1" \
+    "$rc $(has "FAIL  ref of slot 9's branch changed: refs/heads/nine7") $(has "CHECK ref of slot 7's branch changed: refs/heads/nine7")"
 
   echo "Case 29: git diff HEAD cannot be read"
   printf 'three\n' >>"$tmp/repo/tracked.txt"

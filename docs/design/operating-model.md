@@ -320,8 +320,9 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
 - **Fingerprint** (`scripts/agent-fingerprint.sh`, taken by the orchestrator before and after every sub-agent,
   written to the orchestrator's scratch folder and never inside a work tree). The orchestrator never runs the copy in
   the watched slot's worktree, which that slot's builder may change: at the clean start it exports
-  `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from `origin/main` (ADR 0042: approved code guards, never a branch's) into a folder of its own
-  scratch folder, and takes both captures, the comparison and the slot-log events with those copies
+  `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from `origin/main` (ADR 0042: approved code
+  guards, never a branch's) into a folder of its own scratch folder, and takes both captures, the comparison and the
+  slot-log events with those copies
   (`capture <file> --repo <the slot's worktree> --slot N --slot-log <log>`; G1 pass 1 of package 8, S1). The export is
   the line in `CLAUDE.md`'s commands block: it stops (exit 1) at a failed export and proves each copy (`git
   hash-object` of the copy equals `git -C <worktree> rev-parse refs/remotes/origin/main:scripts/<file>`); with no "guard copies proved" line
@@ -413,8 +414,9 @@ owner agreed on 2026-12-08 that Kimi builds, Fable keeps every review and Claude
 
 ## Parallel work
 
-Up to nine builders, one per slot (plan 1.1 packages 8 and 12, ADR 0027 and ADR 0042; the workflow page's "Parallel packages" has the
-procedure); packages that run alone have no other agent beside them. Each slot (1 to 9) has a fixed git worktree
+Up to nine builders, one per slot (plan 1.1 packages 8 and 12, ADR 0027 and ADR 0042; the workflow page's
+"Parallel packages" has the procedure); packages that run alone have no other agent beside them. Each slot (1 to 9) has
+a fixed git worktree
 beside the repository (`<repo>-slotN`), a scratch folder, a throwaway copy on its own ports and subnet, its own test
 names, in slots 1 to 3 its own Kimi objects, and its own fingerprint, bracketed by events the orchestrator writes to a slot state log. The
 main checkout is the orchestrator's (slot 0 in the log): deploys, backups, roll-backs and records happen there, and

@@ -709,6 +709,8 @@ self_test() {
     rc=0; check_compose_text "$tmp/r.yml" "cubebi-rb$sk" >/dev/null || rc=$?; expect "  ... slot 0's is refused for cubebi-rb$sk" 1 "$rc"
     sed "s/10\.246\.$so\./10.246.11./" "$tmp/r7.yml" >"$tmp/r8.yml"
     rc=0; check_compose_text "$tmp/r8.yml" "cubebi-rb$sk" >/dev/null || rc=$?; expect "  ... and its own with slot 0's subnet" 1 "$rc"
+    sed "s/10\.246\.11\./10.246.$so./" "$tmp/r.yml" >"$tmp/r9.yml"
+    rc=0; check_compose_text "$tmp/r9.yml" cubebi-rb >/dev/null || rc=$?; expect "  ... and slot 0's own with slot $sk's subnet, for cubebi-rb" 1 "$rc"
   done
   echo "Another Compose file name in the folder (plan 1.1 package 7)"
   rc=0; other_compose_files "$ROOT" >/dev/null || rc=$?; expect "this tree holds no Compose file but docker-compose.yml" 0 "$rc"

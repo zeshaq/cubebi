@@ -454,13 +454,15 @@ evidence check still counts for D-1.1-k2).
 ## Parallel packages
 
 Since task 1.1.8 ([ADR 0027](/decisions/0027-parallel-builders); plan 1.1 package 8, the owner's decisions D-1.1-p1 to
-p10) several builders work at the same time, since task 1.1.13 ([ADR 0042](/decisions/0042-nine-slots-and-building-ahead)) up to nine, one per **slot**, on packages the plan marks as independent. Merges,
+p10) several builders work at the same time, one per **slot**, on packages the plan marks as independent; since task
+1.1.13 ([ADR 0042](/decisions/0042-nine-slots-and-building-ahead)) up to nine. Merges,
 live deploys, G2 and G3 stay one at a time.
 
 **Slots.** A slot is one digit, 1 to 9 (`CUBEBI_SLOT`). Each has a fixed git worktree beside the repository (`<repo>-slotN`), a
 scratch folder (`<scratch>/slotN`; slot 0's is `<scratch>/slot0` in the same way, and a slot-0 builder's `TMPDIR` is that
 folder), a throwaway copy on its own ports and subnet (`cubebi-rbN` on `18550+10N` to
-`18556+10N`, `10.246.(11+20N).0/24`), its own test names and subnets (`cubebi-kctestN-…`, …), in slots 1 to 3 its own Kimi run, network
+`18556+10N`, `10.246.(11+20N).0/24`), its own test names and subnets (`cubebi-kctestN-…`, …), in
+slots 1 to 3 its own Kimi run, network
 and volumes, and its own fingerprint; `./scripts/slots.sh --table` prints the closed table, and the
 [configuration reference](/reference/configuration#slots) lists it. **Slot 0** is the main checkout and today's names
 (`cubebi-rb` on `1855x`, …): the orchestrator's folder, CI's, and the place for the evidence of trees from before task
@@ -513,7 +515,8 @@ written, the fingerprint copies are exported from `origin/main` and proved by ha
 [Guards](#guards)) and the slot's fingerprint is taken with them, and the agent is started with a clean environment (step 3
 of the loop). The tickets folder `<scratch>/tickets` with its files `1` to `6` exists: a rehearsal in slots 1 to 9 is
 refused without it, and after a restart of the host the orchestrator makes it again
-([rehearsal](/runbooks/rebuild#_7-rehearse-without-risk)). At most one agent runs in a slot; a review of a slot's range runs only
+([rehearsal](/runbooks/rebuild#_7-rehearse-without-risk)).
+At most one agent runs in a slot; a review of a slot's range runs only
 while that slot has no builder.
 
 **The freeze.** While any agent runs, in any slot, the orchestrator does not fetch, pull, merge into `main`, tag or
@@ -638,8 +641,10 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   done; echo "guard copies proved: $F"
   ```
 
-  It stops with exit 1 at the first export that fails (a wrong or removed worktree, a file missing at `HEAD`) and
-  proves each copy: `git hash-object` of the copy must equal `git -C <worktree> rev-parse refs/remotes/origin/main:scripts/<file>`. Without
+  It stops with exit 1 at the first export that fails (a wrong or removed worktree, a file missing on
+  `origin/main`) and
+  proves each copy: `git hash-object` of the copy must equal
+  `git -C <worktree> rev-parse refs/remotes/origin/main:scripts/<file>`. Without
   its last line, "guard copies proved", there are no copies, and nothing is captured or logged with them (an empty copy
   would exit 0 and print nothing; the fingerprint script itself refuses, exit 2, when the `slots.sh` beside it is
   missing, empty or does not define the binding). The orchestrator takes both captures, the comparison and the
