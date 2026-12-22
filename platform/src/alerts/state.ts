@@ -48,7 +48,10 @@ export interface AlertState {
     /** The kinds the owner was told of since a check last gave an answer. */
     known: TroubleKind[];
   } | null;
-  /** The starts of the condition in the seven days up to the newest one, that one included. */
+  /**
+   * The starts of the condition in the seven days up to the newest one, that one included: also a start that nobody was
+   * told of (a snooze), and the firing that was shown while the alert was created. Empty until there is one.
+   */
   starts: string[];
   /** When the last check that counted began. */
   last: string | null;
@@ -78,7 +81,8 @@ export const LONGEST_SNOOZE_DAYS = 30;
 /**
  * The state of a new alert, or of one that starts again.
  * - With the check shown while the alert was created: a condition that already holds counts as known, since the person has
- *   just read it. A look without an answer leaves the condition unknown and is no trouble yet.
+ *   just read it, and as a start, so that the next one is the second. A look without an answer leaves the condition
+ *   unknown and is no trouble yet.
  * - With null (after a reset, a pause, or without a look) nothing is known, and a condition that holds at the next check
  *   is told.
  */
@@ -87,10 +91,16 @@ export function begin(look: Check | null): AlertState {
     condition: { is: 'unknown', since: null, known: false },
     trouble: null,
     starts: [],
-    last: look && look.began.toISOString(),
+    last: null,
   };
-  if (look?.answer === 'holds') state.condition = { is: 'firing', since: state.last, known: true };
-  if (look?.answer === 'holds-not') state.condition = { is: 'quiet', since: state.last, known: false };
+  if (!look) return state;
+  const began = look.began.toISOString();
+  state.last = began;
+  if (look.answer === 'holds') {
+    state.condition = { is: 'firing', since: began, known: true };
+    state.starts = [began];
+  }
+  if (look.answer === 'holds-not') state.condition = { is: 'quiet', since: began, known: false };
   return state;
 }
 

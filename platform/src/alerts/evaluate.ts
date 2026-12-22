@@ -55,8 +55,10 @@ export interface CheckInput {
   /** The time the check was planned for, as the wall clock of the target's time zone. */
   localNow: string;
   /**
-   * Without a grouping: the values of the earlier checks that gave one, oldest first, since the state last started again.
-   * Not read with a grouping, where the answer itself holds the earlier periods.
+   * Without a grouping: the values (Numbers.value, where it is not null) of the earlier checks, oldest first, since the
+   * state last started again. What a check answered does not matter: the value of one that said too-few-values belongs
+   * here as well, or "unusual" would never have enough of them. Not read with a grouping, where the answer itself holds
+   * the earlier periods.
    */
   earlier: readonly number[];
 }

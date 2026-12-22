@@ -145,7 +145,8 @@ export function alertTarget(report: WatchedReport): { target: AlertTarget } | { 
 
   const measures = Array.isArray(query.measures) ? [...new Set((query.measures as unknown[]).filter(isName))] : [];
   if (measures.length === 0) return { reason: 'no-measure' };
-  // Cube's own default. A zone that is no text stays in the query, where Cube refuses it.
+  // Cube's own default. A zone that is no text stays in the query for Cube, which reads 0, false and null as UTC too and
+  // refuses the others.
   const timeZone = typeof query.timezone === 'string' && query.timezone !== '' ? query.timezone : 'UTC';
   return { target: { measures, time, timeZone, query } };
 }
@@ -176,7 +177,7 @@ export function alertQuery(
   const out: Record<string, unknown> = {
     ...Object.fromEntries(Object.entries(query).filter(([key]) => !NOT_CARRIED.has(key))),
     measures: [measure],
-    timezone: query.timezone || 'UTC',
+    timezone: query.timezone === undefined || query.timezone === '' ? 'UTC' : query.timezone,
   };
   if (time) {
     const last = lastCompletePeriod(localNow, time.grouping);

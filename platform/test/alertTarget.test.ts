@@ -152,8 +152,12 @@ describe('alertQuery', () => {
     });
   });
 
-  it('leaves a time zone that Cube will refuse for Cube to refuse', () => {
-    expect(alertQuery(accepted({ ...monthly, timezone: 5 }), REVENUE, LEVEL, at).timezone).toBe(5);
+  it.each([5, 0, false, null])('leaves the time zone %j, which is no text, to Cube', (timezone) => {
+    expect(alertQuery(accepted({ ...monthly, timezone }), REVENUE, LEVEL, at).timezone).toBe(timezone);
+  });
+
+  it.each([{}, { timezone: '' }])('asks in UTC with %j', (more) => {
+    expect(alertQuery(accepted({ ...monthly, ...more }), REVENUE, LEVEL, at).timezone).toBe('UTC');
   });
 
   it.each([

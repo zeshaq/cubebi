@@ -241,6 +241,17 @@ describe('begin', () => {
     expect(run(shown, [H, N, H]).kinds).toEqual(['1 resolved', '2 fired']);
   });
 
+  it.each([
+    ['the next start is the second in seven days', H, [N, H], 1, 2],
+    ['eight days later it is the first again', H, [N, N, N, N, N, N, N, H], 7, 1],
+    ['a look that does not hold is no start', N, [N, H], 1, 1],
+    ['nor is one without an answer', X, [N, H], 1, 1],
+  ] as const)('counts a firing that was shown then: %s', (_what, look, series, start, number) => {
+    // The look is on day -1.
+    const fired = run(begin(checkAt(day(-1), look)), [...series]).events.filter(([, e]) => e.kind === 'fired');
+    expect(fired).toEqual([[start, { kind: 'fired', tell: true, since: iso(start), number }]]);
+  });
+
   it('knows nothing after a reset: a condition that holds is told', () => {
     expect(begin(null).condition).toEqual({ is: 'unknown', since: null, known: false });
     expect(run(begin(null), [H]).kinds).toEqual(['0 fired']);
@@ -312,18 +323,20 @@ describe('10,000 random series against a plainer count', () => {
   const SEED = 20261222;
   const ALL = [H, H, N, N, X, X, F, E] as const;
 
-  /** What should be told, read off the whole series: no state, only runs of checks. */
-  function plainly(series: readonly Says[], silent: readonly boolean[]): string[] {
+  /** What should be told, read off the look on day -1 and the whole series: no state, only runs of checks. */
+  function plainly(look: Says | null, series: readonly Says[], silent: readonly boolean[]): string[] {
     const out: string[] = [];
-    const isAnswer = (s: Says | undefined) => s === H || s === N;
-    const answers = series.map((s, n) => ({ s, n })).filter(({ s }) => isAnswer(s));
-    // Every run of "holds" among the answers is told at its first check that is not silenced.
-    answers.forEach(({ s, n }, i) => {
-      if (s !== H || answers[i - 1]?.s === H) return;
-      const end = answers.findIndex((a, j) => j > i && a.s === N);
-      const told = answers.slice(i, end < 0 ? undefined : end).find((a) => !silent[a.n]);
-      if (told) out.push(`${told.n} fired ${n}`);
-    });
+    const isAnswer = (s: Says | null | undefined) => s === H || s === N;
+    const answers = [look, ...series].map((s, i) => ({ s, n: i - 1 })).filter(({ s }) => isAnswer(s));
+    // Every run of "holds" among the answers is told at its first check that is not silenced, but for the one that the
+    // look began. Its number counts the runs that began in the seven days up to its own first check, told or not.
+    const runs = answers.filter(({ s }, i) => s === H && answers[i - 1]?.s !== H);
+    for (const { n } of runs.filter((r) => r.n >= 0)) {
+      const end = answers.find((a) => a.n > n && a.s === N)?.n ?? Infinity;
+      const told = answers.find((a) => a.n >= n && a.n < end && !silent[a.n]);
+      const number = runs.filter((r) => r.n <= n && r.n > n - 7).length;
+      if (told) out.push(`${told.n} fired ${n} number ${number}`);
+    }
     // Every stretch without an answer tells of each kind once.
     series.forEach((s, from) => {
       if (isAnswer(s) || (from > 0 && !isAnswer(series[from - 1]))) return;
@@ -350,8 +363,10 @@ describe('10,000 random series against a plainer count', () => {
       const from = round % 2 ? Math.floor(next() * series.length) : Infinity;
       const to = from + 1 + Math.floor(next() * 5);
       const silent = series.map((_, n) => n >= from && n < to);
+      // The look while the alert was created, in turn for the series with a snooze and those without.
+      const look = ([null, H, N, X, E] as const)[Math.floor(round / 2) % 5] ?? null;
 
-      let state = begin(null);
+      let state = begin(look && checkAt(day(-1), look));
       const told: string[] = [];
       const kinds: string[] = [];
       series.forEach((says, n) => {
@@ -370,7 +385,8 @@ describe('10,000 random series against a plainer count', () => {
         if (event) kinds.push(event.kind);
         if (event?.tell) {
           expect(silent[n]).toBe(false);
-          const start = event.kind === 'fired' ? ` ${(Date.parse(event.since) - START) / DAY}` : '';
+          const start =
+            event.kind === 'fired' ? ` ${(Date.parse(event.since) - START) / DAY} number ${event.number}` : '';
           told.push(`${n} ${event.kind}${start}`);
         }
         // One text of a state never stands for two situations: the last answer, the run of trouble, what was told.
@@ -379,22 +395,23 @@ describe('10,000 random series against a plainer count', () => {
         const last = past.findLastIndex(isAnswer);
         const kindOf = (s: Says) => (isAnswer(s) ? 'answer' : s === E ? 'error' : 'no-data');
         const tail = past.length - 1 - past.findLastIndex((s) => kindOf(s) !== kindOf(says));
-        const known = plainly(past, silent).filter((t) => Number.parseInt(t) > last && !t.includes('fired'));
+        const known = plainly(look, past, silent).filter((t) => Number.parseInt(t) > last && !t.includes('fired'));
         const kindsTold = known.map((t) => t.split(' ')[1]).sort();
-        const run = last < 0 ? 'unknown' : past[last];
+        const run = last >= 0 ? past[last] : look === H || look === N ? look : 'unknown';
         const meaning = JSON.stringify([n, run, kindOf(says), isAnswer(says) ? 0 : tail, kindsTold]);
         const key = JSON.stringify(state);
         expect(meanings.get(key) ?? meaning).toBe(meaning);
         meanings.set(key, meaning);
       });
 
-      expect(told.sort(), `series ${round}: ${series.join(' ')}`).toEqual(plainly(series, silent));
-      // Between two that fired there is always a "holds not" that was shown.
+      expect(told.sort(), `series ${round}: ${series.join(' ')}`).toEqual(plainly(look, series, silent));
+      // Between two that fired there is always a "holds not" that was shown. A firing shown at the creation is the first.
       const conditions = kinds.filter((k) => k === 'fired' || k === 'resolved');
-      expect(conditions.join(' ')).toMatch(/^(fired( resolved fired)*( resolved)?)?$/);
+      const shown = look === H ? ['fired', ...conditions] : conditions;
+      expect(shown.join(' ')).toMatch(/^(fired( resolved fired)*( resolved)?)?$/);
       if (from === Infinity) {
-        const answers = series.filter((s) => s === H || s === N);
-        const starts = answers.filter((s, i) => s === H && answers[i - 1] !== H).length;
+        const answers = [look, ...series].filter((s) => s === H || s === N);
+        const starts = answers.filter((s, i) => s === H && answers[i - 1] !== H).length - (look === H ? 1 : 0);
         expect(kinds.filter((k) => k === 'fired')).toHaveLength(starts);
       } else silenced++;
       fired += conditions.filter((k) => k === 'fired').length;

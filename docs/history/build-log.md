@@ -10252,9 +10252,10 @@ configuration, model or container change.
 - **The owner accepted that explanation** on 2026-12-22, so merge condition 4 holds. In the same answer they agreed that documentation pull requests may be
   merged while agents work in other slots. This one is: `main` moves on GitHub only, and no local ref moves while an agent runs.
 - `./scripts/verify.sh` on the live stack before the merge: "All 197 checks passed." The range holds no file the stack uses.
+
 ## 2026-12-22 · Plan 4.4 package 2 (part of tasks 4.5.1, 4.5.2, 4.5.3, 4.5.5): the rules of alerts
 
-Plan `docs/plans/4.4-deliveries-alerts.md`, package 2, approved at gate P at `d50cd37`, with the block "Settled after gate P" of its revision 2. Built by
+Plan `docs/plans/4.4-deliveries-alerts.md`, package 2, approved at gate P at `d50cd37`, with the block "Settled after gate P" of its revision 3. Built by
 `opus-builder` (Claude Opus 5.6) in slot 3 on branch `p4-4.5-1-alert-rules`, from `d50cd37`. Standard tier. An early package: its pull request waits for the tag
 of Phase 1. No task is ticked: package 7 of the plan runs these rules and ticks them.
 
@@ -10272,6 +10273,8 @@ of Phase 1. No task is ticked: package 7 of the plan runs these rules and ticks 
 
 - **One event at most.** When an answer ends a trouble and the condition has an event of its own, only that one is given. The end of a firing the owner never
   heard of gives none.
+- **`recovered` only when a trouble was told.** The plan's table gives it at every end of a trouble. After one or two checks without data, of which the owner
+  heard nothing, there is nothing to take back, so no event is given.
 - **"Once for each kind"** is kept as the list of kinds that were told. A single yes or no would tell again when errors and missing data take turns.
 - **The number of a start** ("the third time this week") is fixed when it starts. Counted when it is told, a firing that a long snooze held back would be number 0.
 - **A snooze is measured by when a check ends,** its order among checks by when it began.
@@ -10310,3 +10313,18 @@ of Phase 1. No task is ticked: package 7 of the plan runs these rules and ticks 
   for UTC only (`CUBEJS_SCHEDULED_REFRESH_TIMEZONES` in `docker-compose.yml`). Explore stores no time zone, so only a report saved through the API can have one. The report fails in
   the same way, and its alert says "error".
 - **Not verified:** the numbers against the database; package 7 does that for each grouping.
+
+**Fixes after the first review** (G1 pass 1 on `8508d34`: approve, one should fix; built by `opus-builder`, Claude Opus 5.6)
+
+- **Found, S1:** an alert created while its condition held did not count that firing as a start, though its owner had seen it. The next start within seven days was
+  told as number 1. **Changed:** `begin` puts the start of a look that holds into `starts`, so the next one is number 2, and number 1 again when it comes eight days
+  later. The comment on `starts` says what is counted.
+- **The random series** begin with a look now, in turn none, "holds", "holds not", no data and an error, and the plainer count works out the number of each start as well.
+  Before, it compared only when a start was told and when it began, so it could not have found this.
+- **The notes:** the comment on `earlier` says that it holds the values of all earlier checks, also of those that answered `too-few-values`. This entry names the
+  revision and the second deviation from the plan's table.
+- **A time zone that is no text** is now always left in the query. The review and the comment said that Cube refuses it. Asked of `normalizeQuery` in the pinned Cube image, that holds for
+  `5`; `0`, `false` and `null` it reads as UTC. The comment says so, and what a check gives is the same as before.
+- **Verified:** the platform's tests (1379 in 33 files, 222 of them in the three files), lint, types and format, and the docs build: exit 0. With the old `begin` 2 tests
+  fail, the new one for the number and the random series; with the old line for the time zone the 3 for `0`, `false` and `null` fail. No rehearsal in this round: nothing calls the modules yet. It
+  comes when the branch is brought up to `main`.
