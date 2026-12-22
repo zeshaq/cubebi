@@ -85,7 +85,7 @@ trusted or ignored.
 
 1. A scheduled delivery of the demo dashboard arrives as a PDF that matches the on-screen dashboard.
 2. An alert fires exactly once when its condition starts to hold, and again only after it has recovered.
-3. A delivery holds only the data of the person who receives it, an alert only its owner's. Once CubeBI knows that a person is disabled, nothing runs for them and no file reaches them.
+3. A delivery holds only the data of the person who receives it, an alert only its owner's. Once CubeBI knows that a person is disabled, or 24 hours after the provider last confirmed their rights, nothing runs for them and no file reaches them.
 4. A failed job is visible in the run history and the owner is told.
 5. The renderer and worker make no outbound connections other than to configured channels.
 
@@ -101,4 +101,4 @@ Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog)
   (1) **4.1.2:** a schedule is one of four forms (hourly, daily, weekly, monthly) with a time zone; no cron expression now. A cron text can be added later as a further form.
   (2) **4.1.3 and 4.2.3:** the owner is told of a failed run in the inbox, and a render ticket is bound to the person who receives the file.
   (3) **4.4.2:** recipients are people of this install; external addresses are not built, with or without an Admin's permission, until the owner decides otherwise. Each recipient gets the file made with their own access, so "per-recipient data" is no longer out of scope.
-  (4) **Exit criterion 3** is reworded to match.
+  (4) **Exit criterion 3** is reworded to match; its 24 hours are the owner's own answer of 2026-12-22 (plan 4.4).
