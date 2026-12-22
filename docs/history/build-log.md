@@ -10078,6 +10078,106 @@ Written the day after, from the logs, by the session that took over; what those 
 - **Commit trailers:** the commits of #71 to #73 carry `Co-authored-by: Qwen-Coder`. The gate log names who built and who reviewed
   (Opus and Fable). The trailer suggests that the orchestrating session ran in another tool; nothing in the repository proves it. Since 2026-12-22 only Claude models are used, on the owner's word.
 
+## 2026-12-22 · Plan 1.8 package 6 (task 1.8.12): the developer guide and the HTTP API page
+
+Built in slot 3 from `be5d4a1` (standard tier), documentation only, beside folders (task 1.6.2) and package 5 by the owner's exception D-1.6-j.
+
+### What was done
+
+- **[Developer guide](/guide/developer)** (new): the commands to run the tests, a module map of the platform service and the client, and recipes for
+  a route, an audit action, a page, a migration, a realm script and a `verify.sh` check. Each recipe says what fails when a step is forgotten.
+- **[HTTP API](/reference/http-api)** (new): what every call shares, then each resource with its permission, fields, statuses and an example. It names
+  the commit it was checked against.
+- **[Repository layout](/guide/repository)**: the missing folders, files and scripts added; `tests/cube/` and `tests/realm/` corrected; test folders
+  and CI described by kind; "Each folder has a README" removed (none has one); a new key goes into both files.
+- **Home page:** a button "Developer guide". No sidebar entry yet (follow-up F1 of the plan).
+
+### The recipes, tried
+
+On an export of the branch, in the container `cubebi-hooktest3` without a network. Each trial ran the platform's unit tests, `tests/cube/` and
+`tests/web/`. The unchanged export passed: 1157, 44 and 95 tests.
+
+| Trial | What failed |
+|---|---|
+| 1. A route with no table entry | `permissions.test.ts` "every method and pattern createApp registers has exactly one table entry, …", and `security-refs.test.mjs` "every referenced line holds its text" |
+| 2. A table entry with no gate case | `permissions.test.ts` "covers every table entry with at least one case", and `security-refs.test.mjs` as above |
+| 3. Both there, the security page not corrected | Only `security-refs.test.mjs`, naming nine moved lines |
+| 4. The same, the export's page and fixture corrected | Nothing; lint, types and format pass too |
+| 5. An audit action in `audit.ts` only | Four tests of `audit.test.ts`, `audit-actions.test.mjs`, `security-refs.test.mjs`, and the type check |
+| 6. A new page, its section and its navigation entry | Nothing, and the client's build passes |
+| 7. A new migration, nothing else (added to the plan's six) | `migrate.test.ts` "reads the real migrations folder: …" |
+
+### Problems and fixes
+
+- **The dev server listened on `[::1]` only.** `npm run dev` in `web/` binds the name `localhost`, which was `::1` in the container. The session cookie
+  belongs to `127.0.0.1`. The guide shows `npm run dev -- --host 127.0.0.1`, which was seen to listen there. The setting itself was not changed.
+- **A step the plan did not name.** `scripts/test-restore-runbook.sh` expects `0007` to be the only migration applied after a dump from before it, so a
+  new migration needs a change there. Read in the script, not run. The guide's migration recipe has it.
+- **Faults found in the API,** left as they are and not written on the page as a contract: a report's `description: null`, an id above 2147483647
+  and a query-log `limit` such as `1.5`. The fault with large ids also applies to a tile's id, to `report_id` and to `itemIds`, which take the same path
+  through the code. By the code each ends as a 500. No copy was built, so none was seen on a real database.
+
+### Commands the pages show
+
+| Command | Tried |
+|---|---|
+| `npm ci`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format:check` in `platform/` | Yes, on the export: exit 0 |
+| `node --test 'tests/cube/*.test.mjs'`, `node --test 'tests/web/*.test.mjs'` | Yes, on the export: exit 0 |
+| `npm ci`, `npm run build` in `web/` | Yes, on the export: exit 0 |
+| `npm run dev -- --host 127.0.0.1` in `web/` | Yes, on the export: it served the page. Not against a stack |
+| `npm run dev` in `docs/` | No: the docs build was run in its place |
+| `./scripts/verify.sh --self-test` | Yes: exit 0, 210 passed |
+| `./scripts/rehearse-rebuild.sh` (three forms), `./scripts/test-api.sh`, `./scripts/test-ui.sh`, `./scripts/verify.sh` | No: the package has no copy of the stack. The forms are those of `CLAUDE.md` |
+| `./scripts/test-migrations.sh`, `./scripts/test-realm.sh`, `./scripts/test-proxy.sh` | No: they build containers the package does not list |
+| The three `grep` commands | Yes: each names the files the guide says |
+| The `psql` form of a `verify.sh` check | No: it is the form the script uses |
+| The `fetch` example of the API page | No, not in a browser. The same headers and body were accepted by the platform with a stand-in database |
+
+### Verified
+
+- **Answers of the platform**, about 90 requests to `createApp` on the export with stand-ins for the database and Cube: the texts and statuses of the page,
+  the order of the checks, `HEAD`, 304 for a repeated `GET`, the defaults of left-out fields. What only a real database or Cube answers
+  was read in the code and the tests, not seen.
+- **The docs build:** exit 0. **`docs-check.py`** on the four pages and **`routes.py`** on the API page: 0 bad. On scratch copies both exit 1
+  and name the planted faults.
+- **The fields** of a report, a dashboard, both forms of a tile, the query log and the audit log equal the columns of the migrations or
+  the `SELECT` lists.
+- **Not verified:** anything on a running stack.
+
+### Fix round 1
+
+The three "should fix" findings and seven notes of G1 pass 1 (`docs/history/reviews/2026-12-22-g1-1.8.12-pass-1.md`).
+
+- **Route recipe:** the three tables of the configuration reference, the copies of a new permission, the list of admin entries, the section that starts a
+  new test program, and which of two overlapping patterns decides.
+- **Audit recipe:** the two lists of `audit.test.ts` that name every action. Following it showed a third gap, which the review did not name: the same test
+  reads the object types from the file `ACTIONS_MIGRATION` names, and finds none when the new migration replaces only the actions' constraint.
+- **Migration recipe:** the tier line names the scripts of the content hash that are on the security list. The set-up section says that
+  `./scripts/test-migrations.sh` needs no copy.
+- **A correction to the finding on `LOWEST` in `tests/api/roles.mjs`:** forgetting it does fail, in `./scripts/test-api.sh`, because the program compares it
+  with the permissions of `/api/me`. The guide says so, from the code. `tests/api/auth.test.mjs` holds such a list too.
+- **API page:** which Cube paths also take a `GET` (read in the gateway of the pinned Cube image, which has one for `dry-run` too), the 413 text as not
+  fixed, and `HEAD` on the sign-in paths.
+
+Both recipes were followed on an export of the branch, as in the trials above, first as they stood and then as corrected.
+The step on moved lines comes last, so until then `security-refs.test.mjs` failed too:
+
+| Recipe | As it stood | Corrected |
+|---|---|---|
+| A route that reads, for `admin` | One unit test fails: "only the generic Cube route is decided in the proxy, …" | All pass: 1157, 44 and 95 tests |
+| The same route with a new permission | Five tests of `permissions.test.ts` and the type check fail | All pass: 1157, 44 and 95 |
+| An audit action for an existing object type | Two tests of `audit.test.ts` fail; with the two lists alone, still one | All pass: 1159, 44 and 95 |
+| The audit action without its `ACTION_SPEC` entry | Four tests of `audit.test.ts` and the type check fail | |
+
+Lint, types and format passed on the corrected route and audit action. What the recipes change in `scripts/` and `tests/api/` was written and not run: it needs a stack.
+
+**Review outcome (orchestrator, 2026-12-22)**
+
+- **G1 pass 1** (standard, `be5d4a1..2654e57`): approve, 0 blockers, 3 should fix, 8 notes; all taken in fix round 1.
+- **G1 pass 2** (scoped, `4c330e5..38439bb`): approve, 0 / 0 / 4. **Approved head: `38439bb`.** The reviewer confirms the builder's correction on `LOWEST`. Reviewer: `fable-reviewer`,
+  reported Claude Fable 5.2, both times.
+- Fingerprint comparisons of both reviews and both builder runs: no rule broken; the items to attribute were the logged work of the other slots.
+- Merged while agents work in other slots, by the owner's word of 2026-12-22 (change log of the phase 1 page).
 ## 2026-12-22 · Plan 1.8 package 5 (task 1.8.8): the architecture and semantic-model guides
 
 Plan `docs/plans/1.8-documentation.md`, package 5, approved at gate P at `dce6bdc`. Built by `opus-builder` (Claude Opus 5.6) in slot 2 on

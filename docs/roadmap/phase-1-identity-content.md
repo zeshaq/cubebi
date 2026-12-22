@@ -105,7 +105,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.8.9 | A known-limitations page: every accepted gap, carried note and "answered, not changed" item of the plans and reviews, each with its source and the task that would close it, and a step of the workflow that keeps it current (added on the owner's word, 2026-12-14) | S |  | ☐ |
 | 1.8.10 | Releases: a changelog, release notes for each release, an upgrade guide for an existing install, and, for an operator who builds CubeBI from a pinned commit, the build steps, lock files and a list of everything downloaded (added on the owner's word, 2026-12-14) | M |  | ☐ |
 | 1.8.11 | A private record, outside this public repository, of the details of the environments CubeBI is deployed into (addresses, names, contacts), kept in DataMesh's own private repository (O23) with a rule for who keeps it current; the repository says only that it exists (added on the owner's word, 2026-12-14) | S |  | ☐ |
-| 1.8.12 | A developer guide: a module map of the platform service and the web client; how to add a route, a page, a migration, a realm script or a `verify.sh` check; and the request and response formats of the HTTP API (added on the owner's word, 2026-12-14) | M |  | ☐ |
+| 1.8.12 | A developer guide: a module map of the platform service and the web client; how to add a route, a page, a migration, a realm script or a `verify.sh` check; and the request and response formats of the HTTP API (added on the owner's word, 2026-12-14) | M |  | ✅ |
 | 1.8.13 | Docs that people can read: `docs/reference/configuration.md` split into the operator's reference and the test and tooling reference, and a short contributor guide (`CONTRIBUTING.md`) that sums up the working rules for a person rather than an agent (added on the owner's word, 2026-12-14) | M |  | ☐ |
 
 ## Exit criteria
@@ -262,5 +262,7 @@ providers. See the [backlog](backlog).
   save usage, which is not short now, and it would hold up the phase. The rest of the phase is planned for up to three builders
   at a time. The owner agreed to one exception to "Parallel packages": docs-only packages may run beside a package with a
   migration, for 1.8.8 and 1.8.12 beside 1.6.2, and 1.8.10 beside 1.6.3 (plan 1.6, D-1.6-j).
+- 2026-12-22: Task 1.8.12 built (plan 1.8 package 6): the [developer guide](/guide/developer) and the [HTTP API](/reference/http-api)
+  page. Their sidebar entries wait for the first later package that opens the site's configuration (follow-up F1 of plan 1.8).
 - 2026-12-22: Task 1.8.8 built (plan 1.8 package 5): the architecture guide follows a request from a person to their rows, and the
   semantic-model guide says who sees what and how to add a measure, a dimension or a view without showing anyone more.
