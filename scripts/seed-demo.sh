@@ -87,8 +87,8 @@ BEGIN
   INSERT INTO public.reports (name, description, query, viz, created_at, updated_at) VALUES ('Top products', '',
     $j${"measures":["sales.revenue","sales.units","sales.gross_margin"],"dimensions":["sales.product","sales.category"],"timeDimensions":[{"dimension":"sales.ordered_at","dateRange":"last 12 months"}],"order":{"sales.revenue":"desc"},"limit":15}$j$::jsonb,
     $j${"type":"table"}$j$::jsonb, ts, ts) RETURNING id INTO t;
-  INSERT INTO public.dashboards (name, description)
-    VALUES ('Sales overview', 'Demo dashboard on the seeded retail data.') RETURNING id INTO d;
+  INSERT INTO public.dashboards (name, description, slug)
+    VALUES ('Sales overview', 'Demo dashboard on the seeded retail data.', 'category-detail') RETURNING id INTO d;
   -- The tiles in the order the API seed added them: a wide headline, five narrow ones, a wide table.
   INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, k, 2, 0);
   INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, l, 1, 1);

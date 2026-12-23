@@ -84,6 +84,10 @@
 #           control, where one of the two takes the row first, which Postgres ends with 40P01.
 #        D. 0010_dashboard_documents.sql keeps repeated report links, order, widths and empty dashboards. Running the
 #           migrations again leaves the UUIDs and documents unchanged.
+#        L. 0012_dashboard_slugs.sql on a bi_app at 0011 holding dashboards: only it runs; the existing dashboards keep
+#           their rows with slug NULL; slug is text, nullable, last, with no default, a UNIQUE constraint and a CHECK
+#           of the slug shape and length; valid and 64-character slugs pass, malformed and over-long ones and a
+#           duplicate are refused, and a second run changes nothing.
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -1298,6 +1302,64 @@ runner migtest_h "$M11" preset2
 check "rerunning keeps the preset" "$RC $(content_hash migtest_h) $(sql migtest_h 'select count(*) from dashboard_presets')" "0 $CONTENT_0011 1"
 app_sql migtest_h "delete from dashboards where name='migtest-empty'" >/dev/null
 check "dashboard deletion cascades to its preset" "$(sql migtest_h 'select count(*) from dashboard_presets')" 0
+
+echo "Case L: 0012_dashboard_slugs.sql on a bi_app at 0011 holding dashboards"
+M0012="$(migdir m0012 "$ROOT"/platform/migrations/000[1-9]_*.sql "$ROOT"/platform/migrations/001[01]_*.sql "$ROOT/platform/migrations/0012_dashboard_slugs.sql")"
+SUM12="$(sha256sum "$ROOT/platform/migrations/0012_dashboard_slugs.sql" | cut -c1-64)"
+newdb migtest_slug
+runner migtest_slug "$M11" slug1
+check "the database is at 0011 before 0012" "$(sql migtest_slug "select max(version) from public.schema_migrations")" 0011
+app_sql migtest_slug "insert into public.dashboards (name) values ('migtest-one'), ('migtest-two')" >/dev/null
+check "before: two dashboards, and no slug column" \
+  "$(sql migtest_slug "select (select count(*) from public.dashboards) || ' ' || (select count(*) from pg_attribute where attrelid = 'public.dashboards'::regclass and attname = 'slug')")" "2 0"
+runner migtest_slug "$M0012" slug2
+check "the runner applies 0012_dashboard_slugs.sql (and only it) and exits 0" \
+  "$RC $(case "$OUT" in *"at version 0011; applying 0012_dashboard_slugs.sql"*"applied 0012_dashboard_slugs.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
+check "schema_migrations holds 0012 with the checksum of the file's bytes" \
+  "$(sql migtest_slug "select version || ' ' || name || ' ' || checksum from public.schema_migrations where version = '0012'")" "0012 dashboard_slugs $SUM12"
+check "the existing dashboards are kept as they were, with slug NULL" \
+  "$(sql migtest_slug "select string_agg(name || ':' || (document->>'title') || ':' || (slug is null), ',' order by name) from public.dashboards")" \
+  "migtest-one:migtest-one:true,migtest-two:migtest-two:true"
+check "slug is text, nullable, last, with no default" \
+  "$(sql migtest_slug "select format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull || ' ' || (a.attnum = (select max(attnum) from pg_attribute where attrelid = a.attrelid and attnum > 0 and not attisdropped)) || ' ' || (select count(*) from pg_attrdef d where d.adrelid = a.attrelid and d.adnum = a.attnum) from pg_attribute a where a.attrelid = 'public.dashboards'::regclass and a.attname = 'slug'")" \
+  "text false true 0"
+check "the UNIQUE constraint on slug and the CHECK constraint are both there and validated" \
+  "$(sql migtest_slug "select string_agg(conname::text || ' ' || contype::text || ' ' || convalidated, ',' order by conname) from pg_constraint where conrelid = 'public.dashboards'::regclass and conname in ('dashboards_slug_key', 'dashboards_slug_check')")" \
+  "dashboards_slug_check c true,dashboards_slug_key u true"
+check "  ... and the UNIQUE constraint is on slug alone" \
+  "$(sql migtest_slug "select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.dashboards'::regclass and conname = 'dashboards_slug_key'")" "UNIQUE (slug)"
+app_sql migtest_slug "insert into public.dashboards (name,slug) values
+  ('migtest-null',null),('migtest-valid','abc-123-def'),('migtest-64',repeat('a',64)),('migtest-one-char','a')" >/dev/null
+# An unexpected successful update or the wrong constraint makes the block fail.
+app_sql migtest_slug "
+  do \$\$
+  declare v text; violated text;
+  begin
+    foreach v in array array['', 'A', 'x_x', '-lead', 'end-', 'a--b', 'a b', repeat('a',65)] loop
+      begin
+        update public.dashboards set slug=v where name='migtest-one';
+        raise exception 'accepted an invalid slug';
+      exception when check_violation then
+        get stacked diagnostics violated=constraint_name;
+        if violated <> 'dashboards_slug_check' then raise; end if;
+      end;
+    end loop;
+    update public.dashboards set slug='test-name' where name='migtest-one';
+    begin
+      update public.dashboards set slug='test-name' where name='migtest-two';
+      raise exception 'accepted duplicate slug';
+    exception when unique_violation then
+      get stacked diagnostics violated=constraint_name;
+      if violated <> 'dashboards_slug_key' then raise; end if;
+    end;
+    update public.dashboards set slug=null where name='migtest-one';
+  end \$\$" >/dev/null
+before="$(snapshot migtest_slug)"
+runner migtest_slug "$M0012" slug3
+check "a second run finds nothing to apply and changes nothing" \
+  "$RC $(case "$OUT" in *"nothing to apply"*) echo yes ;; *) echo no ;; esac) $([ "$(snapshot migtest_slug)" = "$before" ] && echo same)" "0 yes same"
+check "  ... and the slugs set above are still there" \
+  "$(sql migtest_slug "select (select count(*) from public.dashboards where slug is null) || ' ' || (select count(*) from public.dashboards where slug = 'abc-123-def') || ' ' || (select count(*) from public.dashboards where char_length(slug) = 64) || ' ' || (select count(*) from public.dashboards where slug = 'a')")" "3 1 1 1"
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

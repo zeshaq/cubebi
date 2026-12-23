@@ -448,6 +448,8 @@ unmatched):
 | `GET`/`HEAD /api/me`, `POST /api/auth/logout`, `POST /api/auth/logout-everywhere` | `signed-in` |
 | `GET`/`HEAD` of `/api/reports`, `/api/reports/:id`, `/api/folders`, `/api/dashboards`, `/api/dashboards/:id` | `content.read` |
 | `POST /api/reports`; `PUT`, `DELETE /api/reports/:id`; `POST /api/folders`; `PUT`, `DELETE /api/folders/:id`; `POST /api/dashboards`; `PUT`, `DELETE /api/dashboards/:id`; `POST /api/dashboards/:id/items`; `PUT`, `DELETE /api/dashboards/:id/items/:itemId`; `PUT /api/dashboards/:id/order` | `content.write`; for a report with `query_kind` `sql` the `POST` and the `PUT` also need `cube.semantic-sql`, refused with the same 403 and record (a `PUT` of only `folder_id` does not: it files the report and saves no query) |
+| `GET`/`HEAD /api/dashboard-links/:slug` | `content.read` with view on the dashboard. Missing and inaccessible targets both return 404 |
+| `PUT /api/dashboards/:id/slug` | `content.write` with edit on the dashboard. Changes are audited as `dashboard.update` |
 | `GET`/`HEAD /api/dashboards/:id/presets` | `content.read` with view on the dashboard |
 | `POST /api/dashboards/:id/presets`, `PUT` and `DELETE /api/dashboards/:id/presets/:presetId` | `content.write` with view for the person's own presets or edit for shared ones |
 | `GET`/`HEAD` and `PUT` for `/api/reports/:id/grants`, `/api/dashboards/:id/grants`, `/api/folders/:id/grants`; `GET`/`HEAD /api/people` | `content.write`; the grant routes also require full content access |
@@ -565,6 +567,8 @@ dashboard that does not exist answers 404.
 | `GET, PUT, DELETE /api/reports/:id` | Read, replace, delete one. A `PUT` with exactly `folder_id` files it ([Folders](#folders)) |
 | `GET, POST /api/folders` | The whole tree; create a folder ([Folders](#folders)) |
 | `PUT, DELETE /api/folders/:id` | Rename or move one; delete an empty one |
+| `GET /api/dashboard-links/:slug` | Resolve a model link to `{id,name}`. Readers still need access to the dashboard and its reports |
+| `PUT /api/dashboards/:id/slug` | Set the unique dashboard `slug` (1–64 lowercase ASCII letters or digits with single internal hyphens) or pass `null` to clear it. Returns `{slug}` or 409 if taken. Existing links to a changed slug stop working |
 | `GET, POST /api/dashboards` | List (with tile counts), create |
 | `GET, PUT, DELETE /api/dashboards/:id` | Read with tiles (each with its whole `report`), update name/description/date range, delete. A `PUT` with exactly `folder_id` files it ([Folders](#folders)) |
 | `POST /api/dashboards/:id/items` | Add a report as a tile (`report_id`, `width` 1 or 2) |

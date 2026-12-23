@@ -3,6 +3,7 @@
 // scripts/test-migrations.sh and tests/api/.
 import { AUDIT_SQL } from '../../src/audit.js';
 import { ACCESS_SQL, type ContentKind, type GrantRow, type Level } from '../../src/contentAccess.js';
+import { LINK_SQL } from '../../src/routes/dashboardLinks.js';
 import { PRESET_SQL } from '../../src/routes/presets.js';
 import { DASHBOARD_SQL } from '../../src/routes/dashboards.js';
 import { FOLDER_SQL, type FolderRow } from '../../src/routes/folders.js';
@@ -168,6 +169,10 @@ export class World {
       }
       case REPORT_SQL.place:
         return change(this.reports, a, { folder_id: b as number | null });
+      case LINK_SQL.one:
+        return reply(this.dashboards.filter((d) => String(d.id) === a));
+      case LINK_SQL.set:
+        return reply([{ slug: b }]);
       case PRESET_SQL.count:
         return reply([{ count: 0 }]);
       case PRESET_SQL.list:

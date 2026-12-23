@@ -200,6 +200,20 @@ describe('the table against the routes', () => {
     ]);
   });
 
+  it('a dashboard link is read with content.read and its slug is set with content.write', () => {
+    expect(PATHS.dashboardLink).toBe('/api/dashboard-links/:slug');
+    expect(PATHS.dashboardSlug).toBe('/api/dashboards/:id/slug');
+    expect(
+      ROUTE_TABLE.filter((e) => e.path === PATHS.dashboardLink || e.path === PATHS.dashboardSlug).map(
+        (e) => `${e.method} ${e.path} ${e.permission}`,
+      ),
+    ).toEqual([
+      `GET ${PATHS.dashboardLink} content.read`,
+      `HEAD ${PATHS.dashboardLink} content.read`,
+      `PUT ${PATHS.dashboardSlug} content.write`,
+    ]);
+  });
+
   it('the keys of the Cube permission map equal CUBE_PATHS exactly', () => {
     expect([...CUBE_PERMISSIONS.keys()].sort()).toEqual([...CUBE_PATHS].sort());
   });
@@ -737,6 +751,15 @@ describe('the gate, for each role', () => {
       reaches: 'db',
     },
     { method: 'DELETE', path: '/api/dashboards/1/items/1', permission: 'content.write', reaches: 'db' },
+    { method: 'GET', path: '/api/dashboard-links/temp', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/dashboard-links/temp', permission: 'content.read', reaches: 'db' },
+    {
+      method: 'PUT',
+      path: '/api/dashboards/1/slug',
+      body: { slug: 'test-1' },
+      permission: 'content.write',
+      reaches: 'db',
+    },
     { method: 'GET', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
     {

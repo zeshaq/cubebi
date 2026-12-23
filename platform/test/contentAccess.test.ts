@@ -24,6 +24,7 @@ import { ROUTE_TABLE, tableEntryName, type RouteEntry } from '../src/permissions
 import { ROLE_ORDER, type Role } from '../src/roles.js';
 import { DASHBOARD_SQL } from '../src/routes/dashboards.js';
 import { FOLDER_SQL } from '../src/routes/folders.js';
+import { LINK_SQL } from '../src/routes/dashboardLinks.js';
 import { PRESET_SQL } from '../src/routes/presets.js';
 import { REPORT_SQL } from '../src/routes/reports.js';
 import type { ViewAsContext } from '../src/viewAs.js';
@@ -422,6 +423,9 @@ describe('the class of every entry of the permission table', () => {
       'PUT /api/dashboards/:id/items/:itemId edit dashboard',
       'DELETE /api/dashboards/:id/items/:itemId edit dashboard',
       'PUT /api/dashboards/:id/order edit dashboard',
+      'GET /api/dashboard-links/:slug view dashboard',
+      'HEAD /api/dashboard-links/:slug view dashboard',
+      'PUT /api/dashboards/:id/slug edit dashboard',
       'GET /api/dashboards/:id/presets view dashboard',
       'HEAD /api/dashboards/:id/presets view dashboard',
       'POST /api/dashboards/:id/presets view dashboard',
@@ -461,6 +465,7 @@ describe('through the app', () => {
     FOLDER_SQL.insert,
     FOLDER_SQL.update,
     FOLDER_SQL.delete,
+    LINK_SQL.set,
     PRESET_SQL.insert,
     PRESET_SQL.update,
     PRESET_SQL.delete,
@@ -494,6 +499,7 @@ describe('through the app', () => {
     'PUT /api/dashboards/:id': { name: 'x' },
     'POST /api/dashboards/:id/items': { report_id: ID },
     'PUT /api/dashboards/:id/items/:itemId': { width: 2 },
+    'PUT /api/dashboards/:id/slug': { slug: 'target' },
     'PUT /api/dashboards/:id/order': { itemIds: [ID] },
     'POST /api/dashboards/:id/presets': { name: 'filter', view: '', shared: false },
     'PUT /api/dashboards/:id/presets/:presetId': { name: 'filter', view: '' },
@@ -524,7 +530,10 @@ describe('through the app', () => {
           expect(app.audit.records, `with ${String(have)}`).toEqual([]);
           continue;
         }
-        expect([a.status, a.body], `with ${String(have)}`).toEqual(method === 'HEAD' ? [403, undefined] : REFUSED);
+        if (e.name.endsWith('/dashboard-links/:slug')) {
+          expect([a.status, a.body]).toEqual([404, method === 'HEAD' ? undefined : { error: 'Not found' }]);
+        } else
+          expect([a.status, a.body], `with ${String(have)}`).toEqual(method === 'HEAD' ? [403, undefined] : REFUSED);
         expect(changed()).toEqual([]);
         expect(app.texts().at(-1)).toBe('ROLLBACK');
       }
