@@ -37,7 +37,7 @@ const collect = () => {
   let checked = 0;
   for (const el of document.querySelectorAll('body *')) {
     if (el.closest('svg, canvas, script, style, template, [aria-hidden="true"], [hidden]')) continue;
-    if (/^(INPUT|TEXTAREA|SELECT|OPTION)$/.test(el.tagName) || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+    if (/^(INPUT|TEXTAREA|SELECT|OPTION)$/.test(el.tagName) || el.closest(':disabled, [aria-disabled="true"]')) continue;
     const texts = [...el.childNodes].filter((n) => n.nodeType === 3)
       .map((n) => n.textContent.replace(/\s+/g, ' ').trim())
       .filter((x) => x && !/^[·•\-–—|/]+$/.test(x));

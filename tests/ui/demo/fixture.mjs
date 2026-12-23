@@ -48,6 +48,7 @@ export const cubes = ['sales', 'orders_overview'].map(name => ({
 }));
 
 export function result(q) {
+  const valuesFor = d => /\.(ordered_at|created_at)$/.test(d) ? ['2025-01-01T00:00:00.000'] : values[d.split('.')[1]];
   const dimensions = q.dimensions || [];
   const measures = q.measures || [];
   const periods = (q.timeDimensions || []).map(t => ({
@@ -63,9 +64,9 @@ export function result(q) {
   const data = [];
   const count = time ? time.granularity === 'quarter' ? 4 : 12 : 1;
   for (let month = 0; month < count; month++) {
-    for (let i = 0; i < (dimensions.length ? values[dimensions[0].split('.')[1]].length : 1); i++) {
+    for (let i = 0; i < (dimensions.length ? valuesFor(dimensions[0]).length : 1); i++) {
       const row = {};
-      for (const d of dimensions) row[d] = values[d.split('.')[1]][i];
+      for (const d of dimensions) row[d] = valuesFor(d)[i % valuesFor(d).length];
       if (time) row[key] = row[time.dimension] = '2025-' + String(1 + month * (12 / count)).padStart(2, '0') + '-01T00:00:00.000';
       for (const m of measures) row[m] = String(120 + 17 * month + 26 * i + (month + 4 * i) % 5 * 13);
       if (!q.filters?.some(f => f.operator === 'equals' && f.member in row && !f.values.includes(row[f.member]))) data.push(row);

@@ -374,13 +374,16 @@ describe('parseContent refuses reports (F2 step 5)', () => {
 
 describe('parseContent refuses documents (F2 step 6, dashboardFormat.ts)', () => {
   it.each([
-    ['a document that is not an object', []],
-    ['formatVersion 2', document([], { formatVersion: 2 })],
-    ['an empty title', document([], { title: '' })],
-    ['an unknown document key', withOwnKey(document(), 'extra', 1)],
-    ['settings missing', without('settings', document())],
-    ['crossFilter not a boolean', document([], { settings: { dateRange: null, timeZone: null, crossFilter: 'yes' } })],
-    ['widgets not a list', document([], { widgets: {} })],
+    ['a document that is not an object', withDocument([])],
+    ['formatVersion 2', withDocument(document([], { formatVersion: 2 }))],
+    ['an empty title', withDocument(document([], { title: '' }))],
+    ['an unknown document key', withDocument(withOwnKey(document(), 'extra', 1))],
+    ['settings missing', withDocument(without('settings', document()))],
+    [
+      'crossFilter not a boolean',
+      withDocument(document([], { settings: { dateRange: null, timeZone: null, crossFilter: 'yes' } })),
+    ],
+    ['widgets not a list', withDocument(document([], { widgets: {} }))],
     ['an unknown widget type', withDocument(document([{ id: 'a', type: 'pie', position: position(0, 0, 6, 4) }]))],
     [
       'a widget without an id',
@@ -392,7 +395,7 @@ describe('parseContent refuses documents (F2 step 6, dashboardFormat.ts)', () =>
     ],
     ['duplicate widget ids', withDocument(document([textWidget('a'), textWidget('a', 6, 0, 6, 4)]))],
     ['overlapping widgets', withDocument(document([textWidget('a'), textWidget('b')]))],
-    ['a chart narrower than 3', withDocument(document([chart('a', REPORT_UID, 0, 0, 2, 4)]))],
+    ['a chart narrower than 3', single(jsonReport(), [chart('a', REPORT_UID, 0, 0, 2, 4)])],
     ['a chart naming an upper-case uid', withDocument(document([chart('a', REPORT_UID.toUpperCase())]))],
   ])('refuses %s', (_name, value) => {
     refuses(value);

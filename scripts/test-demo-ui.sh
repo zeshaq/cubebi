@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 reference=tests/ui/demo/sales-overview.json
 mount=()
 if [[ $# == 1 && $1 == --record ]]; then
+  test -f "$reference" || touch "$reference"
   mount=(-v "$PWD/$reference:/ui/demo/sales-overview.json:rw")
 elif (( $# )); then
   echo 'usage: scripts/test-demo-ui.sh [--record]' >&2

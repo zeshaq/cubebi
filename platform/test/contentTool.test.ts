@@ -38,6 +38,7 @@ const run = (args: string[]): { code: number; out: string; err: string } => {
 };
 
 beforeEach(() => {
+  vi.clearAllMocks();
   dir = mkdtempSync(join(tmpdir(), 'content-tool-'));
   parseContent.mockImplementation((bytes: Uint8Array) => {
     const text = new TextDecoder().decode(bytes);

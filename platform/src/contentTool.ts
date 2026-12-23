@@ -1,6 +1,6 @@
 // Offline content-file tool (F1, F2, F6, F7): check and format only, no network, no writes. Run as
 // `node dist/contentTool.js check <file|->...` or `format <file|->`; applying is done in the app.
-import { readSync, closeSync, openSync } from 'node:fs';
+import { readSync, closeSync, openSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseContent, type ContentFile } from './contentFile.js';
 import { canonicalContent } from './contentString.js';
@@ -102,6 +102,6 @@ export function main(
   return 2;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   process.exitCode = main(process.argv.slice(2));
 }

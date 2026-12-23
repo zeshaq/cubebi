@@ -110,6 +110,9 @@ jobs:
       - name: Lint (npm run lint)
         run: npm run lint
 
+      - name: Validate portable dashboard files
+        run: npm run build && node dist/contentTool.js check ../content/*.json
+
       - name: Type-check (npm run typecheck)
         run: npm run typecheck
 
