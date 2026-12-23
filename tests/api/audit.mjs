@@ -173,9 +173,9 @@ async function main() {
   explorer = await signedIn(EXPLORER);
   {
     const before = await mark();
-    const c = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-report'), query: QUERY });
+    const c = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-report'), everyone: 'full', query: QUERY });
     adopt('reports', c);
-    const d = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-dashboard') });
+    const d = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-dashboard'), everyone: 'full' });
     adopt('dashboards', d);
     check('POST /api/reports and POST /api/dashboards answer 201', [c.status, d.status], [201, 201]);
     const reportId = c.json?.id;
@@ -222,9 +222,9 @@ async function main() {
     check('a delete of what is already gone stays 204 and a change of it 404, and none writes a record',
       [gone.status, goneDash.status, goneChange.status, (await recordsOf(EXPLORER, m2)).length], [204, 204, 404, 0]);
     // A report deleted with a tile on a dashboard counts the tile it removed.
-    const c3 = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-report'), query: QUERY });
+    const c3 = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-report'), everyone: 'full', query: QUERY });
     adopt('reports', c3);
-    const d3 = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-dashboard') });
+    const d3 = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-dashboard'), everyone: 'full' });
     adopt('dashboards', d3);
     await send(explorer, 'POST', `/api/dashboards/${d3.json?.id}/items`, { report_id: c3.json?.id });
     await send(explorer, 'POST', `/api/dashboards/${d3.json?.id}/items`, { report_id: c3.json?.id });
@@ -238,13 +238,13 @@ async function main() {
   section('Folders: each change and its record, and none for what was refused or already gone (the Explorer)');
   {
     const before = await mark();
-    const outer = await send(explorer, 'POST', '/api/folders', { name: uniqueName('audit-outer') });
+    const outer = await send(explorer, 'POST', '/api/folders', { name: uniqueName('audit-outer'), everyone: 'full' });
     adopt('folders', outer);
     const inner = await send(explorer, 'POST', '/api/folders', { name: uniqueName('audit-inner'), parent_id: outer.json?.id });
     adopt('folders', inner);
-    const report = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-filed'), query: QUERY });
+    const report = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-filed'), everyone: 'full', query: QUERY });
     adopt('reports', report);
-    const dash = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-filed') });
+    const dash = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-filed'), everyone: 'full' });
     adopt('dashboards', dash);
     const [O, I, R, D] = [outer, inner, report, dash].map((a) => a.json?.id);
     const steps = [
@@ -411,7 +411,7 @@ async function searchCases() {
   section("The search (GET /api/audit-log): an Admin finds its own actions' records, newest first (user 15)");
   const before = await mark();
   admin = await signedIn(ADMIN);
-  const report = await send(admin, 'POST', '/api/reports', { name: uniqueName('audit-search'), query: QUERY });
+  const report = await send(admin, 'POST', '/api/reports', { name: uniqueName('audit-search'), everyone: 'full', query: QUERY });
   adopt('reports', report);
   await sleep(50); // the window below ends between the two records, compared in milliseconds
   const gone = await send(admin, 'DELETE', `/api/reports/${report.json?.id}`);
@@ -465,7 +465,7 @@ async function searchCases() {
 
   // The actions of folders can be searched for as every other (plan 1.6 package 2).
   const sinceFolder = await mark();
-  const folder = await send(admin, 'POST', '/api/folders', { name: uniqueName('audit-search') });
+  const folder = await send(admin, 'POST', '/api/folders', { name: uniqueName('audit-search'), everyone: 'full' });
   adopt('folders', folder);
   const path = `/api/folders/${folder.json?.id}`;
   await send(admin, 'PUT', path, { name: uniqueName('audit-search') });

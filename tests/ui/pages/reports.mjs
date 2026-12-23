@@ -31,11 +31,11 @@ async function withSqlReport(t, fn) {
     return r.body;
   };
   try {
-    const report = await make('/api/reports', { name: t.name('sql'), query_kind: 'sql', query: { sql: SQL }, viz: { type: 'bar' } });
+    const report = await make('/api/reports', { name: t.name('sql'), everyone: 'full', query_kind: 'sql', query: { sql: SQL }, viz: { type: 'bar' } });
     made.push(`/api/reports/${report.id}`);
-    const empty = await make('/api/reports', { name: t.name('sql-empty'), query_kind: 'sql', query: { sql: EMPTY_SQL } });
+    const empty = await make('/api/reports', { name: t.name('sql-empty'), everyone: 'full', query_kind: 'sql', query: { sql: EMPTY_SQL } });
     made.push(`/api/reports/${empty.id}`);
-    const dashboard = await make('/api/dashboards', { name: t.name('sql') });
+    const dashboard = await make('/api/dashboards', { name: t.name('sql'), everyone: 'full' });
     made.push(`/api/dashboards/${dashboard.id}`);
     for (const r of [report, empty]) await make(`/api/dashboards/${dashboard.id}/items`, { report_id: r.id });
     await fn({ page, report, empty, dashboard });
@@ -95,6 +95,50 @@ export default async function reports(t) {
     await page.waitFor(() => document.querySelector('.result table.data-table tbody tr'), 'the table');
     await fits(t, page);
     await escapeFromAccountMenu(t, page, 'demo-viewer');
+  });
+
+  await t.check('an Explorer: controls follow view and edit grants', async () => {
+    const owner = await t.page('demo-developer');
+    const reader = await t.page('demo-explorer');
+    const name = t.name('limited-report');
+    const boardName = t.name('limited-dashboard');
+    const made = await ask(owner, 'POST', '/api/reports', { name, query: { measures: ['sales.revenue'] } });
+    const board = await ask(owner, 'POST', '/api/dashboards', { name: boardName });
+    t.equal([made.status, board.status], [201, 201], 'private fixtures');
+    try {
+      for (const level of ['view', 'edit']) {
+        for (const path of [`/api/reports/${made.body.id}`, `/api/dashboards/${board.body.id}`]) {
+          const grant = await ask(owner, 'PUT', path + '/grants', { principal_type: 'everyone', principal: null, level });
+          t.equal(grant.status, 200, 'grant the access');
+        }
+        await reader.goto('#/reports');
+        const at = (await reader.texts('.list-main strong')).indexOf(name);
+        t.ok(at >= 0, 'the shared report is visible');
+        t.equal(await reader.count(`.list-row:nth-child(${at + 1}) button`), 0, 'delete requires full access');
+        await reader.click(`.list-row:nth-child(${at + 1}) .list-main`);
+        await reader.waitFor((n) => document.querySelector('.title-input')?.value === n, 'the report in Explore', { args: [name] });
+        await reader.settled();
+        const actions = await reader.texts('.page-actions button');
+        t.equal(actions.includes('Save report') || actions.includes('Save'), level === 'edit', 'saving requires edit access');
+        await reader.click('.more-menu > button', 'More actions');
+        const menu = await reader.texts('.more-menu [role=menuitem]');
+        t.ok(menu.includes('Save as new'), 'saving a copy remains');
+        t.equal(await reader.count('.add-to-dashboard'), level === 'edit' ? 1 : 0, 'adding the report requires edit access');
+        await reader.press('Escape');
+        await fits(t, reader);
+        await t.shot(reader, `report-${level}`);
+
+        await reader.goto(`#/dashboards/${board.body.id}`);
+        await reader.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the shared dashboard', { args: [boardName] });
+        await reader.settled();
+        t.equal((await reader.texts('.page-actions button')).includes('Edit'), level === 'edit', 'dashboard editing requires edit access');
+        await fits(t, reader);
+        await t.shot(reader, `dashboard-${level}`);
+      }
+    } finally {
+      if (board.status === 201) await ask(owner, 'DELETE', `/api/dashboards/${board.body.id}`);
+      if (made.status === 201) await ask(owner, 'DELETE', `/api/reports/${made.body.id}`);
+    }
   });
 
   await t.check('a Developer: a Semantic SQL report is a table on its page and on a tile, and Explore does not edit it', async () => {

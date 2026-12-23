@@ -51,6 +51,13 @@ export default async function dashboards(t) {
     await page.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the new dashboard', { args: [name] });
     await page.settled();
     const sent = await creates(page);
+    const address = await page.hash();
+    for (const user of ['demo-developer', 'demo-viewer']) {
+      const reader = await t.page(user);
+      await reader.goto(address);
+      await reader.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the shared dashboard', { args: [name] });
+      await reader.settled();
+    }
     const gone = await page.eval(async () => {
       const me = JSON.parse(await (await fetch('/api/me')).text());
       return (await fetch(`/api/dashboards/${window.location.hash.split('/')[2]}`, { method: 'DELETE', headers: { 'X-CSRF-Token': me.csrfToken } })).status;

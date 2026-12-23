@@ -35,7 +35,7 @@ function things(t, page) {
   return {
     folder: async (name, parent = null) => {
       folders.push(name);
-      return make('/api/folders', { name, parent_id: parent && parent.id });
+      return make('/api/folders', { name, parent_id: parent && parent.id, ...(parent ? {} : { everyone: 'full' }) });
     },
     /** A name the check gives to a folder it makes on the page. */
     named: (name) => {
@@ -43,12 +43,12 @@ function things(t, page) {
       return name;
     },
     report: async (name) => {
-      const r = await make('/api/reports', { name, query: { measures: ['sales.revenue'] } });
+      const r = await make('/api/reports', { name, everyone: 'full', query: { measures: ['sales.revenue'] } });
       content.push(`/api/reports/${r.id}`);
       return r;
     },
     dashboard: async (name) => {
-      const d = await make('/api/dashboards', { name });
+      const d = await make('/api/dashboards', { name, everyone: 'full' });
       content.push(`/api/dashboards/${d.id}`);
       return d;
     },
@@ -155,6 +155,13 @@ export default async function home(t) {
       await page.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the folder to open', { args: [a] });
       await page.settled();
       t.equal([await crumbs(page), await page.text('.empty-state')], [['Home'], 'This folder is empty. Use Move on a report, a dashboard or another folder to put it here.'], 'the links above, and the empty folder');
+      const folderAddress = await page.hash();
+      for (const user of ['demo-developer', 'demo-viewer']) {
+        const reader = await t.page(user);
+        await reader.goto(folderAddress);
+        await reader.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the shared folder', { args: [a] });
+        await reader.settled();
+      }
       await fits(t, page);
       await t.shot(page, 'empty-folder');
 

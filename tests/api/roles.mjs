@@ -203,14 +203,14 @@ const viewAsCells = () => [
 
 /** The writes of the table, refused: aimed at the fixture with well-formed bodies (a change would move the hash). */
 const refusedWrites = (fx) => [
-  ['POST', '/api/reports', { name: uniqueName('roles-refused'), query: QUERY }],
+  ['POST', '/api/reports', { name: uniqueName('roles-refused'), everyone: 'full', query: QUERY }],
   ['PUT', `/api/reports/${fx.report.id}`, { query_kind: 'json', name: `${fx.report.name}-changed`, query: QUERY, viz: { type: 'bar' } }],
   ['PUT', `/api/reports/${fx.report.id}`, { folder_id: null }],
   ['DELETE', `/api/reports/${fx.report.id}`],
-  ['POST', '/api/folders', { name: uniqueName('roles-refused') }],
+  ['POST', '/api/folders', { name: uniqueName('roles-refused'), everyone: 'full' }],
   ['PUT', `/api/folders/${fx.folder.id}`, { name: `${fx.folder.name}-changed`, parent_id: null }],
   ['DELETE', `/api/folders/${fx.empty.id}`],
-  ['POST', '/api/dashboards', { name: uniqueName('roles-refused') }],
+  ['POST', '/api/dashboards', { name: uniqueName('roles-refused'), everyone: 'full' }],
   ['PUT', `/api/dashboards/${fx.dashboard.id}`, { name: `${fx.dashboard.name}-changed`, date_range: 'last 7 days' }],
   ['PUT', `/api/dashboards/${fx.dashboard.id}`, { folder_id: fx.folder.id }],
   ['DELETE', `/api/dashboards/${fx.dashboard.id}`],
@@ -227,10 +227,10 @@ const adopt = (kind, a) => { if (a.status >= 200 && a.status < 300 && Number.isI
 /** The writes of the table, allowed: on objects this identity makes and deletes itself. */
 async function allowedWrites(id, s) {
   const tag = `${id.who}: content.write`;
-  const c = await send(s, 'POST', '/api/reports', { name: uniqueName(`roles-${id.who}`), query: QUERY });
+  const c = await send(s, 'POST', '/api/reports', { name: uniqueName(`roles-${id.who}`), everyone: 'full', query: QUERY });
   adopt('reports', c);
   allowed(`${tag}: POST /api/reports`, c);
-  const d = await send(s, 'POST', '/api/dashboards', { name: uniqueName(`roles-${id.who}`) });
+  const d = await send(s, 'POST', '/api/dashboards', { name: uniqueName(`roles-${id.who}`), everyone: 'full' });
   adopt('dashboards', d);
   allowed(`${tag}: POST /api/dashboards`, d);
   if (!Number.isInteger(c.json?.id) || !Number.isInteger(d.json?.id)) {
@@ -293,16 +293,16 @@ async function main() {
 
   // The fixture: a report and a dashboard with one tile, made by the Explorer.
   const ex = sessions.get('explorer');
-  const report = await send(ex, 'POST', '/api/reports', { name: uniqueName('roles-report'), query: QUERY, viz: { type: 'bar' } });
+  const report = await send(ex, 'POST', '/api/reports', { name: uniqueName('roles-report'), everyone: 'full', query: QUERY, viz: { type: 'bar' } });
   adopt('reports', report);
-  const dashboard = await send(ex, 'POST', '/api/dashboards', { name: uniqueName('roles-dashboard') });
+  const dashboard = await send(ex, 'POST', '/api/dashboards', { name: uniqueName('roles-dashboard'), everyone: 'full' });
   adopt('dashboards', dashboard);
   if (report.status !== 201 || dashboard.status !== 201) throw new Error(`the Explorer could not make the fixture (${report.status}, ${dashboard.status})`);
   const item = await send(ex, 'POST', `/api/dashboards/${dashboard.json.id}/items`, { report_id: report.json.id });
   if (item.status !== 201) throw new Error(`the Explorer could not add the fixture's tile (${item.status})`);
-  const folder = await send(ex, 'POST', '/api/folders', { name: uniqueName('roles-folder') });
+  const folder = await send(ex, 'POST', '/api/folders', { name: uniqueName('roles-folder'), everyone: 'full' });
   adopt('folders', folder);
-  const empty = await send(ex, 'POST', '/api/folders', { name: uniqueName('roles-empty') });
+  const empty = await send(ex, 'POST', '/api/folders', { name: uniqueName('roles-empty'), everyone: 'full' });
   adopt('folders', empty);
   const filed = await send(ex, 'PUT', `/api/reports/${report.json.id}`, { folder_id: folder.json?.id });
   if (folder.status !== 201 || empty.status !== 201 || filed.status !== 200) throw new Error(`the Explorer could not make the fixture's folders (${folder.status}, ${empty.status}, ${filed.status})`);
@@ -418,7 +418,7 @@ async function main() {
   {
     const s = sessions.get('none');
     const user = testUser(16).name;
-    const old = await send(s, 'POST', '/api/reports', { name: uniqueName('roles-raise'), query: QUERY });
+    const old = await send(s, 'POST', '/api/reports', { name: uniqueName('roles-raise'), everyone: 'full', query: QUERY });
     adopt('reports', old);
     refused('before: POST /api/reports is 403', old, 'POST');
     const eventsBefore = await adminEvents(user);
@@ -427,7 +427,7 @@ async function main() {
     await ask('setback', hashOf(s.jar), 61);
     const m = await me(s.jar);
     check('after the set back, one request (the session check): GET /api/me names explorer', [m.status, m.body?.role], [200, 'explorer']);
-    const now = await send(s, 'POST', '/api/reports', { name: uniqueName('roles-raise'), query: QUERY });
+    const now = await send(s, 'POST', '/api/reports', { name: uniqueName('roles-raise'), everyone: 'full', query: QUERY });
     adopt('reports', now);
     check('after: POST /api/reports is 201', now.status, 201);
     refused('after: POST cubesql is still 403 (cube.semantic-sql is a Developer\'s, D-1.5-f)',

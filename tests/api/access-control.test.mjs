@@ -9,7 +9,11 @@ const ORIGIN = new URL(BASE).origin;
 const MADE_UP = `cubebi_session=${'x'.repeat(43)}`;
 
 const HARMLESS = [
-  ['GET', '/api/reports'], ['GET', '/api/reports/0'], ['POST', '/api/reports', {}],
+  ['GET', '/api/reports/0/grants'], ['PUT', '/api/reports/0/grants', {}],
+      ['GET', '/api/dashboards/0/grants'], ['PUT', '/api/dashboards/0/grants', {}],
+      ['GET', '/api/folders/0/grants'], ['PUT', '/api/folders/0/grants', {}],
+      ['GET', '/api/people'],
+      ['GET', '/api/reports'], ['GET', '/api/reports/0'], ['POST', '/api/reports', {}],
   ['PUT', '/api/reports/0', {}], ['DELETE', '/api/reports/0'],
   ['GET', '/api/folders'], ['POST', '/api/folders', {}], ['PUT', '/api/folders/0', {}], ['DELETE', '/api/folders/0'],
   ['GET', '/api/dashboards'], ['GET', '/api/dashboards/0'], ['POST', '/api/dashboards', {}],

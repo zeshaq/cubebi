@@ -157,7 +157,7 @@ test('an Explorer saves a json report and is refused a Semantic SQL one (403, th
   t.after(() => logout(jar, csrf));
   const o = objects(t);
   const post = (body) => api('POST', '/api/reports', body, { cookie: jar.header('/api/reports'), 'x-csrf-token': csrf, origin: new URL(BASE).origin });
-  const json = await post({ name: uniqueName('explorer-json'), query: QUERY });
+  const json = await post({ name: uniqueName('explorer-json'), everyone: 'full', query: QUERY });
   o.adoptReport(json);
   assert.equal(json.status, 201);
   const sql = await post({ name: uniqueName('explorer-sql'), query_kind: 'sql', query: { sql: 'SELECT 1' } });

@@ -1,7 +1,7 @@
 // Content permissions (plan 1.6 package 3, task 1.6.3, ADR 0041): run by scripts/test-api.sh as a coprocess, never by
 // `node --test` (the name does not end in .test.mjs). It signs in as six apitest-user-… users that test-api.sh created for
 // this run: 6 (a Developer), 11 (a Developer in the run's made-up group), 12 (a Viewer), 13 (an Explorer), 15 (an Admin) and 17 (the
-// test admin of "view as"). No route grants access yet (package 4), so the grants are planted: test-api.sh is asked, one line "@ask
+// test admin of "view as"). Grant changes normally go through the API; for fixtures requiring an impossible state: test-api.sh is asked, one line "@ask
 // <operation> <arguments>" at a time, for "grant <report|dashboard|folder> <id> <user, group or everyone> <view|edit|full|none>"
 // and "disown <report|dashboard> <id>" (no recorded owner), both only on an object named apitest-…; and for "hash" (the content
 // hash, grants included), "auditmax", "audit <user> <mark>" and "failclosed <add|drop>", as the audit program does.
@@ -93,13 +93,22 @@ const at = (o) => `${PATH[o.kind]}/${o.id}`;
 
 let ana; let member; let viewer; let ben; let admin; let shower;
 
-const who = (p) => (typeof p === 'string' ? p : p.user.name);
-/** Plants one grant: p is a session, GROUP or "everyone"; null takes it away. */
-const grant = (o, p, level) => ask('grant', o.kind, o.id, who(p), level ?? 'none');
+const grantBody = (p, level, narrow = false) => ({
+  principal_type: p === 'everyone' ? 'everyone' : typeof p === 'string' ? 'group' : 'user',
+  principal: p === 'everyone' ? null : typeof p === 'string' ? p : p.sub,
+  level, ...(narrow ? { narrow: true } : {}),
+});
+const grantPath = (o) => `${at(o)}/grants`;
+const changeGrant = (s, o, p, level, narrow) => send(s, 'PUT', grantPath(o), grantBody(p, level, narrow));
+/** Sets one fixture grant through the API as Admin; narrowing is deliberate in these fixtures. */
+async function grant(o, p, level) {
+  const a = await changeGrant(admin, o, p, level, true);
+  if (a.status !== 200) throw new Error(`setting a fixture grant answered ${a.status}: ${a.text}`);
+}
 
 /**
- * An object of owner's at Home or in a folder, with exactly the grants given ([[whom, level], …]): made open as every new object is,
- * then closed, then placed by the Admin (nobody inherits anything at Home, so the move copies no grant), then granted.
+ * An object of owner's at Home or in a folder, with exactly the grants given ([[whom, level], …]): made private,
+ * then placed by the Admin (nobody inherits anything at Home, so the move copies no grant), then granted.
  */
 async function make(kind, owner, { into = null, grants = [], sql = false } = {}) {
   const body = { name: uniqueName(`content-${kind}`) };
@@ -107,7 +116,6 @@ async function make(kind, owner, { into = null, grants = [], sql = false } = {})
   const a = adopt(kind, await send(owner, 'POST', PATH[kind], body));
   if (a.status !== 201) throw new Error(`making a ${kind} answered ${a.status}`);
   const o = { kind, id: a.json.id, name: a.json.name };
-  await grant(o, 'everyone', null);
   if (into) await place(o, into);
   for (const [p, level] of grants) await grant(o, p, level);
   return o;
@@ -144,6 +152,12 @@ async function requestLevels() {
   // [label, the object, the level it needs, method, the path's end, body, the answer when allowed, whether the fixture is spent]
   const cases = [
     ['open a report', 'report', 'view', 'GET', '', undefined, 200],
+    ['read report grants', 'report', FULL, 'GET', '/grants', undefined, 200],
+    ['change report grants', 'report', FULL, 'PUT', '/grants', () => grantBody(member, 'view'), 200],
+    ['read dashboard grants', 'dashboard', FULL, 'GET', '/grants', undefined, 200],
+    ['change dashboard grants', 'dashboard', FULL, 'PUT', '/grants', () => grantBody(member, 'view'), 200],
+    ['read folder grants', 'folder', FULL, 'GET', '/grants', undefined, 200],
+    ['change folder grants', 'folder', FULL, 'PUT', '/grants', () => grantBody(member, 'view'), 200],
     ['open a report (HEAD)', 'report', 'view', 'HEAD', '', undefined, 200],
     ['save a report', 'report', 'edit', 'PUT', '', () => report(), 200],
     ['name the place a report is in already', 'report', 'edit', 'PUT', '', { folder_id: null }, 200],
@@ -330,8 +344,9 @@ async function whatIsShown() {
   const before = await ask('hash');
   const over = await send(ben, 'PUT', at(mine), { name: mine.name, query_kind: 'json', query: QUERY });
   check('  ... an Explorer with full cannot save over it, as json either: the role\'s 403, nothing changes', [answer(over), (await ask('hash')) === before], [ROLE, true]);
-  const filed = await send(ben, 'PUT', at(mine), { folder_id: null });
-  check('  ... files it by folder_id alone, answered without the text', [filed.status, filed.json?.folder_id, filed.json?.query_kind, filed.json?.query], [200, null, 'sql', null]);
+  const filedTo = await make('folder', ben);
+  const filed = await send(ben, 'PUT', at(mine), { folder_id: filedTo.id, access: 'folder' });
+  check('  ... files it by folder_id alone, answered without the text', [filed.status, filed.json?.folder_id, filed.json?.query_kind, filed.json?.query], [200, filedTo.id, 'sql', null]);
   check('  ... the text is kept', text((await send(ana, 'GET', at(mine))).json), SQL);
   const removed = await send(ben, 'DELETE', at(mine));
   check('  ... and deletes it', [removed.status, (await send(ana, 'GET', at(mine))).status], [204, 404]);
@@ -355,6 +370,25 @@ async function contexts() {
     check(`a context of the role ${role}${role === 'admin' ? ': full on all of it' : ': only what is shared with its group'}`, [start.status, got, stop.status],
       [201, role === 'admin' ? Array(5).fill(FULL) : [null, null, null, null, role === 'viewer' ? 'view' : 'edit'], 204]);
   }
+  const before = await ask('hash');
+  const start = await send(shower, 'POST', VIEW_AS, { role: 'explorer', groups: [GROUP], country: null });
+  const locked = [];
+  for (const [kind, fields] of [
+    ['report', { query: QUERY }],
+    ['dashboard', {}],
+    ['folder', {}],
+  ]) {
+    const a = adopt(kind, await send(shower, 'POST', PATH[kind], { name: uniqueName('context-locked'), ...fields }));
+    locked.push(answer(a));
+  }
+  const parent = await make('folder', ana, { grants: [[GROUP, 'edit']] });
+  const inner = adopt('folder', await send(shower, 'POST', PATH.folder, { name: uniqueName('context-locked'), parent_id: parent.id }));
+  const stop = await send(shower, 'DELETE', VIEW_AS);
+  await send(ana, 'DELETE', at(parent));
+  check('an Explorer context cannot create private content or inherit only edit', [
+    start.status, locked, answer(inner), stop.status, await ask('hash') === before
+  ], [201, Array(3).fill([409, '{"error":"This would remove your own full access"}']), [409, '{"error":"This would remove your own full access"}'], 204, true]);
+
 }
 
 async function refusals() {
@@ -366,11 +400,11 @@ async function refusals() {
   const bodies = { report: { query: QUERY }, dashboard: {}, folder: {} };
   for (const kind of ['report', 'dashboard', 'folder']) {
     const got = [];
-    for (const everyone of ['view', '', null, true]) {
+    for (const everyone of ['unknown', '', 1, true]) {
       const a = adopt(kind, await send(ben, 'POST', PATH[kind], { name: uniqueName('content-bad'), ...bodies[kind], everyone }));
       got.push(answer(a));
     }
-    check(`a new ${kind} with another "everyone" than full: 400`, got, Array(4).fill([400, '{"error":"everyone must be full"}']));
+    check(`a new ${kind} with invalid "everyone": 400`, got, Array(4).fill([400, '{"error":"everyone must be view, edit, full or null"}']));
   }
   const inner = adopt('folder', await send(ben, 'POST', PATH.folder, { name: uniqueName('content-bad'), parent_id: parent.id, everyone: FULL }));
   check('a new folder inside another with "everyone": 400', answer(inner), [400, '{"error":"everyone cannot be given for a folder inside another"}']);
@@ -392,13 +426,13 @@ async function refusals() {
 
   const opened = [];
   for (const kind of ['report', 'dashboard', 'folder']) {
-    for (const key of [{}, { everyone: FULL }]) {
+    for (const key of [{}, { everyone: null }, { everyone: 'view' }, { everyone: 'edit' }, { everyone: FULL }]) {
       const a = adopt(kind, await send(ben, 'POST', PATH[kind], { name: uniqueName('content-open'), ...bodies[kind], ...key }));
       opened.push([a.status, a.json?.access, a.json?.everyone_access, await level(member, { kind, id: a.json?.id })]);
       await send(ben, 'DELETE', `${PATH[kind]}/${a.json?.id}`);
     }
   }
-  check('a new report, dashboard and folder is open to everyone, with the key and without it', opened, Array(6).fill([201, FULL, FULL, FULL]));
+  check('new content is private by default or with null, and may grant any level explicitly', opened, Array.from({ length: 3 }, () => [null, null, 'view', 'edit', FULL].map((l) => [201, FULL, l, l])).flat());
   const nested = adopt('folder', await send(ben, 'POST', PATH.folder, { name: uniqueName('content-inner'), parent_id: parent.id }));
   check('a new folder inside a private one is as private', [nested.status, nested.json?.access, nested.json?.everyone_access, await level(member, { kind: 'folder', id: nested.json?.id })], [201, FULL, null, null]);
   for (const o of [{ kind: 'folder', id: nested.json?.id }, parent]) await send(ben, 'DELETE', at(o));
@@ -413,7 +447,7 @@ async function records() {
   const g = await make('folder', admin, { grants: [[ana, 'edit']] });
   for (const kind of ['report', 'dashboard', 'folder']) {
     const since = await mark();
-    const a = adopt(kind, await send(ana, 'POST', PATH[kind], { name: uniqueName('content-record'), ...(kind === 'report' ? { query: QUERY } : {}) }));
+    const a = adopt(kind, await send(ana, 'POST', PATH[kind], { name: uniqueName('content-record'), everyone: FULL, ...(kind === 'report' ? { query: QUERY } : {}) }));
     check(`a new ${kind}: its create and the grant to everyone`, await of(ana, since), [
       [`${kind}.create`, 'ok', kind, a.json?.id, {}],
       [`${kind}.grant`, 'ok', kind, a.json?.id, sorted({ principal_type: 'everyone', principal: null, level: FULL, previous_level: null })],
@@ -471,12 +505,13 @@ async function records() {
     ['dashboard', 'POST', PATH.dashboard, { name: uniqueName('content-failed') }],
     ['folder', 'POST', PATH.folder, { name: uniqueName('content-failed') }],
     [null, 'PUT', at(closed), { folder_id: g.id }],
+    [null, 'PUT', grantPath(closed), grantBody(ben, 'view')],
   ]) {
     const a = await send(ana, method, path, body);
     if (kind) adopt(kind, a);
     got.push([a.status, a.text === fixed]);
   }
-  check('with every record failing: three creates and a move answer 500, and no object, place or grant is kept', [got, (await ask('hash')) === before], [Array(4).fill([500, true]), true]);
+  check('with every record failing: three creates, a move and a grant answer 500, and no object, place or grant is kept', [got, (await ask('hash')) === before], [Array(5).fill([500, true]), true]);
   check('  ... the constraint is dropped again', await ask('failclosed', 'drop'), '0');
   failclosedAdded = false;
   const works = await send(ana, 'PUT', at(closed), { folder_id: g.id });
@@ -487,6 +522,148 @@ const byPrincipal = (a, b) => {
   const key = ([action, , , , d]) => (action.endsWith('.update') ? '0' : action.endsWith('.move') ? '1' : `2${d.principal}`);
   return key(a) < key(b) ? -1 : 1;
 };
+
+async function granting() {
+  section('Grant routes and deliberate narrowing');
+  const f = await make('folder', ana, { grants: [[GROUP, 'edit']] });
+  const r = await make('report', ana, { into: f });
+  const people = [ana, ben, member, viewer];
+  const before = await ask('hash');
+  const rejected = await changeGrant(ana, r, GROUP, 'view');
+  check('lowering inherited access requires narrow', [answer(rejected), await ask('hash') === before],
+    [[409, '{"error":"This would lower existing access"}'], true]);
+  const since = await mark();
+  const narrowed = await changeGrant(ana, r, GROUP, 'view', true);
+  check('narrowing one principal leaves everybody else unchanged', [narrowed.status, narrowed.cache, await levels(people, r)], [200, 'no-store', [FULL, null, 'view', null]]);
+  check('inherited grant and owners identify the folder', [
+    narrowed.json?.inherited.find((g) => g.principal === GROUP)?.folder_id,
+    narrowed.json?.owners.map((o) => [o.sub, o.folder_id]),
+    narrowed.json?.admins_have_access,
+  ], [f.id, [[ana.sub, null], [ana.sub, f.id]], true]);
+  await changeGrant(ana, r, GROUP, 'view', true);
+  await changeGrant(ana, r, GROUP, null);
+  check('the no-op has no record; removal acts on the next request', [
+    (await recordsOf(ana, since)).filter((x) => x.action === 'report.grant').map((x) => x.detail),
+    await levels(people, r)
+  ], [[
+    sorted({ principal_type: 'group', principal: GROUP, previous_level: null, level: 'view' }),
+    sorted({ principal_type: 'group', principal: GROUP, previous_level: 'view', level: null })
+  ], [FULL, null, 'edit', null]]);
+  const open = await make('report', ana, { grants: [[ben, FULL], [viewer, FULL]] });
+  check('viewer role bars grant read, write and lookup', [
+    answer(await send(viewer, 'GET', grantPath(open))),
+    answer(await changeGrant(viewer, open, ben, 'view')),
+    answer(await send(viewer, 'GET', '/api/people?username=' + ben.user.name))
+  ], [ROLE, ROLE, ROLE]);
+  check('no session and no CSRF for grants', [
+    (await send(null, 'GET', grantPath(open))).status,
+    (await send(ben, 'PUT', grantPath(open), grantBody(member, 'view'), { csrf: false })).status
+  ], [401, 403]);
+  const unchanged = await ask('hash');
+  for (const body of [
+    { ...grantBody(ben, 'bad') },
+    { ...grantBody(ben, 'view'), unknown: true },
+    { ...grantBody('bad/group', 'view') },
+    { principal_type: 'user', principal: 'apitest-unknown-subject', level: 'view' },
+    { principal_type: 'bad', principal: null, level: 'view' },
+  ]) check('malformed grant refused without a write', (await send(ana, 'PUT', grantPath(open), body)).status, 400);
+  check('invalid grants leave hash unchanged', await ask('hash'), unchanged);
+  const flags = async (s, o) => (await send(s, 'GET', PATH[o.kind])).json.find((x) => x.id === o.id)?.shared_with_me;
+  check('only direct personal or group grants mark a non-owner list row as shared', [
+    await flags(ana, open), await flags(ben, open), await flags(member, r)
+  ], [false, true, false]);
+  await changeGrant(ana, open, ben, null);
+  check('removing a grant hides the report on the next request', await level(ben, open), null);
+
+  const closed = await make('dashboard', ana, { grants: [[ben, FULL], [GROUP, FULL]] });
+  await ask('disown', 'dashboard', closed.id);
+  const locked = await ask('hash');
+  check('self-lockout is refused', [answer(await changeGrant(ben, closed, ben, null)), await ask('hash') === locked],
+    [[409, '{"error":"This would remove your own full access"}'], true]);
+  const edit = await make('folder', ana, { grants: [[GROUP, 'edit'], [ben, 'edit']] });
+  const reset = await send(ben, 'PUT', at(closed), { folder_id: edit.id, access: 'folder' });
+  check('reset move cannot lock its caller out', answer(reset), [409, '{"error":"This would remove your own full access"}']);
+  const racing = await make('dashboard', ana, { grants: [[ben, FULL], [member, FULL]] });
+  await ask('disown', 'dashboard', racing.id);
+  const results = await Promise.all([
+    changeGrant(ben, racing, member, null),
+    changeGrant(member, racing, ben, null),
+  ]);
+  check('concurrent removals cannot leave an ownerless dashboard without a manager',
+    [results.map((a) => a.status).sort(), (await levels([ben, member], racing)).filter((l) => l === FULL).length],
+    [[200, 403], 1]);
+  const destination = await make('folder', ana);
+  const publicReport = await make('report', ana, { grants: [['everyone', FULL]] });
+  const resetOk = await send(ana, 'PUT', at(publicReport), { folder_id: destination.id, access: 'folder' });
+  check('move adopting the destination access closes an open report', [resetOk.status, await levels(people, publicReport)], [200, [FULL, null, null, null]]);
+
+  const unchangedMove = await ask('hash');
+  for (const body of [{ access: 'folder' }, { folder_id: null, access: 'folder' }, { folder_id: destination.id, access: 'unknown' }]) {
+    const bad = await send(ana, 'PUT', at(publicReport), body);
+    check('invalid move access is refused', answer(bad), [400, '{"error":"access must be folder with a destination folder"}']);
+  }
+  check('invalid access reset leaves hash unchanged', await ask('hash'), unchangedMove);
+  await changeGrant(ana, publicReport, ben, FULL);
+  const same = await mark();
+  const samePlace = await send(ana, 'PUT', at(publicReport), { folder_id: destination.id, access: 'folder' });
+  check('adopting access from the current folder removes grants without a move record', [
+    samePlace.status, await level(ben, publicReport),
+    (await recordsOf(ana, same)).map((record) => [record.action, record.detail])
+  ], [200, null, [
+    ['report.update', {}],
+    ['report.grant', sorted({ principal_type: 'user', principal: ben.sub, previous_level: FULL, level: null })]
+  ]]);
+  const dashboard = await make('dashboard', ana, { grants: [[ben, FULL]] });
+  const visible = await make('report', ana, { grants: [[ben, 'view']] });
+  const hidden = await make('report', ana);
+  for (const report of [visible, hidden]) await send(ana, 'POST', at(dashboard) + '/items', { report_id: report.id });
+  await changeGrant(ana, dashboard, GROUP, 'view');
+  const detail = await send(ben, 'GET', grantPath(dashboard));
+  check('dashboard grant shows visible unavailable report ids and counts hidden ones',
+    detail.json?.grants.find((g) => g.principal === GROUP)?.reports_not_shared, { ids: [visible.id], hidden: 1 });
+}
+
+async function grantLimit() {
+  section('The grant limit allows access-preserving moves');
+  const folder = await make('folder', ana, { grants: [[GROUP, 'edit']] });
+  const report = await make('report', ana, { into: folder, grants: [[ben, 'view']] });
+  const groups = Array.from({ length: 99 }, (_, i) => `apitest-cap-${i}`);
+  for (const group of groups) await grant(folder, group, 'view');
+  const capHash = await ask('hash');
+  check('101st new folder grant refused', (await changeGrant(ana, folder, 'apitest-over-cap', 'view')).status, 409);
+  check('cap refusal leaves hash unchanged', await ask('hash'), capHash);
+  const moved = await send(ana, 'PUT', at(report), { folder_id: null });
+  const grants = await send(ana, 'GET', grantPath(report));
+  check('move copies inherited grants past the cap and retains named recipients',
+    [moved.status, grants.json?.grants.length, await levels([ben, member, viewer], report)],
+    [200, 101, ['view', 'edit', null]]);
+  const before = await ask('hash');
+  check('adding an additional grant after move refused', (await changeGrant(ana, report, 'apitest-over-cap', 'view')).status, 409);
+  check('no content changed', await ask('hash'), before);
+  check('changing or removing an existing grant over the cap permitted',
+    [(await changeGrant(ana, report, ben, 'edit')).status, (await changeGrant(ana, report, ben, null)).status], [200, 200]);
+}
+
+async function lookup() {
+  section('Lookup from sign-in records, including reused names');
+  const path = '/api/people?username=' + ben.user.name;
+  const known = await send(ana, 'GET', path);
+  check('exact known name, no-store', [known.status, known.cache, known.json], [200, 'no-store', [{ sub: ben.sub, username: ben.user.name }]]);
+  check('unknown and malformed lookups', [
+    (await send(ana, 'GET', '/api/people?username=apitest-no-such-user')).json,
+    ...(await Promise.all(['/api/people', '/api/people?username=', path + '&username=x'].map((p) => send(ana, 'GET', p)))).map((a) => a.status)
+  ], [[], 400, 400, 400]);
+  const stem = uniqueName('lookup').replace('lookup-', '');
+  const first = stem + '-1';
+  const second = stem + '-2';
+  await ask('fake-sign-in', first, ben.user.name);
+  check('newer subject wins', (await send(ana, 'GET', path)).json, [{ sub: first, username: ben.user.name }]);
+  await signedIn(13);
+  check('after real user signs in again their subject wins', (await send(ana, 'GET', path)).json, [{ sub: ben.sub, username: ben.user.name }]);
+  await ask('fake-sign-in', second, ben.user.name);
+  await ask('fake-sign-in', second, member.user.name);
+  check('renamed newest subject does not fall back to older subject', (await send(ana, 'GET', path)).json, []);
+}
 
 let failclosedAdded = false;
 async function cleanUp() {
@@ -508,6 +685,9 @@ try {
   await whatIsShown();
   await contexts();
   await refusals();
+  await granting();
+  await grantLimit();
+  await lookup();
 } catch (e) {
   failed++;
   process.stderr.write(`  FAIL  the content program stopped: ${e && e.message ? e.message.slice(0, 300) : e}\n`);

@@ -186,6 +186,10 @@ async function main() {
     const expiredCookie = `cubebi_session=${expired.get('cubebi_session')}`;
     await ask('expire', hashOf(expired));
     const harmless = [
+      ['GET', '/api/reports/0/grants'], ['PUT', '/api/reports/0/grants', {}],
+      ['GET', '/api/dashboards/0/grants'], ['PUT', '/api/dashboards/0/grants', {}],
+      ['GET', '/api/folders/0/grants'], ['PUT', '/api/folders/0/grants', {}],
+      ['GET', '/api/people'],
       ['GET', '/api/reports'], ['GET', '/api/reports/0'], ['POST', '/api/reports', {}],
       ['PUT', '/api/reports/0', {}], ['DELETE', '/api/reports/0'], ['GET', '/api/dashboards'],
       ['GET', '/api/dashboards/0'], ['POST', '/api/dashboards', {}], ['PUT', '/api/dashboards/0', {}],
