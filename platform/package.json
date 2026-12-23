@@ -22,6 +22,7 @@
     "jsonwebtoken": "9.0.3",
     "openid-client": "6.9.1",
     "pg": "8.23.1",
+    "pg-boss": "12.43.0",
     "undici": "8.14.1"
   },
   "devDependencies": {
