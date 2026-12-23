@@ -10487,3 +10487,39 @@ Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built 
 - The docs build. In this slot's container the Alpine package server resolved to an address that did not answer, so the block of `CLAUDE.md` ran
   with one more option, `--add-host`, which gave a working address of the same server.
 - **Not verified:** CI, and a host whose containerd keeps its data elsewhere.
+
+## 2026-12-23 · Plan 2.4 package 1 (first part of tasks 2.5.1 and 2.4.1): from a mark to a query
+
+Slot 8, branch `p2-2.5-1-rules`, by `opus-builder` (Claude Opus 5.6). The owner paused the work half way; a second builder finished it from
+the checkpoint. Built before the tag `phase-1` (`docs/plans/early-packages.md`). No page uses it yet, and nothing changes for a user.
+
+### What was done
+
+- **Four modules in `web/client/src/components/interaction/`,** plain functions that import nothing but each other:
+  - `marks.js`: what a click on a point, a cell or a figure stands for, with the raw values, or that it can only be copied.
+  - `timeBuckets.js`: the first and last moment of a period, the shorter periods it can be split into, and the cut with a report's dates.
+  - `filters.js`: a mark as a pick of plan 2.3, and picks as Cube filters, null and rows without a date included.
+  - `drill.js`: the query for the rows behind a figure and the one that splits its period, or a fixed key that says why there is none.
+- **The shared cases,** `tests/api/fixtures/drill-cases.json`: 26 drills and 21 lists of picks over both views of the sample model. Package 4 sends the
+  same queries to Cube.
+- **Four test files** in `tests/web/`, 49 tests.
+
+### Problems and fixes
+
+- **The key of a series without a value** was written by hand as `∅,sales.revenue` in the mark tests. The client library (1.8.36, run in the scratch
+  folder) writes `sales.revenue`. The tests have its form now; the functions read the raw values and were right.
+- **The library's rows are numbers already.** Its `chartPivot()` turns `"10.50"` into 10.5 and a null into 0, so "Copy value" on a chart cannot give the
+  answer's own text from them, and a masked value looks like 0. `marks.js` hands on what stands in the row. Package 5, which connects the charts, has to
+  settle it. Tables and the number view hand in the answer's own rows and are not affected.
+
+### Verified
+
+- `node --test 'tests/web/*.test.mjs'`: 153 passed, 0 failed, 13 test files ran (9 before).
+- Generated with the printed seed 20261223: 6,000 periods whose parts cover them without gap or overlap, and 2,000 lists of picks whose filters choose
+  exactly the rows that the plan's sentence chooses. The controls fail as they must: weeks for a month, "not" picks joined by "or", `equals` with a null.
+- **The tests can fail:** 36 faults were put into scratch copies of the modules, one at a time, and each was caught.
+- `npm run build` in `web/`: the 4 built files are byte-identical to those of `47c41e6`. Nothing imports the modules, so the client grows by 0 bytes.
+- The docs build.
+- **Time in CI:** the four files take about 4 seconds in `static`.
+- **Not verified:** that Cube answers these queries as its code reads (packages 3 and 4), and CI. No rehearsal was run: no container changes, and the plan asks
+  for none.

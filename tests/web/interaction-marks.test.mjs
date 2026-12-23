@@ -35,13 +35,13 @@ const LINES = frozen({
   query: { measures: ['sales.revenue', 'sales.units'], dimensions: ['sales.channel'], timeDimensions: byMonth },
   pivot: { x: ['sales.ordered_at.month'], y: ['sales.channel', 'measures'] },
   rows: [
-    { x: OCT, xValues: [OCT], 'Web,sales.revenue': 100.5, 'Web,sales.units': 10, '∅,sales.revenue': 7 },
-    { x: NOV, xValues: [NOV], 'Web,sales.revenue': 0, 'Web,sales.units': 0, '∅,sales.revenue': null },
+    { x: OCT, xValues: [OCT], 'Web,sales.revenue': 100.5, 'Web,sales.units': 10, 'sales.revenue': 7 },
+    { x: NOV, xValues: [NOV], 'Web,sales.revenue': 0, 'Web,sales.units': 0, 'sales.revenue': null },
   ],
   series: [
     { key: 'Web,sales.revenue', yValues: ['Web', 'sales.revenue'] },
     { key: 'Web,sales.units', yValues: ['Web', 'sales.units'] },
-    { key: '∅,sales.revenue', yValues: [null, 'sales.revenue'] },
+    { key: 'sales.revenue', yValues: [null, 'sales.revenue'] },
   ],
 });
 
