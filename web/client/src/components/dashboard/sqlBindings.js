@@ -1,6 +1,11 @@
 import { bindParams } from '../explore/sqlParams.js';
 import { validCondition } from './viewState.js';
 
+// Only a same-type equality control supplies one unambiguous scalar.
+export function compatible(param, control, type, tile) {
+  return param && control && control.operator === 'equals' && param.type === type && !control.exclude?.includes(tile);
+}
+
 // A control used as a placeholder must not also be applied by sql-filters.
 // Leave all other controls intact. A refused rewrite must still block the query.
 export function dashboardBindings(query, widget, view) {
@@ -10,7 +15,8 @@ export function dashboardBindings(query, widget, view) {
   const used = new Set();
   for (const [name, id] of entries) {
     const control = view.controls.find(c => c.id === id);
-    if (!query.params?.some(p => p.name === name) || !control || control.exclude?.includes(widget.id)) {
+    const param = query.params?.find(p => p.name === name);
+    if (!compatible(param, control, view.fields.get(control?.member), widget.id)) {
       return { error: 'Check the control mapping for :' + name + '.' };
     }
     const selected = view.values.get(id) ?? control.values;

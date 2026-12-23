@@ -14,7 +14,7 @@ const base = {
 
 test('asSql builds the safe subset', () => {
   assert.equal(asSql(base),
-    "SELECT channel, DATE_TRUNC('month', ordered_at) AS ordered_at_month, MEASURE(revenue) AS revenue, MEASURE(units) AS units FROM sales WHERE ordered_at >= '2026-01-01' AND ordered_at <= '2026-12-31' AND channel = 'Web' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 100");
+    "SELECT channel, DATE_TRUNC('month', ordered_at) AS ordered_at_month, MEASURE(revenue) AS revenue, MEASURE(units) AS units FROM sales WHERE ordered_at >= '2026-01-01' AND ordered_at < '2027-01-01' AND channel = 'Web' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 100");
   assert.equal(asSql({ measures: ['sales.revenue'] }), 'SELECT MEASURE(revenue) AS revenue FROM sales');
   assert.equal(asSql({ measures: ['sales.revenue'], dimensions: ['sales.channel'], order: [['sales.channel', 'asc'], ['sales.revenue', 'desc']] }),
     'SELECT channel, MEASURE(revenue) AS revenue FROM sales GROUP BY 1 ORDER BY 1 ASC, 2 DESC');
@@ -27,7 +27,7 @@ test('asSql renders filters as quoted literals only', () => {
     { member: 'sales.channel', operator: 'notSet' },
   ] };
   assert.equal(asSql(q),
-    "SELECT channel, MEASURE(revenue) AS revenue FROM sales WHERE channel NOT IN ('O''Brien', 'Web') AND channel LIKE '%10\\%\\_%' ESCAPE '\\' AND channel IS NULL GROUP BY 1");
+    "SELECT channel, MEASURE(revenue) AS revenue FROM sales WHERE (channel NOT IN ('O''Brien', 'Web') OR channel IS NULL) AND channel ILIKE '%10\\%\\_%' ESCAPE '\\' AND channel IS NULL GROUP BY 1");
   assert.equal(asSql({ measures: ['sales.revenue'], dimensions: ['sales.units'], filters: [{ member: 'sales.units', operator: 'gte', values: [5] }] }),
     'SELECT units, MEASURE(revenue) AS revenue FROM sales WHERE units >= 5 GROUP BY 1');
 });
@@ -63,4 +63,13 @@ test('equivalent checks roundtrip JSON queries conservatively', () => {
   assert.equal(equivalent({ measures: ['sales.revenue'], segments: [] }, { measures: ['sales.revenue'] }), false);
   assert.equal(equivalent(null, base), false);
   assert.equal(equivalent(base, null), false);
+});
+
+test('SQL date-only ends include leap day and negated comparisons preserve nulls', () => {
+  const query = { ...base, timeDimensions: [{ ...base.timeDimensions[0], dateRange: ['2024-02-01', '2024-02-29'] }] };
+  assert.match(asSql(query), /ordered_at < '2024-03-01'/);
+  for (const [operator, expected] of [['notEquals', "channel <> 'Web'"], ['notContains', "channel NOT ILIKE '%Web%'"]]) {
+    const sql = asSql({ ...query, filters: [{ member: 'sales.channel', operator, values: ['Web'] }] });
+    assert.ok(sql.includes('(' + expected) && sql.includes(' OR channel IS NULL)'));
+  }
 });

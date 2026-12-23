@@ -33,6 +33,11 @@ export default function SqlWorkspace({ report, initialSql, onBack, onFields, nav
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const key = useRef(null);
   const dirty = sql !== (saved?.query.sql || '') || name !== (saved?.name || '') ||
     JSON.stringify(params) !== JSON.stringify(saved?.query.params || []);
@@ -55,12 +60,14 @@ export default function SqlWorkspace({ report, initialSql, onBack, onFields, nav
     finally { setBusy(false); }
   }
   function execute() {
-    if (busy) return;
+    if (busy || result.loading) return;
+    if (!sql.trim()) { setError('Enter a SQL statement.'); return; }
+    if (sql.length > 8192) { setError('SQL must be at most 8192 characters.'); return; }
     const bound = bindParams(params, values);
     setError(bound.error || '');
     setPreview(null);
     setMessage('');
-    if (bound.error || !sql.trim() || sql.length > 8192) return;
+    if (bound.error) return;
     const next = params.length ? { sql, params: bound.params } : { sql };
     if (JSON.stringify(run) === JSON.stringify(next)) result.retry();
     else setRun(next);
@@ -91,6 +98,8 @@ export default function SqlWorkspace({ report, initialSql, onBack, onFields, nav
         query: params.length ? { sql, params } : { sql }, viz: saved?.viz || { type: 'table' } };
       if (!saved || copy) {
         const created = await api.post('/api/reports', createBody(body));
+        if (!mounted.current) return;
+        tellUnsaved(key, false);
         navigate('#/explore/' + created.id);
       } else {
         const updated = await api.put('/api/reports/' + saved.id, body);

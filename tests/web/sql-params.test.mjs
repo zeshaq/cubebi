@@ -99,6 +99,10 @@ test('a bound control is consumed once, other filters remain, missing controls f
     assert.ok(dashboardBindings(query, widget, { ...view, values: new Map([['channel', values]]) }).error);
   }
   assert.ok(dashboardBindings(query, widget, { ...view, controls: [] }).error);
+  for (const operator of ['notEquals', 'contains', 'notContains']) {
+    assert.ok(dashboardBindings(query, widget, { ...view, controls: [{ ...field, operator }] }).error);
+  }
+  assert.ok(dashboardBindings(query, widget, { ...view, fields: new Map([['sales.channel', 'number']]) }).error);
   assert.ok(dashboardBindings(query, widget, { ...view, controls: [{ ...field, exclude: ['tile-1'] }] }).error);
   const layout = { widgets: [
     { ...field, position: { x: 0, y: 0, w: 6, h: 2 } },
