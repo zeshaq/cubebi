@@ -63,3 +63,46 @@ test('POST /internal/query-log with a wrong token of another length is answered 
     assert.equal(res.status, 404, `a token of length ${token.length}`);
   }
 });
+
+test('query history combines filters and looks up an individual record', async () => {
+  const latest = await api('GET', '/api/query-log?limit=1');
+  assert.equal(latest.status, 200);
+  const [row] = latest.body;
+  // An unused copy can have an empty log. Never depend on a particular test running first.
+  if (!row) {
+    const empty = await api('GET', '/api/query-log?id=9223372036854775807');
+    assert.deepEqual([empty.status, empty.body], [200, []]);
+    return;
+  }
+  assert.equal(typeof row.id, 'string');
+  for (const key of ['queue_wait_ms', 'cache_hit', 'username', 'api_type', 'query', 'sql', 'error']) {
+    assert.ok(key in row);
+  }
+  const at = Date.parse(row.at);
+  const filters = new URLSearchParams({
+    id: row.id, status: row.status,
+    from: new Date(at).toISOString(), to: new Date(at + 1).toISOString(),
+  });
+  if (row.api_type === null) filters.set('api', 'missing');
+  else if (row.api_type && row.api_type.length <= 64 && row.api_type !== 'missing') filters.set('api', row.api_type);
+  if (row.user_sub && row.user_sub.length <= 255) filters.set('user', row.user_sub);
+  if (row.duration_ms !== null && row.duration_ms >= 0) {
+    filters.set('minMs', row.duration_ms);
+    filters.set('maxMs', row.duration_ms);
+  }
+  const one = await api('GET', '/api/query-log?' + filters);
+  assert.equal(one.status, 200);
+  assert.equal(one.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(one.body.map((r) => r.id), [row.id]);
+  filters.set('to', new Date(at).toISOString());
+  filters.delete('from');
+  const before = await api('GET', '/api/query-log?' + filters);
+  assert.deepEqual([before.status, before.body], [200, []]);
+});
+
+test('bad query history filters return 400', async () => {
+  for (const query of ['user=a&user=b', 'api=', 'minMs=-1', 'maxMs=1.5', 'from=2026-12-01', 'id=0']) {
+    const res = await api('GET', '/api/query-log?' + query);
+    assert.equal(res.status, 400, query);
+  }
+});
