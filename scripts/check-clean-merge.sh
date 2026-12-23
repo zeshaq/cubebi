@@ -26,12 +26,18 @@
 #      has a number above the highest one in that folder at the tip, and no two of them share a number: the runner and
 #      the realm driver of a stack that has the higher number refuse the lower one (plan 1.1, D-1.1-w17).
 # With --remote-tip also: the remote answers one commit, its object is here (else exit 2, with the command that fetches
-#   it and moves no ref), and it follows the local origin/main by merges of two parents only. History that was rewritten
-#   or a push straight to main is exit 1: stop, and tell the owner.
+#   it and moves no ref), and it follows the local origin/main by merges of two parents only, each a whole merge (below).
+#   History that was rewritten or a push straight to main, a merge made or edited by hand included, is exit 1: stop, and
+#   tell the owner.
 # With --docs-only also: something changed since the merge base with the tip, every changed path (a rename is two) is in
 #   the table of docs_path below, and each is a plain file at <head> or gone there.
-# With --base also: the lower approved head is an ancestor of <approved head>, and a merge on main's first-parent path
-#   brought it in with nothing but record commits and clean merges of main (conditions 2 and 3) after its approval.
+# With --base also: the lower approved head is an ancestor of <approved head>, and one merge decides: the first commit on
+#   main's first-parent path that contains the lower approved head. It is a whole merge of two parents, and from its
+#   second parent first parents lead back to that head over nothing but record commits and clean merges of main as main
+#   was before it (conditions 1 to 3). Otherwise it is exit 1, and no later merge is looked at. A lower package that was
+#   merged so and reverted on main afterwards is not seen here (docs/guide/workflow.md, "Building ahead").
+# A whole merge is what a merged pull request leaves, whose head contained main's tip (condition 5): the second parent
+#   contains the first, and the merge holds exactly the second parent's tree.
 # The orchestrator runs it on the head it pushes, and again right before merging: after its own git fetch while no agent
 # runs, or for documentation while agents run with --remote-tip --docs-only. A moved tip means another merge of main
 # into the branch.
@@ -81,6 +87,10 @@ docs_path() {
   case "/$1" in
     # The rules, in pages; the restore runbook, whose blocks are commands; files that steer agents or git, at any depth.
     /docs/guide/workflow.md | /docs/design/operating-model.md | /docs/runbooks/backup-restore.md) return 1 ;;
+    # The snapshot of Cube's docs, never committed (hard rule 7); what Cloudflare Pages runs as code, or takes as the list
+    # of requests that code gets. (It reads functions/ where the deploy is run, the root, which no row accepts.)
+    /docs/cloud-vs-core/source/*) return 1 ;;
+    /docs/public/_worker.js | /docs/public/_worker.js/* | /docs/public/_routes.json | /docs/public/functions/*) return 1 ;;
     */CLAUDE.md | */CLAUDE.local.md | */AGENTS.md | */.claude/* | */.gitattributes) return 1 ;;
     /docs/*.md | /docs/public/* | /docs/.vitepress/config.mts) return 0 ;;
     /README.md | /CHANGELOG.md | /CONTRIBUTING.md | /SECURITY.md | /LICENSE) return 0 ;;
@@ -146,9 +156,20 @@ walk() {
   W_COMMITS=${#chain[@]}
 }
 
+# whole_merge <merge> <first parent> <second parent>: whether the merge is what a merged pull request leaves (see the
+# header); prints why not. A git command that fails is a no.
+whole_merge() {
+  local tree side
+  "${G[@]}" merge-base --is-ancestor "$2" "$3" ||
+    { echo "its second parent ${3:0:12} does not contain main as it was before, ${2:0:12}"; return 1; }
+  tree="$("${G[@]}" rev-parse --verify -q "$1^{tree}")" && side="$("${G[@]}" rev-parse --verify -q "$3^{tree}")" ||
+    { echo "its tree cannot be read"; return 1; }
+  [ "$tree" = "$side" ] || { echo "its tree is not the tree of its second parent ${3:0:12}: it was made or edited by hand"; return 1; }
+}
+
 # remote_tip <local origin/main>: sets TIP to the commit the remote's main is at now.
 remote_tip() {
-  local answer rc=0 path line first last=""
+  local answer rc=0 path line first last="" why
   answer="$(GIT_TERMINAL_PROMPT=0 timeout 120 "${G[@]}" ls-remote origin refs/heads/main 2>/dev/null)" || rc=$?
   [ "$rc" = 0 ] ||
     { echo "check-clean-merge: the remote cannot be read (git ls-remote origin refs/heads/main: exit $rc)" >&2; exit 2; }
@@ -169,6 +190,8 @@ remote_tip() {
     last="${line[0]}"
     [ "${#line[@]}" -eq 3 ] ||
       fail "remote tip: commit ${last:0:12} on main is not a merge of two parents: a push straight to main; stop, and tell the owner"
+    why="$(whole_merge "${line[@]}")" ||
+      fail "remote tip: merge ${last:0:12} on main is not a merged pull request ($why): a push straight to main; stop, and tell the owner"
     first="${line[1]}"
   done <<<"$path"
   [ "$first" = "$1" ] ||
@@ -222,22 +245,31 @@ check_docs_only() {
 
 # check_base <lower approved head> <approved head> <tip>: --base.
 check_base() {
-  local lower="$1" approved="$2" tip="$3" merges_of_main line way why=""
+  local lower="$1" approved="$2" tip="$3" path c rc line=() why
   "${G[@]}" merge-base --is-ancestor "$lower" "$approved" ||
     fail "base: the approved head ${approved:0:12} does not contain the lower approved head ${lower:0:12}"
   "${G[@]}" merge-base --is-ancestor "$lower" "$tip" ||
     fail "base: the lower approved head ${lower:0:12} is not in main (not merged yet, or not with a merge commit)"
-  merges_of_main="$("${G[@]}" rev-list --first-parent --merges --reverse --parents "$lower..$tip")" ||
-    fail "base: the merges of main cannot be read"
+  # The first commit of main that contains the lower approved head decides, whatever comes after it.
+  path="$("${G[@]}" rev-list --first-parent --reverse --parents "$lower..$tip")" || fail "base: the commits of main cannot be read"
   while read -r -a line; do
-    [ "${#line[@]}" -eq 3 ] || continue
-    way="$("${G[@]}" rev-list --first-parent "${line[2]}")" || fail "base: the commits of merge ${line[0]:0:12} cannot be read"
-    case $'\n'"$way"$'\n' in *$'\n'"$lower"$'\n'*) ;; *) continue ;; esac
-    if way="$(walk "$lower" "${line[2]}" "$tip")"; then BASE_MERGE="${line[0]}"; return 0; fi
-    [ -n "$why" ] || why="merge ${line[0]:0:12} brought more than was approved: ${way#CLEAN-MERGE: FAILED }"
-  done <<<"$merges_of_main"
-  [ -n "$why" ] || why="no merge on main's first-parent path leads back to the lower approved head ${lower:0:12}"
-  fail "base: $why"
+    [ "${#line[@]}" -gt 0 ] || break
+    c="${line[0]}" rc=0
+    "${G[@]}" merge-base --is-ancestor "$lower" "$c" || rc=$?
+    [ "$rc" -le 1 ] || fail "base: commit ${c:0:12} of main cannot be read"
+    [ "$rc" = 1 ] || break
+    line=()
+  done <<<"$path"
+  # None, or one whose first parent contains it already: that head is itself a commit of main's first-parent path.
+  if [ "${#line[@]}" -lt 2 ] || "${G[@]}" merge-base --is-ancestor "$lower" "${line[1]}"; then
+    fail "base: the lower approved head ${lower:0:12} was put on main without a merge"
+  fi
+  [ "${#line[@]}" -eq 3 ] || fail "base: commit ${c:0:12}, which brought the lower approved head ${lower:0:12} into main, is not a merge of two parents"
+  # Main as it was before this merge: any branch the lower one took in is an ancestor of today's tip.
+  why="$(TIP_NAME="main before that merge,"; walk "$lower" "${line[2]}" "${line[1]}")" ||
+    fail "base: merge ${c:0:12} brought more than was approved: ${why#CLEAN-MERGE: FAILED }"
+  why="$(whole_merge "${line[@]}")" || fail "base: merge ${c:0:12}, which brought the lower approved head into main, did not take it as it was approved: $why"
+  BASE_MERGE="$c"
 }
 
 check() {
@@ -477,6 +509,19 @@ self_test() {
   chko --remote-tip "$D" "$(mergemain "$(g rev-parse HEAD)")"
   expect "a commit pushed straight to main: exit 1, tell the owner" "1 yes yes" "$rc $(why 'a push straight to main') $(why 'tell the owner')"
   t switch -q doc; t reset -q --hard "$H"
+  # Merges of two parents that no pull request leaves (G1 pass 1 of package 13, S1).
+  g switch -q -c pr "$merged"; printf 'c\n' >"$gh/docs/c.md"; g add -A; g commit -q -m "a pull request"
+  g switch -q -c handmade "$merged"; g merge -q --no-ff --no-commit pr; printf 'evil\n' >"$gh/web/evil.ts"; g add -A
+  g commit -q -m "a local merge with a hand edit"; g push -q -f origin HEAD:main; fetched
+  chko --remote-tip --docs-only "$D" "$(mergemain "$(g rev-parse HEAD)")"
+  expect "a local merge with a hand edit pushed to main: exit 1, tell the owner" "1 yes yes" "$rc $(why 'edited by hand') $(why 'tell the owner')"
+  t reset -q --hard "$H"
+  g switch -q -c stale "$local_tip"; printf 'c\n' >"$gh/docs/c.md"; g add -A; g commit -q -m "a branch behind main"
+  g push -q -f origin "$(g commit-tree 'stale^{tree}' -p "$merged" -p stale -m "takes the branch's tree whole"):refs/heads/main"; fetched
+  chko --remote-tip --docs-only "$D" "$(mergemain "$(git -C "$bare" rev-parse main)")"
+  expect "a merge that took a stale branch's tree and dropped what main had: exit 1" "1 yes yes" \
+    "$rc $(why 'does not contain main as it was before') $(why 'tell the owner')"
+  t reset -q --hard "$H"
   g switch -q -c over "$local_tip^"; g merge -q --no-ff -m "main merged into a branch" "$local_tip"; g push -q -f origin HEAD:main; fetched
   chko --remote-tip "$D" "$D"
   expect "a branch pushed over main, which reaches the old main by a second parent only: exit 1" "1 yes" "$rc $(why 'do not lead back to the local origin/main')"
@@ -539,12 +584,14 @@ self_test() {
     t commit -q -m "$1"; A="$(t rev-parse HEAD)"; chko --docs-only "$A" "$A"
   }
   n=0
-  for p in docs/new.md docs/reference/deep/new.md docs/public/logo.svg docs/.vitepress/config.mts README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md LICENSE; do
+  for p in docs/new.md docs/reference/deep/new.md docs/public/logo.svg docs/.vitepress/config.mts docs/cloud-vs-core/README.md README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md LICENSE; do
     n=$((n + 1)); dc "ok$n" "$p"; expect "accepted: $p" "0 yes" "$rc $(why 'documentation only, 1 path(s)')"
   done
   for p in docs/guide/workflow.md docs/design/operating-model.md docs/runbooks/backup-restore.md CLAUDE.md AGENTS.md docs/CLAUDE.md \
     docs/public/.gitattributes .claude/agents/a.md docs/.claude/agents/a.md kimi/builder.md .gitattributes scripts/x.sh \
-    platform/migrations/0009_nine.sql docs/package.json docs/.vitepress/theme/index.ts docs/new.md.sh notes.md; do
+    platform/migrations/0009_nine.sql docs/package.json docs/.vitepress/theme/index.ts docs/new.md.sh notes.md \
+    docs/cloud-vs-core/source/page.md docs/public/_worker.js docs/public/_worker.js/index.js docs/public/_routes.json \
+    docs/public/functions/api.js functions/api.js; do
     n=$((n + 1)); dc "no$n" "$p"; expect "refused: $p" "1 yes" "$rc $(why 'is not documentation by the table')"
   done
   dc link docs/x.md link; expect "refused: docs/x.md that is a link" "1 yes" "$rc $(why 'mode 120000')"
@@ -567,7 +614,7 @@ self_test() {
 
   echo "12. --base: a package built ahead on another one"
   newrepo ahead
-  local LA LH UA
+  local LA LH UA M
   t switch -q -c lower main; w web/lower.ts "l"; w platform/migrations/0009_lower.sql "x"; LA="$(commit "lower package, approved")"
   t switch -q -c upper; w web/upper.ts "u"; w platform/migrations/0010_upper.sql "x"; UA="$(commit "upper package, approved")"
   chko "$UA" "$UA"; expect "before the lower merge: 0009 and 0010 are both new and above 0008: exit 0" 0 "$rc"
@@ -600,11 +647,57 @@ self_test() {
   t switch -q -c carrier main; w web/carrier.ts "c"; commit "another package" >/dev/null; t merge -q --no-ff -m "takes the lower one along" l-through
   t switch -q main; t merge -q --no-ff -m "Merge the other package" carrier; setmain
   t switch -q u-through; H="$(mergemain)"; chko --base "$LA" "$UA" "$H"
-  expect "the lower package came into main inside another branch only: exit 1" "1 yes" "$rc $(why "no merge on main's first-parent path")"
+  expect "the lower package came into main inside another branch only: exit 1" "1 yes yes" "$rc $(why 'brought more than was approved') $(why 'condition 1')"
   aheadcase ff
   t switch -q main; t merge -q --ff-only l-ff; setmain
   t switch -q u-ff; w docs/history/build-log.md "record"; H="$(commit "record")"
-  chko --base "$LA" "$UA" "$H"; expect "the lower package was put on main without a merge: exit 1" "1 yes" "$rc $(why "no merge on main's first-parent path")"
+  chko --base "$LA" "$UA" "$H"; expect "the lower package was put on main without a merge: exit 1" "1 yes" "$rc $(why 'was put on main without a merge')"
+  # One merge decides (G1 pass 1 of package 13, B1). laterbranch <name>: a second branch from the same lower approved head,
+  # with a record only, merged after the lower package; then the upper package takes main in and is checked.
+  laterbranch() {
+    t switch -q -c "r-$1" "$LA"; w docs/plans/next.md "a plan ($1)"; commit "plan $1" >/dev/null
+    t switch -q main; t merge -q --no-ff -m "Merge the plan branch $1" "r-$1"; setmain
+    t switch -q "u-$1"; H="$(mergemain)"; chko --base "$LA" "$UA" "$H"
+  }
+  aheadcase changed2
+  t switch -q l-changed2; w web/l-changed2.ts "changed after the approval"; commit "lower changed after its approval" >/dev/null
+  t switch -q main; t merge -q --no-ff -m "Merge the changed lower package" l-changed2; M="$(t rev-parse --short=12 HEAD)"
+  laterbranch changed2
+  expect "changed after the approval, then a plan branch from the same head merged: exit 1, naming the first merge" "1 yes yes" \
+    "$rc $(why "merge $M brought more than was approved") $(why 'condition 2')"
+  aheadcase squashed2
+  t switch -q main; t merge -q --squash l-squashed2 >/dev/null; commit "lower, squashed" >/dev/null
+  laterbranch squashed2
+  expect "squashed, then a records branch from the same head merged: exit 1" "1 yes" "$rc $(why 'does not contain main as it was before')"
+  aheadcase ff2
+  t switch -q main; t merge -q --ff-only l-ff2
+  laterbranch ff2
+  expect "put on main without a merge, then a records branch from it merged: exit 1" "1 yes" "$rc $(why 'was put on main without a merge')"
+  aheadcase took
+  t switch -q -c unreviewed main; w web/unreviewed.ts "x"; commit "a branch nobody reviewed" >/dev/null
+  t switch -q l-took; t merge -q --no-ff -m "takes another branch in" unreviewed
+  t switch -q main; t merge -q --no-ff -m "Merge the lower package" l-took; setmain
+  t switch -q u-took; H="$(mergemain)"; chko --base "$LA" "$UA" "$H"
+  expect "the lower package took an unreviewed branch in after its approval: exit 1" "1 yes" "$rc $(why 'condition 3c')"
+  # What the deciding merge itself holds (S1).
+  aheadcase dropped
+  t switch -q main; t merge -q --no-ff -s ours -m "Merge the lower package" l-dropped; setmain
+  t switch -q u-dropped; H="$(mergemain)"; chko --base "$LA" "$UA" "$H"
+  expect "the merge dropped the lower package (-s ours): exit 1" "1 yes" "$rc $(why 'edited by hand')"
+  aheadcase edited
+  t switch -q main; t merge -q --no-ff --no-commit l-edited; w web/evil.ts "x"; commit "Merge the lower package, with a hand edit" >/dev/null; setmain
+  t switch -q u-edited; H="$(mergemain)"; chko --base "$LA" "$UA" "$H"
+  expect "the merge of the lower package was edited by hand: exit 1" "1 yes" "$rc $(why 'edited by hand')"
+  # --base with --remote-tip: the lower package was merged on the remote, the local origin/main is behind.
+  aheadcase both
+  t switch -q main; t merge -q --no-ff -m "Merge the lower package" l-both
+  t init -q --bare -b main "$tmp/ahead.git"; t push -q "$tmp/ahead.git" main; t remote add origin "$tmp/ahead.git"
+  t switch -q u-both; H="$(mergemain main)"
+  chko --remote-tip --base "$LA" "$UA" "$H"
+  expect "--base with --remote-tip, the local origin/main behind: exit 0" "0 yes yes" "$rc $(why 'was merged as approved in') $(why 'main on the remote')"
+  chko --base "$LA" "$UA" "$H"; expect "  ... without --remote-tip: exit 1" "1 yes" "$rc $(why 'is not in main')"
+  chko --remote-tip --docs-only --base "$LA" "$UA" "$H"
+  expect "  ... with --docs-only, for a package of code: exit 1" "1 yes" "$rc $(why 'is not documentation by the table')"
 
   echo "13. Usage of the options"
   local text='[options] <approved head> <head>'

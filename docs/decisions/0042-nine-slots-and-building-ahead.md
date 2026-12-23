@@ -57,15 +57,18 @@ owner asked for more to be done early. Nine slots need more than larger numbers:
   files is the cap. Without the folder slots 1 to 9 refuse; only slot 0, for CI and a clone without slots, goes on without a cap. The lock is held by a small process of its
   own that ends with the script. A lock the script held itself would pass to every program it starts, and one left running would keep the ticket.
 - **What is reviewed is what is merged.** A package built ahead is reviewed once, on a head that holds the approved head below it. The merge
-  check then asks (`--base`) that the lower package came into `main` by a merge commit, with nothing after its approval but record commits
-  and clean merges of `main`. So it is never squashed.
+  check then asks (`--base`) that the first merge that brought the lower approved head into `main` holds nothing after that approval but record
+  commits and clean merges of `main`, and has exactly the tree of its second parent. That one merge decides; a later one from the same head
+  changes nothing. So the lower package is never squashed. A revert on `main` afterwards the check does not see: it counts as dropped.
 - **The guard stays as strict as it was.** A moved `main` or `origin/main` still fails every open comparison. A documentation merge is made on
   GitHub, and a fetch brings its objects without moving a ref. The local `origin/main` is then behind, so the merge check asks the remote
-  for the tip (`--remote-tip`), and it takes only documentation by a fixed table (`--docs-only`).
+  for the tip (`--remote-tip`), and it takes only documentation by a fixed table (`--docs-only`). Every new step of `main` must be what a merged
+  pull request leaves: a merge that contains the `main` before it and has the tree of its second parent. Anything else is a push by hand.
 - **Numbers rise on `main`.** A fresh copy and CI apply 0009 before 0010 and pass. The live stack, which has 0010 already, would refuse 0009 at the
   deploy. The merge check always looks at this, so the refusal comes before the live stack is touched.
 - **The standing acceptance asks for proof.** Each failure line needs the command that caused it, not a likelihood. Data, secrets, live containers,
-  other projects, anything a reviewer changed and the orchestrator's own slips stay with the owner.
+  other projects, anything a reviewer changed and the orchestrator's own slips stay with the owner. The owner's standing approval of
+  recommended answers (2026-12-04) does not widen it: a failed comparison outside it waits for the owner.
 
 ## Consequences
 

@@ -113,7 +113,8 @@ bash "$F/agent-fingerprint.sh" slot-event <log> <slot> agent-start|agent-end|orc
                                          # main only, HEAD contains origin/main (after the orchestrator's own fetch), and a
                                          # new migration or realm script has a number above the highest on main
 ./scripts/check-clean-merge.sh --base <lower approved head> <approved head> HEAD   # a package built ahead: the one below
-                                         # came into main by a merge commit, as it was approved
+                                         # came into main by a merge commit, as it was approved (the first
+                                         # merge that holds that head decides)
 ./scripts/check-clean-merge.sh --remote-tip --docs-only <approved head> HEAD   # a documentation merge while agents work: the
                                          # tip is the remote's (it prints the one fetch allowed then), documentation only
 ./scripts/check-secrets.sh [files...]    # before a commit: changes vs HEAD + untracked files (+ named files)
@@ -363,11 +364,12 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   per chain, its number reserved in `docs/roadmap/index.md`; numbers reach `main` in rising order. Under 400 GB of free disk
   start nothing new until the owner has been told.
 - **Building ahead** ([the rules](docs/guide/workflow.md#building-ahead)): the next package may start on the checkpoint
-  commit of a finished one, at most two unmerged packages below a third; its plan and gate log say `Built ahead on:`. When
+  commit of a finished one, at most two unmerged packages below a third; its plan and gate log say `Built ahead on:`,
+  the gate log with the lower approved head to pass to `--base`. When
   the lower one changes, merge its head into the upper branch while no agent runs there, and prove again what the page's
   table says. The final G1 starts only on a head that holds the lower approved head, over
   `<lower approved head>..<upper head>`. The base is merged first, always with a merge commit; then retarget, merge `main`
-  in, and run the merge check with `--base`.
+  in, and run the merge check with `--base`. A lower package reverted on `main` counts as dropped; the check does not see it.
 - **Guards:** never run the fingerprint script in the watched slot's worktree, which that slot's builder may change:
   at the clean start export `scripts/agent-fingerprint.sh` and `scripts/slots.sh` from `origin/main`
   (never from the slot's branch) side by side into a folder of your own scratch folder (never a work tree, never a
@@ -395,7 +397,8 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   Docker object of this project or a file in a slot's scratch folder), and you checked it; you record it in the pull
   request and the gate log and report each one to the owner. It never covers a secret, data, a live container, another
   project, a slot under review, any change a reviewer made, a builder's change to the index, a ref, the stash, `.git/`, `.env`
-  or `backups/`, a Kimi run, a line without a proven cause, or your own act. "NOT DECIDED" is neither a failure nor a pass: match every CHECK item to its cause as that page says; an
+  or `backups/`, a Kimi run, a line without a proven cause, or your own act; the standing
+  approval of 2026-12-04 does not widen it, and a failed comparison outside it waits for the owner. "NOT DECIDED" is neither a failure nor a pass: match every CHECK item to its cause as that page says; an
   item left open for a slot holds up the merge. Other projects'
   containers, volumes and networks that changed are a warning with their names, to attribute by names and ages
   before accepting; what cannot be attributed goes to the owner. Another project's container attached to a

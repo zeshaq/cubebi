@@ -10549,3 +10549,38 @@ owner agreed to on 2026-12-22 and 2026-12-23, and `check-clean-merge.sh` checks 
 - **Not verified:** CI; a real merge of documentation while an agent runs, which the orchestrator makes and records here; the fetch command with git
   2.48 or later (this host has 2.43). That an agent started from the changed definitions runs on
   that model and effort is seen only after the merge. No rehearsal ran: nothing of the stack, its images or its scripts changed.
+
+### Fix round 1 (after G1 pass 1: changes required, 1 blocker, 2 should fix)
+
+Built in slot 3 by `opus-builder`, Claude Opus 5.6.
+
+- **B1, `--base` took a later merge for the lower package's.** It tried every merge on `main` and went on after one that failed. With the lower package
+  changed or squashed, a plan branch from the same head, merged later, was enough to pass. **Changed:** one merge decides, the first commit on `main`'s first-parent
+  path that contains the lower approved head. If it fails, no later one is looked at.
+- **S1, a merge commit on `main` was not looked at itself.** Hand edits and `-s ours` passed. **Changed:** the merge that decides, and each step of
+  `--remote-tip`, must have the tree of its second parent, and that parent must contain the first. The second half goes beyond the finding. Without it the
+  squashed history of B1 still passes, and so does a merge that takes a stale branch's tree whole and drops what `main` had.
+- **Two more ways to pass, found on the way.** A lower package that took an unreviewed branch in after its approval passed, because after the merge that
+  branch is an ancestor of `main`; its merges are now held against `main` as it was before. A lower head put on `main` without a merge passed once a branch from
+  it was merged; that is refused too.
+- **S2, the standing approval of 2026-12-04 and the standing acceptance.** The operating model and
+  [the standing acceptance](/guide/workflow#the-standing-acceptance) say now that the approval does not widen the exception, and that a failed comparison outside it waits for the
+  owner; `CLAUDE.md` and ADR 0042 say it too. The same holds for a "NOT DECIDED" item without a cause, and for a `main` that was rewritten or pushed to directly.
+- **`--docs-only`** refuses `docs/cloud-vs-core/source/` and what Cloudflare Pages runs as code. By its documentation and the source of `wrangler` that is
+  `_worker.js` in the built site, a file or a folder, with `_routes.json` for the requests it gets. `functions/` is read where the deploy is run, the root of
+  the repository, which the table never accepted; `docs/public/functions/` is refused as well. `_headers` and `_redirects` are settings, not code, and stay accepted.
+- **Texts:** the gate log's line `Built ahead on:` names the lower approved head to pass to `--base`; a lower package reverted on `main` counts as dropped, which the
+  check does not see; the security tier names the whole workflow page.
+
+**Verified**
+
+- `check-clean-merge.sh --self-test`: 127 assertions, 0 failed (109 before). Two older cases now expect another message: the lower package inside another branch, and
+  the one put on `main` without a merge.
+- **The new cases against the old logic** (its three functions put back in a scratch copy): 13 of the 18 fail, all five histories of the review among them; each had
+  passed with exit 0. The other five hold what was right already: `--base` with `--remote-tip` (three), an accepted page and a refused `functions/` at the root.
+- **Nine faults** planted one at a time in scratch copies, one per new rule, each made at least one case fail.
+- **This repository's history, read only:** all 82 merges on `main` have the tree of their second parent. In all but one the second parent contains the
+  first; the exception is pull request 2 of 2026-12-02, from before the rule.
+- `agent-fingerprint.sh --self-test`: 275, 0 failed. `run-kimi.sh --self-test`, which reads the workflow page, `CLAUDE.md` and the definitions: 318, 0 failed.
+- The docs build, with the block of `CLAUDE.md` as written.
+- **Not verified:** CI. No rehearsal ran: nothing of the stack changed. `--base` was not run again on this repository, because it writes loose objects there.

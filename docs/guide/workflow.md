@@ -169,7 +169,9 @@ orchestrator may accept one itself when all of this is true:
   fingerprinted);
 - the orchestrator's own act; a line it cannot attribute, or attributes by likelihood.
 
-Those stop the work and go to the owner, as before. When in doubt it is not covered.
+Those stop the work and go to the owner, as before. When in doubt it is not covered. **The owner's standing approval of
+recommended answers (2026-12-04, [operating model](/design/operating-model)) does not widen this exception: a failed
+comparison outside it waits for the owner.**
 
 **A review** counts after such an acceptance only when every failure line lies wholly outside the reviewed slot and the
 live stack. Every other review with a failed comparison is discarded and run again.
@@ -186,7 +188,7 @@ belongs to one of two classes:
   matched to that logged event by its text and time and are closed at once.
 - **(b) Everything else of another slot:** the index, a `.git` entry, a worktree added or removed, a ref that is not its
   branch, an object outside its families. It needs the command that caused it and its time, a logged act of the
-  orchestrator included, and stops the work without one.
+  orchestrator included, and stops the work without one; the standing approval of 2026-12-04 does not stand in for it.
 
 Items of one cause may share a line, but the items explained must be as many as the items printed.
 
@@ -686,7 +688,8 @@ Since task 1.1.13 the next package may be built on a finished one before that on
 
 1. **Start.** The next package may start when the one below is built, its evidence check passed and its checkpoint is
    committed. Its branch starts at that commit, its pull request targets that branch, and the plan and the gate log say
-   `Built ahead on: <branch> at <commit>`. At most two unmerged packages lie below a third (D-1.1-w12).
+   `Built ahead on: <branch> at <commit>`. Once the lower package is approved, the line in the gate log also names the
+   head to pass to `--base`: `; lower approved head <commit>`. At most two unmerged packages lie below a third (D-1.1-w12).
 2. **The lower branch changes.** The orchestrator merges the lower head into the upper branch in the upper slot, only while
    no agent runs there. A conflict is a builder's.
 3. **What is proven again:**
@@ -703,9 +706,12 @@ Since task 1.1.13 the next package may be built on a finished one before that on
    `git diff` of the two is exactly the upper package. A fault it finds in the lower package goes to that package.
 5. **Merge.** The base is merged first, always with a merge commit. Then the upper pull request is retargeted to `main`,
    `main` is merged in (`main`, never the lower branch, after the upper approval), and the merge check runs with
-   `--base <lower approved head>`. CI and the evidence are those of the merged head.
+   `--base <lower approved head>`, the one the gate log's line names. The first merge that brings that head into `main`
+   decides: when it is not the lower package as it was approved, the check fails, whatever is merged later. CI and the
+   evidence are those of the merged head.
 6. **The lower package is dropped:** the upper one stops, and a builder rebuilds it on `main` as a new branch. Nothing is
-   force-pushed.
+   force-pushed. A lower package that was merged and then reverted on `main` counts as dropped. The merge check does not
+   see a revert, so the orchestrator looks for one before the upper merge.
 
 ### Documentation merges
 
@@ -726,7 +732,8 @@ comparison, so the merge is made on GitHub and nothing here moves.
    condition 5 asks for both, for example for the security page).
 3. `./scripts/check-clean-merge.sh --remote-tip --docs-only <approved head> <head>`. It asks the remote for the tip, and
    accepts only the paths of its own table: pages under `docs/` (not this page, the operating model or the restore
-   runbook), `docs/public/`, `docs/.vitepress/config.mts`, and `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
+   runbook, and never the snapshot in `docs/cloud-vs-core/source/`), `docs/public/` without what Cloudflare Pages runs as
+   code (`_worker.js`, `_routes.json`, `functions/`), `docs/.vitepress/config.mts`, and `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
    `SECURITY.md` and `LICENSE` at the root.
 4. `gh pr merge <number> --repo <owner>/<repo> --merge --match-head-commit <head>`. Never `--delete-branch` (it also changes
    the local repository), `--squash`, `--rebase`, `--auto` or `--admin`.
@@ -735,7 +742,8 @@ comparison, so the merge is made on GitHub and nothing here moves.
 
 All five merge conditions hold as before; only the way the tip is read differs. A live deploy, a merge of anything else, a
 tag and a pull still wait for a pause. When the check says that history was rewritten or that something was pushed straight
-to `main`, the orchestrator stops and tells the owner.
+to `main` (a merge made or edited by hand counts as that), the orchestrator stops and waits for the owner's answer; the
+standing approval of 2026-12-04 does not give it.
 
 ### Pauses
 
@@ -766,7 +774,7 @@ it without a gate P review of that change.
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour. Not a change to a marked block (`# runbook-block: …`) of `docs/runbooks/backup-restore.md`: that is code, reviewed at standard or above | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/shell.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the whole of this page, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/shell.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
 
 A **scoped pass** follows every fix round that changed code, configuration, scripts or documentation content
 (loop step 8), at every tier. It is scoped to the earlier report and the fix commits; it does not reopen what was
@@ -970,8 +978,10 @@ the slot cases of format v8 with throwaway worktrees of its own.
   newest merge's second parent is that tip; the head contains that tip; and every new file with a number under
   `platform/migrations/` or `keycloak/realm/` has one above the highest there on `main`, no two the same. Three options add
   to that: `--remote-tip` takes the tip from the remote, not from the local `origin/main`, and fails when `main` was
-  rewritten or pushed to directly; `--docs-only` accepts only documentation, by a fixed table; `--base <lower approved head>`
-  asks that the package below was merged as it was approved ([reference](/reference/configuration#guard-script-options)). It has a
+  rewritten or pushed to directly, also with a merge made or edited by hand; `--docs-only` accepts only documentation, by a
+  fixed table; `--base <lower approved head>` asks that the first merge that brought that head into `main` was the package
+  below as it was approved. Both options hold a merge on `main` to what a merged pull request leaves: its second parent
+  contains the first, and its tree is the second parent's ([reference](/reference/configuration#guard-script-options)). It has a
   `--self-test` in throwaway repositories (CI's `keycloak` job runs it).
 
 ## Adding a migration

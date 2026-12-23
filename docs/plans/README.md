@@ -88,7 +88,8 @@ One row per gate pass, added by the orchestrator when the pass returns:
   used. The report's own model line is checked against it. A review launched at another effort is run again.
 - **Findings:** blockers / should fix / notes.
 - **Report:** the repository path of the filed report under `docs/history/reviews/`.
-- **Below the table,** when they apply: `Built ahead on: <branch> at <commit>`; why a package is paused; and each failed
+- **Below the table,** when they apply: `Built ahead on: <branch> at <commit>; lower approved head <commit>`
+  (the head to pass to `--base`, added once the lower package is approved); why a package is paused; and each failed
   comparison accepted under the standing acceptance, with its failure lines, the commands and the check.
 - **Built by** (gate logs started after task 1.1.7; older logs keep nine columns): for a G1 pass, who built the
   reviewed range: `opus-builder` (Opus 5.6, `low`), or Kimi with the version, the run folder and the `tree_after_patch` of its
