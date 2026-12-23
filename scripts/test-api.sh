@@ -619,7 +619,7 @@ if selected '*.test.mjs'; then
     -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e CUBEBI_INTERNAL_TOKEN_LENGTH="$token_len" -e CUBEBI_FIRST_ADMIN_PASSWORD -e CUBEBI_FIRST_ADMIN_SKIP \
     -e APITEST_USER_1 -e APITEST_PASSWORD_1 -e APITEST_USER_2 -e APITEST_PASSWORD_2 \
     -e APITEST_USER_3 -e APITEST_PASSWORD_3 -e APITEST_USER_4 -e APITEST_PASSWORD_4 \
-    -e APITEST_USER_13 -e APITEST_PASSWORD_13 \
+    -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \
     "$NODE_IMAGE" node --test --test-concurrency=1 --test-reporter=spec --test-timeout=120000 'api/*.test.mjs' || rc=$?
   RAN+=('*.test.mjs')
 fi

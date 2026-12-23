@@ -1,6 +1,6 @@
 # Phase 5: Operations, model workflow and data lakes
 
-**Milestone M5: Operable and extensible · Status: Not started · Rough effort: 6–9 weeks**
+**Milestone M5: Operable and extensible · Status: In progress · Rough effort: 6–9 weeks**
 
 Three independent tracks. **5A** lets an operator see what is slow and why. **5B** gives model changes a branch,
 a review and a safe path to production. **5C** connects lakehouse data sources.
@@ -35,7 +35,7 @@ a review and a safe path to production. **5C** connects lakehouse data sources.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.3.1 | Status page for every service (`/readyz`, `/livez`, database, Cube Store, queue depth) | S | | ☐ |
+| 5.3.1 | Status page for every service (`/readyz`, `/livez`, database, Cube Store, queue depth) | S | | ✅ |
 | 5.3.2 | Operator alerts on service health through the Phase 4 channels | S | 5.3.1, 4.3.1 | ☐ |
 
 ## Track 5B: Model workflow (2–3 weeks)

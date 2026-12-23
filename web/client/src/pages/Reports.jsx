@@ -9,6 +9,7 @@ import ErrorState from '../ui/ErrorState.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
+import SchedulePreview from '../components/SchedulePreview.jsx';
 
 /** What a report shows and where from: its type and its view, or that it is Semantic SQL (always a table). */
 export function describeReport(report) {
@@ -22,6 +23,7 @@ export function describeReport(report) {
 // New report or Delete (plan 1.5 package 1).
 export default function Reports() {
   const writes = can('content.write');
+  const [preview, setPreview] = useState(false);
   const [reports, setReports] = useState(null);
   const [error, setError] = useState(null);
   const [failed, setFailed] = useState(null);
@@ -42,7 +44,8 @@ export default function Reports() {
   };
   return (
     <div className="page">
-      <PageHeader title="Saved reports" primary={writes && <Button variant="primary" href="#/explore">New report</Button>} />
+      <PageHeader title="Saved reports" controls={writes && <Button onClick={() => setPreview(true)}>Preview schedule</Button>} primary={writes && <Button variant="primary" href="#/explore">New report</Button>} />
+      {writes && preview && <SchedulePreview onClose={() => setPreview(false)} />}
       {error && (isRoleRefusal(error.message)
         ? <NoAccess compact />
         : <ErrorState what="The report could not be deleted" message={error.message} onRetry={() => remove(error.report)} />)}

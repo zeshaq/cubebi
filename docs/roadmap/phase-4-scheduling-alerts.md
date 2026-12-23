@@ -1,6 +1,6 @@
 # Phase 4: Scheduling, deliveries and alerts
 
-**Milestone M4: BI that comes to you · Status: Not started · Rough effort: 4–6 weeks**
+**Milestone M4: BI that comes to you · Status: In progress · Rough effort: 4–6 weeks**
 
 Dashboards arrive by email or chat on a schedule, alerts fire when a number crosses a line or looks unusual, and
 anything on screen can be downloaded as an image or PDF.
@@ -15,8 +15,8 @@ anything on screen can be downloaded as an image or PDF.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 4.1.1 | Decide O6. `worker/` service (`cubebi-worker`) with a Postgres-backed job queue: retries with back-off, timeouts, concurrency limits **Reworked 2026-12-08 (O14):** a small job runner for CubeBI's own jobs only; no channel or queue design beyond that. | M | 1.1.4 | ☐ |
-| 4.1.2 | Schedules: four forms (hourly, daily, weekly, monthly) with a time zone, next-run preview, pause and resume, missed-run policy after downtime | M | 4.1.1 | ☐ |
+| 4.1.1 | Decide O6. `worker/` service (`cubebi-worker`) with a Postgres-backed job queue: retries with back-off, timeouts, concurrency limits **Reworked 2026-12-08 (O14):** a small job runner for CubeBI's own jobs only; no channel or queue design beyond that. | M | 1.1.4 | ✅ |
+| 4.1.2 | Schedules: four forms (hourly, daily, weekly, monthly) with a time zone, next-run preview, pause and resume, missed-run policy after downtime | M | 4.1.1 | ✅ |
 | 4.1.3 | Run history with status, duration and error; admin page; a failed run is told to the owner in the inbox (4.6) | M | 4.1.2 | ☐ |
 | 4.1.4 | Every job runs as its owner: the worker asks the platform for the owner's Cube token; a disabled owner stops the job **Reworked 2026-12-08 (O12):** the job reaches governed data through DataMesh as its named person; a person losing access stops the job. | M | 4.1.1, 1.4.1 | ☐ |
 
@@ -66,7 +66,7 @@ trusted or ignored.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 4.6.1 | In-app notifications: alert fired, delivery failed, something shared with you; unread count; mark as read | M | 1.6.4 | ☐ |
+| 4.6.1 | In-app notifications: alert fired, delivery failed, something shared with you; unread count; mark as read | M | 1.6.4 | ✅ |
 
 ### 4.7 Scheduled agent tasks
 
@@ -97,6 +97,8 @@ trusted or ignored.
 Deliveries to Google Sheets, a native Slack app, SMS. See the [backlog](backlog).
 
 ## Change log
+
+- **2026-12-24.** The [worker](/guide/jobs) provides dispatch, retry and recovery. Reports has a preview of the next five runs. The [inbox](/guide/inbox) handles direct shares. Per plan 4.4 package 6 this completes the inbox interface. Alert and delivery writers remain with their respective features. The worker has no production job handlers yet.
 
 - 2026-12-02: Page created.
 - 2026-12-08: Scope changed on the owner's word after O10 ("cubebi will always run on Datamesh") and O11–O15 (defaults): channels (4.3) replaced by DataMesh's; 4.4.3 dropped (no pre-aggregations on DataMesh data); 4.1 reduced to CubeBI's own jobs, run as the person through DataMesh. Rendering, deliveries, alert rules, the inbox and scheduled AI tasks stay.

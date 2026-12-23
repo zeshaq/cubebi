@@ -43,16 +43,18 @@ are in.
 The host must be able to pull images from Docker Hub once, or have them loaded already. After that the stack needs
 no internet access.
 
-**Check for conflicts first.** The stack uses subnet `10.246.10.0/24` and localhost ports 18450–18452; 18454
-stays reserved for it, unused since Cube's SQL API was closed (task 1.4.10, [ADR 0029](/decisions/0029-sql-protocol-closed)):
+**Check for conflicts first.** The stack uses subnet `10.246.10.0/24` and loopback ports 18450 (app),
+18451 (Cube), 18452 (database) and 18456 (Keycloak administration). The optional docs site uses 18455.
+Port 18454 is reserved for the closed SQL API ([ADR 0029](/decisions/0029-sql-protocol-closed)).
 
 ```sh
-ss -tln | grep -E ':1845[0-4] ' ; ip -4 route | grep 10.246.10 ; docker ps -a --format '{{.Names}}' | grep '^cubebi-'
+ss -tln | grep -E ':1845[0-6] '
+ip -4 route | grep -F 10.246.10
+docker ps -a --format '{{.Names}}' | grep '^cubebi-'
 ```
 
-No output means no conflict. If something is taken, change the port mappings and subnet in `docker-compose.yml`
-(the rehearsal script does exactly this with `sed`, as a worked example) and tell the scripts with `CUBEBI_URL`,
-`CUBE_URL` and `CUBEBI_SUBNET`.
+Investigate existing containers and port conflicts before starting. Use the [service status report](service-status)
+for a running installation.
 
 ## 2. Get the code and create secrets
 
@@ -93,7 +95,8 @@ publishes the app on `127.0.0.1:18450`. Expect one to three minutes on first run
 Keycloak ([ADR 0022](/decisions/0022-keycloak-behind-the-proxy)) comes up in the same `up`: the one-shot
 `cubebi-db-setup` creates its role and database `keycloak` in `cubebi-db`, `cubebi-keycloak` starts (about 20 seconds;
 it publishes no port), the one-shot `cubebi-realm` creates the permanent administrator `admin` of realm `master`,
-removes the temporary bootstrap admin and points `master` at the admin listener; it also creates the once-only `owner`
+removes the temporary bootstrap admin, applies the pending realm scripts (`0001`–`0007` on a fresh install, including the
+read-only directory client `bi-directory`) and points `master` at the admin listener; it also creates the once-only `owner`
 of realm `cubebi` as described below. Only then does `cubebi-proxy` start,
 with the app on 18450 and Keycloak's admin console on `http://127.0.0.1:18456/auth/admin/` (sign in as `admin` with
 `KEYCLOAK_ADMIN_PASSWORD` from `.env`). Both one-shot containers stay "exited" like `cubebi-migrate`.
@@ -354,7 +357,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 200 checks (204 on a copy, 202 in CI); exits non-zero on any failure
+./scripts/verify.sh         # exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -643,6 +646,7 @@ task [5.10.5](/roadmap/phase-5-ops-modeling-lakes), the live switch; until then 
 |---|---|---|
 | `required variable … is missing a value` | No `.env`, or (for a `KEYCLOAK_…` key or `CUBEBI_SESSION_KEY`) an `.env` from before the commit that added the key | Run `scripts/init-env.sh`, or `scripts/init-env.sh --add-missing` for an existing `.env` |
 | `up` fails at `cubebi-realm`: "the bootstrap admin temp-admin could not sign in either" | `KEYCLOAK_ADMIN_PASSWORD` was changed in `.env` alone, or a restored `keycloak` dump holds another administrator password | Follow [Rotating the administrator's password](/decisions/0022-keycloak-behind-the-proxy#rotating-the-administrator-s-password): change it in the console first, or create a temporary admin with `kc.sh bootstrap-admin` while Keycloak is stopped; then `up` again. `docker logs cubebi-realm` says what it tried |
+| `up` fails at `cubebi-realm` (exit 2) naming `KEYCLOAK_DIRECTORY_CLIENT_SECRET` | The value is under 32 URL-safe characters, or equal to `KEYCLOAK_PLATFORM_CLIENT_SECRET` | Put a fresh independent value (for example `openssl rand -hex 32`) in `.env` and run the same `up` again; `cubebi-realm` sets the client's secret from it |
 | `up` fails at `cubebi-db-setup` with exit 3 ("REFUSED: a set-aside Keycloak database exists") | A restore of the `keycloak` database was not finished: a `keycloak_saved_…` database exists beside a missing or empty `keycloak` | Finish the restore, or put the set-aside database back ([Backup and restore](/runbooks/backup-restore)); nothing was created or changed |
 | The admin console on 18456 answers `{"error":"Host not allowed"}` | The address bar holds `localhost:18456` or another name | Use exactly `http://127.0.0.1:18456/auth/admin/`; the admin listener accepts no other `Host` |
 | `cubebi-db` never becomes healthy (`up --wait` fails) | The first-start script failed or was interrupted (bad `SEED_ANCHOR_DATE`, full disk, a stop or reboot during the seed), so the `cubebi_init_complete` marker was never written. Postgres skips its init scripts once the data folder exists, so a restart does not repair it | Read `docker logs cubebi-db` to find the cause and correct it. Then start from an empty volume: `docker compose down -v` (**this deletes the data volumes**; on a new install there is nothing to lose) and `docker compose up -d --build --wait` |
@@ -665,6 +669,6 @@ task [5.10.5](/roadmap/phase-5-ops-modeling-lakes), the live switch; until then 
 
 ## Upgrading the admin directory
 
-Before deploying a revision containing realm migration 0007, run `./scripts/init-env.sh --add-missing` in the deployment checkout. This generates `KEYCLOAK_DIRECTORY_CLIENT_SECRET` for the new read-only client. Keep it independent of the sign-in secret. Follow the usual backup and deployment procedure, verify the stack, then open **People** and **Groups** as an Admin. See [People and access](/runbooks/people-and-access).
+Before deploying a revision containing realm script `0007_directory_client.sh`, run `./scripts/init-env.sh --add-missing` in the deployment checkout. This generates `KEYCLOAK_DIRECTORY_CLIENT_SECRET` (64 hex digits) for the new read-only client `bi-directory`. It must stay independent of `KEYCLOAK_PLATFORM_CLIENT_SECRET` and at least 32 URL-safe characters: `cubebi-realm` refuses the deploy (exit 2) if it is not, and the platform refuses to start. No database migration is involved. Follow the usual backup and deployment procedure (`docker compose up -d --build --wait --remove-orphans`); `cubebi-realm` applies `0007` and sets the client's secret from `.env`, then verify the stack and open **People** and **Groups** as an Admin. See [People and access](/runbooks/people-and-access).
 
-To rotate the directory credential, replace only that value in the protected environment file with a fresh random 64-character hex string. Redeploy the realm and platform together. The directory can be temporarily unavailable until they agree. An issued access token may remain valid until it expires (five minutes on the tested realm).
+To rotate the directory credential, replace only that value in the protected environment file with a fresh random 64-character hex string (keeping it different from the sign-in secret), then run the usual `docker compose up -d --build --wait --remove-orphans`: `cubebi-realm` reconciles the client's secret on every `up` when it differs, and the recreated platform reads the new value. The directory can be temporarily unavailable until they agree. An issued access token may remain valid until it expires (five minutes on the tested realm).

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyze } from './result/analyze.js';
-import { cubeApi, loadMeta, shown } from '../api.js';
+import { cancelQuery, cubeApi, loadMeta, shown } from '../api.js';
 import { queryReady } from './dashboardChanges.js';
 import { sqlReady, sqlResultSet } from './reportQuery.js';
 
@@ -15,7 +15,7 @@ const KINDS = {
  * The caller's id for one Cube call (plan 2.0 package 1, rule R5): 32 hex characters from the browser's random source,
  * passed to the Cube client as baseRequestId and sent as x-request-id. The platform keeps a caller's id that matches
  * CALLER_REQUEST_ID (platform/src/cubeProxy.ts) as the suffix of the id it mints, so a failed call's ErrorState can show
- * this id as its reference and it is the end of at most one query_log.request_id (none when the call never reached Cube
+ * this id as its reference across the polls of this call (none when the call never reached Cube
  * or its log batch was dropped). getRandomValues, not randomUUID: it needs no secure context.
  */
 export function newRequestId() {
@@ -43,8 +43,14 @@ const isAbort = (e) => e?.name === 'AbortError';
  * With `slowAfter` (milliseconds; the dashboard's tiles and, since plan 2.0 package 4, Explore's result), `slow` turns
  * true when no answer has come by then, and `stop` (Stop waiting) aborts the load and sets `stopped`; `retry` loads
  * again. After a stop the earlier result stays in the state: the caller shows the stopped state in its place. The report
- * page passes no `slowAfter`: it gets the abort on change and unmount, not the notice. A load that waits for the sign-in service when it is aborted
+ * page also shows the notice after 30 seconds. A load that waits for the sign-in service when it is aborted
  * stays counted in the banner until its next retry (api.js keeps it; plan 2.0 package 3, step 6).
+ *
+ * Server cancellation (plan 2.7, D-2.7-h, packages 3 and 4): every `run` call mints its own caller id and keeps it in
+ * `inFlight` until that load settles, so all sub-queries of a `viz` result (ranking, main, Other, earlier) and a SQL
+ * load are covered; the Cube client's polls of one load reuse its id. `stop` cancels every id still in flight, and
+ * cleanup (leaving or changing the query) does so only once the `slowAfter` notice has fired. Ordinary changes before
+ * the notice only abort locally, so typing sends no cancel requests. `cancelQuery` is best-effort and fire-and-forget.
  */
 export default function useCubeQuery(query, { slowAfter, kind = 'json', viz } = {}) {
   const key = JSON.stringify([kind, query, viz?.result, viz?.type === 'kpi']);
@@ -57,14 +63,26 @@ export default function useCubeQuery(query, { slowAfter, kind = 'json', viz } = 
     let live = true;
     const controller = new AbortController();
     let slowTimer = null;
+    let noticed = false;
+    const inFlight = new Set();
     setState((s) => ({ ...s, loading: true, slow: false, stopped: false, error: null, reference: null }));
-    if (slowAfter) slowTimer = setTimeout(() => { if (live) setState((s) => ({ ...s, slow: true })); }, slowAfter);
+    if (slowAfter) slowTimer = setTimeout(() => {
+      if (!live) return;
+      noticed = true;
+      setState((s) => ({ ...s, slow: true }));
+    }, slowAfter);
     const t = setTimeout(() => {
       let requestId = null;
-      const run = q => {
+      const run = async q => {
         controller.signal.throwIfAborted();
-        requestId = newRequestId();
-        return load(q, { baseRequestId: requestId, signal: controller.signal });
+        const id = newRequestId();
+        requestId = id;
+        inFlight.add(id);
+        try {
+          return await load(q, { baseRequestId: id, signal: controller.signal });
+        } finally {
+          inFlight.delete(id);
+        }
       };
       const task = viz && kind === 'json' ? analyze(query, viz, run, loadMeta) : run(query);
       task
@@ -81,19 +99,21 @@ export default function useCubeQuery(query, { slowAfter, kind = 'json', viz } = 
           setState({ ...idle, error: shown(e.response?.error || e.message), reference: requestId });
         });
     }, 150);
-    const end = () => {
+    const end = (cancelServer) => {
       live = false;
       clearTimeout(t);
       clearTimeout(slowTimer);
+      if (cancelServer) inFlight.forEach(id => cancelQuery(id));
+      inFlight.clear();
       controller.abort();
     };
     stopRef.current = () => {
       if (!live) return;
-      end();
+      end(true);
       setState((s) => ({ ...s, loading: false, slow: false, stopped: true }));
     };
     return () => {
-      end();
+      end(noticed);
       stopRef.current = () => {};
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

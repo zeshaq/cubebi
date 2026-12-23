@@ -9,6 +9,8 @@ It follows the [platform design](/design/platform) and draws on the [Cloud vs Co
 
 [Portable dashboards](/reference/dashboard-format#portable-files), optional [PNG and PDF downloads](/guide/downloads), [offline installation](/runbooks/offline-bundle) and [upgrade and load tests](/runbooks/version-upgrade) are available. CI checks the demo dashboard in Chromium. Connected CLI updates, scheduled delivery and bundle signing remain open.
 
+The [inbox](/guide/inbox) shows direct shares. Reports supports [schedule previews](/guide/jobs#preview-in-the-browser). The optional worker runs the queue with job handlers still to come. Operators can generate a [service status page](/runbooks/service-status).
+
 ## How to read this
 
 - A **milestone** is an outcome a user can see. Each milestone is delivered by one **phase**.

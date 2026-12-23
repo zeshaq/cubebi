@@ -6,6 +6,11 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Inbox notifications for direct shares, with unread counts and access checks when opened.
+- A next-five-runs preview on Reports, plus an optional PostgreSQL worker with retry, recovery and operator controls. Actual deliveries and alerts remain in development.
+- Operator service status reports with private health checks and queue depth. Migrations 0015–0017 add queue, schedule, job and notification storage.
+- Stop waiting now requests cancellation of the caller's own Cube queue entries. Database execution may continue after removal from the queue.
+
 - Export a dashboard and its reports as JSON and import private copies. Validate portable files offline.
 - Enable the optional renderer for role-controlled dashboard, tile and report downloads in PNG and PDF. Migration 0014 records download audits.
 - Install a standalone bundle offline, measure dashboard traffic and check the demo dashboard in CI with keyboard, accessibility and visual tests.

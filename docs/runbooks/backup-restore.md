@@ -16,6 +16,13 @@ on an empty `keycloak` beside a set-aside one; after every failure the realms, t
 what they were. The restore blocks' check of the stack's images, and the Keycloak restore's version check, are also
 tested with a stand-in `docker` (`./scripts/test-restore-runbook.sh --self-test`).
 
+If the [optional worker](../guide/jobs) is enabled, stop it before a restore or put-back with
+`docker compose -f docker-compose.yml -f docker-compose.worker.yml stop worker`. Start it again only
+after checking the restored schedules and verifying both databases. The backup and restore omit the
+disposable `cubebi_jobs` schema. Restore onto a working installation at the target revision, including
+its queue schema from migration 0015. The worker rebuilds queue entries from the restored public tables.
+Restoring a backup can repeat work completed since that backup.
+
 The blocks run in the main checkout (slot 0). While slot worktrees exist (plan 1.1 package 8,
 [ADR 0027](/decisions/0027-parallel-builders)) the scripts have no default slot, so export `CUBEBI_SLOT=0` in the shell
 before pasting a block that runs `./scripts/verify.sh`; the test passes the slot to the blocks itself.
@@ -63,7 +70,7 @@ In bash, with the repository folder as the current folder:
   mkdir -p backups
   chmod 700 backups                   # also when the folder was made by hand: it holds secrets
   stamp="$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
-  docker exec cubebi-db pg_dump -U bi_app -Fc --exclude-schema='restore_saved_*' \
+  docker exec cubebi-db pg_dump -U bi_app -Fc --exclude-schema='restore_saved_*' --exclude-schema=cubebi_jobs \
     --exclude-table-data=public.sessions bi_app > "backups/bi_app-$stamp.dump"   # sessions: the table, never a row
   docker exec -i cubebi-db pg_restore --list < "backups/bi_app-$stamp.dump" > /dev/null
   docker exec cubebi-db pg_dump -U cubebi_admin -Fc keycloak > "backups/keycloak-$stamp.dump"   # signing keys, client secret
@@ -223,11 +230,15 @@ everyone has full access to everything in it. Check the grants before people sig
       -c "CREATE TEMP TABLE toc_lines (line text)" \
       -c "\copy toc_lines from pstdin with (format csv, delimiter E'\x01', quote E'\x02')" \
       -c "SELECT CASE WHEN EXISTS (SELECT 1 FROM toc_lines WHERE line ~ ' TABLE [^ ]+ migration_model ') THEN 'keycloak'
+            WHEN EXISTS (SELECT 1 FROM toc_lines WHERE line ~ ' SCHEMA - cubebi_jobs ') THEN 'queue'
             WHEN (SELECT count(DISTINCT replace(substring(line FROM
                 ' TABLE public (reports|charts|dashboards|dashboard_items) '), 'charts', 'reports'))
               FROM toc_lines) = 3 THEN 'app' ELSE 'other' END")"
   case "$holds" in
     app) ;;
+    queue)
+      echo "This dump includes the disposable worker schema. Use the backup block above. Nothing was changed." >&2
+      exit 1 ;;
     keycloak)
       echo "$DUMP is a keycloak dump (it holds Keycloak's table migration_model): restore it with the" \
         "restore-keycloak block (Restore the Keycloak database). Nothing was changed." >&2
@@ -281,7 +292,7 @@ COMMENT ON SCHEMA public IS 'standard public schema';
 COMMIT;
 SQL
   echo "The current content is set aside in schema $saved."
-  docker exec -i cubebi-db pg_restore -U bi_app -d bi_app --no-owner --no-privileges --single-transaction < "$DUMP"
+  docker exec -i cubebi-db pg_restore -U bi_app -d bi_app --exclude-schema=cubebi_jobs --no-owner --no-privileges --single-transaction < "$DUMP"
   # No restore brings a session back, whatever the dump holds: empty sessions before anything starts (a dump from
   # before the table existed has none; cubebi-migrate then creates it empty).
   docker exec -i cubebi-db psql -X -q -v ON_ERROR_STOP=1 -U bi_app -d bi_app <<'SQL'

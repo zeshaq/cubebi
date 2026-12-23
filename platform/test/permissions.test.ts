@@ -711,6 +711,11 @@ describe('the gate, for each role', () => {
       permission: 'content.download',
       reaches: 'db',
     },
+    { method: 'GET', path: '/api/inbox', permission: 'signed-in', reaches: 'db' },
+    { method: 'HEAD', path: '/api/inbox', permission: 'signed-in', reaches: 'db' },
+    { method: 'GET', path: '/api/inbox/unread', permission: 'signed-in', reaches: 'db' },
+    { method: 'HEAD', path: '/api/inbox/unread', permission: 'signed-in', reaches: 'db' },
+    { method: 'POST', path: '/api/inbox/read', body: { ids: [1] }, permission: 'signed-in', reaches: 'db' },
     { method: 'GET', path: '/api/people?username=example', permission: 'content.write', reaches: 'db' },
     { method: 'HEAD', path: '/api/people?username=example', permission: 'content.write', reaches: 'db' },
     { method: 'GET', path: '/api/reports/1/grants', permission: 'content.write', reaches: 'db' },
@@ -828,6 +833,13 @@ describe('the gate, for each role', () => {
       reaches: 'db',
       body: { revision: 1 },
     },
+    {
+      method: 'POST',
+      path: '/api/schedules/preview',
+      permission: 'content.write',
+      reaches: 'none',
+      body: { every: 'hour', minute: 30, timeZone: 'UTC' },
+    },
     { method: 'GET', path: '/api/dashboards/1/export', permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1/export', permission: 'content.read', reaches: 'db' },
     {
@@ -911,7 +923,7 @@ describe('the gate, for each role', () => {
       method: 'DELETE',
       path: '/cubejs-api/v1/running-query/apitest-unit-q',
       permission: 'cube.cancel',
-      reaches: 'cube',
+      reaches: 'none', // unknown caller id, so no request to Cube
     },
     // The Cube entries, each by its decoded path; meta without and with a query string.
     { method: 'GET', path: '/cubejs-api/v1/load?query=%7B%7D', permission: 'cube.query', reaches: 'cube' },
@@ -997,6 +1009,10 @@ describe('the gate, for each role', () => {
         if (c.reaches === 'db') expect(queries, `${label} reached the database`).toBeGreaterThan(0);
         if (c.reaches === 'cube') expect(cube.seen.length, `${label} reached Cube`).toBe(1);
         if (c.reaches === 'none') expect(a.status, label).toBe(200);
+        if (c.permission === 'cube.cancel') {
+          expect(cube.seen, label).toEqual([]);
+          expect(a.body, label).toBe('{"cancelled":0}');
+        }
       } else {
         refused(a, label, c.method);
         expect(queries, `${label} reached the database`).toBe(0);

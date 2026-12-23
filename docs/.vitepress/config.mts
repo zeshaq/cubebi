@@ -66,6 +66,8 @@ const adrs = [
   ['0042-nine-slots-and-building-ahead', '0042 Nine slots and building ahead'],
   ['0043-admin-directory', '0043 Read-only directory'],
   ['0051-english-client', '0051 English client text'],
+  ['0072-worker-queue', '0072 Worker and queue'],
+  ['0073-inbox', '0073 The inbox'],
 ]
 
 export default defineConfig({
@@ -123,6 +125,8 @@ export default defineConfig({
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Build a dashboard', link: '/guide/dashboards' },
           { text: 'Download a dashboard or report', link: '/guide/downloads' },
+          { text: 'Schedules and worker', link: '/guide/jobs' },
+          { text: 'Inbox', link: '/guide/inbox' },
           { text: 'Architecture', link: '/guide/architecture' },
           { text: 'Security', link: '/guide/security' },
           { text: 'Semantic model', link: '/guide/semantic-model' },
@@ -176,6 +180,7 @@ export default defineConfig({
           { text: 'Backup and restore', link: '/runbooks/backup-restore' },
           { text: 'Offline installation', link: '/runbooks/offline-bundle' },
           { text: 'Upgrade and load tests', link: '/runbooks/version-upgrade' },
+          { text: 'Service status', link: '/runbooks/service-status' },
           { text: 'People and access', link: '/runbooks/people-and-access' },
           { text: 'Directory federation', link: '/runbooks/directory-federation' },
         ],

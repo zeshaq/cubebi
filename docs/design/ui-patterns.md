@@ -323,8 +323,10 @@ the data in the source last changed.
 ### Stopping a wait
 
 A tile that has no answer after 30 seconds shows "Still working…" with **Stop waiting** (every wait has a limit and a
-way out). Stopping ends the browser's requests for that tile and shows its empty state with "Try again", saying that the
-query may still be running on the server: a real cancel on the server is task 2.7.6. A stopped or failed tile shows no
+way out). Stopping ends the browser's wait immediately and offers a retry. The browser also asks CubeBI to remove
+the outstanding queries from Cube’s queue. Changing or leaving the query after the notice does the same, as a best effort.
+A database statement already started may finish. When two viewers share a query, the second viewer's next poll can
+put it back in the queue. A stopped or failed tile shows no
 freshness: the line belongs to a result that is no longer shown. The Cube client asks again for as
 long as Cube answers "Continue wait", so `useCubeQuery` gives every load an `AbortSignal` and aborts it on Stop waiting,
 on a changed query and when the page goes away. An abort is never shown as an error and never reaches the console, and
@@ -333,8 +335,7 @@ Cube client as an empty answer). Explore shares the hook and, since task 2.0.4, 
 "Still working…" with **Stop waiting**, and the stopped state replaces the earlier result, its row count and its badge,
 so the rows of the previous query are never shown beside the new fields. "Try again" from the stopped state shows the
 Skeleton until the retry's own answer: the hook still holds the earlier result for the dashboard's tiles, and Explore
-never shows a result it stopped waiting past (`resultShown` in `components/exploreQuery.js`). The report view gets the abort on a changed query
-and on leaving, not the notice. A load that is waiting for the sign-in service when it is aborted stays counted in the
+never shows a result it stopped waiting past (`resultShown` in `components/exploreQuery.js`). The report view also offers the 30-second notice. A load that is waiting for the sign-in service when it is aborted stays counted in the
 banner until its next retry (`api.js` keeps it; changing that is session code).
 
 ## Explore

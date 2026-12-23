@@ -58,10 +58,20 @@ export default async function reports(t) {
     const page = await t.page('demo-explorer');
     await page.goto('#/reports');
     t.equal(await page.texts('.list-main strong'), REPORTS, 'the reports');
-    await tabOrder(t, page, 'demo-explorer', ['New report', ...REPORTS.flatMap((c) => [link(c), 'Delete'])]);
+    await tabOrder(t, page, 'demo-explorer', ['Preview schedule', 'New report', ...REPORTS.flatMap((c) => [link(c), 'Delete'])]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'list');
+    await page.click('.page-header button', 'Preview schedule');
+    for (const frequency of ['Daily', 'Hourly', 'Weekly', 'Monthly']) {
+      await page.choose('.schedule-preview select', frequency);
+      t.equal(await page.count('.side-panel time'), 0, 'previous preview cleared');
+      await page.click('.schedule-preview button', 'Show next five runs');
+      await page.waitFor(() => document.querySelectorAll('.side-panel time').length === 5, 'five schedule times');
+      await fits(t, page);
+    }
+    await page.press('Escape');
+    await page.waitFor(() => !document.querySelector('.schedule-preview'), 'preview closed');
   });
 
   await t.check('an Explorer: a delete that is not confirmed deletes nothing, and the active element after Escape', async () => {

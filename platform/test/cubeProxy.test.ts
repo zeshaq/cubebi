@@ -82,19 +82,39 @@ describe('the Cube endpoint allow-list', () => {
 // ---- The token for Cube (plan 1.4 package 1) ----------------------------------------------------------------------
 const SECRET = 'made-up-cube-secret-for-proxy-unit-tests-0123456789';
 
-/** A stand-in Cube: answers 200 {} and records each request's headers. */
+/** A stand-in Cube: answers 200 {} and records each request's headers and path. A DELETE of a running query
+ * answers a `result` array of the next length in `cancelCounts` (1 when empty), each entry holding SQL text the
+ * proxy must not pass on (plan 2.7 package 3). */
 interface StubCube {
   url: string;
   seen: http.IncomingHttpHeaders[];
+  requests: { method: string | undefined; url: string | undefined }[];
+  cancelCounts: number[];
   close: () => Promise<void>;
 }
 async function stubCube(): Promise<StubCube> {
   const seen: http.IncomingHttpHeaders[] = [];
+  const requests: { method: string | undefined; url: string | undefined }[] = [];
+  const cancelCounts: number[] = [];
   const server = http.createServer((req, res) => {
     seen.push(req.headers);
+    requests.push({ method: req.method, url: req.url });
     req.resume();
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
+      if (req.method === 'DELETE' && req.url?.startsWith('/cubejs-api/v1/running-query/')) {
+        const n = cancelCounts.shift() ?? 1;
+        res.end(
+          JSON.stringify({
+            result: Array.from({ length: n }, (_, i) => ({
+              queryId: `made-up-${i}`,
+              sql: 'SELECT secret',
+              query: 'SELECT secret',
+            })),
+          }),
+        );
+        return;
+      }
       res.end('{}');
     });
   });
@@ -104,6 +124,8 @@ async function stubCube(): Promise<StubCube> {
   return {
     url: `http://127.0.0.1:${port}`,
     seen,
+    requests,
+    cancelCounts,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -181,7 +203,7 @@ describe('the Cube token', () => {
       const app = express();
       app.use(express.json());
       app.use((_req, res, next) => {
-        if (session) (res.locals as { session?: unknown }).session = session;
+        if (session) (res.locals as { session?: unknown }).session = { idHash: Buffer.alloc(32), ...session };
         next();
       });
       registerCubeProxy(app, {
@@ -201,6 +223,8 @@ describe('the Cube token', () => {
     beforeEach(() => {
       cube.seen.length = 0;
       refusals.length = 0;
+      cube.requests.length = 0;
+      cube.cancelCounts.length = 0;
       session = { userSub: 'made-up-sub-a', claims: { groups: ['finance'], country: 'France' } };
     });
 
@@ -408,9 +432,123 @@ describe('the Cube token', () => {
       expect(cube.seen).toEqual([]);
     });
 
+    it('cancels again after the last open poll, even if the caller id is reused', async () => {
+      now = 1_000_000;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let notify!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        notify = resolve;
+      });
+      const cancelled: string[] = [];
+      const forwarded = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        if (typeof url !== 'string') throw new Error('Expected a Cube URL');
+        if (init?.method === 'DELETE') {
+          cancelled.push(url.split('/').at(-1)!);
+          return new Response(JSON.stringify({ result: [{ query: 'private SQL' }] }));
+        }
+        if (url.endsWith('load')) {
+          notify();
+          await pending;
+        }
+        return new Response('{}');
+      });
+      try {
+        const path = '/cubejs-api/v1/running-query/slow';
+        const headers = { 'x-request-id': 'slow' };
+        const first = request(port, 'GET', '/cubejs-api/v1/load', headers);
+        await ready;
+        // While the real owner still waits for the load, a second session
+        // cannot reach Cube through either the caller id or the minted id.
+        const owner = session;
+        session = { userSub: 'user-b', idHash: Buffer.from('other'), claims: { roles: ['viewer'] } };
+        const minted = new Headers(forwarded.mock.calls[0]?.[1]?.headers).get('x-request-id');
+        expect(minted).toMatch(/^[a-f0-9-]{36}-slow$/);
+        for (const route of [path, '/cubejs-api/v1/running-query/' + minted]) {
+          expect(await request(port, 'DELETE', route)).toEqual({ status: 200, body: '{"cancelled":0}' });
+        }
+        expect(cancelled).toEqual([]);
+        session = owner;
+        expect(await request(port, 'DELETE', path)).toEqual({ status: 200, body: '{"cancelled":1}' });
+        expect(cancelled[0]).toMatch(/^[a-f0-9-]{36}-slow$/);
+        expect(await request(port, 'DELETE', path)).toEqual({ status: 200, body: '{"cancelled":0}' });
+        session = { userSub: 'made-up-sub-a', claims: { roles: ['developer'] } };
+        await request(port, 'POST', '/cubejs-api/v1/cubesql', headers);
+        release();
+        await first;
+        expect(cancelled).toEqual([cancelled[0], cancelled[0]]);
+        expect(await request(port, 'DELETE', path)).toEqual({ status: 200, body: '{"cancelled":1}' });
+        expect(cancelled[2]).not.toBe(cancelled[0]);
+      } finally {
+        release();
+        forwarded.mockRestore();
+      }
+    });
+
+    it.each([
+      [0, 0, 0],
+      [2, 0, 3],
+    ])('returns only the count of queued entries through three polls (%i, %i, %i)', async (a, b, c) => {
+      now = 1_000_000;
+      const headers = { 'x-request-id': 'caller' };
+      session = {
+        userSub: 'user',
+        idHash: Buffer.from('own'),
+        claims: { roles: ['admin'] },
+        viewAs: { country: 'France', groups: [], role: 'viewer' },
+      };
+      for (let n = 0; n < 3; n++) await request(port, 'GET', '/cubejs-api/v1/load', headers);
+      const minted = cube.seen.map((h) => String(h['x-request-id']));
+      const cancel = (id: string) => request(port, 'DELETE', '/cubejs-api/v1/running-query/' + id);
+      const owner = session;
+      session = { ...owner, idHash: Buffer.from('other') };
+      for (const id of ['caller', ...minted]) expect((await cancel(id)).body).toBe('{"cancelled":0}');
+      expect(cube.seen).toHaveLength(3);
+      session = owner;
+      cube.cancelCounts.push(a, b, c);
+      expect((await cancel('caller')).body).toBe(JSON.stringify({ cancelled: a + b + c }));
+      expect((await cancel('caller')).body).toBe('{"cancelled":0}');
+      expect(
+        cube.requests
+          .slice(3)
+          .map((r) => r.url)
+          .sort(),
+      ).toEqual(minted.map((id) => '/cubejs-api/v1/running-query/' + id).sort());
+    });
+
+    it('tries every cancellation after a failure without logging private details', async () => {
+      now = 1_000_000;
+      for (let i = 0; i < 9; i++) {
+        await request(port, 'GET', '/cubejs-api/v1/load', { 'x-request-id': 'many' });
+      }
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const deletes = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(() => Promise.resolve(new Response('{"result":[]}')))
+        .mockResolvedValueOnce(new Response('private SQL', { status: 503 }))
+        .mockRejectedValueOnce(new Error('private text'))
+        .mockResolvedValueOnce(new Response('malformed sensitive JSON'));
+      try {
+        const result = await request(port, 'DELETE', '/cubejs-api/v1/running-query/many');
+        expect(result).toEqual({ status: 502, body: '{"error":"Cube is unreachable"}' });
+        expect(deletes.mock.calls.map(([url]) => url)).toEqual(
+          cube.seen.map((h) => cube.url + '/cubejs-api/v1/running-query/' + String(h['x-request-id'])),
+        );
+        expect(new Set(deletes.mock.calls.map(([, init]) => init?.signal)).size).toBe(9);
+        expect(log.mock.calls).toEqual([['Cube cancellation failed (502)']]);
+      } finally {
+        deletes.mockRestore();
+        log.mockRestore();
+      }
+    });
+
     it('the cancel route carries the role too', async () => {
       now = 1_000_000;
       session = { userSub: 'made-up-sub-a', claims: { groups: [], roles: ['explorer'], country: null } };
+      await request(port, 'GET', '/cubejs-api/v1/load', { 'x-request-id': 'apitest-made-up-id' });
+      cube.seen.length = 0;
       expect((await request(port, 'DELETE', '/cubejs-api/v1/running-query/apitest-made-up-id')).status).toBe(200);
       expect(roleSent(cube.seen[0])).toBe('explorer');
     });

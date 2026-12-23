@@ -640,7 +640,7 @@ export default async function viewAs(t) {
     if (!t.narrow) {
       const rail = await reach('.rail .rail-context');
       t.ok(rail.high < 80 && rail.scrolls && !rail.wide && rail.tab === 0, `the rail's line: ${JSON.stringify(rail)}`);
-      t.equal([await told(page, '.rail .rail-context'), await seen(page, '.rail-items a')], ['group: The context you view as', 'Home'], 'what the line is read as while it scrolls, and the first item of the rail');
+      t.equal([await told(page, '.rail .rail-context'), await seen(page, '.rail-items a')], ['group: The context you view as', 'Inbox'], 'what the line is read as while it scrolls, and the first item of the rail');
       await page.click('.rail-toggle', 'Collapse navigation');
       try {
         await page.focus('.rail-sign');
@@ -665,7 +665,7 @@ export default async function viewAs(t) {
       await openNavigation(t, page);
       const rail = await reach('.rail .rail-context');
       t.ok(rail.high < 80 && rail.scrolls && !rail.wide, `the navigation's line: ${JSON.stringify(rail)}`);
-      t.equal(await seen(page, '.rail-items a'), 'Home', 'the first item of the navigation');
+      t.equal(await seen(page, '.rail-items a'), 'Inbox', 'the first item of the navigation');
       await fits(t, page);
       await t.shot(page, 'long-navigation');
       await page.press('Escape');
