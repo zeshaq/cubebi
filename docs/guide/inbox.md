@@ -15,6 +15,12 @@ every item up to and including the newest one shown, even on older pages.
 The list is newest first. The unread count is asked again when you move to another page and when this tab gets the
 focus, not on a timer.
 
+## Job failures
+
+When a top-level run fails and won’t retry, its owner receives one notification with the job kind, run number and reason. It contains no content title, link or raw error. Individual child runs and intermediate retries do not send notices.
+
+No live production handlers are registered yet, so no such notices are posted yet.
+
 ## When access changes
 
 The name of a report, dashboard or folder is looked up when you open the Inbox, with the access you have at that

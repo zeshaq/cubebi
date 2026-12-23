@@ -37,3 +37,11 @@ Stop the worker before [restoring data](/runbooks/backup-restore). The worker re
 ## Preview in the browser
 
 An Explorer, Developer or Admin can open **Reports → Preview schedule**. Select a frequency and time zone, enter the local time or minute, then choose **Show next five runs**. The preview includes UTC offsets and explains adjustments for clock changes and short months. Editing a field clears the old times. Press Escape to return to the report list. No job is created.
+
+## View jobs
+
+Admins can open **Jobs** (`#/jobs`) to see runs and schedules, newest ID first. Choose **Schedules** to check the next time and last result, then open a schedule’s runs. Open child runs to see individual outcomes. Times use the browser’s local zone. A schedule description uses its configured zone.
+
+The owner name comes from the most recent sign-in record and can be unavailable. The page omits target names, data, and raw errors. It is read-only. Use the [worker commands](#operate-the-worker) to pause or resume a schedule.
+
+The admin endpoint `GET /api/admin/jobs` returns up to 25 items and a `next` cursor. Set `before` to that cursor for older entries. Use `view=schedules` for schedules, or `view=runs` (default) for top-level runs. Filter runs with either `schedule` for one schedule or `parent` for one run’s children.

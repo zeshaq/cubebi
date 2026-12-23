@@ -9,7 +9,9 @@ It follows the [platform design](/design/platform) and draws on the [Cloud vs Co
 
 [Portable dashboards](/reference/dashboard-format#portable-files), optional [PNG and PDF downloads](/guide/downloads), [offline installation](/runbooks/offline-bundle) and [upgrade and load tests](/runbooks/version-upgrade) are available. CI checks the demo dashboard in Chromium. Connected CLI updates, scheduled delivery and bundle signing remain open.
 
-The [inbox](/guide/inbox) shows direct shares. Reports supports [schedule previews](/guide/jobs#preview-in-the-browser). The optional worker runs the queue with job handlers still to come. Operators can generate a [service status page](/runbooks/service-status).
+The [inbox](/guide/inbox) shows direct shares and terminal job failures. Reports supports [schedule previews](/guide/jobs#preview-in-the-browser). The optional worker runs the queue with job handlers still to come. Operators can generate a [service status page](/runbooks/service-status).
+
+The Monitor menu gives Developers and Admins [query history](/guide/query-history) and [performance metrics](/guide/query-performance). Admins can also inspect [job runs](/guide/jobs).
 
 ## How to read this
 
@@ -36,8 +38,8 @@ The [inbox](/guide/inbox) shows direct shares. Reports supports [schedule previe
 | M1 | **Secure multi-user BI** | Login, groups, per-user data security, folders and sharing, an audit trail | [Phase 1](phase-1-identity-content) | 5–7 weeks | In progress (epics 1.2, 1.3, 1.4 and 1.7 done; 1.1, 1.5, 1.6 and 1.8 in part) |
 | M2 | **Dashboards people want to use** | A real dashboard builder: controls, cross-filtering, drill-through, richer charts and tables, dashboards as files | [Phase 2](phase-2-dashboards) | 6–9 weeks | In progress (epic 2.0 done) |
 | M3 | **Ask your data** | A governed AI analyst that answers questions with charts, plus an agent on every dashboard | [Phase 3](phase-3-ai-agent) | 5–7 weeks | Not started |
-| M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | Not started |
-| M5 | **Operable and extensible** | Query history and performance views, a pre-aggregation console, a reviewed model workflow, data-lake sources | [Phase 5](phase-5-ops-modeling-lakes) | 6–9 weeks | Not started |
+| M4 | **BI that comes to you** | Scheduled deliveries, alerts, PDF and image exports, scheduled AI tasks | [Phase 4](phase-4-scheduling-alerts) | 4–6 weeks | In progress |
+| M5 | **Operable and extensible** | Query history and performance views, a pre-aggregation console, a reviewed model workflow, data-lake sources | [Phase 5](phase-5-ops-modeling-lakes) | 6–9 weeks | In progress |
 | M6 | **Version 1.0** | Hardened, backed up, upgradable, and installable from an offline bundle | [Phase 6](phase-6-hardening-packaging) | 3–5 weeks | Not started |
 
 **Total remaining: roughly 29–43 engineer-weeks (7–10 months for one engineer).** These are planning estimates,

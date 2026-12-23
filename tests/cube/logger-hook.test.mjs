@@ -132,6 +132,8 @@ test('a full batch with every field at its bound stays under 800 KB, far below t
   for (let i = 0; i < 50; i++) {
     const requestId = `hooktest-full-${i}-${worst(10_000)}`;
     logger('Load Request SQL', { requestId, sqlQuery: { sql: [worst(1_000_000)] } });
+    logger('Missing cache for', { requestId, primaryQuery: true });
+    logger('Performing query', { requestId, queryKey: ['select 1', [], []], timeInQueue: 2147483647 });
     logger('Internal Server Error', {
       requestId,
       apiType: worst(10_000),
@@ -160,6 +162,8 @@ test('a full batch with every field at its bound stays under 800 KB, far below t
   assert.deepEqual(r.query, query);
   assert.equal(r.status, 'error');
   assert.equal(r.event, 'Internal Server Error');
+  assert.equal(r.cache_hit, false);
+  assert.equal(r.queue_wait_ms, 2147483647);
 });
 
 test('cut text never splits a surrogate pair', async () => {
@@ -184,7 +188,8 @@ test('short text and ordinary queries are kept as they are; the error still wins
     { ...r, at: undefined },
     {
       request_id: requestId, status: 'error', event: 'User Error', api_type: 'rest', user_sub: 'u1', query,
-      sql: 'select 1', duration_ms: null, used_pre_aggregations: false, db_type: null, error: 'boom', at: undefined,
+      sql: 'select 1', duration_ms: null, queue_wait_ms: null, cache_hit: null, used_pre_aggregations: false,
+      db_type: null, error: 'boom', at: undefined,
     },
   );
   assert.ok(!lines.log.some((l) => l.includes('securityContext') || l.includes('"token"')));
@@ -395,6 +400,8 @@ test('a full batch of 50 records with the largest placeholder and every other fi
   for (let i = 0; i < 50; i++) {
     const requestId = `hooktest-fullph-${i}-${w(10_000)}`;
     logger('Load Request SQL', { requestId, sqlQuery: { sql: [w(1_000_000)] } });
+    logger('Missing cache for', { requestId, primaryQuery: true });
+    logger('Performing query', { requestId, queryKey: ['select 1', [], []], timeInQueue: 2147483647 });
     logger('Internal Server Error', {
       requestId, apiType: w(10_000), securityContext: { sub: w(10_000) }, query, duration: 1e300,
       dbType: [w(10_000)], error: w(1_000_000),
@@ -441,4 +448,45 @@ test('the container-log line is bounded: the query is replaced by its placeholde
   assert.equal(longError.extra, undefined);
   assert.deepEqual(ok, { message: 'User Error', requestId: ids.ok, query: { measures: ['sales.a'] }, error: 'Error: ok', duration: 3 });
   await wait(FLUSH_MS + 700); // let these records go before the next test
+});
+
+// ---- Queue wait, cache hit and pre-aggregation use (task 5.1.1) ---------------------------------------------
+test('query metrics join only primary signals by request, for REST and SQL', async () => {
+  const secret = 'low-level-raw-must-not-be-retained';
+  const from = batches.length;
+  const rest = id('rest-signals');
+  const sql = id('sql-signals');
+  const mixed = id('mixed');
+  const failed = id('failed');
+  const orphan = id('orphan');
+  for (const requestId of [rest, sql, mixed, failed, orphan]) {
+    logger('Load Request SQL', { requestId, sqlQuery: { sql: ['select 1'], preAggregations: [{ preAggregationId: secret }] } });
+    logger('Missing cache for', { requestId, cacheKey: secret }); // refresh key
+    logger('Missing cache for', { requestId, primaryQuery: true, renewCycle: true });
+    logger('Performing query', { requestId, queryKey: [secret, [], [], 'invalidate'], timeInQueue: 999 });
+    logger('Performing query', { requestId, queryKey: [secret, []], preAggregationId: secret, timeInQueue: 888 });
+  }
+  logger('Using cache for', { requestId: rest, primaryQuery: true, cacheKey: secret, securityContext: { sub: secret }, token: secret });
+  logger('Performing query', { requestId: sql, queryKey: [secret, []], timeInQueue: 0 });
+  logger('Executing SQL', { requestId: sql, primaryQuery: true, queryKey: [secret, []] });
+  logger('Missing cache for', { requestId: mixed, primaryQuery: true });
+  for (const timeInQueue of [13, 6, 1.5, 2147483648, '15']) {
+    logger('Performing query', { requestId: mixed, queryKey: [secret, [], []], timeInQueue });
+  }
+  logger('Using cache for', { requestId: mixed, primaryQuery: true });
+  logger('Load Request Success', { requestId: mixed, apiType: 'rest', queriesWithPreAggregations: 1 });
+  logger('Load Request Success', { requestId: sql, apiType: 'sql' });
+  logger('Load Request Success', { requestId: rest, apiType: 'rest', queriesWithPreAggregations: 0 });
+  logger('User Error', { requestId: failed });
+  const records = await flushed(from);
+  assert.equal(records.length, 4, 'the orphan gets no record');
+  assert.ok(!JSON.stringify(records).includes(secret));
+  const signal = (requestId) => {
+    const r = byId(records, requestId);
+    return [r.queue_wait_ms, r.cache_hit, r.used_pre_aggregations];
+  };
+  assert.deepEqual(signal(rest), [null, true, false]);
+  assert.deepEqual(signal(sql), [0, false, true]);
+  assert.deepEqual(signal(mixed), [13, false, true]);
+  assert.deepEqual(signal(failed), [null, null, false]);
 });

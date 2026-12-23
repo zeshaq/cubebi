@@ -5,10 +5,10 @@
 export const PEOPLE = {
   'demo-viewer': { shown: 'Demo Viewer', items: ['Inbox', 'Home', 'Dashboards', 'Reports'] },
   'demo-explorer': { shown: 'Demo Explorer', items: ['Inbox', 'Home', 'Dashboards', 'Reports', 'Explore'] },
-  'demo-developer': { shown: 'Demo Developer', items: ['Inbox', 'Home', 'Dashboards', 'Reports', 'Explore', 'Data model'] },
+  'demo-developer': { shown: 'Demo Developer', items: ['Inbox', 'Home', 'Dashboards', 'Reports', 'Explore', 'Data model', 'Query history', 'Performance'] },
   'demo-finance': { shown: 'Demo Finance', items: ['Inbox', 'Home', 'Dashboards', 'Reports'] },
   'demo-de': { shown: 'Demo Germany', items: ['Inbox', 'Home', 'Dashboards', 'Reports'] },
-  'demo-admin': { shown: 'Demo Admin', items: ['Inbox', 'Home', 'Dashboards', 'Reports', 'Explore', 'Data model', 'Audit log', 'People', 'Groups'] },
+  'demo-admin': { shown: 'Demo Admin', items: ['Inbox', 'Home', 'Dashboards', 'Reports', 'Explore', 'Data model', 'Query history', 'Performance', 'Jobs', 'Audit log', 'People', 'Groups'] },
 };
 
 /** The Tab order's first names: the open rail beside the page, or the narrow screen's bar above it. */

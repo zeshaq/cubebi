@@ -114,7 +114,7 @@ itself is `ROUTE_TABLE` in `platform/src/permissions.ts`; the roles and permissi
    generates SQL for Postgres.
 6. The React app renders the result with ECharts. Every chart also has a table view; a report in semantic SQL is shown
    as a table.
-7. Cube's `logger` hook sends the request's outcome (SQL, timing, pre-aggregation use, errors) to `query_log`:
+7. Cube's `logger` hook sends the request's outcome (SQL, [queue wait, cache hit and pre-aggregation use](/decisions/0074-query-metrics), duration and errors) to `query_log`:
    one row per request, for failed REST and SQL requests as well as successful ones. It records only the user's
    `sub`, never other token claims, and keeps tokens and claims out of the container log.
 

@@ -159,6 +159,10 @@ jobs:
           echo "tests/ui modules checked: $n"
           [ "$n" -gt 0 ]
 
+      - name: Exercise job recovery and query metrics on a disposable PostgreSQL instance
+        working-directory: .
+        run: ./scripts/test-worker.sh
+
       - name: Dashboard interaction, accessibility and visual regression (isolated Chromium)
         working-directory: .
         run: |

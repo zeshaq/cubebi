@@ -136,15 +136,33 @@ export async function tick(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {
 }
 
 async function finishFailure(db: pg.PoolClient, id: number, reason: string) {
-  await db.query(
-    `WITH failed AS (
-    UPDATE public.job_runs SET status='failed',ended_at=now(),reason=$2 WHERE id=$1 RETURNING schedule_id)
-    UPDATE public.schedules SET failures=failures+1,updated_at=now(),
-      state=CASE WHEN failures>=4 THEN 'stopped' ELSE state END,
-      reason=CASE WHEN failures>=4 THEN 'failures' ELSE reason END
-    WHERE id=(SELECT schedule_id FROM failed)`,
+  // The top-level person is the owner when this run was created. A retry,
+  // a child or a duplicate finalization must never generate an owner notice.
+  const { rows } = await db.query<{
+    schedule_id: number | null;
+    parent_id: number | null;
+    person_sub: string;
+    kind: string;
+  }>(
+    `UPDATE public.job_runs SET status='failed',ended_at=now(),reason=$2
+     WHERE id=$1 AND status='running' RETURNING schedule_id,parent_id,person_sub,kind`,
     [id, reason],
   );
+  const run = rows[0];
+  if (!run) return;
+  await db.query(
+    `UPDATE public.schedules SET failures=failures+1,updated_at=now(),
+      state=CASE WHEN failures>=4 THEN 'stopped' ELSE state END,
+      reason=CASE WHEN failures>=4 THEN 'failures' ELSE reason END
+    WHERE id=$1`,
+    [run.schedule_id],
+  );
+  if (run.parent_id !== null) return;
+  await db.query('SELECT pg_advisory_xact_lock(73112, hashtext($1))', [run.person_sub]);
+  await db.query("INSERT INTO public.notices(person_sub,kind,detail) VALUES($1,'job_failed',$2)", [
+    run.person_sub,
+    { runId: id, kind: run.kind, reason },
+  ]);
 }
 
 async function processRun(pool: pg.Pool, boss: PgBoss, handlers: Handlers, id: number) {

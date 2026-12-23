@@ -21,6 +21,7 @@ import { MAX_DB_ID, parseDbId, onlyKeys } from '../validate.js';
 interface Item {
   id: number;
   kind: string;
+  detail: unknown;
   count: number;
   updated_at: Date;
   read_at: Date | null;
@@ -63,7 +64,7 @@ export function registerInbox(app: Express, pool: pg.Pool): void {
       const before = req.query.before === undefined ? null : parseDbId(req.query.before);
       const items = await inSnapshot(pool, async (db) => {
         const { rows } = await db.query<Item>(
-          `SELECT id, kind, count, updated_at, read_at, report_id, dashboard_id, folder_id
+          `SELECT id, kind, detail, count, updated_at, read_at, report_id, dashboard_id, folder_id
           FROM notices WHERE person_sub=$1 AND ($2::int IS NULL OR id<$2) ORDER BY id DESC LIMIT 50`,
           [who.sub, before],
         );
@@ -104,7 +105,7 @@ export function registerInbox(app: Express, pool: pg.Pool): void {
           count: r.count,
           updatedAt: r.updated_at,
           readAt: r.read_at,
-          object: resolve(r),
+          ...(r.kind === 'job_failed' ? { object: null, detail: r.detail } : { object: resolve(r) }),
         }));
       });
       res.json({ items, viewAs: false });

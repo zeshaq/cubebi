@@ -59,7 +59,7 @@ const SUMMARY_CAPS = [
 const FILTER_DEPTH = 8; // nested `and`/`or` levels the summary follows
 const FILTER_SCAN = 1000; // filter entries the summary looks at, at most
 
-const sqlByRequest = new Map();
+const observations = new Map();
 const pending = new Map(); // request id -> record, so a request yields one row
 const placeholders = new WeakSet(); // the placeholder objects boundQuery made
 let anonymous = 0;
@@ -399,17 +399,59 @@ function flush() {
   }
 }
 
+// Cube 1.8.35 emits one Load Request SQL per constituent query on both REST and
+// SQL. Keep just the bounded SQL and scalar observations, never keys or bindings.
+function observe(msg, p) {
+  const id = p.requestId;
+  if (!id) return;
+  if (msg === 'Load Request') {
+    observations.delete(id);
+    return;
+  }
+  let state = observations.get(id);
+  if (msg === 'Load Request SQL') {
+    if (!state) {
+      if (observations.size >= 5000) observations.delete(observations.keys().next().value);
+      state = {};
+      observations.set(id, state);
+    }
+    const sql = p.sqlQuery?.sql?.[0];
+    if (sql) state.sql = boundText(sql, MAX_BYTES.sql);
+    if (Array.isArray(p.sqlQuery?.preAggregations) && p.sqlQuery.preAggregations.length) state.rollup = true;
+    return;
+  }
+  if (!state || p.renewCycle) return;
+  if (msg === 'Performing query') {
+    // QueryQueue does not tag primaryQuery. QueryCache uses [sql, values,
+    // rollups] or [sql, values] for external execution. Exclude refresh keys
+    // (four elements) and pre-aggregation builds. Parallel waits can overlap.
+    const k = p.queryKey;
+    const ms = p.timeInQueue;
+    if (!p.preAggregationId && Array.isArray(k) && (k.length === 2 || (k.length === 3 && Array.isArray(k[2]))) &&
+        Number.isInteger(ms) && ms >= 0 && ms <= 2147483647) {
+      state.wait = Math.max(state.wait ?? 0, ms);
+    }
+  } else if (p.primaryQuery === true) {
+    // A single miss makes the whole request a miss. External queries can
+    // bypass the result cache entirely, going straight to Executing SQL.
+    if (msg === 'Using cache for') state.hit ??= true;
+    if (msg === 'Missing cache for' || msg === 'Waiting for renew' || msg === 'Force no cache for' ||
+        (msg === 'Executing SQL' && p.queryKey?.length === 2)) state.hit = false;
+  }
+}
+
 // `boundedQuery()` gives what the record keeps of p.query (boundQuery, made once per event).
 function record(msg, p, boundedQuery) {
   const requestId = p.requestId || null;
   const key = requestId || `anonymous-${++anonymous}`;
   const status = msg === 'Load Request Success' ? 'success' : 'error';
   const previous = pending.get(key);
+  const state = observations.get(requestId);
+  observations.delete(requestId);
   // Cube can report success and then an error for the same request (e.g. a hidden member).
   // The client saw the error, so the error wins.
   if (previous && previous.status === 'error' && status === 'success') return;
-  const sql = (requestId && sqlByRequest.get(requestId)) || previous?.sql || null;
-  if (requestId) sqlByRequest.delete(requestId);
+  const preAggregations = p.queriesWithPreAggregations;
   const ctx = p.securityContext || {};
   pending.set(key, {
     request_id: boundText(requestId, MAX_BYTES.request_id),
@@ -419,11 +461,14 @@ function record(msg, p, boundedQuery) {
     // identity only, not claims
     user_sub: boundText(typeof ctx.sub === 'string' ? ctx.sub : previous?.user_sub ?? null, MAX_BYTES.user_sub),
     query: p.query != null ? boundedQuery() : previous?.query ?? null,
-    sql: boundText(sql, MAX_BYTES.sql),
+    sql: state?.sql ?? previous?.sql ?? null,
     duration_ms: Number.isFinite(p.duration) ? Math.round(p.duration) : previous?.duration_ms ?? null,
-    used_pre_aggregations: Array.isArray(p.queriesWithPreAggregations)
-      ? p.queriesWithPreAggregations.length > 0
-      : (p.queriesWithPreAggregations ?? 0) > 0,
+    queue_wait_ms: state?.hit === true ? null : state?.wait ?? previous?.queue_wait_ms ?? null,
+    cache_hit: state?.hit ?? previous?.cache_hit ?? null,
+    // SQL omits the REST count. Only infer usage from a successful plan.
+    used_pre_aggregations: preAggregations == null
+      ? previous?.used_pre_aggregations ?? (status === 'success' && state?.rollup === true)
+      : (Array.isArray(preAggregations) ? preAggregations.length : preAggregations) > 0,
     db_type: boundText(
       Array.isArray(p.dbType) ? p.dbType.join(',') : p.dbType ?? previous?.db_type ?? null,
       MAX_BYTES.db_type,
@@ -466,13 +511,8 @@ function logger(msg, params = {}) {
   let bounded;
   const boundedQuery = () => (bounded === undefined ? (bounded = boundQuery(params.query)) : bounded);
   try {
-    if (msg === 'Load Request SQL' && params.requestId) {
-      if (sqlByRequest.size > 5000) sqlByRequest.clear(); // bound memory if outcomes never arrive
-      const sql = params.sqlQuery?.sql?.[0];
-      if (sql) sqlByRequest.set(params.requestId, boundText(sql, MAX_BYTES.sql));
-    } else if (msg === 'Load Request Success' || FINAL_ERRORS.has(msg)) {
-      record(msg, params, boundedQuery);
-    }
+    if (msg === 'Load Request Success' || FINAL_ERRORS.has(msg)) record(msg, params, boundedQuery);
+    else observe(msg, params);
   } catch {
     // never let logging break query processing
   }

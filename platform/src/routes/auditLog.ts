@@ -55,7 +55,7 @@ const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{3})?
  * server's time zone is. Each field is checked by its own range, since Date.parse turns some times that do not exist
  * (31 February) into others.
  */
-function instant(v: string): Date {
+export function instant(v: string): Date {
   const m = INSTANT.exec(v);
   if (!m) throw bad();
   const [year, month, day, hour, minute, second, offsetHour, offsetMinute] = m

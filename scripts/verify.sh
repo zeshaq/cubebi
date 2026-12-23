@@ -695,10 +695,11 @@ FOLDERS_TABLE+=" ; folders_not_own_parent_check CHECK ((parent_id <> id)) ; fold
 FOLDERS_PLACES="dashboards.folder_id integer null,reports.folder_id integer null"
 FOLDERS_PLACES+=";dashboards_folder_id_fkey on dashboards validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
 FOLDERS_PLACES+=" ; folders_parent_id_fkey on folders validated FOREIGN KEY (parent_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
+FOLDERS_PLACES+=" ; notices_folder_id_fkey on notices validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE SET NULL"
 FOLDERS_PLACES+=" ; reports_folder_id_fkey on reports validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
 FOLDERS_PLACES+=";dashboards_folder_id_idx valid btree (folder_id) ; folders_parent_id_idx valid btree (parent_id) ; reports_folder_id_idx valid btree (folder_id)"
 FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migration 0008, and no unique constraint"
-FO_C2="reports and dashboards have folder_id (nullable), and the three references to folders are validated, ON DELETE RESTRICT and indexed (migration 0008)"
+FO_C2="reports and dashboards have folder_id (nullable), the three indexed content references restrict deletion and notices clear the reference (0008, 0017)"
 # folders_readout: two lines "<key>|<value>" (table, places) read from bi_app's catalogue, or nothing on failure. As
 # audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?". The reference
 # of content_grants to folders is left out here: grants_check holds it.
@@ -3647,6 +3648,7 @@ a folder_id with a default~s/reports.folder_id integer null/reports.folder_id in
 a folder_id that must be set~s/dashboards.folder_id integer null/dashboards.folder_id integer not null/
 a cascading reference (reports)~s/\(reports_folder_id_fkey .*\)ON DELETE RESTRICT/\1ON DELETE CASCADE/
 a cascading reference (a folder's parent)~s/\(folders_parent_id_fkey[^;]*\)ON DELETE RESTRICT/\1ON DELETE CASCADE/
+a cascading notice reference~s/ON DELETE SET NULL/ON DELETE CASCADE/
 a reference that sets null~s/\(dashboards_folder_id_fkey[^;]*\)ON DELETE RESTRICT/\1ON DELETE SET NULL/
 a reference with the default action~s/\(dashboards_folder_id_fkey[^;]*\) ON DELETE RESTRICT/\1/
 a reference not validated~s/reports_folder_id_fkey on reports validated/reports_folder_id_fkey on reports not validated/
@@ -3829,15 +3831,18 @@ versions_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" p
 check "dashboard_versions has its owner, columns, primary key (dashboard_id, number) and cascade reference to dashboards, and a number check" \
   "$versions_shape" 'bi_app|dashboard_id integer not null,number integer not null,document jsonb not null,published_at timestamp with time zone not null default now(),published_by_name text null|PRIMARY KEY (dashboard_id, number)|FOREIGN KEY (dashboard_id) REFERENCES public.dashboards(id) ON DELETE CASCADE|3'
 
-# Migration 0017. Check structure through the catalogue, without reading a person's notices.
+# Migrations 0017 and 0019. Check structure through the catalogue, without reading a person's notices.
 notice_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
   select pg_get_userbyid(t.relowner),
     (select count(*) from pg_attribute where attrelid=t.oid and attnum>0 and not attisdropped),
     (select count(*) from pg_constraint where conrelid=t.oid and contype='f' and confdeltype='n' and convalidated),
     (select count(*) from pg_constraint where conrelid=t.oid and conname in ('notices_kind_check','notices_reference_check','notices_detail_check') and convalidated),
-    (select count(*) from pg_index where indrelid=t.oid and indisunique and indisvalid and indpred is not null)
+    (select count(*) from pg_index where indrelid=t.oid and indisunique and indisvalid and indpred is not null),
+    (select count(*) from pg_constraint where conrelid=t.oid and (
+      (conname='notices_kind_check' and pg_get_constraintdef(oid) like '%job_failed%') or
+      (conname='notices_detail_check' and pg_get_constraintdef(oid) like '%runId%')))
   from pg_class t where t.oid=to_regclass('public.notices')" 2>/dev/null || true)"
-check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|3'
+check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|3|2'
 
 # Its read role and the sessions the scripts open on it (ADR 0038).
 bi_app_session_check .
@@ -3967,11 +3972,13 @@ echo "Access controls"
 # Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
+  'GET /api/admin/jobs -'
   'GET /api/admin/people -' 'GET /api/admin/people/0 -' 'GET /api/admin/groups -' 'GET /api/admin/groups/0 -'
   'GET /api/reports -' 'GET /api/reports/0 -' 'POST /api/reports {}' 'PUT /api/reports/0 {}' 'DELETE /api/reports/0 -'
   'GET /api/folders -' 'POST /api/folders {}' 'PUT /api/folders/0 {}' 'DELETE /api/folders/0 -'
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
+  'GET /api/query-performance -'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
   'POST /api/reports/0/download {}' 'POST /api/dashboards/0/download {}'
   'GET /api/dashboards/0/draft -' 'PUT /api/dashboards/0/draft {}' 'GET /api/dashboards/0/versions -' 'POST /api/dashboards/0/publish {}' 'POST /api/dashboards/0/restore {}'

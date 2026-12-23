@@ -80,6 +80,8 @@ describe('query-log records', () => {
         used_pre_aggregations: true,
         db_type: 'postgres',
         error: null,
+        queue_wait_ms: 0,
+        cache_hit: false,
       },
       now,
     );
@@ -97,6 +99,8 @@ describe('query-log records', () => {
       true,
       'postgres',
       null,
+      0,
+      false,
     ]);
   });
 
@@ -114,10 +118,53 @@ describe('query-log records', () => {
       false,
       null,
       null,
+      null,
+      null,
     ]);
     expect(recordValues({ status: 'SUCCESS', duration_ms: Infinity, event: 'x'.repeat(150) }, now).slice(2, 9)).toEqual(
       ['error', 'x'.repeat(100), null, null, null, null, null],
     );
+  });
+
+  it('appends queue_wait_ms then cache_hit, validating each independently', () => {
+    expect(recordValues({ queue_wait_ms: 42, cache_hit: true }, now).slice(12)).toEqual([42, true]);
+    expect(recordValues({ queue_wait_ms: -1, cache_hit: false }, now).slice(12)).toEqual([null, false]);
+    expect(recordValues({ queue_wait_ms: 0, cache_hit: 'true' }, now).slice(12)).toEqual([0, null]);
+  });
+
+  it.each([
+    [0, 0],
+    [1, 1],
+    [2147483647, 2147483647],
+    [-1, null],
+    [1.5, null],
+    [2147483648, null],
+    [Number.NaN, null],
+    [Infinity, null],
+    [-Infinity, null],
+    ['12', null],
+    [true, null],
+    [null, null],
+    [undefined, null],
+    [[], null],
+    [{}, null],
+  ])('keeps queue_wait_ms %s as %s at index 12', (given, expected) => {
+    expect(recordValues({ queue_wait_ms: given }, now)[12]).toBe(expected);
+  });
+
+  it.each([
+    [true, true],
+    [false, false],
+    [0, null],
+    [1, null],
+    ['true', null],
+    ['false', null],
+    [null, null],
+    [undefined, null],
+    [[], null],
+    [{}, null],
+  ])('keeps cache_hit %s as %s at index 13', (given, expected) => {
+    expect(recordValues({ cache_hit: given }, now)[13]).toBe(expected);
   });
 
   it('throws for a record whose values cannot be built (buildRows catches it per record)', () => {
@@ -392,9 +439,11 @@ describe('GET /api/query-log, with a stand-in database (plan 1.7 package 2)', ()
     'used_pre_aggregations',
     'db_type',
     'error',
+    'queue_wait_ms',
+    'cache_hit',
   ];
 
-  it('answers the columns of before and exactly one more, username, from the latest sign-in record', async () => {
+  it('answers the query metrics and username from the latest sign-in record', async () => {
     const asked: Array<{ text: string; values: unknown[] }> = [];
     const rows = [
       { ...Object.fromEntries(COLUMNS.map((c) => [c, c])), username: 'apitest-unit' },
@@ -429,7 +478,7 @@ describe('GET /api/query-log, with a stand-in database (plan 1.7 package 2)', ()
       {
         text:
           `SELECT ${COLUMNS.map((c) => `q.${c}`).join(', ')}, ${subquery} ` +
-          'FROM query_log q WHERE q.status = $2 ORDER BY q.at DESC LIMIT $1',
+          'FROM query_log q WHERE q.status = $2 ORDER BY q.at DESC, q.id DESC LIMIT $1',
         values: [2, 'error'],
       },
     ]);

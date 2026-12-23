@@ -15,9 +15,9 @@ a review and a safe path to production. **5C** connects lakehouse data sources.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 5.1.1 | Enrich the query log: queue wait time, cache hit, pre-aggregation used (including for SQL API queries, by joining Cube's lower-level events) | M | | ☐ |
-| 5.1.2 | Query history page: filter by user, status, API, duration, time; detail view with the query, generated SQL and error | M | 5.1.1 | ☐ |
-| 5.1.3 | Performance page: p50/p95 duration, slowest queries, share served from pre-aggregations, errors over time | M | 5.1.1 | ☐ |
+| 5.1.1 | Enrich the query log: queue wait time, cache hit, pre-aggregation used (including for SQL API queries, by joining Cube's lower-level events) | M | | ✅ |
+| 5.1.2 | Query history page: filter by user, status, API, duration, time; detail view with the query, generated SQL and error | M | 5.1.1 | ✅ |
+| 5.1.3 | Performance page: p50/p95 duration, slowest queries, share served from pre-aggregations, errors over time | M | 5.1.1 | ✅ |
 | 5.1.4 | Usage analytics as cubes over our own tables (query log, audit log, AI usage), shown in a built-in dashboard | M | 5.1.1 | ☐ |
 | 5.1.5 | Retention and redaction: configurable retention, partitioned table, filter values stripped from stored SQL | M | 5.1.1 | ☐ |
 

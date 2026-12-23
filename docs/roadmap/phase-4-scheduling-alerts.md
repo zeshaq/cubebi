@@ -17,7 +17,7 @@ anything on screen can be downloaded as an image or PDF.
 |---|---|---|---|---|
 | 4.1.1 | Decide O6. `worker/` service (`cubebi-worker`) with a Postgres-backed job queue: retries with back-off, timeouts, concurrency limits **Reworked 2026-12-08 (O14):** a small job runner for CubeBI's own jobs only; no channel or queue design beyond that. | M | 1.1.4 | ✅ |
 | 4.1.2 | Schedules: four forms (hourly, daily, weekly, monthly) with a time zone, next-run preview, pause and resume, missed-run policy after downtime | M | 4.1.1 | ✅ |
-| 4.1.3 | Run history with status, duration and error; admin page; a failed run is told to the owner in the inbox (4.6) | M | 4.1.2 | ☐ |
+| 4.1.3 | Run history with status, duration and error; admin page; a failed run is told to the owner in the inbox (4.6) | M | 4.1.2 | ✅ |
 | 4.1.4 | Every job runs as its owner: the worker asks the platform for the owner's Cube token; a disabled owner stops the job **Reworked 2026-12-08 (O12):** the job reaches governed data through DataMesh as its named person; a person losing access stops the job. | M | 4.1.1, 1.4.1 | ☐ |
 
 ### 4.2 Renderer

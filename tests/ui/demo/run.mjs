@@ -21,6 +21,13 @@ const api = new Map([
 ]);
 
 for (const { report } of dashboard.items) api.set('/api/reports/' + report.id, report);
+const record = {id:'9007199254740993',at:'2026-12-24T09:00:00Z',api_type:'rest',user_sub:'subject',username:'Ada',status:'success',event:'Load Request Success',request_id:'request-abcdef',db_type:'postgres',duration_ms:40,queue_wait_ms:0,cache_hit:false,used_pre_aggregations:true,query:{measures:['sales.revenue']},sql:'SELECT x FROM demo',error:null};
+let queryId;
+api.set('/api/query-log', [record]);
+api.set('/api/admin/jobs', { items: [{ id: 42, kind: 'report.run', owner: 'Sam', status: 'failed',
+  reason: 'render', startedAt: record.at, endedAt: record.at, durationMs: 0, attempt: 1, childCount: 0, scheduleId: null }], next: null });
+api.set('/api/query-performance', { asOf: record.at, total: 3, successes: 2, errors: 1, accelerated: 2, p50Ms: 30, p95Ms: 39,
+  slowest: [{ id: record.id, at: record.at, apiType: 'rest', durationMs: 40, status: 'success', accelerated: true }] });
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
@@ -36,6 +43,15 @@ const server = createServer((req, res) => {
   if (path === '/favicon.ico') return res.writeHead(204).end();
   if (api.has(path) || path === '/cubejs-api/v1/load') {
     let body = api.get(path);
+    if (path === '/api/query-log') queryId = url.searchParams.get('id');
+    if (path === '/api/query-performance') {
+      const hours = Number(url.searchParams.get('hours'));
+      const length = hours === 168 ? 7 : 24;
+      body = { ...body, hours, series: Array.from({ length }, (_, i) => ({
+        at: new Date(Date.parse(record.at) - (length - i) * hours / length * 3600000),
+        total: i === 3 ? 2 : i === 4 ? 1 : 0, errors: i === 4 ? 1 : 0,
+      })) };
+    }
     if (!body) {
       const query = JSON.parse(url.searchParams.get('query'));
       loads.push(query);
@@ -113,6 +129,30 @@ try {
     await page.press('ArrowRight');
     assert.equal(await page.active(), 'Style');
     me.permissions.pop();
+    me.role = 'viewer';
+    await page.goto('#/performance');
+    assert.equal(await page.count('.performance-page'), 0);
+    me.permissions.push('query-log.read');
+    me.role = 'developer';
+    await page.goto('#/performance');
+    await page.waitFor(() => document.querySelector('.trend-bars'), 'performance');
+    await checkContrast(page, 'Performance');
+    assert.ok(await page.eval(() => document.body.scrollWidth <= window.innerWidth));
+    await page.focus('.trend-bars button[tabindex="0"]');
+    await page.press('Home');
+    assert.ok(await page.eval(() => document.activeElement.matches('.trend-bars button:first-child')));
+    await page.click('[role=radio]', 'Last 7 days');
+    await page.waitFor(() => document.querySelectorAll('.trend-bars button').length === 7, 'weekly intervals');
+    await page.click('.performance-page table a');
+    await page.waitFor(() => document.querySelector('.side-panel')?.innerText.includes('SELECT x FROM demo'), 'exact query');
+    assert.equal(queryId, record.id);
+    await checkContrast(page, 'Query history');
+    me.permissions.push('admin');
+    me.role = 'admin';
+    await page.goto('#/jobs');
+    await page.waitFor(() => document.body.innerText.includes('Report run #42'), 'job history');
+    await checkContrast(page, 'Jobs');
+    me.permissions.splice(-2);
     me.role = 'viewer';
     console.log(theme, width, 'passed');
   }
