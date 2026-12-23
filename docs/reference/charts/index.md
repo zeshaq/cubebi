@@ -15,7 +15,12 @@ How CubeBI decides what a chart shows, where its limits are, and how to add a ch
 | `stacked` | Stacked | the same | upright bars, on each other |
 | `hbar` | Bar | the same | bars that lie on their side |
 | `pie` | Donut | the same | a ring of the first series |
+| `scatter` | Scatter | two measures, at least one category | a point for each complete row |
+| `heatmap` | Heatmap | one measure, two dimensions or grouped time and a dimension | a grid with a colour scale |
+| `combo` | Columns and line | two to eight measures of one unit, one category | columns and lines on one scale |
+| `funnel` | Funnel | one measure by dimension, or two to eight measures of one unit without grouping | centred bars in stage order |
 
+See [Scatter and heatmap](./scatter-heatmap) and [Columns and line, and funnel](./combo-funnel) for examples and limits.
 An unknown type is shown as a table.
 
 ## What stands where
@@ -25,6 +30,12 @@ An unknown type is shown as a table.
   colour whatever the order of the rows.
 - When something is missing in the query, the chart is a sentence: "Pick at least one measure to chart." or "Add a dimension or a time
   granularity for this chart type."
+
+## Loading a chart
+
+The first graphical chart downloads ECharts once for the page. Tables and numbers work independently.
+If the download takes longer than 30 seconds, the chart continues waiting and shows a message. If it fails,
+save any edits before choosing **Load again**. You can still switch to the table.
 
 ## Dashboard filters
 
