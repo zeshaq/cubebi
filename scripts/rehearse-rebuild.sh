@@ -1006,6 +1006,12 @@ PY
 # gave the new columns exactly those defaults. Read through docker exec as bi_app (never cubebi_ops: the stack may predate that role,
 # ADR 0038). Only the hash is printed; exit 2 if the content is empty.
 content_hash() {
+  # Only upgrades crossing 0010 generate new UUIDs and documents. Compare all
+  # source columns then. For newer sources include the full documents and UUIDs.
+  local report=t dashboard=t
+  if [ ! -f "$A/platform/migrations/0010_dashboard_documents.sql" ]; then
+    report="to_jsonb(t) - 'uid'"; dashboard="to_jsonb(t) - 'document'"
+  fi
   local out n reports=reports items=dashboard_items dashboards=dashboards folders="select coalesce(json_agg(t order by t.id), '[]') from folders t"
   local rows roots="select 'folder' as kind, id from folders where parent_id is null union all"
   local kind="case when folder_id is not null then 'folder' when report_id is not null then 'report' else 'dashboard' end as kind, coalesce(folder_id, report_id, dashboard_id) as id"
@@ -1029,8 +1035,8 @@ content_hash() {
   esac
   out="$(docker exec "$PROJECT-db" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At \
     -c "select (select count(*) from $reports t) + (select count(*) from dashboards) + (select count(*) from dashboard_items)" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from $reports t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from $dashboards t" \
+    -c "select coalesce(json_agg($report order by t.id), '[]') from $reports t" \
+    -c "select coalesce(json_agg($dashboard order by t.id), '[]') from $dashboards t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$folders" \
     -c "select coalesce(json_agg(g order by g.kind, g.id, g.principal_type, g.principal), '[]') from ($rows) g" 2>/dev/null)" || return 1
   n="${out%%$'\n'*}"
