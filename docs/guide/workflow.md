@@ -31,8 +31,12 @@ scripts/builder-pool.py review accepted 1 2 --ref trial-qa
 scripts/builder-pool.py end
 ```
 
-The advisor scans the range for secrets and divides changed files among up to eight Muse reviewers.
-Each receives only its diff in a temporary directory with tools denied. Check findings and cross-file
+The advisor scans the range for secrets and divides changed files among up to eight Claude reviewers.
+Install the Claude CLI on the coordinator host and check its login with `claude auth status`.
+Each invocation uses `claude --print --model claude-opus-5-6 --effort high` and sends its diff to
+Anthropic using the signed-in account. Errors or unexpected model usage fail the review.
+OpenCode and the local Muse endpoints still handle builds.
+Each reviewer receives only its diff in a temporary directory with tools denied. Check findings and cross-file
 behavior yourself. Use a smaller range if a group exceeds 48 KB. The advisory result never approves a merge.
 Adding `--ref` to an accepted or corrected review pins the commit and immediately queues web tests,
 waiting for a worker and returning its result. Use `test` to retry or request a full stack.

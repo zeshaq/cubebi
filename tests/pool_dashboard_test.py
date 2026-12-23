@@ -59,6 +59,53 @@ class Dashboard(unittest.TestCase):
     def handoff(self, *args):
         self.called = args
 
+    def test_advisory_command(self):
+        main = dashboard['pool']['main']
+        root = main.__globals__['ROOT']
+        with patch.object(sys, 'argv', ['pool', 'advise', 'base', 'head']), \
+             patch.dict(main.__globals__, main_tree=lambda r: r, commit=lambda r, ref: ref), \
+             patch.object(pool_review.subprocess, 'run') as check, patch.object(pool_review, 'advise') as advise:
+            main()
+        self.assertEqual(check.call_args.args[0], ['scripts/check-secrets.sh', '--range', 'base..head'])
+        advise.assert_called_once_with(root, 'base', 'head', main.__globals__['tracked'])
+
+    def test_partial_review_reports_success_and_fails_batch(self):
+        from contextlib import nullcontext
+        def review(diff, fd):
+            if diff == b'bad':
+                raise RuntimeError('missing')
+            return 'CLEAN'
+        with patch.object(pool_review, 'patches', return_value=[b'bad', b'good']), \
+             patch.object(pool_review, 'review', review), patch('builtins.print') as output:
+            with self.assertRaisesRegex(RuntimeError, 'group 1'):
+                pool_review.advise('.', 'a', 'b', lambda *args: nullcontext((1, 7)))
+        output.assert_any_call('Group 2, reviewer 1', '"CLEAN"', flush=True)
+
+    def test_local_reviewer(self):
+        reply = dict(is_error=False, subtype='success', result='CLEAN', modelUsage={'claude-opus-5-6': {}})
+        with patch.object(pool_review.subprocess, 'check_output', return_value=json.dumps(reply)) as run:
+            self.assertEqual(pool_review.review(b'private patch', 7), 'CLEAN')
+        args = run.call_args.args[0]
+        self.assertEqual(args[0], 'claude')
+        for flag, value in [('--model', 'claude-opus-5-6'), ('--effort', 'high'), ('--tools', '')]:
+            self.assertEqual(args[args.index(flag) + 1], value)
+        for flag in ['--safe-mode', '--strict-mcp-config', '--no-session-persistence']:
+            self.assertIn(flag, args)
+        self.assertNotIn('private patch', ' '.join(args))
+        self.assertEqual(run.call_args.kwargs['input'], b'private patch')
+        self.assertEqual(run.call_args.kwargs['pass_fds'], (7,))
+
+    def test_no_fallback_or_empty_review(self):
+        reply = dict(is_error=False, subtype='success', result='CLEAN', modelUsage={pool_review.MODEL: {}})
+        for fields in [dict(is_error=True), dict(result=' '), dict(modelUsage={}),
+                       dict(modelUsage={'different-model': {}}), dict(subtype='error')]:
+            with patch.object(pool_review.subprocess, 'check_output', return_value=json.dumps(reply | fields)):
+                with self.assertRaises(RuntimeError):
+                    pool_review.review(b'patch', 7)
+        with patch.object(pool_review.subprocess, 'check_output', side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(RuntimeError, 'Claude CLI'):
+                pool_review.review(b'patch', 7)
+
     def test_groups(self):
         paths = [f'file{i}' for i in range(32)]
         with patch.object(pool_review.subprocess, 'check_output',
