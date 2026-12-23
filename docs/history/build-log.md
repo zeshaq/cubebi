@@ -10526,11 +10526,33 @@ other package moved. `npm audit --omit=dev`: 0 vulnerabilities.
 ### Verified
 
 - From `platform/`, on the pinned Node: `npm ci`, 1459 unit tests (160 of them new), lint, types and format.
-- **The new checks were seen to fail:** 76 faults, one at a time in a scratch copy, each failed them. Among them the two the plan
-  asks for: a flag file taken out of its `index.ts`, and `acceptDashboard` ignoring the flags. The others take away or shift one rule of the schema or the code each.
+- **Faults:** 76, one at a time in a scratch copy, each failed the new checks. Among them the two the plan asks for: a flag file taken out of its
+  `index.ts`, and `acceptDashboard` ignoring the flags. The 76 were a choice, not every rule, and no list of them was kept: the review found 106 of
+  its 211 schema faults uncaught (fix round 1 below).
 - **"REHEARSAL PASSED."** (`--worktree`, 89 minutes on a busy host): 203 checks of `verify.sh`, "API TESTS PASSED", "UI CHECKS PASSED: 246 checks in 10
   files", the refusal cases 0 failed. The package adds no check there. After it started only this entry was written.
 - **In the built image** on that copy, an import of `/app/dist/dashboardFormat.js` accepted the smallest document and refused `{}`: the schema file and
   Ajv are there. Nothing repeats this check until package 4 loads the module at the start.
 - The docs build.
 - **CI time:** only `static` gains cases, a few seconds. **Not verified:** CI itself.
+
+### Fix round 1
+
+After G1 pass 1 (changes required, 1 blocker, 1 should fix), by a fresh `opus-builder`, Claude Opus 5.6. Tests and texts only: the schema and `platform/src/`
+did not change, and no new test found a fault in them.
+
+- **Three groups of cases were missing (B1).** The approved additions to the plan asked for them; the first version left them out and this entry did not
+  say so. Now in `platform/test/dashboardFormat.test.ts`:
+  - the import lines of the format's files are held to the allowed list, and `require(`, `createRequire`, `import(`, `fetch(` and `process.env` are refused;
+  - `__proto__`, `constructor` and `toString` as the id of a widget and of a tab, twice, in `exclude`, and as a `type`;
+  - the marker as an unknown key in five places, plain, 200,000 characters long, and with a newline and an escape character. Every message is printable ASCII.
+- **Gaps in the cases for the schema (S1).** Now every required key of every kind of object is taken away in turn, in each place a widget may lie. New for
+  every type: a negative `y`, an unknown key in the `position`, the smallest size. The list of operators is compared whole. Also new: an empty tab
+  title, nine grains, and a value of the wrong kind for the keys that had no such case.
+- **Faults again, now into every constraint of the schema by a script:** 655, one at a time. 518 fail a test and 60 keep the schema from loading.
+  77 are not caught, because another rule refuses the same document: the `type` rules a widget's list already holds, the upper bounds of `x`, `y` and `w`
+  beside `x + w` and `y + h`, and the like. The script found two gaps the review had not named, a widget in the last row and an empty time zone; both have a case.
+- **Seven faults in the code,** the review's five among them, each fail a test.
+- **The reference page** said a second time, above its example, what cannot be saved yet. Only its table says it now.
+- **Verified** on the pinned Node: 1836 unit tests, 537 of them this package's (160 before), lint, types and format; the docs build. No rehearsal: nothing
+  that runs changed. **Not verified:** CI.

@@ -125,7 +125,7 @@ when a document is read. A document with a higher number than the server knows i
 
 ## Example
 
-It uses every type, so it is valid but cannot be saved yet.
+It uses every type.
 
 ```json
 {
