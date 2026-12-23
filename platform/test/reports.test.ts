@@ -59,6 +59,9 @@ describe('report fields', () => {
     [{ name: 'r', query: '' }, 'query is required'],
     [{ name: 'r' }, 'query is required'],
     [{ name: 'r', query, viz: null }, 'viz must not be null or empty'],
+    [{ name: 'r', query, description: null }, 'description must be a string'],
+    [{ name: 'r', query, description: 5 }, 'description must be a string'],
+    [{ name: 'r', query, description: {} }, 'description must be a string'],
     [{ name: 'r', query, query_kind: 'SQL' }, 'query_kind must be json or sql'],
     [{ name: 'r', query, query_kind: '' }, 'query_kind must be json or sql'],
     [{ name: 'r', query, query_kind: null }, 'query_kind must be json or sql'],
@@ -281,6 +284,19 @@ describe('through the app', () => {
     expect(await answer({ folder_id: true })).toEqual([400, 'folder_id must be null or a positive integer']);
     expect(await answer({ ...sql, folder_id: 6 })).toEqual([403, 'Not allowed for your role']);
     expect(seen).toEqual([]);
+  });
+
+  it.each([null, 5, {}])('a description %j is 400 on POST and PUT, and nothing is sent to the database', async (d) => {
+    const s = await session('explorer');
+    for (const [method, path] of [
+      ['POST', '/api/reports'],
+      ['PUT', '/api/reports/41'],
+    ] as const) {
+      const a = await send(s, method, path, { ...json, description: d });
+      expect([a.status, a.body]).toEqual([400, '{"error":"description must be a string"}']);
+    }
+    expect(seen).toEqual([]); // so no record either: the audit insert is in the same transaction
+    expect(audit.records).toEqual([]);
   });
 
   it('a create starts at Home: a folder_id in its body is not stored', async () => {

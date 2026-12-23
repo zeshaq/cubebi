@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import express from 'express';
 import type pg from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { finalErrorHandler } from '../src/errors.js';
+import { finalErrorHandler, HttpError } from '../src/errors.js';
 import {
   buildRows,
   insertStatement,
@@ -132,6 +132,11 @@ describe('query-log records', () => {
     expect(queryLogLimit('-5')).toBe(1);
     expect(queryLogLimit('2')).toBe(2);
     expect(queryLogLimit('5000')).toBe(1000);
+    expect(queryLogLimit('Infinity')).toBe(1000);
+  });
+
+  it.each(['1.5', '0.5', '-5.5', '5000.5'])('refuses the limit %s, which is not whole, with 400', (raw) => {
+    expect(() => queryLogLimit(raw)).toThrow(new HttpError(400, 'limit must be a whole number'));
   });
 });
 
@@ -412,6 +417,8 @@ describe('GET /api/query-log, with a stand-in database (plan 1.7 package 2)', ()
       expect(res.status).toBe(200);
       expect(res.headers.get('cache-control')).toBe('no-store');
       expect(await res.json()).toEqual(rows);
+      const fraction = await fetch(`${url}?limit=1.5`); // answered before the database is asked (see `asked` below)
+      expect([fraction.status, await fraction.json()]).toEqual([400, { error: 'limit must be a whole number' }]);
     } finally {
       server.close();
     }

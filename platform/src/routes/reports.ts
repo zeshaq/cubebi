@@ -20,6 +20,7 @@ import { sessionOf } from '../session.js';
 import {
   isPlacementOnly,
   optionalJson,
+  optionalText,
   parseId,
   referenceField,
   requireJson,
@@ -38,7 +39,7 @@ export const MAX_SQL_LENGTH = 8192;
 
 export interface ReportFields {
   name: string;
-  description: unknown;
+  description: string;
   query: unknown;
   queryKind: QueryKind;
   viz: unknown;
@@ -76,8 +77,7 @@ export function reportFields(body: Body, { kindRequired }: { kindRequired: boole
   const queryKind = queryKindOf(body, kindRequired);
   if (queryKind === 'sql') requireSqlQuery(query);
   const viz = optionalJson(body, 'viz', DEFAULT_VIZ);
-  const description = body.description === undefined ? '' : body.description;
-  return { name, description, query, queryKind, viz };
+  return { name, description: optionalText(body, 'description'), query, queryKind, viz };
 }
 
 /** The statements of the changes (the unit tests answer them in a stand-in client). */
