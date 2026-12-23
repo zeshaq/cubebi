@@ -11141,3 +11141,9 @@ table cells, print styles, routes, tests and guide. Added order numbers and meas
 the two sample views. Cube 1.8.35 returned orders of every status for the two filtered counts even with
 measureFilter, so their detail rows are disabled as planned. A country-restricted test on an isolated
 warehouse verified row scope and cost masking. The signed-in print views use the same data and role checks.
+
+## 2026-12-23 · Claude pool reviewers
+
+Switched the eight advisory slots to the local Claude CLI with Claude Opus 5.6 at high effort.
+A live trial identified a variable mismatch in a synthetic patch. The coordinator checks the reported
+model before accepting a result. The OpenCode builders and existing Claude agent profiles are unchanged.

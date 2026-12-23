@@ -175,6 +175,7 @@ tbody tr:last-child td {border-bottom:0}
     <section class="panel"><div class="row split heading"><h2>Inference</h2><small>GPU load &amp; memory</small></div><div id="gpus"></div><p class="small" id="gpu-note">Request metrics include all clients on each server.</p></section>
     <section class="panel">
       <div class="row split"><h2>Batch pipeline</h2><small id="ready"></small></div>
+      <p class="muted">Reviewer configuration · Claude Opus 5.6 · High effort</p>
       <table><thead><tr><th>Stage</th><th>Current</th><th>Finished</th><th>Median</th><th>Oldest wait</th></tr></thead><tbody id="pipeline"></tbody></table>
       <hr><div class="small" id="failures"></div>
     </section>
@@ -343,7 +344,7 @@ function render(data) {
   $('ready').textContent = Number.isFinite(p.ready) ? p.ready+' with listed prerequisites met' : '';
   $('pipeline').replaceChildren(...[
     ['Build',running,p.built,p.buildMedian,null],
-    ['Muse review',p.reviewers,p.advised,p.adviceMedian,null],
+    ['Advisory review',p.reviewers,p.advised,p.adviceMedian,null],
     ['Final review',p.review,p.reviewed,p.reviewMedian,p.review > 0 ? p.reviewAge : null],
     ['Test queue',p.queued,null,p.queueMedian,p.queued > 0 ? p.queueAge : null],
     ['Test',busy,p.tested,p.testMedian,null]

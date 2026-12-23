@@ -250,7 +250,7 @@ def main():
     batch = actions.add_parser("batch", help="begin a local measurement window")
     batch.add_argument("name", type=str)
     actions.add_parser("end", help="stop the elapsed time for this batch")
-    advise = actions.add_parser("advise", help="review a scanned commit range with up to eight Muse reviewers")
+    advise = actions.add_parser("advise", help="review a scanned commit range with up to eight Claude Opus 5.6 reviewers (high effort)")
     advise.add_argument("base")
     advise.add_argument("head")
     review = actions.add_parser("review", help="record reviewed slots for the current batch")
@@ -274,7 +274,7 @@ def main():
         base, head = commit(root, args.base), commit(root, args.head)
         subprocess.run(["git", "merge-base", "--is-ancestor", base, head], cwd=root, check=True)
         subprocess.run(["scripts/check-secrets.sh", "--range", base + ".." + head], cwd=root, check=True)
-        advise(root, base, head, tracked, builder_model)
+        advise(root, base, head, tracked)
     elif args.action == "review":
         if args.ref and args.result == "discarded":
             parser.error("cannot test a discarded review")
