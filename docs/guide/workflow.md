@@ -35,14 +35,20 @@ The orchestrator merges only when **all** of these hold:
    **or** `./scripts/check-clean-merge.sh <approved head> HEAD` passes, run on the pushed head and again right before
    the merge; conditions 2 to 5 then apply to that merged head. For both limbs, the head contains the tip of
    `origin/main` after the orchestrator's own fetch ([Parallel packages](#parallel-packages); the check fails when it
-   does not, also when the branch holds no merge).
+   does not, also when the branch holds no merge). For a package built ahead the check runs with
+   `--base <lower approved head>` ([Building ahead](#building-ahead)). For a documentation pull request merged while
+   agents work it runs with `--remote-tip --docs-only`: the tip is then the one the remote answers
+   ([Documentation merges](#documentation-merges)).
 2. `./scripts/verify.sh` passes on containers that match the head being merged (the approved head, or the
    clean-merged head), and the rehearsal passes where it is required.
    When a quick copy stood in for a rehearsal anywhere in the package, by a builder or by the orchestrator, the full
    rehearsal (`REHEARSAL PASSED.`) is required on the head being merged, whatever the paths changed.
 3. The secret check is clean over the whole range being pushed (`./scripts/check-secrets.sh --range`), and it
    actually loaded the secret values.
-4. Every fingerprint comparison for the package held.
+4. Every fingerprint comparison for the package held, or its failure was accepted by the owner or under
+   [a standing exception](#the-standing-acceptance) and is recorded in the pull request; and no comparison is still
+   open for a slot. A documentation merge made while agents work waits for the agents that overlapped its own; it does
+   not wait for a pause.
 5. CI is green. (Since package 3 of epic 1.1 that means two workflows: the docs deploy, and `ci.yml`, which
    builds, starts and verifies the stack and runs the API tests. A pull request that changes only `docs/` or
    Markdown files has no run of `ci.yml`; for it this condition means the docs deploy. The exceptions are the
@@ -116,14 +122,15 @@ The orchestrator **stops and asks the owner** when:
   or in history on the remote (a force-push, deleting a branch or a tag);
 - a sub-agent broke a limit, however it came to light (a failed fingerprint comparison, the sub-agent's own report,
   a reviewer's finding or anything else), or a secret reached a pushed commit, a pull request or the docs site, or a
-  third-party model host (a Kimi run's `KIMI-RUN: REJECTED; secret found`, exit 6: rotate it). The owner is told at once, because a secret then needs rotating. **Only the owner accepts an
-  explanation for a failed fingerprint comparison**, including one the orchestrator attributes to itself; the
-  outcome is recorded in the pull request;
+  third-party model host (a Kimi run's `KIMI-RUN: REJECTED; secret found`, exit 6: rotate it). The owner is told at once, because a secret then needs rotating. **Only the owner accepts a
+  failed fingerprint comparison, with two standing exceptions** ([The standing acceptance](#the-standing-acceptance)).
+  A failed comparison accepted under one does not stop the work and is reported to the owner; it is the only thing taken
+  out of this condition. The outcome is recorded in the pull request either way;
 - another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
   project's own activity;
 - a change would **remove or weaken** this instruction, its conditions, the hard rules in `CLAUDE.md`, the builder
-  or reviewer limits, or what the guard scripts fail on. That needs the owner's explicit agreement, recorded in
-  the pull request. A change that only adds a restriction goes through the security tier and is reported to the
+  or reviewer limits, or what the guard scripts fail on. That needs the owner's explicit agreement (their answer about that change, as
+  the [operating model](/design/operating-model) defines it), recorded in the pull request. A change that only adds a restriction goes through the security tier and is reported to the
   owner afterwards.
 
 Under automatic merging, a pull request that targets another unmerged branch is not merged until its base is in
@@ -132,8 +139,80 @@ Under automatic merging, a pull request that targets another unmerged branch is 
 | Role | Runs on | Does | Does not |
 |---|---|---|---|
 | **Orchestrator** (the main session) | Whatever model the owner starts it with | Plans, briefs, gates, evidence checks, git integration and records | Write or change product code, configuration, scripts or documentation content |
-| **Builder** (`.claude/agents/opus-builder.md`; or, for a light- or standard-tier package whose plan names it, Kimi through `scripts/run-kimi.sh`, ADR 0026) | Claude Opus; Kimi K3.1 Pro (Kimi Code, in its slot's container `cubebi-kimi-runN`) | Implements one work package from an approved plan in its slot's worktree ([Parallel packages](#parallel-packages)), proves it, updates the docs it affects, reports. Kimi works on a clone, and its work comes back as a patch the launcher checks and applies ([A Kimi package](#a-kimi-package)) | Commit, push or anything else in its limits below; Kimi also never reviews, never runs Docker or the stack, and never touches a path in `kimi/protected-paths.txt` |
-| **Reviewer** (`.claude/agents/fable-reviewer.md`) | Claude Fable | Reviews plans before building and committed code before merging; returns ranked findings and a verdict | Edit anything, or receive the author's conclusions |
+| **Builder** (`.claude/agents/opus-builder.md`; or, for a light- or standard-tier package whose plan names it, Kimi through `scripts/run-kimi.sh`, ADR 0026) | Claude Opus 5.6 at effort `low`; Kimi K3.1 Pro (Kimi Code, in its slot's container `cubebi-kimi-runN`) | Implements one work package from an approved plan in its slot's worktree ([Parallel packages](#parallel-packages)), proves it, updates the docs it affects, reports. Kimi works on a clone, and its work comes back as a patch the launcher checks and applies ([A Kimi package](#a-kimi-package)) | Commit, push or anything else in its limits below; Kimi also never reviews, never runs Docker or the stack, and never touches a path in `kimi/protected-paths.txt` |
+| **Reviewer** (`.claude/agents/fable-reviewer.md`) | Claude Opus 5.6 at effort `xhigh` | Reviews plans before building and committed code before merging; returns ranked findings and a verdict | Edit anything, or receive the author's conclusions |
+
+### The standing acceptance
+
+Since task 1.1.13 ([ADR 0042](/decisions/0042-nine-slots-and-building-ahead)).
+
+**Only the owner accepts a failed fingerprint comparison, with two standing exceptions (the owner, 2026-12-22).**
+
+**An agent's harmless slip.** The orchestrator may accept a failed comparison itself when all of this is true:
+
+1. For **every** failure line it names the command that caused it, from the command record of an agent it started
+   itself, with the agent, the slot and the time, and the time lies between the two captures.
+2. Nothing was harmed: what changed is a throwaway Docker object of this project, or a file in a slot's scratch folder,
+   and what it was before is either restored or not needed by anyone. It checks this and says how.
+3. It writes the failure lines, the commands and the check into the pull request's "Review" section and the gate log,
+   and tells the owner in its next report. Each one is reported, not a sum.
+
+**The desktop app's refresh of `origin/main`.** The Claude desktop app refreshes `origin/main` in the main checkout when a
+session is opened. A comparison that failed only because of that is accepted when all of this is proved:
+
+1. **Every** reflog entry of `origin/main` between the two captures (`git reflog show --date=iso origin/main`) is the app's,
+   each with its own line in the app's log: `[refreshSourceRef] refreshed origin/main` at the time of the entry, with the
+   main checkout of this repository as its `baseRepo`. The app writes the same line for every repository it opens, so a line
+   with another `baseRepo`, or none, proves nothing. Together the entries lead from the old value of the failure line to the
+   new one.
+2. The new value is on GitHub's `main`. While agents run this is read without moving a ref:
+   `git ls-remote origin refs/heads/main` gives the tip, and `git merge-base --is-ancestor <new value> <tip>` decides when the
+   tip is already here; otherwise `gh api repos/<owner>/<repo>/compare/<new value>...main --jq .status` answers `ahead` or
+   `identical`.
+3. The move is a fast-forward, and each step of `main` from the old value to the new one
+   (`git rev-list --first-parent <old>..<new>`) is a merge GitHub reported for one of the orchestrator's own pull requests.
+
+Without one of these the work stops and waits for the owner, as it does for any other failure line. These proofs stand in
+place of conditions 1 and 2 above; it is recorded and reported as condition 3 there says, with the log lines, the reflog
+entries and the pull request of each step.
+
+**Neither exception ever covers:**
+
+- a secret; data (a live volume, saved content, a file under `backups/`); a live container; an object of another
+  project;
+- **any change, by anyone, to the worktree, index, branch or kept copy of a slot while a review of that slot ran, or to
+  the live stack: that review is discarded and run again, whatever is accepted about the cause;**
+- **any change a reviewer made, anywhere;**
+- a change by a builder to the index, a ref, the stash, anything under `.git/`, `.env` or `backups/`;
+- a Kimi run that ended with exit 5, or any other failed comparison of a Kimi run;
+- a rewritten slot log or two captures taken by different code (there is nothing to accept: the run was not
+  fingerprinted);
+- the orchestrator's own act; a line it cannot attribute, or attributes by likelihood.
+
+Those stop the work and go to the owner, as before. When in doubt it is not covered. **The owner's standing approval of
+recommended answers (2026-12-04, [operating model](/design/operating-model)) does not widen either exception: a
+failed comparison outside them waits for the owner.**
+
+**A review** counts after such an acceptance only when every failure line lies wholly outside the reviewed slot and the
+live stack. Every other review with a failed comparison is discarded and run again. `origin/main` is a ref of no slot, so
+its refresh lies outside slots 1 to 9; for a review whose slot is the main checkout (slot 0: gates P, G3 and G4 too) it does
+not, and that review is run again.
+
+**"NOT DECIDED" is not a failure and not a pass.** With nine busy slots it is the usual verdict. Every CHECK item
+belongs to one of two classes:
+
+- **(a) Changes inside a busy slot's own worktree, its own branch and remote-tracking ref, and its own copy and test
+  objects, while an `agent-start` of that slot is open.** The cause is "the agent of slot N, started at &lt;time&gt;".
+  The item is closed when that agent's own comparison, which judges the same changes, has its verdict line, whatever the
+  verdict; a failure there belongs to that slot's package. An agent that ends without a comparison leaves the note open,
+  and the work stops. Until then the comparison is recorded as "open for slot N", and the package does not merge before
+  every such note is closed (merge condition 4). **Changes in a slot between an `orch-start` and its `orch-end`** are
+  matched to that logged event by its text and time and are closed at once.
+- **(b) Everything else of another slot:** the index, a `.git` entry, a worktree added or removed, a ref that is not its
+  branch, an object outside its families. It needs the command that caused it and its time, a logged act of the
+  orchestrator included, and stops the work without one; the standing approval of 2026-12-04 does not stand in for it.
+
+Items of one cause may share a line, but the items explained must be as many as the items printed.
 
 ### What the orchestrator edits itself
 
@@ -144,7 +223,7 @@ Under automatic merging, a pull request that targets another unmerged branch is 
 - **A Kimi package's records** (the one exception to "records only"): the roadmap tick and the **full** build-log
   entry, written from Kimi's report, because Kimi cannot write `docs/roadmap/` or `docs/history/`. They are written
   and committed before the second pass (step 6 of [A Kimi package](#a-kimi-package)) and are inside its range, so a
-  Fable pass reads text that came from a third-party model's report before it reaches the docs site.
+  reviewer's pass reads text that came from a third-party model's report before it reaches the docs site.
 - **Git and GitHub:** the branch, checkpoint commits, starting a merge from `main`, pushing, opening and updating
   pull requests, watching CI and the docs deploy, and merging and tagging under the conditions above.
 - **Stack operations:** `./scripts/verify.sh` and `./scripts/rehearse-rebuild.sh` in every mode for the evidence
@@ -191,7 +270,8 @@ Written into the builder definition and every brief:
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
   network. Never the live volumes. A throwaway container runs only from an image already pinned by digest in this
   repository, or a `cubebi-…` image the test itself builds; never pull or run an unpinned image (agreed by the
-  owner on 2026-12-11).
+  owner on 2026-12-11). Containers a builder starts by hand are named `cubebi-selftestN-<check>`
+  (`cubebi-selftest-<check>` in slot 0); it removes them itself.
 - No `git config`, no `git remote`, and nothing written under `.git/`. That includes the index: no `git add`,
   `git rm` or `git mv`; a builder deletes and moves files with `rm` and `mv`, and the orchestrator stages.
 - The live `.env` is never written or printed by a builder; keys a package adds reach it through the orchestrator's
@@ -240,8 +320,8 @@ fixed.
    its hash, and takes the slot's fingerprint with those copies into the scratch folder (see [Guards](#guards)).
    **The agent's environment.** Before every launch of a builder or a reviewer, the orchestrator
    unsets every name in the main checkout's `.env` (names read from the file, never values), so the agent's environment
-   holds no value of a `.env` key. The only exceptions are `ANTHROPIC_API_KEY` for a Fable review, set by shell expansion
-   at call time, and Kimi's sign-in for a Kimi run (ADR 0026). A launch that skips this is stopped and restarted clean.
+   holds no value of a `.env` key. The only exception is Kimi's sign-in for a Kimi run (ADR 0026). A
+   launch that skips this is stopped and restarted clean.
 4. **Build.** One builder implements the package in its slot's worktree, following the isolation and secret rules
    below, then:
    - proves container changes on its slot's throwaway copy (`./scripts/rehearse-rebuild.sh --worktree`) and runs
@@ -257,9 +337,9 @@ fixed.
    a copy built from the tree (`./scripts/rehearse-rebuild.sh --worktree`; the live stack stays on `main` until
    step 10), and looks at screenshots for UI changes. The copy is a full run of the script; only for a round with a
    short proof may it be a quick copy (Fix rounds). It runs the secret check. If a check of the work fails, the
-   package goes back to a builder as a fix round. **If a fingerprint comparison failed, or a secret is found in
-   something already pushed, the orchestrator stops and tells the owner first** (see the stop conditions); that is
-   not a fix round.
+   package goes back to a builder as a fix round. **If a fingerprint comparison failed and
+   [the standing acceptance](#the-standing-acceptance) does not cover it, or a secret is found in something already
+   pushed, the orchestrator stops and tells the owner first** (see the stop conditions); that is not a fix round.
 6. **Checkpoint commit, then rehearsal.** Right before committing, the orchestrator runs the secret check in its
    default mode (`./scripts/check-secrets.sh`), which scans everything the commit could contain: the changes
    against `HEAD`, staged or not, and untracked files that are not ignored. Then it commits locally. When Compose, images, the seed or
@@ -271,9 +351,10 @@ fixed.
    the live stack, while a review runs. **While any sub-agent is running** (builder or reviewer, in any slot), the
    orchestrator does not fetch, pull, merge into `main`, tag or deploy, and does not push a branch whose slot has an
    agent running; a slot with no agent running may be committed and pushed with a plain `git push origin <branch>`
-   (never `-u`). Anything else changes refs the fingerprint records, and the comparison then reports a failure. Only
-   the owner accepts an explanation for a failed comparison, including one the orchestrator attributes to itself; the
-   outcome is recorded in the pull request.
+   (never `-u`). Anything else changes refs the fingerprint records, and the comparison then reports a failure. The one
+   exception is documentation: its pull request may be merged on GitHub while agents work, with a fetch that moves no
+   ref ([Documentation merges](#documentation-merges)). A failed comparison is accepted by the owner, or under
+   [the standing acceptance](#the-standing-acceptance); the outcome is recorded in the pull request.
 8. **Fix rounds.** Findings go to a builder verbatim. A fix round belongs to the same package and needs no new
    gate P. Each round ends with its own evidence check and checkpoint commit. **Every fix round that changes code,
    configuration, scripts or documentation content is followed by a reviewer pass**, scoped to the earlier report
@@ -299,8 +380,9 @@ fixed.
    roadmap's status tables. Changes under `docs/` get a preview site per branch.
 10. **Deploy, verify, merge.** For a package that changes a container or a script the stack uses, the live deploy
     is the last step before the merge, after the review is approved, CI is green on the approved head, the secret
-    check is clean, every fingerprint comparison held and, after a short proof, the full rehearsal of this head has
+    check is clean, merge condition 4 holds for every fingerprint comparison and, after a short proof, the full rehearsal of this head has
     passed, in the main checkout while no agent runs anywhere ([Parallel packages](#parallel-packages)): when the package
+    adds a migration or a realm script, read what the live stack has applied first (the same section); when it
     adds `.env` keys, run
     `./scripts/init-env.sh --add-missing` on the live `.env` first (it appends only the keys `.env.example` names
     and the file lacks, with generated values, never changes a line that is there, and prints key names only; rule
@@ -334,12 +416,13 @@ owner. Declining a "should fix" at the security tier, at G3, or about data acces
 decision is recorded in the pull request's "Review" section.
 
 **Order and conflicts.** Packages of an epic are built in dependency order. A package that depends on one whose
-pull request is not merged yet is branched from that package's branch, and its pull request targets that branch.
+pull request is not merged yet is branched from that package's branch, and its pull request targets that branch
+([Building ahead](#building-ahead)).
 When `main` has moved, the orchestrator merges `main` into the branch in the slot's worktree. A clean merge (one that
 `./scripts/check-clean-merge.sh` accepts) needs CI and the evidence on the merged head, not a new review (merge
 condition 1, D-1.1-p4). When a branch conflicts or the check fails, a builder resolves the merge in the slot's
 worktree (the one case where a builder starts on a tree that is not clean), and the orchestrator commits. That
-counts as a change after G1 and gets a scoped Fable pass.
+counts as a change after G1 and gets a scoped reviewer pass.
 
 **Changes after G1.** A change made after review (for example after a CI failure or an owner comment) is reviewed
 again if it touches code, configuration, scripts or documentation content. Planning and record edits are not.
@@ -347,8 +430,8 @@ again if it touches code, configuration, scripts or documentation content. Plann
 **Decision tasks.** Where a roadmap task is a decision (for example 1.1.1), the orchestrator sets out the options,
 the owner decides, and a builder records the ADR. No code review tier applies; the ADR gets a light G1.
 
-**Up to nine builders, one per slot** ([Parallel packages](#parallel-packages)); packages that run alone have no
-other agent beside them. Read-only research sub-agents may run alongside builders. A `scripts/run-kimi.sh` run is a
+**Up to nine builders, one per slot**; the files of two packages decide whether they run side by side
+([Parallel packages](#parallel-packages)). Read-only research sub-agents may run alongside builders. A `scripts/run-kimi.sh` run is a
 builder.
 
 ### A Kimi package
@@ -358,13 +441,13 @@ builder of a light- or standard-tier package: `**Builder:** Kimi` in its section
 `opus-builder` adds afterwards (the template is in `docs/plans/README.md`). Kimi builds only through
 `scripts/run-kimi.sh` ([reference](/reference/configuration#kimi-launcher-run-kimi-sh)), never reviews, never pushes,
 opens a pull request or watches CI, and never builds a package that touches the security tier. Security-tier packages
-stay with `opus-builder` until Kimi has passed a first-pass G1 by Fable without a blocker on at least two
+stay with `opus-builder` until Kimi has passed a first-pass G1 by the reviewer without a blocker on at least two
 standard-tier packages built through the launcher; opening that tier is then again the owner's word (D-1.1-k2). A
 reviewer who raises a Kimi package's tier to security sends its fix rounds to `opus-builder`, and so does any
 merge-conflict round.
 
 **Review before run** (D-1.1-k8). Nothing from a `run-kimi.sh` patch is executed or loaded by any tool on the host or
-in a copy until a Fable G1 pass has read the commit that holds it. This holds for every Kimi patch of a package, not
+in a copy until a reviewer's G1 pass has read the commit that holds it. This holds for every Kimi patch of a package, not
 only the first. A pass that ends with an open blocker on Kimi's files does not release the commit. The protected
 floor (`kimi/protected-paths.txt`, which the launcher enforces) is a second line, not the guarantee.
 
@@ -409,7 +492,7 @@ The order of a Kimi package takes the place of loop steps 4 to 8; it is the one 
    back out (`git apply -R` of the patch the launcher kept), and the next Kimi run starts at step 1.
 3. **Commit, then the Kimi pre-evidence pass.** The orchestrator commits Kimi's patch alone, as a checkpoint commit
    with the trailer `Built-by: Kimi K3.1 Pro`, and checks that the commit's tree equals `tree_after_patch` in the run's
-   `guard/run.txt` (`git rev-parse HEAD^{tree}`). It pushes nothing and starts Fable's G1 pass on that commit before
+   `guard/run.txt` (`git rev-parse HEAD^{tree}`). It pushes nothing and starts the reviewer's G1 pass on that commit before
    any rehearsal, `verify.sh`, screenshot or step two. The brief names it a **Kimi pre-evidence pass**: the first
    pass of a Kimi package is one, and so is the pass on the commit of every later Kimi run. The reviewer reads the
    patch as code and runs nothing from it; missing rehearsal and `verify.sh` results are not a finding there. A finding
@@ -439,13 +522,13 @@ decides, as for any package. A Kimi round after step 6 ends with step 6 run agai
 evidence; its head is then the approved head.
 
 Kimi's product code runs inside the copy's containers and Docker builds during the rehearsal, with the reach D-1.1-k6
-accepts for `cubebi-kimi-net`, after a Fable pass has read it. CI's `static` job covers the final tree; `--check`
+accepts for `cubebi-kimi-net`, after a reviewer's pass has read it. CI's `static` job covers the final tree; `--check`
 covers the commit plus Kimi's patch. A light-tier docs package's proof is `--check`'s docs build, and the docs build
 of `CLAUDE.md` after the pass of step 3 has ended.
 
 **Records of a Kimi package.** The orchestrator writes the roadmap tick and the full build-log entry from Kimi's
 report (Kimi cannot write `docs/roadmap/` or `docs/history/`), and commits them before the second pass, so they are in
-its range and a Fable pass reads them before they reach the docs site; an ADR the package needs is written by
+its range and a reviewer's pass reads them before they reach the docs site; an ADR the package needs is written by
 `opus-builder` in step two. The gate log names the builder of each reviewed range ("Built by", see `docs/plans/README.md`). The first
 Kimi package waits for the owner's answers to the two lines the pull request of task 1.1.7 put to the owner (the
 reach of a copy's containers under D-1.1-k6, and whether a package that is clean at the first pass and then fails the
@@ -489,16 +572,49 @@ detached at `main`. A new branch stays checked out in its slot until every runni
 and so do the orchestrator's planning branches in the main checkout (a branch belongs to the slot whose worktree has it
 checked out in the "before" or the "after" capture).
 
-**At plan time** every package gets exactly one line `**Parallel:** independent of <packages>` or
-`**Parallel:** alone`. A package is independent only when its expected files are disjoint from theirs apart from the record paths
-(`docs/history/build-log.md`, `docs/history/reviews/**`, `docs/roadmap/**`, `docs/plans/**`) and it does not **run
-alone**. These run alone (in a slot, while no agent runs in any other slot, for their build, evidence check and
-review; other packages' branches may stay open and idle): a package that adds a migration or a realm script; one that
-changes `docker-compose.yml`, a guard script (`agent-fingerprint.sh`, `check-secrets.sh`, `check-clean-merge.sh`,
-`rehearse-rebuild.sh`, `run-kimi.sh`, and the slot table `slots.sh` they share), `.github/workflows/`, `kimi/`, the
-agent definitions, `AGENTS.md`, `CLAUDE.md` (other than the check counts in its commands block), this page or the
-operating model; and every package whose plan does not mark it independent. Shared files such as `scripts/verify.sh`
-and the configuration reference therefore serialise the packages that touch them.
+**Disjoint files decide.** Up to nine builders work at the same time, one per slot, 1 to 9. Two packages run side by side
+when their expected files share nothing but the record paths (`docs/history/build-log.md`, `docs/history/reviews/**`,
+`docs/roadmap/**`, `docs/plans/**`), whatever they change: the database, CI, the guard scripts and `docker-compose.yml`
+included. At plan time every package gets exactly one line that names them,
+`**Parallel:** independent of <packages by name>`, or `**Parallel:** alone`. One of the two plans naming the other, read
+at gate P, is enough, **unless the other plan's line says `alone` or names it as not beside: a refusal in either plan
+wins.**
+
+At each clean start the orchestrator compares the two file lists as they then stand, closing-round files left out; a
+shared path ends the independence, whatever the lines say. A package that no such line sets beside another does not run
+beside it, **except the packages below it in its own chain, whose reviews and fix rounds may run beside it.** G2, G3, live
+deploys and merges of anything but documentation still happen while no agent runs.
+
+**Files that many packages touch for a number or a list** (the check counts, the lists of sets and jobs) are changed in a
+**closing round**: a short builder run at the end of the package, after the branch below or `main` has been merged in,
+before G1. Until then the package does not touch them. The plan lists them as "closing round", and they do not count when
+two packages' files are compared. **On one file, one closing round at a time:** it starts only when no other unmerged
+package has changed that file, except a package below it in its own chain, whose change it already holds. A package that
+waits for the owner, or is paused by the orchestrator with the reason in its gate log, does not hold the others up: it
+counts as coming after them and takes their change in with a builder and a scoped pass.
+
+**Migrations and realm scripts.** A chain is a package and the packages built ahead on it. Each chain has one in work,
+from the start of its branch until its package is approved at G1. **The number** is reserved before the build in the table
+"Reserved numbers" of `docs/roadmap/index.md`, by a records pull request merged to `main`, never on a planning or package
+branch: that page is not merged as a union, so two reservations of one number cannot both stay. **Numbers reach `main` in
+rising order**, because the runner and the realm driver refuse a number below an applied one. When a chain with a higher
+number is ready first, it may merge first; the other chain then gives its number up and takes the next free one: the table
+is corrected, a builder renames the file with its pin and the version the tests expect, and a scoped pass reads it. A gap
+is allowed. A file that a live deploy has reached is never renamed. `check-clean-merge.sh` fails on a number that `main`
+has passed.
+
+**A package that adds such a file** also needs `./scripts/rehearse-rebuild.sh --upgrade-from <tip of main> <head>` on the
+head being merged, after its last merge of `main`. **Before its live deploy** the orchestrator reads `schema_migrations`
+of the live `bi_app` (a select as `cubebi_ops`): a version there that the head has no file for means that an earlier
+deploy was not merged. For the realm it reads the names of the records `cubebi_script_NNNN`, which the realm driver keeps
+as realm attributes in the database `keycloak` (table `realm_attribute`, a select as the role `keycloak`; `cubebi_ops` has
+no grant there), against the scripts of the head in `keycloak/realm/`. In both cases the deploy stops and the owner is
+told.
+
+**A guard script changed in another slot** does not reach a running comparison: both captures and the comparison use the
+copies taken from `origin/main`, and a changed script in another slot's worktree is an ordinary change there, listed when
+that slot was busy, a failure when it was quiet. After the merge every slot gets new copies in the same pause, before the
+next capture. A pair is never split over two versions: it fails (`tool-fingerprint`, `tool-slots`).
 
 **Briefs** name the slot, the worktree's absolute path and the slot's scratch folder, and tell the builder to run every
 command there (`cd <worktree> && …`), with `CUBEBI_SLOT=N` and `TMPDIR=<scratch>/slotN` (`<scratch>/slot0` in slot 0).
@@ -513,25 +629,42 @@ builder anywhere.
 slot's last logged event is an end (a slot with no event in the log, as in a new session, is idle), a `slot-event` is
 written, the fingerprint copies are exported from `origin/main` and proved by hash (see
 [Guards](#guards)) and the slot's fingerprint is taken with them, and the agent is started with a clean environment (step 3
-of the loop). The tickets folder `<scratch>/tickets` holds the numbered files the orchestrator made, six today; their number is
-how many rehearsals run at once. The folder is read-only (555) and so are the files (444), so none is added by mistake. A rehearsal in slots 1 to 9 is
-refused without them, and after a restart of the host the orchestrator makes them again
-([rehearsal](/runbooks/rebuild#_7-rehearse-without-risk)).
+of the loop). Before that the orchestrator compares the package's file list with the list of every package that is being
+built or reviewed, as "Disjoint files decide" says, and reads the free disk space ("Machine load").
 At most one agent runs in a slot; a review of a slot's range runs only
 while that slot has no builder.
+
+**Machine load.** Memory is no limit on this host. Disk is, through Docker's build cache, which all projects on the host
+share and no rule lets us prune. The orchestrator therefore:
+
+- reads the free space at every clean start, and under 400 GB starts nothing new until the owner has been told (under
+  200 GB a rehearsal in slots 1 to 9 refuses by itself);
+- removes a kept copy when its review ends (`./scripts/rehearse-rebuild.sh --remove`, which takes its images and volumes
+  along);
+- keeps the tickets: the folder `<scratch>/tickets` holds the numbered files it made, six today, and their number is how
+  many rehearsals run at once. It adds tickets, up to nine, when the load of the host during six stays under 90. It makes
+  the folder read-only (555) and the files too (444), so that none is added by mistake; no script checks that. A rehearsal in
+  slots 1 to 9 is refused without them, and after a restart of the host the orchestrator makes them again
+  ([rehearsal](/runbooks/rebuild#_7-rehearse-without-risk));
+- pushes a branch when its head is ready for review or merge, not at every checkpoint, because GitHub runs 20 jobs at
+  once on its free plan.
 
 **The freeze.** While any agent runs, in any slot, the orchestrator does not fetch, pull, merge into `main`, tag or
 deploy, and does not push a branch whose slot has an agent running, nor run `git push -u` or
 `git branch --set-upstream-to` (`.git/config` is shared). It may commit in, and push with a plain
-`git push origin <branch>`, a slot that has no agent running. Merges and deploys wait until no agent runs.
+`git push origin <branch>`, a slot that has no agent running. The one exception is a pull request that changes only
+documentation ([Documentation merges](#documentation-merges)). Every other merge, every live deploy and every tag waits
+until no agent runs ([Pauses](#pauses)).
 
 **Up to date with `main`.** For both limbs of merge condition 1 the head contains the tip of `origin/main` after the
 orchestrator's own fetch. When `main` moved under an approved branch, the orchestrator merges `main` into it in the
 slot's worktree; `./scripts/check-clean-merge.sh <approved head> HEAD` then decides whether the merge is clean (only
 record commits and clean merges of `main` after the approval). A clean merge needs CI and the evidence on the merged
-head, not a new review (D-1.1-p4); any other merge is resolved by a builder and gets a scoped Fable pass. The
+head, not a new review (D-1.1-p4); any other merge is resolved by a builder and gets a scoped reviewer pass. The
 orchestrator runs the check on the head it pushes, before every deploy and again right before merging, after its own
-`git fetch` while no agent runs; a moved `origin/main` means another merge of `main`. The cost: a package branch needs a
+`git fetch` while no agent runs; a moved `origin/main` means another merge of `main`. After every such fetch it compares the
+new steps of `main` as [Documentation merges](#documentation-merges) says. Only a documentation merge made while
+agents work reads the tip from the remote instead ([Documentation merges](#documentation-merges)). The cost: a package branch needs a
 clean merge of `main` after every records pull request merged under it.
 
 **Records.** `docs/roadmap/index.md` is edited only on `main`'s records pull requests, never on a package's branch. The
@@ -557,11 +690,108 @@ covers only fetches, merges into `main`, tags, deploys and branches with an agen
 builder in another slot (L5); a Kimi run per slot, on three bridges with outbound internet (L6); hard rule 1's slot
 ranges and Kimi networks (L7); a clean merge of `main` covered by the approval (L8).
 
+**Agreed by the owner on 2026-12-22** (D-1.1-w1 to w5, and three readings by name; [change log of
+phase 1](/roadmap/phase-1-identity-content)):
+
+| Loosened | Decision |
+|---|---|
+| Hard rule 1: the ports 18590 to 18649 and the subnets of slots 4 to 9; objects with those names follow their slot instead of failing as unknown names | D-1.1-w1 |
+| A branch starts on an unmerged one, and its review leaves the lower package out | D-1.1-w2 |
+| The database, CI and the guard scripts no longer run alone | D-1.1-w3 |
+| `docker-compose.yml`, `kimi/`, the agent definitions, `AGENTS.md`, `CLAUDE.md`, this page and the operating model no longer run alone | D-1.1-w3, reading 3 |
+| A merge into `main` on GitHub, and a push for it, while agents run: documentation only | D-1.1-w4 |
+| The fetch that brings objects and moves no ref, while agents run | D-1.1-w4, reading 1 |
+| The orchestrator accepts a failed comparison itself, within the limits of the standing acceptance | D-1.1-w5 |
+| The orchestrator accepts a comparison that failed only because the desktop app refreshed `origin/main`, with every proof that paragraph asks for | The owner on 2026-12-22, asked by name |
+| A review counts after such an acceptance, when nothing of its slot or the live stack is touched | D-1.1-w5, reading 2 |
+| The model check: a review names Opus 5.6 instead of the earlier model, and its effort stands in the gate log ([Guards](#guards)) | The owner on 2026-12-23; that it holds at every tier is a reading of "regular works" ([ADR 0017](/decisions/0017-orchestrator-builder-reviewer)) |
+
+### Building ahead
+
+Since task 1.1.13 the next package may be built on a finished one before that one is merged.
+
+1. **Start.** The next package may start when the one below is built, its evidence check passed and its checkpoint is
+   committed. Its branch starts at that commit, its pull request targets that branch, and the plan and the gate log say
+   `Built ahead on: <branch> at <commit>`. Once the lower package is approved, the line in the gate log also names the
+   head to pass to `--base`: `; lower approved head <commit>`. At most two unmerged packages lie below a third (D-1.1-w12).
+2. **The lower branch changes.** The orchestrator merges the lower head into the upper branch in the upper slot, only while
+   no agent runs there. A conflict is a builder's.
+3. **What is proven again:**
+
+   | The lower branch changed | The upper package |
+   |---|---|
+   | Record files only | Nothing |
+   | Documentation only | The docs build and the secret check |
+   | Anything else, before the upper G1 | The self-tests and tests of what both touch; the full proof at the end covers the rest |
+   | Anything else, after the upper approval | The full evidence on the merged head, and a scoped pass that also reads the lower change for its effect on the upper |
+
+4. **Review.** The final G1 starts only on a head that holds the lower package's approved head (D-1.1-w11). The reviewer
+   gets `<lower approved head>..<upper head>` and the lower head as context. The upper head contains the lower one, so
+   `git diff` of the two is exactly the upper package. A fault it finds in the lower package goes to that package.
+5. **Merge.** The base is merged first, always with a merge commit. Then the upper pull request is retargeted to `main`,
+   `main` is merged in (`main`, never the lower branch, after the upper approval), and the merge check runs with
+   `--base <lower approved head>`, the one the gate log's line names. The first merge that brings that head into `main`
+   decides: when it is not the lower package as it was approved, the check fails, whatever is merged later. CI and the
+   evidence are those of the merged head.
+6. **The lower package is dropped:** the upper one stops, and a builder rebuilds it on `main` as a new branch. Nothing is
+   force-pushed. A lower package that was merged and then reverted on `main` counts as dropped. The merge check does not
+   see a revert, so the orchestrator looks for one before the upper merge.
+7. **The lower package was squashed, or merged while it was behind `main`.** Neither may happen, and `--base` then fails for
+   good: no later merge changes that. The way on: `main` is merged into the upper branch, a scoped review reads the upper
+   package's whole difference from `main` (`<tip of main>..<upper head>`), and the head it approves is the new approved
+   head. The merge check then runs with that head and without `--base`. The gate log says why.
+
+### Documentation merges
+
+A pull request that changes only documentation may be merged while agents work. It is approved and its slot has no agent
+running. The guard is the same as ever: any move of `main` or `origin/main` in the repository here fails every open
+comparison, so the merge is made on GitHub and nothing here moves.
+
+1. Fetch the objects of `main`, and no ref:
+
+   ```sh
+   git -c gc.auto=0 -c maintenance.auto=false -c remote.origin.followRemoteHEAD=never fetch --refmap= --no-tags --no-write-fetch-head origin refs/heads/main
+   ```
+
+   A plain fetch moves `origin/main`. The third setting is for git 2.48 and later, where a fetch may create `origin/HEAD`;
+   an older git ignores it. No other fetch is allowed while an agent runs.
+2. If the tip moved, merge that commit into the branch in its slot (between `orch-start` and `orch-end`), run the secret
+   check over the range, push with a plain `git push origin <branch>`, and wait for the checks (both workflows where merge
+   condition 5 asks for both, for example for the security page).
+3. `./scripts/check-clean-merge.sh --remote-tip --docs-only <approved head> <head>`. It asks the remote for the tip, and
+   accepts only the paths of its own table: pages under `docs/` (not this page, the operating model or the restore
+   runbook, and never the snapshot in `docs/cloud-vs-core/source/`), `docs/public/` without what Cloudflare Pages runs as
+   code (`_worker.js`, `_routes.json`, `functions/`), `docs/.vitepress/config.mts`, and `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
+   `SECURITY.md` and `LICENSE` at the root.
+4. `gh pr merge <number> --repo <owner>/<repo> --merge --match-head-commit <head>`. Never `--delete-branch` (it also changes
+   the local repository), `--squash`, `--rebase`, `--auto` or `--admin`.
+5. See the docs deploy succeed. When only files at the root changed, no deploy runs; the record says so. The ordinary
+   `git fetch` waits for the next pause.
+
+All five merge conditions hold as before; only the way the tip is read differs. A live deploy, a merge of anything else, a
+tag and a pull still wait for a pause. When the check says that history was rewritten or that something was pushed straight
+to `main` (a merge edited by hand, or made from a branch behind `main`, counts as that), the orchestrator stops and waits
+for the owner's answer; the standing approval of 2026-12-04 does not give it.
+
+A clean local merge that was pushed by hand looks to the check like a merged pull request. So the orchestrator records the
+merge commit GitHub reports for each of its own merges (`gh pr view <number> --json mergeCommit`) in the pull request, and
+compares each new step of `main` with those: before a documentation merge, and after every ordinary fetch in a pause. The
+comparison starts from the last value of `main` it compared, which it records each time, not from the local `origin/main`,
+which the desktop app may have refreshed. A step that is none of them stops the work in the same way.
+
+### Pauses
+
+With nine slots a pause does not come by itself. When an approved head waits for a deploy or a merge, the orchestrator
+starts no builder that needs a rehearsal, lets the running agents end, and takes every waiting merge in the same pause, in
+chain order.
+
 ## Independent review gates
 
-The reviewer is a separate sub-agent on Claude Fable, defined in `.claude/agents/fable-reviewer.md`, so it runs on
-Fable whatever model the orchestrator uses ([ADR 0016](/decisions/0016-independent-review-gates), amended by
-[ADR 0017](/decisions/0017-orchestrator-builder-reviewer)).
+The reviewer is a separate sub-agent on Claude Opus 5.6 at effort `xhigh`, defined in `.claude/agents/fable-reviewer.md`,
+so it runs on that model whatever the orchestrator uses ([ADR 0016](/decisions/0016-independent-review-gates), amended by
+[ADR 0017](/decisions/0017-orchestrator-builder-reviewer)). Its name is historical: until 2026-12-23
+reviews ran on another model. The builder runs on the same model, so a review is independent by its fresh context, its read-only role and a
+brief without the orchestrator's conclusions.
 
 | Gate | When it is required | What is reviewed |
 |---|---|---|
@@ -578,26 +808,29 @@ it without a gate P review of that change.
 |---|---|---|
 | **Light** | Changes to documentation only, or trivial changes with no behaviour. Not a change to a marked block (`# runbook-block: …`) of `docs/runbooks/backup-restore.md`: that is code, reviewed at standard or above | Reads the diff; checks the docs are true against the code |
 | **Standard** | Everything else | The full method in the reviewer definition |
-| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the gate and guard sections of this page, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/shell.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
+| **Security** | Sign-in, sessions, tokens, permissions, `cube/cube.js`, the proxy allow-list, SQL API authentication, secrets handling, published ports or networks, the Keycloak realm, the AI agent's tools. Also the files that hold the rules and guards: `CLAUDE.md`, `.claude/agents/`, the whole of this page, `scripts/agent-fingerprint.sh`, `scripts/slots.sh`, `scripts/check-secrets.sh`, `scripts/check-clean-merge.sh`, `scripts/rehearse-rebuild.sh`, `scripts/verify.sh`, `scripts/test-api.sh`, `scripts/test-ui.sh`, `tests/ui/driver.mjs`, `tests/ui/run.mjs`, `tests/ui/shell.mjs`, `tests/ui/Dockerfile`, `.github/workflows/`, `.gitattributes`, and Kimi's fence: `kimi/**`, `.kimi-code/**`, `.kimi/**`, `AGENTS.md`, `scripts/run-kimi.sh`. Kimi never builds a package that touches this list | The full method with the security pass first, and a scoped pass after each fix round |
 
 A **scoped pass** follows every fix round that changed code, configuration, scripts or documentation content
 (loop step 8), at every tier. It is scoped to the earlier report and the fix commits; it does not reopen what was
 accepted, but it may object to a "should fix" that was declined. A review whose fingerprint comparison failed is
-discarded and run again (and the owner is told, as for any broken limit).
+discarded and run again, and the owner is told, as for any broken limit. It counts only when
+[the standing acceptance](#the-standing-acceptance) covers the failure and every failure line lies wholly outside the
+reviewed slot and the live stack.
 
 ### How a review runs
 
 1. The orchestrator starts the reviewer with **the gate, the tier, the commit range (for gate P, the plan path at
    a commit) and the roadmap task IDs**, and the slot and its worktree's path (a review without a slot, such as gate
-   P, G3 or G4, is given `CUBEBI_SLOT=0`); for a scoped pass, also the earlier report and the fix commits. It
+   P, G3 or G4, is given `CUBEBI_SLOT=0`); for a scoped pass, also the earlier report and the fix commits; for a
+   package built ahead, the range from the lower package's approved head, and that head as context. It
    does not give its own summary or conclusions, so the review is not anchored on them. Reviews are of committed
    work only.
 2. The reviewer is **read-only**. It reads the changed and added files in full, checks claims against the code,
    may run `./scripts/verify.sh` (it creates no file or folder anywhere, and changes nothing on the stack apart
    from a handful of test queries recorded in the query log; its POSTs to `/internal/query-log` are refused and
    store nothing), and reports findings. It never edits, creates files, commits or pushes. Nothing writes to the
-   reviewed slot's worktree and copy, or to the live stack, while a review runs, and the freeze of loop step 7 holds
-   until it has finished. **Slots:** when its brief names a slot, it reads the commit range with
+   reviewed slot's worktree and copy, or to the live stack, while a review runs, and the freeze of loop step 7, with its
+   exception for documentation, holds until it has finished. **Slots:** when its brief names a slot, it reads the commit range with
    `git show <commit>:<path>` or from the worktree the brief names, never from the main checkout's files; it may probe
    only that slot's kept copy (its ports and `cubebi-rbN-…` containers, as for `cubebi-rb-…`), and nothing of another
    slot; it runs `verify.sh` from that slot's worktree with `CUBEBI_SLOT` set to it, against its kept copy, never from
@@ -618,7 +851,7 @@ discarded and run again (and the owner is told, as for any broken limit).
 5. After every fix round that changed code, configuration, scripts or documentation content, the reviewer runs a
    scoped pass on the fix commits.
 6. **Record it.** The orchestrator files the report unchanged under `docs/history/reviews/`, adds a row to the
-   plan's gate log (with the approved head commit, and the agent type and model it started), gives the pull request a "Review" section (gates, findings by severity, anything declined and
+   plan's gate log (with the approved head commit, the agent type, the model with its version and the effort it started), gives the pull request a "Review" section (gates, findings by severity, anything declined and
    why) and adds the outcome to the build-log entry.
 
 A review does not replace `scripts/verify.sh`, tests or the Phase 6 security review. It is an extra pair of eyes
@@ -722,7 +955,8 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   one-shot container `cubebi-migrate` is expected in state "exited": that it is not running is no difference,
   but in any other state in the "after" capture it fails for both roles. The
   refs include the remote-tracking refs, so a fetch or merge by the orchestrator during the run also shows
-  as a failure (the freeze of loop step 7). For both roles, other projects' containers, volumes and networks that appeared, disappeared, were
+  as a failure (the freeze of loop step 7); a [documentation merge](#documentation-merges) moves none. What the
+  orchestrator does with a failure or a CHECK item is in [The standing acceptance](#the-standing-acceptance). For both roles, other projects' containers, volumes and networks that appeared, disappeared, were
   renamed or changed state are a warning that lists their names, not a failure. The orchestrator attributes them
   by comparing names and ages with that project's own activity; what it cannot attribute goes to the owner. A
   capture taken with `--no-docker` makes the verdict say that Docker was not compared; a capture that stopped
@@ -739,12 +973,16 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   keys it skipped, how much it scanned, and on a hit the file, line and key or pattern name, never a value. It
   **fails (exit 2) if the env file is missing or yields no secret value**, so a pass always means something was
   compared.
-- **Model check:** every sub-agent report names the model it ran on. A reviewer report that does not say Fable is
-  not accepted, and neither is a builder report that does not name the model of the plan's "Builder" field (Opus for
-  `opus-builder`, also for step two of a Kimi package; Kimi K3.1 Pro for Kimi). A Kimi report is accepted only from a
-  `scripts/run-kimi.sh` run, with the version and model it recorded in its `guard/run.txt`; there is no
-  general-purpose fallback for Kimi. The orchestrator also records, in the gate log, the agent type and model it
-  started.
+- **Model check:** every sub-agent report names the model it ran on. A reviewer report counts only when its model line
+  names **Opus 5.6**, with the version, and it came from `fable-reviewer`, or from the recorded fallback started with
+  model and effort set explicitly. "Opus" without a version, or another version, is rejected. A builder's report from
+  `opus-builder` names Opus 5.6 the same way, also for step two of a Kimi package; a Kimi report names Kimi K3.1 Pro and
+  is accepted only from a `scripts/run-kimi.sh` run, with the version and model it recorded in its `guard/run.txt`; there
+  is no general-purpose fallback for Kimi. A report cannot prove its effort: the gate log row states the agent type,
+  the model with its version and the effort, as the launch's own record shows them (`xhigh` for a review, `low` for a
+  build). A review launched at another effort is run again. The orchestrator starts both named agents without setting a model or
+  an effort, because a launch may take only an alias (`opus`), which follows the version of the main session; the
+  definitions name both.
 - **A Kimi run** (`scripts/run-kimi.sh`, [A Kimi package](#a-kimi-package)) takes its own "before" and "after"
   captures with copies of both guard scripts (and `scripts/slots.sh`) from the slot worktree's `HEAD` (the one exception
   to "from `origin/main`": the launcher takes its own), with
@@ -756,14 +994,14 @@ Instructions to sub-agents are not technical locks, so the orchestrator checks r
   as for any builder, with its own copies exported from `origin/main` and proved by hash (above); a run
   counts as a running sub-agent.
 - **Where sessions start:** the orchestrator is started in the repository folder, so the named agent definitions
-  and their tool restrictions load. The fallback (a general-purpose sub-agent with the model set explicitly and
+  and their tool restrictions load. The fallback (a general-purpose sub-agent with model and effort set explicitly and
   told to follow the definition file) loses the tool restriction; it is used only when the named agent is not
   available, and the report says so.
 
 Both scripts have a `--self-test` that works in a throwaway repository with a fake env file; the fingerprint's covers
 the slot cases of format v8 with throwaway worktrees of its own.
 
-- **Clean-merge check** (`./scripts/check-clean-merge.sh <approved head> <head>`, merge condition 1's second limb):
+- **Clean-merge check** (`./scripts/check-clean-merge.sh [options] <approved head> <head>`, merge condition 1's second limb):
   read-only (no ref, nothing in a work tree; `git merge-tree --write-tree` writes only loose objects). It passes (exit
   0, one line) when all hold, and otherwise exits 1 naming the first failed condition: walking first parents from the
   head reaches the approved head; every commit on that walk that is not a merge touches only the **record paths**
@@ -771,16 +1009,24 @@ the slot cases of format v8 with throwaway worktrees of its own.
   exactly two parents, its tree equals the tree `git merge-tree --write-tree` computes for them with no conflict and
   the attributes of the second parent (`--attr-source`), the paths the two sides changed since the merge base share
   none but the record paths, and its second parent is a commit of `main` (an ancestor of the `origin/main` tip); the
-  newest merge's second parent is that tip; and the head contains that tip. It has a `--self-test` in a throwaway
-  repository (CI's `keycloak` job runs it).
+  newest merge's second parent is that tip; the head contains that tip; and every new file with a number under
+  `platform/migrations/` or `keycloak/realm/` has one above the highest there on `main`, no two the same. Three options add
+  to that: `--remote-tip` takes the tip from the remote, not from the local `origin/main`, and fails when `main` was
+  rewritten or pushed to directly, also with a merge edited by hand or made from a branch behind `main` (a clean local merge
+  pushed by hand it cannot tell from a merged pull request: [Documentation merges](#documentation-merges)); `--docs-only` accepts only documentation, by a
+  fixed table; `--base <lower approved head>` asks that the first merge that brought that head into `main` was the package
+  below as it was approved. Both options hold a merge on `main` to what a merged pull request leaves: its second parent
+  contains the first, and its tree is the second parent's ([reference](/reference/configuration#guard-script-options)). It has a
+  `--self-test` in throwaway repositories (CI's `keycloak` job runs it).
 
 ## Adding a migration
 
 The schema of `bi_app` changes only through a new file in `platform/migrations/`
 ([ADR 0020](/decisions/0020-versioned-migrations), [reference](/reference/configuration#migrations)):
 
-1. Name it with the next number: `NNNN_what_it_does.sql` (four digits, lower-case letters, digits and underscores),
-   one higher than the highest file there. Never reuse a number, and never number a file below one that has been
+1. Name it `NNNN_what_it_does.sql` (four digits, lower-case letters, digits and underscores) with the number reserved for
+   the package in "Reserved numbers" of `docs/roadmap/index.md` ([Parallel packages](#parallel-packages)), above the
+   highest on `main`. Never reuse a number, and never number a file below one that has been
    applied anywhere; the runner refuses both.
 2. Write plain SQL, schema-qualified (`public.`), with no `BEGIN`, `COMMIT` or `ROLLBACK`: the runner wraps the file
    and its `schema_migrations` row in one transaction. Statements that cannot run in a transaction (such as
@@ -809,8 +1055,9 @@ Realm `cubebi` (and anything in `master` beyond the per-install values) changes 
 `keycloak/realm/` ([ADR 0023](/decisions/0023-realm-as-versioned-scripts),
 [reference](/reference/configuration#realm-cubebi)), never by hand in the admin console:
 
-1. Name it with the next number: `NNNN_what_it_does.sh` (four digits, lower-case letters, digits and underscores),
-   one higher than the highest script there. The driver refuses a number below an applied one, and two scripts with
+1. Name it `NNNN_what_it_does.sh` (four digits, lower-case letters, digits and underscores) with the number reserved for
+   the package in "Reserved numbers" of `docs/roadmap/index.md` ([Parallel packages](#parallel-packages)), above the
+   highest on `main`. The driver refuses a number below an applied one, and two scripts with
    one number.
 2. Write it as **`.sh`**. Only a script that creates a new realm is `.json` (a realm representation whose first two
    lines are `{` and `"realm": "<name>",`). The first line of a `.sh` script is `# realm: <name>`; it runs with

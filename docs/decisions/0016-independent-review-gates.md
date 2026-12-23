@@ -1,6 +1,7 @@
 # ADR 0016: Independent review by the most capable model at fixed gates
 
-**Status:** Accepted, amended by [ADR 0017](/decisions/0017-orchestrator-builder-reviewer) · **Date:** 2026-12-02 · **Applies from:** Phase 1
+**Status:** Accepted, amended by [ADR 0017](/decisions/0017-orchestrator-builder-reviewer), and by
+[its amendment of 2026-12-23](/decisions/0017-orchestrator-builder-reviewer#amendment-of-2026-12-23-the-models) (reviews run on Claude Opus 5.6, no longer on Fable) · **Date:** 2026-12-02 · **Applies from:** Phase 1
 
 ## Context
 

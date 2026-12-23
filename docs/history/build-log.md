@@ -10542,3 +10542,137 @@ Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built 
 - The docs build. In this slot's container the Alpine package server resolved to an address that did not answer, so the block of `CLAUDE.md` ran
   with one more option, `--add-host`, which gave a working address of the same server.
 - **Not verified:** CI, and a host whose containerd keeps its data elsewhere.
+
+## 2026-12-23 · Plan 1.1 package 13 (task 1.1.13, second half): the working rules of nine slots
+
+Built in slot 3 (security tier) on `main` with package 12, by `opus-builder`, Claude Opus 5.6, in two sittings: the owner paused all work on 2026-12-23,
+and a second builder took the checkpoint over and ran every check again. The pages now say what the
+owner agreed to on 2026-12-22 and 2026-12-23, and `check-clean-merge.sh` checks what a script can check. No container of the stack, no `.env` key and no live deploy.
+
+### What was done
+
+- **[How we work](/guide/workflow#parallel-packages):** disjoint files decide whether packages run side by side, so the list of packages that run alone is
+  gone; closing rounds; reserved numbers for migrations and realm scripts; new parts for building ahead, documentation merges, pauses and
+  [the standing acceptance](/guide/workflow#the-standing-acceptance), with the two classes of a "NOT DECIDED" item; the list of what this loosens.
+- **Machine load** has its place there too (from the reviews of package 12): nothing new under 400 GB free until the owner has been told, a kept copy
+  removed when its review ends, when tickets are added, and that the orchestrator makes the tickets folder read-only and no script checks it.
+- **The same rules in short** in `CLAUDE.md` and the [operating model](/design/operating-model), which name the workflow page as the text that decides. The template
+  of plans has `**Depends on:**` and `**Built ahead on:**` and the new rule for `**Parallel:**`. The reviewer's definition says which range a package
+  built ahead has. The names of containers started by hand stand in the five places that hold the builder limits.
+- **`scripts/check-clean-merge.sh`,** condition 6: a new migration or realm script needs a number above the highest on `main`, and no two the same. Three
+  options: `--remote-tip`, `--docs-only` and `--base` ([reference](/reference/configuration#guard-script-options)).
+- **The reviewer's and the builder's model** (point 9, the owner's word of 2026-12-23): reviews run on Claude Opus 5.6 at effort `xhigh`, building on the same model at
+  `low`. Both definitions name the full model; the rules, the model check and the fallback say it with its version, and the gate log states the effort. No launch
+  gets `ANTHROPIC_API_KEY` any more. [ADR 0017](/decisions/0017-orchestrator-builder-reviewer#amendment-of-2026-12-23-the-models) records what it costs: builder and reviewer
+  now share a model. The name `fable-reviewer` stays.
+
+### Problems and fixes
+
+- **A squashed lower package was refused for another reason.** Condition 3b saw the same file changed on both sides and never came to `--base`. The base is now
+  looked at first, so the refusal says what happened.
+- **A failed git command could have read as "no files".** `--base` runs the walk of conditions 1 to 3 in a subshell, where `set -e` does not hold. Two git calls
+  of the old conditions now say themselves that they failed. The new lists are read with NUL between the names and an end mark that is
+  written only after success, so a file name that git would quote is not missed either.
+- **Two of the new cases could not fail at first.** Both gave exit 2 for another reason as well. They now ask for the usage text.
+- **The reference had two rows for `--self-test`** of the merge check, the old one and a new one. They are one row now.
+- **One assertion of `run-kimi.sh --self-test` failed on the first run** (317 passed): it expects no test image yet, and one was there. The likely cause is
+  the first builder's self-test, cut off by the pause before its clean-up. The failed run removed the image at its end, and the repeat passed.
+
+### Departures from the plan
+
+- **`--docs-only` refuses a little more:** `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.gitattributes` and `.claude/` at any depth. By the plan's table `docs/CLAUDE.md` was a page
+  like any other, but agents load such a file as instructions.
+- **`--remote-tip` also refuses** a new tip whose first parents do not lead back to the local `origin/main`: a branch that had merged `main` and was then pushed
+  over it. Each of its commits can be a merge of two parents, which is all the plan asked for.
+- **Guard copies come from `origin/main`** since package 12, so the plan's texts about them needed no change.
+- **More than the plan's list for point 9:** the report templates of both definitions ask for the model with its version, since a report without one is now
+  rejected, and the row of ADR 0042 in the index of decisions names w11 to w17.
+
+### Verified
+
+- `check-clean-merge.sh --self-test`: 109 assertions, 0 failed, in about 10 seconds on this host (24 before, in 2). The 24 cases of before are unchanged, and the
+  self-test of before passes on the new script.
+- **The new cases were seen to fail.** 48 faults were planted, one at a time, in scratch copies, and each of the 85 new assertions failed at least once. One fault
+  was not noticed: without `--ignore-submodules=none` the list of paths is the same, because `git diff-tree` does not read that setting. The option stays.
+- **The control:** the script of `c3f7d85`, given the same cases, passes 0009 when `main` has 0010.
+- On this repository, `--base` finds that folders was merged as it was approved (one record commit and one clean merge of `main` after the approval).
+- The two reads before a deploy were tried on the live stack: `schema_migrations` as `cubebi_ops`, and the names in `realm_attribute` as `keycloak`.
+- Self-tests of the scripts that read the changed pages, 0 failed: `agent-fingerprint.sh` 275, `slots.sh` 475, `run-kimi.sh` 318.
+- The docs build, with the block of `CLAUDE.md` as written.
+- The searches of point 9 were run on the tree before the change and failed, and pass now: the four lines of the definitions, no sentence that still names
+  the earlier model as the reviewer's, and the new check in each of the three rule pages.
+- **Not verified:** CI; a real merge of documentation while an agent runs, which the orchestrator makes and records here; the fetch command with git
+  2.48 or later (this host has 2.43). That an agent started from the changed definitions runs on
+  that model and effort is seen only after the merge. No rehearsal ran: nothing of the stack, its images or its scripts changed.
+
+### Fix round 1 (after G1 pass 1: changes required, 1 blocker, 2 should fix)
+
+Built in slot 3 by `opus-builder`, Claude Opus 5.6.
+
+- **B1, `--base` took a later merge for the lower package's.** It tried every merge on `main` and went on after one that failed. With the lower package
+  changed or squashed, a plan branch from the same head, merged later, was enough to pass. **Changed:** one merge decides, the first commit on `main`'s first-parent
+  path that contains the lower approved head. If it fails, no later one is looked at.
+- **S1, a merge commit on `main` was not looked at itself.** Hand edits and `-s ours` passed. **Changed:** the merge that decides, and each step of
+  `--remote-tip`, must have the tree of its second parent, and that parent must contain the first. The second half goes beyond the finding. Without it the
+  squashed history of B1 still passes, and so does a merge that takes a stale branch's tree whole and drops what `main` had.
+- **Two more ways to pass, found on the way.** A lower package that took an unreviewed branch in after its approval passed, because after the merge that
+  branch is an ancestor of `main`; its merges are now held against `main` as it was before. A lower head put on `main` without a merge passed once a branch from
+  it was merged; that is refused too.
+- **S2, the standing approval of 2026-12-04 and the standing acceptance.** The operating model and
+  [the standing acceptance](/guide/workflow#the-standing-acceptance) say now that the approval does not widen the exception, and that a failed comparison outside it waits for the
+  owner; `CLAUDE.md` and ADR 0042 say it too. The same holds for a "NOT DECIDED" item without a cause, and for a `main` that was rewritten or pushed to directly.
+- **`--docs-only`** refuses `docs/cloud-vs-core/source/` and what Cloudflare Pages runs as code. By its documentation and the source of `wrangler` that is
+  `_worker.js` in the built site, a file or a folder, with `_routes.json` for the requests it gets. `functions/` is read where the deploy is run, the root of
+  the repository, which the table never accepted; `docs/public/functions/` is refused as well. `_headers` and `_redirects` are settings, not code, and stay accepted.
+- **Texts:** the gate log's line `Built ahead on:` names the lower approved head to pass to `--base`; a lower package reverted on `main` counts as dropped, which the
+  check does not see; the security tier names the whole workflow page.
+
+**Verified**
+
+- `check-clean-merge.sh --self-test`: 127 assertions, 0 failed (109 before). Two older cases now expect another message: the lower package inside another branch, and
+  the one put on `main` without a merge.
+- **The new cases against the old logic** (its three functions put back in a scratch copy): 13 of the 18 fail, all five histories of the review among them; each had
+  passed with exit 0. The other five hold what was right already: `--base` with `--remote-tip` (three), an accepted page and a refused `functions/` at the root.
+- **Nine faults** planted one at a time in scratch copies, one per new rule, each made at least one case fail.
+- **This repository's history, read only:** all 82 merges on `main` have the tree of their second parent. In all but one the second parent contains the
+  first; the exception is pull request 2 of 2026-12-02, from before the rule.
+- `agent-fingerprint.sh --self-test`: 275, 0 failed. `run-kimi.sh --self-test`, which reads the workflow page, `CLAUDE.md` and the definitions: 318, 0 failed.
+- The docs build, with the block of `CLAUDE.md` as written.
+- **Not verified:** CI. No rehearsal ran: nothing of the stack changed. `--base` was not run again on this repository, because it writes loose objects there.
+
+### Fix round 2 (after G1 pass 2: approve, 0 blockers, 0 should fix, 5 notes)
+
+Built in slot 3 by `opus-builder`, Claude Opus 5.6. Texts only; in `check-clean-merge.sh` only the header comment changed.
+
+- **A second accepted cause.** The Claude desktop app refreshes `origin/main` in the main checkout when a session is opened. The owner accepted that on
+  2026-12-22, asked by name, for that day's case and the same kind in future; the text of this package would have cancelled it.
+  [The standing acceptance](/guide/workflow#the-standing-acceptance) now has it as its own paragraph, with the two proofs it needs (the log line counts only with this
+  repository's main checkout as its `baseRepo`, because the app writes the same line for every repository it opens), and the short texts
+  say "two standing exceptions". The app is no agent and a ref is no throwaway object, so the page says that the two proofs stand in place of conditions 1 and 2.
+- **Four texts claimed too much.** They said that the merge check finds a merge "made or edited by hand". It finds one edited by hand or made from a branch
+  behind `main`. A clean local merge pushed by hand looks like a merged pull request, so the orchestrator compares each new step of `main` with the merge commits
+  GitHub reported for its own merges. ADR 0042 says it too.
+- **Explicit agreement** means the owner's answer about that change; the approval of 2026-12-04 is not one (operating model).
+- **A lower package squashed, or merged while behind `main`,** had no way on. [Building ahead](/guide/workflow#building-ahead) gives it: a scoped review of the
+  upper package's whole difference from `main`, then the check without `--base`.
+- **Left as it is:** the refusal text of the script for a merge whose tree is not its second parent's still says "made or edited by hand". It is printed only
+  when the check did find one.
+- **Verified:** `check-clean-merge.sh --self-test`: 127, 0 failed. `run-kimi.sh --self-test`: 318, 0 failed. The docs build, with the block of `CLAUDE.md` as written.
+  No rehearsal ran. **Not verified:** CI, and the desktop app's log line, whose form this round took from the task and did not look up.
+
+### Fix round 3 (after G1 pass 3: approve, 0 blockers, 2 should fix, 6 notes)
+
+Built in slot 3 by `opus-builder`, Claude Opus 5.6. Texts only. **Why a third round,** one more than a gate has: both findings only narrow the text, so
+the orchestrator took it under the owner's standing approval of recommended answers.
+
+- **S1, the proof covered one refresh, not the whole move.** The guard prints one line for several moves of `origin/main`, so an agent's fetch before the
+  app's would have passed unnoticed. Every reflog entry between the two captures must now be the app's, each with its own log line, and together they lead from the
+  old value to the new one.
+- **S2, a refresh could hide a push straight to `main`.** The merge check starts from the local `origin/main`. The move must now be a fast-forward whose every step
+  is a merge GitHub reported for one of the orchestrator's own pull requests, and the comparison of `main`'s steps starts from the last value compared.
+- **Notes.** ADR 0017 says two exceptions. `origin/main` is a ref of no slot, and a review whose slot is the main checkout is run again after a refresh. The page
+  says how to see GitHub's `main` without moving a ref. `CLAUDE.md` and the workflow page point to the definition of explicit agreement. The comparison of
+  `main`'s steps is also made after an ordinary fetch in a pause.
+- **Left to the orchestrator:** the owner's question and answer about the second exception belong in the pull request, with their date.
+- **Verified:** `run-kimi.sh --self-test`: 318, 0 failed. The docs build, with the block of `CLAUDE.md` as written. The commands that read GitHub's `main` were tried
+  once, read only: the tip was not here, so the compare through `gh` decided (`ahead`); the ancestor test on a tip that is here was not tried. No rehearsal ran. **Not verified:** CI, and the desktop app's log line, which nobody looked up in this round either.
