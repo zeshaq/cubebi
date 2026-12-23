@@ -24,6 +24,7 @@ import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { checkFieldSwitchers } from './switchers.js';
 import { registerDashboards } from './routes/dashboards.js';
+import { registerContent } from './routes/content.js';
 import { registerDashboardLinks } from './routes/dashboardLinks.js';
 import { registerPresets } from './routes/presets.js';
 import { registerDirectory } from './routes/directory.js';
@@ -111,6 +112,13 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     audit: after,
   });
 
+  registerContent(
+    app,
+    pool,
+    onRefused,
+    (doc, res) => checkFieldSwitchers(doc, sessionOf(res), config),
+    config.timeZones,
+  );
   app.use(express.json({ limit: '1mb' }));
   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.
   app.use((req, _res, next) => {

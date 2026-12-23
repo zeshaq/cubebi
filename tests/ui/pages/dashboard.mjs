@@ -32,7 +32,7 @@ export default async function dashboard(t) {
     t.equal(await page.texts('.tile-title'), TILES.map(([name]) => name), 'the tiles');
     t.equal([await page.count('.tile .error-state'), await page.count('.tile .empty-state'), await page.count('.tile .no-access')], [0, 0, 0], 'tiles with an error, without data, without access');
     t.equal(await page.count('.canvas-handle'), 0, 'no handles in view mode');
-    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Print view', 'Date range', 'Present', 'Saved views', 'Highlight matches', ...TILE_NAMES, ...await page.texts('.tile .table-action button[tabindex="0"]')]);
+    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Print view', 'Export dashboard', 'Date range', 'Present', 'Saved views', 'Highlight matches', ...TILE_NAMES, ...await page.texts('.tile .table-action button[tabindex="0"]')]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'view');

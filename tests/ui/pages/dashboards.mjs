@@ -19,7 +19,7 @@ export default async function dashboards(t) {
     const page = await t.page('demo-explorer');
     await page.goto('#/dashboards');
     t.equal(await page.text('h1'), 'Dashboards', 'the title');
-    await tabOrder(t, page, 'demo-explorer', ['New dashboard name', 'Only me', 'Create', DEMO]);
+    await tabOrder(t, page, 'demo-explorer', ['New dashboard name', 'Only me', 'Create', 'Import dashboard', DEMO]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'explorer');

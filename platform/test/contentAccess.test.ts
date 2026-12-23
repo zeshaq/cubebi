@@ -430,6 +430,9 @@ describe('the class of every entry of the permission table', () => {
       'HEAD /api/dashboards/:id/versions edit dashboard',
       'POST /api/dashboards/:id/publish edit dashboard',
       'POST /api/dashboards/:id/restore edit dashboard',
+      'GET /api/dashboards/:id/export view dashboard',
+      'HEAD /api/dashboards/:id/export view dashboard',
+      'POST /api/content/apply create',
       'GET /api/dashboard-links/:slug view dashboard',
       'HEAD /api/dashboard-links/:slug view dashboard',
       'PUT /api/dashboards/:id/slug edit dashboard',
@@ -537,7 +540,7 @@ describe('through the app', () => {
       const levels: (Level | null)[] = [null, 'view', 'edit', 'full'];
       for (const have of levels) {
         app.reset();
-        if (/\/(draft|restore|publish|versions)$/.test(e.name))
+        if (/\/(draft|restore|publish|versions|export)$/.test(e.name))
           Object.assign(app.world.dashboards[0]!, {
             revision: 1,
             published_version: 1,
