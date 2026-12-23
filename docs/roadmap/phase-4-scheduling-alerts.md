@@ -59,6 +59,9 @@ trusted or ignored.
 | 4.5.4 | Alert state and history per alert; "check now"; the message says what crossed, by how much, with a link | S | 4.5.2, 4.3.1 | ☐ |
 | 4.5.5 | Tests with synthetic series: fires once on entry, stays quiet while true, re-arms after recovery | S | 4.5.2 | ☐ |
 
+**Built so far (2026-12-22):** the rules of 4.5.1, 4.5.2, 4.5.3 and 4.5.5 as pure functions with their tests, in
+`platform/src/alerts/` (plan 4.4, package 2). Nothing runs them yet; package 7 of that plan does, and ticks the tasks.
+
 ### 4.6 Inbox
 
 | ID | Task | Size | Depends on | Status |
