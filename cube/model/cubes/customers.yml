@@ -11,12 +11,23 @@ cubes:
         sql: name
         type: string
       - name: segment
+        description: Segment of the customer, by kind of buyer.
+        meta:
+          ai_context: >-
+            The values are Consumer, Small Business and Enterprise, written exactly like this.
         sql: segment
         type: string
       - name: country
+        description: Country of the customer.
+        meta:
+          ai_context: >-
+            Rows are already limited to what the person may see, so a total may cover only part of the business.
+            Do not call it a total of all countries, and do not say that a country without rows has no sales.
+            The values are full country names in English, not codes.
         sql: country
         type: string
       - name: city
+        description: City of the customer.
         sql: city
         type: string
       - name: signup_date

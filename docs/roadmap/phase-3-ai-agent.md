@@ -59,7 +59,7 @@ Every tool runs with the signed-in user's Cube token. Tool inputs are validated 
 | 3.5.2 | Rules: `always` and `agent_requested`, with conditions on groups and user attributes (prompt selection only, never security) | S | 3.5.1 | ☐ |
 | 3.5.3 | Certified queries: trusted SQL examples retrieved for the model; each one dry-run against the model in CI; "certify this answer" from chat | M | 3.5.1 | ☐ |
 | 3.5.4 | Skills: named workflows available from a slash menu | S | 3.5.1 | ☐ |
-| 3.5.5 | Descriptions and `ai_context` written for every view and member of the sample model | S | | ☐ |
+| 3.5.5 | Descriptions and `ai_context` written for every view and member of the sample model | S | | ✅ |
 
 ### 3.6 Evals
 

@@ -12,35 +12,67 @@ cubes:
         type: number
         primary_key: true
       - name: status
+        description: Status of the order, such as completed or returned.
+        meta:
+          ai_context: >-
+            The values are completed, shipped, returned and cancelled, in lower case. Measures cover every
+            status unless their description names one.
         sql: status
         type: string
       - name: channel
+        description: Sales channel the order came through.
+        meta:
+          ai_context: >-
+            The values are Web, Mobile app, Marketplace and Store, written exactly like this.
         sql: channel
         type: string
       - name: created_at
         title: Order date
+        description: Date and time the order was created.
+        meta:
+          ai_context: >-
+            The only date of an order in the data. It is not the date of a payment, a delivery or a return.
         sql: created_at
         type: time
     measures:
       - name: count
         title: Orders
+        description: Number of orders, whatever their status.
+        meta:
+          ai_context: >-
+            The measure for how many orders there are. The measure line_count in the view sales counts order
+            lines instead, and one order can have several.
         type: count
       - name: completed_count
         title: Completed orders
+        description: Number of orders with the status completed; shipped orders are not included.
         type: count
         filters:
           - sql: "{CUBE}.status = 'completed'"
       - name: returned_count
         title: Returned orders
+        description: Number of orders with the status returned.
         type: count
         filters:
           - sql: "{CUBE}.status = 'returned'"
       - name: return_rate
         title: Return rate
+        description: Returned orders in percent of all orders, whatever their status.
+        meta:
+          ai_context: >-
+            Returned orders divided by all orders of every status, cancelled ones included. A percentage on the
+            scale of 0 to 100, not a fraction. It cannot be added or averaged over rows, so query it at the
+            level that was asked for.
         sql: "100.0 * {returned_count} / NULLIF({count}, 0)"
         type: number
         format: percent
       - name: customers_count
         title: Buying customers
+        description: Number of different customers who placed an order.
+        meta:
+          ai_context: >-
+            Distinct buyers, whatever the status of their orders. A customer who appears in several groups, such
+            as two months, counts once in each, so the values cannot be added over groups. For a total, query
+            without the grouping. Customers without an order are not counted.
         sql: customer_id
         type: count_distinct
