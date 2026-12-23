@@ -21,7 +21,7 @@ import {
   ContentState,
   folderObject,
   loadContent,
-  openToEveryone,
+  initialAccess,
   recordMove,
   requireMove,
   shownFolder,
@@ -29,7 +29,15 @@ import {
 import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError } from '../errors.js';
 import { PATHS, type RefusalHook } from '../permissions.js';
-import { everyoneField, onlyKeys, parseDbId, referenceField, requireLabel, type Body } from '../validate.js';
+import {
+  everyoneField,
+  useFolderAccess,
+  onlyKeys,
+  parseDbId,
+  referenceField,
+  requireLabel,
+  type Body,
+} from '../validate.js';
 
 /** The deepest tree: a folder at the root is level 1. */
 export const MAX_FOLDER_LEVELS = 10;
@@ -151,7 +159,7 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
     }),
   );
 
-  // A folder at the top level is open to everyone; one inside another inherits, and "everyone" beside a parent_id is refused, so
+  // A top-level folder is private by default; one inside another inherits, and "everyone" beside a parent_id is refused, so
   // that a folder made inside a private one is never opened by accident.
   app.post(
     PATHS.folders,
@@ -172,7 +180,7 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
         const row = (await db.query<FolderRow>(FOLDER_SQL.insert, [name, parentId, actor.sub])).rows[0];
         if (!row) throw new Error('folders: the insert answered no row');
         await writeRecord(db, { actor, action: 'folder.create', objectId: row.id });
-        if (parentId === null) await openToEveryone(db, actor, state, folderObject(row));
+        await initialAccess(db, actor, state, folderObject(row), who, everyone);
         return shownFolder(state, who, row);
       });
       res.status(201).json(folder);
@@ -183,9 +191,10 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
     PATHS.folder,
     contentRoute('PUT', PATHS.folder, onRefused, async (req, res, who, needs) => {
       const body = req.body as Body;
-      onlyKeys(body, FIELDS);
+      onlyKeys(body, [...FIELDS, 'access']);
       const name = body.name === undefined ? null : requireLabel(body, 'name', MAX_FOLDER_NAME);
       const parentId = referenceField(body, 'parent_id');
+      const adopt = useFolderAccess(body, parentId);
       if (name === null && parentId === undefined) throw new HttpError(400, 'name or parent_id is required');
       const id = parseDbId(req.params.id);
       const actor = actorOf(res);
@@ -200,12 +209,13 @@ export function registerFolders(app: Express, pool: pg.Pool, onRefused: RefusalH
         if (moved) {
           requireMove(state, who, object, parentId);
           await checkPlace(db, id, parentId);
-        }
+        } else if (adopt) state.require(who, object, 'full');
         const values = [id, name, parentId !== undefined, parentId ?? null];
         const row = (await db.query<FolderRow>(FOLDER_SQL.update, values)).rows[0];
         if (!row) throw new Error('folders: the update of a locked row answered none');
         if (name !== null || !moved) await writeRecord(db, { actor, action: 'folder.update', objectId: id });
-        if (moved) await recordMove(db, actor, state, object, parentId);
+        if (parentId !== undefined && (moved || adopt))
+          await recordMove(db, actor, state, object, parentId, who, adopt);
         return shownFolder(state, who, row);
       });
       if (folder) res.json(folder);

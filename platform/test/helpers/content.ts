@@ -5,6 +5,7 @@ import { AUDIT_SQL } from '../../src/audit.js';
 import { ACCESS_SQL, type ContentKind, type GrantRow, type Level } from '../../src/contentAccess.js';
 import { DASHBOARD_SQL } from '../../src/routes/dashboards.js';
 import { FOLDER_SQL, type FolderRow } from '../../src/routes/folders.js';
+import { GRANT_SQL } from '../../src/routes/grants.js';
 import { REPORT_SQL } from '../../src/routes/reports.js';
 
 export interface WorldReport {
@@ -114,6 +115,7 @@ export class World {
               (b as number[]).includes(g.dashboard_id ?? 0),
           ),
         );
+      case ACCESS_SQL.removeGrant:
       case ACCESS_SQL.setGrant: {
         const [folder_id, report_id, dashboard_id, principal_type, principal, level] = values as [
           number | null,
@@ -130,13 +132,17 @@ export class World {
           g.principal_type === principal_type &&
           g.principal === principal;
         this.grants = this.grants.filter((g) => !same(g));
-        this.grants.push({ folder_id, report_id, dashboard_id, principal_type, principal, level });
+        if (text === ACCESS_SQL.setGrant)
+          this.grants.push({ folder_id, report_id, dashboard_id, principal_type, principal, level });
         return reply([], 1);
       }
       case FOLDER_SQL.lock:
         return reply([]);
       case FOLDER_SQL.check:
         return reply([{ own_branch: false, levels: 1 }]);
+      case GRANT_SQL.reports:
+        return reply(this.reports.filter((r) => this.tiles.some((t) => t.dashboard_id === a && t.report_id === r.id)));
+      case GRANT_SQL.folder:
       case FOLDER_SQL.one:
         return reply(one(this.folders, a));
       case FOLDER_SQL.insert:

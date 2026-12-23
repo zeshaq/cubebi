@@ -114,9 +114,9 @@ describe('the folder of a dashboard (plan 1.6 package 2, ADR 0040), through the 
     expect(app.records().map((r) => r[0])).toEqual(['dashboard.create', 'dashboard.grant']);
   });
 
-  it.each(['view', null, 'FULL', true])('a create with everyone %j is 400 and asks the database nothing', async (v) => {
+  it.each(['write', 0, 'FULL', true])('a create with everyone %j is 400 and asks the database nothing', async (v) => {
     const a = await app.send(await app.session('explorer'), 'POST', '/api/dashboards', { name: 'x', everyone: v });
-    expect([a.status, a.body]).toEqual([400, { error: 'everyone must be full' }]);
+    expect([a.status, a.body]).toEqual([400, { error: 'everyone must be view, edit, full or null' }]);
     expect(app.seen).toEqual([]);
   });
 

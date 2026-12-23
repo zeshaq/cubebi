@@ -1,4 +1,5 @@
 // Checks of ids and request bodies. Every refusal is an HttpError with status 400.
+import { GRANT_LEVELS, type GrantLevel } from './audit.js';
 import { HttpError } from './errors.js';
 
 /** A request body after the JSON parser: always an object (server.ts turns a missing body into {}). */
@@ -91,20 +92,29 @@ export function wholeNumber(v: unknown, key: string): number {
   return n;
 }
 
-/**
- * Who a new object is open to besides its creator: only full, and leaving the key out means the same (ADR 0041). Any other value,
- * null included, is 400.
- */
-export function everyoneField(body: Body): 'full' | undefined {
-  const v = body.everyone;
-  if (v !== undefined && v !== 'full') throw new HttpError(400, 'everyone must be full');
-  return v;
+/** A null level removes a grant. Only creation allows the field to be absent. */
+export function grantLevel(value: unknown, key = 'level'): GrantLevel | null {
+  if (value === null) return null;
+  const level = GRANT_LEVELS.find((l) => l === value);
+  if (!level) throw new HttpError(400, key + ' must be view, edit, full or null');
+  return level;
 }
 
-/** Whether the body names a folder and nothing else: the form that only files a report or dashboard (ADR 0040). */
+export function everyoneField(body: Body): GrantLevel | null | undefined {
+  return body.everyone === undefined ? undefined : grantLevel(body.everyone, 'everyone');
+}
+
+/** Only an explicit destination folder can supply the new access. */
+export function useFolderAccess(body: Body, destination: number | null | undefined): boolean {
+  if (body.access === undefined) return false;
+  if (body.access !== 'folder' || destination == null)
+    throw new HttpError(400, 'access must be folder with a destination folder');
+  return true;
+}
+
+/** File without rewriting the query, optionally adopting the destination's access. */
 export function isPlacementOnly(body: Body): boolean {
-  const keys = Object.keys(body);
-  return keys.length === 1 && keys[0] === 'folder_id';
+  return Object.hasOwn(body, 'folder_id') && Object.keys(body).every((k) => k === 'folder_id' || k === 'access');
 }
 
 /** Refuses (400) a body with any key but these. */

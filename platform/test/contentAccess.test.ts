@@ -421,6 +421,15 @@ describe('the class of every entry of the permission table', () => {
       'PUT /api/dashboards/:id/items/:itemId edit dashboard',
       'DELETE /api/dashboards/:id/items/:itemId edit dashboard',
       'PUT /api/dashboards/:id/order edit dashboard',
+      'GET /api/reports/:id/grants full report',
+      'HEAD /api/reports/:id/grants full report',
+      'PUT /api/reports/:id/grants full report',
+      'GET /api/dashboards/:id/grants full dashboard',
+      'HEAD /api/dashboards/:id/grants full dashboard',
+      'PUT /api/dashboards/:id/grants full dashboard',
+      'GET /api/folders/:id/grants full folder',
+      'HEAD /api/folders/:id/grants full folder',
+      'PUT /api/folders/:id/grants full folder',
     ]);
     const exempt = [...CONTENT_CLASSES.values()].filter((c) => typeof c === 'object' && 'exempt' in c);
     for (const c of exempt) expect(c.exempt.length).toBeGreaterThan(10);
@@ -441,6 +450,7 @@ describe('through the app', () => {
   const REFUSED = [403, { error: 'Not allowed for this content' }];
   const CHANGES = new Set<string>([
     ACCESS_SQL.setGrant,
+    ACCESS_SQL.removeGrant,
     AUDIT_SQL.insert,
     FOLDER_SQL.insert,
     FOLDER_SQL.update,
@@ -467,6 +477,9 @@ describe('through the app', () => {
   const REPORT = { name: 'x', query_kind: 'json', query: {} };
   /** One request per entry with a needed level: its body, and the kind its path names. */
   const BODIES: Record<string, unknown> = {
+    'PUT /api/reports/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
+    'PUT /api/dashboards/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
+    'PUT /api/folders/:id/grants': { principal_type: 'group', principal: 'sales', level: 'view' },
     'PUT /api/reports/:id': REPORT,
     'PUT /api/folders/:id': { name: 'x' },
     'PUT /api/dashboards/:id': { name: 'x' },

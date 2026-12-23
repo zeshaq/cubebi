@@ -743,19 +743,31 @@ describe('the content routes: each change and its record in one transaction (rul
   const OPENED = '{"principal_type":"everyone","principal":null,"level":"full","previous_level":null}';
   const MOVE = '{"from_folder_id":null,"to_folder_id":6}';
   // method, path, body, the answer when it succeeds, and the values after the actor of its last record: action, outcome,
-  // object type, object id, detail. A create at the top level writes its create record, then the grant's.
+  // object type, object id, detail. A create opened to everyone writes its create record, then the grant's.
   const CASES: Array<[string, string, unknown, number, unknown[]]> = [
-    ['POST', '/api/reports', REPORT, 201, ['report.grant', 'ok', 'report', '41', OPENED]],
+    ['POST', '/api/reports', { ...REPORT, everyone: 'full' }, 201, ['report.grant', 'ok', 'report', '41', OPENED]],
     ['PUT', '/api/reports/41', REPORT, 200, ['report.update', 'ok', 'report', '41', '{}']],
     ['DELETE', '/api/reports/41', undefined, 204, ['report.delete', 'ok', 'report', '41', '{"cascaded_items":2}']],
     ['PUT', '/api/reports/41', { folder_id: 6 }, 200, ['report.move', 'ok', 'report', '41', MOVE]],
-    ['POST', '/api/folders', { name: 'apitest-unit-f' }, 201, ['folder.grant', 'ok', 'folder', '41', OPENED]],
+    [
+      'POST',
+      '/api/folders',
+      { name: 'apitest-unit-f', everyone: 'full' },
+      201,
+      ['folder.grant', 'ok', 'folder', '41', OPENED],
+    ],
     ['POST', '/api/folders', { name: 'x', parent_id: 6 }, 201, ['folder.create', 'ok', 'folder', '41', '{}']],
     ['PUT', '/api/folders/41', { parent_id: 6 }, 200, ['folder.move', 'ok', 'folder', '41', MOVE]],
     ['PUT', '/api/folders/41', { name: 'apitest-unit-f' }, 200, ['folder.update', 'ok', 'folder', '41', '{}']],
     ['DELETE', '/api/folders/41', undefined, 204, ['folder.delete', 'ok', 'folder', '41', '{}']],
     ['PUT', '/api/dashboards/41', { folder_id: null }, 200, ['dashboard.update', 'ok', 'dashboard', '41', '{}']],
-    ['POST', '/api/dashboards', { name: 'apitest-unit-d' }, 201, ['dashboard.grant', 'ok', 'dashboard', '41', OPENED]],
+    [
+      'POST',
+      '/api/dashboards',
+      { name: 'apitest-unit-d', everyone: 'full' },
+      201,
+      ['dashboard.grant', 'ok', 'dashboard', '41', OPENED],
+    ],
     ['PUT', '/api/dashboards/41', { folder_id: 6 }, 200, ['dashboard.move', 'ok', 'dashboard', '41', MOVE]],
     ['PUT', '/api/dashboards/41', { name: 'apitest-unit-d' }, 200, ['dashboard.update', 'ok', 'dashboard', '41', '{}']],
     [

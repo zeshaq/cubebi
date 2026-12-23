@@ -17,7 +17,7 @@ import {
   ContentState,
   dashboardObject,
   loadContent,
-  openToEveryone,
+  initialAccess,
   recordMove,
   reportObject,
   requireMove,
@@ -33,6 +33,7 @@ import { HttpError } from '../errors.js';
 import { PATHS, type RefusalHook } from '../permissions.js';
 import {
   everyoneField,
+  useFolderAccess,
   isPlacementOnly,
   need,
   parseId,
@@ -151,7 +152,7 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
     contentRoute('POST', PATHS.dashboards, onRefused, async (req, res, who) => {
       const body = req.body as Body;
       const name = requireString(body, 'name');
-      everyoneField(body);
+      const everyone = everyoneField(body);
       const actor = actorOf(res);
       const dashboard = await inTransaction(pool, async (db) => {
         const values = [name, body.description ?? '', actor.sub];
@@ -159,7 +160,7 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
         if (!row) throw new Error('dashboards: the insert answered no row');
         await writeRecord(db, { actor, action: 'dashboard.create', objectId: row.id });
         const state = new ContentState([], []);
-        await openToEveryone(db, actor, state, dashboardObject(row));
+        await initialAccess(db, actor, state, dashboardObject(row), who, everyone);
         return shownDashboard(state, who, row);
       });
       res.status(201).json(dashboard);
@@ -171,6 +172,7 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
     contentRoute('PUT', PATHS.dashboard, onRefused, async (req, res, who, needs) => {
       const body = req.body as Body;
       const folderId = referenceField(body, 'folder_id');
+      const adopt = useFolderAccess(body, folderId);
       const did = parseId(req.params.id);
       const placementOnly = isPlacementOnly(body);
       let change: { text: string; values: unknown[] };
@@ -192,10 +194,12 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
         state.require(who, object, needs);
         const moved = folderId !== undefined && folderId !== stored.folder_id;
         if (moved) requireMove(state, who, object, folderId);
+        else if (adopt) state.require(who, object, 'full');
         const row = (await db.query<DashboardRow>(change.text, change.values)).rows[0];
         if (!row) throw new Error('dashboards: the update of a locked row answered none');
         if (!placementOnly || !moved) await writeRecord(db, { actor, action: 'dashboard.update', objectId: did });
-        if (moved) await recordMove(db, actor, state, object, folderId);
+        if (folderId !== undefined && (moved || adopt))
+          await recordMove(db, actor, state, object, folderId, who, adopt);
         return shownDashboard(state, who, row);
       });
       if (dashboard) res.json(dashboard);
