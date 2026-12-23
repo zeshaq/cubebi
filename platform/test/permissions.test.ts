@@ -810,6 +810,29 @@ describe('the gate, for each role', () => {
       reaches: 'db',
       body: { revision: 1 },
     },
+    { method: 'GET', path: '/api/dashboards/1/export', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/dashboards/1/export', permission: 'content.read', reaches: 'db' },
+    {
+      method: 'POST',
+      path: '/api/content/apply?mode=copy',
+      permission: 'content.write',
+      reaches: 'db',
+      body: {
+        format: 'cubebi-dashboard',
+        formatVersion: 1,
+        reports: [],
+        dashboard: {
+          uid: '00000000-0000-4000-a000-000000000001',
+          document: {
+            formatVersion: 1,
+            title: 'D',
+            description: '',
+            settings: { dateRange: null, timeZone: null, crossFilter: false },
+            widgets: [],
+          },
+        },
+      },
+    },
     { method: 'GET', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
     {

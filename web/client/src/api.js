@@ -236,9 +236,10 @@ async function req(method, url, body, options = {}) {
     method,
     headers,
     credentials: 'same-origin',
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: options.rawFile ? body : body !== undefined ? JSON.stringify(body) : undefined,
   }, { redirect401: options.redirect401, signal: options.signal, onWait: options.onWait });
   if (res.status === 204) return null;
+  if (options.download && res.ok) return res.blob();
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const error = new Error(shown(data.error) || `${res.status} ${res.statusText}`);

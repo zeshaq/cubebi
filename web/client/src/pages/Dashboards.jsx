@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, can, currentMe } from '../api.js';
 import { createBody } from '../components/sharing/contentAccess.js';
 import { creationChoice } from '../components/sharing/sharing.js';
+import ImportContent from '../components/dashboard/ImportContent.jsx';
 import CreateAccess from '../components/sharing/CreateAccess.jsx';
 import Button from '../ui/Button.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
@@ -48,6 +49,7 @@ export default function Dashboards({ navigate }) {
           </form>
         )}
       />
+      {can('content.write') && <ImportContent onImported={id => navigate('#/dashboards/' + id)} />}
       {error && (isRoleRefusal(error) ? <NoAccess compact /> : <ErrorState what="The dashboard could not be created" message={error} onRetry={submit} />)}
       {failed && (isRoleRefusal(failed) ? <NoAccess compact /> : <ErrorState what="The dashboards could not be loaded" message={failed} onRetry={load} />)}
       {!list && !failed && <Skeleton lines={3} block />}

@@ -304,6 +304,19 @@ The platform stores `date_range` and does nothing with it. The client puts it in
 }
 ```
 
+### Portable dashboard files
+
+- `GET /api/dashboards/:id/export` returns the published [dashboard file](/reference/dashboard-format#portable-files)
+  as a JSON attachment. Requires `content.read` and view access to the dashboard and all referenced reports.
+  An editor receives 409 if there is no published version or the content cannot be represented.
+- `POST /api/content/apply?mode=copy` accepts the file itself as `application/json` or
+  `application/vnd.cubebi.dashboard+json`. Send UTF-8 without a byte order mark, up to 1,000,000 bytes
+  and 500 reports. Requires `content.write` and the usual CSRF protection. A successful transaction returns
+  201 with `{ "id": 42 }` for a new private dashboard draft. All included reports are new private copies.
+  Invalid references, extra definitions and unknown modes are refused.
+
+Both operations require `cube.semantic-sql` when the file contains SQL reports.
+
 ## Tiles
 
 A tile shows one report on one dashboard. In the paths, `:id` is the dashboard and `:itemId` is the tile, not the report.

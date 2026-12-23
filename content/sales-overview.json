@@ -1,0 +1,274 @@
+{
+  "format": "cubebi-dashboard",
+  "formatVersion": 1,
+  "dashboard": {
+    "uid": "31b38535-17aa-8780-ae6e-84a8232ec2d4",
+    "document": {
+      "description": "Demo dashboard on the seeded retail data.",
+      "formatVersion": 1,
+      "settings": {
+        "crossFilter": true,
+        "dateRange": null,
+        "timeZone": null
+      },
+      "title": "Sales overview",
+      "widgets": [
+        {
+          "id": "chart-1",
+          "position": {
+            "h": 4,
+            "w": 12,
+            "x": 0,
+            "y": 0
+          },
+          "report": "1400d175-06c2-46e9-ab97-4c0745682937",
+          "type": "chart"
+        },
+        {
+          "id": "chart-2",
+          "position": {
+            "h": 4,
+            "w": 6,
+            "x": 0,
+            "y": 4
+          },
+          "report": "d6054b73-f725-4f25-9f84-0b4d6b6bcad0",
+          "type": "chart"
+        },
+        {
+          "id": "chart-3",
+          "position": {
+            "h": 4,
+            "w": 6,
+            "x": 6,
+            "y": 4
+          },
+          "report": "7654b8ad-192c-4ce8-9b44-f956177a72d1",
+          "type": "chart"
+        },
+        {
+          "id": "chart-4",
+          "position": {
+            "h": 4,
+            "w": 6,
+            "x": 0,
+            "y": 8
+          },
+          "report": "a3da2372-88bc-4974-bbf0-8dca0bbe5692",
+          "type": "chart"
+        },
+        {
+          "id": "chart-5",
+          "position": {
+            "h": 4,
+            "w": 6,
+            "x": 6,
+            "y": 8
+          },
+          "report": "ab6361e0-68ce-4c6c-8001-982d5e9faf66",
+          "type": "chart"
+        },
+        {
+          "id": "chart-6",
+          "position": {
+            "h": 4,
+            "w": 6,
+            "x": 0,
+            "y": 12
+          },
+          "report": "17bbde28-7d62-4c8f-afce-e9922c70296a",
+          "type": "chart"
+        },
+        {
+          "id": "chart-7",
+          "position": {
+            "h": 4,
+            "w": 12,
+            "x": 0,
+            "y": 16
+          },
+          "report": "7fa42e1c-0614-4c87-9495-190aa6f46c94",
+          "type": "chart"
+        }
+      ]
+    }
+  },
+  "reports": [
+    {
+      "uid": "1400d175-06c2-46e9-ab97-4c0745682937",
+      "name": "Monthly headline",
+      "description": "",
+      "queryKind": "json",
+      "query": {
+        "measures": [
+          "sales.revenue",
+          "sales.gross_margin",
+          "sales.units"
+        ],
+        "timeDimensions": [
+          {
+            "dateRange": "last 12 months",
+            "dimension": "sales.ordered_at",
+            "granularity": "month"
+          }
+        ]
+      },
+      "viz": {
+        "type": "kpi"
+      }
+    },
+    {
+      "uid": "17bbde28-7d62-4c8f-afce-e9922c70296a",
+      "name": "Return rate by country",
+      "description": "",
+      "queryKind": "json",
+      "query": {
+        "dimensions": [
+          "orders_overview.country"
+        ],
+        "measures": [
+          "orders_overview.return_rate"
+        ],
+        "order": {
+          "orders_overview.return_rate": "desc"
+        },
+        "timeDimensions": [
+          {
+            "dateRange": "last 12 months",
+            "dimension": "orders_overview.created_at"
+          }
+        ]
+      },
+      "viz": {
+        "type": "hbar"
+      }
+    },
+    {
+      "uid": "7654b8ad-192c-4ce8-9b44-f956177a72d1",
+      "name": "Revenue by category",
+      "description": "",
+      "queryKind": "json",
+      "query": {
+        "dimensions": [
+          "sales.category"
+        ],
+        "measures": [
+          "sales.revenue"
+        ],
+        "order": {
+          "sales.revenue": "desc"
+        },
+        "timeDimensions": [
+          {
+            "dateRange": "last 12 months",
+            "dimension": "sales.ordered_at"
+          }
+        ]
+      },
+      "viz": {
+        "type": "hbar"
+      }
+    },
+    {
+      "uid": "7fa42e1c-0614-4c87-9495-190aa6f46c94",
+      "name": "Top products",
+      "description": "",
+      "queryKind": "json",
+      "query": {
+        "dimensions": [
+          "sales.product",
+          "sales.category"
+        ],
+        "limit": 15,
+        "measures": [
+          "sales.revenue",
+          "sales.units",
+          "sales.gross_margin"
+        ],
+        "order": {
+          "sales.revenue": "desc"
+        },
+        "timeDimensions": [
+          {
+            "dateRange": "last 12 months",
+            "dimension": "sales.ordered_at"
+          }
+        ]
+      },
+      "viz": {
+        "type": "table"
+      }
+    },
+    {
+      "uid": "a3da2372-88bc-4974-bbf0-8dca0bbe5692",
+      "name": "Quarterly revenue by segment",
+      "description": "",
+      "queryKind": "json",
+      "query": {
+        "dimensions": [
+          "sales.segment"
+        ],
+        "measures": [
+          "sales.revenue"
+        ],
+        "timeDimensions": [
+          {
+            "dateRange": "last 24 months",
+            "dimension": "sales.ordered_at",
+            "granularity": "quarter"
+          }
+        ]
+      },
+      "viz": {
+        "type": "stacked"
+      }
+    },
+    {
+      "uid": "ab6361e0-68ce-4c6c-8001-982d5e9faf66",
+      "name": "Orders by channel",
+      "description": "",
+      "queryKind": "json",
+      "query": {
+        "dimensions": [
+          "orders_overview.channel"
+        ],
+        "measures": [
+          "orders_overview.count"
+        ],
+        "timeDimensions": [
+          {
+            "dateRange": "last 12 months",
+            "dimension": "orders_overview.created_at"
+          }
+        ]
+      },
+      "viz": {
+        "type": "pie"
+      }
+    },
+    {
+      "uid": "d6054b73-f725-4f25-9f84-0b4d6b6bcad0",
+      "name": "Revenue by channel",
+      "description": "",
+      "queryKind": "json",
+      "query": {
+        "dimensions": [
+          "sales.channel"
+        ],
+        "measures": [
+          "sales.revenue"
+        ],
+        "timeDimensions": [
+          {
+            "dateRange": "last 12 months",
+            "dimension": "sales.ordered_at",
+            "granularity": "month"
+          }
+        ]
+      },
+      "viz": {
+        "type": "line"
+      }
+    }
+  ]
+}

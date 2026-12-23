@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, can, currentMe } from '../api.js';
+import ExportContent from '../components/dashboard/ExportContent.jsx';
 import DraftBar from '../components/dashboard/DraftBar.jsx';
 import HistoryPanel from '../components/dashboard/HistoryPanel.jsx';
 import { draftRequest, publishRequest, restoreRequest } from '../components/dashboard/draftRequests.js';
@@ -975,6 +976,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
         controls={paper ? <span>{shownRange || strings.asSaved}</span> : (
           <>
             {!isEditing && !presenting && <Button href={location.hash.replace('#/dashboards/', '#/print/dashboards/')}>Print view</Button>}
+            {!isEditing && !presenting && d.published_version !== 0 && <ExportContent id={id} />}
             <Field label={strings.dateRange} inline>
               <select value={shownRange || ''} onChange={(e) => chooseRange(e.target.value)}>
                 <option value="">{strings.asSaved}</option>
