@@ -4,6 +4,7 @@
 // bi_app is not touched here: the one-shot cubebi-migrate container (src/migrate.ts) applies the migrations before
 // this service starts.
 import type { Server } from 'node:http';
+import { startRenderBridge } from './routes/downloads.js';
 import { createApp } from './app.js';
 import { auditLog, viewAsEndRecorder } from './audit.js';
 import { consoleSink } from './authLog.js';
@@ -23,6 +24,7 @@ function main(): void {
 
   const pool = createPool(config.appDbUrl);
   const app = createApp(config, pool);
+  if (process.env.CUBEBI_RENDERER === '1') startRenderBridge(config.port, config.publicUrl);
   const server: Server = app.listen(config.port, () => console.log(`cubebi-platform listening on ${config.port}`));
   // The audit writer of the purge's records: the same writer as createApp's, on the same pool (it keeps no state).
   const audit = auditLog(pool, consoleSink);

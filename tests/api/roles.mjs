@@ -62,6 +62,7 @@ const IDS = [
 // Each permission's lowest role (D-1.5-b; cube.semantic-sql by D-1.5-f), as platform/src/permissions.ts writes it.
 const LOWEST = {
   'signed-in': 'viewer', 'content.read': 'viewer', 'cube.query': 'viewer', 'cube.meta': 'viewer', 'cube.cancel': 'viewer',
+  'content.download': 'explorer',
   'content.write': 'explorer',
   'cube.semantic-sql': 'developer', 'cube.sql': 'developer', 'cube.meta-extended': 'developer', 'query-log.read': 'developer',
   admin: 'admin',

@@ -1,0 +1,6 @@
+*
+!web/
+!renderer/
+**/node_modules
+web/client/dist
+**/.env*

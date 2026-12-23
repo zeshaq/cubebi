@@ -122,6 +122,7 @@ export default defineConfig({
         items: [
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Build a dashboard', link: '/guide/dashboards' },
+          { text: 'Download a dashboard or report', link: '/guide/downloads' },
           { text: 'Architecture', link: '/guide/architecture' },
           { text: 'Security', link: '/guide/security' },
           { text: 'Semantic model', link: '/guide/semantic-model' },

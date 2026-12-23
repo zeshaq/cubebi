@@ -603,7 +603,7 @@ AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update
 # replaced the action's again, by one that adds the moves and the grants.
 AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text, 'report.move'::text, 'report.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
-AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
+AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'report.download'::text, 'dashboard.download'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.preset.save'::text, 'dashboard.preset.delete'::text, 'dashboard.order'::text, 'refused'::text"
 # Migration 0006_view_as.sql (plan 1.4 package 8, ADR 0036) replaced the constraint by one that also lists these two.
@@ -3963,6 +3963,7 @@ ACCESS_SPECS=(
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
+  'POST /api/reports/0/download {}' 'POST /api/dashboards/0/download {}'
   'GET /api/dashboards/0/draft -' 'PUT /api/dashboards/0/draft {}' 'GET /api/dashboards/0/versions -' 'POST /api/dashboards/0/publish {}' 'POST /api/dashboards/0/restore {}'
   'GET /api/dashboards/0/export -' 'POST /api/content/apply {}'
   'GET /api/dashboard-links/verify-no-such-slug -' 'PUT /api/dashboards/0/slug {}'

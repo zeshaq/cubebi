@@ -429,6 +429,8 @@ describe('the class of every entry of the permission table', () => {
       'GET /api/dashboards/:id/versions edit dashboard',
       'HEAD /api/dashboards/:id/versions edit dashboard',
       'POST /api/dashboards/:id/publish edit dashboard',
+      'POST /api/reports/:id/download view report',
+      'POST /api/dashboards/:id/download view dashboard',
       'POST /api/dashboards/:id/restore edit dashboard',
       'GET /api/dashboards/:id/export view dashboard',
       'HEAD /api/dashboards/:id/export view dashboard',
@@ -518,6 +520,8 @@ describe('through the app', () => {
       },
     },
     'POST /api/dashboards/:id/publish': { revision: 1 },
+    'POST /api/reports/:id/download': { format: 'pdf' },
+    'POST /api/dashboards/:id/download': { format: 'png' },
     'POST /api/dashboards/:id/restore': { revision: 1, number: 1 },
     'PUT /api/dashboards/:id/slug': { slug: 'target' },
     'PUT /api/dashboards/:id/order': { itemIds: [ID] },
@@ -558,7 +562,8 @@ describe('through the app', () => {
         if (have) app.world.grant(e.on, ID, 'user:made-up-sub-explorer', have);
         const a = await app.send(s, method, path, body);
         if (levels.indexOf(have) >= levels.indexOf(e.needs)) {
-          expect(a.status, `with ${String(have)}`).toBeLessThan(300);
+          if (e.name.endsWith('/download')) expect(a.status).toBe(503); // Passed access checks, renderer absent.
+          else expect(a.status, `with ${String(have)}`).toBeLessThan(300);
           expect(app.audit.records, `with ${String(have)}`).toEqual([]);
           continue;
         }

@@ -1,0 +1,213 @@
+// A renderer gets an opaque, short-lived ticket, never the user's cookies. Its
+// reads pass through the same session, CSRF, role and content checks as the app.
+import express, { type Express, type RequestHandler } from 'express';
+import { createHash } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import type pg from 'pg';
+import { actorOf, writeRecord } from '../audit.js';
+import {
+  contentRoute,
+  dashboardObject,
+  loadContent,
+  maySeeSql,
+  reportObject,
+  RoleRefused,
+  type DashboardRow,
+  type ReportRow,
+  type ContentIdentity,
+} from '../contentAccess.js';
+import { inSnapshot } from '../db.js';
+import { HttpError } from '../errors.js';
+import { PATHS, type RefusalHook } from '../permissions.js';
+import { requestRender } from '../renderClient.js';
+import { RenderTickets } from '../renderTicket.js';
+import { sessionOf } from '../session.js';
+import { onlyKeys, parseDbId, type Body } from '../validate.js';
+import { DASHBOARD_SQL } from './dashboards.js';
+import { REPORT_SQL } from './reports.js';
+
+type Kind = 'dashboard' | 'report';
+interface Scope {
+  cookie: string;
+  csrf: string;
+  object: string;
+  identity: string;
+  snapshot?: string;
+}
+const tickets = new RenderTickets<Scope>();
+let localOrigin = '';
+let busy = false;
+const snapshot = (content: unknown) => createHash('sha256').update(JSON.stringify(content)).digest('hex');
+
+function fingerprint(s: NonNullable<ReturnType<typeof sessionOf>>) {
+  return JSON.stringify([s.userSub, s.claims, s.viewAs]);
+}
+
+export const checkRender: RequestHandler = (req, res, next) => {
+  const key = req.get('X-Cubebi-Render');
+  if (key === undefined) return next();
+  const scope = tickets.read(key);
+  const session = sessionOf(res);
+  if (!scope || !session || fingerprint(session) !== scope.identity) {
+    res.sendStatus(403);
+    return;
+  }
+  next();
+};
+
+export function allowedRead(object: string, path: string, method: string) {
+  if (method === 'GET' && (path === object || path === '/api/me' || path === '/cubejs-api/v1/meta')) return true;
+  return (
+    (method === 'GET' || method === 'POST') &&
+    /^\/cubejs-api\/v1\/(?:load|cubesql|sql-filters)(?:\?[^#\s]*)?$/.test(path)
+  );
+}
+
+// A separate Unix listener, with a fixed local destination. Request headers,
+// session secrets and token-bearing responses never cross into the child.
+export function startRenderBridge(port: number, publicUrl: string) {
+  localOrigin = 'http://127.0.0.1:' + port;
+  const bridge = express();
+  bridge.use(express.json({ limit: '2mb' }));
+  bridge.post('/read', async (req, res) => {
+    const key = req.get('X-Cubebi-Render') ?? '';
+    const scope = tickets.read(key);
+    const { path, method, body } = (req.body ?? {}) as Body;
+    if (
+      !scope ||
+      typeof path !== 'string' ||
+      typeof method !== 'string' ||
+      !allowedRead(scope.object, path, method) ||
+      (method === 'POST' && typeof body !== 'string')
+    ) {
+      res.sendStatus(403);
+      return;
+    }
+    try {
+      const answer = await fetch(localOrigin + path, {
+        method,
+        headers: {
+          cookie: scope.cookie,
+          'X-CSRF-Token': scope.csrf,
+          origin: new URL(publicUrl).origin,
+          'X-Cubebi-Render': key,
+          'Content-Type': 'application/json',
+        },
+        redirect: 'error',
+        body: method === 'POST' ? String(body) : undefined,
+        signal: AbortSignal.timeout(50000),
+      });
+      if (!answer.ok) {
+        await answer.body?.cancel();
+        res.sendStatus(answer.status);
+        return;
+      }
+      const value = (await answer.json()) as Body;
+      if (path === scope.object) scope.snapshot = snapshot(value);
+      if (path === '/api/me') {
+        delete value.csrfToken;
+        delete value.email;
+      }
+      res.json(value);
+    } catch {
+      res.sendStatus(503);
+    }
+  });
+  bridge.use((_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.sendStatus(400);
+  });
+  const socket = '/run/cubebi-tickets/read.sock';
+  rmSync(socket, { force: true });
+  return bridge.listen(socket);
+}
+
+async function checkAccess(pool: pg.Pool, who: ContentIdentity, kind: Kind, id: number, tile?: number) {
+  await inSnapshot(pool, async (db) => {
+    if (kind === 'report') {
+      const row = (await db.query<ReportRow>(REPORT_SQL.one, [id])).rows[0];
+      if (!row) throw new HttpError(404, 'Not found');
+      const state = await loadContent(db, [reportObject(row)]);
+      state.require(who, reportObject(row), 'view');
+      if (row.query_kind === 'sql' && !maySeeSql(who)) throw new RoleRefused();
+    } else {
+      const row = (await db.query<DashboardRow>(DASHBOARD_SQL.one, [id])).rows[0];
+      if (!row || row.published_version === 0) throw new HttpError(404, 'Not found');
+      const state = await loadContent(db, [dashboardObject(row)]);
+      state.require(who, dashboardObject(row), 'view');
+      if (tile !== undefined) {
+        const item = (await db.query<{ id: number; report: ReportRow }>(DASHBOARD_SQL.items, [id])).rows.find(
+          (i) => i.id === tile,
+        );
+        if (!item) throw new HttpError(404, 'Not found');
+        const reports = await loadContent(db, [reportObject(item.report)]);
+        reports.require(who, reportObject(item.report), 'view');
+        if (item.report.query_kind === 'sql' && !maySeeSql(who)) throw new RoleRefused();
+      }
+    }
+  });
+}
+
+export function registerDownloads(app: Express, pool: pg.Pool, onRefused: RefusalHook) {
+  for (const [kind, path] of [
+    ['dashboard', PATHS.dashboardDownload],
+    ['report', PATHS.reportDownload],
+  ] as const) {
+    app.post(
+      path,
+      contentRoute('POST', path, onRefused, async (req, res, who) => {
+        res.set('Cache-Control', 'no-store');
+        const id = parseDbId(req.params.id);
+        const input = (req.body ?? {}) as Body;
+        onlyKeys(input, kind === 'report' ? ['format'] : ['format', 'tile', 'search']);
+        const { format, search } = input;
+        if (
+          (format !== 'png' && format !== 'pdf') ||
+          (search !== undefined && (typeof search !== 'string' || search.length > 8192 || /[#\s]/.test(search))) ||
+          (input.tile !== undefined && typeof input.tile !== 'number')
+        )
+          throw new HttpError(400, 'Invalid download options');
+        const tile = input.tile === undefined ? undefined : parseDbId(String(input.tile));
+        await checkAccess(pool, who, kind, id, tile);
+        const session = sessionOf(res);
+        if (process.env.CUBEBI_RENDERER !== '1' || !session || !req.headers.cookie)
+          throw new HttpError(503, 'Renderer unavailable');
+        if (busy) throw new HttpError(503, 'Renderer busy');
+        const scope: Scope = {
+          object: '/api/' + kind + 's/' + id,
+          identity: fingerprint(session),
+          cookie: req.headers.cookie,
+          csrf: session.csrfToken,
+        };
+        const ticket = tickets.issue(scope);
+        busy = true;
+        res.once('close', () => tickets.revoke(ticket));
+        try {
+          const file = await requestRender('/run/cubebi-renderer/renderer.sock', {
+            kind,
+            id,
+            format,
+            tile,
+            ticket,
+            search,
+          });
+          if (res.destroyed) return;
+          // A second read checks that the session, projected object (including
+          // every visible report), and access are still the same at delivery.
+          const fresh = await fetch(localOrigin + scope.object, {
+            headers: { cookie: scope.cookie, 'X-Cubebi-Render': ticket },
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!fresh.ok || snapshot(await fresh.json()) !== scope.snapshot)
+            throw new HttpError(403, 'Download no longer available');
+          if (res.destroyed) return;
+          await writeRecord(pool, { actor: actorOf(res), action: kind + '.download', objectId: id });
+          res.attachment(kind + '-' + id + (tile ? '-tile-' + tile : '') + '.' + format).send(file);
+        } finally {
+          tickets.revoke(ticket);
+          busy = false;
+        }
+      }),
+    );
+  }
+}

@@ -32,6 +32,7 @@ import { registerFolders } from './routes/folders.js';
 import { registerGrants } from './routes/grants.js';
 import { registerPeople } from './routes/people.js';
 import { registerQueryLog } from './routes/queryLog.js';
+import { registerDownloads, checkRender } from './routes/downloads.js';
 import { registerReports } from './routes/reports.js';
 import { registerViewAs } from './routes/viewAs.js';
 import { Sealer } from './seal.js';
@@ -79,6 +80,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // one route whose session load deliberately skips the Keycloak check; the gate and CSRF check still apply to it.
   app.use(requireSession(checker, cookies));
   app.use(defaultDeny);
+  app.use(checkRender);
   // These answers name people. Cover failures before the route, including parser errors.
   app.use(
     [PATHS.adminPeople, PATHS.adminGroups, PATHS.people, PATHS.reportGrants, PATHS.dashboardGrants, PATHS.folderGrants],
@@ -135,6 +137,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerPeople(app, pool);
   registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
+  registerDownloads(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(
     app,

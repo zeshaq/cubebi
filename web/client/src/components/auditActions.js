@@ -25,6 +25,8 @@ export const AUDIT_ACTIONS = [
   'dashboard.update',
   'dashboard.publish',
   'dashboard.restore',
+  'report.download',
+  'dashboard.download',
   'dashboard.delete',
   'dashboard.move',
   'dashboard.grant',

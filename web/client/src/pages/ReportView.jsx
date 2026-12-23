@@ -1,3 +1,4 @@
+import DownloadButtons from '../components/DownloadButtons.jsx';
 import { useEffect, useState } from 'react';
 import { api, can } from '../api.js';
 import ResultTools from '../components/result/ResultTools.jsx';
@@ -110,6 +111,8 @@ export default function ReportView({ id, paper = false }) {
           <span>Still working…</span><Button onClick={stop}>Stop waiting</Button>
         </div>}
         {stopped && <p role="status">Stopped waiting. <Button onClick={retry}>Retry</Button></p>}
+        {!paper && allowed && resultSet && !loading && !stopped && !queryError && !picks.length &&
+          !pending && !Object.keys(applied).length && <DownloadButtons kind="report" id={id} />}
         {!paper && allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(requested) &&
           <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={report.name} />}
         {allowed && !stopped && !queryError && resultSet?.analysis?.label && <p className="muted small">{resultSet.analysis.label}</p>}

@@ -60,7 +60,7 @@ test('a whole sign-in: back in the app with the session cookie (HttpOnly, Secure
   assert.deepEqual([m.body.realRole, m.body.viewAs], ['developer', null]);
   // Plan 1.5 package 1: test user 1 holds developer (scripts/test-api.sh), its effective role and its permissions.
   assert.deepEqual([m.body.roles, m.body.role], [['developer'], 'developer']);
-  assert.deepEqual(m.body.permissions, ['content.read', 'content.write', 'cube.cancel', 'cube.meta', 'cube.meta-extended',
+  assert.deepEqual(m.body.permissions, ['content.download', 'content.read', 'content.write', 'cube.cancel', 'cube.meta', 'cube.meta-extended',
     'cube.query', 'cube.semantic-sql', 'cube.sql', 'query-log.read', 'signed-in']);
 });
 

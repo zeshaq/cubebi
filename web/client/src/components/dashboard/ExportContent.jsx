@@ -21,7 +21,7 @@ export default function ExportContent({ id }) {
     setError('');
     try {
       const blob = await api.get('/api/dashboards/' + encodeURIComponent(id) + '/export',
-        { download: true, signal: AbortSignal.timeout(60_000) });
+        { binary: true, signal: AbortSignal.timeout(60_000) });
       const anchor = document.createElement('a');
       anchor.href = URL.createObjectURL(blob);
       anchor.download = 'dashboard.json';
