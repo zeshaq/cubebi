@@ -89,6 +89,7 @@ A declared link that resolves to multiple addresses stays plain text. SQL result
 
 In Explore, use the **Style** tab to choose a ranking or comparison. Save the report to reuse these settings.
 
+- Missing dates show zero in time charts for supported additive measures when the result is complete. Missing values for averages and distinct counts stay blank. Use the table settings to request a totals row.
 - **Top N** ranks groups by one measure across the current range. With **Other** selected, Cube calculates the
   remaining groups together. This keeps a distinct count or average meaningful. A real group named Other keeps its name.
 - **Compare** uses the previous period or the same period last year. Choose a single date range. The table shows
