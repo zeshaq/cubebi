@@ -1,5 +1,5 @@
-import { formatNumber, formatTime } from '../../../format.js';
-import { toNumber } from '../shape.js';
+import { formatNumber } from '../../../format.js';
+import { numberTiles } from '../number.js';
 
 function Sparkline({ values, pal }) {
   // Keep the slots of hidden and empty values, with a break in the stroke at each gap.
@@ -26,29 +26,22 @@ function Sparkline({ values, pal }) {
 }
 
 /** Stat tiles: one per measure. With a time granularity: latest period, delta vs previous, sparkline. */
-export default function NumberView({ resultSet, shape: d, pal }) {
-  const rows = resultSet.tablePivot();
-  const tiles = d.measures.slice(0, 4).map((m) => {
-    const meta = d.measureMeta(m);
-    if (!d.td) return { m, meta, value: rows[0]?.[m] };
-    const series = rows.slice(-12).map((r) => toNumber(r[m]));
-    const current = series.at(-1);
-    const previous = series.at(-2);
-    const last = rows[rows.length - 1];
-    const prev = rows[rows.length - 2];
-    const delta = previous && current != null ? (current - previous) / Math.abs(previous) : null;
-    return { m, meta, value: last?.[m], period: last && formatTime(last[d.xKey], d.td.granularity), prevPeriod: prev && formatTime(prev[d.xKey], d.td.granularity), delta, series };
-  });
+export default function NumberView({ resultSet, shape: d, query, options, pal }) {
+  const rows = resultSet.rawData?.() ?? resultSet.tablePivot();
+  const tiles = numberTiles(rows, d, options.kpi, query.timezone);
+  const direction = options.kpi?.better === 'down' ? -1 : 1;
   return (
     <div className="kpi-row">
-      {d.dims.length > 0 && <p className="muted small">Number view ignores dimensions; showing the first row.</p>}
+      {d.measures.length > 4 && <p className="muted small">Showing the first four measures.</p>}
+      {(d.dims.length > 0 || d.grouped.length > 1) && <p className="muted small">Number view ignores dimensions; showing the first row.</p>}
       {tiles.map((t) => (
         <div key={t.m} className="kpi">
           <div className="kpi-label">{t.meta.shortTitle || t.m}{t.period ? ` · ${t.period}` : ''}</div>
           <div className="kpi-value" title={formatNumber(t.value, t.meta)}>{formatNumber(t.value, t.meta, { compact: true })}</div>
-          {t.delta !== null && t.delta !== undefined && (
-            <div className="kpi-delta" style={{ color: t.delta > 0 ? pal.up : t.delta < 0 ? pal.down : pal.ink2 }}>
-              {t.delta === 0 ? 'No change' : `${t.delta > 0 ? '▲' : '▼'} ${Math.abs(t.delta * 100).toFixed(1)}%`} <span className="muted">vs {t.prevPeriod}</span>
+          {t.note && <div className="muted small">{t.note}</div>}
+          {t.delta !== undefined && (
+            <div className="kpi-delta" style={{ color: direction * t.delta > 0 ? pal.up : direction * t.delta < 0 ? pal.down : pal.ink2 }}>
+              {t.delta === 0 ? 'No change' : <><span role="img" aria-label={t.delta > 0 ? 'Up' : 'Down'}>{t.delta > 0 ? '▲' : '▼'}</span> {Math.abs(t.delta).toFixed(1)}{t.points ? ' pts' : '%'}</>} <span className="muted">vs {t.prevPeriod}</span>
             </div>
           )}
           {t.series && <Sparkline values={t.series} pal={pal} />}
