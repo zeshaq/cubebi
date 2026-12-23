@@ -53,6 +53,9 @@ test('the surfaces of the rules are those of tokens.js', () => {
 });
 
 for (const theme of ['light', 'dark']) {
+  test(`the ${theme} number trend has at least 3:1 contrast on the surface`, () => {
+    assert.ok(contrast(CHART[theme].spark, SURFACES[theme]) >= 3);
+  });
   test(`every rule holds in the ${theme} theme`, () => assert.deepEqual(checkChart(CHART[theme], theme), []));
 }
 

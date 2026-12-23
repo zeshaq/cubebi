@@ -1,2 +1,11 @@
 /* The charts (plan 2.6). Colours only as var(--…); tests/web/contrast.test.mjs holds the rules a sheet has to keep. */
 .chart-drawing { width: 100%; }
+
+.kpi-row > .kpi {
+  min-width: min(180px, 100%);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.kpi-row .kpi-label { font-weight: 500; }
+.kpi-row .kpi-value { letter-spacing: -.025em; line-height: 1.2; }
+.kpi-trend { max-width: 100%; height: auto; margin-top: var(--space-2); }

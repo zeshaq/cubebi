@@ -19,7 +19,7 @@ const NO_OPTIONS = Object.freeze({});
  * A result as the chart type says: a table, numbers, a drawing, or a sentence that says why there is none. `options` is the
  * stored viz.options (ADR 0053). `registry` is for tests/web/render.check.mjs, which brings made-up types in.
  */
-export default function Chart({ resultSet, query, type = 'table', height = 360, options, registry = chartTypes }) {
+export default function Chart({ resultSet, query, type = 'table', height = 360, options, onPick, registry = chartTypes }) {
   const pal = PALETTE[useMode()];
   const given = options ?? NO_OPTIONS;
   const shown = useMemo(
@@ -34,7 +34,7 @@ export default function Chart({ resultSet, query, type = 'table', height = 360, 
   }
   return (
     <div>
-      <EChart option={shown.option} name={shown.name} height={height} />
+      <EChart option={shown.option} name={shown.name} height={height} points={shown.points} onPick={onPick} />
       {shown.notes.map((note) => <p key={note} className="muted small">{note}</p>)}
     </div>
   );

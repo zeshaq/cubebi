@@ -31,6 +31,18 @@ const card = type('card', 2, { view: 'Card' });
 const Card = ({ options, height, shape, ...rest }) => <p>{`${options.text ?? 'no text'}, ${height} high, by ${shape.xKey}, ${Object.keys(rest).sort().join(' ')}`}</p>;
 const registry = buildRegistry({ 'gauge.js': gauge, 'card.js': card, 'table.js': type('table', 3, { view: 'Card' }) }, {}, { 'Card.jsx': Card });
 
+// Feed tablePivot rows directly so a missing value stays distinguishable from a real zero.
+function trend(previous, current) {
+  const query = { measures: ['sales.revenue'], timeDimensions: [{ dimension: 'sales.date', granularity: 'month' }] };
+  const resultSet = {
+    annotation: () => ({ measures: REVENUE }),
+    tablePivot: () => ['100', '120', null, previous, current].map((value, i) => ({
+      'sales.date.month': `2026-0${i + 1}-01`, 'sales.revenue': value,
+    })),
+  };
+  return <Chart resultSet={resultSet} query={query} type="kpi" />;
+}
+
 const drawing = (id, name) => ({ name: `the type ${id} is a drawing with its name`, element: <Chart {...plain} type={id} />, expect: { roles: { img: 1, table: 0 }, labels: [name] } });
 
 export default [
@@ -45,6 +57,10 @@ export default [
   drawing('hbar', 'Bar chart: Revenue by Channel'),
   drawing('pie', 'Donut chart: Revenue by Channel, 2 slices'),
   { name: 'the type kpi is the number view', element: <Chart {...total} type="kpi" />, expect: { texts: ['Revenue', '$7,000'], roles: { img: 0, table: 0 } } },
+  { name: 'a real zero after a positive value is a drop', element: trend('200', '0'), expect: { texts: ['▼ 100.0% vs Apr 2026'] } },
+  { name: 'a missing value is not a drop', element: trend('200', null), expect: { texts: ['May 2026', '–'], noTexts: ['vs', '%'] } },
+  { name: 'no comparison against zero or a hidden value', element: <>{trend('0', '200')}{trend(null, '200')}</>, expect: { texts: ['$200'], noTexts: ['vs', '%'] } },
+  { name: 'a flat trend has no direction', theme: 'dark', element: trend('200', '200'), expect: { texts: ['No change vs Apr 2026'], noTexts: ['▲', '▼'] } },
   { name: 'no type, an unknown one, and a word every object knows: the table', element: <><Chart {...plain} /><Chart {...plain} type="nonsense" /><Chart {...plain} type="constructor" /></>, expect: { texts: ['Channel Revenue Online $5,200 Store $1,800'], roles: { table: 3, img: 0 } } },
   { name: 'no measure: today\'s sentence', element: <Chart {...fields} type="line" />, expect: { texts: ['Pick at least one measure to chart.'], roles: { img: 0 } } },
   { name: 'no category: today\'s sentence', element: <Chart {...total} type="line" />, expect: { texts: ['Add a dimension or a time granularity for this chart type.'], roles: { img: 0 } } },

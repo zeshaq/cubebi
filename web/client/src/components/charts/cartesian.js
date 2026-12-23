@@ -87,6 +87,7 @@ export function sameForAll({ resultSet, shape, pal, as, kind, ...look }) {
   const all = nameSeries(resultSet.seriesNames(shape.pivotConfig), shape);
   const { series, notes } = firstSeries(all);
   return {
+    points: { rows, series },
     option: cartesian({
       categories: rows.map((r) => shape.xLabel(r.x)),
       series: series.map((s) => ({

@@ -14,15 +14,21 @@ const strings = {
 
 /** The slices, the largest first; from the ninth category on the smallest become one, "Other". */
 function slicesOf(rows, key, xLabel, pal) {
-  const sorted = rows.map((r) => ({ name: xLabel(r.x), value: Number(r[key]) || 0 })).sort((a, b) => b.value - a.value);
-  let data = sorted;
+  const value = (row) => Number(row[key]) || 0;
+  const sorted = [...rows].sort((a, b) => value(b) - value(a));
+  // Keep the same raw rows as the individual slices. The lump has no row at its index.
+  const individual = sorted.length > MAX_SERIES ? sorted.slice(0, MAX_SERIES - 1) : sorted;
+  const data = individual.map((row) => ({ name: xLabel(row.x), value: value(row) }));
   if (sorted.length > MAX_SERIES) {
-    const rest = sorted.slice(MAX_SERIES - 1).reduce((t, x) => t + x.value, 0);
-    data = [...sorted.slice(0, MAX_SERIES - 1), { name: strings.other, value: rest }];
+    const rest = sorted.slice(MAX_SERIES - 1).reduce((t, row) => t + value(row), 0);
+    data.push({ name: strings.other, value: rest });
   }
   // A slice's colour follows its name, not its size.
   const alpha = data.map((x) => x.name).filter((n) => n !== strings.other).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  return data.map((x) => ({ ...x, itemStyle: { color: x.name === strings.other ? pal.axis : pal.series[alpha.indexOf(x.name)] } }));
+  return {
+    rows: individual,
+    data: data.map((x) => ({ ...x, itemStyle: { color: x.name === strings.other ? pal.axis : pal.series[alpha.indexOf(x.name)] } })),
+  };
 }
 
 export default {
@@ -35,10 +41,11 @@ export default {
     const all = nameSeries(resultSet.seriesNames(shape.pivotConfig), shape);
     if (!all.length) return { problem: strings.noData };
     const [s] = all; // a ring shows one series
-    const data = slicesOf(resultSet.chartPivot(shape.pivotConfig), s.key, shape.xLabel, pal);
+    const { data, rows } = slicesOf(resultSet.chartPivot(shape.pivotConfig), s.key, shape.xLabel, pal);
     const base = baseOption(pal, { legend: all.length > 1 });
     const total = data.reduce((t, x) => t + x.value, 0) || 1;
     return {
+      points: { rows, series: [s] },
       option: {
         ...base,
         // With one series base.legend holds nothing but show: false: the text colour is given here too.

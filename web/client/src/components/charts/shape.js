@@ -58,7 +58,7 @@ export function nameSeries(list, shape) {
 }
 
 /** A value as Cube sends it (a number, or a number as a text) as a number; null for everything else. */
-function toNumber(v) {
+export function toNumber(v) {
   if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
