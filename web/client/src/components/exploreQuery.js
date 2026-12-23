@@ -263,7 +263,9 @@ export function queryToStore(stored, q) {
 export function unsavedChanges(saved, screen) {
   const name = String(screen.name ?? '').trim() !== String(saved.name ?? '').trim();
   const query = queryChanged(saved.query, screen.q);
-  const type = (screen.type || 'table') !== (saved.viz?.type || 'table');
+  const optionsChanged = screen.options !== undefined
+    && JSON.stringify(screen.options) !== JSON.stringify(saved.viz?.options ?? {});
+  const type = optionsChanged || (screen.type || 'table') !== (saved.viz?.type || 'table');
   return { name, query, type, any: name || query || type };
 }
 
@@ -278,13 +280,13 @@ export function saveBody(saved, screen) {
     description: saved.description ?? '',
     query_kind: 'json',
     query: queryToStore(saved.query, screen.q),
-    viz: { ...(saved.viz && typeof saved.viz === 'object' ? saved.viz : {}), type: screen.type },
+    viz: { ...(saved.viz && typeof saved.viz === 'object' ? saved.viz : {}), type: screen.type, ...(screen.options === undefined ? {} : { options: screen.options }) },
   };
 }
 
 /** The body of the POST that saves a new report. */
-export function newBody(name, q, type) {
-  return { name: String(name ?? '').trim(), description: '', query: toCubeQuery(q), viz: { type } };
+export function newBody(name, q, type, options) {
+  return { name: String(name ?? '').trim(), description: '', query: toCubeQuery(q), viz: options === undefined ? { type } : { type, options } };
 }
 
 /** What "Save" on a saved report does: 'name' (an empty name: nothing is sent), 'nothing' (no change) or 'save'. */

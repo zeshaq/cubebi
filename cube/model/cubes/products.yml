@@ -9,12 +9,15 @@ cubes:
         primary_key: true
       - name: name
         title: Product
+        description: Full name of the product, brand included.
         sql: name
         type: string
       - name: category
+        description: Category the product belongs to.
         sql: category
         type: string
       - name: brand
+        description: Brand the product is sold under.
         sql: brand
         type: string
       - name: list_price

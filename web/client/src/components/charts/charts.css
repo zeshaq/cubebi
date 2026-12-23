@@ -9,3 +9,13 @@
 .kpi-row .kpi-label { font-weight: 500; }
 .kpi-row .kpi-value { letter-spacing: -.025em; line-height: 1.2; }
 .kpi-trend { max-width: 100%; height: auto; margin-top: var(--space-2); }
+
+.chart-loading { display: grid; }
+.chart-loading > * { grid-area: 1 / 1; }
+.chart-loading > [role="status"] { align-self: center; }
+
+.combo-settings { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.combo-settings fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.combo-settings legend { font-weight: 600; overflow-wrap: anywhere; }
+.combo-settings label { display: inline-flex; gap: var(--space-1); align-items: center; margin-right: var(--space-2); }
+.combo-settings input[type="radio"] { width: auto; accent-color: var(--accent); }

@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, can, cubeApi, currentMe, loadMeta, shown, viewOf } from '../api.js';
-import Chart, { DataTable, VIZ_TYPES } from '../components/Chart.jsx';
+import ResultTools from '../components/result/ResultTools.jsx';
+import Recommendation from '../components/charts/Recommendation.jsx';
+import { settingsOf } from '../components/charts/registry.js';
+import Chart, { DataTable, VIZ_TYPES, describe } from '../components/Chart.jsx';
 import { addWidth, deleteCancel, queryReady } from '../components/dashboardChanges.js';
 import {
   OPERATORS, addFilter, afterSave, copyName, customRange, emptyQuery, filterValues, holdsChoices, keptAsStored, limitField,
@@ -306,6 +309,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const [opening, setOpening] = useState(reportId && !handed ? { status: 'loading' } : { status: 'ready' });
   const [viewName, setViewName] = useState(handed?.viewName || null);
   const [q, setQ] = useState(handed?.q || emptyQuery());
+  const [options, setOptions] = useState(handed?.saved?.viz?.options);
   const [type, setType] = useState(handed?.type || 'bar');
   const [name, setName] = useState(handed?.saved?.name || '');
   const [tab, setTab] = useState(handed?.tab || (reportId ? 'chart' : 'results'));
@@ -390,6 +394,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       }
       setSaved({ ...c, description: c.description ?? '', viz: c.viz || { type: 'table' } });
       setName(c.name);
+      setOptions(c.viz?.options);
       setType(c.viz?.type || 'table');
       setQ(normalize(c.query));
       setViewName((v) => viewOf(c.query) || v);
@@ -438,13 +443,13 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const runQuery = useMemo(() => (saved ? queryToStore(saved.query, q) : toCubeQuery(q)), [saved, q]);
   const ready = queryReady(runQuery);
   const {
-    loading, slow, stopped, error, reference, retry, stop, resultSet, query: loadedQuery,
+    loading, slow, stopped, error, reference, retry, stop, resultSet, loadedAt, query: loadedQuery,
   } = useCubeQuery(runQuery, { slowAfter: SLOW_AFTER });
   // The row count, read once per result (tablePivot walks every row).
   const rowCount = useMemo(() => (resultSet ? resultSet.tablePivot().length : 0), [resultSet]);
   const sqlAllowed = can('cube.sql');
   const sqlState = useGeneratedSql(runQuery, tab === 'query' && sqlAllowed && ready);
-  const changes = saved ? unsavedChanges(saved, { name, q, type }) : null;
+  const changes = saved ? unsavedChanges(saved, { name, q, type, options }) : null;
   // Whether the query that runs is the stored one (nothing changed it): the Row limit field and the kept filters' line
   // say what applies then.
   const runsStored = Boolean(saved) && runQuery === saved.query;
@@ -517,7 +522,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   // ---- Saving a saved report ------------------------------------------------------------------------------------------
   const saveReport = async () => {
     if (savingRef.current) return;
-    const screen = { name, q, type };
+    const screen = { name, q, type, options };
     const action = saveAction(saved, screen);
     if (action === 'name') {
       setNameError(true);
@@ -557,6 +562,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const resetToSaved = () => {
     setName(saved.name);
     setQ(normalize(saved.query));
+    setOptions(saved.viz?.options);
     setType(saved.viz?.type || 'table');
     setViewName((v) => viewOf(saved.query) || v);
     setNameError(false);
@@ -587,7 +593,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       dialogName.current?.focus();
       return;
     }
-    const body = dlg.mode === 'copy' ? saveBody(saved, { name: chosenName, q, type }) : newBody(chosenName, q, type);
+    const body = dlg.mode === 'copy' ? saveBody(saved, { name: chosenName, q, type, options }) : newBody(chosenName, q, type, options);
     const mode = dlg.mode;
     const controller = new AbortController();
     dlgAbort.current = controller;
@@ -730,6 +736,8 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   // ---- The result ------------------------------------------------------------------------------------------------------
   const preaggs = usedPreAggregations(resultSet);
   const showing = resultShown({ ready, resultSet, loadedQuery, error, stopped, dropped });
+  const Settings = settingsOf(type);
+  const currentResult = showing && !loading && JSON.stringify(loadedQuery) === JSON.stringify(runQuery);
   let resultBody;
   if (!ready) resultBody = <EmptyState message={strings.chooseFields} />;
   else if (error) {
@@ -741,7 +749,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   } else if (showing) {
     resultBody = tab === 'results'
       ? <DataTable resultSet={resultSet} query={loadedQuery} maxRows={200} />
-      : <Chart resultSet={resultSet} query={loadedQuery} type={type} height={400} />;
+      : <Chart resultSet={resultSet} query={loadedQuery} type={type} options={options} height={400} />;
   } else resultBody = <Skeleton lines={3} block />;
 
   let sqlBody = null;
@@ -927,6 +935,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
                 <Button onClick={stopWaiting}>{strings.stopWaiting}</Button>
               </div>
             )}
+            {currentResult && tab !== 'query' && <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={name} />}
             {tab === 'query' ? (
               <div className="query-tab">
                 <h3>{strings.queryJson}</h3>
@@ -962,7 +971,12 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
               onChange={setDesignTab}
             >
               {designTab === 'style' ? (
-                <SegmentedControl label={strings.chartType} options={VIZ_TYPES} value={type} onChange={setType} />
+                <div className="design-fields">
+                  <SegmentedControl label={strings.chartType} options={VIZ_TYPES} value={type} onChange={setType} />
+                  {currentResult && <Recommendation query={loadedQuery} resultSet={resultSet} type={type} onChange={setType} />}
+                  {currentResult && Settings && <Settings shape={describe(resultSet, loadedQuery)}
+                    options={options || {}} onChange={setOptions} />}
+                </div>
               ) : (
                 <div className="design-fields">
                   <section className="design-section">
@@ -1025,7 +1039,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
                   <fieldset className="members design-section">
                     <legend>{strings.filters}</legend>
                     {q.filters.map((f, i) => {
-                      const m = allMembers.get(f.member);
+                      const m = allMembers.get(f?.member);
                       const ops = OPERATORS[m?.type === 'number' ? 'number' : 'string'];
                       const n = i + 1;
                       // A filter group (or / and) has no member: one plain line, never a row showing another member.

@@ -87,7 +87,7 @@ export default async function reports(t) {
     const page = await t.page('demo-viewer');
     await openReport(page, 'Revenue by category');
     t.equal(await page.count('.result svg'), 1, 'the number of drawings');
-    await tabOrder(t, page, 'demo-viewer', ['Reports', 'Show table']);
+    await tabOrder(t, page, 'demo-viewer', ['Reports', 'Show table', 'Download CSV']);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'view');
@@ -158,7 +158,7 @@ export default async function reports(t) {
       t.equal(await page.texts('.result table.data-table th'), ['channel', 'revenue'], 'the columns');
       t.equal(await page.count('.result table.data-table tbody tr'), 4, 'the number of rows, one for each channel');
       t.ok((await page.texts('.result table.data-table tbody td:nth-child(2)')).every((v) => /^\$[\d,]+$/.test(v)), 'the revenue is not shown as an amount');
-      await tabOrder(t, page, 'demo-developer', ['Reports', 'Share']);
+      await tabOrder(t, page, 'demo-developer', ['Reports', 'Share', 'Download CSV']);
       await showsTheme(t, page);
       await fits(t, page);
       await t.shot(page, 'sql');
@@ -169,8 +169,8 @@ export default async function reports(t) {
 
       await page.goto(`#/dashboards/${dashboard.id}`);
       await page.settled();
-      t.equal(await page.count('.tile:nth-child(1) table.data-table tbody tr'), 4, 'the rows of the tile');
-      t.equal(await page.text('.tile:nth-child(2) .empty-state'), 'No data', 'the tile without rows');
+      t.equal(await page.count(`.tile:has(.tile-title[href="#/reports/${report.id}"]) table.data-table tbody tr`), 4, 'the rows of the tile');
+      t.equal(await page.text(`.tile:has(.tile-title[href="#/reports/${empty.id}"]) .empty-state`), 'No data', 'the tile without rows');
 
       await page.goto(`#/explore/${report.id}`);
       await page.settled();

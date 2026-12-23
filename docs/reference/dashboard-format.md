@@ -179,3 +179,15 @@ It uses every type.
   ]
 }
 ```
+
+## Sharing a filtered view
+
+In view mode, change the dashboard date range, choose filter values or click a chart mark. Copy the resulting
+address to share those choices. Back and Forward revisit earlier choices. Reset restores the saved values.
+Use Edit to change the saved date range.
+
+The part after the hash can include `range`, `f.<control-id>` for filter changes and `x.<tile-id>` for chart
+selections. These values are visible to anyone who receives the link and may appear in browser history.
+Only share links with people who can see the selected values. Opening a link still requires access to the
+dashboard and its data. A disabled chart filter or a missing control can make an older selection inapplicable.
+For sign-in, CubeBI keeps the choices in the same tab for up to ten minutes.

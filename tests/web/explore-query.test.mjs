@@ -374,3 +374,14 @@ test('pass 2, note 2: the Add filter button never makes a row without a member',
   assert.equal(addFilter(q, ''), q);
   assert.equal(addFilter(q, 'sales.revenue').filters[0].member, 'sales.revenue', 'a view with measures only filters on its first measure');
 });
+
+test('changing only the KPI comparison saves the settings and preserves other visualization fields', () => {
+  const saved = { name: 'Sales', query: { measures: ['sales.revenue'] }, viz: { type: 'kpi', extra: true } };
+  const options = { kpi: { compare: 'year' } };
+  const screen = { name: saved.name, type: 'kpi', q: normalize(saved.query), options };
+  assert.equal(eq.unsavedChanges(saved, screen).any, true);
+  const next = eq.saveBody(saved, screen);
+  assert.deepEqual(next.viz, { ...saved.viz, options });
+  assert.equal(eq.unsavedChanges(next, screen).any, false);
+  assert.deepEqual(eq.newBody(saved.name, screen.q, screen.type, options).viz.options, options);
+});

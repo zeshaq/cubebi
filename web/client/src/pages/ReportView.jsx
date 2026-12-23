@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, can } from '../api.js';
+import ResultTools from '../components/result/ResultTools.jsx';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import { isSqlReport, mayRun } from '../components/reportQuery.js';
 import { isContentRefusal, mayShare } from '../components/sharing/contentAccess.js';
@@ -31,8 +32,8 @@ export default function ReportView({ id }) {
   const sql = isSqlReport(report);
   const allowed = mayRun(report, can);
   const {
-    loading, error: queryError, reference, retry, resultSet, query,
-  } = useCubeQuery(allowed ? report?.query : null, { kind: sql ? 'sql' : 'json' });
+    loading, slow, stopped, stop, loadedAt, error: queryError, reference, retry, resultSet, query,
+  } = useCubeQuery(allowed ? report?.query : null, { slowAfter: 30_000, kind: sql ? 'sql' : 'json' });
 
   if (isContentRefusal(error)) {
     return (
@@ -71,9 +72,15 @@ export default function ReportView({ id }) {
         {queryError && (isRoleRefusal(queryError)
           ? <NoAccess compact />
           : <ErrorState what="The report's data could not be loaded" message={queryError} reference={reference} onRetry={retry} />)}
-        {resultSet && query && (showTable
+        {slow && <div className="row" role="status">
+          <span>Still working…</span><Button onClick={stop}>Stop waiting</Button>
+        </div>}
+        {stopped && <p role="status">Stopped waiting. <Button onClick={retry}>Retry</Button></p>}
+        {allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(report.query) &&
+          <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={report.name} />}
+        {allowed && !stopped && !queryError && resultSet && query && (showTable
           ? <DataTable resultSet={resultSet} query={query} maxRows={1000} />
-          : <Chart resultSet={resultSet} query={query} type={type} height={400} />)}
+          : <Chart resultSet={resultSet} query={query} type={type} options={report.viz?.options} height={400} />)}
       </div>
       <SharePanel kind="report" id={id} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>

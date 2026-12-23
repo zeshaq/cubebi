@@ -59,7 +59,7 @@ Every tool runs with the signed-in user's Cube token. Tool inputs are validated 
 | 3.5.2 | Rules: `always` and `agent_requested`, with conditions on groups and user attributes (prompt selection only, never security) | S | 3.5.1 | ☐ |
 | 3.5.3 | Certified queries: trusted SQL examples retrieved for the model; each one dry-run against the model in CI; "certify this answer" from chat | M | 3.5.1 | ☐ |
 | 3.5.4 | Skills: named workflows available from a slash menu | S | 3.5.1 | ☐ |
-| 3.5.5 | Descriptions and `ai_context` written for every view and member of the sample model | S | | ☐ |
+| 3.5.5 | Descriptions and `ai_context` written for every view and member of the sample model | S | | ✅ |
 
 ### 3.6 Evals
 
@@ -69,6 +69,10 @@ Every tool runs with the signed-in user's Cube token. Tool inputs are validated 
 | 3.6.2 | Runner with two graders (exact result match, and a Claude judge), following Cube's documented method; cost shown before a run | M | 3.6.1 | ☐ |
 | 3.6.3 | First baseline; decide O5 (the pass bar); report stored in git | S | 3.6.2 | ☐ |
 | 3.6.4 | A manually triggered CI job that runs the evals; prompt or model changes must not lower the score | S | 3.6.3 | ☐ |
+
+**3.6.1 and 3.6.2, first part built (plan 3.2 package 2, 2026-12-23):** 52 questions with their truths, the exact grader and the
+scorer, in `tests/evals/`, proven offline on invented results. Neither task is ticked: the truths still have to be run against a
+stack, and the runner and the judge are missing.
 
 ### 3.7 Cost and limits
 

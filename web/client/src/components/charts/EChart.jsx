@@ -1,10 +1,38 @@
-import { useEffect, useRef } from 'react';
-import * as echarts from 'echarts';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import Skeleton from '../../ui/Skeleton.jsx';
+import ErrorState from '../../ui/ErrorState.jsx';
+import { chartLibrary } from './library.js';
 import { pickForClick } from './pickForClick.js';
 import './charts.css';
 
 /** Draws an ECharts option as SVG. The only module that imports ECharts. `name` is what the drawing is for assistive technology. */
-export default function EChart({ option, name, height, points, onPick }) {
+const shared = chartLibrary(() => import('echarts'));
+const strings = {
+  slow: 'The chart is taking long to load.',
+  failed: 'The chart could not be drawn: a part of the app is missing. Save your work first, then load the page again.',
+  reload: 'Load again',
+};
+
+export default function EChart({ library = shared, ...props }) {
+  const { status, echarts } = useSyncExternalStore(library.subscribe, library.snapshot, library.snapshot);
+  if (status === 'ready') return <Drawing {...props} echarts={echarts} />;
+  if (status === 'failed') {
+    return (
+      <>
+        <div data-chart="failed" />
+        <ErrorState message={strings.failed} retryLabel={strings.reload} onRetry={() => window.location.reload()} />
+      </>
+    );
+  }
+  return (
+    <div className="chart-loading">
+      <div role="img" aria-label={props.name} aria-busy="true" style={{ height: props.height }} />
+      {status === 'slow' ? <p role="status">{strings.slow}</p> : <Skeleton block />}
+    </div>
+  );
+}
+
+function Drawing({ option, name, height, points, onPick, echarts }) {
   const el = useRef(null);
   const inst = useRef(null);
   useEffect(() => {
@@ -12,7 +40,7 @@ export default function EChart({ option, name, height, points, onPick }) {
     const ro = new ResizeObserver(() => inst.current?.resize());
     ro.observe(el.current);
     return () => { ro.disconnect(); inst.current?.dispose(); inst.current = null; };
-  }, []);
+  }, [echarts]);
   const interactive = Boolean(points && onPick);
   useEffect(() => {
     // A line without symbols has no reliable dataIndex on its stroke. Expose point targets on interactive charts.

@@ -108,6 +108,23 @@ export default async function explore(t) {
     await page.settled();
     t.equal(await page.count('[data-unsaved]'), 0, 'the mark of an unchanged report');
     await page.click('.explore-design [role=tab]', 'Style');
+    await page.waitFor(() => document.querySelector('[data-result-tools] time'), 'freshness for this result');
+    const csv = await page.eval(async () => {
+      const original = HTMLAnchorElement.prototype.click;
+      const create = URL.createObjectURL;
+      let file;
+      try {
+        URL.createObjectURL = blob => { file = blob.text(); return create(blob); };
+        HTMLAnchorElement.prototype.click = () => {};
+        document.querySelector('[data-result-tools] button').click();
+        const text = await file;
+        return text?.includes('Revenue') && text.includes('Category') && text.split('\r\n').length > 2;
+      } finally {
+        HTMLAnchorElement.prototype.click = original;
+        URL.createObjectURL = create;
+      }
+    });
+    t.equal(csv, true, 'the CSV contains the returned fields and rows');
     await page.focus('[role=radio][aria-checked=true]');
     t.equal(await page.active(), 'Bar', 'the chart type');
     await page.press('ArrowRight');
@@ -116,6 +133,10 @@ export default async function explore(t) {
     await page.click('[data-unsaved] button', 'Reset to saved');
     await page.settled();
     t.equal(await page.count('[data-unsaved]'), 0, 'the mark after the reset');
+    await page.click('[role=radio]', 'Funnel');
+    await page.waitFor(() => document.querySelector('[role=img][aria-label*="Funnel" i] svg'), 'the funnel drawing');
+    await page.click('[data-unsaved] button', 'Reset to saved');
+    await page.settled();
     await fits(t, page);
     t.equal(page.requests.filter((r) => r.method === 'PUT').length, 0, 'the number of requests that save');
   });

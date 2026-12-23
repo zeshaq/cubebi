@@ -1,0 +1,177 @@
+// The address contains only explicit choices. Saved values, user attributes, SQL
+// and queries never feed the encoder. A pick must name a grouping on its own tile.
+import { DATE_RANGES } from '../../format.js';
+import { isSqlReport } from '../reportQuery.js';
+import { partProblem } from '../interaction/filters.js';
+import { isKnownGrain } from '../interaction/timeBuckets.js';
+import { MAX_SEARCH } from '../returnRoute.js';
+import { walk } from './layoutChanges.js';
+
+const MEMBER = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
+const KEY = /^([fx])\.([A-Za-z0-9_-]{1,64})$/;
+const UNARY = new Set(['set', 'notSet']);
+const DATE_PAIR = new Set(['inDateRange', 'notInDateRange']);
+const DATE_ONE = new Set(['beforeDate', 'afterDate', 'beforeOrOnDate', 'afterOrOnDate']);
+const TEXT = new Set(['contains', 'notContains', 'startsWith', 'notStartsWith', 'endsWith', 'notEndsWith']);
+const NUMBER = new Set(['gt', 'gte', 'lt', 'lte']);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export const defaults = () => ({ values: new Map(), cross: new Map(), range: undefined });
+
+export function viewModel(dashboard, cubes) {
+  const widgets = [...walk(dashboard?.layout?.widgets || [])].map(({ widget }) => widget);
+  const controls = widgets.filter((widget) => widget.type === 'filter');
+  const sources = new Map();
+  if (dashboard?.layout?.crossFilter) {
+    const reports = new Map(dashboard.items.map(({ id, report }) => ['tile-' + id, report]));
+    for (const widget of widgets) {
+      const report = reports.get(widget.id);
+      if (widget.type === 'chart' && widget.crossFilter !== false && report?.query && !isSqlReport(report) &&
+          !report.query.sql) sources.set(widget.id, report);
+    }
+  }
+  const fields = new Map();
+  for (const cube of cubes || []) {
+    for (const field of cube.dimensions || []) {
+      if (field.public !== false && field.isVisible !== false) fields.set(field.name, field.type);
+    }
+  }
+  return { controls, sources, fields, savedRange: dashboard?.date_range || null };
+}
+
+function validText(value) {
+  return typeof value === 'string' && value.length <= 200 && !/[\p{Cc}\p{Cs}]/u.test(value);
+}
+
+function validDate(value) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+function validScalar(type, value) {
+  if (type === 'number') return /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value));
+  if (type === 'boolean') return ['true', 'false', '0', '1'].includes(value);
+  return type === 'string';
+}
+
+function validCondition(type, operator, values) {
+  if (!type || values.length > 100 || !values.every(validText)) return false;
+  if (UNARY.has(operator)) return values.length === 0;
+  if (DATE_PAIR.has(operator)) return type === 'time' && values.length === 2 && values.every(validDate) && values[0] <= values[1];
+  if (DATE_ONE.has(operator)) return type === 'time' && values.length === 1 && validDate(values[0]);
+  if (TEXT.has(operator)) return type === 'string' && values.length === 1;
+  if (NUMBER.has(operator)) return type === 'number' && values.length === 1 && validScalar(type, values[0]);
+  return ['equals', 'notEquals'].includes(operator) && values.length > 0 && values.every(v => validScalar(type, v));
+}
+
+function readPick(tokens, source, fields) {
+  if (!source || !['is', 'not'].includes(tokens[0]) || tokens.length < 4 || tokens.length > 19 || tokens.length % 3 !== 1) return null;
+  const parts = [];
+  for (let i = 1; i < tokens.length; i += 3) {
+    const [member, grain, value] = tokens.slice(i, i + 3);
+    const type = fields.get(member);
+    if (!type || !MEMBER.test(member) || member.length > 128 || grain === null ||
+      (value !== null && !validText(value))) return null;
+    const { dimensions, timeDimensions } = source.query;
+    if (grain) {
+      if (type !== 'time' || !isKnownGrain(grain) || !Array.isArray(timeDimensions) ||
+        !timeDimensions.some(td => td?.dimension === member && td.granularity === grain)) return null;
+    } else if (!Array.isArray(dimensions) || !dimensions.includes(member) ||
+      (value !== null && !validScalar(type, value))) return null;
+    const part = { member, grain: grain || null, value };
+    if (partProblem(part, type === 'time')) return null;
+    parts.push(part);
+  }
+  return { not: tokens[0] === 'not', parts };
+}
+
+function unpack(value) {
+  return value.split('~').map(token => {
+    if (token === '!n') return null;
+    if (/!(?![01])/.test(token)) throw new Error('Invalid escape');
+    return token.replace(/!([01])/g, (_, digit) => digit === '0' ? '!' : '~');
+  });
+}
+
+function pack(list) {
+  return list.map(token => token === null ? '!n' : token.replaceAll('!', '!0').replaceAll('~', '!1')).join('~');
+}
+
+// Malformed singleton duplicates invalidate the entire key, including a valid
+// first value. The notice never reflects a raw parameter or inaccessible field.
+export function parseView(search, model) {
+  const state = defaults();
+  const reasons = new Set();
+  const reject = () => reasons.add('A setting is invalid or unavailable.');
+  const refused = () => ({ ...defaults(), reasons: ['The link is too long or uses an unsupported format.'] });
+  if (typeof search !== 'string' || search.length > MAX_SEARCH) return refused();
+  const pairs = search ? search.split('&') : [];
+  if (pairs.length > 100) return refused();
+  const entries = new Map();
+  for (const pair of pairs) {
+    try {
+      const split = pair.indexOf('=');
+      const key = decodeURIComponent(split < 0 ? pair : pair.slice(0, split));
+      if (!entries.has(key)) entries.set(key, []);
+      entries.get(key).push(split < 0 ? null : pair.slice(split + 1));
+    } catch { reject(); }
+  }
+  for (const [key, raw] of entries) {
+    const [, kind, id] = KEY.exec(key) || [];
+    if (key === 'v') {
+      try { if (raw.length !== 1 || decodeURIComponent(raw[0]) !== '1') return refused(); }
+      catch { return refused(); }
+      continue;
+    }
+    if (raw.length > (kind === 'x' ? 20 : 1)) { reject(); continue; }
+    for (const item of raw) {
+      try {
+        if (item === null) { reject(); continue; }
+        const value = decodeURIComponent(item);
+        if (key === 'range') {
+          if (value && !DATE_RANGES.includes(value)) { reject(); continue; }
+          if ((value || null) !== model.savedRange) state.range = value || null;
+        } else if (kind === 'f') {
+          const control = model.controls.find(c => c.id === id);
+          if (!control || !model.fields.has(control.member)) { reject(); continue; }
+          const [operator, ...values] = unpack(value);
+          if (value && (operator !== control.operator || !validCondition(model.fields.get(control.member), operator, values))) {
+            reasons.add('Check the values for ' + (control.label || control.member) + '.');
+            continue;
+          }
+          if (UNARY.has(control.operator) ? !value : control.defaultFrom || !same(values, control.values)) state.values.set(id, values);
+        } else if (kind === 'x') {
+          const pick = readPick(unpack(value), model.sources.get(id), model.fields);
+          if (!pick) { reject(); continue; }
+          if (!state.cross.has(id)) state.cross.set(id, []);
+          state.cross.get(id).push(pick);
+        } else reject();
+      } catch { reject(); }
+    }
+  }
+  return { ...state, reasons: [...reasons] };
+}
+
+export function formatView({ range, values, cross }, model) {
+  const pairs = [];
+  const add = (key, value) => pairs.push(key + '=' + encodeURIComponent(value));
+  try {
+    if (range !== undefined && range !== model.savedRange) add('range', range || '');
+    for (const id of [...values.keys()].sort()) {
+      const control = model.controls.find(c => c.id === id);
+      if (!control) return null;
+      const chosen = values.get(id);
+      if (UNARY.has(control.operator) ? chosen.length > 0 : !control.defaultFrom && same(chosen, control.values)) continue;
+      add('f.' + id, chosen.length ? pack([control.operator, ...chosen]) : '');
+    }
+    for (const id of [...cross.keys()].sort()) {
+      for (const pick of cross.get(id)) {
+        add('x.' + id, pack([pick.not ? 'not' : 'is', ...pick.parts.flatMap(p => [p.member, p.grain || '', p.value])]));
+      }
+    }
+  } catch { return null; }
+  const search = pairs.join('&');
+  if (search.length > MAX_SEARCH || pairs.length > 100) return null;
+  return search;
+}

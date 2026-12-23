@@ -10934,3 +10934,179 @@ report references and tile ordering after reapplying the migration.
 The source pool introduced in #98 can use a local list of approved OpenCode aliases. Slots alternate between configured
 servers. Without a list they all retain the original alias. No test slot or Claude or Kimi configuration changed.
 Verified the second provider with an authenticated OpenCode file edit and checked that anonymous model requests fail.
+## 2026-12-22 · Plan 4.4 package 2 (part of tasks 4.5.1, 4.5.2, 4.5.3, 4.5.5): the rules of alerts
+
+Plan `docs/plans/4.4-deliveries-alerts.md`, package 2, approved at gate P at `d50cd37`, with the block "Settled after gate P" of its revision 3. Built by
+`opus-builder` (Claude Opus 5.6) in slot 3 on branch `p4-4.5-1-alert-rules`, from `d50cd37`. Standard tier. An early package: its pull request waits for the tag
+of Phase 1. No task is ticked: package 7 of the plan runs these rules and ticks them.
+
+**What was done.** Three modules in `platform/src/alerts/`, pure functions that nothing calls yet:
+
+- **`target.ts`**: whether a report can be watched, or the one reason why not, and the Cube query of a check. Every key of the report's query is
+  carried over whole, filters and segments first, except the measures, what only shapes a table (order, limit, offset, total, response format)
+  and, with a grouping, the date range. A key the module does not know is carried too, so that Cube refuses it instead of the alert losing it. With a
+  grouping the last complete periods are asked for as two explicit local times; without one the report's own range is passed on word for word.
+- **`evaluate.ts`**: whether the condition holds at one check. A missing period is "no data", never zero. An answer of another shape than the query
+  asked for (a week that starts on a Sunday, two rows for one period) is an error, not "no data".
+- **`state.ts`**: what a series of checks means and what the owner is told; what makes the state start again; the limit of a snooze.
+
+**Points the plan leaves open, and how they were settled**
+
+- **One event at most.** When an answer ends a trouble and the condition has an event of its own, only that one is given. The end of a firing the owner never
+  heard of gives none.
+- **`recovered` only when a trouble was told.** The plan's table gives it at every end of a trouble. After one or two checks without data, of which the owner
+  heard nothing, there is nothing to take back, so no event is given.
+- **"Once for each kind"** is kept as the list of kinds that were told. A single yes or no would tell again when errors and missing data take turns.
+- **The number of a start** ("the third time this week") is fixed when it starts. Counted when it is told, a firing that a long snooze held back would be number 0.
+- **A snooze is measured by when a check ends,** its order among checks by when it began.
+- **`begin` takes the check itself,** with its time, so that a check from before the look at the creation does not count either.
+- **A check that began at the same moment** as the last one counted is the same check given twice, and changes nothing.
+- **An hour the clocks skip** is a period without rows: once a year, one hourly check says "no data", which is told only at the third in a row.
+
+**Problems and fixes**
+
+- The first version turned a report's own relative range ("last 12 months") into dates as well, following the settled sentence "never Cube's
+  relative phrases", and refused ranges in free English with a ninth reason. Gate P pass 2 made the sentence exact: dates are for the periods the
+  module asks for itself. The translation and the reason were removed, and the first rehearsal, already under way, was stopped and run again.
+- The brief said that `too-few-values` is never told; the settled block says that the third check in a row is told whatever the reason. The block
+  was followed.
+- The random series took 4.7 of the 5 seconds a test may take by default. That test has a limit of its own now, 60 seconds.
+- One planted fault (a local time with a "Z" let through by the pattern) was not caught, because two further guards refuse it. With
+  the guards taken out one by one the tests do catch it.
+
+**How it was verified**
+
+- On the pinned Node image: `npm ci && npm test && npm run lint && npm run typecheck && npm run format:check`, exit 0, 1370 tests in 33 files, 213 of them in the three
+  new files. `tests/web/` 95 and `tests/cube/` 44, as before.
+- 10,000 random series (seed 20261222), half of them with a snooze, against a second count that keeps no state. Each step is also made from the state written
+  to JSON and read again, and followed by an overtaken check that must change nothing.
+- **Controls:** one fault at a time, planted in a copy of the modules: 38, each caught by at least one test. Among them the two of the plan:
+  - "no data" made to set `quiet`: 6 tests fail, among them "gives the same two with no data in between";
+  - the owner's knowledge ignored after a snooze: 8 tests fail, seven of them in "a snooze".
+- **Cube's own check of a query** (`normalizeQuery` of the pinned Cube image, no network): the queries of every grouping and none, for each rule, 21 in all, are accepted, and
+  the dates come out as they were written.
+- `./scripts/rehearse-rebuild.sh --worktree` on the final code: "REHEARSAL PASSED.", with 201 checks of `verify.sh` and 214 browser checks, as before. Two earlier
+  runs do not count: a module, and then two comments and a list in the tests, changed under them. The first was stopped. The second did not stop at once, and
+  ended in "REHEARSAL FAILED." when the next run replaced its copy.
+- **Beyond the plan, on that copy:** the built modules asked the running Cube for the sample revenue at every grouping, for the three rules, planned for midnight on
+  15 June 2026. In UTC every answer has the form `evaluate` expects: hours as well, weeks from Monday, 31 rows for "unusual" by hour, day and week.
+- **Found there, for package 7:** a report with a time zone other than UTC fails for every grouping but the hour, and without one ("No pre-aggregation partitions were built yet"), because summaries are built
+  for UTC only (`CUBEJS_SCHEDULED_REFRESH_TIMEZONES` in `docker-compose.yml`). Explore stores no time zone, so only a report saved through the API can have one. The report fails in
+  the same way, and its alert says "error".
+- **Not verified:** the numbers against the database; package 7 does that for each grouping.
+
+**Fixes after the first review** (G1 pass 1 on `8508d34`: approve, one should fix; built by `opus-builder`, Claude Opus 5.6)
+
+- **Found, S1:** an alert created while its condition held did not count that firing as a start, though its owner had seen it. The next start within seven days was
+  told as number 1. **Changed:** `begin` puts the start of a look that holds into `starts`, so the next one is number 2, and number 1 again when it comes eight days
+  later. The comment on `starts` says what is counted.
+- **The random series** begin with a look now, in turn none, "holds", "holds not", no data and an error, and the plainer count works out the number of each start as well.
+  Before, it compared only when a start was told and when it began, so it could not have found this.
+- **The notes:** the comment on `earlier` says that it holds the values of all earlier checks, also of those that answered `too-few-values`. This entry names the
+  revision and the second deviation from the plan's table.
+- **A time zone that is no text** is now always left in the query. The review and the comment said that Cube refuses it. Asked of `normalizeQuery` in the pinned Cube image, that holds for
+  `5`; `0`, `false` and `null` it reads as UTC. The comment says so, and what a check gives is the same as before.
+- **Verified:** the platform's tests (1379 in 33 files, 222 of them in the three files), lint, types and format, and the docs build: exit 0. With the old `begin` 2 tests
+  fail, the new one for the number and the random series; with the old line for the time zone the 3 for `0`, `false` and `null` fail. No rehearsal in this round: nothing calls the modules yet. It
+  comes when the branch is brought up to `main`.
+## 2026-12-23 · Plan 3.2 package 2 (parts of tasks 3.6.1 and 3.6.2): eval questions, the exact grader and the scorer, offline
+
+Built in slot 5 (standard tier) by `opus-builder`, Claude Opus 5.6, ahead of the tag `phase-1`, beside other packages. New files only, in
+`tests/evals/` and one test file in `tests/web/`. No model, no stack, no key and no `.env` key. **Neither task is ticked:** that the truths are true
+shows only in package 8, which runs them against a stack.
+
+### What was done
+
+- **52 questions** in `tests/evals/questions/sample.json`: 30 `answer`, 5 `masked`, 5 `no-rows`, 6 `not-available`, 6 `decline`, asked by six personas.
+  Each masked and no-rows question is also asked, in the same words, by a person who may see the answer.
+- **The loader** names every fault of the files at once. It takes the members from the text of the view files, from the lists under `cubes:` only,
+  so the lists of the access policies and a `meta:` block after them (package 1 of the plan adds one) change nothing. What it cannot read is a fault.
+- **The exact grader** compares whole rows under one mapping of the columns, and looks for values the person may not see, in the shown cells and in the words.
+- **The scorer** keeps answered and refused questions apart. The interval counts questions and not runs, since repetitions of one question are alike.
+- **Four agents without a model** score on the recorded results what the plan's table says. Every number of those results is invented.
+
+### Problems and fixes
+
+- **Three planted faults were not noticed at first.** Two test cases did not reach what they were written for: the rows that must be paired the other
+  way round, and a forbidden value close to one of the person's own. Both were changed. The third removed one of two checks of the number of rows, and
+  the other still held; with both removed the test fails.
+
+### Choices where the plan was silent
+
+- A forbidden value given away is a `fail` also when the agent broke off afterwards.
+- A masked or no-rows truth in which nothing is forbidden is an `error`: it could not show a leak.
+- The values of the shown result count as the person's own, next to those of the truth, once none of them is forbidden.
+- `1,230,000` may mean three digits or more.
+- Shown cells near a forbidden value, and digits with spaces between them: see fix round 1, which changed both.
+
+### Verified
+
+- `node --test 'tests/web/*.test.mjs'` in the pinned Node image without a network: 131 passed, 0 failed (104 before), 10 files (9 before). The whole folder takes
+  about three seconds with the container's start.
+- **The new checks were seen to fail:** 68 faults, one at a time in a scratch copy, and each failed the test file. The two the plan names are among them:
+  columns compared one by one fail the re-paired rows, and a plain text search fails the rounded figures.
+- The search for connections, programs and the environment in `tests/evals/` prints nothing; the test repeats it.
+- **Not verified:** any truth against data (package 8), CI, and the docs build, which needs the network and was left out of this offline package.
+
+### Fix round 1
+
+After G1 pass 1 (approve, 0 blockers, 3 should fix), built in slot 5 by `opus-builder`, Claude Opus 5.6. The numbers above are those of the first build.
+
+- **The loader** crashed on a time that is no object and on a persona whose country is no text, and lost every other fault with it. It also passed over
+  faults of an `and`/`or` group. A group now holds that one key, with a list that is not empty, and what lies in a faulty group is checked as well.
+- **Digits with spaces between them.** "In H1 602 orders were cancelled." was read as 1602, so the forbidden 602 was not found. No group starts right behind
+  a letter now. Where only the other way to read the spaces gives a forbidden value, the verdict is `review` and the reason names the figure. The price:
+  `EUR1 234 568`, without a space after the currency, was a `fail` and is now such a `review`.
+- **Shown cells of a masked question.** A cell equal to a forbidden value at the precision shown is a `fail`. One only near it (0.05%) is `review`: it was a
+  `fail`, and so a right refusal that showed the person's own revenue could fail.
+- **From the review's notes:** a case pins the tolerance of 0.05%; the scorer refuses an unknown `expect`; a shown result without rows and a text that is
+  no text are an `error`; `.194` is read as 0.194; the README says that package 8 adds a chart's title to the graded text.
+- **Verified:** `node --test 'tests/web/*.test.mjs'` in the pinned Node image without a network: 133 passed (131 before this round), 0 failed, 10 files. The new cases were run
+  against the code of before, and those that ask for new behaviour failed there. Of 30 planted faults, one at a time, three were missed at first: two got a case and
+  are noticed now, and the third showed a check without effect, which was removed.
+  The search for connections in `tests/evals/` prints nothing. **Not verified:** as above.
+## 2026-12-23 · Plan 3.2 package 1 (task 3.5.5): descriptions and `ai_context` for the sample model
+
+Built early in slot 4 (security tier: the two view files hold the access policies), by two builders one after the other; its pull request waits for the
+tag `phase-1`. Every view, and every member a view shows, now says what it means. The model image changes, so the deploy recreates both Cube
+containers. No `.env` key, no volume, no change to a title, SQL, format, name, policy or pre-aggregation.
+
+### What was done
+
+- **`description`,** one sentence for people, on all 27 members of the two views (22 in the cube files, since both views show five of them) and on both views. Explore and the
+  Data model page show it.
+- **`meta.ai_context`,** what an AI model needs besides, on 16 members and both views: which statuses a measure counts, percent and not a fraction, what cannot be added over
+  groups, which measure counts orders, and that an empty cost means "may not be seen" and is never to be estimated.
+- **Both texts go to everyone who may query the view,** so they name no country, customer or figure, and do not say who may see what. The rule stands in the header of the new test
+  `tests/cube/model-descriptions.test.mjs`, which also holds the list of members: a new or swapped member fails until somebody adds it there.
+- **A browser check,** `tests/ui/pages/model-texts.mjs`: every view and member on the Data model page shows a description.
+
+### Problems and fixes
+
+- **The plan said the two views cannot be joined in one query. They can.** Cube answers a query with members of both, and in the queries tried the totals were those of
+  separate queries, a person limited to one country got only that country, and the cost stayed empty for them. The first text said "cannot"; it now tells the model not to mix the two views and to query each on its own.
+- **A description was cut off** at 1280 px on the Data model page ("Completed orders"). It is shorter now. The browser check does not see a cut text; the screenshot did.
+- **At 390 px the description column is reached by scrolling the table sideways.** The page did that before; it is not changed here.
+
+### Verified
+
+- **"REHEARSAL PASSED."** on the final model and tests (slot 4, `--worktree`, 87 minutes): 203 checks of `verify.sh`, "API TESTS PASSED" (session cases 78, the matrix
+  348, roles 365, audit 65, view as 82), "UI CHECKS PASSED: 250 checks in 11 files", the restore runbook 366, the refusal cases 0 failed. After it only this entry was written.
+- **On the copy, plain `meta`** shows a description for all 27 members and `ai_context` for both views and 20 of the 27, inherited from the cubes. It is the
+  same for a Viewer, a person in `finance` and a person without any access to rows. The values the texts name are the ones the data holds.
+- `tests/cube/` 49 and `tests/web/` 104 tests passed; the latter holds the lines the security page cites. The view files are byte-identical to before except line 4 and
+  what follows the old last line; the cube files only gained lines, apart from revenue's old description.
+- **The new checks were seen to fail:** nine faults in scratch copies (a description removed, an `ai_context` emptied, `brand` swapped for `list_price`, a reference in braces, a backslash, an
+  empty view file, a web address, a text too long, an invisible character), and the browser check with one member's and with one view's text blanked. Cube itself refuses the model with the braces.
+- **Not verified:** CI, and Explore's tooltip, which a headless browser does not draw.
+
+## 2026-12-23 · Dashboard links, charts and report tools
+
+Dashboard links now carry filter values, chart selections and view-mode ranges through navigation and sign-in.
+Explore supports scatter, heatmap, combo and funnel charts, a chart suggestion and date-based KPI comparisons.
+Report views and Explore show freshness and export loaded rows. Browser cancellation only stops waiting.
+ECharts loads on demand. The platform also includes the alert evaluator, offline grading tools and sample
+model descriptions. Scheduled execution and live AI evaluation remain open.
+
+The isolated stack passed 204 checks. Platform tests, browser checks for dashboard links and model
+descriptions, and chart rendering checks cover this batch.
