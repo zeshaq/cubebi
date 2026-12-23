@@ -1,0 +1,441 @@
+{
+  "formatVersion": 1,
+  "title": "Everything",
+  "description": "Every widget type and every optional field.",
+  "settings": {
+    "dateRange": "last 12 months",
+    "timeZone": "Europe/Berlin",
+    "crossFilter": true,
+    "refresh": 300
+  },
+  "widgets": [
+    {
+      "id": "chart-a",
+      "type": "chart",
+      "position": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a01",
+      "title": "Revenue",
+      "crossFilter": false
+    },
+    {
+      "id": "text-a",
+      "type": "text",
+      "position": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 2
+      },
+      "markdown": "## Notes\n\nIn **all** countries."
+    },
+    {
+      "id": "filter-a",
+      "type": "filter",
+      "position": {
+        "x": 6,
+        "y": 2,
+        "w": 6,
+        "h": 2
+      },
+      "member": "sales.country",
+      "also": ["orders_overview.country"],
+      "operator": "equals",
+      "values": [],
+      "defaultFrom": "country",
+      "label": "Country",
+      "exclude": ["chart-a"]
+    },
+    {
+      "id": "grain-a",
+      "type": "time-grain",
+      "position": {
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 2
+      },
+      "grains": ["day", "week", "month"],
+      "default": "month",
+      "label": "Group by",
+      "exclude": ["tabs-a"]
+    },
+    {
+      "id": "field-a",
+      "type": "field-switcher",
+      "position": {
+        "x": 6,
+        "y": 6,
+        "w": 6,
+        "h": 2
+      },
+      "members": ["sales.revenue", "sales.units"],
+      "default": "sales.units",
+      "label": "Show",
+      "exclude": []
+    },
+    {
+      "id": "stack-a",
+      "type": "stack",
+      "position": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 4
+      },
+      "direction": "row",
+      "widgets": [
+        {
+          "id": "chart-b",
+          "type": "chart",
+          "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a02",
+          "title": "Revenue",
+          "crossFilter": false
+        },
+        {
+          "id": "text-b",
+          "type": "text",
+          "markdown": "## Notes\n\nIn **all** countries."
+        },
+        {
+          "id": "filter-b",
+          "type": "filter",
+          "member": "sales.country",
+          "also": ["orders_overview.country"],
+          "operator": "equals",
+          "values": [],
+          "defaultFrom": "country",
+          "label": "Country",
+          "exclude": ["chart-a"]
+        },
+        {
+          "id": "grain-b",
+          "type": "time-grain",
+          "grains": ["day", "week", "month"],
+          "default": "month",
+          "label": "Group by",
+          "exclude": ["tabs-a"]
+        },
+        {
+          "id": "field-b",
+          "type": "field-switcher",
+          "members": ["sales.revenue", "sales.units"],
+          "default": "sales.units",
+          "label": "Show",
+          "exclude": []
+        }
+      ]
+    },
+    {
+      "id": "grid-a",
+      "type": "grid",
+      "position": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 9
+      },
+      "title": "Details",
+      "widgets": [
+        {
+          "id": "chart-c",
+          "type": "chart",
+          "position": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 8
+          },
+          "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a03",
+          "title": "Revenue",
+          "crossFilter": false
+        },
+        {
+          "id": "text-c",
+          "type": "text",
+          "position": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 2
+          },
+          "markdown": "## Notes\n\nIn **all** countries."
+        },
+        {
+          "id": "filter-c",
+          "type": "filter",
+          "position": {
+            "x": 6,
+            "y": 2,
+            "w": 6,
+            "h": 2
+          },
+          "member": "sales.country",
+          "also": ["orders_overview.country"],
+          "operator": "equals",
+          "values": [],
+          "defaultFrom": "country",
+          "label": "Country",
+          "exclude": ["chart-a"]
+        },
+        {
+          "id": "grain-c",
+          "type": "time-grain",
+          "position": {
+            "x": 6,
+            "y": 4,
+            "w": 6,
+            "h": 2
+          },
+          "grains": ["day", "week", "month"],
+          "default": "month",
+          "label": "Group by",
+          "exclude": ["tabs-a"]
+        },
+        {
+          "id": "field-c",
+          "type": "field-switcher",
+          "position": {
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 2
+          },
+          "members": ["sales.revenue", "sales.units"],
+          "default": "sales.units",
+          "label": "Show",
+          "exclude": []
+        }
+      ]
+    },
+    {
+      "id": "tabs-a",
+      "type": "tabs",
+      "position": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 23
+      },
+      "tabs": [
+        {
+          "id": "tab-1",
+          "title": "Countries",
+          "widgets": [
+            {
+              "id": "chart-d",
+              "type": "chart",
+              "position": {
+                "x": 0,
+                "y": 0,
+                "w": 6,
+                "h": 8
+              },
+              "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a04",
+              "title": "Revenue",
+              "crossFilter": false
+            },
+            {
+              "id": "text-d",
+              "type": "text",
+              "position": {
+                "x": 6,
+                "y": 0,
+                "w": 6,
+                "h": 2
+              },
+              "markdown": "## Notes\n\nIn **all** countries."
+            },
+            {
+              "id": "filter-d",
+              "type": "filter",
+              "position": {
+                "x": 6,
+                "y": 2,
+                "w": 6,
+                "h": 2
+              },
+              "member": "sales.country",
+              "also": ["orders_overview.country"],
+              "operator": "equals",
+              "values": [],
+              "defaultFrom": "country",
+              "label": "Country",
+              "exclude": ["chart-a"]
+            },
+            {
+              "id": "grain-d",
+              "type": "time-grain",
+              "position": {
+                "x": 6,
+                "y": 4,
+                "w": 6,
+                "h": 2
+              },
+              "grains": ["day", "week", "month"],
+              "default": "month",
+              "label": "Group by",
+              "exclude": ["tabs-a"]
+            },
+            {
+              "id": "field-d",
+              "type": "field-switcher",
+              "position": {
+                "x": 6,
+                "y": 6,
+                "w": 6,
+                "h": 2
+              },
+              "members": ["sales.revenue", "sales.units"],
+              "default": "sales.units",
+              "label": "Show",
+              "exclude": []
+            },
+            {
+              "id": "stack-b",
+              "type": "stack",
+              "position": {
+                "x": 0,
+                "y": 8,
+                "w": 12,
+                "h": 5
+              },
+              "direction": "column",
+              "widgets": [
+                {
+                  "id": "chart-e",
+                  "type": "chart",
+                  "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a05",
+                  "title": "Revenue",
+                  "crossFilter": false
+                },
+                {
+                  "id": "text-e",
+                  "type": "text",
+                  "markdown": "## Notes\n\nIn **all** countries."
+                },
+                {
+                  "id": "filter-e",
+                  "type": "filter",
+                  "member": "sales.country",
+                  "also": ["orders_overview.country"],
+                  "operator": "equals",
+                  "values": [],
+                  "defaultFrom": "country",
+                  "label": "Country",
+                  "exclude": ["chart-a"]
+                },
+                {
+                  "id": "grain-e",
+                  "type": "time-grain",
+                  "grains": ["day", "week", "month"],
+                  "default": "month",
+                  "label": "Group by",
+                  "exclude": ["tabs-a"]
+                },
+                {
+                  "id": "field-e",
+                  "type": "field-switcher",
+                  "members": ["sales.revenue", "sales.units"],
+                  "default": "sales.units",
+                  "label": "Show",
+                  "exclude": []
+                }
+              ]
+            },
+            {
+              "id": "grid-b",
+              "type": "grid",
+              "position": {
+                "x": 0,
+                "y": 13,
+                "w": 12,
+                "h": 9
+              },
+              "widgets": [
+                {
+                  "id": "chart-f",
+                  "type": "chart",
+                  "position": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 6,
+                    "h": 8
+                  },
+                  "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a01",
+                  "title": "Revenue",
+                  "crossFilter": false
+                },
+                {
+                  "id": "text-f",
+                  "type": "text",
+                  "position": {
+                    "x": 6,
+                    "y": 0,
+                    "w": 6,
+                    "h": 2
+                  },
+                  "markdown": "## Notes\n\nIn **all** countries."
+                },
+                {
+                  "id": "filter-f",
+                  "type": "filter",
+                  "position": {
+                    "x": 6,
+                    "y": 2,
+                    "w": 6,
+                    "h": 2
+                  },
+                  "member": "sales.country",
+                  "also": ["orders_overview.country"],
+                  "operator": "equals",
+                  "values": [],
+                  "defaultFrom": "country",
+                  "label": "Country",
+                  "exclude": ["chart-a"]
+                },
+                {
+                  "id": "grain-f",
+                  "type": "time-grain",
+                  "position": {
+                    "x": 6,
+                    "y": 4,
+                    "w": 6,
+                    "h": 2
+                  },
+                  "grains": ["day", "week", "month"],
+                  "default": "month",
+                  "label": "Group by",
+                  "exclude": ["tabs-a"]
+                },
+                {
+                  "id": "field-f",
+                  "type": "field-switcher",
+                  "position": {
+                    "x": 6,
+                    "y": 6,
+                    "w": 6,
+                    "h": 2
+                  },
+                  "members": ["sales.revenue", "sales.units"],
+                  "default": "sales.units",
+                  "label": "Show",
+                  "exclude": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "tab-2",
+          "title": "Later",
+          "widgets": []
+        }
+      ]
+    }
+  ]
+}

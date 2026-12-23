@@ -1,0 +1,89 @@
+{
+  "formatVersion": 1,
+  "title": "Sales overview",
+  "description": "Demo dashboard on the seeded retail data.",
+  "settings": {
+    "dateRange": null,
+    "timeZone": null,
+    "crossFilter": false
+  },
+  "widgets": [
+    {
+      "id": "tile-1",
+      "type": "chart",
+      "position": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a01"
+    },
+    {
+      "id": "tile-2",
+      "type": "chart",
+      "position": {
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 7
+      },
+      "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a02"
+    },
+    {
+      "id": "tile-3",
+      "type": "chart",
+      "position": {
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 7
+      },
+      "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a03"
+    },
+    {
+      "id": "tile-4",
+      "type": "chart",
+      "position": {
+        "x": 0,
+        "y": 11,
+        "w": 6,
+        "h": 7
+      },
+      "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a04"
+    },
+    {
+      "id": "tile-5",
+      "type": "chart",
+      "position": {
+        "x": 6,
+        "y": 11,
+        "w": 6,
+        "h": 7
+      },
+      "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a05"
+    },
+    {
+      "id": "tile-6",
+      "type": "chart",
+      "position": {
+        "x": 0,
+        "y": 18,
+        "w": 6,
+        "h": 7
+      },
+      "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a06"
+    },
+    {
+      "id": "tile-7",
+      "type": "chart",
+      "position": {
+        "x": 0,
+        "y": 25,
+        "w": 12,
+        "h": 11
+      },
+      "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a07"
+    }
+  ]
+}

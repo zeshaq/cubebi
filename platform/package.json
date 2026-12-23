@@ -17,6 +17,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
+    "ajv": "8.20.0",
     "express": "5.3.0",
     "jsonwebtoken": "9.0.3",
     "openid-client": "6.9.1",
