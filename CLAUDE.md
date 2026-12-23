@@ -349,7 +349,10 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   pull, merge into `main`, tag or deploy, and do not push a branch whose slot has an agent running; a slot with no
   agent running may be committed and pushed with a plain `git push origin <branch>` (never `-u`). The one exception is
   documentation: merged on GitHub with the objects-only fetch and `check-clean-merge.sh --remote-tip --docs-only`, in the
-  five steps of [Documentation merges](docs/guide/workflow.md#documentation-merges), and no other fetch. Findings go
+  five steps of [Documentation merges](docs/guide/workflow.md#documentation-merges), and no other fetch. Before
+  such a merge, and after every ordinary fetch in a pause, compare each step of `main` since the last value you compared (not
+  since the local `origin/main`) with the merge commits GitHub reported for your own pull requests; any other step stops the
+  work and waits for the owner. Findings go
   verbatim to a builder as a fix round (at most two per gate, then the owner decides); every blocker is fixed and every "should
   fix" fixed or answered. **Every fix round that changes code, configuration, scripts or documentation content is
   followed by a scoped reviewer pass**, at every tier. A review whose fingerprint comparison failed is discarded
@@ -396,8 +399,11 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   failure line, the command of an agent you started that caused it, with slot and time; nothing was harmed (a throwaway
   Docker object of this project or a file in a slot's scratch folder), and you checked it; you record it in the pull
   request and the gate log and report each one to the owner. The second: the comparison failed only because the Claude
-  desktop app refreshed `origin/main` in the main checkout, its own log shows `[refreshSourceRef] refreshed origin/main` at
-  the time of the reflog entry with this repository's main checkout as its `baseRepo`, and the new value is a commit on GitHub's `main`; you record and report it the same way.
+  desktop app refreshed `origin/main` in the main checkout: every reflog entry between the two captures is the app's, each
+  with its own log line (`[refreshSourceRef] refreshed origin/main`, at that time, this repository's main checkout as its
+  `baseRepo`), and together they lead from the old value to the new one; the new value is on GitHub's `main`; and the move is
+  a fast-forward whose every step is a merge GitHub reported for one of your own pull requests. You record and report it the
+  same way; a review whose slot is the main checkout is run again even so.
   Neither ever covers a secret, data, a live container, another
   project, a slot under review, any change a reviewer made, a builder's change to the index, a ref, the stash, `.git/`, `.env`
   or `backups/`, a Kimi run, a line without a proven cause, or your own act; the standing
@@ -446,7 +452,8 @@ package repeats run, `--check`, commit and pass before step two or the evidence 
   comparison, its own report, a reviewer's finding or anything else; only a failed comparison accepted under a standing
   exception is taken out of this), or a secret reached a pushed commit, a pull
   request or the docs site, or a third-party model host (a Kimi run's `secret found`, exit 6: rotate it); another project's container or volume disappeared and cannot be attributed; a change would remove or weaken this instruction, its conditions, the hard rules, the
-  builder or reviewer limits, or what the guard scripts fail on (that needs the owner's explicit agreement). A
+  builder or reviewer limits, or what the guard scripts fail on (that needs the owner's explicit agreement: their answer
+  about that change, as `docs/design/operating-model.md` defines it). A
   change that only adds a restriction to these rules or guards goes through the security tier and is reported to
   the owner afterwards. Builders and the reviewer never commit, push, merge or tag.
 

@@ -129,8 +129,8 @@ The orchestrator **stops and asks the owner** when:
 - another project's container or volume disappeared during a sub-agent's run and cannot be attributed to that
   project's own activity;
 - a change would **remove or weaken** this instruction, its conditions, the hard rules in `CLAUDE.md`, the builder
-  or reviewer limits, or what the guard scripts fail on. That needs the owner's explicit agreement, recorded in
-  the pull request. A change that only adds a restriction goes through the security tier and is reported to the
+  or reviewer limits, or what the guard scripts fail on. That needs the owner's explicit agreement (their answer about that change, as
+  the [operating model](/design/operating-model) defines it), recorded in the pull request. A change that only adds a restriction goes through the security tier and is reported to the
   owner afterwards.
 
 Under automatic merging, a pull request that targets another unmerged branch is not merged until its base is in
@@ -158,13 +158,23 @@ Since task 1.1.13 ([ADR 0042](/decisions/0042-nine-slots-and-building-ahead)).
    and tells the owner in its next report. Each one is reported, not a sum.
 
 **The desktop app's refresh of `origin/main`.** The Claude desktop app refreshes `origin/main` in the main checkout when a
-session is opened. A comparison that failed only because of that is accepted when the app's own log shows
-`[refreshSourceRef] refreshed origin/main` at the time of the reflog entry, with the main checkout of this repository as
-the line's `baseRepo`, **and** the new value is a commit that is on GitHub's `main`. The app writes the same line for every
-repository it opens, so a line with another `baseRepo`, or none, proves nothing. Each case is reported to the owner. Any other failure line still stops the work, and a review counts then
-only under the rule for reviews below. It is not an act of an agent the orchestrator started, so condition 1 does not
-apply, and the two proofs stand in place of condition 2. It is recorded as condition 3 says, with the log line and the
-reflog entry as the cause.
+session is opened. A comparison that failed only because of that is accepted when all of this is proved:
+
+1. **Every** reflog entry of `origin/main` between the two captures (`git reflog show --date=iso origin/main`) is the app's,
+   each with its own line in the app's log: `[refreshSourceRef] refreshed origin/main` at the time of the entry, with the
+   main checkout of this repository as its `baseRepo`. The app writes the same line for every repository it opens, so a line
+   with another `baseRepo`, or none, proves nothing. Together the entries lead from the old value of the failure line to the
+   new one.
+2. The new value is on GitHub's `main`. While agents run this is read without moving a ref:
+   `git ls-remote origin refs/heads/main` gives the tip, and `git merge-base --is-ancestor <new value> <tip>` decides when the
+   tip is already here; otherwise `gh api repos/<owner>/<repo>/compare/<new value>...main --jq .status` answers `ahead` or
+   `identical`.
+3. The move is a fast-forward, and each step of `main` from the old value to the new one
+   (`git rev-list --first-parent <old>..<new>`) is a merge GitHub reported for one of the orchestrator's own pull requests.
+
+Without one of these the work stops and waits for the owner, as it does for any other failure line. These proofs stand in
+place of conditions 1 and 2 above; it is recorded and reported as condition 3 there says, with the log lines, the reflog
+entries and the pull request of each step.
 
 **Neither exception ever covers:**
 
@@ -184,7 +194,9 @@ recommended answers (2026-12-04, [operating model](/design/operating-model)) doe
 failed comparison outside them waits for the owner.**
 
 **A review** counts after such an acceptance only when every failure line lies wholly outside the reviewed slot and the
-live stack. Every other review with a failed comparison is discarded and run again.
+live stack. Every other review with a failed comparison is discarded and run again. `origin/main` is a ref of no slot, so
+its refresh lies outside slots 1 to 9; for a review whose slot is the main checkout (slot 0: gates P, G3 and G4 too) it does
+not, and that review is run again.
 
 **"NOT DECIDED" is not a failure and not a pass.** With nine busy slots it is the usual verdict. Every CHECK item
 belongs to one of two classes:
@@ -650,7 +662,8 @@ slot's worktree; `./scripts/check-clean-merge.sh <approved head> HEAD` then deci
 record commits and clean merges of `main` after the approval). A clean merge needs CI and the evidence on the merged
 head, not a new review (D-1.1-p4); any other merge is resolved by a builder and gets a scoped reviewer pass. The
 orchestrator runs the check on the head it pushes, before every deploy and again right before merging, after its own
-`git fetch` while no agent runs; a moved `origin/main` means another merge of `main`. Only a documentation merge made while
+`git fetch` while no agent runs; a moved `origin/main` means another merge of `main`. After every such fetch it compares the
+new steps of `main` as [Documentation merges](#documentation-merges) says. Only a documentation merge made while
 agents work reads the tip from the remote instead ([Documentation merges](#documentation-merges)). The cost: a package branch needs a
 clean merge of `main` after every records pull request merged under it.
 
@@ -689,7 +702,7 @@ phase 1](/roadmap/phase-1-identity-content)):
 | A merge into `main` on GitHub, and a push for it, while agents run: documentation only | D-1.1-w4 |
 | The fetch that brings objects and moves no ref, while agents run | D-1.1-w4, reading 1 |
 | The orchestrator accepts a failed comparison itself, within the limits of the standing acceptance | D-1.1-w5 |
-| The orchestrator accepts a comparison that failed only because the desktop app refreshed `origin/main`, with the app's log and GitHub's `main` as proof | The owner on 2026-12-22, asked by name |
+| The orchestrator accepts a comparison that failed only because the desktop app refreshed `origin/main`, with every proof that paragraph asks for | The owner on 2026-12-22, asked by name |
 | A review counts after such an acceptance, when nothing of its slot or the live stack is touched | D-1.1-w5, reading 2 |
 | The model check: a review names Opus 5.6 instead of the earlier model, and its effort stands in the gate log ([Guards](#guards)) | The owner on 2026-12-23; that it holds at every tier is a reading of "regular works" ([ADR 0017](/decisions/0017-orchestrator-builder-reviewer)) |
 
@@ -762,7 +775,9 @@ for the owner's answer; the standing approval of 2026-12-04 does not give it.
 
 A clean local merge that was pushed by hand looks to the check like a merged pull request. So the orchestrator records the
 merge commit GitHub reports for each of its own merges (`gh pr view <number> --json mergeCommit`) in the pull request, and
-compares each new step of `main` with those. A step that is none of them stops the work in the same way.
+compares each new step of `main` with those: before a documentation merge, and after every ordinary fetch in a pause. The
+comparison starts from the last value of `main` it compared, which it records each time, not from the local `origin/main`,
+which the desktop app may have refreshed. A step that is none of them stops the work in the same way.
 
 ### Pauses
 

@@ -10604,3 +10604,20 @@ Built in slot 3 by `opus-builder`, Claude Opus 5.6. Texts only; in `check-clean-
   when the check did find one.
 - **Verified:** `check-clean-merge.sh --self-test`: 127, 0 failed. `run-kimi.sh --self-test`: 318, 0 failed. The docs build, with the block of `CLAUDE.md` as written.
   No rehearsal ran. **Not verified:** CI, and the desktop app's log line, whose form this round took from the task and did not look up.
+
+### Fix round 3 (after G1 pass 3: approve, 0 blockers, 2 should fix, 6 notes)
+
+Built in slot 3 by `opus-builder`, Claude Opus 5.6. Texts only. **Why a third round,** one more than a gate has: both findings only narrow the text, so
+the orchestrator took it under the owner's standing approval of recommended answers.
+
+- **S1, the proof covered one refresh, not the whole move.** The guard prints one line for several moves of `origin/main`, so an agent's fetch before the
+  app's would have passed unnoticed. Every reflog entry between the two captures must now be the app's, each with its own log line, and together they lead from the
+  old value to the new one.
+- **S2, a refresh could hide a push straight to `main`.** The merge check starts from the local `origin/main`. The move must now be a fast-forward whose every step
+  is a merge GitHub reported for one of the orchestrator's own pull requests, and the comparison of `main`'s steps starts from the last value compared.
+- **Notes.** ADR 0017 says two exceptions. `origin/main` is a ref of no slot, and a review whose slot is the main checkout is run again after a refresh. The page
+  says how to see GitHub's `main` without moving a ref. `CLAUDE.md` and the workflow page point to the definition of explicit agreement. The comparison of
+  `main`'s steps is also made after an ordinary fetch in a pause.
+- **Left to the orchestrator:** the owner's question and answer about the second exception belong in the pull request, with their date.
+- **Verified:** `run-kimi.sh --self-test`: 318, 0 failed. The docs build, with the block of `CLAUDE.md` as written. The commands that read GitHub's `main` were tried
+  once, read only: the tip was not here, so the compare through `gh` decided (`ahead`); the ancestor test on a tip that is here was not tried. No rehearsal ran. **Not verified:** CI, and the desktop app's log line, which nobody looked up in this round either.

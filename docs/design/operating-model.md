@@ -96,8 +96,11 @@ The first: the orchestrator may accept one itself when, for every failure line, 
 it; when nothing was harmed (a throwaway Docker object of this project, or a file in a slot's scratch folder), which it
 checks; and when it records all of this in the pull request and the gate log and reports each one to the owner. The
 second: a comparison that failed only because the Claude desktop app refreshed `origin/main` in the main checkout is
-accepted when the app's own log shows `[refreshSourceRef] refreshed origin/main` at the time of the reflog entry, with
-this repository's main checkout as its `baseRepo`, and the new value is a commit on GitHub's `main`; it is recorded and reported the same way. Neither
+accepted when every reflog entry between the two captures is the app's, each with its own log line
+(`[refreshSourceRef] refreshed origin/main`, at that time, this repository's main checkout as its `baseRepo`), and together
+they lead from the old value to the new one; when the new value is on GitHub's `main`; and when the move is a fast-forward
+whose every step is a merge GitHub reported for one of the orchestrator's own pull requests. It is recorded and reported the
+same way; a review whose slot is the main checkout is run again even so. Neither
 exception ever covers a secret, data, a live container, another project's object, a slot under review, a change a
 reviewer made, a builder's change to the index, a ref, the stash, `.git/`, `.env` or `backups/`, a Kimi run, a line without
 a proven cause, or the orchestrator's own act. The full text, with what "NOT DECIDED" asks for, is
@@ -260,7 +263,9 @@ describe weaknesses before they are fixed.
    `main`, tag or deploy, and does not push a branch whose slot has an agent running; a slot with no agent running
    may be committed and pushed with a plain `git push origin <branch>` (never `-u`). Anything else changes refs the
    fingerprint records, and the comparison then reports a failure. The one exception is documentation, merged on GitHub
-   with a fetch that moves no ref ([Documentation merges](/guide/workflow#documentation-merges)). A failed comparison is
+   with a fetch that moves no ref ([Documentation merges](/guide/workflow#documentation-merges)). Before such a merge, and
+   after every ordinary fetch in a pause, the orchestrator compares each step of `main` since the last value it compared with
+   the merge commits GitHub reported for its own pull requests; any other step stops the work. A failed comparison is
    accepted by the owner, or under a standing exception; the outcome is recorded in the pull request.
 8. **Fix rounds.** Findings go to a builder verbatim. A fix round belongs to the same package and needs no new
    gate P. Each round ends with its own evidence check and checkpoint commit. **Every fix round that changes code,
