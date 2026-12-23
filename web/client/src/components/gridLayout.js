@@ -190,7 +190,13 @@ export function keyStep(start, id, asked, key, { mode = 'move', limits } = {}) {
   const arrow = ARROWS.get(key);
   if (!arrow) return null;
   const [dx, dy] = arrow;
-  if (mode === 'move') return allowedCell(start, id, { x: asked.x + dx, y: asked.y + dy });
-  if (mode === 'size') return allowedSize(start, id, { w: asked.w + dx, h: asked.h + dy }, limits);
+  if (mode === 'move') {
+    whole({ x: asked.x, y: asked.y }); // before adding: null + 1 is a whole number
+    return allowedCell(start, id, { x: asked.x + dx, y: asked.y + dy });
+  }
+  if (mode === 'size') {
+    whole({ w: asked.w, h: asked.h });
+    return allowedSize(start, id, { w: asked.w + dx, h: asked.h + dy }, limits);
+  }
   throw new TypeError(`Unknown mode: ${mode}`);
 }

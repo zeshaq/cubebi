@@ -10515,14 +10515,15 @@ code yet, so nothing changes for anyone. Task 2.2.1 stays open: package 5 of the
 
 - The generated test failed at first, twice by its own fault: it expected a widget under the smallest size to grow when asked for the size it had, and it hardly ever
   removed a widget (61 of 12,000 steps). It now also fails when one kind of change comes up too seldom.
+- `keyStep` took `null` for a cell, because `null + 1` is a whole number. It now checks what it is given before it adds, and the refusal test covers it.
 
 ### Verified
 
 - `node --test 'tests/web/*.test.mjs'`: 124 tests passed in 10 files, one file more than at the branch point. The new file holds 20 of them.
 - **Generated changes:** 12,000 steps from the seed 20261223 (4,672 moves, 3,029 sizes, 2,763 additions, 1,536 removals; 754 changed nothing). After each, the layout is compared with a second,
-  slow writing of the rule that marks every cell. 1,000 generated walks of arrow keys, and back. The whole test file takes 1.3 seconds of the 5 allowed.
+  slow writing of the rule that marks every cell. 1,000 generated walks of arrow keys, and back. The whole test file takes about 2 seconds of the 5 allowed.
 - **The two controls of the plan failed as they must,** in scratch copies. With `overlaps` answering "no", the generated test fails, and 11 others. With `keyStep` given the widget's place
   in the last result, the example of the full-width neighbour fails, and three other tests.
-- 21 more faults, planted one at a time, were each noticed. One of them, items that only touch counted as overlapping, makes `settle` run without end instead of failing a comparison.
+- 23 more faults, planted one at a time, were each noticed. One of them, items that only touch counted as overlapping, makes `settle` run without end instead of failing a comparison.
 - `npm run build` gives the same four files, byte for byte, as at the branch point `47c41e6`.
 - **Not run:** a rehearsal, which the plan does not ask for, since no built file changes; CI itself. `static` last took 1:10 of its 10 minutes, by the plan.

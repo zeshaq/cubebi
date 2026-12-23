@@ -273,7 +273,8 @@ test('refused: an unknown id, a place or size that is not a whole number, a key 
       ['allowedSize', () => allowedSize(items, 'A', { w: 6, h: bad })],
       ['addItem, w', () => addItem(items, { id: 'N', w: bad, h: 4 })],
       ['addItem, h', () => addItem(items, { id: 'N', w: 6, h: bad })],
-      ['keyStep', () => keyStep(items, 'A', { x: bad === null ? undefined : bad, y: 0 }, RIGHT)],
+      ['keyStep, x', () => keyStep(items, 'A', { x: bad, y: 0 }, RIGHT)],
+      ['keyStep, h', () => keyStep(items, 'A', { w: 6, h: bad }, DOWN, { mode: 'size' })],
     ]) assert.throws(call, { name: 'TypeError', message: /^Not a whole number: / }, `${name} = ${bad}`);
   }
   assert.throws(() => allowedSize(items, 'A', { w: 6, h: 4 }, { minW: 1.5 }), /^TypeError: Not a whole number: minW/);
