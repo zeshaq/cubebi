@@ -286,3 +286,7 @@ providers. See the [backlog](backlog).
   Q1); (5) task 1.1.14 added, built right after folders; (6) the three readings of plan 1.1 package 13: the objects-only fetch of `main` while agents
   work, a review that counts after a failed comparison whose cause is proven harmless and lies outside what was reviewed, and packages without shared files side
   by side also when they change the Docker setup, the agents' instructions or the rule pages.
+- 2026-12-23: The owner changed the models: "I dont want to use fable anymore, replace fable with opus5.6 xhigh and for regular works opus 5.6 low". From this
+  day every review and gate runs on Claude Opus 5.6 at effort `xhigh` and every build on Claude Opus 5.6 at effort `low`, at every tier. The orchestrator sets both at
+  each launch. Until the rules pages change with task 1.1.13 (plan 1.1 package 13, point 9), this entry replaces their sentences on the reviewer's model: a
+  review counts when its report names Opus 5.6 and the launch's record shows `xhigh`. Nothing else about the gates changes, and reviews before this day stand.
