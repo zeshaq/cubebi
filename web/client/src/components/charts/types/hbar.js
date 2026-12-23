@@ -7,7 +7,7 @@ export default {
   id: 'hbar',
   label: strings.label,
   order: 70,
-  uses: [],
+  uses: ['series', 'category', 'value', 'referenceLines', 'labels', 'stack'],
   problem: needsCategory,
-  build: ({ resultSet, shape, pal }) => sameForAll({ resultSet, shape, pal, kind: strings.kind, as: 'bar', horizontal: true }),
+  build: (input) => sameForAll({ ...input, type: 'hbar', kind: strings.kind, as: 'bar', horizontal: true }),
 };

@@ -7,7 +7,7 @@ export default {
   id: 'bar',
   label: strings.label,
   order: 50,
-  uses: [],
+  uses: ['series', 'category', 'value', 'referenceLines', 'labels', 'stack'],
   problem: needsCategory,
-  build: ({ resultSet, shape, pal }) => sameForAll({ resultSet, shape, pal, kind: strings.kind, as: 'bar' }),
+  build: (input) => sameForAll({ ...input, type: 'bar', kind: strings.kind, as: 'bar' }),
 };
