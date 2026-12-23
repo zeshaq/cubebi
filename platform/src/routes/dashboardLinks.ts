@@ -24,7 +24,7 @@ interface DashboardLinkRow extends DashboardRow {
 
 /** The statements (the unit tests answer them in a stand-in client). */
 export const LINK_SQL = {
-  one: 'SELECT id, name, folder_id, owner_sub FROM dashboards WHERE slug = $1',
+  one: 'SELECT id, name, folder_id, owner_sub FROM dashboards WHERE slug = $1 AND published_version>0',
   set: 'UPDATE dashboards SET slug=$2, updated_at=now() WHERE id=$1 RETURNING slug',
 } as const;
 

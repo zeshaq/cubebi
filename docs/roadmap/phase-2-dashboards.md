@@ -2,8 +2,8 @@
 
 **Milestone M2: Dashboards people want to use · Status: In progress (started 2026-12-16 with epic 2.0, which is done: 2.0.1 to 2.0.4) · Rough effort: 6–9 weeks**
 
-Dashboards use a responsive [grid canvas](/reference/dashboard-format#editing-and-viewing). The next steps include draft
-history, field and time switchers, period comparisons and portable workbooks.
+Dashboards use a responsive [grid canvas](/reference/dashboard-format#editing-and-viewing). Editors can publish shared drafts and restore
+earlier versions. Readers can switch fields and time grains. Explore supports ranking and period comparisons.
 
 **Depends on:** Phase 1 (reports, permissions). **Research:** [01 Charts and dashboards](/cloud-vs-core/findings/01-charts-dashboards),
 [02 Exploration](/cloud-vs-core/findings/02-explore-analyze).
@@ -24,12 +24,6 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 **Carried from epic 2.0** (its closing review, gate G2, 2026-12-18; reports in `docs/history/reviews/`):
 
-- Explore follow-ups from 2.0.4
-  - removing the last filter drops focus to the page body when the view has nothing to filter on and "+ Add filter" is
-    hidden; a typed row limit of 0 shows 0 while 500 runs and is saved; a comment and the attribute
-    `data-group-filter` still name groups only (pass 3, notes 1 to 3);
-  - the table and the chart work through every row of the result on every render (`Chart.jsx`, which also serves the
-    dashboard and the chart view), which a chart stored without a row limit makes slow while typing (pass 2, note 1).
 - The descriptions of `tests/web/` in `CLAUDE.md`, `docs/guide/workflow.md` and the header of `ci.yml` still name only
   the first two test files; they are security-tier files and go into the next security-tier package.
 
@@ -39,7 +33,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 |---|---|---|---|---|
 | 2.1.1 | Define our dashboard schema, following Cube Cloud's published shape (widgets with x/y/w/h, widget types, filter, cross-filter, time-grain and field-switcher definitions). JSON Schema plus a validator | M | 1.6.1 | ✅ |
 | 2.1.2 | Store dashboards in the new format; migrate existing ones | S | 2.1.1 | ✅ |
-| 2.1.3 | Draft and published versions with revision history and restore | M | 2.1.2 | ☐ |
+| 2.1.3 | Draft and published versions with revision history and restore | M | 2.1.2 | ✅ |
 
 ### 2.2 Builder
 
@@ -56,7 +50,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 |---|---|---|---|---|
 | 2.3.1 | Filter control: operators by member type, relative and absolute dates, searchable value lists with paging | L | 2.2.2 | ✅ |
 | 2.3.2 | Mapping controls to widgets: which tiles a control applies to; tiles that cannot take a filter are flagged (checked with role-visible `/v1/meta` because `/v1/dry-run` requires developer access). Tiles built on Semantic SQL use `/v1/sql-filters` | M | 2.3.1 | ✅ |
-| 2.3.3 | Time-granularity switcher and field switcher (swap a measure or dimension across tiles) | M | 2.3.2 | ☐ |
+| 2.3.3 | Time-granularity switcher and field switcher (swap a measure or dimension across tiles) | M | 2.3.2 | ✅ |
 | 2.3.4 | URL state: every control value is encoded in the URL, so a link reproduces the view | M | 2.3.1 | ✅ |
 | 2.3.5 | Defaults, including defaults taken from a user attribute; clear and reset | S | 2.3.4, 1.4.1 | ✅ |
 | 2.3.6 | Presets (named combinations of control values), shared and per user | M | 2.3.4 | ✅ |
@@ -103,8 +97,8 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.7.1 | Top N with an "Other" bucket; fill missing dates; totals row. Carried from epic 2.0: the Explore items listed under the 2.0 table | M | | ☐ |
-| 2.7.2 | Period-over-period comparison (a second query for the earlier period) | S | | ☐ |
+| 2.7.1 | Top N with an "Other" bucket; fill missing dates; totals row. Includes the Explore follow-ups from 2.0.4. | M | | ✅ |
+| 2.7.2 | Period-over-period comparison (a second query for the earlier period) | S | | ✅ |
 | 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ☐ |
 | 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ☐ |
 | 2.7.5 | Calculated fields in a report (ad-hoc expressions over existing members) | M | 2.7.3 | ☐ |

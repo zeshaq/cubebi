@@ -310,10 +310,22 @@ export interface ReportRow {
   query: unknown;
 }
 export interface DashboardRow {
+  draft?: import('./dashboardFormat.js').DashboardDocument | null;
+  published_version?: number;
+  revision?: number;
   document?: import('./dashboardFormat.js').DashboardDocument;
   id: number;
   folder_id: number | null;
   owner_sub: string | null;
+}
+
+export function mayEditDashboard(state: ContentState, who: ContentIdentity, row: DashboardRow) {
+  const level = state.level(who, dashboardObject(row));
+  return roleHolds(who.role, 'content.write') && (level === 'edit' || level === 'full');
+}
+
+export function visibleDashboard(state: ContentState, who: ContentIdentity, row: DashboardRow) {
+  return row.published_version === 0 ? mayEditDashboard(state, who, row) : state.mayView(who, dashboardObject(row));
 }
 
 /** Whether the person's role may read and save Semantic SQL. */
@@ -325,7 +337,7 @@ export function shownReport<T extends ReportRow>(state: ContentState, who: Conte
   return { ...row, query, ...state.fields(who, reportObject(row)) };
 }
 export function shownDashboard<T extends DashboardRow>(state: ContentState, who: ContentIdentity, row: T) {
-  const { document: _private, ...fields } = row;
+  const { document: _private, draft: _draft, published_version: _version, revision: _revision, ...fields } = row;
   return { ...fields, ...state.fields(who, dashboardObject(row)) };
 }
 export function shownFolder<T extends FolderPlaceRow>(state: ContentState, who: ContentIdentity, row: T) {
@@ -477,6 +489,11 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`PUT ${PATHS.dashboardItem}`, { needs: 'edit', on: 'dashboard' }],
   [`DELETE ${PATHS.dashboardItem}`, { needs: 'edit', on: 'dashboard' }],
   [`PUT ${PATHS.dashboardOrder}`, { needs: 'edit', on: 'dashboard' }],
+  ...both(PATHS.dashboardDraft, { needs: 'edit', on: 'dashboard' }),
+  [`PUT ${PATHS.dashboardDraft}`, { needs: 'edit', on: 'dashboard' }],
+  ...both(PATHS.dashboardVersions, { needs: 'edit', on: 'dashboard' }),
+  [`POST ${PATHS.dashboardPublish}`, { needs: 'edit', on: 'dashboard' }],
+  [`POST ${PATHS.dashboardRestore}`, { needs: 'edit', on: 'dashboard' }],
   ...both(PATHS.dashboardLink, { needs: 'view', on: 'dashboard' }),
   [`PUT ${PATHS.dashboardSlug}`, { needs: 'edit', on: 'dashboard' }],
   // A personal preset needs only view on this dashboard. Shared writes also check edit in the handler.

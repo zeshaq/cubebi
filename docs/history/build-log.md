@@ -11168,3 +11168,15 @@ Another view, a UNION and a limited subquery were refused. Quoted values stayed 
 also verified that a user without SQL permission sent no SQL requests. Review caught stale operator
 defaults, loss of additional default values and table focus issues. The fixes preserve keyboard navigation
 and let authors edit each default. Full draft and publication history remains open.
+
+## 2026-12-23 · Dashboard publication and Explore comparisons
+
+Tasks 2.1.3, 2.3.3, 2.7.1 and 2.7.2 build on `3a47eac`. Migration 0013 gives existing dashboards an initial
+publication. Editors save into one shared draft and can restore earlier publications. Reports remain live references.
+Explore adds saved reports to the draft. Field and time switchers travel with dashboard links and saved views.
+
+Explore can rank groups, request an Other aggregate from Cube and compare matching groups across periods.
+Missing dates can show zero for additive chart series when the result is complete. Table totals use separate queries.
+The isolated checks covered a populated upgrade, competing edits, refusal paths and restoration, plus Chromium
+checks with synthetic Cube data. Comparing legacy multi-range queries and drilling into combined results remain
+outside this batch. Deployment requires migration 0013.

@@ -21,6 +21,8 @@ import {
   recordMove,
   reportObject,
   requireMove,
+  visibleDashboard,
+  mayEditDashboard,
   shownDashboard,
   shownReport,
   type ContentIdentity,
@@ -45,6 +47,7 @@ import {
 } from '../validate.js';
 import { FOLDER_SQL } from './folders.js';
 import { REPORT_SQL } from './reports.js';
+import { draftDetail, registerVersions, revisionFields, type LayoutCheck } from './dashboardVersions.js';
 
 /** At most this many ids in one reorder. */
 export const MAX_ORDER_IDS = 1000;
@@ -69,6 +72,7 @@ export const DASHBOARD_SQL = {
   items: `SELECT i.id, i.position, i.width, row_to_json(r) AS report
          FROM dashboard_items i JOIN reports r ON r.id = i.report_id
          WHERE i.dashboard_id = $1 ORDER BY i.position, i.id`,
+  insertDraft: 'INSERT INTO dashboards (name,description,owner_sub,published_version) VALUES ($1,$2,$3,0) RETURNING *',
   insert: 'INSERT INTO dashboards (name, description, owner_sub) VALUES ($1,$2,$3) RETURNING *',
   // The folder is kept in the statement itself unless the body named one ($5), so that a move made meanwhile stays.
   update:
@@ -110,7 +114,13 @@ async function heldDashboard(
 ): Promise<DashboardRow | undefined> {
   const row = (await db.query<DashboardRow>(DASHBOARD_SQL.lock, [id])).rows[0];
   if (row) (await loadContent(db, [dashboardObject(row)])).require(who, dashboardObject(row), needs);
+  if (row && needs !== 'full') requirePublished(row);
   return row;
+}
+
+function requirePublished(row: DashboardRow) {
+  if (row.draft || row.published_version === 0)
+    throw new HttpError(409, 'This dashboard has an unpublished draft. Use the draft editor.');
 }
 
 async function repackTiles(db: pg.PoolClient, dashboard: DashboardRow) {
@@ -119,14 +129,27 @@ async function repackTiles(db: pg.PoolClient, dashboard: DashboardRow) {
   await db.query(LAYOUT_SQL.save, [dashboard.id, repack(dashboard.document, rows)]);
 }
 
-export function registerDashboards(app: Express, pool: pg.Pool, onRefused: RefusalHook): void {
+export function registerDashboards(app: Express, pool: pg.Pool, onRefused: RefusalHook, validate?: LayoutCheck): void {
+  registerVersions(app, pool, onRefused, validate);
   app.get(
     PATHS.dashboards,
     contentRoute('GET', PATHS.dashboards, onRefused, async (_req, res, who) => {
       const dashboards = await inSnapshot(pool, async (db) => {
         const { rows } = await db.query<DashboardRow>(DASHBOARD_SQL.list);
         const state = await loadContent(db, rows.map(dashboardObject));
-        return rows.filter((d) => state.mayView(who, dashboardObject(d))).map((d) => shownDashboard(state, who, d));
+        return rows
+          .filter((d) => visibleDashboard(state, who, d))
+          .map((d) => {
+            const shown = shownDashboard(state, who, d);
+            if (d.published_version !== 0 || !d.draft) return shown;
+            return {
+              ...shown,
+              name: d.draft.title,
+              description: d.draft.description,
+              date_range: d.draft.settings.dateRange,
+              item_count: tileProjection(d.draft).ids.length,
+            };
+          });
       });
       res.json(dashboards);
     }),
@@ -139,6 +162,11 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
       const dashboard = await inSnapshot(pool, async (db) => {
         const row = (await db.query<DashboardRow>(DASHBOARD_SQL.one, [did])).rows[0];
         if (!row) return undefined;
+        if (row.published_version === 0) {
+          const state = await loadContent(db, [dashboardObject(row)]);
+          if (!visibleDashboard(state, who, row)) return undefined;
+          return draftDetail(db, row, who);
+        }
         const { rows: items } = await db.query<{ id: number; report: ReportRow }>(DASHBOARD_SQL.items, [did]);
         const state = await loadContent(db, [dashboardObject(row), ...items.map((i) => reportObject(i.report))]);
         state.require(who, dashboardObject(row), needs);
@@ -148,6 +176,7 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
         }));
         return {
           ...shownDashboard(state, who, row),
+          ...(mayEditDashboard(state, who, row) ? revisionFields(row) : {}),
           layout: row.document ? shownLayout(row.document) : undefined,
           items: shown,
         };
@@ -166,13 +195,15 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
       const actor = actorOf(res);
       const dashboard = await inTransaction(pool, async (db) => {
         const values = [name, body.description ?? '', actor.sub];
-        const row = (await db.query<DashboardRow>(DASHBOARD_SQL.insert, values)).rows[0];
+        const row = (
+          await db.query<DashboardRow>(body.draft === true ? DASHBOARD_SQL.insertDraft : DASHBOARD_SQL.insert, values)
+        ).rows[0];
         if (!row) throw new Error('dashboards: the insert answered no row');
         if (row.document) acceptDashboard(row.document);
         await writeRecord(db, { actor, action: 'dashboard.create', objectId: row.id });
         const state = new ContentState([], []);
         await initialAccess(db, actor, state, dashboardObject(row), who, everyone);
-        return shownDashboard(state, who, row);
+        return { ...shownDashboard(state, who, row), ...(body.draft === true ? revisionFields(row) : {}) };
       });
       res.status(201).json(dashboard);
     }),
@@ -205,12 +236,14 @@ export function registerDashboards(app: Express, pool: pg.Pool, onRefused: Refus
         const object = dashboardObject(stored);
         const state = await loadContent(db, [object]);
         state.require(who, object, needs);
+        if (!placementOnly) requirePublished(stored);
         const moved = folderId !== undefined && folderId !== stored.folder_id;
         if (moved) requireMove(state, who, object, folderId);
         else if (adopt) state.require(who, object, 'full');
         if (!change) {
           if (!stored.document) throw new Error('Missing dashboard document');
           const document = applyLayout(stored.document, body.layout);
+          await validate?.(document, res);
           const { ids, widths } = tileProjection(document);
           const projected = await db.query(LAYOUT_SQL.project, [did, ids, widths]);
           if (projected.rowCount !== ids.length) throw new HttpError(409, 'Reload the dashboard');

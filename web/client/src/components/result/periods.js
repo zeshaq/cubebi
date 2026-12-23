@@ -95,6 +95,127 @@ export function periodRange(start, granularity) {
   return { from: format(from.year, from.month, from.day), to: format(to.year, to.month, to.day) };
 }
 
+function parseEndpoint(value) {
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return { reason: 'invalid-range' };
+    return { parts: { year: value.getUTCFullYear(), month: value.getUTCMonth() + 1, day: value.getUTCDate() } };
+  }
+  if (typeof value !== 'string') return { reason: 'invalid-range' };
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(.*))?$/.exec(value);
+  if (!match) return { reason: 'invalid-range' };
+  const [year, month, day] = match.slice(1, 4).map(Number);
+  const date = utcDate(year, month, day);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return { reason: 'invalid-range' };
+  }
+  if (match[4] !== undefined && match[4] !== '00:00:00.000' && match[4] !== '23:59:59.999') {
+    return { reason: 'not-whole-days' };
+  }
+  return { parts: { year, month, day } };
+}
+
+function shiftDaysParts(parts, amount) {
+  const date = addDays(utcDate(parts.year, parts.month, parts.day), amount);
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
+}
+
+function shiftMonthsParts(parts, amount, keepDay) {
+  const shifted = addMonths(parts.year, parts.month, amount);
+  const day = keepDay ? Math.min(parts.day, daysInMonth(shifted.year, shifted.month)) : 1;
+  return { year: shifted.year, month: shifted.month, day };
+}
+
+function shiftYearParts(parts) {
+  return { year: parts.year - 1, month: parts.month, day: Math.min(parts.day, daysInMonth(parts.year - 1, parts.month)) };
+}
+
+function compareParts(a, b) {
+  return a.year - b.year || a.month - b.month || a.day - b.day;
+}
+
+function storedKind(stored) {
+  if (typeof stored !== 'string') return {};
+  const words = stored.toLowerCase();
+  return {
+    hours: /\b(hours?|hourly|hrs?|minutes?|minutely|mins?|seconds?|secondly|secs?)\b/.test(words),
+    daysOrWeeks: /\b(days?|weeks?)\b/.test(words),
+    weeks: /\bweeks?\b/.test(words),
+  };
+}
+
+export function earlierRange(input) {
+  if (!input || typeof input !== 'object') return { reason: 'no-range' };
+  const { stored, resolved, granularity, compare, today } = input;
+  if (compare !== 'previous' && compare !== 'year') return { reason: 'unknown-compare' };
+  if (granularity !== undefined && granularity !== null && !GRAINS.has(granularity)) {
+    return { reason: 'unknown-granularity' };
+  }
+  if (!Array.isArray(resolved) || resolved.length !== 2) return { reason: 'no-range' };
+  const from = parseEndpoint(resolved[0]);
+  if (from.reason) return { reason: from.reason };
+  const to = parseEndpoint(resolved[1]);
+  if (to.reason) return { reason: to.reason };
+  const todayParsed = parseEndpoint(today);
+  if (todayParsed.reason) return { reason: todayParsed.reason };
+  if (compareParts(from.parts, to.parts) > 0) return { reason: 'invalid-range' };
+  if (compareParts(from.parts, todayParsed.parts) > 0) return { reason: 'future-range' };
+  const kind = storedKind(stored);
+  if (kind.hours) return { reason: 'not-whole-days' };
+
+  const wholeMonths = from.parts.day === 1 && to.parts.day === daysInMonth(to.parts.year, to.parts.month);
+  const monthCount = wholeMonths
+    ? (to.parts.year - from.parts.year) * 12 + (to.parts.month - from.parts.month) + 1
+    : 0;
+  const length = Math.round((utcDate(to.parts.year, to.parts.month, to.parts.day) - utcDate(from.parts.year, from.parts.month, from.parts.day)) / 86400000) + 1;
+  const byMonths = wholeMonths && !kind.daysOrWeeks;
+  const byWeeks = granularity === 'week' || kind.weeks;
+
+  let earlierFrom;
+  let earlierTo;
+  if (compare === 'previous') {
+    if (byMonths) {
+      earlierFrom = shiftMonthsParts(from.parts, -monthCount, false);
+      const shiftedTo = shiftMonthsParts(to.parts, -monthCount, false);
+      earlierTo = { year: shiftedTo.year, month: shiftedTo.month, day: daysInMonth(shiftedTo.year, shiftedTo.month) };
+    } else {
+      earlierFrom = shiftDaysParts(from.parts, -length);
+      earlierTo = shiftDaysParts(to.parts, -length);
+    }
+  } else if (byWeeks) {
+    earlierFrom = shiftDaysParts(from.parts, -364);
+    earlierTo = shiftDaysParts(to.parts, -364);
+  } else if (byMonths) {
+    earlierFrom = shiftMonthsParts(from.parts, -12, false);
+    const shiftedTo = shiftMonthsParts(to.parts, -12, false);
+    earlierTo = { year: shiftedTo.year, month: shiftedTo.month, day: daysInMonth(shiftedTo.year, shiftedTo.month) };
+  } else {
+    earlierFrom = shiftYearParts(from.parts);
+    earlierTo = shiftYearParts(to.parts);
+  }
+
+  let upTo = null;
+  let finalTo = earlierTo;
+  if (compareParts(to.parts, todayParsed.parts) > 0) {
+    let capped;
+    if (compare === 'previous') {
+      capped = byMonths ? shiftMonthsParts(todayParsed.parts, -monthCount, true) : shiftDaysParts(todayParsed.parts, -length);
+    } else if (byWeeks) {
+      capped = shiftDaysParts(todayParsed.parts, -364);
+    } else if (byMonths) {
+      capped = shiftMonthsParts(todayParsed.parts, -12, true);
+    } else {
+      capped = shiftYearParts(todayParsed.parts);
+    }
+    if (compareParts(capped, finalTo) < 0) finalTo = capped;
+    upTo = format(todayParsed.parts.year, todayParsed.parts.month, todayParsed.parts.day);
+  }
+  return {
+    from: format(earlierFrom.year, earlierFrom.month, earlierFrom.day),
+    to: format(finalTo.year, finalTo.month, finalTo.day),
+    upTo,
+  };
+}
+
 export function periodBefore(start, granularity, compare) {
   if (!GRAINS.has(granularity) || (compare !== 'previous' && compare !== 'year')) return null;
   const date = parseDate(start);

@@ -1,0 +1,14 @@
+.result-settings { margin-block: 12px; font-size: 13px; max-width: 640px; }
+.result-settings summary { cursor: pointer; font-weight: 600; padding-block: 6px; }
+.result-settings fieldset {
+  margin: 8px 0; padding: 10px 12px; min-inline-size: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-m);
+  display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end;
+}
+.result-settings legend { font-weight: 600; padding-inline: 4px; }
+.result-settings .field { min-width: 0; flex: 1 1 130px; }
+.result-settings input[type=number] { width: 90px; max-width: 100%; }
+.result-settings select { max-width: 100%; }
+.result-settings__check { display: inline-flex; align-items: center; gap: 6px; padding-block-end: 2px; }
+.result-settings__check input { margin: 0; }
+.result-settings__reason { flex-basis: 100%; margin: 0; }

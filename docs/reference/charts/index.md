@@ -83,9 +83,21 @@ A declared link that resolves to multiple addresses stays plain text. SQL result
   largest and "Other".
 - **Number** plots up to 12 returned values. Empty or hidden values leave gaps. The comparison is hidden when either
   value is missing or the preceding value is zero. Equal nonzero values read "No change".
-- **A missing value is still drawn as 0** by the line, area, column, bar and donut charts: a period or a pair without a row, and a value that is empty or hidden by an access policy.
-  A later package corrects that. The rule it follows, and that every new type follows from the start, is under
-  [Rows](#rows).
+- **Grouped dates** can show a zero for a missing period of an additive measure. Empty or hidden values in returned rows stay empty.
+
+## Ranking and comparing results
+
+In Explore, use the **Style** tab to choose a ranking or comparison. Save the report to reuse these settings.
+
+- Missing dates show zero in time charts for supported additive measures when the result is complete. Missing values for averages and distinct counts stay blank. Use the table settings to request a totals row.
+- **Top N** ranks groups by one measure across the current range. With **Other** selected, Cube calculates the
+  remaining groups together. This keeps a distinct count or average meaningful. A real group named Other keeps its name.
+- **Compare** uses the previous period or the same period last year. Choose a single date range. The table shows
+  earlier values and change alongside the current values. Change is a percentage of the absolute earlier value.
+  It stays blank when the earlier value is zero or either value is unavailable. Percentage measures show
+  differences in percentage points. The earlier period uses the current ranking, so each group has the same meaning.
+- Check the date label and any row limit warning before interpreting a comparison. A group with no earlier match
+  has an empty earlier value. The original query and its access rules apply to every request.
 
 ## The name of a drawing
 
@@ -172,8 +184,8 @@ the raw mark against the sent query and calls `onPick` only when `pickOf` accept
 | no row, or a row without the measure's key, on a grouped time axis, when the measure's annotation says `adds: true` | 0 | `false` |
 | the same in every other case | `null` | `false` |
 
-`adds: true` says that the measure adds up, like a count or a sum: then a month without a row is a month with nothing in it. Cube does
-not send `adds`, and nothing in CubeBI writes it yet, so for now every absent value is `null`.
+`adds: true` says that the measure adds up, like a count or a sum: then a month without a row is a month with nothing in it. CubeBI checks
+the measure metadata before enabling this for reports. Cumulative measures, measure filters and results at the row limit disable it.
 
 ### The unit of a measure
 

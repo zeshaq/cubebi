@@ -7,6 +7,7 @@ import type pg from 'pg';
 import { actorOf, writeRecord } from '../audit.js';
 import {
   contentRoute,
+  visibleDashboard,
   dashboardObject,
   loadContent,
   type ContentIdentity,
@@ -70,7 +71,7 @@ async function heldDashboard(db: pg.PoolClient, id: number, who: ContentIdentity
   if (!row) throw new HttpError(404, 'Not found');
   const dashboard = dashboardObject(row);
   const state = await loadContent(db, [dashboard]);
-  state.require(who, dashboard, 'view');
+  if (!visibleDashboard(state, who, row)) throw new ContentRefused();
   return { requireEdit: () => state.require(who, dashboard, 'edit') };
 }
 
@@ -94,7 +95,7 @@ export function registerPresets(app: Express, pool: pg.Pool, onRefused: RefusalH
       const presets = await inSnapshot(pool, async (db) => {
         const row = (await db.query<DashboardRow>(DASHBOARD_SQL.one, [did])).rows[0];
         if (!row) return undefined;
-        (await loadContent(db, [dashboardObject(row)])).require(who, dashboardObject(row), 'view');
+        if (!visibleDashboard(await loadContent(db, [dashboardObject(row)]), who, row)) throw new ContentRefused();
         const { rows } = await db.query<PresetRow>(PRESET_SQL.list, [did, who.sub]);
         return rows.map(shownPreset);
       });

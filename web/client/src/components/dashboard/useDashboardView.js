@@ -49,7 +49,7 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
   const state = useMemo(() => parseView(search, model), [search, model]);
   const href = query => path + (query ? '?' + query : '');
   useEffect(() => {
-    if (!dashboard || loading || location.hash.split('?')[0] !== path || address(path) !== search) return;
+    if (editing || !dashboard || loading || location.hash.split('?')[0] !== path || address(path) !== search) return;
     const canonical = formatView(state, model);
     if (state.reasons.length) setNotice('Part of this link could not be applied. ' + state.reasons.join(' '));
     const clean = canonical ?? '';
@@ -58,7 +58,7 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
       history.replaceState(history.state, '', href(clean));
       remember(clean);
     }
-  }, [search, model, state, dashboard, loading, path]);
+  }, [search, model, state, dashboard, loading, path, editing]);
 
   function change(patch) {
     if (editing || loading || location.hash.split('?')[0] !== path) return;
@@ -76,7 +76,7 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
   }
   function applyPreset(encoded) {
     const parsed = parseView(encoded, model);
-    change({ passed: parsed.passed, values: parsed.values, cross: parsed.cross, range: parsed.range });
+    change({ choices: parsed.choices, passed: parsed.passed, values: parsed.values, cross: parsed.cross, range: parsed.range });
     if (parsed.reasons.length) setNotice('Some preset settings no longer apply. ' + parsed.reasons.join(' '));
   }
   const view = useMemo(() => ({ ...model, cubes: meta || [], ...(editing ? defaults() : state) }), [model, meta, state, editing]);

@@ -603,7 +603,7 @@ AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update
 # replaced the action's again, by one that adds the moves and the grants.
 AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text, 'report.move'::text, 'report.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
-AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
+AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.publish'::text, 'dashboard.restore'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.preset.save'::text, 'dashboard.preset.delete'::text, 'dashboard.order'::text, 'refused'::text"
 # Migration 0006_view_as.sql (plan 1.4 package 8, ADR 0036) replaced the constraint by one that also lists these two.
@@ -3805,6 +3805,29 @@ preset_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psq
   from pg_class t where t.oid=to_regclass('public.dashboard_presets')" 2>/dev/null || true)"
 check "dashboard_presets has its owner, required columns, dashboard cascade, name indexes and checks" \
   "$preset_shape" 'bi_app|created_at,dashboard_id,id,name,owner_sub,shared,updated_at,view|1|2|3'
+# Migration 0013_dashboard_versions.sql (task 2.1.3): dashboards gains draft, revision and published_version, and
+# dashboard_versions holds the published history. Structure only, through the catalogue; no row is read.
+check "dashboards has draft (nullable jsonb), revision and published_version (integer, not null, default 1), in that order" \
+  "$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
+    select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
+      case when a.attnotnull then ' not null' else ' null' end ||
+      coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), ''), ',' order by a.attnum)
+    from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+    where a.attrelid = 'public.dashboards'::regclass and a.attname in ('draft', 'revision', 'published_version') and not a.attisdropped" 2>/dev/null)" \
+  "draft jsonb null,revision integer not null default 1,published_version integer not null default 1"
+versions_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
+  select pg_get_userbyid(relowner),
+    (select string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) ||
+      case when a.attnotnull then ' not null' else ' null' end ||
+      coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), ''), ',' order by a.attnum)
+     from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+     where a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped),
+    (select pg_get_constraintdef(oid) from pg_constraint where conrelid = t.oid and contype = 'p'),
+    (select pg_get_constraintdef(oid) from pg_constraint where conrelid = t.oid and contype = 'f' and convalidated),
+    (select count(*) from pg_constraint where conrelid = t.oid and convalidated)
+  from pg_class t where t.oid = to_regclass('public.dashboard_versions')" 2>/dev/null || true)"
+check "dashboard_versions has its owner, columns, primary key (dashboard_id, number) and cascade reference to dashboards, and a number check" \
+  "$versions_shape" 'bi_app|dashboard_id integer not null,number integer not null,document jsonb not null,published_at timestamp with time zone not null default now(),published_by_name text null|PRIMARY KEY (dashboard_id, number)|FOREIGN KEY (dashboard_id) REFERENCES public.dashboards(id) ON DELETE CASCADE|3'
 
 # Its read role and the sessions the scripts open on it (ADR 0038).
 bi_app_session_check .
@@ -3940,6 +3963,7 @@ ACCESS_SPECS=(
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
+  'GET /api/dashboards/0/draft -' 'PUT /api/dashboards/0/draft {}' 'GET /api/dashboards/0/versions -' 'POST /api/dashboards/0/publish {}' 'POST /api/dashboards/0/restore {}'
   'GET /api/dashboard-links/verify-no-such-slug -' 'PUT /api/dashboards/0/slug {}'
   'GET /api/dashboards/0/presets -' 'POST /api/dashboards/0/presets {}' 'PUT /api/dashboards/0/presets/0 {}' 'DELETE /api/dashboards/0/presets/0 -'
   'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'GET /cubejs-api/v1/cubesql/params -'

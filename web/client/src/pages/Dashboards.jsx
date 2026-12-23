@@ -26,7 +26,7 @@ export default function Dashboards({ navigate }) {
     if (!name.trim()) return;
     setError(null);
     try {
-      const d = await api.post('/api/dashboards', createBody({ name: name.trim() }, creationChoice(currentMe(), accessChoice)));
+      const d = await api.post('/api/dashboards', createBody({ name: name.trim(), draft: true }, creationChoice(currentMe(), accessChoice)));
       navigate(`#/dashboards/${d.id}`);
     } catch (err) {
       setError(err.message);

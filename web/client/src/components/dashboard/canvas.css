@@ -124,3 +124,8 @@
 .control-settings label { overflow-wrap: anywhere; }
 .filter-reach { flex-shrink: 0; margin-bottom: .4rem; overflow-wrap: anywhere; }
 .filter-reach button { text-align: start; }
+
+.switch-control { min-width: 0; border: 0; padding: 0; margin: 0; }
+.switch-control select, .control-settings :is(select, input) { min-width: 0; max-width: 100%; }
+.switch-control [role="group"], .switch-control [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: .3rem; }
+.canvas-time-grain, .canvas-field-switcher { overflow: auto; }

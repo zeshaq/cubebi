@@ -623,6 +623,7 @@ content_hash() {
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_presets t" \
+    -c "select coalesce(json_agg(v order by v.dashboard_id, v.number), '[]') from (select dashboard_id, number, document, published_at, published_by_name from dashboard_versions) v" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from folders t" \
     -c "select coalesce(json_agg(g order by g.kind, g.id, g.principal_type, g.principal), '[]') from (select $kind, principal_type, principal, level from content_grants) g" 2>/dev/null)" || return 1
   printf '%s' "$out" | sha256sum | cut -c1-64

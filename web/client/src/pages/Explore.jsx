@@ -1,5 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { draftRequest } from '../components/dashboard/draftRequests.js';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, can, cubeApi, currentMe, loadMeta, shown, viewOf } from '../api.js';
+import ResultSettings from '../components/result/ResultSettings.jsx';
+import { resultOptions } from '../components/result/options.js';
 import ResultTools from '../components/result/ResultTools.jsx';
 import Recommendation from '../components/charts/Recommendation.jsx';
 import { settingsOf } from '../components/charts/registry.js';
@@ -174,8 +177,8 @@ const strings = {
   add: 'Add',
   adding: 'Adding…',
   dashboardsFailed: 'The dashboards could not be loaded.',
-  added: (d) => `Added to “${d}”.`,
-  addedUnsaved: (d) => `Added to “${d}”: the saved report, without the unsaved changes.`,
+  added: (d) => `Added to the draft of “${d}”.`,
+  addedUnsaved: (d) => `Added the saved report to the draft of “${d}”. Unsaved changes were left out.`,
   addFailed: (d) => `The report could not be added to “${d}”`,
 };
 
@@ -302,6 +305,10 @@ function MemberGroup({ title, members, isChosen, onToggle }) {
   );
 }
 
+// A change to a name or search term must not re-pivot thousands of rows.
+const ResultsTable = memo(DataTable);
+const ReportChart = memo(Chart);
+
 export default function Explore({ reportId, navigate, tellUnsaved }) {
   const [handed] = useState(() => takeHandoff(reportId));
   const [meta, setMeta] = useState(handed?.meta || null);
@@ -311,6 +318,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const [opening, setOpening] = useState(reportId && !handed ? { status: 'loading' } : { status: 'ready' });
   const [viewName, setViewName] = useState(handed?.viewName || null);
   const [q, setQ] = useState(handed?.q || emptyQuery());
+  const [result, setResult] = useState(() => resultOptions(handed?.saved?.viz));
   const [options, setOptions] = useState(handed?.saved?.viz?.options);
   const [type, setType] = useState(handed?.type || 'bar');
   const [name, setName] = useState(handed?.saved?.name || '');
@@ -397,6 +405,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       setSaved({ ...c, description: c.description ?? '', viz: c.viz || { type: 'table' } });
       setName(c.name);
       setOptions(c.viz?.options);
+      setResult(resultOptions(c.viz));
       setType(c.viz?.type || 'table');
       setQ(normalize(c.query));
       setViewName((v) => viewOf(c.query) || v);
@@ -446,12 +455,12 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const ready = queryReady(runQuery);
   const {
     loading, slow, stopped, error, reference, retry, stop, resultSet, loadedAt, query: loadedQuery,
-  } = useCubeQuery(runQuery, { slowAfter: SLOW_AFTER });
+  } = useCubeQuery(runQuery, { slowAfter: SLOW_AFTER, viz: { type, result } });
   // The row count, read once per result (tablePivot walks every row).
   const rowCount = useMemo(() => (resultSet ? resultSet.rawData().length : 0), [resultSet]);
   const sqlAllowed = can('cube.sql');
   const sqlState = useGeneratedSql(runQuery, tab === 'query' && sqlAllowed && ready);
-  const changes = saved ? unsavedChanges(saved, { name, q, type, options }) : null;
+  const changes = saved ? unsavedChanges(saved, { name, q, type, options, result }) : null;
   // Whether the query that runs is the stored one (nothing changed it): the Row limit field and the kept filters' line
   // say what applies then.
   const runsStored = Boolean(saved) && runQuery === saved.query;
@@ -472,6 +481,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const switchView = (v) => {
     setViewName(v);
     setQ(emptyQuery());
+    setResult({});
     setSearch('');
   };
   const onViewChange = (v) => {
@@ -514,7 +524,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     update((p) => removeFilter(p, index));
     focusAfter(() => {
       const buttons = root.current?.querySelectorAll('[data-remove-filter]') || [];
-      return buttons[Math.min(index, buttons.length - 1)] || root.current?.querySelector('[data-add-filter]');
+      return buttons[Math.min(index, buttons.length - 1)] || root.current?.querySelector('[data-add-filter]') || designTabButton();
     });
   };
   const filterMembers = [...plainDims, ...(view?.measures || [])].map((m) => m.name);
@@ -524,7 +534,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   // ---- Saving a saved report ------------------------------------------------------------------------------------------
   const saveReport = async () => {
     if (savingRef.current) return;
-    const screen = { name, q, type, options };
+    const screen = { name, q, type, options, result };
     const action = saveAction(saved, screen);
     if (action === 'name') {
       setNameError(true);
@@ -565,6 +575,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     setName(saved.name);
     setQ(normalize(saved.query));
     setOptions(saved.viz?.options);
+    setResult(resultOptions(saved.viz));
     setType(saved.viz?.type || 'table');
     setViewName((v) => viewOf(saved.query) || v);
     setNameError(false);
@@ -595,7 +606,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       dialogName.current?.focus();
       return;
     }
-    const body = dlg.mode === 'copy' ? saveBody(saved, { name: chosenName, q, type, options }) : newBody(chosenName, q, type, options);
+    const body = dlg.mode === 'copy' ? saveBody(saved, { name: chosenName, q, type, options, result }) : newBody(chosenName, q, type, options, result);
     const mode = dlg.mode;
     const controller = new AbortController();
     dlgAbort.current = controller;
@@ -655,7 +666,12 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     addingRef.current = true;
     setAdding(true);
     try {
-      await api.post(`/api/dashboards/${target.id}/items`, { report_id: saved.id, width: addWidth(saved) });
+      const path = `/api/dashboards/${target.id}`;
+      const latest = await api.get(path + '/draft');
+      const request = draftRequest(Number(target.id), latest.revision, {
+        method: 'POST', path: path + '/items', body: { report_id: saved.id, width: addWidth(saved) },
+      });
+      await api.put(request.path, request.body);
       if (!alive.current) return;
       setAddError(null);
       setAddTarget('');
@@ -750,8 +766,8 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     resultBody = <EmptyState message={strings.stopped} action={<Button ref={retryButton} onClick={retryResult}>{strings.retry}</Button>} />;
   } else if (showing) {
     resultBody = tab === 'results'
-      ? <DataTable options={options} resultSet={resultSet} query={loadedQuery} maxRows={200} />
-      : <Chart resultSet={resultSet} query={loadedQuery} type={type} options={options} height={400} />;
+      ? <ResultsTable options={options} resultSet={resultSet} query={loadedQuery} maxRows={200} />
+      : <ReportChart resultSet={resultSet} query={loadedQuery} type={type} options={options} height={400} />;
   } else resultBody = <Skeleton lines={3} block />;
 
   let sqlBody = null;
@@ -937,6 +953,8 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
                 <Button onClick={stopWaiting}>{strings.stopWaiting}</Button>
               </div>
             )}
+            {currentResult && resultSet.analysis?.label && tab !== 'query' &&
+              <p className="muted small" data-analysis>{resultSet.analysis.label}</p>}
             {currentResult && tab !== 'query' && <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={name} />}
             {tab === 'query' ? (
               <div className="query-tab">
@@ -974,8 +992,9 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
             >
               {designTab === 'style' ? (
                 <div className="design-fields">
-                  <SegmentedControl label={strings.chartType} options={VIZ_TYPES} value={type} onChange={setType} />
-                  {currentResult && <Recommendation query={loadedQuery} resultSet={resultSet} type={type} onChange={setType} />}
+                  <SegmentedControl label={strings.chartType} options={VIZ_TYPES} value={type} onChange={next => { setType(next); if (next === 'kpi') setResult({}); }} />
+                  {ready && type !== 'kpi' && <ResultSettings query={runQuery} members={allMembers} value={result} onChange={setResult} />}
+                  {currentResult && <Recommendation query={loadedQuery} resultSet={resultSet} type={type} onChange={next => { setType(next); if (next === 'kpi') setResult({}); }} />}
                   {currentResult && <ChartStyle type={type} resultSet={resultSet} query={loadedQuery}
                     options={options || {}} onChange={setOptions} />}
                   {currentResult && (tab === 'results' || type === 'table') &&
@@ -1048,10 +1067,10 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
                       const m = allMembers.get(f?.member);
                       const ops = OPERATORS[m?.type === 'number' ? 'number' : 'string'];
                       const n = i + 1;
-                      // A filter group (or / and) has no member: one plain line, never a row showing another member.
+                      // Keep unsupported filters and nested groups on their own, read-only lines.
                       if (keptAsStored(f)) {
                         return (
-                          <div key={i} className="filter filter-group" role="group" aria-label={strings.filterLabel(n)} data-group-filter>
+                          <div key={i} className="filter filter-group" role="group" aria-label={strings.filterLabel(n)} data-kept-filter>
                             <p className="muted small">{runsStored ? strings.keptFilter : strings.keptFilterOff}</p>
                             <Button variant="link" data-remove-filter aria-label={strings.removeKept(n)} onClick={() => removeFilterAt(i)}>{strings.remove}</Button>
                           </div>
@@ -1095,7 +1114,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
                         max="50000"
                         placeholder={limit.empty === 'none' ? strings.noLimit : strings.defaultLimit}
                         value={limit.value}
-                        onChange={(e) => update((p) => setLimit(p, e.target.value))}
+                        onChange={(e) => update((p) => setLimit(p, e.target.valueAsNumber < 1 ? "" : e.target.value))}
                       />
                     </Field>
                   </fieldset>

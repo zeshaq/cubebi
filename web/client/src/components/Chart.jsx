@@ -22,6 +22,10 @@ const NO_OPTIONS = Object.freeze({});
  * stored viz.options (ADR 0053). `registry` is for tests/web/render.check.mjs, which brings made-up types in.
  */
 export default function Chart({ resultSet, query, type = 'table', height = 360, options, onPick, onMark, baseline, paper, registry = chartTypes }) {
+  query = resultSet?.analysis?.query || query;
+  // Composite categories and earlier-period measures do not refer to a
+  // single drill target or filterable raw value in the current query.
+  if (resultSet?.analysis?.other || resultSet?.analysis?.earlier) onPick = onMark = undefined;
   const pal = PALETTE[useMode()];
   const given = options ?? NO_OPTIONS;
   const selected = useMemo(

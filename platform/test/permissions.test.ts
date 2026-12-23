@@ -214,6 +214,31 @@ describe('the table against the routes', () => {
     ]);
   });
 
+  it('dashboard draft history is written with content.write throughout', () => {
+    expect(PATHS.dashboardDraft).toBe('/api/dashboards/:id/draft');
+    expect(PATHS.dashboardVersions).toBe('/api/dashboards/:id/versions');
+    expect(PATHS.dashboardPublish).toBe('/api/dashboards/:id/publish');
+    expect(PATHS.dashboardRestore).toBe('/api/dashboards/:id/restore');
+    expect(
+      ROUTE_TABLE.filter((e) =>
+        new Set<string>([
+          PATHS.dashboardDraft,
+          PATHS.dashboardVersions,
+          PATHS.dashboardPublish,
+          PATHS.dashboardRestore,
+        ]).has(e.path),
+      ).map((e) => `${e.method} ${e.path} ${e.permission}`),
+    ).toEqual([
+      `GET ${PATHS.dashboardDraft} content.write`,
+      `HEAD ${PATHS.dashboardDraft} content.write`,
+      `GET ${PATHS.dashboardVersions} content.write`,
+      `HEAD ${PATHS.dashboardVersions} content.write`,
+      `PUT ${PATHS.dashboardDraft} content.write`,
+      `POST ${PATHS.dashboardPublish} content.write`,
+      `POST ${PATHS.dashboardRestore} content.write`,
+    ]);
+  });
+
   it('the keys of the Cube permission map equal CUBE_PATHS exactly', () => {
     expect([...CUBE_PERMISSIONS.keys()].sort()).toEqual([...CUBE_PATHS].sort());
   });
@@ -759,6 +784,31 @@ describe('the gate, for each role', () => {
       body: { slug: 'test-1' },
       permission: 'content.write',
       reaches: 'db',
+    },
+    { method: 'GET', path: '/api/dashboards/1/draft', permission: 'content.write', reaches: 'db' },
+    { method: 'HEAD', path: '/api/dashboards/1/draft', permission: 'content.write', reaches: 'db' },
+    {
+      method: 'PUT',
+      path: '/api/dashboards/1/draft',
+      permission: 'content.write',
+      reaches: 'db',
+      body: { revision: 1 },
+    },
+    { method: 'GET', path: '/api/dashboards/1/versions', permission: 'content.write', reaches: 'db' },
+    { method: 'HEAD', path: '/api/dashboards/1/versions', permission: 'content.write', reaches: 'db' },
+    {
+      method: 'POST',
+      path: '/api/dashboards/1/publish',
+      permission: 'content.write',
+      reaches: 'db',
+      body: { revision: 1 },
+    },
+    {
+      method: 'POST',
+      path: '/api/dashboards/1/restore',
+      permission: 'content.write',
+      reaches: 'db',
+      body: { revision: 1 },
     },
     { method: 'GET', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },

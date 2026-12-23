@@ -4,9 +4,18 @@ import { defaults } from './viewState.js';
 const display = value => value === null ? 'No value' : value === '' ? 'Empty text' : value;
 
 export default function ViewChips({ view, change, paper = false }) {
-  if (!view.passed.size && !view.cross.size && !view.values.size) return null;
+  if (!view.choices.size && !view.passed.size && !view.cross.size && !view.values.size) return null;
   return (
     <div className="dashboard-picks">
+      {[...view.choices].map(([id, value]) => {
+        const widget = view.switchers.find(entry => entry.id === id);
+        if (!widget) return null;
+        return <Button key={'switch.' + id} disabled={paper} onClick={() => {
+          const choices = new Map(view.choices);
+          choices.delete(id);
+          change({ choices, cross: new Map() });
+        }}>{widget.label || (widget.type === 'time-grain' ? 'Group by' : 'Field')} · {value ?? 'As saved'} ×</Button>;
+      })}
       {[...view.passed].map(([member, value]) => (
         <Button disabled={paper} key={'m.' + member} onClick={() => {
           const passed = new Map(view.passed);
