@@ -695,10 +695,11 @@ FOLDERS_TABLE+=" ; folders_not_own_parent_check CHECK ((parent_id <> id)) ; fold
 FOLDERS_PLACES="dashboards.folder_id integer null,reports.folder_id integer null"
 FOLDERS_PLACES+=";dashboards_folder_id_fkey on dashboards validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
 FOLDERS_PLACES+=" ; folders_parent_id_fkey on folders validated FOREIGN KEY (parent_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
+FOLDERS_PLACES+=" ; notices_folder_id_fkey on notices validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE SET NULL"
 FOLDERS_PLACES+=" ; reports_folder_id_fkey on reports validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
 FOLDERS_PLACES+=";dashboards_folder_id_idx valid btree (folder_id) ; folders_parent_id_idx valid btree (parent_id) ; reports_folder_id_idx valid btree (folder_id)"
 FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migration 0008, and no unique constraint"
-FO_C2="reports and dashboards have folder_id (nullable), and the three references to folders are validated, ON DELETE RESTRICT and indexed (migration 0008)"
+FO_C2="reports and dashboards have folder_id (nullable), the three indexed content references restrict deletion and notices clear the reference (0008, 0017)"
 # folders_readout: two lines "<key>|<value>" (table, places) read from bi_app's catalogue, or nothing on failure. As
 # audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?". The reference
 # of content_grants to folders is left out here: grants_check holds it.
@@ -3647,6 +3648,7 @@ a folder_id with a default~s/reports.folder_id integer null/reports.folder_id in
 a folder_id that must be set~s/dashboards.folder_id integer null/dashboards.folder_id integer not null/
 a cascading reference (reports)~s/\(reports_folder_id_fkey .*\)ON DELETE RESTRICT/\1ON DELETE CASCADE/
 a cascading reference (a folder's parent)~s/\(folders_parent_id_fkey[^;]*\)ON DELETE RESTRICT/\1ON DELETE CASCADE/
+a cascading notice reference~s/ON DELETE SET NULL/ON DELETE CASCADE/
 a reference that sets null~s/\(dashboards_folder_id_fkey[^;]*\)ON DELETE RESTRICT/\1ON DELETE SET NULL/
 a reference with the default action~s/\(dashboards_folder_id_fkey[^;]*\) ON DELETE RESTRICT/\1/
 a reference not validated~s/reports_folder_id_fkey on reports validated/reports_folder_id_fkey on reports not validated/

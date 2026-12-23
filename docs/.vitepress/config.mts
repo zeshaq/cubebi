@@ -68,6 +68,7 @@ const adrs = [
   ['0051-english-client', '0051 English client text'],
   ['0072-worker-queue', '0072 Worker and queue'],
   ['0073-inbox', '0073 The inbox'],
+  ['0074-query-metrics', '0074 Query metrics'],
 ]
 
 export default defineConfig({
@@ -125,6 +126,8 @@ export default defineConfig({
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Build a dashboard', link: '/guide/dashboards' },
           { text: 'Download a dashboard or report', link: '/guide/downloads' },
+          { text: 'Query history', link: '/guide/query-history' },
+          { text: 'Query performance', link: '/guide/query-performance' },
           { text: 'Schedules and worker', link: '/guide/jobs' },
           { text: 'Inbox', link: '/guide/inbox' },
           { text: 'Architecture', link: '/guide/architecture' },

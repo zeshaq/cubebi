@@ -34,7 +34,7 @@ import { useUnread } from '../components/inbox/useUnread.js';
 const strings = {
   brand: 'CubeBI',
   navigation: 'Main',
-  groups: { look: 'Look', build: 'Build', manage: 'Manage' },
+  groups: { look: 'Look', build: 'Build', monitor: 'Monitor', manage: 'Manage' },
   collapse: 'Collapse navigation',
   expand: 'Expand navigation',
   open: 'Open navigation',
@@ -59,11 +59,14 @@ export const NAV = [
   { group: 'look', href: '#/reports', label: 'Reports', icon: 'reports', needs: null, sections: ['reports'] },
   { group: 'build', href: '#/explore', label: 'Explore', icon: 'explore', needs: 'content.write', sections: ['explore'] },
   { group: 'build', href: '#/model', label: 'Data model', icon: 'model', needs: 'cube.sql', sections: ['model'] },
+  { group: 'monitor', href: '#/queries', label: 'Query history', icon: 'history', needs: 'query-log.read', sections: ['queries'] },
+  { group: 'monitor', href: '#/performance', label: 'Performance', icon: 'performance', needs: 'query-log.read', sections: ['performance'] },
+  { group: 'monitor', href: '#/jobs', label: 'Jobs', icon: 'jobs', needs: 'admin', sections: ['jobs'] },
   { group: 'manage', href: '#/audit-log', label: 'Audit log', icon: 'audit', needs: 'admin', sections: ['audit-log'] },
   { group: 'manage', href: '#/people', label: 'People', icon: 'people', needs: 'admin', sections: ['people'] },
   { group: 'manage', href: '#/groups', label: 'Groups', icon: 'groups', needs: 'admin', sections: ['groups'] },
 ];
-const GROUPS = ['look', 'build', 'manage'];
+const GROUPS = ['look', 'build', 'monitor', 'manage'];
 const THEMES = ['system', 'light', 'dark'];
 const NARROW = '(max-width: 767px)';
 const RAIL_KEY = 'cubebi-rail';

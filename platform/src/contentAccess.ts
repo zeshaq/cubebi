@@ -516,7 +516,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`PUT ${PATHS.dashboardGrants}`, { needs: 'full', on: 'dashboard' }],
   ...both(PATHS.folderGrants, { needs: 'full', on: 'folder' }),
   [`PUT ${PATHS.folderGrants}`, { needs: 'full', on: 'folder' }],
-  ...both(PATHS.queryPerformance, { exempt: 'Aggregate timings without stored content or identities' }),
+  ...both(PATHS.queryPerformance, { exempt: 'Timings and slow query IDs without content or identities' }),
   ...both(PATHS.queryLog, { exempt: 'queries that were run, by the role alone; it names no saved content (ADR 0041)' }),
   ...both(PATHS.auditLog, { exempt: 'admins only, who have full access; it names content by id' }),
   ...both(PATHS.adminPeople, { exempt: 'Keycloak directory, no saved content' }),

@@ -518,3 +518,18 @@ button.link:hover { text-decoration: underline; background: none; }
   margin-left: auto; font-size: 0.8rem; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums;
   padding: 1px 7px; border-radius: 1rem; background: var(--accent); color: var(--accent-ink);
 }
+
+.performance-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr)); gap: 12px; }
+.performance-metrics dd { margin: 4px 0 0; }
+.performance-metric-value { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.performance-page section { margin-top: 16px; min-width: 0; }
+.performance-page h2 { margin: 0 0 12px; font-size: 16px; }
+.query-trend, .performance-metrics { font-variant-numeric: tabular-nums; }
+.trend-key, .trend-axis { display: flex; justify-content: space-between; gap: 12px; }
+.trend-key span:first-child { margin-right: auto; }
+.trend-key span + span::before { content: ''; display: inline-block; margin-right: 5px; width: 9px; height: 9px; border-radius: 2px; background: var(--accent); }
+.trend-bars { display: flex; height: 160px; margin: 14px 0 6px; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to top, transparent 0 39px, var(--hairline) 39px 40px); }
+.trend-bars button { display: flex; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; flex-direction: column; justify-content: flex-end; align-items: center; cursor: pointer; }
+.trend-bars button[aria-pressed=true] { background: var(--wash); outline: 1px solid var(--control-border); }
+.trend-bars span { width: 72%; max-width: 64px; background: var(--accent); }
+.trend-bars span:last-child, .trend-key span:last-child::before { background: var(--danger); }

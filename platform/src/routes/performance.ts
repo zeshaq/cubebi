@@ -47,12 +47,13 @@ export function registerPerformance(app: Express, pool: pg.Pool) {
   app.get(
     PATHS.queryPerformance,
     wrap(async (req, res) => {
+      res.set('Cache-Control', 'no-store');
       const hours = req.query.hours ?? '24';
       if (Object.keys(req.query).some((k) => k !== 'hours') || (hours !== '1' && hours !== '24' && hours !== '168')) {
         throw new HttpError(400, 'Choose a window of 1, 24 or 168 hours');
       }
       const { rows } = await pool.query(PERFORMANCE_SQL, [Number(hours)]);
-      res.set('Cache-Control', 'no-store').json(rows[0]?.report);
+      res.json(rows[0]?.report);
     }),
   );
 }

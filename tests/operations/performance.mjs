@@ -1,3 +1,4 @@
+// Run by test-worker.sh on its newly migrated disposable database, before any traffic.
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { PERFORMANCE_SQL } from './dist/routes/performance.js';
