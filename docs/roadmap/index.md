@@ -132,7 +132,7 @@ O9 in task 6.1.5).
 - Status values: Not started · In progress · ✅ Complete · Dropped (with the reason).
 - When scope changes, edit the phase page and add a line to its change log at the bottom.
 - Work passes [independent review gates](/guide/workflow#independent-review-gates), run by a separate reviewer on
-  Claude Fable: every epic's plan before building (gate P), every pull request at a tier set by its plan (G1),
+  Claude Opus 5.6: every epic's plan before building (gate P), every pull request at a tier set by its plan (G1),
   epics that spanned several pull requests (G2), and every phase before it is tagged (G3)
   ([ADR 0017](/decisions/0017-orchestrator-builder-reviewer)).
 - Each merged pull request adds an entry to the [build log](/history/build-log), and each significant choice gets
