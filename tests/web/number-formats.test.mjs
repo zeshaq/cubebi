@@ -43,6 +43,7 @@ test('currency amounts use the model code, including zero- and three-decimal cur
   assert.equal(amount('eur'), '€1.23');
   assert.equal(amount('GBP'), '£1.23');
   assert.equal(amount('JPY'), '¥1');
+  assert.equal(formatNumber(99.99, { format: 'currency', currency: 'JPY' }, { decimals: 2 }), '¥100');
   assert.equal(amount('KWD'), 'KWD\u00a01.235');
   assert.equal(amount('EUR', 1234.5), '€1,235');
   assert.equal(formatNumber(1234.5, { format: custom('$,.2~f', 'currency_2'), currency: 'EUR' }), '€1,234.5');

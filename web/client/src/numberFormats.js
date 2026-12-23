@@ -88,7 +88,8 @@ export function formatNumber(value, meta, { compact = false, decimals } = {}) {
   }
   if (match) return custom(n, match, money, short, digits);
   if (money) {
-    const places = digits ?? (short ? undefined : Math.abs(n) < 100 ? money.digits : 0);
+    const places = digits !== undefined ? Math.min(digits, money.digits)
+      : short ? undefined : Math.abs(n) < 100 ? money.digits : 0;
     return formatter(money.currency, short, places).format(n);
   }
   return formatter(null, short, digits).format(n);
