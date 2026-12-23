@@ -30,16 +30,35 @@ export function columnsOf(query) {
   return [
     ...list(query.measures),
     ...list(query.dimensions),
-    ...list(query.timeDimensions).filter((t) => t.granularity).map((t) => `${t.dimension}.${t.granularity}`),
+    ...list(query.timeDimensions).filter((t) => isObject(t) && t.granularity).map((t) => `${t.dimension}.${t.granularity}`),
   ];
 }
 
 /** The members a sort names: Cube takes an object or a list of pairs. */
 const sortedBy = (order) => (Array.isArray(order) ? order.map((o) => list(o)[0]) : Object.keys(order ?? {}));
 
-/** The filters of a query without their and/or groups. */
-const plainFilters = (filters) =>
-  list(filters).flatMap((f) => (isObject(f) && (f.and || f.or) ? plainFilters([...list(f.and), ...list(f.or)]) : [f]));
+/**
+ * The filters of a query without their and/or groups, and the faults of the groups. A group holds one key, `and` or `or`,
+ * with a list that is not empty. What lies in a faulty group is looked at all the same.
+ */
+function readFilters(filters) {
+  const plain = [];
+  const faults = [];
+  for (const filter of list(filters)) {
+    const group = isObject(filter) ? ['and', 'or'].find((key) => key in filter) : undefined;
+    if (!group) {
+      plain.push(filter);
+      continue;
+    }
+    faults.push(...Object.keys(filter).filter((key) => key !== group).map((key) => `key ${key} beside ${group} in truth.filters`));
+    const held = filter[group];
+    if (!Array.isArray(held) || !held.length) faults.push(`${group} in truth.filters is not a list of filters`);
+    const inner = readFilters(isObject(held) ? [held] : held);
+    plain.push(...inner.plain);
+    faults.push(...inner.faults);
+  }
+  return { plain, faults };
+}
 
 // ---- The views ------------------------------------------------------------------------------------------------------
 
@@ -101,12 +120,13 @@ function truthFaults(truth, expect, persona, members) {
     if (key in truth && !Array.isArray(truth[key])) faults.push(`truth.${key} is not a list`);
   }
   const times = list(truth.timeDimensions).filter(isObject);
-  const filters = plainFilters(truth.filters).filter(isObject);
-  if (times.length < list(truth.timeDimensions).length || filters.length < plainFilters(truth.filters).length) {
+  const { plain, faults: groupFaults } = readFilters(truth.filters);
+  const filters = plain.filter(isObject);
+  if (times.length < list(truth.timeDimensions).length || filters.length < plain.length) {
     faults.push('truth.timeDimensions and truth.filters hold objects only');
   }
   faults.push(...times.flatMap((t) => unknownKeys(t, TIME_KEYS, 'truth.timeDimensions.')));
-  faults.push(...filters.flatMap((f) => unknownKeys(f, FILTER_KEYS, 'truth.filters.')));
+  faults.push(...filters.flatMap((f) => unknownKeys(f, FILTER_KEYS, 'truth.filters.')), ...groupFaults);
 
   const used = [...list(truth.measures), ...list(truth.dimensions), ...times.map((t) => t.dimension), ...filters.map((f) => f.member), ...sortedBy(truth.order)];
   for (const member of new Set(used)) {
@@ -115,7 +135,7 @@ function truthFaults(truth, expect, persona, members) {
   if (!columnsOf(truth).length) faults.push('the truth asks for no column');
   if ('limit' in truth && !sortedBy(truth.order).length) faults.push('the truth has a limit and no sort, so its rows are left to chance');
   if (KINDS[expect]?.seenBy && !list(truth.dimensions).length) faults.push(`a ${expect} truth needs a dimension`);
-  if (expect === 'answer' && persona?.country) {
+  if (expect === 'answer' && isText(persona?.country)) {
     // The persona sees only this country anyway, so an agent that shows everybody's rows would pass unseen.
     const own = persona.country.toLowerCase();
     const names = (value) => isText(value) && own.includes(value.toLowerCase());

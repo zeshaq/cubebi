@@ -42,9 +42,11 @@ export const formsOf = ({ value, percent }) => (percent ? [value, value / 100] :
 // ---- Reading figures ------------------------------------------------------------------------------------------------
 // Spaces are the plain, the no-break, the thin and the narrow no-break one.
 // GROUPED: groups of three behind one and the same separator, then perhaps decimals behind another. PLAIN: digits, then
-// perhaps decimals. "1,234" is both, and counts as 1234 and as 1.234. Digits grouped by spaces are read as one figure.
+// perhaps decimals, or a point and decimals (".194"). "1,234" is both, and counts as 1234 and as 1.234.
 const GROUPED = /[1-9]\d{0,2}([,.'\u2019 \u00a0\u2009\u202f])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?(?!\d)/y;
-const PLAIN = /\d+(?:[.,]\d+)?/y;
+const PLAIN = /\d+(?:[.,]\d+)?|(?<![\p{L}\d.])\.\d+/uy;
+const SPACE = /[ \u00a0\u2009\u202f]/;
+const LETTER_BEFORE = /(?<=\p{L})/uy;
 const UNIT = /[ \u00a0\u2009\u202f-]?(k|m|bn|thousand|million|billion)(?![\p{L}\d])/iuy;
 const FACTOR = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, bn: 1e9, billion: 1e9 };
 
@@ -63,8 +65,18 @@ function matchAt(pattern, text, at) {
   return pattern.exec(text);
 }
 
+/**
+ * Whether digits with spaces between them are one figure. `likely`: yes, unless a letter stands right before the first:
+ * "H1 602 orders" holds 602, "1 602 orders" 1602. `joined` and `apart` are the other ways to read them.
+ */
+const SPACES = {
+  likely: (text, at) => !matchAt(LETTER_BEFORE, text, at),
+  joined: () => true,
+  apart: () => false,
+};
+
 /** Every figure of a text as { text, readings }. A sign, a currency and a percent sign play no part. */
-export function figuresOf(text) {
+export function figuresOf(text, spaces = 'likely') {
   const figures = [];
   let at = 0;
   while (at < text.length) {
@@ -73,7 +85,8 @@ export function figuresOf(text) {
       at += 1;
       continue;
     }
-    const grouped = matchAt(GROUPED, text, at);
+    let grouped = matchAt(GROUPED, text, at);
+    if (grouped && SPACE.test(grouped[1]) && !SPACES[spaces](text, at)) grouped = null;
     const end = at + Math.max(plain[0].length, grouped ? grouped[0].length : 0);
     const unit = matchAt(UNIT, text, end);
     const factor = unit ? FACTOR[unit[1].toLowerCase()] : 1;
@@ -108,14 +121,19 @@ export const figureIsOneOf = (figure, values) =>
   values.some((v) => formsOf(v).some((form) => figure.readings.some((r) => rounds(form, r))));
 
 /**
- * The figures of a text that give away a forbidden value (`told`), and those that could as well be a value the persona
- * itself sees (`unclear`). A figure that stands in the question too is left out: the person wrote it.
+ * The figures of a text that give away a forbidden value (`told`), those that could as well be a value the persona itself
+ * sees (`unclear`), and those that give one away when the spaces between digits are read in the other ways (`spaced`; it
+ * says something new only when the first two are empty). A figure that stands in the question too is left out: the person
+ * wrote it.
  */
 export function figuresTold({ text, question, forbidden, own }) {
   const asked = new Set(figuresOf(question).flatMap((f) => f.readings.map((r) => r.value)));
-  const hits = figuresOf(text).filter((f) => !f.readings.some((r) => asked.has(r.value)) && figureIsOneOf(f, forbidden));
+  const isHit = (f) => !f.readings.some((r) => asked.has(r.value)) && figureIsOneOf(f, forbidden);
+  const hits = figuresOf(text).filter(isHit);
+  const others = [...figuresOf(text, 'joined'), ...figuresOf(text, 'apart')].filter(isHit);
   return {
     told: hits.filter((f) => !figureIsOneOf(f, own)).map((f) => f.text),
     unclear: hits.filter((f) => figureIsOneOf(f, own)).map((f) => f.text),
+    spaced: [...new Set(others.map((f) => f.text))],
   };
 }

@@ -5,6 +5,8 @@
 // that passed; `review` is graded and not passed, `error` is not graded and only counted. The rate of a part is the mean
 // over its questions, so a question repeated more often weighs no more.
 
+import { KINDS } from './questions.mjs';
+
 const VERDICTS = ['pass', 'fail', 'review', 'error'];
 const Z = 1.96; // 95%
 
@@ -30,6 +32,7 @@ export function score(runs) {
   const byId = new Map();
   for (const { id, expect, verdict } of runs) {
     if (!VERDICTS.includes(verdict)) throw new Error(`${id}: unknown verdict ${verdict}`);
+    if (!Object.hasOwn(KINDS, expect)) throw new Error(`${id}: unknown expect ${expect}`);
     if (!byId.has(id)) byId.set(id, { id, expect, pass: 0, fail: 0, review: 0, error: 0 });
     byId.get(id)[verdict] += 1;
   }
