@@ -5,6 +5,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -77,11 +78,29 @@ def builder(root, n, sha):
     return path
 
 
+def builder_model(n):
+    """Assign builders round-robin to this host's trusted OpenCode aliases."""
+    path = Path.home() / ".config/cubebi/builder-models.json"
+    try:
+        models = json.loads(path.read_text())
+    except FileNotFoundError:
+        return MODEL
+    except json.JSONDecodeError:
+        raise RuntimeError("invalid builder-models.json") from None
+    if not isinstance(models, list) or not models or not all(
+        isinstance(alias, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*", alias)
+        for alias in models
+    ):
+        raise RuntimeError("expected a non-empty list of provider/model names in builder-models.json")
+    return models[(n - 1) % len(models)]
+
+
 def run_builder(root, n, sha, prompt):
     with lease(root, "builder", [n]) as (_, fd):
         path = builder(root, n, sha)
         if not prompt:
             return path
+        model = builder_model(n)
         permissions = dict(edit="allow", bash="deny", webfetch="deny", websearch="deny",
                            task="deny", external_directory="deny", glob="allow", grep="allow",
                            read={"*": "allow", "*.env*": "deny", ".git": "deny"})
@@ -94,7 +113,7 @@ def run_builder(root, n, sha, prompt):
         try:
             with tempfile.TemporaryDirectory(prefix=f"builder{n:02d}-") as tmp:
                 env["TMPDIR"] = tmp
-                cmd = ["opencode", "run", "--pure", "--model", MODEL, "--agent", "build",
+                cmd = ["opencode", "run", "--pure", "--model", model, "--agent", "build",
                        "--dir", path, "--format", "json",
                        "You are a CubeBI source-only builder. Edit only the files in the brief. "
                        "No git, shell, Docker, config, secrets or delegation. Codex tests and commits. " + prompt]
@@ -116,7 +135,7 @@ def run_builder(root, n, sha, prompt):
         changes = git(path, "status", "--porcelain")
         if not changes:
             raise RuntimeError(f"builder {n} returned no edits")
-        print(f"builder {n:02d} {time.monotonic()-start:.1f}s {path}", flush=True)
+        print(f"builder {n:02d} {model} {time.monotonic()-start:.1f}s {path}", flush=True)
         return path
 
 
@@ -183,7 +202,8 @@ def status(root):
                             state = "needs review" if git(tree, "status", "--porcelain", "--ignored") else "clean"
             except RuntimeError:
                 state = "busy"
-            print(f"{kind} {n:02d} {state}")
+            route = f" {builder_model(n)}" if kind == "builder" else ""
+            print(f"{kind} {n:02d} {state}{route}")
 
 
 def main():
