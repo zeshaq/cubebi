@@ -121,3 +121,12 @@ test('two grouped times, the raw key of the ungrouped time, texts and empty answ
   const empty = pivotRows(nothing, describe(nothing, query));
   assert.deepEqual([empty.categories, empty.series], [[], []]);
 });
+
+test('an absent period on two grouped times is 0 only with adds: true', () => {
+  const query = { measures: ['a.n'], timeDimensions: [{ dimension: 'a.x', granularity: 'month' }, { dimension: 'a.y', granularity: 'year' }] };
+  const month = '2026-01-01T00:00:00.000';
+  const absent = (adds) => {
+    const rs = { annotation: () => ({ measures: { 'a.n': { shortTitle: 'N', adds } }, dimensions: {} }), rawData: () => [], pivot: () => [{ xValues: [month, month], yValuesArray: [[['a.n'], NaN]] }] }; return pivotRows(rs, describe(rs, query)); };
+  assert.deepEqual([absent(true).series[0].data, absent(true).sent(0, 0)], [[0], false]);
+  assert.deepEqual([absent(false).series[0].data, absent(false).sent(0, 0)], [[null], false]);
+});

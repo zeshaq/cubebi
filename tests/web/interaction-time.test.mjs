@@ -189,3 +189,8 @@ test('no result depends on the time zone of the machine, on daylight-saving days
   assert.deepEqual(newYork.out, utc.out);
   assert.deepEqual(dhaka.out, utc.out);
 });
+
+test('a February in a century year divisible by 400 is a leap February', () => {
+  assert.deepEqual(bucketOf('2000-02-01', 'month'), ['2000-02-01', '2000-02-29']);
+  assert.deepEqual(bucketOf('1900-02-01', 'month'), ['1900-02-01', '1900-02-28']);
+});

@@ -32,3 +32,8 @@ test('percentage changes use points, including a baseline of zero', () => {
   assert.equal(tile([['2026-04-01', 0], ['2026-05-01', 5]], {}, 'percent').delta, 5);
   assert.equal(tile([['2026-04-01', 0], ['2026-05-01', 0.05]], {}, { value: '.2%' }).delta, 5);
 });
+
+test('negative baselines compare by magnitude, not sign', () => {
+  assert.equal(tile([['2026-04-01', -10], ['2026-05-01', -5]]).delta, 50);
+  assert.equal(tile([['2026-04-01', -10], ['2026-05-01', 5]]).delta, 150);
+});

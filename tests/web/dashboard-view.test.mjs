@@ -77,3 +77,11 @@ test('sign-in sends a bare path and can restore only a matching dashboard in thi
   assert.equal(toKeep(path + '?' + 'x'.repeat(8001), 1).kept, null);
   assert.equal(toKeep('#/reports/4?secret', 1).kept, null);
 });
+
+test('saved range is the implicit default and only a different explicit range is kept', () => {
+  const saved = viewModel({ ...dashboard, date_range: 'last 7 days' }, meta);
+  assert.equal(formatView(parseView('range=last%207%20days', saved), saved), '');
+  assert.deepEqual(parseView('range=last%207%20days', saved).reasons, []);
+  assert.equal(formatView(parseView('range=this%20year', saved), saved), 'range=this%20year');
+  assert.equal(formatView({ range: 'last 7 days', values: new Map(), cross: new Map() }, saved), '');
+});

@@ -66,3 +66,10 @@ test('short values, overrides and unsupported specifiers', () => {
   }
   assert.equal(formatNumber(1234.567, { format: { type: 'sql' } }), '1,234.57');
 });
+
+test('percent measures stay apart from fraction measures', () => {
+  assert.equal(unitOf({ format: 'percent' }), 'percent');
+  assert.equal(unitOf({ format: custom('.1%') }), 'fraction');
+  assert.equal(unitOf({ format: 'number' }), 'number');
+  assert.equal(unitOf({}), 'number');
+});

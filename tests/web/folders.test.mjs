@@ -100,3 +100,9 @@ test("a failure: the server's own sentence for a conflict, with what to do for a
   assert.equal(failure('move', { status: 500, message: 'Internal error' }, texts), 'Internal error');
   assert.equal(failure('move', { status: undefined, message: 'Failed to fetch' }, texts), 'Failed to fetch');
 });
+
+test('a move into a folder may adopt its access, even when already there', () => {
+  const report = { id: 20, folder_id: 1 };
+  assert.deepEqual(requestFor({ act: 'move', kind: 'report', thing: report, place: '2', accessMode: 'folder' }).body, { folder_id: 2, access: 'folder' });
+  assert.deepEqual(requestFor({ act: 'move', kind: 'report', thing: report, place: '1', accessMode: 'folder' }).body, { folder_id: 1, access: 'folder' });
+});

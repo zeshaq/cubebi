@@ -84,3 +84,8 @@ test('stack children have no grid position and regain a position on leaving', ()
   assert.deepEqual(outside.widgets.at(-1).position, position(0, 10, 6, 8));
   assert.equal([...walk(outside.widgets)].length, 3);
 });
+
+test('pointer without displacement leaves a move preview uncommitted', () => {
+  const start = begin(layout.widgets, first, 'move');
+  assert.equal(drop(byPointer(start, 1200, 0, 0)), null);
+});

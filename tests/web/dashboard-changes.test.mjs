@@ -396,3 +396,8 @@ test('S5 and note 2: the delete dialog can always be closed, except while its re
   assert.equal(deleteCancel('reread', true), 'abort');
   assert.equal(deleteCancel('sending', false), 'ignore', 'being sent: the server may act on it, the outcome follows');
 });
+
+test('S4: a date filter can coexist with a grouped time dimension', () => {
+  assert.equal(queryReady({ timeDimensions: [{ dimension: 'sales.ordered_at', granularity: '' }] }), false);
+  assert.equal(queryReady({ timeDimensions: [null, { dimension: 'sales.created_at', dateRange: 'last 7 days' }, { dimension: 'sales.ordered_at', granularity: 'day' }] }), true);
+});

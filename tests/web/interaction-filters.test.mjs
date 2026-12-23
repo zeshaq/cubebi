@@ -299,3 +299,10 @@ test('an id such as "__proto__" is an id like any other', () => {
   assert.deepEqual(crossExtra(cross, '__proto__').map((e) => e.key), ['x.constructor', 'x.toString']);
   assert.deepEqual(crossExtra(cross, 'other').map((e) => e.filters[0].values), ids.map((id) => [id]));
 });
+
+test('a week: Monday and Sunday are in, the days either side are out', () => {
+  const rows = frozen(['2026-10-11T12:00:00.000', '2026-10-12T00:00:00.000', '2026-10-18T23:59:59.999', '2026-10-19T00:00:00.000', null].map((v) => ({ 'v.at': v })));
+  const p = part('v.at', '2026-10-12', 'week');
+  assert.deepEqual(chosen([isPart(p)], rows).map((r) => r['v.at']), ['2026-10-12T00:00:00.000', '2026-10-18T23:59:59.999']);
+  assert.deepEqual(chosen([notPart(p)], rows).map((r) => r['v.at']), ['2026-10-11T12:00:00.000', '2026-10-19T00:00:00.000', null]);
+});

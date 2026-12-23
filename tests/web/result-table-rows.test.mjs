@@ -21,3 +21,10 @@ test('SQL columns with the same title keep separate values and their original or
   const columns = rs.tableColumns();
   assert.deepEqual(tableRows(rs).map(r => columns.map(c => tableValue(r, c.dataIndex))), [[null, 0], ['42', null]]);
 });
+
+test('SQL booleans become text and a short row fills missing cells as null', () => {
+  const rs = sqlResultSet({ schema: [{ name: 'Active', column_type: 'boolean' }, { name: 'At', column_type: 'timestamp' }], data: [[true, '2026-12-23T14:05:00Z'], [false]] });
+  const columns = rs.tableColumns();
+  assert.equal(columns[1].key, '1.minute');
+  assert.deepEqual(tableRows(rs).map(r => columns.map(c => tableValue(r, c.dataIndex))), [['true', '2026-12-23T14:05:00Z'], ['false', null]]);
+});
