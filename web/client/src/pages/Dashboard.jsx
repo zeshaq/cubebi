@@ -6,6 +6,8 @@ import LayoutFile from '../components/dashboard/LayoutFile.jsx';
 import { filterQuery } from '../components/dashboardQuery.js';
 import DashboardCanvas from '../components/dashboard/DashboardCanvas.jsx';
 import WidgetSettings, { WidgetTools } from '../components/dashboard/WidgetSettings.jsx';
+import useDashboardView from '../components/dashboard/useDashboardView.js';
+import ViewChips from '../components/dashboard/ViewChips.jsx';
 import { walk } from '../components/dashboard/layoutChanges.js';
 import '../components/dashboard/canvas.css';
 import Chart, { DataTable } from '../components/Chart.jsx';
@@ -301,26 +303,15 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const [d, setD] = useState(null);
   const writes = roleWrites && mayEdit(d);
   const current = useRef(null); // the dashboard as it is now, read by the queue when a change's turn comes
-  const [viewRange, setViewRange] = useState(undefined);
   const [selectedReport, selectReport] = useState('');
   const [reports, setReports] = useState([]);
   const [loadError, setLoadError] = useState(null);
   const [editing, setEditing] = useState(false);
   const [addingFilter, setAddingFilter] = useState(false);
-  const [values, setValues] = useState(new Map());
-  const [picks, setPicks] = useState(new Map());
-  const view = useMemo(() => {
-    const widgets = [...walk(d?.layout?.widgets || [])].map(({ widget }) => widget);
-    const controls = widgets.filter(w => w.type === 'filter');
-    const cross = new Map();
-    if (d?.layout?.crossFilter) {
-      for (const w of widgets) {
-        if (w.type === 'chart' && w.crossFilter !== false && picks.has(w.id)
-          && d.items.some(item => 'tile-' + item.id === w.id && hasReport(item))) cross.set(w.id, picks.get(w.id));
-      }
-    }
-    return { controls, values, cross };
-  }, [d, values, picks]);
+  const isEditing = writes && editing;
+  const address = useDashboardView(id, d, isEditing);
+  const { view, change } = address;
+  const { values, range: viewRange } = view;
   const [panelId, setPanelId] = useState(null);
   const [widgetId, setWidgetId] = useState(null);
   const [errors, setErrors] = useState({});
@@ -628,17 +619,17 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const savedRange = d.date_range || null;
   let shownRange = savedRange;
   const rangePending = pending[pendingKey({ kind: 'meta', field: 'date_range' })];
-  if (writes && rangePending) shownRange = rangePending.value;
-  else if (!writes && viewRange !== undefined) shownRange = viewRange;
+  if (isEditing && rangePending) shownRange = rangePending.value;
+  else if (!isEditing && viewRange !== undefined) shownRange = viewRange;
   const chooseRange = (value) => {
-    if (writes) {
+    if (isEditing) {
       save({ kind: 'meta', field: 'date_range', value: value || null });
       return;
     }
     // Choosing the saved value again removes the mark.
-    setViewRange((value || null) === savedRange ? undefined : value || null);
+    change({ range: (value || null) === savedRange ? undefined : value || null });
   };
-  const marked = !writes && viewChanged(viewRange, savedRange);
+  const marked = !isEditing && viewChanged(viewRange, savedRange);
 
   // ---- The delete dialog ---------------------------------------------------------------------------------------------
   const confirmDelete = () => {
@@ -706,7 +697,6 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   if (del.waiting) deleteNotice = del.waiting.automatic ? strings.deleteWaitingAutomatic : strings.deleteWaiting;
 
   // ---- Edit mode -----------------------------------------------------------------------------------------------------
-  const isEditing = writes && editing;
   const panelItem = isEditing && panelId !== null ? d.items.find((i) => i.id === panelId) : null;
   const panelIndex = panelItem ? d.items.indexOf(panelItem) : -1;
   const layout = d.layout;
@@ -724,7 +714,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
     return hasReport(item)
       ? <Tile view={view} widget={widget}
           onPick={!isEditing && layout?.crossFilter && widget?.crossFilter !== false
-            ? pick => setPicks(prev => new Map(prev).set(widget.id, [pick])) : undefined}
+            ? pick => change({ cross: new Map(view.cross).set(widget.id, [pick]) }) : undefined}
           key={item.id} {...shared} dateRange={shownRange} writes={roleWrites} title={widget?.title} height={height} />
       : <UnsharedTile key={item.id} {...shared} />;
   };
@@ -808,7 +798,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
             {marked && (
               <span className="view-changed">
                 <Badge title={strings.viewChangedTitle}>{strings.viewChanged}</Badge>
-                <Button variant="link" onClick={() => setViewRange(undefined)}>{strings.resetView}</Button>
+                <Button variant="link" onClick={() => change({ range: undefined })}>{strings.resetView}</Button>
               </span>
             )}
           </>
@@ -853,11 +843,9 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
             <WidgetTools save={save} />
             <Button onClick={() => setAddingFilter(!addingFilter)}>Add filter</Button>
             <label><input type="checkbox" checked={layout.crossFilter}
-              onChange={e => { setPicks(new Map()); save({ kind: 'layout', op: 'crossFilter', value: e.target.checked }); }} />
+              onChange={e => { save({ kind: 'layout', op: 'crossFilter', value: e.target.checked }); }} />
               Cross-filter charts</label>
             <LayoutFile dashboard={d} disabled={unsaved} onImport={next => {
-              setPicks(new Map());
-              setValues(new Map());
               save({ kind: 'layout', op: 'replace', layout: next });
             }} />
           </>}
@@ -871,30 +859,37 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           setAddingFilter(false);
         }} />}
       {!isEditing && layout?.crossFilter && <p className="muted small">
-        Select a chart point to filter other reports from the same cube.
+        Select a chart point to filter other reports from the same cube. Selections appear in the address.
       </p>}
-      {(view.cross.size > 0 || values.size > 0) && <div className="dashboard-picks">
-        {[...view.cross].map(([id, [pick]]) => <Button key={id} onClick={() => setPicks(prev => {
-          const next = new Map(prev);
-          next.delete(id);
-          return next;
-        })}>{pick.parts.map(p => p.member + ' = ' + (p.value ?? 'Empty')).join(', ')} ×</Button>)}
-        <Button onClick={() => { setValues(new Map()); setPicks(new Map()); }}>Reset filters</Button>
-      </div>}
+      {address.notice && (
+        <div className="row" role="status" data-view-notice>
+          {address.notice}
+          <Button variant="link" onClick={address.dismiss}>Dismiss</Button>
+        </div>
+      )}
+      <ViewChips view={view} change={change} />
       {toolbarErrors.length > 0 && <div className="save-errors">{errorBlocks(toolbarErrors)}</div>}
       {!isEditing && d.description && <p className="muted">{d.description}</p>}
       {(layout?.widgets.length ?? d.items.length) === 0 && (
         <EmptyState message={writes ? (isEditing ? strings.emptyEditing : strings.emptyWrites) : strings.emptyRead} />
       )}
-      {layout ? (
+      {address.loading ? (
+        address.error
+          ? <ErrorState what="Dashboard fields could not be loaded" message={address.error} onRetry={address.retry} />
+          : <Skeleton lines={4} block />
+      ) : layout ? (
         <DashboardCanvas
           layout={layout}
           items={d.items}
           editing={isEditing}
           save={save}
           onSettings={openWidget}
-          renderControl={widget => <DashboardControl widget={widget} values={values.get(widget.id) ?? widget.values}
-            onChange={next => setValues(prev => new Map(prev).set(widget.id, next))} />}
+          renderControl={widget => (
+            <fieldset disabled={isEditing} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              <DashboardControl widget={widget} values={values.get(widget.id) ?? widget.values}
+                onChange={next => change({ values: new Map(values).set(widget.id, next) })} />
+            </fieldset>
+          )}
           renderChart={renderChart}
         />
       ) : (
