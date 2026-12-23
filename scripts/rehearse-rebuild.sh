@@ -73,7 +73,7 @@
 #      Then the refusal cases of verify.sh's deployed-configuration checks (refusal_cases below): a changed cube.js and
 #      model do not reach the running Cube and the tree check says so; an image rebuilt but not deployed fails the
 #      image-id check. The tree and the image's name are put back afterwards; nothing is recreated.
-#      --upgrade-from takes a hash of the saved content (reports, dashboards, dashboard_items, folders) after seeding and
+#      --upgrade-from takes a hash of the saved content (reports, dashboards, dashboard_items, folders and grants) after seeding and
 #      again after the upgrade, fails if they differ or the content is empty, and runs the target tree's verify.sh,
 #      test-api.sh, test-ui.sh and test-restore-runbook.sh. It also lists the containers the upgrade recreated, created and
 #      removed, with what differed for each recreated one (Compose configuration hash, image, folder), and fails if it

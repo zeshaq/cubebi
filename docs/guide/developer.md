@@ -1,8 +1,3 @@
----
-prev: false
-next: false
----
-
 # Developer guide
 
 This page is for someone who has not seen CubeBI's code. It says how to run the tests, which file holds what, and how to
@@ -75,6 +70,7 @@ and receives Cube's query log. The tests named below are in `platform/test/`.
 | Sign-in | `platform/src/oidc.ts`, `platform/src/signinCookies.ts`, `platform/src/authLog.ts`, `platform/src/routes/auth.ts` | The exchange with the identity provider, the two cookies of a sign-in, the sign-in log (it writes only lines of a fixed set), and the routes for sign-in, sign-out and `/api/me` | `auth.test.ts`, `oidc.test.ts`, `authLog.test.ts`, `provider.test.ts`, `transport.test.ts` |
 | Cube | `platform/src/cubeIdentity.ts`, `platform/src/cubeProxy.ts` | The token signed for each request to Cube, the list of Cube paths that are passed on (`CUBE_PATHS`), and the passing on | `cubeIdentity.test.ts`, `cubeProxy.test.ts` |
 | Routes | `platform/src/routes/*`, for example `platform/src/routes/reports.ts` | One file per resource, each with a `register…` function that `app.ts` calls | A test file of the same name for most |
+| Content permissions | `platform/src/contentAccess.ts` | Who may view, edit or fully manage one report, dashboard or folder ([ADR 0041](/decisions/0041-content-permissions)): the rule, the level each route needs (`CONTENT_CLASSES`), and what a move keeps. It runs after the gate, inside the content routes | `contentAccess.test.ts` |
 | Audit log | `platform/src/audit.ts` | The list of actions, what a record may hold, and the one statement that writes it | `audit.test.ts` |
 | Database and migrations | `platform/src/db.ts`, `platform/src/migrate.ts`, `platform/src/migrate-main.ts` | The connection pool and `inTransaction`; the runner that applies `platform/migrations/` in a container of its own before the service starts | `migrate.test.ts`, `migrate-main.test.ts` |
 | Errors and request bodies | `platform/src/errors.ts`, `platform/src/validate.ts` | `wrap` turns whatever a handler throws into an answer. `validate.ts` holds the checks of ids and fields | `errors.test.ts`, `validate.test.ts` |
@@ -156,6 +152,8 @@ export function registerNotes(app: Express, pool: pg.Pool): void {
    - **A new permission** goes into `PERMISSIONS`, with the lowest role that holds it, and into its copies: the lists and `LOWEST` in
      `platform/test/permissions.test.ts`, `LOWEST` in `tests/api/roles.mjs`, the list in `tests/api/auth.test.mjs` when a Developer
      holds it, and the permission tables of the two pages of step 10.
+   - **Every new entry** also gets its class in `CONTENT_CLASSES` of `platform/src/contentAccess.ts`: the level it needs on a report,
+     dashboard or folder, or an exemption with its reason. Register a route on such an object with `contentRoute`, not with `wrap` alone.
 3. **Handler.** Write it in a file of `platform/src/routes/`, always inside `wrap`. Check ids with `parseId` and fields with
    `requireString` and the others of `platform/src/validate.ts`. Pass values to SQL as parameters, never as part of the text.
 4. **A handler that changes something** does it in `inTransaction` and calls `writeRecord` with `actorOf(res)` inside the same
@@ -181,6 +179,7 @@ object that does not exist (404).
 | Forgotten | What fails |
 |---|---|
 | The entry in `ROUTE_TABLE` | `platform/test/permissions.test.ts`: "every method and pattern createApp registers has exactly one table entry, or is one of the four public pairs". In the app the route is 404 for everyone |
+| The class in `CONTENT_CLASSES` | `platform/test/contentAccess.test.ts`: "no entry is without a class, and no class without an entry" |
 | The gate cases | `platform/test/permissions.test.ts`: "covers every table entry with at least one case" |
 | An entry that needs `admin`, in the list of step 6 | `platform/test/permissions.test.ts`: "only the generic Cube route is decided in the proxy, and every other entry names a permission" |
 | A new permission's copies | `platform/test/permissions.test.ts`: "each permission and its lowest role", among others, and `npm run typecheck`. For the two files in `tests/api/`, from the code: `./scripts/test-api.sh` on a copy. For the tables on the pages: nothing |

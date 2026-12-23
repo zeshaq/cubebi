@@ -340,7 +340,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 199 checks (203 on a copy, 201 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 200 checks (204 on a copy, 202 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -514,8 +514,8 @@ The modes:
   tracked files deleted in the working tree. So `.env`, `backups/`, `node_modules` and the docs snapshot never enter
   the copy. It refuses to run when `TMPDIR` is unset, so a builder's copy is written to its scratch folder.
 - **`--upgrade-from <ref>`** starts the copy from `<ref>` and seeds it, takes a hash of the saved content (the
-  ordered rows of `folders`, `reports`, `dashboards` and `dashboard_items`, every column, a stack from before migrations 0007 and
-  0008 read as they leave it; only the hash is printed), then brings the target
+  ordered rows of `folders`, `reports`, `dashboards` and `dashboard_items`, every column, and the grants of each; a stack from before migrations 0007,
+  0008 and 0009 is read as they leave it; only the hash is printed), then brings the target
   (a commit, `HEAD` by default, or the working tree with `--worktree`) up over the same containers and volumes with
   `--remove-orphans`. The target tree gets the first tree's `.env`, to which the target's own
   `scripts/init-env.sh --add-missing` adds the keys the target needs (as on the live `.env` before such a deploy). It fails if the hash changed or the content is

@@ -13,6 +13,8 @@ test('POST /api/dashboards creates a dashboard', async (t) => {
   assert.equal(d.name, name);
   assert.equal(d.description, 'made by the API tests');
   assert.equal(d.date_range, null);
+  assert.equal(d.owner_sub, (await api('GET', '/api/me')).body.sub, 'the owner is the person who made it');
+  assert.deepEqual([d.access, d.everyone_access], ['full', 'full'], 'it is open to everyone (content.mjs has the rules)');
 });
 
 test('GET /api/dashboards lists a dashboard with its tile count', async (t) => {

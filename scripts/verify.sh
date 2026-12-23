@@ -700,7 +700,8 @@ FOLDERS_PLACES+=";dashboards_folder_id_idx valid btree (folder_id) ; folders_par
 FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migration 0008, and no unique constraint"
 FO_C2="reports and dashboards have folder_id (nullable), and the three references to folders are validated, ON DELETE RESTRICT and indexed (migration 0008)"
 # folders_readout: two lines "<key>|<value>" (table, places) read from bi_app's catalogue, or nothing on failure. As
-# audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?".
+# audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?". The reference
+# of content_grants to folders is left out here: grants_check holds it.
 folders_readout() {
   docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "with t as (
       select to_regclass('public.folders')::oid as f, to_regclass('public.reports')::oid as r, to_regclass('public.dashboards')::oid as d),
@@ -719,7 +720,8 @@ folders_readout() {
           where col = 'folder_id' and (attrelid = (select r from t) or attrelid = (select d from t))), 'none'),
         coalesce((select string_agg(k.conname::text || ' on ' || c.relname::text || case when k.convalidated then ' validated ' else ' not validated ' end ||
             pg_get_constraintdef(k.oid), ' ; ' order by k.conname::text collate \"C\")
-          from pg_constraint k join pg_class c on c.oid = k.conrelid where k.contype = 'f' and k.confrelid = (select f from t)), 'none'),
+          from pg_constraint k join pg_class c on c.oid = k.conrelid where k.contype = 'f' and k.confrelid = (select f from t)
+            and k.conrelid is distinct from to_regclass('public.content_grants')::oid), 'none'),
         coalesce((select string_agg(ic.relname::text || case when i.indisvalid then ' valid ' else ' not valid ' end ||
             regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING ', ''), ' ; ' order by ic.relname::text collate \"C\")
           from pg_index i join pg_class ic on ic.oid = i.indexrelid join cols on cols.attrelid = i.indrelid and cols.attnum = i.indkey[0]::integer

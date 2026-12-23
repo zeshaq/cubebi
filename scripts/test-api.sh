@@ -5,12 +5,13 @@
 #   CUBEBI_TESTS_ALLOW_LIVE=1 ./scripts/test-api.sh             # the stack on 18450: CI's own stack, or on the
 #                                                               # owner's word only (the tests write)
 #   ... ./scripts/test-api.sh --set core                        # only that set's programs (a part, not the whole run);
-#                                                               # the sets: core, sessions, roles, audit, view-as
+#                                                               # the sets: core, sessions, roles, audit, view-as,
+#                                                               # content
 #   ./scripts/test-api.sh --list-sets                           # the sets' names, one per line, and nothing else
 #
-# The sets (plan 1.4 package 10; five since plan 1.6 package 2). One table (API_SETS below) names every program this script
+# The sets (plan 1.4 package 10; five since plan 1.6 package 2, six since its package 3). One table (API_SETS below) names every program this script
 # runs and its set: "core" is the node --test files and access-matrix.mjs; "sessions" is sessions.mjs (its own since plan 1.6 package
-# 2: it is the longest program), "roles" is roles.mjs, "audit" is audit.mjs and "view-as" is view-as.mjs. Without an argument every program runs, in one order (the rehearsal, the builders, a kept copy). --set <name> runs only that
+# 2: it is the longest program), "roles" is roles.mjs, "audit" is audit.mjs, "view-as" is view-as.mjs and "content" is the content programs (content.mjs). Without an argument every program runs, in one order (the rehearsal, the builders, a kept copy). --set <name> runs only that
 # set's; the setup (all seventeen users, the group, the first administrator's check), the content hash, the leftover
 # checks, the scan of the run's audit records and the clean-up are the same in every case. CI runs one job `api` per name
 # that --list-sets prints, each on a stack of its own (.github/workflows/ci.yml), so no set may need what another leaves.
@@ -34,7 +35,7 @@
 # prefix comes from the same choice; a CUBEBI_PREFIX that disagrees with it is refused.
 #
 # Then, through docker exec on <prefix>-db (read-only psql): no apitest- report, dashboard or folder may exist, and a
-# SHA-256 of the saved content (the ordered rows of reports, dashboards, dashboard_items and folders) is taken; only the
+# SHA-256 of the saved content (the ordered rows of reports, dashboards, dashboard_items and folders, and the grants) is taken; only the
 # hash is printed. The tests run in a pinned Node container (cubebi-apitest, --rm, host network, the tests mounted
 # read-only), with the length of the stack's internal token read from <prefix>-platform (never the value). Afterwards
 # the hash is taken again: the run fails if a test failed, if the hash changed, or if an apitest- object is left.
@@ -133,6 +134,13 @@
 # "failclosed" (the audit program's constraint, refused on the live stack as there) and "hash"; the matrix (above) also
 # signs in as user 17 for its context pass.
 #
+# Content permissions (plan 1.6 package 3, task 1.6.3, ADR 0041): tests/api/content.mjs runs after "view as", in a seventh
+# container (cubebi-apitest-content), as a coprocess in the same way. It signs in as users 6, 11, 12, 13, 15 and 17 and asks this
+# script for "hash", "auditmax", "audit", "failclosed" (as above) and two operations of its own, refused on the live stack as
+# "failclosed" is: "grant <report|dashboard|folder> <id> <user|group|everyone> <view|edit|full|none>" sets or removes one grant for a
+# user of this run, the run's group or everyone, and "disown <report|dashboard> <id>" clears the recorded owner. Both change only an
+# object whose name starts with apitest-, and answer an error when there is none. No route grants access before plan 1.6 package 4.
+#
 # No secret in an audit record (plan 1.4 package 10): after the last program, once the test users are removed (some records
 # are written after the answer, so the last ones need that moment), this script reads every audit record written since it
 # started and searches the text for the stack's client secret and session key, the password of each of the seventeen
@@ -145,9 +153,9 @@
 # function reads made-up records held in memory, clean ones, which it must pass, and then the same with each value
 # planted in turn, which it must fail with a count of exactly one. Nothing planted is ever written to audit_log.
 #
-# The six Node containers are cubebi-apitest, cubebi-apitest-sessions, cubebi-apitest-matrix, cubebi-apitest-roles,
-# cubebi-apitest-audit and cubebi-apitest-viewas (in slot N cubebi-apitestN, cubebi-apitestN-sessions,
-# cubebi-apitestN-matrix, cubebi-apitestN-roles, cubebi-apitestN-audit and cubebi-apitestN-viewas); they get CUBEBI_SLOT,
+# The seven Node containers are cubebi-apitest, cubebi-apitest-sessions, cubebi-apitest-matrix, cubebi-apitest-roles,
+# cubebi-apitest-audit, cubebi-apitest-viewas and cubebi-apitest-content (in slot N cubebi-apitestN, cubebi-apitestN-sessions,
+# cubebi-apitestN-matrix, cubebi-apitestN-roles, cubebi-apitestN-audit, cubebi-apitestN-viewas and cubebi-apitestN-content); they get CUBEBI_SLOT,
 # and tests/api/lib.mjs repeats the slot's allow-list.
 #
 # Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
@@ -172,6 +180,7 @@ MATRIX_CONTAINER="cubebi-apitest$SLOT_SFX-matrix"
 ROLES_CONTAINER="cubebi-apitest$SLOT_SFX-roles"
 AUDIT_CONTAINER="cubebi-apitest$SLOT_SFX-audit"
 VIEWAS_CONTAINER="cubebi-apitest$SLOT_SFX-viewas"
+CONTENT_CONTAINER="cubebi-apitest$SLOT_SFX-content"
 # The constraint the fail-closed case adds to audit_log for a moment (plan 1.7 package 1, step 7).
 AUDIT_FAIL_CONSTRAINT=apitest_audit_fail_closed
 COPY_PORT4="$(slot_port4 "$SLOT")"
@@ -182,7 +191,8 @@ API_SETS='core: *.test.mjs access-matrix.mjs
 sessions: sessions.mjs
 roles: roles.mjs
 audit: audit.mjs
-view-as: view-as.mjs'
+view-as: view-as.mjs
+content: content.mjs'
 # The modules the programs import; never run.
 API_LIBRARIES='lib.mjs access-lib.mjs'
 SET_NAMES=()          # the sets, in the table's order
@@ -330,7 +340,7 @@ token_len="$(docker exec "$prefix-platform" sh -c 'printf %s "${CUBEBI_INTERNAL_
   refuse "could not read the internal token's length from $prefix-platform"
 [[ "$token_len" =~ ^[1-9][0-9]*$ ]] || refuse "$prefix-platform has no internal token"
 
-for c in "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER" "$VIEWAS_CONTAINER"; do
+for c in "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER" "$VIEWAS_CONTAINER" "$CONTENT_CONTAINER"; do
   if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
     refuse "a container named $c already exists (another run?); it is not removed automatically."
   fi
@@ -481,7 +491,7 @@ QL_SUBJECT="apitest-query-log-$(openssl rand -hex 8)"
 remove_query_rows() { psql_q -c "delete from public.query_log where user_sub = '$QL_SUBJECT'" >/dev/null 2>&1 || true; }
 query_rows() { psql_q -c "select count(*) from public.query_log where user_sub = '$QL_SUBJECT'" 2>/dev/null; }
 cleanup() {
-  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER" "$VIEWAS_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER" "$VIEWAS_CONTAINER" "$CONTENT_CONTAINER" >/dev/null 2>&1 || true
   drop_fail_constraint
   remove_query_rows
   remove_users
@@ -782,6 +792,24 @@ for e in events:
                 "keys": sorted(e), "authKeys": sorted(auth)})
 print(json.dumps({"events": out}))
 '
+# set_grant <kind> <id> <principal> <level|none>: one grant of one apitest- object, set or removed, as bi_app. Its arguments are
+# checked by answer() below. Prints the number of objects it found (1), or fails.
+declare -A SUBJECT_OF=()   # the subject of each test user a grant named, read once
+set_grant() {
+  local table="$1s" type=user principal="$3" gone=""
+  case "$principal" in
+    everyone) type=everyone; principal="" ;;
+    apitest-group-*) type=group ;;
+    *) [ -n "${SUBJECT_OF[$principal]:-}" ] || SUBJECT_OF[$principal]="$(uid_of "$principal")" || return 1
+      principal="${SUBJECT_OF[$principal]}"; [[ "$principal" =~ ^[0-9a-f-]{36}$ ]] || return 1 ;;
+  esac
+  [ "$4" != none ] || gone=1
+  admin_sql "with o as (select id from public.$table where id = $2 and name like 'apitest-%'),
+    d as (delete from public.content_grants g using o where '$gone' = '1' and g.$1_id = o.id and g.principal_type = '$type' and g.principal = '$principal'),
+    s as (insert into public.content_grants ($1_id, principal_type, principal, level) select id, '$type', '$principal', '${4/none/view}' from o where '$gone' = ''
+      on conflict on constraint content_grants_object_principal_key do update set level = excluded.level)
+    select count(*) from o"
+}
 answer() {
   local op="$1" a="${2:-}" b="${3:-}" id out
   case "$op" in
@@ -800,10 +828,23 @@ answer() {
     auditnew) [[ "$a" =~ ^[0-9]{1,18}$ ]] || { echo "error bad mark"; return; } ;;
     appendonly) [[ "$a" =~ ^(update|delete|truncate)$ ]] || { echo "error bad statement"; return; } ;;
     failclosed) [[ "$a" =~ ^(add|drop)$ ]] || { echo "error bad failclosed"; return; } ;;
+    grant) [[ "$a" =~ ^(report|dashboard|folder)$ ]] && [[ "$b" =~ ^[1-9][0-9]{0,9}$ ]] && [[ "${5:-}" =~ ^(view|edit|full|none)$ ]] &&
+      { [[ "${4:-}" =~ ^apitest-user-[0-9a-f]{8}$ ]] || [ "${4:-}" = "$APITEST_GROUP" ] || [ "${4:-}" = everyone ]; } || { echo "error bad grant"; return; } ;;
+    disown) [[ "$a" =~ ^(report|dashboard)$ ]] && [[ "$b" =~ ^[1-9][0-9]{0,9}$ ]] && [ -z "${4:-}" ] || { echo "error bad disown"; return; } ;;
     qlrow) [ -z "$a" ] || { echo "error bad qlrow"; return; } ;;
     qldel) [ "$a" = "$QL_SUBJECT" ] && [ -z "$b" ] || { echo "error bad subject"; return; } ;;
   esac
   case "$op" in
+    grant | disown)
+      if [ "$prefix" = cubebi ] && [ "${CI:-}" != true ]; then
+        echo "error refused: grants are not planted on the live stack (prefix cubebi without CI=true)"; return
+      fi
+      if [ "$op" = grant ]; then out="$(set_grant "$a" "$b" "$4" "$5")" || { echo "error psql"; return; }
+      else
+        out="$(admin_sql "with o as (update public.${a}s set owner_sub = null where id = $b and name like 'apitest-%' returning id) select count(*) from o")" ||
+          { echo "error psql"; return; }
+      fi
+      [ "$out" = 1 ] && echo "ok $out" || echo "error no apitest- object of that id" ;;
     setback)
       [[ "$b" =~ ^[0-9]{1,5}$ ]] || { echo "error bad seconds"; return; }
       out="$(admin_sql "update public.sessions set validated_at = now() - interval '$b seconds', next_check_at = now() + interval '60 seconds' - interval '$b seconds' where id_hash = decode('$a', 'hex')")" &&
@@ -1072,7 +1113,27 @@ if selected view-as.mjs; then
   [ "$CO_FAILED" = 0 ] || rc=1
 fi
 
-# ---- 9. After the programs: the content, what is left, the programs that ran, and the scan of the run's audit records -----
+# ---- 9. Content permissions (tests/api/content.mjs, as a coprocess; plan 1.6 package 3) ---------------------------------
+if selected content.mjs; then
+  if [ "$prefix" = cubebi ] && [ "${CI:-}" != true ]; then
+    echo "Content permissions (tests/api/content.mjs): SKIPPED, its grants are not planted on the live stack (prefix cubebi without CI=true)."
+    RAN+=(content.mjs)
+  else
+    echo "Content permissions (tests/api/content.mjs; the content hash, audit_log, planted grants and the fail-closed constraint asked of this script):"
+    c_start=$SECONDS
+    run_coprocess 'hash|auditmax|audit|failclosed|grant|disown' \
+      -i --rm --name "$CONTENT_CONTAINER" --network host --read-only --user node \
+      -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e APITEST_GROUP \
+      -e APITEST_USER_6 -e APITEST_PASSWORD_6 -e APITEST_USER_11 -e APITEST_PASSWORD_11 \
+      -e APITEST_USER_12 -e APITEST_PASSWORD_12 -e APITEST_USER_13 -e APITEST_PASSWORD_13 \
+      -e APITEST_USER_15 -e APITEST_PASSWORD_15 -e APITEST_USER_17 -e APITEST_PASSWORD_17 \
+      "$NODE_IMAGE" node api/content.mjs
+    echo "Content permissions: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - c_start)) s)."
+    [ "$CO_FAILED" = 0 ] || rc=1
+  fi
+fi
+
+# ---- 10. After the programs: the content, what is left, the programs that ran, and the scan of the run's audit records -----
 # lines_with <text> <values>: how many lines of the text hold one of the values (one per line). Both reach grep on pipes,
 # never a command line. It prints nothing when grep could not search (exit above 1), which is then no number.
 lines_with() {

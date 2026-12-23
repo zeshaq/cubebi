@@ -1,13 +1,13 @@
 name: CI (build, start, verify, API, restore-runbook, migration and Keycloak tests; second-provider proof; platform static checks)
 
-# Twelve jobs run side by side and a thirteenth is a small one that five of them wait for; every job must pass. `stack`: every
+# Thirteen jobs run side by side and a fourteenth is a small one that six of them wait for; every job must pass. `stack`: every
 # pull request, and every push to main, is built, started and verified on the runner's own throwaway stack, with the
 # migration tests, the demo users' seed and the self-tests of the guard and stack scripts. `api-sets` and `api` (plan
 # 1.4 package 10): the API tests, which no longer run in `stack`. `api-sets` asks scripts/test-api.sh --list-sets for
-# the sets of its programs, and `api` is one job per name it prints (five today: `api (core)`, the node --test
+# the sets of its programs, and `api` is one job per name it prints (six today: `api (core)`, the node --test
 # files and the authorisation test matrix; `api (sessions)`, the session cases, which left `core` with plan 1.6 package 2;
 # `api (roles)`, the role program; `api (audit)`, the audit program; `api (view-as)`, the view-as program; the last two left
-# `roles` with plan 1.7 package 2), each on a throwaway stack it builds, starts and verifies itself. So the sets that CI runs and the script's cannot differ, and a set added there
+# `roles` with plan 1.7 package 2; `api (content)`, the content programs, plan 1.6 package 3), each on a throwaway stack it builds, starts and verifies itself. So the sets that CI runs and the script's cannot differ, and a set added there
 # is a job here without a change to this file. `stack` and `api` have limits that are lines: see the
 # comment at each, which says what a job stopped at its limit means. `restore`, `restore-0007` and `restore-keycloak`:
 # each builds and starts a throwaway stack of its own and runs scripts/test-restore-runbook.sh on it, the app database's
@@ -328,10 +328,10 @@ jobs:
       fail-fast: false  # one set's failure does not hide the other's result
       matrix:
         set: ${{ fromJSON(needs.api-sets.outputs.sets) }}
-    # Expected (plan 1.6 package 2, step 8, from the runs of pull request #73 and of main on 2026-12-21): `api (core)` about
-    # 11 minutes, `api (sessions)` about 13, `api (roles)` about 12, `api (audit)` about 8, `api (view-as)` about 8.5. On
-    # those runs `core` took 13:00 and 14:27 with the session cases, 5:13 and 5:18 of them. Not yet measured as five sets. An
-    # `api` job of that package's pull request measured at 15:00 or more means a plan revision before its merge.
+    # Expected (plan 1.6 package 3, step 12, from the runs of pull request #73 and of main on 2026-12-21): `api (core)` about
+    # 11 minutes, `api (sessions)` about 13, `api (roles)` about 12, `api (audit)` about 8, `api (view-as)` about 8.5 and
+    # `api (content)` about 9. On those runs `core` took 13:00 and 14:27 with the session cases, 5:13 and 5:18 of them.
+    # Not yet measured as six sets. An `api` job of that package's pull request measured at 15:00 or more means a plan revision before its merge.
     #
     # The limit is the line (plan 1.4 package 10, D-1.4-ae): an overrun stops the job, so CI is not green.
     # A `stack` or `api` job stopped at its limit, on any run of any head of the pull request, means a plan revision

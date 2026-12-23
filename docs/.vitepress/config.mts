@@ -62,6 +62,7 @@ const adrs = [
   ['0038-ops-read-role', '0038 A read role for bi_app'],
   ['0039-report-object', '0039 The report object'],
   ['0040-folders', '0040 Folders'],
+  ['0041-content-permissions', '0041 Content permissions'],
   ['0042-nine-slots-and-building-ahead', '0042 Nine slots and building ahead'],
 ]
 
@@ -124,6 +125,7 @@ export default defineConfig({
           { text: 'Demo users', link: '/guide/demo-users' },
           { text: 'View as', link: '/guide/view-as' },
           { text: 'Audit log', link: '/guide/audit-log' },
+          { text: 'Developer guide', link: '/guide/developer' },
           { text: 'Repository layout', link: '/guide/repository' },
           { text: 'How we work', link: '/guide/workflow' },
         ],
@@ -173,6 +175,7 @@ export default defineConfig({
         items: [
           { text: 'Bill of materials', link: '/reference/versions' },
           { text: 'Configuration', link: '/reference/configuration' },
+          { text: 'HTTP API', link: '/reference/http-api' },
         ],
       },
       {

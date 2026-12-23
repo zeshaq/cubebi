@@ -288,3 +288,6 @@ providers. See the [backlog](backlog).
   by side also when they change the Docker setup, the agents' instructions or the rule pages.
 - 2026-12-23: Task 1.1.14 built (plan 2.7, "API faults"): a null report description and a fractional query-log `limit` answer 400 and
   name the field. Ids above 2147483647 had been fixed by folders (1.6.2); their missing API cases were added.
+- 2026-12-23: First half of task 1.6.3 built (plan 1.6 package 3, [ADR 0041](/decisions/0041-content-permissions)): view, edit and full access is
+  stored and checked on every report, dashboard and folder. Everything stays open to everyone until the second half, package 4, lets
+  people give and take access; that one ticks the task.

@@ -7,6 +7,11 @@ events from package 3 (task 1.7.3)
 `report.update` and `report.delete` and the object type `report`. The `chart.*` actions stay in both checks as history: their
 rows are kept, and no new one is written.
 
+**Later (2026-12-23):** migration 0009 (task 1.6.3, [ADR 0041](/decisions/0041-content-permissions)) adds `report.move`, `dashboard.move` and
+`folder.move`, which hold the ids of the old and the new folder, and `report.grant`, `dashboard.grant` and `folder.grant`, which hold a
+principal and its levels: for a person their subject, so such a record names a second person. A refusal about one piece of content
+is the `refused` record of a refusal by role, and the two share the limit of one per entry in 60 seconds.
+
 ## Context
 
 Until task 1.7.1, CubeBI kept no audit trail. The platform wrote a fixed-pattern auth log to its container log, which
