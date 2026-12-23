@@ -177,6 +177,7 @@ export default defineConfig({
         items: [
           { text: 'Bill of materials', link: '/reference/versions' },
           { text: 'Configuration', link: '/reference/configuration' },
+          { text: 'Test and tooling', link: '/reference/testing' },
           { text: 'HTTP API', link: '/reference/http-api' },
         ],
       },

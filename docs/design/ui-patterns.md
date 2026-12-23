@@ -41,7 +41,7 @@ behaviour, and the look is the one defined by the tokens below.
 
 ## Rules for every interface change
 
-- **R1, browser runs.** `./scripts/test-ui.sh` ([reference](/reference/configuration#interface-checks-test-ui-sh),
+- **R1, browser runs.** `./scripts/test-ui.sh` ([reference](/reference/testing#interface-checks-test-ui-sh),
   [ADR 0037](/decisions/0037-browser-driver-in-a-container)) is the way to drive a browser: Chromium in a container of
   ours, only against the builder's slot's copy, never the live address. A browser run outside it has its
   profile, home, XDG folders and temporary folder in the slot's scratch folder (rule 11 of the 1.3 plan, with its

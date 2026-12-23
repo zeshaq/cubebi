@@ -122,6 +122,7 @@ for each person (task 1.4.1), so the query log names who asked.
 
 ## Project records
 
+- [Contributing to CubeBI](CONTRIBUTING.md) covers proposals, local checks and pull requests.
 - **Roadmap:** `docs/roadmap/` (milestones, phases, tasks, open decisions)
 - **Decisions:** `docs/decisions/` (why it is built this way)
 - **Build log:** `docs/history/build-log.md` (how it was built, including what went wrong)

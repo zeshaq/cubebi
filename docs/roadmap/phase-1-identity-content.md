@@ -109,7 +109,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.8.10 | Releases: a changelog, release notes for each release, an upgrade guide for an existing install, and, for an operator who builds CubeBI from a pinned commit, the build steps, lock files and a list of everything downloaded (added on the owner's word, 2026-12-14) | M |  | ☐ |
 | 1.8.11 | A private record, outside this public repository, of the details of the environments CubeBI is deployed into (addresses, names, contacts), kept in DataMesh's own private repository (O23) with a rule for who keeps it current; the repository says only that it exists (added on the owner's word, 2026-12-14) | S |  | ☐ |
 | 1.8.12 | A developer guide: a module map of the platform service and the web client; how to add a route, a page, a migration, a realm script or a `verify.sh` check; and the request and response formats of the HTTP API (added on the owner's word, 2026-12-14) | M |  | ✅ |
-| 1.8.13 | Docs that people can read: `docs/reference/configuration.md` split into the operator's reference and the test and tooling reference, and a short contributor guide (`CONTRIBUTING.md`) that sums up the working rules for a person rather than an agent (added on the owner's word, 2026-12-14) | M |  | ☐ |
+| 1.8.13 | Docs that people can read: `docs/reference/configuration.md` split into the operator's reference and the test and tooling reference, and a short contributor guide (`CONTRIBUTING.md`) that sums up the working rules for a person rather than an agent (added on the owner's word, 2026-12-14) | M |  | ✅ |
 
 ## Exit criteria
 
@@ -307,3 +307,6 @@ providers. See the [backlog](backlog).
 - 2026-12-23: Sharing and content refusal pages (1.6.4), data-policy proofs (1.6.5), Admin directory (1.5.2) and the [people runbook](/runbooks/people-and-access) (1.5.3). [ADR 0043](/decisions/0043-admin-directory) records the separate read-only client.
 
 - 2026-12-23: The [Codex pool](/guide/workflow#source-builders-and-test-workers) separates 20 source builders from four reserved test workers. The original single-digit test resources and Claude workflow remain available. This does not close the remaining process work in 1.1.13.
+
+- 2026-12-23: Task 1.8.13 split the [operator configuration](/reference/configuration) and
+  [test and tooling](/reference/testing) references. Existing bookmarks still work. The contributor guide is in `CONTRIBUTING.md`.

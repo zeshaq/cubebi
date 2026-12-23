@@ -49,9 +49,9 @@ CUBEBI_SLOT=N TMPDIR=<scratch folder> ./scripts/test-ui.sh --only <file>
 CUBEBI_SLOT=N TMPDIR=<scratch folder> ./scripts/rehearse-rebuild.sh --remove
 ```
 
-`CUBEBI_SLOT` says which checkout you work in ([Slots](/reference/configuration#slots)). Never run tests that write against
-the live stack. The options of each script are in the configuration reference: [API tests](/reference/configuration#api-tests),
-[browser checks](/reference/configuration#interface-checks-test-ui-sh).
+`CUBEBI_SLOT` says which checkout you work in ([Slots](/reference/testing#slots)). Never run tests that write against
+the live stack. For script options, see [API tests](/reference/testing#api-tests) and
+[browser checks](/reference/testing#interface-checks-test-ui-sh).
 
 ## Module map: the platform service
 
@@ -255,7 +255,7 @@ question for the plan: read [ADR 0004](/decisions/0004-server-side-cube-proxy) a
    files that `grep -rn rail-items tests/ui` finds.
 6. **The quick copy.** If the new file decides something by role, add a `refuse` row for it to `QUICK_TABLE` in
    `scripts/rehearse-rebuild.sh`, above the `allow` rows, and a case to the script's self-test. A later fix of that file then
-   needs the full proof ([The quick copy](/reference/configuration#the-quick-copy)).
+   needs the full proof ([The quick copy](/reference/testing#the-quick-copy)).
 
 Look at the page in light and dark, at a wide and a narrow width. `./scripts/test-ui.sh` takes those screenshots.
 
