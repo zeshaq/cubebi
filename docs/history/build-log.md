@@ -11120,3 +11120,8 @@ Numeric cells follow model currency and precision. Missing measures stay blank i
 Retired the Kimi launcher, container definition, managed policy, slot resources and CI step at the owner's request.
 The project uses Codex and OpenCode with Muse. Claude agent models, permissions and fallback instructions remain.
 Historical decisions and review records still describe the former builder.
+
+## 2026-12-23 · Builder capacity trial
+
+Expanded the source pool to 32 independent worktrees. Test capacity stays at four workers.
+The coordinator records local timing events for queues, starts, results and manual reviews.

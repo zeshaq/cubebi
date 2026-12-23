@@ -11,12 +11,13 @@ Formal review gates, mandatory fingerprints, complete per-package rebuild rehear
 
 ### Source builders and test workers
 
-The Codex coordinator can launch up to **20 OpenCode builders**. Each has a branch and source worktree, such as `builder/10` in `cubebi-builder10`. The builder number never selects a network, volume, port or Docker project. The existing single-digit test slots and Claude configuration remain available.
+The Codex coordinator can launch up to **32 OpenCode builders**. Each has a branch and source worktree, such as `builder/10` in `cubebi-builder10`. The builder number never selects a network, volume, port or Docker project. The existing single-digit test slots and Claude configuration remain available.
 
 OpenCode defaults to `comptech/comptech-ai`. A host with two approved Muse endpoints can set
 `~/.config/cubebi/builder-models.json` to `["comptech/comptech-ai", "cubebi-gpu0/comptech-ai"]`.
 The pool assigns aliases in order by builder number, repeating the list. Odd slots use the first endpoint and even slots
 use the second. Check the assignments with `./scripts/builder-pool.py status`. The file contains aliases only.
+Use `scripts/builder-pool.py batch LABEL` before a trial. Record reviews with `scripts/builder-pool.py review accepted 1 2` (or `reworked` or `discarded`) and finished roadmap work with `scripts/builder-pool.py merged 2.3.1` after merge. These commands only record local events under `.git/cubebi-pool/`. Use a non-sensitive label.
 Keep provider URLs and keys in the local OpenCode configuration. Move the routing file aside to restore the default
 for new launches. Existing processes keep their chosen endpoint. A failed job stays on its worktree for review.
 
@@ -27,7 +28,7 @@ From the main checkout, use Python 3, Git and OpenCode with the locally configur
 ./scripts/builder-pool.py status
 ./scripts/builder-pool.py build 1 /path/to/first-brief.txt &
 first=$!
-./scripts/builder-pool.py build 20 /path/to/second-brief.txt &
+./scripts/builder-pool.py build 32 /path/to/second-brief.txt &
 second=$!
 wait "$first"
 wait "$second"
@@ -39,7 +40,7 @@ Each run pins `main` or the supplied `--base REF` once. A busy builder, unexpect
 
 ```sh
 ./scripts/builder-pool.py test builder/01
-./scripts/builder-pool.py test builder/20 --stack
+./scripts/builder-pool.py test builder/32 --stack
 ```
 
 Only submit reviewed commits. The first command runs the web tests with Node in a temporary archive. The second runs the existing isolated rebuild and integration tests against the submitted commit. Test submissions wait for an available worker for up to 90 minutes by default (`--wait` sets seconds, zero tries once). Every job resolves the commit before waiting. Test and builder locks are separate and shared across checkouts. A test releases its worker on exit. A dirty worktree or kept rehearsal directory prevents reuse. Check interrupted jobs before restarting. A full rehearsal still obeys its own disk and ticket limits. A web test needs neither a stack nor its own database.
