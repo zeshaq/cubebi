@@ -73,7 +73,7 @@ A tile with an active condition it cannot use shows a notice. Expand it to see t
 remain in force. Clearing a control leaves the reader's data access rules unchanged.
 
 An SQL chart widget can map parameter names to filter widget IDs with `"parameters": {"ch": "channel-filter"}`.
-A mapped control supplies one typed value. A missing, invalid or excluded control blocks the query.
+A mapped control uses equality and supplies one value of the same type as the parameter. A missing, invalid or excluded control blocks the query.
 See [Explore with Semantic SQL](/guide/getting-started#explore-with-semantic-sql).
 
 For Semantic SQL, users with SQL permission can apply controls through Cube's `/v1/sql-filters` endpoint.

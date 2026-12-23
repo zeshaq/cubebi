@@ -7,7 +7,7 @@ export default function SqlEditor({ sql = '', onChange, onRun, onConvert, onDete
   const handleKeyDown = (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
-      onRun?.();
+      if (!loading) onRun?.();
     }
   };
 

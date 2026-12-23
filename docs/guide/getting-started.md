@@ -188,7 +188,7 @@ GROUP BY 1
 ```
 
 Choose **Find parameters**, select the string type for `ch`, enter `Web` and press **Run** or Ctrl+Enter.
-Each parameter takes one value. Use **Set as default** to store a value with the report. People with
+Each parameter takes one value. On a saved report choose **Apply parameters** to run with edited values. Use **Set as default** to store a value with the report. People with
 access to the SQL report can read defaults. Enter a report name and save after a successful run.
 Open a saved report from Reports, then choose **Edit SQL** to change its statement.
 
@@ -198,7 +198,7 @@ can convert the statement back to the same fields. If a query cannot make that r
 start with blank SQL. Converting never changes the original saved report.
 
 To use a parameter on a dashboard, add a filter and open the SQL tile settings. Under **SQL parameter
-controls**, select the filter for the parameter. Pick one value. Without a mapping, the tile uses the
+controls**, select a matching equality filter for the parameter. Pick one value. Without a mapping, the tile uses the
 report default or prompts for a missing value. Exclude the tile from other active controls that
 require a SQL rewrite. The current Cube version cannot rewrite a statement containing placeholders.
 

@@ -143,20 +143,32 @@ export function asSql(query) {
   const names = [...q.dimensions, ...q.timeDimensions.map((t) => t.dimension), ...q.measures];
   const where = [];
   const td = q.timeDimensions[0];
-  if (td?.dateRange) where.push(`${memberOf(td.dimension).member} >= '${td.dateRange[0]}' AND ${memberOf(td.dimension).member} <= '${td.dateRange[1]}'`);
+  if (td?.dateRange) {
+    const [start, end] = td.dateRange;
+    const member = memberOf(td.dimension).member;
+    let upper = `<= '${end}'`;
+    if (end.length === 10) {
+      if (end === '9999-12-31') return null;
+      const next = new Date(Date.parse(end) + 86400000).toISOString().slice(0, 10);
+      upper = `< '${next}'`;
+    }
+    where.push(`${member} >= '${start}' AND ${member} ${upper}`);
+  }
   for (const f of q.filters) {
     const m = memberOf(f.member).member;
     if (f.operator === 'set') where.push(`${m} IS NOT NULL`);
     else if (f.operator === 'notSet') where.push(`${m} IS NULL`);
     else if (f.operator === 'contains' || f.operator === 'notContains') {
       const pattern = f.values[0].replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_').replaceAll("'", "''");
-      where.push(`${m} ${f.operator === 'contains' ? '' : 'NOT '}LIKE '%${pattern}%' ESCAPE '\\'`);
+      const like = `ILIKE '%${pattern}%' ESCAPE '\\'`;
+      where.push(f.operator === 'contains' ? `${m} ${like}` : `(${m} NOT ${like} OR ${m} IS NULL)`);
     } else if (f.operator === 'gt' || f.operator === 'gte' || f.operator === 'lt' || f.operator === 'lte') {
       where.push(`${m} ${{ gt: '>', gte: '>=', lt: '<', lte: '<=' }[f.operator]} ${numeric(f.values[0])}`);
     } else if (f.operator === 'equals' || f.operator === 'notEquals') {
       const lits = f.values.map(literal).join(', ');
-      where.push(f.values.length === 1 ? `${m} ${f.operator === 'equals' ? '=' : '<>'} ${lits}`
-        : `${m} ${f.operator === 'equals' ? 'IN' : 'NOT IN'} (${lits})`);
+      const one = f.values.length === 1;
+      if (f.operator === 'equals') where.push(one ? `${m} = ${lits}` : `${m} IN (${lits})`);
+      else where.push(`(${m} ${one ? '<> ' + lits : 'NOT IN (' + lits + ')'} OR ${m} IS NULL)`);
     }
   }
   let sql = `SELECT ${select.join(', ')} FROM ${q.view}`;

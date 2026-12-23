@@ -39,10 +39,12 @@ export default function ReportView({ id, paper = false }) {
   const sql = isSqlReport(report);
   const allowed = mayRun(report, can);
   const [values, setValues] = useState({});
+  const [applied, setApplied] = useState({});
+  const pending = JSON.stringify(values) !== JSON.stringify(applied);
   const definitions = allowed && sql && report.query?.params;
   const bound = allowed && definitions?.length ? bindParams(definitions, values) : null;
   const requested = report && !sql ? filteredReport(report.query, picks)
-    : bound?.error ? null : bound ? { sql: report.query.sql, params: bound.params } : report?.query;
+    : bound?.error || pending ? null : bound ? { sql: report.query.sql, params: bound.params } : report?.query;
   const {
     loading, slow, stopped, stop, loadedAt, error: queryError, reference, retry, resultSet, query,
   } = useCubeQuery(allowed ? requested : null, { slowAfter: 30_000, viz: report?.viz || {}, kind: sql ? 'sql' : 'json' });
@@ -89,7 +91,13 @@ export default function ReportView({ id, paper = false }) {
         <Button onClick={() => setPicks([])}>Reset filters</Button>
       </div>}
       {!paper && allowed && definitions?.length > 0 &&
-        <SqlParams params={definitions} values={values} onChange={setValues} />}
+        <form onSubmit={event => {
+          event.preventDefault();
+          if (!bound.error) setApplied(values);
+        }}>
+          <SqlParams params={definitions} values={values} onChange={setValues} />
+          <Button type="submit" disabled={!!bound.error || !pending}>Apply parameters</Button>
+        </form>}
       {bound?.error && <p role="alert">{bound.error}</p>}
       <div className="card result">
         {!allowed && <NoAccess compact />}

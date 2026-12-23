@@ -456,6 +456,13 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
 
   // The query that is run, shown and saved: a saved report's query as stored until its fields change (exploreQuery.js).
   const runQuery = useMemo(() => (saved ? queryToStore(saved.query, q) : toCubeQuery(q)), [saved, q]);
+  const [converting, setConverting] = useState(false);
+  const conversionId = useRef(0);
+  useLayoutEffect(() => {
+    setConverting(false);
+    setConversion('');
+    return () => { conversionId.current++; };
+  }, [runQuery]);
   const ready = queryReady(runQuery);
   const {
     loading, slow, stopped, error, reference, retry, stop, resultSet, loadedAt, query: loadedQuery,
@@ -744,16 +751,20 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       }} />;
   }
   const startSql = async () => {
+    if (converting) return;
+    const request = ++conversionId.current;
     setConversion('');
     if (!ready) { setWorkspace({ sql: '' }); return; }
-    const sql = asSql(runQuery);
+    setConverting(true);
     try {
+      const sql = asSql(runQuery);
       if (sql && sql.length <= 8192 && equivalent(runQuery, await asFields(sql))) {
-        setWorkspace({ sql });
+        if (request === conversionId.current) setWorkspace({ sql });
         return;
       }
     } catch { /* The existing report and all selections remain in place. */ }
-    setConversion('These fields cannot be converted exactly. Start with a blank statement instead.');
+    finally { if (request === conversionId.current) setConverting(false); }
+    if (request === conversionId.current) setConversion('These fields cannot be converted exactly. Start with a blank statement instead.');
   };
   if (['missing', 'unshared', 'refused', 'error'].includes(opening.status)) {
     return (
@@ -912,7 +923,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
             />
           )}
           controls={<>
-            {can(SQL_PERMISSION) && <Button onClick={startSql}>Semantic SQL</Button>}
+            {can(SQL_PERMISSION) && <Button disabled={converting} onClick={startSql}>{converting ? 'Converting…' : 'Semantic SQL'}</Button>}
             {saved && (
             <>
               {dirty && (
