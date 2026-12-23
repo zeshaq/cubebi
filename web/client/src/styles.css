@@ -501,3 +501,10 @@ button.link:hover { text-decoration: underline; background: none; }
 .directory-details dt { color: var(--ink-2); font-size: 12px; }
 .directory-details dd { margin: 0; overflow-wrap: anywhere; }
 .directory-change { margin: 0; }
+
+.drill-cell button {
+  border: 0; background: transparent; min-height: 0; padding: 0; font: inherit;
+  color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.drill-cell button:hover { text-decoration-style: solid; }
+.side-panel:has(.data-table) { width: min(52rem, 100vw); }

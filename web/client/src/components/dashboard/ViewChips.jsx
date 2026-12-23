@@ -3,7 +3,7 @@ import { defaults } from './viewState.js';
 
 const display = value => value === null ? 'No value' : value === '' ? 'Empty text' : value;
 
-export default function ViewChips({ view, change }) {
+export default function ViewChips({ view, change, paper = false }) {
   if (!view.cross.size && !view.values.size) return null;
   return (
     <div className="dashboard-picks">
@@ -12,7 +12,7 @@ export default function ViewChips({ view, change }) {
         const label = control.label || control.member;
         const description = values.length ? control.operator + ' ' + values.map(display).join(', ') : 'cleared';
         return (
-          <Button key={id} onClick={() => {
+          <Button disabled={paper} key={id} onClick={() => {
             const next = new Map(view.values);
             next.delete(id);
             change({ values: next });
@@ -20,7 +20,7 @@ export default function ViewChips({ view, change }) {
         );
       })}
       {[...view.cross].flatMap(([id, picks]) => picks.map((pick, index) => (
-        <Button key={id + ':' + index} onClick={() => {
+        <Button disabled={paper} key={id + ':' + index} onClick={() => {
           const next = new Map(view.cross);
           if (picks.length === 1) next.delete(id);
           else next.set(id, picks.filter((_, i) => i !== index));
@@ -30,7 +30,7 @@ export default function ViewChips({ view, change }) {
           {pick.parts.map(p => p.member + ' = ' + display(p.value)).join(', ')} ×
         </Button>
       )))}
-      <Button onClick={() => change(defaults())}>Reset filters</Button>
+      {!paper && <Button onClick={() => change(defaults())}>Reset filters</Button>}
     </div>
   );
 }

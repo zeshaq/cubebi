@@ -8,6 +8,8 @@ cubes:
         sql: "{CUBE}.customer_id = {customers}.id"
     dimensions:
       - name: id
+        title: Order number
+        description: Unique number of an order, shared by every line on that order.
         sql: id
         type: number
         primary_key: true
@@ -36,6 +38,7 @@ cubes:
         type: time
     measures:
       - name: count
+        drill_members: [id, created_at, status, channel, customers.country, customers.segment]
         title: Orders
         description: Number of orders, whatever their status.
         meta:
@@ -56,6 +59,7 @@ cubes:
         filters:
           - sql: "{CUBE}.status = 'returned'"
       - name: return_rate
+        drill_members: [id, created_at, status, channel, customers.country, customers.segment]
         title: Return rate
         description: Returned orders in percent of all orders, whatever their status.
         meta:
@@ -67,6 +71,7 @@ cubes:
         type: number
         format: percent
       - name: customers_count
+        drill_members: [id, created_at, status, channel, customers.country, customers.segment]
         title: Buying customers
         description: Number of different customers who placed an order.
         meta:

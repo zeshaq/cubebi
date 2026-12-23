@@ -1,0 +1,112 @@
+/* Authenticated print views of reports and dashboards. The view wraps its content in .paper and puts
+   Print / Back controls in .paper-toolbar. This sheet is loaded after styles.css: on screen it is a
+   centred, light preview; when printing it becomes A4 landscape, flows across pages, and keeps the
+   title, alerts, text and charts while dropping controls and edit chrome. */
+
+@page {
+  size: A4 landscape;
+  margin: 12mm;
+}
+
+.paper {
+  /* The light theme, scoped to the preview so a dark app theme never reaches the paper. */
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --code: #f3f3f3;
+  --wash: rgba(35, 112, 205, 0.08);
+  --border: rgba(11, 11, 11, 0.10);
+  --hairline: #e7e7e7;
+  --control-border: #8a8a8a;
+  --ink: #191919;
+  --ink-2: #666666;
+  --accent: #2168be;
+  --accent-ink: #ffffff;
+  --danger: #c42f30;
+  --danger-ink: #ffffff;
+  --warning: #8f5b00;
+  --success: #1b7a2b;
+  --focus: #2168be;
+  --backdrop: rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 8px 30px rgba(0, 0, 0, 0.18);
+  font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--surface);
+  width: min(1032px, calc(100% - 32px));
+  margin: 24px auto 48px;
+  padding: 32px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.paper,
+.paper * {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.paper-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: min(1032px, calc(100% - 32px));
+  margin: 24px auto 12px;
+}
+
+.paper h1 {
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.paper .muted {
+  color: var(--ink-2);
+}
+
+.paper .dashboard-markdown {
+  line-height: 1.5;
+}
+
+.paper .dashboard-markdown > :first-child {
+  margin-top: 0;
+}
+
+.paper .dashboard-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+/* Lay out tiles in reading order so a fixed grid height cannot crop a printed table. */
+.paper .canvas-grid, .paper .dash-grid, .paper .stack-items { display: block; }
+.paper .canvas-widget, .paper .canvas-body, .paper .canvas-group, .paper .tile,
+.paper .result, .paper .table-wrap, .paper .tile-body {
+  height: auto; max-height: none; overflow: visible;
+}
+.paper .canvas-widget, .paper .tile { margin-block: 12px; }
+.paper .dashboard-picks button { opacity: 1; }
+.paper .page { max-width: none; margin: 0; padding: 0; }
+.paper .data-table { width: 100%; table-layout: fixed; }
+.paper .data-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; position: static; }
+
+@media print {
+  body:has(.paper) { margin: 0; background: white; }
+  .paper {
+    display: block; width: auto; max-width: none; margin: 0; padding: 0;
+    box-shadow: none; border: 0; border-radius: 0;
+  }
+  .paper-toolbar, .paper .tile-row, .paper .canvas-tabs, .paper .canvas-feedback,
+  .paper button:not(.dashboard-picks button), .paper .canvas-filter { display: none !important; }
+  .paper :is(.tile, .chart-drawing, .kpi, tr, .error-state, .no-access) { break-inside: avoid; }
+  .paper :is(.page-header, h1, h2, h3) { break-after: avoid; }
+  .paper thead { display: table-header-group; }
+  .paper a { color: var(--ink); text-decoration: none; }
+}

@@ -73,13 +73,13 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.5.1 | Drill-down on a value using `drill_members`, and time drill-down through granularities | M | 2.2.2 | ☐ |
+| 2.5.1 | Drill-down on a value using `drill_members`, and time drill-down through granularities | M | 2.2.2 | ✅ |
 | 2.5.2 | Drill-through: dimension `links` with a `dashboard:` target in the model, dashboard slugs, and a landing dashboard that applies the passed filters | M | 2.3.4 | ☐ |
 | 2.5.3 | Value menu on a mark or cell (filter, exclude, drill, copy, open link) | S | 2.5.1, 2.4.1 | ☐ |
 
 The first controls cover equality, defaults and clearing. Clicks on six drawing types drive removable filters on other
 matching charts. The dashboard switch and per-chart opt-out are available. Links preserve the current date range, filters and chart selections. Model-based applicability, value lists
-and drill menus remain open. Layout files require existing reports. Full workbook exchange remains in 2.9.1.
+and the full value menu remain open. See [drill-down and printing](/guide/drill). Layout files require existing reports. Full workbook exchange remains in 2.9.1.
 
 ### 2.6 Charts and tables
 

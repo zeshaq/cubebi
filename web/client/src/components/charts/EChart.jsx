@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Skeleton from '../../ui/Skeleton.jsx';
 import ErrorState from '../../ui/ErrorState.jsx';
 import { chartLibrary } from './library.js';
+import { markOfPoint } from '../interaction/marks.js';
 import { pickForClick } from './pickForClick.js';
 import './charts.css';
 
@@ -32,7 +33,7 @@ export default function EChart({ library = shared, ...props }) {
   );
 }
 
-function Drawing({ option, name, height, points, onPick, echarts }) {
+function Drawing({ option, name, height, points, onPick, onMark, echarts }) {
   const el = useRef(null);
   const inst = useRef(null);
   useEffect(() => {
@@ -41,7 +42,7 @@ function Drawing({ option, name, height, points, onPick, echarts }) {
     ro.observe(el.current);
     return () => { ro.disconnect(); inst.current?.dispose(); inst.current = null; };
   }, [echarts]);
-  const interactive = Boolean(points && onPick);
+  const interactive = Boolean(points && (onPick || onMark));
   useEffect(() => {
     // A line without symbols has no reliable dataIndex on its stroke. Expose point targets on interactive charts.
     const drawn = interactive ? {
@@ -51,14 +52,21 @@ function Drawing({ option, name, height, points, onPick, echarts }) {
     inst.current?.setOption(drawn, true);
   }, [option, interactive]);
   useEffect(() => {
-    if (!points || !onPick) return;
+    if (!interactive) return;
     const chart = inst.current;
     const click = (event) => {
+      if (!onPick) {
+        const { componentType, dataIndex, seriesIndex } = event;
+        if (componentType !== 'series' || !Number.isInteger(dataIndex) || !Number.isInteger(seriesIndex)) return;
+        const mark = markOfPoint(points, dataIndex, seriesIndex);
+        if (mark?.measure && !mark.copyOnly && mark.value != null) onMark(mark);
+        return;
+      }
       const pick = pickForClick(points, event);
       if (pick) onPick(pick);
     };
     chart.on('click', click);
     return () => { if (!chart.isDisposed()) chart.off('click', click); };
-  }, [points, onPick]);
+  }, [points, onPick, onMark, interactive]);
   return <div ref={el} className="chart-drawing" role="img" aria-label={name} style={{ height }} />;
 }

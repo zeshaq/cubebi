@@ -11133,3 +11133,11 @@ All 32 builders returned regression drafts in 146 seconds. The inference queue p
 and cleared around 61 seconds in. Corrected assumptions about date direction, time grouping and grid width.
 The combined suite passed 456 web tests. The eight reviewers finished in 48 seconds after corrections.
 These were test additions, so the trial did not measure roadmap throughput.
+
+## 2026-12-23 · Report and dashboard drill-down and printing
+
+Tasks 2.5.1 and 4.2.2 share the report and dashboard pages. Six Muse builders worked on the panel,
+table cells, print styles, routes, tests and guide. Added order numbers and measure drill fields in
+the two sample views. Cube 1.8.35 returned orders of every status for the two filtered counts even with
+measureFilter, so their detail rows are disabled as planned. A country-restricted test on an isolated
+warehouse verified row scope and cost masking. The signed-in print views use the same data and role checks.

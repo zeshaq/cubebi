@@ -1,8 +1,9 @@
 import { tableRows, tableValue } from './result/tableRows.js';
 import { formatNumber, formatTime } from '../format.js';
 import { describe } from './charts/shape.js';
+import { markOfCell } from './interaction/marks.js';
 
-export default function DataTable({ resultSet, query, maxRows = 1000 }) {
+export default function DataTable({ resultSet, query, maxRows = 1000, onMark }) {
   const d = describe(resultSet, query);
   const cols = resultSet.tableColumns();
   const rows = tableRows(resultSet);
@@ -18,12 +19,31 @@ export default function DataTable({ resultSet, query, maxRows = 1000 }) {
           <tr>{cols.map((c) => <th key={c.key} className={c.type === 'number' ? 'num' : ''}>{c.shortTitle || c.title}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.slice(0, maxRows).map((r, i) => (
-            <tr key={i}>{cols.map((c) => <td key={c.key} className={c.type === 'number' ? 'num' : ''}>{cell(c, tableValue(r, c.dataIndex))}</td>)}</tr>
-          ))}
+          {rows.slice(0, maxRows).map((r, i) => {
+            const normalized = onMark
+              ? Object.fromEntries(cols.map((c) => [c.key, tableValue(r, c.dataIndex)]))
+              : null;
+            return (
+              <tr key={i}>{cols.map((c) => {
+                const value = tableValue(r, c.dataIndex);
+                const mark = onMark && value !== null && value !== undefined && !Number.isNaN(value)
+                  && query?.measures?.includes(c.key)
+                  ? markOfCell(query, c.key, normalized)
+                  : null;
+                if (!mark || mark.copyOnly || !mark.measure) {
+                  return <td key={c.key} className={c.type === 'number' ? 'num' : ''}>{cell(c, value)}</td>;
+                }
+                return (
+                  <td key={c.key} className={[c.type === 'number' ? 'num' : '', 'drill-cell'].filter(Boolean).join(' ')}>
+                    <button type="button" onClick={() => onMark(mark)}>{cell(c, value)}</button>
+                  </td>
+                );
+              })}</tr>
+            );
+          })}
         </tbody>
       </table>
-      {rows.length > maxRows && <p className="muted small">Showing {maxRows} of {rows.length} rows.</p>}
+      {rows.length > maxRows && <p className="muted small">Showing {maxRows} of {maxRows === 500 ? 'at least ' : ''}{rows.length} rows.</p>}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Explore from './pages/Explore.jsx';
 import Home from './pages/Home.jsx';
+import { printRoute } from './components/printRoute.js';
+import './print.css';
 import Dashboards from './pages/Dashboards.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Model from './pages/Model.jsx';
@@ -239,6 +241,23 @@ export default function App() {
   };
 
   const context = contextSentence(latest);
+  const paper = printRoute(hash);
+  if (paper) {
+    return (
+      <main className="paper">
+        {context && <p role="status">{context}</p>}
+        <ViewChangedNotice shown={held} unsaved={unsaved} onLoadAgain={loadAgain} />
+        <SessionServiceBanner count={retryCount} />
+        <nav className="paper-toolbar">
+          <a href={paper.back}>Back to {paper.kind === 'reports' ? 'report' : 'dashboard'}</a>
+          <button type="button" onClick={() => window.print()}>Print</button>
+        </nav>
+        {paper.kind === 'reports'
+          ? <ReportView key={paper.id} id={paper.id} paper />
+          : <Dashboard key={paper.id} id={paper.id} paper navigate={navigate} tellUnsaved={tellUnsaved} />}
+      </main>
+    );
+  }
   return (
     <Shell
       section={section}

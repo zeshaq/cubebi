@@ -6,6 +6,7 @@ import { isSqlReport, mayRun } from '../components/reportQuery.js';
 import { isContentRefusal, mayShare } from '../components/sharing/contentAccess.js';
 import ContentRefused from '../components/sharing/ContentRefused.jsx';
 import SharePanel from '../components/sharing/SharePanel.jsx';
+import DrillPanel from '../components/interaction/DrillPanel.jsx';
 import useCubeQuery from '../components/useCubeQuery.js';
 import Button from '../ui/Button.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
@@ -19,7 +20,8 @@ import { describeReport } from './Reports.jsx';
 // role when the report is Semantic SQL. Such a report is shown as a table; a role without cube.semantic-sql gets the
 // no-access state in its place, and nothing is asked of Cube (the server would refuse it).
 const CRUMBS = [{ label: 'Reports', href: '#/reports' }];
-export default function ReportView({ id }) {
+export default function ReportView({ id, paper = false }) {
+  const [drill, setDrill] = useState(null);
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [shareOpen, setShareOpen] = useState(false);
@@ -50,16 +52,19 @@ export default function ReportView({ id }) {
     );
   }
   if (!report) return <div className="page"><Skeleton lines={4} block /></div>;
+  const onMark = !paper && !sql && !loading && !shareOpen && resultSet
+    ? mark => setDrill({ query, mark, answered: resultSet.query().timeDimensions }) : undefined;
   const type = sql ? 'table' : report.viz?.type || 'table';
   return (
-    <div className={shareOpen ? "page with-panel" : "page"}>
+    <div className={shareOpen || drill ? "page with-panel" : "page"}>
       <PageHeader
-        crumbs={CRUMBS}
+        crumbs={paper ? [] : CRUMBS}
+        primary={!paper && allowed && <a href={`#/print/reports/${id}`}>Print view</a>}
         title={report.name}
-        controls={!['table', 'kpi'].includes(type) && (
+        controls={!paper && !sql && type !== 'table' && (
           <Button onClick={() => setShowTable((s) => !s)}>{showTable ? 'Show chart' : 'Show table'}</Button>
         )}
-        share={mayShare(report, can('content.write')) && <Button onClick={() => setShareOpen(true)}>Share</Button>}
+        share={!paper && !drill && mayShare(report, can('content.write')) && <Button onClick={() => setShareOpen(true)}>Share</Button>}
       />
       {report.description && <p className="muted">{report.description}</p>}
       <p className="muted small">
@@ -76,12 +81,13 @@ export default function ReportView({ id }) {
           <span>Still working…</span><Button onClick={stop}>Stop waiting</Button>
         </div>}
         {stopped && <p role="status">Stopped waiting. <Button onClick={retry}>Retry</Button></p>}
-        {allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(report.query) &&
+        {!paper && allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(report.query) &&
           <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={report.name} />}
         {allowed && !stopped && !queryError && resultSet && query && (showTable
-          ? <DataTable resultSet={resultSet} query={query} maxRows={1000} />
-          : <Chart resultSet={resultSet} query={query} type={type} options={report.viz?.options} height={400} />)}
+          ? <DataTable onMark={onMark} resultSet={resultSet} query={query} maxRows={1000} />
+          : <Chart onMark={onMark} resultSet={resultSet} query={query} type={type} options={report.viz?.options} height={400} />)}
       </div>
+      {drill && <DrillPanel source={drill} onClose={() => setDrill(null)} />}
       <SharePanel kind="report" id={id} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   );

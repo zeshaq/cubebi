@@ -27,6 +27,7 @@ const modelDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 // Every member each view shows: its name in the view, and the cube and member it comes from.
 const VIEWS = {
   sales: {
+    order_id: 'orders.id',
     ordered_at: 'line_items.ordered_at',
     revenue: 'line_items.revenue',
     units: 'line_items.units',
@@ -45,6 +46,7 @@ const VIEWS = {
     segment: 'customers.segment',
   },
   orders_overview: {
+    order_id: 'orders.id',
     created_at: 'orders.created_at',
     status: 'orders.status',
     channel: 'orders.channel',
