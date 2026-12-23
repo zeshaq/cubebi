@@ -255,6 +255,9 @@ test('an answer fails when any whole row differs', () => {
     ['off by one in the third figure, not whole', truthOf(['v.sum'], [['123.4']]), table(['v.sum'], ['124.4'])],
     ['0.12% off, not whole', truthOf(['v.sum'], [['1234.5']]), table(['v.sum'], ['1236.0'])],
     ['null against 0', KINDS_AND_SUMS, table(['v.kind', 'v.sum'], ['A', '1234.5'], ['B', '987.25'], ['C', 0])],
+    ['a missing cell against null', KINDS_AND_SUMS, [{ k: 'A', n: '1234.5' }, { k: 'B', n: '987.25' }, { k: 'C' }]],
+    ['an overflowing exponent', truthOf(['v.sum'], [['123.4']]), table(['v.sum'], ['1e999'])],
+    ['a nonexistent date', truthOf(['v.at.day'], [['2026-03-02']]), table(['day'], ['2026-02-30'])],
     ['0 against null', truthOf(['v.sum'], [[0]]), table(['v.sum'], [null])],
     ['a row repeated on one side only', truthOf(['v.kind'], [['A'], ['A'], ['B']]), table(['v.kind'], ['A'], ['B'], ['B'])],
     ['one row too many', truthOf(['v.kind'], [['A']]), table(['v.kind'], ['A'], ['A'])],
@@ -274,6 +277,10 @@ test('a failed query, a failed truth and an agent that broke off are errors', ()
   const { question, results } = KINDS_AND_SUMS;
   const good = { shown: results.persona, text: '' };
   const cases = [
+    [question, results, null, /answer cannot be read/],
+    [question, results, { shown: { rows: [[]] }, text: '' }, /shown has no rows that can be read/],
+    [question, { persona: { rows: [null] } }, good, /truth has no readable rows/],
+    [HIDDEN.question, { ...HIDDEN.results, seen_by: { rows: [3] } }, good, /truth has no readable rows/],
     [question, results, { shown: { error: 'timeout' }, text: '' }, /shown query failed: timeout/],
     [question, results, { shown: {}, text: '' }, /shown has no rows that can be read/],
     [truthOf(['v.sum'], []).question, { persona: { rows: [] } }, { shown: {}, text: '' }, /shown has no rows that can be read/],

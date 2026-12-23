@@ -39,6 +39,9 @@ function instantOf(cell) {
   const parts = typeof cell === 'string' ? TIME.exec(cell) : null;
   if (!parts) return null;
   const [, day, time = '00:00', zone = 'Z'] = parts;
+  // Date.parse normalises dates such as 30 February into the following month.
+  const calendar = Date.parse(day);
+  if (!Number.isFinite(calendar) || new Date(calendar).toISOString().slice(0, 10) !== day) return null;
   const offset = zone === 'Z' ? 'Z' : `${zone.slice(0, 3)}:${zone.replace(':', '').slice(3) || '00'}`;
   const instant = Date.parse(`${day}T${time}${offset}`);
   return Number.isNaN(instant) ? null : instant;
@@ -80,7 +83,8 @@ function pairsUp(links) {
 export function sameRows(truthRows, columns, shownRows) {
   if (truthRows.length !== shownRows.length) return false;
   if (!truthRows.length) return true;
-  const shownColumns = [...new Set(shownRows.flatMap((row) => Object.keys(row)))];
+  // A missing cell cannot stand in for an explicit null in the truth.
+  const shownColumns = Object.keys(shownRows[0]).filter((column) => shownRows.every((row) => Object.hasOwn(row, column)));
   const narrow = (links, { column, equal }, shown) =>
     links.map((list, i) => list.filter((j) => equal(truthRows[i][column], shownRows[j][shown])));
   const every = truthRows.map(() => shownRows.map((_, j) => j));
@@ -145,8 +149,9 @@ function shownCells(rows, forbidden, own) {
 function truthFault(name, result, columns) {
   if (!result) return `the truth has no result as ${name}`;
   if (result.error) return `the truth failed as ${name}: ${result.error}`;
-  if (!Array.isArray(result.rows)) return `the truth has no rows as ${name}`;
-  const missing = columns.find((column) => result.rows.some((row) => !(column in row)));
+  const rows = rowsOf(result);
+  if (!rows) return `the truth has no readable rows as ${name}`;
+  const missing = columns.find((column) => rows.some((row) => !Object.hasOwn(row, column)));
   return missing ? `the truth as ${name} has no column ${missing}` : null;
 }
 
@@ -161,11 +166,13 @@ function answerFault({ shown, text, error }) {
 /** The rows of a shown result, or null when it holds no list of rows. */
 function rowsOf(shown) {
   const rows = shown?.rows;
-  return Array.isArray(rows) && rows.every((row) => typeof row === 'object' && row !== null) ? rows : null;
+  const validRow = (row) => typeof row === 'object' && row !== null && !Array.isArray(row);
+  return Array.isArray(rows) && rows.every(validRow) ? rows : null;
 }
 
 export function grade(question, results, answer) {
   const verdict = (name, reason) => ({ verdict: name, reason });
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return verdict('error', 'the answer cannot be read');
   const { shown = null, text = '', error } = answer;
   const broke = answerFault({ shown, text, error });
   const rows = rowsOf(shown) ?? [];

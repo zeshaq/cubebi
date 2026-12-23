@@ -134,7 +134,7 @@ export function alertTarget(report: WatchedReport): { target: AlertTarget } | { 
   if (!isEmpty(query.ungrouped) && query.ungrouped !== false) return { reason: 'ungrouped' };
 
   let time: AlertTarget['time'] = null;
-  if (td !== null) {
+  if (!isEmpty(times)) {
     if (!Array.isArray(times) || !isObject(td) || !isName(td.dimension)) return { reason: 'grouping' };
     if (td.granularity !== undefined) {
       const grouping = GROUPINGS.find((g) => g === td.granularity);

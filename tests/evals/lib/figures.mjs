@@ -12,7 +12,8 @@ const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 /** A cell as a number, or null. Cube gives most numbers as text. A text such as 007 is a code, not a number. */
 export function numberOf(cell) {
   if (typeof cell === 'number') return Number.isFinite(cell) ? cell : null;
-  return typeof cell === 'string' && NUMBER.test(cell) ? Number(cell) : null;
+  const value = typeof cell === 'string' && NUMBER.test(cell) ? Number(cell) : NaN;
+  return Number.isFinite(value) ? value : null;
 }
 
 /** The member's own name: gross_margin for sales.gross_margin. */

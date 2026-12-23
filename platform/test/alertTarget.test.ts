@@ -40,6 +40,7 @@ describe('alertTarget', () => {
     ['grouping', 'minutes', { ...monthly, timeDimensions: [{ dimension: DAY, granularity: 'minute' }] }],
     ['grouping', "a model's own grouping", { ...monthly, timeDimensions: [{ dimension: DAY, granularity: 'fiscal' }] }],
     ['grouping', 'an empty grouping', { ...monthly, timeDimensions: [{ dimension: DAY, granularity: '' }] }],
+    ['grouping', 'a null entry in the time fields', { ...monthly, timeDimensions: [null] }],
     ['grouping', 'a time field without a name', { ...monthly, timeDimensions: [{ granularity: 'month' }] }],
     ['grouping', 'a time field that is no list', { ...monthly, timeDimensions: td }],
     ['no-measure', 'no measure', { timeDimensions: [td] }],

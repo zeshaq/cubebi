@@ -108,6 +108,14 @@ describe('change', () => {
       rule,
     );
 
+  it('keeps the direction and finite percentage of a large change across zero', () => {
+    expect(single(1e308, [-1e308], change(10, 'fall'))).toMatchObject({
+      answer: 'holds-not',
+      numbers: { percent: 200 },
+    });
+    expect(() => single(1e308, [1e-308], change(10))).toThrow('out of range');
+  });
+
   it('gives the previous value and the percentage', () => {
     expect(months('200', '230', change(10)).numbers).toEqual({
       period: '2026-08-01T00:00:00.000',
@@ -161,6 +169,15 @@ describe('change', () => {
 });
 
 describe('unusual', () => {
+  it('keeps large finite medians and refuses a band that cannot be represented', () => {
+    const high = [1e308, 1e308, 1e308, 1e308];
+    expect(single(1e308, [...high, ...high], UNUSUAL)).toMatchObject({
+      answer: 'holds-not',
+      numbers: { median: 1e308, mad: 0 },
+    });
+    expect(() => single(0, [...high, ...high.map((x) => -x)], UNUSUAL)).toThrow('out of range');
+  });
+
   const eight = [100, 102, 98, 101, 99, 103, 97, 100];
 
   it('gives the band worked out by hand', () => {

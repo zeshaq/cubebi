@@ -86,7 +86,10 @@ function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
   const upper = sorted[mid] ?? NaN;
-  return sorted.length % 2 ? upper : ((sorted[mid - 1] ?? NaN) + upper) / 2;
+  if (sorted.length % 2) return upper;
+  const lower = sorted[mid - 1] ?? NaN;
+  const sum = lower + upper;
+  return Number.isFinite(sum) ? sum / 2 : lower / 2 + upper / 2;
 }
 
 /** The values by the start of their period. Every key must be the start of a period as this module counts them. */
@@ -161,7 +164,13 @@ export function evaluate(input: CheckInput): Verdict {
     if (previous === null) return noData('no-previous');
     numbers.previous = previous;
     if (previous === 0) return noData('previous-zero');
-    const percent = same(value, previous) ? 0 : ((value - previous) / Math.abs(previous)) * 100;
+    // A large swing across zero can overflow the subtraction even for a 200% change.
+    const difference = value - previous;
+    const ratio = Number.isFinite(difference)
+      ? difference / Math.abs(previous)
+      : value / Math.abs(previous) - Math.sign(previous);
+    const percent = same(value, previous) ? 0 : ratio * 100;
+    if (!Number.isFinite(percent)) throw new Error('the percentage change is out of range');
     numbers.percent = percent;
     const size = rule.direction === 'rise' ? percent : rule.direction === 'fall' ? -percent : Math.abs(percent);
     return answer(size > rule.percent || same(size, rule.percent));
@@ -173,6 +182,7 @@ export function evaluate(input: CheckInput): Verdict {
   const mad = median(earlier.map((v) => Math.abs(v - middle)));
   const low = middle - MADS * mad;
   const high = middle + MADS * mad;
+  if (!Number.isFinite(low) || !Number.isFinite(high)) throw new Error('the usual band is out of range');
   Object.assign(numbers, { median: middle, mad, low, high });
   return answer(above(value, high) || above(low, value));
 }
