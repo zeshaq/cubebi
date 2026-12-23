@@ -75,6 +75,7 @@ export function destinations(widgets, widget) {
 export function layoutAfter(layout, change) {
   const { op, widgetId, patch } = change;
   if (op === 'replace') return change.layout;
+  if (op === 'refresh') return { ...layout, refresh: change.value };
   if (op === 'crossFilter') return { ...layout, crossFilter: change.value };
   const all = [...walk(layout.widgets)];
   const found = all.find(({ widget }) => widget.id === (widgetId ?? change.widget?.id));

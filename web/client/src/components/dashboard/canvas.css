@@ -94,3 +94,15 @@
 .dashboard-picks button { overflow-wrap: anywhere; white-space: normal; }
 .dashboard-markdown > :first-child { margin-top: 0; }
 .dashboard-markdown > :last-child { margin-bottom: 0; }
+
+/* Keep the session and view-as banners visible in native and in-tab presentation. */
+.app:has(.dashboard-presenting) { display: block; }
+.app:has(.dashboard-presenting) > :is(.rail, .shell-bar) { display: none; }
+.dashboard-page.dashboard-presenting { max-width: none; }
+.dashboard-presenting .page-header {
+  position: sticky;
+  top: 0;
+  background: var(--page);
+  padding-block: var(--space-2);
+  z-index: 5;
+}
