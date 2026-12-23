@@ -14,7 +14,7 @@ Formal P/G1–G4 review gates, mandatory independent reviewers, full per-package
 
 ## Working safely
 
-- For parallel Muse work, use `scripts/builder-pool.py` from main. Source worktrees `cubebi-builder01` through `cubebi-builder20` have no Docker resources or `CUBEBI_SLOT`. Give each a separate brief. Review changes and commit them before sending a pinned ref to a test worker. The [pool instructions](docs/guide/workflow.md#source-builders-and-test-workers) cover handoff and reuse.
+- For parallel Muse work, use `scripts/builder-pool.py` from main. Source worktrees `cubebi-builder01` through `cubebi-builder32` have no Docker resources or `CUBEBI_SLOT`. Give each a separate brief. Review changes and commit them before sending a pinned ref to a test worker. The [pool instructions](docs/guide/workflow.md#source-builders-and-test-workers) cover handoff and reuse.
 - Reserve test workers 1, 2, 4 and 9 for the scheduler while their `test-worker/N` branches are checked out. Do not start manual tests in a reserved worktree. Other workflows keep their original bindings.
 - For slot-aware scripts use the existing numbered test worktrees and copy resources. Set `CUBEBI_SLOT` for the checkout (`0` for main, `N` for `cubebi-slotN`) and use that slot's scratch directory as `TMPDIR` for slot-aware scripts. Keep unrelated projects, slots, containers and volumes untouched. Preserve uncommitted work and avoid destructive git or Docker commands. Never delete the live data volumes.
 - Keep secrets in the existing local `.env`; never commit them or expose them in output. The owner's explicit requests to save local credentials use a private file. Do not copy secrets to agent briefs or remote records.

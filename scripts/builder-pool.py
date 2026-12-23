@@ -11,9 +11,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILDERS = range(1, 21)
+BUILDERS = range(1, 33)
 WORKERS = (1, 2, 4, 9)
 MODEL = "comptech/comptech-ai"
 SCRATCH = Path("/tmp/cubebi-scratch")
@@ -54,9 +55,35 @@ def lease(root, kind, numbers, wait=0, available=None):
         time.sleep(0.2)
 
 
+def record(root, event, **fields):
+    """Local append-only timing log. Never include prompts, paths or model output."""
+    directory = root / ".git" / "cubebi-pool"
+    directory.mkdir(exist_ok=True)
+    line = json.dumps(dict(time=time.time(), event=event, pid=os.getpid(), **fields))
+    with (directory / "events.jsonl").open("a") as log:
+        fcntl.flock(log, fcntl.LOCK_EX)
+        log.write(line + "\n")
+
+
+@contextlib.contextmanager
+def tracked(root, kind, slots, wait=0, available=None):
+    job = uuid.uuid4().hex
+    record(root, "queue", kind=kind, job=job)
+    started = None
+    try:
+        with lease(root, kind, slots, wait, available) as (n, fd):
+            started = n
+            record(root, "start", kind=kind, job=job, slot=n)
+            yield n, fd
+            record(root, "finish", kind=kind, job=job, slot=n)
+    except BaseException:
+        record(root, "failure", kind=kind, job=job, slot=started)
+        raise
+
+
 def builder(root, n, sha):
     if n not in BUILDERS:
-        raise ValueError("expected a builder from 1 to 20")
+        raise ValueError("expected a builder from 1 to 32")
     path = root.with_name(f"{root.name}-builder{n:02d}")
     branch = f"builder/{n:02d}"
     if not path.exists():
@@ -96,7 +123,7 @@ def builder_model(n):
 
 
 def run_builder(root, n, sha, prompt):
-    with lease(root, "builder", [n]) as (_, fd):
+    with (tracked if prompt else lease)(root, "builder", [n]) as (_, fd):
         path = builder(root, n, sha)
         if not prompt:
             return path
@@ -153,7 +180,7 @@ def worker_ready(root, n):
 
 def test_commit(root, sha, stack, wait):
     """Test a reviewed immutable commit. A worker is never reset to a builder branch."""
-    with lease(root, "test", WORKERS, wait, lambda i: worker_ready(root, i)) as (n, fd):
+    with tracked(root, "test", WORKERS, wait, lambda i: worker_ready(root, i)) as (n, fd):
         tree = root.with_name(f"{root.name}-slot{n}")
         scratch = SCRATCH / f"slot{n}"
         env = {k: os.environ[k] for k in ("HOME", "PATH", "USER", "LANG", "DOCKER_HOST",
@@ -210,7 +237,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("status", help="show active leases and worktree availability")
-    init = actions.add_parser("init", help="prepare twenty clean source worktrees")
+    init = actions.add_parser("init", help="prepare 32 clean source worktrees")
     build = actions.add_parser("build", help="give a numbered builder a local brief")
     for command in (init, build):
         command.add_argument("--base", default="main")
@@ -220,11 +247,29 @@ def main():
     test.add_argument("ref")
     test.add_argument("--stack", action="store_true")
     test.add_argument("--wait", type=int, default=5400)
+    batch = actions.add_parser("batch", help="begin a local measurement window")
+    batch.add_argument("name", type=str)
+    review = actions.add_parser("review", help="record reviewed slots for the current batch")
+    review.add_argument("result", choices=["accepted", "reworked", "discarded"])
+    review.add_argument("slots", type=int, nargs="+", choices=BUILDERS)
+    merged = actions.add_parser("merged", help="record completed roadmap IDs after merge")
+    merged.add_argument("tasks", nargs="+")
     args = parser.parse_args()
     root = main_tree(ROOT)
     if ROOT != root:
         raise RuntimeError("run the pool coordinator from the main checkout")
-    if args.action == "status":
+    if args.action == "batch":
+        if not re.fullmatch(r"[a-zA-Z0-9 _.-]{1,48}", args.name):
+            parser.error("expected a short batch label")
+        record(root, "batch", name=args.name)
+    elif args.action == "review":
+        for n in args.slots:
+            record(root, "review", slot=n, result=args.result)
+    elif args.action == "merged":
+        if any(not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", t) for t in args.tasks):
+            parser.error("expected roadmap IDs")
+        record(root, "merged", tasks=args.tasks)
+    elif args.action == "status":
         status(root)
     elif args.action == "test":
         test_commit(root, commit(root, args.ref), args.stack, args.wait)

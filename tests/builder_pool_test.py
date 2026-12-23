@@ -27,6 +27,22 @@ class PoolTest(unittest.TestCase):
         subprocess.run(["git", "-C", self.root, "-c", "user.name=Test", "-c",
                         "user.email=test@example.invalid", *args], check=True)
 
+    def test_queue_finish_and_failure_events(self):
+        tracked = POOL["tracked"]
+        with tracked(self.root, "builder", [32]):
+            pass
+        with self.assertRaises(RuntimeError):
+            with tracked(self.root, "test", [4]):
+                raise RuntimeError("private detail")
+        data = (self.root / ".git/cubebi-pool/events.jsonl").read_text()
+        self.assertNotIn("private detail", data)
+        import json
+        rows = [json.loads(line) for line in data.splitlines()]
+        self.assertEqual([row["event"] for row in rows],
+                         ["queue", "start", "finish", "queue", "start", "failure"])
+        self.assertEqual(rows[1]["slot"], 32)
+        self.assertEqual(rows[3]["job"], rows[5]["job"])
+
     def test_local_builder_routing(self):
         model = POOL["builder_model"]
         with patch.object(Path, "home", return_value=self.root):
@@ -34,7 +50,7 @@ class PoolTest(unittest.TestCase):
             config = self.root / ".config/cubebi/builder-models.json"
             config.parent.mkdir(parents=True)
             config.write_text('["primary/muse", "gpu-0/muse"]')
-            self.assertEqual([model(n) for n in range(1, 21)], ["primary/muse", "gpu-0/muse"] * 10)
+            self.assertEqual([model(n) for n in range(1, 33)], ["primary/muse", "gpu-0/muse"] * 16)
             for bad in ["[]", "{}", "null", "[1]", '["--flag"]', '["host/"]', "{"]:
                 config.write_text(bad)
                 with self.assertRaises(RuntimeError):
@@ -42,7 +58,7 @@ class PoolTest(unittest.TestCase):
 
     def test_builders_are_separate_from_test_leases(self):
         with ExitStack() as stack:
-            for n in range(1, 21):
+            for n in range(1, 33):
                 stack.enter_context(lease(self.root, "builder", [n]))
             with self.assertRaises(RuntimeError):
                 stack.enter_context(lease(self.root, "builder", [10]))
@@ -56,16 +72,16 @@ class PoolTest(unittest.TestCase):
 
     def test_distinct_source_trees_and_dirty_refusal(self):
         make = POOL["builder"]
-        for n in [0, 21]:
+        for n in [0, 33]:
             with self.assertRaises(ValueError):
                 make(self.root, n, self.sha)
-        for n in [1, 10, 20]:
+        for n in [1, 10, 20, 32]:
             tree = make(self.root, n, self.sha)
             self.assertEqual(tree.name, f"repo-builder{n:02d}")
             self.assertEqual(make(self.root, n, self.sha), tree)
         (tree / "source").write_text("unreviewed")
         with self.assertRaises(RuntimeError):
-            make(self.root, 20, self.sha)
+            make(self.root, 32, self.sha)
         self.assertEqual((tree / "source").read_text(), "unreviewed")
         self.assertEqual((self.root / "source").read_text(), "original")
 
