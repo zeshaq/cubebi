@@ -97,7 +97,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.6.4 | Tables: column order, width and freeze; pivot; totals and subtotals; pagination | L | | ☐ |
 | 2.6.5 | Tables: conditional formatting, in-cell bars, links and images from the model | M | 2.6.4 | ☐ |
 | 2.6.6 | A chart-type recommendation when a query changes | S | | ☐ |
-| 2.6.7 | Bring a palette validator (colour-blind separation, contrast on both surfaces) into the repository and run it in CI, so the palette in `web/client/src/theme.js` can be re-checked | S | | ☐ |
+| 2.6.7 | Bring a palette validator (colour-blind separation, contrast on both surfaces) into the repository and run it in CI, so the palette in `web/client/src/theme.js` can be re-checked | S | | ✅ |
 
 ### 2.7 Explore upgrades
 
