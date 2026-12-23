@@ -3,8 +3,8 @@
 On the Docker host, open a shell in the main checkout and run
 
 ```sh
-umask 077
-CUBEBI_SLOT=0 ./scripts/status.sh > "$HOME/cubebi-status.html"
+(umask 077
+CUBEBI_SLOT=0 ./scripts/status.sh > "$HOME/cubebi-status.html")
 ```
 
 Open the file locally in a browser. Its timestamp is in UTC. Regenerate it to see changes. Use `--json` for machine-readable output or `--copy --json` for a rehearsal from its matching checkout and slot. A successful command means it collected a report. Check individual states to decide whether the stack is ready.

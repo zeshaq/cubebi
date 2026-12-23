@@ -32,7 +32,7 @@ function render(overrides = {}) {
 }
 
 function assertCount(html, count, word) {
-  assert.match(html, new RegExp(`(?:\\b${count}\\b[^\\d]{0,24}${word}|${word}[^\\d]{0,24}\\b${count}\\b)`, 'i'), `${count} ${word}`);
+  assert.match(html, new RegExp(word + '</span> <strong>' + count + '</strong>', 'i'));
 }
 
 function afterQueue(html) {

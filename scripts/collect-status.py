@@ -56,7 +56,7 @@ def collect(prefix, port):
                 state = {"healthy": "healthy", "starting": "starting", "unhealthy": "failed"}.get(
                     info.split()[-1], "unknown")
                 detail = "Running" if state == "unknown" else "Docker " + info.split()[-1]
-            elif info.startswith(("created ", "running ", "restarting ")):
+            elif info.startswith(("created ", "running ")):
                 state, detail = "starting", "Starting"
             else:
                 state, detail = "failed", "Stopped or failed"
@@ -65,8 +65,8 @@ def collect(prefix, port):
     def record(name, label, ok):
         svc = services[name]
         svc["checks"].append(dict(label=label, ok=ok))
-        if not ok:
-            svc["state"] = "failed"
+        if not ok and svc["state"] not in ("starting", "failed"):
+            svc.update(state="failed", detail="Health check failed")
         elif svc["state"] == "unknown" and svc["detail"] == "Running":
             svc["state"] = "healthy"
 

@@ -77,7 +77,7 @@ def main():
     cards = []
     for service in services:
         if not isinstance(service, dict):
-            continue
+            service = {}
         state = str(service.get("state", "")).strip().lower()
         if state not in STATES:
             state = "unknown"
