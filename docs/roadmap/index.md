@@ -3,14 +3,9 @@
 The plan for taking CubeBI from today's foundations to a shippable, self-hosted alternative to Cube Cloud.
 It follows the [platform design](/design/platform) and draws on the [Cloud vs Core research](/cloud-vs-core/).
 
-**Last updated:** 2026-12-22 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress:
-epics 1.2 (Keycloak), 1.3 (sign-in and sessions), 1.4 (per-user data security) and 1.7 (audit) are done and live, and so is
-epic 1.1 (engineering baseline) except task 1.1.12. Built-in roles (1.5.1) are live, and since 2026-12-22 reports are the
-central object (1.6.1). Next, up to three packages at a time: folders (1.6.2) beside the architecture and model guides
-(1.8.8) and the developer guide (1.8.12); then content permissions (1.6.3) beside the release pages (1.8.10); then the admin
-area (1.5.2), sharing and its proofs (1.6.4, 1.6.5) and the rest of epic 1.8. Phase 2 was started early with epic 2.0
-(interface foundations), which is complete and live; what it leaves open is listed on the Phase 2 page. Epics 2.1 and 2.2 are
-being drafted, to be built after Phase 1 is tagged.
+**Last updated:** 2026-12-23 · **Current position:** Phase 0 complete, merged and tagged `phase-0`. Phase 1 in progress: epics 1.2 (Keycloak), 1.3 (sign-in and sessions), 1.4 (per-user data security) and 1.7 (audit) are done. The engineering baseline includes the nine-slot infrastructure, API fault handling and the lightweight Codex workflow. Built-in roles, reports, folders, architecture and model guides, and the developer guide are complete. Content permissions (1.6.3) are being completed, followed by sharing, administration and the remaining Phase 1 documentation. Phase 2's interface foundations (2.0) are complete; several early dashboard, AI and alert packages await integration after their dependencies.
+
+**Development workflow (2026-12-23):** Codex uses the owner-approved [lightweight development loop](/guide/workflow#lightweight-codex-development-active). Comprehensive release verification is tracked by task 5.10.6 before DataMesh production. Previous plans and review records remain available.
 
 ## How to read this
 

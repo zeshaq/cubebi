@@ -16,9 +16,11 @@ kimi/**
 **/.kimi-code/**
 **/.kimi/**
 **/AGENTS.md
+**/AGENTS.override.md
 **/CLAUDE.md
 **/CLAUDE.local.md
 **/.claude/**
+**/.codex/**
 **/.mcp.json
 
 # Git and build metadata that changes what git, Docker or Compose read.

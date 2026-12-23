@@ -1,10 +1,34 @@
-# CubeBI: note for coding agents other than Claude Code
+# CubeBI development instructions
 
-The project's instructions for agents are in [`CLAUDE.md`](CLAUDE.md); the working rules are in
-[`docs/guide/workflow.md`](docs/guide/workflow.md).
+CubeBI is a self-hosted BI platform built around Cube Core. The owner approved a lightweight Codex workflow on 2026-12-23 to speed up product development. Use it until the DataMesh production readiness checkpoint (roadmap task 5.10.6).
 
-**Kimi Code builds here only as the agent `cubebi-builder`** ([`kimi/builder.md`](kimi/builder.md)), started by
-[`scripts/run-kimi.sh`](scripts/run-kimi.sh) inside its slot's container `cubebi-kimi-runN` (N is 1, 2 or 3), on a
-clone of one commit ([ADR 0026](docs/decisions/0026-kimi-second-builder.md), [ADR 0027](docs/decisions/0027-parallel-builders.md)).
-A session that is not running as `cubebi-builder` inside `cubebi-kimi-runN` (for example the `kimi` CLI started in this folder on the host) is not a builder: it must not
-change, create or delete files, run scripts, or touch Docker, git or the stack. It may answer questions by reading.
+## Work loop
+
+1. Pick or confirm a roadmap task in `docs/roadmap/`; clarify significant product scope changes with the owner.
+2. Implement it in its branch and worktree. Codex may plan, build, test, review and manage git in the same session. Delegate independent work when it helps, giving each builder its own slot and brief. Review agents are optional and read-only.
+3. Run the tests relevant to the change. For changes to authentication, authorisation or data handling, exercise the relevant refusal cases as well as success. Fix regressions found by tests or CI. Use an isolated copy for testing that writes data.
+4. Run `scripts/check-secrets.sh` before committing and its range check before pushing. Commit, push, open a PR and merge when the relevant checks pass, following GitHub's branch protections. Use existing full CI when it is applicable; let it run in the background while building independent tasks.
+5. Update the roadmap and affected docs, and record the implemented change and known follow-ups briefly. Continue to the next task.
+
+Formal P/G1–G4 review gates, mandatory independent reviewers, full per-package fingerprints, mandatory full rebuild rehearsals, model-launch attestations and lengthy plan/review records are deferred. Run larger checks when a change needs them or a regression warrants them. The full process remains documented in `CLAUDE.md` and `docs/guide/workflow.md` for production readiness and use with Claude. The existing Claude agent files and Kimi launcher remain available. The Codex workflow above takes precedence over older process requirements during development.
+
+## Working safely
+
+- Use the existing numbered worktrees and copy resources. Set `CUBEBI_SLOT` for the checkout (`0` for main, `N` for `cubebi-slotN`) and use that slot's scratch directory as `TMPDIR` for slot-aware scripts. Keep unrelated projects, slots, containers and volumes untouched. Preserve uncommitted work and avoid destructive git or Docker commands. Never delete the live data volumes.
+- Keep secrets in the existing local `.env`; never commit them or expose them in output. The owner's explicit requests to save local credentials use a private file. Do not copy secrets to agent briefs or remote records.
+- Retain per-user authentication, access policies, masking, content permissions and audit behavior. Do not loosen product security to accelerate a feature. Use `docs/guide/security.md` and the architectural decisions when changing these areas.
+- Keep migration and Keycloak realm scripts append-only once applied. Use the existing versioned migration and realm mechanisms, pinned images and loopback-only development stack. Follow the runbooks for backups, restores and deployment. Production deployment remains subject to DataMesh's acceptance and the pre-production hardening checkpoint.
+- Do not push directly to `main`. A worktree belongs to the assigned package; a delegated builder leaves commits and integration to the coordinating session. Do not merge unrelated or unfinished changes.
+
+## Commands and sources
+
+- `docs/roadmap/index.md` and the phase pages are the source of task progress.
+- `docs/design/platform.md` and `docs/decisions/` explain architecture and scope.
+- Use the relevant `platform` npm tests, `tests/web` and `tests/cube` Node test files, UI/API tests on a copy, and docs build. `CLAUDE.md` lists the exact existing commands and slot conventions.
+- Start the local app at `http://127.0.0.1:18450`. Deployment and database maintenance remain coordinated separately from worktree edits.
+
+## Claude and Kimi compatibility
+
+Claude Code's existing configuration stays in `.claude/agents/` and `CLAUDE.md`. The detailed original workflow can be restored by the owner.
+
+Kimi Code builds only as `cubebi-builder` (`kimi/builder.md`), started by `scripts/run-kimi.sh` inside its slot's container `cubebi-kimi-runN` (N is 1, 2 or 3) on a clone of one commit. A Kimi session started outside that container is read-only: it may not edit files, run scripts, or touch Docker, git or the stack. The Kimi protected-path floor and launcher requirements continue to apply.
