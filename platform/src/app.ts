@@ -30,6 +30,7 @@ import { registerDashboardLinks } from './routes/dashboardLinks.js';
 import { registerPresets } from './routes/presets.js';
 import { registerDirectory } from './routes/directory.js';
 import { registerFolders } from './routes/folders.js';
+import { registerJobs } from './routes/jobs.js';
 import { registerInbox } from './routes/inbox.js';
 import { registerGrants } from './routes/grants.js';
 import { registerPeople } from './routes/people.js';
@@ -86,6 +87,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // These answers name people. Cover failures before the route, including parser errors.
   app.use(
     [
+      PATHS.adminJobs,
       PATHS.inbox,
       PATHS.adminPeople,
       PATHS.adminGroups,
@@ -143,6 +145,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
   // The content routes check the person's access to the object (src/contentAccess.ts, ADR 0041), and the reports route also a
   // permission that depends on the kind of query, so they are given the same refusal hook.
+  registerJobs(app, pool);
   registerInbox(app, pool);
   registerGrants(app, pool, onRefused);
   registerPeople(app, pool);

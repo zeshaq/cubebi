@@ -167,6 +167,8 @@ describe('the table against the routes', () => {
     expect(ROUTE_TABLE.filter((e) => e.permission === 'admin').map((e) => `${e.method} ${e.path}`)).toEqual([
       `GET ${PATHS.auditLog}`,
       `HEAD ${PATHS.auditLog}`,
+      `GET ${PATHS.adminJobs}`,
+      `HEAD ${PATHS.adminJobs}`,
       `GET ${PATHS.adminPeople}`,
       `HEAD ${PATHS.adminPeople}`,
       `GET ${PATHS.adminPerson}`,
@@ -889,6 +891,8 @@ describe('the gate, for each role', () => {
     },
     { method: 'GET', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
+    { method: 'GET', path: '/api/admin/jobs', permission: 'admin', reaches: 'db' },
+    { method: 'HEAD', path: '/api/admin/jobs', permission: 'admin', reaches: 'db' },
     { method: 'GET', path: '/api/admin/people', permission: 'admin', reaches: 'directory' },
     { method: 'HEAD', path: '/api/admin/people', permission: 'admin', reaches: 'directory' },
     {

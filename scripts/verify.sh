@@ -3829,15 +3829,18 @@ versions_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" p
 check "dashboard_versions has its owner, columns, primary key (dashboard_id, number) and cascade reference to dashboards, and a number check" \
   "$versions_shape" 'bi_app|dashboard_id integer not null,number integer not null,document jsonb not null,published_at timestamp with time zone not null default now(),published_by_name text null|PRIMARY KEY (dashboard_id, number)|FOREIGN KEY (dashboard_id) REFERENCES public.dashboards(id) ON DELETE CASCADE|3'
 
-# Migration 0017. Check structure through the catalogue, without reading a person's notices.
+# Migrations 0017 and 0019. Check structure through the catalogue, without reading a person's notices.
 notice_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
   select pg_get_userbyid(t.relowner),
     (select count(*) from pg_attribute where attrelid=t.oid and attnum>0 and not attisdropped),
     (select count(*) from pg_constraint where conrelid=t.oid and contype='f' and confdeltype='n' and convalidated),
     (select count(*) from pg_constraint where conrelid=t.oid and conname in ('notices_kind_check','notices_reference_check','notices_detail_check') and convalidated),
-    (select count(*) from pg_index where indrelid=t.oid and indisunique and indisvalid and indpred is not null)
+    (select count(*) from pg_index where indrelid=t.oid and indisunique and indisvalid and indpred is not null),
+    (select count(*) from pg_constraint where conrelid=t.oid and (
+      (conname='notices_kind_check' and pg_get_constraintdef(oid) like '%job_failed%') or
+      (conname='notices_detail_check' and pg_get_constraintdef(oid) like '%runId%')))
   from pg_class t where t.oid=to_regclass('public.notices')" 2>/dev/null || true)"
-check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|3'
+check "notices has its owner, columns, deletion rules, checks and partial unique indexes" "$notice_shape" 'bi_app|11|3|3|3|2'
 
 # Its read role and the sessions the scripts open on it (ADR 0038).
 bi_app_session_check .
@@ -3967,6 +3970,7 @@ echo "Access controls"
 # Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
+  'GET /api/admin/jobs -'
   'GET /api/admin/people -' 'GET /api/admin/people/0 -' 'GET /api/admin/groups -' 'GET /api/admin/groups/0 -'
   'GET /api/reports -' 'GET /api/reports/0 -' 'POST /api/reports {}' 'PUT /api/reports/0 {}' 'DELETE /api/reports/0 -'
   'GET /api/folders -' 'POST /api/folders {}' 'PUT /api/folders/0 {}' 'DELETE /api/folders/0 -'

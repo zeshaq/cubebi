@@ -73,6 +73,7 @@ try {
       break;
     }
     assert.equal(status,'queued');
+    assert.deepEqual(await query('SELECT id FROM notices'),[]);
     assert.ok(Math.abs(delay-(attempt===1?60:300))<5);
     await query("UPDATE public.job_runs SET retry_at=now() WHERE status='queued'");
     await recover(pool,boss,failing);
@@ -93,6 +94,65 @@ try {
   await dispatch(pool,boss,once);
   assert.equal(runs.filter(n=>n===99).length,1);
   assert.equal((await query("SELECT reason FROM public.job_runs ORDER BY id DESC LIMIT 1"))[0].reason,'interrupted');
+  // A second restart must not redeliver either the job or its notice.
+  await recover(pool,boss,once);
+  await dispatch(pool,boss,once);
+  assert.equal(runs.filter(n=>n===99).length,1);
+  assert.deepEqual(await query("SELECT person_sub FROM notices ORDER BY id"),[{person_sub:'owner1'},{person_sub:'owner2'}]);
+  const detail={runId:1,reason:'error',kind:'report.run'};
+  for (const invalid of [{},{...detail,runId:null},{...detail,reason:'raw message'},{...detail,target:1}]) {
+    await assert.rejects(pool.query("INSERT INTO notices(person_sub,kind,detail) VALUES('owner1','job_failed',$1)",
+      [invalid]),{code:'23514'});
+  }
+  // Exercise the real SQL and role gate, with synthetic identities in place of sign-in.
+  const {default: express}=await import('express');
+  const {registerJobs}=await import('./dist/routes/jobs.js');
+  const {registerInbox}=await import('./dist/routes/inbox.js');
+  const {requirePermission,ROUTE_TABLE}=await import('./dist/permissions.js');
+  const app=express();
+  app.use((req,res,next)=>{
+    const actor=req.headers['x-test-user'];
+    res.locals.session={userSub:actor,claims:{roles:[actor==='admin'?'admin':'viewer'],groups:[],country:null},viewAs:null};
+    next();
+  });
+  app.use(requirePermission(ROUTE_TABLE,()=>{}));
+  registerJobs(app,pool);
+  registerInbox(app,pool);
+  const server=app.listen(0,'127.0.0.1');
+  try {
+    await new Promise(resolve=>server.once('listening',resolve));
+    const get=async(path,who='admin',status=200)=>{
+      const reply=await fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,{headers:{'x-test-user':who}});
+      assert.equal(reply.status,status);
+      return reply.json();
+    };
+    await get('admin/jobs','owner1',403);
+    await query("INSERT INTO audit_log(actor_sub,actor_name,action,outcome) VALUES('owner1','Operator','sign-in','ok')");
+    const history=await get('admin/jobs?schedule=1');
+    const failed=history.items[0];
+    assert.equal(failed.status,'failed');
+    assert.equal(failed.owner,'Operator');
+    assert.equal(failed.attempt,3);
+    assert.ok(Number.isFinite(failed.durationMs) && failed.durationMs>=0);
+    assert.doesNotMatch(JSON.stringify(history),/owner1|target_id|targetId|person_sub|issuer|test failure/);
+    const {items}=await get('inbox','owner1');
+    assert.equal(items.length,1);
+    assert.deepEqual(items[0].detail,{runId:failed.id,reason:'error',kind:'report.run'});
+    assert.equal(items[0].kind,'job_failed');
+    assert.equal(items[0].object,null);
+    assert.equal((await get('inbox','owner2')).items[0].detail.reason,'interrupted');
+    assert.deepEqual((await get('inbox','admin')).items,[]);
+    assert.equal((await get('admin/jobs?view=schedules')).items[0].form,null);
+    await query(`INSERT INTO job_runs(parent_id,person_sub,kind,target_id,planned_for,trigger,status)
+      SELECT ${failed.id},'member'||n,'delivery',1,now(),'now','refused' FROM generate_series(1,26) n`);
+    assert.equal((await get('admin/jobs?schedule=1')).items[0].childCount,26);
+    const page=await get('admin/jobs?parent='+failed.id);
+    assert.equal(page.items.length,25);
+    const next=await get('admin/jobs?parent='+failed.id+'&before='+page.next);
+    assert.equal(next.items.length,1);
+    assert.equal(next.next,null);
+    assert.ok(next.items[0].id<page.next);
+  } finally { server.close(); }
   console.log('Worker smoke test passed.');
 }finally{
   await boss.stop();

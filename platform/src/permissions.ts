@@ -130,6 +130,7 @@ export const PATHS = {
   dashboardLink: '/api/dashboard-links/:slug',
   queryLog: '/api/query-log',
   auditLog: '/api/audit-log',
+  adminJobs: '/api/admin/jobs',
   adminPeople: '/api/admin/people',
   adminPerson: '/api/admin/people/:id',
   adminGroups: '/api/admin/groups',
@@ -214,6 +215,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
   ...read(PATHS.queryLog, 'query-log.read'),
   // The audit search (plan 1.7 package 2): an admin's, with the effective role, so refused under a lower role's context.
   ...read(PATHS.auditLog, 'admin'),
+  ...read(PATHS.adminJobs, 'admin'),
   ...read(PATHS.adminPeople, 'admin'),
   ...read(PATHS.adminPerson, 'admin'),
   ...read(PATHS.adminGroups, 'admin'),
