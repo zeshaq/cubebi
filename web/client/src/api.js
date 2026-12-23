@@ -29,7 +29,14 @@ export function can(permission) {
   return permissions.has(permission);
 }
 
+let currentUser = null;
+
+export function currentMe() {
+  return currentUser;
+}
+
 export function setSession(user) {
+  currentUser = user ? { sub: user.sub, groups: user.groups, viewAs: user.viewAs } : null;
   csrfToken = user?.csrfToken || '';
   permissions = new Set(Array.isArray(user?.permissions) ? user.permissions : []);
   memoryLoop = null;
@@ -42,6 +49,7 @@ export function keepCsrfToken(me) {
 }
 
 export function clearSession() {
+  currentUser = null;
   csrfToken = '';
   permissions = new Set();
 }

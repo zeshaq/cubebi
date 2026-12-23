@@ -350,3 +350,5 @@ A test that has to do either belongs in `tests/api/`.
 | The self-test case, a count on a page | Nothing (from the code) |
 
 **Review tier:** security.
+
+When adding a route, include an unauthenticated request in `ACCESS_SPECS` in `scripts/verify.sh`. The permission table test fails for an uncovered route.

@@ -56,18 +56,20 @@ umask 077
 
 KCADM=/opt/keycloak/bin/kcadm.sh
 SCRIPTS_DIR=/opt/cubebi/realm
-SECRET_VARS=(KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD)
+SECRET_VARS=(KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_DIRECTORY_CLIENT_SECRET KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD)
 say() { printf 'cubebi-realm: %s\n' "$*"; }
 die() { printf 'cubebi-realm: %s\n' "$1" >&2; exit "${2:-1}"; }
 
 # ---- Inputs ----------------------------------------------------------------------------------------------------------
 for v in KEYCLOAK_URL KEYCLOAK_ADMIN_URL CUBEBI_PUBLIC_URL KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD \
-  KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD; do
+  KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD KEYCLOAK_DIRECTORY_CLIENT_SECRET KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_FIRST_ADMIN_PASSWORD; do
   [ -n "${!v:-}" ] || die "$v is empty or unset; nothing was changed." 2
 done
 for v in "${SECRET_VARS[@]}"; do
   [[ ! "${!v}" =~ [[:cntrl:]] ]] || die "$v holds a control character; nothing was changed." 2
 done
+[[ "$KEYCLOAK_DIRECTORY_CLIENT_SECRET" =~ ^[A-Za-z0-9._~-]{32,}$ && "$KEYCLOAK_DIRECTORY_CLIENT_SECRET" != "$KEYCLOAK_PLATFORM_CLIENT_SECRET" ]] ||
+  die "KEYCLOAK_DIRECTORY_CLIENT_SECRET must be independent and at least 32 URL-safe characters." 2
 [[ "$KEYCLOAK_PLATFORM_CLIENT_SECRET" =~ ^[A-Za-z0-9._~-]{32,}$ ]] ||
   die "KEYCLOAK_PLATFORM_CLIENT_SECRET must be at least 32 letters, digits or . _ ~ - (scripts/init-env.sh makes one); nothing was changed." 2
 [ "${#CUBEBI_FIRST_ADMIN_PASSWORD}" -ge 20 ] && [ "${#CUBEBI_FIRST_ADMIN_PASSWORD}" -le 128 ] ||
@@ -398,6 +400,21 @@ now="$(client_state)" || die "the client bi-platform could not be read back."
 [ "$now" = "$REDIRECT yes yes" ] ||
   die "bi-platform reads back as redirect URIs '${now%% *}', post-logout redirect and secret as expected: ${now#* } (wanted '$REDIRECT yes yes')."
 say "bi-platform: redirect URI $REDIRECT, post-logout redirect $POST_LOGOUT, secret from KEYCLOAK_PLATFORM_CLIENT_SECRET (changed: ${changed[*]:-nothing})."
+# directory client: begin
+directory_id="$(kc get clients -r cubebi -q clientId=bi-directory --fields id --format csv --noquotes)"
+[[ "$directory_id" =~ ^[0-9a-f-]{36}$ ]] || die "Expected a single bi-directory client."
+directory_matches() {
+  local secret
+  secret="$(kc get "clients/$directory_id/client-secret" -r cubebi)" || die "Cannot read bi-directory secret."
+  [[ "$secret" == *"\"value\" : $(json_str "$KEYCLOAK_DIRECTORY_CLIENT_SECRET")"* ]]
+}
+if ! directory_matches; then
+  printf '{"secret":%s}' "$(json_str "$KEYCLOAK_DIRECTORY_CLIENT_SECRET")" |
+    kc_in update "clients/$directory_id" -r cubebi --merge -f - >/dev/null
+  directory_matches || die "Failed to configure bi-directory."
+fi
+# directory client: end
+
 
 # ---- 6. The once-only first administrator of realm cubebi (plan 1.3 package 4, revision 10/11) -------------------------
 # The marker is written last and holds the creation time and user id. Once present, deleting, disabling or renaming the

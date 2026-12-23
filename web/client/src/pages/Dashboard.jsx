@@ -3,8 +3,10 @@ import { api, can } from '../api.js';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import { isSqlReport, mayRun, reportHref } from '../components/reportQuery.js';
 import {
-  NOT_SHARED, REPORT_NOT_SHARED, hasReport, isContentRefusal, mayEdit, mayManage,
+  REPORT_NOT_SHARED, hasReport, isContentRefusal, mayEdit, mayManage, mayShare,
 } from '../components/sharing/contentAccess.js';
+import ContentRefused from '../components/sharing/ContentRefused.jsx';
+import SharePanel from '../components/sharing/SharePanel.jsx';
 import useCubeQuery, { lastRefreshTime } from '../components/useCubeQuery.js';
 import {
   addLanded, addWidth, clearDone, clearReloads, deleteCancel, emptyMessage, errorHome, errorKey, errorPlace, errorWhat,
@@ -300,6 +302,8 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const [pending, setPending] = useState({});
   const [toast, setToast] = useState({ id: 0, message: '' });
   const [del, setDel] = useState(closedDelete);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [accessLost, setAccessLost] = useState(false);
   const queue = useRef(Promise.resolve());
   const [queued, setQueued] = useState(0); // the tasks of the queue that have not ended
   const addRef = useRef(null);
@@ -323,10 +327,16 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   // Every read of the dashboard: shown, and as it succeeded the page is current, so every "saved, but not reloaded" error
   // clears (clearReloads), whichever change's read it was.
   const readAgain = async (options) => {
-    const next = await api.get(path, options);
-    show(next);
-    updateErrors(clearReloads);
-    return next;
+    try {
+      const next = await api.get(path, options);
+      setAccessLost(false);
+      show(next);
+      updateErrors(clearReloads);
+      return next;
+    } catch (e) {
+      if (isContentRefusal(e.message)) setAccessLost(true);
+      throw e;
+    }
   };
   const load = () => readAgain().catch((e) => setLoadError(e.message));
   useEffect(() => {
@@ -397,8 +407,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   if (isContentRefusal(loadError) && !d) {
     return (
       <div className="page">
-        <PageHeader crumbs={CRUMBS} title={strings.dashboard} />
-        <EmptyState message={NOT_SHARED} />
+        <ContentRefused title="dashboard" />
       </div>
     );
   }
@@ -666,7 +675,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const isEditing = writes && editing;
   const panelItem = isEditing && panelId !== null ? d.items.find((i) => i.id === panelId) : null;
   const panelIndex = panelItem ? d.items.indexOf(panelItem) : -1;
-  const openSettings = (itemId) => setPanelId(itemId);
+  const openSettings = (itemId) => { setShareOpen(false); setPanelId(itemId); };
   const toggleEditing = () => {
     if (editing) setPanelId(null);
     setEditing((x) => !x);
@@ -724,7 +733,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   };
 
   return (
-    <div className={`page wide dashboard-page${panelItem ? ' with-panel' : ''}`}>
+    <div className={`page wide dashboard-page${panelItem || shareOpen ? ' with-panel' : ''}`}>
       <PageHeader
         crumbs={CRUMBS}
         title={d.name}
@@ -753,6 +762,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           </>
         )}
         primary={writes && <Button onClick={toggleEditing}>{editing ? strings.done : strings.edit}</Button>}
+        share={mayShare(d, roleWrites) && <Button onClick={() => { setPanelId(null); setShareOpen(true); }}>Share</Button>}
         more={isEditing && mayManage(d) ? [{
           id: 'delete',
           label: strings.deleteDashboard,
@@ -760,6 +770,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           onSelect: () => setDel({ ...closedDelete, open: true }),
         }] : []}
       />
+      {accessLost && <ContentRefused title="dashboard" />}
       {headerErrors.length > 0 && <div className="save-errors">{errorBlocks(headerErrors)}</div>}
       {isEditing && (
         <div className="toolbar">
@@ -848,6 +859,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
         tone="success"
         onDismiss={() => setToast((t) => ({ ...t, message: '' }))}
       />
+      <SharePanel kind="dashboard" id={id} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   );
 }

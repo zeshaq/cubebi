@@ -68,6 +68,20 @@ const PATHS = {
       <path d="M3 3.75v8.5c0 .97 2.24 1.75 5 1.75s5-.78 5-1.75v-8.5M3 8c0 .97 2.24 1.75 5 1.75S13 8.97 13 8" />
     </>
   ),
+  // People and groups (directory): a person, and a person with others behind.
+  people: (
+    <>
+      <circle cx="6" cy="5.5" r="2.5" />
+      <path d="M1.75 13.75c.5-2.4 2.2-3.75 4.25-3.75s3.75 1.35 4.25 3.75M11.5 3.5a2.25 2.25 0 0 1 0 4.25M12.5 10.25c1.25.35 2.1 1.4 2.4 3" />
+    </>
+  ),
+  groups: (
+    <>
+      <circle cx="5.5" cy="5.25" r="2.25" />
+      <circle cx="11.25" cy="5.5" r="1.9" />
+      <path d="M1.75 13.5c.45-2.2 2-3.5 3.75-3.5s3.3 1.3 3.75 3.5M10.5 10.15c1.5-.1 3 .9 3.5 3.35" />
+    </>
+  ),
   // The audit log: a list of records on a sheet.
   audit: (
     <>

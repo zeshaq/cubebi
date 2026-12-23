@@ -79,12 +79,9 @@ The app's pages sit beside a navigation rail on the left: "Look" (Home, Dashboar
 to icons; on a narrow screen the rail opens from the menu button at the top.
 
 **Home** keeps reports and dashboards in folders. Open a folder to see what is in it; the links above its name lead back.
-Whoever may save reports also finds **New folder** there, **Move** beside each report and dashboard, and a menu on each folder to rename, move
-or delete it. Only an empty folder can be deleted, and folders go ten levels deep at most. The pages Dashboards and Reports still list
-everything, wherever it is filed. **For now everything is open:** everyone who uses CubeBI sees
-every folder and what is in it, and everyone who may save reports can change them all. CubeBI already checks who may open, change or delete
-each thing ([ADR 0041](/decisions/0041-content-permissions)), but there is no way yet to give or take access;
-that comes with [the second half of task 1.6.3](/roadmap/phase-1-identity-content).
+Use **New folder** to organize your work. You can move items and rename folders when your access permits. Only empty folders can be deleted. Folders go ten levels deep.
+
+Admins can inspect **People** and **Groups** and open Keycloak to make changes. See [People and access](/runbooks/people-and-access).
 
 A session ends after **30 minutes without a request**, and at most 10 hours after the password was given. The account
 menu's **Sign out** ends this browser's session and makes its next sign-in require the password. Your sessions in other browsers
@@ -166,7 +163,7 @@ Explorer gets `403 {"error":"Not allowed for your role"}`
 Sign-in, server-side sessions and roles are in place. The realm role decides which features a person may use (task
 1.5.1, [Roles and permissions](/reference/configuration#roles-and-permissions)): a Viewer reads and runs dashboards and
 reports, an Explorer also saves them, and the generated SQL, semantic SQL and the query log need Developer or Admin. Content
-permissions are enforced ([ADR 0041](/decisions/0041-content-permissions)). Owners, Admins and people with full access and a writable role can manage grants through the [HTTP API](/reference/http-api#content-permissions). The web app still creates open content; private creation and sharing controls follow in task 1.6.4. A person can only use the content controls their access level allows. A report written in Semantic SQL (saved through the API) runs for a Developer or Admin only,
+permissions are enforced ([ADR 0041](/decisions/0041-content-permissions)). Owners, Admins and people with full access and a writable role can manage grants through the [HTTP API](/reference/http-api#content-permissions). The app also offers [sharing controls](#sharing). A person can only use the content controls their access level allows. A report written in Semantic SQL (saved through the API) runs for a Developer or Admin only,
 and a dashboard's date range does not apply to its tile. Cube
 receives a short-lived token for each person since task 1.4.1 ([ADR 0028](/decisions/0028-per-user-cube-tokens)), and
 since task 1.4.2 the access policies use it on the sample model: each person sees their own country's rows (the group
@@ -175,3 +172,12 @@ since task 1.4.2 the access policies use it on the sample model: each person see
 HTTP and must not be exposed beyond the loopback address before HTTPS arrives with task 6.1.5
 ([ADR 0021](/decisions/0021-caddy-single-entry)). Another local user's loopback listener can receive or replace the
 session cookie until then ([ADR 0025](/decisions/0025-sign-in-and-sessions)).
+
+
+## Sharing
+
+Choose **Only me** or **Everyone can view** when saving a new item at the top level. Subfolders inherit access from their parent. Admins can still open private content. During **View as** with a lower role, the app explains when creating content requires full access for everyone.
+
+Open **Share** on a report, dashboard or folder you fully control. Look up an exact username after the person has signed in once, enter a group name exactly as it appears in Keycloak, or choose everyone. Select view, edit or full access. A person's role still limits what they can do. Removing a direct grant can leave inherited access in place. Review who gains access before moving an item into a shared folder.
+
+**Shared with me** on Home lists items shared directly with you or one of your groups. Open a shared folder to see its contents. If a link no longer opens, ask the owner to check your access. Sharing a dashboard does not automatically share its reports. Even when both are shared, each person sees only the rows and measures their own data policies permit.

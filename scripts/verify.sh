@@ -204,7 +204,7 @@
 # made-up subjects in the query log on every run, the five refusals among them. A run from a branch older than this
 # package fails against a stack that has it (its tokens name no role), until main is merged into that branch.
 #
-# Default deny (plan 1.3 package 4): every data method/path pair (32 harmless requests, the two view-as routes of plan 1.4
+# Default deny (plan 1.3 package 4): every data method/path pair (every pair of `ACCESS_SPECS`, the two view-as routes of plan 1.4
 # package 8 and the four of the folders among them), without a cookie and with a
 # made-up one, is 401 Not signed in; strict/case variants are 401 through the proxy and directly on the platform port;
 # malformed and 2 MB unauthenticated bodies are 401 before the parser. Every non-GET uses id 0, {} or a made-up running
@@ -1321,7 +1321,7 @@ try:
         # review of package 2, S4).
         clients = docs[0]
         want("client ids", sorted(c.get("clientId") for c in clients),
-             ["account", "account-console", "admin-cli", "bi-platform", "broker", "realm-management", "security-admin-console"])
+             ["account", "account-console", "admin-cli", "bi-directory", "bi-platform", "broker", "realm-management", "security-admin-console"])
         grants = sorted(c.get("clientId") for c in clients if c.get("directAccessGrantsEnabled") is not False)
         if grants:
             bad.append("direct access grant allowed (or unreadable) for: " + ", ".join(str(g) for g in grants))
@@ -3161,8 +3161,8 @@ $h3  model/views/sales.yml"
     case "$(rd security "" "$good_sec" "$(mut "$good_flow" "$mut_spec")")" in OK) echo "        (not caught: $mut_spec)" ;; *) fails=$((fails + 1)) ;; esac
   done
   expect "security: each of $n differences (the policy changed or missing, brute force off or other numbers, no permanent lockout, the OTP policy, another browser flow; the OTP form or the condition disabled, WebAuthn enabled, the subflow required, renamed or missing) fails" "$n" "$fails"
-  good_clients='[{"clientId":"account","directAccessGrantsEnabled":false},{"clientId":"account-console","directAccessGrantsEnabled":false},{"clientId":"admin-cli","directAccessGrantsEnabled":false},{"clientId":"bi-platform","directAccessGrantsEnabled":false,"secret":"made-up-secret-0123456789abcdef0123456789"},{"clientId":"broker","directAccessGrantsEnabled":false},{"clientId":"realm-management","directAccessGrantsEnabled":false},{"clientId":"security-admin-console","directAccessGrantsEnabled":false}]'
-  expect "clients: the built-ins and bi-platform, no direct grant: OK" OK "$(rd clients "" "$good_clients")"
+  good_clients='[{"clientId":"account","directAccessGrantsEnabled":false},{"clientId":"account-console","directAccessGrantsEnabled":false},{"clientId":"admin-cli","directAccessGrantsEnabled":false},{"clientId":"bi-platform","directAccessGrantsEnabled":false,"secret":"made-up-secret-0123456789abcdef0123456789"},{"clientId":"bi-directory","directAccessGrantsEnabled":false},{"clientId":"broker","directAccessGrantsEnabled":false},{"clientId":"realm-management","directAccessGrantsEnabled":false},{"clientId":"security-admin-console","directAccessGrantsEnabled":false}]'
+  expect "clients: the built-ins, bi-directory and bi-platform, no direct grant: OK" OK "$(rd clients "" "$good_clients")"
   fails=0; n=0
   for mut_spec in 'd[2]["directAccessGrantsEnabled"]=True' 'd[5]["directAccessGrantsEnabled"]=True' 'del d[0]["directAccessGrantsEnabled"]' \
     'd.append({"clientId":"added-by-hand","directAccessGrantsEnabled":False})' 'del d[3]' 'd[3]["clientId"]="other"'; do
@@ -3817,7 +3817,7 @@ before=$(last_log_id)
 # recreated) the refresh worker builds it one monthly partition at a time. Until the first partition exists the
 # API answers "No pre-aggregation partitions were built yet"; after that, until the last one exists, it answers
 # from the partitions built so far, with no error, so totals are too low. Wait (up to 5 minutes) until the revenue total Cube serves from the pre-aggregation equals the total computed directly
-# from the database, then check it. The product-side fix is roadmap task 5.2.5.
+# from the database, then check it. The app itself does not wait. Task 5.2.5, which was to change that, was dropped on 2026-12-08 (O13); no roadmap task replaces it.
 # The bound is real: no request starts once 300 seconds have passed (bash SECONDS, whole seconds), and each
 # request is cut off after 30, so the wait ends within 300 seconds plus one request.
 db_total=$(docker exec "$P-db" psql -U cubebi_admin -d warehouse -Atc \
@@ -3913,13 +3913,15 @@ echo "Access controls"
 # Default deny (plan 1.3 package 4): all of these are harmless even on an older, open stack (rule 8). Each is checked
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
+  'GET /api/admin/people -' 'GET /api/admin/people/0 -' 'GET /api/admin/groups -' 'GET /api/admin/groups/0 -'
   'GET /api/reports -' 'GET /api/reports/0 -' 'POST /api/reports {}' 'PUT /api/reports/0 {}' 'DELETE /api/reports/0 -'
   'GET /api/folders -' 'POST /api/folders {}' 'PUT /api/folders/0 {}' 'DELETE /api/folders/0 -'
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
-  'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'
-  'POST /api/admin/view-as {}' 'DELETE /api/admin/view-as -'
+  'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'GET /cubejs-api/v1/cubesql/params -'
+  'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'
+  'POST /api/admin/view-as {}' 'DELETE /api/admin/view-as -' 'POST /api/auth/logout-everywhere {}'
   'GET /api/reports/0/grants -' 'PUT /api/reports/0/grants {}'
   'GET /api/dashboards/0/grants -' 'PUT /api/dashboards/0/grants {}'
   'GET /api/folders/0/grants -' 'PUT /api/folders/0/grants {}' 'GET /api/people -'
@@ -4313,7 +4315,7 @@ KR2="realm cubebi: enabled, sslRequired external, registration, password reset, 
 KR3="client bi-platform: confidential, standard flow only, PKCE S256, no implicit flow, direct grant or service account, the exact redirect URIs, the mappers groups, country and roles, its scope, and the secret of the env file"
 KR4="the user profile of realm cubebi: country, one value, edited by administrators only; unmanaged attributes off"
 KR5="realm cubebi's security settings (0003): password policy, brute-force detection, OTP policy, a second factor for users who set one up, WebAuthn off"
-KR6="the clients of realm cubebi are Keycloak's built-ins and bi-platform, and none allows a direct access grant"
+KR6="the clients of realm cubebi are Keycloak's built-ins, bi-directory and bi-platform, and none allows a direct access grant"
 KR7="the copy's demo users (scripts/seed-users.sh): each exists, enabled, with its country, its group and its role"
 KR8="realm cubebi's sessions: SSO idle 1800 s and maximum 36000 s, remember-me off, refresh-token revocation off, no session setting on bi-platform, its client scopes without offline_access (0004), no offline session (plan 1.3 package 2)"
 KR9="the once-only first administrator: cubebi_first_admin holds a readable creation time and user id, and at most one user is named exactly owner"

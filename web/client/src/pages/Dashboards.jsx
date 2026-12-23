@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api, can } from '../api.js';
+import { api, can, currentMe } from '../api.js';
 import { createBody } from '../components/sharing/contentAccess.js';
+import { creationChoice } from '../components/sharing/sharing.js';
+import CreateAccess from '../components/sharing/CreateAccess.jsx';
 import Button from '../ui/Button.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
@@ -12,6 +14,7 @@ import Skeleton from '../ui/Skeleton.jsx';
 export default function Dashboards({ navigate }) {
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
+  const [accessChoice, setAccessChoice] = useState('private');
   const [error, setError] = useState(null);
   const [failed, setFailed] = useState(null);
   const load = () => {
@@ -23,7 +26,7 @@ export default function Dashboards({ navigate }) {
     if (!name.trim()) return;
     setError(null);
     try {
-      const d = await api.post('/api/dashboards', createBody({ name: name.trim() }));
+      const d = await api.post('/api/dashboards', createBody({ name: name.trim() }, creationChoice(currentMe(), accessChoice)));
       navigate(`#/dashboards/${d.id}`);
     } catch (err) {
       setError(err.message);
@@ -40,6 +43,7 @@ export default function Dashboards({ navigate }) {
         primary={can('content.write') && (
           <form className="row" onSubmit={create}>
             <input placeholder="New dashboard name" value={name} onChange={(e) => setName(e.target.value)} />
+            <CreateAccess me={currentMe()} value={accessChoice} onChange={setAccessChoice} />
             <Button variant="primary" type="submit">Create</Button>
           </form>
         )}

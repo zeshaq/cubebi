@@ -456,6 +456,21 @@ button.link:hover { text-decoration: underline; background: none; }
 .home .list-main { min-width: 0; overflow-wrap: anywhere; }
 .home-folder { display: inline-flex; align-items: center; gap: var(--space-2); }
 .home-folder .icon { flex: none; color: var(--ink-2); }
+/* Sharing (plan 1.6 package 5): the share panel, creation choice and move warnings. */
+.create-access { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.create-access legend { font-weight: 600; margin-bottom: var(--space-1); }
+.create-access-option { display: flex; align-items: center; gap: var(--space-2); }
+.share-grant { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.share-grant > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.share-warnings { display: flex; flex-direction: column; gap: var(--space-1); }
+.share-reports-not-shared { border-top: 1px solid var(--hairline); padding-top: var(--space-3); }
+.content-refused h1 { margin-top: 0; }
+.share-add, .share-reports-not-shared, .share-grant { min-width: 0; overflow-wrap: anywhere; }
+.share-add { display: flex; flex-direction: column; gap: var(--space-2); border: 0; padding: 0; margin: 0; }
+.share-add legend { font-weight: 600; padding: 0; margin-bottom: var(--space-2); }
+.share-add .field input { width: 100%; min-width: 0; }
+.create-access, .side-panel-body > section { min-width: 0; overflow-wrap: anywhere; }
+.create-access-option input[type=radio], .share-add input[type=radio] { width: auto; accent-color: var(--accent); }
 .home-form { display: flex; flex-direction: column; gap: var(--space-3); }
 .home-form p { margin: 0; overflow-wrap: anywhere; }
 .home-form select, .home-form input { width: 100%; min-width: 0; }
@@ -472,3 +487,17 @@ button.link:hover { text-decoration: underline; background: none; }
 .audit-result td:nth-child(n + 5) { min-width: 100px; white-space: normal; overflow-wrap: anywhere; }
 .audit-result td:nth-child(6) { min-width: 140px; }
 .audit-subject { display: block; }
+/* People and groups: the same search form and result card as the audit log, plus the detail pages' definition lists. */
+.directory-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); align-items: end; gap: var(--space-3); }
+.directory-filters .field { min-width: 0; }
+.directory-filters button { justify-self: start; }
+.directory-filters input, .directory-filters select { width: 100%; min-width: 0; }
+.directory-result { position: relative; display: flex; flex-direction: column; gap: var(--space-3); }
+.directory-result .table-wrap { max-height: none; }
+.directory-truncated { margin: 0; }
+.directory-pager { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.directory-details { display: grid; gap: var(--space-2); margin: 0; }
+.directory-details > div { display: grid; grid-template-columns: minmax(120px, 200px) 1fr; gap: var(--space-3); }
+.directory-details dt { color: var(--ink-2); font-size: 12px; }
+.directory-details dd { margin: 0; overflow-wrap: anywhere; }
+.directory-change { margin: 0; }

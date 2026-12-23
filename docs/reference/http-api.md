@@ -411,6 +411,19 @@ The server rejects a new person grant without a recorded sign-in, a group with a
 
 An exact people lookup uses the newest recorded sign-in for that username. It can return `[]` if no match exists or that subject subsequently signed in under another name. The service cannot search the identity provider’s directory. Group grants use group names and cannot establish that a group exists. See [ADR 0041](/decisions/0041-content-permissions) for the inheritance rule and known limits. Existing UI creation explicitly sends `everyone: "full"`; API creation at Home is private by default. The share panel and private creation UI follow in package 5.
 
+## Admin directory
+
+Only an effective Admin may read these routes. They return `Cache-Control: no-store`. Directory edits are made in Keycloak. The exact sign-in record lookup for sharing at `/api/people` remains separate.
+
+| GET path | Result |
+|---|---|
+| `/api/admin/people` | `rows` of id, username, name, email, enabled and individual country, plus `truncated`. Optional `q` searches names and email, up to 100 characters. |
+| `/api/admin/people/:id` | Person with groups, groupsTruncated, roles, consoleUrl and effective access. A null `effective` indicates custom claim settings. An uncertain country or null flag means the directory cannot establish that part of the result. |
+| `/api/admin/groups` | Top-level groups with id, name and path in `rows`, plus `truncated`. |
+| `/api/admin/groups/:id` | Group with country, roles, subgroups, subgroupsTruncated, members, truncated and consoleUrl. |
+
+Both lists and the members of a group use `first` (default 0, range 0–100000) and `limit` (default 50, range 1–100). Person memberships and child groups stop at 100. IDs are UUIDs. A malformed page or search parameter gives 400. A missing person, service account, missing group or invalid ID gives 404. An external provider gives 501 and an unavailable directory gives 503.
+
 ## View as
 
 An admin can have their own session answered as another role, set of groups and country would be. What that does is in

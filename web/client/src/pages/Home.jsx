@@ -1,8 +1,12 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { api, can } from '../api.js';
+import { api, can, currentMe } from '../api.js';
 import { HOME, destinations, failure, inFolder, pathText, pathTo, placeOf, requestFor } from '../components/folders.js';
 import { reportHref } from '../components/reportQuery.js';
-import { mayEdit, mayManage } from '../components/sharing/contentAccess.js';
+import { isOpenToEveryone, mayEdit, mayManage, mayShare } from '../components/sharing/contentAccess.js';
+import CreateAccess from '../components/sharing/CreateAccess.jsx';
+import SharePanel from '../components/sharing/SharePanel.jsx';
+import SharedWithMe from '../components/sharing/SharedWithMe.jsx';
+import { creationChoice, moveWarnings, sharedEntries } from '../components/sharing/sharing.js';
 import Button from '../ui/Button.jsx';
 import Dialog from '../ui/Dialog.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
@@ -30,14 +34,18 @@ import { describeReport } from './Reports.jsx';
 // - Choosing what the open panel already shows (New folder again, the same row's Move) keeps what was typed or chosen and brings
 //   the focus back into it. Focus never ends on nothing: it returns to the control that opened the panel or dialog, else goes to
 //   "New folder", or to "Go to Home" on the page of a folder that is gone.
-// - Moving a report or dashboard sends its new place only (components/folders.js), never the rest of it.
+// - Moving a report or dashboard sends its new place and optional access choice (components/folders.js), never the rest of it.
 // - Without content.write (a Viewer) the page only shows. The server decides; the page hides.
 
 const MAX_NAME = 200; // characters (code points), as the server counts them (platform/src/routes/folders.ts)
 
 const strings = {
   home: 'Home',
-  intro: 'Folders only keep things in order. Everyone who uses CubeBI sees every folder and what is in it, and everyone who can save reports can rename, move and delete folders and move what is in them.',
+  intro: 'Folders pass their access on to the reports, dashboards and folders inside them.',
+  share: 'Share',
+  openToEveryone: 'Open to everyone',
+  keepAccess: 'Keep who has access',
+  useFolderAccess: 'Use the folder’s access',
   folders: 'Folders',
   dashboards: 'Dashboards',
   reports: 'Reports',
@@ -130,7 +138,7 @@ function ListState({ name, list, onRetry }) {
   return list.rows ? null : <Skeleton lines={2} label={strings.loading[name]} />;
 }
 
-const CLOSED = { act: null, kind: 'folder', thing: null, folderId: null, name: '', place: HOME, busy: false, waiting: null, error: '', opening: 0 };
+const CLOSED = { act: null, kind: 'folder', thing: null, folderId: null, name: '', place: HOME, accessChoice: 'private', accessMode: 'keep', busy: false, waiting: null, error: '', opening: 0 };
 
 // Whether the open folder was just deleted: its page ends with it, so the page of the folder it was in, which opens next, says
 // so (the toast) and takes the focus. Read once, as that page opens.
@@ -140,6 +148,7 @@ export default function Home({ id, navigate }) {
   const writes = can('content.write');
   const [lists, read] = useLists();
   const [ask, setAsk] = useState(CLOSED); // the open panel or dialog, and how its request stands
+  const [shareTarget, setShareTarget] = useState(null);
   const [toast, setToast] = useState({ id: 0, message: '' });
   const abort = useRef(null);
   const alive = useRef(true); // false once the page is left: an action that ends later moves nobody anywhere
@@ -173,6 +182,7 @@ export default function Home({ id, navigate }) {
 
   const open = (act, kind = 'folder', thing = null) => {
     if (ask.busy) return; // its request runs: the open panel shows it
+    setShareTarget(null);
     setAsk((a) => {
       const opening = a.opening + 1; // counted, so that the panel takes the focus each time (its focusKey)
       if (a.act === act && a.kind === kind && a.thing?.id === thing?.id) return { ...a, opening }; // open already: nothing typed is lost
@@ -192,6 +202,8 @@ export default function Home({ id, navigate }) {
   // A place that has gone from the picker cannot be sent while the picker shows another: the thing's own place then, or Home.
   const place = [ask.place, about && placeOf(ask.kind, about), HOME].find((p) => places.some(({ value }) => value === p)) ?? HOME;
   const noPicker = ask.act === 'move' && !tree; // the folders could not be read again: nothing can be chosen, or sent
+  const destinationFolder = ask.act === 'move' && place !== HOME && tree ? pathTo(tree, place)?.at(-1) || null : null;
+  const warnings = ask.act === 'move' ? moveWarnings(about, destinationFolder, destinationFolder ? ask.accessMode : 'keep') : [];
 
   const confirm = async () => {
     if (ask.waiting) {
@@ -209,7 +221,7 @@ export default function Home({ id, navigate }) {
       setAsk((a) => ({ ...a, error: strings.nameTooLong }));
       return;
     }
-    const request = requestFor({ ...ask, thing, place });
+    const request = requestFor({ ...ask, thing, place, accessChoice: creationChoice(currentMe(), ask.accessChoice) });
     if (!request) {
       close(); // nothing to change, so nothing is sent
       return;
@@ -282,16 +294,27 @@ export default function Home({ id, navigate }) {
           {ask.act === 'move' ? tree && (
             <>
               <Field label={strings.destination}>
-                <select value={place} aria-disabled={ask.busy || undefined} onChange={(e) => change({ place: e.target.value })}>
+                <select value={place} aria-disabled={ask.busy || undefined} onChange={(e) => change({ place: e.target.value, accessMode: 'keep' })}>
                   {places.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </Field>
               <p className="small">{strings.chosen(places.find(({ value }) => value === place).label)}</p>
+              {destinationFolder && (
+                <fieldset className="create-access">
+                  <legend>Access after the move</legend>
+                  <label className="create-access-option"><input type="radio" name="move-access" value="keep" checked={ask.accessMode === 'keep'} disabled={ask.busy} onChange={() => change({ accessMode: 'keep' })} /> {strings.keepAccess}</label>
+                  <label className="create-access-option"><input type="radio" name="move-access" value="folder" checked={ask.accessMode === 'folder'} disabled={ask.busy} onChange={() => change({ accessMode: 'folder' })} /> {strings.useFolderAccess}</label>
+                </fieldset>
+              )}
+              {warnings.length > 0 && <div className="share-warnings">{warnings.map((w) => <p key={w} className="small" role="status">{w}</p>)}</div>}
             </>
           ) : (
-            <Field label={strings.name}>
-              <input value={ask.name} readOnly={ask.busy} onChange={(e) => change({ name: e.target.value })} />
-            </Field>
+            <>
+              <Field label={strings.name}>
+                <input value={ask.name} readOnly={ask.busy} onChange={(e) => change({ name: e.target.value })} />
+              </Field>
+              {ask.act === 'create' && <CreateAccess disabled={ask.busy} me={currentMe()} inFolder={here !== null} value={ask.accessChoice} onChange={(accessChoice) => change({ accessChoice })} />}
+            </>
           )}
           {(waiting || ask.error) && <p className="error small" role="alert">{waiting || ask.error}</p>}
           <div className="dialog-actions">
@@ -315,13 +338,14 @@ export default function Home({ id, navigate }) {
         <p>{ask.act === 'delete' && strings.deleteText(about.name)}</p>
       </Dialog>
       <Toast id={toast.id} message={toast.message} tone="success" onDismiss={() => setToast((t) => ({ ...t, message: '' }))} />
+      {shareTarget && <SharePanel kind={shareTarget.kind} id={shareTarget.thing.id} open onClose={() => setShareTarget(null)} onChanged={read} />}
     </Fragment>
   );
 
   // A folder's name and place are only known with the tree, so its page waits for that read.
   if (id !== undefined && !folder) {
     return (
-      <div className={`page home${inPanel ? ' with-panel' : ''}`}>
+      <div className={`page home${inPanel || shareTarget ? ' with-panel' : ''}`}>
         <PageHeader crumbs={[{ label: strings.home, href: '#/home' }]} title={strings.folders} />
         {tree
           ? <EmptyState message={strings.missing} action={<Button href="#/home" ref={homeButton}>{strings.back}</Button>} />
@@ -331,11 +355,20 @@ export default function Home({ id, navigate }) {
     );
   }
 
+  const startShare = (kind, thing) => {
+    if (ask.busy) return;
+    setAsk(CLOSED);
+    setShareTarget({ kind, thing });
+  };
   const folderActions = (f) => [
+    ...(mayShare(f, writes) ? [{ id: 'share', label: strings.share, onSelect: () => startShare('folder', f) }] : []),
     { id: 'rename', label: strings.rename, onSelect: () => open('rename', 'folder', f) },
     { id: 'move', label: strings.move, onSelect: () => open('move', 'folder', f) },
     { id: 'delete', label: strings.delete, danger: true, onSelect: () => open('delete', 'folder', f) },
-  ].filter(({ id }) => id === 'rename' ? mayEdit(f) : mayManage(f));
+  ].filter(({ id }) => id === 'share' ? true : id === 'rename' ? mayEdit(f) : mayManage(f));
+  const shareButton = (kind, thing) => writes && mayShare(thing, writes) && (
+    <Button variant="link" aria-label={`${strings.share} “${thing.name}”`} onClick={() => startShare(kind, thing)}>{strings.share}</Button>
+  );
   // Moving needs the tree for its picker.
   const moveButton = (kind, thing) => writes && mayManage(thing) && tree && (
     <Button variant="link" aria-label={strings.moveFor(thing.name)} onClick={() => open('move', kind, thing)}>{strings.move}</Button>
@@ -351,6 +384,7 @@ export default function Home({ id, navigate }) {
         <a href={`#/home/${f.id}`} className="list-main">
           <strong className="home-folder"><Icon name="folder" />{f.name}</strong>
           {strings.holds(f) && <span className="muted small">{strings.holds(f)}</span>}
+          {isOpenToEveryone(f) && <span className="muted small">{strings.openToEveryone}</span>}
         </a>
         {writes && folderActions(f).length > 0 && <Menu className="more-menu" trigger={<Icon name="more" />} triggerLabel={strings.actionsFor(f.name)} label={strings.actionsFor(f.name)} items={folderActions(f)} />}
       </div>
@@ -360,7 +394,9 @@ export default function Home({ id, navigate }) {
         <a href={`#/dashboards/${d.id}`} className="list-main">
           <strong>{d.name}</strong>
           <span className="muted small">{strings.tiles(d.item_count)}</span>
+          {isOpenToEveryone(d) && <span className="muted small">{strings.openToEveryone}</span>}
         </a>
+        {shareButton('dashboard', d)}
         {moveButton('dashboard', d)}
       </div>
     ),
@@ -369,7 +405,9 @@ export default function Home({ id, navigate }) {
         <a href={reportHref(r, writes)} className="list-main">
           <strong>{r.name}</strong>
           <span className="muted small">{describeReport(r)} · {strings.updated(r.updated_at)}</span>
+          {isOpenToEveryone(r) && <span className="muted small">{strings.openToEveryone}</span>}
         </a>
+        {shareButton('report', r)}
         {moveButton('report', r)}
       </div>
     ),
@@ -379,7 +417,7 @@ export default function Home({ id, navigate }) {
   const emptyText = canCreate ? strings.emptyFolderWrites : strings.emptyFolder;
   const updating = NAMES.some((name) => lists[name].loading && lists[name].rows);
   return (
-    <div className={`page home${inPanel ? ' with-panel' : ''}`}>
+    <div className={`page home${inPanel || shareTarget ? ' with-panel' : ''}`}>
       <PageHeader
         crumbs={folder ? [{ label: strings.home, href: '#/home' }, ...path.slice(0, -1).map((f) => ({ label: f.name, href: `#/home/${f.id}` }))] : []}
         title={folder ? folder.name : strings.home}
@@ -397,6 +435,7 @@ export default function Home({ id, navigate }) {
             : <ListState name={name} list={lists[name]} onRetry={() => read([name])} />}
         </section>
       )))}
+      {!folder && <SharedWithMe entries={sharedEntries({ folders: tree, dashboards: lists.dashboards.rows, reports: lists.reports.rows })} />}
       {parts}
     </div>
   );

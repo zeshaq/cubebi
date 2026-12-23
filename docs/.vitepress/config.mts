@@ -64,6 +64,7 @@ const adrs = [
   ['0040-folders', '0040 Folders'],
   ['0041-content-permissions', '0041 Content permissions'],
   ['0042-nine-slots-and-building-ahead', '0042 Nine slots and building ahead'],
+  ['0043-admin-directory', '0043 Read-only directory'],
 ]
 
 export default defineConfig({
@@ -167,6 +168,7 @@ export default defineConfig({
         items: [
           { text: 'Rebuild from scratch', link: '/runbooks/rebuild' },
           { text: 'Backup and restore', link: '/runbooks/backup-restore' },
+          { text: 'People and access', link: '/runbooks/people-and-access' },
           { text: 'Directory federation', link: '/runbooks/directory-federation' },
         ],
       },

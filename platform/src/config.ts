@@ -37,6 +37,9 @@ export interface Config {
   keycloakPublicUrl: string;
   /** Keycloak inside the network, from KEYCLOAK_URL (http://keycloak:8080/auth): the token, keys and revocation. */
   keycloakUrl: string;
+  /** Console links only. The directory reader always contacts the internal Keycloak address. */
+  keycloakAdminUrl: string;
+  directoryClientSecret: string;
   /** The client secret of bi-platform, from KEYCLOAK_PLATFORM_CLIENT_SECRET (the realm driver's rule). */
   platformClientSecret: string;
   /** The identity provider the platform signs people in with (plan 1.4 package 4): its addresses, client and claims. */
@@ -175,6 +178,7 @@ export const SECRET_CONFIG_FIELDS = [
   'sessionKey',
   'platformClientSecret',
   'oidcClientSecret',
+  'directoryClientSecret',
 ] as const satisfies readonly (keyof Config)[];
 
 /** A configuration problem. Its message names the variable and never contains a value. */
@@ -243,6 +247,15 @@ export function loadConfig(env: Env): Config {
   const keycloakPublicUrl = checkKeycloakPublicUrl(required(env, 'KEYCLOAK_PUBLIC_URL'), publicUrl);
   const keycloakUrl = checkKeycloakUrl(required(env, 'KEYCLOAK_URL'));
   const platformClientSecret = checkClientSecret(required(env, 'KEYCLOAK_PLATFORM_CLIENT_SECRET'));
+  const directoryClientSecret = checkClientSecret(
+    required(env, 'KEYCLOAK_DIRECTORY_CLIENT_SECRET'),
+    'KEYCLOAK_DIRECTORY_CLIENT_SECRET',
+  );
+  const keycloakAdminUrl = required(env, 'KEYCLOAK_ADMIN_URL');
+  const admin = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/auth$/.exec(keycloakAdminUrl);
+  if (!admin || Number(admin[1]) > 65535 || Number(admin[1]) === 80) {
+    throw new ConfigError('KEYCLOAK_ADMIN_URL is malformed: expected http://127.0.0.1:<port>/auth');
+  }
   const { provider, clientSecret } = loadProvider(
     env,
     { keycloakPublicUrl, keycloakUrl, publicUrl },
@@ -271,6 +284,8 @@ export function loadConfig(env: Env): Config {
     keycloakPublicUrl,
     keycloakUrl,
     platformClientSecret,
+    directoryClientSecret,
+    keycloakAdminUrl,
     provider,
     oidcClientSecret: clientSecret,
     cookiePrefix,

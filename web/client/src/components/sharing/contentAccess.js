@@ -22,14 +22,11 @@ export function hasReport(item) {
   return item?.report !== null && item?.report !== undefined;
 }
 
-/**
- * The body of a request that creates a report, a dashboard or a folder. At the top level it says that everyone gets full access,
- * as all content has had until now: a later server makes a body without the key private. Inside a folder nothing is added: the
- * new thing has the access of the folder, and the server refuses the key there. Never for a change of something that exists.
- */
-export function createBody(body) {
+// A creation is private unless the caller explicitly chose an open level. Nested items inherit.
+export function createBody(body, choice = 'private') {
   const place = body.folder_id ?? body.parent_id ?? null;
-  return place === null ? { ...body, everyone: 'full' } : body;
+  if (place !== null || (choice !== 'view' && choice !== 'full')) return body;
+  return { ...body, everyone: choice };
 }
 
 /** Content edit rights include full access. Missing or unknown access never enables a write control. */
@@ -40,4 +37,14 @@ export function mayEdit(content) {
 /** Moving and deleting saved content require full access. */
 export function mayManage(content) {
   return content?.access === 'full';
+}
+
+/** The share panel shows only with full access and the content.write permission. */
+export function mayShare(content, writes) {
+  return Boolean(writes) && content?.access === 'full';
+}
+
+/** Whether the server says everyone has some level on this row. */
+export function isOpenToEveryone(row) {
+  return (row?.everyone_access ?? null) !== null;
 }

@@ -11,7 +11,7 @@
 #
 # The sets (plan 1.4 package 10; five since plan 1.6 package 2, six since its package 3). One table (API_SETS below) names every program this script
 # runs and its set: "core" is the node --test files and access-matrix.mjs; "sessions" is sessions.mjs (its own since plan 1.6 package
-# 2: it is the longest program), "roles" is roles.mjs, "audit" is audit.mjs, "view-as" is view-as.mjs and "content" is the content programs (content.mjs). Without an argument every program runs, in one order (the rehearsal, the builders, a kept copy). --set <name> runs only that
+# 2: it is the longest program), "roles" is roles.mjs, "audit" is audit.mjs, "view-as" is view-as.mjs and "content" is the content programs (content.mjs and content-data.mjs). Without an argument every program runs, in one order (the rehearsal, the builders, a kept copy). --set <name> runs only that
 # set's; the setup (all seventeen users, the group, the first administrator's check), the content hash, the leftover
 # checks, the scan of the run's audit records and the clean-up are the same in every case. CI runs one job `api` per name
 # that --list-sets prints, each on a stack of its own (.github/workflows/ci.yml), so no set may need what another leaves.
@@ -141,6 +141,11 @@
 # user of this run, the run's group or everyone, and "disown <report|dashboard> <id>" clears the recorded owner. Both change only an
 # object whose name starts with apitest-, and answer an error when there is none. The normal grant cases use the API. "fake-sign-in <subject> <username>" appends a made-up sign-in record to test reused names.
 #
+# Access proofs (plan 1.6 package 6, task 1.6.5, ADR 0030): tests/api/content-data.mjs runs after "content
+# permissions", in an eighth container (cubebi-apitest-content-data), as a coprocess in the same way. It signs in
+# as users 5 to 12 and 17 and asks this script only for "truth" (the database's side, as for the matrix) and
+# "hash": sharing a dashboard gives a user the dashboard, never more data than their own claims allow.
+#
 # No secret in an audit record (plan 1.4 package 10): after the last program, once the test users are removed (some records
 # are written after the answer, so the last ones need that moment), this script reads every audit record written since it
 # started and searches the text for the stack's client secret and session key, the password of each of the seventeen
@@ -153,9 +158,10 @@
 # function reads made-up records held in memory, clean ones, which it must pass, and then the same with each value
 # planted in turn, which it must fail with a count of exactly one. Nothing planted is ever written to audit_log.
 #
-# The seven Node containers are cubebi-apitest, cubebi-apitest-sessions, cubebi-apitest-matrix, cubebi-apitest-roles,
-# cubebi-apitest-audit, cubebi-apitest-viewas and cubebi-apitest-content (in slot N cubebi-apitestN, cubebi-apitestN-sessions,
-# cubebi-apitestN-matrix, cubebi-apitestN-roles, cubebi-apitestN-audit, cubebi-apitestN-viewas and cubebi-apitestN-content); they get CUBEBI_SLOT,
+# The eight Node containers are cubebi-apitest, cubebi-apitest-sessions, cubebi-apitest-matrix, cubebi-apitest-roles,
+# cubebi-apitest-audit, cubebi-apitest-viewas, cubebi-apitest-content and cubebi-apitest-content-data (in slot N cubebi-apitestN,
+# cubebi-apitestN-sessions, cubebi-apitestN-matrix, cubebi-apitestN-roles, cubebi-apitestN-audit, cubebi-apitestN-viewas,
+# cubebi-apitestN-content and cubebi-apitestN-content-data); they get CUBEBI_SLOT,
 # and tests/api/lib.mjs repeats the slot's allow-list.
 #
 # Variables: CUBEBI_SLOT, CUBEBI_URL, CUBEBI_TESTS_ALLOW_LIVE, CUBEBI_PREFIX (optional, must match), CUBEBI_TESTS_DIR (default:
@@ -181,6 +187,7 @@ ROLES_CONTAINER="cubebi-apitest$SLOT_SFX-roles"
 AUDIT_CONTAINER="cubebi-apitest$SLOT_SFX-audit"
 VIEWAS_CONTAINER="cubebi-apitest$SLOT_SFX-viewas"
 CONTENT_CONTAINER="cubebi-apitest$SLOT_SFX-content"
+CONTENT_DATA_CONTAINER="cubebi-apitest$SLOT_SFX-content-data"
 # The constraint the fail-closed case adds to audit_log for a moment (plan 1.7 package 1, step 7).
 AUDIT_FAIL_CONSTRAINT=apitest_audit_fail_closed
 COPY_PORT4="$(slot_port4 "$SLOT")"
@@ -192,7 +199,7 @@ sessions: sessions.mjs
 roles: roles.mjs
 audit: audit.mjs
 view-as: view-as.mjs
-content: content.mjs'
+content: content.mjs content-data.mjs'
 # The modules the programs import; never run.
 API_LIBRARIES='lib.mjs access-lib.mjs'
 SET_NAMES=()          # the sets, in the table's order
@@ -340,7 +347,7 @@ token_len="$(docker exec "$prefix-platform" sh -c 'printf %s "${CUBEBI_INTERNAL_
   refuse "could not read the internal token's length from $prefix-platform"
 [[ "$token_len" =~ ^[1-9][0-9]*$ ]] || refuse "$prefix-platform has no internal token"
 
-for c in "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER" "$VIEWAS_CONTAINER" "$CONTENT_CONTAINER"; do
+for c in "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER" "$VIEWAS_CONTAINER" "$CONTENT_CONTAINER" "$CONTENT_DATA_CONTAINER"; do
   if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then
     refuse "a container named $c already exists (another run?); it is not removed automatically."
   fi
@@ -491,7 +498,7 @@ QL_SUBJECT="apitest-query-log-$(openssl rand -hex 8)"
 remove_query_rows() { psql_q -c "delete from public.query_log where user_sub = '$QL_SUBJECT'" >/dev/null 2>&1 || true; }
 query_rows() { psql_q -c "select count(*) from public.query_log where user_sub = '$QL_SUBJECT'" 2>/dev/null; }
 cleanup() {
-  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER" "$VIEWAS_CONTAINER" "$CONTENT_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$CONTAINER" "$SESSIONS_CONTAINER" "$MATRIX_CONTAINER" "$ROLES_CONTAINER" "$AUDIT_CONTAINER" "$VIEWAS_CONTAINER" "$CONTENT_CONTAINER" "$CONTENT_DATA_CONTAINER" >/dev/null 2>&1 || true
   drop_fail_constraint
   remove_query_rows
   remove_users
@@ -884,8 +891,8 @@ answer() {
       # A missing key makes env_value's grep fail; `|| true` keeps set -e from ending the script silently there, so
       # the refusal below is answered (G1 of package 2, pass 2 note 3).
       local secret
-      secret="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)" || true
-      [ -n "$secret" ] || { echo "error no KEYCLOAK_PLATFORM_CLIENT_SECRET to scan for"; return; }
+      secret="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)"$'\n'"$(env_value KEYCLOAK_DIRECTORY_CLIENT_SECRET)" || true
+      [ "$(printf '%s\n' "$secret" | grep -c .)" = 2 ] || { echo "error missing client secret to scan for"; return; }
       out="$(admin_sql "select concat_ws(' ', user_sub, idp_sid, username, display_name, email, claims::text, csrf_token, encode(refresh_enc, 'escape')) from public.sessions where id_hash = decode('$a', 'hex')")" ||
         { unset secret; echo "error psql"; return; }
       echo "ok $(printf '%s\n' "$out" | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "$secret") || true) $(printf '%s\n' "$out" | grep -cE 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.' || true)"
@@ -985,8 +992,8 @@ answer() {
       # pipe, never on a command line) and for a JWT; only the counts are answered. An empty secret is refused, as in
       # rowscan: an empty pattern would find nothing.
       local secrets
-      secrets="$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)"$'\n'"$(env_value CUBEBI_SESSION_KEY)" || true
-      [ "$(printf '%s\n' "$secrets" | grep -c .)" = 2 ] || { unset secrets; echo "error no KEYCLOAK_PLATFORM_CLIENT_SECRET or CUBEBI_SESSION_KEY to scan for"; return; }
+      secrets="$(env_value KEYCLOAK_DIRECTORY_CLIENT_SECRET)"$'\n'"$(env_value KEYCLOAK_PLATFORM_CLIENT_SECRET)"$'\n'"$(env_value CUBEBI_SESSION_KEY)" || true
+      [ "$(printf '%s\n' "$secrets" | grep -c .)" = 3 ] || { unset secrets; echo "error missing client secret or session key to scan for"; return; }
       out="$(audit_records)" ||
         { unset secrets; echo "error psql"; return; }
       echo "ok $(printf '%s\n' "$out" | grep -c . || true) $(printf '%s\n' "$out" | grep -cF -f /dev/fd/3 3< <(printf '%s\n' "$secrets") || true) $(printf '%s\n' "$out" | grep -cE 'eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*\.' || true)"
@@ -1142,7 +1149,29 @@ if selected content.mjs; then
   fi
 fi
 
-# ---- 10. After the programs: the content, what is left, the programs that ran, and the scan of the run's audit records -----
+# ---- 10. Access proofs (tests/api/content-data.mjs, as a coprocess; plan 1.6 package 6, task 1.6.5) -------------------------
+if selected content-data.mjs; then
+  if [ "$prefix" = cubebi ] && [ "${CI:-}" != true ]; then
+    echo "Access proofs skipped on the live stack."
+    RAN+=(content-data.mjs)
+  else
+    echo "Access proofs (tests/api/content-data.mjs; the database's side and the content hash asked of this script):"
+    cd_start=$SECONDS
+    run_coprocess 'truth|hash' \
+      -i --rm --name "$CONTENT_DATA_CONTAINER" --network host --read-only --user node \
+      -v "$tests_dir:/tests/api:ro" -w /tests -e CUBEBI_SLOT -e CUBEBI_URL -e CUBEBI_TESTS_ALLOW_LIVE -e APITEST_GROUP \
+      -e APITEST_USER_5 -e APITEST_PASSWORD_5 -e APITEST_USER_6 -e APITEST_PASSWORD_6 \
+      -e APITEST_USER_7 -e APITEST_PASSWORD_7 -e APITEST_USER_8 -e APITEST_PASSWORD_8 \
+      -e APITEST_USER_9 -e APITEST_PASSWORD_9 -e APITEST_USER_10 -e APITEST_PASSWORD_10 \
+      -e APITEST_USER_11 -e APITEST_PASSWORD_11 -e APITEST_USER_12 -e APITEST_PASSWORD_12 \
+      -e APITEST_USER_17 -e APITEST_PASSWORD_17 \
+      "$NODE_IMAGE" node api/content-data.mjs
+    echo "Access proofs: $CO_PASSED passed, $CO_FAILED failed ($((SECONDS - cd_start)) s)."
+    [ "$CO_FAILED" = 0 ] || rc=1
+  fi
+fi
+
+# ---- 11. After the programs: the content, what is left, the programs that ran, and the scan of the run's audit records -----
 # lines_with <text> <values>: how many lines of the text hold one of the values (one per line). Both reach grep on pipes,
 # never a command line. It prints nothing when grep could not search (exit above 1), which is then no number.
 lines_with() {
@@ -1155,7 +1184,7 @@ lines_with() {
 scan_audit_records() {
   local reader="${1:-audit_records}" key n v var values="" names="" wanted=0 text records hits jwts own
   scan_failed() { echo "test-api: the scan of this run's audit records failed: $*" >&2; }
-  for key in KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_SESSION_KEY; do
+  for key in KEYCLOAK_PLATFORM_CLIENT_SECRET KEYCLOAK_DIRECTORY_CLIENT_SECRET CUBEBI_SESSION_KEY; do
     v="$(env_value "$key")" || v=""
     [ -n "$v" ] || { scan_failed "$key is empty or missing in the stack's .env, so it cannot be searched for."; return 1; }
     values+="$v"$'\n'; wanted=$((wanted + 1))
@@ -1201,7 +1230,7 @@ scan_self_test() {
   clean="(1,\"made-up time\",made-up-subject,$APITEST_USER_1,sign-in,ok,,,{})"
   SCAN_TEXT="$clean"
   scan_case "clean records" scan_planted 0 "1 read; 0 hold the client secret"
-  for key in KEYCLOAK_PLATFORM_CLIENT_SECRET CUBEBI_SESSION_KEY; do
+  for key in KEYCLOAK_PLATFORM_CLIENT_SECRET KEYCLOAK_DIRECTORY_CLIENT_SECRET CUBEBI_SESSION_KEY; do
     SCAN_TEXT="$clean"$'\n'"(2,planted,$(env_value "$key"),)"
     scan_case "$key planted" scan_planted 1 "2 read; 1 hold the client secret"
   done

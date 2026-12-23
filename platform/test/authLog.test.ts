@@ -5,6 +5,7 @@ import { AUTH_LOG_PATTERNS, isAllowedAuthLine, WITHHELD_LINE, writeAuthLog } fro
 describe('writeAuthLog', () => {
   it('writes the lines of the fixed set', () => {
     const ok = [
+      'directory failed: bad_answer',
       'session check ok',
       'session check ended: invalid_grant',
       'session check failed: timeout',
@@ -23,7 +24,7 @@ describe('writeAuthLog', () => {
     const out: string[] = [];
     for (const l of ok) writeAuthLog((x) => out.push(x), l);
     expect(out).toEqual(ok);
-    expect(AUTH_LOG_PATTERNS.length).toBe(11);
+    expect(AUTH_LOG_PATTERNS.length).toBe(12);
   });
 
   it.each([

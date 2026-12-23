@@ -52,6 +52,8 @@ const base = {
   CUBEBI_SESSION_KEY: SESSION_KEY.toString('hex'),
   KEYCLOAK_PUBLIC_URL: `${PUBLIC}/auth`,
   KEYCLOAK_URL: 'http://keycloak:8080/auth',
+  KEYCLOAK_ADMIN_URL: 'http://127.0.0.1:18556/auth',
+  KEYCLOAK_DIRECTORY_CLIENT_SECRET: 'made-up-directory-client-for-unit-tests',
   KEYCLOAK_PLATFORM_CLIENT_SECRET: KC_SECRET,
 };
 /** Another provider's five addresses (made up): the issuer and authorization on one https origin, the back channel. */

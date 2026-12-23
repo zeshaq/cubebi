@@ -1,6 +1,6 @@
 # Phase 1: Identity and the content model
 
-**Milestone M1: Secure multi-user BI · Status: In progress (started 2026-12-03; epics 1.2 and 1.3 done; 1.1, 1.4, 1.5, 1.7 and 1.8 in part) · Rough effort: 5–7 weeks**
+**Milestone M1: Secure multi-user BI · Status: In progress (started 2026-12-03; epics 1.2 through 1.7 done, 1.1 and 1.8 in progress) · Rough effort: 5–7 weeks**
 
 People sign in. What they can open is governed by folders and sharing; what data they see is governed by their
 groups and attributes, enforced by Cube on every query. This phase blocks all later ones.
@@ -72,8 +72,8 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 1.5.1 | Built-in roles (Admin, Developer, Explorer, Viewer) and a permission matrix in code, enforced by middleware | M | 1.3.2 | ✅ |
-| 1.5.2 | Decide O3. Admin area: users, groups and attributes (read-only lists, with links to Keycloak for changes) | M | 1.5.1 | ☐ |
-| 1.5.3 | Runbook: adding users, groups and attributes; mapping them to access policies | S | 1.5.2 | ☐ |
+| 1.5.2 | Decide O3. Admin area: users, groups and attributes (read-only lists, with links to Keycloak for changes) | M | 1.5.1 | ✅ |
+| 1.5.3 | Runbook: adding users, groups and attributes; mapping them to access policies | S | 1.5.2 | ✅ |
 
 ### 1.6 Content model
 
@@ -82,8 +82,8 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.6.1 | **Reports** become the central object: migrate `charts` to `reports` (query as JSON or Semantic SQL, visual config, owner, timestamps, version counter); dashboards reference reports | M | 1.1.2 | ✅ |
 | 1.6.2 | Folders: tree, create, rename, move, delete (decide and record the delete rule); a home page that lists them | M | 1.6.1 | ✅ |
 | 1.6.3 | Content permissions: view / edit / full access, granted to users or groups, inherited from folders (closest folder wins), capped by role | L | 1.6.2, 1.5.1 | ✅ |
-| 1.6.4 | Share dialog; "shared with me"; clear 403 pages | M | 1.6.3 | ☐ |
-| 1.6.5 | Tests proving content access never widens data access (a shared dashboard still shows only the viewer's rows) | S | 1.6.3, 1.4.7 | ☐ |
+| 1.6.4 | Share dialog; "shared with me"; clear 403 pages | M | 1.6.3 | ✅ |
+| 1.6.5 | Tests proving content access never widens data access (a shared dashboard still shows only the viewer's rows) | S | 1.6.3, 1.4.7 | ✅ |
 
 ### 1.7 Audit
 
@@ -98,7 +98,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 1.8.1 | Update architecture, getting started, configuration reference and the rebuild runbook (Keycloak, proxy, new env keys, new ports) | S | all | ☐ |
-| 1.8.2 | Extend `scripts/verify.sh`: unauthenticated requests rejected; a restricted demo user sees only their rows | S | 1.4.7 | ☐ |
+| 1.8.2 | Extend `scripts/verify.sh`: unauthenticated requests rejected; a restricted demo user sees only their rows | S | 1.4.7 | ✅ |
 | 1.8.3 | Build-log entry and ADRs for the phase; tick this page | S | all | ☐ |
 | 1.8.4 | A page on the docs site showing the roadmap as a tree (phase, epic, task) with progress, generated from these pages, and explaining the levels including work packages (added on the owner's word, 2026-12-04) | S | | ✅ |
 | 1.8.5 | A progress page on the docs site: how much of the roadmap is done, by task count and by size-weighted effort, per phase and per epic, generated from these pages (added on the owner's word, 2026-12-06) | S | 1.8.4 | ✅ |
@@ -302,3 +302,6 @@ providers. See the [backlog](backlog).
 - 2026-12-23: The owner approved the lightweight Codex development loop. Formal reviews, mandatory fingerprints, full per-package rehearsals and detailed model evidence are deferred to DataMesh production readiness (5.10.6). Existing Claude and Kimi configurations remain available; package 13 remains separately preserved.
 
 - 2026-12-23: Completed task 1.6.3 (package 4): grant routes, exact people lookup, private API creation, deliberate adoption of folder access, access-aware controls and the associated audit records. The targeted content API and report browser checks passed. The share dialog follows in 1.6.4.
+
+- 2026-12-23: 1.8.2 checks route coverage against the permission table. Data checks use demo-equivalent claims, without signing in as a demo user.
+- 2026-12-23: Sharing and content refusal pages (1.6.4), data-policy proofs (1.6.5), Admin directory (1.5.2) and the [people runbook](/runbooks/people-and-access) (1.5.3). [ADR 0043](/decisions/0043-admin-directory) records the separate read-only client.

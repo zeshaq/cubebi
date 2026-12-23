@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { api, can } from '../api.js';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import { isSqlReport, mayRun } from '../components/reportQuery.js';
-import { NOT_SHARED, isContentRefusal } from '../components/sharing/contentAccess.js';
+import { isContentRefusal, mayShare } from '../components/sharing/contentAccess.js';
+import ContentRefused from '../components/sharing/ContentRefused.jsx';
+import SharePanel from '../components/sharing/SharePanel.jsx';
 import useCubeQuery from '../components/useCubeQuery.js';
 import Button from '../ui/Button.jsx';
-import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
 import NoAccess, { isRoleRefusal } from '../ui/NoAccess.jsx';
 import PageHeader from '../ui/PageHeader.jsx';
@@ -20,6 +21,7 @@ const CRUMBS = [{ label: 'Reports', href: '#/reports' }];
 export default function ReportView({ id }) {
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const [showTable, setShowTable] = useState(false);
   const load = () => {
     setError(null);
@@ -35,8 +37,7 @@ export default function ReportView({ id }) {
   if (isContentRefusal(error)) {
     return (
       <div className="page">
-        <PageHeader crumbs={CRUMBS} title="Report" />
-        <EmptyState message={NOT_SHARED} />
+        <ContentRefused title="report" />
       </div>
     );
   }
@@ -50,13 +51,14 @@ export default function ReportView({ id }) {
   if (!report) return <div className="page"><Skeleton lines={4} block /></div>;
   const type = sql ? 'table' : report.viz?.type || 'table';
   return (
-    <div className="page">
+    <div className={shareOpen ? "page with-panel" : "page"}>
       <PageHeader
         crumbs={CRUMBS}
         title={report.name}
         controls={!['table', 'kpi'].includes(type) && (
           <Button onClick={() => setShowTable((s) => !s)}>{showTable ? 'Show chart' : 'Show table'}</Button>
         )}
+        share={mayShare(report, can('content.write')) && <Button onClick={() => setShareOpen(true)}>Share</Button>}
       />
       {report.description && <p className="muted">{report.description}</p>}
       <p className="muted small">
@@ -73,6 +75,7 @@ export default function ReportView({ id }) {
           ? <DataTable resultSet={resultSet} query={query} maxRows={1000} />
           : <Chart resultSet={resultSet} query={query} type={type} height={400} />)}
       </div>
+      <SharePanel kind="report" id={id} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   );
 }

@@ -19,7 +19,7 @@ export default async function dashboards(t) {
     const page = await t.page('demo-explorer');
     await page.goto('#/dashboards');
     t.equal(await page.text('h1'), 'Dashboards', 'the title');
-    await tabOrder(t, page, 'demo-explorer', ['New dashboard name', 'Create', DEMO]);
+    await tabOrder(t, page, 'demo-explorer', ['New dashboard name', 'Only me', 'Create', DEMO]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'explorer');
@@ -41,11 +41,13 @@ export default async function dashboards(t) {
     t.equal(page.requests.filter((r) => r.method === 'POST').length, 0, 'the number of requests that create');
   });
 
-  await t.check('a new dashboard is asked to be open to everyone', async () => {
+  await t.check('a new dashboard is private unless Everyone can view is chosen', async () => {
     const page = await t.page('demo-explorer');
     const name = t.name('open');
     await page.goto('#/dashboards');
     await watchCreates(page);
+    t.equal(await page.eval(() => document.querySelector('form input[type="radio"]:checked').value), 'private', 'the default');
+    await page.click('form input[value="view"]');
     await page.fill('form input', name);
     await page.click('form button', 'Create');
     await page.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the new dashboard', { args: [name] });
@@ -62,7 +64,7 @@ export default async function dashboards(t) {
       const me = JSON.parse(await (await fetch('/api/me')).text());
       return (await fetch(`/api/dashboards/${window.location.hash.split('/')[2]}`, { method: 'DELETE', headers: { 'X-CSRF-Token': me.csrfToken } })).status;
     });
-    t.equal([sent, gone], [[['/api/dashboards', { name, everyone: 'full' }]], 204], 'the create sent, and the answer to the removal');
+    t.equal([sent, gone], [[['/api/dashboards', { name, everyone: 'view' }]], 204], 'the create sent, and the answer to the removal');
   });
 
   await t.check('a Viewer: the list without the form', async () => {

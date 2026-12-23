@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  CONTENT_REFUSAL, createBody, hasReport, isContentRefusal, mayEdit, mayManage,
+  CONTENT_REFUSAL, createBody, hasReport, isContentRefusal, mayEdit, mayManage, mayShare,
 } from '../../web/client/src/components/sharing/contentAccess.js';
 
 import { destinations } from '../../web/client/src/components/folders.js';
@@ -14,11 +14,13 @@ import { destinations } from '../../web/client/src/components/folders.js';
 const SRC = new URL('../../web/client/src/', import.meta.url);
 const SHARING = 'components/sharing/';
 
-test('a create at the top level asks for open access, one inside a folder does not', () => {
-  assert.deepEqual(createBody({ name: 'r', query: {}, viz: null }), { name: 'r', query: {}, viz: null, everyone: 'full' });
-  assert.deepEqual(createBody({ name: 'f', parent_id: null }), { name: 'f', parent_id: null, everyone: 'full' });
-  assert.deepEqual(createBody({ name: 'd', folder_id: null }), { name: 'd', folder_id: null, everyone: 'full' });
+test('a create at the top level is private by default and ignores invalid choices', () => {
+  assert.deepEqual(createBody({ name: 'r', query: {}, viz: null }), { name: 'r', query: {}, viz: null });
+  assert.deepEqual(createBody({ name: 'f', parent_id: null }), { name: 'f', parent_id: null });
+  assert.deepEqual(createBody({ name: 'd', folder_id: null }), { name: 'd', folder_id: null });
   for (const inside of [{ name: 'f', parent_id: 4 }, { name: 'd', folder_id: 4 }]) assert.deepEqual(createBody(inside), inside);
+  for (const choice of ['private', 'invalid', null]) assert.deepEqual(createBody({ name: 'd' }, choice), { name: 'd' });
+  assert.deepEqual(createBody({ name: 'd' }, 'full'), { name: 'd', everyone: 'full' });
   const body = { name: 'r' };
   createBody(body);
   assert.deepEqual(body, { name: 'r' }, 'the body given is not changed');
@@ -76,6 +78,8 @@ test('edit and full access allow editing, but only full allows moving or deletin
   ]) {
     assert.equal(mayEdit({ access }), edit, String(access));
     assert.equal(mayManage({ access }), manage, String(access));
+    assert.equal(mayShare({ access }, true), manage, String(access));
+    assert.equal(mayShare({ access }, false), false, String(access));
   }
   for (const missing of [null, undefined, {}]) {
     assert.equal(mayEdit(missing), false);
