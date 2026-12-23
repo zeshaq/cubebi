@@ -18,9 +18,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export const defaults = () => ({ values: new Map(), cross: new Map(), range: undefined });
 
-export function viewModel(dashboard, cubes) {
+export function viewModel(dashboard, cubes, country = null) {
   const widgets = [...walk(dashboard?.layout?.widgets || [])].map(({ widget }) => widget);
-  const controls = widgets.filter((widget) => widget.type === 'filter');
+  // Resolve a profile default on a copy. The stored layout and explicit URL values stay separate.
+  const controls = widgets.filter(w => w.type === 'filter').map(w =>
+    w.defaultFrom === 'country' ? { ...w, values: country ? [country] : [] } : w);
+  const aggregates = new Map();
   const sources = new Map();
   if (dashboard?.layout?.crossFilter) {
     const reports = new Map(dashboard.items.map(({ id, report }) => ['tile-' + id, report]));
@@ -32,11 +35,12 @@ export function viewModel(dashboard, cubes) {
   }
   const fields = new Map();
   for (const cube of cubes || []) {
+    for (const m of cube.measures || []) aggregates.set(m.name, m.aggType);
     for (const field of cube.dimensions || []) {
       if (field.public !== false && field.isVisible !== false) fields.set(field.name, field.type);
     }
   }
-  return { controls, sources, fields, savedRange: dashboard?.date_range || null };
+  return { controls, sources, fields, aggregates, savedRange: dashboard?.date_range || null };
 }
 
 function validText(value) {
@@ -55,9 +59,10 @@ function validScalar(type, value) {
   return type === 'string';
 }
 
-function validCondition(type, operator, values) {
+export function validCondition(type, operator, values) {
   if (!type || values.length > 100 || !values.every(validText)) return false;
   if (UNARY.has(operator)) return values.length === 0;
+  if (DATE_PAIR.has(operator) && values.length === 1) return type === 'time' && DATE_RANGES.includes(values[0]);
   if (DATE_PAIR.has(operator)) return type === 'time' && values.length === 2 && values.every(validDate) && values[0] <= values[1];
   if (DATE_ONE.has(operator)) return type === 'time' && values.length === 1 && validDate(values[0]);
   if (TEXT.has(operator)) return type === 'string' && values.length === 1;

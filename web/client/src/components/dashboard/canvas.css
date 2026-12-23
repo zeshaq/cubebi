@@ -106,3 +106,14 @@
   padding-block: var(--space-2);
   z-index: 5;
 }
+
+.view-tools { flex-wrap: wrap; margin-block: .5rem; }
+.presets-menu { max-width: 100%; }
+.presets-menu summary { cursor: pointer; font-weight: 600; padding: .45rem .25rem; }
+.presets-menu-body { width: min(34rem, 100%); padding: .75rem; border: 1px solid var(--border); border-radius: .6rem; }
+.presets-menu-body ul, .value-picker ul { padding: 0; list-style: none; }
+.presets-menu-body li, .presets-menu-body form, .canvas-filter form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block: .5rem; }
+.presets-menu-body form :is(h4,p,label), .value-picker:has(input) { flex-basis: 100%; margin: 0; }
+.canvas-filter { overflow: auto; }
+.canvas-filter input { max-width: 100%; }
+.value-picker ul { max-height: 11rem; overflow: auto; }

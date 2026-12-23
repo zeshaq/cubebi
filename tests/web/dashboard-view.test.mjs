@@ -95,3 +95,26 @@ test('a print range stays local during sign-in and restores only on the matching
   assert.equal(toRestore('#/dashboards/42', kept, 20), null);
   assert.equal(toRestore('#/print/dashboards/43', kept, 20), null);
 });
+
+test('a reader default never enters the shared layout or the encoded preset', () => {
+  const current = viewModel(dashboard, meta, 'Personal marker');
+  const control = current.controls.find(c => c.defaultFrom);
+  assert.deepEqual(control.values, ['Personal marker']);
+  assert.deepEqual(controls[1].values, []);
+  const base = parseView('', current);
+  assert.equal(formatView(base, current), '');
+  base.values.set(control.id, []);
+  assert.equal(formatView(base, current), 'f.country=');
+  assert.deepEqual(parseView('f.country=', current).values.get(control.id), []);
+  assert.deepEqual(viewModel(dashboard, meta, null).controls[1].values, []);
+});
+
+test('only known calendar ranges round trip for a time range control', () => {
+  const widget = { type: 'filter', id: 'date', member: time, operator: 'inDateRange', values: [] };
+  const fields = viewModel({ layout: { widgets: [widget] } }, meta);
+  const view = parseView('', fields);
+  view.values.set('date', ['last 30 days']);
+  assert.deepEqual(parseView(formatView(view, fields), fields).values.get('date'), ['last 30 days']);
+  view.values.set('date', ['unknown period']);
+  assert.equal(parseView(formatView(view, fields), fields).reasons.length, 1);
+});

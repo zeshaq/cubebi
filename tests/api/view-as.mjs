@@ -224,6 +224,7 @@ async function main() {
     const m = await meOf(a);
     check("  ... GET /api/me: viewAs as stored, realRole admin, role and permissions the context's, groups and roles the admin's own",
       [m.viewAs, m.realRole, m.role, m.permissions, m.groups, m.roles], [STORED, 'admin', 'viewer', VIEWER_PERMISSIONS, [], ['admin']]);
+    check("GET /api/me uses the active context country", m.country, STORED.country);
     check("  ... its answers are the context's (every country, cost shown)", await whose(a), 'context');
     await second('under a context of the first');
     const write = await send(a, 'POST', '/api/reports', { name: 'apitest-viewas-refused', query: { measures: ['sales.revenue'] } });

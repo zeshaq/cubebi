@@ -6,6 +6,8 @@ import { isSqlReport, mayRun } from '../components/reportQuery.js';
 import { isContentRefusal, mayShare } from '../components/sharing/contentAccess.js';
 import ContentRefused from '../components/sharing/ContentRefused.jsx';
 import SharePanel from '../components/sharing/SharePanel.jsx';
+import { filteredReport } from '../components/interaction/reportFilter.js';
+import ValueMenu from '../components/interaction/ValueMenu.jsx';
 import DrillPanel from '../components/interaction/DrillPanel.jsx';
 import useCubeQuery from '../components/useCubeQuery.js';
 import Button from '../ui/Button.jsx';
@@ -21,6 +23,7 @@ import { describeReport } from './Reports.jsx';
 // no-access state in its place, and nothing is asked of Cube (the server would refuse it).
 const CRUMBS = [{ label: 'Reports', href: '#/reports' }];
 export default function ReportView({ id, paper = false }) {
+  const [picks, setPicks] = useState([]);
   const [drill, setDrill] = useState(null);
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
@@ -33,9 +36,10 @@ export default function ReportView({ id, paper = false }) {
   useEffect(load, [id]);
   const sql = isSqlReport(report);
   const allowed = mayRun(report, can);
+  const requested = report && !sql ? filteredReport(report.query, picks) : report?.query;
   const {
     loading, slow, stopped, stop, loadedAt, error: queryError, reference, retry, resultSet, query,
-  } = useCubeQuery(allowed ? report?.query : null, { slowAfter: 30_000, kind: sql ? 'sql' : 'json' });
+  } = useCubeQuery(allowed ? requested : null, { slowAfter: 30_000, kind: sql ? 'sql' : 'json' });
 
   if (isContentRefusal(error)) {
     return (
@@ -59,7 +63,7 @@ export default function ReportView({ id, paper = false }) {
     <div className={shareOpen || drill ? "page with-panel" : "page"}>
       <PageHeader
         crumbs={paper ? [] : CRUMBS}
-        primary={!paper && allowed && <a href={`#/print/reports/${id}`}>Print view</a>}
+        primary={!paper && !picks.length && allowed && <a href={`#/print/reports/${id}`}>Print view</a>}
         title={report.name}
         controls={!paper && !sql && type !== 'table' && (
           <Button onClick={() => setShowTable((s) => !s)}>{showTable ? 'Show chart' : 'Show table'}</Button>
@@ -70,6 +74,12 @@ export default function ReportView({ id, paper = false }) {
       <p className="muted small">
         {describeReport(report)} · updated {new Date(report.updated_at).toLocaleString()}
       </p>
+      {picks.length > 0 && <div className="dashboard-picks">
+        {picks.map((pick, index) => <Button key={index} onClick={() => setPicks(old => old.filter((_, i) => i !== index))}>
+          {pick.not ? 'Exclude ' : ''}{pick.parts.map(p => p.member + ' = ' + (p.value ?? 'No value')).join(', ')} ×
+        </Button>)}
+        <Button onClick={() => setPicks([])}>Reset filters</Button>
+      </div>}
       <div className="card result">
         {!allowed && <NoAccess compact />}
         {loading && <div className="loading-bar" aria-label="Loading" />}
@@ -81,13 +91,16 @@ export default function ReportView({ id, paper = false }) {
           <span>Still working…</span><Button onClick={stop}>Stop waiting</Button>
         </div>}
         {stopped && <p role="status">Stopped waiting. <Button onClick={retry}>Retry</Button></p>}
-        {!paper && allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(report.query) &&
+        {!paper && allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(requested) &&
           <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={report.name} />}
         {allowed && !stopped && !queryError && resultSet && query && (showTable
-          ? <DataTable onMark={onMark} resultSet={resultSet} query={query} maxRows={1000} />
-          : <Chart onMark={onMark} resultSet={resultSet} query={query} type={type} options={report.viz?.options} height={400} />)}
+          ? <DataTable options={report.viz?.options} paper={paper} onMark={onMark} resultSet={resultSet} query={query} maxRows={1000} />
+          : <Chart paper={paper} onMark={onMark} resultSet={resultSet} query={query} type={type} options={report.viz?.options} height={400} />)}
       </div>
-      {drill && <DrillPanel source={drill} onClose={() => setDrill(null)} />}
+      {drill && !drill.open && <ValueMenu source={drill} onClose={() => setDrill(null)}
+        onFilter={pick => { setPicks(old => [...old, pick]); setDrill(null); }}
+        onDrill={() => setDrill({ ...drill, open: true })} />}
+      {drill?.open && <DrillPanel source={drill} onClose={() => setDrill(null)} />}
       <SharePanel kind="report" id={id} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   );

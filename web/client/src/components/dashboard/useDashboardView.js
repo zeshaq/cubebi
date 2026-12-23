@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { loadMeta } from '../../api.js';
+import { currentMe, loadMeta } from '../../api.js';
 import { defaults, formatView, parseView, viewModel } from './viewState.js';
 
 function address(path) {
@@ -19,7 +19,8 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
   const [notice, setNotice] = useState('');
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState(null);
-  const model = useMemo(() => viewModel(dashboard, meta), [dashboard, meta]);
+  const country = currentMe()?.country;
+  const model = useMemo(() => viewModel(dashboard, meta, country), [dashboard, meta, country]);
   const needsMeta = model.controls.length > 0 || model.sources.size > 0;
   const loading = needsMeta && !meta;
   useEffect(() => {
@@ -73,6 +74,11 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
     }
     setNotice('');
   }
+  function applyPreset(encoded) {
+    const parsed = parseView(encoded, model);
+    change({ values: parsed.values, cross: parsed.cross, range: parsed.range });
+    if (parsed.reasons.length) setNotice('Some preset settings no longer apply. ' + parsed.reasons.join(' '));
+  }
   const view = useMemo(() => ({ ...model, ...(editing ? defaults() : state) }), [model, state, editing]);
-  return { view, change, notice, dismiss: () => setNotice(''), loading, error, retry: () => setError(null) };
+  return { view, change, applyPreset, encoded: formatView(state, model), notice, dismiss: () => setNotice(''), loading, error, retry: () => setError(null) };
 }

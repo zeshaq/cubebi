@@ -25,7 +25,7 @@ export default async function dashboard(t) {
     t.equal(await page.texts('.tile-title'), TILES.map(([name]) => name), 'the tiles');
     t.equal([await page.count('.tile .error-state'), await page.count('.tile .empty-state'), await page.count('.tile .no-access')], [0, 0, 0], 'tiles with an error, without data, without access');
     t.equal(await page.count('.canvas-handle'), 0, 'no handles in view mode');
-    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Print view', 'Date range', 'Present', ...TILE_NAMES, ...await page.texts('.tile .drill-cell button')]);
+    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Print view', 'Date range', 'Present', 'Saved views', ...TILE_NAMES, ...await page.texts('.tile .table-action button[tabindex="0"]')]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'view');
@@ -145,6 +145,7 @@ export default async function dashboard(t) {
     await page.settled();
     const before = await page.hash();
     await page.click('.drill-cell button');
+    await page.click('.side-panel button', 'Drill');
     await page.waitFor(() => document.querySelector('.side-panel li button:enabled'), 'drill options');
     await page.click('.side-panel button', 'Detail rows');
     await page.waitFor(() => document.querySelector('.side-panel tbody tr'), 'scoped order lines');
@@ -314,6 +315,7 @@ export default async function dashboard(t) {
     await page.click('.canvas-tabs button', 'Details');
     t.equal(await page.text('.canvas-tabs [aria-pressed="true"]'), 'Details', 'active tab');
     await page.click('.toolbar button', 'Add filter');
+    await page.choose('.add-dashboard-filter select', 'sales.channel');
     await page.click('.add-dashboard-filter button', 'Save');
     await page.waitFor(() => document.querySelector('.canvas-filter input'), 'saved dimension control');
     await page.click('.toolbar input[type=checkbox]');
@@ -346,7 +348,7 @@ export default async function dashboard(t) {
     await page.waitFor(() => !document.querySelector('.dashboard-picks'), 'filters reset');
     t.ok(await page.eval(() => !location.hash.includes('?')), 'reset removes view state');
     await page.eval(() => history.back());
-    await page.waitFor(() => document.querySelector('.canvas-filter input')?.value === 'Web,Store', 'Back restores the filter values');
+    await page.waitFor(() => document.querySelectorAll('.canvas-filter .chip').length === 2, 'Back restores the filter values');
     await page.eval(() => history.forward());
     await page.waitFor(() => !document.querySelector('.dashboard-picks'), 'Forward removes the filter again');
     await page.click('.page-actions button', 'Edit');

@@ -3,6 +3,8 @@ import { api, can, cubeApi, currentMe, loadMeta, shown, viewOf } from '../api.js
 import ResultTools from '../components/result/ResultTools.jsx';
 import Recommendation from '../components/charts/Recommendation.jsx';
 import { settingsOf } from '../components/charts/registry.js';
+import ChartStyle from '../components/charts/ChartStyle.jsx';
+import TableSettings from '../components/table/TableSettings.jsx';
 import Chart, { DataTable, VIZ_TYPES, describe } from '../components/Chart.jsx';
 import { addWidth, deleteCancel, queryReady } from '../components/dashboardChanges.js';
 import {
@@ -446,7 +448,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     loading, slow, stopped, error, reference, retry, stop, resultSet, loadedAt, query: loadedQuery,
   } = useCubeQuery(runQuery, { slowAfter: SLOW_AFTER });
   // The row count, read once per result (tablePivot walks every row).
-  const rowCount = useMemo(() => (resultSet ? resultSet.tablePivot().length : 0), [resultSet]);
+  const rowCount = useMemo(() => (resultSet ? resultSet.rawData().length : 0), [resultSet]);
   const sqlAllowed = can('cube.sql');
   const sqlState = useGeneratedSql(runQuery, tab === 'query' && sqlAllowed && ready);
   const changes = saved ? unsavedChanges(saved, { name, q, type, options }) : null;
@@ -748,7 +750,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     resultBody = <EmptyState message={strings.stopped} action={<Button ref={retryButton} onClick={retryResult}>{strings.retry}</Button>} />;
   } else if (showing) {
     resultBody = tab === 'results'
-      ? <DataTable resultSet={resultSet} query={loadedQuery} maxRows={200} />
+      ? <DataTable options={options} resultSet={resultSet} query={loadedQuery} maxRows={200} />
       : <Chart resultSet={resultSet} query={loadedQuery} type={type} options={options} height={400} />;
   } else resultBody = <Skeleton lines={3} block />;
 
@@ -974,6 +976,10 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
                 <div className="design-fields">
                   <SegmentedControl label={strings.chartType} options={VIZ_TYPES} value={type} onChange={setType} />
                   {currentResult && <Recommendation query={loadedQuery} resultSet={resultSet} type={type} onChange={setType} />}
+                  {currentResult && <ChartStyle type={type} resultSet={resultSet} query={loadedQuery}
+                    options={options || {}} onChange={setOptions} />}
+                  {currentResult && (tab === 'results' || type === 'table') &&
+                    <TableSettings resultSet={resultSet} query={loadedQuery} options={options || {}} onChange={setOptions} />}
                   {currentResult && Settings && <Settings shape={describe(resultSet, loadedQuery)}
                     options={options || {}} onChange={setOptions} />}
                 </div>
