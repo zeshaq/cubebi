@@ -1239,6 +1239,8 @@ view-as context the gate compares the context's role instead, except on the two 
 
 **The permissions** (`platform/src/permissions.ts`), each with the lowest role that holds it:
 
+Content routes also enforce the object-level access rules in [ADR 0041](/decisions/0041-content-permissions). For the current route behavior, see the [HTTP API](/reference/http-api#permissions).
+
 | Permission | Lowest role | What it allows |
 |---|---|---|
 | `signed-in` | Viewer | `GET /api/me`, sign-out and sign-out everywhere |
@@ -1541,7 +1543,7 @@ Creating and changing folders happen one after the other (a table lock), so two 
 | Database | Role | Tables |
 |---|---|---|
 | `warehouse` | `cube_reader` (read-only) | Schema `sales`: `customers`, `products`, `orders`, `order_items` |
-| `bi_app` | `bi_app` (owner) | `folders`, `reports` (`charts` until migration 0007), `dashboards`, `dashboard_items`, `query_log`, `sessions`, `signed_out_everywhere`, `audit_log`, `schema_migrations` |
+| `bi_app` | `bi_app` (owner) | `folders`, `reports` (`charts` until migration 0007), `dashboards`, `dashboard_items`, `content_grants` (migration 0009), `query_log`, `sessions`, `signed_out_everywhere`, `audit_log`, `schema_migrations` |
 | `keycloak` | `keycloak` (owner; created by `cubebi-db-setup`, not by the first-start script) | Keycloak's own tables, created and upgraded by Keycloak. No privilege for `PUBLIC`; `keycloak` has none on `bi_app` or `warehouse`. Backed up with `bi_app` (`backups/keycloak-…dump`, which holds the realms' signing keys and the client secret) and restored by the [runbook](/runbooks/backup-restore#restore-the-keycloak-database); during a restore the previous database is kept as `keycloak_saved_…` until the operator drops it |
 
 **The read role `cubebi_ops`** ([ADR 0038](/decisions/0038-ops-read-role)) is for the scripts' and the runbook's reads of

@@ -46,6 +46,7 @@ one's status is updated to say so.
 | [0038](0038-ops-read-role) | A read role for `bi_app`, and no superuser session on it | Accepted | 2026-12-21 |
 | [0039](0039-report-object) | The report object | Accepted | 2026-12-21 |
 | [0040](0040-folders) | Folders | Accepted | 2026-12-22 |
+| [0041](0041-content-permissions) | Content permissions and inheritance | Accepted | 2026-12-23 |
 | [0042](0042-nine-slots-and-building-ahead) | Nine slots, and building ahead | Accepted (D-1.1-w1 to w5 the owner's, w6 to w10 taken for the owner on 2026-12-22) | 2026-12-22 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
