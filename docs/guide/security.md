@@ -359,10 +359,7 @@ review) is planned in [epic 6.1](/roadmap/phase-6-hardening-packaging).
   in part (not which role or attribute value changed), its administrator can clear them, and every console user is
   the same master account. A wrong password at Keycloak is recorded nowhere
   ([ADR 0032](/decisions/0032-audit-log)). No closing task; the record carries the open items to task 1.8.9.
-- **All content is still open.** Content permissions are enforced, but everything existing and new gives everyone full access, and no route
-  can change that yet: everyone who is signed in can list every folder, report and dashboard, and every Explorer can change, move and
-  delete them; Home and the [guide](/guide/getting-started) say so. Closed by the second half of task [1.6.3](/roadmap/phase-1-identity-content),
-  which lets people give and take access.
+- **Content principal identity has limits.** A group grant follows its exact name, not an immutable directory id; renaming or reusing a name changes who receives it. Person lookup uses observed sign-ins. Ownership and person grants store subjects without issuer, so the DataMesh live switch must reconcile or reset them before accepting a different identity provider ([ADR 0041](/decisions/0041-content-permissions), task 5.10.5). The sharing API is available; the user-facing share panel follows in task 1.6.4.
 - **Content permissions hide saved content, not queries that were run.** Every Developer reads the query log, with the query and the user of each
   run, those of reports that are not shared with them included, though not the report's name ([ADR 0041](/decisions/0041-content-permissions)).
   Ids are serial, so 403 against 404 tells that an id exists. No roadmap task.

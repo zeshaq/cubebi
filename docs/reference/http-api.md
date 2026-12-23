@@ -1,12 +1,7 @@
----
-prev: false
-next: false
----
-
 # HTTP API
 
 This page describes the requests CubeBI's platform service answers: what to send, and what comes back. It was checked against commit
-`be5d4a1`, and what it says about folders, a report's `description` and the query log's `limit` against the changes that made it so (tasks 1.6.2 and 1.1.14). If this page and the code differ, the code is right: `ROUTE_TABLE` in `platform/src/permissions.ts` holds every
+`be5d4a1`, with later updates for folders, API validation and content permissions (tasks 1.6.2, 1.1.14 and 1.6.3). If this page and the code differ, the code is right: `ROUTE_TABLE` in `platform/src/permissions.ts` holds every
 route and the permission it needs, and the handlers are in `platform/src/routes/`.
 
 **Ignore fields you do not know.** A later version may add a field to an answer.
@@ -104,6 +99,8 @@ A person has one role in effect. Each role holds everything the role before it h
 | Developer | `cube.semantic-sql`, `cube.sql`, `cube.meta-extended`, `query-log.read` |
 | Admin | `admin` |
 
+For reports, dashboards and folders, the server also checks the person's effective access to the object. Reading needs `view`, editing needs `edit`, and deleting, moving or managing grants needs `full`. The role still caps access. A refusal is `403 {"error":"Not allowed for this content"}`. List responses omit items the person cannot view. See [Content permissions](#content-permissions).
+
 ## The signed-in person
 
 | Request | Permission | Answer |
@@ -168,6 +165,7 @@ body and the id have been checked.
 | `viz` | an object: how to show the result. `type` is the kind of chart | `{"type":"table"}` | `{"type":"table"}`: the old value is lost |
 | `description` | text; anything else is refused, null too | empty | empty: the old value is lost |
 | `folder_id` | id of a [folder](#folders), or null for none | Not read on a `POST`: a new report is in no folder | The report stays in its folder |
+| `everyone` | `view`, `edit`, `full` or null | null (private) | Not used on a save |
 
 So a `PUT` sends the whole report, not only what changed; only its folder may be left out. The platform stores a `json` query and `viz` as they are and does not check that Cube accepts
 them. A `PUT` is checked in this order: `folder_id`, the id, the other fields.
@@ -227,6 +225,7 @@ The 400 texts of a report, beside the shared ones:
 | `description` | text | empty | empty: the old value is lost |
 | `date_range` | text, a date range as Cube reads it, such as `last 6 months` | Not read on a `POST`: a new dashboard has none | null: the old value is lost |
 | `folder_id` | id of a [folder](#folders), or null for none | Not read on a `POST`: a new dashboard is in no folder | The dashboard stays in its folder |
+| `everyone` | `view`, `edit`, `full` or null | null (private) | Not used on a save |
 
 The platform stores `date_range` and does nothing with it. The client puts it in place of the date range of each tile's Cube query.
 
@@ -305,31 +304,30 @@ own `POST` or `PUT` it has the ids instead:
 
 ## Folders
 
-Folders keep reports and dashboards in order. They protect nothing: everyone with `content.read` sees every folder, and everyone with `content.write`
-may change every one. The rules are in [Folders](/reference/configuration#folders).
+Folders keep reports and dashboards in order and pass their content grants to items inside them. Each person sees only the folders they may view. The rules are in [Folders](/reference/configuration#folders) and [Content permissions](#content-permissions).
 
 | Request | Permission | Answer |
 |---|---|---|
-| `GET /api/folders` | `content.read` | 200 with the whole tree: a list of the folders that are in no other folder, each with its `children`. An empty list when there is none |
+| `GET /api/folders` | `content.read` | 200 with the visible tree, each folder with its `children`. An empty list when there is none |
 | `POST /api/folders` | `content.write` | 201 with the new folder. 404 `Referenced item not found` when `parent_id` names no folder |
 | `PUT /api/folders/:id` | `content.write` | 200 with the changed folder. 404 `Not found` when there is no such folder, 404 `Referenced item not found` when `parent_id` names none |
 | `DELETE /api/folders/:id` | `content.write` | 204, also when there was no such folder. 409 while a folder, a report or a dashboard is in it |
 
 There is no `GET` for one folder, and the tree does not hold what is in the folders: the lists of reports and dashboards do, by their `folder_id`.
 
-**What to send.** The body has no fields but these two. Another one is 400.
+**What to send.** The body accepts the fields below and the placement option described after the table. Unknown fields are refused.
 
 | Field | Type | Left out on `POST` | Left out on `PUT` |
 |---|---|---|---|
 | `name` | text, not blank, at most 200 characters. Space at its ends is taken off. Two folders may have the same name, also in the same place | 400 | The name stays |
 | `parent_id` | id of the folder it goes into, or null for none | null | The folder stays where it is |
+| `everyone` | `view`, `edit`, `full` or null | null at Home (private); refused inside a folder | Not used on an update |
 
-A `PUT` needs at least one of the two. On a `PUT` the body is checked before the id. The `:id` of these paths is digits only, without a sign, a space or
+A `PUT` needs `name` or `parent_id`. `access: "folder"` is allowed with a non-null `parent_id`. On a `PUT` the body is checked before the id. The `:id` of these paths is digits only, without a sign, a space or
 a leading zero; any other is 400 `bad id`.
 
 The texts of a folder, beside the shared ones:
 
-- 400 `only name and parent_id can be given`
 - 400 `name or parent_id is required`, on a `PUT`
 - 400 `name must be at most 200 characters`
 - 400 `name must not contain a NUL character`
@@ -383,9 +381,35 @@ Null takes it out of its folder.
 { "folder_id": 7 }
 ```
 
-It needs `content.write` alone, also for a report of the kind `sql`. The answer is that of any `PUT`: 200 with the whole report or dashboard, 404 `Not found`
+It needs `content.write` and full access to the moved content, also for a report of the kind `sql`. The answer is that of any `PUT`: 200 with the whole report or dashboard, 404 `Not found`
 when there is none, 404 `Referenced item not found` when the folder does not exist. It counts as a change, so `updated_at` moves and a report's `version` goes up by
-one. With any other field beside `folder_id` it is a whole save, with every rule of one.
+one. With `access: "folder"` beside a non-null `folder_id`, the object takes the destination folder’s inherited access and loses its own grants. Otherwise a move preserves existing access. The folder form uses `parent_id`. Other report or dashboard fields make it a whole save, with every rule of one.
+
+## Content permissions
+
+Reports, dashboards and folders include `access` (the requester’s level), `everyone_access` (the effective grant for everyone, or null), and on lists `shared_with_me` (a direct grant to the person or a group, and the person is not the owner). A Viewer’s access is capped at `view`. A dashboard tile keeps its position when its report is hidden; `report` and its exposed `report_id` may be null. A saved Semantic SQL report’s query text is null for a role without `cube.semantic-sql`. Content grants never change which data rows a person sees.
+
+| Request | Role permission | Answer |
+|---|---|---|
+| `GET /api/reports/:id/grants` | `content.write`, full content access | 200 with the report’s grants |
+| `PUT /api/reports/:id/grants` | `content.write`, full content access | 200 with the updated grants |
+| `GET /api/dashboards/:id/grants` | `content.write`, full content access | 200 with the dashboard’s grants |
+| `PUT /api/dashboards/:id/grants` | `content.write`, full content access | 200 with the updated grants |
+| `GET /api/folders/:id/grants` | `content.write`, full content access | 200 with the folder’s grants |
+| `PUT /api/folders/:id/grants` | `content.write`, full content access | 200 with the updated grants |
+| `GET /api/people?username=<exact name>` | `content.write` | 200 with at most one `{ sub, username }` object in an array |
+
+A grant `PUT` sets a single principal’s grant. `principal_type` is `user`, `group` or `everyone`. `principal` is the subject for a person (not their username), the group name for a group, or null for everyone. `level` is `view`, `edit`, `full` or null to remove the object’s grant. Set `narrow: true` when deliberately granting less than that principal inherits. For example:
+
+```json
+{ "principal_type": "group", "principal": "finance", "level": "edit" }
+```
+
+Grant answers are no-store. They include `owners` (the object and ancestor-folder owners, their subject, username and folder information); `admins_have_access`; `grants` on the object; `inherited` grants (with their folder id and visible name); and `groups`, the caller’s eligible group names. People who have no recorded sign-in have a null username. Each dashboard grant also includes `reports_not_shared: { ids, hidden }`, identifying reports that the principal, combined with everyone, may not be able to view. Hidden reports are counted without exposing their ids.
+
+The server rejects a new person grant without a recorded sign-in, a group with an invalid name, invalid fields or levels, and invalid placement requests with 400. A missing object returns 404. Lowering inherited access without `narrow: true` returns 409 `This would lower existing access`. Removing your own full access returns 409 `This would remove your own full access`. An object cannot receive a 101st new grant through a grant PUT. Moves that preserve prior access may exceed this cap; changes to existing grants and removals remain allowed.
+
+An exact people lookup uses the newest recorded sign-in for that username. It can return `[]` if no match exists or that subject subsequently signed in under another name. The service cannot search the identity provider’s directory. Group grants use group names and cannot establish that a group exists. See [ADR 0041](/decisions/0041-content-permissions) for the inheritance rule and known limits. Existing UI creation explicitly sends `everyone: "full"`; API creation at Home is private by default. The share panel and private creation UI follow in package 5.
 
 ## View as
 

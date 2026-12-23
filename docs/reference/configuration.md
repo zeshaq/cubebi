@@ -1265,6 +1265,7 @@ unmatched):
 | `GET`/`HEAD /api/me`, `POST /api/auth/logout`, `POST /api/auth/logout-everywhere` | `signed-in` |
 | `GET`/`HEAD` of `/api/reports`, `/api/reports/:id`, `/api/folders`, `/api/dashboards`, `/api/dashboards/:id` | `content.read` |
 | `POST /api/reports`; `PUT`, `DELETE /api/reports/:id`; `POST /api/folders`; `PUT`, `DELETE /api/folders/:id`; `POST /api/dashboards`; `PUT`, `DELETE /api/dashboards/:id`; `POST /api/dashboards/:id/items`; `PUT`, `DELETE /api/dashboards/:id/items/:itemId`; `PUT /api/dashboards/:id/order` | `content.write`; for a report with `query_kind` `sql` the `POST` and the `PUT` also need `cube.semantic-sql`, refused with the same 403 and record (a `PUT` of only `folder_id` does not: it files the report and saves no query) |
+| `GET`/`HEAD` and `PUT` for `/api/reports/:id/grants`, `/api/dashboards/:id/grants`, `/api/folders/:id/grants`; `GET`/`HEAD /api/people` | `content.write`; the grant routes also require full content access |
 | `GET`/`HEAD /api/query-log` | `query-log.read` |
 | `GET`/`HEAD /api/audit-log` | `admin`, with the effective role: an admin under a lower role's view-as context is refused |
 | `POST`, `DELETE /api/admin/view-as` | `admin`, decided with the session's real role, never a view-as context's |
@@ -1500,8 +1501,7 @@ policies apply to both. A dashboard's date range applies to its `json` tiles onl
 ## Folders
 
 Reports and dashboards are filed in folders since task 1.6.2 (plan 1.6 package 2, [ADR 0040](/decisions/0040-folders)); the page
-Home (`#/home`, `#/home/<id>`) shows one place at a time. **Folders carry no rights:** everyone sees every folder and what is in
-it, and every holder of `content.write` can change them all, until task 1.6.3.
+Home (`#/home`, `#/home/<id>`) shows one place at a time. Folder grants pass to their contents; a person only sees or changes objects permitted by their effective content access and role. See [Content permissions](/reference/http-api#content-permissions).
 
 The table `folders` in `bi_app` (migration `0008_folders.sql`):
 
@@ -1510,7 +1510,7 @@ The table `folders` in `bi_app` (migration `0008_folders.sql`):
 | `id` | `serial`, primary key | |
 | `name` | `text`, not null, `CHECK` not blank and at most 200 characters | A label: two folders may have the same one, also side by side |
 | `parent_id` | `int`, or null, `CHECK` not its own `id`, foreign key to `folders` | The folder it is in; null at Home. Indexed |
-| `owner_sub` | `text`, not null | The subject of the person who created it (the admin's own under "view as"). Recorded, not enforced |
+| `owner_sub` | `text`, not null | The subject of the person who created it (the admin's own under "view as"). Owners have full access subject to the role cap; under view-as the admin's own ownership does not count. |
 | `created_at`, `updated_at` | `timestamptz` | Creation; the last change |
 
 `reports.folder_id` and `dashboards.folder_id` are nullable, indexed foreign keys to it. All three foreign keys are

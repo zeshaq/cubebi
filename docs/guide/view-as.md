@@ -48,6 +48,7 @@ admin role. It has no time limit of its own.
 - **Not a page that has gone stale.** A page that is left open follows at the next thing you do: looking at the tab again, going to
   another page, or a refusal. The server applies the right context to every request all the same.
 - A group whose name does not fit the form above cannot be tried.
+- A content context uses its chosen role and groups. The admin’s own subject and ownership do not count; grant changes or private creation that would remove the context’s full access are refused.
 
 ## What is written down
 
