@@ -82,6 +82,8 @@
 #           platform before it (as in F). Then the lock order of a move and of a save that names a folder, with the statements
 #           of the built modules: both wait for the table behind a third session, and neither holds the report's row yet; and a
 #           control, where one of the two takes the row first, which Postgres ends with 40P01.
+#        D. 0010_dashboard_documents.sql keeps repeated report links, order, widths and empty dashboards. Running the
+#           migrations again leaves the UUIDs and documents unchanged.
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -1257,6 +1259,28 @@ check "the probe sees a wrong order: with the row first, one holds it while it w
 g_change change1 move table 163; g_change change2 save row 163
 check "the control: one takes the table and then the row, the other the row and then the table; Postgres ends one of them (40P01)" \
   "$(g_race "SELECT pg_advisory_xact_lock(163)" "l.locktype = 'advisory'")" "yes 2 55P03 40P01,done"
+
+echo "Case D: 0010_dashboard_documents.sql on the dashboard and tile left at 0009 by case P"
+M10="$(migdir m10 "$ROOT"/platform/migrations/000[1-9]_*.sql "$ROOT/platform/migrations/0010_dashboard_documents.sql")"
+SUM10="$(sha256sum "$ROOT/platform/migrations/0010_dashboard_documents.sql" | cut -c1-64)"
+# Put the repeated report first by position, despite its later item id.
+app_sql migtest_h "insert into public.dashboard_items (dashboard_id, report_id, position, width)
+    select dashboard_id, report_id, -1, 2 from public.dashboard_items;
+  insert into public.dashboards (name) values ('migtest-empty')" >/dev/null
+runner migtest_h "$M10" d1
+check "the runner records 0010 with the checksum of the file" \
+  "$RC $(sql migtest_h "select name || ' ' || checksum from public.schema_migrations where version='0010'")" "0 dashboard_documents $SUM10"
+check "the empty dashboard has a v1 document with no widgets" \
+  "$(sql migtest_h "select document->>'formatVersion', document->>'title', document->'widgets' from public.dashboards where name='migtest-empty'")" "1|migtest-empty|[]"
+check "both tiles retain their ids and reference the report UUID, wide tile first" \
+  "$(sql migtest_h "select d.document->'widgets' = jsonb_agg(jsonb_build_object(
+    'type','chart', 'id','tile-' || i.id, 'report',r.uid, 'position',jsonb_build_object(
+      'x',0,'y',case when i.width=2 then 0 else 4 end,'w',6*i.width,'h',4)) order by i.position,i.id), count(*)
+    from public.dashboards d join public.dashboard_items i on i.dashboard_id=d.id
+    join public.reports r on r.id=i.report_id group by d.id")" "t|2"
+CONTENT_0010="$(content_hash migtest_h)"
+runner migtest_h "$M10" d2
+check "a second run preserves the report UUID and dashboard documents" "$RC $(content_hash migtest_h)" "0 $CONTENT_0010"
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."
