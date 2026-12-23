@@ -29,8 +29,10 @@ function headingText(field, pivot) {
 }
 
 export default function DataTable({ resultSet, query, onMark, options, detail, paper }) {
+  const displayQuery = resultSet.analysis?.tableQuery || query;
+  const other = resultSet.analysis?.other;
   const saved = options?.table;
-  const model = useMemo(() => tableModel(resultSet, query, saved), [resultSet, query, saved]);
+  const model = useMemo(() => tableModel(resultSet, displayQuery, saved), [resultSet, displayQuery, saved]);
   const { rows, columns, pivot, rowFields, totalRow, freeze } = model;
   const { loading, error, answers, retry } = useTotals(model, query, resultSet);
   const frame = useRef(null);
@@ -41,7 +43,7 @@ export default function DataTable({ resultSet, query, onMark, options, detail, p
   const count = detail ? Math.min(500, rows.length) : rows.length;
   const start = paper ? 0 : page * size;
   const looks = useMemo(() => cellLooks(model), [model]);
-  const extras = useCellExtras(model, looks, start, paper || detail || typeof query.sql === 'string');
+  const extras = useCellExtras(model, looks, start, paper || detail || !!other || typeof query.sql === 'string');
   const lines = pageRows(model, start, paper ? count : Math.min(count - start, size));
 
   useLayoutEffect(() => {
@@ -90,7 +92,8 @@ export default function DataTable({ resultSet, query, onMark, options, detail, p
     const content = <CellValue appearance={style} kind={kind} text={text} value={value} label={label} alt={alt} href={href} />;
     // Drill results allow only deeper measure selections. Never attach a mark to
     // a computed total, masked measure, SQL column or empty pivot cell.
-    const mark = onMark && row && !total && !query.sql && (!detail || field.measure)
+    const synthetic = field.key.includes('~') || (other && (row?.[other.key] === other.value || field.heading?.match?.[other.key] === other.value));
+    const mark = !synthetic && onMark && row && !total && !query.sql && (!detail || field.measure)
       && (!field.measure || (value != null && !Number.isNaN(value)))
       ? markOfCell(query, field.key, row) : null;
     if (!mark || mark.copyOnly || href) return <td key={i} {...attrs} title={title}

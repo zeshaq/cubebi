@@ -151,7 +151,7 @@ export function styleCartesian({ categories, all, pal, options, stack = 'none', 
 export function sameForAll({ resultSet, query, shape, pal, options, type, as, kind, stacked, ...look }) {
   const stack = type === 'line' ? 'none' : cleanStyle(options).stack ?? (stacked ? 'normal' : 'none');
   let rows, all, categories;
-  if (stack === 'percent') {
+  if (stack === 'percent' || (shape.td && resultSet.analysis)) {
     // The regular chart pivot substitutes zero even for a missing or masked value.
     const pivot = pivotRows(resultSet, shape);
     categories = pivot.categories.map(c => c.label);
@@ -159,7 +159,7 @@ export function sameForAll({ resultSet, query, shape, pal, options, type, as, ki
     all = pivot.series.map((s, index) => ({
       ...s, as, key: 'series-' + index,
       // Missing rows in a truncated answer might belong to the next page.
-      data: s.data.map((value, i) => pivot.sent(i, index) ? value : (cut ? null : 0)),
+      data: resultSet.analysis ? s.data : s.data.map((value, i) => pivot.sent(i, index) ? value : (cut ? null : 0)),
     }));
     rows = pivot.categories.map(({ values }, i) => ({
       xValues: values, ...Object.fromEntries(all.slice(0, MAX_SERIES).map(s => [s.key, s.data[i]])),

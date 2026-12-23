@@ -29,9 +29,21 @@ export default function useTotals(model, query, resultSet) {
         setState({ model, attempt, error });
         return;
       }
+      const analysis = resultSet.analysis;
       const answers = await Promise.all(plans.map(async plan => {
         const result = await cubeApi.load(plan.query, { signal, baseRequestId: newRequestId() });
-        return indexTotals(plan, result.rawData());
+        if (!analysis?.earlier) return indexTotals(plan, result.rawData());
+        const [{ earlierQuery }, { compareRows }, { changeOf }] = await Promise.all([
+          import('../result/plan.js'), import('../result/compareRows.js'), import('../result/analyze.js'),
+        ]);
+        signal.throwIfAborted();
+        const past = await cubeApi.load(earlierQuery(plan.query, analysis.earlier), { signal, baseRequestId: newRequestId() });
+        const rows = compareRows({ rows: result.rawData(), earlier: past.rawData(), query: plan.query, pairs: analysis.pairs });
+        const measures = plan.query.measures.flatMap(m => [m, m + '~previous', m + '~change']);
+        for (const row of rows) for (const m of plan.query.measures) {
+          row[m + '~change'] = changeOf(row[m], row[m + '~previous'], result.annotation().measures[m]);
+        }
+        return indexTotals({ ...plan, query: { ...plan.query, measures } }, rows);
       }));
       if (!signal.aborted) setState({ model, attempt, answers });
     }

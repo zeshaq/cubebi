@@ -39,7 +39,7 @@ export default function ReportView({ id, paper = false }) {
   const requested = report && !sql ? filteredReport(report.query, picks) : report?.query;
   const {
     loading, slow, stopped, stop, loadedAt, error: queryError, reference, retry, resultSet, query,
-  } = useCubeQuery(allowed ? requested : null, { slowAfter: 30_000, kind: sql ? 'sql' : 'json' });
+  } = useCubeQuery(allowed ? requested : null, { slowAfter: 30_000, viz: report?.viz || {}, kind: sql ? 'sql' : 'json' });
 
   if (isContentRefusal(error)) {
     return (
@@ -93,6 +93,7 @@ export default function ReportView({ id, paper = false }) {
         {stopped && <p role="status">Stopped waiting. <Button onClick={retry}>Retry</Button></p>}
         {!paper && allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(requested) &&
           <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={report.name} />}
+        {allowed && !stopped && !queryError && resultSet?.analysis?.label && <p className="muted small">{resultSet.analysis.label}</p>}
         {allowed && !stopped && !queryError && resultSet && query && (showTable
           ? <DataTable options={report.viz?.options} paper={paper} onMark={onMark} resultSet={resultSet} query={query} maxRows={1000} />
           : <Chart paper={paper} onMark={onMark} resultSet={resultSet} query={query} type={type} options={report.viz?.options} height={400} />)}

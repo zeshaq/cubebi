@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { cubeApi, shown } from '../api.js';
+import { analyze } from './result/analyze.js';
+import { cubeApi, loadMeta, shown } from '../api.js';
 import { queryReady } from './dashboardChanges.js';
 import { sqlReady, sqlResultSet } from './reportQuery.js';
 
@@ -45,8 +46,8 @@ const isAbort = (e) => e?.name === 'AbortError';
  * page passes no `slowAfter`: it gets the abort on change and unmount, not the notice. A load that waits for the sign-in service when it is aborted
  * stays counted in the banner until its next retry (api.js keeps it; plan 2.0 package 3, step 6).
  */
-export default function useCubeQuery(query, { slowAfter, kind = 'json' } = {}) {
-  const key = JSON.stringify([kind, query]);
+export default function useCubeQuery(query, { slowAfter, kind = 'json', viz } = {}) {
+  const key = JSON.stringify([kind, query, viz?.result, viz?.type === 'kpi']);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState(idle);
   const stopRef = useRef(() => {});
@@ -59,8 +60,14 @@ export default function useCubeQuery(query, { slowAfter, kind = 'json' } = {}) {
     setState((s) => ({ ...s, loading: true, slow: false, stopped: false, error: null, reference: null }));
     if (slowAfter) slowTimer = setTimeout(() => { if (live) setState((s) => ({ ...s, slow: true })); }, slowAfter);
     const t = setTimeout(() => {
-      const requestId = newRequestId();
-      load(query, { baseRequestId: requestId, signal: controller.signal })
+      let requestId = null;
+      const run = q => {
+        controller.signal.throwIfAborted();
+        requestId = newRequestId();
+        return load(q, { baseRequestId: requestId, signal: controller.signal });
+      };
+      const task = viz && kind === 'json' ? analyze(query, viz, run, loadMeta) : run(query);
+      task
         .then((rs) => {
           if (!live) return;
           live = false;
