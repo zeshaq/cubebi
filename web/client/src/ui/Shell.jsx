@@ -116,6 +116,14 @@ export default function Shell({ section, account, banner, context = '', waits = 
   const [overlay, setOverlay] = useState(false);
   const [pref, setPref] = useState(readTheme);
   const rail = useRef(null);
+  const main = useRef(null);
+  // After following a rail link, continue from the new content. The narrow
+  // overlay has its own focus return to the menu button.
+  useEffect(() => {
+    if (!narrow && rail.current?.contains(document.activeElement) && document.activeElement.matches('a')) {
+      main.current?.focus();
+    }
+  }, [section]);
   const menuButton = useRef(null);
   const id = useId();
   const railId = `${id}-rail`;
@@ -282,7 +290,7 @@ export default function Shell({ section, account, banner, context = '', waits = 
       </nav>
       <div className="shell-main" inert={open || undefined}>
         {banner}
-        <main>{children}</main>
+        <main tabIndex={-1} ref={main}>{children}</main>
       </div>
     </div>
   );
