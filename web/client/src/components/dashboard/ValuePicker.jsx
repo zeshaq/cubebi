@@ -67,10 +67,16 @@ export default function ValuePicker({ member, values, onChange }) {
     if (typeof onChange === 'function') onChange([]);
   };
 
-  const close = () => setOpen(false);
+  const trigger = useRef(null);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.querySelector('button')?.focus();
+  };
+  const busy = loading || debouncedSearch !== search.trim();
+
 
   return (
-    <div className="value-picker" onKeyDown={(event) => { if (event.key === 'Escape' && open) close(); }}>
+    <div ref={trigger} className="value-picker" onKeyDown={(event) => { if (event.key === 'Escape' && open) close(); }}>
       <Button
         type="button"
         aria-expanded={open}
@@ -139,20 +145,17 @@ export default function ValuePicker({ member, values, onChange }) {
                     })}
                   </fieldset>
                   {atMaximum && <p className="muted small">Maximum of {MAX_VALUES} values selected.</p>}
-                  <div className="row">
-                    <Button type="button" disabled={page === 0} onClick={() => setPage((current) => Math.max(0, current - 1))}>
-                      Previous
-                    </Button>
-                    <span aria-live="polite">Page {page + 1}</span>
-                    <Button type="button" disabled={!hasMore} onClick={() => setPage((current) => current + 1)}>
-                      Next
-                    </Button>
-                    {draft.length > 0 && <Button type="button" onClick={clear}>Clear all</Button>}
-                  </div>
+
                 </>
               )}
             </>
           )}
+          <div className="row">
+            <Button aria-disabled={busy || page === 0} onClick={() => !busy && page > 0 && setPage(page - 1)}>Previous</Button>
+            <span aria-live="polite">Page {page + 1}</span>
+            <Button aria-disabled={busy || !hasMore || !!error} onClick={() => !busy && hasMore && !error && setPage(page + 1)}>Next</Button>
+            {draft.length > 0 && <Button onClick={clear}>Clear all</Button>}
+          </div>
         </div>
       )}
     </div>

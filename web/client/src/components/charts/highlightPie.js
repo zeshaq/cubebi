@@ -26,6 +26,6 @@ export function highlightPie(base, subset) {
     esc(p.name) + '<br/>Selected ' + format(amounts[p.dataIndex]) + ' / ' + format(p.value) };
   return { ...base, option: { ...base.option, tooltip, series: [
     { ...ring, data: ring.data.map(e => ({ ...e, itemStyle: { ...e.itemStyle, opacity: 0.3 } })) },
-    { ...ring, silent: true, tooltip: { show: false }, data: overlay },
+    { ...ring, silent: true, label: { show: false }, labelLine: { show: false }, tooltip: { show: false }, data: overlay },
   ] } };
 }

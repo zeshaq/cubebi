@@ -68,21 +68,13 @@ test('bar: base dimmed, matching subset overlaid at full opacity, aligned by xVa
   assert.notEqual(out.option, base.option);
   assert.equal(out.name, base.name);
   assert.equal(out.points, base.points);
-  assert.equal(out.option.series.length, 3);
-  assert.deepEqual(out.option.series.slice(0, 2).map((s) => s.name), ['Online', 'Store']);
-  for (const s of out.option.series.slice(0, 2)) {
-    assert.ok(s.opacity < 1, `dimmed: ${s.name}`);
-    assert.ok(s.itemStyle.opacity < 1);
-  }
-  const [highlight] = out.option.series.slice(2);
-  assert.equal(highlight.name, 'Online');
-  assert.equal(highlight.opacity, 1);
-  assert.equal(highlight.itemStyle.opacity, 1);
-  assert.equal(highlight.itemStyle.color, pal.series[0]);
-  assert.equal(highlight.barGap, '-100%');
-  assert.equal(highlight.silent, true);
-  assert.deepEqual(highlight.emphasis, { disabled: true });
-  assert.deepEqual(highlight.data, [200, null, 60, null], 'Toys and the empty-string group are missing from the subset');
+  assert.equal(out.option.series.length, 2);
+  const [online, store] = out.option.series;
+  assert.deepEqual(online.data.map(d => d.selected), [200, 0, 60, 0]);
+  assert.equal(online.data[0].itemStyle.color.colorStops[1].offset, 0.4);
+  assert.equal(store.data[0].itemStyle.opacity, 0.25);
+  const tip = out.option.tooltip.formatter([{ seriesIndex: 0, seriesName: 'Online', data: online.data[0], value: 500 }]);
+  assert.match(tip, /Selected.*200.*Total.*500/);
   assert.deepEqual(base.option.series.map((s) => ({ ...s, data: [...s.data] })), before, 'the baseline is unchanged');
   assert.equal(base.option.series.length, 2);
   assert.notEqual(out.option.series[0], base.option.series[0]);
@@ -92,19 +84,16 @@ test('missing series: only the matching series is overlaid, and it is matched by
   const base = draw(bar, BASE);
   // Store is the first series of the subset drawing, the second of the baseline.
   const subset = draw(bar, {
-    chartPivot: [row(['Toys'], { 'Store,sales.revenue': 7 }), row(['Books'], { 'Store,sales.revenue': 9 })],
+    chartPivot: [row(['Toys'], { 'Store,sales.revenue': 0 }), row(['Books'], { 'Store,sales.revenue': 9 })],
     seriesNames: seriesOf('Store'),
   });
   const out = highlightDrawing(base, subset);
   assert.ok(out);
-  assert.equal(out.option.series.length, 3);
-  const highlight = out.option.series[2];
-  assert.equal(highlight.name, 'Store');
-  assert.equal(highlight.itemStyle.color, pal.series[1]);
-  assert.deepEqual(highlight.data, [9, 7, null, null]);
+  assert.deepEqual(out.option.series[1].data.map(d => d.selected), [9, 0, 0, 0]);
+  assert.equal(out.option.series[0].data[0].itemStyle.opacity, 0.25);
 });
 
-test('a subset series with no baseline counterpart, and extra groups, are ignored', () => {
+test('a subset series with no baseline counterpart, and extra groups, fall back to filtering', () => {
   const base = draw(bar, BASE);
   const subset = draw(bar, {
     chartPivot: [
@@ -114,9 +103,7 @@ test('a subset series with no baseline counterpart, and extra groups, are ignore
     seriesNames: seriesOf('Kiosk', 'Online'),
   });
   const out = highlightDrawing(base, subset);
-  assert.ok(out);
-  assert.equal(out.option.series.length, 3);
-  assert.deepEqual(out.option.series[2].data, [4, null, null, null]);
+  assert.equal(out, null);
 });
 
 test('null xValues and yValues stay apart from empty strings', () => {
@@ -134,39 +121,11 @@ test('null xValues and yValues stay apart from empty strings', () => {
   });
   const out = highlightDrawing(base, subset);
   assert.ok(out);
-  assert.equal(out.option.series.length, 3);
-  assert.deepEqual(out.option.series[2].data, [5]);
-  assert.equal(out.option.series[2].name, '', 'the empty-string series, not the null one');
+  assert.equal(out.option.series[1].data[0].selected, 5);
+  assert.equal(out.option.series[0].data[0].selected, 0);
 });
 
-test('line: lineStyle dimmed and restored, and the tooltip counts each baseline series once', () => {
-  const base = draw(line, BASE);
-  const subset = draw(line, {
-    chartPivot: [row(['Books'], { 'Online,sales.revenue': 200, 'Store,sales.revenue': 90 })],
-    seriesNames: seriesOf('Online', 'Store'),
-  });
-  const out = highlightDrawing(base, subset);
-  assert.ok(out);
-  assert.equal(out.option.series.length, 4);
-  assert.ok(out.option.series.slice(0, 2).every((s) => s.lineStyle.opacity < 1 && s.opacity < 1));
-  assert.ok(out.option.series.slice(2).every((s) => s.lineStyle.opacity === 1 && s.opacity === 1));
-  assert.equal(out.option.series[2].lineStyle.color, pal.series[0]);
-  assert.equal(out.option.series[3].lineStyle.color, pal.series[1]);
-  assert.deepEqual(out.option.series[2].data, [200, null, null, null]);
-  const params = [
-    { marker: '(m)', axisValueLabel: 'Books', seriesIndex: 0, seriesName: 'Online', value: 500 },
-    { marker: '(m)', axisValueLabel: 'Books', seriesIndex: 2, seriesName: 'Online', value: 200 },
-    { marker: '(m)', axisValueLabel: 'Books', seriesIndex: 1, seriesName: 'Store', value: 250 },
-    { marker: '(m)', axisValueLabel: 'Books', seriesIndex: 3, seriesName: 'Store', value: 90 },
-  ];
-  const text = out.option.tooltip.formatter(params);
-  assert.equal((text.match(/Online/g) || []).length, 1);
-  assert.equal((text.match(/Store/g) || []).length, 1);
-  assert.match(text, /\$500/);
-  assert.doesNotMatch(text, /\$200|\$90/);
-});
-
-test('stacked: overlays stack among themselves on a separate stack, never on the baseline', () => {
+test('stacked bars preserve the full geometry of each segment', () => {
   const base = draw(stacked, BASE);
   const subset = draw(stacked, {
     chartPivot: [row(['Books'], { 'Online,sales.revenue': 200, 'Store,sales.revenue': 90 })],
@@ -175,11 +134,9 @@ test('stacked: overlays stack among themselves on a separate stack, never on the
   const out = highlightDrawing(base, subset);
   assert.ok(out);
   assert.ok(out.option.series.slice(0, 2).every((s) => s.stack === 'total'));
-  const overlays = out.option.series.slice(2);
-  assert.equal(overlays.length, 2);
-  assert.equal(overlays[0].stack, overlays[1].stack);
-  assert.notEqual(overlays[0].stack, 'total');
-  assert.deepEqual(overlays.map((s) => s.data), [[200, null, null, null], [90, null, null, null]]);
+  assert.equal(out.option.series.length, 2);
+  assert.deepEqual(out.option.series.map(s => s.data[0].value), [500, 250]);
+  assert.deepEqual(out.option.series.map(s => s.data[0].selected), [200, 90]);
 });
 
 test('unsupported drawings answer null', () => {

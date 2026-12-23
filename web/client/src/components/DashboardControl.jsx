@@ -160,7 +160,7 @@ export default function DashboardControl({ widget, values, onChange, type, onRes
     );
   }
 
-  if (resolvedType === 'number' || NUMBER_OPS.has(operator)) {
+  if (NUMBER_OPS.has(operator)) {
     return (
       <form className="row" onSubmit={apply} aria-label={label}>
         <label htmlFor={id}>
@@ -200,11 +200,11 @@ export default function DashboardControl({ widget, values, onChange, type, onRes
     );
   }
 
-  if (resolvedType === 'string' && MULTI.has(operator)) {
+  if (MULTI.has(operator)) {
     return (
       <form className="row" onSubmit={apply} aria-label={label}>
         <span>{label}</span>
-        <ValuePicker member={widget.member} values={draft} onChange={setDraft} />
+        {resolvedType === 'string' && <ValuePicker member={widget.member} values={draft} onChange={setDraft} />}
         {draft.length > 0 && (
           <span className="chips">
             {draft.map((value, index) => (
@@ -221,6 +221,7 @@ export default function DashboardControl({ widget, values, onChange, type, onRes
             id={id}
             type="text"
             aria-label={`${label} manual value`}
+            inputMode={resolvedType === 'number' ? 'decimal' : undefined}
             placeholder="Separate values with commas"
             value={manual}
             onChange={(e) => setManual(e.target.value)}

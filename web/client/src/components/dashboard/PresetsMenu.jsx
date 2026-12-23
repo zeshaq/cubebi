@@ -18,6 +18,7 @@ export default function PresetsMenu({ id, view, apply, canWrite, canEdit, privat
   const [editingId, setEditingId] = useState(null);
   const [renameName, setRenameName] = useState('');
   const [renameError, setRenameError] = useState('');
+  const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
 
   const canSavePrivate = Boolean(canWrite && privateAllowed);
@@ -27,7 +28,7 @@ export default function PresetsMenu({ id, view, apply, canWrite, canEdit, privat
   const url = `/api/dashboards/${encodeURIComponent(id)}/presets`;
 
   const load = async () => {
-    if (inFlight.current) return;
+    if (saving || inFlight.current) return;
     inFlight.current = true;
     setLoading(true);
     setError('');
@@ -78,11 +79,13 @@ export default function PresetsMenu({ id, view, apply, canWrite, canEdit, privat
 
   const handleSave = async (event) => {
     event.preventDefault();
+    if (saving || loading) return;
     const name = saveName.trim();
     if (name.length < 1 || name.length > MAX_NAME) {
-      setSaveError('Enter a name of 1 to 80 characters.');
+      setSaveError('Enter a name of 1 to 100 characters.');
       return;
     }
+    setSaving(true);
     setSaveError('');
     setActionError('');
     setStatus('');
@@ -98,6 +101,8 @@ export default function PresetsMenu({ id, view, apply, canWrite, canEdit, privat
       setStatus(sharedWillBe ? 'Shared view saved.' : 'View saved.');
     } catch (e) {
       setSaveError(e?.message || 'The view could not be saved.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -112,7 +117,7 @@ export default function PresetsMenu({ id, view, apply, canWrite, canEdit, privat
     event.preventDefault();
     const name = renameName.trim();
     if (name.length < 1 || name.length > MAX_NAME) {
-      setRenameError('Enter a name of 1 to 80 characters.');
+      setRenameError('Enter a name of 1 to 100 characters.');
       return;
     }
     setRenameError('');
@@ -250,7 +255,7 @@ export default function PresetsMenu({ id, view, apply, canWrite, canEdit, privat
             )}
             {sharedWillBe && <p role="note">{SHARED_WARNING}</p>}
             {saveError && <p role="alert">{saveError}</p>}
-            <Button type="submit" disabled={loading} aria-label="Save this view">Save view</Button>
+            <Button type="submit" disabled={loading || saving} aria-label="Save this view">Save view</Button>
           </form>
         )}
         {status && <p role="status">{status}</p>}

@@ -260,17 +260,12 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
       : <ErrorState what={strings.tileFailed} message={error} reference={reference} onRetry={retry} />;
   } else if (stopped) {
     body = <EmptyState message={strings.stopped} action={<Button onClick={retry}>{strings.retry}</Button>} />;
-  } else if (compare && full.error) {
-    body = isRoleRefusal(full.error) ? <NoAccess compact /> :
-      <ErrorState what="The full chart could not be loaded" message={full.error} reference={full.reference} onRetry={full.retry} />;
-  } else if (compare && (full.loading || loading || !full.resultSet)) {
-    body = <Skeleton lines={3} />;
   } else if (resultSet && loaded) {
     if (!paired && resultSet.rawData().length === 0) body = <EmptyState message={emptyMessage(loaded, strings)} />;
     else if (showTable) body = <>
       {paired && <strong>Selected</strong>}
       <DataTable options={item.report.viz?.options} paper={paper} onMark={onMark} resultSet={resultSet} query={loaded} maxRows={100} />
-      {paired && <><strong>All</strong><DataTable resultSet={full.resultSet} query={base} maxRows={100} /></>}
+      {paired && <><strong>All</strong><DataTable options={item.report.viz?.options} resultSet={full.resultSet} query={base} maxRows={100} /></>}
     </>;
     else body = <Chart paper={paper} baseline={paired ? full.resultSet : null} onMark={onMark} onPick={onPick} options={item.report.viz?.options} resultSet={resultSet} query={loaded} type={type} height={height} />;
   } else {
@@ -305,6 +300,8 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
           <Button onClick={stop}>{strings.stopWaiting}</Button>
         </div>
       )}
+      {compare && full.slow && <div role="status">Loading totals… <Button onClick={full.stop}>{strings.stopWaiting}</Button></div>}
+      {compare && (full.error || full.stopped) && <div role="status">Showing filtered results only. <Button onClick={full.retry}>Retry totals</Button></div>}
       {body}
     </section>
   );
