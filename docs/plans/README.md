@@ -47,11 +47,7 @@ a field out.
   disjoint from theirs apart from the record paths (`docs/history/build-log.md`, `docs/history/reviews/**`,
   `docs/roadmap/**`, `docs/plans/**`) and it is not in the "run alone" list of the workflow page's "Parallel
   packages". Exactly one such line per package.
-- **Builder:** `opus-builder` | Kimi. Kimi (through `scripts/run-kimi.sh`, ADR 0026) only for a light- or
-  standard-tier package that touches no security-tier path; write exactly one such line per package, because the
-  launcher reads it at `HEAD`.
-- **Step two:** none | `opus-builder` (what): for a Kimi package, what `opus-builder` adds after the Kimi
-  pre-evidence pass (the API tests, and anything else in `kimi/protected-paths.txt` that is not security tier).
+- **Builder:** Codex, a Muse assignment through OpenCode, or `opus-builder` for the Claude workflow.
 - **Review tier:** light | standard | security, with the reason. Exactly one such line per package.
 
 ## Gate log
@@ -79,10 +75,7 @@ One row per gate pass, added by the orchestrator when the pass returns:
   model line is checked against it.
 - **Findings:** blockers / should fix / notes.
 - **Report:** the repository path of the filed report under `docs/history/reviews/`.
-- **Built by** (gate logs started after task 1.1.7; older logs keep nine columns): for a G1 pass, who built the
-  reviewed range: `opus-builder` (Opus), or Kimi with the version, the run folder and the `tree_after_patch` of its
-  `guard/run.txt` (for example `Kimi 2.9.1, kimi-20270301T101500Z-ab12, tree 3f2a…`), or both; for a Kimi
-  pre-evidence pass, also the UTC time the pass returned. "-" for gate P.
+- **Built by** records the builder and model that produced the reviewed change. Use a dash for a plan review.
 
 ## Example
 
@@ -107,8 +100,7 @@ A filled-in package section and gate log, for illustration only:
 - **Risks:** a wrong comparison deletes recent rows. Guarded by the check that today's row stays.
 - **Out of scope:** redacting stored SQL (the other half of 5.1.5).
 - **Parallel:** alone (it changes `docker-compose.yml`)
-- **Builder:** `opus-builder` (it changes `docker-compose.yml`, `.env.example` and `scripts/`, which are on Kimi's
-  protected floor)
+- **Builder:** Codex
 - **Step two:** none
 - **Review tier:** standard (no authentication, secrets or ports involved).
 

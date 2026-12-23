@@ -299,7 +299,7 @@ providers. See the [backlog](backlog).
 
 - 2026-12-23: The owner asked Codex to take over development and retain the Claude configuration for future reversion. Task 1.1.15 and plan 1.1 package 14 record the proposed transition. The previous Claude rehearsal was stopped on the owner’s instruction; the permissions work remains in slot 1.
 
-- 2026-12-23: The owner approved the lightweight Codex development loop. Formal reviews, mandatory fingerprints, full per-package rehearsals and detailed model evidence are deferred to DataMesh production readiness (5.10.6). Existing Claude and Kimi configurations remain available; package 13 remains separately preserved.
+- 2026-12-23: The owner approved the lightweight Codex development loop. Formal reviews, mandatory fingerprints, full per-package rehearsals and detailed model evidence are deferred to DataMesh production readiness (5.10.6). Claude remains available, and the former second builder was retired later that day; package 13 remains separately preserved.
 
 - 2026-12-23: Completed task 1.6.3 (package 4): grant routes, exact people lookup, private API creation, deliberate adoption of folder access, access-aware controls and the associated audit records. The targeted content API and report browser checks passed. The share dialog follows in 1.6.4.
 
