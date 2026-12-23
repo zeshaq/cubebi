@@ -10381,7 +10381,7 @@ configuration, model or container change.
 
 ## 2026-12-23 · Plan 2.7, "API faults" (task 1.1.14): a bad value gets a 400 that names it
 
-Plan `docs/plans/2.7-explore.md`, section "API faults", approved at gate P at `bd6979b`. Built by `opus-builder` (Claude Opus 5.6) in slot 2 on branch
+Plan `docs/plans/2.7-explore.md`, section "API faults", in its revision 3 (`7316f92`; gate P pass 2 approved `bd6979b`, see the review outcome). Built by `opus-builder` (Claude Opus 5.6) in slot 2 on branch
 `p1-1.1.14-api-bad-values`, from `093331f` (folders, not merged then). Standard tier. No setting, table, container or migration changes.
 
 **What was done**
@@ -10421,3 +10421,16 @@ Plan `docs/plans/2.7-explore.md`, section "API faults", approved at gate P at `b
   same image and the installed modules, without a network and with a stand-in for `git` (which only gives the "Last updated" times): exit 0.
 - **CI time:** the new cases take well under a second on this host. In the last finished run (`80b0869`, folders) `static` took 1m01s and `api (core)` 8m59s of its 20 minutes.
 - **Not verified:** a description or a name that holds a NUL character. It was not part of the task; by the code it still reaches Postgres and answers 500.
+
+**Review outcome (orchestrator, 2026-12-23)**
+
+- **G1 pass 1** (standard, `093331f..86592fb`): approve, 0 blockers, 1 should fix, 8 notes. **Approved head: `86592fb`.** Reviewer: `fable-reviewer`, reported Claude
+  Fable 5.2. Report: `docs/history/reviews/2026-12-23-g1-1.1.14-api-faults.md`.
+- **S1, the record of the plan's approval.** The section was built in revision 3, which came after the approved commit `bd6979b`. It holds the "smallest correction" of finding S7 of that
+  same gate P pass (the upper bound proven in a unit test, one `GET` with the literal id, the file list and the neighbours) and the owner's answer on the task, nothing else. A pass
+  of its own was not run; this review compared the two texts and has no objection to the content. The line at the top of this entry names the revision now.
+- **Notes not taken here:** a NUL character in a name or description, and an audit case for a refused save; neither has a task yet.
+- **The builder's fingerprint comparison failed, and the owner accepted it** on 2026-12-23. One remote-tracking ref had moved by a fetch of another session of theirs. The seven
+  live containers had new start times: the host's Docker service crashed during the build, and the orchestrator started them again.
+- The review's comparison: no rule broken. The items to attribute were the work of the builder in slot 3; 28 unnamed volumes that came and went were those of its self-test's containers.
+- The orchestrator repeated the platform, web and hook tests on the whole tree before the commit: the numbers above.
