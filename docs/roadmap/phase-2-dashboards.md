@@ -2,9 +2,8 @@
 
 **Milestone M2: Dashboards people want to use · Status: In progress (started 2026-12-16 with epic 2.0, which is done: 2.0.1 to 2.0.4) · Rough effort: 6–9 weeks**
 
-Today's dashboards are a list of half- or full-width tiles with one date override. This phase turns them into a
-real builder with controls, cross-filtering and drill-through, improves charts and tables, and makes a dashboard
-a file that can live in git.
+Dashboards use a responsive [grid canvas](/reference/dashboard-format#editing-and-viewing). The next steps include draft
+history, richer controls, drill-through, chart options and portable workbooks.
 
 **Depends on:** Phase 1 (reports, permissions). **Research:** [01 Charts and dashboards](/cloud-vs-core/findings/01-charts-dashboards),
 [02 Exploration](/cloud-vs-core/findings/02-explore-analyze).
@@ -25,10 +24,6 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 **Carried from epic 2.0** (its closing review, gate G2, 2026-12-18; reports in `docs/history/reviews/`):
 
-- The dashboard page, for the task that next changes it (2.2.1): the "Add saved chart…" select adds a tile as soon as
-  its value changes, so an arrow key adds one on the way to another chart; a retry that goes ahead can show its value
-  over a newer one for a moment; focus can still reach the page body in two narrow cases (package 3, pass 3, notes 1
-  and 2).
 - The chart view, with 2.7.6: a wait there has no "Still working…" notice and no "Stop waiting".
 - Explore, for the task that next changes it (the first of 2.7.1 to 2.7.6):
   - a chart stored with a `null` entry in its `filters` blanks the page as soon as the design panel shows its fields
@@ -47,17 +42,17 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.1.1 | Define our dashboard schema, following Cube Cloud's published shape (widgets with x/y/w/h, widget types, filter, cross-filter, time-grain and field-switcher definitions). JSON Schema plus a validator | M | 1.6.1 | ☐ |
-| 2.1.2 | Store dashboards in the new format; migrate existing ones | S | 2.1.1 | ☐ |
+| 2.1.1 | Define our dashboard schema, following Cube Cloud's published shape (widgets with x/y/w/h, widget types, filter, cross-filter, time-grain and field-switcher definitions). JSON Schema plus a validator | M | 1.6.1 | ✅ |
+| 2.1.2 | Store dashboards in the new format; migrate existing ones | S | 2.1.1 | ✅ |
 | 2.1.3 | Draft and published versions with revision history and restore | M | 2.1.2 | ☐ |
 
 ### 2.2 Builder
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.2.1 | Grid canvas with drag and resize; responsive layout for narrow screens (separate view and edit modes: done in 2.0.3). Carried from epic 2.0: the three dashboard-page items listed under the 2.0 table | L | 2.1.2 | ☐ |
-| 2.2.2 | Widget types: chart (a report), text (Markdown), and layout groups (stack, grid) | M | 2.2.1 | ☐ |
-| 2.2.3 | Tabs as a layout widget | M | 2.2.2 | ☐ |
+| 2.2.1 | Grid canvas with drag and resize; responsive layout for narrow screens (separate view and edit modes: done in 2.0.3). Includes keyboard confirmation, save retry and focus fixes from 2.0. | L | 2.1.2 | ✅ |
+| 2.2.2 | Widget types: chart (a report), text (Markdown), and layout groups (stack, grid) | M | 2.2.1 | ✅ |
+| 2.2.3 | Tabs as a layout widget | M | 2.2.2 | ✅ |
 | 2.2.4 | Decide O7. Keep all UI strings extractable; dashboard-level time zone | S | | ☐ |
 
 ### 2.3 Controls
@@ -87,6 +82,10 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.5.2 | Drill-through: dimension `links` with a `dashboard:` target in the model, dashboard slugs, and a landing dashboard that applies the passed filters | M | 2.3.4 | ☐ |
 | 2.5.3 | Value menu on a mark or cell (filter, exclude, drill, copy, open link) | S | 2.5.1, 2.4.1 | ☐ |
 
+The first controls cover equality, defaults and clearing. Clicks on six drawing types drive removable filters on other
+matching charts. The dashboard switch and per-chart opt-out are available. URL state, model-based applicability, value lists
+and drill menus remain open. Layout files require existing reports. Full workbook exchange remains in 2.9.1.
+
 ### 2.6 Charts and tables
 
 | ID | Task | Size | Depends on | Status |
@@ -97,7 +96,11 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 | 2.6.4 | Tables: column order, width and freeze; pivot; totals and subtotals; pagination | L | | ☐ |
 | 2.6.5 | Tables: conditional formatting, in-cell bars, links and images from the model | M | 2.6.4 | ☐ |
 | 2.6.6 | A chart-type recommendation when a query changes | S | | ☐ |
-| 2.6.7 | Bring a palette validator (colour-blind separation, contrast on both surfaces) into the repository and run it in CI, so the palette in `web/client/src/theme.js` can be re-checked | S | | ☐ |
+| 2.6.7 | Bring a palette validator (colour-blind separation, contrast on both surfaces) into the repository and run it in CI, so the palette in `web/client/src/theme.js` can be re-checked | S | | ✅ |
+
+**2.6.1, first part (charts package 1, 2026-12-22):** every chart type is a file of its own under `web/client/src/components/charts/types/`
+([Charts](/reference/charts/), [ADR 0053](/decisions/0053-charts)). No new type yet, and the existing ones look as before, except that an
+unknown type is now a table and a donut without any row says so.
 
 ### 2.7 Explore upgrades
 
@@ -160,3 +163,6 @@ Maps, Sankey, box plots, small multiples, HTML widgets, AI-generated charts (Pha
 - 2026-12-16: Added epic 2.0 (UI foundations) on the owner's word.
 - 2026-12-18: Epic 2.0's closing review (G2): the items it leaves open are listed under the 2.0 table and noted on 2.2.1 and 2.7.6.
 - 2026-12-22: 2.7.2 names a second query in place of `compareDateRange` (plan 2.7, D-2.7-c).
+- 2026-12-23: Note under 2.5: the rules of 2.4.1 and 2.5.1 are built, not yet used (plan 2.4 package 1).
+
+- 2026-12-23: Stored v1 dashboards and added responsive canvas editing, groups, tabs and basic filters. Draft history is still open.

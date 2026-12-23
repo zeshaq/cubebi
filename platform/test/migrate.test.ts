@@ -128,6 +128,7 @@ describe('readMigrations', () => {
       '0007_reports.sql',
       '0008_folders.sql',
       '0009_content_permissions.sql',
+      '0010_dashboard_documents.sql',
     ]);
   });
 

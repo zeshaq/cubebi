@@ -24,6 +24,7 @@ export default async function dashboard(t) {
     await openDemo(page);
     t.equal(await page.texts('.tile-title'), TILES.map(([name]) => name), 'the tiles');
     t.equal([await page.count('.tile .error-state'), await page.count('.tile .empty-state'), await page.count('.tile .no-access')], [0, 0, 0], 'tiles with an error, without data, without access');
+    t.equal(await page.count('.canvas-handle'), 0, 'no handles in view mode');
     await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Date range', ...TILE_NAMES]);
     await showsTheme(t, page);
     await fits(t, page);
@@ -152,6 +153,8 @@ export default async function dashboard(t) {
     for (const report of ['Top products', 'Revenue by channel']) {
       const before = await page.count('.tile');
       await page.choose('.toolbar select', report);
+      t.equal(await page.count('.tile'), before, 'choosing alone adds no tile');
+      await page.click('.toolbar button', 'Add report');
       await page.waitFor((n) => document.querySelectorAll('.tile').length === n, `the tile of ${report}`, { args: [before + 1] });
       await page.settled();
     }
@@ -160,7 +163,12 @@ export default async function dashboard(t) {
     await page.waitFor(() => !document.querySelector('.toast'), 'the toast to go');
     await tabOrder(t, page, 'demo-explorer', [
       'Dashboards', 'Dashboard name', 'Date range', 'Done', 'Share', 'More actions', 'Description', 'Add saved report', 'New report',
-      'Top products', 'Settings: Top products', 'Revenue by channel', 'Settings: Revenue by channel', 'Show table',
+      'Add text', 'Add layout', 'Add filter', 'Cross-filter charts', 'Export layout', 'Import layout',
+      ...(t.narrow ? [] : ['Move: Top products']),
+      'Top products', 'Settings: Top products',
+      ...(t.narrow ? [] : ['Resize: Top products', 'Move: Revenue by channel']),
+      'Revenue by channel', 'Settings: Revenue by channel', 'Show table',
+      ...(t.narrow ? [] : ['Resize: Revenue by channel']),
     ]);
     await fits(t, page);
 
@@ -179,6 +187,62 @@ export default async function dashboard(t) {
     await page.waitFor(() => !document.querySelector('.side-panel'), 'the panel to close');
     t.equal(await page.active(), settings, 'the active element after Escape in the panel');
 
+    await page.click('.toolbar button', 'Add text');
+    await page.waitFor(() => document.querySelector('.canvas-text textarea'), 'the editable note');
+    await page.fill('.canvas-text textarea', '## Weekly highlights');
+    await page.press('Tab');
+    await page.settled();
+    if (t.narrow) {
+      t.equal(await page.count('.canvas-handle'), 0, 'the narrow canvas has no drag handles');
+    } else {
+      const puts = () => page.requests.filter((request) => request.method === 'PUT').length;
+      const before = puts();
+      await page.focus('button[aria-label="Resize: Text"]');
+      await page.press('Enter');
+      await page.press('ArrowLeft');
+      await page.press('Escape');
+      await page.settled();
+      t.equal(puts(), before, 'cancelling sends no layout change');
+      await page.press('Enter');
+      await page.press('ArrowLeft');
+      await page.press('ArrowLeft');
+      await page.press('Enter');
+      await page.waitFor(() => document.querySelector('.canvas-text')?.closest('[data-widget]').style.gridColumnEnd === 'span 10', 'the saved width of the note');
+      t.equal(puts(), before + 1, 'one save after two steps');
+      t.equal(await page.active(), 'Resize: Text', 'focus after a resize');
+      const { x, y, step } = await page.eval(() => {
+        const handle = document.querySelector('button[aria-label="Move: Text"]');
+        handle.scrollIntoView({ block: 'center' });
+        const box = handle.getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2, step: (handle.closest('.canvas-grid').clientWidth + 16) / 12 };
+      });
+      const pointer = (type, left, buttons) => page.send('Input.dispatchMouseEvent', {
+        type, x: left, y, button: 'left', buttons, clickCount: 1,
+      });
+      await pointer('mousePressed', x, 1);
+      await pointer('mouseMoved', x + step, 1);
+      await pointer('mouseReleased', x + step, 0);
+      await page.waitFor(() => document.querySelector('.canvas-text')?.closest('[data-widget]').style.gridColumnStart === '2', 'the note moved one column');
+      t.equal(puts(), before + 2, 'one additional save on pointer drop');
+    }
+    await page.choose('select[aria-label="Add layout"]', 'Tabs');
+    await page.waitFor(() => document.querySelector('.canvas-tabs'), 'saved tabs');
+    await page.click('.canvas-tabs button', 'Details');
+    t.equal(await page.text('.canvas-tabs [aria-pressed="true"]'), 'Details', 'active tab');
+    await page.click('.toolbar button', 'Add filter');
+    await page.click('.add-dashboard-filter button', 'Save');
+    await page.waitFor(() => document.querySelector('.canvas-filter input'), 'saved dimension control');
+    await page.click('.toolbar input[type=checkbox]');
+    await page.waitFor(() => document.querySelector('.toolbar input[type=checkbox]').checked, 'saved cross-filter setting');
+    await page.click('.page-actions button', 'Done');
+    await page.waitFor(() => document.querySelector('.canvas-text')?.innerText.includes('Weekly highlights'), 'the saved note');
+    t.equal(await page.count('.canvas-handle'), 0, 'the handles disappear after Done');
+    await page.fill('.canvas-filter input', 'Web,Store');
+    await page.click('.canvas-filter button', 'Apply');
+    await page.waitFor(() => document.querySelector('.dashboard-picks'), 'an active filter');
+    await page.click('.dashboard-picks button', 'Reset filters');
+    await page.waitFor(() => !document.querySelector('.dashboard-picks'), 'filters reset');
+    await page.click('.page-actions button', 'Edit');
     await page.click('.more-menu > button', 'More actions');
     await page.waitFor(() => document.activeElement?.getAttribute('role') === 'menuitem', 'focus on the first menu item');
     t.equal(await page.active(), 'Delete dashboard', 'the active element in the open menu');

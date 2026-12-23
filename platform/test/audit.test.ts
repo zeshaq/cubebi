@@ -624,7 +624,7 @@ describe('the content routes: each change and its record in one transaction (rul
       );
     }
     if (text === AUDIT_SQL.insert) return Promise.resolve({ rows: [], rowCount: auditRows });
-    const row = [REPORT_SQL.lock, FOLDER_SQL.one, DASHBOARD_SQL.lock, DASHBOARD_SQL.lockShared];
+    const row = [REPORT_SQL.lock, FOLDER_SQL.one, DASHBOARD_SQL.lock];
     if (!found && row.some((t) => t === text)) return Promise.resolve({ rows: [], rowCount: 0 });
     return Promise.resolve(world.answer(text, values) ?? { rows: [], rowCount: 0 });
   };

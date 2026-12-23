@@ -465,7 +465,7 @@ slot fails the guards like a live one. `CUBEBI_SLOT` must be the slot of the tre
 worktree exists it has no default (the main checkout needs `CUBEBI_SLOT=0`). `KEEP=1` prints the slot with the six
 variables. A tree from before task 1.1.8 knows only `1855x`, so rehearse it (and `--upgrade-from` it) in slot 0; one from
 before task 1.1.13 knows the slots up to 3, so rehearse it (and `--upgrade-from` it) in slot 0, 1, 2 or 3. See
-[Slots](/reference/configuration#slots).
+[Slots](/reference/testing#slots).
 
 **Tickets and free disk** (plan 1.1 package 12, [ADR 0042](/decisions/0042-nine-slots-and-building-ahead)). Before a copy is
 made (a normal run, `--upgrade-from` and `--quick`; not `--remove` or `--self-test`), and before anything is exported:
@@ -493,7 +493,7 @@ resource to `cubebi-rb-*` on subnet `10.246.11.0/24` and ports 1855x (`127.0.0.1
 become `1855x`), generates new secrets, builds and seeds it,
 runs the tree's own verify script against it and then the tree's own API tests (`scripts/test-api.sh`, when the
 tree has it; an older commit without it is verified only), the tree's own browser checks (`scripts/test-ui.sh`, whole,
-when the tree has it, [reference](/reference/configuration#interface-checks-test-ui-sh); the screenshots go into
+when the tree has it, [reference](/reference/testing#interface-checks-test-ui-sh); the screenshots go into
 `.rehearsal-ui/` of the copy's folder and are removed with it) and the tree's own restore runbook test
 (`scripts/test-restore-runbook.sh`, when the tree has it, from the copy's folder: it runs the
 [backup and restore](/runbooks/backup-restore) blocks as written against the copy), then the refusal cases of
@@ -541,7 +541,7 @@ The modes:
   ([How we work](/guide/workflow#the-loop-for-one-work-package), "Fix rounds"), and the head that is merged still needs a
   full run. Before it exports anything or touches an earlier copy, it compares every file of the commit with the target
   (path, executable bit, bytes; untracked files included), prints each path that differs, and refuses (exit 2) unless all
-  of them are page code, its checks or docs pages by [its own table](/reference/configuration#the-quick-copy). Its last
+  of them are page code, its checks or docs pages by [its own table](/reference/testing#the-quick-copy). Its last
   line before the `KEEP=1` block is `QUICK COPY READY (no rehearsal; since …)` with exit 0, or `QUICK COPY FAILED.` with
   exit 1. Run the whole `./scripts/test-ui.sh` on the copy only after `QUICK COPY READY`, then remove it with `--remove`.
   After `QUICK COPY FAILED.` the block prints no test command. It says what is left (a copy with containers stays, to look

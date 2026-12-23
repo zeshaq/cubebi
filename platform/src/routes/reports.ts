@@ -27,8 +27,10 @@ import {
   requireMove,
   RoleRefused,
   shownReport,
+  type DashboardRow,
   type ReportRow,
 } from '../contentAccess.js';
+import { LAYOUT_SQL, withoutTiles } from '../dashboardLayout.js';
 import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError } from '../errors.js';
 import { PATHS, type RefusalHook } from '../permissions.js';
@@ -116,7 +118,9 @@ export const REPORT_SQL = {
   // meanwhile; the tiles are then deleted by this transaction itself, which counts them exactly (the foreign key's cascade
   // then finds none left).
   lock: 'SELECT * FROM reports WHERE id = $1 FOR UPDATE',
-  deleteItems: 'DELETE FROM dashboard_items WHERE report_id = $1',
+  lockDashboards: `SELECT id,document FROM dashboards
+    WHERE id IN (SELECT dashboard_id FROM dashboard_items WHERE report_id=$1) ORDER BY id FOR UPDATE`,
+  deleteItems: 'DELETE FROM dashboard_items WHERE report_id = $1 RETURNING dashboard_id,id',
   delete: 'DELETE FROM reports WHERE id = $1',
 } as const;
 
@@ -223,7 +227,13 @@ export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalH
         if (!stored) return;
         const state = await loadContent(db, [reportObject(stored)]);
         state.require(who, reportObject(stored), needs);
-        const items = await db.query(REPORT_SQL.deleteItems, [id]);
+        const affected = await db.query<DashboardRow>(REPORT_SQL.lockDashboards, [id]);
+        const items = await db.query<{ dashboard_id: number; id: number }>(REPORT_SQL.deleteItems, [id]);
+        for (const dashboard of affected.rows) {
+          const removed = items.rows.filter((i) => i.dashboard_id === dashboard.id).map((i) => i.id);
+          if (dashboard.document && removed.length)
+            await db.query(LAYOUT_SQL.save, [dashboard.id, withoutTiles(dashboard.document, removed)]);
+        }
         await db.query(REPORT_SQL.delete, [id]);
         await writeRecord(db, {
           actor,

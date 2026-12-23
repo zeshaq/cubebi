@@ -10579,3 +10579,345 @@ Added unauthenticated logout-everywhere and Cube SQL parameter probes. The permi
 ## 2026-12-23 · Independent source builders and test workers
 
 The [Codex coordinator](/guide/workflow#source-builders-and-test-workers) now assigns 20 source-only worktrees separately from four test workers. Builder and worker numbers use separate locks. A reviewed commit goes to the next available worker without switching that worker to the builder branch. Web tests use a temporary archive. Stack jobs still use the original numbered rehearsal scripts and limits. The source-only trial used formatter fixtures and retained no trial changes in product code. Generated fixtures included malformed JSON and wrong expectations, so review and validation remain necessary.
+## 2026-12-23 · Plan 2.1 package 1 (task 2.1.1): the dashboard format and its validator
+
+Built in slot 6 from `47c41e6` (standard tier) by `opus-builder`, Claude Opus 5.6, ahead of the tag `phase-1`. No route, page or table uses it yet.
+
+### What was done
+
+- **The schema**, `platform/schemas/dashboard-v1.schema.json`, and **the validator**, `platform/src/dashboardFormat.ts`: `parseDashboard` judges a document,
+  `acceptDashboard` also refuses what this release does not draw, `reportUids` lists the reports it names.
+- **One flag file per type and setting** in `platform/src/widgets/` and `platform/src/settings/`. Only `chart` is on.
+- **The image** holds `platform/schemas/`.
+- **[Reference page](/reference/dashboard-format)** and **[ADR 0050](/decisions/0050-dashboard-document)**. No menu leads to them until the catch-up step.
+
+### The new packages
+
+`npm install` of `ajv@8.20.0`, pinned exactly. Read from the installed packages and the lock file: none has an install script.
+
+| Package | Licence | Integrity |
+|---|---|---|
+| `ajv` 8.20.0 | MIT | `sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==` |
+| `fast-deep-equal` 3.1.3 | MIT | `sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==` |
+| `fast-uri` 3.1.9 | BSD-3-Clause | `sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==` |
+| `json-schema-traverse` 1.0.0 | MIT | `sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==` |
+| `require-from-string` 2.0.2 | MIT | `sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==` |
+
+`fast-deep-equal` was there as a development dependency. ESLint keeps its Ajv 6.15.0 and `json-schema-traverse` 0.4.1, now below its own folder. No
+other package moved. `npm audit --omit=dev`: 0 vulnerabilities.
+
+### Found on the way
+
+- **Operators.** Cube's published list has 21. The pinned Cube 1.8.35 also takes `in`, `notIn` and `onTheDate`, which the page does not name. The
+  format has the 21.
+- **Rules the plan does not state,** added because the shape makes no sense without them: `grains` and `members` name nothing twice, `tabs` has at
+  least one tab, a tab's title is not empty, and tab ids count among the unique ids. All concern types that cannot be stored yet.
+- **`Intl` takes an offset such as `+02:00` as a time zone,** so the check asks for a name first.
+
+### Verified
+
+- From `platform/`, on the pinned Node: `npm ci`, 1459 unit tests (160 of them new), lint, types and format.
+- **Faults:** 76, one at a time in a scratch copy, each failed the new checks. Among them the two the plan asks for: a flag file taken out of its
+  `index.ts`, and `acceptDashboard` ignoring the flags. The 76 were a choice, not every rule, and no list of them was kept: the review found 106 of
+  its 211 schema faults uncaught (fix round 1 below).
+- **"REHEARSAL PASSED."** (`--worktree`, 89 minutes on a busy host): 203 checks of `verify.sh`, "API TESTS PASSED", "UI CHECKS PASSED: 246 checks in 10
+  files", the refusal cases 0 failed. The package adds no check there. After it started only this entry was written.
+- **In the built image** on that copy, an import of `/app/dist/dashboardFormat.js` accepted the smallest document and refused `{}`: the schema file and
+  Ajv are there. Nothing repeats this check until package 4 loads the module at the start.
+- The docs build.
+- **CI time:** only `static` gains cases, a few seconds. **Not verified:** CI itself.
+
+### Fix round 1
+
+After G1 pass 1 (changes required, 1 blocker, 1 should fix), by a fresh `opus-builder`, Claude Opus 5.6. Tests and texts only: the schema and `platform/src/`
+did not change, and no new test found a fault in them.
+
+- **Three groups of cases were missing (B1).** The approved additions to the plan asked for them; the first version left them out and this entry did not
+  say so. Now in `platform/test/dashboardFormat.test.ts`:
+  - the import lines of the format's files are held to the allowed list, and `require(`, `createRequire`, `import(`, `fetch(` and `process.env` are refused;
+  - `__proto__`, `constructor` and `toString` as the id of a widget and of a tab, twice, in `exclude`, and as a `type`;
+  - the marker as an unknown key in five places, plain, 200,000 characters long, and with a newline and an escape character. Every message is printable ASCII.
+- **Gaps in the cases for the schema (S1).** Now every required key of every kind of object is taken away in turn, in each place a widget may lie. New for
+  every type: a negative `y`, an unknown key in the `position`, the smallest size. The list of operators is compared whole. Also new: an empty tab
+  title, nine grains, and a value of the wrong kind for the keys that had no such case.
+- **Faults again, now into every constraint of the schema by a script:** 655, one at a time. 518 fail a test and 60 keep the schema from loading.
+  77 are not caught, because another rule refuses the same document: the `type` rules a widget's list already holds, the upper bounds of `x`, `y` and `w`
+  beside `x + w` and `y + h`, and the like. The script found two gaps the review had not named, a widget in the last row and an empty time zone; both have a case.
+- **Seven faults in the code,** the review's five among them, each fail a test.
+- **The reference page** said a second time, above its example, what cannot be saved yet. Only its table says it now.
+- **Verified** on the pinned Node: 1836 unit tests, 537 of them this package's (160 before), lint, types and format; the docs build. No rehearsal: nothing
+  that runs changed. **Not verified:** CI.
+## 2026-12-23 · Plan 2.1 package 2 (part of task 2.2.1): the grid's rules
+
+Built in slot 7 (standard tier) from `47c41e6` by `opus-builder`, Claude Opus 5.6, ahead of the tag `phase-1`; its pull request waits for the tag. No page uses the
+code yet, so nothing changes for anyone. Task 2.2.1 stays open: package 5 of the plan, the canvas, ticks it.
+
+### What was done
+
+- **`web/client/src/components/gridLayout.js`,** one module without imports: the constants of the grid, `settle` (the one rule for moving: the widget goes where it was put,
+  what it covers moves down just far enough, empty rows close), the four changes (`moveItem`, `resizeItem`, `addItem`, `removeItem`), the nearest allowed cell and size, the way
+  between cells and pixels, and `keyStep` for the arrow keys. No function changes its input, and a change that changes nothing returns the layout it was given.
+- **Every move starts from the layout at its beginning,** with a pointer and with keys alike; the module's header says why. A widget moved down over a full-width one of 4 rows
+  stays for seven presses, and the eighth swaps them.
+- **`tests/web/fixtures/converted-layouts.json`:** all 127 sequences of up to six half and wide tiles, the empty one included, with the layout today's page gives them. The table was
+  written by a separate script, not by the test, which computes the layouts itself and compares. Package 4 will run its SQL against the same cases.
+
+### Where the plan left room
+
+- **A widget's own cell and size are always allowed.** A widget put back where it was changes nothing, even in a stored layout with an empty row or under a smallest size set
+  later. Any other change closes the empty rows.
+- **The edge of the canvas counts for more than the smallest width,** when the two disagree.
+- **`addItem`** puts the item at column 0, whatever place it brings, and throws for an id already in the layout and for a size that is narrower than 1, wider than 12 or lower than 1.
+  It sets no greatest height, because a group may be higher than 100 rows.
+
+### Problems and fixes
+
+- The generated test failed at first, twice by its own fault: it expected a widget under the smallest size to grow when asked for the size it had, and it hardly ever
+  removed a widget (61 of 12,000 steps). It now also fails when one kind of change comes up too seldom.
+- `keyStep` took `null` for a cell, because `null + 1` is a whole number. It now checks what it is given before it adds, and the refusal test covers it.
+
+### Verified
+
+- `node --test 'tests/web/*.test.mjs'`: 124 tests passed in 10 files, one file more than at the branch point. The new file holds 20 of them.
+- **Generated changes:** 12,000 steps from the seed 20261223 (4,672 moves, 3,029 sizes, 2,763 additions, 1,536 removals; 754 changed nothing). After each, the layout is compared with a second,
+  slow writing of the rule that marks every cell. 1,000 generated walks of arrow keys, and back. The whole test file takes about 2 seconds of the 5 allowed.
+- **The two controls of the plan failed as they must,** in scratch copies. With `overlaps` answering "no", the generated test fails, and 11 others. With `keyStep` given the widget's place
+  in the last result, the example of the full-width neighbour fails, and three other tests.
+- 23 more faults, planted one at a time, were each noticed. One of them, items that only touch counted as overlapping, makes `settle` run without end instead of failing a comparison.
+- `npm run build` gives the same four files, byte for byte, as at the branch point `47c41e6`.
+- **Not run:** a rehearsal, which the plan does not ask for, since no built file changes; CI itself. `static` last took 1:10 of its 10 minutes, by the plan.
+
+### Fix round 1
+
+After G1 pass 1 (one "should fix", S1), by `opus-builder`, Claude Opus 5.6.
+
+- **A widget below an empty row could not go back (S1).** Only `moveItem` accepted a widget's own cell; `allowedCell`, which the keys and a drag go through first, stopped at the first
+  row below the others. So one step right and one left did not return to the start, and ArrowDown moved the widget up. A widget's own row now counts as allowed in `allowedCell` itself.
+- **The same for a size.** A widget's own width and height count as allowed, each by itself: one under its smallest size or over the greatest height may keep that, or come
+  nearer to the limits a cell at a time, but goes no further out. Before, a 2 x 2 widget with a smallest size of 3 x 3 jumped to 3 x 3 at the first step and stayed there.
+- The special case in `change` for the cell or size asked for is gone, since the allowed one now covers it.
+- **Tests, 4 more:** moves by keys and as a drag below empty rows (sideways, down, up, and back), and sizes by keys and back outside the limits. In the tests there were: a move past the left edge
+  with an empty row in the layout, which changes nothing; the nearest cells and sizes; and half of the 1,000 generated walks now start from a layout with empty rows (226 moves and
+  108 sizes of a widget with one above it), with widgets smaller and higher than the limits.
+- **Verified:** `node --test 'tests/web/*.test.mjs'`: 128 tests passed in 10 files, 24 of them in this one. Against the module as it was, 8 of the 24 fail. Each of the four
+  new limits taken out alone fails at least 3 tests, and `change` without its check for "nothing changed" fails 5; no test noticed that before. The generated changes are the same
+  12,000 steps; 766 now change nothing (754 before), since a width or height under the smallest size stays when the other one is changed.
+- **Not run:** a rehearsal, as before; no page uses the module.
+## 2026-12-22 · Plan 2.6 charts package 4 (task 2.6.7): the palette and its validator
+
+Plan `docs/plans/2.6-charts.md`, package 4, with the hue limit added after gate P. Built by `opus-builder` (Claude Opus 5.6) in slot 2 on branch
+`p2-2.6-7-palette`, from `d50cd37`. Standard tier. Built before Phase 1 is tagged: the pull request waits for the tag `phase-1`.
+
+**What was done**
+
+- **The rules** are in `tests/web/palette-rules.mjs`, which imports nothing: OKLab, the colour-blindness matrices, WCAG contrast, and one check per
+  row of the plan's table. All constants were compared with the authors' own pages; no code comes from another program (D-2.6-i). The file is also a
+  command, to try a colour: exit 0, 1 on a failure, 2 when it could not judge.
+- **The test** `tests/web/palette.test.mjs` runs them on `tokens.js` in both themes, in CI's `static` with the other web tests.
+- **`tokens.js`:** `CHART` gained `ramp`, `steps` and `diverging` per theme, with the plan's values. `down` is now the theme's `danger`: the old light
+  value was 4.41:1 as text, the new one is 5.53:1 (dark: 5.99:1). The eight series colours did not change.
+- [Chart colours](/reference/charts/palette): which colour does which work, the rules, how to change one. It is in no menu yet; package 10 adds it.
+- 2.6.7 ticked on the phase 2 page.
+
+**The numbers.** The formulas give the plan's values, all within 0.1, and no limit was moved:
+
+| Closest pair | Light, plan | Light, measured | Dark, plan | Dark, measured |
+|---|---|---|---|---|
+| Neighbours, colour-blind | 11.8 | 11.78 | 10.1 | 10.15 |
+| Neighbours, normal vision | 20.5 | 20.48 | 21.1 | 21.06 |
+| First three, all pairs, colour-blind | 12.6 | 12.61 | 12.8 | 12.77 |
+| First three, all pairs, normal vision | 23.0 | 22.97 | 19.4 | 19.36 |
+
+The hues of the blue ramp lie 7.0 degrees apart, those of the red arms under 1.
+
+**Choices the plan left open**
+
+- The four light colours that may stay below 3:1 are listed twice: in the rules, so that the command accepts the present palette, and in the test,
+  with their ratios. A fifth needs a change in both.
+- A grey has no hue, so a grey step in a ramp fails "one hue" by that name.
+
+**Problems and fixes**
+
+- **The red beside the orange breaks four rules, not one.** Wherever the red is put beside the orange, the pair is also among the first three
+  colours, and it is too close for colour-blind people too (7.1). The case therefore expects exactly those four, and the text with the plan's 9.4.
+  To see each distance rule fail alone, two cases were added: neighbours that only a colour-blind person confuses, and neighbours close only with normal vision.
+- Three of the first example colours in the test were guessed and gave other values than expected (a hue, a lightness, a gap). The examples were
+  corrected from the measured values, not the rules.
+
+**How it was verified**
+
+- `node --test 'tests/web/*.test.mjs'`: 131 of 131, 9 test files ran of 9 in the folder (8 before); `contrast.test.mjs` unchanged, 18 of 18. The new
+  file: 36 of 36 in 1.2 s, 25 of them palettes with one fault, each expected to fail for exactly the rules named.
+- **The test itself:** in scratch copies, 39 single faults were made in the rules and in `tokens.js` (each limit loosened, each rule skipped, a digit of
+  a matrix changed, the matrices applied to the wrong form of RGB, a colour changed). The test failed on every one. One further fault, a darker last
+  step in the dark theme, passed at first and rightly: it is still 2:1. With a colour that is below, the test fails, and that case is now in it.
+- `./scripts/rehearse-rebuild.sh --worktree` in slot 2: "REHEARSAL PASSED.", with "All 201 checks passed.", "API TESTS PASSED" and "UI CHECKS PASSED:
+  214 checks in 9 files".
+- **A falling number, looked at** in both themes at 1280 and 390 px, on the demo dashboard over the last 30 days: the red is the theme's `danger`, read
+  from the page. That check was a scratch file and is not in the repository.
+- The docs build: exit 0. The main script of the client is 1,520.83 kB, 0.46 kB more than before (1,520.37). It was over the 1,500 kB at which
+  the build prints a warning before this package too.
+- **Not verified:** how `ramp`, `steps` and `diverging` look in a chart. No chart draws with them before packages 5 and 6.
+
+**Fixes after the first review** (G1 pass 1 on `d50cd37..ede0566`; built by `opus-builder`, Claude Opus 5.6, in slot 3)
+
+- **Two of the eight colours could be the same and the test passed,** when they were not side by side. The plan's revision 4 adds a rule: every pair of
+  the series at least 9 apart in the light theme and 6 in the dark, with normal vision. The closest today are the orange and the red, 9.4 and 6.5. The
+  command judges it too. The older rule for the first three series, called "all pairs" until now, is "first three, in any order" in the
+  messages and on the page, so that the two are not confused.
+- **A diverging set could have its arms out of order, or a strong colour at zero.** Two more rules of revision 4: along each arm the lightness goes towards
+  the surface at every step, and the middle has the lowest contrast with the surface of the whole set (1.15:1 light, 1.50:1 dark).
+- **The size line.** The plan's old line of 1,490 kB for the client's script was already crossed before this package (1,520.37 kB); revision 4 of the
+  plan replaces it, and this package adds 0.46 kB.
+- **The page** says what the rules do not cover: the colour-blind distance holds between neighbours and among the first three only, and further apart the
+  dark teal and pink are 0.4 apart under deuteranopia. Its steps name all three places that hold the four exceptions.
+- **A wrong source in a comment of the test:** the OKLab article prints no values for the primary colours of sRGB; they follow from its matrices.
+- `tokens.js` did not change. Reversing the diverging set (blue below zero) still breaks no rule: the plan has none for it, and only the cases
+  that quote today's values fail.
+
+How it was verified: `node --test 'tests/web/*.test.mjs'`: 144 of 144, 9 test files; the palette's file: 49 of 49, 38 of them palettes with one fault.
+In scratch copies, nine faults in `tokens.js`, among them those that the review saw pass, now fail "every rule holds" and name the new rule; 14 faults in the
+new rules themselves each fail the test. No rehearsal in this round: no client, platform or stack file changed. The full one comes when the branch is
+brought up to `main`.
+## 2026-12-22 · Plan 2.6 charts, package 1 (first part of task 2.6.1): one file per chart type
+
+Plan `docs/plans/2.6-charts.md`, package 1, approved at gate P (pass 2), with the corrections of the brief. Built by `opus-builder` (Claude
+Opus 5.6; two builders one after the other, the second checked the first one's work again) in slot 3 on branch `p2-2.6-1-chart-registry`,
+from `2d97f09`. Standard tier, client only. An early package: its pull request waits for the tag `phase-1`. No task is ticked.
+
+**What was done**
+
+- **`Chart.jsx` is a shell.** It asks `whatToDraw` and shows its answer: a sentence, a view or a drawing. Its exports are the old ones, and no page
+  changed. Two new optional properties, `options` and `registry`; no page passes them yet.
+- **`components/charts/`:** the eight types as files, found by Vite's `import.meta.glob`; the rules of the registry; the shared drawing of line, area,
+  column, stacked and bar, in which each series says whether it is a bar or a line; `EChart.jsx`, the only module that imports ECharts.
+  `DataTable.jsx` is the old function in a file of its own.
+- **`pivotRows`,** the rows without a made-up zero. No type uses it yet: the existing ones keep the client's `chartPivot` until package 8.
+- **Every drawing has the role `img` and a name,** such as "Line chart: Revenue by Channel per month, 4 series".
+- **Tests:** `charts-registry.test.mjs` and `charts-rows.test.mjs` in CI; `render.check.mjs` for components, outside CI; `tests/ui/pages/charts.mjs`.
+- [ADR 0053](/decisions/0053-charts) and the page [Charts](/reference/charts/).
+
+**What a person sees differently**
+
+- A report with an unknown type is a table; it was a line chart. The number of such reports on the live stack is counted before the deploy.
+- A donut without any row says "No data for this chart." Before, that was an exception in the drawing on a time axis (seen by calling the old code
+  with such an answer) and an empty box on another axis. The other types still draw empty axes then, as before.
+- Nothing else. Missing values are still drawn as 0. (Of the version first reviewed this was not quite true: "Fixes after the first review", below.)
+
+**How the drawings were held still.** Before any change the old code was run in a throwaway container on 13 made-up answers, read through the
+real Cube client, for six types and both palettes: 156 options. None of those answers was without rows; two such came with the review. They are in `tests/web/fixtures/charts/` with the answers. The new types
+give the same options. Drawn with ECharts' server-side SVG, all 156 pairs are equal (2,588 paths); a bar 1 px narrower is seen as different.
+
+**Problems and fixes**
+
+- The first version lost a detail of a donut with several series: its legend also takes the place of the ordinary legend at the left edge. Eight of the
+  recorded results failed. The type keeps that detail now.
+- **The size.** The plan's first limit (1,490 kB) was already passed by the commit this package starts from: it builds 1,520,371 bytes, not the 1,439,371 the
+  plan had read. Revision 4 of the plan replaces the limit: one script compared with itself, and 15 kB for this package. After it the client is 1,525,319
+  bytes, 4,948 more.
+- `unitOf` tells a `percent` (stored as 0 to 100) from a `percent_1` (stored as 0 to 1): `percent` and `fraction`. The plan names one unit for both, but on one
+  axis 20 and 0.2 would then both mean 20%.
+
+**Checks that were seen to fail**
+
+One changed number in `cartesian.js` (13 tests), `build`'s problem ignored (2), the plain pivot in `pivotRows` (6), "the row is in `rawData()`" as the test for a
+sent `null` (1), `adds` followed on every axis (2), a seventh property for a view, a value in a name, an unescaped series, a changed note, and no table as the
+fallback. In the render check one wrong label fails, and so do wrong roles, checked and disabled controls.
+
+In the browser, `charts.mjs` was run against a copy of the old client: the check of the names fails in all four rounds. The check of the tooltips fails there too, because
+it looks for the drawing by its new role. In a scratch copy that finds the drawing by its structure it passes on the old client in all four rounds, so the
+tooltips read as before.
+
+**How it was verified**
+
+- `node --test 'tests/web/*.test.mjs'` in the pinned image, without `web/node_modules`: 132 passed, 0 failed.
+- `tests/web/render.check.mjs`: 16 passed, 0 failed. `charts.css` passes `unreadable` and `colourLiterals`.
+- `./scripts/rehearse-rebuild.sh --worktree`: `REHEARSAL PASSED.` In it `verify.sh` passed all 201 checks, and the browser checks 222 in 10 files.
+- **The browser run** took 556 s, 14 s of them for `charts.mjs`; the old code took 495 s for 214 checks in 9 files on the same busy host, so most of the
+  difference is the host's (`view-as.mjs` alone was 27 s slower). The plan's line is 750 s.
+- **Screenshots of the demo dashboard before and after,** from a copy of the old commit and one of this tree, light and dark, 1280 and 390 px: three of four are the
+  same file byte for byte. In the fourth 9 pixels of the navigation button differ by at most 2 of 255. All were looked at.
+- The docs build: exit 0.
+- **Not verified:** a sentence, a note below a drawing, an unknown type and a donut without rows were not looked at in a browser. They are held by the web tests and, except
+  the donut, by the render check.
+
+**Fixes after the first review** (gate G1, standard; three findings, no blocker; `opus-builder`, Claude Opus 5.6, slot 3)
+
+- **S1, one default currency.** `shape.js` exports `DEFAULT_CURRENCY`; package 3 takes it from there and brings none of its own.
+- **S2.** The status line of [ADR 0005](/decisions/0005-web-stack) names ADR 0053.
+- **S3, a chart without rows.** `cartesian.js` asked the series whether there are bars. A result without rows has no series, so an empty column or stacked chart got
+  the right margin of a line chart (56 in place of 16), and column, stacked and bar charts its pointer (a line in place of the shadow). The type now says what
+  it draws when no series does.
+- **Why no check saw it:** none of the 13 recorded answers was empty. The recorder ran again with the client code of `2d97f09` on two more: a date range of three months and
+  a dimension, both without any row. It gave the 13 old files and the palettes again byte for byte. There are now 180 records: 178 options and, for the donut over
+  months in both palettes, the exception of the old code. The donut is the one drawing that differs from its record on purpose.
+- ADR 0053 says which parts are not built yet.
+- **Seen to fail:** with the code as first reviewed, the two new tests fail; against the old client the options of column, stacked and bar differ for both answers in
+  both palettes (12), and the SVG of column and stacked (8; the pointer is not in a still drawing). With bars assumed for every type both tests fail too.
+- **Verified:** web tests 134 passed, 0 failed; render check 16 passed, 0 failed. Old against new: 176 options and 176 server-side SVGs equal (2,608 paths), the
+  four empty donuts say their sentence, and the markup of table and number is equal for all 15 answers in both themes (60). The client is 1,525,355 bytes, 4,984 more than
+  before the package.
+- **On a stack:** `./scripts/rehearse-rebuild.sh --worktree`, whole: `REHEARSAL PASSED.`, with 201 checks of `verify.sh` and 222 browser checks in 10 files (502 s, 12 s of
+  them for `charts.mjs`). Of the four screenshots of the demo dashboard three equal the old client's byte for byte; the fourth differs in the 9 pixels named above. A chart
+  without rows was not looked at in a browser. The docs build: exit 0.
+## 2026-12-23 · Plan 2.4 package 1 (first part of tasks 2.5.1 and 2.4.1): from a mark to a query
+
+Slot 8, branch `p2-2.5-1-rules`, by `opus-builder` (Claude Opus 5.6). The owner paused the work half way; a second builder finished it from
+the checkpoint. Built before the tag `phase-1` (`docs/plans/early-packages.md`). No page uses it yet, and nothing changes for a user.
+
+### What was done
+
+- **Four modules in `web/client/src/components/interaction/`,** plain functions that import nothing but each other:
+  - `marks.js`: what a click on a point, a cell or a figure stands for, with the raw values, or that it can only be copied.
+  - `timeBuckets.js`: the first and last moment of a period, the shorter periods it can be split into, and the cut with a report's dates.
+  - `filters.js`: a mark as a pick of plan 2.3, and picks as Cube filters, null and rows without a date included.
+  - `drill.js`: the query for the rows behind a figure and the one that splits its period, or a fixed key that says why there is none.
+- **The shared cases,** `tests/api/fixtures/drill-cases.json`: 26 drills and 21 lists of picks over both views of the sample model. Package 4 sends the
+  same queries to Cube.
+- **Four test files** in `tests/web/`, 49 tests.
+
+### Problems and fixes
+
+- **The key of a series without a value** was written by hand as `∅,sales.revenue` in the mark tests. The client library (1.8.36, run in the scratch
+  folder) writes `sales.revenue`. The tests have its form now; the functions read the raw values and were right.
+- **The library's rows are numbers already.** Its `chartPivot()` turns `"10.50"` into 10.5 and a null into 0, so "Copy value" on a chart cannot give the
+  answer's own text from them, and a masked value looks like 0. `marks.js` hands on what stands in the row. Package 5, which connects the charts, has to
+  settle it. The table and the number view are affected too: both read `tablePivot()` today, which keeps the text of a number but also makes 0 of a
+  null. So package 5 must hand in the answer's raw rows there as well. (Corrected in fix round 1; this entry first said that they are not affected.)
+
+### Verified
+
+- `node --test 'tests/web/*.test.mjs'`: 153 passed, 0 failed, 13 test files ran (9 before).
+- Generated with the printed seed 20261223: 6,000 periods whose parts cover them without gap or overlap, and 2,000 lists of picks whose filters choose
+  exactly the rows that the plan's sentence chooses. The controls fail as they must: weeks for a month, "not" picks joined by "or", `equals` with a null.
+- **The tests can fail:** 36 faults were put into scratch copies of the modules, one at a time, and each was caught.
+- `npm run build` in `web/`: the 4 built files are byte-identical to those of `47c41e6`. Nothing imports the modules, so the client grows by 0 bytes.
+- The docs build.
+- **Time in CI:** the four files take about 4 seconds in `static`.
+- **Not verified:** that Cube answers these queries as its code reads (packages 3 and 4), and CI. No rehearsal was run: no container changes, and the plan asks
+  for none.
+
+### Fix round 1
+
+After G1 pass 1 (no blockers, three "should fix"), by `opus-builder` (Claude Opus 5.6).
+
+- **A figure of an "earlier period"** (`sales.revenue~previous`, plan 2.7) gave a pick for the current period when it was a point or a number. A measure
+  that the sent query did not ask for can now only be copied, as in a table. The head of `marks.js` says that `query` is the one that was sent.
+- **A figure without a row** (an empty answer) stood for the rows without a value. `markOfNumber` and `markOfCell` now answer null, as `markOfPoint` did.
+- **The sentence above on tables and the number view** was wrong and is corrected.
+- **From the review's notes:** cases for two ranges on one time field and for a clicked period of a field that the query does not have, and the comment on
+  `crossExtra` says that it leaves unreadable picks out without a word.
+- **Verified:** `node --test 'tests/web/*.test.mjs'`: 157 passed, 0 failed (four new tests, so 53 in the four files). The two new mark tests fail against
+  the old `marks.js`, and eight single faults in scratch copies, at least one per function and rule, were each caught. No rehearsal: no container changes.
+
+## 2026-12-23 · Dashboard canvas and storage
+
+Combined #79, #83, #88, #89 and #91 with the dashboard implementation (b399188). Migration 0010 keeps tile IDs, assigns
+report UUIDs and backfills a v1 document. The API resolves existing report links under content permissions. Layout files
+transfer placements, text, controls and group structure between dashboards using the same reports. Full workbooks,
+revision history, richer filters and URL state remain open.
+
+Ten Muse drafts contributed to the implementation, tests and contributor guide. Integration corrected input handling,
+filter applicability, stale file mappings and missing-report refusals. The contributor and testing references complete 1.8.13.
+Verified 2,067 platform tests, 317 web tests, 20 render checks, docs and web builds. Two disposable copies passed 204
+checks each. Core and content API sets and 24 dashboard browser checks passed. No live migration or deployment.

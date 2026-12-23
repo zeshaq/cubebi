@@ -1,0 +1,181 @@
+---
+prev: false
+next: false
+---
+
+# Dashboard format
+
+A dashboard is one JSON document. This page describes format version 1. Its rules stand in the JSON Schema
+`platform/schemas/dashboard-v1.schema.json` and, for what a schema cannot say, in `platform/src/dashboardFormat.ts`. If this page and the
+code differ, the code is right. The reasons are in [ADR 0050](/decisions/0050-dashboard-document).
+
+Migration 0010 converts existing dashboards in place. Half-width tiles occupy six columns and wide tiles occupy twelve.
+Report links and grants stay in their original tables. The [API](/reference/http-api#dashboards) returns a layout with tile IDs
+and checks access to each report separately.
+
+## Editing and viewing
+
+Choose **Edit** to move or resize a widget. Drag its handle or focus the handle and use the arrow keys. Enter saves the move
+and Escape cancels it. At narrow widths the dashboard reads as one column and the settings panel offers numeric grid fields.
+Changes save immediately. Use **Add layout** for a stack, grid or two tabs, then **Move to** in a widget's settings to place it
+in a group. Move the contents out before removing a group. Text accepts headings, bullets, emphasis, inline code and HTTP(S)
+links. HTML displays as text.
+
+**Add filter** offers dimensions in visible JSON reports. Set an optional default and label. In view mode, enter one or more
+comma-separated values and choose **Apply**. Clear removes that filter and **Reset filters** restores the saved values.
+A filter reaches reports using the same cube. SQL retains its own query. Enable **Cross-filter charts** to let viewers
+[select a mark](/reference/charts/#dashboard-filters) and filter other matching charts. Use a chart's settings to opt out.
+Selections last until reset or navigation. Filter labels, defaults and notes are visible to everyone who can view the dashboard.
+
+**Export layout** downloads a v1 file with report UUIDs, widget text and filter defaults. It omits query definitions, results
+and permissions. Keep that file private if the dashboard contains sensitive text. **Import layout** replaces the layout after
+confirmation. Both actions require editing rights and visibility of every report. The destination must already have the same
+reports, including repeated tiles. Import keeps the destination title, description, date range and permissions.
+
+## The document
+
+| Key | Value |
+|---|---|
+| `formatVersion` | `1` |
+| `title` | A text, not empty. No limit of its own |
+| `description` | A text, may be empty |
+| `settings` | See [Settings](#settings) |
+| `widgets` | The list of widgets on the canvas, may be empty |
+
+All five are required. A key this page does not name is refused, at every level. The order of keys means nothing, and neither does the order of
+the widgets in a list, except in a stack.
+
+## Settings
+
+| Key | Required | Value |
+|---|---|---|
+| `dateRange` | yes | `null`, or a text that is not empty, such as `last 12 months`. The text itself is not checked |
+| `timeZone` | yes | `null`, or the name of a time zone, such as `Europe/Berlin`. The time zone list of the server's Node decides which names exist. An offset such as `+02:00` is not a name |
+| `crossFilter` | yes | `true` or `false` |
+| `refresh` | no | `null`, or 60, 300, 900, 1800 or 3600 seconds |
+
+## Places
+
+The canvas, each group of the type `grid` and each tab have a grid of their own: **12 columns** wide, starting at column 0 and row 0. A row is
+40 px high and the gap between cells is 16 px. Both belong to the format version and are not fields.
+
+A widget there has a `position` with exactly four whole numbers:
+
+| Key | Value |
+|---|---|
+| `x` | The first column, from 0. `x + w` is at most 12 |
+| `y` | The first row, from 0. `y + h` is at most 10,000 |
+| `w` | Columns, at least 2; a chart at least 3 |
+| `h` | Rows, 1 to 100; a chart at least 3. For `grid` and `tabs` see below |
+
+- **Widgets of one grid do not overlap.** They may touch.
+- **A `grid` or `tabs` widget is exactly one row higher than its content.** That row is its title or its tab bar. The content ends at the lowest
+  edge of its widgets, for `tabs` those of the tallest tab, and counts as 2 rows when there are none. So an empty group is 3 rows high.
+  The limit of 100 rows does not hold for these two.
+- **A `stack` has the size it was given,** 1 to 100 rows. Its widgets share the space in their order, and have no `position`.
+
+## Widgets
+
+Every widget has an `id` and a `type`, and a `position` unless it lies in a stack. An `id` has 1 to 64 letters, digits, `_` or `-`, and
+is unique in the whole document; the ids of tabs count too.
+
+| `type` | Own keys (optional ones in italics) | May lie in |
+|---|---|---|
+| `chart` | `report`, *`title`*, *`crossFilter`* | canvas, tab, grid, stack |
+| `text` | `markdown` | canvas, tab, grid, stack |
+| `filter` | `member`, `operator`, `values`, *`also`*, *`defaultFrom`*, *`label`*, *`exclude`* | canvas, tab, grid, stack |
+| `time-grain` | `grains`, `default`, *`label`*, *`exclude`* | canvas, tab, grid, stack |
+| `field-switcher` | `members`, `default`, *`label`*, *`exclude`* | canvas, tab, grid, stack |
+| `stack` | `direction`, `widgets` | canvas, tab |
+| `grid` | `widgets`, *`title`* | canvas, tab |
+| `tabs` | `tabs` | canvas |
+
+- **`report`** is the `uid` of a saved report: a UUID, in lower case only.
+- **`crossFilter`** on a chart can only be `false`: the chart takes no part in cross-filtering.
+- **`member`**, and each entry of `also` and `members`, is a view and a field of it, such as `sales.country`.
+- **`also`** has at most 8 members, each of another view than `member` and than the others.
+- **`operator`** is one of the filter operators Cube publishes: `equals`, `notEquals`, `contains`, `notContains`, `startsWith`, `notStartsWith`, `endsWith`,
+  `notEndsWith`, `gt`, `gte`, `lt`, `lte`, `set`, `notSet`, `inDateRange`, `notInDateRange`, `beforeDate`, `beforeOrOnDate`, `afterDate`,
+  `afterOrOnDate`, `measureFilter`. `values` is a list of texts.
+- **`defaultFrom`** can only be `"country"`, and only with `equals` and empty `values`.
+- **`grains`** has 1 to 8 different entries out of `second`, `minute`, `hour`, `day`, `week`, `month`, `quarter` and `year`.
+- **`members`** has 2 to 20 different members, all of one view.
+- **`default`** is `null`, which means "as saved per report", or one of the `grains` or `members`.
+- **`exclude`** lists the ids of widgets the control does not reach. Each must be in the document. A tab is not a widget.
+- **`direction`** is `row` or `column`.
+- **`tabs`** has at least one tab, each with an `id`, a `title` that is not empty, and `widgets`.
+
+## Not stored yet
+
+The format knows more than CubeBI can draw. A valid document that uses one of these is refused when it is to be saved. Their shape
+may still change without a new format version.
+
+| Type or setting | State |
+|---|---|
+| `time-grain`, `field-switcher` | Not stored yet; may change |
+| Setting `refresh` | Only `null` or left out; may change |
+| Setting `timeZone` | `null`, or a zone from the install's list, spelled as there |
+
+## Limits of the whole document
+
+- At most **500 widgets**, those in groups and tabs included.
+- At most **262,144 bytes** (256 KB): the length in UTF-8 of the text `JSON.stringify` gives for the document. Spaces and line breaks in a
+  file do not count.
+- No text holds a NUL character or half of a surrogate pair, because the database cannot store them.
+
+## Refusals
+
+The first thing that is wrong is named, as a path and a rule:
+
+```text
+document is not valid: /widgets/3/position/w must be >= 2
+```
+
+A message never repeats a value from the document. For an unknown key it gives the path of the object that holds it, not the key.
+
+## Versions
+
+A new optional key keeps the number. A removal or a change of meaning raises it, and brings a function that turns the older version into the newer one
+when a document is read. A document with a higher number than the server knows is refused with a message that says so.
+
+## Example
+
+It uses every type.
+
+```json
+{
+  "formatVersion": 1,
+  "title": "Sales overview",
+  "description": "Revenue by month and country.",
+  "settings": { "dateRange": "last 12 months", "timeZone": "Europe/Berlin", "crossFilter": true, "refresh": 300 },
+  "widgets": [
+    { "id": "filter-country", "type": "filter", "position": { "x": 0, "y": 0, "w": 4, "h": 2 },
+      "member": "sales.country", "also": ["orders_overview.country"], "operator": "equals", "values": [],
+      "defaultFrom": "country", "label": "Country", "exclude": ["tile-2"] },
+    { "id": "grain", "type": "time-grain", "position": { "x": 4, "y": 0, "w": 4, "h": 2 },
+      "grains": ["week", "month", "quarter"], "default": "month", "label": "Group by" },
+    { "id": "measure", "type": "field-switcher", "position": { "x": 8, "y": 0, "w": 4, "h": 2 },
+      "members": ["sales.revenue", "sales.units"], "default": null, "label": "Show" },
+    { "id": "tile-1", "type": "chart", "position": { "x": 0, "y": 2, "w": 12, "h": 7 },
+      "report": "7d0f4c1e-5b0a-4a55-9c6e-3f1c1c0f9a10", "title": "Revenue by month" },
+    { "id": "numbers", "type": "stack", "position": { "x": 0, "y": 9, "w": 12, "h": 4 }, "direction": "row",
+      "widgets": [
+        { "id": "tile-2", "type": "chart", "report": "0b9a2f36-8f0c-4d7e-a1a4-52c1f7be9d21", "crossFilter": false },
+        { "id": "note-1", "type": "text", "markdown": "All amounts **before tax**." }
+      ] },
+    { "id": "more", "type": "tabs", "position": { "x": 0, "y": 13, "w": 12, "h": 9 },
+      "tabs": [
+        { "id": "tab-countries", "title": "Countries", "widgets": [
+          { "id": "details", "type": "grid", "position": { "x": 0, "y": 0, "w": 12, "h": 8 }, "title": "Details",
+            "widgets": [
+              { "id": "tile-3", "type": "chart", "position": { "x": 0, "y": 0, "w": 8, "h": 7 },
+                "report": "c2f4d8a0-1e57-4b63-9f1d-6a0e8b7c5d32" },
+              { "id": "note-2", "type": "text", "position": { "x": 8, "y": 0, "w": 4, "h": 3 },
+                "markdown": "## How to read this\n\nOne bar per country." }
+            ] }
+        ] },
+        { "id": "tab-later", "title": "Later", "widgets": [] }
+      ] }
+  ]
+}
+```

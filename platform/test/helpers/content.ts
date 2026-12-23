@@ -176,7 +176,6 @@ export class World {
         );
       case DASHBOARD_SQL.one:
       case DASHBOARD_SQL.lock:
-      case DASHBOARD_SQL.lockShared:
         return reply(one(this.dashboards, a));
       case DASHBOARD_SQL.items:
         return reply(

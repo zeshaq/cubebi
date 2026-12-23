@@ -1,6 +1,7 @@
 # ADR 0005: Web stack: React, Vite, Express, ECharts
 
-**Status:** Accepted, amended by [ADR 0018](/decisions/0018-platform-service) and [ADR 0019](/decisions/0019-typescript-for-new-code) · **Date:** 2026-12-02 · **Applies from:** Phase 0
+**Status:** Accepted, amended by [ADR 0018](/decisions/0018-platform-service), [ADR 0019](/decisions/0019-typescript-for-new-code) and
+[ADR 0053](/decisions/0053-charts) (2026-12-22: the colour of a series that the author renamed) · **Date:** 2026-12-02 · **Applies from:** Phase 0
 
 ## Context
 

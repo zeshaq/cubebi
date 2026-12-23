@@ -1,0 +1,1311 @@
+{
+  "about": [
+    "The shared cases of plan 2.4 (package 1): what a click asks Cube. tests/web/interaction-{drill,filters}.test.mjs hold the",
+    "client's functions to them; the API tests send the same queries to Cube.",
+    "A text that is a key of `places` stands for a date or a value and is replaced as a whole; each test fills it, here with fixed",
+    "values, there with those of a real answer. Everything else is compared as it stands.",
+    "`meta` holds the part of /v1/meta that a drill reads, per view; a case names its view. `answered` is the time dimensions of",
+    "the answer's query, where Cube has turned a relative range into dates."
+  ],
+  "places": {
+    "$figure": "the clicked figure, as the answer gives it",
+    "$rangeStart": "the first moment of the report's date range, as the answer gives it: 2025-11-01T00:00:00.000",
+    "$rangeEnd": "its last moment, as the answer gives it: 2026-10-31T23:59:59.999",
+    "$rangeFirstDay": "the day of $rangeStart: 2025-11-01",
+    "$rangeLastDay": "the day of $rangeEnd: 2026-10-31",
+    "$yearFirstDay": "the first day of a year: 2026-01-01",
+    "$yearLastDay": "its last day",
+    "$quarter": "a quarter as the answer gives it: 2026-07-01T00:00:00.000",
+    "$quarterFirstDay": "its first day: 2026-07-01",
+    "$quarterLastDay": "its last day",
+    "$month": "a month inside the range as the answer gives it: 2026-10-01T00:00:00.000",
+    "$monthFirstDay": "its first day: 2026-10-01",
+    "$monthLastDay": "its last day",
+    "$weekFirstDay": "a Monday: 2026-10-12",
+    "$weekLastDay": "its Sunday",
+    "$cutWeek": "the week that holds $rangeFirstDay, as the answer gives it; where the range begins on a Monday nothing is cut: 2025-10-27T00:00:00.000",
+    "$cutWeekLastDay": "its Sunday",
+    "$day": "a day: 2026-10-14",
+    "$dayStart": "its first moment, with milliseconds",
+    "$dayEnd": "its last moment, with milliseconds",
+    "$hour": "an hour of $day as the answer gives it: 2026-10-14T13:00:00.000",
+    "$hourPick": "the same as a pick holds it: 2026-10-14T13:00",
+    "$hourEnd": "its last moment: 2026-10-14T13:59:59.999",
+    "$minute": "a minute as the answer gives it: 2026-10-14T13:07:00.000",
+    "$minutePick": "the same as a pick holds it: 2026-10-14T13:07",
+    "$minuteEnd": "its last moment",
+    "$moment": "the date of one order line, not grouped, as the answer gives it: 2026-10-14T13:07:21.000",
+    "$channel": "a channel",
+    "$channel2": "another channel",
+    "$country": "a country",
+    "$category": "a category",
+    "$product": "a product",
+    "$status": "an order status",
+    "$segment": "a customer segment",
+    "$discountRate": "a discount rate, as the answer gives it: 10.00"
+  },
+  "meta": {
+    "sales": [
+      {
+        "name": "sales",
+        "measures": [
+          {
+            "name": "sales.revenue",
+            "drillMembersGrouped": {
+              "measures": ["sales.units", "sales.revenue"],
+              "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"]
+            }
+          },
+          {
+            "name": "sales.units",
+            "drillMembersGrouped": {
+              "measures": ["sales.units", "sales.revenue"],
+              "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"]
+            }
+          },
+          {
+            "name": "sales.line_count",
+            "drillMembersGrouped": {
+              "measures": ["sales.line_count", "sales.units", "sales.revenue"],
+              "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"]
+            }
+          },
+          {
+            "name": "sales.cost",
+            "drillMembersGrouped": {
+              "measures": ["sales.revenue", "sales.cost"],
+              "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"]
+            }
+          },
+          {
+            "name": "sales.gross_profit",
+            "drillMembersGrouped": {
+              "measures": ["sales.revenue", "sales.cost", "sales.gross_profit"],
+              "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"]
+            }
+          },
+          {
+            "name": "sales.gross_margin",
+            "drillMembersGrouped": {
+              "measures": ["sales.revenue", "sales.cost", "sales.gross_profit"],
+              "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"]
+            }
+          }
+        ],
+        "dimensions": [
+          { "name": "sales.ordered_at", "type": "time" },
+          { "name": "sales.discount_rate", "type": "number" },
+          { "name": "sales.category", "type": "string" },
+          { "name": "sales.brand", "type": "string" },
+          { "name": "sales.product", "type": "string" },
+          { "name": "sales.order_id", "type": "number" },
+          { "name": "sales.channel", "type": "string" },
+          { "name": "sales.status", "type": "string" },
+          { "name": "sales.country", "type": "string" },
+          { "name": "sales.city", "type": "string" },
+          { "name": "sales.segment", "type": "string" }
+        ]
+      }
+    ],
+    "orders_overview": [
+      {
+        "name": "orders_overview",
+        "measures": [
+          {
+            "name": "orders_overview.count",
+            "drillMembersGrouped": {
+              "measures": [],
+              "dimensions": [
+                "orders_overview.order_id",
+                "orders_overview.created_at",
+                "orders_overview.status",
+                "orders_overview.channel",
+                "orders_overview.country",
+                "orders_overview.segment"
+              ]
+            }
+          },
+          {
+            "name": "orders_overview.completed_count",
+            "drillMembersGrouped": {
+              "measures": [],
+              "dimensions": [
+                "orders_overview.order_id",
+                "orders_overview.created_at",
+                "orders_overview.status",
+                "orders_overview.channel",
+                "orders_overview.country",
+                "orders_overview.segment"
+              ]
+            }
+          },
+          {
+            "name": "orders_overview.returned_count",
+            "drillMembersGrouped": {
+              "measures": [],
+              "dimensions": [
+                "orders_overview.order_id",
+                "orders_overview.created_at",
+                "orders_overview.status",
+                "orders_overview.channel",
+                "orders_overview.country",
+                "orders_overview.segment"
+              ]
+            }
+          },
+          {
+            "name": "orders_overview.return_rate",
+            "drillMembersGrouped": {
+              "measures": [],
+              "dimensions": [
+                "orders_overview.order_id",
+                "orders_overview.created_at",
+                "orders_overview.status",
+                "orders_overview.channel",
+                "orders_overview.country",
+                "orders_overview.segment"
+              ]
+            }
+          },
+          {
+            "name": "orders_overview.customers_count",
+            "drillMembersGrouped": {
+              "measures": [],
+              "dimensions": [
+                "orders_overview.order_id",
+                "orders_overview.created_at",
+                "orders_overview.status",
+                "orders_overview.channel",
+                "orders_overview.country",
+                "orders_overview.segment"
+              ]
+            }
+          }
+        ],
+        "dimensions": [
+          { "name": "orders_overview.order_id", "type": "number" },
+          { "name": "orders_overview.created_at", "type": "time" },
+          { "name": "orders_overview.status", "type": "string" },
+          { "name": "orders_overview.channel", "type": "string" },
+          { "name": "orders_overview.country", "type": "string" },
+          { "name": "orders_overview.city", "type": "string" },
+          { "name": "orders_overview.segment", "type": "string" }
+        ]
+      }
+    ]
+  },
+  "drills": [
+    {
+      "name": "a bar without a period: the rows of the whole range",
+      "measure": "sales.revenue",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": ["sales.channel"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.units", "sales.revenue"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$rangeFirstDay", "$rangeLastDay"] }],
+          "filters": [
+            { "member": "sales.channel", "operator": "equals", "values": ["$channel"] },
+            { "member": "sales.revenue", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a total",
+      "measure": "sales.revenue",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": { "view": "sales", "parts": [], "measure": "sales.revenue", "value": "$figure" },
+      "expected": {
+        "query": {
+          "measures": ["sales.units", "sales.revenue"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$rangeFirstDay", "$rangeLastDay"] }],
+          "filters": [{ "member": "sales.revenue", "operator": "measureFilter" }],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a month",
+      "measure": "sales.revenue",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.ordered_at", "grain": "month", "value": "$month" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.units", "sales.revenue"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [{ "member": "sales.revenue", "operator": "measureFilter" }],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a month of one country",
+      "measure": "sales.units",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.units"],
+        "dimensions": ["sales.country"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "order": { "sales.units": "desc" },
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [
+          { "member": "sales.ordered_at", "grain": "month", "value": "$month" },
+          { "member": "sales.country", "grain": null, "value": "$country" }
+        ],
+        "measure": "sales.units",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.units", "sales.revenue"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "sales.country", "operator": "equals", "values": ["$country"] },
+            { "member": "sales.units", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a month of one category, with the report's filter and time zone",
+      "measure": "sales.line_count",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.line_count"],
+        "dimensions": ["sales.category"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "filters": [{ "member": "sales.channel", "operator": "equals", "values": ["$channel"] }],
+        "timezone": "UTC",
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [
+          { "member": "sales.ordered_at", "grain": "month", "value": "$month" },
+          { "member": "sales.category", "grain": null, "value": "$category" }
+        ],
+        "measure": "sales.line_count",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.line_count", "sales.units", "sales.revenue"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "sales.channel", "operator": "equals", "values": ["$channel"] },
+            { "member": "sales.category", "operator": "equals", "values": ["$category"] },
+            { "member": "sales.line_count", "operator": "measureFilter" }
+          ],
+          "timezone": "UTC",
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a masked measure",
+      "measure": "sales.cost",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.cost"],
+        "dimensions": ["sales.country"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [
+          { "member": "sales.ordered_at", "grain": "month", "value": "$month" },
+          { "member": "sales.country", "grain": null, "value": "$country" }
+        ],
+        "measure": "sales.cost",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.revenue", "sales.cost"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "sales.country", "operator": "equals", "values": ["$country"] },
+            { "member": "sales.cost", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a calculated measure: gross_profit",
+      "measure": "sales.gross_profit",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.gross_profit", "sales.gross_margin"],
+        "dimensions": ["sales.product"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [
+          { "member": "sales.ordered_at", "grain": "month", "value": "$month" },
+          { "member": "sales.product", "grain": null, "value": "$product" }
+        ],
+        "measure": "sales.gross_profit",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.revenue", "sales.cost", "sales.gross_profit"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "sales.product", "operator": "equals", "values": ["$product"] },
+            { "member": "sales.gross_profit", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a calculated measure: gross_margin",
+      "measure": "sales.gross_margin",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.gross_profit", "sales.gross_margin"],
+        "dimensions": ["sales.product"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [
+          { "member": "sales.ordered_at", "grain": "month", "value": "$month" },
+          { "member": "sales.product", "grain": null, "value": "$product" }
+        ],
+        "measure": "sales.gross_margin",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.revenue", "sales.cost", "sales.gross_profit"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "sales.product", "operator": "equals", "values": ["$product"] },
+            { "member": "sales.gross_margin", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "filters on measures are left out, alone and in a group",
+      "measure": "sales.revenue",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": ["sales.country"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "filters": [
+          { "member": "sales.revenue", "operator": "gt", "values": ["1000"] },
+          {
+            "or": [
+              { "member": "sales.units", "operator": "gt", "values": ["100"] },
+              { "member": "sales.status", "operator": "equals", "values": ["$status"] }
+            ]
+          },
+          { "member": "sales.status", "operator": "equals", "values": ["$status"] }
+        ],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [
+          { "member": "sales.ordered_at", "grain": "month", "value": "$month" },
+          { "member": "sales.country", "grain": null, "value": "$country" }
+        ],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.units", "sales.revenue"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "sales.status", "operator": "equals", "values": ["$status"] },
+            { "member": "sales.country", "operator": "equals", "values": ["$country"] },
+            { "member": "sales.revenue", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": ["sales.revenue", "sales.units", "sales.status"]
+      }
+    },
+    {
+      "name": "a week that begins before the range",
+      "measure": "sales.revenue",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "week", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "week", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.ordered_at", "grain": "week", "value": "$cutWeek" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.units", "sales.revenue"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$rangeFirstDay", "$cutWeekLastDay"] }],
+          "filters": [{ "member": "sales.revenue", "operator": "measureFilter" }],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a quarter of a report without a date range",
+      "measure": "sales.revenue",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "quarter" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "quarter" }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.ordered_at", "grain": "quarter", "value": "$quarter" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.units", "sales.revenue"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$quarterFirstDay", "$quarterLastDay"] }],
+          "filters": [{ "member": "sales.revenue", "operator": "measureFilter" }],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "an hour",
+      "measure": "sales.revenue",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "hour", "dateRange": ["$day", "$day"] }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "hour", "dateRange": ["$dayStart", "$dayEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.ordered_at", "grain": "hour", "value": "$hour" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.units", "sales.revenue"],
+          "dimensions": ["sales.order_id", "sales.ordered_at", "sales.product", "sales.country"],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": ["$hour", "$hourEnd"] }],
+          "filters": [{ "member": "sales.revenue", "operator": "measureFilter" }],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "orders by status, without a period",
+      "measure": "orders_overview.count",
+      "asks": "rows",
+      "meta": "orders_overview",
+      "query": {
+        "measures": ["orders_overview.count"],
+        "dimensions": ["orders_overview.status"],
+        "timeDimensions": [{ "dimension": "orders_overview.created_at", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "orders_overview.created_at", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "orders_overview",
+        "parts": [{ "member": "orders_overview.status", "grain": null, "value": "$status" }],
+        "measure": "orders_overview.count",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": [],
+          "dimensions": [
+            "orders_overview.order_id",
+            "orders_overview.created_at",
+            "orders_overview.status",
+            "orders_overview.channel",
+            "orders_overview.country",
+            "orders_overview.segment"
+          ],
+          "timeDimensions": [{ "dimension": "orders_overview.created_at", "dateRange": ["$rangeFirstDay", "$rangeLastDay"] }],
+          "filters": [
+            { "member": "orders_overview.status", "operator": "equals", "values": ["$status"] },
+            { "member": "orders_overview.count", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a measure with a condition of its own: completed_count",
+      "measure": "orders_overview.completed_count",
+      "asks": "rows",
+      "meta": "orders_overview",
+      "query": {
+        "measures": ["orders_overview.completed_count", "orders_overview.returned_count"],
+        "dimensions": ["orders_overview.country"],
+        "timeDimensions": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "orders_overview",
+        "parts": [
+          { "member": "orders_overview.created_at", "grain": "month", "value": "$month" },
+          { "member": "orders_overview.country", "grain": null, "value": "$country" }
+        ],
+        "measure": "orders_overview.completed_count",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": [],
+          "dimensions": [
+            "orders_overview.order_id",
+            "orders_overview.created_at",
+            "orders_overview.status",
+            "orders_overview.channel",
+            "orders_overview.country",
+            "orders_overview.segment"
+          ],
+          "timeDimensions": [{ "dimension": "orders_overview.created_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "orders_overview.country", "operator": "equals", "values": ["$country"] },
+            { "member": "orders_overview.completed_count", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a measure with a condition of its own: returned_count",
+      "measure": "orders_overview.returned_count",
+      "asks": "rows",
+      "meta": "orders_overview",
+      "query": {
+        "measures": ["orders_overview.completed_count", "orders_overview.returned_count"],
+        "dimensions": ["orders_overview.country"],
+        "timeDimensions": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "orders_overview",
+        "parts": [
+          { "member": "orders_overview.created_at", "grain": "month", "value": "$month" },
+          { "member": "orders_overview.country", "grain": null, "value": "$country" }
+        ],
+        "measure": "orders_overview.returned_count",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": [],
+          "dimensions": [
+            "orders_overview.order_id",
+            "orders_overview.created_at",
+            "orders_overview.status",
+            "orders_overview.channel",
+            "orders_overview.country",
+            "orders_overview.segment"
+          ],
+          "timeDimensions": [{ "dimension": "orders_overview.created_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "orders_overview.country", "operator": "equals", "values": ["$country"] },
+            { "member": "orders_overview.returned_count", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a rate: the rows of its base",
+      "measure": "orders_overview.return_rate",
+      "asks": "rows",
+      "meta": "orders_overview",
+      "query": {
+        "measures": ["orders_overview.return_rate"],
+        "dimensions": ["orders_overview.channel"],
+        "timeDimensions": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "orders_overview",
+        "parts": [
+          { "member": "orders_overview.created_at", "grain": "month", "value": "$month" },
+          { "member": "orders_overview.channel", "grain": null, "value": "$channel" }
+        ],
+        "measure": "orders_overview.return_rate",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": [],
+          "dimensions": [
+            "orders_overview.order_id",
+            "orders_overview.created_at",
+            "orders_overview.status",
+            "orders_overview.channel",
+            "orders_overview.country",
+            "orders_overview.segment"
+          ],
+          "timeDimensions": [{ "dimension": "orders_overview.created_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "orders_overview.channel", "operator": "equals", "values": ["$channel"] },
+            { "member": "orders_overview.return_rate", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "distinct customers of one segment",
+      "measure": "orders_overview.customers_count",
+      "asks": "rows",
+      "meta": "orders_overview",
+      "query": {
+        "measures": ["orders_overview.customers_count"],
+        "dimensions": ["orders_overview.segment"],
+        "timeDimensions": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "orders_overview",
+        "parts": [
+          { "member": "orders_overview.created_at", "grain": "month", "value": "$month" },
+          { "member": "orders_overview.segment", "grain": null, "value": "$segment" }
+        ],
+        "measure": "orders_overview.customers_count",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": [],
+          "dimensions": [
+            "orders_overview.order_id",
+            "orders_overview.created_at",
+            "orders_overview.status",
+            "orders_overview.channel",
+            "orders_overview.country",
+            "orders_overview.segment"
+          ],
+          "timeDimensions": [{ "dimension": "orders_overview.created_at", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [
+            { "member": "orders_overview.segment", "operator": "equals", "values": ["$segment"] },
+            { "member": "orders_overview.customers_count", "operator": "measureFilter" }
+          ],
+          "limit": 501
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a month of one country by day",
+      "measure": "sales.revenue",
+      "asks": "split",
+      "grain": "day",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": ["sales.country"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [
+          { "member": "sales.ordered_at", "grain": "month", "value": "$month" },
+          { "member": "sales.country", "grain": null, "value": "$country" }
+        ],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.revenue"],
+          "dimensions": [],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "day", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": [{ "member": "sales.country", "operator": "equals", "values": ["$country"] }]
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a quarter by month",
+      "measure": "sales.revenue",
+      "asks": "split",
+      "grain": "month",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "quarter" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "quarter" }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.ordered_at", "grain": "quarter", "value": "$quarter" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.revenue"],
+          "dimensions": [],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "month", "dateRange": ["$quarterFirstDay", "$quarterLastDay"] }],
+          "filters": []
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a quarter by day",
+      "measure": "sales.revenue",
+      "asks": "split",
+      "grain": "day",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "quarter" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "quarter" }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.ordered_at", "grain": "quarter", "value": "$quarter" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.revenue"],
+          "dimensions": [],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "day", "dateRange": ["$quarterFirstDay", "$quarterLastDay"] }],
+          "filters": []
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "a cut week by day",
+      "measure": "sales.revenue",
+      "asks": "split",
+      "grain": "day",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "week", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "week", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.ordered_at", "grain": "week", "value": "$cutWeek" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.revenue"],
+          "dimensions": [],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "day", "dateRange": ["$rangeFirstDay", "$cutWeekLastDay"] }],
+          "filters": []
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "completed orders of a month by day",
+      "measure": "orders_overview.completed_count",
+      "asks": "split",
+      "grain": "day",
+      "meta": "orders_overview",
+      "query": {
+        "measures": ["orders_overview.completed_count"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "orders_overview.created_at", "granularity": "month", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "orders_overview",
+        "parts": [{ "member": "orders_overview.created_at", "grain": "month", "value": "$month" }],
+        "measure": "orders_overview.completed_count",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["orders_overview.completed_count"],
+          "dimensions": [],
+          "timeDimensions": [{ "dimension": "orders_overview.created_at", "granularity": "day", "dateRange": ["$monthFirstDay", "$monthLastDay"] }],
+          "filters": []
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "an hour by minute",
+      "measure": "sales.revenue",
+      "asks": "split",
+      "grain": "minute",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": [],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "hour", "dateRange": ["$day", "$day"] }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "granularity": "hour", "dateRange": ["$dayStart", "$dayEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.ordered_at", "grain": "hour", "value": "$hour" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": {
+        "query": {
+          "measures": ["sales.revenue"],
+          "dimensions": [],
+          "timeDimensions": [{ "dimension": "sales.ordered_at", "granularity": "minute", "dateRange": ["$hour", "$hourEnd"] }],
+          "filters": []
+        },
+        "leftOut": []
+      }
+    },
+    {
+      "name": "refused: a dimension that is a number",
+      "measure": null,
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": ["sales.discount_rate"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.discount_rate", "grain": null, "value": "$discountRate" }],
+        "measure": null,
+        "value": "$figure"
+      },
+      "expected": { "reason": "no-measure" }
+    },
+    {
+      "name": "refused: a moment without a grouping",
+      "measure": "sales.revenue",
+      "asks": "rows",
+      "meta": "sales",
+      "query": { "measures": ["sales.revenue"], "dimensions": ["sales.ordered_at"], "timeDimensions": [], "limit": 500 },
+      "answered": [],
+      "mark": {
+        "view": "sales",
+        "parts": [{ "member": "sales.ordered_at", "grain": null, "value": "$moment" }],
+        "measure": "sales.revenue",
+        "value": "$figure"
+      },
+      "expected": { "reason": "time-not-grouped" }
+    },
+    {
+      "name": "refused: the lump \"Other\"",
+      "measure": "sales.revenue",
+      "asks": "rows",
+      "meta": "sales",
+      "query": {
+        "measures": ["sales.revenue"],
+        "dimensions": ["sales.category"],
+        "timeDimensions": [{ "dimension": "sales.ordered_at", "dateRange": "last 12 months" }],
+        "limit": 500
+      },
+      "answered": [{ "dimension": "sales.ordered_at", "dateRange": ["$rangeStart", "$rangeEnd"] }],
+      "mark": { "view": "sales", "parts": [], "measure": "sales.revenue", "value": "$figure", "copyOnly": true },
+      "expected": { "reason": "not-a-value" }
+    }
+  ],
+  "picks": [
+    { "name": "no pick", "view": "sales", "picks": [], "expected": { "filters": [], "refused": [] } },
+    {
+      "name": "one value",
+      "view": "sales",
+      "picks": [{ "not": false, "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel" }] }],
+      "expected": { "filters": [{ "member": "sales.channel", "operator": "equals", "values": ["$channel"] }], "refused": [] }
+    },
+    {
+      "name": "one pick of three parts",
+      "view": "sales",
+      "picks": [
+        {
+          "not": false,
+          "parts": [
+            { "member": "sales.ordered_at", "grain": "month", "value": "$monthFirstDay" },
+            { "member": "sales.channel", "grain": null, "value": "$channel" },
+            { "member": "sales.country", "grain": null, "value": "$country" }
+          ]
+        }
+      ],
+      "expected": {
+        "filters": [
+          { "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$monthFirstDay", "$monthLastDay"] },
+          { "member": "sales.channel", "operator": "equals", "values": ["$channel"] },
+          { "member": "sales.country", "operator": "equals", "values": ["$country"] }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "two values of one field",
+      "view": "sales",
+      "picks": [
+        { "not": false, "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel" }] },
+        { "not": false, "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel2" }] }
+      ],
+      "expected": { "filters": [{ "member": "sales.channel", "operator": "equals", "values": ["$channel", "$channel2"] }], "refused": [] }
+    },
+    {
+      "name": "a value or none",
+      "view": "sales",
+      "picks": [
+        { "not": false, "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel" }] },
+        { "not": false, "parts": [{ "member": "sales.channel", "grain": null, "value": null }] }
+      ],
+      "expected": {
+        "filters": [
+          {
+            "or": [
+              { "member": "sales.channel", "operator": "equals", "values": ["$channel"] },
+              { "member": "sales.channel", "operator": "notSet" }
+            ]
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "two fields: any of them",
+      "view": "sales",
+      "picks": [
+        { "not": false, "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel" }] },
+        { "not": false, "parts": [{ "member": "sales.country", "grain": null, "value": "$country" }] }
+      ],
+      "expected": {
+        "filters": [
+          {
+            "or": [
+              { "member": "sales.channel", "operator": "equals", "values": ["$channel"] },
+              { "member": "sales.country", "operator": "equals", "values": ["$country"] }
+            ]
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "two picks of two parts",
+      "view": "sales",
+      "picks": [
+        {
+          "not": false,
+          "parts": [
+            { "member": "sales.ordered_at", "grain": "month", "value": "$monthFirstDay" },
+            { "member": "sales.channel", "grain": null, "value": "$channel" }
+          ]
+        },
+        {
+          "not": false,
+          "parts": [
+            { "member": "sales.ordered_at", "grain": "month", "value": "$monthFirstDay" },
+            { "member": "sales.channel", "grain": null, "value": "$channel2" }
+          ]
+        }
+      ],
+      "expected": {
+        "filters": [
+          {
+            "or": [
+              {
+                "and": [
+                  { "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$monthFirstDay", "$monthLastDay"] },
+                  { "member": "sales.channel", "operator": "equals", "values": ["$channel"] }
+                ]
+              },
+              {
+                "and": [
+                  { "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$monthFirstDay", "$monthLastDay"] },
+                  { "member": "sales.channel", "operator": "equals", "values": ["$channel2"] }
+                ]
+              }
+            ]
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "not one value",
+      "view": "sales",
+      "picks": [{ "not": true, "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel" }] }],
+      "expected": { "filters": [{ "member": "sales.channel", "operator": "notEquals", "values": ["$channel"] }], "refused": [] }
+    },
+    {
+      "name": "not two values",
+      "view": "sales",
+      "picks": [
+        { "not": true, "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel" }] },
+        { "not": true, "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel2" }] }
+      ],
+      "expected": {
+        "filters": [
+          { "member": "sales.channel", "operator": "notEquals", "values": ["$channel"] },
+          { "member": "sales.channel", "operator": "notEquals", "values": ["$channel2"] }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "not empty",
+      "view": "orders_overview",
+      "picks": [{ "not": true, "parts": [{ "member": "orders_overview.segment", "grain": null, "value": null }] }],
+      "expected": { "filters": [{ "member": "orders_overview.segment", "operator": "set" }], "refused": [] }
+    },
+    {
+      "name": "not two parts together",
+      "view": "sales",
+      "picks": [
+        {
+          "not": true,
+          "parts": [
+            { "member": "sales.channel", "grain": null, "value": "$channel" },
+            { "member": "sales.country", "grain": null, "value": "$country" }
+          ]
+        }
+      ],
+      "expected": {
+        "filters": [
+          {
+            "or": [
+              { "member": "sales.channel", "operator": "notEquals", "values": ["$channel"] },
+              { "member": "sales.country", "operator": "notEquals", "values": ["$country"] }
+            ]
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "one value, and not another field's",
+      "view": "sales",
+      "picks": [
+        { "not": false, "parts": [{ "member": "sales.channel", "grain": null, "value": "$channel" }] },
+        { "not": true, "parts": [{ "member": "sales.country", "grain": null, "value": "$country" }] }
+      ],
+      "expected": {
+        "filters": [
+          { "member": "sales.channel", "operator": "equals", "values": ["$channel"] },
+          { "member": "sales.country", "operator": "notEquals", "values": ["$country"] }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "one year",
+      "view": "sales",
+      "picks": [{ "not": false, "parts": [{ "member": "sales.ordered_at", "grain": "year", "value": "$yearFirstDay" }] }],
+      "expected": {
+        "filters": [{ "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$yearFirstDay", "$yearLastDay"] }],
+        "refused": []
+      }
+    },
+    {
+      "name": "one quarter",
+      "view": "sales",
+      "picks": [{ "not": false, "parts": [{ "member": "sales.ordered_at", "grain": "quarter", "value": "$quarterFirstDay" }] }],
+      "expected": {
+        "filters": [{ "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$quarterFirstDay", "$quarterLastDay"] }],
+        "refused": []
+      }
+    },
+    {
+      "name": "one month",
+      "view": "sales",
+      "picks": [{ "not": false, "parts": [{ "member": "sales.ordered_at", "grain": "month", "value": "$monthFirstDay" }] }],
+      "expected": {
+        "filters": [{ "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$monthFirstDay", "$monthLastDay"] }],
+        "refused": []
+      }
+    },
+    {
+      "name": "one week",
+      "view": "sales",
+      "picks": [{ "not": false, "parts": [{ "member": "sales.ordered_at", "grain": "week", "value": "$weekFirstDay" }] }],
+      "expected": {
+        "filters": [{ "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$weekFirstDay", "$weekLastDay"] }],
+        "refused": []
+      }
+    },
+    {
+      "name": "one day",
+      "view": "sales",
+      "picks": [{ "not": false, "parts": [{ "member": "sales.ordered_at", "grain": "day", "value": "$day" }] }],
+      "expected": { "filters": [{ "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$day", "$day"] }], "refused": [] }
+    },
+    {
+      "name": "one hour",
+      "view": "sales",
+      "picks": [{ "not": false, "parts": [{ "member": "sales.ordered_at", "grain": "hour", "value": "$hourPick" }] }],
+      "expected": { "filters": [{ "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$hour", "$hourEnd"] }], "refused": [] }
+    },
+    {
+      "name": "one minute",
+      "view": "sales",
+      "picks": [{ "not": false, "parts": [{ "member": "sales.ordered_at", "grain": "minute", "value": "$minutePick" }] }],
+      "expected": { "filters": [{ "member": "sales.ordered_at", "operator": "inDateRange", "values": ["$minute", "$minuteEnd"] }], "refused": [] }
+    },
+    {
+      "name": "not one month",
+      "view": "orders_overview",
+      "picks": [{ "not": true, "parts": [{ "member": "orders_overview.created_at", "grain": "month", "value": "$monthFirstDay" }] }],
+      "expected": {
+        "filters": [
+          {
+            "or": [
+              { "member": "orders_overview.created_at", "operator": "notInDateRange", "values": ["$monthFirstDay", "$monthLastDay"] },
+              { "member": "orders_overview.created_at", "operator": "notSet" }
+            ]
+          }
+        ],
+        "refused": []
+      }
+    },
+    {
+      "name": "not one month of one channel",
+      "view": "orders_overview",
+      "picks": [
+        {
+          "not": true,
+          "parts": [
+            { "member": "orders_overview.created_at", "grain": "month", "value": "$monthFirstDay" },
+            { "member": "orders_overview.channel", "grain": null, "value": "$channel" }
+          ]
+        }
+      ],
+      "expected": {
+        "filters": [
+          {
+            "or": [
+              { "member": "orders_overview.created_at", "operator": "notInDateRange", "values": ["$monthFirstDay", "$monthLastDay"] },
+              { "member": "orders_overview.created_at", "operator": "notSet" },
+              { "member": "orders_overview.channel", "operator": "notEquals", "values": ["$channel"] }
+            ]
+          }
+        ],
+        "refused": []
+      }
+    }
+  ]
+}

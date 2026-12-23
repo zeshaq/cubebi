@@ -391,6 +391,7 @@ describe('through the app', () => {
       'BEGIN',
       REPORT_SQL.lock,
       ...LOAD,
+      REPORT_SQL.lockDashboards,
       REPORT_SQL.deleteItems,
       REPORT_SQL.delete,
       AUDIT_SQL.insert,
