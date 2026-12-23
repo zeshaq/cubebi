@@ -61,3 +61,13 @@ test('ECharts loads dynamically through EChart alone', () => {
     assert.match(code, /data-chart/);
   }
 });
+test('a load finishing after every chart leaves is reused by the next chart', async () => {
+  let finish, loads = 0;
+  const library = chartLibrary(() => { loads++; return new Promise((resolve) => { finish = resolve; }); });
+  const leave = library.subscribe(() => {});
+  await flush(); leave(); finish({});
+  await flush();
+  assert.equal(library.snapshot().status, 'ready');
+  library.subscribe(() => {}); await flush();
+  assert.equal(loads, 1);
+});

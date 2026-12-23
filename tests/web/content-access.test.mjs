@@ -97,3 +97,8 @@ test('the move picker offers only folders with edit or full access, including ch
   assert.deepEqual(destinations(tree, 'Home', null, mayEdit).map(({ value }) => value), ['home', '2', '3']);
   assert.deepEqual(destinations(tree, 'Home', 1, mayEdit).map(({ value }) => value), ['home', '3']);
 });
+
+test('mayShare refuses a missing item even when sharing is allowed', () => {
+  for (const missing of [null, undefined, {}]) assert.equal(mayShare(missing, true), false);
+  assert.equal(mayShare({ access: 'full' }), false);
+});

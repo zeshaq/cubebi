@@ -385,3 +385,7 @@ test('changing only the KPI comparison saves the settings and preserves other vi
   assert.equal(eq.unsavedChanges(next, screen).any, false);
   assert.deepEqual(eq.newBody(saved.name, screen.q, screen.type, options).viz.options, options);
 });
+
+test('a custom range looks back 30 days across a year boundary', () => {
+  assert.deepEqual(customRange(Date.UTC(2026, 0, 10)), ['2025-12-11', '2026-01-10']);
+});

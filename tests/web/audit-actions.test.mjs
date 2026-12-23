@@ -22,3 +22,9 @@ test("the client's actions are the platform's, in the same order", () => {
   assert.ok(platform.length >= 18, `only ${platform.length} actions were read from platform/src/audit.ts`);
   assert.deepEqual(AUDIT_ACTIONS, platform);
 });
+
+test('client actions contain no duplicates or blank entries', () => {
+  assert.ok(AUDIT_ACTIONS.length > 0);
+  assert.equal(new Set(AUDIT_ACTIONS).size, AUDIT_ACTIONS.length);
+  for (const action of AUDIT_ACTIONS) assert.match(action, /^[a-z.-]+$/);
+});

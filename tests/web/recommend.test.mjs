@@ -300,3 +300,10 @@ test('a missing or half-built query answers null and throws nothing', () => {
   assert.equal(recommend({ query, shape: shapeOf(query, { [REV]: USD }), rows: 'nope', limit: 10, has: hasAll }), null, 'rows that are not a list');
   assert.equal(recommend({ query, shape: shapeOf(query, { [REV]: USD }), rows, limit: 10 }), null, 'no has: no type is known');
 });
+
+test('one dimension counts distinct values, not rows', () => {
+  expectType(ask({
+    query: byDims([REV], [CHANNEL]),
+    rows: dimRows(CHANNEL, [...many(30), 'V1'], REV), ann: { [REV]: NUM },
+  }), 'hbar', 'thirty-one rows over thirty values: ');
+});

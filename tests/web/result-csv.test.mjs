@@ -134,3 +134,8 @@ test('csvName: at most 80 code points, never parting a mark from its letter', ()
   assert.equal(name('a'.repeat(80) + '😀'), wantName('a'.repeat(80)));
   assert.equal(name('a'.repeat(79) + '😀b'), wantName('a'.repeat(79)));
 });
+
+test('header titles use the same quoting as cells', () => {
+  assert.equal(toCsv({ columns: [{ key: 'v', title: 'A, "B"' }], rows: [] }), '\uFEFF"A, ""B"""\r\n');
+  assert.equal(toCsv({ columns: [{ key: 'v', title: 'a\nb' }], rows: [{ v: 1 }] }), '\uFEFF"a\nb"\r\n1\r\n');
+});

@@ -61,3 +61,10 @@ test('funnel keeps stage order, skips invalid percentages and escapes labels', (
   const total = funnel.build(sample([{ 'v.total': 5, 'v.paid': 3, 'v.closed': 1 }], measures, []));
   assert.deepEqual(total.option.series[1].data.map((s) => s.value), [5, 3, 1]);
 });
+
+test('funnel labels empty and missing stage values', () => {
+  const rows = [{ 'v.stage': '', 'v.total': 5 }, { 'v.stage': null, 'v.total': 3 }];
+  const { option } = funnel.build(sample(rows, ['v.total']));
+  assert.deepEqual(option.yAxis[0].data, ['[Empty string]', '∅']);
+  assert.deepEqual(option.series[1].data.map((s) => s.value), [5, 3]);
+});

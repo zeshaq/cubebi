@@ -221,3 +221,10 @@ test('the person\'s own access filter never comes along', () => {
   const library = { ...detailQuery(args).query, dimensions: [], filters: [behind('sales.revenue'), ...answer.filters] };
   assert.match(JSON.stringify(library), /sales\.country/);
 });
+
+test('a clicked week alone: its days, split by day', () => {
+  const week = part('v.at', '2026-09-28T00:00:00.000', 'week');
+  const query = { measures: ['v.sum'], timeDimensions: [by('v.at', 'week')] };
+  assert.deepEqual(rows(query, [by('v.at', 'week')], markOf('v.sum', week)).query.timeDimensions, [by('v.at', null, ['2026-09-28', '2026-10-04'])]);
+  assert.deepEqual(split(query, [by('v.at', 'week')], markOf('v.sum', week), 'day').query.timeDimensions, [by('v.at', 'day', ['2026-09-28', '2026-10-04'])]);
+});

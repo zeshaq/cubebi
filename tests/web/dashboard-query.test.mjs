@@ -155,3 +155,9 @@ test('the query, controls, overrides and picks are left as they are', () => {
   assert.deepEqual(query.filters, [{ member: 'sales.channel', operator: 'equals', values: ['Web'] }]);
   assert.deepEqual(controls[0].values, ['Germany'], 'the stored values are untouched');
 });
+
+test('an override supplies values to a control stored with none', () => {
+  const out = filterQuery(baseQuery(), 'tile-1', [control({ values: [] })],
+    new Map([['f-country', ['France']]]), undefined);
+  assert.deepEqual(out.filters, [{ member: 'sales.country', operator: 'equals', values: ['France'] }]);
+});
