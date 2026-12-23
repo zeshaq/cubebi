@@ -10527,3 +10527,20 @@ code yet, so nothing changes for anyone. Task 2.2.1 stays open: package 5 of the
 - 23 more faults, planted one at a time, were each noticed. One of them, items that only touch counted as overlapping, makes `settle` run without end instead of failing a comparison.
 - `npm run build` gives the same four files, byte for byte, as at the branch point `47c41e6`.
 - **Not run:** a rehearsal, which the plan does not ask for, since no built file changes; CI itself. `static` last took 1:10 of its 10 minutes, by the plan.
+
+### Fix round 1
+
+After G1 pass 1 (one "should fix", S1), by `opus-builder`, Claude Opus 5.6.
+
+- **A widget below an empty row could not go back (S1).** Only `moveItem` accepted a widget's own cell; `allowedCell`, which the keys and a drag go through first, stopped at the first
+  row below the others. So one step right and one left did not return to the start, and ArrowDown moved the widget up. A widget's own row now counts as allowed in `allowedCell` itself.
+- **The same for a size.** A widget's own width and height count as allowed, each by itself: one under its smallest size or over the greatest height may keep that, or come
+  nearer to the limits a cell at a time, but goes no further out. Before, a 2 x 2 widget with a smallest size of 3 x 3 jumped to 3 x 3 at the first step and stayed there.
+- The special case in `change` for the cell or size asked for is gone, since the allowed one now covers it.
+- **Tests, 4 more:** moves by keys and as a drag below empty rows (sideways, down, up, and back), and sizes by keys and back outside the limits. In the tests there were: a move past the left edge
+  with an empty row in the layout, which changes nothing; the nearest cells and sizes; and half of the 1,000 generated walks now start from a layout with empty rows (226 moves and
+  108 sizes of a widget with one above it), with widgets smaller and higher than the limits.
+- **Verified:** `node --test 'tests/web/*.test.mjs'`: 128 tests passed in 10 files, 24 of them in this one. Against the module as it was, 8 of the 24 fail. Each of the four
+  new limits taken out alone fails at least 3 tests, and `change` without its check for "nothing changed" fails 5; no test noticed that before. The generated changes are the same
+  12,000 steps; 766 now change nothing (754 before), since a width or height under the smallest size stays when the other one is changed.
+- **Not run:** a rehearsal, as before; no page uses the module.

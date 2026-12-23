@@ -16,6 +16,9 @@
 // asked cell by one: keyStep takes what the step before returned, never the widget's place in the result. So widgets
 // pushed aside on the way come back, and a step that changes nothing yet still counts: a widget moved down over a
 // full-width one below it stays where it is until it has passed all of it, and then the two swap.
+//
+// The place and size a widget has at the start are always allowed, also below an empty row or outside the limits for its
+// size, as a stored layout may hold them. So a step and its way back are the layout at the beginning again.
 
 /** Part of format version 1 of a dashboard, not settings: the columns, the height of a row and the gap, in pixels. */
 export const COLUMNS = 12;
@@ -89,34 +92,39 @@ export function settle(items, id) {
   return items.map((item) => (rowOf.get(item.id) === item.y ? item : { ...item, y: rowOf.get(item.id) }));
 }
 
-/** The nearest cell the item may be put in: inside the columns, and no lower than the first row below the others. */
+/**
+ * The nearest cell the item may be put in: inside the columns, and no lower than the first row below the others, or than
+ * its own row where that is lower still (below an empty row).
+ */
 export function allowedCell(items, id, { x, y }) {
   const item = find(items, id);
   whole({ x, y });
   return {
     x: clamp(x, 0, COLUMNS - item.w),
-    y: clamp(y, 0, bottomOf(items.filter((other) => other !== item))),
+    y: clamp(y, 0, Math.max(item.y, bottomOf(items.filter((other) => other !== item)))),
   };
 }
 
-/** The nearest size the item may have where it stands. The edge of the canvas counts for more than the smallest width. */
+/**
+ * The nearest size the item may have where it stands. The edge of the canvas counts for more than the smallest width. An
+ * item already smaller or higher than its limits may keep that size, but not go further.
+ */
 export function allowedSize(items, id, { w, h }, limits = {}) {
   const item = find(items, id);
   const { minW = 1, minH = 1, maxH = MAX_ROWS } = limits;
   whole({ w, h, minW, minH, maxH });
   return {
-    w: Math.min(Math.max(w, minW), COLUMNS - item.x),
-    h: clamp(h, minH, maxH),
+    w: Math.min(Math.max(w, Math.min(minW, item.w)), COLUMNS - item.x),
+    h: clamp(h, Math.min(minH, item.h), Math.max(maxH, item.h)),
   };
 }
 
 const alike = (a, b, keys) => keys.every((key) => a[key] === b[key]);
 
 /** The layout settled around the item with its new cell or size; the layout itself when that comes to nothing. */
-function change(items, id, asked, allowed) {
+function change(items, id, allowed) {
   const item = find(items, id);
-  const keys = Object.keys(allowed);
-  if (alike(asked, item, keys) || alike(allowed, item, keys)) return items;
+  if (alike(allowed, item, Object.keys(allowed))) return items;
   const settled = settle(items.map((other) => (other === item ? { ...item, ...allowed } : other)), id);
   return settled.every((after, i) => alike(after, items[i], ['x', 'y', 'w', 'h'])) ? items : settled;
 }
@@ -126,12 +134,12 @@ function change(items, id, asked, allowed) {
  * it was changes nothing, even in a stored layout with an empty row, which any other change closes.
  */
 export function moveItem(items, id, asked) {
-  return change(items, id, asked, allowedCell(items, id, asked));
+  return change(items, id, allowedCell(items, id, asked));
 }
 
 /** The item given the size asked for, or the nearest allowed one. Its own size is always allowed, as its own cell is. */
 export function resizeItem(items, id, asked, limits) {
-  return change(items, id, asked, allowedSize(items, id, asked, limits));
+  return change(items, id, allowedSize(items, id, asked, limits));
 }
 
 /** A new item in a row of its own at the end, at the left edge. It needs a size; a place it brings along is not used. */

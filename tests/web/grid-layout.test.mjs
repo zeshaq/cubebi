@@ -106,6 +106,10 @@ test('a change that changes nothing returns the layout itself', () => {
     ['an empty dashboard', empty, settle(empty)],
     ['its own cell below an empty row', gap, moveItem(gap, 'B', { x: 0, y: 9 })],
     ['its own size above an empty row', gap, resizeItem(gap, 'A', { w: 6, h: 4 })],
+    ['past the left edge below an empty row', gap, moveItem(gap, 'B', { x: -1, y: 9 })],
+    ['past the left edge above an empty row', gap, moveItem(gap, 'A', { x: -1, y: 0 })],
+    ['further down below an empty row', gap, moveItem(gap, 'B', { x: 0, y: 30 })],
+    ['under the smallest size above an empty row', gap, resizeItem(gap, 'A', { w: 5, h: 4 }, { minW: 6 })],
   ]) assert.equal(after, before, name);
   assert.equal(show(moveItem(gap, 'B', { x: 1, y: 9 })), 'A 0,0 6x4; B 1,4 6x4', 'any other change closes the empty row');
 });
@@ -132,7 +136,14 @@ test('the nearest allowed cell and size', () => {
     ['A', { w: 0, h: 0 }, undefined, { w: 1, h: 1 }], ['A', { w: 13, h: 101 }, undefined, { w: 12, h: 100 }],
     ['C', { w: 12, h: 5 }, undefined, { w: 10, h: 5 }], ['C', { w: 1, h: 1 }, { minW: 3, minH: 3 }, { w: 3, h: 3 }],
     ['C', { w: 4, h: 999 }, { maxH: 9998 }, { w: 4, h: 999 }], ['B', { w: 1, h: 1 }, { minW: 8 }, { w: 6, h: 1 }],
+    // Its own size is allowed, and nothing further outside the limits.
+    ['C', { w: 1, h: 1 }, { minW: 6, minH: 5 }, { w: 4, h: 3 }], ['C', { w: 5, h: 4 }, { minW: 6, minH: 5 }, { w: 5, h: 4 }],
+    ['A', { w: 6, h: 9 }, { maxH: 2 }, { w: 6, h: 4 }], ['A', { w: 6, h: 3 }, { maxH: 2 }, { w: 6, h: 3 }],
   ]) assert.deepEqual(allowedSize(items, id, asked, limits), expected, `${id} to ${JSON.stringify(asked)}`);
+  const gap = layout('A 0,0 6x4; B 0,9 6x4');
+  for (const [id, y, expected] of [['B', 9, 9], ['B', 10, 9], ['B', 8, 8], ['B', 5, 5], ['A', 99, 13]]) {
+    assert.deepEqual(allowedCell(gap, id, { x: 0, y }), { x: 0, y: expected }, `${id} to row ${y}, with empty rows`);
+  }
 });
 
 test('from the screen: pixels, the nearest cell and size, and narrow', () => {
@@ -181,6 +192,7 @@ const STACKED = 'M 0,0 12x4; N 0,4 12x4';
 const SWAPPED = 'M 0,4 12x4; N 0,0 12x4';
 const TALL = 'M 0,0 12x4; T 0,4 12x11';
 const HALVES = 'A 0,0 6x4; B 6,0 6x4; N 0,4 12x4';
+const EMPTY_ROWS = 'A 0,0 6x4; B 0,9 6x4'; // as a document written by hand may hold it
 const [UP, DOWN, LEFT, RIGHT] = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const times = (n, step) => Array.from({ length: n }, () => step);
 
@@ -205,6 +217,11 @@ const MOVES = [
   ['into a neighbour and back', HALVES, 'A', [
     [RIGHT, 1, 0, 'A 1,0 6x4; B 6,4 6x4; N 0,8 12x4'], [LEFT, 0, 0, null],
   ]],
+  ['below empty rows, sideways and back', EMPTY_ROWS, 'B', [[RIGHT, 1, 9, 'A 0,0 6x4; B 1,4 6x4'], [LEFT, 0, 9, null]]],
+  ['below empty rows, down: nothing, and never up', EMPTY_ROWS, 'B', [
+    [DOWN, 0, 9, null], [UP, 0, 8, 'A 0,0 6x4; B 0,4 6x4'], [DOWN, 0, 9, null],
+  ]],
+  ['below empty rows, up and back', EMPTY_ROWS, 'B', [[UP, 0, 8, 'A 0,0 6x4; B 0,4 6x4'], [DOWN, 0, 9, null]]],
 ];
 
 for (const [name, text, id, steps] of MOVES) {
@@ -245,6 +262,28 @@ test('a size by keys: a cell at a time, within the limits', () => {
     assert.deepEqual(state.asked, { w, h }, key);
     if (expected === null) assert.equal(state.result, start, key);
     else assert.equal(show(state.result), expected, key);
+  }
+});
+
+test('a size by keys and back, for a widget outside its limits', () => {
+  for (const [name, text, limits, steps] of [
+    ['under the smallest size', 'A 0,0 2x2; B 2,0 6x4', { minW: 3, minH: 3 }, [
+      [RIGHT, 3, 2, 'A 0,0 3x2; B 2,2 6x4'], [LEFT, 2, 2, null], [LEFT, 2, 2, null],
+      [DOWN, 2, 3, 'A 0,0 2x3; B 2,0 6x4'], [UP, 2, 2, null], [UP, 2, 2, null],
+    ]],
+    ['over the greatest height', 'A 0,0 6x140', undefined, [
+      [LEFT, 5, 140, 'A 0,0 5x140'], [RIGHT, 6, 140, null], [DOWN, 6, 140, null], [UP, 6, 139, 'A 0,0 6x139'], [DOWN, 6, 140, null],
+    ]],
+  ]) {
+    const start = layout(text);
+    let state = begin(start, 'A', 'size', limits);
+    for (const [i, [key, w, h, expected]] of steps.entries()) {
+      const step = `${name}, step ${i + 1}, ${key}`;
+      state = press(state, key);
+      assert.deepEqual(state.asked, { w, h }, step);
+      if (expected === null) assert.equal(state.result, start, step);
+      else assert.equal(show(state.result), expected, step);
+    }
   }
 });
 
@@ -377,8 +416,8 @@ test('generated changes: 12,000 steps keep every rule', (t) => {
       } else {
         const asked = { w: pick(-1, 14), h: pick(-1, 9) };
         after = resizeItem(items, item.id, asked, { minW: 2, minH: 2, maxH: 7 });
-        const own = asked.w === item.w && asked.h === item.h; // always allowed, also under the smallest size
-        const size = own ? asked : { w: Math.min(Math.max(asked.w, 2), 12 - item.x), h: Math.max(2, Math.min(asked.h, 7)) };
+        const [minW, minH] = [Math.min(2, item.w), Math.min(2, item.h)]; // its own size is allowed, also under the smallest
+        const size = { w: Math.min(Math.max(asked.w, minW), 12 - item.x), h: Math.max(minH, Math.min(asked.h, 7)) };
         wanted = items.map((o) => (o === item ? { ...o, ...size } : o));
       }
 
@@ -404,25 +443,36 @@ test('generated changes: 12,000 steps keep every rule', (t) => {
   for (const [kind, count] of Object.entries(done)) assert.ok(count > 500, `${kind}: only ${count} times`);
 });
 
+/** A settled layout with empty rows put in where no item is cut: above it, or between two of its rows. */
+function withEmptyRows(items, pick) {
+  const cuts = items.map((i) => i.y).filter((y) => !items.some((i) => i.y < y && y < i.y + i.h));
+  const [cut, rows] = [cuts[pick(0, cuts.length - 1)], pick(1, 6)];
+  return items.map((i) => (i.y < cut ? i : { ...i, y: i.y + rows }));
+}
+
 test('generated moves: a walk of arrow keys is one move to where it ends, and a walk back is the start', (t) => {
   t.diagnostic(`seed ${SEED + 1}`);
   const pick = numbers(SEED + 1);
   const opposite = { [UP]: DOWN, [DOWN]: UP, [LEFT]: RIGHT, [RIGHT]: LEFT };
-  const limits = { minW: 2, minH: 2, maxH: 9 };
+  const limits = { minW: 3, minH: 3, maxH: 5 }; // some widgets are smaller, some higher
   let walks = 0;
   let changed = 0;
+  const lower = { move: 0, size: 0 }; // walks of a widget with an empty row above it
   for (; walks < 1000; walks += 1) {
     let start = [];
     for (let i = pick(1, 8); i > 0; i -= 1) {
       start = addItem(start, { id: `w${i}`, w: pick(2, COLUMNS), h: pick(2, 6) });
       start = moveItem(start, `w${i}`, { x: pick(0, 11), y: pick(0, 20) });
     }
+    if (walks % 2 === 1) start = withEmptyRows(start, pick);
     freeze(start);
     const item = start[pick(0, start.length - 1)];
     const mode = walks % 3 === 0 ? 'size' : 'move';
-    const lowest = Math.max(0, ...start.filter((o) => o !== item).map((o) => o.y + o.h));
+    if (byId(settle(start, item.id), item.id).y !== item.y) lower[mode] += 1;
+    const lowest = Math.max(item.y, ...start.filter((o) => o !== item).map((o) => o.y + o.h));
     // The walk's own arithmetic: least and most of the two numbers an arrow changes.
-    const [least, most] = mode === 'move' ? [[0, 0], [12 - item.w, lowest]] : [[2, 2], [12 - item.x, 9]];
+    const [least, most] = mode === 'move' ? [[0, 0], [12 - item.w, lowest]]
+      : [[Math.min(3, item.w), Math.min(3, item.h)], [12 - item.x, Math.max(5, item.h)]];
     let at = mode === 'move' ? [item.x, item.y] : [item.w, item.h];
     const where = `seed ${SEED + 1}, walk ${walks}, ${mode} ${item.id} of ${show(start)}`;
     const back = [];
@@ -443,8 +493,9 @@ test('generated moves: a walk of arrow keys is one move to where it ends, and a 
     for (const key of back) state = press(state, key);
     assert.equal(state.result, start, `${where}: back at the start`);
   }
-  t.diagnostic(`${walks} walks, ${changed} of them ended in another layout`);
+  t.diagnostic(`${walks} walks, ${changed} of them ended in another layout; with an empty row above the widget: ${JSON.stringify(lower)}`);
   assert.ok(changed > walks / 2);
+  assert.ok(lower.move > 100 && lower.size > 50, JSON.stringify(lower));
 });
 
 // ---- today's dashboards -----------------------------------------------------------------------------------------------
