@@ -144,6 +144,8 @@ function ruleOf(error: ErrorObject): string {
       return `must be ${JSON.stringify(params.allowedValue)}`;
     case 'enum':
       return `must be one of ${(params.allowedValues ?? []).map((v) => JSON.stringify(v)).join(', ')}`;
+    case 'uniqueItems':
+      return 'must not have an entry twice';
     default:
       return error.message ?? 'is not valid';
   }

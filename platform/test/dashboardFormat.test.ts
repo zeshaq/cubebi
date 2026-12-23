@@ -395,6 +395,12 @@ describe('parseDashboard refuses', () => {
       withWidgets(grain({ default: 'year' })),
       '/widgets/0/default must be null or one of the grains',
     ],
+    ['a grain twice', withWidgets(grain({ grains: ['day', 'day'] })), '/widgets/0/grains must not have an entry twice'],
+    [
+      'a member twice',
+      withWidgets(field({ members: [`sales.${MARKER}`, `sales.${MARKER}`] })),
+      '/widgets/0/members must not have an entry twice',
+    ],
     [
       'one member',
       withWidgets(field({ members: ['sales.units'] })),

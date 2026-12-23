@@ -10487,3 +10487,50 @@ Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built 
 - The docs build. In this slot's container the Alpine package server resolved to an address that did not answer, so the block of `CLAUDE.md` ran
   with one more option, `--add-host`, which gave a working address of the same server.
 - **Not verified:** CI, and a host whose containerd keeps its data elsewhere.
+
+## 2026-12-23 · Plan 2.1 package 1 (task 2.1.1): the dashboard format and its validator
+
+Built in slot 6 from `47c41e6` (standard tier) by `opus-builder`, Claude Opus 5.6, ahead of the tag `phase-1`. No route, page or table uses it yet.
+
+### What was done
+
+- **The schema**, `platform/schemas/dashboard-v1.schema.json`, and **the validator**, `platform/src/dashboardFormat.ts`: `parseDashboard` judges a document,
+  `acceptDashboard` also refuses what this release does not draw, `reportUids` lists the reports it names.
+- **One flag file per type and setting** in `platform/src/widgets/` and `platform/src/settings/`. Only `chart` is on.
+- **The image** holds `platform/schemas/`.
+- **[Reference page](/reference/dashboard-format)** and **[ADR 0050](/decisions/0050-dashboard-document)**. No menu leads to them until the catch-up step.
+
+### The new packages
+
+`npm install` of `ajv@8.20.0`, pinned exactly. Read from the installed packages and the lock file: none has an install script.
+
+| Package | Licence | Integrity |
+|---|---|---|
+| `ajv` 8.20.0 | MIT | `sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==` |
+| `fast-deep-equal` 3.1.3 | MIT | `sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==` |
+| `fast-uri` 3.1.9 | BSD-3-Clause | `sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==` |
+| `json-schema-traverse` 1.0.0 | MIT | `sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==` |
+| `require-from-string` 2.0.2 | MIT | `sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==` |
+
+`fast-deep-equal` was there as a development dependency. ESLint keeps its Ajv 6.15.0 and `json-schema-traverse` 0.4.1, now below its own folder. No
+other package moved. `npm audit --omit=dev`: 0 vulnerabilities.
+
+### Found on the way
+
+- **Operators.** Cube's published list has 21. The pinned Cube 1.8.35 also takes `in`, `notIn` and `onTheDate`, which the page does not name. The
+  format has the 21.
+- **Rules the plan does not state,** added because the shape makes no sense without them: `grains` and `members` name nothing twice, `tabs` has at
+  least one tab, a tab's title is not empty, and tab ids count among the unique ids. All concern types that cannot be stored yet.
+- **`Intl` takes an offset such as `+02:00` as a time zone,** so the check asks for a name first.
+
+### Verified
+
+- From `platform/`, on the pinned Node: `npm ci`, 1459 unit tests (160 of them new), lint, types and format.
+- **The new checks were seen to fail:** 76 faults, one at a time in a scratch copy, each failed them. Among them the two the plan
+  asks for: a flag file taken out of its `index.ts`, and `acceptDashboard` ignoring the flags. The others take away or shift one rule of the schema or the code each.
+- **"REHEARSAL PASSED."** (`--worktree`, 89 minutes on a busy host): 203 checks of `verify.sh`, "API TESTS PASSED", "UI CHECKS PASSED: 246 checks in 10
+  files", the refusal cases 0 failed. The package adds no check there. After it started only this entry was written.
+- **In the built image** on that copy, an import of `/app/dist/dashboardFormat.js` accepted the smallest document and refused `{}`: the schema file and
+  Ajv are there. Nothing repeats this check until package 4 loads the module at the start.
+- The docs build.
+- **CI time:** only `static` gains cases, a few seconds. **Not verified:** CI itself.

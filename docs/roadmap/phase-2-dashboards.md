@@ -47,7 +47,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.1.1 | Define our dashboard schema, following Cube Cloud's published shape (widgets with x/y/w/h, widget types, filter, cross-filter, time-grain and field-switcher definitions). JSON Schema plus a validator | M | 1.6.1 | ☐ |
+| 2.1.1 | Define our dashboard schema, following Cube Cloud's published shape (widgets with x/y/w/h, widget types, filter, cross-filter, time-grain and field-switcher definitions). JSON Schema plus a validator | M | 1.6.1 | ✅ |
 | 2.1.2 | Store dashboards in the new format; migrate existing ones | S | 2.1.1 | ☐ |
 | 2.1.3 | Draft and published versions with revision history and restore | M | 2.1.2 | ☐ |
 
