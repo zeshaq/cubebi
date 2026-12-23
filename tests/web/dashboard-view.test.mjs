@@ -118,3 +118,18 @@ test('only known calendar ranges round trip for a time range control', () => {
   view.values.set('date', ['unknown period']);
   assert.equal(parseView(formatView(view, fields), fields).reasons.length, 1);
 });
+
+test('cross-filter links check the switched grouping even when the mark appears first', () => {
+  const switches = [
+    { id: 'grain', type: 'time-grain', grains: ['month', 'day'], default: null },
+    { id: 'field', type: 'field-switcher', members: [field, 'sales.country'], default: null },
+  ];
+  const mixed = viewModel({ ...dashboard, layout: { ...dashboard.layout, widgets: [...widgets, ...switches] } },
+    [{ ...meta[0], name: 'sales' }]);
+  const query = 'x.tile-4=is~sales.country~~France~sales.date~day~2025-01-01&g.grain=day&s.field=sales.country';
+  const first = parseView(query, mixed);
+  assert.deepEqual(first.reasons, []);
+  assert.equal(first.cross.get('tile-4')[0].parts.length, 2);
+  assert.deepEqual(parseView(formatView(first, mixed), mixed), first);
+  assert.equal(parseView('x.tile-4=is~sales.channel~~Web&s.field=sales.country', mixed).cross.size, 0);
+});

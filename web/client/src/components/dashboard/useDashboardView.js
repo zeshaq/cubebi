@@ -76,7 +76,7 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
   }
   function applyPreset(encoded) {
     const parsed = parseView(encoded, model);
-    change({ passed: parsed.passed, values: parsed.values, cross: parsed.cross, range: parsed.range });
+    change({ choices: parsed.choices, passed: parsed.passed, values: parsed.values, cross: parsed.cross, range: parsed.range });
     if (parsed.reasons.length) setNotice('Some preset settings no longer apply. ' + parsed.reasons.join(' '));
   }
   const view = useMemo(() => ({ ...model, cubes: meta || [], ...(editing ? defaults() : state) }), [model, meta, state, editing]);

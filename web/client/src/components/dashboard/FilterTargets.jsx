@@ -20,13 +20,14 @@ export default function FilterTargets({ widget, widgets, items, cubes, onChange 
         const report = reports.get(chart.id);
         const sql = isSqlReport(report);
         const result = !report?.query ? { reason: 'Report unavailable' }
+          : widget.type !== 'filter' ? null
           : sql ? { member: 'Checked by Cube when applied' } : mapMember(widget, report.query, cubes);
         return (
           <label key={chart.id}>
             <input type="checkbox" checked={!excluded.has(chart.id)} disabled={!report?.query}
               onChange={event => toggle(chart.id, event.target.checked)} />
             {chart.title || report?.name || chart.id}
-            <small className="muted"> · {result.member || result.reason}</small>
+            {result && <small className="muted"> · {result.member || result.reason}</small>}
           </label>
         );
       })}

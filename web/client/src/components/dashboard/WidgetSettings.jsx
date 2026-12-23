@@ -1,9 +1,10 @@
+import SwitcherForm from './SwitcherForm.jsx';
 import FilterAliases from './FilterAliases.jsx';
 import FilterEditor from './FilterEditor.jsx';
 import FilterTargets from './FilterTargets.jsx';
 import { duplicateWidget } from './duplicateWidget.js';
 import Button from '../../ui/Button.jsx';
-import { autoHeight, destinations, limitsFor } from './layoutChanges.js';
+import { autoHeight, destinations, limitsFor, walk } from './layoutChanges.js';
 
 const uid = () => crypto.randomUUID();
 
@@ -67,6 +68,10 @@ export default function WidgetSettings({ entry, widgets, save, items, cubes }) {
   const occupied = widget.widgets?.length || widget.tabs?.some((tab) => tab.widgets.length);
   return (
     <>
+      {['time-grain', 'field-switcher'].includes(widget.type) && <div className="control-settings">
+        <SwitcherForm widget={widget} type={widget.type} cubes={cubes} onSave={update} />
+        <FilterTargets widget={widget} widgets={widgets} items={items} cubes={cubes} onChange={update} />
+      </div>}
       {widget.type === 'filter' && (
         <div className="control-settings">
           <FilterEditor widget={widget} cubes={cubes} onChange={update} />
