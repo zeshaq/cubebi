@@ -37,7 +37,8 @@ An unknown type is shown as a table.
 
 ## Loading a chart
 
-The first graphical chart downloads ECharts once for the page. Tables and numbers work independently.
+The first graphical chart loads the shared ECharts runtime and its series modules. Columns and lines share a
+module. Donuts, scatter plots and heatmaps load their own modules when needed. Tables and numbers work independently.
 If the download takes longer than 30 seconds, the chart continues waiting and shows a message. If it fails,
 save any edits before choosing **Load again**. You can still switch to the table.
 
@@ -55,6 +56,10 @@ Use labels and normal or percentage stacking where the chart supports them. Save
 
 In **Table settings**, reorder and resize columns, freeze leading columns, and choose 25, 50, 100 or 200 rows
 per page. Paging covers the result returned by the query. Pivot up to two dimensions into columns.
+On long pages, the table draws only rows near the viewport. Focusing a cell makes the entire page available
+for keyboard navigation. Image tables keep every row on the current page because row heights vary.
+Print view renders all loaded rows, including rows beyond the first page.
+
 Totals and subtotals use separate Cube queries across matching data, including rows beyond the report limit.
 Some queries, including those with measure filters, cannot show reliable totals. SQL tables support paging
 without pivot or totals.
@@ -121,7 +126,8 @@ All paths are under `web/client/src/components/`.
 | `charts/cartesian.js` | The drawing with a category axis and one value axis |
 | `charts/base.js` | Fonts, tooltip box, legend, the limit of eight, the drawing's name |
 | `charts/html.js` | `esc`, for everything from data that enters a tooltip |
-| `charts/EChart.jsx` | The only module that imports ECharts |
+| `charts/EChart.jsx` | Mounts an SVG drawing and handles resizing and clicks |
+| `charts/library.js`, `charts/runtime/` | Pick and load the ECharts modules used in an option. Register a new series type here before using it in a drawing |
 | `DataTable.jsx` | The table |
 
 ### Add a type

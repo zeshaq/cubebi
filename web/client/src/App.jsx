@@ -1,16 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import Explore from './pages/Explore.jsx';
-import Home from './pages/Home.jsx';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { printRoute } from './components/printRoute.js';
 import './print.css';
-import Dashboards from './pages/Dashboards.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import Model from './pages/Model.jsx';
-import AuditLog from './pages/AuditLog.jsx';
-import People from './pages/People.jsx';
-import Groups from './pages/Groups.jsx';
-import Reports from './pages/Reports.jsx';
-import ReportView from './pages/ReportView.jsx';
 import { api, can, keepCsrfToken, lastLoadAgain, loadAgain, onSessionChanged, redirectToSignIn, sentToSignIn, setSession } from './api.js';
 import { SessionServiceBanner, SignedOutView, SignInView, UnsupportedView, UserMenu } from './AuthViews.jsx';
 import { asksAgain, contextSentence, offersViewAs, pageStep } from './components/viewAs.js';
@@ -18,6 +8,29 @@ import NoAccess from './ui/NoAccess.jsx';
 import ErrorState from './ui/ErrorState.jsx';
 import Shell from './ui/Shell.jsx';
 import ViewAsBanner, { ViewChangedNotice } from './ui/ViewAsBanner.jsx';
+import Skeleton from './ui/Skeleton.jsx';
+
+// A tab open through a deployment may request an old hashed file. Leave the
+// navigation and session controls available if that page cannot be loaded.
+function PageUnavailable() {
+  return <div className="page">
+    <ErrorState message="Could not load this page. Save any work first, then reload."
+      retryLabel="Reload" onRetry={() => window.location.reload()} />
+  </div>;
+}
+
+const route = load => lazy(() => load().catch(() => ({ default: PageUnavailable })));
+
+const Explore = route(() => import('./pages/Explore.jsx'));
+const Home = route(() => import('./pages/Home.jsx'));
+const Dashboards = route(() => import('./pages/Dashboards.jsx'));
+const Dashboard = route(() => import('./pages/Dashboard.jsx'));
+const Model = route(() => import('./pages/Model.jsx'));
+const AuditLog = route(() => import('./pages/AuditLog.jsx'));
+const People = route(() => import('./pages/People.jsx'));
+const Groups = route(() => import('./pages/Groups.jsx'));
+const Reports = route(() => import('./pages/Reports.jsx'));
+const ReportView = route(() => import('./pages/ReportView.jsx'));
 
 function useHash() {
   const [hash, setHash] = useState(window.location.hash || '#/dashboards');
@@ -252,9 +265,11 @@ export default function App() {
           <a href={paper.back}>Back to {paper.kind === 'reports' ? 'report' : 'dashboard'}</a>
           <button type="button" onClick={() => window.print()}>Print</button>
         </nav>
-        {paper.kind === 'reports'
-          ? <ReportView key={paper.id} id={paper.id} paper />
-          : <Dashboard key={paper.id} id={paper.id} paper navigate={navigate} tellUnsaved={tellUnsaved} />}
+        <Suspense fallback={<Skeleton block />}>
+          {paper.kind === 'reports'
+            ? <ReportView key={paper.id} id={paper.id} paper />
+            : <Dashboard key={paper.id} id={paper.id} paper navigate={navigate} tellUnsaved={tellUnsaved} />}
+        </Suspense>
       </main>
     );
   }
@@ -279,7 +294,7 @@ export default function App() {
         />
       )}
     >
-      {page}
+      <Suspense fallback={<Skeleton block />}>{page}</Suspense>
     </Shell>
   );
 }

@@ -207,6 +207,8 @@ http://:8080 {
 			root * /srv
 			# Vite's hashed assets never change under a name; index.html and theme-init.js (no hash) are revalidated.
 			@hashed path /assets/*
+			# Compress public bundles only. API and sign-in responses can include session-specific values.
+			encode @hashed zstd gzip
 			header @hashed Cache-Control "public, max-age=31536000, immutable"
 			@unhashed not path /assets/*
 			header @unhashed Cache-Control "no-cache"

@@ -175,7 +175,8 @@ Cube's SQL protocol is not a third way: it has no published port and refuses eve
   `openid-client` (sign-in) and `undici` (loaded only when the identity provider's certificate authority is set as a
   file, [ADR 0035](/decisions/0035-identity-provider-settings)). Provides sign-in and sessions, the REST API for the
   app's content, the query log and the audit search, "view as", the Cube proxy and the query-log receiver. The proxy
-  serves the built client. `index.html` is never cached; hashed assets are cached permanently. A `Host` allow-list
+  serves the built client. The browser revalidates `index.html` and caches hashed assets for a year. Caddy negotiates
+  gzip or Zstandard for those assets only. Routes load on demand from this same origin. A `Host` allow-list
   applies to every request, followed by the session (default deny), CSRF and the permission gate, all before the body
   is parsed. Unexpected errors return a generic 500. It checks its environment variables at start and stops with a
   message that names a missing or malformed one, without its value. It shuts down cleanly on `SIGTERM`. The code in

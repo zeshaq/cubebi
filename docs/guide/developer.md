@@ -26,6 +26,8 @@ Install the packages of each folder once, then run its tests. The platform servi
 
 - **The client's tests are in `tests/web/`.** `web/package.json` has no test script. These tests need no installed packages: they load
   the client's files that import nothing, and read some others as text.
+  Keep fonts, icons, scripts and styles in the client. `tests/web/offline-assets.test.mjs` checks literal asset addresses
+  in source and public files. The Chromium driver also rejects requests to other origins during UI checks.
 - **The dev server.** Sign in at `http://127.0.0.1:18450`, then open `http://127.0.0.1:18453`. Without `--host 127.0.0.1` it may
   listen on the name `localhost` only, where your browser holds no CubeBI session.
 - **You cannot save anything from the dev server.** It answers on port 18453, and the platform accepts a change only
