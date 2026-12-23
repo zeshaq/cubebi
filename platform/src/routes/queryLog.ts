@@ -36,6 +36,8 @@ export const QUERY_LOG_COLUMNS = [
   'used_pre_aggregations',
   'db_type',
   'error',
+  'queue_wait_ms',
+  'cache_hit',
 ] as const;
 
 /**
@@ -60,6 +62,13 @@ export function recordValues(record: unknown, now: () => string = () => new Date
     Boolean(r.used_pre_aggregations),
     r.db_type ?? null,
     r.error ?? null,
+    typeof r.queue_wait_ms === 'number' &&
+    Number.isInteger(r.queue_wait_ms) &&
+    r.queue_wait_ms >= 0 &&
+    r.queue_wait_ms <= 2147483647
+      ? r.queue_wait_ms
+      : null,
+    typeof r.cache_hit === 'boolean' ? r.cache_hit : null,
   ];
 }
 
