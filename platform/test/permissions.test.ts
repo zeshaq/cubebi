@@ -828,6 +828,13 @@ describe('the gate, for each role', () => {
       reaches: 'db',
       body: { revision: 1 },
     },
+    {
+      method: 'POST',
+      path: '/api/schedules/preview',
+      permission: 'content.write',
+      reaches: 'none',
+      body: { every: 'hour', minute: 30, timeZone: 'UTC' },
+    },
     { method: 'GET', path: '/api/dashboards/1/export', permission: 'content.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/dashboards/1/export', permission: 'content.read', reaches: 'db' },
     {

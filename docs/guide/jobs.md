@@ -33,3 +33,7 @@ docker compose exec platform node dist/schedule-main.js resume 42
 ```
 
 Stop the worker before [restoring data](/runbooks/backup-restore). The worker rebuilds dispatch entries from stored runs on restart. To test worker operations with synthetic jobs in an isolated PostgreSQL container, build the platform with Node 22 and run `./scripts/test-worker.sh`.
+
+## Preview in the browser
+
+An Explorer, Developer or Admin can open **Reports → Preview schedule**. Select a frequency and time zone, enter the local time or minute, then choose **Show next five runs**. The preview includes UTC offsets and explains adjustments for clock changes and short months. Editing a field clears the old times. Press Escape to return to the report list. No job is created.

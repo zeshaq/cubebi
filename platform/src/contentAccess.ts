@@ -497,6 +497,7 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`POST ${PATHS.dashboardDownload}`, { needs: 'view', on: 'dashboard' }],
   [`POST ${PATHS.dashboardRestore}`, { needs: 'edit', on: 'dashboard' }],
   ...both(PATHS.dashboardExport, { needs: 'view', on: 'dashboard' }),
+  [`POST ${PATHS.schedulePreview}`, { exempt: 'Calendar preview without stored content' }],
   [`POST ${PATHS.contentApply}`, 'create'],
   ...both(PATHS.dashboardLink, { needs: 'view', on: 'dashboard' }),
   [`PUT ${PATHS.dashboardSlug}`, { needs: 'edit', on: 'dashboard' }],

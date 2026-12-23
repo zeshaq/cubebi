@@ -24,6 +24,7 @@ import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { checkFieldSwitchers } from './switchers.js';
 import { registerDashboards } from './routes/dashboards.js';
+import { parseSchedule, nextRuns } from './schedule.js';
 import { registerContent } from './routes/content.js';
 import { registerDashboardLinks } from './routes/dashboardLinks.js';
 import { registerPresets } from './routes/presets.js';
@@ -158,6 +159,11 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
       res.json({ ok: true });
     }),
   );
+
+  app.post(PATHS.schedulePreview, (req, res) => {
+    const schedule = parseSchedule(req.body, { forms: ['hour', 'day', 'week', 'month'] });
+    res.set('Cache-Control', 'no-store').json(nextRuns(schedule, new Date(), 5));
+  });
 
   registerQueryLog(app, pool, config.internalToken);
   registerAuditLog(app, pool);

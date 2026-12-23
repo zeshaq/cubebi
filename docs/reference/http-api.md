@@ -644,3 +644,7 @@ Two of Cube's answers are easy to misread:
 ```json
 { "query": { "measures": ["sales.revenue"], "dimensions": ["sales.channel"] } }
 ```
+
+## Schedule preview
+
+`POST /api/schedules/preview` requires `content.write` and the usual CSRF protection. Supply a [schedule form](/guide/jobs#preview-a-schedule) such as `{"every":"month","day":31,"time":"09:00","timeZone":"Asia/Dhaka"}`. The response is the next five runs in ascending order. Each has `at` in UTC, `local` including offset and `note` (null, `short-month`, `moved` or `first-of-two`). Invalid fields return 400. Previewing creates no scheduled job.

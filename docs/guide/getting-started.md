@@ -17,8 +17,15 @@ git clone git@github.com:zeshaq/cubebi.git && cd cubebi
 ./scripts/init-env.sh           # writes .env with new random secrets
 docker compose up -d --build --wait
 ./scripts/seed-demo.sh          # once: creates the "Sales overview" demo dashboard
-./scripts/verify.sh             # 200 checks of the whole stack; should end with "All 200 checks passed."
+./scripts/verify.sh             # checks of the whole stack; should end with "All … checks passed."
 ```
+
+On an existing install, run `./scripts/init-env.sh --add-missing` before `docker compose up`: it appends only the
+generated keys `.env` lacks (never overwriting a value). Optional keys are not generated: the fourteen
+`CUBEBI_OIDC_*`/`CUBEBI_COOKIE_PREFIX` keys are commented out in `.env.example` (another provider needs all five
+`CUBEBI_OIDC_*` addresses plus `CUBEBI_OIDC_CLIENT_SECRET`; the platform lists missing settings and stops), and
+`CUBEBI_TIME_ZONES` (default `UTC`, must include `UTC`, at most 16 names) and `CUBEBI_LINK_HOSTS` (empty by default)
+come from the environment, not `.env.example`.
 
 For a short time whenever the pre-aggregation is built from nothing, queries can return **partial totals with no
 error**. That happens after the first start and again whenever the Cube Store volume (`cubebi-cubestore`) is
@@ -58,10 +65,13 @@ A tunnel on another local port (for example `ssh -L 9000:127.0.0.1:18450`) no lo
 `http://127.0.0.1:18450`, never `localhost`.
 
 **Sign in.** The first deploy creates `owner` in realm `cubebi` once, with a temporary password from
-`CUBEBI_FIRST_ADMIN_PASSWORD` in `.env`. Open the app, sign in as `owner`, choose a new password, then enter the
-e-mail address and name Keycloak asks for. See [The first administrator](/runbooks/rebuild#the-first-administrator)
+`CUBEBI_FIRST_ADMIN_PASSWORD` in `.env`, with the `admin` role and the `all-countries` group. Open the app, sign in as
+`owner`, choose a new password, then enter the e-mail address and name Keycloak asks for (the `UPDATE_PASSWORD` and
+`VERIFY_PROFILE` required actions). See [The first administrator](/runbooks/rebuild#the-first-administrator)
 for the once-only rule and lockout recovery. Later users are managed in Keycloak; demo users are not created on the
-live install without the owner's word.
+live install without the owner's word. Keycloak's admin console is at
+<http://127.0.0.1:18456/auth/admin/> (realm `master`, user `admin`, `KEYCLOAK_ADMIN_PASSWORD` in `.env`); the proxy
+accepts only `Host: 127.0.0.1:18456` there, and sign-in pages only on 18450.
 
 Until HTTPS (task 6.1.5), Chrome at `http://127.0.0.1:18450` is the tested, supported browser path. Safari does not
 keep the required Secure cookies on plain HTTP. If two automatic trips to sign-in produce no session, the client stops
@@ -97,14 +107,16 @@ For the full procedure, including an exact copy of the original data, see the [r
 | Resource | Value |
 |---|---|
 | Compose project | `cubebi` |
-| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube` (API), `cubebi-cube-refresh` (pre-aggregation builds), `cubebi-platform` (API, no published port), `cubebi-proxy` (the single entry) |
+| Containers | `cubebi-db`, `cubebi-cubestore`, `cubebi-cube` (API), `cubebi-cube-refresh` (pre-aggregation builds), `cubebi-platform` (API, no published port), `cubebi-proxy` (the single entry), `cubebi-keycloak` (no published port), plus one-shots `cubebi-db-setup`, `cubebi-migrate` and `cubebi-realm` (run on every `up`, must exit 0; the proxy starts only after `cubebi-realm`) |
 | Network | `cubebi-net`, pinned to `10.246.10.0/24` |
 | Volumes | `cubebi-pgdata`, `cubebi-cubestore` |
 | Web app (`cubebi-proxy`, Caddy: the client's files, and the API forwarded to `cubebi-platform`) | `127.0.0.1:18450`, plain HTTP |
+| Keycloak admin console (`cubebi-proxy` second listener) | `127.0.0.1:18456` (`Host: 127.0.0.1:18456` only, realm `master`) |
 | Cube REST API | `127.0.0.1:18451` (needs a JWT signed with `CUBEJS_API_SECRET` that also carries the claim `cubebi.role`, whose role decides Cube's API scopes, see [ADR 0034](/decisions/0034-api-scopes-per-role); without it the request gets Cube's scope refusal) |
 | Postgres | `127.0.0.1:18452` |
 | Cube SQL API (Postgres protocol) | closed since task 1.4.10: no published port (`18454` stays reserved, unused) and no sign-in ([ADR 0029](/decisions/0029-sql-protocol-closed)) |
 | Web dev server / docs dev server | `18453` / `18455` |
+| Internal only (never published) | `cubebi-platform:8080`, `cubebi-keycloak:8080` (its health/management port `9000` too), `cubebi-cube:4000` and `:15432` (SQL), `cubebi-cubestore:9999` |
 
 ## Everyday commands
 
@@ -113,6 +125,7 @@ docker compose ps                     # status
 docker compose logs -f cube           # Cube logs
 docker compose up -d --build platform proxy   # rebuild and redeploy the platform service and the client (in the proxy)
 docker compose up -d --build cube cube-refresh   # apply model changes (built into Cube's image; ADR 0024)
+docker compose up -d --build keycloak realm proxy  # realm changes (keycloak/realm/); realm re-runs and must exit 0
 docker compose down                   # stop (data is kept)
 ```
 
