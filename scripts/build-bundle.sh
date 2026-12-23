@@ -18,7 +18,7 @@ trap cleanup EXIT
 git archive "$sha" | (umask 022; tar -xf - -C "$tmp")
 cd "$tmp"
 # No workstation .env, credentials, or generated Compose config enter the bundle.
-cp -a VERSION .env.example docker-compose{,.docs}.yml db cube keycloak platform proxy web scripts docs "$stage/"
+cp -a CHANGELOG.md VERSION .env.example docker-compose{,.docs}.yml db cube keycloak platform proxy web scripts docs "$stage/"
 cp scripts/install.sh "$stage/install.sh"
 printf '%s\n' "$sha" > "$stage/REVISION"
 ./scripts/init-env.sh >/dev/null

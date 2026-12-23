@@ -25,6 +25,7 @@ while read -r tag target; do
     if docker image inspect "$name" >/dev/null 2>&1; then refuse "existing image $name"; fi
   done
 done < IMAGES
+trap 'echo "Partial install. Preserve settings and logs. Retry on a clean VM as described in docs/runbooks/offline-bundle.md." >&2' ERR
 docker image load -i images.tar
 while read -r tag target; do docker image tag "$tag" "$target"; done < IMAGES
 # Install as a standalone checkout so the normal slot guards apply unchanged.
@@ -34,4 +35,5 @@ export CUBEBI_SLOT=0
 docker compose -f docker-compose.yml -f docker-compose.docs.yml up -d --no-build --pull never --wait --wait-timeout 420
 ./scripts/seed-demo.sh
 ./scripts/verify.sh
+trap - ERR
 echo "Installed CubeBI $(cat VERSION). Open http://127.0.0.1:18450 and follow the first administrator steps at http://127.0.0.1:18455/guide/getting-started."
