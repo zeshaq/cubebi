@@ -41,3 +41,30 @@
 .table-settings li button { padding: 4px 8px; }
 .table-settings > .field { display: inline-flex; margin-right: 12px; }
 .table-settings input[type=checkbox] { margin-right: 5px; }
+
+/* The source of every tone is a fixed theme colour. Keep text high contrast
+   even when a formatted cell is also a link or a table navigation target. */
+.result-table .tone-good { --cell-tint: var(--success); }
+.result-table .tone-warn { --cell-tint: var(--warning); }
+.result-table .tone-bad { --cell-tint: var(--danger); }
+.result-table .tone-note { --cell-tint: var(--accent); }
+.result-table .cell-tone { background: color-mix(in srgb, var(--cell-tint) 16%, var(--surface)); }
+.result-table .step-1 { --cell-strength: 7%; }
+.result-table .step-2 { --cell-strength: 13%; }
+.result-table .step-3 { --cell-strength: 19%; }
+.result-table .step-4 { --cell-strength: 25%; }
+.result-table .step-5 { --cell-strength: 31%; }
+.result-table .cell-scale { background: color-mix(in srgb, var(--accent) var(--cell-strength), var(--surface)); }
+.result-table :is(.cell-tone, .cell-scale, .with-bar) :is(button, a) { color: inherit; }
+.result-table a { text-decoration: underline; }
+.result-table .with-bar:not(.pinned) { position: relative; }
+.result-table .with-bar { isolation: isolate; }
+.cell-meter { position: absolute; inset: 4px 8px; z-index: -1; pointer-events: none; }
+.cell-meter span { position: absolute; inset-block: 0; border-radius: 2px; }
+.cell-meter .positive { background: color-mix(in srgb, var(--accent) 21%, transparent); }
+.cell-meter .negative { background: color-mix(in srgb, var(--danger) 23%, transparent); }
+.cell-meter .zero { width: 1px; background: var(--control-border); }
+.table-settings :is(input, select) { max-width: 100%; }
+.table-settings li select { width: auto; }
+.rule-settings .field { min-width: 0; flex: 1 1 120px; }
+.rule-settings :is(input, select) { width: 100%; }

@@ -248,7 +248,7 @@ export default async function dashboard(t) {
     await page.waitFor(() => !document.querySelector('.toast'), 'the toast to go');
     await tabOrder(t, page, 'demo-explorer', [
       'Dashboards', 'Dashboard name', 'Date range', 'Done', 'Share', 'More actions', 'Description', 'Add saved report', 'New report',
-      'Add text', 'Add layout', 'Add filter', 'Cross-filter charts', 'Auto-refresh', 'Export layout', 'Import layout',
+      'Add text', 'Add layout', 'Add filter', 'Cross-filter charts', 'Auto-refresh', 'Export layout', 'Import layout', 'Link name',
       ...(t.narrow ? [] : ['Move: Top products']),
       'Top products', 'Settings: Top products',
       ...(t.narrow ? [] : ['Resize: Top products', 'Move: Revenue by channel']),

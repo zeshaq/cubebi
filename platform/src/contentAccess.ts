@@ -477,6 +477,8 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`PUT ${PATHS.dashboardItem}`, { needs: 'edit', on: 'dashboard' }],
   [`DELETE ${PATHS.dashboardItem}`, { needs: 'edit', on: 'dashboard' }],
   [`PUT ${PATHS.dashboardOrder}`, { needs: 'edit', on: 'dashboard' }],
+  ...both(PATHS.dashboardLink, { needs: 'view', on: 'dashboard' }),
+  [`PUT ${PATHS.dashboardSlug}`, { needs: 'edit', on: 'dashboard' }],
   // A personal preset needs only view on this dashboard. Shared writes also check edit in the handler.
   ...both(PATHS.dashboardPresets, { needs: 'view', on: 'dashboard' }),
   [`POST ${PATHS.dashboardPresets}`, { needs: 'view', on: 'dashboard' }],
@@ -551,7 +553,10 @@ export function contentRoute(
       await handler(req, res, who, needs);
     } catch (e) {
       if (e instanceof ContentRefused) {
-        res.set('Cache-Control', 'no-store').status(403).json({ error: CONTENT_REFUSAL });
+        // Looking up a public name must never distinguish a hidden dashboard from a missing one.
+        res.set('Cache-Control', 'no-store');
+        if (path === PATHS.dashboardLink) res.status(404).json({ error: 'Not found' });
+        else res.status(403).json({ error: CONTENT_REFUSAL });
       } else if (e instanceof RoleRefused) refuseByRole(res);
       else throw e;
       // HEAD runs the GET handler; its record names its own entry, as the gate's does.

@@ -8,6 +8,10 @@ import useFrozen from './table/useFrozen.js';
 import Pager from './table/Pager.jsx';
 import { moveCell, rememberCell } from './table/navigation.js';
 import Button from '../ui/Button.jsx';
+import { cellLooks, appearance } from './table/look.js';
+import { cellKind } from './table/cellLinks.js';
+import { cellHref, useCellExtras } from './table/useCellExtras.js';
+import CellValue from './table/CellValue.jsx';
 import './table/table.css';
 
 function display(field, value) {
@@ -36,14 +40,20 @@ export default function DataTable({ resultSet, query, onMark, options, detail, p
   const page = position?.model === model ? position.page : 0;
   const count = detail ? Math.min(500, rows.length) : rows.length;
   const start = paper ? 0 : page * size;
+  const looks = useMemo(() => cellLooks(model), [model]);
+  const extras = useCellExtras(model, looks, start, paper || detail || typeof query.sql === 'string');
   const lines = pageRows(model, start, paper ? count : Math.min(count - start, size));
 
   useLayoutEffect(() => {
     const box = frame.current;
     box.scrollTop = 0;
-    const buttons = box.querySelectorAll('.table-action button');
-    for (const button of buttons) button.tabIndex = button === buttons[0] ? 0 : -1;
-  }, [page, model, Boolean(onMark)]);
+  }, [page, model]);
+  useLayoutEffect(() => {
+    const box = frame.current;
+    const buttons = box.querySelectorAll('.table-action :is(button,a)');
+    const active = [...buttons].includes(document.activeElement) ? document.activeElement : buttons[0];
+    for (const button of buttons) button.tabIndex = button === active ? 0 : -1;
+  }, [page, model, Boolean(onMark), extras]);
 
   const attributes = (field, i) => ({
     className: [field.type === 'number' && 'num', offsets[i] !== undefined && 'pinned',
@@ -65,21 +75,38 @@ export default function DataTable({ resultSet, query, onMark, options, detail, p
       ? totalAt(answers, level ?? rowFields.length, source, field)
       : row?.[field.key];
     const text = !total && !row ? '' : display(field, value);
+    const look = looks.get(field.key);
+    const style = row && !total ? appearance(look, value) : {};
+    if (style.tone) attrs.className += ' cell-tone tone-' + style.tone;
+    if (style.step) attrs.className += ' cell-scale step-' + style.step;
+    if (style.bar) attrs.className += ' with-bar';
+    const kind = !total && !detail && !field.measure && look.show !== 'text'
+      ? cellKind(field, typeof query.sql === 'string') : 'text';
+    const href = look.show === 'text' || field.measure || total ? null : cellHref(extras, field, value, kind);
+    const label = typeof field.meta?.format?.label === 'string' ? field.meta.format.label : undefined;
+    const first = rowFields[0];
+    const alt = kind === 'image' ? [field.title, first && first !== field && row?.[first.key]].filter(Boolean).join(' · ') : '';
+    const title = kind === 'image' ? text.slice(0, 60) : text;
+    const content = <CellValue appearance={style} kind={kind} text={text} value={value} label={label} alt={alt} href={href} />;
     // Drill results allow only deeper measure selections. Never attach a mark to
     // a computed total, masked measure, SQL column or empty pivot cell.
     const mark = onMark && row && !total && !query.sql && (!detail || field.measure)
       && (!field.measure || (value != null && !Number.isNaN(value)))
       ? markOfCell(query, field.key, row) : null;
-    if (!mark || mark.copyOnly) return <td key={i} {...attrs} title={text}>{text}</td>;
+    if (!mark || mark.copyOnly || href) return <td key={i} {...attrs} title={title}
+      className={attrs.className + (href ? ' table-action' : '')}
+      onContextMenu={href && mark && !mark.copyOnly ? event => { event.preventDefault(); onMark(mark); } : undefined}>
+      {content}
+    </td>;
     return (
-      <td key={i} {...attrs} className={attrs.className + ' table-action' + (field.measure ? ' drill-cell' : '')} title={text}>
+      <td key={i} {...attrs} className={attrs.className + ' table-action' + (field.measure ? ' drill-cell' : '')} title={title}>
         <button type="button" tabIndex={-1} onClick={() => onMark(mark)}
           onContextMenu={event => {
             event.preventDefault();
             event.currentTarget.focus();
             onMark(mark);
           }}>
-          {text}
+          {content}
         </button>
       </td>
     );

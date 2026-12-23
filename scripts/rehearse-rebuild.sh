@@ -1011,7 +1011,9 @@ content_hash() {
   # source columns then. For newer sources include the full documents and UUIDs.
   local report=t dashboard=t
   if [ ! -f "$A/platform/migrations/0010_dashboard_documents.sql" ]; then
-    report="to_jsonb(t) - 'uid'"; dashboard="to_jsonb(t) - 'document'"
+    report="to_jsonb(t) - 'uid'"; dashboard="to_jsonb(t) - 'document' - 'slug'"
+  elif [ ! -f "$A/platform/migrations/0012_dashboard_slugs.sql" ]; then
+    dashboard="to_jsonb(t) - 'slug'"
   fi
   local presets="select '[]'"
   if [ "$(docker exec "$PROJECT-db" psql -X -U bi_app -d bi_app -At -c "select to_regclass('public.dashboard_presets') is not null")" = t ]; then

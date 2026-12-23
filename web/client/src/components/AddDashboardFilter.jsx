@@ -89,7 +89,13 @@ export default function AddDashboardFilter({ items, onAdd, onCancel }) {
     return () => { live = false; };
   }, []);
 
-  const views = useMemo(() => usedViews(items), [items]);
+  const views = useMemo(() => {
+    const direct = usedViews(items);
+    // SQL reports do not expose a view name. Let Cube validate a selected
+    // visible field when the report runs, without parsing SQL here.
+    return items.some(item => isSqlReport(item.report))
+      ? [...new Set([...direct, ...(meta || []).map(c => c.name)])] : direct;
+  }, [items, meta]);
   const dimensions = useMemo(() => visibleDimensions(meta, views), [meta, views]);
   const selected = dimensions.some((dimension) => dimension.name === member) ? member : dimensions[0]?.name || '';
   const type = dimensions.find((dimension) => dimension.name === selected)?.type || '';

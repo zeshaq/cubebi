@@ -16,6 +16,13 @@ cubes:
         description: Category the product belongs to.
         sql: category
         type: string
+        links:
+          - name: detail
+            label: Category details
+            dashboard: category-detail
+            params:
+              - key: sales.category
+                value: "{CUBE}.category"
       - name: brand
         description: Brand the product is sold under.
         sql: brand

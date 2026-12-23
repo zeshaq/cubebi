@@ -37,7 +37,7 @@ export function currentMe() {
 }
 
 export function setSession(user) {
-  currentUser = user ? { sub: user.sub, groups: user.groups, viewAs: user.viewAs, country: user.country } : null;
+  currentUser = user ? { sub: user.sub, groups: user.groups, viewAs: user.viewAs, country: user.country, linkHosts: user.linkHosts ?? [] } : null;
   csrfToken = user?.csrfToken || '';
   permissions = new Set(Array.isArray(user?.permissions) ? user.permissions : []);
   memoryLoop = null;
@@ -329,7 +329,10 @@ export const stopViewAs = (options) => change(api.del(VIEW_AS, options));
 let metaPromise;
 export function loadMeta(force = false) {
   if (!metaPromise || force) {
-    metaPromise = api.get('/cubejs-api/v1/meta').then((m) => m.cubes.filter((c) => c.public !== false));
+    metaPromise = api.get('/cubejs-api/v1/meta').then((m) => m.cubes.filter(c => c.public !== false).map(c => ({
+      ...c, dimensions: (c.dimensions || []).filter(d => !d.synthetic),
+      syntheticDimensions: (c.dimensions || []).filter(d => d.synthetic),
+    })));
     metaPromise.catch(() => { metaPromise = undefined; });
   }
   return metaPromise;

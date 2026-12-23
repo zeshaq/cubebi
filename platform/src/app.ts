@@ -23,6 +23,7 @@ import { Oidc } from './oidc.js';
 import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { registerDashboards } from './routes/dashboards.js';
+import { registerDashboardLinks } from './routes/dashboardLinks.js';
 import { registerPresets } from './routes/presets.js';
 import { registerDirectory } from './routes/directory.js';
 import { registerFolders } from './routes/folders.js';
@@ -95,7 +96,18 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // The permission gate (src/permissions.ts, ADR 0031): after the session, default deny and CSRF, before every route.
   app.use(requirePermission(ROUTE_TABLE, onRefused));
 
-  registerAuth(app, { publicUrl: config.publicUrl, cookies, store, sealer, oidc, checker, clock, log, audit: after });
+  registerAuth(app, {
+    linkHosts: config.linkHosts,
+    publicUrl: config.publicUrl,
+    cookies,
+    store,
+    sealer,
+    oidc,
+    checker,
+    clock,
+    log,
+    audit: after,
+  });
 
   app.use(express.json({ limit: '1mb' }));
   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.
@@ -115,6 +127,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerReports(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
   registerDashboards(app, pool, onRefused);
+  registerDashboardLinks(app, pool, onRefused);
   registerPresets(app, pool, onRefused);
   // Start and stop a view-as context (plan 1.4 package 8), on this issuer's sessions only.
   registerViewAs(app, pool, config.provider.issuer);

@@ -3785,6 +3785,14 @@ audit_log_checks "$(audit_log_readout)"
 folders_checks "$(folders_readout)"
 # Content permissions (migration 0009_content_permissions.sql, plan 1.6 package 3, ADR 0041): one check of the catalogue.
 grants_check "$(grants_readout)"
+# Verify the dashboard link target and unique constraint without reading any content.
+check "dashboards.slug is nullable text with a unique constraint and format check" \
+  "$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
+    select format_type(a.atttypid, a.atttypmod), a.attnotnull,
+      (select count(*) from pg_constraint c where c.conrelid=a.attrelid and c.convalidated and c.conkey=array[a.attnum]
+         and ((c.contype='u' and c.conname='dashboards_slug_key') or (c.contype='c' and c.conname='dashboards_slug_check')))
+    from pg_attribute a where a.attrelid='public.dashboards'::regclass and a.attname='slug' and not a.attisdropped" 2>/dev/null)" \
+  "text|f|2"
 # Check structure through the catalogue without reading private preset values.
 preset_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
   select pg_get_userbyid(relowner),
@@ -3932,6 +3940,7 @@ ACCESS_SPECS=(
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
+  'GET /api/dashboard-links/verify-no-such-slug -' 'PUT /api/dashboards/0/slug {}'
   'GET /api/dashboards/0/presets -' 'POST /api/dashboards/0/presets {}' 'PUT /api/dashboards/0/presets/0 {}' 'DELETE /api/dashboards/0/presets/0 -'
   'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'GET /cubejs-api/v1/cubesql/params -'
   'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'

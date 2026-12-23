@@ -5,6 +5,7 @@ import { tableOptions } from '../../web/client/src/components/table/options.js';
 const DEFAULTS = {
   v: 1,
   columns: [],
+  rules: [],
   freeze: undefined,
   pageSize: 100,
   pivot: [],
@@ -25,7 +26,7 @@ test('non-objects and unknown versions give the defaults, never a throw', () => 
   assert.deepEqual(tableOptions({ v: 1 }), DEFAULTS);
 });
 
-test('the stored example keeps its fields and drops show and rules', () => {
+test('the stored example keeps its fields including show and rules', () => {
   assert.deepEqual(
     tableOptions({
       v: 1,
@@ -42,7 +43,8 @@ test('the stored example keeps its fields and drops show and rules', () => {
     }),
     {
       v: 1,
-      columns: [{ member: 'sales.category', width: 180 }, { member: 'sales.revenue' }],
+      columns: [{ member: 'sales.category', width: 180 }, { member: 'sales.revenue', show: 'bar' }],
+      rules: [{ member: 'sales.revenue', kind: 'scale' }],
       freeze: 1,
       pageSize: 100,
       pivot: ['sales.channel'],
@@ -169,6 +171,7 @@ test('hostile keys do not pollute prototypes and do not throw', () => {
   assert.deepEqual(tableOptions(hostile), {
     v: 1,
     columns: [{ member: 'sales.revenue' }],
+    rules: [],
     freeze: undefined,
     pageSize: 100,
     pivot: [],

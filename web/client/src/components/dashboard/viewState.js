@@ -16,7 +16,7 @@ const TEXT = new Set(['contains', 'notContains', 'startsWith', 'notStartsWith', 
 const NUMBER = new Set(['gt', 'gte', 'lt', 'lte']);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export const defaults = () => ({ values: new Map(), cross: new Map(), range: undefined });
+export const defaults = () => ({ values: new Map(), cross: new Map(), passed: new Map(), range: undefined });
 
 export function viewModel(dashboard, cubes, country = null) {
   const widgets = [...walk(dashboard?.layout?.widgets || [])].map(({ widget }) => widget);
@@ -37,7 +37,7 @@ export function viewModel(dashboard, cubes, country = null) {
   for (const cube of cubes || []) {
     for (const m of cube.measures || []) aggregates.set(m.name, m.aggType);
     for (const field of cube.dimensions || []) {
-      if (field.public !== false && field.isVisible !== false) fields.set(field.name, field.type);
+      if (!field.synthetic && field.public !== false && field.isVisible !== false) fields.set(field.name, field.type);
     }
   }
   return { controls, sources, fields, aggregates, savedRange: dashboard?.date_range || null };
@@ -122,6 +122,7 @@ export function parseView(search, model) {
       entries.get(key).push(split < 0 ? null : pair.slice(split + 1));
     } catch { reject(); }
   }
+  const tooMany = [...entries.keys()].filter(k => k.startsWith('m.')).length > 10;
   for (const [key, raw] of entries) {
     const [, kind, id] = KEY.exec(key) || [];
     if (key === 'v') {
@@ -137,6 +138,11 @@ export function parseView(search, model) {
         if (key === 'range') {
           if (value && !DATE_RANGES.includes(value)) { reject(); continue; }
           if ((value || null) !== model.savedRange) state.range = value || null;
+        } else if (key.startsWith('m.')) {
+          const member = key.slice(2);
+          if (tooMany || member.length > 128 || !MEMBER.test(member) ||
+              !validCondition(model.fields.get(member), 'equals', [value])) { reject(); continue; }
+          state.passed.set(member, value);
         } else if (kind === 'f') {
           const control = model.controls.find(c => c.id === id);
           if (!control || !model.fields.has(control.member)) { reject(); continue; }
@@ -155,10 +161,20 @@ export function parseView(search, model) {
       } catch { reject(); }
     }
   }
+  // Transfer a drill-through selection to one unambiguous control. If there
+  // isn't one, keep a removable standalone condition. An explicit control wins.
+  for (const [member, value] of state.passed) {
+    const matches = model.controls.filter(c => c.member === member && c.operator === 'equals');
+    if (matches.length !== 1) continue;
+    const control = matches[0];
+    state.passed.delete(member);
+    if (entries.has('f.' + control.id)) { reject(); continue; }
+    if (control.defaultFrom || !same([value], control.values)) state.values.set(control.id, [value]);
+  }
   return { ...state, reasons: [...reasons] };
 }
 
-export function formatView({ range, values, cross }, model) {
+export function formatView({ range, values, cross, passed = new Map() }, model) {
   const pairs = [];
   const add = (key, value) => pairs.push(key + '=' + encodeURIComponent(value));
   try {
@@ -169,6 +185,12 @@ export function formatView({ range, values, cross }, model) {
       const chosen = values.get(id);
       if (UNARY.has(control.operator) ? chosen.length > 0 : !control.defaultFrom && same(chosen, control.values)) continue;
       add('f.' + id, chosen.length ? pack([control.operator, ...chosen]) : '');
+    }
+    if (passed.size > 10) return null;
+    for (const member of [...passed.keys()].sort()) {
+      const value = passed.get(member);
+      if (member.length > 128 || !MEMBER.test(member) || !validCondition(model.fields.get(member), 'equals', [value])) return null;
+      add('m.' + member, value);
     }
     for (const id of [...cross.keys()].sort()) {
       for (const pick of cross.get(id)) {

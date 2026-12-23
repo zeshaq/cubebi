@@ -23,9 +23,9 @@ export interface Config {
   internalToken: string;
   /** Extra host names the service answers to (lower case, no ports), from CUBEBI_ALLOWED_HOSTS. */
   extraAllowedHosts: string[];
+  linkHosts: string[];
   /**
-   * The app's one address, from CUBEBI_PUBLIC_URL: exactly http://127.0.0.1:<port> (plan 1.3, D-1.3-a and D-1.3-i).
-   * It is also the only origin the CSRF check accepts.
+   * CUBEBI_PUBLIC_URL is the app's loopback address and the only origin the CSRF check accepts.
    */
   publicUrl: string;
   /** The 32 bytes of CUBEBI_SESSION_KEY, the key every sealing key is derived from (src/seal.ts). */
@@ -241,7 +241,6 @@ export function loadConfig(env: Env): Config {
   if (!parsedCube || !['http:', 'https:'].includes(parsedCube.protocol) || parsedCube.hostname === '') {
     throw new ConfigError('CUBE_URL is malformed: expected an http:// or https:// URL such as http://cube:4000');
   }
-
   const publicUrl = checkPublicUrl(required(env, 'CUBEBI_PUBLIC_URL'));
   const sessionKey = checkSessionKey(required(env, 'CUBEBI_SESSION_KEY'));
   const keycloakPublicUrl = checkKeycloakPublicUrl(required(env, 'KEYCLOAK_PUBLIC_URL'), publicUrl);
@@ -279,6 +278,7 @@ export function loadConfig(env: Env): Config {
     appDbUrl,
     internalToken: env.CUBEBI_INTERNAL_TOKEN ?? '',
     extraAllowedHosts: parseHostList(env.CUBEBI_ALLOWED_HOSTS ?? ''),
+    linkHosts: parseLinkHosts(env),
     publicUrl,
     sessionKey,
     keycloakPublicUrl,
@@ -632,4 +632,32 @@ export function loadProvider(
     },
     clientSecret,
   };
+}
+
+// Public destinations for model links. An empty configuration permits no external sites.
+function parseLinkHosts(env: Env): string[] {
+  const raw = env.CUBEBI_LINK_HOSTS?.trim();
+  if (!raw) return [];
+  const own = parseHostList(env.CUBEBI_ALLOWED_HOSTS ?? '');
+  const hosts = raw.split(',').map((h) => h.trim().toLowerCase());
+  if (hosts.length > 50) throw new ConfigError('CUBEBI_LINK_HOSTS accepts up to 50 hosts');
+  for (const [i, host] of hosts.entries()) {
+    const [name] = host.split(':');
+    const url = parseUrl('https://' + host);
+    if (
+      !name ||
+      name.length > 253 ||
+      !/^[a-z0-9.-]+(?::[1-9][0-9]{0,4})?$/.test(host) ||
+      !url ||
+      url.host !== host ||
+      !name.includes('.') ||
+      own.includes(name) ||
+      name.endsWith('.localhost') ||
+      name.split('.').some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+      /\.[0-9]+$/.test(name)
+    ) {
+      throw new ConfigError('CUBEBI_LINK_HOSTS invalid host at position ' + (i + 1));
+    }
+  }
+  return [...new Set(hosts)];
 }

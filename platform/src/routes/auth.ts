@@ -69,7 +69,7 @@ import {
 export type SigninError = 'state' | 'expired' | 'denied' | 'failed';
 
 export interface AuthDeps {
-  /** CUBEBI_PUBLIC_URL. */
+  linkHosts?: string[];
   publicUrl: string;
   /** The names of the three cookies, from CUBEBI_COOKIE_PREFIX (src/cookies.ts; plan 1.4 package 4, D-1.4-s). */
   cookies: CookieNames;
@@ -367,6 +367,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       permissions: permissionsOf(identity.role),
       viewAs: identity.viewAs,
       country: identity.country,
+      linkHosts: d.linkHosts ?? [],
       csrfToken: s.csrfToken,
     });
   });
@@ -375,7 +376,6 @@ export function registerAuth(app: Express, d: AuthDeps): void {
   const viewAsSignedOut = (rows: readonly SignedOutSession[]): void => {
     for (const r of rows) if (r.hadViewAs) signedOutRecord(r);
   };
-
   // ---- POST /api/auth/logout (step 9) --------------------------------------------------------------------------------
   // The row found by its cookie and CSRF required, without the middleware's Keycloak check: sign-out only ends things,
   // so it works while Keycloak hangs (gate P pass 4 S1). The transaction records the user's cut-off and deletes this

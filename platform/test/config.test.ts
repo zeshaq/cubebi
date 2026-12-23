@@ -41,6 +41,7 @@ describe('loadConfig', () => {
       port: 8080,
       cubeUrl: 'http://cube:4000',
       extraAllowedHosts: [],
+      linkHosts: [],
       publicUrl: PUBLIC_URL,
       keycloakPublicUrl: `${PUBLIC_URL}/auth`,
       keycloakUrl: 'http://keycloak:8080/auth',
@@ -315,5 +316,32 @@ describe('parseHostList', () => {
   it('splits, trims, lower-cases and drops empty entries', () => {
     expect(parseHostList('')).toEqual([]);
     expect(parseHostList(' A.example ,,b.EXAMPLE,')).toEqual(['a.example', 'b.example']);
+  });
+});
+
+describe('model link hosts', () => {
+  it('normalizes explicit host names and retains non-default ports', () => {
+    expect(loadConfig({ ...base, CUBEBI_LINK_HOSTS: 'EXAMPLE.org, reports.example.org:8443' }).linkHosts).toEqual([
+      'example.org',
+      'reports.example.org:8443',
+    ]);
+  });
+  it.each([
+    'localhost',
+    '*.example.org',
+    'a@host.example',
+    '127.0.0.1',
+    '10.1',
+    'a.example:0',
+    'bad..example',
+    'site.example/path',
+    'own.example',
+    'foo.localhost',
+    'a.example,',
+    Array(51).fill('a.example').join(','),
+  ])('refuses malformed or local entries %s', (value) => {
+    expect(refusal({ ...base, CUBEBI_ALLOWED_HOSTS: 'own.example', CUBEBI_LINK_HOSTS: value }).message).toContain(
+      'CUBEBI_LINK_HOSTS',
+    );
   });
 });

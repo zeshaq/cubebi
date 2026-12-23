@@ -1,7 +1,7 @@
 // A chart's query with the dashboard's controls and cross-filters applied (plan 2.3, C4 and plan 2.4, C8). Plain JavaScript
 // with no imports but its neighbour, so that Node's test runner loads it as it is.
 //
-// `filterQuery(query, widgetId, controls, values, cross)`:
+// `filterQuery(query, widgetId, controls, values, cross, passed)`:
 //   controls  the dashboard's filter widgets: { id, member, operator, values, also?, exclude? }
 //   values    a Map of control id to the reader's chosen values; an entry replaces the widget's own `values`, and an empty
 //             entry disables the control
@@ -38,7 +38,7 @@ function fits(filter, cubes) {
  * The query with the applicable control filters and the other charts' cross-filters appended. The original query is
  * returned, unchanged, when nothing applies.
  */
-export function filterQuery(query, widgetId, controls, values, cross) {
+export function filterQuery(query, widgetId, controls, values, cross, passed) {
   if (!query || typeof query !== 'object' || typeof query.sql === 'string') return query;
   const cubes = cubesOf(query);
   const added = [];
@@ -54,6 +54,9 @@ export function filterQuery(query, widgetId, controls, values, cross) {
       if (!cubes.has(prefixOf(member))) continue;
       added.push(unary ? { member, operator } : { member, operator, values: relative || [...chosen] });
     }
+  }
+  for (const [member, value] of passed || []) {
+    if (cubes.has(prefixOf(member))) added.push({ member, operator: 'equals', values: [value] });
   }
   for (const { filters } of crossExtra(cross, widgetId)) {
     if (filters.every(filter => fits(filter, cubes))) added.push(...filters);

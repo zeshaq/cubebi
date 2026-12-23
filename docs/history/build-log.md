@@ -11156,3 +11156,15 @@ Browser checks covered a real Cube instance with synthetic data. Separate databa
 and rollback. Review caught overlapping grouped bars and totals affected by measure filters.
 Selected shares now use the original bar geometry. Totals check model metadata before querying.
 SQL filter mapping remains in 2.3.2. See integration commit `b9a0cff` and subsequent review fixes.
+
+## 2026-12-23 · Dashboard mapping, drill-through and table formatting
+
+Integration commit `7515133` connects control settings, dashboard links and model-defined table cells.
+The new slug column is nullable. Migration 0012 leaves existing dashboards unnamed. The new demo seed
+assigns `category-detail` to Sales overview. External model destinations start disabled.
+
+On the isolated copy, a Web filter gave the same 1,977 orders via JSON and Semantic SQL. An alias worked.
+Another view, a UNION and a limited subquery were refused. Quoted values stayed literal. The browser
+also verified that a user without SQL permission sent no SQL requests. Review caught stale operator
+defaults, loss of additional default values and table focus issues. The fixes preserve keyboard navigation
+and let authors edit each default. Full draft and publication history remains open.

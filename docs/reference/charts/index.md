@@ -59,6 +59,22 @@ Totals and subtotals use separate Cube queries across matching data, including r
 Some queries, including those with measure filters, cannot show reliable totals. SQL tables support paging
 without pivot or totals.
 
+### Formatting cells
+
+In **Table settings**, select **Bar** for a numeric column. A common zero line separates negative and
+positive values. Bars and colour scales use the range of the entire loaded result, including off-page
+rows and other pivot columns for that measure. Totals stay unformatted.
+
+Use conditional formatting to highlight values above a threshold, inside a range or matching a category.
+Rules use the underlying value before rounding or display formatting. The first matching comparison
+takes precedence over the colour scale. Each tone includes a symbol and a screen reader label.
+
+Only dimensions marked by the model can display images or links. Use **Plain text** to turn this off.
+Inline PNG, JPEG, GIF and WebP images must be base64 data URLs of at most 65,536 characters.
+CubeBI never fetches remote images. A permitted HTTPS address offers a link that opens in a new tab.
+The external host list starts empty and matches exact hosts, including nonstandard ports.
+A declared link that resolves to multiple addresses stays plain text. SQL results stay plain text too.
+
 ## Limits
 
 - **Eight series,** one for each colour of the palette. With more, the first eight by name are drawn, and a note below says so: "Showing
