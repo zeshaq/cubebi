@@ -9,6 +9,8 @@ const ORIGIN = new URL(BASE).origin;
 const MADE_UP = `cubebi_session=${'x'.repeat(43)}`;
 
 const HARMLESS = [
+  ['GET', '/api/admin/people'], ['GET', '/api/admin/people/00000000-0000-0000-0000-000000000000'],
+  ['GET', '/api/admin/groups'], ['GET', '/api/admin/groups/00000000-0000-0000-0000-000000000000'],
   ['GET', '/api/reports/0/grants'], ['PUT', '/api/reports/0/grants', {}],
       ['GET', '/api/dashboards/0/grants'], ['PUT', '/api/dashboards/0/grants', {}],
       ['GET', '/api/folders/0/grants'], ['PUT', '/api/folders/0/grants', {}],

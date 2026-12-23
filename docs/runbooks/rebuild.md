@@ -648,3 +648,9 @@ task [5.10.5](/roadmap/phase-5-ops-modeling-lakes), the live switch; until then 
 | The app loads, but every API call answers `{"error":"Bad Gateway"}` (502) | `cubebi-platform` is stopped or restarting; the proxy cannot reach it | `docker compose ps -a` and `docker logs cubebi-platform`; `docker compose up -d --wait` |
 | `cubebi-platform` exits at once with `Configuration error: … is required but not set` or `… is malformed` | A variable it needs is missing from `.env`, or `APP_DB_URL` is not a valid `postgres://` URL | Read `docker logs cubebi-platform`: the message names the variable, never its value. Fix `.env` (keys in `.env.example`) and run `docker compose up -d --wait` |
 | A changed model does not show up | The model and `cube.js` are built into the image `cubebi-cube:local` (ADR 0024); Cube compiles them at start and never reads the checkout | `docker compose up -d --build --wait` after every change to `cube/model/` or `cube/cube.js`: it rebuilds the image and recreates both Cube containers. `CUBEBI_EXPECT_TREE=1 ./scripts/verify.sh` then checks that they run the checkout's files |
+
+## Upgrading the admin directory
+
+Before deploying a revision containing realm migration 0007, run `./scripts/init-env.sh --add-missing` in the deployment checkout. This generates `KEYCLOAK_DIRECTORY_CLIENT_SECRET` for the new read-only client. Keep it independent of the sign-in secret. Follow the usual backup and deployment procedure, verify the stack, then open **People** and **Groups** as an Admin. See [People and access](/runbooks/people-and-access).
+
+To rotate the directory credential, replace only that value in the protected environment file with a fresh random 64-character hex string. Redeploy the realm and platform together. The directory can be temporarily unavailable until they agree. An issued access token may remain valid until it expires (five minutes on the tested realm).
