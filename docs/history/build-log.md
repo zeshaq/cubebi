@@ -10909,3 +10909,15 @@ After G1 pass 1 (no blockers, three "should fix"), by `opus-builder` (Claude Opu
   `crossExtra` says that it leaves unreadable picks out without a word.
 - **Verified:** `node --test 'tests/web/*.test.mjs'`: 157 passed, 0 failed (four new tests, so 53 in the four files). The two new mark tests fail against
   the old `marks.js`, and eight single faults in scratch copies, at least one per function and rule, were each caught. No rehearsal: no container changes.
+
+## 2026-12-23 · Dashboard canvas and storage
+
+Combined #79, #83, #88, #89 and #91 with the dashboard implementation (b399188). Migration 0010 keeps tile IDs, assigns
+report UUIDs and backfills a v1 document. The API resolves existing report links under content permissions. Layout files
+transfer placements, text, controls and group structure between dashboards using the same reports. Full workbooks,
+revision history, richer filters and URL state remain open.
+
+Ten Muse drafts contributed to the implementation, tests and contributor guide. Integration corrected input handling,
+filter applicability, stale file mappings and missing-report refusals. The contributor and testing references complete 1.8.13.
+Verified 2,067 platform tests, 317 web tests, 20 render checks, docs and web builds. Two disposable copies passed 204
+checks each. Core and content API sets and 24 dashboard browser checks passed. No live migration or deployment.
