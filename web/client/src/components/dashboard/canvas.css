@@ -117,3 +117,10 @@
 .canvas-filter { overflow: auto; }
 .canvas-filter input { max-width: 100%; }
 .value-picker fieldset { max-height: 11rem; overflow: auto; }
+
+.control-settings { display: grid; gap: 1rem; min-width: 0; }
+.control-settings :is(form,fieldset) { display: grid; gap: .55rem; min-width: 0; }
+.control-settings :is(input,select,fieldset) { max-width: 100%; }
+.control-settings label { overflow-wrap: anywhere; }
+.filter-reach { flex-shrink: 0; margin-bottom: .4rem; overflow-wrap: anywhere; }
+.filter-reach button { text-align: start; }

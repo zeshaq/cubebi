@@ -1,3 +1,7 @@
+import FilterAliases from './FilterAliases.jsx';
+import FilterEditor from './FilterEditor.jsx';
+import FilterTargets from './FilterTargets.jsx';
+import { duplicateWidget } from './duplicateWidget.js';
 import Button from '../../ui/Button.jsx';
 import { autoHeight, destinations, limitsFor } from './layoutChanges.js';
 
@@ -52,16 +56,29 @@ function CellField({ label, value, min, max, onChange }) {
   );
 }
 
-export default function WidgetSettings({ entry, widgets, save }) {
+export default function WidgetSettings({ entry, widgets, save, items, cubes }) {
   if (!entry) return null;
   const { widget, parent } = entry;
   const change = (op, options) => save({ kind: 'layout', widgetId: widget.id, op, ...options });
+  const update = patch => change('update', { patch });
   const targets = destinations(widgets, widget);
   const at = widget.position;
   const limits = limitsFor(widget);
   const occupied = widget.widgets?.length || widget.tabs?.some((tab) => tab.widgets.length);
   return (
     <>
+      {widget.type === 'filter' && (
+        <div className="control-settings">
+          <FilterEditor widget={widget} cubes={cubes} onChange={update} />
+          <FilterAliases widget={widget} cubes={cubes} onChange={update} />
+          <FilterTargets widget={widget} widgets={widgets} items={items} cubes={cubes} onChange={update} />
+        </div>
+      )}
+      {['filter', 'text'].includes(widget.type) && (
+        <Button onClick={() => save({ kind: 'layout', op: 'insert', widget: duplicateWidget(widget.position ? widget : { ...widget, position: { x: 0, y: 0, w: 6, h: 3 } }, uid) })}>
+          Duplicate to canvas
+        </Button>
+      )}
       {widget.type === 'chart' && (
         <label><input type="checkbox" checked={widget.crossFilter !== false}
           onChange={event => change('update', { patch: { crossFilter: event.target.checked ? undefined : false } })} />

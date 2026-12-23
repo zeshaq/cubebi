@@ -5,6 +5,10 @@ import AddDashboardFilter from '../components/AddDashboardFilter.jsx';
 import LayoutFile from '../components/dashboard/LayoutFile.jsx';
 import { filterQuery } from '../components/dashboardQuery.js';
 import DashboardCanvas from '../components/dashboard/DashboardCanvas.jsx';
+import { tileControls } from '../components/dashboard/tileControls.js';
+import useFilteredSql from '../components/dashboard/useFilteredSql.js';
+import FilterReach from '../components/dashboard/FilterReach.jsx';
+import SlugEditor from '../components/interaction/SlugEditor.jsx';
 import WidgetSettings, { WidgetTools } from '../components/dashboard/WidgetSettings.jsx';
 import { refreshOptions, scheduleRefresh } from '../components/dashboard/refresh.js';
 import usePresentation from '../components/dashboard/usePresentation.js';
@@ -213,9 +217,13 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
   const sql = isSqlReport(item.report);
   const allowed = mayRun(item.report, can);
   const type = sql ? 'table' : item.report.viz?.type || 'table';
+  const tileId = widget?.id || 'tile-' + item.id;
+  const mapping = allowed ? tileControls(view, tileId, item.report.query, sql) : { controls: [], filters: [], warnings: [] };
+  const rewritten = useFilteredSql({ sql: allowed && sql ? item.report.query.sql : null, filters: mapping.filters });
   const makeQuery = (cross) => {
-    const q = sql || !widget ? item.report.query
-      : filterQuery(item.report.query, widget.id, view.controls, view.values, widget.crossFilter === false ? null : cross);
+    if (sql) return rewritten.sql ? { sql: rewritten.sql } : null;
+    const q = !widget && !view.passed?.size ? item.report.query
+      : filterQuery(item.report.query, tileId, mapping.controls, view.values, widget?.crossFilter === false ? null : cross, view.passed);
     // An sql report keeps its own range: a dashboard's date range applies to json reports only.
     if (sql || !dateRange || !q.timeDimensions?.length) return q;
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
@@ -251,6 +259,11 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
   if (!allowed) {
     // Semantic SQL for a role without cube.semantic-sql: nothing is asked of Cube, and this is no error.
     body = <NoAccess compact />;
+  } else if (sql && rewritten.error) {
+    body = <ErrorState what="Filters could not be applied to this SQL report"
+      message="Check the filter targets or clear the selection. No unfiltered results are shown." onRetry={rewritten.retry} />;
+  } else if (sql && rewritten.loading) {
+    body = <Skeleton lines={3} />;
   } else if (!sql && !queryReady(item.report.query)) {
     // A report saved with no measure, dimension or granularity: nothing is ever loaded, so no Skeleton.
     body = <EmptyState message={writes ? strings.noFieldsWrites : strings.noFields} />;
@@ -302,6 +315,7 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
       )}
       {compare && full.slow && <div role="status">Loading totals… <Button onClick={full.stop}>{strings.stopWaiting}</Button></div>}
       {compare && (full.error || full.stopped) && <div role="status">Showing filtered results only. <Button onClick={full.retry}>Retry totals</Button></div>}
+      <FilterReach warnings={mapping.warnings} />
       {body}
     </section>
   );
@@ -936,6 +950,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           </>}
         </div>
       )}
+      {isEditing && writes && <SlugEditor id={id} slug={d.slug} onSaved={slug => setD(prev => ({ ...prev, slug }))} />}
       {isEditing && addingFilter && <AddDashboardFilter items={d.items} onCancel={() => setAddingFilter(false)}
         onAdd={filter => {
           save({ kind: 'layout', op: 'insert', widget: {
@@ -1032,7 +1047,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
             {panelErrors.length > 0 && <div className="save-errors">{errorBlocks(panelErrors)}</div>}
           </>
         )}
-        {entry && <WidgetSettings key={entry.widget.id} entry={entry} widgets={layout.widgets} save={save} />}
+        {entry && <WidgetSettings key={entry.widget.id} entry={entry} widgets={layout.widgets} save={save} items={d.items} cubes={view.cubes || []} />}
       </SidePanel>
       <Dialog
         open={del.open}

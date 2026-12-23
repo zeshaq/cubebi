@@ -95,7 +95,18 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // The permission gate (src/permissions.ts, ADR 0031): after the session, default deny and CSRF, before every route.
   app.use(requirePermission(ROUTE_TABLE, onRefused));
 
-  registerAuth(app, { publicUrl: config.publicUrl, cookies, store, sealer, oidc, checker, clock, log, audit: after });
+  registerAuth(app, {
+    linkHosts: config.linkHosts,
+    publicUrl: config.publicUrl,
+    cookies,
+    store,
+    sealer,
+    oidc,
+    checker,
+    clock,
+    log,
+    audit: after,
+  });
 
   app.use(express.json({ limit: '1mb' }));
   // Express 5 leaves req.body undefined when there is no JSON body; handlers expect an object.

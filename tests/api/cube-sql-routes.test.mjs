@@ -144,3 +144,25 @@ test('each of the four routes answers 401 without a session and with a made-up s
     }
   }
 });
+
+test('dashboard SQL filter rewrites support aliases, preserve quoted values and refuse unsupported shapes', async () => {
+  const rewrite = (query, add = WEB_FILTER) => call('POST', '/cubejs-api/v1/sql-filters', { body: { query, add } });
+  for (const [query, add] of [
+    [SQL, [{ ...WEB_FILTER[0], member: 'orders_overview.channel' }]],
+    [SQL + ' UNION ALL ' + SQL],
+    ['SELECT * FROM (' + SQL + ' LIMIT 2) t'],
+  ]) {
+    const result = await rewrite(query, add);
+    assert.equal(result.status, 400);
+    assert.equal(result.json?.sql, undefined);
+  }
+  const add = [{ ...WEB_FILTER[0], values: ["x' OR '1'='1"] }];
+  const result = await rewrite(SQL.replace('FROM sales', 'FROM sales s'), add);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.json.filters, add);
+  const answer = await call('POST', '/cubejs-api/v1/cubesql', { body: { query: result.json.sql } });
+  assert.equal(answer.status, 200);
+  const rows = lines(answer.text);
+  assert.ok(rows.length > 0 && rows.every(line => !line.error));
+  assert.deepEqual(rows.flatMap(line => line.data || []), []);
+});
