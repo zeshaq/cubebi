@@ -49,7 +49,8 @@ Where the container limits below are stricter than the common limits, the contai
   volumes (`docker rm -fv`). When two of them must talk to each other they get their own `cubebi-…test-net`
   network. Never the live volumes. A throwaway container runs only from an image already pinned by digest in this
   repository, or a `cubebi-…` image the test itself builds; never pull or run an unpinned image (agreed by the
-  owner on 2026-12-11).
+  owner on 2026-12-11). Containers you start by hand are named `cubebi-selftestN-<check>` (`cubebi-selftest-<check>` in
+  slot 0); you remove them yourself.
 - **`.env`.** The live `.env` is never written or printed by a builder; keys a package adds reach it through the
   orchestrator's `./scripts/init-env.sh --add-missing` at the deploy. New keys also go into `.env.example` and
   `scripts/init-env.sh`.

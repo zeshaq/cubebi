@@ -10487,3 +10487,53 @@ Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built 
 - The docs build. In this slot's container the Alpine package server resolved to an address that did not answer, so the block of `CLAUDE.md` ran
   with one more option, `--add-host`, which gave a working address of the same server.
 - **Not verified:** CI, and a host whose containerd keeps its data elsewhere.
+
+## 2026-12-23 · Plan 1.1 package 13 (task 1.1.13, second half): the working rules of nine slots
+
+Built in slot 3 (security tier) on `main` with package 12, by `opus-builder`, Claude Opus 5.6, beside plan 1.6 package 3 in slot 1. The pages now say what the
+owner agreed to on 2026-12-22, and `check-clean-merge.sh` checks what a script can check. No container of the stack, no `.env` key and no live deploy.
+
+### What was done
+
+- **[How we work](/guide/workflow#parallel-packages):** disjoint files decide whether packages run side by side, so the list of packages that run alone is
+  gone; closing rounds; reserved numbers for migrations and realm scripts; new parts for building ahead, documentation merges, pauses and
+  [the standing acceptance](/guide/workflow#the-standing-acceptance), with the two classes of a "NOT DECIDED" item; the list of what this loosens.
+- **Machine load** has its place there too (from the reviews of package 12): nothing new under 400 GB free until the owner has been told, a kept copy
+  removed when its review ends, when tickets are added, and that the orchestrator makes the tickets folder read-only and no script checks it.
+- **The same rules in short** in `CLAUDE.md` and the [operating model](/design/operating-model), which name the workflow page as the text that decides. The template
+  of plans has `**Depends on:**` and `**Built ahead on:**` and the new rule for `**Parallel:**`. The reviewer's definition says which range a package
+  built ahead has. The names of containers started by hand stand in the five places that hold the builder limits.
+- **`scripts/check-clean-merge.sh`,** condition 6: a new migration or realm script needs a number above the highest on `main`, and no two the same. Three
+  options: `--remote-tip`, `--docs-only` and `--base` ([reference](/reference/configuration#guard-script-options)).
+
+### Problems and fixes
+
+- **A squashed lower package was refused for another reason.** Condition 3b saw the same file changed on both sides and never came to `--base`. The base is now
+  looked at first, so the refusal says what happened.
+- **A failed git command could have read as "no files".** `--base` runs the walk of conditions 1 to 3 in a subshell, where `set -e` does not hold. Two git calls
+  of the old conditions now say themselves that they failed. The new lists are read with NUL between the names and an end mark that is
+  written only after success, so a file name that git would quote is not missed either.
+- **Two of the new cases could not fail at first.** Both gave exit 2 for another reason as well. They now ask for the usage text.
+
+### Departures from the plan
+
+- **`--docs-only` refuses a little more:** `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.gitattributes` and `.claude/` at any depth. By the plan's table `docs/CLAUDE.md` was a page
+  like any other, but agents load such a file as instructions.
+- **`--remote-tip` also refuses** a new tip whose first parents do not lead back to the local `origin/main`: a branch that had merged `main` and was then pushed
+  over it. Each of its commits can be a merge of two parents, which is all the plan asked for.
+- **Guard copies come from `origin/main`** since package 12, so the plan's texts about them needed no change.
+
+### Verified
+
+- `check-clean-merge.sh --self-test`: 109 assertions, 0 failed, in about 10 seconds on this host (24 before, in 2). The 24 cases of before are unchanged, and the
+  self-test of before passes on the new script.
+- **The new cases were seen to fail.** 48 faults were planted, one at a time, in scratch copies, and each of the 85 new assertions failed at least once. One fault
+  was not noticed: without `--ignore-submodules=none` the list of paths is the same, because `git diff-tree` does not read that setting. The option stays.
+- **The control:** the script of `c3f7d85`, given the same cases, passes 0009 when `main` has 0010.
+- On this repository, `--base` finds that folders was merged as it was approved (one record commit and one clean merge of `main` after the approval).
+- The two reads before a deploy were tried on the live stack: `schema_migrations` as `cubebi_ops`, and the names in `realm_attribute` as `keycloak`.
+- Self-tests of the scripts that read the changed pages, 0 failed: `agent-fingerprint.sh` 275, `slots.sh` 475, `run-kimi.sh` KIMIN.
+- The docs build. Its container was given an address of the Alpine package server with `--add-host`, since the server had not answered in this slot that
+  morning; whether it would have answered without was not tried.
+- **Not verified:** CI; a real merge of documentation while an agent runs, which the orchestrator makes and records here; the fetch command with git
+  2.48 or later (this host has 2.43). No rehearsal ran: nothing of the stack, its images or its scripts changed.

@@ -1,8 +1,10 @@
 # ADR 0017: Orchestrator, Opus builders and a Fable reviewer
 
 **Status:** Accepted, amended by [ADR 0026](/decisions/0026-kimi-second-builder) (2026-12-11: Kimi through
-`scripts/run-kimi.sh` as a second builder for light- and standard-tier packages; rule change 4) and by
-[ADR 0027](/decisions/0027-parallel-builders) (2026-12-11: up to three builders, one per slot) · **Date:** 2026-12-02
+`scripts/run-kimi.sh` as a second builder for light- and standard-tier packages; rule change 4), by
+[ADR 0027](/decisions/0027-parallel-builders) (2026-12-11: up to three builders, one per slot) and by
+[ADR 0042](/decisions/0042-nine-slots-and-building-ahead) (2026-12-22: documentation merges while agents work, and one
+standing exception to "only the owner accepts") · **Date:** 2026-12-02
 · **Applies from:** Phase 1 · **Amends:** [ADR 0016](/decisions/0016-independent-review-gates)
 
 ## Context

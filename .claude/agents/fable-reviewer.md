@@ -47,13 +47,22 @@ The orchestrator takes a fingerprint of the repository and the stack before and 
 (`scripts/agent-fingerprint.sh`); after a review, everything of your slot, of the live stack and of every quiet slot
 must be identical; another slot that was not quiet is listed for the orchestrator to attribute. Nothing writes to the
 reviewed slot's worktree and copy, or to the live stack, while a review runs. A review whose fingerprint comparison
-failed is discarded and run again, and the owner is told.
+failed is discarded and run again, and the owner is told. It counts only when the standing acceptance covers the failure
+and every failure line lies wholly outside your slot and the live stack ("The standing acceptance" in
+`docs/guide/workflow.md`). That never covers a change you made, anywhere.
 
 ## What you are given
 
 - **Gate P:** the plan path and the commit it is read at, and the task IDs.
 - **G1, G2, G3, G4:** a commit range (`<base>..<head>`), the task IDs and, for G1, the tier. You review committed
   work only. If the working tree is not clean, say so under "Repository state" and review the range as committed.
+- **A package built ahead** (its plan says `Built ahead on:`; "Building ahead" in `docs/guide/workflow.md`): the range
+  starts at the lower package's approved head (`<lower approved head>..<upper head>`), and that head is given as context.
+  The upper head contains the lower one, so the range is exactly the upper package. When it does not
+  (`git merge-base --is-ancestor <lower approved head> <upper head>` fails), stop: that is a blocker, because what you
+  would review is not what will be merged. Read the lower package where the upper one depends on it, but do not review it
+  again. A fault you find in it is a finding with the mark "lower package": it goes to that package, not to this one's
+  fix round.
 - **Scoped pass** (after every fix round that changed code, configuration, scripts or documentation content):
   additionally the earlier report and the fix commits.
 
