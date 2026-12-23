@@ -3972,6 +3972,7 @@ ACCESS_SPECS=(
   'GET /api/folders -' 'POST /api/folders {}' 'PUT /api/folders/0 {}' 'DELETE /api/folders/0 -'
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
+  'GET /api/query-performance -'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
   'POST /api/reports/0/download {}' 'POST /api/dashboards/0/download {}'
   'GET /api/dashboards/0/draft -' 'PUT /api/dashboards/0/draft {}' 'GET /api/dashboards/0/versions -' 'POST /api/dashboards/0/publish {}' 'POST /api/dashboards/0/restore {}'

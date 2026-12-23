@@ -25,6 +25,8 @@ docker exec "$container" psql -X -v ON_ERROR_STOP=1 -U owner -d owner \
 cd platform
 export APP_DB_URL="postgres://bi_app@localhost/bi_app?host=$dir/socket"
 node dist/migrate-main.js
+# Exercise the rolling-window calculations before the worker fixtures insert any data.
+node --input-type=module <../tests/operations/performance.mjs
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import pg from 'pg';

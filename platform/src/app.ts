@@ -33,6 +33,7 @@ import { registerFolders } from './routes/folders.js';
 import { registerInbox } from './routes/inbox.js';
 import { registerGrants } from './routes/grants.js';
 import { registerPeople } from './routes/people.js';
+import { registerPerformance } from './routes/performance.js';
 import { registerQueryLog } from './routes/queryLog.js';
 import { registerDownloads, checkRender } from './routes/downloads.js';
 import { registerReports } from './routes/reports.js';
@@ -175,6 +176,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
     res.set('Cache-Control', 'no-store').json(nextRuns(schedule, new Date(), 5));
   });
 
+  registerPerformance(app, pool);
   registerQueryLog(app, pool, config.internalToken);
   registerAuditLog(app, pool);
 

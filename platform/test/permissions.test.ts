@@ -887,6 +887,8 @@ describe('the gate, for each role', () => {
       permission: 'content.write',
       reaches: 'db',
     },
+    { method: 'GET', path: '/api/query-performance', permission: 'query-log.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/query-performance', permission: 'query-log.read', reaches: 'db' },
     { method: 'GET', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
     { method: 'HEAD', path: '/api/query-log', permission: 'query-log.read', reaches: 'db' },
     { method: 'GET', path: '/api/admin/people', permission: 'admin', reaches: 'directory' },
