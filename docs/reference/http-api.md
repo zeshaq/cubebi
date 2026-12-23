@@ -638,7 +638,8 @@ For cancellation, repeat the same caller `x-request-id` across all polls of a `l
 to `DELETE /cubejs-api/v1/running-query/:id` with the same session and CSRF token. The response `{"cancelled": 1}`
 counts queue entries Cube reported removing. It contains no SQL or results. Unknown, expired, already cancelled
 and other sessions’ ids all return 200 with `{"cancelled": 0}`. A final best-effort cleanup after pending requests
-finish does not change the returned count. Database statements already started may still finish.
+finish does not change the returned count. If a cancellation fails, the proxy attempts the remaining ids and returns 502.
+Some entries may already have been removed. Database statements already started may still finish.
 
 Two of Cube's answers are easy to misread:
 

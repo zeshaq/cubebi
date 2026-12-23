@@ -460,6 +460,17 @@ describe('the Cube token', () => {
         const headers = { 'x-request-id': 'slow' };
         const first = request(port, 'GET', '/cubejs-api/v1/load', headers);
         await ready;
+        // While the real owner still waits for the load, a second session
+        // cannot reach Cube through either the caller id or the minted id.
+        const owner = session;
+        session = { userSub: 'user-b', idHash: Buffer.from('other'), claims: { roles: ['viewer'] } };
+        const minted = new Headers(forwarded.mock.calls[0]?.[1]?.headers).get('x-request-id');
+        expect(minted).toMatch(/^[a-f0-9-]{36}-slow$/);
+        for (const route of [path, '/cubejs-api/v1/running-query/' + minted]) {
+          expect(await request(port, 'DELETE', route)).toEqual({ status: 200, body: '{"cancelled":0}' });
+        }
+        expect(cancelled).toEqual([]);
+        session = owner;
         expect(await request(port, 'DELETE', path)).toEqual({ status: 200, body: '{"cancelled":1}' });
         expect(cancelled[0]).toMatch(/^[a-f0-9-]{36}-slow$/);
         expect(await request(port, 'DELETE', path)).toEqual({ status: 200, body: '{"cancelled":0}' });
@@ -505,6 +516,32 @@ describe('the Cube token', () => {
           .map((r) => r.url)
           .sort(),
       ).toEqual(minted.map((id) => '/cubejs-api/v1/running-query/' + id).sort());
+    });
+
+    it('tries every cancellation after a failure without logging private details', async () => {
+      now = 1_000_000;
+      for (let i = 0; i < 9; i++) {
+        await request(port, 'GET', '/cubejs-api/v1/load', { 'x-request-id': 'many' });
+      }
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const deletes = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(() => Promise.resolve(new Response('{"result":[]}')))
+        .mockResolvedValueOnce(new Response('private SQL', { status: 503 }))
+        .mockRejectedValueOnce(new Error('private text'))
+        .mockResolvedValueOnce(new Response('malformed sensitive JSON'));
+      try {
+        const result = await request(port, 'DELETE', '/cubejs-api/v1/running-query/many');
+        expect(result).toEqual({ status: 502, body: '{"error":"Cube is unreachable"}' });
+        expect(deletes.mock.calls.map(([url]) => url)).toEqual(
+          cube.seen.map((h) => cube.url + '/cubejs-api/v1/running-query/' + String(h['x-request-id'])),
+        );
+        expect(new Set(deletes.mock.calls.map(([, init]) => init?.signal)).size).toBe(9);
+        expect(log.mock.calls).toEqual([['Cube cancellation failed (502)']]);
+      } finally {
+        deletes.mockRestore();
+        log.mockRestore();
+      }
     });
 
     it('the cancel route carries the role too', async () => {
