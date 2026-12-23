@@ -32,6 +32,17 @@ export function requireString(body: Body, key: string): string {
   return v;
 }
 
+/**
+ * An optional text field (a report's description): empty when absent. Null and any other value that is not a string are 400;
+ * before task 1.1.14 null was answered 500, and a number or an object was stored as text.
+ */
+export function optionalText(body: Body, key: string): string {
+  const v = body[key];
+  if (v === undefined) return '';
+  if (typeof v !== 'string') throw new HttpError(400, `${key} must be a string`);
+  return v;
+}
+
 /** A required JSON field (a report's query): absent, null or an empty string is 400. */
 export function requireJson(body: Body, key: string): unknown {
   const v = body[key];
@@ -68,6 +79,16 @@ export function referenceField(body: Body, key: string): number | null | undefin
     throw new HttpError(400, `${key} must be null or a positive integer`);
   }
   return v;
+}
+
+/**
+ * A number of rows from the query string, read as Number() reads it: 400 for a finite number that is not whole, which
+ * Postgres refuses in a LIMIT. What is not a number, or not finite, is the caller's to replace or clamp (NaN, Infinity).
+ */
+export function wholeNumber(v: unknown, key: string): number {
+  const n = Number(v);
+  if (Number.isFinite(n) && !Number.isInteger(n)) throw new HttpError(400, `${key} must be a whole number`);
+  return n;
 }
 
 /** Whether the body names a folder and nothing else: the form that only files a report or dashboard (ADR 0040). */

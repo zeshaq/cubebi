@@ -125,6 +125,17 @@ O9 in task 6.1.5).
 | Security regressions like the `checkAuth` bug fixed on 2026-12-02 | Data exposure | Negative tests in `scripts/verify.sh` (wrong and missing tokens), authorisation test matrix in Phase 1, security review in Phase 6 |
 | PDF/PNG rendering does not match the screen | Deliveries look wrong | Render the same React components through print routes; visual checks in CI (epic 4.2) |
 
+## Reserved numbers
+
+Numbers of database migrations (`platform/migrations/`) and realm scripts (`keycloak/realm/`) that are taken before the file is on `main`. The
+orchestrator reserves a number here, by a pull request, before the package is built. Numbers reach `main` in rising order.
+
+| File | Number | Package | State |
+|---|---|---|---|
+| Migration | 0008 | Plan 1.6, package 2 (folders) | On `main` |
+| Migration | 0009 | Plan 1.6, package 3 (content permissions) | In work |
+| Realm script | 0007 | Plan 1.5, task 1.5.2 (the directory client) | Reserved |
+
 ## Keeping this roadmap honest
 
 - The roadmap lives in git next to the code. **The pull request that finishes a task ticks it on its phase
@@ -132,7 +143,7 @@ O9 in task 6.1.5).
 - Status values: Not started · In progress · ✅ Complete · Dropped (with the reason).
 - When scope changes, edit the phase page and add a line to its change log at the bottom.
 - Work passes [independent review gates](/guide/workflow#independent-review-gates), run by a separate reviewer on
-  Claude Fable: every epic's plan before building (gate P), every pull request at a tier set by its plan (G1),
+  Claude Opus 5.6: every epic's plan before building (gate P), every pull request at a tier set by its plan (G1),
   epics that spanned several pull requests (G2), and every phase before it is tagged (G3)
   ([ADR 0017](/decisions/0017-orchestrator-builder-reviewer)).
 - Each merged pull request adds an entry to the [build log](/history/build-log), and each significant choice gets

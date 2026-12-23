@@ -1,7 +1,6 @@
 // /api/reports: create, list, read, update, delete, the refusals (missing fields, bad ids, missing report, a query of the
 // wrong kind), Semantic SQL reports (a Developer saves one, an Explorer is refused; plan 1.6 package 1), filing a report in a
-// folder (plan 1.6 package 2), and that the old
-// /api/charts is gone.
+// folder (plan 1.6 package 2), a description that is not text (task 1.1.14), and that the old /api/charts is gone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, BASE, logout, me, objects, signIn, testUser, uniqueName, deletedFolderId, deletedReportId, QUERY, useSession } from './lib.mjs';
@@ -79,6 +78,23 @@ test('PUT without a name or a query is refused with 400 and changes nothing', as
   assert.equal((await api('GET', `/api/reports/${c.id}`)).body.name, c.name);
 });
 
+test('a description that is null or not text is refused with 400 on POST and PUT, and nothing is stored', async (t) => {
+  const o = objects(t);
+  const c = await o.report({ description: 'made by the API tests' });
+  const list = async () => (await api('GET', '/api/reports')).body;
+  const before = await list();
+  const answers = [];
+  for (const description of [null, 5, {}]) {
+    const body = { name: uniqueName('baddescription'), query_kind: 'json', query: QUERY, description };
+    const post = await api('POST', '/api/reports', body);
+    o.adoptReport(post); // if the server wrongly created it, it is still deleted after the test
+    const put = await api('PUT', `/api/reports/${c.id}`, body);
+    for (const [method, res] of [['POST', post], ['PUT', put]]) answers.push([method, description, res.status, res.body.error]);
+  }
+  assert.deepEqual(answers, [null, 5, {}].flatMap((d) => ['POST', 'PUT'].map((m) => [m, d, 400, 'description must be a string'])));
+  assert.deepEqual(await list(), before, 'a refused POST creates nothing and a refused PUT changes nothing');
+});
+
 test('bad report ids are refused with 400, also one above what the database can hold', async () => {
   for (const bad of ['abc', '0', '-1', '1.5', '1e3x', '2147483648']) {
     for (const [method, body] of [['GET'], ['PUT', { query_kind: 'json', name: uniqueName('badid'), query: QUERY }], ['PUT', { folder_id: null }], ['DELETE']]) {
@@ -87,6 +103,12 @@ test('bad report ids are refused with 400, also one above what the database can 
       assert.deepEqual(res.body, { error: 'bad id' });
     }
   }
+});
+
+test('the largest id the database can hold is an id: 404, not 400', async () => {
+  // The one literal id of these tests (plan 2.7, "API faults"): no copy has made two billion reports.
+  const res = await api('GET', '/api/reports/2147483647');
+  assert.deepEqual([res.status, res.body], [404, { error: 'Not found' }]);
 });
 
 test('a report the test deleted is missing: GET and PUT answer 404', async (t) => {

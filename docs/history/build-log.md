@@ -10394,6 +10394,61 @@ configuration, model or container change.
   merged while agents work in other slots. This one is: `main` moves on GitHub only, and no local ref moves while an agent runs.
 - `./scripts/verify.sh` on the live stack before the merge: "All 197 checks passed." The range holds no file the stack uses.
 
+## 2026-12-23 · Plan 2.7, "API faults" (task 1.1.14): a bad value gets a 400 that names it
+
+Plan `docs/plans/2.7-explore.md`, section "API faults", in its revision 3 (`7316f92`; gate P pass 2 approved `bd6979b`, see the review outcome). Built by `opus-builder` (Claude Opus 5.6) in slot 2 on branch
+`p1-1.1.14-api-bad-values`, from `093331f` (folders, not merged then). Standard tier. No setting, table, container or migration changes.
+
+**What was done**
+
+- **Ids above 2147483647.** Folders (1.6.2) had already given `parseId` its upper bound, one constant for every id, with unit tests and an API case for a
+  report's path. Nothing was changed there. Added: the API cases for a dashboard, a tile, `report_id` and `itemIds`, and 2147483647 itself, which is an
+  id (404).
+- **A report's `description`.** New `optionalText()` in `platform/src/validate.ts`: empty when left out; null and anything else that is not text is 400
+  `description must be a string`, on `POST` and `PUT`. A dashboard still takes null as empty.
+- **The query log's `limit`.** New `wholeNumber()` in the same file: a finite number that is not whole is 400 `limit must be a whole number`. The other
+  readings stay: left out, `0` and `abc` are 100, `-5` is 1, `5000` is 1000.
+- The [HTTP API](/reference/http-api) page says all of this. The lines the security page cites in the two route files kept their numbers.
+
+**What a script may notice**
+
+- A number or an object as a report's description was stored as text (201 or 200). It is a 400 now, as the plan says.
+- A `limit` such as `0.5` or `5000.5` was moved into the range first and answered 200. By the plan's rule it is a 400 too: the check is on the value sent,
+  not on the clamped one.
+
+**Problems and fixes**
+
+- The plan has every new case answer 500 on the unchanged commit. The control showed that this holds for a null description and `limit=1.5` only. The ids were already fixed by
+  folders, and a description that is a number or an object was accepted, not refused.
+- The plan wants proof that a refused save leaves no audit record. The test files cannot read the audit log: `scripts/test-api.sh` gives them no Admin, and that script
+  belonged to another package. So the unit tests prove it (a refused save sends nothing to the database), and it was counted once by hand on the copy.
+
+**How it was verified**
+
+- **The control, on a copy of `093331f`:** `POST` and `PUT` with a null description and `limit=1.5` answered 500 (database errors 23502 and 22P02 in the platform's log).
+  5 and `{}` were stored, eight requests with the id 2147483648 answered 400 already. The two new cases for the faults failed there.
+- **On a copy of the change,** the same requests: each 400 with its text, the readings of `limit` named above still 200, and 2147483647 a 404. Between the first and the last of them
+  `audit_log` got no record (on the base it got four, for the saves it accepted), and the platform logged no error. The content hash was the same before and after.
+- **Deliberate faults:** seven, put one at a time into a scratch copy of the platform's code; the unit tests caught each one.
+- **`./scripts/rehearse-rebuild.sh --worktree`:** `REHEARSAL PASSED.`, with all 203 checks of `verify.sh`, 112 test-file cases of the API tests with none failed, `API TESTS PASSED` and 246 browser checks.
+- Platform: 1326 unit tests, lint, types and format. The 104 tests of `tests/web/` (the cited lines of the security page among them), the 44 of `tests/cube/`.
+- **The docs build** of `CLAUDE.md`: exit 0, before this entry was written. On the final pages the package mirror could not be reached from a container, so they were built with the
+  same image and the installed modules, without a network and with a stand-in for `git` (which only gives the "Last updated" times): exit 0.
+- **CI time:** the new cases take well under a second on this host. In the last finished run (`80b0869`, folders) `static` took 1m01s and `api (core)` 8m59s of its 20 minutes.
+- **Not verified:** a description or a name that holds a NUL character. It was not part of the task; by the code it still reaches Postgres and answers 500.
+
+**Review outcome (orchestrator, 2026-12-23)**
+
+- **G1 pass 1** (standard, `093331f..86592fb`): approve, 0 blockers, 1 should fix, 8 notes. **Approved head: `86592fb`.** Reviewer: `fable-reviewer`, reported Claude
+  Fable 5.2. Report: `docs/history/reviews/2026-12-23-g1-1.1.14-api-faults.md`.
+- **S1, the record of the plan's approval.** The section was built in revision 3, which came after the approved commit `bd6979b`. It holds the "smallest correction" of finding S7 of that
+  same gate P pass (the upper bound proven in a unit test, one `GET` with the literal id, the file list and the neighbours) and the owner's answer on the task, nothing else. A pass
+  of its own was not run; this review compared the two texts and has no objection to the content. The line at the top of this entry names the revision now.
+- **Notes not taken here:** a NUL character in a name or description, and an audit case for a refused save; neither has a task yet.
+- **The builder's fingerprint comparison failed, and the owner accepted it** on 2026-12-23. One remote-tracking ref had moved by a fetch of another session of theirs. The seven
+  live containers had new start times: the host's Docker service crashed during the build, and the orchestrator started them again.
+- The review's comparison: no rule broken. The items to attribute were the work of the builder in slot 3; 28 unnamed volumes that came and went were those of its self-test's containers.
+- The orchestrator repeated the platform, web and hook tests on the whole tree before the commit: the numbers above.
 ## 2026-12-22 · Plan 1.1 package 12 (task 1.1.13, first half): nine slots
 
 Built in slot 2 (security tier) on the checkpoint of folders (task 1.6.2), beside its review, by two builders one after the other. Nine builders can now
