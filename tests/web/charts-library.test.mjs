@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { chartLibrary } from '../../web/client/src/components/charts/library.js';
+import { chartLibrary, libraryFor } from '../../web/client/src/components/charts/library.js';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -45,7 +45,7 @@ test('failure stays visible until reload without repeating a rejected import', a
   assert.equal(library.snapshot().status, 'failed');
 });
 
-test('ECharts loads dynamically through EChart alone', () => {
+test('ECharts imports stay inside the lazy runtime and never load the full library', () => {
   const root = new URL('../../web/client/src/', import.meta.url);
   const imports = (s) => [...s.matchAll(/(?:\b(?:import|require)\s*\(?|\bfrom)\s*['"]echarts(?:\/[^'"]*)?['"]/g)].map(([match]) => match);
   for (const code of ["import 'echarts'", "import { init } from 'echarts/core'", "export * from 'echarts'", "require('echarts')"]) {
@@ -53,7 +53,13 @@ test('ECharts loads dynamically through EChart alone', () => {
   }
   const found = readdirSync(root, { recursive: true }).filter((file) => /\.jsx?$/.test(file))
     .flatMap((file) => imports(readFileSync(new URL(file, root), 'utf8')).map((match) => [file, match]));
-  assert.deepEqual(found, [['components/charts/EChart.jsx', "import('echarts'"]]);
+  assert.ok(found.length);
+  for (const [file, match] of found) {
+    assert.match(file, /^components\/charts\/runtime\//);
+    assert.match(match, /echarts\/(core|renderers|features|components|charts)['"]$/);
+  }
+  const library = readFileSync(new URL('components/charts/library.js', root), 'utf8');
+  assert.doesNotMatch(library, /(?:from|import)\s*['"]\.\/runtime\//);
   const print = new URL('print/ready.js', root);
   if (existsSync(print)) {
     const code = readFileSync(print, 'utf8');
@@ -70,4 +76,11 @@ test('a load finishing after every chart leaves is reused by the next chart', as
   assert.equal(library.snapshot().status, 'ready');
   library.subscribe(() => {}); await flush();
   assert.equal(loads, 1);
+});
+
+test('chart series share a loader across repetitions and changes of order', () => {
+  const chart = (...types) => libraryFor({ series: types.map(type => ({ type })) });
+  assert.equal(chart('line', 'bar', 'line'), chart('bar', 'line'));
+  assert.notEqual(chart('scatter'), chart('scatter', 'heatmap'));
+  assert.notEqual(chart('pie'), chart('bar'));
 });

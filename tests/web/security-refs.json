@@ -78,7 +78,7 @@
     "platform/src/routes/queryLog.ts:17": "export function isInternalAuthorized(",
     "proxy/Caddyfile:46": "(security_headers) {",
     "proxy/Caddyfile:170": "@keycloak path /auth /auth/*",
-    "proxy/Caddyfile:228": "@foreign expression `{http.request.hostport} != \"{$CUBEBI_ADMIN_HOSTPORT}\"`",
+    "proxy/Caddyfile:230": "@foreign expression `{http.request.hostport} != \"{$CUBEBI_ADMIN_HOSTPORT}\"`",
     "proxy/Caddyfile:127": "header_up Cookie `(^|;[ \\t]*)cubebi_[^;]*` \"\"",
     "proxy/Caddyfile:30": "No access log: nothing here turns one on",
     "proxy/Caddyfile:39": "protocols h1",

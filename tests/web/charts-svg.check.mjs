@@ -1,5 +1,6 @@
 // With npm ci in web/, run node tests/web/charts-svg.check.mjs. Real Cube pivots and real ECharts, without a server.
 import { createRequire } from 'node:module';
+import { libraryFor } from '../../web/client/src/components/charts/library.js';
 import assert from 'node:assert/strict';
 import { describe } from '../../web/client/src/components/charts/shape.js';
 import { whatToDraw } from '../../web/client/src/components/charts/registryRules.js';
@@ -7,7 +8,22 @@ import { CHART } from '../../web/client/src/tokens.js';
 
 const load = createRequire(new URL('../../web/package.json', import.meta.url));
 const { ResultSet } = load('@cubejs-client/core');
-const echarts = load('echarts');
+
+async function runtime(option) {
+  const library = libraryFor(option);
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      const { status, echarts } = library.snapshot();
+      if (status === 'failed' || status === 'ready') {
+        leave();
+        if (status === 'failed') reject(new Error('Chart runtime import failed'));
+        else resolve(echarts);
+      }
+    };
+    const leave = library.subscribe(check);
+    check();
+  });
+}
 
 function example(count, groups, data) {
   const measures = ['sales.total', 'sales.net'].slice(0, count);
@@ -24,6 +40,8 @@ function example(count, groups, data) {
 }
 
 const cases = [
+  ['pie', example(1, 1, [['East', 4], ['West', 3]])],
+  ['bar', example(1, 1, [['East', 4], ['West', 3]])],
   ['scatter', example(2, 2, [['East', 'One', 14, -1], ['West', 'Two', -2, 4], ['East', 'Two', 14, null]])],
   ['scatter', example(2, 1, [['East', 0, 0]])],
   ['heatmap', example(1, 2, [['East', 'One', -2], ['West', 'Two', 10], ['East', 'Two', 0]])],
@@ -38,6 +56,7 @@ for (const [id, sample] of cases) {
   for (const [theme, pal] of Object.entries(CHART)) {
     const { text, option } = whatToDraw({ type, ...sample, pal, options: {}, height: 300 });
     assert.ok(option, `${id}: ${text}`);
+    const echarts = await runtime(option);
     const chart = echarts.init(null, null, { renderer: 'svg', ssr: true, width: theme === 'light' ? 800 : 360, height: 300 });
     try {
       chart.setOption({ ...option, animation: false });

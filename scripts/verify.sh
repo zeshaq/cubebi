@@ -4329,6 +4329,9 @@ check "index.html is served no-cache (/ and /index.html)" \
   "$(hv root Cache-Control)/$(hv index Cache-Control)" "no-cache/no-cache"
 check "a hashed asset (${asset:-none found}) is served immutable" "$(hv asset Cache-Control)" \
   "public, max-age=31536000, immutable"
+heads compressed -H "Accept-Encoding: gzip" "$B${asset:-/assets/none.js}"
+check "hashed client code accepts gzip and varies by encoding" \
+  "$(hv compressed Content-Encoding)/$(hv compressed Vary)" "gzip/Accept-Encoding"
 heads theme "$B/theme-init.js"
 check "theme-init.js (no hash in its name) is served, no-cache and not immutable" \
   "$(status_of theme) $(hv theme Cache-Control)" "200 no-cache"

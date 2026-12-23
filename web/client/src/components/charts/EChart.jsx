@@ -1,22 +1,21 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Skeleton from '../../ui/Skeleton.jsx';
 import ErrorState from '../../ui/ErrorState.jsx';
-import { chartLibrary } from './library.js';
+import { libraryFor } from './library.js';
 import { markOfPoint } from '../interaction/marks.js';
 import { pickForClick } from './pickForClick.js';
 import './charts.css';
 
-/** Draws an ECharts option as SVG. The only module that imports ECharts. `name` is what the drawing is for assistive technology. */
-const shared = chartLibrary(() => import('echarts'));
 const strings = {
   slow: 'The chart is taking long to load.',
   failed: 'The chart could not be drawn: a part of the app is missing. Save your work first, then load the page again.',
   reload: 'Load again',
 };
 
-export default function EChart({ library = shared, ...props }) {
+/** Draw an option as SVG. A library can be supplied for a static render. */
+export default function EChart({ option, library = libraryFor(option), ...props }) {
   const { status, echarts } = useSyncExternalStore(library.subscribe, library.snapshot, library.snapshot);
-  if (status === 'ready') return <Drawing {...props} echarts={echarts} />;
+  if (status === 'ready') return <Drawing option={option} {...props} echarts={echarts} />;
   if (status === 'failed') {
     return (
       <>
