@@ -423,6 +423,13 @@ describe('the class of every entry of the permission table', () => {
       'PUT /api/dashboards/:id/items/:itemId edit dashboard',
       'DELETE /api/dashboards/:id/items/:itemId edit dashboard',
       'PUT /api/dashboards/:id/order edit dashboard',
+      'GET /api/dashboards/:id/draft edit dashboard',
+      'HEAD /api/dashboards/:id/draft edit dashboard',
+      'PUT /api/dashboards/:id/draft edit dashboard',
+      'GET /api/dashboards/:id/versions edit dashboard',
+      'HEAD /api/dashboards/:id/versions edit dashboard',
+      'POST /api/dashboards/:id/publish edit dashboard',
+      'POST /api/dashboards/:id/restore edit dashboard',
       'GET /api/dashboard-links/:slug view dashboard',
       'HEAD /api/dashboard-links/:slug view dashboard',
       'PUT /api/dashboards/:id/slug edit dashboard',
@@ -499,6 +506,16 @@ describe('through the app', () => {
     'PUT /api/dashboards/:id': { name: 'x' },
     'POST /api/dashboards/:id/items': { report_id: ID },
     'PUT /api/dashboards/:id/items/:itemId': { width: 2 },
+    'PUT /api/dashboards/:id/draft': {
+      revision: 1,
+      change: {
+        method: 'PUT',
+        path: `/api/dashboards/${ID}`,
+        body: { name: 'new', description: '', date_range: null },
+      },
+    },
+    'POST /api/dashboards/:id/publish': { revision: 1 },
+    'POST /api/dashboards/:id/restore': { revision: 1, number: 1 },
     'PUT /api/dashboards/:id/slug': { slug: 'target' },
     'PUT /api/dashboards/:id/order': { itemIds: [ID] },
     'POST /api/dashboards/:id/presets': { name: 'filter', view: '', shared: false },
@@ -520,6 +537,18 @@ describe('through the app', () => {
       const levels: (Level | null)[] = [null, 'view', 'edit', 'full'];
       for (const have of levels) {
         app.reset();
+        if (/\/(draft|restore|publish|versions)$/.test(e.name))
+          Object.assign(app.world.dashboards[0]!, {
+            revision: 1,
+            published_version: 1,
+            document: {
+              formatVersion: 1,
+              title: 'D',
+              description: '',
+              settings: { timeZone: null, crossFilter: false, dateRange: null },
+              widgets: [],
+            },
+          });
         app.world.grants = [];
         app.world.grant('report', ID, 'everyone', 'full'); // what a tile shows; the object under test is set next
         app.world.grants = app.world.grants.filter((g) => g[`${e.on}_id`] !== ID);

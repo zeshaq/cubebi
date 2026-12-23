@@ -131,6 +131,7 @@ describe('readMigrations', () => {
       '0010_dashboard_documents.sql',
       '0011_dashboard_presets.sql',
       '0012_dashboard_slugs.sql',
+      '0013_dashboard_versions.sql',
     ]);
   });
 
