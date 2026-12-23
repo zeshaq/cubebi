@@ -59,6 +59,28 @@ class Dashboard(unittest.TestCase):
     def handoff(self, *args):
         self.called = args
 
+    def test_advisory_command(self):
+        main = dashboard['pool']['main']
+        root = main.__globals__['ROOT']
+        with patch.object(sys, 'argv', ['pool', 'advise', 'base', 'head']), \
+             patch.dict(main.__globals__, main_tree=lambda r: r, commit=lambda r, ref: ref), \
+             patch.object(pool_review.subprocess, 'run') as check, patch.object(pool_review, 'advise') as advise:
+            main()
+        self.assertEqual(check.call_args.args[0], ['scripts/check-secrets.sh', '--range', 'base..head'])
+        advise.assert_called_once_with(root, 'base', 'head', main.__globals__['tracked'])
+
+    def test_partial_review_reports_success_and_fails_batch(self):
+        from contextlib import nullcontext
+        def review(diff, fd):
+            if diff == b'bad':
+                raise RuntimeError('missing')
+            return 'CLEAN'
+        with patch.object(pool_review, 'patches', return_value=[b'bad', b'good']), \
+             patch.object(pool_review, 'review', review), patch('builtins.print') as output:
+            with self.assertRaisesRegex(RuntimeError, 'group 1'):
+                pool_review.advise('.', 'a', 'b', lambda *args: nullcontext((1, 7)))
+        output.assert_any_call('Group 2, reviewer 1', '"CLEAN"', flush=True)
+
     def test_local_reviewer(self):
         reply = dict(is_error=False, subtype='success', result='CLEAN', modelUsage={'claude-opus-5-6': {}})
         with patch.object(pool_review.subprocess, 'check_output', return_value=json.dumps(reply)) as run:

@@ -53,6 +53,7 @@ def review(diff, fd):
             or not response["result"].strip()):
         raise RuntimeError("incomplete Claude review")
     usage = response.get("modelUsage")
+    # Reject ambiguous multi-model responses rather than attributing them to Opus.
     if not isinstance(usage, dict) or set(usage) != {MODEL}:
         raise RuntimeError(f"could not verify review model {MODEL}")
     return response["result"].strip()
@@ -65,6 +66,15 @@ def advise(root, base, head, tracked):
 
     groups = list(patches(root, base, head))
     print(f"Advisory review ({MODEL}, {EFFORT}) {base}..{head}", flush=True)
+    failed = []
     with ThreadPoolExecutor(max_workers=len(SLOTS)) as pool:
-        for i, (slot, result) in enumerate(pool.map(run, groups), 1):
+        jobs = [pool.submit(run, group) for group in groups]
+        for i, job in enumerate(jobs, 1):
+            try:
+                slot, result = job.result()
+            except (RuntimeError, OSError) as exc:
+                failed.append(f"group {i}: {exc}")
+                continue
             print(f"Group {i}, reviewer {slot}", json.dumps(result), flush=True)
+    if failed:
+        raise RuntimeError("Incomplete advisory review: " + ", ".join(failed))
