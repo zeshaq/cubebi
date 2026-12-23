@@ -30,6 +30,7 @@ import { registerDashboardLinks } from './routes/dashboardLinks.js';
 import { registerPresets } from './routes/presets.js';
 import { registerDirectory } from './routes/directory.js';
 import { registerFolders } from './routes/folders.js';
+import { registerInbox } from './routes/inbox.js';
 import { registerGrants } from './routes/grants.js';
 import { registerPeople } from './routes/people.js';
 import { registerQueryLog } from './routes/queryLog.js';
@@ -84,7 +85,15 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   app.use(checkRender);
   // These answers name people. Cover failures before the route, including parser errors.
   app.use(
-    [PATHS.adminPeople, PATHS.adminGroups, PATHS.people, PATHS.reportGrants, PATHS.dashboardGrants, PATHS.folderGrants],
+    [
+      PATHS.inbox,
+      PATHS.adminPeople,
+      PATHS.adminGroups,
+      PATHS.people,
+      PATHS.reportGrants,
+      PATHS.dashboardGrants,
+      PATHS.folderGrants,
+    ],
     (_req, res, next) => {
       res.set('Cache-Control', 'no-store');
       next();
@@ -134,6 +143,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
   // The content routes check the person's access to the object (src/contentAccess.ts, ADR 0041), and the reports route also a
   // permission that depends on the kind of query, so they are given the same refusal hook.
+  registerInbox(app, pool);
   registerGrants(app, pool, onRefused);
   registerPeople(app, pool);
   registerDirectory(app, config, log, overrides.directoryFetch);

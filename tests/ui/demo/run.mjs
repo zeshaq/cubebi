@@ -10,9 +10,11 @@ import { Browser } from '../driver.mjs';
 import { cubes, dashboard, result } from './fixture.mjs';
 
 const loads = [];
+const read = [];
 const me = { username: 'demo-viewer', displayName: 'Demo Viewer', role: 'viewer', sub: 'test',
   permissions: ['content.read', 'cube.meta', 'cube.query'], groups: [] };
 const api = new Map([
+  ['/api/inbox/unread', { count: 0, viewAs: false }], ['/api/inbox', { items: [], viewAs: false }],
   ['/api/folders', []], ['/api/me', me], ['/api/dashboards', [dashboard]], ['/api/dashboards/1', dashboard],
   ['/api/dashboards/1/presets', []], ['/api/reports', dashboard.items.map(t => t.report)],
   ['/cubejs-api/v1/meta', { cubes }],
@@ -22,6 +24,15 @@ for (const { report } of dashboard.items) api.set('/api/reports/' + report.id, r
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if (path === '/api/inbox/read' && req.method === 'POST') {
+    let data = '';
+    req.on('data', chunk => { data += chunk; });
+    return req.on('end', () => {
+      read.push(JSON.parse(data));
+      api.get('/api/inbox/unread').count = 0;
+      res.writeHead(204).end();
+    });
+  }
   if (path === '/favicon.ico') return res.writeHead(204).end();
   if (api.has(path) || path === '/cubejs-api/v1/load') {
     let body = api.get(path);
@@ -79,6 +90,19 @@ try {
       await checkContrast(page, title);
       assert.ok((await page.tabOrder()).length > 0);
     }
+    const shared = { id: 2, kind: 'shared', count: 1, updatedAt: '2025-01-01T12:00:00Z', readAt: null };
+    api.get('/api/inbox').items = [
+      { ...shared, object: { kind: 'dashboard', name: dashboard.name, id: 1 } },
+      { ...shared, id: 1, object: null },
+    ];
+    api.get('/api/inbox/unread').count = 2;
+    await page.goto('#/inbox');
+    await assertAccessible(page, [heading('Inbox'), ['button', 'Mark all as read'], ['link', 'Inbox, 2 unread items']]);
+    await checkContrast(page, 'Inbox');
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main .list a')].map(a => a.hash)), ['#/dashboards/1']);
+    await page.click('main button', 'Mark all as read');
+    await page.waitFor(() => !document.querySelector('.inbox-count'), 'inbox count cleared');
+    assert.deepEqual(read.at(-1), { through: 2 });
     me.permissions.push('content.write');
     me.role = 'explorer';
     await page.goto('#/explore');

@@ -75,8 +75,17 @@ export default async function sharing(t) {
       t.equal(writes().length, 2, 'one grant per report');
       await reader.goto(address);
       t.equal(await reader.texts('.tile-title'), names, 'both reports visible');
+      await reader.goto('#/inbox');
+      await contains(reader, board.name);
+      const notices = (await ask(reader, 'GET', '/api/inbox')).body.items;
+      const shared = notices.filter((n) => [board.name, ...names].includes(n.object?.name));
+      t.equal(shared.length, 3, 'one notice per grant');
+      await reader.click('main button', 'Mark all as read');
+      await reader.waitFor(() => !document.querySelector('.inbox-count'), 'the share count clears');
       await panelButton(owner, 'Remove');
       await owner.settled();
+      const revoked = (await ask(reader, 'GET', '/api/inbox')).body.items;
+      t.equal(revoked.find((n) => n.id === shared.find((i) => i.object.name === board.name).id)?.object, null, 'the revoked notice names nothing');
       await reader.goto(address);
       await contains(reader, 'You do not have access to this');
       t.ok(!(await reader.text('body')).includes(board.name), 'the refusal does not name the dashboard');
@@ -152,6 +161,9 @@ export default async function sharing(t) {
       const me = (await ask(manager, 'GET', '/api/me')).body;
       const grant = { principal_type: 'user', principal: me.sub, level: 'full' };
       t.equal((await ask(owner, 'PUT', path, grant)).status, 200, 'the manager has full access');
+      const notices = (await ask(manager, 'GET', '/api/inbox')).body.items;
+      const ids = notices.filter(n => n.object?.name === board.name).map(n => n.id);
+      t.equal((await ask(manager, 'POST', '/api/inbox/read', { ids })).status, 204, 'acknowledge the direct grant');
       manager.allowStatus(path, 409);
       manager.allowStatus(path, 400);
       await manager.goto('#/dashboards/' + board.id);

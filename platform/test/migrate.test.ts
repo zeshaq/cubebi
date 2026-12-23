@@ -135,6 +135,7 @@ describe('readMigrations', () => {
       '0014_download_audit.sql',
       '0015_job_queue.sql',
       '0016_job_runs.sql',
+      '0017_notices.sql',
     ]);
   });
 

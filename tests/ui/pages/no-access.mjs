@@ -11,7 +11,7 @@ export default async function noAccess(t) {
       await page.goto(hash);
       t.equal(await page.text('.no-access'), 'Not available Your role does not allow this', 'the refusal');
       t.equal(page.requests.filter((r) => r.path.startsWith('/cubejs-api/')).length, 0, 'the number of requests to Cube');
-      t.equal(await page.eval(() => [...document.querySelectorAll('.rail-items a')].map((a) => a.innerText.trim() || a.textContent.trim())), ['Home', 'Dashboards', 'Reports'], 'the items of the rail');
+      t.equal(await page.eval(() => [...document.querySelectorAll('.rail-items a')].map((a) => a.innerText.trim() || a.textContent.trim())), ['Inbox', 'Home', 'Dashboards', 'Reports'], 'the items of the rail');
       await tabOrder(t, page, USER, []);
       await showsTheme(t, page);
       await fits(t, page);

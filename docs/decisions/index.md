@@ -52,6 +52,7 @@ one's status is updated to say so.
 | [0050](0050-dashboard-document) | The dashboard document | Accepted | 2026-12-23 |
 | [0051](0051-english-client) | English client text and extraction | Accepted | 2026-12-24 |
 | [0053](0053-charts) | Chart types and options | Accepted | 2026-12-22 |
+| [0073](0073-inbox) | The inbox | Accepted | 2026-12-24 |
 
 Decisions still open are listed in the [roadmap](/roadmap/#decisions-needed-before-a-phase-starts).
 
