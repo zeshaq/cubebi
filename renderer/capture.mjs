@@ -2,13 +2,13 @@
 // print route. Limit rows after it lays out the data and before rasterising.
 export async function capture(page, format, selector) {
   const timeout = 10000;
+  const target = page.locator(selector);
+  await target.waitFor({ state: 'visible', timeout });
   await page.waitForFunction(
     () => document.fonts.status === 'loaded' && !document.querySelector('.skeleton, [aria-busy="true"]'),
     null,
     { timeout },
   );
-  const target = page.locator(selector);
-  await target.waitFor({ state: 'visible', timeout });
   await target.evaluate(
     (element, limit) => {
       const paper = element.closest('.paper');

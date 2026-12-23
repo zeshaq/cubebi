@@ -4,6 +4,7 @@ import { chromium } from 'playwright-core';
 import { routeFor } from './routes.mjs';
 import { capture } from './capture.mjs';
 
+process.stdin.setEncoding('utf8');
 let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 const { kind, id, format, ticket, tile, search } = JSON.parse(raw);
@@ -73,11 +74,10 @@ try {
       }
       if (action !== 'asset' || !/^\/(?:theme-init\.js|assets\/[\w.-]+)?$/.test(path)) throw Error();
       const file = path === '/' ? '/index.html' : path;
-      const contentType = file.endsWith('.js')
-        ? 'application/javascript'
-        : file.endsWith('.css')
-          ? 'text/css'
-          : 'text/html';
+      const contentType = {
+        html: 'text/html', js: 'application/javascript', mjs: 'application/javascript', css: 'text/css',
+        svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', woff: 'font/woff', woff2: 'font/woff2',
+      }[file.split('.').pop()] || 'application/octet-stream';
       await route.fulfill({
         body: await readFile('./static' + file),
         contentType,

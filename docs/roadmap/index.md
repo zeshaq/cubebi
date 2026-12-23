@@ -7,6 +7,8 @@ It follows the [platform design](/design/platform) and draws on the [Cloud vs Co
 
 **Development workflow (2026-12-23):** Codex uses the owner-approved [lightweight development loop](/guide/workflow#lightweight-codex-development-active). Comprehensive release verification is tracked by task 5.10.6 before DataMesh production. Previous plans and review records remain available.
 
+[Portable dashboards](/reference/dashboard-format#portable-files), optional [PNG and PDF downloads](/guide/downloads), [offline installation](/runbooks/offline-bundle) and [upgrade and load tests](/runbooks/version-upgrade) are available. CI checks the demo dashboard in Chromium. Connected CLI updates, scheduled delivery and bundle signing remain open.
+
 ## How to read this
 
 - A **milestone** is an outcome a user can see. Each milestone is delivered by one **phase**.

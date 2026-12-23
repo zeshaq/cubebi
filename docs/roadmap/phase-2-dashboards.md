@@ -73,7 +73,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 [Dashboard controls](/reference/dashboard-format#sharing-a-filtered-view) now support typed filters, profile defaults,
 searchable values, saved views and highlighting. Use the [value menu](/guide/drill) to act on a mark or cell.
-Filter settings show tile reach, exclusions and compatible aliases. Semantic SQL rewrites use Cube. Layout files require existing reports. Full workbook exchange remains in 2.9.1.
+Filter settings show tile reach, exclusions and compatible aliases. Semantic SQL rewrites use Cube. Layout files require existing reports. [Portable files](/reference/dashboard-format#portable-files) include the reports. Connected CLI updates remain open under 2.9.2.
 
 ### 2.6 Charts and tables
 

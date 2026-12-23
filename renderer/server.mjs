@@ -58,6 +58,7 @@ const server = http.createServer(async (req, res) => {
   if (busy) return res.writeHead(503).end();
   busy = true;
   try {
+    req.setEncoding('utf8');
     let raw = '';
     for await (const chunk of req) {
       raw += chunk;

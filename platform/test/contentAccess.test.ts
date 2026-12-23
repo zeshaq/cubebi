@@ -562,7 +562,8 @@ describe('through the app', () => {
         if (have) app.world.grant(e.on, ID, 'user:made-up-sub-explorer', have);
         const a = await app.send(s, method, path, body);
         if (levels.indexOf(have) >= levels.indexOf(e.needs)) {
-          if (e.name.endsWith('/download')) expect(a.status).toBe(503); // Passed access checks, renderer absent.
+          if (e.name.endsWith('/download'))
+            expect(a.status).toBe(503); // Passed access checks, renderer absent.
           else expect(a.status, `with ${String(have)}`).toBeLessThan(300);
           expect(app.audit.records, `with ${String(have)}`).toEqual([]);
           continue;
