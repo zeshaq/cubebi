@@ -176,6 +176,7 @@ export default defineConfig({
           { text: 'Backup and restore', link: '/runbooks/backup-restore' },
           { text: 'Offline installation', link: '/runbooks/offline-bundle' },
           { text: 'Upgrade and load tests', link: '/runbooks/version-upgrade' },
+          { text: 'Service status', link: '/runbooks/service-status' },
           { text: 'People and access', link: '/runbooks/people-and-access' },
           { text: 'Directory federation', link: '/runbooks/directory-federation' },
         ],
