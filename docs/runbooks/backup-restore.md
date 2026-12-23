@@ -202,6 +202,10 @@ says "none (before migration 0008)" instead of a count.
 
 **4. Restore:**
 
+Dashboard presets are part of the app database from migration 0011. Treat backups as sensitive because
+the saved filter values may name customers. Restoring an older dump starts with an empty preset list.
+Restoring a newer dump restores both shared and private presets, including their owners.
+
 **A restore puts content permissions back to the dump's time.** Access revoked since then is back. After a dump from before migration 0009
 everyone has full access to everything in it. Check the grants before people sign in.
 

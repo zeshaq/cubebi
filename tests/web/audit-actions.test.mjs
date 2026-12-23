@@ -23,6 +23,13 @@ test("the client's actions are the platform's, in the same order", () => {
   assert.deepEqual(AUDIT_ACTIONS, platform);
 });
 
+test('shared preset actions are listed, in order', () => {
+  assert.deepEqual(
+    AUDIT_ACTIONS.filter((action) => action.startsWith('dashboard.preset.')),
+    ['dashboard.preset.save', 'dashboard.preset.delete'],
+  );
+});
+
 test('client actions contain no duplicates or blank entries', () => {
   assert.ok(AUDIT_ACTIONS.length > 0);
   assert.equal(new Set(AUDIT_ACTIONS).size, AUDIT_ACTIONS.length);

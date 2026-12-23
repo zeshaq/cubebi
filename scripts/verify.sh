@@ -605,11 +605,11 @@ AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.dele
 AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
-AUDIT_ACTIONS_SQL+=", 'dashboard.order'::text, 'refused'::text"
+AUDIT_ACTIONS_SQL+=", 'dashboard.preset.save'::text, 'dashboard.preset.delete'::text, 'dashboard.order'::text, 'refused'::text"
 # Migration 0006_view_as.sql (plan 1.4 package 8, ADR 0036) replaced the constraint by one that also lists these two.
 AUDIT_ACTIONS_SQL+=", 'view-as.start'::text, 'view-as.stop'::text"
 AUDIT_CHECKS="audit_log_action_check CHECK ((action = ANY (ARRAY[$AUDIT_ACTIONS_SQL])))"
-AUDIT_CHECKS+=" ; audit_log_object_type_check CHECK ((object_type = ANY (ARRAY['chart'::text, 'report'::text, 'folder'::text, 'dashboard'::text, 'dashboard_item'::text, 'route'::text])))"
+AUDIT_CHECKS+=" ; audit_log_object_type_check CHECK ((object_type = ANY (ARRAY['chart'::text, 'report'::text, 'folder'::text, 'dashboard'::text, 'dashboard_item'::text, 'dashboard_preset'::text, 'route'::text])))"
 AUDIT_CHECKS+=" ; audit_log_outcome_check CHECK ((outcome = ANY (ARRAY['ok'::text, 'refused'::text, 'failed'::text])))"
 AUDIT_TRIGGER="enabled=O timing=BEFORE level=statement events=UPDATE,DELETE,TRUNCATE columns=none when=none function=public.audit_log_append_only()"
 # How many non-internal triggers (audit_log_append_only alone) and rewrite rules (none) the table has (G1 pass 1 S1).
@@ -3785,6 +3785,19 @@ audit_log_checks "$(audit_log_readout)"
 folders_checks "$(folders_readout)"
 # Content permissions (migration 0009_content_permissions.sql, plan 1.6 package 3, ADR 0041): one check of the catalogue.
 grants_check "$(grants_readout)"
+# Check structure through the catalogue without reading private preset values.
+preset_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
+  select pg_get_userbyid(relowner),
+    (select string_agg(attname, ',' order by attname collate \"C\") from pg_attribute
+      where attrelid=t.oid and attnum>0 and not attisdropped and attnotnull),
+    (select count(*) from pg_constraint where conrelid=t.oid and contype='f' and convalidated
+      and confrelid='public.dashboards'::regclass and confdeltype='c'),
+    (select count(*) from pg_index where indrelid=t.oid and indisvalid and indisunique and indpred is not null),
+    (select count(*) from pg_constraint where conrelid=t.oid and contype='c' and convalidated)
+  from pg_class t where t.oid=to_regclass('public.dashboard_presets')" 2>/dev/null || true)"
+check "dashboard_presets has its owner, required columns, dashboard cascade, name indexes and checks" \
+  "$preset_shape" 'bi_app|created_at,dashboard_id,id,name,owner_sub,shared,updated_at,view|1|2|3'
+
 # Its read role and the sessions the scripts open on it (ADR 0038).
 bi_app_session_check .
 ops_role_check
@@ -3919,6 +3932,7 @@ ACCESS_SPECS=(
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
+  'GET /api/dashboards/0/presets -' 'POST /api/dashboards/0/presets {}' 'PUT /api/dashboards/0/presets/0 {}' 'DELETE /api/dashboards/0/presets/0 -'
   'GET /cubejs-api/v1/meta -' 'GET /cubejs-api/v1/load -' 'GET /cubejs-api/v1/cubesql/params -'
   'DELETE /cubejs-api/v1/running-query/verify-no-such-query -'
   'POST /api/admin/view-as {}' 'DELETE /api/admin/view-as -' 'POST /api/auth/logout-everywhere {}'

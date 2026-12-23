@@ -622,6 +622,7 @@ content_hash() {
   out="$(psql_q -c "select coalesce(json_agg(t order by t.id), '[]') from reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboards t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_items t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from dashboard_presets t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from folders t" \
     -c "select coalesce(json_agg(g order by g.kind, g.id, g.principal_type, g.principal), '[]') from (select $kind, principal_type, principal, level from content_grants) g" 2>/dev/null)" || return 1
   printf '%s' "$out" | sha256sum | cut -c1-64

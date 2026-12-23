@@ -448,6 +448,8 @@ unmatched):
 | `GET`/`HEAD /api/me`, `POST /api/auth/logout`, `POST /api/auth/logout-everywhere` | `signed-in` |
 | `GET`/`HEAD` of `/api/reports`, `/api/reports/:id`, `/api/folders`, `/api/dashboards`, `/api/dashboards/:id` | `content.read` |
 | `POST /api/reports`; `PUT`, `DELETE /api/reports/:id`; `POST /api/folders`; `PUT`, `DELETE /api/folders/:id`; `POST /api/dashboards`; `PUT`, `DELETE /api/dashboards/:id`; `POST /api/dashboards/:id/items`; `PUT`, `DELETE /api/dashboards/:id/items/:itemId`; `PUT /api/dashboards/:id/order` | `content.write`; for a report with `query_kind` `sql` the `POST` and the `PUT` also need `cube.semantic-sql`, refused with the same 403 and record (a `PUT` of only `folder_id` does not: it files the report and saves no query) |
+| `GET`/`HEAD /api/dashboards/:id/presets` | `content.read` with view on the dashboard |
+| `POST /api/dashboards/:id/presets`, `PUT` and `DELETE /api/dashboards/:id/presets/:presetId` | `content.write` with view for the person's own presets or edit for shared ones |
 | `GET`/`HEAD` and `PUT` for `/api/reports/:id/grants`, `/api/dashboards/:id/grants`, `/api/folders/:id/grants`; `GET`/`HEAD /api/people` | `content.write`; the grant routes also require full content access |
 | `GET`/`HEAD /api/query-log` | `query-log.read` |
 | `GET`/`HEAD /api/audit-log` | `admin`, with the effective role: an admin under a lower role's view-as context is refused |
@@ -726,7 +728,7 @@ Creating and changing folders happen one after the other (a table lock), so two 
 | Database | Role | Tables |
 |---|---|---|
 | `warehouse` | `cube_reader` (read-only) | Schema `sales`: `customers`, `products`, `orders`, `order_items` |
-| `bi_app` | `bi_app` (owner) | `folders`, `reports` (`charts` until migration 0007), `dashboards`, `dashboard_items`, `content_grants` (migration 0009), `query_log`, `sessions`, `signed_out_everywhere`, `audit_log`, `schema_migrations` |
+| `bi_app` | `bi_app` (owner) | `folders`, `reports` (`charts` until migration 0007), `dashboards`, `dashboard_items`, `content_grants` (migration 0009), `dashboard_presets` (migration 0011), `query_log`, `sessions`, `signed_out_everywhere`, `audit_log`, `schema_migrations` |
 | `keycloak` | `keycloak` (owner; created by `cubebi-db-setup`, not by the first-start script) | Keycloak's own tables, created and upgraded by Keycloak. No privilege for `PUBLIC`; `keycloak` has none on `bi_app` or `warehouse`. Backed up with `bi_app` (`backups/keycloak-…dump`, which holds the realms' signing keys and the client secret) and restored by the [runbook](/runbooks/backup-restore#restore-the-keycloak-database); during a restore the previous database is kept as `keycloak_saved_…` until the operator drops it |
 
 **The read role `cubebi_ops`** ([ADR 0038](/decisions/0038-ops-read-role)) is for the scripts' and the runbook's reads of
@@ -879,7 +881,7 @@ append-only.
 | `actor_name` | `text` | The username at the time, cut to 255 characters (empty when the token had none); never a display name or an e-mail claim (an identity provider whose usernames are e-mail addresses stores those as usernames) |
 | `action` | `text`, `CHECK` | One of the actions below (the check of `0008_folders.sql`: 0006, 0007 and 0008 each replaced the one before, to add their actions) |
 | `outcome` | `text`, `CHECK` `ok`, `refused`, `failed` | Fixed per action |
-| `object_type` | `text`, `CHECK` `chart`, `report`, `folder`, `dashboard`, `dashboard_item`, `route`, or null | Fixed per action |
+| `object_type` | `text`, `CHECK` `chart`, `report`, `folder`, `dashboard`, `dashboard_item`, `dashboard_preset`, `route`, or null | Fixed per action |
 | `object_id` | `text`, or null | A numeric id; for a refusal the name of the permission table entry (`POST /api/reports`, `cube sql`), never the raw path |
 | `detail` | `jsonb`, default `{}` | Only the keys of the action, each a fixed code or a number; for `view-as.start`, the context's names of the fixed form (task 1.4.6, the one detail taken from a request body) |
 
@@ -896,6 +898,7 @@ append-only.
 | `dashboard.create`, `dashboard.update` | ok, `dashboard` | none | In the change's transaction |
 | `dashboard.delete` | ok, `dashboard` | `cascaded_items` | In the change's transaction |
 | `dashboard.item.add`, `dashboard.item.update`, `dashboard.item.remove` | ok, `dashboard_item` | `dashboard_id` | In the change's transaction |
+| `dashboard.preset.save`, `dashboard.preset.delete` | ok, `dashboard_preset` | `dashboard_id` | Only shared presets, in the change's transaction |
 | `dashboard.order` | ok, `dashboard` | `dashboard_id` | In the change's transaction |
 | `view-as.start` | ok, none | `role` (one of the four), `groups` (0 to 20 names, sorted), `country` (a name or null): the context ([View as](#view-as)) | In the start's transaction: no context without its record |
 | `view-as.stop` | ok, none | `reason`: `stopped` (the admin, in the stop's transaction), `role-lost` (a session check whose real role is no longer admin), `signed-out`, `session-ended` (a session check ended the session), `expired` (the purge, with its time) or `replaced` (a sign-in that deleted the row whose cookie came with it, in its transaction, for the deleted row's person) | Each only when the statement reports that it removed a context; all but `stopped` and `replaced` after the fact |
