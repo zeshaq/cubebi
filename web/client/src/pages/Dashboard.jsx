@@ -6,6 +6,7 @@ import { draftRequest, publishRequest, restoreRequest } from '../components/dash
 import '../components/dashboard/history.css';
 import DashboardControl from '../components/DashboardControl.jsx';
 import AddDashboardFilter from '../components/AddDashboardFilter.jsx';
+import { withDashboardZone, zoneOptions } from '../components/dashboard/timeZone.js';
 import LayoutFile from '../components/dashboard/LayoutFile.jsx';
 import { filterQuery } from '../components/dashboardQuery.js';
 import DashboardCanvas from '../components/dashboard/DashboardCanvas.jsx';
@@ -98,6 +99,7 @@ const strings = {
   done: 'Done',
   name: 'Dashboard name',
   dateRange: 'Date range',
+  timeZone: 'Time zone',
   asSaved: 'As saved per report',
   viewChanged: 'Changed for this view',
   viewChangedTitle: 'This view uses another date range than the saved one. Nothing is saved.',
@@ -234,14 +236,14 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
   const makeQuery = (cross) => {
     if (sql) return rewritten.sql ? { sql: rewritten.sql } : null;
     const q = !widget && !view.passed?.size ? item.report.query
-      : filterQuery(switched.query, tileId, mapping.controls, view.values, widget?.crossFilter === false ? null : cross, view.passed);
+      : filterQuery(switched.query, tileId, mapping.controls, view.values, widget?.crossFilter === false ? null : cross, view.passed, view.timeZone);
     // An sql report keeps its own range: a dashboard's date range applies to json reports only.
     if (sql || !dateRange || !q.timeDimensions?.length) return q;
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
   };
-  const query = makeQuery(view.cross);
+  const query = withDashboardZone(makeQuery(view.cross), view.timeZone);
   const base = highlight && !item.report.viz?.result && item.report.viz?.options?.stack !== 'percent' && widget && allowed && !sql && view.cross.size && canHighlight(type, query, view.aggregates)
-    ? makeQuery(null) : null;
+    ? withDashboardZone(makeQuery(null), view.timeZone) : null;
   const compare = base && JSON.stringify(base) !== JSON.stringify(query);
   const full = useCubeQuery(compare ? base : null, { slowAfter: SLOW_AFTER });
   const {
@@ -1003,6 +1005,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           ? 'You are viewing the published dashboard. Choose Edit to continue the saved draft.'
           : 'Draft preview. Readers can open this dashboard after you publish it.'}</p>
       )}
+      {!isEditing && layout?.timeZone && <p className="muted small">{strings.timeZone} · {layout.timeZone}</p>}
       {refresh && !pause && refreshFailed && <p role="status">{strings.refreshFailed}</p>}
       {accessLost && <ContentRefused title="dashboard" />}
       {headerErrors.length > 0 && <div className="save-errors">{errorBlocks(headerErrors)}</div>}
@@ -1050,6 +1053,14 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
                 onChange={e => save({ kind: 'layout', op: 'refresh', value: Number(e.target.value) || null })}>
                 <option value="">{strings.refreshOff}</option>
                 {refreshOptions.map(([seconds, label]) => <option key={seconds} value={seconds}>{label}</option>)}
+              </select>
+            </Field>
+            <Field label={strings.timeZone} inline>
+              <select aria-label={strings.timeZone} value={layout.timeZone ?? ''}
+                onChange={e => save({ kind: 'layout', op: 'timeZone', value: e.target.value || null })}>
+                <option value="">{strings.asSaved}</option>
+                {zoneOptions(currentMe()?.timeZones ?? ['UTC'], layout.timeZone).map(zone =>
+                  <option key={zone} value={zone}>{zone}</option>)}
               </select>
             </Field>
             <LayoutFile dashboard={d} disabled={unsaved} onImport={next => {

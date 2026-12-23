@@ -37,7 +37,7 @@ export function currentMe() {
 }
 
 export function setSession(user) {
-  currentUser = user ? { sub: user.sub, groups: user.groups, viewAs: user.viewAs, country: user.country, linkHosts: user.linkHosts ?? [] } : null;
+  currentUser = user ? { sub: user.sub, groups: user.groups, viewAs: user.viewAs, country: user.country, linkHosts: user.linkHosts ?? [], timeZones: user.timeZones ?? ['UTC'] } : null;
   csrfToken = user?.csrfToken || '';
   permissions = new Set(Array.isArray(user?.permissions) ? user.permissions : []);
   memoryLoop = null;

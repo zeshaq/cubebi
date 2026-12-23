@@ -101,10 +101,10 @@ test('roundtrip: readDashboardFile of an exported file returns the layout, with 
   for (const crossFilter of [false, true]) {
     const original = layout(crossFilter);
     const exported = dashboardFile('Sales', 'Monthly', original, items());
-    assert.deepEqual(readDashboardFile(JSON.stringify(exported), items()), original);
+    assert.deepEqual(readDashboardFile(JSON.stringify(exported), items()), { ...original, timeZone: null });
   }
   assert.deepEqual(readDashboardFile(JSON.stringify(dashboardFile('Sales', '', { widgets: [], crossFilter: false }, [])), []),
-    { widgets: [], crossFilter: false });
+    { widgets: [], crossFilter: false, timeZone: null });
 });
 
 test('readDashboardFile remaps widget ids to the new item ids, matching by report uid', () => {
@@ -116,6 +116,7 @@ test('readDashboardFile remaps widget ids to the new item ids, matching by repor
       { id: 'tile-22', type: 'chart', position: { x: 6, y: 0, w: 6, h: 4 } },
     ],
     crossFilter: true,
+    timeZone: null,
   });
   const handWritten = JSON.stringify({
     ...validDoc(),
@@ -131,6 +132,7 @@ test('readDashboardFile remaps widget ids to the new item ids, matching by repor
       { id: 'tile-31', type: 'chart', position: { x: 0, y: 7, w: 12, h: 7 } },
     ],
     crossFilter: true,
+    timeZone: null,
   });
 });
 
@@ -215,7 +217,7 @@ test('neither function mutates its inputs', () => {
     crossFilter: false,
   });
   const exported = dashboardFile('Sales', 'Monthly', frozenLayout, frozenItems);
-  assert.deepEqual(readDashboardFile(JSON.stringify(exported), frozenItems), layout());
+  assert.deepEqual(readDashboardFile(JSON.stringify(exported), frozenItems), { ...layout(), timeZone: null });
   const before = JSON.stringify({ items: items(), layout: layout() });
   dashboardFile('Sales', 'Monthly', layout(), items());
   assert.equal(JSON.stringify({ items: items(), layout: layout() }), before);
@@ -225,5 +227,55 @@ test('roundtrip preserves an auto-refresh interval', () => {
   const original = { ...layout(), refresh: 300 };
   const exported = dashboardFile('Sales', 'Monthly', original, items());
   assert.equal(exported.settings.refresh, 300);
+  assert.deepEqual(readDashboardFile(JSON.stringify(exported), items()), { ...original, timeZone: null });
+});
+
+test('dashboardFile preserves a non-null timeZone and defaults absent or null to null', () => {
+  for (const timeZone of ['UTC', 'Europe/Berlin', 'Asia/Tokyo', 'America/New_York']) {
+    assert.equal(dashboardFile('Sales', 'Monthly', { ...layout(), timeZone }, items()).settings.timeZone, timeZone);
+  }
+  assert.equal(dashboardFile('Sales', 'Monthly', { ...layout(), timeZone: null }, items()).settings.timeZone, null);
+  assert.equal(dashboardFile('Sales', 'Monthly', layout(), items()).settings.timeZone, null);
+});
+
+test('dashboardFile rejects a malformed or unsupported timeZone, including numeric offsets', () => {
+  for (const timeZone of ['', 42, true, {}, [], 'Not/AZone', 'Europe/', '+02:00', '-05:00', '+02', '02:00', ' Europe/Berlin']) {
+    assert.throws(() => dashboardFile('Sales', 'Monthly', { ...layout(), timeZone }, items()), /timeZone/, String(timeZone));
+  }
+});
+
+test('readDashboardFile preserves a non-null timeZone and an explicit null resets the zone', () => {
+  for (const timeZone of ['UTC', 'Europe/Berlin', 'Asia/Tokyo', 'America/New_York']) {
+    const doc = validDoc();
+    doc.settings.timeZone = timeZone;
+    assert.equal(readDashboardFile(JSON.stringify(doc), items()).timeZone, timeZone);
+  }
+  const imported = readDashboardFile(JSON.stringify(validDoc()), items());
+  assert.equal(Object.prototype.hasOwnProperty.call(imported, 'timeZone'), true);
+  assert.equal(imported.timeZone, null);
+});
+
+test('readDashboardFile rejects a malformed or unsupported timeZone, including numeric offsets', () => {
+  for (const timeZone of ['', 42, true, {}, [], 'Not/AZone', 'Europe/', '+02:00', '-05:00', '+02', '02:00', ' Europe/Berlin']) {
+    const doc = validDoc();
+    doc.settings.timeZone = timeZone;
+    assert.throws(() => readDashboardFile(JSON.stringify(doc), items()), /timeZone/, String(timeZone));
+  }
+});
+
+test('readDashboardFile tolerates a document without a timeZone key', () => {
+  const doc = validDoc();
+  delete doc.settings.timeZone;
+  const imported = readDashboardFile(JSON.stringify(doc), items());
+  assert.equal(Object.prototype.hasOwnProperty.call(imported, 'timeZone'), false);
+  assert.deepEqual(imported, { widgets: doc.widgets.map(({ report: _report, ...rest }) => rest), crossFilter: false });
+});
+
+test('roundtrip preserves a non-null timeZone, alone and with a refresh interval', () => {
+  const original = { ...layout(), timeZone: 'Europe/Berlin' };
+  const exported = dashboardFile('Sales', 'Monthly', original, items());
+  assert.equal(exported.settings.timeZone, 'Europe/Berlin');
   assert.deepEqual(readDashboardFile(JSON.stringify(exported), items()), original);
+  const withRefresh = { ...original, refresh: 300 };
+  assert.deepEqual(readDashboardFile(JSON.stringify(dashboardFile('Sales', 'Monthly', withRefresh, items())), items()), withRefresh);
 });

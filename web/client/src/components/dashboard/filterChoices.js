@@ -1,3 +1,4 @@
+import { todayIn } from '../result/periods.js';
 import { DATE_RANGES } from '../../format.js';
 
 const OPERATORS = {
@@ -24,9 +25,12 @@ const shiftedMonth = (year, month, amount) => {
 const firstOf = (year, month) => iso(year, month, 1);
 const lastOf = (year, month) => iso(year, month, lastDay(year, month));
 
-export function relativeDates(name, now = new Date()) {
+export function relativeDates(name, now = new Date(), timeZone) {
   if (!DATE_RANGES.includes(name)) return null;
-  const date = now instanceof Date ? now : new Date(now);
+  const instant = now instanceof Date ? now : new Date(now);
+  const dayInZone = timeZone && todayIn(timeZone, instant);
+  if (timeZone && !dayInZone) return null;
+  const date = timeZone ? new Date(dayInZone + 'T00:00:00Z') : instant;
   if (Number.isNaN(date.getTime())) return null;
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth();

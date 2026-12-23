@@ -56,7 +56,7 @@ test('a whole sign-in: back in the app with the session cookie (HttpOnly, Secure
   assert.ok(isToken43(m.body.csrfToken), 'the CSRF token is 43 base64url characters');
   // Plan 1.4 package 8: realRole (the session's own role) and viewAs (a view-as context, or null) since 1.4.6.
   assert.deepEqual(Object.keys(m.body).sort(),
-    ['country', 'csrfToken', 'displayName', 'email', 'groups', 'linkHosts', 'permissions', 'realRole', 'role', 'roles', 'sub', 'username', 'viewAs']);
+    ['country', 'csrfToken', 'displayName', 'email', 'groups', 'linkHosts', 'permissions', 'realRole', 'role', 'roles', 'sub', 'timeZones', 'username', 'viewAs']);
   assert.deepEqual([m.body.realRole, m.body.viewAs], ['developer', null]);
   // Plan 1.5 package 1: test user 1 holds developer (scripts/test-api.sh), its effective role and its permissions.
   assert.deepEqual([m.body.roles, m.body.role], [['developer'], 'developer']);

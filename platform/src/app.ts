@@ -99,6 +99,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
 
   registerAuth(app, {
     linkHosts: config.linkHosts,
+    timeZones: config.timeZones,
     publicUrl: config.publicUrl,
     cookies,
     store,
@@ -127,7 +128,13 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerDirectory(app, config, log, overrides.directoryFetch);
   registerReports(app, pool, onRefused);
   registerFolders(app, pool, onRefused);
-  registerDashboards(app, pool, onRefused, (doc, res) => checkFieldSwitchers(doc, sessionOf(res), config));
+  registerDashboards(
+    app,
+    pool,
+    onRefused,
+    (doc, res) => checkFieldSwitchers(doc, sessionOf(res), config),
+    config.timeZones,
+  );
   registerDashboardLinks(app, pool, onRefused);
   registerPresets(app, pool, onRefused);
   // Start and stop a view-as context (plan 1.4 package 8), on this issuer's sessions only.

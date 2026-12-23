@@ -4,6 +4,17 @@
 
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+function checkTimeZone(value) {
+  if (typeof value !== 'string' || value === '' || !/^[A-Za-z]/.test(value)) {
+    throw new Error('Invalid timeZone: must be the name of a time zone');
+  }
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+  } catch {
+    throw new Error('Invalid timeZone: must be the name of a time zone');
+  }
+}
+
 function mapNested(widget, mapWidget) {
   const next = { ...widget };
   if (widget.widgets !== undefined) {
@@ -49,6 +60,12 @@ export function dashboardFile(title, description, layout, items) {
   if (!isRecord(layout) || typeof layout.crossFilter !== 'boolean' || !Array.isArray(layout.widgets)) throw new Error('A layout with widgets is required');
   if (!Array.isArray(items)) throw new Error('Dashboard items are required');
 
+  let timeZone = null;
+  if (layout.timeZone !== undefined && layout.timeZone !== null) {
+    checkTimeZone(layout.timeZone);
+    timeZone = layout.timeZone;
+  }
+
   checkPlacement(layout.widgets);
   const uidByItemId = new Map();
   for (const item of items) {
@@ -75,7 +92,7 @@ export function dashboardFile(title, description, layout, items) {
     formatVersion: 1,
     title,
     description: description ?? '',
-    settings: { dateRange: null, timeZone: null, crossFilter: Boolean(layout.crossFilter),
+    settings: { dateRange: null, timeZone, crossFilter: Boolean(layout.crossFilter),
       ...(layout.refresh === undefined ? {} : { refresh: layout.refresh }) },
     widgets: layout.widgets.map(mapWidget),
   };
@@ -97,6 +114,8 @@ export function readDashboardFile(text, items) {
   if (!isRecord(document.settings) || typeof document.settings.crossFilter !== 'boolean') {
     throw new Error('Dashboard file settings are invalid');
   }
+  const hasTimeZone = Object.prototype.hasOwnProperty.call(document.settings, 'timeZone');
+  if (hasTimeZone && document.settings.timeZone !== null) checkTimeZone(document.settings.timeZone);
   if (!Array.isArray(document.widgets)) throw new Error('Dashboard file widgets must be an array');
   if (!Array.isArray(items)) throw new Error('Dashboard items are required');
 
@@ -144,5 +163,5 @@ export function readDashboardFile(text, items) {
     if (queue.length > 0) throw new Error(`Dashboard file does not use every available report: ${uid}`);
   }
   const { refresh, crossFilter } = document.settings;
-  return { widgets, crossFilter, ...(refresh === undefined ? {} : { refresh }) };
+  return { widgets, crossFilter, ...(hasTimeZone ? { timeZone: document.settings.timeZone } : {}), ...(refresh === undefined ? {} : { refresh }) };
 }

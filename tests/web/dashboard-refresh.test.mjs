@@ -94,7 +94,7 @@ test('a refresh setting survives unrelated changes and layout file round trips, 
   for (const layout of [base, saved, layoutAfter(saved, { op: 'refresh', value: null })]) {
     const file = dashboardFile('Sales', '', layout, []);
     assert.equal(file.settings.refresh, layout.refresh);
-    assert.deepEqual(readDashboardFile(JSON.stringify(file), []), layout);
+    assert.deepEqual(readDashboardFile(JSON.stringify(file), []), { ...layout, timeZone: null });
   }
 });
 
