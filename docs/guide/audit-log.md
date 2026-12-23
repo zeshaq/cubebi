@@ -1,6 +1,6 @@
 # The audit log
 
-For admins. CubeBI writes down who signed in and out, who changed which report or dashboard, who was refused something by
+For admins. CubeBI writes down who signed in and out, who changed which report, folder or dashboard, who was refused something by
 their role, and every use of ["View as"](/guide/view-as). The page **Audit log** (in the navigation under "Manage") lists
 these records, newest first, and lets you search them. People with another role do not see the page, and its address answers
 "Your role does not allow this"; so does an admin who is viewing as a lower role, until they stop.
@@ -28,7 +28,7 @@ no second page: narrow the time or another filter. Without that line you see eve
 | Time | When, in your browser's time zone |
 | Person | The username at that time, and the subject |
 | Action, Outcome | What happened, and how it ended |
-| Object | The kind and number of the report, dashboard or tile; for a refusal, the route that was refused |
+| Object | The kind and number of the report, folder, dashboard or tile; for a refusal, the route that was refused |
 | Detail | A few fixed facts: the reason a session ended, the role a refusal was decided with, how many tiles a delete removed, or the context of a "View as" |
 
 Every action and its details are in the [reference](/reference/configuration#audit-log).
@@ -37,6 +37,8 @@ Every action and its details are in the [reference](/reference/configuration#aud
 
 - **Not what was in it.** A record names a report by its number. It holds no name of a report, no query, no data, no password and no
   IP address. A deleted report's number leads nowhere.
+- **Not where something was moved.** Filing a report or dashboard in a folder is recorded as `report.update` or
+  `dashboard.update`, moving or renaming a folder as `folder.update`. Neither says from where to where.
 - **Reports were charts** until December 2026. Records from then say `chart.create`, `chart.update` or `chart.delete`: choose
   those actions to find them. New records say `report.…`.
 - **Not every refusal.** The same refusal of the same sign-in is written once a minute at most. A sign-out, an ended session, a

@@ -10045,7 +10045,13 @@ the quick copy's table still accepted it as page code.
 - **Reference updated:** the list of refused files in `docs/reference/configuration.md` (the quick copy's table) names
   `components/reportQuery.js` too. The orchestrator added it after the builder's report, in the same commit (`00b7eef`).
 - **Verified:** `rehearse-rebuild.sh --self-test` 347 assertions, 0 failed (344 before): the row names a file of the tree, a change to the file is
-  refused by name, and the control table lets it through. `verify.sh --self-test` 210, 0 failed. No rehearsal: nothing that runs in the stack changed.
+  refused by name, and the control table lets it through. `verify.sh --self-test` 210, 0 failed. The builder ran no rehearsal in this round, which
+  changed nothing that runs in the stack; the rehearsals of the package's heads are the orchestrator's, under "Merge and deploy" below.
+
+### Fix round 2
+
+G1 (security), pass 2, S1: one bullet of fix round 1 above (the reference's list of refused files) said the wrong thing. It was corrected in
+`bf1e34d`, which changed this entry and nothing else.
 
 ### Fix round 3
 
@@ -10077,6 +10083,141 @@ Written the day after, from the logs, by the session that took over; what those 
   2026-12-22 `verify.sh` passed on the live stack for the orchestrator and for both reviewers of that day: "All 197 checks passed."
 - **Commit trailers:** the commits of #71 to #73 carry `Co-authored-by: Qwen-Coder`. The gate log names who built and who reviewed
   (Opus and Fable). The trailer suggests that the orchestrating session ran in another tool; nothing in the repository proves it. Since 2026-12-22 only Claude models are used, on the owner's word.
+
+## 2026-12-22 · Plan 1.6 package 2 (task 1.6.2): folders and Home
+
+Built in slot 1 from `be5d4a1` (plan revision 2 of the package, security tier). Reports and dashboards can be filed in folders, and the new page
+Home shows them ([ADR 0040](/decisions/0040-folders), decisions D-1.6-f to i). One migration (`0008_folders.sql`), no realm script, no `.env` key.
+
+### What was done
+
+- **The migration** adds the table `folders` (a parent, a name of at most 200 characters, its creator) and a nullable `folder_id` on `reports` and
+  `dashboards`. The three references are `ON DELETE RESTRICT`. The audit log's two checks take `folder.create`, `folder.update`, `folder.delete` and the
+  type `folder`. Everything stored starts at Home.
+- **The API:** `GET` and `POST /api/folders`, `PUT` and `DELETE /api/folders/:id`. Only an empty folder is deleted (409 otherwise); a move into its own
+  branch or past ten levels is 409. Creating and changing take a table lock before the check, so opposite moves cannot make a circle.
+- **Filing:** a `PUT` of a report or dashboard with exactly `folder_id` changes the place and nothing else, and needs `content.write` alone. A whole
+  save without `folder_id` keeps the place as stored.
+- **Home** (`#/home`, `#/home/<id>`), first in the rail. The rules without a page are in `components/folders.js`. A sentence on the page says that
+  folders hide and share nothing.
+- **The scripts:** the content hash covers `folders` and reads a stack from before 0008 as the migration leaves it. The clean-ups remove test folders,
+  the innermost first. The restore runbook counts folders and restores dumps from before 0008.
+- **CI:** the session cases are a set of their own, `sessions` (five sets, thirteen jobs), so that `api (core)` has room for the new cases. No limit changed.
+- **Two stale places** of the configuration reference are up to date (which migration holds the audit check; cases R and F of `test-migrations.sh`), and
+  package 1's entry above is corrected (its rehearsals, and the missing "Fix round 2").
+
+### Problems and fixes
+
+- **The first rehearsal failed**, on three mistakes of this package; everything else that ran passed:
+  - The panel of Home disabled the button that had the focus while its request ran. After a refusal the focus was on nothing and Escape no longer closed
+    the panel. The controls now keep the focus (`aria-disabled`, as in the "View as" panel), and `home.mjs` checks where the focus is.
+  - `view-as.mjs` read the first four Tab stops; with Home there are five. It now counts the person's rail entries.
+  - The restore test's folder fixture left out `owner_sub`, which the table requires, so the case `undo` stopped the script. The cases after it had
+    not run; they were run alone on that copy after the fix (250 passed).
+- **The panel lay over the rows' buttons** on a wide screen, seen in the screenshots. Home now makes room for it as the dashboard does, and another row's
+  action takes the open panel over, with the focus.
+- **The first check of the unit tests against planted faults proved nothing:** the test runner had not started on a read-only mount, which looked like a
+  failure. It was run again with a control without a fault, counting failed tests only.
+- **Container names:** the builder's quick-check script first named its containers `cubebi-unit1-…`, which is not a name of slot 1's table, and so
+  broke the fingerprint comparison of a review in another slot. They are `cubebi-selftest1-…` since; nothing of the old name is left.
+
+### Departures from the plan
+
+- **Files beyond its list:** `platform/test/helpers/app.ts` (new: the stand-in app the folder tests share), `platform/src/errors.ts` (a comment only: 23503
+  is not always 404 now) and `docs/guide/architecture.md` (its list of tables).
+- `tests/ui/pages/signin-shell.mjs`, which the list names, needed no change: it reads the rail's entries from `tests/ui/shell.mjs`.
+
+### Verified
+
+- **Most new checks were seen to fail.** Sixteen faults planted one at a time in a scratch copy of the code each failed the unit tests (control: 328
+  passed). Faults planted in the copy's database (a `SET NULL` reference, a dropped name limit, triggers that spoil a move, a filing and an owner) failed 15 of
+  the 107 `node --test` cases, both new catalogue checks of `verify.sh` and five of the seven checks of `home.mjs`; with Sales overview
+  filed behind their backs the other two failed. The failed runs left no test
+  content behind. Not broken on purpose: the other new `node --test` cases, and what was added to `roles.mjs`, `audit.mjs`, `view-as.mjs` and the restore test.
+- **Migration 0008 on a dump of the live `bi_app`** (without session data, in a throwaway Postgres without a network): content hash and audit hash equal, 7
+  reports, 1 dashboard and 7 tiles, all at Home; the schema differs only in what the migration names. SHA-256
+  `0c5d5f7c7caee1782b8711ee7594365c2b066829a3165626897411135c1537c4` (the file changed once more, see "Fixes before the review").
+- **Both final rehearsals ended in "REHEARSAL PASSED."** (slot 1, on the final code; the first with `--worktree`, the second with `--upgrade-from main
+  --worktree`). Each: 203 checks of `verify.sh`, "API TESTS PASSED" (`node --test` 107, session cases 78, the matrix 348, roles 365, audit 65, view as 82),
+  "UI CHECKS PASSED: 242 checks in 10 files", the restore runbook 364, the refusal cases 0 failed. The upgrade: "The saved content is unchanged by the
+  upgrade.", so the seven reports and Sales overview start at Home. After they started only this entry was written.
+- **On the kept copy after that:** `verify.sh` 203 of 203, `test-api.sh --set core` and `--set sessions` alone, each to its PASSED line, `test-ui.sh --only
+  home.mjs` 28 checks (seven in four forms); no folder left and nothing filed.
+- **Times on the busy host:** the browser checks about 10 minutes (their limit is 15), one whole rehearsal about 95.
+- **Screenshots looked at,** light and dark, 1280 and 390 px, between them every state of Home: Home, a nested and an empty folder, the picker, not
+  empty, too deep, one list failed, a folder that is gone, and a Viewer's two.
+- **Self-tests:** `verify.sh` 213, `rehearse-rebuild.sh` 347, `test-restore-runbook.sh` 307, `test-ui.sh` 110, `slots.sh` 274, `run-kimi.sh` 298, 0 failed.
+  `test-migrations.sh` 181, `test-realm.sh --idp` 57, 0 failed.
+- `platform/` 1293 tests with lint, types and format; `tests/web/` 104; the client build and the docs build.
+- `verify.sh` has 199 checks on the live stack, 203 on a copy and 201 in CI (two more: the catalogue checks of migration 0008).
+- **Not verified:** CI (the times of `api (core)` and of the new job `api (sessions)`), and the live stack.
+
+### Fixes before the review
+
+Three critics read the committed build (Claude Opus 5.6) before the first review: the platform and the migration (A), the scripts and tests (B), the page
+and the docs (C). They found nothing serious. Every finding was fixed (Claude Opus 5.6), or, where the plan wants what they saw, written down.
+
+- **The platform.**
+  - A name of only U+0085, which Postgres counts as blank and JavaScript's `trim()` does not, was a 500 with the row in the log. It is a 400.
+  - The order by name put every capital before every small letter. It is now `lower(name)`, then name, then id; the reference says what that means for
+    digits and accents.
+  - An id above what the database can hold was a 500 on the older routes. `parseId` refuses it with 400 `bad id`, on every route.
+- **Migration 0008** could deadlock with a tile being added on the platform it replaces: it locked `reports` before `dashboards`, the request the other way
+  round. Its first statement now locks its three tables in the requests' order. The file had been applied only to throwaway databases, so it was changed and not
+  followed by another one. SHA-256 now `28b543d63c0659cdfe10c53ade3cf38e31f3818f52abae620e4d5d087c9b84c9`.
+- **The tests.** The restore test restores a backup that holds folders, and compares the numbers of the counts block. `roles.mjs` wants the exact
+  answers of filing and folders, where it had also taken a 400 or 409. The clean-up of test folders works without the tree and says what it could not
+  delete; `view-as.mjs` deletes its folder also after a failed request. Twins are made inside a folder too, and `verify.sh` sees a unique constraint.
+- **Home.** Long names without a space wrap in the panel's title, the breadcrumb and the dialog. Choosing what the open panel already shows keeps
+  what was typed. Focus: after a delete chosen beside the open panel is cancelled, after the open folder is deleted (which also says "Folder deleted"), and when
+  the open folder has been deleted by someone else. The picker's chosen path stands under it in whole. A name over 200 characters is refused before it is sent.
+- **The shared `SidePanel`** now leaves the focus where the person is when something beside the panel closed it.
+- **Written down only:** a `folder_id` in a create is ignored, and filing moves the time of the last update. The guide for demo users, the interface
+  patterns and the architecture page name Home and folders.
+- **The [HTTP API page](/reference/http-api)** came to `main` after the build and knew no folders. It has the folder routes now, `folder_id` wherever reports and
+  dashboards take or return it, and the order in which a `PUT` of a report is checked, which this package changed.
+
+**Verified**
+
+- **The rehearsal `--upgrade-from origin/main --worktree`** in slot 1, whole, on the final files: "REHEARSAL PASSED." after 118 minutes on a busy host.
+  "The saved content is unchanged by the upgrade.", `verify.sh` 203, "API TESTS PASSED" (`node --test` 108, session cases 78, the matrix 348, roles 365,
+  audit 65, view as 82), "UI CHECKS PASSED: 246 checks in 10 files", the restore runbook 366, the refusal cases 0 failed. After it only this entry was
+  written.
+- **Each fix was seen to matter:** the check fails without it, and passes with it.
+  - Unit tests, a fault at a time in a scratch copy, control 172 passed: `trim()` alone (2 fail), the old order (1), no upper limit for an id (3).
+  - `test-migrations.sh`: without the `LOCK TABLE` statement Postgres reports "deadlock detected", with it both sides end.
+  - On the kept copy: a backup without the rows of `folders` cannot be restored and stops the case `undo`; a counts block that counts tiles as folders
+    fails it. With filing answered 409 and an inner folder 400, `roles.mjs` fails ten checks, where its old text passed. After a delete that gets no
+    answer `view-as.mjs` leaves no folder, where the old text left one. With `UNIQUE (parent_id, name)` the twins fail, and with `UNIQUE (name)`
+    `verify.sh` fails, where its old text passed.
+  - The clean-up of folders without the tree, against a made-up server: the old text leaves all six folders, the new one none.
+  - The browser, with a client that lacks one fix, eight clients in turn, light, both widths: each fails its check in `home.mjs`; a control passes. The
+    checks for the kept typing and for the focus after Cancel exist only at 1280 px, since at 390 px the panel covers the page.
+- **Two mistakes of this round's own checks.** The new check for a name of 201 characters also counted the request that makes its other folder; seen by
+  reading, before the rehearsal. And the first try of the faults for `roles.mjs` and of the browser's control failed for another reason than the fault (the
+  program's own fixture; a filter that left out the check that signs in). Both were run again so that only the fault could fail them.
+- **The dashboard,** which shares the panel: `dashboard.mjs` 20 checks and `view-as.mjs` pass in the same run.
+- **Times on the busy host:** the browser checks 613 s of their limit of 900, `home.mjs` 103 s of it. The API sets alone on the kept copy, each to its
+  PASSED line: `core` 398 s, `sessions` 908 s, `roles` 1021 s, `audit` 271 s, `view-as` 273 s.
+- **Screenshots looked at,** light and dark, 1280 and 390 px: the panel, the dialog and the breadcrumb with a name of 200 characters, and the picker.
+- `platform/` 1299 tests with lint, types and format; `tests/web/` 104; `tests/cube/` 44; the client build and the docs build. `test-migrations.sh` 183; the
+  self-tests of `verify.sh` (213) and `test-restore-runbook.sh` (307), 0 failed.
+- **Migration 0008 as it is now on a dump of the live `bi_app`:** content hash and audit hash equal.
+- **Not verified:** CI, and the live stack.
+
+**Review outcome (orchestrator, 2026-12-22)**
+
+- **Critics before the review.** Three general-purpose agents on Claude Opus 5.6 read the commit `d169008` by `git show`, as slot 0, with orders to
+  find defects and write nothing; two of them ran one throwaway container without a network. The comparison around them broke no rule. The working rules define no
+  such agent and the owner had not been asked for it, so the step is not repeated unless the owner agrees to it as a rule.
+- **G1 pass 1** (security, `2d97f09..093331f`): approve, 0 blockers, 1 should fix, 7 notes. Reviewer: `fable-reviewer`, reported Claude Fable 5.2. The should fix asked for
+  these records.
+- **The comparison around that review failed on two refs** (`p2-2.6-7-palette`, here and at the remote): the orchestrator's own commit and push of another
+  branch from slot 3, logged as such and shown by the reflog, which the guard could not attribute because slot 3 had changed its branch since. No file of this range was
+  touched. Accepted under the owner's standing word of 2026-12-22 for failures proven to be the orchestrator's own and harmless, and reported.
+- **The container names above:** the failed comparison they caused is the one in the entry on the developer guide (task 1.8.12); the owner accepted it on 2026-12-22.
+- **For task 1.6.3:** nothing limits the number of folders, and `GET /api/folders` returns the whole tree. **For a new major version of Postgres:** a refused delete may come
+  with another code (23001), as ADR 0040 says to check.
 
 ## 2026-12-22 · Plan 1.8 package 6 (task 1.8.12): the developer guide and the HTTP API page
 

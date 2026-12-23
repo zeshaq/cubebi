@@ -12,14 +12,16 @@
 // - Content: creating, changing and deleting a report writes the three records with the report's id; a tile's records
 //   (add, update, remove) and a reorder carry the dashboard's id; deletes carry the number of tiles they removed; a
 //   delete of something already gone writes nothing.
+// - Folders (plan 1.6 package 2): creating, changing and deleting one writes a record with its id and no detail; filing a
+//   report or dashboard writes an ordinary change of it; a refusal (409) and a repeated delete write nothing.
 // - Refusals: a Viewer's refused POST /api/reports writes one refused record with the entry's name and the role;
 //   repeating it at once writes no second one. A Viewer's refused GET /cubejs-api/v1/sql and GET
 //   /cubejs-api/v1/meta?extended each write one, named "cube sql" and "cube meta"; an unmatched Cube path (404) writes
 //   none. Records written after the answer are polled for, at most 5 seconds.
 // - Semantic SQL (plan 1.6 package 1): an Explorer's POST /api/reports with query_kind sql is refused in the route, with
 //   the same kind of record, naming the same entry and the role explorer.
-// - Fail closed (a copy, or CI): with a CHECK (false) NOT VALID constraint on audit_log, POST /api/reports answers 500 and
-//   the content hash is unchanged; the constraint is then dropped (and test-api.sh drops it on every exit path).
+// - Fail closed (a copy, or CI): with a CHECK (false) NOT VALID constraint on audit_log, POST /api/reports, every change of a
+//   folder and filing a report or dashboard answer 500 and the content hash is unchanged; the constraint is then dropped (and test-api.sh drops it on every exit path).
 // - Append-only: UPDATE, DELETE and TRUNCATE (WHERE false, inside a transaction that is rolled back, as bi_app) each
 //   fail with the trigger's own text.
 // - The search (plan 1.7 package 2, GET /api/audit-log): an Admin finds the records of its own actions by subject, by a part
@@ -34,7 +36,7 @@
 // too). The last line on stdout is "@done <passed> <failed>".
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { BASE, QUERY, browse, Jar, logout, me, signIn, testUser, uniqueName } from './lib.mjs';
+import { BASE, QUERY, browse, Jar, logout, me, removeFolders, signIn, testUser, uniqueName } from './lib.mjs';
 
 const ORIGIN = new URL(BASE).origin;
 const VIEWER = testUser(12);
@@ -117,8 +119,8 @@ async function signedIn(user) {
   return { jar, csrf: m.body.csrfToken, sub: m.body.sub };
 }
 
-// Objects to delete at the end (reports and dashboards this program made, or a refused POST wrongly accepted).
-const leftovers = { reports: new Set(), dashboards: new Set() };
+// Objects to delete at the end (reports, dashboards and folders this program made, or a refused POST wrongly accepted).
+const leftovers = { reports: new Set(), dashboards: new Set(), folders: new Set() };
 const adopt = (kind, a) => { if (a.status >= 200 && a.status < 300 && Number.isInteger(a.json?.id)) leftovers[kind].add(a.json.id); };
 
 // ---- The program -----------------------------------------------------------------------------------------------------------
@@ -227,6 +229,57 @@ async function main() {
       (await recordsOf(EXPLORER, m3)).map((r) => [r.action, r.detail]), [['report.delete', { cascaded_items: 2 }]]);
   }
 
+  section('Folders: each change and its record, and none for what was refused or already gone (the Explorer)');
+  {
+    const before = await mark();
+    const outer = await send(explorer, 'POST', '/api/folders', { name: uniqueName('audit-outer') });
+    adopt('folders', outer);
+    const inner = await send(explorer, 'POST', '/api/folders', { name: uniqueName('audit-inner'), parent_id: outer.json?.id });
+    adopt('folders', inner);
+    const report = await send(explorer, 'POST', '/api/reports', { name: uniqueName('audit-filed'), query: QUERY });
+    adopt('reports', report);
+    const dash = await send(explorer, 'POST', '/api/dashboards', { name: uniqueName('audit-filed') });
+    adopt('dashboards', dash);
+    const [O, I, R, D] = [outer, inner, report, dash].map((a) => a.json?.id);
+    const steps = [
+      ['PUT', `/api/reports/${R}`, { folder_id: I }, 200],
+      ['PUT', `/api/dashboards/${D}`, { folder_id: I }, 200],
+      ['DELETE', `/api/folders/${I}`, undefined, 409], // not empty
+      ['PUT', `/api/folders/${O}`, { parent_id: I }, 409], // into its own branch
+      ['PUT', `/api/folders/${I}`, { name: uniqueName('audit-moved'), parent_id: null }, 200],
+      ['DELETE', `/api/reports/${R}`, undefined, 204],
+      ['DELETE', `/api/dashboards/${D}`, undefined, 204],
+      ['DELETE', `/api/folders/${I}`, undefined, 204],
+      ['DELETE', `/api/folders/${I}`, undefined, 204], // already gone
+      ['PUT', `/api/folders/${I}`, { name: uniqueName('audit-gone') }, 404],
+      ['PUT', `/api/folders/${O}`, { parent_id: I }, 404], // a place that is gone
+      ['PUT', `/api/folders/${O}`, { parent_id: 'x' }, 400],
+      ['DELETE', `/api/folders/${O}`, undefined, 204],
+    ];
+    const statuses = [];
+    for (const [method, path, body] of steps) statuses.push((await send(explorer, method, path, body)).status);
+    check('two folders, a report and a dashboard are made (201), and each step answers as it should',
+      [[outer, inner, report, dash].map((a) => a.status), statuses], [[201, 201, 201, 201], steps.map((x) => x[3])]);
+    leftovers.reports.delete(R);
+    leftovers.dashboards.delete(D);
+    const name = (type, id) => ({ [`folder ${O}`]: 'outer', [`folder ${I}`]: 'inner', [`report ${R}`]: 'report', [`dashboard ${D}`]: 'dashboard' })[`${type} ${id}`] ?? 'other';
+    check('the records, in order: each change with its object and nothing else, a move and a rename at once as one; no name or path',
+      (await recordsOf(EXPLORER, before)).map((r) => [r.action, r.outcome, r.object_type, name(r.object_type, r.object_id), r.detail]),
+      [
+        ['folder.create', 'ok', 'folder', 'outer', {}],
+        ['folder.create', 'ok', 'folder', 'inner', {}],
+        ['report.create', 'ok', 'report', 'report', {}],
+        ['dashboard.create', 'ok', 'dashboard', 'dashboard', {}],
+        ['report.update', 'ok', 'report', 'report', {}],
+        ['dashboard.update', 'ok', 'dashboard', 'dashboard', {}],
+        ['folder.update', 'ok', 'folder', 'inner', {}],
+        ['report.delete', 'ok', 'report', 'report', { cascaded_items: 0 }],
+        ['dashboard.delete', 'ok', 'dashboard', 'dashboard', { cascaded_items: 0 }],
+        ['folder.delete', 'ok', 'folder', 'inner', {}],
+        ['folder.delete', 'ok', 'folder', 'outer', {}],
+      ]);
+  }
+
   section('Refusals by role (the Viewer, user 12): one record per session and entry within 60 s, the entry named');
   viewer = await signedIn(VIEWER);
   {
@@ -243,6 +296,16 @@ async function main() {
     await sleep(1_500);
     check('repeating it at once is refused again and writes no second record',
       [second.status, (await recordsOf(VIEWER, before)).filter((r) => r.action === 'refused' && r.object_id === 'POST /api/reports').length], [403, 1]);
+
+    for (let i = 0; i < 2; i += 1) {
+      const folder = await send(viewer, 'POST', '/api/folders', { name });
+      adopt('folders', folder);
+      check(`a Viewer's POST /api/folders is refused (403)${i ? ', and again at once' : ''}`, folder.status, 403);
+      await poll(VIEWER, before, ofAction('refused', (r) => r.object_id === 'POST /api/folders'));
+    }
+    await sleep(1_500);
+    check('  ... one refused record for both',
+      (await recordsOf(VIEWER, before)).filter((r) => r.object_id === 'POST /api/folders').map((r) => [r.action, r.outcome, r.object_type, r.detail]), [['refused', 'refused', 'route', { role: 'viewer' }]]);
 
     const sql = await send(viewer, 'GET', `/cubejs-api/v1/sql?query=${encodeURIComponent(JSON.stringify(QUERY))}`);
     const meta = await send(viewer, 'GET', '/cubejs-api/v1/meta?extended');
@@ -273,6 +336,14 @@ async function main() {
 
   section('Fail closed: a change whose record cannot be written does not happen (a copy, or CI)');
   {
+    // Made before the constraint: a folder, and a report and a dashboard at Home, for the changes that must not happen.
+    const kept = {};
+    for (const [kind, body] of [['folders', {}], ['reports', { query: QUERY }], ['dashboards', {}]]) {
+      const a = await send(explorer, 'POST', `/api/${kind}`, { name: uniqueName('audit-kept'), ...body });
+      adopt(kind, a);
+      if (a.status !== 201) throw new Error(`POST /api/${kind} answered ${a.status}`);
+      kept[kind] = a.json.id;
+    }
     let added = null;
     try {
       added = await ask('failclosed', 'add');
@@ -293,6 +364,17 @@ async function main() {
       const fixed = '{"error":"Internal error"}';
       check('POST /api/reports and POST /api/dashboards answer 500 with the fixed body',
         [a.status, a.text === fixed, d.status, d.text === fixed], [500, true, 500, true]);
+      const changes = [];
+      for (const [method, path, body] of [
+        ['POST', '/api/folders', { name: uniqueName('audit-fail-closed') }], ['PUT', `/api/folders/${kept.folders}`, { name: uniqueName('audit-fail-closed') }],
+        ['DELETE', `/api/folders/${kept.folders}`], ['PUT', `/api/reports/${kept.reports}`, { folder_id: kept.folders }],
+        ['PUT', `/api/dashboards/${kept.dashboards}`, { folder_id: kept.folders }],
+      ]) {
+        const c = await send(explorer, method, path, body);
+        if (method === 'POST') adopt('folders', c);
+        changes.push([c.status, c.text === fixed]);
+      }
+      check('  ... and so do a folder made, renamed and deleted, and a report and a dashboard filed in one', changes, Array(5).fill([500, true]));
       check('  ... and the content hash is unchanged (nothing was saved)', (await ask('hash')) === before, true);
       check('the constraint is dropped again', await ask('failclosed', 'drop'), '0');
       failClosedAdded = false;
@@ -370,6 +452,21 @@ async function searchCases() {
   await sleep(1_500);
   check('none of these searches wrote a record', await newSince(quiet), 0);
 
+  // The actions of folders can be searched for as every other (plan 1.6 package 2).
+  const sinceFolder = await mark();
+  const folder = await send(admin, 'POST', '/api/folders', { name: uniqueName('audit-search') });
+  adopt('folders', folder);
+  const path = `/api/folders/${folder.json?.id}`;
+  await send(admin, 'PUT', path, { name: uniqueName('audit-search') });
+  if ((await send(admin, 'DELETE', path)).status === 204) leftovers.folders.delete(folder.json?.id);
+  const found = [];
+  for (const action of ['folder.create', 'folder.update', 'folder.delete']) {
+    const a = await find(admin, { ...since, actor_sub: admin.sub, action });
+    found.push((a.json?.rows ?? []).filter((r) => Number(r.id) > sinceFolder).map((r) => [r.action, r.object_type, r.object_id === String(folder.json?.id)]));
+  }
+  check('by each action of a folder: its one record, with the type folder and the id', found,
+    ['folder.create', 'folder.update', 'folder.delete'].map((action) => [[action, 'folder', true]]));
+
   viewer ??= await signedIn(VIEWER);
   developer = await signedIn(DEVELOPER);
   for (const [who, s, user] of [['viewer', viewer, VIEWER], ['developer', developer, DEVELOPER]]) {
@@ -418,12 +515,13 @@ async function queryLogNames() {
 async function cleanUp() {
   if (failClosedAdded) await ask('failclosed', 'drop').catch(() => {});
   if (queryRowSubject) await ask('qldel', queryRowSubject).catch(() => {});
-  if (!leftovers.reports.size && !leftovers.dashboards.size) return;
+  if (!leftovers.reports.size && !leftovers.dashboards.size && !leftovers.folders.size) return;
   const writer = explorer ?? (await signedIn(EXPLORER).catch(() => null));
   if (!writer) return;
   explorer = writer;
   for (const id of leftovers.dashboards) await send(writer, 'DELETE', `/api/dashboards/${id}`).catch(() => {});
   for (const id of leftovers.reports) await send(writer, 'DELETE', `/api/reports/${id}`).catch(() => {});
+  await removeFolders(leftovers.folders, (method, path) => send(writer, method, path));
 }
 
 /** The run's records, searched for this program's secrets; and test-api.sh's own scan of them. */

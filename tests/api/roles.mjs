@@ -19,7 +19,8 @@
 //   sends a well-formed body. A refused write that was wrongly accepted is adopted and deleted.
 // - The refusals change no content: the content hash is the same before and after them.
 // - Reads of one object use an apitest- report and dashboard (with one tile) made by the Explorer user and deleted again,
-//   also on failure; allowed writes make and delete objects of their own.
+//   also on failure; allowed writes make and delete objects of their own. The report is in an apitest- folder of the
+//   Explorer's (plan 1.6 package 2); folders carry no rights, so every other writer files into it and changes it too.
 // - Unmatched and encoded requests, as the Viewer and the Explorer, through the proxy and on the platform's own port,
 //   are never forwarded: each gets its exact answer (403 where the decoded path is listed above the role, 404 with
 //   today's body where nothing matches). The Developer's encoded cubesql%2Fparams is answered as the plain spelling.
@@ -43,7 +44,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import readline from 'node:readline';
 import { REFUSALS } from './access-lib.mjs';
-import { BASE, QUERY, logout, logoutEverywhere, me, signIn, testUser, uniqueName } from './lib.mjs';
+import { BASE, QUERY, logout, logoutEverywhere, me, removeFolders, signIn, testUser, uniqueName } from './lib.mjs';
 
 const ORIGIN = new URL(BASE).origin;
 const REFUSAL = '{"error":"Not allowed for your role"}';
@@ -184,6 +185,7 @@ const readCells = (fx) => [
   ['GET', '/api/me', 'signed-in'], ['HEAD', '/api/me', 'signed-in'],
   ['GET', '/api/reports', 'content.read'], ['HEAD', '/api/reports', 'content.read'],
   ['GET', `/api/reports/${fx.report.id}`, 'content.read'], ['HEAD', `/api/reports/${fx.report.id}`, 'content.read'],
+  ['GET', '/api/folders', 'content.read'], ['HEAD', '/api/folders', 'content.read'],
   ['GET', '/api/dashboards', 'content.read'], ['HEAD', '/api/dashboards', 'content.read'],
   ['GET', `/api/dashboards/${fx.dashboard.id}`, 'content.read'], ['HEAD', `/api/dashboards/${fx.dashboard.id}`, 'content.read'],
   ['GET', '/api/query-log?limit=1', 'query-log.read'], ['HEAD', '/api/query-log?limit=1', 'query-log.read'],
@@ -203,9 +205,14 @@ const viewAsCells = () => [
 const refusedWrites = (fx) => [
   ['POST', '/api/reports', { name: uniqueName('roles-refused'), query: QUERY }],
   ['PUT', `/api/reports/${fx.report.id}`, { query_kind: 'json', name: `${fx.report.name}-changed`, query: QUERY, viz: { type: 'bar' } }],
+  ['PUT', `/api/reports/${fx.report.id}`, { folder_id: null }],
   ['DELETE', `/api/reports/${fx.report.id}`],
+  ['POST', '/api/folders', { name: uniqueName('roles-refused') }],
+  ['PUT', `/api/folders/${fx.folder.id}`, { name: `${fx.folder.name}-changed`, parent_id: null }],
+  ['DELETE', `/api/folders/${fx.empty.id}`],
   ['POST', '/api/dashboards', { name: uniqueName('roles-refused') }],
   ['PUT', `/api/dashboards/${fx.dashboard.id}`, { name: `${fx.dashboard.name}-changed`, date_range: 'last 7 days' }],
+  ['PUT', `/api/dashboards/${fx.dashboard.id}`, { folder_id: fx.folder.id }],
   ['DELETE', `/api/dashboards/${fx.dashboard.id}`],
   ['POST', `/api/dashboards/${fx.dashboard.id}/items`, { report_id: fx.report.id, width: 2 }],
   ['PUT', `/api/dashboards/${fx.dashboard.id}/items/${fx.item.id}`, { width: 2 }],
@@ -214,7 +221,7 @@ const refusedWrites = (fx) => [
 ];
 
 // Objects a refused POST created although it should not have, and objects of the allowed writes: deleted at the end.
-const leftovers = { reports: new Set(), dashboards: new Set() };
+const leftovers = { reports: new Set(), dashboards: new Set(), folders: new Set() };
 const adopt = (kind, a) => { if (a.status >= 200 && a.status < 300 && Number.isInteger(a.json?.id)) leftovers[kind].add(a.json.id); };
 
 /** The writes of the table, allowed: on objects this identity makes and deletes itself. */
@@ -234,6 +241,22 @@ async function allowedWrites(id, s) {
   const dash = d.json;
   allowed(`${tag}: PUT /api/reports/:id`, await send(s, 'PUT', `/api/reports/${report.id}`, { query_kind: 'json', name: report.name, query: QUERY, viz: { type: 'bar' } }));
   allowed(`${tag}: PUT /api/dashboards/:id`, await send(s, 'PUT', `/api/dashboards/${dash.id}`, { name: dash.name, date_range: 'last 7 days' }));
+  // Folders: one inside the Explorer's, what the identity made filed in the Explorer's own, which it also renames (and back).
+  const theirs = fixture.folder;
+  const f = await send(s, 'POST', '/api/folders', { name: uniqueName(`roles-${id.who}`), parent_id: theirs.id });
+  adopt('folders', f);
+  check(`${tag}: POST /api/folders (inside the Explorer's): 201, in it`, [f.status, f.json?.parent_id], [201, theirs.id]);
+  const filedReport = await send(s, 'PUT', `/api/reports/${report.id}`, { folder_id: theirs.id });
+  check(`${tag}: PUT /api/reports/:id (folder_id only, the Explorer's folder): 200, in it`, [filedReport.status, filedReport.json?.folder_id], [200, theirs.id]);
+  const filedDash = await send(s, 'PUT', `/api/dashboards/${dash.id}`, { folder_id: theirs.id });
+  check(`${tag}: PUT /api/dashboards/:id (folder_id only, the Explorer's folder): 200, in it`, [filedDash.status, filedDash.json?.folder_id], [200, theirs.id]);
+  const renamed = await send(s, 'PUT', `/api/folders/${theirs.id}`, { name: `${theirs.name}-${id.who}` });
+  check(`${tag}: PUT /api/folders/:id (the Explorer's folder): 200, renamed`, [renamed.status, renamed.json?.name], [200, `${theirs.name}-${id.who}`]);
+  check(`${tag}:   ... which stays the Explorer's`, renamed.json?.owner_sub === theirs.owner_sub, true);
+  await send(s, 'PUT', `/api/folders/${theirs.id}`, { name: theirs.name });
+  const delFolder = await send(s, 'DELETE', `/api/folders/${f.json?.id}`);
+  check(`${tag}: DELETE /api/folders/:id: 204`, delFolder.status, 204);
+  if (delFolder.status === 204) leftovers.folders.delete(f.json?.id);
   const item = await send(s, 'POST', `/api/dashboards/${dash.id}/items`, { report_id: report.id, width: 1 });
   allowed(`${tag}: POST /api/dashboards/:id/items`, item);
   const itemId = item.json?.id;
@@ -250,7 +273,7 @@ async function allowedWrites(id, s) {
 
 // ---- The program -----------------------------------------------------------------------------------------------------------
 const sessions = new Map(); // who -> { jar, csrf }
-let fixture = null; // { report, dashboard, item }
+let fixture = null; // { report, dashboard, item, folder (the report is in it), empty (a folder with nothing in it) }
 
 async function signedIn(user) {
   const { jar } = await signIn(testUser(user));
@@ -277,7 +300,13 @@ async function main() {
   if (report.status !== 201 || dashboard.status !== 201) throw new Error(`the Explorer could not make the fixture (${report.status}, ${dashboard.status})`);
   const item = await send(ex, 'POST', `/api/dashboards/${dashboard.json.id}/items`, { report_id: report.json.id });
   if (item.status !== 201) throw new Error(`the Explorer could not add the fixture's tile (${item.status})`);
-  fixture = { report: report.json, dashboard: dashboard.json, item: item.json };
+  const folder = await send(ex, 'POST', '/api/folders', { name: uniqueName('roles-folder') });
+  adopt('folders', folder);
+  const empty = await send(ex, 'POST', '/api/folders', { name: uniqueName('roles-empty') });
+  adopt('folders', empty);
+  const filed = await send(ex, 'PUT', `/api/reports/${report.json.id}`, { folder_id: folder.json?.id });
+  if (folder.status !== 201 || empty.status !== 201 || filed.status !== 200) throw new Error(`the Explorer could not make the fixture's folders (${folder.status}, ${empty.status}, ${filed.status})`);
+  fixture = { report: report.json, dashboard: dashboard.json, item: item.json, folder: folder.json, empty: empty.json };
 
   section('Refusals: every cell above the role is 403 with the fixed body and no-store, and changes no content');
   const before = await ask('hash');
@@ -295,6 +324,7 @@ async function main() {
         const a = await send(s, method, path, body);
         if (method === 'POST' && path === '/api/reports') adopt('reports', a);
         if (method === 'POST' && path === '/api/dashboards') adopt('dashboards', a);
+        if (method === 'POST' && path === '/api/folders') adopt('folders', a);
         refused(`${id.who}: ${method} ${path.replace(/\/\d+/g, '/:id')} (content.write)`, a, method);
       }
     }
@@ -498,6 +528,7 @@ async function cleanUp() {
   if (fixture) leftovers.reports.add(fixture.report.id);
   for (const id of leftovers.dashboards) await send(writer, 'DELETE', `/api/dashboards/${id}`).catch(() => {});
   for (const id of leftovers.reports) await send(writer, 'DELETE', `/api/reports/${id}`).catch(() => {});
+  await removeFolders(leftovers.folders, (method, path) => send(writer, method, path));
 }
 
 try {

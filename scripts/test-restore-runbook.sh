@@ -62,7 +62,9 @@
 #               holds no app tables, and deletes nothing; put it back: the content is what it was.
 #   refused     a dump from a newer version (a schema_migrations row no file has): the migrations refuse, `up`
 #               fails, the platform is not started; put it back: everything is as before.
-#   undo        put-back after a restore that completed: it prints what it is about to drop and put back, and the
+#   undo        (with a report in a nested folder, plan 1.6 package 2) put-back after a restore that completed. First the backup
+#               that holds them is restored into the scratch database: the content is all there. After the restore the counts
+#               block prints the counts of both schemas; put-back prints what it is about to drop and put back, and the
 #               content from before the restore is back, without the session row the test made before the restore
 #               (plan 1.3 package 1: put-back empties sessions too).
 #   older       a dump with no schema_migrations (taken before versioned migrations, so without the tables sessions,
@@ -76,12 +78,14 @@
 #               and before `docker compose up` (the order of its lines, also checked by the self-test).
 #   pre-sessions  a dump from before migration 0002 (no table sessions, signed_out_everywhere or audit_log, no trigger
 #               function audit_log_append_only, the table charts, schema_migrations at 0001): the restore succeeds, the
-#               runner applies 0002 to 0007, and the tables are there, empty and owned by bi_app (plan 1.7 package 1:
+#               runner applies 0002 to 0008, and the tables are there, empty and owned by bi_app (plan 1.7 package 1:
 #               audit_log with its trigger; plan 1.4 package 4: sessions with its issuer; plan 1.4 package 8: with view_as).
 #   pre-reports (the group old, in a CI job of its own) a dump from just before migration 0007 (plan 1.6 package 1: the
 #               table charts, dashboard_items.chart_id, the audit checks of 0006, schema_migrations at 0006): the counts
 #               and drop-saved blocks, run against the scratch database in that shape, see its content; the restore
-#               accepts the dump, the runner applies 0007 alone, and the content and the audit rows are the dump's.
+#               accepts the dump, the runner applies 0007 and 0008 alone, and the content and the audit rows are the dump's
+#               (made-up audit rows of that time: the backup's own are left out of this fixture, since 0007 refuses the
+#               records of folders).
 #   two         a dump taken while a set-aside schema existed (as backups before 2026-12-03 could be): after its
 #               restore there are two set-aside schemas; a backup now leaves both out; drop and put-back refuse;
 #               drop-older refuses the newest and an unset OLDER, drops the older one; put it back.
@@ -111,7 +115,7 @@
 #               test drops its database again.
 #   kc-newer    a dump whose migration_model records a newer Keycloak, and a bi_app dump given as the keycloak dump:
 #               both are refused before Keycloak is stopped (its start time is unchanged), nothing changed.
-# Each case checks the content hash (reports, dashboards, dashboard_items; only the hash is printed) and the rows of
+# Each case checks the content hash (reports, dashboards, dashboard_items and folders; only the hash is printed) and the rows of
 # schema_migrations afterwards; success, second, undo, sessions and pre-reports also that audit_log holds exactly the restored
 # dump's rows after the restore (and undo the rows from before it after the put-back), by their count and the hash of
 # the rows ordered by id (only the count and the hash are printed; G1 pass 1 of plan 1.7 package 1, note 5). So that
@@ -124,7 +128,7 @@
 # (their dumps have none, and the test deletes its own backups at the end). Each kc-…
 # case also the Keycloak hash (the rows of the realms, their attributes, users, credentials, clients without their
 # last-modified time, roles, groups, keys and migration records; only the hash is printed), the test users of realm
-# cubebi, and that no set-aside Keycloak database is left. Test content is a report named apitest-restore-…
+# cubebi, and that no set-aside Keycloak database is left. Test content is a report and two folders named apitest-restore-…
 # and users named apitest-restore-kc-…; they end in a set-aside schema or database and are dropped with it, or are
 # deleted by the test (not the made-up audit rows above, which can only be left). The dumps and env copies the blocks
 # write into the folder's backups/ are removed at the end (only files that did not exist at the start); a scratch
@@ -981,13 +985,14 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$
 yes_if() { if "$@"; then echo yes; else echo no; fi; }
 
 psql_q() { docker exec -i "$DB" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
-# content_hash: SHA-256 of the ordered rows of public.reports, dashboards and dashboard_items; "no-tables" if they
-# cannot be read (an empty public).
+# content_hash [database]: SHA-256 of the ordered rows of public.reports, dashboards, dashboard_items and folders (default
+# those of bi_app); "no-tables" if they cannot be read (an empty public).
 content_hash() {
   local out
-  out="$(psql_q -c "select coalesce(json_agg(t order by t.id), '[]') from public.reports t" \
+  out="$(psql_q -d "${1:-bi_app}" -c "select coalesce(json_agg(t order by t.id), '[]') from public.reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from public.dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from public.dashboard_items t" 2>/dev/null)" || { echo no-tables; return 0; }
+    -c "select coalesce(json_agg(t order by t.id), '[]') from public.dashboard_items t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from public.folders t" 2>/dev/null)" || { echo no-tables; return 0; }
   printf '%s' "$out" | sha256sum | cut -c1-64
 }
 # saved_hash <schema>: the same over a set-aside schema.
@@ -995,15 +1000,16 @@ saved_hash() {
   local out
   out="$(psql_q -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".dashboard_items t" 2>/dev/null)" || { echo no-tables; return 0; }
+    -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".dashboard_items t" \
+    -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".folders t" 2>/dev/null)" || { echo no-tables; return 0; }
   printf '%s' "$out" | sha256sum | cut -c1-64
 }
-# audit_state [schema]: "<rows> <SHA-256>" of <schema>.audit_log (default public): its number of rows and the hash of its
-# rows ordered by id (G1 pass 1 note 5: the audit rows survive a backup and restore); "no-table" if it cannot be read.
-# Only the count and the hash are printed: the rows name people.
+# audit_state [schema] [database]: "<rows> <SHA-256>" of <schema>.audit_log (default public, of bi_app): its number of rows
+# and the hash of its rows ordered by id (G1 pass 1 note 5: the audit rows survive a backup and restore); "no-table" if it
+# cannot be read. Only the count and the hash are printed: the rows name people. A later -d wins over psql_q's own.
 audit_state() {
   local out
-  out="$(psql_q -c "select count(*) from \"${1:-public}\".audit_log" \
+  out="$(psql_q -d "${2:-bi_app}" -c "select count(*) from \"${1:-public}\".audit_log" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from \"${1:-public}\".audit_log t" 2>/dev/null)" || { echo no-table; return 0; }
   printf '%s %s' "$(printf '%s\n' "$out" | head -n 1)" "$(printf '%s' "$out" | sha256sum | cut -c1-64)"
 }
@@ -1023,9 +1029,31 @@ owners_ok() {
          from pg_namespace where nspname = 'public')"
 }
 state() { docker inspect -f '{{.State.Status}} {{.State.ExitCode}}{{if .State.Health}} {{.State.Health.Status}}{{end}}' "$1" 2>/dev/null || echo missing; }
+# counts_now: "<reports> <dashboards> <tiles> <folders>" of public.
+counts_now() {
+  psql_q -F ' ' -c "select (select count(*) from public.reports), (select count(*) from public.dashboards),
+    (select count(*) from public.dashboard_items), (select count(*) from public.folders)"
+}
 add_test_report() { psql_q -c "insert into public.reports (name, query) values ('apitest-restore-$1', '{}')" >/dev/null; }
 leftovers() {
-  psql_q -c "select (select count(*) from public.reports where name like 'apitest-%') + (select count(*) from public.dashboards where name like 'apitest-%')" 2>/dev/null || echo unreadable
+  psql_q -c "select (select count(*) from public.reports where name like 'apitest-%') + (select count(*) from public.dashboards where name like 'apitest-%')
+    + (select count(*) from public.folders where name like 'apitest-%')" 2>/dev/null || echo unreadable
+}
+# add_test_folders <name>: two folders, apitest-restore-<name>-inner in apitest-restore-<name>-outer; prints the inner one's id.
+add_test_folders() {
+  psql_q -q -c "insert into public.folders (name, owner_sub) values ('apitest-restore-$1-outer', 'apitest-restore')" >/dev/null &&
+    psql_q -q -c "insert into public.folders (name, parent_id, owner_sub)
+      select 'apitest-restore-$1-inner', id, 'apitest-restore' from public.folders where name = 'apitest-restore-$1-outer' returning id"
+}
+# delete_test_content: the test's reports, then its folders, leaves first in the tree they form now (each round deletes those
+# that hold nothing).
+delete_test_content() {
+  psql_q -q -c "delete from public.reports where name like 'apitest-restore-%'" -c "do \$\$ begin loop
+      delete from public.folders f where f.name like 'apitest-restore-%' and not exists (select from public.folders c where c.parent_id = f.id)
+        and not exists (select from public.reports r where r.folder_id = f.id)
+        and not exists (select from public.dashboards d where d.folder_id = f.id);
+      exit when not found;
+    end loop; end \$\$" >/dev/null
 }
 # add_test_session <name>: a made-up session row (plan 1.3 package 1) whose user_sub is apitest-restore-<name>; it would
 # not expire for an hour, so the platform's purge never removes it. Its sealed value is made up too (version byte 1), and
@@ -1182,7 +1210,7 @@ cleanup() {
   local rc=$? left now f
   trap - EXIT
   set +e
-  psql_q -c "delete from public.reports where name like 'apitest-restore-%'" >/dev/null 2>&1
+  delete_test_content 2>/dev/null
   psql_q -c "delete from public.sessions where user_sub like 'apitest-restore-%'" >/dev/null 2>&1
   psql_q -c "select 1" >/dev/null 2>&1 && docker exec "$DB" psql -X -U cubebi_admin -d postgres -q \
     -c "DROP DATABASE IF EXISTS $SCRATCH_DB" -c "DROP DATABASE IF EXISTS $SCRATCH_KC" >/dev/null 2>&1
@@ -1212,7 +1240,7 @@ trap cleanup EXIT
 
 # ---- Start state ------------------------------------------------------------------------------------------------
 [ "$(saved_schemas)" = "" ] || refuse "a set-aside schema exists already ($(saved_schemas)); put it back or drop it first."
-[ "$(leftovers)" = 0 ] || refuse "apitest- reports or dashboards exist on $DB; remove them first."
+[ "$(leftovers)" = 0 ] || refuse "apitest- reports, dashboards or folders exist on $DB; remove them first."
 [ "$(psql_q -c "select count(*) from public.sessions where user_sub like 'apitest-restore-%'" 2>/dev/null)" = 0 ] ||
   refuse "apitest-restore- session rows exist on $DB (or its table sessions cannot be read); remove them first."
 [ "$(state "$prefix-platform")" = "running 0 healthy" ] || refuse "$prefix-platform is not running and healthy."
@@ -1261,8 +1289,8 @@ restore_ok() {
   check "$c: one set-aside schema holds the content from before the restore" \
     "$([[ "$saved" =~ ^restore_saved_[0-9]{8}_[0-9]{6}$ ]] && saved_hash "$saved")" "$hs"
   run_block counts
-  check "$c: the counts block exits 0 and lists public and the set-aside schema" \
-    "$RC $(printf '%s\n' "$OUT" | grep -cE '^ (public|restore_saved_[0-9_]+) +\|')" "0 2"
+  check "$c: the counts block exits 0 and lists public and the set-aside schema, each with four counts" \
+    "$RC $(printf '%s\n' "$OUT" | grep -cE '^ (public|restore_saved_[0-9_]+) +(\| +[0-9]+ +){3}\| [0-9]+ *$')" "0 2"
   run_block drop-saved
   check "$c: the drop block exits 0" "$RC" 0
   expect_unchanged "$c, after the drop"
@@ -1347,13 +1375,24 @@ make_damaged() {
   done
   check "a damaged dump was made (its table of contents reads, its data does not)" "$(yes_if [ -n "$cut_ok" ])" yes
 }
-# scratch_db <dump> <sql>: the scratch database with the dump restored as the restore block does, then the SQL run
-# in it as cubebi_admin. drop_scratch removes it.
+# scratch_db <dump> <sql> [no-audit-rows]: the scratch database with the dump restored as the restore block does, then the
+# SQL run in it as cubebi_admin. With no-audit-rows, pg_restore gets the dump's own table of contents without the line of
+# audit_log's data (through the environment and a pipe: no file in the container). drop_scratch removes it.
 scratch_db() {
+  local toc
   docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d postgres -c "CREATE DATABASE $SCRATCH_DB OWNER bi_app" >/dev/null
-  docker exec -i "$DB" pg_restore -U bi_app -d "$SCRATCH_DB" --no-owner --no-privileges --single-transaction <"$1"
+  if [ "${3:-}" = no-audit-rows ]; then
+    toc="$(docker exec -i "$DB" pg_restore --list <"$1" | grep -vE ' TABLE DATA public audit_log ')"
+    TOC="$toc" docker exec -i -e TOC "$DB" bash -c 'pg_restore -U bi_app -d "$1" --no-owner --no-privileges --single-transaction \
+      -L <(printf "%s\n" "$TOC")' bash "$SCRATCH_DB" <"$1"
+  else
+    docker exec -i "$DB" pg_restore -U bi_app -d "$SCRATCH_DB" --no-owner --no-privileges --single-transaction <"$1"
+  fi
   docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d "$SCRATCH_DB" -c "$2" >/dev/null
 }
+# The SQL that gives a scratch database the shape it had before migration 0008 (plan 1.6 package 2): no folders, and nothing
+# in one. It goes before UNDO_0007. The audit checks are each case's own.
+UNDO_0008="ALTER TABLE public.reports DROP COLUMN folder_id; ALTER TABLE public.dashboards DROP COLUMN folder_id; DROP TABLE public.folders;"
 # The SQL that gives a scratch database the shape it had before migration 0007 (plan 1.6 package 1): the table charts and
 # dashboard_items.chart_id, without the columns 0007 added. The content hashes compare only while those columns hold 0007's
 # defaults (the seed's reports do). The version rows and the audit log are each case's own.
@@ -1445,10 +1484,20 @@ fi
 
 if want undo; then
   echo "Case undo: put-back after a restore that completed"
-  add_test_audit undo-dump; backup; D="$NEW_DUMP"; AD="$(audit_state)"
-  add_test_report undo; HU="$(content_hash)"
+  add_test_audit undo-dump; backup; D="$NEW_DUMP"; AD="$(audit_state)"; undo_counts="$(counts_now)"
+  undo_more="$(awk '{ print $1 + 1, $2, $3, $4 + 2 }' <<<"$undo_counts")"   # one report and two folders more
+  add_test_report undo; HU1="$(content_hash)"
+  inner="$(add_test_folders undo)"; HU2="$(content_hash)"
+  psql_q -c "update public.reports set folder_id = $inner where name = 'apitest-restore-undo'" >/dev/null
+  HU="$(content_hash)"
+  check "undo: the content hash changes with the test's report, with two nested folders, and with the report filed in the inner one" \
+    "$(printf '%s\n' "$H0" "$HU1" "$HU2" "$HU" | grep -E '^[0-9a-f]{64}$' | sort -u | grep -c .)" 4
   add_test_session undo
   add_test_audit undo-before; backup; AB="$(audit_state)"
+  scratch_db "$ROOT/$NEW_DUMP" "select 1"
+  check "undo: a backup taken now restores the nested folders and the filed report too (the content hash of a scratch database)" \
+    "$(content_hash "$SCRATCH_DB")" "$HU"
+  drop_scratch
   run_block restore DUMP="$D"
   check "undo: the dump's audit rows and those from before the restore differ (each has a made-up row of its own)" \
     "$(yes_if [ "$AD" != "$AB" ])" yes
@@ -1456,26 +1505,32 @@ if want undo; then
   check "undo: the restore block exits 0, with the dump's content and the content from before set aside" \
     "$RC $(content_hash) $(saved="$(saved_schemas)"; [ -n "$saved" ] && saved_hash "$saved")" "0 $H0 $HU"
   platform_up "undo: the platform is up after the restore"
+  run_block counts
+  check "undo: the counts block prints the counts of public and of the set-aside schema (one report and two folders more)" \
+    "$(printf '%s\n' "$OUT" | sed -nE 's/^ (public|restore_saved_[0-9_]+) +\| +([0-9]+) \| +([0-9]+) \| +([0-9]+) \| ([0-9]+) *$/\1 \2 \3 \4 \5/p' | paste -sd'|' -)" \
+    "public $undo_counts|$(saved_schemas) $undo_more"
   run_block put-back
   check "undo: the put-back block exits 0" "$RC" 0
-  check "  ... having printed what it was about to drop (public, with its counts) and what it put back" \
-    "$(printf '%s\n' "$OUT" | grep -cE '^(About to drop schema public|and put back schema restore_saved_[0-9_]+), which holds [0-9]+ report\(s\), [0-9]+ dashboard\(s\) and [0-9]+ tile\(s\)\.$')" 2
-  check "undo, after put-back: the content is the one from before the restore" "$(content_hash)" "$HU"
+  check "  ... having printed what it was about to drop (public, with its counts) and what it put back (one report and two folders more)" \
+    "$(printf '%s\n' "$OUT" | sed -nE 's/^(About to drop schema public|and put back schema restore_saved_[0-9_]+), which holds ([0-9]+) report\(s\), ([0-9]+) dashboard\(s\), ([0-9]+) tile\(s\) and ([0-9]+) folder\(s\)\.$/\2 \3 \4 \5/p' | paste -sd'|' -)" \
+    "$undo_counts|$undo_more"
+  check "undo, after put-back: the content is the one from before the restore, the folders and the report's place included" \
+    "$(content_hash) $(psql_q -c "select count(*) from public.reports where name = 'apitest-restore-undo' and folder_id = $inner")" "$HU 1"
   check "undo, after put-back: audit_log holds exactly the rows from before the restore (count and hash)" "$(audit_state)" "$AB"
   check "undo, after put-back: the session row from before the restore did not come back (sessions is empty)" \
     "$(sessions_rows)" 0
   check "undo, after put-back: schema_migrations is as at the start, no set-aside schema" "$(migrations) $(saved_schemas)" "$M0 "
   check "undo, after put-back: public is as a new database and cubebi-db-setup leave it, its tables owned by bi_app" "$(owners_ok)" t
   platform_up "undo, after put-back: the platform is up"
-  psql_q -c "delete from public.reports where name = 'apitest-restore-undo'" >/dev/null
-  expect_unchanged "undo, after the test report is deleted"
+  delete_test_content
+  expect_unchanged "undo, after the test's report and folders are deleted"
 fi
 
 if want older; then
   echo "Case older: a dump with no schema_migrations (taken before versioned migrations)"
   backup
   # As such a dump is: no schema_migrations, none of the tables later migrations made, and reports still named charts.
-  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0007 DROP TABLE public.schema_migrations; DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only()"
+  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0008 $UNDO_0007 DROP TABLE public.schema_migrations; DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only()"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/older.dump"
   drop_scratch
   check "older: the dump has no schema_migrations" \
@@ -1524,7 +1579,7 @@ fi
 if want pre-sessions; then
   echo "Case pre-sessions: a dump from before migration 0002 (neither later session table, no audit log)"
   backup
-  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0007 DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only(); DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003', '0004', '0005', '0006', '0007')"
+  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0008 $UNDO_0007 DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only(); DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003', '0004', '0005', '0006', '0007', '0008')"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/pre-sessions.dump"
   drop_scratch
   check "pre-sessions: the dump has no sessions, signed_out_everywhere or audit_log table, and no audit_log_append_only function" \
@@ -1533,8 +1588,8 @@ if want pre-sessions; then
   backup
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-sessions.dump"
-  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002 to 0007" \
-    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql, 0003_sign_out_everywhere\.sql, 0004_audit_log\.sql, 0005_session_issuer\.sql, 0006_view_as\.sql, 0007_reports\.sql|applied 0002_sessions\.sql|applied 0003_sign_out_everywhere\.sql|applied 0004_audit_log\.sql|applied 0005_session_issuer\.sql|applied 0006_view_as\.sql|applied 0007_reports\.sql' || true)" 7
+  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002 to 0008" \
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql, 0003_sign_out_everywhere\.sql, 0004_audit_log\.sql, 0005_session_issuer\.sql, 0006_view_as\.sql, 0007_reports\.sql, 0008_folders\.sql|applied 0002_sessions\.sql|applied 0003_sign_out_everywhere\.sql|applied 0004_audit_log\.sql|applied 0005_session_issuer\.sql|applied 0006_view_as\.sql|applied 0007_reports\.sql|applied 0008_folders\.sql' || true)" 8
   check "pre-sessions: the three later tables are there, empty and owned by bi_app" \
     "$(sessions_rows) $(psql_q -c "select string_agg(pg_get_userbyid(relowner), ',' order by relname) from pg_class where oid in (to_regclass('public.sessions'), to_regclass('public.signed_out_everywhere'), to_regclass('public.audit_log'))") $(psql_q -c "select count(*) from public.signed_out_everywhere") $(psql_q -c "select count(*) from public.audit_log")" "0 bi_app,bi_app,bi_app 0 0"
   check "pre-sessions: audit_log's trigger is there and enabled" \
@@ -1544,28 +1599,35 @@ fi
 
 if want pre-reports; then
   echo "Case pre-reports: a dump from just before migration 0007 (the table charts; plan 1.6 package 1)"
-  add_test_audit pre-reports-dump; backup; AD="$(audit_state)"
-  # The checks of 0006 without validating them: rows an earlier test wrote (report.create, …) may be there, and such rows
-  # can never be removed.
-  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0007
+  backup
+  # The audit rows are left out and rows as 0006 knew them are written instead: an earlier test may have left records
+  # (report.create, folder.create, …) that the checks of 0006 and 0007 refuse, and such rows can never be removed. The
+  # backup itself stays whole; the records of today are the other cases' to prove.
+  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0008 $UNDO_0007
     ALTER TABLE public.audit_log DROP CONSTRAINT audit_log_action_check, DROP CONSTRAINT audit_log_object_type_check;
     ALTER TABLE public.audit_log ADD CONSTRAINT audit_log_action_check CHECK (action IN (
       'sign-in', 'sign-in-failed', 'sign-out', 'sign-out-everywhere', 'session-ended', 'chart.create', 'chart.update',
       'chart.delete', 'dashboard.create', 'dashboard.update', 'dashboard.delete', 'dashboard.item.add',
-      'dashboard.item.update', 'dashboard.item.remove', 'dashboard.order', 'refused', 'view-as.start', 'view-as.stop')) NOT VALID,
-      ADD CONSTRAINT audit_log_object_type_check CHECK (object_type IN ('chart', 'dashboard', 'dashboard_item', 'route')) NOT VALID;
-    DELETE FROM public.schema_migrations WHERE version = '0007'"
+      'dashboard.item.update', 'dashboard.item.remove', 'dashboard.order', 'refused', 'view-as.start', 'view-as.stop')),
+      ADD CONSTRAINT audit_log_object_type_check CHECK (object_type IN ('chart', 'dashboard', 'dashboard_item', 'route'));
+    INSERT INTO public.audit_log (actor_sub, actor_name, action, outcome, object_type, object_id) VALUES
+      ('apitest-restore-pre-reports-dump', 'apitest-restore-pre-reports-dump', 'sign-in', 'ok', NULL, NULL),
+      ('apitest-restore-pre-reports-dump', 'apitest-restore-pre-reports-dump', 'chart.create', 'ok', 'chart', 'made-up'),
+      ('apitest-restore-pre-reports-dump', 'apitest-restore-pre-reports-dump', 'view-as.start', 'ok', NULL, NULL);
+    DELETE FROM public.schema_migrations WHERE version IN ('0007', '0008')" no-audit-rows
+  AD="$(audit_state public "$SCRATCH_DB")"
+  check "pre-reports: the fixture holds the three made-up audit rows of before 0007 and no other" "${AD%% *}" 3
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/pre-reports.dump"
-  check "pre-reports: the dump lists the table charts and no table reports" \
-    "$(docker exec -i "$DB" pg_restore --list <"$WORK/pre-reports.dump" | grep -cE ' TABLE public charts ' || true) $(docker exec -i "$DB" pg_restore --list <"$WORK/pre-reports.dump" | grep -cE ' TABLE public reports ' || true)" "1 0"
+  check "pre-reports: the dump lists the table charts, no table reports and no table folders" \
+    "$(docker exec -i "$DB" pg_restore --list <"$WORK/pre-reports.dump" | grep -cE ' TABLE public charts ' || true) $(docker exec -i "$DB" pg_restore --list <"$WORK/pre-reports.dump" | grep -cE ' TABLE public (reports|folders) ' || true)" "1 0"
   # What the look-ups say of such a public (as after a restore whose migrations were refused): the two blocks as written,
   # pointed at the scratch database, which gets an empty set-aside schema for drop-saved to drop.
   want_counts="$(psql_q -F ' ' -c "select (select count(*) from public.reports), (select count(*) from public.dashboards), (select count(*) from public.dashboard_items)")"
   docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d "$SCRATCH_DB" -c "CREATE SCHEMA restore_saved_20000101_000000 AUTHORIZATION bi_app" >/dev/null
   for b in counts drop-saved; do BLOCK[scratch-$b]="${BLOCK[$b]//-d bi_app/-d $SCRATCH_DB}"; done
   run_block scratch-counts
-  check "pre-reports: the counts block, on a public with the table charts, prints its counts" \
-    "$RC $(printf '%s\n' "$OUT" | sed -n 's/^ public *| *\([0-9]*\) *| *\([0-9]*\) *| *\([0-9]*\) *$/\1 \2 \3/p')" "0 $want_counts"
+  check "pre-reports: the counts block, on a public with the table charts, prints its counts and says that folders came later" \
+    "$RC $(printf '%s\n' "$OUT" | sed -n 's/^ public *| *\([0-9]*\) *| *\([0-9]*\) *| *\([0-9]*\) *| \(.*[^ ]\) *$/\1 \2 \3 \4/p')" "0 $want_counts none (before migration 0008)"
   run_block scratch-drop-saved
   check "  ... and the drop block takes that public as holding the app tables, and drops the set-aside schema" \
     "$RC $(has "Dropped schema restore_saved_20000101_000000.")" "0 yes"
@@ -1574,8 +1636,8 @@ if want pre-reports; then
   add_test_audit pre-reports-before; backup; AB="$(audit_state)"
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-reports.dump"
-  check "pre-reports: the runner found the dump at 0006, and applied and recorded 0007 alone" \
-    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0006; applying 0007_reports\.sql\.|applied 0007_reports\.sql' || true) $(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'applied 000[1-6]_' || true)" "2 0"
+  check "pre-reports: the runner found the dump at 0006, and applied and recorded 0007 and 0008 alone" \
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0006; applying 0007_reports\.sql, 0008_folders\.sql\.|applied 0007_reports\.sql|applied 0008_folders\.sql' || true) $(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'applied 000[1-6]_' || true)" "3 0"
   check "pre-reports: the table is reports, and no table charts is left in public" \
     "$(psql_q -c "select to_regclass('public.reports') is not null, to_regclass('public.charts') is null")" "t|t"
   restore_ok pre-reports "$HR" "$AD" "$AB"
@@ -1606,8 +1668,8 @@ if want two; then
   check "two: a backup taken now leaves both set-aside schemas out" \
     "$([ -f "$NB" ] && docker exec -i "$DB" pg_restore --list <"$NB" | grep -c 'restore_saved_' || true)" 0
   run_block counts
-  check "two: the counts block lists public and both set-aside schemas" \
-    "$RC $(printf '%s\n' "$OUT" | grep -cE '^ (public|restore_saved_[0-9_]+) +\|')" "0 3"
+  check "two: the counts block lists public and both set-aside schemas, each with four counts" \
+    "$RC $(printf '%s\n' "$OUT" | grep -cE '^ (public|restore_saved_[0-9_]+) +(\| +[0-9]+ +){3}\| [0-9]+ *$')" "0 3"
   for b in drop-saved put-back; do
     run_block "$b"
     check "two: the $b block refuses with two set-aside schemas" \

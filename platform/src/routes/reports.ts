@@ -4,6 +4,9 @@
 // { "sql": "…" }. Saving an `sql` report needs cube.semantic-sql beside the gate's content.write. The gate decides before the
 // body is read, so this one permission is decided here, with the effective role (roleOf: a view-as context's), before
 // anything is written; the refusal is the gate's own (403, ROLE_REFUSAL) and its record names the same table entry.
+// A report is in at most one folder (folder_id, null at Home; plan 1.6 package 2, ADR 0040). A new one starts at Home. A full
+// update changes the folder only when the body names it; a body with the one key folder_id files the report and changes
+// nothing else of it, so it needs content.write alone, also for an `sql` report.
 // Every change is written in one transaction with its audit record (plan 1.7 package 1, rule 3; src/audit.ts): a failed
 // audit insert rolls the change back and is answered 500 with errorAnswer's fixed body. A change that changes nothing
 // (an update or delete of a report that does not exist) writes no record.
@@ -14,7 +17,15 @@ import { inTransaction } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
 import { PATHS, refuseByRole, roleHolds, roleOf, tableEntryName, type RefusalHook } from '../permissions.js';
 import { sessionOf } from '../session.js';
-import { optionalJson, parseId, requireJson, requireString, type Body } from '../validate.js';
+import {
+  isPlacementOnly,
+  optionalJson,
+  parseId,
+  referenceField,
+  requireJson,
+  requireString,
+  type Body,
+} from '../validate.js';
 
 const DEFAULT_VIZ = { type: 'table' };
 
@@ -74,10 +85,13 @@ export const REPORT_SQL = {
   insert:
     'INSERT INTO reports (name, description, query, query_kind, viz, owner_sub, version) ' +
     'VALUES ($1,$2,$3,$4,$5,$6,1) RETURNING *',
-  // The owner stays the person who created the report. The version only counts; nothing compares it yet.
+  // The owner stays the person who created the report. The version only counts; nothing compares it yet. The folder is
+  // kept in the statement itself unless the body named one ($7), so that a move made meanwhile is not undone.
   update:
-    'UPDATE reports SET name=$2, description=$3, query=$4, query_kind=$5, viz=$6, version=version+1, updated_at=now() ' +
+    'UPDATE reports SET name=$2, description=$3, query=$4, query_kind=$5, viz=$6, ' +
+    'folder_id=CASE WHEN $7::boolean THEN $8::int ELSE folder_id END, version=version+1, updated_at=now() ' +
     'WHERE id=$1 RETURNING *',
+  place: 'UPDATE reports SET folder_id=$2, version=version+1, updated_at=now() WHERE id=$1 RETURNING *',
   // The report is locked first, so that no tile can be added to it before the delete; its tiles are then deleted by this
   // transaction itself, which counts them exactly (the foreign key's cascade then finds none left).
   lock: 'SELECT id FROM reports WHERE id = $1 FOR UPDATE',
@@ -136,13 +150,22 @@ export function registerReports(app: Express, pool: pg.Pool, onRefused: RefusalH
   app.put(
     PATHS.report,
     wrap(async (req, res) => {
-      const { name, description, query, queryKind, viz } = reportFields(req.body as Body, { kindRequired: true });
+      const body = req.body as Body;
+      const folderId = referenceField(body, 'folder_id');
       const id = parseId(req.params.id);
-      if (!maySave(res, queryKind, tableEntryName({ method: 'PUT', path: PATHS.report }), onRefused)) return;
+      let change: { text: string; values: unknown[] };
+      if (isPlacementOnly(body)) {
+        change = { text: REPORT_SQL.place, values: [id, folderId] };
+      } else {
+        const { name, description, query, queryKind, viz } = reportFields(body, { kindRequired: true });
+        if (!maySave(res, queryKind, tableEntryName({ method: 'PUT', path: PATHS.report }), onRefused)) return;
+        const values = [id, name, description, query, queryKind, viz, folderId !== undefined, folderId ?? null];
+        change = { text: REPORT_SQL.update, values };
+      }
       const actor = actorOf(res);
       const report = await inTransaction(pool, async (db) => {
-        const values = [id, name, description, query, queryKind, viz];
-        const { rows } = await db.query<{ id: number }>(REPORT_SQL.update, values);
+        // A folder that does not exist is a foreign-key violation, answered 404 by errorAnswer (and rolled back).
+        const { rows } = await db.query<{ id: number }>(change.text, change.values);
         if (rows[0]) await writeRecord(db, { actor, action: 'report.update', objectId: rows[0].id });
         return rows[0];
       });

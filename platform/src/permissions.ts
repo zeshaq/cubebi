@@ -27,7 +27,8 @@
 //   context can always stop it and is answered 409, not 403, on a second start. A refusal names the role it was decided
 //   with (under a context, the context's).
 // - One permission is decided in a route, from the body: saving a report whose query is Semantic SQL needs
-//   cube.semantic-sql beside the entry's content.write (src/routes/reports.ts, plan 1.6 package 1, ADR 0039). Its refusal
+//   cube.semantic-sql beside the entry's content.write (src/routes/reports.ts, plan 1.6 package 1, ADR 0039); a body that
+//   only files a report in a folder does not (ADR 0040). Its refusal
 //   is this gate's (refuseByRole, and the refusal hook with the entry's name).
 // The pattern matching is the router's own (an Express router, case-sensitive and strict, as the app's), with its own
 // decoding of the path. Every route of the gate's router is registered for every method and looks the method up in the
@@ -99,6 +100,8 @@ export const PATHS = {
   logoutEverywhere: '/api/auth/logout-everywhere',
   reports: '/api/reports',
   report: '/api/reports/:id',
+  folders: '/api/folders',
+  folder: '/api/folders/:id',
   dashboards: '/api/dashboards',
   dashboard: '/api/dashboards/:id',
   dashboardItems: '/api/dashboards/:id/items',
@@ -141,11 +144,15 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
   { method: 'POST', path: PATHS.logoutEverywhere, permission: 'signed-in' },
   ...read(PATHS.reports, 'content.read'),
   ...read(PATHS.report, 'content.read'),
+  ...read(PATHS.folders, 'content.read'),
   ...read(PATHS.dashboards, 'content.read'),
   ...read(PATHS.dashboard, 'content.read'),
   { method: 'POST', path: PATHS.reports, permission: 'content.write' },
   { method: 'PUT', path: PATHS.report, permission: 'content.write' },
   { method: 'DELETE', path: PATHS.report, permission: 'content.write' },
+  { method: 'POST', path: PATHS.folders, permission: 'content.write' },
+  { method: 'PUT', path: PATHS.folder, permission: 'content.write' },
+  { method: 'DELETE', path: PATHS.folder, permission: 'content.write' },
   { method: 'POST', path: PATHS.dashboards, permission: 'content.write' },
   { method: 'PUT', path: PATHS.dashboard, permission: 'content.write' },
   { method: 'DELETE', path: PATHS.dashboard, permission: 'content.write' },

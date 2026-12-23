@@ -3,7 +3,8 @@ import IconButton from './IconButton.jsx';
 
 // The panel for settings while the page stays in view (pattern 3 of plan 2.0: editing opens a side panel, never a
 // modal). It is not modal: the page beside it keeps working. When it opens it takes focus (its close button); Escape
-// inside it, or its close button, calls onClose, and when it closes focus returns to the control that opened it.
+// inside it, or its close button, calls onClose, and when it closes focus returns to the control that opened it, unless the
+// person is at another control by then (a menu beside it, whose item closed it): there it stays.
 //
 // `focusKey` names what the panel is showing (the dashboard: the tile whose settings it holds). When it changes while the
 // panel is open, the panel has been opened again for something else: focus moves into it (its close button) once more,
@@ -26,6 +27,9 @@ export default function SidePanel({ open, title, onClose, children, footer, focu
     return () => {
       const back = opener.current;
       opener.current = null;
+      // The panel is out of the page by now, so a focus that was inside it is on the body.
+      const now = document.activeElement;
+      if (now && now !== document.body) return;
       if (back && back.isConnected) back.focus();
     };
   }, [open]);

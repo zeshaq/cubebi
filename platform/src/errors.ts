@@ -24,7 +24,7 @@ const FOREIGN_KEY_VIOLATION = '23503';
 /**
  * The answer for an error thrown by a route handler:
  * - an HttpError keeps its status and message;
- * - a Postgres foreign-key violation means the referenced report or dashboard does not exist: 404;
+ * - a Postgres foreign-key violation means the referenced report, dashboard or folder does not exist: 404;
  * - anything else is a generic 500 that names nothing internal (no SQL, constraint or column names).
  */
 export function errorAnswer(e: unknown): ErrorAnswer {

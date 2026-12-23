@@ -6,8 +6,8 @@
 #                                     # proxy's host-list and header rules, where the internal token may be sent,
 #                                     # the deployed-configuration rules, the access judge's refusal matcher
 #                                     # (with the texts of tests/api/access-lib.mjs), the first administrator's
-#                                     # role check, the audit log's catalogue checks and realm cubebi's events
-#                                     # settings on canned answers, and the scan for superuser sessions on bi_app on
+#                                     # role check, the audit log's and the folders' catalogue checks and realm
+#                                     # cubebi's events settings on canned answers, and the scan for superuser sessions on bi_app on
 #                                     # a planted tree in TMPDIR; no stack
 #   ./scripts/verify.sh --deploy-only # only the five checks of "Deployed configuration" (below)
 #   ./scripts/verify.sh --sockets-only # only the check of the listeners at the app's and the admin port (below): reads
@@ -158,7 +158,7 @@
 #
 # The audit log (plan 1.7 package 1, task 1.7.1, ADR 0032): four checks of bi_app's catalogue, never of the rows (they
 # hold on an empty table and print no record): audit_log is owned by bi_app with exactly the columns of migration 0004;
-# it carries exactly that migration's three CHECK constraints, no other; its trigger audit_log_append_only is enabled
+# it carries exactly its three CHECK constraints, action and object_type as migration 0008 left them, no other; its trigger audit_log_append_only is enabled
 # ('O'), BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition
 # (tgqual null), calling public.audit_log_append_only(), it is the table's only non-internal trigger, and the table has
 # no rule in pg_rewrite (G1 pass 1 S1: a DO INSTEAD NOTHING rule, or a BEFORE INSERT row trigger that returns NULL, would
@@ -168,6 +168,12 @@
 # word, every control character of every value becomes "?", and a readout that is not exactly the six keys, once each,
 # in order, fails all four. This script writes no audit record: its callback request fails before any person is known,
 # and its other requests to the platform carry no session (401).
+#
+# Folders (plan 1.6 package 2, task 1.6.2, ADR 0040): two checks of bi_app's catalogue, never of the rows (no name is
+# printed), read as cubebi_ops: the table folders is owned by bi_app with exactly the columns, defaults, primary key and
+# three CHECK constraints of migration 0008, and no unique constraint (a name may come twice); and reports and dashboards each have folder_id (int, nullable, no default),
+# the three references to folders (a parent, a report's and a dashboard's folder) are validated and ON DELETE RESTRICT, so
+# that no delete can take content with it, and each referencing column has its index, valid.
 #
 # Per-person Cube tokens (plan 1.4 package 1, task 1.4.1, ADR 0028): the platform signs no shared Cube token. The built
 # platform in the running container (/app/dist, read with grep inside <prefix>-platform; only a count comes back) holds
@@ -192,8 +198,8 @@
 # made-up subjects in the query log on every run, the five refusals among them. A run from a branch older than this
 # package fails against a stack that has it (its tokens name no role), until main is merged into that branch.
 #
-# Default deny (plan 1.3 package 4): every data method/path pair (20 harmless requests, the two view-as routes of plan 1.4
-# package 8 among them), without a cookie and with a
+# Default deny (plan 1.3 package 4): every data method/path pair (25 harmless requests, the two view-as routes of plan 1.4
+# package 8 and the four of the folders among them), without a cookie and with a
 # made-up one, is 401 Not signed in; strict/case variants are 401 through the proxy and directly on the platform port;
 # malformed and 2 MB unauthenticated bodies are 401 before the parser. Every non-GET uses id 0, {} or a made-up running
 # query id, so it is harmless on an older open stack too (rule 8). The once-only owner check reads cubebi_first_admin
@@ -586,15 +592,17 @@ AUDIT_COLUMNS+=",object_type text null,object_id text null,detail jsonb not null
 AUDIT_ACTIONS_SQL="'sign-in'::text, 'sign-in-failed'::text, 'sign-out'::text, 'sign-out-everywhere'::text"
 AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update'::text, 'chart.delete'::text"
 # Migration 0007_reports.sql (plan 1.6 package 1, ADR 0039) replaced both this constraint and the object type's by ones
-# that add the report's (after the chart's, which stay: their rows are kept forever).
+# that add the report's (after the chart's, which stay: their rows are kept forever), and 0008_folders.sql (plan 1.6
+# package 2, ADR 0040) those by ones that add the folder's.
 AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text"
+AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.delete'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.order'::text, 'refused'::text"
 # Migration 0006_view_as.sql (plan 1.4 package 8, ADR 0036) replaced the constraint by one that also lists these two.
 AUDIT_ACTIONS_SQL+=", 'view-as.start'::text, 'view-as.stop'::text"
 AUDIT_CHECKS="audit_log_action_check CHECK ((action = ANY (ARRAY[$AUDIT_ACTIONS_SQL])))"
-AUDIT_CHECKS+=" ; audit_log_object_type_check CHECK ((object_type = ANY (ARRAY['chart'::text, 'report'::text, 'dashboard'::text, 'dashboard_item'::text, 'route'::text])))"
+AUDIT_CHECKS+=" ; audit_log_object_type_check CHECK ((object_type = ANY (ARRAY['chart'::text, 'report'::text, 'folder'::text, 'dashboard'::text, 'dashboard_item'::text, 'route'::text])))"
 AUDIT_CHECKS+=" ; audit_log_outcome_check CHECK ((outcome = ANY (ARRAY['ok'::text, 'refused'::text, 'failed'::text])))"
 AUDIT_TRIGGER="enabled=O timing=BEFORE level=statement events=UPDATE,DELETE,TRUNCATE columns=none when=none function=public.audit_log_append_only()"
 # How many non-internal triggers (audit_log_append_only alone) and rewrite rules (none) the table has (G1 pass 1 S1).
@@ -652,7 +660,7 @@ audit_log_part() { printf '%s\n' "$1" | sed -n "s/^$2|//p" | head -n 1; }
 # audit_log_checks <readout>: the four checks of the audit log on a readout (the self-test passes canned ones). A readout
 # that is not exactly the six keys, once each, in order, fails all four (G1 pass 2 S1).
 AL_C1="bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004"
-AL_C2="audit_log carries exactly the CHECK constraints of migrations 0004 and 0007 (action and object_type as 0007 replaced them, outcome), no other"
+AL_C2="audit_log carries exactly the CHECK constraints of migrations 0004 and 0008 (action and object_type as 0008 replaced them, outcome), no other"
 AL_C3="audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only(); it is the table's only trigger, and the table has no rule"
 AL_C4="public.audit_log_append_only() is the migration's: plpgsql, returns trigger, its source's SHA-256 pinned here"
 audit_log_checks() {
@@ -668,6 +676,59 @@ audit_log_checks() {
   check "$AL_C2" "$(audit_log_part "$r" checks)" "$AUDIT_CHECKS"
   check "$AL_C3" "$(audit_log_part "$r" trigger) $(audit_log_part "$r" others)" "$AUDIT_TRIGGER $AUDIT_OTHERS"
   check "$AL_C4" "$(audit_log_part "$r" function)" "$AUDIT_FUNCTION"
+}
+
+# The folders (migration 0008_folders.sql, plan 1.6 package 2, ADR 0040). Written here, not read from the migration.
+FOLDERS_TABLE="bi_app;id integer not null default nextval('public.folders_id_seq'::regclass),name text not null"
+FOLDERS_TABLE+=",parent_id integer null,owner_sub text not null"
+FOLDERS_TABLE+=",created_at timestamp with time zone not null default now(),updated_at timestamp with time zone not null default now()"
+FOLDERS_TABLE+=";folders_name_length_check CHECK ((char_length(name) <= 200))"
+FOLDERS_TABLE+=" ; folders_name_not_blank_check CHECK ((name ~ '\S'::text))"
+FOLDERS_TABLE+=" ; folders_not_own_parent_check CHECK ((parent_id <> id)) ; folders_pkey PRIMARY KEY (id)"
+FOLDERS_PLACES="dashboards.folder_id integer null,reports.folder_id integer null"
+FOLDERS_PLACES+=";dashboards_folder_id_fkey on dashboards validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
+FOLDERS_PLACES+=" ; folders_parent_id_fkey on folders validated FOREIGN KEY (parent_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
+FOLDERS_PLACES+=" ; reports_folder_id_fkey on reports validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE RESTRICT"
+FOLDERS_PLACES+=";dashboards_folder_id_idx valid btree (folder_id) ; folders_parent_id_idx valid btree (parent_id) ; reports_folder_id_idx valid btree (folder_id)"
+FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migration 0008, and no unique constraint"
+FO_C2="reports and dashboards have folder_id (nullable), and the three references to folders are validated, ON DELETE RESTRICT and indexed (migration 0008)"
+# folders_readout: two lines "<key>|<value>" (table, places) read from bi_app's catalogue, or nothing on failure. As
+# audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?".
+folders_readout() {
+  docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "with t as (
+      select to_regclass('public.folders')::oid as f, to_regclass('public.reports')::oid as r, to_regclass('public.dashboards')::oid as d),
+    cols as (select a.attrelid, a.attnum::integer as attnum, c.relname::text as rel, a.attname::text as col, a.attname::text || ' ' ||
+        format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else ' null' end ||
+        coalesce(' default ' || pg_get_expr(ad.adbin, ad.adrelid), '') as def
+      from pg_attribute a join pg_class c on c.oid = a.attrelid left join pg_attrdef ad on ad.adrelid = a.attrelid and ad.adnum = a.attnum
+      where a.attnum > 0 and not a.attisdropped)
+    select x.k || '|' || regexp_replace(x.v, '[[:cntrl:]]', '?', 'g') from (
+    select 1 as n, 'table'::text as k, concat_ws(';', coalesce((select pg_get_userbyid(relowner)::text from pg_class where oid = (select f from t)), 'none'),
+        coalesce((select string_agg(def, ',' order by attnum) from cols where attrelid = (select f from t)), 'none'),
+        coalesce((select string_agg(conname::text || ' ' || pg_get_constraintdef(oid), ' ; ' order by conname::text collate \"C\")
+          from pg_constraint where conrelid = (select f from t) and contype in ('c', 'p', 'u')), 'none')) as v
+    union all select 2, 'places', concat_ws(';',
+        coalesce((select string_agg(rel || '.' || def, ',' order by rel) from cols
+          where col = 'folder_id' and (attrelid = (select r from t) or attrelid = (select d from t))), 'none'),
+        coalesce((select string_agg(k.conname::text || ' on ' || c.relname::text || case when k.convalidated then ' validated ' else ' not validated ' end ||
+            pg_get_constraintdef(k.oid), ' ; ' order by k.conname::text collate \"C\")
+          from pg_constraint k join pg_class c on c.oid = k.conrelid where k.contype = 'f' and k.confrelid = (select f from t)), 'none'),
+        coalesce((select string_agg(ic.relname::text || case when i.indisvalid then ' valid ' else ' not valid ' end ||
+            regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING ', ''), ' ; ' order by ic.relname::text collate \"C\")
+          from pg_index i join pg_class ic on ic.oid = i.indexrelid join cols on cols.attrelid = i.indrelid and cols.attnum = i.indkey[0]::integer
+          where cols.col = 'parent_id' and i.indrelid = (select f from t)
+             or cols.col = 'folder_id' and (i.indrelid = (select r from t) or i.indrelid = (select d from t))), 'none'))
+    ) x where pg_catalog.current_setting('search_path') operator(pg_catalog.=) 'pg_catalog'::pg_catalog.text order by x.n" 2>/dev/null
+}
+# folders_checks <readout>: the two checks on a readout (the self-test passes canned ones). A readout that is not exactly
+# the two keys, in order, fails both.
+folders_checks() {
+  if [ "$(audit_log_keys "$1")" != $'table\nplaces' ]; then
+    bad "$FO_C1" "the catalogue could not be read"; bad "$FO_C2" "the catalogue could not be read"
+    return 0
+  fi
+  check "$FO_C1" "$(audit_log_part "$1" table)" "$FOLDERS_TABLE"
+  check "$FO_C2" "$(audit_log_part "$1" places)" "$FOLDERS_PLACES"
 }
 
 # host_list <raw CUBEBI_ALLOWED_HOSTS>: the names, one per line, as the proxy and the platform read them (split at
@@ -3292,7 +3353,7 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   al_good="owner|bi_app"$'\n'"columns|$AUDIT_COLUMNS"$'\n'"checks|$AUDIT_CHECKS"$'\n'"trigger|$AUDIT_TRIGGER"$'\n'"others|$AUDIT_OTHERS"
   al_good+=$'\n'"function|$AUDIT_FUNCTION"
   pass=0; fail=0; audit_log_checks "$al_good" >/dev/null
-  expect "the readout of migration 0004 (with 0007's action and object type checks) passes all four" "4/0" "$pass/$fail"
+  expect "the readout of migration 0004 (with 0008's action and object type checks) passes all four" "4/0" "$pass/$fail"
   # al_case <readout>: pass/fail of the four checks.
   al_case() { pass=0; fail=0; audit_log_checks "$1" >/dev/null; echo "$pass/$fail"; }
   al_n=0; al_fails=0
@@ -3324,7 +3385,10 @@ an extra column~s/^columns|.*/&,ip text null/
 an identity by default~s/identity always/identity by default/
 an extra CHECK~s/^checks|.*/& ; apitest_audit_fail_closed CHECK (false) NOT VALID/
 a missing CHECK (outcome)~s/ ; audit_log_outcome_check [^;]*$//
-a CHECK without the report's object type~s/'chart'::text, 'report'::text, 'dashboard'::text, 'dashboard_item'/'chart'::text, 'dashboard'::text, 'dashboard_item'/
+a CHECK without the report's object type~s/'chart'::text, 'report'::text, 'folder'::text, 'dashboard'/'chart'::text, 'folder'::text, 'dashboard'/
+a CHECK without the folder's object type (0007's)~s/'report'::text, 'folder'::text, 'dashboard'/'report'::text, 'dashboard'/
+a CHECK without the folder's actions (0007's)~s/, 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text//
+a CHECK without folder.update~s/, 'folder.update'::text//
 a CHECK that allows another action~s/'view-as.stop'::text\]/'view-as.stop'::text, 'token.create'::text]/
 a replaced function body~s/source=[0-9a-f]*/source=0000000000000000000000000000000000000000000000000000000000000000/
 a function in another language~s/language=plpgsql/language=sql/
@@ -3500,6 +3564,46 @@ CASES
   expect "a tree without the folders is a failure, not a pass" 4 "$(mkdir -p "$ss_dir/empty"; bi_app_session_problems "$ss_dir/empty" | grep -c .)"
   rm -rf -- "${ss_dir:?}"; unset -f ss_tree
 
+  # Case 21 (plan 1.6 package 2): the folders' catalogue checks, on canned readouts.
+  echo "Case 21: the folders' two catalogue checks (canned readouts)"
+  local fo_good fo_n=0 fo_fails=0 fo_what fo_spec fo_out
+  fo_good="table|$FOLDERS_TABLE"$'\n'"places|$FOLDERS_PLACES"
+  fo_case() { pass=0; fail=0; folders_checks "$1" >/dev/null; echo "$pass/$fail"; }
+  expect "the readout of migration 0008 passes both" "2/0" "$(fo_case "$fo_good")"
+  while IFS='~' read -r fo_what fo_spec; do
+    [ -n "$fo_what" ] || continue
+    fo_n=$((fo_n + 1))
+    fo_out="$(fo_case "$(printf '%s\n' "$fo_good" | sed -e "$fo_spec")")"
+    if [ "$fo_out" = "1/1" ]; then fo_fails=$((fo_fails + 1)); else echo "        (not caught as one failure: $fo_what, $fo_out)"; fi
+  done <<'CASES'
+another owner~s/^table|bi_app;/table|cubebi_admin;/
+a missing column (owner_sub)~s/,owner_sub text not null//
+a creator that may be null~s/owner_sub text not null/owner_sub text null/
+a time without its default~s/updated_at timestamp with time zone not null default now()/updated_at timestamp with time zone not null/
+an extra column~s/,owner_sub/,path text null,owner_sub/
+no primary key~s/ ; folders_pkey PRIMARY KEY (id)//
+no check of its own parent~s/ ; folders_not_own_parent_check CHECK ((parent_id <> id))//
+no check of a blank name~s/ ; folders_name_not_blank_check [^;]*;/ ;/
+a longer name allowed~s/<= 200/<= 2000/
+no folders table~s/^table|.*/table|none;none;none/
+no folder_id on reports~s/,reports.folder_id integer null//
+a folder_id with a default~s/reports.folder_id integer null/reports.folder_id integer null default 1/
+a folder_id that must be set~s/dashboards.folder_id integer null/dashboards.folder_id integer not null/
+a cascading reference (reports)~s/\(reports_folder_id_fkey .*\)ON DELETE RESTRICT/\1ON DELETE CASCADE/
+a cascading reference (a folder's parent)~s/\(folders_parent_id_fkey[^;]*\)ON DELETE RESTRICT/\1ON DELETE CASCADE/
+a reference that sets null~s/\(dashboards_folder_id_fkey[^;]*\)ON DELETE RESTRICT/\1ON DELETE SET NULL/
+a reference with the default action~s/\(dashboards_folder_id_fkey[^;]*\) ON DELETE RESTRICT/\1/
+a reference not validated~s/reports_folder_id_fkey on reports validated/reports_folder_id_fkey on reports not validated/
+a missing reference~s/ ; reports_folder_id_fkey [^;]*;/;/
+a missing index~s/ ; folders_parent_id_idx [^;]*;/ ;/
+an invalid index~s/reports_folder_id_idx valid/reports_folder_id_idx not valid/
+CASES
+  expect "each of $fo_n changes (another owner, a missing or changed column, a missing key or check, a cascading, unvalidated or missing reference, a missing or invalid index, and the others) fails exactly its one check" \
+    "$fo_n" "$fo_fails"
+  expect "an unreadable catalogue, one line of the two, and a stray line each fail both" "0/2 0/2 0/2" \
+    "$(fo_case "") $(fo_case "table|$FOLDERS_TABLE") $(fo_case "$fo_good"$'\nx')"
+  unset -f fo_case
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -3585,6 +3689,8 @@ check "bi_app has signed_out_everywhere, owned by bi_app, with exactly user_sub 
 # The audit log (migration 0004_audit_log.sql, plan 1.7 package 1, ADR 0032): four checks of the catalogue, never of
 # the rows (they hold on an empty table, and print no record): audit_log_checks below.
 audit_log_checks "$(audit_log_readout)"
+# The folders (migration 0008_folders.sql, plan 1.6 package 2, ADR 0040): two checks of the catalogue.
+folders_checks "$(folders_readout)"
 # Its read role and the sessions the scripts open on it (ADR 0038).
 bi_app_session_check .
 ops_role_check
@@ -3714,6 +3820,7 @@ echo "Access controls"
 # without a cookie and with a made-up one, through the proxy; the body is never a valid write and every id is 0 or made up.
 ACCESS_SPECS=(
   'GET /api/reports -' 'GET /api/reports/0 -' 'POST /api/reports {}' 'PUT /api/reports/0 {}' 'DELETE /api/reports/0 -'
+  'GET /api/folders -' 'POST /api/folders {}' 'PUT /api/folders/0 {}' 'DELETE /api/folders/0 -'
   'GET /api/dashboards -' 'GET /api/dashboards/0 -' 'POST /api/dashboards {}' 'PUT /api/dashboards/0 {}'
   'DELETE /api/dashboards/0 -' 'POST /api/dashboards/0/items {}' 'PUT /api/dashboards/0/items/0 {}'
   'DELETE /api/dashboards/0/items/0 -' 'PUT /api/dashboards/0/order {}' 'GET /api/query-log -' 'GET /api/audit-log -'
@@ -3739,7 +3846,7 @@ for spec in "${ACCESS_SPECS[@]}"; do
 done
 check "every data route (${#ACCESS_SPECS[@]} method/path pairs) is 401 Not signed in without a cookie and with a made-up one" "$wrong" ""
 # Strict, case-sensitive routing does not turn a misspelling into an open route. Both proxy and platform are walked.
-ACCESS_SPELLINGS=(/Api/Reports /API/REPORTS/0 /api/reports/ /Cubejs-Api/v1/meta /api/auth/callback/x /api/health/x /API/me)
+ACCESS_SPELLINGS=(/Api/Reports /API/REPORTS/0 /api/reports/ /Api/Folders /API/FOLDERS/0 /api/folders/ /Cubejs-Api/v1/meta /api/auth/callback/x /api/health/x /API/me)
 wrong=""
 for path in "${ACCESS_SPELLINGS[@]}"; do
   for cookie in '' "cubebi_session=$ME_MADE_UP_1"; do
@@ -3748,7 +3855,7 @@ for path in "${ACCESS_SPELLINGS[@]}"; do
 done
 check "case, trailing-slash and extra-segment spellings through the proxy are 401 without and with a made-up session" "$wrong" ""
 INSIDE_ACCESS_JS='
-const paths = ["/Api/Reports", "/API/REPORTS/0", "/api/reports/", "/Cubejs-Api/v1/meta", "/api/auth/callback/x", "/api/health/x", "/API/me"];
+const paths = ["/Api/Reports", "/API/REPORTS/0", "/api/reports/", "/Api/Folders", "/API/FOLDERS/0", "/api/folders/", "/Cubejs-Api/v1/meta", "/api/auth/callback/x", "/api/health/x", "/API/me"];
 (async () => { const out = []; for (const path of paths) for (const cookie of ["", "cubebi_session=" + "x".repeat(43)]) {
   const r = await fetch("http://127.0.0.1:8080" + path, { headers: { cookie } }); out.push(r.status + ":" + await r.text());
 } console.log(out.join(" ")); })().catch(() => process.exit(1));

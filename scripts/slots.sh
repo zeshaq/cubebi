@@ -471,14 +471,14 @@ EOF
       "$rc $(case "$err" in *"$2"*) echo yes ;; *) echo no ;; esac) $([ -z "$out" ] && echo yes || echo no) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
   }
   api_run "$M/scripts/test-api.sh" - --list-sets
-  expect "--list-sets prints exactly core, roles, audit and view-as, nothing else: exit 0, no docker call" "0 core roles audit view-as (end) no" \
+  expect "--list-sets prints exactly core, sessions, roles, audit and view-as, nothing else: exit 0, no docker call" "0 core sessions roles audit view-as (end) no" \
     "$rc $(printf '%s\n' "$out" | tr '\n' ' ')(end)${err:+ stderr} $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
   while IFS='|' read -r api_args want_text; do
     # shellcheck disable=SC2086 # the arguments are fixed words
     api_run "$M/scripts/test-api.sh" - $api_args
     api_refused "test-api.sh ${api_args:-(no argument)}" "$want_text"
   done <<EOF
---set nosuch|unknown set 'nosuch'; the sets are: core roles audit view-as.
+--set nosuch|unknown set 'nosuch'; the sets are: core sessions roles audit view-as.
 --set cor|unknown set 'cor'
 --set|--set needs the name of a set
 --set core roles|unexpected argument 'roles' after --set core
@@ -486,6 +486,7 @@ EOF
 core|unexpected argument 'core'
 |$live_text
 --set core|$live_text
+--set sessions|$live_text
 --set roles|$live_text
 --set audit|$live_text
 --set view-as|$live_text
@@ -503,7 +504,7 @@ EOF
   fresh_tests() { rm -rf -- "$tmp/api-tests"; cp -R -- "$M/tests/api" "$tmp/api-tests"; }
   fresh_tests
   api_run "$M/scripts/test-api.sh" "$api_dir" --list-sets
-  expect "a copy of the tests folder, unchanged: --list-sets prints the four sets (the baseline of the cases below)" "0 core roles audit view-as " \
+  expect "a copy of the tests folder, unchanged: --list-sets prints the five sets (the baseline of the cases below)" "0 core sessions roles audit view-as " \
     "$rc $(printf '%s\n' "$out" | tr '\n' ' ')"
   : >"$api_dir/apitest-new-program.mjs"
   api_both "a new program in no set and no library" "$M/scripts/test-api.sh" "$api_dir" "apitest-new-program.mjs in $api_dir is in no set of the table"
@@ -522,15 +523,15 @@ EOF
   # Planted copies of the script: each differs from the script, and the unplanted copy beside them is the baseline.
   cp -- "$M/scripts/test-api.sh" "$api_copy"
   api_run "$api_copy" - --list-sets
-  expect "an unplanted copy of the script: --list-sets prints the four sets (the baseline of the plants below)" "0 core roles audit view-as " \
+  expect "an unplanted copy of the script: --list-sets prints the five sets (the baseline of the plants below)" "0 core sessions roles audit view-as " \
     "$rc $(printf '%s\n' "$out" | tr '\n' ' ')"
   api_plant() { # api_plant <what> <sed program> <text>
     sed "$2" "$M/scripts/test-api.sh" >"$api_copy"
     expect "the plant is in the copy ($1)" differs "$(cmp -s "$M/scripts/test-api.sh" "$api_copy" && echo same || echo differs)"
     api_both "planted: $1" "$api_copy" - "$3"
   }
-  api_plant "a program taken out of the table" "s/^\(API_SETS='core: \*\.test\.mjs\) sessions.mjs /\1 /" "sessions.mjs in $M/tests/api is in no set of the table"
-  api_plant "a program put in both sets" "s/^roles: roles.mjs\$/roles: roles.mjs sessions.mjs/" "the table of sets names sessions.mjs twice (sets core and roles)"
+  api_plant "a program taken out of the table" "s/^\(API_SETS='core: \*\.test\.mjs\) access-matrix.mjs\$/\1/" "access-matrix.mjs in $M/tests/api is in no set of the table"
+  api_plant "a program put in both sets" "s/^roles: roles.mjs\$/roles: roles.mjs sessions.mjs/" "the table of sets names sessions.mjs twice (sets sessions and roles)"
   api_plant "a set left without a program" "s/^roles: roles.mjs\$/roles:/" "the set roles holds no program"
   api_plant "a set name outside [a-z][a-z0-9-]*" "s/^roles: roles.mjs\$/Roles: roles.mjs/" "the line 'Roles: roles.mjs' does not begin with a set name"
   api_plant "a set named twice" "s/^roles: roles.mjs\$/core: roles.mjs/" "the table of sets names the set core twice"

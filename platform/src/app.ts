@@ -1,4 +1,4 @@
-// The Express application: the sign-in routes, the API for reports, dashboards, the query log and the audit search, and the Cube proxy.
+// The Express application: the sign-in routes, the API for reports, folders, dashboards, the query log and the audit search, and the Cube proxy.
 // The client's files are served by cubebi-proxy (ADR 0021), which forwards only /api and /cubejs-api here;
 // /internal/query-log is reached inside the network only. The order of the middleware and routes is part of the
 // behaviour: the host guard first, then the session middleware, default deny and CSRF, then the permission gate (plan 1.5
@@ -23,6 +23,7 @@ import { Oidc } from './oidc.js';
 import { registerAuditLog } from './routes/auditLog.js';
 import { registerAuth, type AuthDeps } from './routes/auth.js';
 import { registerDashboards } from './routes/dashboards.js';
+import { registerFolders } from './routes/folders.js';
 import { registerQueryLog } from './routes/queryLog.js';
 import { registerReports } from './routes/reports.js';
 import { registerViewAs } from './routes/viewAs.js';
@@ -95,6 +96,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
   // The reports route decides one permission from the body (saving Semantic SQL), so it is given the same refusal hook.
   registerReports(app, pool, onRefused);
+  registerFolders(app, pool);
   registerDashboards(app, pool);
   // Start and stop a view-as context (plan 1.4 package 8), on this issuer's sessions only.
   registerViewAs(app, pool, config.provider.issuer);
