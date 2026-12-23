@@ -47,8 +47,9 @@ export function virtualWindow(input) {
 
   if (count === 0) return { start: 0, end: 0, before: 0, after: 0 };
 
-  const first = Math.floor(scrollTop / rowHeight);
-  const lastExclusive = Math.ceil((scrollTop + viewportHeight) / rowHeight);
+  const top = Math.min(scrollTop, Math.max(0, count * rowHeight - viewportHeight));
+  const first = Math.floor(top / rowHeight);
+  const lastExclusive = Math.ceil((top + viewportHeight) / rowHeight);
   const start = Math.min(count, Math.max(0, first - overscan));
   const end = Math.min(count, Math.max(start, lastExclusive + overscan));
 

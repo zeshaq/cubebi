@@ -123,7 +123,7 @@ export default function DataTable({ resultSet, query, onMark, options, detail, p
     );
   }
 
-  const fixed = !paper && columns.some(c => c.width);
+  const fixed = !paper && (windowed.active || columns.some(c => c.width));
   return (
     <div className="result-table">
       {model.error && <p role="status">{model.error} Showing the original rows.</p>}

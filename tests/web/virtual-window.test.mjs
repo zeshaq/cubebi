@@ -35,9 +35,9 @@ test('the range clamps at the bottom and when scrolled past the end', () => {
   assert.deepEqual(virtualWindow({ ...BASE, scrollTop: 1900, overscan: 5 }),
     { start: 90, end: 100, before: 1800, after: 0 });
   assert.deepEqual(virtualWindow({ ...BASE, scrollTop: 1999, viewportHeight: 100 }),
-    { start: 99, end: 100, before: 1980, after: 0 });
+    { start: 95, end: 100, before: 1900, after: 0 });
   assert.deepEqual(virtualWindow({ ...BASE, scrollTop: 10000, overscan: 5 }),
-    { start: 100, end: 100, before: 2000, after: 0 }, 'past the end renders nothing, all spacer is before');
+    { start: 90, end: 100, before: 1800, after: 0 }, 'stale scroll after shrinking the list still shows the last page');
   assert.deepEqual(virtualWindow({ count: 3, scrollTop: 0, viewportHeight: 1000, rowHeight: 20, overscan: 5 }),
     { start: 0, end: 3, before: 0, after: 0 }, 'a viewport taller than the list renders all rows');
 });

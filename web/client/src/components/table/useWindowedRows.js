@@ -30,6 +30,10 @@ export default function useWindowedRows(frame, count, enabled) {
     };
   }, [frame, active, count]);
 
+  useLayoutEffect(() => {
+    if (focus && (!active || !frame.current?.querySelector("tbody")?.contains(document.activeElement))) setFocus(false);
+  });
+
   // Keep the full page mounted during cell navigation. This preserves focus
   // and allows arrow keys to pass gaps and non-actionable subtotal rows.
   const focusEvents = active && {
@@ -39,5 +43,5 @@ export default function useWindowedRows(frame, count, enabled) {
     },
   };
   const visible = active && !focus ? range : { start: 0, end: count, before: 0, after: 0 };
-  return { ...visible, focusEvents };
+  return { ...visible, focusEvents, active };
 }
