@@ -6,6 +6,8 @@ const columns = { report: 'report_id', dashboard: 'dashboard_id', folder: 'folde
 /** The id is also the page cursor. Move a repeat to the front and past any earlier mark-all boundary. */
 export async function shareNotice(db: pg.PoolClient, personSub: string, kind: ContentKind, id: number): Promise<void> {
   const column = columns[kind];
+  // Allocate cursors in commit order for one inbox so mark-all cannot swallow a late commit.
+  await db.query('SELECT pg_advisory_xact_lock(73112, hashtext($1))', [personSub]);
   await db.query(
     `INSERT INTO notices (person_sub,kind,${column}) VALUES ($1,'shared',$2)
     ON CONFLICT (person_sub,kind,${column}) WHERE read_at IS NULL AND ${column} IS NOT NULL

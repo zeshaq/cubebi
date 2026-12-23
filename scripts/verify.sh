@@ -3830,7 +3830,7 @@ check "dashboard_versions has its owner, columns, primary key (dashboard_id, num
   "$versions_shape" 'bi_app|dashboard_id integer not null,number integer not null,document jsonb not null,published_at timestamp with time zone not null default now(),published_by_name text null|PRIMARY KEY (dashboard_id, number)|FOREIGN KEY (dashboard_id) REFERENCES public.dashboards(id) ON DELETE CASCADE|3'
 
 # Migration 0017. Check structure through the catalogue, without reading a person's notices.
-notice_shape="$(docker exec "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
+notice_shape="$(docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "
   select pg_get_userbyid(t.relowner),
     (select count(*) from pg_attribute where attrelid=t.oid and attnum>0 and not attisdropped),
     (select count(*) from pg_constraint where conrelid=t.oid and contype='f' and confdeltype='n' and convalidated),

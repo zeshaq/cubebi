@@ -65,6 +65,7 @@ export default async function reports(t) {
     await page.click('.page-header button', 'Preview schedule');
     for (const frequency of ['Daily', 'Hourly', 'Weekly', 'Monthly']) {
       await page.choose('.schedule-preview select', frequency);
+      t.equal(await page.count('.side-panel time'), 0, 'previous preview cleared');
       await page.click('.schedule-preview button', 'Show next five runs');
       await page.waitFor(() => document.querySelectorAll('.side-panel time').length === 5, 'five schedule times');
       await fits(t, page);

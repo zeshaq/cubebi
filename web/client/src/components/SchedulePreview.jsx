@@ -12,7 +12,7 @@ const strings = {
   days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
   intro: 'Check the next five runs before setting up a job. Previewing does not save or send anything.',
   shorter: 'In shorter months the last day is used.', preview: 'Show next five runs', busy: 'Calculating…',
-  next: 'Next five runs', choose: 'Select at least one day.', error: 'Could not preview this schedule.',
+  next: 'Next five runs', missingZone: 'Enter a time zone such as UTC or Asia/Dhaka.', choose: 'Select at least one day.', error: 'Could not preview this schedule.',
   notes: { moved: 'Clock change moved the run forward', 'first-of-two': 'First occurrence before the clock change',
     'short-month': 'Last day of the month' },
 };
@@ -37,7 +37,7 @@ export default function SchedulePreview({ onClose }) {
     const data = new FormData(event.currentTarget);
     const days = data.getAll('days');
     if (every === 'week' && !days.length) return setError(strings.choose);
-    if (!data.get('zone').trim()) return setError(strings.zone);
+    if (!data.get('zone').trim()) return setError(strings.missingZone);
     const form = formToSchedule({ ...Object.fromEntries(data), every, timeZone: data.get('zone'), days });
     const request = new AbortController();
     active.current = request;
