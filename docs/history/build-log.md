@@ -11210,3 +11210,9 @@ The first offline build inherited restrictive file modes that prevented database
 [Pull request 113](https://github.com/zeshaq/cubebi/pull/113) adds the [worker and calendar](/guide/jobs), [direct-share inbox](/guide/inbox), [operator checks](/runbooks/service-status) and session-scoped Cube cancellation. Updated the deployment guides. The previous API core failure came from a missing Viewer test identity in the container. The runner now passes it and a regression test checks the fixtures. The repaired job passed on GitHub.
 
 Isolated PostgreSQL checks covered migrations through 0017, retries, recovery, read permissions, revocation and rollback. Chromium checked all four preview forms. Keeping focus on the submit button fixed Escape after a preview. Cube removed the owner's queued request and refused a different session. PostgreSQL could still complete work already started. The worker currently has no production handlers. Scheduling a report, sending a delivery and writing alert or delivery notices remain open.
+
+## 2026-12-24 — Query performance and job history
+
+Built on [PR 113](https://github.com/zeshaq/cubebi/pull/113). [Query history](/guide/query-history) and [Performance](/guide/query-performance) share a permission and preserve large query IDs. [Cube events](/decisions/0074-query-metrics) supplied wait and cache data in isolated REST and SQL tests. Missing signals stay unknown. The [Jobs page](/guide/jobs) lists runs and schedules. Failed top-level runs notify the owner once. Production job handlers remain pending.
+
+The previous stack and restore checks expected only three folder references. The inbox introduced a fourth. Verified its delete action against PostgreSQL and updated the restore fixtures for migrations 0018 and 0019. Tested the new screens in isolated Chromium using fixtures and checked the real database with synthetic sessions.

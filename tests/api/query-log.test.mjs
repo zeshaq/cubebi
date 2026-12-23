@@ -106,3 +106,29 @@ test('bad query history filters return 400', async () => {
     assert.equal(res.status, 400, query);
   }
 });
+
+test('query performance buckets reconcile with totals and link to history without returning query details', async () => {
+  for (const [hours, count] of [[1, 60], [24, 24], [168, 7]]) {
+    const res = await api('GET', '/api/query-performance?hours=' + hours);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const { series, slowest, total, successes, errors, accelerated, p50Ms, p95Ms } = res.body;
+    assert.equal(successes + errors, total);
+    assert.ok(accelerated <= successes);
+    assert.equal(series.length, count);
+    assert.equal(series.reduce((n, p) => n + p.total, 0), total);
+    assert.equal(series.reduce((n, p) => n + p.errors, 0), errors);
+    assert.ok(slowest.length <= 10);
+    for (const row of slowest) {
+      assert.deepEqual(Object.keys(row).sort(), ['accelerated', 'apiType', 'at', 'durationMs', 'id', 'status']);
+      assert.equal(typeof row.id, 'string');
+    }
+    if (slowest.length) {
+      assert.ok(p50Ms >= 0 && p50Ms <= p95Ms && p95Ms <= slowest[0].durationMs);
+      const detail = await api('GET', '/api/query-log?id=' + slowest[0].id);
+      assert.equal(detail.body[0].id, slowest[0].id);
+    } else {
+      assert.deepEqual([p50Ms, p95Ms], [null, null]);
+    }
+  }
+});

@@ -52,7 +52,7 @@ export function registerPerformance(app: Express, pool: pg.Pool) {
       if (Object.keys(req.query).some((k) => k !== 'hours') || (hours !== '1' && hours !== '24' && hours !== '168')) {
         throw new HttpError(400, 'Choose a window of 1, 24 or 168 hours');
       }
-      const { rows } = await pool.query(PERFORMANCE_SQL, [Number(hours)]);
+      const { rows } = await pool.query<{ report: unknown }>(PERFORMANCE_SQL, [Number(hours)]);
       res.json(rows[0]?.report);
     }),
   );

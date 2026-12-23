@@ -6,6 +6,8 @@ Release notes follow the repository tags. For upgrade steps see [Releases](docs/
 
 ### Added
 
+- Developers and Admins can filter query history and open a slow query from Performance. Migration 0018 adds queue wait and cache information where Cube reports it.
+- Admins can inspect job runs and schedules. With migration 0019 the worker tells owners about terminal failures in their inbox.
 - Inbox notifications for direct shares, with unread counts and access checks when opened.
 - A next-five-runs preview on Reports, plus an optional PostgreSQL worker with retry, recovery and operator controls. Actual deliveries and alerts remain in development.
 - Operator service status reports with private health checks and queue depth. Migrations 0015–0017 add queue, schedule, job and notification storage.

@@ -197,7 +197,7 @@ async function main() {
       ['GET', '/api/dashboards/0'], ['POST', '/api/dashboards', {}], ['PUT', '/api/dashboards/0', {}],
       ['DELETE', '/api/dashboards/0'], ['POST', '/api/dashboards/0/items', {}],
       ['PUT', '/api/dashboards/0/items/0', {}], ['DELETE', '/api/dashboards/0/items/0'],
-      ['GET', '/api/query-performance'],
+      ['GET', '/api/query-performance'], ['GET', '/api/admin/jobs'],
       ['PUT', '/api/dashboards/0/order', {}], ['GET', '/api/query-log'], ['GET', '/cubejs-api/v1/meta'],
       ['GET', '/cubejs-api/v1/load'], ['DELETE', '/cubejs-api/v1/running-query/verify-no-such-query'],
     ];
