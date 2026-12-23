@@ -115,7 +115,7 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.9.1 | Export and import a dashboard, with its reports, as one file | M | 2.1.1 | ☐ |
+| 2.9.1 | Export and import a dashboard, with its reports, as one file | M | 2.1.1 | ✅ |
 | 2.9.2 | `apply` endpoint and a small CLI to push files from a repo; a `content/` folder in this repo with the demo dashboard; validation in CI | M | 2.9.1 | ☐ |
 
 ### 2.10 Live and presentation
@@ -130,7 +130,7 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | 2.11.1 | User guide: building a dashboard, controls, cross-filtering, drill-through; reference for the dashboard file format | M | all | ✅ |
-| 2.11.2 | UI test of the demo dashboard in CI (load, apply a control, cross-filter, drill through); keyboard and screen-reader pass | M | all | ☐ |
+| 2.11.2 | UI test of the demo dashboard in CI (load, apply a control, cross-filter, drill through); keyboard and screen-reader pass | M | all | ✅ |
 | 2.11.3 | Build-log entry and ADRs; tick this page | S | all | ☐ |
 
 ## Exit criteria

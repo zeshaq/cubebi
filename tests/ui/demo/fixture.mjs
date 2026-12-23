@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const seed = readFileSync('/seed-demo.sh', 'utf8');
 const reports = new Map();
 for (const [, name, query, viz, key] of seed.matchAll(/VALUES \('([^']+)', '',\s+\$j\$(.+?)\$j\$::jsonb,\s+\$j\$(.+?)\$j\$::jsonb, ts, ts\) RETURNING id INTO (\w+);/g)) {
-  reports.set(key, { id: reports.size + 1, name, query: JSON.parse(query), viz: JSON.parse(viz), query_kind: 'json', access: 'view' });
+  reports.set(key, { id: reports.size + 1, updated_at: '2025-12-31T12:00:00Z', name, query: JSON.parse(query), viz: JSON.parse(viz), query_kind: 'json', access: 'view' });
 }
 const items = [...seed.matchAll(/VALUES \(d, (\w+), (\d), (\d)\);/g)].map(([, key, width, pos]) =>
   ({ id: Number(pos) + 1, report: reports.get(key), width: Number(width) }));

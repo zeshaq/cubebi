@@ -11196,3 +11196,11 @@ documentation. In the isolated Chromium run, initial uncompressed dashboard-list
 Tests used disposable PostgreSQL and Cube data, synthetic browser sessions and mocked application endpoints.
 A parameterized query returned 1,977 Web orders. A revenue-minus-cost calculation matched gross profit for
 the finance group including Other and totals, and remained blank without access. Full-stack checks run in CI.
+
+## 2026-12-24 — Dashboard files, downloads and standalone installation
+
+Built from [63df85c](https://github.com/zeshaq/cubebi/commit/63df85c). The [portable file](../reference/dashboard-format#portable-files) workflow imports private copies. Repository validation runs in CI. Connected CLI updates remain open. The [optional renderer](../guide/downloads) produced all six dashboard, report and tile combinations with synthetic sessions and Cube responses against isolated PostgreSQL. Scheduled delivery remains open.
+
+Added the [demo browser checks](../reference/testing#demo-dashboard-in-ci-test-demo-ui-sh) and fixed keyboard focus. Chromium tests use deterministic data. Orca's speech log exposed missing timestamps in the report fixtures. Added fixed timestamps and a regression assertion. Speech was checked as text, without audio playback.
+
+The first offline build inherited restrictive file modes that prevented database setup. Extracting the committed source with normal read permissions fixed the [clean VM install](../runbooks/offline-bundle#offline-test-record). The [previous-tag rehearsal and load measurements](../runbooks/version-upgrade) used an isolated copy before the new download migration. Recheck the release artifact before deployment.

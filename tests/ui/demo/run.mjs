@@ -75,6 +75,7 @@ try {
         await page.goto('#/' + route);
       }
       await assertAccessible(page, [heading(title)]);
+      assert.ok(!await page.eval(() => document.body.innerText.includes('Invalid Date')), 'valid timestamps');
       await checkContrast(page, title);
       assert.ok((await page.tabOrder()).length > 0);
     }
