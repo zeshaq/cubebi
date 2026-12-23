@@ -6,7 +6,11 @@ export type Schedule = { timeZone: string } & (
   | { every: 'month'; day: number; time: string }
 );
 const forms = ['hour', 'day', 'week', 'month'] as const;
-export class StoredScheduleError extends Error {}
+export class StoredScheduleError extends Error {
+  constructor(readonly field: string) {
+    super('Invalid schedule field: ' + field);
+  }
+}
 const zones = new Map<string, Intl.DateTimeFormat>();
 function format(zone: string) {
   let f = zones.get(zone);
@@ -26,7 +30,7 @@ function format(zone: string) {
   return f;
 }
 function invalid(key: string): never {
-  throw new StoredScheduleError('Invalid schedule field: ' + key);
+  throw new StoredScheduleError(key);
 }
 function integer(value: unknown, min: number, max: number, key: string) {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) invalid(key);
@@ -38,12 +42,7 @@ export function readSchedule(value: unknown): Schedule {
   const { every, time } = s;
   if (typeof s.timeZone !== 'string') invalid('timeZone');
   let timeZone = s.timeZone;
-  if (
-    typeof timeZone !== 'string' ||
-    timeZone.length > 64 ||
-    (timeZone !== 'UTC' && !timeZone.includes('/')) ||
-    /^Etc\//i.test(timeZone)
-  )
+  if (timeZone.length > 64 || (timeZone !== 'UTC' && !timeZone.includes('/')) || /^Etc\//i.test(timeZone))
     invalid('timeZone');
   try {
     const canonical = format(timeZone).resolvedOptions().timeZone;
@@ -59,7 +58,9 @@ export function readSchedule(value: unknown): Schedule {
     every === 'hour' ? 'minute' : 'time',
     ...(every === 'week' ? ['days'] : every === 'month' ? ['day'] : []),
   ];
-  if (Object.keys(s).some((k) => !allowed.includes(k))) invalid('schedule');
+  for (const key of Object.keys(s)) {
+    if (!allowed.includes(key)) invalid(['minute', 'time', 'day', 'days'].includes(key) ? key : 'extra');
+  }
   if (every === 'hour') return { every, timeZone, minute: integer(s.minute, 0, 59, 'minute') };
   if (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) invalid('time');
   if (every === 'day') return { every, timeZone, time };
@@ -106,7 +107,11 @@ function following(s: Schedule, after: Date): { at: Date; note: Note } {
     const start = Math.floor(+after / minute) * minute;
     for (let i = 1; i <= 25 * 60; i++) {
       const ms = start + i * minute;
-      if (new Date(local(zone, ms)).getUTCMinutes() === s.minute) return { at: new Date(ms), note: null };
+      const wall = local(zone, ms);
+      if (new Date(wall).getUTCMinutes() === s.minute) {
+        const other = wall - (local(zone, ms + day) - (ms + day));
+        return { at: new Date(ms), note: other > ms && local(zone, other) === wall ? 'first-of-two' : null };
+      }
     }
   } else {
     const start = Math.floor(local(zone, +after) / day) * day;

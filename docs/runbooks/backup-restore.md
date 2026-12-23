@@ -230,11 +230,15 @@ everyone has full access to everything in it. Check the grants before people sig
       -c "CREATE TEMP TABLE toc_lines (line text)" \
       -c "\copy toc_lines from pstdin with (format csv, delimiter E'\x01', quote E'\x02')" \
       -c "SELECT CASE WHEN EXISTS (SELECT 1 FROM toc_lines WHERE line ~ ' TABLE [^ ]+ migration_model ') THEN 'keycloak'
+            WHEN EXISTS (SELECT 1 FROM toc_lines WHERE line ~ ' SCHEMA - cubebi_jobs ') THEN 'queue'
             WHEN (SELECT count(DISTINCT replace(substring(line FROM
                 ' TABLE public (reports|charts|dashboards|dashboard_items) '), 'charts', 'reports'))
               FROM toc_lines) = 3 THEN 'app' ELSE 'other' END")"
   case "$holds" in
     app) ;;
+    queue)
+      echo "This dump includes the disposable worker schema. Use the backup block above. Nothing was changed." >&2
+      exit 1 ;;
     keycloak)
       echo "$DUMP is a keycloak dump (it holds Keycloak's table migration_model): restore it with the" \
         "restore-keycloak block (Restore the Keycloak database). Nothing was changed." >&2

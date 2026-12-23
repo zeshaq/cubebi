@@ -70,6 +70,13 @@ export async function recover(pool: pg.Pool, boss: PgBoss, handlers: Handlers) {
       [[...handlers.keys()]],
     );
     for (const row of rows) {
+      if (row.status === 'queued' && !row.recent) {
+        await db.query(
+          "UPDATE public.job_runs SET status='missed',reason='downtime',missed_count=1,ended_at=now() WHERE id=$1",
+          [row.id],
+        );
+        continue;
+      }
       if (row.status === 'running') {
         if (!handlers.get(row.kind)?.repeatable || row.attempt >= 3 || !row.recent) {
           await finishFailure(db, row.id, 'interrupted');
@@ -206,5 +213,9 @@ export async function dispatch(pool: pg.Pool, boss: PgBoss, handlers: Handlers) 
       }),
     );
   }
-  await Promise.all(work);
+  // On a failed status write the supervisor terminates this process. Do not
+  // release the worker lock until sibling jobs have settled. Startup recovery
+  // checks the committed state before attempting any repeatable job again.
+  const results = await Promise.allSettled(work);
+  if (results.some((r) => r.status === 'rejected')) throw Error('Dispatch failed');
 }
