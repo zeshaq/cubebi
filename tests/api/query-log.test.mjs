@@ -30,6 +30,18 @@ test('GET /api/query-log answers an array, honours limit and filters by status',
   }
 });
 
+test('a limit that is a number but not whole is refused with 400; what is no number, 0 or out of range is not', async () => {
+  for (const limit of ['1.5', '0.5', '-1.5', '5000.5']) {
+    const res = await api('GET', `/api/query-log?limit=${limit}`);
+    assert.deepEqual([res.status, res.body], [400, { error: 'limit must be a whole number' }], limit);
+  }
+  for (const [limit, most] of [['abc', 100], ['0', 100], ['', 100], ['-5', 1], ['2.0', 2]]) {
+    const res = await api('GET', `/api/query-log?limit=${limit}`);
+    assert.equal(res.status, 200, `limit=${limit}`);
+    assert.ok(res.body.length <= most, `limit=${limit}`);
+  }
+});
+
 test('POST /internal/query-log without a token is answered 404 by the proxy', async () => {
   const res = await api('POST', '/internal/query-log', { records: [] });
   assert.equal(res.status, 404);

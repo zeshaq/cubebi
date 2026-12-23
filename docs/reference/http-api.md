@@ -6,7 +6,7 @@ next: false
 # HTTP API
 
 This page describes the requests CubeBI's platform service answers: what to send, and what comes back. It was checked against commit
-`be5d4a1`, and what it says about folders against the change that added them (task 1.6.2). If this page and the code differ, the code is right: `ROUTE_TABLE` in `platform/src/permissions.ts` holds every
+`be5d4a1`, and what it says about folders, a report's `description` and the query log's `limit` against the changes that made it so (tasks 1.6.2 and 1.1.14). If this page and the code differ, the code is right: `ROUTE_TABLE` in `platform/src/permissions.ts` holds every
 route and the permission it needs, and the handlers are in `platform/src/routes/`.
 
 **Ignore fields you do not know.** A later version may add a field to an answer.
@@ -73,7 +73,7 @@ An error that Cube itself answers has Cube's own text and status.
 |---|---|---|
 | 400 | `bad id` | An id in the path or the body is not a whole number from 1 to 2147483647. On the cancel route: the id has a character it may not have |
 | 400 | `<field> is required` | The field is missing or empty |
-| 400 | `<field> must be a string` | A name that is not text |
+| 400 | `<field> must be a string` | A name that is not text. A report's `description` that is not text, or is null |
 | 400 | `<field> must not be null or empty` | A `viz` that is null or empty |
 | 400 | `<field> must be null or a positive integer` | A `folder_id` or `parent_id` that is neither null nor a whole number from 1 to 2147483647. A number as text, such as `"7"`, is refused too |
 | 400 | Other texts | Named with their route below |
@@ -166,7 +166,7 @@ body and the id have been checked.
 | `query` | `json`: a Cube query, as an object. `sql`: an object with the one key `sql`, a text that is not blank, at most 8192 characters | 400 | 400 |
 | `query_kind` | `json` or `sql` | `json` | 400 |
 | `viz` | an object: how to show the result. `type` is the kind of chart | `{"type":"table"}` | `{"type":"table"}`: the old value is lost |
-| `description` | text | empty | empty: the old value is lost |
+| `description` | text; anything else is refused, null too | empty | empty: the old value is lost |
 | `folder_id` | id of a [folder](#folders), or null for none | Not read on a `POST`: a new report is in no folder | The report stays in its folder |
 
 So a `PUT` sends the whole report, not only what changed; only its folder may be left out. The platform stores a `json` query and `viz` as they are and does not check that Cube accepts
@@ -423,7 +423,7 @@ like a token is refused.
 
 | Parameter | Rule |
 |---|---|
-| `limit` | A whole number. 100 when it is left out, is 0 or is not a number. Otherwise kept within 1 to 1000 |
+| `limit` | A whole number. 100 when it is left out, is 0 or is not a number. A number that is not whole, such as `1.5`, is 400 `limit must be a whole number`. Otherwise kept within 1 to 1000 |
 | `status` | `success` or `error`. Any other value is ignored, and the list is not filtered |
 
 | Field | Type | Meaning |

@@ -6,12 +6,14 @@ import {
   need,
   onlyKeys,
   optionalJson,
+  optionalText,
   parseDbId,
   parseId,
   referenceField,
   requireJson,
   requireLabel,
   requireString,
+  wholeNumber,
 } from '../src/validate.js';
 
 function refusal(fn: () => unknown): HttpError {
@@ -101,6 +103,22 @@ describe('referenceField', () => {
   );
 });
 
+describe('wholeNumber', () => {
+  it('reads a whole number as Number() does, and leaves what is no finite number to the caller', () => {
+    expect(['2', '-5', '0', '', '5000', '1e3', '2.0', '1e300'].map((v) => wholeNumber(v, 'limit'))).toEqual([
+      2, -5, 0, 0, 5000, 1000, 2, 1e300,
+    ]);
+    expect(wholeNumber(undefined, 'limit')).toBeNaN();
+    expect(wholeNumber('abc', 'limit')).toBeNaN();
+    expect(wholeNumber('Infinity', 'limit')).toBe(Infinity);
+  });
+
+  it.each(['1.5', '0.5', '-1.5', '5000.5', '1e-3', 1.5, ['1.5']])('refuses %j with 400', (v) => {
+    const e = refusal(() => wholeNumber(v, 'limit'));
+    expect([e.status, e.message]).toEqual([400, 'limit must be a whole number']);
+  });
+});
+
 describe('the keys of a body', () => {
   it('isPlacementOnly: exactly the key folder_id', () => {
     expect(isPlacementOnly({ folder_id: 7 })).toBe(true);
@@ -161,6 +179,16 @@ describe('body fields', () => {
       expect(e.message).toBe('name must be a string');
     },
   );
+
+  it('optionalText is empty when absent and keeps any text, also an empty one', () => {
+    expect(optionalText({}, 'description')).toBe('');
+    for (const text of ['', ' ', 'a text', '5']) expect(optionalText({ description: text }, 'description')).toBe(text);
+  });
+
+  it.each([null, 5, 0, true, false, {}, [], ['a']])('optionalText refuses %j with 400', (v) => {
+    const e = refusal(() => optionalText({ description: v }, 'description'));
+    expect([e.status, e.message]).toEqual([400, 'description must be a string']);
+  });
 
   it('requireJson refuses absent, null and empty, and accepts any other JSON value', () => {
     for (const body of [{}, { query: null }, { query: '' }]) {

@@ -30,7 +30,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | ~~1.1.11~~ | ~~Trial of a cheaper Claude model as builder: one light- or standard-tier package built through a second builder definition on Claude Sonnet, under the same limits, guards and gates as `opus-builder`, with its fix rounds and its cost compared with an Opus build of the same size; security-tier packages stay with `opus-builder`. It changes the rule that a builder is `opus-builder` or Kimi (`CLAUDE.md`, the operating model, ADR 0017), so it is planned and reviewed at the security tier (added on the owner's word, 2026-12-18)~~ Moved 2026-12-22 to the [backlog](backlog) on the owner's word | ~~S~~ | | retired |
 | 1.1.12 | Shorten `CLAUDE.md`, which every agent loads whole: the long notes on each command move to a reference page it links to; no rule, limit or merge condition is removed or reworded. Security tier, because the file holds the rules and the Kimi launcher's self-test reads it; after 1.1.10 (added on the owner's word, 2026-12-18) | S | | ☐ |
 | 1.1.13 | Nine build slots instead of three, building ahead on a finished package before it is merged, packages with disjoint files side by side whatever they change, and documentation merged while agents work (added on the owner's word, 2026-12-22) | M | 1.1.8 | ☐ |
-| 1.1.14 | Three API faults: a null report description, an id above 2147483647 and a fractional query-log `limit` answer 400 and name the value, instead of 500 (added on the owner's word, 2026-12-22; plan 2.7, "API faults") | S | 1.6.2 | ☐ |
+| 1.1.14 | Three API faults: a null report description, an id above 2147483647 and a fractional query-log `limit` answer 400 and name the value, instead of 500 (added on the owner's word, 2026-12-22; plan 2.7, "API faults") | S | 1.6.2 | ✅ |
 
 ### 1.2 Keycloak
 
@@ -290,3 +290,5 @@ providers. See the [backlog](backlog).
   day every review and gate runs on Claude Opus 5.6 at effort `xhigh` and every build on Claude Opus 5.6 at effort `low` (at every tier, as "regular works" is read here). The orchestrator sets both at
   each launch. Until the rules pages change with task 1.1.13 (plan 1.1 package 13, point 9), this entry replaces their sentences on the reviewer's model: a
   review counts when its report names Opus 5.6 and the launch's record shows `xhigh`. Nothing else about the gates changes, and reviews before this day stand.
+- 2026-12-23: Task 1.1.14 built (plan 2.7, "API faults"): a null report description and a fractional query-log `limit` answer 400 and
+  name the field. Ids above 2147483647 had been fixed by folders (1.6.2); their missing API cases were added.
