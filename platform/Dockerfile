@@ -20,6 +20,8 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /src/platform/dist ./dist
 # The migrations of bi_app, read by the runner (dist/migrate-main.js in the one-shot cubebi-migrate container, ADR 0020).
 COPY platform/migrations ./migrations
+# The JSON Schema of the dashboard document, read by dist/dashboardFormat.js (ADR 0050).
+COPY platform/schemas ./schemas
 # The image's own non-root user (uid 1000); the files above stay owned by root and read-only to it.
 USER node
 EXPOSE 8080
