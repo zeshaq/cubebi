@@ -27,6 +27,7 @@ export function queryFilters(raw: Readonly<Record<string, unknown>>, params: unk
   };
 
   if (raw.status === 'success' || raw.status === 'error') clauses.push('q.status = ' + bind(raw.status));
+  else if (raw.status !== undefined) invalid();
   const id = text('id', 19);
   if (id !== undefined) {
     if (!/^[1-9]\d*$/.test(id) || BigInt(id) > 9223372036854775807n) invalid();

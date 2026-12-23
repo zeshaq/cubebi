@@ -149,7 +149,7 @@ async function finishFailure(db: pg.PoolClient, id: number, reason: string) {
     [id, reason],
   );
   const run = rows[0];
-  if (!run || run.parent_id !== null) return;
+  if (!run) return;
   await db.query(
     `UPDATE public.schedules SET failures=failures+1,updated_at=now(),
       state=CASE WHEN failures>=4 THEN 'stopped' ELSE state END,
@@ -157,6 +157,7 @@ async function finishFailure(db: pg.PoolClient, id: number, reason: string) {
     WHERE id=$1`,
     [run.schedule_id],
   );
+  if (run.parent_id !== null) return;
   await db.query('SELECT pg_advisory_xact_lock(73112, hashtext($1))', [run.person_sub]);
   await db.query("INSERT INTO public.notices(person_sub,kind,detail) VALUES($1,'job_failed',$2)", [
     run.person_sub,

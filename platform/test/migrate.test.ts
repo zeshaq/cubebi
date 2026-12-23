@@ -136,6 +136,8 @@ describe('readMigrations', () => {
       '0015_job_queue.sql',
       '0016_job_runs.sql',
       '0017_notices.sql',
+      '0018_query_metrics.sql',
+      '0019_job_notices.sql',
     ]);
   });
 

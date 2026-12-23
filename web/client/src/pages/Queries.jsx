@@ -99,7 +99,7 @@ export default function Queries({ id }) {
 
   useEffect(() => {
     setResult(null);
-    const problem = validate(request.filters);
+    const problem = id ? null : validate(request.filters);
     if (problem) {
       setError(problem);
       setLoading(false);

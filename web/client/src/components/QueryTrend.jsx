@@ -8,7 +8,9 @@ export default function QueryTrend({ series, hours }) {
   const peak = Math.max(...series.map(p => p.total));
   const busiest = series.findIndex(p => p.total === peak);
   const [selected, select] = useState(null);
-  const active = selected ?? busiest;
+  if (!(peak > 0)) return null;
+  const index = series.findIndex(p => p.at === selected);
+  const active = index < 0 ? busiest : index;
   const point = series[active];
   const step = hours === 1 ? 'minute' : hours === 24 ? 'hour' : 'day';
   const move = (event, i) => {
@@ -27,8 +29,8 @@ export default function QueryTrend({ series, hours }) {
         {series.map((p, i) => (
           <button type="button" key={p.at} ref={el => { refs.current[i] = el; }}
             aria-label={describe(p)} aria-pressed={i === active} tabIndex={i === active ? 0 : -1}
-            onKeyDown={e => move(e, i)} onFocus={() => select(i)} onClick={() => select(i)}
-            onMouseEnter={() => select(i)}>
+            onKeyDown={e => move(e, i)} onFocus={() => select(p.at)} onClick={() => select(p.at)}
+            onMouseEnter={() => select(p.at)}>
             <span style={{ height: (p.total - p.errors) / peak * 100 + '%' }} />
             <span style={{ height: p.errors / peak * 100 + '%' }} />
           </button>

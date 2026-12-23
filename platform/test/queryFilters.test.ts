@@ -26,6 +26,8 @@ describe('query history filters and detail', () => {
     'id=2e3',
     'id=1&id=2',
     'id=-1',
+    'status=other',
+    'status=error&status=success',
     'minMs=3&maxMs=2',
     'minMs=1.5',
     'maxMs=2147483648',
