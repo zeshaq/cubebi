@@ -10384,3 +10384,38 @@ is ticked by package 13, which writes the rules.
 - The docs build.
 - **Time in CI,** estimated from this host: `stack` about 40 seconds more, `keycloak` one to four minutes more. Both stay clear of their limits by the plan's figures.
 - **Not verified:** CI itself; slots 4 to 9 for real, which only the orchestrator's first two rehearsals after the merge can show.
+
+### Fixes after the first review
+
+Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built in slot 3 by `opus-builder`, Claude Opus 5.6.
+
+- **S1, a folder that cannot be seen passed as absent.** The free-disk check asked `[ -e ]`, which also says no for a folder below one that may not
+  be entered. **Changed:** only a data folder that does not exist (ENOENT) is passed over, with a line that says so. Any other answer is a refusal, and so is
+  a link that leads nowhere.
+- **S1, containerd's folder.** With containerd's snapshotter the images and the build cache lie in containerd's own folder, not in Docker's.
+  **Changed:** when `docker info` names it, `/var/lib/containerd` is read by the same rule. Docker does not say where that folder is, so one kept elsewhere
+  is not found; the [runbook](/runbooks/rebuild#_7-rehearse-without-risk) says that. A `docker info` without the storage driver's status is refused.
+- **Tickets:** a symbolic link is no ticket, and the lock follows none. The orchestrator makes the folder and the files read-only (555, 444), and the
+  line in the refusal does so too; a ticket is taken from such files. A comment at `take_ticket` says why no bare `wait` may follow it.
+- **The scan for counts promised too much.** It knows the forms that counted to three and a subnet pattern without its closing dot, not every way to count, such as a list of all
+  ten. The header of `slots.sh`, ADR 0042 and the configuration reference say so now. "Fails on a count written into any other script" above is
+  too wide in the same way. The scan itself is unchanged.
+- **The stand-ins for `docker` are proved first** in the self-tests of `rehearse-rebuild.sh` and `run-kimi.sh`, as `slots.sh` did already, with one function of
+  `slots.sh` for all three. A stand-in that cannot be run stops the self-test (exit 2) before a case can reach the real `docker`.
+- **The workflow page** no longer fixes the number of tickets.
+- **Not in this round:** `seed-users.sh`, the roadmap index, the orchestrator's duties and everything of package 13.
+
+**Verified**
+
+- **"REHEARSAL PASSED."** on the final scripts (slot 3, `--worktree`, 74 minutes): 203 checks of `verify.sh`, "API TESTS PASSED" (`node --test` 107, session
+  cases 78, the matrix 348, roles 365, audit 65, view as 82), "UI CHECKS PASSED: 242 checks in 10 files", the restore runbook 364, the refusal cases 0
+  failed. After it started only this entry and one sentence of the workflow page were written.
+- Self-tests, 0 failed: `slots.sh` 475 (471 before), `rehearse-rebuild.sh` 460 (431), `run-kimi.sh` 318 (318); unchanged scripts that read
+  `slots.sh`: `agent-fingerprint.sh` 275, `test-ui.sh` 122, `test-restore-runbook.sh` 325, `check-clean-merge.sh` 24, `seed-users.sh` 30.
+- **The new cases were seen to fail** in scratch copies. The free-disk check of before failed eleven of them. One fault each: `[ -e ]` put back;
+  containerd's folder never read, and always read; its path taken from a variable; links listed as tickets; a lock that follows a link; a lock that needs to
+  write; the refusal's line without the modes; each of the three parts of the proof of a stand-in. With a stand-in that cannot be run, the self-test of before
+  called the next `docker` on the path 57 times (a harmless one, put there for this); the new one stops.
+- The docs build. In this slot's container the Alpine package server resolved to an address that did not answer, so the block of `CLAUDE.md` ran
+  with one more option, `--add-host`, which gave a working address of the same server.
+- **Not verified:** CI, and a host whose containerd keeps its data elsewhere.

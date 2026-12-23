@@ -33,8 +33,10 @@
 #     again after a restart of the host; this script never writes there. Without them slots 1 to 9 refuse (exit 2); slot 0
 #     (CI, a clone without slots) says "no cap" and goes on. If the holder of the ticket ended during the run, a line
 #     before the last one says so; the verdict and the exit status stay.
-#   - Free disk. TMPDIR and Docker's data folder must have 200 GB free, 20 GB in slot 0; less, or a size that cannot be
-#     read, is refused (exit 2). No option and no variable lowers the line.
+#   - Free disk. TMPDIR and Docker's data folder must have 200 GB free, 20 GB in slot 0, and so must /var/lib/containerd when
+#     Docker keeps its images with containerd's snapshotter (docker info names it). Less, or a folder or size that cannot be
+#     read, is refused (exit 2); only one of Docker's folders that does not exist on this host is passed over, and said. A
+#     containerd that keeps its data elsewhere is not found. No option and no variable lowers the line.
 #
 # What a run does:
 #   1. Exports the tree into a new folder named cubebi-rehearsal-XXXXXX under $TMPDIR (default /tmp). A commit is
@@ -418,7 +420,7 @@ def fail(path, e):
 fds, start, said = [], time.monotonic(), None
 for p in paths:
     try:
-        fds.append((p, os.open(p, os.O_RDONLY)))
+        fds.append((p, os.open(p, os.O_RDONLY | os.O_NOFOLLOW)))   # a ticket is a file of that folder, never a link
     except OSError as e:
         fail(p, e)
 while os.getppid() == parent:
@@ -440,20 +442,22 @@ while os.getppid() == parent:
         say("waiting %d" % (waited // 60)); said = waited
     time.sleep(0.5)
 '
-# ticket_files <folder>: its tickets, the plain files named by a number, in order. Nothing for a folder that is missing.
+# ticket_files <folder>: its tickets, the plain files named by a number (no symbolic link), in order. Nothing for a folder
+# that is missing.
 ticket_files() {
   local f
   for f in "$1"/*; do
-    if [[ "${f##*/}" =~ ^[1-9][0-9]*$ ]] && [ -f "$f" ]; then printf '%s\n' "${f##*/}"; fi
+    if [[ "${f##*/}" =~ ^[1-9][0-9]*$ ]] && [ -f "$f" ] && [ ! -L "$f" ]; then printf '%s\n' "${f##*/}"; fi
   done | sort -n | sed "s|^|$1/|"
 }
 # take_ticket <folder> <seconds to wait> <seconds between two messages>: takes a ticket for this shell and leaves its
-# holder running, or refuses.
+# holder running, or refuses. After it this script must never use a bare `wait`: bash then waits for the holder too, which
+# ends only when the script does, so it would hang for good. Wait for a process by its number (`wait "$!"`).
 take_ticket() {
   local dir="$1" me="$BASHPID" files=() line
   mapfile -t files < <(ticket_files "$dir")
   if [ "${#files[@]}" -eq 0 ]; then
-    [ "$SLOT" = 0 ] || refuse "the tickets folder $dir is missing or holds no ticket, and without one a rehearsal in slot $SLOT would run past the cap (D-1.1-w9). The orchestrator makes it: mkdir -p $dir && (cd $dir && touch 1 2 3 4 5 6)."
+    [ "$SLOT" = 0 ] || refuse "the tickets folder $dir is missing or holds no ticket, and without one a rehearsal in slot $SLOT would run past the cap (D-1.1-w9). The orchestrator makes it: mkdir -p $dir && (cd $dir && chmod 755 . && touch 1 2 3 4 5 6 && chmod 444 1 2 3 4 5 6 && chmod 555 .)."
     echo "No tickets in $dir: no cap on how many rehearsals run at once (slot 0)."
     return 0
   fi
@@ -488,14 +492,40 @@ disk_free() {
   [[ "$b" =~ ^[0-9]+$ ]] || return 1
   printf '%s' "$b"
 }
-# disk_check: refuses unless TMPDIR and Docker's data folder have the space a rehearsal may need. The build cache fills the
+# folder_state <path>: "there", or "absent" when it does not exist (ENOENT, and no broken link has the name); nothing and 1
+# when neither can be said, as for a folder below one that may not be entered ([ -e ] calls that absent).
+folder_state() {
+  python3 -I -c '
+import os, sys
+p = sys.argv[1]
+try:
+    os.stat(p)
+    print("there")
+except FileNotFoundError:
+    if os.path.lexists(p):
+        sys.exit(1)
+    print("absent")
+except (OSError, ValueError):
+    sys.exit(1)' "$1" 2>/dev/null
+}
+# With containerd's snapshotter the image layers and the build cache lie in containerd's own folder, not in Docker's. Docker
+# does not say where that is, so this is containerd's default place.
+CONTAINERD_ROOT=/var/lib/containerd
+# disk_check: refuses unless TMPDIR and Docker's data folders have the space a rehearsal may need. The build cache fills the
 # disk every project on the host shares, and no rule lets us prune it.
 disk_check() {
-  local need=200 root p b
+  local need=200 info p b state folders=("$TMP_BASE")
   [ "$SLOT" != 0 ] || need=20
-  root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)" && [ "${root#/}" != "$root" ] || refuse "Docker's data folder could not be read (docker info), so its free space is unknown."
-  for p in "$TMP_BASE" "$root"; do
-    if [ "$p" = "$root" ] && [ ! -e "$p" ]; then echo "Docker's data folder $p is not on this host: its free space is not checked."; continue; fi
+  # Two lines: the data folder, then the storage driver's status (null when it has none).
+  info="$(docker info -f $'{{.DockerRootDir}}\n{{json .DriverStatus}}' 2>/dev/null)" && [[ "$info" == /*$'\n'?* ]] ||
+    refuse "Docker's data folder and storage driver could not be read (docker info), so its free space is unknown."
+  folders+=("${info%%$'\n'*}")
+  case "${info#*$'\n'}" in *io.containerd.snapshotter*) folders+=("$CONTAINERD_ROOT") ;; esac
+  for p in "${folders[@]}"; do
+    state="$(folder_state "$p")" || refuse "whether $p is on this host could not be read, so its free space is unknown."
+    if [ "$state" = absent ] && [ "$p" != "$TMP_BASE" ]; then
+      echo "Docker's data folder $p is not on this host: its free space is not checked."; continue
+    fi
     b="$(disk_free "$p")" || refuse "the free space of $p could not be read."
     [ "${#b}" -gt 15 ] || [ "$b" -ge $((need * 1000 * 1000 * 1000)) ] ||
       refuse "$p has $((b / 1000000000)) GB free, under the $need GB a rehearsal in slot $SLOT needs (D-1.1-w9)."
@@ -1519,7 +1549,7 @@ PATHS
   # container exists and the start failed. No container can be inspected, as on a tree without one-shot services.
   cat >"$bin/docker" <<'STANDIN'
 #!/bin/bash
-[ "$1" != info ] || { [ -z "${FAIL_info:-}" ] || exit 1; echo "$STANDIN_ROOT"; exit 0; }   # no call that changes anything
+[ "$1" != info ] || { [ -z "${FAIL_info:-}" ] || exit 1; printf '%s\n%s\n' "$STANDIN_ROOT" "${STANDIN_STATUS-null}"; exit 0; }   # no call that changes anything
 printf '%s\n' "$*" >>"$STANDIN_LOG"
 P="${STANDIN_PROJECT:-cubebi-rb}"
 case " $* " in
@@ -1534,10 +1564,20 @@ case " $* " in
 esac
 exit 0
 STANDIN
-  # df: the free bytes DF_TMP and DF_DOCKER give (500 GB when unset) for TMPDIR and for Docker's data folder.
-  printf '%s\n' '#!/bin/sh' 'for a; do last="$a"; done; echo "Avail"' \
-    'if [ "$last" = "$STANDIN_ROOT" ]; then echo " ${DF_DOCKER:-500000000000}"; else echo " ${DF_TMP:-500000000000}"; fi' >"$bin/df"
+  # df: the free bytes DF_TMP, DF_DOCKER and DF_CONTAINERD give (500 GB when unset) for TMPDIR, for Docker's data folder and
+  # for containerd's. The copy of this script looks for the last one in the made-up $cr: its line is changed, since no
+  # variable does that.
+  local cr="$tmp/whole/containerd"
+  printf '%s\n' '#!/bin/sh' 'for a; do last="$a"; done; echo "Avail"' 'case "$last" in' \
+    '"$STANDIN_ROOT") echo " ${DF_DOCKER:-500000000000}" ;;' "'$cr') echo \" \${DF_CONTAINERD:-500000000000}\" ;;" \
+    '*) echo " ${DF_TMP:-500000000000}" ;; esac' >"$bin/df"
+  expect "containerd's folder is a fixed path in this script, set once" "CONTAINERD_ROOT=/var/lib/containerd" "$(grep '^ *CONTAINERD_ROOT=' "$ROOT/scripts/rehearse-rebuild.sh")"
+  sed -i "s|^CONTAINERD_ROOT=.*|CONTAINERD_ROOT='$cr'|" "$m/scripts/rehearse-rebuild.sh"; mkdir "$cr"
   printf '#!/bin/sh\nexit 0\n' >"$bin/ss"; chmod +x "$bin/docker" "$bin/ss" "$bin/df"
+  # The runs below use the names of real slots, so the stand-in is proved first; if it is not the docker they would run, the
+  # self-test stops.
+  STANDIN_LOG="$log" slot_stub_is_docker "$bin:$PATH" "$log" "$bin/docker" ||
+    { echo "rehearse-rebuild: --self-test stopped: the stand-in $bin/docker is not the docker the whole runs would use (cannot be run, or another docker comes first); none of them was run" >&2; exit 2; }
   mkdir "$tmp/whole/docker-root"
   m() { env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$m" -c user.name=self-test -c user.email=self-test@example.invalid "$@"; }
   m init -q -b main; m add -A; m commit -q -m base; since="$(m rev-parse HEAD)"
@@ -1625,14 +1665,25 @@ NORMAL
   local sl td="$tmp/whole/tickets" gb=1000000000
   # at <slot>: the next runs are in that slot, with its own empty scratch folder.
   at() { WS="${1#0}"; sc="$tmp/whole/$([ "$1" = 0 ] && echo scratch || echo "slot$1")"; rm -rf -- "${sc:?}"; mkdir "$sc"; }
+  # no_tickets: the tickets folder is gone (it may have been made read-only).
+  no_tickets() { [ ! -e "$td" ] || chmod 755 "$td"; rm -rf -- "${td:?}"; }
   for sl in 1 9; do
     at "$sl"
-    for text in missing empty; do
-      rm -rf -- "${td:?}"; [ "$text" = missing ] || { mkdir "$td"; : >"$td/notes.txt"; }
+    # "read-only" is an empty folder of mode 555; "links" holds only links named by a number, to a file outside it.
+    for text in missing empty read-only links; do
+      no_tickets; [ "$text" = missing ] || { mkdir "$td"; : >"$td/notes.txt"; }
+      [ "$text" != read-only ] || chmod 555 "$td"
+      [ "$text" != links ] || { : >"$tmp/whole/outside"; ln -s ../outside "$td/1"; ln -s ../outside "$td/3"; }
       whole - --worktree
       expect "slot $sl, tickets folder $text: exit 2, 'Nothing was done', the line that makes it, no docker call, no folder" "2 yes yes 0 " \
-        "$rc $(has_text 'Nothing was done.') $(has_text "mkdir -p $td && (cd $td && touch 1 2 3 4 5 6)") $calls $folders"
+        "$rc $(has_text 'Nothing was done.') $(has_text "The orchestrator makes it: mkdir -p $td && ") $calls $folders"
+      [ "$text" != links ] || continue
+      p="$(printf '%s\n' "$out" | sed -n 's/.* The orchestrator makes it: \(.*\)\. Nothing was done\.$/\1/p')"
+      rc=0; bash -c "${p:-false}" || rc=$?
+      expect "  ... and that line, run as it stands, makes six tickets, files 444 in a folder 555" "0 6 444 555" \
+        "$rc $(ticket_files "$td" | wc -l) $(stat -c %a "$td"/[1-6] | sort -u | paste -sd, -) $(stat -c %a "$td")"
     done
+    no_tickets; mkdir "$td"
     whole KEEP=1 --upgrade-from HEAD --worktree; expect "  ... --upgrade-from is refused too" "2 yes 0 " "$rc $(has_text 'holds no ticket') $calls $folders"
     printf 'changed\n' >>"$m-slot$sl/web/client/src/pages/Page.jsx"
     whole KEEP=1 --quick --since HEAD --worktree
@@ -1641,13 +1692,14 @@ NORMAL
   done
   at 0
   for text in missing empty; do
-    rm -rf -- "${td:?}"; [ "$text" = missing ] || mkdir "$td"
+    no_tickets; [ "$text" = missing ] || mkdir "$td"
     whole - --worktree; expect "slot 0, tickets folder $text: it says 'no cap' and passes" "0 yes yes" "$rc $(has_text 'no cap') $(has_text 'REHEARSAL PASSED.')"
   done
-  mkdir -p "$td"; (cd "$td" && touch 1 2 3 4 5 6)
+  # From here on the tickets are as the orchestrator makes them: files 444 in a folder 555.
+  mkdir -p "$td"; (cd "$td" && touch 1 2 3 4 5 6 && chmod 444 1 2 3 4 5 6 && chmod 555 .)
   for sl in 0 1 9; do
     at "$sl"; whole - --worktree
-    expect "slot $sl with tickets: one is taken, the run passes, and no word of a lost one" "0 yes yes no" \
+    expect "slot $sl with read-only tickets: one is taken, the run passes, and no word of a lost one" "0 yes yes no" \
       "$rc $(has_text 'Ticket 1 of 6 taken') $(has_text 'REHEARSAL PASSED.') $(has_text 'Ticket lost')"
     rc=0; until_true 5 ticket_free "$td/1" || rc=$?; expect "  ... and is free again after it" 0 "$rc"
   done
@@ -1660,9 +1712,11 @@ NORMAL
   expect "  ... and a quick copy, whose last line is the last one still" "0 1 QUICK COPY READY" \
     "$rc $(printf '%s\n' "$out" | grep -c '^Ticket lost') $(last_line | cut -c1-16)"
   rm -f "$log.up" "$log.image"
-  # Free disk: under, at and above each line, for TMPDIR and for Docker's data folder.
+  # Free disk: under, at and above each line, for TMPDIR, for Docker's data folder and for containerd's (read only when docker
+  # info names its snapshotter: ON).
+  local on='STANDIN_STATUS=[["driver-type","io.containerd.snapshotter.v1"]]' other='STANDIN_STATUS=[["Backing_Filesystem","extfs"]]'
   while read -r sl want p text; do
-    at "$sl"; whole "$p" --worktree
+    at "$sl"; p="${p/#ON,/$on }"; p="${p/#OTHER,/$other }"; whole "$p" --worktree
     if [ "$want" = 0 ]; then expect "slot $sl with $p ($text): goes on" "0 yes" "$rc $(has_text 'REHEARSAL PASSED.')"
     else expect "slot $sl with $p ($text): refused, nothing done" "2 yes yes 0 " "$rc $(has_text 'Nothing was done.') $(has_text "GB free, under the $([ "$sl" = 0 ] && echo 20 || echo 200) GB") $calls $folders"; fi
   done <<WAYS
@@ -1675,13 +1729,38 @@ NORMAL
 0 0 DF_TMP=$((20 * gb)) at the line
 0 0 DF_DOCKER=$((21 * gb)) above
 0 2 DF_DOCKER=$((20 * gb - 1)) one byte under
+1 2 ON,DF_CONTAINERD=$((200 * gb - 1)) one byte under
+9 0 ON,DF_CONTAINERD=$((200 * gb)) at the line
+0 2 ON,DF_CONTAINERD=$((20 * gb - 1)) one byte under
+1 2 ON,DF_DOCKER=$((200 * gb - 1)) one byte under in Docker's own folder
+1 0 DF_CONTAINERD=1 no storage status, so containerd's folder does not count
+1 0 OTHER,DF_CONTAINERD=1 another storage driver, so containerd's folder does not count
 WAYS
-  for p in DF_TMP=- DF_DOCKER=lots DF_TMP=-5 FAIL_info=1 "STANDIN_ROOT="; do
+  for p in DF_TMP=- DF_DOCKER=lots DF_TMP=-5 FAIL_info=1 "STANDIN_ROOT=" "STANDIN_STATUS=" "$on DF_CONTAINERD=-"; do
     at 1; whole "$p" --worktree
     expect "slot 1 with a size that cannot be read ($p): refused" "2 yes yes 0 " "$rc $(has_text 'could not be read') $(has_text 'Nothing was done.') $calls $folders"
   done
   at 1; whole "STANDIN_ROOT=$tmp/whole/not-here" --worktree
-  expect "a data folder that is not on this host (Docker in a virtual machine): said, not checked" "0 yes" "$rc $(has_text 'is not on this host')"
+  expect "a data folder that is not on this host (Docker in a virtual machine): said, not checked" "0 yes" "$rc $(has_text "folder $tmp/whole/not-here is not on this host")"
+  # A folder whose state cannot be read is not one that is absent: below a file, below a folder that may not be entered (the
+  # superuser may enter every one), and a link that leads nowhere. By turns it is Docker's folder and containerd's.
+  local shut="$tmp/whole/shut" states=(below-a-file broken-link)
+  : >"$tmp/whole/file"; ln -s "$tmp/whole/nowhere" "$tmp/whole/broken-link"; mkdir -p "$shut/docker"
+  [ "$(id -u)" = 0 ] || states+=(below-a-shut-folder)
+  for text in "${states[@]}"; do
+    case "$text" in below-a-file) p="$tmp/whole/file/docker" ;; broken-link) p="$tmp/whole/broken-link" ;; *) p="$shut/docker"; chmod 0 "$shut" ;; esac
+    at 1; whole "STANDIN_ROOT=$p" --worktree
+    expect "Docker's data folder cannot be seen ($text): refused, not taken for absent" "2 yes yes no 0 " \
+      "$rc $(has_text "whether $p is on this host could not be read") $(has_text 'Nothing was done.') $(has_text 'is not on this host:') $calls $folders"
+    sed -i "s|^CONTAINERD_ROOT=.*|CONTAINERD_ROOT='$p'|" "$m-slot1/scripts/rehearse-rebuild.sh"
+    at 1; whole "$on" --worktree
+    expect "  ... the same for containerd's folder" "2 yes yes no 0 " \
+      "$rc $(has_text "whether $p is on this host could not be read") $(has_text 'Nothing was done.') $(has_text 'is not on this host:') $calls $folders"
+    sed -i "s|^CONTAINERD_ROOT=.*|CONTAINERD_ROOT='$cr'|" "$m-slot1/scripts/rehearse-rebuild.sh"; chmod 755 "$shut"
+  done
+  rm -r -- "${cr:?}"; at 1; whole "$on" --worktree
+  expect "containerd's folder does not exist: said, not checked" "0 yes" "$rc $(has_text "folder $cr is not on this host")"
+  no_tickets
   at 1; whole "DF_TMP=1" --remove; expect "--remove asks for no disk" 0 "$rc"
 }
 
@@ -1733,6 +1812,19 @@ self_test_tickets() {
     expect "a ticket that cannot be opened: refused, not waited for" "2 yes" "$rc $(case "$out" in *"Ticket lost"*) echo no ;; *"could not be opened or locked"*"Nothing was done."*) echo yes ;; *) echo no ;; esac)"
   fi
   chmod 644 "$d/1"
+  # A link is no ticket: it would hold a file outside the folder, for as long as the run takes.
+  : >"$tmp/t-scratch/outside"; ln -s ../outside "$d/8"
+  expect "a link named by a number is no ticket" "$(printf '%s\n' "$d"/[1-6])" "$(ticket_files "$d")"
+  out="$(timeout 10 python3 -I -c "$TICKET_PY" "$$" 1 1 "$d/8" 2>&1)" || true
+  expect "  ... and a holder that is given one (put there after the list was made) does not follow it" yes \
+    "$(case "$out" in "error $d/8: "*) echo yes ;; *) echo "no: $out" ;; esac)"
+  rm "$d/8"
+  # As the orchestrator makes them: files 444 in a folder 555.
+  chmod 444 "$d"/[1-6]; chmod 555 "$d"
+  rc=0; out="$( (SLOT=1; take_ticket "$d" 5 1; flock -n "$d/1" true && echo free || echo held) 2>&1)" || rc=$?
+  expect "a ticket is taken and held from read-only files in a read-only folder" "0 1 held" \
+    "$rc $(printf '%s\n' "$out" | sed -n 's/^Ticket \([0-9]*\) of 6 taken.*/\1/p') ${out##*$'\n'}"
+  chmod 755 "$d"; chmod 644 "$d"/[1-6]
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1745,7 +1837,8 @@ self_test() {
   tmp="$(realpath "$(mktemp -d "$TMP_BASE/cubebi-rehearsal-selftest.XXXXXX")")"
   # The cases below are written for slot 0's names; the slot cases at the end switch to slots 1 and 2 (functions only).
   slot_names 0
-  trap 'rm -rf -- "$tmp"' EXIT
+  # A case makes a folder read-only, or shuts one: the way is opened first.
+  trap 'chmod -R u+rwX -- "$tmp" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
   expect() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; passes=$((passes + 1));
              else printf '  FAIL  %s (wanted %s, got %s)\n' "$1" "$2" "$3"; failures=$((failures + 1)); fi; }
   run() { if out="$("$@" 2>&1)"; then rc=0; else rc=1; fi; }

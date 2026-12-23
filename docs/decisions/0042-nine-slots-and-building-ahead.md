@@ -37,14 +37,15 @@ owner asked for more to be done early. Nine slots need more than larger numbers:
 
 - **One place counts.** `scripts/slots.sh` holds the list of slots and its patterns, with the digits written out: in a language locale bash takes
   `²` for a digit in `[0-9]`. The other scripts read them from there. `tests/api/lib.mjs` cannot source shell and has its own list, which the
-  self-test compares. The self-test also builds the whole table, 110 ports and 71 subnets, and fails when two meet, and it fails on a script
-  that counts slots by itself.
+  self-test compares. The self-test also builds the whole table, 110 ports and 71 subnets, and fails when two meet. It looks in the scripts for the
+  forms that counted to three before, and for a subnet pattern without its closing dot, and fails on one. A count written in another way, such as
+  a list of all ten, it does not find: that is for the review.
 - **An unknown slot fails.** A slot number that is not one listed digit gives no name, port or subnet; an empty one was slot 0 before. A slot
   that the comparison finds in neither the quiet nor the busy list counts as quiet, so its changes fail.
 - **Kimi stays in slots 1 to 3** (D-1.1-p10). Slots 4 to 9 have no Kimi names, and the launcher refuses its forms there.
 - **The guards are approved code.** All slots use one version, so all can read the shared slot log. A package that changes a guard is watched by
   the approved version and proves the new one by its self-test. The exception is the Kimi launcher, which takes its own copies from its slot's `HEAD`.
-- **Tickets.** Before a rehearsal makes a copy, it locks one of the files `<scratch>/tickets/1` to `6` and holds it until it ends. The number of
+- **Tickets.** Before a rehearsal makes a copy, it locks one of the numbered files in `<scratch>/tickets` (six at first) and holds it until it ends. The number of
   files is the cap. Without the folder slots 1 to 9 refuse; only slot 0, for CI and a clone without slots, goes on without a cap. The lock is held by a small process of its
   own that ends with the script. A lock the script held itself would pass to every program it starts, and one left running would keep the ticket.
 
@@ -57,7 +58,7 @@ owner asked for more to be done early. Nine slots need more than larger numbers:
   cap that goes without a word is no cap.
 - A tree from before this change runs in slots 0 to 3 only, also as the start of `--upgrade-from`, and its rehearsal takes no ticket.
 - The limit on free disk also stops a rehearsal when another project filled the disk. No option lowers it.
-- Slot 5's subnet `.111` begins like slot 0's `.11` (likewise 6 and 8). Every pattern has the closing dot, and the self-test keeps it so.
+- Slot 5's subnet `.111` begins like slot 0's `.11` (likewise 6 and 8). Every pattern in the scripts has the closing dot, and the self-test keeps it so.
 
 ## Alternatives considered
 

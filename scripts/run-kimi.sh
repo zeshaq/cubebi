@@ -2295,6 +2295,10 @@ while True:
   local ks kt
   mkdir -p "$T/kbin" "$T/runs/realmode"; rm -f "$T/kdocker-calls"
   printf '#!/bin/sh\necho "$*" >>"%s/kdocker-calls"\nexit 1\n' "$T" >"$T/kbin/docker"; chmod +x "$T/kbin/docker"
+  # Slot 1's real Kimi names are in play here, so the stub is proved first; if it is not the docker these calls would run,
+  # the self-test stops.
+  slot_stub_is_docker "$T/kbin:$PATH" "$T/kdocker-calls" "$T/kbin/docker" ||
+    { echo "run-kimi: --self-test stopped: the stub $T/kbin/docker is not the docker the cases outside test mode would run (cannot be run, or another docker comes first); none of them was run" >&2; exit 2; }
   gw_ "$M" worktree add -q --detach "$T/repo-slot4" base; gw_ "$M" worktree add -q --detach "$T/repo-slot9" base
   realmode() { # realmode <slot> <args...>: sets out and rc
     local w="$M"; [ "$1" = 0 ] || w="$T/repo-slot$1"

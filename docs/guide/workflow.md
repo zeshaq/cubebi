@@ -513,8 +513,9 @@ builder anywhere.
 slot's last logged event is an end (a slot with no event in the log, as in a new session, is idle), a `slot-event` is
 written, the fingerprint copies are exported from `origin/main` and proved by hash (see
 [Guards](#guards)) and the slot's fingerprint is taken with them, and the agent is started with a clean environment (step 3
-of the loop). The tickets folder `<scratch>/tickets` with its files `1` to `6` exists: a rehearsal in slots 1 to 9 is
-refused without it, and after a restart of the host the orchestrator makes it again
+of the loop). The tickets folder `<scratch>/tickets` holds the numbered files the orchestrator made, six today; their number is
+how many rehearsals run at once. The folder is read-only (555) and so are the files (444), so none is added by mistake. A rehearsal in slots 1 to 9 is
+refused without them, and after a restart of the host the orchestrator makes them again
 ([rehearsal](/runbooks/rebuild#_7-rehearse-without-risk)).
 At most one agent runs in a slot; a review of a slot's range runs only
 while that slot has no builder.

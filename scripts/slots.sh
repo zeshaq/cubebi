@@ -17,8 +17,9 @@
 # for containers a builder starts by hand (cubebi-selftestN-<check>): no script makes or removes one, the builder does.
 #
 # This file is the only place that says how many slots there are (SLOT_ALL and the patterns below): the other scripts
-# read it from here, tests/api/lib.mjs (which cannot source shell) is held to it, and the self-test fails on a count
-# written anywhere else in scripts/*.sh.
+# read it from here, and tests/api/lib.mjs (which cannot source shell) is held to it. The self-test looks in scripts/*.sh
+# and tests/api/lib.mjs for the forms the old counts to three had, and for a subnet pattern without its closing dot (the
+# list is at _slot_counts), and fails on one. A count written in another way, such as a list of all ten, it does not find.
 #
 # The binding (slot_bind <tree>): the tree a script lies in decides its slot. The main checkout (a folder whose .git is
 # the repository's own folder) is slot 0; <main>-slotN, a linked worktree of the same repository, is slot N; a copy
@@ -208,6 +209,20 @@ slot_url_prefix() {
   if [[ "$url" =~ ^http://127\.0\.0\.1:$(slot_port4 "$s")[0-9]$ ]]; then slot_copy_project "$s"; return 0; fi
   if [[ "$url" =~ ^http://127\.0\.0\.1:18450$ ]]; then printf 'cubebi'; return 0; fi
   return 1
+}
+
+# slot_stub_is_docker <PATH> <record file> <stub>: for the self-tests that put a stand-in for docker first on PATH. On that
+# PATH docker is <stub>, and a call through it lands in its record file (which is removed again). If the stand-in could not
+# be run (a TMPDIR on a noexec mount, a failed chmod), bash would fall through to the real docker: a self-test asks this
+# first and stops when it returns 1. The real docker is never called here.
+slot_stub_is_docker() {
+  local got
+  got="$(env PATH="$1" bash --noprofile --norc -c 'command -v docker' 2>/dev/null)" || return 1
+  [ "$got" = "$3" ] || return 1
+  rm -f "$2"
+  env PATH="$1" bash --noprofile --norc -c 'docker stub-probe' >/dev/null 2>&1 || true
+  [ -s "$2" ] && grep -qx 'stub-probe' "$2" || return 1
+  rm -f "$2"
 }
 
 # ---- Run directly ---------------------------------------------------------------------------------------------------
@@ -538,20 +553,9 @@ EOF
   echo "Every slot-aware script refuses before it does anything (a stub docker records any call)"
   mkdir -p "$tmp/bin"
   printf '#!/bin/sh\necho "$*" >>"%s/docker-calls"\nexit 1\n' "$tmp" >"$tmp/bin/docker"; chmod +x "$tmp/bin/docker"
-  # The stub must be the docker these cases run (G1 pass 2 of package 8, notes): if it could not be run (a TMPDIR on a
-  # noexec mount, a failed chmod), bash would fall through to the real docker. stub_is_docker <PATH> <record file>:
-  # docker resolves to the stub on that PATH, and a call through it lands in its record file. Otherwise the self-test
-  # stops here (exit 2), before any case.
-  stub_is_docker() {
-    local got
-    got="$(env PATH="$1" bash --noprofile --norc -c 'command -v docker' 2>/dev/null)" || return 1
-    case "$got" in "$tmp/bin/docker" | "$tmp/sbin/docker") ;; *) return 1 ;; esac
-    rm -f "$2"
-    env PATH="$1" bash --noprofile --norc -c 'docker stub-probe' >/dev/null 2>&1
-    [ -s "$2" ] && grep -qx 'stub-probe' "$2" || return 1
-    rm -f "$2"
-  }
-  stub_is_docker "$tmp/bin:$PATH" "$tmp/docker-calls" ||
+  # The stub must be the docker these cases run (G1 pass 2 of package 8, notes; slot_stub_is_docker says why). Otherwise
+  # the self-test stops here (exit 2), before any case.
+  slot_stub_is_docker "$tmp/bin:$PATH" "$tmp/docker-calls" "$tmp/bin/docker" ||
     { echo "slots: --self-test stopped: the stub $tmp/bin/docker is not the docker the cases would run (cannot be run, or another docker comes first); no case was run" >&2; return 2; }
   # The cases that get past every check to a docker call (seed-demo.sh, test-ui.sh) run with a PATH that holds only the stub and the
   # tools they need, so they cannot reach the real docker at all, stub or not.
@@ -563,7 +567,21 @@ EOF
   done
   ln -s "$tmp/bin/docker" "$tmp/sbin/docker"
   expect "the sealed PATH for the cases that reach a docker call holds no docker but the stub" "$tmp/sbin/docker yes" \
-    "$(env PATH="$tmp/sbin" bash --noprofile --norc -c 'command -v docker') $(stub_is_docker "$tmp/sbin" "$tmp/docker-calls" && echo yes || echo no)"
+    "$(env PATH="$tmp/sbin" bash --noprofile --norc -c 'command -v docker') $(slot_stub_is_docker "$tmp/sbin" "$tmp/docker-calls" "$tmp/sbin/docker" && echo yes || echo no)"
+  # The proof itself, which run-kimi.sh's and rehearse-rebuild.sh's self-tests use too: a stub that cannot be run, another
+  # docker before it, and one that records nothing are each no proof. The other docker is a stand-in as well.
+  mkdir "$tmp/pbin" "$tmp/pother"
+  printf '#!/bin/sh\necho "$*" >>"%s/other-calls"\n' "$tmp" >"$tmp/pother/docker"; chmod +x "$tmp/pother/docker"
+  proved() { slot_stub_is_docker "$1:$tmp/sbin" "$tmp/pcalls" "$tmp/pbin/docker" && echo yes || echo no; }
+  printf '#!/bin/sh\necho "$*" >>"%s/pcalls"\nexit 1\n' "$tmp" >"$tmp/pbin/docker"; chmod +x "$tmp/pbin/docker"
+  expect "the proof of a stand-in docker: one that runs and records is proved, whatever its exit status" yes "$(proved "$tmp/pbin")"
+  expect "  ... with another docker before it: not proved, and that one is not called" "no no" \
+    "$(proved "$tmp/pother:$tmp/pbin") $([ -e "$tmp/other-calls" ] && echo yes || echo no)"
+  chmod -x "$tmp/pbin/docker"
+  expect "  ... one that cannot be run: not proved, and the docker after it is not called" "no no" \
+    "$(proved "$tmp/pbin:$tmp/pother") $([ -e "$tmp/other-calls" ] && echo yes || echo no)"
+  printf '#!/bin/sh\nexit 0\n' >"$tmp/pbin/docker"; chmod +x "$tmp/pbin/docker"
+  expect "  ... one that records nothing: not proved" no "$(proved "$tmp/pbin")"
   local line script args tree s what
   while IFS= read -r line; do
     script="${line%% *}"; args="${line#"$script"}"
@@ -850,7 +868,7 @@ print("\n".join(lines[s + 1:e]))
 PY
 )"
   printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"%s/docs-docker"\n' "$tmp" >"$tmp/bin/docker"; chmod +x "$tmp/bin/docker"
-  stub_is_docker "$tmp/bin:$PATH" "$tmp/docs-docker" ||
+  slot_stub_is_docker "$tmp/bin:$PATH" "$tmp/docs-docker" "$tmp/bin/docker" ||
     { echo "slots: --self-test stopped: the docs stub $tmp/bin/docker is not the docker the docs cases would run" >&2; return 2; }
   docs_case() { # docs_case <folder> <CUBEBI_SLOT or -> : "ran <container>" or "refused" (the block in $block)
     rm -f "$tmp/docs-docker"
