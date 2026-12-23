@@ -1,4 +1,4 @@
-// The dashboard's changes as data (plan 2.0 package 3, task 2.0.3). Plain JavaScript with no imports, so that Node's test
+// The dashboard's changes as data (plan 2.0 package 3, task 2.0.3). Plain JavaScript, so that Node's test
 // runner loads it as it is (tests/web/dashboard-changes.test.mjs).
 //
 // A change is what the person asked for, never a request body kept from before:
@@ -18,8 +18,10 @@
 // shows while its change is pending (pendingKey, pendingValue), whether a query can be loaded at all (queryReady, also
 // used by useCubeQuery), and what Cancel does in the delete dialog (deleteCancel).
 
+import { layoutAfter } from './dashboard/layoutChanges.js';
+
 export const META_FIELDS = ['name', 'description', 'date_range'];
-const KINDS = ['meta', 'width', 'move', 'remove', 'add'];
+const KINDS = ['meta', 'width', 'move', 'remove', 'add', 'layout'];
 
 /** The value of a dashboard field as it would be saved: the name trimmed, the date range null when empty. */
 export function metaValue(field, value) {
@@ -63,6 +65,12 @@ export function requestFor(dashboard, change) {
   if (!dashboard || !Array.isArray(dashboard.items)) throw new TypeError('requestFor needs a dashboard with its items');
   if (!change || !KINDS.includes(change.kind)) throw new TypeError(`Unknown change: ${change?.kind}`);
   const base = `/api/dashboards/${dashboard.id}`;
+  if (change.kind === 'layout') {
+    if (!dashboard.layout) return null;
+    const layout = layoutAfter(dashboard.layout, change);
+    if (JSON.stringify(layout) === JSON.stringify(dashboard.layout)) return null;
+    return { method: 'PUT', path: base, body: { layout } };
+  }
   if (change.kind === 'meta') {
     if (!META_FIELDS.includes(change.field)) throw new TypeError(`Unknown dashboard field: ${change.field}`);
     if (metaUnchanged(dashboard, change.field, change.value)) return null;
@@ -146,6 +154,7 @@ export function emptyMessage(query, strings) {
  */
 export function sameThing(failed, done) {
   if (!failed || !done || failed.kind !== done.kind) return false;
+  if (failed.kind === 'layout') return errorKey(failed) === errorKey(done);
   if (failed.kind === 'meta') return failed.field === done.field;
   if (failed.kind === 'add') return failed.reportId === done.reportId;
   if (failed.kind === 'move') return failed.itemId === done.itemId && failed.dir === done.dir;
@@ -163,6 +172,10 @@ export function sameThing(failed, done) {
 /** The key of the thing a change changes: two changes have the same key exactly when sameThing holds for them. */
 export function errorKey(change) {
   if (!change || !KINDS.includes(change.kind)) throw new TypeError(`Unknown change: ${change?.kind}`);
+  if (change.kind === 'layout') {
+    const target = change.widgetId ?? change.widget?.id ?? '';
+    return ['layout', change.op, target, change.tabId ?? Object.keys(change.patch ?? {}).sort().join(',')].join(':');
+  }
   if (change.kind === 'meta') return `meta:${change.field}`;
   if (change.kind === 'add') return `add:${change.reportId}`;
   if (change.kind === 'move') return `move:${change.itemId}:${change.dir}`;
@@ -226,7 +239,7 @@ export function retryWanted(errors, key, marked) {
 
 /** Where a change's error belongs: the header (name, description, date range), the toolbar (an add), the panel (a tile). */
 export function errorHome(change) {
-  if (change.kind === 'meta') return 'header';
+  if (change.kind === 'meta' || change.kind === 'layout') return 'header';
   if (change.kind === 'add') return 'toolbar';
   return 'panel';
 }

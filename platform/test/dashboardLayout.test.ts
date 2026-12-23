@@ -38,6 +38,22 @@ it('round trips nested chart references without disclosing a UUID and repairs gr
   expect(saved.widgets[0]).toMatchObject({ widgets: [{ report: uid }] });
 });
 
+it('round trips a chart nested in a tab without exposing its report', () => {
+  const tabs = {
+    id: 'pages',
+    type: 'tabs',
+    position: group.position,
+    tabs: [
+      { id: 'first', title: 'Overview', widgets: [chart] },
+      { id: 'second', title: 'Details', widgets: [] },
+    ],
+  };
+  const layout = { crossFilter: true, widgets: [tabs] };
+  const saved = applyLayout(document, layout);
+  expect(shownLayout(saved)).toEqual(layout);
+  expect(acceptDashboard(withoutTiles(saved, [41])).widgets[0]).toMatchObject({ position: { h: 3 } });
+});
+
 it('keeps repeated reports separate through width and order changes', () => {
   const two = acceptDashboard({
     ...document,

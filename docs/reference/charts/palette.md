@@ -15,7 +15,8 @@ every run of CI. The colours of the rest of the client are in the
 | `diverging` | Values below and above zero: red below, blue above, grey at zero | Lowest value to highest |
 | `up`, `down` | A change written as text ("▲ 4.2%", "▼ 1.3%") | |
 | `surface`, `ink`, `ink2`, `grid` | What the chart lies on, its texts and its grid lines | The colour roles of the client, not colours of their own. `down` is the role `danger` |
-| `axis`, `spark` | Axis lines and the small line under a number | |
+| `axis` | Axis lines | |
+| `spark` | The trend under a number | At least 3:1 contrast against the surface |
 
 `ramp` and `diverging` are made for the heatmap, `steps` for the funnel (plan 2.6).
 

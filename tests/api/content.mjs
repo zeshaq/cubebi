@@ -167,6 +167,9 @@ async function requestLevels() {
     ['open a dashboard', 'dashboard', 'view', 'GET', '', undefined, 200],
     ['open a dashboard (HEAD)', 'dashboard', 'view', 'HEAD', '', undefined, 200],
     ['save a dashboard', 'dashboard', 'edit', 'PUT', '', () => ({ name: fx.dashboard.name, date_range: 'last 7 days' }), 200],
+    ['save dashboard layout', 'dashboard', 'edit', 'PUT', '', () => ({ layout: { crossFilter: true, widgets: [
+      { type: 'chart', id: 'tile-' + fx.tile, position: { x: 0, y: 0, w: 6, h: 4 } },
+    ] } }), 200],
     ['add a tile', 'dashboard', 'edit', 'POST', '/items', () => ({ report_id: fx.shown.id }), 201],
     ['change a tile', 'dashboard', 'edit', 'PUT', () => `/items/${fx.tile}`, { width: 2 }, 200],
     ['order the tiles', 'dashboard', 'edit', 'PUT', '/order', () => ({ itemIds: [fx.tile] }), 204],
@@ -220,6 +223,8 @@ async function requestLevels() {
   const before = await ask('hash');
   const tile = await send(ben, 'POST', `${at(fx.dashboard)}/items`, { report_id: fx.shown.id });
   check('add a tile with full on the dashboard but nothing on the report: 403, and no tile', [answer(tile), (await ask('hash')) === before], [CONTENT, true]);
+  const hidden = (await send(ben, 'GET', at(fx.dashboard))).json;
+  check('layout omits private report references and raw document', ['document' in hidden, 'report' in hidden.layout.widgets[0]], [false, false]);
   check('... and a tile that is there already: its place without the report, and its answer to a change without the id',
     [(await send(ben, 'GET', at(fx.dashboard))).json?.items.map((i) => [i.id === fx.tile, i.report]), (await send(ben, 'PUT', `${at(fx.dashboard)}/items/${fx.tile}`, { width: 1 })).json?.report_id], [[[true, null]], null]);
 }

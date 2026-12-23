@@ -26,13 +26,21 @@ An unknown type is shown as a table.
 - When something is missing in the query, the chart is a sentence: "Pick at least one measure to chart." or "Add a dimension or a time
   granularity for this chart type."
 
+## Dashboard filters
+
+When the dashboard enables click filtering, select a column, bar, stacked segment, line or area point, or donut slice.
+A click uses the raw category and series values, including any grouped period. The combined donut slice, comparison
+queries and charts with multiple grouped time fields do not produce filters. Tables and numbers have no click target.
+
 ## Limits
 
 - **Eight series,** one for each colour of the palette. With more, the first eight by name are drawn, and a note below says so: "Showing
   the first 8 of 9 series. Filter, or use the table view for all."
 - **A donut** shows one series, without a note when there are more. Its accessible name says so. From nine categories on it shows the seven
   largest and "Other".
-- **A missing value is still drawn as 0** by these types: a period or a pair without a row, and a value that is empty or hidden by an access policy.
+- **Number** plots up to 12 returned values. Empty or hidden values leave gaps. The comparison is hidden when either
+  value is missing or the preceding value is zero. Equal nonzero values read "No change".
+- **A missing value is still drawn as 0** by the line, area, column, bar and donut charts: a period or a pair without a row, and a value that is empty or hidden by an access policy.
   A later package corrects that. The rule it follows, and that every new type follows from the start, is under
   [Rows](#rows).
 
@@ -101,8 +109,13 @@ All paths are under `web/client/src/components/`.
    `tests/ui/pages/`. A component that no page shows yet gets a case file for the render check (below).
 
 The registry refuses a file whose `id` is not its name, a repeated `id` or `order`, both or neither of `build` and `view`, a type without a
-`label`, an `order`, a `problem` or `uses`, an unknown word in `uses`, and a settings file without a type. The message names the file. `tests/web/charts-registry.test.mjs` finds the new file by
+`label`, an `order`, a `problem` or `uses`, an unknown word in `uses`, and a settings file without a type. Each `build` must be a function and each `view` must name an available component.
+The registry also requires `table.js` as the fallback for unknown types. The message names the file. `tests/web/charts-registry.test.mjs` finds the new file by
 itself.
+
+For dashboard clicks a chart can return `points: { rows, series }` alongside its `option`. Keep both arrays in the same
+order as the drawn marks after sorting or truncation. Leave a combined slice without a row. The click handler checks
+the raw mark against the sent query and calls `onPick` only when `pickOf` accepts it.
 
 ### Rows
 
