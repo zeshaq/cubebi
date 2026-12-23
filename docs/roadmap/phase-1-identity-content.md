@@ -81,7 +81,7 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 |---|---|---|---|---|
 | 1.6.1 | **Reports** become the central object: migrate `charts` to `reports` (query as JSON or Semantic SQL, visual config, owner, timestamps, version counter); dashboards reference reports | M | 1.1.2 | ✅ |
 | 1.6.2 | Folders: tree, create, rename, move, delete (decide and record the delete rule); a home page that lists them | M | 1.6.1 | ✅ |
-| 1.6.3 | Content permissions: view / edit / full access, granted to users or groups, inherited from folders (closest folder wins), capped by role | L | 1.6.2, 1.5.1 | ☐ |
+| 1.6.3 | Content permissions: view / edit / full access, granted to users or groups, inherited from folders (closest folder wins), capped by role | L | 1.6.2, 1.5.1 | ✅ |
 | 1.6.4 | Share dialog; "shared with me"; clear 403 pages | M | 1.6.3 | ☐ |
 | 1.6.5 | Tests proving content access never widens data access (a shared dashboard still shows only the viewer's rows) | S | 1.6.3, 1.4.7 | ☐ |
 
@@ -300,3 +300,5 @@ providers. See the [backlog](backlog).
 - 2026-12-23: The owner asked Codex to take over development and retain the Claude configuration for future reversion. Task 1.1.15 and plan 1.1 package 14 record the proposed transition. The previous Claude rehearsal was stopped on the owner’s instruction; the permissions work remains in slot 1.
 
 - 2026-12-23: The owner approved the lightweight Codex development loop. Formal reviews, mandatory fingerprints, full per-package rehearsals and detailed model evidence are deferred to DataMesh production readiness (5.10.6). Existing Claude and Kimi configurations remain available; package 13 remains separately preserved.
+
+- 2026-12-23: Completed task 1.6.3 (package 4): grant routes, exact people lookup, private API creation, deliberate adoption of folder access, access-aware controls and the associated audit records. The targeted content API and report browser checks passed. The share dialog follows in 1.6.4.
