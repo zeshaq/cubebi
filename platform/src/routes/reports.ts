@@ -30,6 +30,7 @@ import {
   type DashboardRow,
   type ReportRow,
 } from '../contentAccess.js';
+import { validateParams } from '../sqlParams.js';
 import { LAYOUT_SQL, withoutTiles } from '../dashboardLayout.js';
 import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError } from '../errors.js';
@@ -77,12 +78,17 @@ function queryKindOf(body: Body, required: boolean): QueryKind {
   return kind;
 }
 
-/** The query of an `sql` report: an object with exactly the key sql, a non-empty text of at most MAX_SQL_LENGTH. */
+/** The query of an `sql` report: an object with a bounded sql text and optional typed parameter definitions. */
 function requireSqlQuery(query: unknown): void {
   const isObject = typeof query === 'object' && query !== null && !Array.isArray(query);
-  if (!isObject || Object.keys(query).length !== 1 || !Object.hasOwn(query, 'sql')) {
-    throw new HttpError(400, 'query of an sql report must be an object with the one key sql');
+  if (
+    !isObject ||
+    Object.keys(query).some((key) => key !== 'sql' && key !== 'params') ||
+    !Object.hasOwn(query, 'sql')
+  ) {
+    throw new HttpError(400, 'query of an sql report must be an object with sql and optional params');
   }
+  if ('params' in query) validateParams(query.params);
   const { sql } = query as { sql: unknown };
   if (typeof sql !== 'string' || sql.trim() === '') throw new HttpError(400, 'query.sql must be a non-empty string');
   if (sql.length > MAX_SQL_LENGTH) {

@@ -16,7 +16,9 @@ import {
   setLimit, setSortDirection, setSortMember, setTime, sortEntry, sortable, suggestName, toCubeQuery, toggleMember,
   unsavedChanges, updateFilter, withCurrent,
 } from '../components/exploreQuery.js';
-import { isSqlReport } from '../components/reportQuery.js';
+import SqlWorkspace, { asFields } from '../components/explore/SqlWorkspace.jsx';
+import { asSql, equivalent } from '../components/explore/semanticSql.js';
+import { SQL_PERMISSION, isSqlReport } from '../components/reportQuery.js';
 import { createBody, isContentRefusal, mayEdit, mayShare } from '../components/sharing/contentAccess.js';
 import ContentRefused from '../components/sharing/ContentRefused.jsx';
 import { creationChoice } from '../components/sharing/sharing.js';
@@ -41,7 +43,7 @@ import Toast from '../ui/Toast.jsx';
 // Explore in three columns (plan 2.0 package 4, task 2.0.4; pattern 6): the fields (left), the result with its tabs
 // (middle), the design panel (right). The presentation choices of D-2.0-d are the plan's, taken for the owner.
 //
-// - A report whose query is Semantic SQL is not edited here: the page says so and links to the report (plan 1.6 package 1).
+// - SQL editing is isolated from the fields editor. A conversion starts a new report.
 // - What is stored does not change: a report is name, description, query and viz (the type). The query rules are pure
 //   functions in components/exploreQuery.js. A saved report's query is stored, run and shown as loaded until the person
 //   changes its fields, time settings, filters, sort or row limit (queryToStore); every save carries the description as
@@ -102,7 +104,6 @@ const strings = {
   openFailed: 'The report could not be opened',
   missing: 'This report does not exist. It may have been deleted.',
   openReports: 'Open Reports',
-  sqlReport: 'This report is written in Semantic SQL, which Explore cannot edit.',
   openReport: 'Open the report',
   // Fields (left)
   fields: 'Fields',
@@ -314,6 +315,8 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const [meta, setMeta] = useState(handed?.meta || null);
   const [metaError, setMetaError] = useState(null);
   // The report as last loaded or saved (including its access); null for a new report.
+  const [workspace, setWorkspace] = useState(null);
+  const [conversion, setConversion] = useState('');
   const [saved, setSaved] = useState(handed?.saved || null);
   const [opening, setOpening] = useState(reportId && !handed ? { status: 'loading' } : { status: 'ready' });
   const [viewName, setViewName] = useState(handed?.viewName || null);
@@ -399,7 +402,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       if (!alive.current) return;
       // A save here would replace the SQL by a json query, so nothing of the editor is shown for it.
       if (isSqlReport(c)) {
-        setOpening({ status: 'sql', name: c.name });
+        setOpening({ status: 'sql', report: c });
         return;
       }
       setSaved({ ...c, description: c.description ?? '', viz: c.viz || { type: 'table' } });
@@ -455,11 +458,11 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const ready = queryReady(runQuery);
   const {
     loading, slow, stopped, error, reference, retry, stop, resultSet, loadedAt, query: loadedQuery,
-  } = useCubeQuery(runQuery, { slowAfter: SLOW_AFTER, viz: { type, result } });
+  } = useCubeQuery(workspace ? null : runQuery, { slowAfter: SLOW_AFTER, viz: { type, result } });
   // The row count, read once per result (tablePivot walks every row).
   const rowCount = useMemo(() => (resultSet ? resultSet.rawData().length : 0), [resultSet]);
   const sqlAllowed = can('cube.sql');
-  const sqlState = useGeneratedSql(runQuery, tab === 'query' && sqlAllowed && ready);
+  const sqlState = useGeneratedSql(runQuery, !workspace && tab === 'query' && sqlAllowed && ready);
   const changes = saved ? unsavedChanges(saved, { name, q, type, options, result }) : null;
   // Whether the query that runs is the stored one (nothing changed it): the Row limit field and the kept filters' line
   // say what applies then.
@@ -719,14 +722,38 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       </div>
     );
   }
-  if (opening.status === 'sql') {
-    return (
-      <div className="page" data-opening="sql">
-        <PageHeader crumbs={CRUMBS} title={opening.name} />
-        <EmptyState message={strings.sqlReport} action={<Button href={`#/reports/${reportId}`}>{strings.openReport}</Button>} />
-      </div>
-    );
+  if (workspace || opening.status === 'sql') {
+    if (!can(SQL_PERMISSION)) return <div className="page"><NoAccess /></div>;
+    return <SqlWorkspace report={opening.report} initialSql={workspace?.sql}
+      tellUnsaved={tellUnsaved} navigate={navigate}
+      onBack={workspace ? () => setWorkspace(null) : undefined}
+      onFields={query => {
+        if (!window.confirm('Replace the current draft with these fields? Saved reports will stay unchanged.')) return;
+        setWorkspace(null);
+        setOpening({ status: 'ready' });
+        setSaved(null);
+        setName('');
+        setOptions(undefined);
+        setResult({});
+        setType('table');
+        setQ(normalize(query));
+        setViewName(viewOf(query));
+        setTab('results');
+        setSearch('');
+      }} />;
   }
+  const startSql = async () => {
+    setConversion('');
+    if (!ready) { setWorkspace({ sql: '' }); return; }
+    const sql = asSql(runQuery);
+    try {
+      if (sql && sql.length <= 8192 && equivalent(runQuery, await asFields(sql))) {
+        setWorkspace({ sql });
+        return;
+      }
+    } catch { /* The existing report and all selections remain in place. */ }
+    setConversion('These fields cannot be converted exactly. Start with a blank statement instead.');
+  };
   if (['missing', 'unshared', 'refused', 'error'].includes(opening.status)) {
     return (
       <div className="page" data-opening={opening.status}>
@@ -883,7 +910,9 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
               onChange={(e) => { setName(e.target.value); if (e.target.value.trim()) setNameError(false); }}
             />
           )}
-          controls={saved && (
+          controls={<>
+            {can(SQL_PERMISSION) && <Button onClick={startSql}>Semantic SQL</Button>}
+            {saved && (
             <>
               {dirty && (
                 <span className="view-changed" data-unsaved>
@@ -893,7 +922,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
               )}
               {addControl}
             </>
-          )}
+          )}</>}
           primary={(!saved || mayEdit(saved)) && (
             <Button
               ref={saveButton}
@@ -933,6 +962,9 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
           </div>
         )}
 
+        {conversion && <div className="row" role="status">{conversion}
+          <Button onClick={() => { setConversion(''); setWorkspace({ sql: '' }); }}>Blank SQL</Button>
+        </div>}
         <div className="card result">
           <Tabs
             label={strings.result}

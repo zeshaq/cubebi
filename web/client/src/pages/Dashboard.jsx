@@ -13,6 +13,7 @@ import { tileControls } from '../components/dashboard/tileControls.js';
 import useFilteredSql from '../components/dashboard/useFilteredSql.js';
 import FilterReach from '../components/dashboard/FilterReach.jsx';
 import SlugEditor from '../components/interaction/SlugEditor.jsx';
+import { dashboardBindings } from '../components/dashboard/sqlBindings.js';
 import { applySwitchers } from '../components/dashboard/switchQuery.js';
 import { switchOptions } from '../components/dashboard/switchOptions.js';
 import SwitcherControl from '../components/dashboard/SwitcherControl.jsx';
@@ -229,10 +230,11 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
   const switched = useMemo(() => applySwitchers(item.report.query, tileId, allowed ? view.switchers : [], view.choices, view.cubes, view.visible),
     [item.report.query, tileId, allowed, view.switchers, view.choices, view.cubes, view.visible]);
   const options = useMemo(() => switchOptions(item.report.viz?.options, switched.renamed), [item.report.viz?.options, switched.renamed]);
-  const mapping = allowed ? tileControls(view, tileId, switched.query, sql) : { controls: [], filters: [], warnings: [] };
-  const rewritten = useFilteredSql({ sql: allowed && sql ? item.report.query.sql : null, filters: mapping.filters });
+  const bindings = sql && allowed ? dashboardBindings(item.report.query, widget, view) : {};
+  const mapping = allowed ? tileControls(bindings.remaining || view, tileId, switched.query, sql) : { controls: [], filters: [], warnings: [] };
+  const rewritten = useFilteredSql({ sql: allowed && sql && !bindings.error ? item.report.query.sql : null, filters: mapping.filters });
   const makeQuery = (cross) => {
-    if (sql) return rewritten.sql ? { sql: rewritten.sql } : null;
+    if (sql) return rewritten.sql ? { sql: rewritten.sql, params: bindings.params } : null;
     const q = !widget && !view.passed?.size ? item.report.query
       : filterQuery(switched.query, tileId, mapping.controls, view.values, widget?.crossFilter === false ? null : cross, view.passed);
     // An sql report keeps its own range: a dashboard's date range applies to json reports only.
@@ -270,6 +272,8 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
   if (!allowed) {
     // Semantic SQL for a role without cube.semantic-sql: nothing is asked of Cube, and this is no error.
     body = <NoAccess compact />;
+  } else if (bindings.error) {
+    body = <p role="status">{bindings.error}</p>;
   } else if (sql && rewritten.error) {
     body = <ErrorState what="Filters could not be applied to this SQL report"
       message="Check the filter targets or clear the selection. No unfiltered results are shown." onRetry={rewritten.retry} />;

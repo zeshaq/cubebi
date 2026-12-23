@@ -17,7 +17,7 @@ export function mayRun(report, can) {
 
 /**
  * Where a report opens: in Explore for a person who may write, else on its own page. An sql report always opens on its own
- * page: Explore edits json queries only, and a save there would replace its SQL.
+ * page with its own Edit SQL link if the role permits.
  */
 export function reportHref(report, writes) {
   return writes && !isSqlReport(report) ? `#/explore/${report.id}` : `#/reports/${report.id}`;

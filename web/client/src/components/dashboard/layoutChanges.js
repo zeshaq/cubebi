@@ -99,6 +99,11 @@ export function layoutAfter(layout, change) {
     if (widget.type === 'chart' || widget.widgets?.length || widget.tabs?.some((tab) => tab.widgets.length)) return layout;
     let widgets = remove();
     for (const entry of walk(widgets)) {
+      if (Object.values(entry.widget.parameters || {}).includes(widgetId)) {
+        const parameters = Object.fromEntries(Object.entries(entry.widget.parameters).filter(([, id]) => id !== widgetId));
+        widgets = editList(widgets, entry.parent?.id, list => list.map(item => item.id === entry.widget.id
+          ? { ...item, parameters } : item));
+      }
       if (entry.widget.exclude?.includes(widgetId)) {
         widgets = editList(widgets, entry.parent?.id, (list) => list.map((item) => item.id === entry.widget.id
           ? { ...item, exclude: item.exclude.filter((id) => id !== widgetId) } : item));

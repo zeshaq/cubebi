@@ -833,3 +833,9 @@ describe('docs/reference/dashboard-format.md', () => {
     expect(parseDashboard(examples[0])).toBe(examples[0]);
   });
 });
+
+it('a chart parameter must reference an existing filter', () => {
+  const bound = (id: string) => withWidgets(filter(), { ...chart('tile', at(4, 0, 6, 4)), parameters: { region: id } });
+  expect(() => parseDashboard(bound('filter-1'))).not.toThrow();
+  for (const id of ['missing', 'tile']) expect(() => parseDashboard(bound(id))).toThrow();
+});

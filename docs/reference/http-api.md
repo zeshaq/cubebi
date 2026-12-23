@@ -160,7 +160,7 @@ body and the id have been checked.
 | Field | Type | Left out on `POST` | Left out on `PUT` |
 |---|---|---|---|
 | `name` | text, not empty | 400 | 400 |
-| `query` | `json`: a Cube query, as an object. `sql`: an object with the one key `sql`, a text that is not blank, at most 8192 characters | 400 | 400 |
+| `query` | `json`: a Cube query, as an object. `sql`: an object containing nonblank `sql` (at most 8192 characters) and optional `params` | 400 | 400 |
 | `query_kind` | `json` or `sql` | `json` | 400 |
 | `viz` | an object: how to show the result. `type` is the kind of chart | `{"type":"table"}` | `{"type":"table"}`: the old value is lost |
 | `description` | text; anything else is refused, null too | empty | empty: the old value is lost |
@@ -173,9 +173,16 @@ them. A `PUT` is checked in this order: `folder_id`, the id, the other fields.
 The 400 texts of a report, beside the shared ones:
 
 - `query_kind is required` and `query_kind must be json or sql`
-- `query of an sql report must be an object with the one key sql`
+- `query of an sql report must be an object with sql and optional params`
 - `query.sql must be a non-empty string`
 - `query.sql must be at most 8192 characters`
+
+SQL reports accept up to 20 parameters. For example, `{"sql":"SELECT channel, MEASURE(count) FROM orders_overview WHERE channel = :ch GROUP BY 1","params":[{"name":"ch","type":"string","label":"Channel","default":"Web"}]}`.
+Each entry needs a unique name of up to 64 ASCII letters, digits or underscores, starting with a letter or
+underscore. Types are `string`, `number`, `boolean` and `time` (ISO date or timestamp). Labels and typed
+defaults are optional. For `POST /cubejs-api/v1/cubesql`, send the statement as `query` and each binding
+as `{name, type, value}` in `params`. Values travel separately from SQL. The platform rejects nulls, duplicate
+names, expression parameters and mismatched types with 400. The usual SQL permission check still applies.
 
 **What comes back:**
 

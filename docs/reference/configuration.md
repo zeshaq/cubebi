@@ -481,7 +481,7 @@ not only those of their dashboards (rows stay the access policies'; the API scop
 Viewer's token on `sql` but not on `load`, see [Cube's API scopes](#cube-s-api-scopes-per-role)). Semantic SQL
 needs Developer (D-1.5-f): cubesql's `EXPLAIN` of a statement cubesql pushes down as SQL (a function or a `CASE` on a
 member) shows the generated SQL, and the gate decides on the path, never on the SQL text, so the four semantic SQL routes
-are refused below Developer on every spelling. The client uses one, `cubesql`, to run a report written in Semantic SQL, and
+are refused below Developer on every spelling. The client uses these routes to edit, convert, filter and run Semantic SQL, and
 asks nothing for a role without the permission. And `load`'s answer names, under
 `usedPreAggregations`, the Cube Store table that served the query, to every role (the Explore page shows the name): a
 name, not the generated SQL.
@@ -681,7 +681,7 @@ renamed the table, its id sequence and its keys in place, so every row kept its 
 |---|---|---|
 | `id` | `serial`, primary key | Never issued twice, also across the rename |
 | `name`, `description` | `text`, not null | Shown; the description is empty by default |
-| `query` | `jsonb`, not null | For `json` a Cube query, stored as given; for `sql` `{"sql": "…"}` |
+| `query` | `jsonb`, not null | For `json` a Cube query, stored as given; for `sql` `{"sql": "…"}` with optional [parameters](http-api#reports) |
 | `viz` | `jsonb`, not null | The visual configuration, `{"type": "table"}` by default. A Semantic SQL report is always shown as a table |
 | `created_at`, `updated_at` | `timestamptz` | Creation; the last update |
 | `query_kind` | `text`, not null, `CHECK` `json` or `sql`, default `json` | How the query is written. Saving and running `sql` need `cube.semantic-sql` (Developer) |

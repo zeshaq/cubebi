@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { api, can } from '../api.js';
 import ResultTools from '../components/result/ResultTools.jsx';
 import Chart, { DataTable } from '../components/Chart.jsx';
+import SqlParams from '../components/explore/SqlParams.jsx';
+import { bindParams } from '../components/explore/sqlParams.js';
 import { isSqlReport, mayRun } from '../components/reportQuery.js';
 import { isContentRefusal, mayShare } from '../components/sharing/contentAccess.js';
 import ContentRefused from '../components/sharing/ContentRefused.jsx';
@@ -36,7 +38,11 @@ export default function ReportView({ id, paper = false }) {
   useEffect(load, [id]);
   const sql = isSqlReport(report);
   const allowed = mayRun(report, can);
-  const requested = report && !sql ? filteredReport(report.query, picks) : report?.query;
+  const [values, setValues] = useState({});
+  const definitions = allowed && sql && report.query?.params;
+  const bound = allowed && definitions?.length ? bindParams(definitions, values) : null;
+  const requested = report && !sql ? filteredReport(report.query, picks)
+    : bound?.error ? null : bound ? { sql: report.query.sql, params: bound.params } : report?.query;
   const {
     loading, slow, stopped, stop, loadedAt, error: queryError, reference, retry, resultSet, query,
   } = useCubeQuery(allowed ? requested : null, { slowAfter: 30_000, viz: report?.viz || {}, kind: sql ? 'sql' : 'json' });
@@ -65,7 +71,9 @@ export default function ReportView({ id, paper = false }) {
         crumbs={paper ? [] : CRUMBS}
         primary={!paper && !picks.length && allowed && <a href={`#/print/reports/${id}`}>Print view</a>}
         title={report.name}
-        controls={!paper && !sql && type !== 'table' && (
+        controls={!paper && sql && allowed && can('content.write')
+          ? <Button href={'#/explore/' + id}>Edit SQL</Button>
+          : !paper && !sql && type !== 'table' && (
           <Button onClick={() => setShowTable((s) => !s)}>{showTable ? 'Show chart' : 'Show table'}</Button>
         )}
         share={!paper && !drill && mayShare(report, can('content.write')) && <Button onClick={() => setShareOpen(true)}>Share</Button>}
@@ -80,6 +88,9 @@ export default function ReportView({ id, paper = false }) {
         </Button>)}
         <Button onClick={() => setPicks([])}>Reset filters</Button>
       </div>}
+      {!paper && allowed && definitions?.length > 0 &&
+        <SqlParams params={definitions} values={values} onChange={setValues} />}
+      {bound?.error && <p role="alert">{bound.error}</p>}
       <div className="card result">
         {!allowed && <NoAccess compact />}
         {loading && <div className="loading-bar" aria-label="Loading" />}
@@ -94,7 +105,7 @@ export default function ReportView({ id, paper = false }) {
         {!paper && allowed && resultSet && !loading && !stopped && !queryError && JSON.stringify(query) === JSON.stringify(requested) &&
           <ResultTools resultSet={resultSet} loadedAt={loadedAt} name={report.name} />}
         {allowed && !stopped && !queryError && resultSet?.analysis?.label && <p className="muted small">{resultSet.analysis.label}</p>}
-        {allowed && !stopped && !queryError && resultSet && query && (showTable
+        {allowed && !stopped && !queryError && resultSet && query && (!sql || JSON.stringify(query) === JSON.stringify(requested)) && (showTable
           ? <DataTable options={report.viz?.options} paper={paper} onMark={onMark} resultSet={resultSet} query={query} maxRows={1000} />
           : <Chart paper={paper} onMark={onMark} resultSet={resultSet} query={query} type={type} options={report.viz?.options} height={400} />)}
       </div>
