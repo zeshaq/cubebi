@@ -10,7 +10,7 @@ CubeBI is a self-hosted BI platform built around Cube Core. The owner approved a
 4. Run `scripts/check-secrets.sh` before committing and its range check before pushing. Commit, push, open a PR and merge when the relevant checks pass, following GitHub's branch protections. Use existing full CI when it is applicable; let it run in the background while building independent tasks.
 5. Update the roadmap and affected docs, and record the implemented change and known follow-ups briefly. Continue to the next task.
 
-Formal P/G1–G4 review gates, mandatory independent reviewers, full per-package fingerprints, mandatory full rebuild rehearsals, model-launch attestations and lengthy plan/review records are deferred. Run larger checks when a change needs them or a regression warrants them. The full process remains documented in `CLAUDE.md` and `docs/guide/workflow.md` for production readiness and use with Claude. The existing Claude agent files and Kimi launcher remain available. The Codex workflow above takes precedence over older process requirements during development.
+Formal P/G1–G4 review gates, mandatory independent reviewers, full per-package fingerprints, mandatory full rebuild rehearsals, model-launch attestations and lengthy plan/review records are deferred. Run larger checks when a change needs them or a regression warrants them. The full process remains documented in `CLAUDE.md` and `docs/guide/workflow.md` for production readiness and use with Claude. The existing Claude agent files remain available. The Codex workflow above takes precedence over older process requirements during development.
 
 ## Working safely
 
@@ -29,8 +29,6 @@ Formal P/G1–G4 review gates, mandatory independent reviewers, full per-package
 - Use the relevant `platform` npm tests, `tests/web` and `tests/cube` Node test files, UI/API tests on a copy, and docs build. `CLAUDE.md` lists the exact existing commands and slot conventions.
 - Start the local app at `http://127.0.0.1:18450`. Deployment and database maintenance remain coordinated separately from worktree edits.
 
-## Claude and Kimi compatibility
+## Claude compatibility
 
 Claude Code's existing configuration stays in `.claude/agents/` and `CLAUDE.md`. The detailed original workflow can be restored by the owner.
-
-Kimi Code builds only as `cubebi-builder` (`kimi/builder.md`), started by `scripts/run-kimi.sh` inside its slot's container `cubebi-kimi-runN` (N is 1, 2 or 3) on a clone of one commit. A Kimi session started outside that container is read-only: it may not edit files, run scripts, or touch Docker, git or the stack. The Kimi protected-path floor and launcher requirements continue to apply.

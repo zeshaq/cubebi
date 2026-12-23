@@ -10,8 +10,8 @@
 # <repo>/.env in the main checkout; in a linked worktree, which has none, the .env of the checkout whose .git holds the
 # worktree, read and never written: plan 1.1 package 8, step 3),
 # --allow-no-env (check token shapes only when the env file is missing or yields no secret value),
-# --values-file <path> (more secret values, one per line, besides the env file's; scripts/run-kimi.sh fills one with
-# the token fields of Kimi's own sign-in; lines shorter than 8 characters are skipped, and a file that cannot be read
+# --values-file <path> (additional secret values, one per line.
+# Lines shorter than 8 characters are skipped, and a file that cannot be read
 # is an error).
 #
 # What is scanned:
@@ -505,11 +505,11 @@ run_self_test() {
   run "${st[@]}"
   expect "a clean tree passes" 0 "$rc"
 
-  echo "Case 13: --values-file (scripts/run-kimi.sh: the token fields of Kimi's own sign-in)"
+  echo "Case 13: --values-file (additional secrets)"
   local extra
   extra="$(rnd)"
   printf 'short\n%s\n' "$extra" >"$tmp/values"
-  printf 'one\nkimi said %s\n' "$extra" >"$tmp/stream.txt"
+  printf 'one\ntest text %s\n' "$extra" >"$tmp/stream.txt"
   run "${st[@]}" --values-file "$tmp/values" "$tmp/stream.txt"
   expect "a value from the values file in a named file is a hit" 1 "$rc"
   expect "the hit names line 2 and the values file's line 2" 0 "$(has 'stream.txt:2  value 2 of the values file')"

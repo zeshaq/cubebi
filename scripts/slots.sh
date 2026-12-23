@@ -12,8 +12,7 @@
 # names: the copy cubebi-rb on 127.0.0.1:18550-18556 and 10.246.11.0/24, the test families cubebi-kctest-…,
 # cubebi-proxytest-…, … Slot N (1 to 9) is the worktree <repo>-slotN beside the main checkout, its scratch folder
 # <scratch>/slotN, the copy cubebi-rbN on 18550+10N to 18556+10N and 10.246.(11+20N).0/24, and the test families
-# cubebi-kctestN-… on the third octet + 20N. Kimi's cubebi-kimi-runN, cubebi-kimi-netN (10.246.(16+20N).0/24),
-# cubebi-kimi-homeN and cubebi-kimi-guardN exist for the slots 1 to 3 only (D-1.1-p10). The family cubebi-selftestN-… is
+# cubebi-kctestN-… on the third octet + 20N. The family cubebi-selftestN-… is
 # for containers a builder starts by hand (cubebi-selftestN-<check>): no script makes or removes one, the builder does.
 #
 # This file is the only place that says how many slots there are (SLOT_ALL and the patterns below): the other scripts
@@ -36,25 +35,21 @@
 
 # ---- The table ------------------------------------------------------------------------------------------------------
 
-# The slots, and the slots real Kimi runs may use. The patterns match one digit of the list, each digit written out: in a
+# The slots. The patterns match one digit of the list, each digit written out: in a
 # language locale bash also takes a superscript or a full-width digit for [0-9] (plan 1.1 package 12). They are bracket
 # expressions without anchors, for use inside a longer pattern (bash, grep -E and Python read them alike).
 SLOT_ALL="0 1 2 3 4 5 6 7 8 9"
-SLOT_KIMI="1 2 3"
 SLOT_RE='[0123456789]'
 SLOT_N_RE='[123456789]'
-SLOT_KIMI_RE='[123]'                             # not a slot count: the slots of real Kimi runs (D-1.1-p10)
 # Every port of every slot's copy, 18550 to 18649 (each slot has a block of ten).
 SLOT_COPY_PORT_RE='18(5[5-9]|6[0-4])[0-9]'
 
 # The fixed test families and their third subnet octet in slot 0 (- for a family without a network of its own).
-SLOT_FAMILIES="migtest:12 kctest:13 proxytest:14 kimitest:17 selftest:- rrtest:- apitest:- uitest:- hooktest:- docs-build:-"
+SLOT_FAMILIES="migtest:12 kctest:13 proxytest:14 selftest:- rrtest:- apitest:- uitest:- hooktest:- docs-build:-"
 
 # _slot_known <N> [pattern]: N is one listed digit; otherwise prints "invalid-slot" and returns 2. An empty number would
-# count as 0 in shell arithmetic and give slot 0's names and ports. Every slot_... function below asks it first; the Kimi
-# ones know only slot 0's retired names and the slots of SLOT_KIMI.
+# count as 0 in shell arithmetic and give slot 0's names and ports. Every slot_... function below asks it first.
 _slot_known() { [[ "${1-}" =~ ^${2:-$SLOT_RE}$ ]] || { printf 'invalid-slot'; return 2; }; }
-_slot_known_kimi() { _slot_known "${1-}" "(0|$SLOT_KIMI_RE)"; }
 
 # slot_sfx <N>: nothing for slot 0, N otherwise.
 slot_sfx() { _slot_known "${1-}" || return; [ "$1" = 0 ] || printf '%s' "$1"; }
@@ -72,30 +67,16 @@ slot_copy_subnet() { _slot_known "${1-}" || return; printf '10.246.%s.0/24' "$(s
 slot_test_subnet() { _slot_known "${1-}" || return; printf '10.246.%s.0/24' "$(slot_octet "$1" "$2")"; }
 # slot_family <N> <family>: the name prefix of a test family in slot N (cubebi-kctest, cubebi-kctest2, ...).
 slot_family() { _slot_known "${1-}" || return; printf '%s%s%s' "$(slot_base)" "$2" "$(slot_sfx "$1")"; }
-# Kimi (real runs in slots 1 to 3 only, D-1.1-p10; slot 0's names are those of package 7).
-slot_kimi_run() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-run%s' "$(slot_sfx "$1")"; }
-slot_kimi_helper() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-helper%s' "$(slot_sfx "$1")"; }
-slot_kimi_net() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-net%s' "$(slot_sfx "$1")"; }
-slot_kimi_subnet() { _slot_known_kimi "${1-}" || return; printf '10.246.%s.0/24' "$(slot_octet "$1" 16)"; }
-slot_kimi_home() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-home%s' "$(slot_sfx "$1")"; }
-slot_kimi_guard() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-guard%s' "$(slot_sfx "$1")"; }
-slot_kimi_image() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi%s:local' "$(slot_sfx "$1")"; }
-
 # slot_of_name <docker object name>: "<slot> <class>" by the closed table, or "- none" for a name in no row (today's
 # rules apply to it). Classes: copy (a throwaway copy), test (a throwaway test object, the self-tests' cubebi-slottest…
-# names included), kimi (a Kimi run's container or network), kimi-standing (Kimi's sign-in and guard volumes, which are
-# never throwaway).
+# names included).
 slot_of_name() {
   local n="$1" s
   if [[ "$n" =~ ^cubebi-rb-  ]]; then echo "0 copy"; return; fi
   if [[ "$n" =~ ^cubebi-rb($SLOT_N_RE)- ]]; then echo "${BASH_REMATCH[1]} copy"; return; fi
-  if [[ "$n" =~ ^cubebi-(migtest|kctest|proxytest|kimitest|selftest|rrtest|apitest)($SLOT_N_RE?)- ]] ||
+  if [[ "$n" =~ ^cubebi-(migtest|kctest|proxytest|selftest|rrtest|apitest)($SLOT_N_RE?)- ]] ||
      [[ "$n" =~ ^cubebi-(apitest|uitest|hooktest|docs-build)($SLOT_N_RE?)$ ]] || [[ "$n" =~ ^cubebi-(slottest)($SLOT_N_RE?)- ]]; then
     s="${BASH_REMATCH[2]}"; echo "${s:-0} test"; return
-  fi
-  if [[ "$n" =~ ^cubebi-kimi-(home|guard)($SLOT_KIMI_RE?)$ ]]; then s="${BASH_REMATCH[2]}"; echo "${s:-0} kimi-standing"; return; fi
-  if [[ "$n" =~ ^cubebi-kimi-(run|net)($SLOT_KIMI_RE?)$ ]] || [[ "$n" =~ ^cubebi-kimi-(helper)($SLOT_KIMI_RE?)- ]]; then
-    s="${BASH_REMATCH[2]}"; echo "${s:-0} kimi"; return
   fi
   echo "- none"
 }
@@ -172,7 +153,7 @@ slot_bind() {
   slot_tree_info "$1" || return 2
   # Test-prefix mode only in a self-test's throwaway repository (<TMPDIR>/cubebi-slottest.XXXXXX/repo and its
   # worktrees), never in a real checkout or a copy folder (G1 pass 1 of package 8, notes): with the prefix a real copy
-  # would be built under cubebi-slottest… names, and run-kimi.sh would no longer see its slot's real copy.
+  # would be built under cubebi-slottest… names.
   if [ -n "$SLOT_TEST_PREFIX" ]; then
     [ "$SLOT_KIND" != copy ] && [[ "$SLOT_MAIN" =~ /cubebi-slottest\.[A-Za-z0-9]{6}/repo$ ]] ||
       { _slot_refuse "CUBEBI_SLOT_TEST_PREFIX is set, but $SLOT_TREE is not in a self-test's throwaway repository (<TMPDIR>/cubebi-slottest.XXXXXX/repo); unset it"; return 2; }
@@ -238,11 +219,6 @@ _slot_table() {
     fam="${f%%:*}"; oct="${f##*:}"
     printf '  test family        %s%s\n' "$(slot_family "$n" "$fam")" "$([ "$oct" = - ] || echo " ($(slot_test_subnet "$n" "$oct"))")"
   done
-  if ! _slot_known_kimi "$n" >/dev/null; then echo "  kimi               none (real Kimi runs are in slots 1 to 3 only)"; return 0; fi
-  echo "  kimi run           $(slot_kimi_run "$n"), helpers $(slot_kimi_helper "$n")-…"
-  echo "  kimi network       $(slot_kimi_net "$n") ($(slot_kimi_subnet "$n"))"
-  echo "  kimi volumes       $(slot_kimi_home "$n") $(slot_kimi_guard "$n")"
-  echo "  kimi image         $(slot_kimi_image "$n")"
 }
 
 # The scripts the self-test runs for their binding refusals: "<script> <arguments...>" (each must refuse before it
@@ -258,7 +234,6 @@ scripts/test-migrations.sh
 scripts/test-keycloak.sh
 scripts/test-realm.sh
 scripts/test-proxy.sh
-scripts/run-kimi.sh --check /nonexistent
 scripts/agent-fingerprint.sh capture /nonexistent/capture.txt --no-docker'
 
 # _slot_counts <root>: "<file>:<line>" for every line of scripts/*.sh and tests/api/lib.mjs that counts the slots itself: a
@@ -317,8 +292,7 @@ _slot_self_test() {
   echo "The closed table (slots 0 to 9)"
   local SLOT_TEST_PREFIX=""
   # table_rows: every port block, live port and subnet the table gives, one "port N" or "subnet A.B.C.0/24" a line. A port
-  # block is ten ports. The octets are the copy's, the families' of SLOT_FAMILIES, kimitest's second and Kimi's (kept free
-  # in every slot, used in 1 to 3 only).
+  # block is ten ports. The octets are the copy's and the families of SLOT_FAMILIES.
   table_rows() {
     local n f o k
     for ((k = 18450; k < 18460; k++)); do echo "port $k"; done
@@ -326,7 +300,7 @@ _slot_self_test() {
     for n in $SLOT_ALL; do
       for ((k = 0; k < 10; k++)); do echo "port $(slot_port "$n" $((18550 + k)))"; done
       echo "subnet $(slot_copy_subnet "$n")"
-      for f in $SLOT_FAMILIES kimitest-second:18 kimi:16; do
+      for f in $SLOT_FAMILIES; do
         o="${f##*:}"; [ "$o" = - ] || echo "subnet $(slot_test_subnet "$n" "$o")"
       done
     done
@@ -340,31 +314,31 @@ _slot_self_test() {
       "$(awk '$1 == "port" && $2 >= 32768 { n++ } $1 == "subnet" { split($2, a, "."); if (a[3] > 255) n++ } END { print n + 0 }' <<<"$rows")"
   }
   expect "every port and subnet of the ten slots, the live ports and the live subnet: none twice, all in range" \
-    "110 ports, 71 subnets, 0 met, 0 outside" "$(table_proof)"
-  expect "  ... the control: the family kctest moved to .31 meets other slots' subnets" "110 ports, 71 subnets, 9 met, 0 outside" \
+    "110 ports, 41 subnets, 0 met, 0 outside" "$(table_proof)"
+  expect "  ... the control: the family kctest moved to .31 meets other slots' subnets" "110 ports, 41 subnets, 9 met, 0 outside" \
     "$(SLOT_FAMILIES="${SLOT_FAMILIES/kctest:13/kctest:31}"; table_proof)"
-  expect "  ... and an octet that ends past 255 is counted" "110 ports, 71 subnets, 0 met, 1 outside" \
+  expect "  ... and an octet that ends past 255 is counted" "110 ports, 41 subnets, 0 met, 1 outside" \
     "$(SLOT_FAMILIES="${SLOT_FAMILIES/kctest:13/kctest:80}"; table_proof)"
-  local tn tp ts tm tk tx t7 t8 tc
-  while read -r tn tp ts tm tk tx t7 t8; do
-    expect "slot $tn's row: ports, copy, migtest, kctest, proxytest, kimitest (two)" \
-      "18$tp 10.246.$ts.0/24 cubebi-rb$tn cubebi-migtest$tn 10.246.$tm.0/24 cubebi-kctest$tn 10.246.$tk.0/24 cubebi-proxytest$tn 10.246.$tx.0/24 cubebi-kimitest$tn 10.246.$t7.0/24 10.246.$t8.0/24" \
-      "$(slot_port "$tn" 18550)-$(slot_port "$tn" 18556) $(slot_copy_subnet "$tn") $(slot_copy_project "$tn") $(slot_family "$tn" migtest) $(slot_test_subnet "$tn" 12) $(slot_family "$tn" kctest) $(slot_test_subnet "$tn" 13) $(slot_family "$tn" proxytest) $(slot_test_subnet "$tn" 14) $(slot_family "$tn" kimitest) $(slot_test_subnet "$tn" 17) $(slot_test_subnet "$tn" 18)"
+  local tn tp ts tm tk tx tc
+  while read -r tn tp ts tm tk tx; do
+    expect "slot $tn's row: ports, copy, migtest, kctest, proxytest" \
+      "18$tp 10.246.$ts.0/24 cubebi-rb$tn cubebi-migtest$tn 10.246.$tm.0/24 cubebi-kctest$tn 10.246.$tk.0/24 cubebi-proxytest$tn 10.246.$tx.0/24" \
+      "$(slot_port "$tn" 18550)-$(slot_port "$tn" 18556) $(slot_copy_subnet "$tn") $(slot_copy_project "$tn") $(slot_family "$tn" migtest) $(slot_test_subnet "$tn" 12) $(slot_family "$tn" kctest) $(slot_test_subnet "$tn" 13) $(slot_family "$tn" proxytest) $(slot_test_subnet "$tn" 14)"
     tc="$(_slot_table "$tn")"
-    expect "  ... --table prints them, and no Kimi object" "yes yes no" \
-      "$(case "$tc" in *"127.0.0.1:18$tp"*"10.246.$ts.0/24"*"10.246.$t7.0/24"*) echo yes ;; *) echo no ;; esac) $(case "$tc" in *"real Kimi runs are in slots 1 to 3 only"*) echo yes ;; *) echo no ;; esac) $(case "$tc" in *cubebi-kimi-*) echo yes ;; *) echo no ;; esac)"
+    expect "  ... --table prints them" "yes" \
+      "$(case "$tc" in *"127.0.0.1:18$tp"*"10.246.$ts.0/24"*"10.246.$tx.0/24"*) echo yes ;; *) echo no ;; esac)"
   done <<'EOF'
-4 590-18596 91 92 93 94 97 98
-5 600-18606 111 112 113 114 117 118
-6 610-18616 131 132 133 134 137 138
-7 620-18626 151 152 153 154 157 158
-8 630-18636 171 172 173 174 177 178
-9 640-18646 191 192 193 194 197 198
+4 590-18596 91 92 93 94
+5 600-18606 111 112 113 114
+6 610-18616 131 132 133 134
+7 620-18626 151 152 153 154
+8 630-18636 171 172 173 174
+9 640-18646 191 192 193 194
 EOF
   # A number that is no slot, given to each function: an empty one counted as 0 in shell arithmetic before.
   local fn bad got
   for fn in slot_sfx slot_copy_project "slot_port - 18550" slot_port4 "slot_octet - 11" slot_copy_subnet "slot_test_subnet - 13" \
-    "slot_family - kctest" slot_kimi_run slot_kimi_helper slot_kimi_net slot_kimi_subnet slot_kimi_home slot_kimi_guard slot_kimi_image; do
+    "slot_family - kctest"; do
     got=""
     for bad in "" 10 01 x " 4" ²; do
       # shellcheck disable=SC2046 # the function's further argument is one fixed word
@@ -377,16 +351,14 @@ EOF
   done
   rc=0; out="$(slot_url_prefix http://127.0.0.1:18550 "")" || rc=$?
   expect "slot_url_prefix with an empty number: the same" "invalid-slot 2" "$out $rc"
-  expect "Kimi's functions in slot 4 and slot 9 (no number is given out there): invalid-slot" \
-    "invalid-slot invalid-slot invalid-slot invalid-slot" "$(slot_kimi_net 4) $(slot_kimi_subnet 9) $(slot_kimi_home 9) $(slot_kimi_image 4)"
-  expect "slot 0 is today's names" "cubebi-rb 18550 18556 10.246.11.0/24 cubebi-kctest 10.246.13.0/24 cubebi-kimi-net 10.246.16.0/24 cubebi-kimi-home" \
-    "$(slot_copy_project 0) $(slot_port 0 18550) $(slot_port 0 18556) $(slot_copy_subnet 0) $(slot_family 0 kctest) $(slot_test_subnet 0 13) $(slot_kimi_net 0) $(slot_kimi_subnet 0) $(slot_kimi_home 0)"
-  expect "slot 1" "cubebi-rb1 18560 18566 10.246.31.0/24 cubebi-migtest1 10.246.32.0/24 cubebi-kimi-net1 10.246.36.0/24 cubebi-kimi-guard1 cubebi-kimi1:local" \
-    "$(slot_copy_project 1) $(slot_port 1 18550) $(slot_port 1 18556) $(slot_copy_subnet 1) $(slot_family 1 migtest) $(slot_test_subnet 1 12) $(slot_kimi_net 1) $(slot_kimi_subnet 1) $(slot_kimi_guard 1) $(slot_kimi_image 1)"
-  expect "slot 2" "cubebi-rb2 18570 18576 10.246.51.0/24 cubebi-proxytest2 10.246.54.0/24 cubebi-kimitest2 10.246.57.0/24 cubebi-kimi-net2 10.246.56.0/24" \
-    "$(slot_copy_project 2) $(slot_port 2 18550) $(slot_port 2 18556) $(slot_copy_subnet 2) $(slot_family 2 proxytest) $(slot_test_subnet 2 14) $(slot_family 2 kimitest) $(slot_test_subnet 2 17) $(slot_kimi_net 2) $(slot_kimi_subnet 2)"
-  expect "slot 3" "cubebi-rb3 18580 18586 10.246.71.0/24 cubebi-kctest3 10.246.73.0/24 10.246.78.0/24 cubebi-kimi-run3 10.246.76.0/24" \
-    "$(slot_copy_project 3) $(slot_port 3 18550) $(slot_port 3 18556) $(slot_copy_subnet 3) $(slot_family 3 kctest) $(slot_test_subnet 3 13) $(slot_test_subnet 3 18) $(slot_kimi_run 3) $(slot_kimi_subnet 3)"
+  expect "slot 0 is today's names" "cubebi-rb 18550 18556 10.246.11.0/24 cubebi-kctest 10.246.13.0/24" \
+    "$(slot_copy_project 0) $(slot_port 0 18550) $(slot_port 0 18556) $(slot_copy_subnet 0) $(slot_family 0 kctest) $(slot_test_subnet 0 13)"
+  expect "slot 1" "cubebi-rb1 18560 18566 10.246.31.0/24 cubebi-migtest1 10.246.32.0/24" \
+    "$(slot_copy_project 1) $(slot_port 1 18550) $(slot_port 1 18556) $(slot_copy_subnet 1) $(slot_family 1 migtest) $(slot_test_subnet 1 12)"
+  expect "slot 2" "cubebi-rb2 18570 18576 10.246.51.0/24 cubebi-proxytest2 10.246.54.0/24" \
+    "$(slot_copy_project 2) $(slot_port 2 18550) $(slot_port 2 18556) $(slot_copy_subnet 2) $(slot_family 2 proxytest) $(slot_test_subnet 2 14)"
+  expect "slot 3" "cubebi-rb3 18580 18586 10.246.71.0/24 cubebi-kctest3 10.246.73.0/24" \
+    "$(slot_copy_project 3) $(slot_port 3 18550) $(slot_port 3 18556) $(slot_copy_subnet 3) $(slot_family 3 kctest) $(slot_test_subnet 3 13)"
   local name want
   while read -r name want; do
     expect "slot_of_name $name" "${want/_/ }" "$(slot_of_name "$name")"
@@ -407,7 +379,6 @@ cubebi-kctest-db 0_test
 cubebi-kctest2-net 2_test
 cubebi-migtest3-run-e1 3_test
 cubebi-proxytest-proxy 0_test
-cubebi-kimitest1-run1 1_test
 cubebi-selftest-db 0_test
 cubebi-rrtest2-x 2_test
 cubebi-apitest 0_test
@@ -426,18 +397,6 @@ cubebi-docs-build 0_test
 cubebi-docs-build2 2_test
 cubebi-slottest-kctest2-dummy 0_test
 cubebi-slottest1-kctest2-dummy 1_test
-cubebi-kimi-home 0_kimi-standing
-cubebi-kimi-home2 2_kimi-standing
-cubebi-kimi-guard1 1_kimi-standing
-cubebi-kimi-run1 1_kimi
-cubebi-kimi-net3 3_kimi
-cubebi-kimi-helper2-probe-1 2_kimi
-cubebi-kimi-home4 -_none
-cubebi-kimi-home9 -_none
-cubebi-kimi-run9 -_none
-cubebi-kimi-net4 -_none
-cubebi-kimi-helper4-probe-1 -_none
-cubebi-kimi-guard4 -_none
 cubebi-kctest4-db 4_test
 cubebi-kctest9-db 9_test
 cubebi-kctest10-db -_none
@@ -445,8 +404,6 @@ cubebi-migtest4-run-e1 4_test
 cubebi-migtest9-run-e1 9_test
 cubebi-proxytest4-proxy 4_test
 cubebi-proxytest9-proxy 9_test
-cubebi-kimitest4-run1 4_test
-cubebi-kimitest9-run1 9_test
 cubebi-selftest4-x 4_test
 cubebi-selftest7-x 7_test
 cubebi-selftest9-x 9_test
@@ -466,8 +423,6 @@ cubebi-slottest10-x -_none
 cubebi-unit1-x -_none
 cubebi-unit7-x -_none
 EOF
-  # Slot 0's standing Kimi volumes keep today's rules by name too (they are retired after the merge, D-1.1-p10).
-  expect "slot_of_name cubebi-kimi-guard (slot 0, kept as non-throwaway)" "0 kimi-standing" "$(slot_of_name cubebi-kimi-guard)"
 
   echo "The binding: a throwaway repository, its main checkout and worktrees for slots 1, 2, 7 and 9 (and one named -slot10)"
   local M="$tmp/repo" g=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c user.name=self-test
@@ -568,7 +523,7 @@ EOF
   ln -s "$tmp/bin/docker" "$tmp/sbin/docker"
   expect "the sealed PATH for the cases that reach a docker call holds no docker but the stub" "$tmp/sbin/docker yes" \
     "$(env PATH="$tmp/sbin" bash --noprofile --norc -c 'command -v docker') $(slot_stub_is_docker "$tmp/sbin" "$tmp/docker-calls" "$tmp/sbin/docker" && echo yes || echo no)"
-  # The proof itself, which run-kimi.sh's and rehearse-rebuild.sh's self-tests use too: a stub that cannot be run, another
+  # The proof itself, which rehearse-rebuild.sh's self-tests use too: a stub that cannot be run, another
   # docker before it, and one that records nothing are each no proof. The other docker is a stand-in as well.
   mkdir "$tmp/pbin" "$tmp/pother"
   printf '#!/bin/sh\necho "$*" >>"%s/other-calls"\n' "$tmp" >"$tmp/pother/docker"; chmod +x "$tmp/pother/docker"
