@@ -146,7 +146,8 @@ export function filtersOfPicks(picks) {
 
 /**
  * What the other tiles' picks add to the tile `tileId`, for plan 2.3's applyView: one entry per source tile, which it joins
- * by "and". `cross` is the view state's Map of widget id to picks. The tile's own picks are left out.
+ * by "and". `cross` is the view state's Map of widget id to picks. The tile's own picks are left out. So are picks that cannot
+ * be read, and here without a word: `refused` is not handed on, so check picks from an address first (plan 2.3).
  */
 export function crossExtra(cross, tileId) {
   const extra = [];

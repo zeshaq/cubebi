@@ -152,6 +152,39 @@ test('a column that is no field of the query can only be copied', () => {
   assert.deepEqual(markOfCell(undefined, 'total', { total: 0 }), copied(null, 0), 'Semantic SQL');
 });
 
+test('an "earlier period" figure can only be copied: it stands on the row of the current period', () => {
+  const PREVIOUS = 'sales.revenue~previous';
+  // The query is the one that was sent; the series, the column and the figure were added to its answer (plan 2.7).
+  const query = frozen({ measures: ['sales.revenue'], dimensions: ['sales.channel'], timeDimensions: byMonth });
+  const chart = frozen({
+    query, pivot: LINES.pivot,
+    rows: [{ xValues: [OCT], 'Web,sales.revenue': 100, [`Web,${PREVIOUS}`]: 80 }],
+    series: [{ key: 'Web,sales.revenue', yValues: ['Web', 'sales.revenue'] }, { key: `Web,${PREVIOUS}`, yValues: ['Web', PREVIOUS] }],
+  });
+  const row = frozen({ 'sales.ordered_at.month': OCT, 'sales.channel': 'Web', 'sales.revenue': '100', [PREVIOUS]: '80' });
+  const cases = [
+    ['markOfPoint', markOfPoint(chart, 0, 1), copied(PREVIOUS, 80)],
+    ['markOfNumber', markOfNumber(query, PREVIOUS, row), copied(PREVIOUS, '80')],
+    ['markOfCell', markOfCell(query, PREVIOUS, row), copied(null, '80')],
+  ];
+  for (const [name, made, wanted] of cases) {
+    assert.deepEqual(made, wanted, name);
+    assert.deepEqual(pickOf(made), { reason: 'not-a-value' }, name);
+  }
+  // Control: the current period's figure beside it is a value.
+  assert.deepEqual(markOfPoint(chart, 0, 0), mark([month(OCT), of('channel', 'Web')], 'sales.revenue', 100));
+});
+
+test('no row, no mark: an empty answer does not stand for the rows without a value', () => {
+  for (const none of [undefined, null]) {
+    assert.equal(markOfNumber(TABLE, 'sales.revenue', none), null, 'markOfNumber');
+    assert.equal(markOfCell(TABLE, 'sales.revenue', none), null, 'markOfCell, a measure');
+    assert.equal(markOfCell(TABLE, 'sales.channel', none), null, 'markOfCell, a dimension');
+    assert.equal(markOfCell(TABLE, 'sales.revenue~change', none), null, 'markOfCell, a column worked out');
+  }
+  assert.deepEqual(pickOf(markOfNumber(TABLE, 'sales.revenue', undefined)), { reason: 'not-a-value' });
+});
+
 test('a number: the values of the row it comes from; without a grouping it is a total, not a lump', () => {
   assert.deepEqual(markOfNumber(TABLE, 'sales.revenue', ROW), mark(WHOLE_ROW, 'sales.revenue', '12345.60'));
   const total = markOfNumber(frozen({ measures: ['sales.revenue'], timeDimensions: [{ dimension: 'sales.ordered_at', dateRange: 'this year' }] }), 'sales.revenue', ROW);

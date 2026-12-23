@@ -13,6 +13,10 @@
 // what it shows. It has no parts, and gives no pick, no filter and no drill. It is needed, because a mark without parts can
 // also be a total (the number view of a report without groupings), whose rows can be shown.
 //
+// `query` is always the query that was SENT, never the answer's: only its lists say what is a value of the data. A column or a
+// series that was worked out afterwards, such as plan 2.7's `sales.revenue~previous`, stands on the row of another period, so
+// it can only be copied.
+//
 // `others` is optional: { [member]: label }, for Explore's "Other" (plan 2.7), which Cube's rows hold as if it were a value:
 // { 'sales.channel': annotation.dimensions['sales.channel'].other }. Without it nothing is taken for a lump, so a real
 // category called "Other" stays one.
@@ -65,7 +69,7 @@ export function isDrawnWhole(query) {
  * library's for it: rows[i].xValues beside pivot.x, series[i].yValues beside pivot.y, where 'measures' stands for the
  * measure's name. The two places are those in the lists handed in, so a caller that sorts them hands in the sorted lists.
  * The mark's value is what stands in the row; the library's chartPivot() has already made a number of it, and 0 of a null.
- * Null when there is no such place.
+ * Null when there is no such place. A series whose measure the query did not ask for can only be copied.
  */
 export function markOfPoint({ query, pivot, rows, series, others }, rowIndex, seriesIndex) {
   const row = rows?.[rowIndex];
@@ -81,33 +85,39 @@ export function markOfPoint({ query, pivot, rows, series, others }, rowIndex, se
   take(pivot?.x, row.xValues);
   take(pivot?.y, line.yValues);
   const value = row[line.key];
-  return isDrawnWhole(query) ? markOf(parts, measure, value, others) : copyOnly(measure, value);
+  return isDrawnWhole(query) && isMeasure(query, measure) ? markOf(parts, measure, value, others) : copyOnly(measure, value);
 }
 
 /** The mark of a measure's figure in a row of the answer: every dimension and period of that row. */
 function markOfFigure(query, measure, row, others) {
-  const parts = groupingKeys(query).map((key) => ({ ...fieldOf(query, key), value: raw(row?.[key]) }));
-  return markOf(parts, measure, row?.[measure], others);
+  const parts = groupingKeys(query).map((key) => ({ ...fieldOf(query, key), value: raw(row[key]) }));
+  return markOf(parts, measure, row[measure], others);
 }
 
 /**
  * The mark of a table's cell. `column` is the column's key in a row of the answer ('sales.ordered_at.month'), `row` the
  * answer's own row. A cell of a dimension or a period stands for that field alone, one of a measure for every grouping of
  * its row. The query's lists decide which it is, never the type: `sales.discount_rate` is a number and a dimension. A
- * column in none of the lists (Semantic SQL, one that Explore worked out) can only be copied.
+ * column in none of the lists (Semantic SQL, one that Explore worked out) can only be copied. Null when there is no row.
  */
 export function markOfCell(query, column, row, others) {
-  if (comparesPeriods(query)) return copyOnly(isMeasure(query, column) ? column : null, row?.[column]);
+  if (!row) return null;
+  if (comparesPeriods(query)) return copyOnly(isMeasure(query, column) ? column : null, row[column]);
   if (isMeasure(query, column)) return markOfFigure(query, column, row, others);
   const field = fieldOf(query, column);
-  if (!field) return copyOnly(null, row?.[column]);
-  const value = raw(row?.[column]);
+  if (!field) return copyOnly(null, row[column]);
+  const value = raw(row[column]);
   return markOf([{ ...field, value }], null, value, others);
 }
 
-/** The mark of a figure of the number view. `row` is the row of the answer the figure comes from. */
+/**
+ * The mark of a figure of the number view. `row` is the row of the answer the figure comes from; null when there is none (an
+ * empty answer), since a mark of no row would stand for the rows without a value. A measure that the query did not ask for
+ * can only be copied.
+ */
 export function markOfNumber(query, measure, row, others) {
-  return isDrawnWhole(query) ? markOfFigure(query, measure, row, others) : copyOnly(measure, row?.[measure]);
+  if (!row) return null;
+  return isDrawnWhole(query) && isMeasure(query, measure) ? markOfFigure(query, measure, row, others) : copyOnly(measure, row[measure]);
 }
 
 /**

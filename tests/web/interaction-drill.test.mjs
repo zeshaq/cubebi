@@ -96,12 +96,41 @@ test('two time fields: both ranges stay, whichever period was clicked', () => {
   assert.deepEqual(onlyClicked(markOf('v.sum', WEB)), [], 'the bar "Web" would show the rows of all years');
 });
 
-test('one field by month and by week, each with its range', () => {
+test('one field by month and by week: both clicked periods apply', () => {
   const query = { measures: ['v.sum'], timeDimensions: [by('v.at', 'month', 'last 12 months'), by('v.at', 'week')] };
   const mark = markOf('v.sum', OCT, part('v.at', '2026-09-28T00:00:00.000', 'week'));
   const answered = [by('v.at', 'month', YEAR), by('v.at', 'week')];
   assert.deepEqual(rows(query, answered, mark).query.timeDimensions, [by('v.at', null, ['2026-10-01', '2026-10-04'])]);
   assert.deepEqual(split(query, answered, mark, 'day').query.timeDimensions, [by('v.at', 'day', ['2026-10-01', '2026-10-04'])]);
+});
+
+test('two ranges on one time field are cut with each other, whichever comes first', () => {
+  const first = by('v.at', 'month', ['2026-01-01T00:00:00.000', '2026-06-30T23:59:59.999']);
+  const second = by('v.at', 'week', ['2026-04-01T00:00:00.000', '2026-09-30T23:59:59.999']);
+  const both = ['2026-04-01', '2026-06-30'];
+  const april = part('v.at', '2026-04-01T00:00:00.000', 'month');
+  for (const timeDimensions of [[first, second], [second, first]]) {
+    const query = { measures: ['v.sum'], dimensions: ['v.a'], timeDimensions };
+    assert.deepEqual(rows(query, timeDimensions, markOf('v.sum', WEB)).query.timeDimensions, [by('v.at', null, both)]);
+    assert.deepEqual(split(query, timeDimensions, markOf('v.sum', april), 'day').query.timeDimensions, [by('v.at', 'day', ['2026-04-01', '2026-04-30'])]);
+    // Inside one of the two ranges only.
+    assert.deepEqual(rows(query, timeDimensions, markOf('v.sum', { ...april, value: '2026-02-01T00:00:00.000' })), { reason: 'outside-range' });
+    assert.deepEqual(rows(query, timeDimensions, markOf('v.sum', { ...april, value: '2026-08-01T00:00:00.000' })), { reason: 'outside-range' });
+  }
+  const apart = [first, { ...second, dateRange: ['2026-07-01T00:00:00.000', '2026-09-30T23:59:59.999'] }];
+  assert.deepEqual(rows({ measures: ['v.sum'], timeDimensions: apart }, apart, markOf('v.sum')), { reason: 'outside-range' }, 'they do not meet');
+});
+
+test('a clicked period of a field the query does not have still counts', () => {
+  const sent = part('v.sent', '2026-10-01T00:00:00.000', 'month');
+  const query = { measures: ['v.sum'], timeDimensions: [by('v.at', null, YEAR)] };
+  const answered = [by('v.at', null, YEAR)];
+  const year = by('v.at', null, ['2025-11-01', '2026-10-31']);
+  const october = ['2026-10-01', '2026-10-31'];
+  assert.deepEqual(rows(query, answered, markOf('v.sum', sent)).query.timeDimensions, [year, by('v.sent', null, october)]);
+  assert.deepEqual(split(query, answered, markOf('v.sum', sent), 'day').query.timeDimensions, [year, by('v.sent', 'day', october)]);
+  assert.deepEqual(rows({ measures: ['v.sum'] }, [], markOf('v.sum', { ...sent, value: null })).query.filters,
+    [{ member: 'v.sent', operator: 'notSet' }, behind('v.sum')], 'the rows without that date');
 });
 
 test('without a range: the clicked period alone, and none where none was clicked', () => {
