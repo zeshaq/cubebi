@@ -10575,3 +10575,7 @@ Added unauthenticated logout-everywhere and Cube SQL parameter probes. The permi
 - **1.5.2** adds People and Groups for Admins. The isolated stack passed 204 verification checks and 16 directory browser checks. [ADR 0043](/decisions/0043-admin-directory) records why the Keycloak admin API scope was necessary. The app has no new directory mutations to audit. Existing role refusals and Keycloak admin events still apply.
 - **1.5.3** gives operators [a procedure for people and access](/runbooks/people-and-access). Set country on the person. Where group membership makes country uncertain the directory makes no prediction.
 - Before deploying this revision, follow the [directory upgrade instructions](/runbooks/rebuild#upgrading-the-admin-directory). These checks used throwaway copies only.
+
+## 2026-12-23 · Independent source builders and test workers
+
+The [Codex coordinator](/guide/workflow#source-builders-and-test-workers) now assigns 20 source-only worktrees separately from four test workers. Builder and worker numbers use separate locks. A reviewed commit goes to the next available worker without switching that worker to the builder branch. Web tests use a temporary archive. Stack jobs still use the original numbered rehearsal scripts and limits. The source-only trial used formatter fixtures and retained no trial changes in product code. Generated fixtures included malformed JSON and wrong expectations, so review and validation remain necessary.

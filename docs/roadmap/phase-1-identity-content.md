@@ -305,3 +305,5 @@ providers. See the [backlog](backlog).
 
 - 2026-12-23: 1.8.2 checks route coverage against the permission table. Data checks use demo-equivalent claims, without signing in as a demo user.
 - 2026-12-23: Sharing and content refusal pages (1.6.4), data-policy proofs (1.6.5), Admin directory (1.5.2) and the [people runbook](/runbooks/people-and-access) (1.5.3). [ADR 0043](/decisions/0043-admin-directory) records the separate read-only client.
+
+- 2026-12-23: The [Codex pool](/guide/workflow#source-builders-and-test-workers) separates 20 source builders from four reserved test workers. The original single-digit test resources and Claude workflow remain available. This does not close the remaining process work in 1.1.13.
