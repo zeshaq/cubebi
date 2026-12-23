@@ -1,0 +1,136 @@
+# Charts
+
+How CubeBI decides what a chart shows, where its limits are, and how to add a chart type. The reasons are in
+[ADR 0053](/decisions/0053-charts).
+
+## The types
+
+| Type in `viz.type` | Name in the picker | What it needs | How it is drawn |
+|---|---|---|---|
+| `table` | Table | nothing | a table of the rows |
+| `kpi` | Number | a measure | up to four measures as numbers; with a time granularity the last period and its change against the one before |
+| `line` | Line | a measure, and a dimension or a time granularity | a line for each series |
+| `area` | Area | the same | lines with a wash below |
+| `bar` | Column | the same | upright bars, side by side |
+| `stacked` | Stacked | the same | upright bars, on each other |
+| `hbar` | Bar | the same | bars that lie on their side |
+| `pie` | Donut | the same | a ring of the first series |
+
+An unknown type is shown as a table.
+
+## What stands where
+
+- **The category axis** is the time dimension when it has a granularity, otherwise the first dimension.
+- **The series** come from the other dimensions and the measures. They take their colours by sorted name, so a series keeps its
+  colour whatever the order of the rows.
+- When something is missing in the query, the chart is a sentence: "Pick at least one measure to chart." or "Add a dimension or a time
+  granularity for this chart type."
+
+## Limits
+
+- **Eight series,** one for each colour of the palette. With more, the first eight by name are drawn, and a note below says so: "Showing
+  the first 8 of 9 series. Filter, or use the table view for all."
+- **A donut** shows one series, without a note when there are more. Its accessible name says so. From nine categories on it shows the seven
+  largest and "Other".
+- **A missing value is still drawn as 0** by these types: a period or a pair without a row, and a value that is empty or hidden by an access policy.
+  A later package corrects that. The rule it follows, and that every new type follows from the start, is under
+  [Rows](#rows).
+
+## The name of a drawing
+
+A drawing has the role `img` and a name for screen readers, for example "Line chart: Revenue by Channel per month, 4 series". It holds the
+type, the titles of the model and counts. It never holds a value of the data. The values are in the table: "Show table" on a report's page
+and on a tile, the tab "Results" in Explore.
+
+## For developers: the parts
+
+All paths are under `web/client/src/components/`.
+
+| File | What it holds |
+|---|---|
+| `Chart.jsx` | The component the pages use. It shows what `whatToDraw` answers and decides nothing itself |
+| `charts/types/<id>.js` | One type |
+| `charts/views/<Name>.jsx` | A type that React draws and not ECharts |
+| `charts/settings/<id>.jsx` | The controls that only this type has. No type has any yet |
+| `charts/registry.js` | Finds the files of the three folders with Vite's `import.meta.glob` |
+| `charts/registryRules.js` | `buildRegistry`, the rules a type has to keep, and `whatToDraw` |
+| `charts/shape.js` | `describe` (what stands on the axes), `pivotRows` (the rows), `unitOf` (a measure's unit) |
+| `charts/cartesian.js` | The drawing with a category axis and one value axis |
+| `charts/base.js` | Fonts, tooltip box, legend, the limit of eight, the drawing's name |
+| `charts/html.js` | `esc`, for everything from data that enters a tooltip |
+| `charts/EChart.jsx` | The only module that imports ECharts |
+| `DataTable.jsx` | The table |
+
+### Add a type
+
+1. **Write `charts/types/<id>.js`.** The file's name is the `id`. It imports no package, no React and no `.jsx` file, so that the
+   tests can load it.
+
+   ```js
+   import { drawingName, needsCategory } from '../base.js';
+   import { pivotRows } from '../shape.js';
+
+   const strings = { label: 'Dots', kind: 'Dot chart', none: 'There is no value to draw.' };
+
+   export default {
+     id: 'dots',
+     label: strings.label,      // the name in the picker
+     order: 130,                // its place there; no two types share one
+     uses: [],                  // the common controls that work for it: series, category, value, stack, referenceLines, labels
+     problem: needsCategory,    // (shape, options): null, or a sentence judged from the query alone
+     build({ resultSet, query, shape, options, pal }) {
+       const { categories, series } = pivotRows(resultSet, shape);
+       if (!series.some((s) => s.data.some((v) => v !== null))) return { problem: strings.none };
+       return {
+         option: { /* an ECharts option, colours from pal */ },
+         notes: [],             // sentences below the drawing
+         name: drawingName(strings.kind, shape, { drawn: series.length }),
+       };
+     },
+   };
+   ```
+
+2. **Or name a view.** `view: 'Name'` in place of `build` shows `charts/views/Name.jsx`. It gets exactly `resultSet`, `query`, `shape`,
+   `options`, `pal` and `height`, and shows its own sentences.
+3. **Read stored options with a check.** `options` is what the report holds, or an empty object. It may hold anything. A type reads
+   its own keys, falls back to its default and never throws.
+4. **Give a sentence for every state** that cannot be drawn, and say in it what to change. `problem` is for the query, `{ problem }` from
+   `build` for the data. A `build` that answers neither an option nor a problem is an error.
+5. **Pass everything from data through `esc`** in a tooltip: it is an HTML string for ECharts.
+6. **Test it** in `tests/web/`: options for normal, empty, missing, negative and single values, and markup in a name. Add a browser check in
+   `tests/ui/pages/`. A component that no page shows yet gets a case file for the render check (below).
+
+The registry refuses a file whose `id` is not its name, a repeated `id` or `order`, both or neither of `build` and `view`, a type without a
+`label`, an `order`, a `problem` or `uses`, an unknown word in `uses`, and a settings file without a type. The message names the file. `tests/web/charts-registry.test.mjs` finds the new file by
+itself.
+
+### Rows
+
+`pivotRows(resultSet, shape)` answers `categories` (each with its raw `values` and its `label`), `series` (all of them, each with `name`,
+`meta`, `measure`, `yValues` and `data`) and `sent(category, series)`, both by their places. `data` holds a number or `null` for each category.
+
+| What Cube answered | `data` | `sent` |
+|---|---|---|
+| a number, also as a text | the number | `true` |
+| a row that holds the measure with `null` | `null` | `true` |
+| no row, or a row without the measure's key, on a grouped time axis, when the measure's annotation says `adds: true` | 0 | `false` |
+| the same in every other case | `null` | `false` |
+
+`adds: true` says that the measure adds up, like a count or a sum: then a month without a row is a month with nothing in it. Cube does
+not send `adds`, and nothing in CubeBI writes it yet, so for now every absent value is `null`.
+
+### The unit of a measure
+
+`unitOf(meta)` answers `currency:` and the code (`USD` when the model names none), `percent` (a value from 0 to 100), `fraction` (a value
+from 0 to 1 that the model shows with a percent sign, such as `percent_1`) or `number`. Measures with different units do not belong on one
+axis.
+
+### The render check
+
+`tests/web/render.check.mjs` renders components without a browser and compares texts, names, roles, and checked and disabled controls with a case
+file, `tests/web/render/<name>.jsx`. It needs the packages of `web/`, so it runs in a throwaway container and not in CI. In a copy of the
+repository's `web/` and `tests/` folders, inside the pinned Node image:
+
+```sh
+(cd web && npm ci) && node tests/web/render.check.mjs          # every case file; or name some: render.check.mjs chart
+```

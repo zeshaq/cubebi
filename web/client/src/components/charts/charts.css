@@ -1,0 +1,2 @@
+/* The charts (plan 2.6). Colours only as var(--…); tests/web/contrast.test.mjs holds the rules a sheet has to keep. */
+.chart-drawing { width: 100%; }

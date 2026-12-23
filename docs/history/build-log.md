@@ -10779,3 +10779,84 @@ How it was verified: `node --test 'tests/web/*.test.mjs'`: 144 of 144, 9 test fi
 In scratch copies, nine faults in `tokens.js`, among them those that the review saw pass, now fail "every rule holds" and name the new rule; 14 faults in the
 new rules themselves each fail the test. No rehearsal in this round: no client, platform or stack file changed. The full one comes when the branch is
 brought up to `main`.
+## 2026-12-22 · Plan 2.6 charts, package 1 (first part of task 2.6.1): one file per chart type
+
+Plan `docs/plans/2.6-charts.md`, package 1, approved at gate P (pass 2), with the corrections of the brief. Built by `opus-builder` (Claude
+Opus 5.6; two builders one after the other, the second checked the first one's work again) in slot 3 on branch `p2-2.6-1-chart-registry`,
+from `2d97f09`. Standard tier, client only. An early package: its pull request waits for the tag `phase-1`. No task is ticked.
+
+**What was done**
+
+- **`Chart.jsx` is a shell.** It asks `whatToDraw` and shows its answer: a sentence, a view or a drawing. Its exports are the old ones, and no page
+  changed. Two new optional properties, `options` and `registry`; no page passes them yet.
+- **`components/charts/`:** the eight types as files, found by Vite's `import.meta.glob`; the rules of the registry; the shared drawing of line, area,
+  column, stacked and bar, in which each series says whether it is a bar or a line; `EChart.jsx`, the only module that imports ECharts.
+  `DataTable.jsx` is the old function in a file of its own.
+- **`pivotRows`,** the rows without a made-up zero. No type uses it yet: the existing ones keep the client's `chartPivot` until package 8.
+- **Every drawing has the role `img` and a name,** such as "Line chart: Revenue by Channel per month, 4 series".
+- **Tests:** `charts-registry.test.mjs` and `charts-rows.test.mjs` in CI; `render.check.mjs` for components, outside CI; `tests/ui/pages/charts.mjs`.
+- [ADR 0053](/decisions/0053-charts) and the page [Charts](/reference/charts/).
+
+**What a person sees differently**
+
+- A report with an unknown type is a table; it was a line chart. The number of such reports on the live stack is counted before the deploy.
+- A donut without any row says "No data for this chart." Before, that was an exception in the drawing on a time axis (seen by calling the old code
+  with such an answer) and an empty box on another axis. The other types still draw empty axes then, as before.
+- Nothing else. Missing values are still drawn as 0. (Of the version first reviewed this was not quite true: "Fixes after the first review", below.)
+
+**How the drawings were held still.** Before any change the old code was run in a throwaway container on 13 made-up answers, read through the
+real Cube client, for six types and both palettes: 156 options. None of those answers was without rows; two such came with the review. They are in `tests/web/fixtures/charts/` with the answers. The new types
+give the same options. Drawn with ECharts' server-side SVG, all 156 pairs are equal (2,588 paths); a bar 1 px narrower is seen as different.
+
+**Problems and fixes**
+
+- The first version lost a detail of a donut with several series: its legend also takes the place of the ordinary legend at the left edge. Eight of the
+  recorded results failed. The type keeps that detail now.
+- **The size.** The plan's first limit (1,490 kB) was already passed by the commit this package starts from: it builds 1,520,371 bytes, not the 1,439,371 the
+  plan had read. Revision 4 of the plan replaces the limit: one script compared with itself, and 15 kB for this package. After it the client is 1,525,319
+  bytes, 4,948 more.
+- `unitOf` tells a `percent` (stored as 0 to 100) from a `percent_1` (stored as 0 to 1): `percent` and `fraction`. The plan names one unit for both, but on one
+  axis 20 and 0.2 would then both mean 20%.
+
+**Checks that were seen to fail**
+
+One changed number in `cartesian.js` (13 tests), `build`'s problem ignored (2), the plain pivot in `pivotRows` (6), "the row is in `rawData()`" as the test for a
+sent `null` (1), `adds` followed on every axis (2), a seventh property for a view, a value in a name, an unescaped series, a changed note, and no table as the
+fallback. In the render check one wrong label fails, and so do wrong roles, checked and disabled controls.
+
+In the browser, `charts.mjs` was run against a copy of the old client: the check of the names fails in all four rounds. The check of the tooltips fails there too, because
+it looks for the drawing by its new role. In a scratch copy that finds the drawing by its structure it passes on the old client in all four rounds, so the
+tooltips read as before.
+
+**How it was verified**
+
+- `node --test 'tests/web/*.test.mjs'` in the pinned image, without `web/node_modules`: 132 passed, 0 failed.
+- `tests/web/render.check.mjs`: 16 passed, 0 failed. `charts.css` passes `unreadable` and `colourLiterals`.
+- `./scripts/rehearse-rebuild.sh --worktree`: `REHEARSAL PASSED.` In it `verify.sh` passed all 201 checks, and the browser checks 222 in 10 files.
+- **The browser run** took 556 s, 14 s of them for `charts.mjs`; the old code took 495 s for 214 checks in 9 files on the same busy host, so most of the
+  difference is the host's (`view-as.mjs` alone was 27 s slower). The plan's line is 750 s.
+- **Screenshots of the demo dashboard before and after,** from a copy of the old commit and one of this tree, light and dark, 1280 and 390 px: three of four are the
+  same file byte for byte. In the fourth 9 pixels of the navigation button differ by at most 2 of 255. All were looked at.
+- The docs build: exit 0.
+- **Not verified:** a sentence, a note below a drawing, an unknown type and a donut without rows were not looked at in a browser. They are held by the web tests and, except
+  the donut, by the render check.
+
+**Fixes after the first review** (gate G1, standard; three findings, no blocker; `opus-builder`, Claude Opus 5.6, slot 3)
+
+- **S1, one default currency.** `shape.js` exports `DEFAULT_CURRENCY`; package 3 takes it from there and brings none of its own.
+- **S2.** The status line of [ADR 0005](/decisions/0005-web-stack) names ADR 0053.
+- **S3, a chart without rows.** `cartesian.js` asked the series whether there are bars. A result without rows has no series, so an empty column or stacked chart got
+  the right margin of a line chart (56 in place of 16), and column, stacked and bar charts its pointer (a line in place of the shadow). The type now says what
+  it draws when no series does.
+- **Why no check saw it:** none of the 13 recorded answers was empty. The recorder ran again with the client code of `2d97f09` on two more: a date range of three months and
+  a dimension, both without any row. It gave the 13 old files and the palettes again byte for byte. There are now 180 records: 178 options and, for the donut over
+  months in both palettes, the exception of the old code. The donut is the one drawing that differs from its record on purpose.
+- ADR 0053 says which parts are not built yet.
+- **Seen to fail:** with the code as first reviewed, the two new tests fail; against the old client the options of column, stacked and bar differ for both answers in
+  both palettes (12), and the SVG of column and stacked (8; the pointer is not in a still drawing). With bars assumed for every type both tests fail too.
+- **Verified:** web tests 134 passed, 0 failed; render check 16 passed, 0 failed. Old against new: 176 options and 176 server-side SVGs equal (2,608 paths), the
+  four empty donuts say their sentence, and the markup of table and number is equal for all 15 answers in both themes (60). The client is 1,525,355 bytes, 4,984 more than
+  before the package.
+- **On a stack:** `./scripts/rehearse-rebuild.sh --worktree`, whole: `REHEARSAL PASSED.`, with 201 checks of `verify.sh` and 222 browser checks in 10 files (502 s, 12 s of
+  them for `charts.mjs`). Of the four screenshots of the demo dashboard three equal the old client's byte for byte; the fourth differs in the 9 pixels named above. A chart
+  without rows was not looked at in a browser. The docs build: exit 0.
