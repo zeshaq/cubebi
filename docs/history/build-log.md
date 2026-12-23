@@ -10487,3 +10487,38 @@ Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built 
 - The docs build. In this slot's container the Alpine package server resolved to an address that did not answer, so the block of `CLAUDE.md` ran
   with one more option, `--add-host`, which gave a working address of the same server.
 - **Not verified:** CI, and a host whose containerd keeps its data elsewhere.
+
+## 2026-12-23 · Plan 3.2 package 1 (task 3.5.5): descriptions and `ai_context` for the sample model
+
+Built early in slot 4 (security tier: the two view files hold the access policies), by two builders one after the other; its pull request waits for the
+tag `phase-1`. Every view, and every member a view shows, now says what it means. The model image changes, so the deploy recreates both Cube
+containers. No `.env` key, no volume, no change to a title, SQL, format, name, policy or pre-aggregation.
+
+### What was done
+
+- **`description`,** one sentence for people, on all 27 members of the two views (22 in the cube files, since both views show five of them) and on both views. Explore and the
+  Data model page show it.
+- **`meta.ai_context`,** what an AI model needs besides, on 16 members and both views: which statuses a measure counts, percent and not a fraction, what cannot be added over
+  groups, which measure counts orders, and that an empty cost means "may not be seen" and is never to be estimated.
+- **Both texts go to everyone who may query the view,** so they name no country, customer or figure, and do not say who may see what. The rule stands in the header of the new test
+  `tests/cube/model-descriptions.test.mjs`, which also holds the list of members: a new or swapped member fails until somebody adds it there.
+- **A browser check,** `tests/ui/pages/model-texts.mjs`: every view and member on the Data model page shows a description.
+
+### Problems and fixes
+
+- **The plan said the two views cannot be joined in one query. They can.** Cube answers a query with members of both, and in the queries tried the totals were those of
+  separate queries, a person limited to one country got only that country, and the cost stayed empty for them. The first text said "cannot"; it now tells the model not to mix the two views and to query each on its own.
+- **A description was cut off** at 1280 px on the Data model page ("Completed orders"). It is shorter now. The browser check does not see a cut text; the screenshot did.
+- **At 390 px the description column is reached by scrolling the table sideways.** The page did that before; it is not changed here.
+
+### Verified
+
+- **"REHEARSAL PASSED."** on the final model and tests (slot 4, `--worktree`, 87 minutes): 203 checks of `verify.sh`, "API TESTS PASSED" (session cases 78, the matrix
+  348, roles 365, audit 65, view as 82), "UI CHECKS PASSED: 250 checks in 11 files", the restore runbook 366, the refusal cases 0 failed. After it only this entry was written.
+- **On the copy, plain `meta`** shows a description for all 27 members and `ai_context` for both views and 20 of the 27, inherited from the cubes. It is the
+  same for a Viewer, a person in `finance` and a person without any access to rows. The values the texts name are the ones the data holds.
+- `tests/cube/` 49 and `tests/web/` 104 tests passed; the latter holds the lines the security page cites. The view files are byte-identical to before except line 4 and
+  what follows the old last line; the cube files only gained lines, apart from revenue's old description.
+- **The new checks were seen to fail:** nine faults in scratch copies (a description removed, an `ai_context` emptied, `brand` swapped for `list_price`, a reference in braces, a backslash, an
+  empty view file, a web address, a text too long, an invisible character), and the browser check with one member's and with one view's text blanked. Cube itself refuses the model with the braces.
+- **Not verified:** CI, and Explore's tooltip, which a headless browser does not draw.

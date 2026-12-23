@@ -45,7 +45,7 @@ cubes:
         type: count
       - name: completed_count
         title: Completed orders
-        description: Number of orders with the status completed; shipped orders are not included.
+        description: Number of orders with the status completed, shipped ones excluded.
         type: count
         filters:
           - sql: "{CUBE}.status = 'completed'"

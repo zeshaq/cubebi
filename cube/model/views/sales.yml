@@ -86,6 +86,6 @@ views:
       ai_context: >-
         One row per order line. Use this view for revenue, units, discounts, cost and margin, and for every
         question about products, brands or categories. It cannot count orders or buyers. For those and for the
-        return rate use the view orders_overview. The two views cannot be joined in one query, so query each on
-        its own. Measures cover orders of every status. Rows are already limited to what the person may see, so
-        a total may cover only part of the business.
+        return rate use the view orders_overview. Do not mix members of the two views in one query, but query
+        each view on its own. Measures cover orders of every status. Rows are already limited to what the person
+        may see, so a total may cover only part of the business.
