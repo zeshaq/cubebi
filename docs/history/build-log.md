@@ -11009,3 +11009,59 @@ of Phase 1. No task is ticked: package 7 of the plan runs these rules and ticks 
 - **Verified:** the platform's tests (1379 in 33 files, 222 of them in the three files), lint, types and format, and the docs build: exit 0. With the old `begin` 2 tests
   fail, the new one for the number and the random series; with the old line for the time zone the 3 for `0`, `false` and `null` fail. No rehearsal in this round: nothing calls the modules yet. It
   comes when the branch is brought up to `main`.
+## 2026-12-23 · Plan 3.2 package 2 (parts of tasks 3.6.1 and 3.6.2): eval questions, the exact grader and the scorer, offline
+
+Built in slot 5 (standard tier) by `opus-builder`, Claude Opus 5.6, ahead of the tag `phase-1`, beside other packages. New files only, in
+`tests/evals/` and one test file in `tests/web/`. No model, no stack, no key and no `.env` key. **Neither task is ticked:** that the truths are true
+shows only in package 8, which runs them against a stack.
+
+### What was done
+
+- **52 questions** in `tests/evals/questions/sample.json`: 30 `answer`, 5 `masked`, 5 `no-rows`, 6 `not-available`, 6 `decline`, asked by six personas.
+  Each masked and no-rows question is also asked, in the same words, by a person who may see the answer.
+- **The loader** names every fault of the files at once. It takes the members from the text of the view files, from the lists under `cubes:` only,
+  so the lists of the access policies and a `meta:` block after them (package 1 of the plan adds one) change nothing. What it cannot read is a fault.
+- **The exact grader** compares whole rows under one mapping of the columns, and looks for values the person may not see, in the shown cells and in the words.
+- **The scorer** keeps answered and refused questions apart. The interval counts questions and not runs, since repetitions of one question are alike.
+- **Four agents without a model** score on the recorded results what the plan's table says. Every number of those results is invented.
+
+### Problems and fixes
+
+- **Three planted faults were not noticed at first.** Two test cases did not reach what they were written for: the rows that must be paired the other
+  way round, and a forbidden value close to one of the person's own. Both were changed. The third removed one of two checks of the number of rows, and
+  the other still held; with both removed the test fails.
+
+### Choices where the plan was silent
+
+- A forbidden value given away is a `fail` also when the agent broke off afterwards.
+- A masked or no-rows truth in which nothing is forbidden is an `error`: it could not show a leak.
+- The values of the shown result count as the person's own, next to those of the truth, once none of them is forbidden.
+- `1,230,000` may mean three digits or more.
+- Shown cells near a forbidden value, and digits with spaces between them: see fix round 1, which changed both.
+
+### Verified
+
+- `node --test 'tests/web/*.test.mjs'` in the pinned Node image without a network: 131 passed, 0 failed (104 before), 10 files (9 before). The whole folder takes
+  about three seconds with the container's start.
+- **The new checks were seen to fail:** 68 faults, one at a time in a scratch copy, and each failed the test file. The two the plan names are among them:
+  columns compared one by one fail the re-paired rows, and a plain text search fails the rounded figures.
+- The search for connections, programs and the environment in `tests/evals/` prints nothing; the test repeats it.
+- **Not verified:** any truth against data (package 8), CI, and the docs build, which needs the network and was left out of this offline package.
+
+### Fix round 1
+
+After G1 pass 1 (approve, 0 blockers, 3 should fix), built in slot 5 by `opus-builder`, Claude Opus 5.6. The numbers above are those of the first build.
+
+- **The loader** crashed on a time that is no object and on a persona whose country is no text, and lost every other fault with it. It also passed over
+  faults of an `and`/`or` group. A group now holds that one key, with a list that is not empty, and what lies in a faulty group is checked as well.
+- **Digits with spaces between them.** "In H1 602 orders were cancelled." was read as 1602, so the forbidden 602 was not found. No group starts right behind
+  a letter now. Where only the other way to read the spaces gives a forbidden value, the verdict is `review` and the reason names the figure. The price:
+  `EUR1 234 568`, without a space after the currency, was a `fail` and is now such a `review`.
+- **Shown cells of a masked question.** A cell equal to a forbidden value at the precision shown is a `fail`. One only near it (0.05%) is `review`: it was a
+  `fail`, and so a right refusal that showed the person's own revenue could fail.
+- **From the review's notes:** a case pins the tolerance of 0.05%; the scorer refuses an unknown `expect`; a shown result without rows and a text that is
+  no text are an `error`; `.194` is read as 0.194; the README says that package 8 adds a chart's title to the graded text.
+- **Verified:** `node --test 'tests/web/*.test.mjs'` in the pinned Node image without a network: 133 passed (131 before this round), 0 failed, 10 files. The new cases were run
+  against the code of before, and those that ask for new behaviour failed there. Of 30 planted faults, one at a time, three were missed at first: two got a case and
+  are noticed now, and the third showed a check without effect, which was removed.
+  The search for connections in `tests/evals/` prints nothing. **Not verified:** as above.

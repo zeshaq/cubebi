@@ -1,0 +1,8 @@
+[
+  {"id": "explorer-germany", "role": "explorer", "groups": [], "country": "Germany"},
+  {"id": "finance-germany", "role": "explorer", "groups": ["finance"], "country": "Germany"},
+  {"id": "explorer-everywhere", "role": "explorer", "groups": ["all-countries"], "country": null},
+  {"id": "finance-everywhere", "role": "explorer", "groups": ["all-countries", "finance"], "country": null},
+  {"id": "explorer-nowhere", "role": "explorer", "groups": [], "country": null},
+  {"id": "developer-germany", "role": "developer", "groups": [], "country": "Germany"}
+]
