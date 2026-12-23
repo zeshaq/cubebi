@@ -27,7 +27,7 @@ A missing country leaves that control unset. In view mode, search text values in
 a comma-separated list. For date ranges, choose a relative period (UTC) or inclusive start and end dates.
 Choose **Apply** to update the dashboard. **Clear** removes a condition, including its default. **Reset** restores
 that control's default. **Reset filters** restores all controls.
-A filter reaches reports using the same cube. SQL retains its own query. Enable **Cross-filter charts** to let viewers
+Enable **Cross-filter charts** to let viewers
 [select a mark](/reference/charts/#dashboard-filters) and filter other matching charts. Use a chart's settings to opt out.
 Selections last until reset or navigation. Filter labels, defaults and notes are visible to everyone who can view the dashboard.
 
@@ -35,6 +35,23 @@ Selections last until reset or navigation. Filter labels, defaults and notes are
 and permissions. Keep that file private if the dashboard contains sensitive text. **Import layout** replaces the layout after
 confirmation. Both actions require editing rights and visibility of every report. The destination must already have the same
 reports, including repeated tiles. Import keeps the destination title, description, date range and permissions.
+
+### Choose which tiles a filter reaches
+
+In **Edit**, open a filter's settings. Change its label, operator and default values, then choose **Save**.
+**Duplicate to canvas** makes an independent copy of a filter or text widget at dashboard level.
+Use **Apply to** to include or exclude individual tiles. These checkboxes save immediately.
+
+For JSON reports, CubeBI checks the fields visible to the reader. A filter uses its own dimension first,
+then a compatible dimension chosen under **Filter aliases**, then a unique field with the same model origin.
+A tile with an active condition it cannot use shows a notice. Expand it to see the reason. Report filters
+remain in force. Clearing a control leaves the reader's data access rules unchanged.
+
+For Semantic SQL, users with SQL permission can apply controls through Cube's `/v1/sql-filters` endpoint.
+Choose the original field used by the SQL report. Automatic mapping and aliases apply to JSON reports only.
+Cube may reject a field outside the outermost SELECT, a UNION or a limited subquery. The tile shows an error
+and withholds the unfiltered result. Exclude that tile from the control or clear the filter. The dashboard's
+general date range still applies only to JSON reports.
 
 ## The document
 
@@ -191,7 +208,7 @@ address to share those choices. Back and Forward revisit earlier choices. Reset 
 Use Edit to change the saved date range.
 
 The part after the hash can include `range`, `f.<control-id>` for filter changes and `x.<tile-id>` for chart
-selections. These values are visible to anyone who receives the link and may appear in browser history.
+selections. [Dashboard links](/guide/drill#open-a-linked-dashboard) can also supply a dimension value as `m.<member>`. These values are visible to anyone who receives the link and may appear in browser history.
 Only share links with people who can see the selected values. Opening a link still requires access to the
 dashboard and its data. A disabled chart filter or a missing control can make an older selection inapplicable.
 For sign-in, CubeBI keeps the choices in the same tab for up to ten minutes.

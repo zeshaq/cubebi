@@ -51,7 +51,7 @@ export default function DataTable({ resultSet, query, onMark, options, detail, p
   useLayoutEffect(() => {
     const box = frame.current;
     const buttons = box.querySelectorAll('.table-action :is(button,a)');
-    const active = box.contains(document.activeElement) ? document.activeElement : buttons[0];
+    const active = [...buttons].includes(document.activeElement) ? document.activeElement : buttons[0];
     for (const button of buttons) button.tabIndex = button === active ? 0 : -1;
   }, [page, model, Boolean(onMark), extras]);
 

@@ -75,8 +75,10 @@ export default function FilterEditor({ widget, cubes, onChange }) {
 
   const isUnary = UNARY.has(operator);
   const isDatePair = DATE_PAIR.has(operator);
-  const defaultCount = isUnary ? 0 : isDatePair ? 2 : 1;
-  const entered = Array.from({ length: defaultCount }, (_, index) => String(defaults[index] ?? '').trim());
+  const multi = ['equals', 'notEquals'].includes(operator) && ['string', 'number'].includes(type);
+  const defaultCount = isUnary ? 0 : isDatePair ? 2 : multi ? Math.max(1, defaults.length) : 1;
+  const inputs = Array.from({ length: defaultCount }, (_, index) => String(defaults[index] ?? '').trim());
+  const entered = multi ? inputs.filter(Boolean) : inputs;
   const hasDefault = entered.some(Boolean);
   const canUseCountry = type === 'string' && operator === 'equals';
   const useCountry = canUseCountry && fromCountry;
@@ -145,7 +147,7 @@ export default function FilterEditor({ widget, cubes, onChange }) {
           onChange={(event) => {
             setOperator(event.target.value);
             setDefaults([]);
-            setDefaultsDirty(false);
+            setDefaultsDirty(true);
             setFromCountry(false);
           }}>
           {operators.length === 0
@@ -156,7 +158,18 @@ export default function FilterEditor({ widget, cubes, onChange }) {
       <Field label={strings.label}>
         <input type="text" value={label} onChange={(event) => setLabel(event.target.value)} />
       </Field>
-      {operator && defaultCount === 1 && (
+      {multi && !useCountry && <>
+        {inputs.map((_, index) => (
+          <Field key={index} label={index ? 'Default value ' + (index + 1) : strings.defaultValue}>
+            {defaultInput(index)}
+          </Field>
+        ))}
+        <Button disabled={!inputs.every(Boolean) || inputs.length >= 100} onClick={() => setDefaults([...defaults, ''])}>
+          Add default value
+        </Button>
+        {inputs.length > 1 && <small>Clear an entry to remove it on save.</small>}
+      </>}
+      {operator && !multi && defaultCount === 1 && (
         <Field label={strings.defaultValue}>{defaultInput(0)}</Field>
       )}
       {operator && isDatePair && (

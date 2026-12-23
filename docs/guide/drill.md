@@ -29,8 +29,8 @@ visible in browser history and to anyone you send the link to.
 Dashboard editors can choose **Link name** in edit mode. Enter a unique name of up to 64 lowercase letters,
 digits and single hyphens. Save to make it active. Clearing or changing the name breaks links using the old name.
 
-For example, the demo product category dimension defines this link. The destination dashboard uses
-`category-detail` as its link name. The value of `sales.category` comes from the selected row.
+For example, the demo product category dimension defines this link. On a fresh seed the destination dashboard uses
+`category-detail` as its link name. For an existing installation, apply migration 0012 during the upgrade and set this name on **Sales overview** in Edit mode. The value of `sales.category` comes from the selected row.
 
 ```yaml
 links:

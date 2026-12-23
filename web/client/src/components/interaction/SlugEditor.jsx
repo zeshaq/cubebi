@@ -20,7 +20,7 @@ export default function SlugEditor({ id, slug, onSaved }) {
   useEffect(() => {
     setValue(slug ?? '');
     setError(null);
-  }, [slug]);
+  }, [id, slug]);
 
   if (!id) return null;
 

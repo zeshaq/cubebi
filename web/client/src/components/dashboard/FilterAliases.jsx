@@ -30,9 +30,10 @@ export default function FilterAliases({ widget, cubes, onChange }) {
     }))
     .filter((group) => group.candidates.length > 0);
 
-  if (!groups.length) return null;
+  if (!groups.length && !stored.length) return null;
 
   const selectedFor = (group) => group.candidates.find((field) => stored.includes(field.name))?.name || '';
+  const unavailable = stored.filter(name => !groups.some(group => selectedFor(group) === name));
   const selected = stored;
   const atCap = selected.length >= MAX_ALIASES;
 
@@ -68,6 +69,12 @@ export default function FilterAliases({ widget, cubes, onChange }) {
           </label>
         );
       })}
+      {unavailable.length > 0 && <div>
+        <p>{unavailable.length} saved mappings are unavailable for this account.</p>
+        <button type="button" onClick={() => onChange({ also: stored.filter(name => !unavailable.includes(name)) })}>
+          Remove unavailable mappings
+        </button>
+      </div>}
       <p className="muted small" aria-live="polite">{selected.length} of {MAX_ALIASES} aliases selected.</p>
     </fieldset>
   );
