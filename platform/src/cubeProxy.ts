@@ -101,16 +101,16 @@ const realNowSeconds = (): number => Math.floor(Date.now() / 1000);
 // containing SQL and filter values. Neither callers nor logs get those entries.
 async function cancelAtCube(url: string, token: string, ids: string[]): Promise<number> {
   if (!ids.length) return 0;
-  const signal = AbortSignal.timeout(10000);
+  let failed = 0;
   let count = 0;
   // Limit fan-out for a request that polled for a long time.
   for (let i = 0; i < ids.length; i += 4) {
-    const counts = await Promise.all(
+    const counts = await Promise.allSettled(
       ids.slice(i, i + 4).map(async (id) => {
         const response = await fetch(url + '/cubejs-api/v1/running-query/' + id, {
           method: 'DELETE',
           headers: { Authorization: token, 'x-request-id': randomUUID() },
-          signal,
+          signal: AbortSignal.timeout(10000),
           redirect: 'error',
         });
         if (!response.ok) {
@@ -121,8 +121,12 @@ async function cancelAtCube(url: string, token: string, ids: string[]): Promise<
         return Array.isArray(body?.result) ? body.result.length : 0;
       }),
     );
-    for (const n of counts) count += n;
+    for (const result of counts) {
+      if (result.status === 'fulfilled') count += result.value;
+      else failed++;
+    }
   }
+  if (failed) throw new Error('Cancellation incomplete');
   return count;
 }
 
@@ -198,15 +202,15 @@ async function forwardToCube(
       .type(type)
       .send(await upstream.text());
   } catch (e) {
-    if (decided !== 'cube.cancel')
-      console.error(`Cube request failed (${req.method} ${path}):`, e instanceof Error ? e.message : String(e));
+    if (decided === 'cube.cancel') console.error('Cube cancellation failed (502)');
+    else console.error(`Cube request failed (${req.method} ${path}):`, e instanceof Error ? e.message : String(e));
     res.status(502).json({ error: 'Cube is unreachable' });
   } finally {
     // An in-flight load may have queued another step after the first DELETE.
     const retry = finish?.();
     if (retry?.length) {
       const token = cubeTokenFor(session, identity.realRole, opts.cubeApiSecret, (opts.nowSeconds ?? realNowSeconds)());
-      void cancelAtCube(opts.cubeUrl, token, retry).catch(() => {});
+      void cancelAtCube(opts.cubeUrl, token, retry).catch(() => console.error('Cube cancellation retry failed'));
     }
   }
 }
