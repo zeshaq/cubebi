@@ -32,6 +32,8 @@ Before adding identity, give the codebase the structure it needs to grow safely.
 | 1.1.13 | Nine build slots instead of three, building ahead on a finished package before it is merged, packages with disjoint files side by side whatever they change, and documentation merged while agents work (added on the owner's word, 2026-12-22) | M | 1.1.8 | ☐ |
 | 1.1.14 | Three API faults: a null report description, an id above 2147483647 and a fractional query-log `limit` answer 400 and name the value, instead of 500 (added on the owner's word, 2026-12-22; plan 2.7, "API faults") | S | 1.6.2 | ✅ |
 
+| 1.1.15 | Codex as an additional orchestration, build and independent review client: role and model definitions, launch evidence, protected configuration and an isolated trial. Retain Claude Code and Kimi compatibility (owner decision 2026-12-23). | M | 1.1.13 | ☐ |
+
 ### 1.2 Keycloak
 
 | ID | Task | Size | Depends on | Status |
@@ -292,3 +294,5 @@ providers. See the [backlog](backlog).
   review counts when its report names Opus 5.6 and the launch's record shows `xhigh`. Nothing else about the gates changes, and reviews before this day stand.
 - 2026-12-23: Task 1.1.14 built (plan 2.7, "API faults"): a null report description and a fractional query-log `limit` answer 400 and
   name the field. Ids above 2147483647 had been fixed by folders (1.6.2); their missing API cases were added.
+
+- 2026-12-23: The owner asked Codex to take over development and retain the Claude configuration for future reversion. Task 1.1.15 and plan 1.1 package 14 record the proposed transition. The previous Claude rehearsal was stopped on the owner’s instruction; the permissions work remains in slot 1.
