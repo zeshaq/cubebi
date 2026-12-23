@@ -107,6 +107,9 @@ jobs:
       - name: Install (npm ci)
         run: npm ci --no-audit --no-fund
 
+      - name: Builder and test pool isolation
+        run: python3 ../tests/builder_pool_test.py
+
       - name: Unit tests (npm test)
         run: npm test
 

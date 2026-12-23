@@ -9,6 +9,34 @@ On 2026-12-23 the owner approved replacing the heavy development loop with a lig
 
 Formal review gates, mandatory fingerprints, complete per-package rebuild rehearsals, model launch attestation and detailed review records are deferred until the production readiness checkpoint (task [5.10.6](/roadmap/phase-5-ops-modeling-lakes)). The detailed workflow below is retained as the comprehensive procedure for that checkpoint and for Claude Code if the owner restores it. During Codex development, the lightweight instructions govern the work loop and merge requirements; the technical product, slot, migration, realm and secret invariants still apply. No prior review result is relabelled as an approval under the new process.
 
+### Source builders and test workers
+
+The Codex coordinator can launch up to **20 OpenCode builders**. Each has a branch and source worktree, such as `builder/10` in `cubebi-builder10`. The builder number never selects a network, volume, port or Docker project. The existing single-digit slots and the Claude and Kimi launchers retain their original meanings.
+
+From the main checkout, use Python 3, Git and OpenCode with the locally configured model alias `comptech/comptech-ai`. Keep credentials out of briefs. For example, after preparing two independent text briefs outside the checkout, run the following commands.
+
+```sh
+./scripts/builder-pool.py init
+./scripts/builder-pool.py status
+./scripts/builder-pool.py build 1 /path/to/first-brief.txt &
+first=$!
+./scripts/builder-pool.py build 20 /path/to/second-brief.txt &
+second=$!
+wait "$first"
+wait "$second"
+```
+
+Each run pins `main` or the supplied `--base REF` once. A busy builder, unexpected branch, dirty worktree (including ignored files) or history that cannot fast-forward is refused. Review all edits even after a failed run. The temporary OpenCode settings disable shell, delegation, external directories and web tools. They are tool permissions, not an OS sandbox. The coordinator checks the diff, runs the secret check from the main checkout with `--repo` pointing to the source worktree, and commits the accepted files there. Reuse a branch after its commits are merged. Preserve divergent work before switching to another task.
+
+**Testing.** Workers 1, 2, 4 and 9 are the four candidates. To reserve one, first confirm its existing work is idle and clean and it has no kept stack. In that numbered worktree create the branch `test-worker/N` from main (replace N with its slot number). On later updates fast-forward that branch to main while idle. Use the existing scratch directories under `/tmp/cubebi-scratch` and rehearsal tickets. Do not use reserved workers manually. To release a worker for another workflow, wait for its jobs to finish and switch it off that branch.
+
+```sh
+./scripts/builder-pool.py test builder/01
+./scripts/builder-pool.py test builder/20 --stack
+```
+
+Only submit reviewed commits. The first command runs the web tests with Node in a temporary archive. The second runs the existing isolated rebuild and integration tests against the submitted commit. Test submissions wait for an available worker for up to 90 minutes by default (`--wait` sets seconds, zero tries once). Every job resolves the commit before waiting. Test and builder locks are separate and shared across checkouts. A test releases its worker on exit. A dirty worktree or kept rehearsal directory prevents reuse. Check interrupted jobs before restarting. A full rehearsal still obeys its own disk and ticket limits. A web test needs neither a stack nor its own database.
+
 ## Where things are written down
 
 | Question | Where the answer lives |
