@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Run after npm ci and npm run build in platform. Only an isolated local socket
+# connects this test to its throwaway PostgreSQL. There are no published ports.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dir=$(mktemp -d)
+mkdir "$dir/socket"
+chmod 777 "$dir/socket"
+image=$(awk '$1=="image:" && $2 ~ /^postgres:.*@sha256:/ {print $2; exit}' docker-compose.yml)
+container=''
+cleanup() {
+  if [[ -n "$container" ]]; then docker stop "$container" >/dev/null; fi
+  rmdir "$dir/socket" "$dir"
+}
+trap cleanup EXIT
+container=$(docker run -d --rm --network none --mount "type=bind,source=$dir/socket,target=/var/run/postgresql" \
+  -e POSTGRES_USER=owner -e POSTGRES_DB=owner -e POSTGRES_HOST_AUTH_METHOD=trust "$image" -c listen_addresses='')
+for i in {1..60};do
+  if docker logs "$container" 2>&1 | grep 'PostgreSQL init process complete' >/dev/null &&
+     docker exec "$container" pg_isready -q -U owner -d owner; then break; fi
+  sleep 1
+done
+docker exec "$container" psql -X -v ON_ERROR_STOP=1 -U owner -d owner \
+  -c 'CREATE USER bi_app' -c 'CREATE DATABASE bi_app OWNER bi_app'
+cd platform
+export APP_DB_URL="postgres://bi_app@localhost/bi_app?host=$dir/socket"
+node dist/migrate-main.js
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import {inTransaction} from './dist/db.js';
+import {controlSchedule} from './dist/jobs/controls.js';
+import {makeQueue,recover,tick,dispatch} from './dist/jobs/runner.js';
+const pool=new pg.Pool({connectionString:process.env.APP_DB_URL});
+const boss=makeQueue(process.env.APP_DB_URL);
+const query=async(sql)=> (await pool.query(sql)).rows;
+try {
+  await boss.start();
+  const runs=[];
+  const handlers=new Map([['report.run',{repeatable:true,run:async job=>{runs.push(job.target_id);}}]]);
+  await recover(pool,boss,handlers);
+  await query(`INSERT INTO public.schedules(kind,target_id,owner_sub,issuer,form,next_run_at)
+    SELECT 'report.run',n,'owner'||n,'issuer','{"every":"hour","minute":0,"timeZone":"UTC"}',date_trunc('hour',now())-interval '3 hours'
+      FROM generate_series(1,2) n`);
+  const control=action=>inTransaction(pool,db=>controlSchedule(db,1,action));
+  assert.equal(await control('pause'),true);
+  assert.equal(await control('pause'),false);
+  assert.equal(await control('resume'),true);
+  assert.equal(await control('resume'),false);
+  await query("UPDATE public.schedules SET next_run_at=date_trunc('hour',now())-interval '3 hours'");
+  await tick(pool,boss,new Map());
+  assert.deepEqual(await query('SELECT id FROM public.job_runs'),[]);
+  await tick(pool,boss,handlers);
+  await tick(pool,boss,handlers);
+  assert.deepEqual(await query("SELECT missed_count FROM public.job_runs WHERE status='missed'"),[{missed_count:3},{missed_count:3}]);
+  assert.equal((await query("SELECT id FROM public.job_runs WHERE status='queued'")).length,2);
+  await assert.rejects(query("UPDATE public.job_runs SET status='unknown'"),{code:'23514'});
+  await assert.rejects(query("UPDATE public.job_runs SET status='queued'"),{code:'23505'});
+  await recover(pool,boss,handlers);
+  await dispatch(pool,boss,handlers);
+  assert.deepEqual(runs.sort(),[1,2]);
+  await query("UPDATE public.schedules SET next_run_at=now(),failures=4 WHERE id=1");
+  const failing=new Map([['report.run',{repeatable:true,run:async()=>{throw Error('test failure');}}]]);
+  await tick(pool,boss,failing);
+  for(const attempt of [1,2,3]){
+    await dispatch(pool,boss,failing);
+    const [{status,tries,delay}]=await query(`SELECT status,attempt AS tries,round(extract(epoch from (retry_at-now())))::int AS delay
+      FROM public.job_runs WHERE schedule_id=1 ORDER BY id DESC LIMIT 1`);
+    assert.equal(tries,attempt);
+    if(attempt===3){
+      assert.equal(status,'failed');
+      assert.equal((await query("SELECT reason FROM public.schedules WHERE id=1"))[0].reason,'failures');
+      break;
+    }
+    assert.equal(status,'queued');
+    assert.ok(Math.abs(delay-(attempt===1?60:300))<5);
+    await query("UPDATE public.job_runs SET retry_at=now() WHERE status='queued'");
+    await recover(pool,boss,failing);
+  }
+  await query("UPDATE public.schedules SET state='active',reason='',failures=0");
+  await query("UPDATE public.schedules SET form='{}',next_run_at=now()");
+  await tick(pool,boss,handlers);
+  assert.equal((await query("SELECT id FROM public.schedules WHERE reason='bad_schedule'")).length,2);
+  console.log('Worker smoke test passed.');
+}finally{
+  await boss.stop();
+  await pool.end();
+}
+JS

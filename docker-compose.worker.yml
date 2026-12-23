@@ -1,0 +1,30 @@
+# Optional worker overlay: `docker compose -f docker-compose.yml -f docker-compose.worker.yml up -d worker`.
+# Uses the shared platform image with a different command (plan 4.1, C2); the platform
+# Dockerfile sets a CMD and no ENTRYPOINT, so `command` below replaces it.
+# Foundation only: it never queries Cube or signs in, so APP_DB_URL is its only
+# environment value — no Cube or session secrets.
+services:
+  worker:
+    image: cubebi-platform:local
+    pull_policy: never
+    container_name: cubebi-worker
+    command: ["node", "dist/worker-main.js"]
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      APP_DB_URL: postgres://bi_app:${APP_DB_PASSWORD:?set in .env}@db:5432/bi_app
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    tmpfs:
+      - /tmp:size=64m
+    healthcheck:
+      test: ["CMD", "node", "dist/worker-main.js", "--health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks: [cubebi-net]
