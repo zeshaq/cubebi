@@ -153,6 +153,8 @@ export default async function dashboard(t) {
     for (const report of ['Top products', 'Revenue by channel']) {
       const before = await page.count('.tile');
       await page.choose('.toolbar select', report);
+      t.equal(await page.count('.tile'), before, 'choosing alone adds no tile');
+      await page.click('.toolbar button', 'Add report');
       await page.waitFor((n) => document.querySelectorAll('.tile').length === n, `the tile of ${report}`, { args: [before + 1] });
       await page.settled();
     }
@@ -223,9 +225,23 @@ export default async function dashboard(t) {
       await page.waitFor(() => document.querySelector('.canvas-text')?.closest('[data-widget]').style.gridColumnStart === '2', 'the note moved one column');
       t.equal(puts(), before + 2, 'one additional save on pointer drop');
     }
+    await page.choose('select[aria-label="Add layout"]', 'Tabs');
+    await page.waitFor(() => document.querySelector('.canvas-tabs'), 'saved tabs');
+    await page.click('.canvas-tabs button', 'Details');
+    t.equal(await page.text('.canvas-tabs [aria-pressed="true"]'), 'Details', 'active tab');
+    await page.click('.toolbar button', 'Add filter');
+    await page.click('.add-dashboard-filter button', 'Save');
+    await page.waitFor(() => document.querySelector('.canvas-filter input'), 'saved dimension control');
+    await page.click('.toolbar input[type=checkbox]');
+    await page.waitFor(() => document.querySelector('.toolbar input[type=checkbox]').checked, 'saved cross-filter setting');
     await page.click('.page-actions button', 'Done');
     await page.waitFor(() => document.querySelector('.canvas-text')?.innerText.includes('Weekly highlights'), 'the saved note');
     t.equal(await page.count('.canvas-handle'), 0, 'the handles disappear after Done');
+    await page.fill('.canvas-filter input', 'Web,Store');
+    await page.click('.canvas-filter button', 'Apply');
+    await page.waitFor(() => document.querySelector('.dashboard-picks'), 'an active filter');
+    await page.click('.dashboard-picks button', 'Reset filters');
+    await page.waitFor(() => !document.querySelector('.dashboard-picks'), 'filters reset');
     await page.click('.page-actions button', 'Edit');
     await page.click('.more-menu > button', 'More actions');
     await page.waitFor(() => document.activeElement?.getAttribute('role') === 'menuitem', 'focus on the first menu item');

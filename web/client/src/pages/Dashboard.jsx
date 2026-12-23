@@ -302,6 +302,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const writes = roleWrites && mayEdit(d);
   const current = useRef(null); // the dashboard as it is now, read by the queue when a change's turn comes
   const [viewRange, setViewRange] = useState(undefined);
+  const [selectedReport, selectReport] = useState('');
   const [reports, setReports] = useState([]);
   const [loadError, setLoadError] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -423,7 +424,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
     focusAfter.current = null;
     const now = document.activeElement;
     if (now && now !== document.body) return;
-    held.places.find((el) => el?.isConnected)?.focus();
+    held.places.find((el) => el?.isConnected && !el.disabled)?.focus({ preventScroll: true });
   }, [errors]);
 
   // Below 1200 px the open panel lies over the right side of the page: its tile is scrolled into view.
@@ -497,7 +498,8 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
     // control replaces it, and only the latest one's end clears it. A retry shows its value only once it goes ahead, so a
     // newer change's value stays shown while the retry waits for its turn.
     const token = {};
-    const mark = () => key && setPending((p) => ({ ...p, [key]: { value: pendingValue(change), token } }));
+    const mark = () => key && setPending((p) =>
+      retryOf && p[key] ? p : { ...p, [key]: { value: pendingValue(change), token } });
     if (!retryOf) mark();
     const done = () => key && setPending((p) => {
       if (p[key]?.token !== token) return p;
@@ -708,6 +710,9 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const panelItem = isEditing && panelId !== null ? d.items.find((i) => i.id === panelId) : null;
   const panelIndex = panelItem ? d.items.indexOf(panelItem) : -1;
   const layout = d.layout;
+  // The older width/order endpoints repack the entire dashboard into two columns.
+  const simpleLayout = !layout || layout.widgets.every(w => w.type === 'chart'
+    && [6, 12].includes(w.position.w) && w.position.h === 4);
   const selectedId = panelItem ? 'tile-' + panelItem.id : widgetId;
   const entry = isEditing && selectedId && layout ? [...walk(layout.widgets)].find(({ widget }) => widget.id === selectedId) : null;
   const panelOpen = Boolean(panelItem || entry);
@@ -739,7 +744,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
     const what = errorWhat(error, strings, outside);
     const extra = [error.landed && strings.addLanded, !error.reloadOnly && !error.reread && strings.rereadFailed].filter(Boolean);
     return (
-      <div key={key} data-error={key}>
+      <div key={key} data-error={key} onFocus={() => holdFocus(key)}>
         <ErrorState
           what={what}
           message={[error.message, ...extra].join(' ')}
@@ -758,7 +763,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
       if (!isRoleRefusal(entry[1].message)) return errorBlock(entry);
       if (entry[0] !== refused[0]) return null;
       return (
-        <div key="role-refusals" data-error={refused.join(' ')} className="row" role="alert">
+        <div key="role-refusals" data-error={refused.join(' ')} onFocus={() => holdFocus(refused[0])} className="row" role="alert">
           <NoAccess compact />
           <Button variant="link" onClick={() => dismissError(refused)}>{strings.dismiss}</Button>
         </div>
@@ -831,15 +836,18 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           <select
             ref={addRef}
             aria-label={strings.addReportLabel}
-            value=""
-            onChange={(e) => {
-              const report = reports.find((x) => String(x.id) === e.target.value);
-              if (report) save({ kind: 'add', reportId: report.id, width: addWidth(report) });
-            }}
+            value={selectedReport}
+            onChange={e => selectReport(e.target.value)}
           >
             <option value="">{strings.addReport}</option>
             {reports.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+          <Button disabled={!selectedReport} onClick={() => {
+            const report = reports.find(x => String(x.id) === selectedReport);
+            if (report) save({ kind: 'add', reportId: report.id, width: addWidth(report) });
+            selectReport('');
+            addRef.current?.focus();
+          }}>Add report</Button>
           <Button href="#/explore">{strings.newReport}</Button>
           {layout && <>
             <WidgetTools save={save} />
@@ -900,6 +908,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
       >
         {panelItem && (
           <>
+            {simpleLayout && <>
             <div className="field">
               <span>{strings.width}</span>
               <SegmentedControl
@@ -913,6 +922,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
               {moveButton(-1, strings.moveEarlier)}
               {moveButton(1, strings.moveLater)}
             </div>
+            </>}
             <div className="panel-remove">
               <Button variant="danger" onClick={() => save({ kind: 'remove', itemId: panelItem.id })}>{strings.remove}</Button>
               <p className="muted small">{strings.removeNote}</p>

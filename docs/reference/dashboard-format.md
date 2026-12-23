@@ -9,8 +9,28 @@ A dashboard is one JSON document. This page describes format version 1. Its rule
 `platform/schemas/dashboard-v1.schema.json` and, for what a schema cannot say, in `platform/src/dashboardFormat.ts`. If this page and the
 code differ, the code is right. The reasons are in [ADR 0050](/decisions/0050-dashboard-document).
 
-**Not in use yet.** The format and its validator exist; no page or request reads or writes such a document so far. Task 2.1.2 stores
-dashboards in it.
+Migration 0010 converts existing dashboards in place. Half-width tiles occupy six columns and wide tiles occupy twelve.
+Report links and grants stay in their original tables. The [API](/reference/http-api#dashboards) returns a layout with tile IDs
+and checks access to each report separately.
+
+## Editing and viewing
+
+Choose **Edit** to move or resize a widget. Drag its handle or focus the handle and use the arrow keys. Enter saves the move
+and Escape cancels it. At narrow widths the dashboard reads as one column and the settings panel offers numeric grid fields.
+Changes save immediately. Use **Add layout** for a stack, grid or two tabs, then **Move to** in a widget's settings to place it
+in a group. Move the contents out before removing a group. Text accepts headings, bullets, emphasis, inline code and HTTP(S)
+links. HTML displays as text.
+
+**Add filter** offers dimensions in visible JSON reports. Set an optional default and label. In view mode, enter one or more
+comma-separated values and choose **Apply**. Clear removes that filter and **Reset filters** restores the saved values.
+A filter reaches reports using the same cube. SQL retains its own query. Enable **Cross-filter charts** to let viewers
+[select a mark](/reference/charts/#dashboard-filters) and filter other matching charts. Use a chart's settings to opt out.
+Selections last until reset or navigation. Filter labels, defaults and notes are visible to everyone who can view the dashboard.
+
+**Export layout** downloads a v1 file with report UUIDs, widget text and filter defaults. It omits query definitions, results
+and permissions. Keep that file private if the dashboard contains sensitive text. **Import layout** replaces the layout after
+confirmation. Both actions require editing rights and visibility of every report. The destination must already have the same
+reports, including repeated tiles. Import keeps the destination title, description, date range and permissions.
 
 ## The document
 
@@ -92,12 +112,7 @@ may still change without a new format version.
 
 | Type or setting | State |
 |---|---|
-| `text` | Not stored yet; may change |
-| `filter` | Not stored yet; may change |
 | `time-grain`, `field-switcher` | Not stored yet; may change |
-| `stack`, `grid` | Not stored yet; may change |
-| `tabs` | Not stored yet; may change |
-| Setting `crossFilter` | Only `false`; may change |
 | Setting `refresh` | Only `null` or left out; may change |
 | Setting `timeZone` | `null`, or a zone from the install's list, spelled as there |
 

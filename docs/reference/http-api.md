@@ -181,6 +181,7 @@ The 400 texts of a report, beside the shared ones:
 
 | Field | Type | Meaning |
 |---|---|---|
+| `uid` | UUID | Stable reference for dashboard layout files |
 | `id` | number | |
 | `name`, `description` | text | |
 | `query` | object | What was sent. The order of the fields inside may differ |
@@ -212,10 +213,16 @@ The 400 texts of a report, beside the shared ones:
 | Request | Permission | Answer |
 |---|---|---|
 | `GET /api/dashboards` | `content.read` | 200 with a list of dashboards, the last changed first, each with `item_count` |
-| `GET /api/dashboards/:id` | `content.read` | 200 with the dashboard and its `items`, or 404 |
+| `GET /api/dashboards/:id` | `content.read` | 200 with the dashboard, its `layout` and its `items`, or 404 |
 | `POST /api/dashboards` | `content.write` | 201 with the new dashboard |
 | `PUT /api/dashboards/:id` | `content.write` | 200 with the changed dashboard, or 404. With `folder_id` alone it only moves the dashboard ([Folders](#put-something-in-a-folder)) |
 | `DELETE /api/dashboards/:id` | `content.write` | 204, also when there was no such dashboard. Its tiles go too, their reports stay |
+
+A separate `PUT` with only `{"layout":{"widgets":[...],"crossFilter":false}}` saves the canvas. The widgets follow the
+[dashboard format](dashboard-format) with one difference. Each chart has the ID `tile-<item id>` and omits `report`.
+The server resolves that reference. Sending a report reference or invalid layout returns 400. Missing or stale tile IDs return
+409. Use the item routes to change which reports appear. Use the canvas to reorder or resize charts inside groups.
+The raw stored document stays private. A viewer lacking report access sees the tile placement and a null report.
 
 **What to send:**
 
