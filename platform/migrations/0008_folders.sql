@@ -14,8 +14,13 @@
 -- Going back to a version before this one is not a rollback: the earlier runner refuses a database that holds 0008
 -- ("migrated by newer code"), so the way back is an owner-decided restore of bi_app from the backup taken before the
 -- deploy (docs/runbooks/rebuild.md).
+-- The three tables this file changes are locked first, in the order the platform's requests take them (adding a tile locks
+-- dashboards, then reports, then writes its record): the version before this one still serves while this file runs, and with
+-- another order one such request and this file could each wait for the other.
 -- Applied by platform/src/migrate.ts as bi_app, in one transaction with its schema_migrations row. Never edit this
 -- file once it has been applied anywhere: a correction is a new migration.
+
+LOCK TABLE public.dashboards, public.reports, public.audit_log IN ACCESS EXCLUSIVE MODE;
 
 CREATE TABLE public.folders (
   id         serial      PRIMARY KEY,

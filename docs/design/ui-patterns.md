@@ -9,7 +9,7 @@ behaviour, and the look is the one defined by the tokens below.
 
 ## The eight patterns
 
-1. **One left navigation rail**, grouped by task: "Look" (Dashboards, Reports), "Build" (Explore, Data model) and
+1. **One left navigation rail**, grouped by task: "Look" (Home, since task 1.6.2, Dashboards, Reports), "Build" (Explore, Data model) and
    "Manage" (Audit log, since task 1.7.2; only an Admin sees it). Account and theme sit at its foot. The rail collapses to
    icons. *(`ui/Shell.jsx`, since task 2.0.2; see [The shell](#the-shell).)*
 2. **One page-header shape:** a breadcrumb, then the title, then the page's actions on the right in a fixed order: the
@@ -112,7 +112,7 @@ export default async function example(t) {
 | IconButton | `ui/IconButton.jsx` | A button that shows only an icon. Its `label` is required: `requireLabel` (`ui/a11y.js`) throws in every build when it is missing. The label is also its native tooltip | Native button |
 | Menu | `ui/Menu.jsx` | A short list of actions behind a button (the account menu, and a page header's "more" menu: Explore's "Save as new"). Anything that is not an action (a heading, a status line) sits beside the menu, not in it. A trigger that is not plain text (an icon) needs `triggerLabel`, checked like an IconButton's name | Enter, Space or ArrowDown opens on the first item, ArrowUp on the last; arrows, Home and End move; Escape closes and returns focus to the button; Tab closes and moves on. The open menu starts from the side of its button that has more room in the window, measured as it opens, and is never wider than that room, so that a finger reaches every item at 390 px (the account menu in the rail always opens to the right) |
 | Tooltip | `ui/Tooltip.jsx` | A short description beside a control, on hover or focus. It adds to the control's name, never replaces it. With `describes={false}` it only shows a name that is already the control's (the collapsed rail's items) and is hidden from assistive technology, so the name is not read twice. `placement="beside"` is for a long text: it wraps, beside the control and down from its top | Shown on focus; Escape hides it |
-| SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3; the dashboard's tile settings, and the panel of [View as](#view-as)). Not modal. `focusKey` names what it shows: when it changes while the panel is open (another tile's Settings), the panel counts as opened again for the new thing | Takes focus (its close button) when it opens, and again when `focusKey` changes; Escape or its close button closes it and returns focus to the control that last opened it |
+| SidePanel | `ui/SidePanel.jsx` | Settings while the page stays in view (pattern 3; the dashboard's tile settings, and the panel of [View as](#view-as)). Not modal. `focusKey` names what it shows: when it changes while the panel is open (another tile's Settings), the panel counts as opened again for the new thing | Takes focus (its close button) when it opens, and again when `focusKey` changes; Escape or its close button closes it and returns focus to the control that last opened it. When something beside it closes it (a menu item that opens a dialog), focus stays where the person is |
 | Dialog | `ui/Dialog.jsx` | A confirmation: "Sign out everywhere?", "Delete this?". One exception holds a field: Explore's save dialog, which asks for a new report's name (D-2.0-d). `initialFocus` (a ref) names the control focus starts on, and `describedBy` the element that describes the dialog (default: its body) | Modal; opens on Cancel, or on the `initialFocus` target when one is given (the save dialog's name field, its text selected so that typing replaces it; Enter there confirms); Escape cancels; closing returns focus to the opener. While the confirmed action runs it stays open, also when the browser closes it by itself, so its outcome is shown in it. The modal makes the page behind it inert (the sign-in service banner included), so an action that can wait without an end is not left busy for that wait: the dialog offers the way out itself (the account menu's "Sign out everywhere": "Try again", and Cancel, which drops the waiting request). With `cancelable`, Cancel and Escape still work while it is busy, for an action not yet sent that can still be dropped (the dashboard's delete waiting for the saves before it). `onCancel` may be called twice for one close (a cancel event the browser does not let it stop, then its own check of the close), so a caller's handler must be safe to call twice. It is rendered into the page's body (a portal), so a hidden container (the closed navigation overlay) never hides an open dialog |
 | Shell | `ui/Shell.jsx` | The app around every page of a signed-in person: the navigation rail (pattern 1) with the account menu and the theme at its foot, and the page beside it. See [The shell](#the-shell) | The rail's links in order, then the theme, the account menu and the collapse button. Narrow screens: the menu button opens an overlay that holds focus; Escape, its close button or an item closes it and returns focus to the menu button |
 | ViewAsPanel | `ui/ViewAsPanel.jsx` | An admin's "View as…" ([View as](#view-as)): a SidePanel, drawn into the page's body (a portal, as Dialog), since the menu that opens it stands in the rail | As SidePanel; when it closes focus returns to the account menu's button, on a narrow screen to "Open navigation" |
@@ -218,14 +218,18 @@ a folder, the places something may go, the bodies it sends, what a failure says)
 - **With `content.write`:** "New folder" (the primary action, for the folder that is open), "Move" on each report and dashboard, and a menu
   on each folder (Rename, Move, Delete), which an open folder has under "More actions".
 - **New folder, Rename and Move** open the side panel (pattern 3), whose form Enter submits. The page makes room for it as
-  the dashboard does (below) and stays in use: another row's Move takes the panel over. Move's picker lists Home and every folder
-  by its whole path ("Sales / Europe"), without the moved folder and what is inside it; equal paths carry their number. Choosing
-  the place it already has sends nothing. **Delete** asks in a Dialog.
+  the dashboard does (below) and stays in use: another row's Move takes the panel over, and choosing again what the panel already shows
+  keeps what was typed or chosen and takes focus back into it. Move's picker lists Home and every folder
+  by its whole path ("Sales / Europe"), without the moved folder and what is inside it; equal paths carry their number. The
+  chosen path stands under the picker as text that wraps, since the closed picker cuts a long one off. Choosing
+  the place it already has sends nothing. A name of more than 200 characters is refused by the page, before anything is sent. **Delete** asks in a Dialog.
 - **A failure** stays in the panel or dialog, in the server's words (too deep, into its own branch); a folder that is not empty adds what
   to do. The lists are read again behind it, so a place that is gone leaves the picker, which then shows a place that still exists.
 - **While the sign-in service does not answer,** the panel or dialog says that nothing has been changed yet; "Try again" sends the one
   request now, Cancel or Escape drops it.
-- **Focus** returns to the control that opened the panel or dialog, and to "New folder" when its row has gone.
+- **Focus** returns to the control that opened the panel or dialog, and to "New folder" when its row has gone. After the open folder is
+  deleted, the page of the folder it was in says "Folder deleted" and has the focus on "New folder". When the open folder was deleted by
+  someone else, an open panel stays, and closing it leads to "Go to Home".
 
 ## The dashboard
 

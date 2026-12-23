@@ -6,3 +6,7 @@
 4. **ADR numbers are reserved,** above every Phase 1 claim: 2.1/2.2 0050, 2.3 0051, 2.4/2.5 0052, 2.6 charts 0053, 2.6 tables 0054, 2.7 0055, 2.8/2.9 0056 (content files) and 0059 (workbooks), 2.1/2.2 also 0057 (language) and 0058 (grid); 3.1/3.3 0060 (agent service) and 0062 (way out to the model), 3.2 and 3.5 to 3.8 0061; 4.1/4.2 0070 (renderer), 0072 (worker and queue) and 0074 (rights within 24 hours), 4.3 to 4.6 0071 and 0073 (storage). A plan that needs a second one asks.
 5. **Dashboard storage** (2.1 package 4) carries for the other epics: `dashboards.uid`, a `slug`, and widget ids numbered within the dashboard, never a tile's serial id.
 6. **Borders between the epics** (settled at gate P, 2026-12-22): `components/Chart.jsx` belongs to 2.6 charts package 1; `components/DataTable.jsx`, once that package has created it, to 2.6 tables; totals from extra queries to 2.6 tables package 3; period arithmetic to 2.7 package 1; the picks of a cross-filter to 2.3, and their change into Cube filters to 2.4 package 1; schedules and their one store to 4.4 and 4.1 package 4; the AI tools to the platform (3.1).
+
+**The size of the client** has two lines for every package that adds client code: S6 of plan 2.6 (charts), 900 kB for what `index.html`
+loads and 1,200 kB for the file with ECharts. Until package 5 of that plan has split the script, a package reports how much it adds. From then on
+the browser run checks both lines; over one, the package waits for a plan revision before its merge.

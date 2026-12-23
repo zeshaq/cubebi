@@ -100,7 +100,7 @@ describe('through the app', () => {
     const head = await app.send(s, 'HEAD', '/api/folders');
     expect([head.status, head.body]).toEqual([200, undefined]);
     expect(app.texts()).toEqual([FOLDER_SQL.list, FOLDER_SQL.list]);
-    expect(FOLDER_SQL.list).toMatch(/ORDER BY name, id$/);
+    expect(FOLDER_SQL.list).toMatch(/ORDER BY lower\(name\), name, id$/);
   });
 
   it('GET answers 500, not a part of the tree, when a folder cannot be reached', async () => {
@@ -236,6 +236,8 @@ describe('through the app', () => {
     [{ name: null }, 'name is required'],
     [{ name: '' }, 'name is required'],
     [{ name: ' \t\n ' }, 'name is required'],
+    [{ name: '\u0085' }, 'name is required'],
+    [{ name: '\u00a0 \u0085\u2003' }, 'name is required'],
     [{ name: 5 }, 'name must be a string'],
     [{ name: ['x'] }, 'name must be a string'],
     [{ name: 'a\0b' }, 'name must not contain a NUL character'],

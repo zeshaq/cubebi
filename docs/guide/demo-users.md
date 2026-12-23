@@ -69,13 +69,13 @@ The realm role decides which features of CubeBI a person may use (task 1.5.1,
 [ADR 0031](/decisions/0031-roles-and-permissions); the full table is in the
 [configuration reference](/reference/configuration#roles-and-permissions)); the rows they see stay the access policies'
 above, whatever the role. Roles stack: each role may do everything of the roles below it. The navigation rail shows each
-role its own items: Dashboards and Reports (under "Look") for every role, Explore (under "Build") from Explorer up, and
+role its own items: Home, Dashboards and Reports (under "Look") for every role, Explore (under "Build") from Explorer up, and
 Data model from Developer up.
 
 | Role | Demo users | What they can do |
 |---|---|---|
-| Viewer | `demo-ae` … `demo-us`, `demo-finance`, `demo-viewer` | View dashboards and reports and run their queries. The Reports page opens a report on its own page, read-only; one written in Semantic SQL says "Your role does not allow this"; a dashboard's date range can be changed for the view, without saving (the page marks it "Changed for this view", with "Reset to saved"). No Explore page, no saving, editing or deleting, no Model page |
-| Explorer | `demo-explorer` | Also the Explore page, saving, editing and deleting reports and dashboards, and adding reports to dashboards. No semantic SQL (neither running nor saving such a report), no generated SQL, no Model page, no query log |
+| Viewer | `demo-ae` … `demo-us`, `demo-finance`, `demo-viewer` | View dashboards and reports and run their queries. Home shows every folder and what is in it. The Reports page opens a report on its own page, read-only; one written in Semantic SQL says "Your role does not allow this"; a dashboard's date range can be changed for the view, without saving (the page marks it "Changed for this view", with "Reset to saved"). No Explore page, no saving, editing, moving or deleting, no Model page |
+| Explorer | `demo-explorer` | Also the Explore page, saving, editing and deleting reports and dashboards, and adding reports to dashboards. On Home: creating, renaming, moving and deleting folders, everyone's, and moving any report or dashboard to another folder. No semantic SQL (neither running nor saving such a report), no generated SQL, no Model page, no query log |
 | Developer | `demo-developer` | Also semantic SQL through the API (`cubesql` and the three routes beside it; a Developer's since owner decision D-1.5-f, because cubesql's `EXPLAIN` can show the generated SQL), the generated SQL (under Explore's "Query" tab), dry runs, the Model page (and Cube's `meta` with a query string) and the query log |
 | Admin | `demo-admin` | Everything, including "view as" ([View as](/guide/view-as): one session answered as a chosen role, groups and country), the [audit log](/guide/audit-log), and the admin area (task 1.5.2) when it arrives |
 

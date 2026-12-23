@@ -313,7 +313,8 @@ button.link:hover { text-decoration: underline; background: none; }
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
   padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--hairline);
 }
-.side-panel-head h2 { margin: 0; }
+.side-panel-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.side-panel-head .icon-button { flex: none; }
 .side-panel-body { flex: 1; overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
 .view-as-text { margin: 0; line-height: 1.5; }
 .view-as-hint { margin: var(--space-1) 0 0; }
@@ -336,7 +337,7 @@ button.link:hover { text-decoration: underline; background: none; }
 }
 .dialog::backdrop { background: var(--backdrop); }
 .dialog h2 { margin: 0 0 var(--space-3); }
-.dialog-body p { margin: 0; line-height: 1.5; }
+.dialog-body p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .dialog .error { margin: var(--space-3) 0 0; }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-5); }
 
@@ -436,7 +437,8 @@ button.link:hover { text-decoration: underline; background: none; }
 /* The page header (pattern 2): a breadcrumb, the title, then the actions in a fixed order. */
 .page-header { display: flex; flex-direction: column; gap: var(--space-1); }
 .breadcrumb ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); font-size: var(--text-s); }
-.breadcrumb li { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink-2); }
+.breadcrumb li { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink-2); min-width: 0; }
+.breadcrumb a { min-width: 0; overflow-wrap: anywhere; }
 .page-header-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 /* The title takes the room the actions leave, but not less than 12rem: below that the actions wrap onto their own line
    (a narrow screen), so that a title is never squeezed into a column of letters. A long name still wraps. */

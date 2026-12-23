@@ -801,8 +801,9 @@ stopped), `damaged` (a dump cut short: its table
 of contents reads, its data does not), `earlier` (the restore run again after a failed one refuses and says to put the
 earlier one back; the drop block refuses while `public` holds no app tables and deletes nothing), `refused` (a dump
 with a `schema_migrations` row from a newer version: the migrations refuse and the platform is not started), `undo`
-(put-back after a restore that completed prints what it drops and puts back, and returns the content from before, a report
-filed in a folder inside another included, without the session row made before the restore), `older` (a dump with no `schema_migrations` and no `sessions`, its reports
+(the backup that holds a report filed in a folder inside another restores whole into a scratch database; the counts block prints
+the counts of both schemas; put-back after a restore that completed prints what it drops and puts back, and returns the content from before, that report's
+place included, without the session row made before the restore), `older` (a dump with no `schema_migrations` and no `sessions`, its reports
 still the table `charts`: the
 runner applies and records every current migration, the content is the dump's), `sessions` (a backup's `bi_app` dump
 lists the table `sessions` and no data for it, and restores with no row; a dump taken another way, holding made-up rows
@@ -1515,16 +1516,21 @@ The table `folders` in `bi_app` (migration `0008_folders.sql`):
 
 | Request | Answers |
 |---|---|
-| `GET /api/folders` | 200 with the folders at Home, by name and then id, each with its row and `children`, the same again (`[]` for none) |
+| `GET /api/folders` | 200 with the folders at Home, each with its row and `children`, the same again (`[]` for none). By name at every level, see below |
 | `POST /api/folders` with `name` and optionally `parent_id` (null or absent: at Home) | 201 with the row |
 | `PUT /api/folders/:id` with `name`, `parent_id` or both | 200 with the row. What the body does not name stays; `parent_id` null moves it to Home |
 | `DELETE /api/folders/:id` | 204, also when it is gone already; 409 `Folder is not empty` while a folder, report or dashboard is in it |
-| `PUT /api/reports/:id`, `PUT /api/dashboards/:id` with exactly `folder_id` | 200 with the row. Changes the place and nothing else, also for a report in Semantic SQL without `cube.semantic-sql` |
+| `PUT /api/reports/:id`, `PUT /api/dashboards/:id` with exactly `folder_id` | 200 with the row. Of what a person saved it changes the place alone, also for a report in Semantic SQL without `cube.semantic-sql`. It counts as a change: `updated_at` moves (and a report's `version`), so the lists, newest change first, show it at the top |
 | The same with the fields of a whole save | As before; `folder_id` moves it, null takes it out, and without it the place stays as stored |
+| `POST /api/reports`, `POST /api/dashboards` with `folder_id` | 201 as without it: a `folder_id` in a create is ignored, whatever it holds, and the new report or dashboard is at Home |
+
+**The order by name** is `lower(name)`, then `name`, then `id`. It takes no account of capitals ("apple", "Bob", "Zebra") and follows no
+language: characters are compared one by one by their number in Unicode. So digits come before letters and as text ("10" before "9"),
+and a letter with an accent after "z" ("Émile" after "Zebra").
 
 | Refusal | When |
 |---|---|
-| 400 | A name that is no text, empty or over 200 characters, an id or a place that is no positive integer of the database's range (a place may be null), a key other than these two, nothing to change |
+| 400 | A name that is no text, blank or over 200 characters, an id or a place that is no positive integer of the database's range (a place may be null), a key other than these two, nothing to change |
 | 404 | The folder does not exist (`Not found`), or the place does not (`Referenced item not found`) |
 | 409 | `A folder cannot be moved into itself or a folder inside it`; `Folders can be at most 10 levels deep` (a folder at Home is level 1, and a move counts the folders inside the moved one) |
 
@@ -1614,7 +1620,9 @@ content and the records are kept, the names are the new ones, the next id is abo
 `chart.*` and refuse what is unknown); and `0008_folders.sql` on a `bi_app` at `0007` holding content and records (it alone runs, both are
 kept, everything is at Home, the foreign keys and the checks refuse what they must, a second run does nothing), with the
 statements of a move read from the built module: two opposite moves that wait behind a third session's lock end as one
-made and one refused, and the same two without the lock statement make the circle, so the case can fail. It refuses to start (exit 2) if any `cubebi-migtest…` object exists, and
+made and one refused, and the same two without the lock statement make the circle, so the case can fail; and the file run while a
+transaction adds a tile, as the platform before it does during a deploy: both end, and without the file's `LOCK TABLE` statement one of
+the two ends with `deadlock detected`. It refuses to start (exit 2) if any `cubebi-migtest…` object exists, and
 removes everything it made. Exit 0 when every check passed, 1 otherwise. The backup and restore runbook is tested by
 `test-restore-runbook.sh` ([below](#restore-runbook-test)).
 

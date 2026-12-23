@@ -29,18 +29,34 @@ describe('parseId', () => {
     ['1', 1],
     ['42', 42],
     [7, 7],
+    ['2147483647', MAX_DB_ID],
   ])('accepts %j', (v, n) => {
     expect(parseId(v)).toBe(n);
   });
 
-  it.each(['abc', '0', '-1', '1.5', '1e3x', '', null, undefined, 0, -2, 2.5, {}, 'NaN', 'Infinity'])(
-    'refuses %j with 400 "bad id"',
-    (v) => {
-      const e = refusal(() => parseId(v));
-      expect(e.status).toBe(400);
-      expect(e.message).toBe('bad id');
-    },
-  );
+  it.each([
+    'abc',
+    '0',
+    '-1',
+    '1.5',
+    '1e3x',
+    '',
+    null,
+    undefined,
+    0,
+    -2,
+    2.5,
+    {},
+    'NaN',
+    'Infinity',
+    '2147483648',
+    2147483648,
+    1e300,
+  ])('refuses %j with 400 "bad id"', (v) => {
+    const e = refusal(() => parseId(v));
+    expect(e.status).toBe(400);
+    expect(e.message).toBe('bad id');
+  });
 
   it('keeps the lenient Number() reading of the server it replaces', () => {
     expect(parseId(' 5 ')).toBe(5);

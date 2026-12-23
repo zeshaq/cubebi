@@ -89,6 +89,12 @@ async function openMenu(page, name, item) {
   await page.waitFor(() => document.activeElement?.getAttribute('role') === 'menuitem', 'focus on the first menu item');
   await page.click('.more-menu [role=menuitem]', item);
 }
+/** Those of the boxes that are not there, do not lie inside the window, or hold something wider than themselves. */
+const tooWide = (page, boxes) => page.eval((list) => list.filter((s) => {
+  const e = document.querySelector(s);
+  const r = e?.getBoundingClientRect();
+  return !e || r.left < 0 || r.right > document.documentElement.clientWidth || e.scrollWidth > e.clientWidth;
+}), boxes);
 const press = (page, name) => page.click(`${PANEL} form button`, name);
 /** Keeps the page's own fetch and puts another in its place: `answers` are given for `method` and `path`, once each. */
 const plant = (page, method, path, answers) => page.eval((m, p, list) => {
@@ -197,7 +203,7 @@ export default async function home(t) {
       await page.click(`${DIALOG} button`, 'Delete folder');
       await page.waitFor(() => window.location.hash === '#/home' && document.querySelector('h1')?.innerText === 'Home', 'Home after the open folder is deleted');
       await page.settled();
-      t.equal(await names(page, 'folders'), [b2], 'the folders at Home');
+      t.equal([await names(page, 'folders'), await page.text('.toast'), await page.active()], [[b2], 'Folder deleted', 'New folder'], 'the folders at Home, the note and the active element');
       await openMenu(page, `Actions for “${b2}”`, 'Delete');
       await page.click(`${DIALOG} button`, 'Delete folder');
       await closed(page);
@@ -233,12 +239,22 @@ export default async function home(t) {
         await page.press('Escape');
         await closed(page);
         t.equal(await page.active(), `Move “${d.name}”`, 'the active element after Escape');
+        // The same button again: what was chosen stays, and the focus goes back into the panel.
+        await page.click('.list-row button', `Move “${d.name}”`);
+        await page.waitFor((s) => document.querySelector(`${s} select`), 'the picker', { args: [PANEL] });
+        await page.choose(`${PANEL} select`, a.name);
+        await page.click('.list-row button', `Move “${d.name}”`);
+        await page.waitFor(() => document.activeElement?.closest('.side-panel-head'), 'focus in the panel');
+        t.equal([await chosen(page), await page.active()], [a.name, 'Close panel'], 'the place chosen before, and the active element');
+        await page.press('Escape');
+        await closed(page);
       }
       for (const thing of [d, r]) {
         await page.click('.list-row button', `Move “${thing.name}”`);
         await page.waitFor((s) => document.querySelector(`${s} select`), 'the picker', { args: [PANEL] });
         t.equal([await ownOptions(page, [a.name]), await chosen(page), await page.text(`${PANEL} form p`)], [['Home', a.name, inner], 'Home', 'It is now in: Home'], 'the places, the one chosen, and where it is');
         await page.choose(`${PANEL} select`, inner);
+        t.equal(await page.texts(`${PANEL} form p`), ['It is now in: Home', `Chosen: ${inner}`], 'where it is, and the chosen place in whole');
         if (thing === r) {
           await showsTheme(t, page);
           await fits(t, page);
@@ -272,6 +288,60 @@ export default async function home(t) {
       await page.follow('#/home');
       const back = await shown(page);
       t.ok(back[1].includes(d.name) && back[2].includes(r.name), 'what was taken out is not at Home');
+    });
+  });
+
+  await t.check('an Explorer: a name of 200 characters without a space fits everywhere; one more is refused before it is sent', async () => {
+    await withThings(t, async (page, made) => {
+      const start = made.named(t.name('unbroken-'));
+      const long = made.named(start + 'm'.repeat(200 - start.length));
+      const other = await made.folder(t.name('other'));
+      await page.goto('#/home');
+      const posts = () => page.requests.filter((r) => r.method === 'POST').length;
+      const before = posts(); // the folder made above
+      await page.click('.page-actions button', 'New folder');
+      await page.waitFor((s) => document.querySelector(s), 'the panel', { args: [PANEL] });
+      await page.fill(`${PANEL} input`, `${long}m`);
+      await press(page, 'Create');
+      await waitsFor(page, `${PANEL} [role=alert]`, 'The name is too long. It can have at most 200 characters.');
+      t.equal([posts() - before, await page.active()], [0, 'Create'], 'the requests for a name of 201 characters, and the active element');
+      await page.fill(`${PANEL} input`, long);
+      // The page stays in use beside the panel on a wide screen; on a narrow one the panel covers it.
+      if (!t.narrow) {
+        await page.click('.page-actions button', 'New folder');
+        await page.waitFor(() => document.activeElement?.closest('.side-panel-head'), 'focus in the panel');
+        t.equal([await page.eval((s) => document.querySelector(`${s} input`).value, PANEL), await page.active()], [long, 'Close panel'], 'the typed name after New folder is pressed again, and the active element');
+        await openMenu(page, `Actions for “${other.name}”`, 'Delete');
+        await page.waitFor((s) => document.querySelector(s), 'the dialog', { args: [DIALOG] });
+        await page.click(`${DIALOG} button`, 'Cancel');
+        await closed(page);
+        t.equal(await page.active(), `Actions for “${other.name}”`, 'the active element after a delete chosen beside the open panel is cancelled');
+        await page.click('.page-actions button', 'New folder');
+        await page.fill(`${PANEL} input`, long);
+      }
+      await press(page, 'Create');
+      await closed(page);
+      t.ok((await names(page, 'folders')).includes(long), 'the folder of 200 characters is not listed');
+      await fits(t, page);
+      await openMenu(page, `Actions for “${long}”`, 'Move');
+      await page.waitFor((s) => document.querySelector(`${s} select`), 'the picker', { args: [PANEL] });
+      t.equal([await page.text(`${PANEL} h2`), await tooWide(page, [PANEL, `${PANEL} .side-panel-head`, `${PANEL} .icon-button`, `${PANEL} .side-panel-body`])], [`Move “${long}”`, []], 'the title of the panel, and what of it does not fit');
+      await fits(t, page);
+      await t.shot(page, 'long-panel');
+      await page.press('Escape');
+      await closed(page);
+      await openMenu(page, `Actions for “${long}”`, 'Delete');
+      await page.waitFor((s) => document.querySelector(s), 'the dialog', { args: [DIALOG] });
+      t.equal(await tooWide(page, [DIALOG, `${DIALOG} .dialog-body`]), [], 'what of the dialog does not fit');
+      await t.shot(page, 'long-dialog');
+      await page.click(`${DIALOG} button`, 'Cancel');
+      await closed(page);
+      const id = await page.eval((n) => [...document.querySelectorAll('[data-list="folders"] a')].find((x) => x.innerText.includes(n)).getAttribute('href').split('/')[2], long);
+      const inside = await made.folder(t.name('inside'), { id: Number(id) });
+      await page.goto(`#/home/${inside.id}`);
+      t.equal([await crumbs(page), await tooWide(page, ['.breadcrumb', '.breadcrumb li:last-child', '.page-title'])], [['Home', long], []], 'the links above the inner folder, and what of them does not fit');
+      await fits(t, page);
+      await t.shot(page, 'long-breadcrumb');
     });
   });
 
@@ -401,6 +471,22 @@ export default async function home(t) {
       await tabOrder(t, page, USER, ['Home', 'Go to Home']);
       await fits(t, page);
       await t.shot(page, 'missing');
+
+      // Deleted elsewhere while its page is open with a name typed: the panel stays the same one, focus included.
+      const open = await made.folder(t.name('open'));
+      page.allowStatus('/api/folders', 404);
+      await page.goto(`#/home/${open.id}`);
+      await page.click('.page-actions button', 'New folder');
+      await page.waitFor((s) => document.querySelector(s), 'the panel', { args: [PANEL] });
+      await page.fill(`${PANEL} input`, made.named(t.name('orphan')));
+      t.equal((await ask(page, 'DELETE', `/api/folders/${open.id}`)).status, 204, 'the open folder is deleted');
+      await press(page, 'Create');
+      await page.waitFor(() => document.querySelector('.home .empty-state'), 'the page to say that the folder is gone');
+      await page.settled();
+      t.equal([await page.text(`${PANEL} [role=alert]`), await page.active()], ['The folder this one would be made in does not exist any more.', 'Create'], 'what the panel says, and the active element');
+      await page.press('Escape');
+      await closed(page);
+      t.equal(await page.active(), 'Go to Home', 'the active element once the panel is closed');
       await page.click('.home .empty-state a', 'Go to Home');
       await page.waitFor(() => document.querySelector('h1')?.innerText === 'Home', 'Home');
       await page.settled();

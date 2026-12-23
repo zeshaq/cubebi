@@ -178,14 +178,26 @@ export function objects(t) {
 export const leavesFirst = (tree) => tree.flatMap((f) => [...leavesFirst(f.children), f]);
 
 /**
- * Deletes the folders of these ids, the innermost first, by the tree as it is now (a test may have moved them). send(method,
- * path) answers { status, body } or, in the coprocess programs, { status, json }.
+ * Deletes the folders of these ids, the innermost first, by the tree as it is now (a test may have moved them). Without the
+ * tree (the server answers 500 when it holds a circle) the newest goes first, again and again while one more can be deleted.
+ * What is left is said on stderr. send(method, path) answers { status, body } or, in the coprocess programs, { status, json }.
  */
 export async function removeFolders(ids, send) {
   const mine = new Set(ids);
   if (!mine.size) return;
-  const tree = await send('GET', '/api/folders');
-  for (const { id } of leavesFirst(tree.body ?? tree.json)) if (mine.has(id)) await send('DELETE', `/api/folders/${id}`).catch(() => {});
+  const answer = await send('GET', '/api/folders').catch(() => null);
+  const tree = answer?.status === 200 ? answer.body ?? answer.json : null;
+  let left = Array.isArray(tree) ? leavesFirst(tree).map((f) => f.id).filter((id) => mine.has(id)) : [...mine].reverse();
+  for (let before = Infinity; left.length && left.length < before;) {
+    before = left.length;
+    const kept = [];
+    for (const id of left) {
+      const deleted = await send('DELETE', `/api/folders/${id}`).catch(() => null);
+      if (deleted?.status !== 204) kept.push(id);
+    }
+    left = kept;
+  }
+  if (left.length) process.stderr.write(`  removeFolders: ${left.length} test folder(s) could not be deleted (id ${left.join(', ')})\n`);
 }
 
 // Rule 4 of the 1.1 plan: a "missing" object is one this test created and deleted itself.

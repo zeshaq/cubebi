@@ -54,13 +54,27 @@ test('POST makes a folder at the root or inside another, and GET answers the tre
   assert.deepEqual(root.children[0].children, [{ ...inner, children: [] }], 'the whole row, and an empty list for a leaf');
 });
 
-test('two folders may have the same name in the same place', async (t) => {
+test('the order is by name without regard to capitals, letter by letter: digits first, accented letters last', async (t) => {
+  const o = objects(t);
+  const top = await o.folder();
+  const name = uniqueName('order');
+  const words = ['10', '9', 'apple', 'Bob', 'bob', 'Zebra', 'éa', 'Émile'];
+  for (const word of ['Zebra', 'Émile', 'éa', 'bob', 'apple', '9', 'Bob', '10']) await o.folder({ name: `${name} ${word}`, parent_id: top.id });
+  const root = (await tree()).find((f) => f.id === top.id);
+  assert.deepEqual(root.children.map((f) => f.name), words.map((word) => `${name} ${word}`));
+});
+
+test('two folders may have the same name in the same place, at Home and in a folder', async (t) => {
   const o = objects(t);
   const name = uniqueName('twice');
-  const a = await o.folder({ name });
-  const b = await o.folder({ name });
-  assert.notEqual(a.id, b.id);
-  assert.deepEqual((await tree()).filter((f) => f.name === name).map((f) => f.id), [a.id, b.id], 'both are in the tree, by id');
+  const inside = await o.folder();
+  for (const parent_id of [null, inside.id]) {
+    const a = await o.folder({ name, parent_id });
+    const b = await o.folder({ name, parent_id });
+    assert.notEqual(a.id, b.id);
+    const twins = flat(await tree()).filter((f) => f.name === name && f.parent_id === parent_id);
+    assert.deepEqual(twins.map((f) => f.id), [a.id, b.id], 'both are in the tree, by id');
+  }
 });
 
 test('PUT renames, moves with everything inside, moves back to the root, and keeps what it does not name', async (t) => {
@@ -86,7 +100,7 @@ test('a body that is not a folder is refused with 400 and changes nothing', asyn
   const before = await stored(f.id);
   const name = uniqueName('bad');
   const bad = [
-    { name: '' }, { name: '   ' }, { name: 5 }, { name: ['x'] }, { name: null }, { name: `${name}\0` },
+    { name: '' }, { name: '   ' }, { name: '\u0085' }, { name: 5 }, { name: ['x'] }, { name: null }, { name: `${name}\0` },
     { name, parent_id: 0 }, { name, parent_id: -1 }, { name, parent_id: 1.5 }, { name, parent_id: 2147483648 },
     { name, parent_id: String(f.id) }, { name, parent_id: true }, { name, parent_id: [f.id] }, { name, parent_id: {} },
     { name, owner_sub: 'someone' }, { name, id: f.id },
