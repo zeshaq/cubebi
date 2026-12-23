@@ -10921,3 +10921,8 @@ Ten Muse drafts contributed to the implementation, tests and contributor guide. 
 filter applicability, stale file mappings and missing-report refusals. The contributor and testing references complete 1.8.13.
 Verified 2,067 platform tests, 317 web tests, 20 render checks, docs and web builds. Two disposable copies passed 204
 checks each. Core and content API sets and 24 dashboard browser checks passed. No live migration or deployment.
+
+### Follow-up to #99
+
+The second-provider fixture still expected migration 0009. Updated its latest-version check to 0010 while keeping both
+session column checks. The isolated dashboard copy checks above did not exercise the historical restore fixtures.
