@@ -1,7 +1,7 @@
 // A totals query from the query as sent: the same measures, filters, segments and time zone at a coarser grouping.
 import { isAbsoluteRange } from "../interaction/timeBuckets.js";
 //
-// totalQuery(query, answered, keep):
+// totalQuery(query, answered, keep, knownDimensions):
 //   query    the ORIGINAL Cube JSON query that was sent (never the answer's query, which holds the reader's own
 //            access filter, so no such filter can come into the new query)
 //   answered the answer's timeDimensions array only: Cube's absolute range for each relative date range
@@ -16,26 +16,26 @@ const isRecord = (value) => value !== null && typeof value === 'object' && !Arra
 const isName = (value) => typeof value === 'string' && value !== '';
 
 /** Why a filter cannot be carried into a totals query, or null. Followed through `and` and `or`. */
-function filterProblem(filter, measures) {
+function filterProblem(filter, measures, knownDimensions) {
   if (!isRecord(filter)) return 'Unsupported filter in the query.';
   for (const key of ['and', 'or']) {
     if (filter[key] === undefined || filter[key] === null) continue;
-    if (!Array.isArray(filter[key]) || filter[key].length === 0) return 'Unsupported filter group in the query.';
+    if (Object.keys(filter).length !== 1 || !Array.isArray(filter[key]) || filter[key].length === 0) return 'Unsupported filter group in the query.';
     for (const child of filter[key]) {
-      const problem = filterProblem(child, measures);
+      const problem = filterProblem(child, measures, knownDimensions);
       if (problem) return problem;
     }
   }
   if (filter.and !== undefined && filter.and !== null || filter.or !== undefined && filter.or !== null) return null;
   const member = filter.member ?? filter.dimension; // `dimension` is Cube's older key for the same name
-  if (!isName(member)) return 'Unsupported filter in the query.';
-  if (filter.operator === 'measureFilter' || measures.has(member)) {
-    return `Totals are not available when a filter is on the measure ${member}.`;
+  if (!isName(member) || typeof filter.operator !== 'string') return 'Unsupported filter in the query.';
+  if (filter.operator === 'measureFilter' || measures.has(member) || !knownDimensions?.has(member)) {
+    return `Totals are not available when a filter is on a measure or unknown member ${member}.`;
   }
   return null;
 }
 
-export function totalQuery(query, answered, keep) {
+export function totalQuery(query, answered, keep, knownDimensions) {
   if (!isRecord(query)) return { error: 'Totals are not available without a Cube JSON query.' };
   if (query.sql !== undefined && query.sql !== null) {
     if (typeof query.sql !== 'string' || query.sql.trim() !== '') {
@@ -117,7 +117,7 @@ export function totalQuery(query, answered, keep) {
   const rawFilters = query.filters ?? [];
   if (!Array.isArray(rawFilters)) return { error: 'Unsupported filters in the query.' };
   for (const filter of rawFilters) {
-    const problem = filterProblem(filter, measures);
+    const problem = filterProblem(filter, measures, knownDimensions);
     if (problem) return { error: problem };
   }
 

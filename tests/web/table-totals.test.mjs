@@ -3,7 +3,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { totalQuery } from '../../web/client/src/components/table/totals.js';
+import { totalQuery as buildTotal } from '../../web/client/src/components/table/totals.js';
+
+const totalQuery = (query, answered, keep) =>
+  buildTotal(query, answered, keep, new Set(['sales.country', 'sales.channel']));
 
 /** Frozen through and through: a function that changes its input throws. */
 function frozen(value) {

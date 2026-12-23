@@ -1,6 +1,7 @@
 // Every actionable table contributes a single tab stop. Arrow keys move across
 // real cells, skipping absent pivot combinations, masked numbers and totals.
 export function moveCell(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const button = event.target.closest('.table-action button');
   if (!button) return;
   const { key } = event;
