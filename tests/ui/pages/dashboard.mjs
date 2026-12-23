@@ -59,7 +59,7 @@ export default async function dashboard(t) {
     t.equal([drawn.overlaps, drawn.legend.filter(([, fill]) => fill !== drawn.ink)], [[], []], `the labels that overlap, and the names of the legend in another colour than ${drawn.ink}`);
   });
 
-  // Both answers are planted in the page: while all content is open to everyone, the server sends neither.
+  // Exercise both refusal states without modifying the seeded dashboard.
   await t.check('a report that is not shared: its place says so, and names and asks nothing; a dashboard that is not shared', async () => {
     for (const [user, edits] of [['demo-viewer', false], ['demo-explorer', true]]) {
       const page = await t.page(user);
@@ -91,7 +91,7 @@ export default async function dashboard(t) {
       await t.shot(page, 'unshared-edit');
     }
     const page = await t.page('demo-viewer');
-    for (const [from, card, path, crumb] of [['#/dashboards', '.link-card', 'dashboards', 'Dashboards'], ['#/reports', '.list-main', 'reports', 'Reports']]) {
+    for (const [from, card, path] of [['#/dashboards', '.link-card', 'dashboards'], ['#/reports', '.list-main', 'reports']]) {
       await page.goto(from);
       await page.eval((p) => {
         const real = window.fetch;
@@ -100,9 +100,9 @@ export default async function dashboard(t) {
           : real(url, init));
       }, path);
       await page.click(card);
-      await page.waitFor(() => document.querySelector('.empty-state'), 'the refusal');
+      await page.waitFor(() => document.querySelector('[data-content-refused]'), 'the refusal');
       await page.settled();
-      t.equal([await page.text('.empty-state'), await page.count('.error-state'), await page.count('.no-access'), await page.texts('.breadcrumb a')], ['This has not been shared with you.', 0, 0, [crumb]], `what a page of ${path} says without access`);
+      t.equal([await page.text('[data-content-refused] h1'), await page.count('.error-state'), await page.count('.no-access'), await page.count('[data-content-refused] a[href="#/home"]')], ['You do not have access to this', 0, 0, 1], `what a page of ${path} says without access`);
       await fits(t, page);
       await t.shot(page, `refused-${path}`);
     }
@@ -159,7 +159,7 @@ export default async function dashboard(t) {
     await page.click('.toast button', 'Dismiss');
     await page.waitFor(() => !document.querySelector('.toast'), 'the toast to go');
     await tabOrder(t, page, 'demo-explorer', [
-      'Dashboards', 'Dashboard name', 'Date range', 'Done', 'More actions', 'Description', 'Add saved report', 'New report',
+      'Dashboards', 'Dashboard name', 'Date range', 'Done', 'Share', 'More actions', 'Description', 'Add saved report', 'New report',
       'Top products', 'Settings: Top products', 'Revenue by channel', 'Settings: Revenue by channel', 'Show table',
     ]);
     await fits(t, page);

@@ -121,6 +121,7 @@ export default async function reports(t) {
         t.equal(await reader.count('.title-input'), level === 'edit' ? 1 : 0, 'renaming requires edit access');
         await reader.settled();
         const actions = await reader.texts('.page-actions button');
+        t.ok(!actions.includes('Share'), 'report sharing requires full access');
         t.equal(actions.includes('Save report') || actions.includes('Save'), level === 'edit', 'saving requires edit access');
         await reader.click('.more-menu > button', 'More actions');
         const menu = await reader.texts('.more-menu [role=menuitem]');
@@ -133,6 +134,7 @@ export default async function reports(t) {
         await reader.goto(`#/dashboards/${board.body.id}`);
         await reader.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the shared dashboard', { args: [boardName] });
         await reader.settled();
+        t.ok(!(await reader.texts('.page-actions button')).includes('Share'), 'dashboard sharing requires full access');
         t.equal((await reader.texts('.page-actions button')).includes('Edit'), level === 'edit', 'dashboard editing requires edit access');
         await fits(t, reader);
         await t.shot(reader, `dashboard-${level}`);

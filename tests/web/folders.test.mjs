@@ -78,7 +78,7 @@ test('a move sends the place and nothing else, and nothing at all when the thing
 });
 
 test('a create, a rename and a delete', () => {
-  assert.deepEqual(requestFor({ act: 'create', kind: 'folder', folderId: null, name: ' New ' }), { method: 'POST', path: '/api/folders', body: { name: 'New', parent_id: null, everyone: 'full' } }, 'a folder at the top asks for open access');
+  assert.deepEqual(requestFor({ act: 'create', kind: 'folder', folderId: null, name: ' New ' }), { method: 'POST', path: '/api/folders', body: { name: 'New', parent_id: null } }, 'a folder at the top starts private');
   assert.deepEqual(requestFor({ act: 'create', kind: 'folder', folderId: 2, name: 'New' }).body, { name: 'New', parent_id: 2 }, 'one inside a folder does not');
   assert.deepEqual(requestFor({ act: 'rename', kind: 'folder', thing: tree[0], name: 'Other' }), { method: 'PUT', path: '/api/folders/1', body: { name: 'Other' } });
   assert.equal(requestFor({ act: 'rename', kind: 'folder', thing: tree[0], name: ' Sales ' }), null);

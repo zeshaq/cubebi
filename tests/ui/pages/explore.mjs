@@ -59,13 +59,14 @@ export default async function explore(t) {
     t.equal(await page.active(), 'Save report', 'the active element after Escape');
     await page.press('Enter');
     await page.waitFor((s) => document.querySelector(s), 'the save dialog again', { args: [DIALOG] });
+    await page.click(`${DIALOG} input[value="view"]`);
     await page.fill(`${DIALOG} input`, name);
     await page.press('Enter');
     await page.waitFor((n) => document.querySelector('.title-input')?.value === n, 'the saved report', { args: [name] });
     await page.settled();
     await t.shot(page, 'saved');
 
-    // The same report again, as a copy: both creates ask for content that is open to everyone.
+    // The same report again, as a copy: the original is shared for viewing and its copy is private by default.
     const copy = t.name('copy');
     await page.click('.more-menu > button', 'More actions');
     await page.click('.more-menu [role=menuitem]', 'Save as new');
@@ -74,12 +75,13 @@ export default async function explore(t) {
     await page.press('Enter');
     await page.waitFor((n) => document.querySelector('.title-input')?.value === n, 'the copy', { args: [copy] });
     await page.settled();
-    t.equal((await creates(page)).map(([path, body]) => [path, body.name, body.everyone]), [['/api/reports', name, 'full'], ['/api/reports', copy, 'full']], 'the creates sent');
+    t.equal((await creates(page)).map(([path, body]) => [path, body.name, body.everyone ?? null]), [['/api/reports', name, 'view'], ['/api/reports', copy, null]], 'the creates sent');
 
     for (const user of ['demo-developer', 'demo-viewer']) {
       const reader = await t.page(user);
       await reader.goto('#/reports');
       const row = (await reader.texts('.list-main strong')).indexOf(name);
+      t.ok(!(await reader.texts('.list-main strong')).includes(copy), 'the private copy is hidden');
       t.ok(row >= 0, `${user} sees the saved report`);
       await reader.click(`.list-row:nth-child(${row + 1}) .list-main`);
       await reader.waitFor((n) => (document.querySelector('.title-input')?.value ?? document.querySelector('h1')?.innerText) === n, 'the shared report', { args: [name] });

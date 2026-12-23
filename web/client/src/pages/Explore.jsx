@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, can, cubeApi, loadMeta, shown, viewOf } from '../api.js';
+import { api, can, cubeApi, currentMe, loadMeta, shown, viewOf } from '../api.js';
 import Chart, { DataTable, VIZ_TYPES } from '../components/Chart.jsx';
 import { addWidth, deleteCancel, queryReady } from '../components/dashboardChanges.js';
 import {
@@ -9,7 +9,11 @@ import {
   unsavedChanges, updateFilter, withCurrent,
 } from '../components/exploreQuery.js';
 import { isSqlReport } from '../components/reportQuery.js';
-import { NOT_SHARED, createBody, isContentRefusal, mayEdit } from '../components/sharing/contentAccess.js';
+import { createBody, isContentRefusal, mayEdit, mayShare } from '../components/sharing/contentAccess.js';
+import ContentRefused from '../components/sharing/ContentRefused.jsx';
+import { creationChoice } from '../components/sharing/sharing.js';
+import CreateAccess from '../components/sharing/CreateAccess.jsx';
+import SharePanel from '../components/sharing/SharePanel.jsx';
 import useCubeQuery, { newRequestId, usedPreAggregations } from '../components/useCubeQuery.js';
 import { DATE_RANGES, GRANULARITIES } from '../format.js';
 import Badge from '../ui/Badge.jsx';
@@ -313,7 +317,8 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [switchTo, setSwitchTo] = useState(null);
-  const [dlg, setDlg] = useState({ open: false, mode: 'new', name: '', nameError: false, busy: false, error: '', waiting: null });
+  const [dlg, setDlg] = useState({ open: false, mode: 'new', name: '', nameError: false, busy: false, error: '', waiting: null, accessChoice: 'private' });
+  const [shareOpen, setShareOpen] = useState(false);
   const [dashboards, setDashboards] = useState({ status: 'idle', list: [] });
   const [addTarget, setAddTarget] = useState('');
   const [addError, setAddError] = useState(null);
@@ -568,6 +573,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       busy: false,
       error: '',
       waiting: null,
+      accessChoice: 'private',
     });
   };
   const confirmDialog = async () => {
@@ -594,7 +600,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     };
     let created;
     try {
-      created = await api.post('/api/reports', createBody(body), { signal: controller.signal, onWait });
+      created = await api.post('/api/reports', createBody(body, creationChoice(currentMe(), dlg.accessChoice)), { signal: controller.signal, onWait });
     } catch (e) {
       dlgPhase.current = 'idle';
       if (!alive.current) return;
@@ -700,13 +706,11 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
   if (['missing', 'unshared', 'refused', 'error'].includes(opening.status)) {
     return (
       <div className="page" data-opening={opening.status}>
-        <PageHeader crumbs={CRUMBS} title={strings.report} />
+        {opening.status !== 'unshared' && <PageHeader crumbs={CRUMBS} title={strings.report} />}
         {opening.status === 'missing' && (
           <EmptyState message={strings.missing} action={<Button href="#/reports">{strings.openReports}</Button>} />
         )}
-        {opening.status === 'unshared' && (
-          <EmptyState message={NOT_SHARED} action={<Button href="#/reports">{strings.openReports}</Button>} />
-        )}
+        {opening.status === 'unshared' && <ContentRefused title="report" />}
         {opening.status === 'refused' && <NoAccess />}
         {opening.status === 'error' && (
           <ErrorState
@@ -874,12 +878,13 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
               {saved ? (saving ? strings.saving : strings.save) : strings.saveReport}
             </Button>
           )}
+          share={saved && mayShare(saved, can('content.write')) && <Button onClick={() => setShareOpen(true)}>Share</Button>}
           more={saved ? [{ id: 'save-as-new', label: strings.saveAsNew, onSelect: () => openDialog('copy') }] : []}
         />
         {nameError && <p className="error small" role="alert" id={ids.nameError}>{strings.nameNeeded}</p>}
         {saveError && (
           <div data-save-error>
-            {isRoleRefusal(saveError) ? (
+            {isContentRefusal(saveError) ? <ContentRefused title="report" /> : isRoleRefusal(saveError) ? (
               <div className="row" role="alert">
                 <NoAccess compact />
                 <Button variant="link" onClick={dismissSaveError}>{strings.dismiss}</Button>
@@ -1120,7 +1125,9 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
           />
         </Field>
         {dlg.nameError && <p className="error small" role="alert" id={ids.dialogNameError}>{strings.nameNeeded}</p>}
+        <CreateAccess disabled={dlg.busy} me={currentMe()} value={dlg.accessChoice} onChange={(accessChoice) => setDlg((s) => ({ ...s, accessChoice }))} />
       </Dialog>
+      <SharePanel kind="report" id={saved?.id} open={shareOpen && Boolean(saved)} onClose={() => setShareOpen(false)} />
       <Toast id={toast.id} message={toast.message} tone="success" onDismiss={() => setToast((t) => ({ ...t, message: '' }))} />
     </div>
   );

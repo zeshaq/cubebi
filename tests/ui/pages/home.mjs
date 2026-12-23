@@ -9,7 +9,7 @@ const PANEL = '.side-panel';
 const DIALOG = 'dialog.dialog[open]';
 const REPORTS = ['Top products', 'Return rate by country', 'Quarterly revenue by segment', 'Orders by channel', 'Revenue by category', 'Revenue by channel', 'Monthly headline'];
 const report = (name) => new RegExp(`^${name} (Table|Number|Line|Stacked|Bar|Donut) · (sales|orders_overview) · updated `);
-const INTRO = 'Folders only keep things in order. Everyone who uses CubeBI sees every folder and what is in it, and everyone who can save reports can rename, move and delete folders and move what is in them.';
+const INTRO = 'Folders pass their access on to the reports, dashboards and folders inside them.';
 const TOO_DEEP = 'Folders can be at most 10 levels deep';
 const OWN_BRANCH = 'A folder cannot be moved into itself or a folder inside it';
 const NOT_EMPTY = 'Folder is not empty (it may hold items you cannot see). Move or delete what is in it first.';
@@ -126,7 +126,7 @@ export default async function home(t) {
     t.equal(await shown(page), [[], ['Sales overview'], REPORTS], 'the folders, dashboards and reports');
     t.equal(await page.texts('.home h2'), ['Dashboards', 'Reports'], 'the headings: none for a list without a row');
     t.equal(await page.eval(() => document.querySelector('.rail a[aria-current=page]')?.textContent.trim()), 'Home', 'the current page in the rail');
-    await tabOrder(t, page, USER, ['New folder', 'Sales overview 7 tiles', 'Move “Sales overview”', ...REPORTS.flatMap((r) => [report(r), `Move “${r}”`])]);
+    await tabOrder(t, page, USER, ['New folder', 'Sales overview 7 tiles Open to everyone', 'Share “Sales overview”', 'Move “Sales overview”', ...REPORTS.flatMap((r) => [report(r), `Share “${r}”`, `Move “${r}”`])]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'home');
@@ -140,10 +140,11 @@ export default async function home(t) {
       await page.click('.page-actions button', 'New folder');
       await page.waitFor((s) => document.querySelector(s), 'the panel', { args: [PANEL] });
       t.equal([await page.text(`${PANEL} h2`), await page.active(), await page.text(`${PANEL} form p`)], ['New folder', 'Close panel', 'The folder is made in: Home'], 'the panel, the active element, and where the folder goes');
-      t.equal((await page.tabOrder({ from: 'here' })).slice(0, 3), ['Name', 'Cancel', 'Create'], 'the Tab order in the panel');
+      t.equal((await page.tabOrder({ from: 'here' })).slice(0, 4), ['Name', 'Only me', 'Cancel', 'Create'], 'the Tab order in the panel');
       await press(page, 'Create');
       await waitsFor(page, `${PANEL} [role=alert]`, 'Give the folder a name.');
       t.equal(page.requests.filter((r) => r.method === 'POST').length, 0, 'the number of requests for a folder without a name');
+      await page.click(`${PANEL} input[value="view"]`);
       await page.fill(`${PANEL} input`, a);
       await fits(t, page);
       await page.press('Enter');
@@ -168,11 +169,12 @@ export default async function home(t) {
       await page.click('.page-actions button', 'New folder');
       await page.waitFor((s) => document.querySelector(s), 'the panel', { args: [PANEL] });
       t.equal(await page.text(`${PANEL} form p`), `The folder is made in: Home / ${a}`, 'where the inner folder goes');
+      t.equal(await page.count(`${PANEL} input[type="radio"]`), 0, 'a nested folder takes its parent’s access');
       await page.fill(`${PANEL} input`, b);
       await press(page, 'Create');
       await closed(page);
       const sent = await creates(page);
-      t.equal(sent, [['/api/folders', { name: a, parent_id: null, everyone: 'full' }], ['/api/folders', { name: b, parent_id: sent[1]?.[1].parent_id }]], 'the bodies sent: open to everyone at the top, nothing about access inside a folder');
+      t.equal(sent, [['/api/folders', { name: a, parent_id: null, everyone: 'view' }], ['/api/folders', { name: b, parent_id: sent[1]?.[1].parent_id }]], 'the bodies sent: open to everyone at the top, nothing about access inside a folder');
       t.ok(Number.isInteger(sent[1][1].parent_id), 'the inner folder is made inside the outer one');
       await openMenu(page, `Actions for “${b}”`, 'Rename');
       await page.waitFor((s, n) => document.querySelector(`${s} input`)?.value === n, 'the name in its field', { args: [PANEL, b] });
@@ -198,7 +200,7 @@ export default async function home(t) {
       const outer = (await page.hash()).split('/')[2];
       page.allowStatus(`/api/folders/${outer}`, 409);
       await page.click('.more-menu > button', 'More actions');
-      await touchMenuItem(t, page, '.more-menu', ['Rename', 'Move', 'Delete'], 'Delete');
+      await touchMenuItem(t, page, '.more-menu', ['Share', 'Rename', 'Move', 'Delete'], 'Delete');
       await page.waitFor((s) => document.querySelector(s), 'the dialog', { args: [DIALOG] });
       t.equal([await page.text(`${DIALOG} .dialog-body`), await page.active()], [`Delete the folder “${a}”? Only an empty folder can be deleted.`, 'Cancel'], 'the question and the active element');
       await page.click(`${DIALOG} button`, 'Delete folder');
@@ -240,7 +242,7 @@ export default async function home(t) {
       const d = await made.dashboard(t.name('dashboard'));
       const r = await made.report(t.name('report'));
       await page.goto('#/home');
-      t.equal((await page.text('[data-list="folders"] .list-main')), `${a.name} 1 folder inside`, 'the outer folder in its row');
+      t.equal((await page.text('[data-list="folders"] .list-main')), `${a.name} 1 folder inside Open to everyone`, 'the outer folder in its row');
       await page.eval(() => {
         const real = window.fetch;
         window.cubebiUiBodies = [];
@@ -276,7 +278,7 @@ export default async function home(t) {
         await page.waitFor((s) => document.querySelector(`${s} select`), 'the picker', { args: [PANEL] });
         t.equal([await ownOptions(page, [a.name]), await chosen(page), await page.text(`${PANEL} form p`)], [['Home', a.name, inner], 'Home', 'It is now in: Home'], 'the places, the one chosen, and where it is');
         await page.choose(`${PANEL} select`, inner);
-        t.equal(await page.texts(`${PANEL} form p`), ['It is now in: Home', `Chosen: ${inner}`], 'where it is, and the chosen place in whole');
+        t.equal(await page.texts(`${PANEL} form > p`), ['It is now in: Home', `Chosen: ${inner}`], 'where it is, and the chosen place in whole');
         if (thing === r) {
           await showsTheme(t, page);
           await fits(t, page);
@@ -524,7 +526,7 @@ export default async function home(t) {
       const page = await t.page('demo-viewer');
       await page.goto('#/home');
       t.equal([await page.text('.home > p'), await names(page, 'folders')], [INTRO, [a.name]], 'what folders are, and the folders');
-      await tabOrder(t, page, 'demo-viewer', [`${a.name} 1 folder inside`, 'Sales overview 7 tiles', ...REPORTS.map(report)]);
+      await tabOrder(t, page, 'demo-viewer', [`${a.name} 1 folder inside Open to everyone`, 'Sales overview 7 tiles Open to everyone', ...REPORTS.map(report)]);
       await showsTheme(t, page);
       await fits(t, page);
       await t.shot(page, 'viewer');
