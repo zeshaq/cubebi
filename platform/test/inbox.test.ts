@@ -31,6 +31,16 @@ describe('a personal inbox behind the real request gates', () => {
     const r = await app.raw(await app.session('viewer'), 'POST', '/api/inbox/read', body);
     expect([r.status, r.headers['cache-control'], app.texts()]).toEqual([400, 'no-store', []]);
   });
+  it.each(['/api/inbox', '/api/inbox/unread'])('HEAD %s returns no body and is never cached', async (path) => {
+    const reply = await app.raw(await app.session('viewer'), 'HEAD', path);
+    expect([reply.status, reply.headers['cache-control'], reply.body]).toEqual([200, 'no-store', undefined]);
+  });
+  it('a stale context on a non-admin session does not prevent the owner marking 100 notices', async () => {
+    const s = await app.session('viewer', { role: 'admin', groups: [], country: null });
+    const ids = Array.from({ length: 100 }, (_, i) => i + 1);
+    expect((await app.send(s, 'POST', '/api/inbox/read', { ids })).status).toBe(204);
+    expect(app.seen[0]?.values).toEqual(['made-up-sub-viewer', ids]);
+  });
   it('refuses an invalid cursor without reading any rows', async () => {
     const r = await app.send(await app.session('viewer'), 'GET', '/api/inbox?before=0');
     expect([r.status, app.texts()]).toEqual([400, []]);
