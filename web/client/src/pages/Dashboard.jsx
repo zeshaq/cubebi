@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, can } from '../api.js';
+import DashboardControl from '../components/DashboardControl.jsx';
+import AddDashboardFilter from '../components/AddDashboardFilter.jsx';
+import LayoutFile from '../components/dashboard/LayoutFile.jsx';
+import { filterQuery } from '../components/dashboardQuery.js';
+import DashboardCanvas from '../components/dashboard/DashboardCanvas.jsx';
+import WidgetSettings, { WidgetTools } from '../components/dashboard/WidgetSettings.jsx';
+import { walk } from '../components/dashboard/layoutChanges.js';
+import '../components/dashboard/canvas.css';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import { isSqlReport, mayRun, reportHref } from '../components/reportQuery.js';
 import {
@@ -92,6 +100,7 @@ const strings = {
   emptyRead: 'This dashboard is empty.',
   loadFailed: 'The dashboard could not be loaded',
   failed: {
+    layout: 'The layout could not be saved',
     name: 'The name could not be saved',
     description: 'The description could not be saved',
     date_range: 'The date range could not be saved',
@@ -102,6 +111,7 @@ const strings = {
   },
   // The same, shown away from its place (under the header): named by its report.
   failedFor: {
+    layout: (name) => `The layout of “${name}” could not be saved`,
     add: (name) => `The report “${name}” could not be added`,
     width: (name) => `The width of “${name}” could not be saved`,
     move: (name) => `The tile “${name}” could not be moved`,
@@ -112,6 +122,7 @@ const strings = {
   rereadFailed: 'The dashboard could not be read again either, so the page may not show the saved state.',
   addLanded: 'The dashboard, read again, holds one more tile of this report than before: the report may have been added after all. Check the tiles before trying again.',
   saved: {
+    layout: 'Layout saved',
     name: 'Name saved',
     description: 'Description saved',
     date_range: 'Date range saved',
@@ -184,16 +195,17 @@ function UnsharedTile({ item, editing, onSettings, settingsOpen }) {
   );
 }
 
-function Tile({ item, dateRange, editing, writes, onSettings, settingsOpen }) {
+function Tile({ item, view, widget, onPick, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
   const [showTable, setShowTable] = useState(false);
   const sql = isSqlReport(item.report);
   const allowed = mayRun(item.report, can);
   const query = useMemo(() => {
-    const q = item.report.query;
+    const q = sql || !widget ? item.report.query
+      : filterQuery(item.report.query, widget.id, view.controls, view.values, view.cross);
     // An sql report keeps its own range: a dashboard's date range applies to json reports only.
     if (sql || !dateRange || !q.timeDimensions?.length) return q;
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
-  }, [item.report.query, sql, dateRange]);
+  }, [item.report.query, sql, dateRange, view, widget]);
   const {
     loading, slow, stopped, error, reference, retry, stop, resultSet, query: loaded, loadedAt,
   } = useCubeQuery(allowed ? query : null, { slowAfter: SLOW_AFTER, kind: sql ? 'sql' : 'json' });
@@ -218,7 +230,7 @@ function Tile({ item, dateRange, editing, writes, onSettings, settingsOpen }) {
   } else if (resultSet && loaded) {
     if (resultSet.rawData().length === 0) body = <EmptyState message={emptyMessage(loaded, strings)} />;
     else if (showTable) body = <DataTable resultSet={resultSet} query={loaded} maxRows={100} />;
-    else body = <Chart resultSet={resultSet} query={loaded} type={type} height={280} />;
+    else body = <Chart onPick={onPick} options={item.report.viz?.options} resultSet={resultSet} query={loaded} type={type} height={height} />;
   } else {
     body = <Skeleton lines={3} />;
   }
@@ -226,7 +238,7 @@ function Tile({ item, dateRange, editing, writes, onSettings, settingsOpen }) {
     <section className={`card tile${item.width === 2 ? ' wide' : ''}`} data-tile={item.id}>
       <div className="tile-head">
         <a href={reportHref(item.report, writes)} className="tile-title" title={writes && !sql ? strings.openExplore : strings.openReport}>
-          {item.report.name}
+          {title || item.report.name}
         </a>
         {editing && <SettingsButton item={item} onSettings={onSettings} settingsOpen={settingsOpen} />}
       </div>
@@ -293,7 +305,23 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const [reports, setReports] = useState([]);
   const [loadError, setLoadError] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [addingFilter, setAddingFilter] = useState(false);
+  const [values, setValues] = useState(new Map());
+  const [picks, setPicks] = useState(new Map());
+  const view = useMemo(() => {
+    const widgets = [...walk(d?.layout?.widgets || [])].map(({ widget }) => widget);
+    const controls = widgets.filter(w => w.type === 'filter');
+    const cross = new Map();
+    if (d?.layout?.crossFilter) {
+      for (const w of widgets) {
+        if (w.type === 'chart' && w.crossFilter !== false && picks.has(w.id)
+          && d.items.some(item => 'tile-' + item.id === w.id && hasReport(item))) cross.set(w.id, picks.get(w.id));
+      }
+    }
+    return { controls, values, cross };
+  }, [d, values, picks]);
   const [panelId, setPanelId] = useState(null);
+  const [widgetId, setWidgetId] = useState(null);
   const [errors, setErrors] = useState({});
   // The errors as they are now, updated at once (not at the next render), so that a second click on "Try again" finds
   // the first one's mark (startRetry) and a change's end never works on an older copy.
@@ -439,6 +467,10 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   // The report a change is about, by name, for an error shown away from its place: the tile's report, or the report added.
   const labelOf = (change) => {
     if (change.kind === 'meta') return '';
+    if (change.kind === 'layout') {
+      const tile = current.current.items.find((item) => 'tile-' + item.id === change.widgetId);
+      return tile ? nameOf(tile) : '';
+    }
     if (change.kind === 'add') return reports.find((c) => c.id === change.reportId)?.name || '';
     const item = current.current?.items.find((i) => i.id === change.itemId);
     return item ? nameOf(item) : '';
@@ -675,9 +707,24 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const isEditing = writes && editing;
   const panelItem = isEditing && panelId !== null ? d.items.find((i) => i.id === panelId) : null;
   const panelIndex = panelItem ? d.items.indexOf(panelItem) : -1;
-  const openSettings = (itemId) => { setShareOpen(false); setPanelId(itemId); };
+  const layout = d.layout;
+  const selectedId = panelItem ? 'tile-' + panelItem.id : widgetId;
+  const entry = isEditing && selectedId && layout ? [...walk(layout.widgets)].find(({ widget }) => widget.id === selectedId) : null;
+  const panelOpen = Boolean(panelItem || entry);
+  const closeSettings = () => { setPanelId(null); setWidgetId(null); };
+  const openSettings = (itemId) => { setShareOpen(false); setWidgetId(null); setPanelId(itemId); };
+  const openWidget = (id) => { setShareOpen(false); setPanelId(null); setWidgetId(id); };
+  const renderChart = (widget, item, height) => {
+    const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
+    return hasReport(item)
+      ? <Tile view={view} widget={widget}
+          onPick={!isEditing && layout?.crossFilter && widget?.crossFilter !== false
+            ? pick => setPicks(prev => new Map(prev).set(widget.id, [pick])) : undefined}
+          key={item.id} {...shared} dateRange={shownRange} writes={roleWrites} title={widget?.title} height={height} />
+      : <UnsharedTile key={item.id} {...shared} />;
+  };
   const toggleEditing = () => {
-    if (editing) setPanelId(null);
+    if (editing) closeSettings();
     setEditing((x) => !x);
   };
   // Where each error is shown now (errorPlace): its own place while that is on screen, otherwise under the header.
@@ -733,7 +780,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   };
 
   return (
-    <div className={`page wide dashboard-page${panelItem || shareOpen ? ' with-panel' : ''}`}>
+    <div className={`page wide dashboard-page${panelOpen || shareOpen ? ' with-panel' : ''}`}>
       <PageHeader
         crumbs={CRUMBS}
         title={d.name}
@@ -762,7 +809,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           </>
         )}
         primary={writes && <Button onClick={toggleEditing}>{editing ? strings.done : strings.edit}</Button>}
-        share={mayShare(d, roleWrites) && <Button onClick={() => { setPanelId(null); setShareOpen(true); }}>Share</Button>}
+        share={mayShare(d, roleWrites) && <Button onClick={() => { closeSettings(); setShareOpen(true); }}>Share</Button>}
         more={isEditing && mayManage(d) ? [{
           id: 'delete',
           label: strings.deleteDashboard,
@@ -794,26 +841,62 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
             {reports.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <Button href="#/explore">{strings.newReport}</Button>
+          {layout && <>
+            <WidgetTools save={save} />
+            <Button onClick={() => setAddingFilter(!addingFilter)}>Add filter</Button>
+            <label><input type="checkbox" checked={layout.crossFilter}
+              onChange={e => { setPicks(new Map()); save({ kind: 'layout', op: 'crossFilter', value: e.target.checked }); }} />
+              Cross-filter charts</label>
+            <LayoutFile dashboard={d} disabled={unsaved} onImport={next => {
+              setPicks(new Map());
+              setValues(new Map());
+              save({ kind: 'layout', op: 'replace', layout: next });
+            }} />
+          </>}
         </div>
       )}
+      {isEditing && addingFilter && <AddDashboardFilter items={d.items} onCancel={() => setAddingFilter(false)}
+        onAdd={filter => {
+          save({ kind: 'layout', op: 'insert', widget: {
+            ...filter, type: 'filter', id: crypto.randomUUID(), position: { x: 0, y: 0, w: 6, h: 3 },
+          } });
+          setAddingFilter(false);
+        }} />}
+      {!isEditing && layout?.crossFilter && <p className="muted small">
+        Select a chart point to filter other reports from the same cube.
+      </p>}
+      {(view.cross.size > 0 || values.size > 0) && <div className="dashboard-picks">
+        {[...view.cross].map(([id, [pick]]) => <Button key={id} onClick={() => setPicks(prev => {
+          const next = new Map(prev);
+          next.delete(id);
+          return next;
+        })}>{pick.parts.map(p => p.member + ' = ' + (p.value ?? 'Empty')).join(', ')} ×</Button>)}
+        <Button onClick={() => { setValues(new Map()); setPicks(new Map()); }}>Reset filters</Button>
+      </div>}
       {toolbarErrors.length > 0 && <div className="save-errors">{errorBlocks(toolbarErrors)}</div>}
       {!isEditing && d.description && <p className="muted">{d.description}</p>}
-      {d.items.length === 0 && (
+      {(layout?.widgets.length ?? d.items.length) === 0 && (
         <EmptyState message={writes ? (isEditing ? strings.emptyEditing : strings.emptyWrites) : strings.emptyRead} />
       )}
-      <div className="dash-grid">
-        {d.items.map((item) => {
-          const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
-          return hasReport(item)
-            ? <Tile key={item.id} {...shared} dateRange={shownRange} writes={roleWrites} />
-            : <UnsharedTile key={item.id} {...shared} />;
-        })}
-      </div>
+      {layout ? (
+        <DashboardCanvas
+          layout={layout}
+          items={d.items}
+          editing={isEditing}
+          save={save}
+          onSettings={openWidget}
+          renderControl={widget => <DashboardControl widget={widget} values={values.get(widget.id) ?? widget.values}
+            onChange={next => setValues(prev => new Map(prev).set(widget.id, next))} />}
+          renderChart={renderChart}
+        />
+      ) : (
+        <div className="dash-grid">{d.items.map((item) => renderChart(null, item))}</div>
+      )}
       <SidePanel
-        open={Boolean(panelItem)}
-        focusKey={panelItem ? panelItem.id : null}
-        title={panelItem ? strings.settingsFor(nameOf(panelItem)) : ''}
-        onClose={() => setPanelId(null)}
+        open={panelOpen}
+        focusKey={selectedId}
+        title={panelItem ? strings.settingsFor(nameOf(panelItem)) : strings.settingsFor(entry?.widget.type || '')}
+        onClose={closeSettings}
       >
         {panelItem && (
           <>
@@ -837,6 +920,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
             {panelErrors.length > 0 && <div className="save-errors">{errorBlocks(panelErrors)}</div>}
           </>
         )}
+        {entry && <WidgetSettings key={entry.widget.id} entry={entry} widgets={layout.widgets} save={save} />}
       </SidePanel>
       <Dialog
         open={del.open}
