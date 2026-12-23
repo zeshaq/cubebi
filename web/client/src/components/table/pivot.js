@@ -6,7 +6,7 @@ function valueOf(row, key) {
 }
 
 // A missing field differs from a null in an explicitly answered row.
-function encodeValues(values) {
+export function encodeValues(values) {
   return JSON.stringify(values.map(v => v === undefined ? [] : [v]));
 }
 
@@ -32,14 +32,13 @@ export function pivotRows(rows, rowKeys, pivotKeys, measureCount) {
       groups.push(group);
     }
 
-    const cellKey = JSON.stringify(pivotValues);
+    const cellKey = encodeValues(pivotValues);
     if (group.cells.has(cellKey)) {
       return { error: `Duplicate pivot cell. Select another field.` };
     }
 
-    const headingKey = cellKey;
-    if (!seenHeadings.has(headingKey)) {
-      seenHeadings.add(headingKey);
+    if (!seenHeadings.has(cellKey)) {
+      seenHeadings.add(cellKey);
       headings.push(pivotValues);
       if (headings.length * measures > MAX_COLUMNS) {
         return { error: `Pivot would create ${headings.length * measures} result columns, more than the limit of ${MAX_COLUMNS}.` };

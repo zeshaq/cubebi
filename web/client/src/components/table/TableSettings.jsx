@@ -43,17 +43,15 @@ export default function TableSettings({ resultSet, query, options, onChange }) {
     [next[index], next[target]] = [next[target], next[index]];
     setColumns(next);
   };
-  const setWidth = (member, raw) => {
-    const text = String(raw).trim();
-    if (text === String(columns.find(c => c.member === member)?.width ?? '')) return;
-    const next = columns.map((entry) => {
-      if (entry.member !== member) return entry;
-      if (text === '') return { member };
-      const parsed = Number(text);
-      if (!Number.isFinite(parsed)) return entry;
-      return { member, width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.trunc(parsed))) };
-    });
-    setColumns(next);
+  const setWidth = (entry, input) => {
+    if (input.validity.badInput) {
+      input.value = entry.width ?? '';
+      return;
+    }
+    const width = input.value === '' ? undefined
+      : Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.trunc(input.valueAsNumber)));
+    input.value = width ?? '';
+    if (width !== entry.width) setColumns(columns.map(c => c === entry ? { member: c.member, width } : c));
   };
   const setFreeze = (value) => {
     const next = { ...current };
@@ -84,7 +82,7 @@ export default function TableSettings({ resultSet, query, options, onChange }) {
                     onKeyDown={event => {
                       if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
                     }}
-                    onBlur={event => setWidth(entry.member, event.target.value)} />
+                    onBlur={event => setWidth(entry, event.currentTarget)} />
               </li>
             ))}
           </ol>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pivotRows } from '../../web/client/src/components/table/pivot.js';
+import { pivotRows, encodeValues } from '../../web/client/src/components/table/pivot.js';
 
 test('groups and headings keep first-seen order and cells keep the original rows', () => {
   const rows = [
@@ -12,9 +12,9 @@ test('groups and headings keep first-seen order and cells keep the original rows
   const result = pivotRows(rows.slice(0, 3), ['region'], ['channel'], 1);
   assert.deepEqual(result.headings, [['Web'], ['Phone']]);
   assert.deepEqual(result.groups.map((g) => g.values), [['Zebra'], ['Apple']]);
-  assert.equal(result.groups[0].cells.get(JSON.stringify(['Web'])), rows[0]);
-  assert.equal(result.groups[0].cells.get(JSON.stringify(['Phone'])), rows[2]);
-  assert.equal(result.groups[1].cells.has(JSON.stringify(['Phone'])), false);
+  assert.equal(result.groups[0].cells.get(encodeValues(['Web'])), rows[0]);
+  assert.equal(result.groups[0].cells.get(encodeValues(['Phone'])), rows[2]);
+  assert.equal(result.groups[1].cells.has(encodeValues(['Phone'])), false);
   assert.equal(pivotRows(rows, ['region'], ['channel'], 1).error, 'Duplicate pivot cell. Select another field.');
 });
 
@@ -51,12 +51,14 @@ test('commas, types and magic strings are not joined or coerced', () => {
     ['__proto__', 'constructor'], [1, true], ['1', 'true'],
   ]);
   assert.equal(result.groups[0].cells.size, 6);
-  assert.equal(result.groups[0].cells.get(JSON.stringify(['__proto__', 'constructor'])), rows[3]);
+  assert.equal(result.groups[0].cells.get(encodeValues(['__proto__', 'constructor'])), rows[3]);
 });
 
-test('missing and null pivot values in one group collide on the JSON cell key', () => {
+test('missing and null pivot values produce distinct cells', () => {
   const result = pivotRows([{ g: 'one', v: 1 }, { g: 'one', p: null, v: 2 }], ['g'], ['p'], 1);
-  assert.match(result.error, /Duplicate pivot cell/);
+  assert.deepEqual(result.headings, [[undefined], [null]]);
+  assert.equal(result.groups[0].cells.get(encodeValues([undefined])).v, 1);
+  assert.equal(result.groups[0].cells.get(encodeValues([null])).v, 2);
 });
 
 test('empty input gives no groups or headings', () => {

@@ -1,4 +1,4 @@
-import { pivotRows } from './pivot.js';
+import { pivotRows, encodeValues } from './pivot.js';
 import { tableOptions } from './options.js';
 
 // Quantity and date representations can differ between a rollup and the warehouse.
@@ -19,7 +19,7 @@ export function canonical(value, type) {
 }
 
 export function keyOf(fields, row) {
-  return JSON.stringify(fields.map(({ key, type }) => canonical(row[key], type)));
+  return encodeValues(fields.map(({ key, type }) => row[key] === undefined ? undefined : canonical(row[key], type)));
 }
 
 function clusters(rows, fields) {
@@ -44,7 +44,8 @@ export function tableModel(resultSet, query, saved) {
   const measurements = new Set(query.measures || []);
   const order = new Map(options.columns.map(({ member, width }, index) => [member, { index, width }]));
   const fields = sql ? resultSet.tableColumns().map(c => ({ ...c, key: c.dataIndex, member: c.key,
-    grain: c.key.split('.').pop(), meta: ann.measures[c.key] })) : [
+    grain: c.type === 'time' ? c.key.endsWith('.minute') ? 'minute' : 'day' : undefined,
+    meta: ann.measures?.[c.key] ?? { format: c.format } })) : [
     ...grouped.map(t => ({ key: t.dimension + '.' + t.granularity, member: t.dimension, grain: t.granularity })),
     ...[...(query.dimensions || []), ...measurements].map(key => ({ key, member: key })),
   ].map(field => {
@@ -70,7 +71,7 @@ export function tableModel(resultSet, query, saved) {
   const columnTotal = pivot.length > 0 && options.totals.column;
   const headingValues = pivot.length ? groupedRows.headings : [];
   const headings = headingValues.map(values => ({
-    values, key: JSON.stringify(values), match: Object.fromEntries(pivot.map((field, index) => [field.key, values[index]])),
+    values, key: encodeValues(values), match: Object.fromEntries(pivot.map((field, index) => [field.key, values[index]])),
   }));
   if (columnTotal) headings.push({ total: true });
 

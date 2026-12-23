@@ -46,7 +46,7 @@ test('formatting honours decimals and short, defaulting to short from 10,000 as 
   assert.equal(plain.yAxis.axisLabel.formatter(1.5), '1.50');
   assert.equal(plain.yAxis.axisLabel.formatter(12345), '12,345.00');
   const short = styled({ as: 'line' }, { value: { decimals: 0, short: true } }, {});
-  assert.match(short.yAxis.axisLabel.formatter(12345), /^12,?345|12K/); // decimals 0, compact still shortens >= 10,000
+  assert.equal(short.yAxis.axisLabel.formatter(12345), '12K');
   assert.equal(styled({ as: 'line' }, {}, {}).yAxis.axisLabel.formatter(12345), '12.3K');
   assert.equal(styled({ as: 'line' }, { value: { decimals: 0 } }).yAxis.axisLabel.formatter(1234.56), '$1,235');
 });

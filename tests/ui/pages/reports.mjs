@@ -93,6 +93,7 @@ export default async function reports(t) {
     await t.shot(page, 'view');
     await page.click('.page-actions button', 'Show table');
     await page.waitFor(() => document.querySelector('.result table.data-table tbody tr'), 'the table');
+    t.equal(await page.count('.result tbody button[tabindex="0"]'), 1, 'one Tab stop for table cells');
     await fits(t, page);
     await escapeFromAccountMenu(t, page, 'demo-viewer');
   });
@@ -158,6 +159,7 @@ export default async function reports(t) {
       t.equal(await page.texts('.result table.data-table th'), ['channel', 'revenue'], 'the columns');
       t.equal(await page.count('.result table.data-table tbody tr'), 4, 'the number of rows, one for each channel');
       t.ok((await page.texts('.result table.data-table tbody td:nth-child(2)')).every((v) => /^\$[\d,]+$/.test(v)), 'the revenue is not shown as an amount');
+      t.equal(await page.count('.result tbody button'), 0, 'no cell actions for Semantic SQL');
       await tabOrder(t, page, 'demo-developer', ['Reports', 'Print view', 'Share', 'Download CSV']);
       await showsTheme(t, page);
       await fits(t, page);

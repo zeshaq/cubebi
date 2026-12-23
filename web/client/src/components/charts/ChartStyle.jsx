@@ -8,17 +8,18 @@ import { typeOf } from './registry.js';
 import { describe, nameSeries } from './shape.js';
 import './charts.css';
 
+const NO_OPTIONS = {};
 const keys = ['category', 'value', 'labels', 'series', 'seriesOrder', 'stack', 'referenceLines'];
 
 // Keep other views' settings when a report switches between table, KPI and chart.
-export default function ChartStyle({ type, resultSet, query, options = {}, onChange }) {
+export default function ChartStyle({ type, resultSet, query, options = NO_OPTIONS, onChange }) {
   const chart = typeOf(type);
   const series = useMemo(() => {
     if (!chart.uses.includes('series')) return [];
     const shape = describe(resultSet, query);
     if (chart.problem(shape, options)) return [];
     return nameSeries(resultSet.seriesNames(shape.pivotConfig), shape).slice(0, MAX_SERIES);
-  }, [chart, resultSet, query]);
+  }, [chart, resultSet, query, options]);
   if (!chart.uses.includes('series') || !series.length) return null;
   const style = cleanStyle(options);
   const save = next => {

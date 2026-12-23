@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { sqlResultSet } from '../../web/client/src/components/reportQuery.js';
+import { formatNumber } from '../../web/client/src/format.js';
 import { canonical, keyOf, tableModel, pageRows } from '../../web/client/src/components/table/model.js';
 import { requests, indexTotals, totalAt } from '../../web/client/src/components/table/aggregate.js';
 
@@ -28,8 +30,8 @@ test('reordering, width, pivot rows and subtotal placement across page boundarie
   const model = tableModel(resultSet, query, options);
   assert.equal(model.columns.length, 9);
   assert.equal(model.freeze, 3);
-  assert.equal(model.rows[0].cells.get('[2024]'), data[0]);
-  assert.equal(model.rows[0].cells.has('[2025]'), false);
+  assert.equal(model.rows[0].cells.get(model.columns[3].heading.key), data[0]);
+  assert.equal(model.rows[0].cells.has(model.columns[5].heading.key), false);
   assert.equal(model.rows[1].source, data[2]);
   assert.deepEqual(pageRows(model, 0, 1).map(r => r.level), [undefined]);
   assert.deepEqual(pageRows(model, 1, 1).map(r => r.level), [undefined, 2, 1]);
@@ -77,4 +79,32 @@ test('warehouse and rollup keys agree without rounding large identifiers', () =>
   const key = v => keyOf([{ key: 'v', type: 'number' }], { v });
   assert.notEqual(key('9007199254740993'), key('9007199254740992'));
   assert.notEqual(key(0), key(null));
+});
+
+test('SQL preserves ordinal keys, duplicate labels, types, date grain and currency formatting', () => {
+  const answer = sqlResultSet({
+    schema: [
+      { name: 'channel', column_type: 'text' },
+      { name: 'amount', column_type: 'decimal', format: 'currency' },
+      { name: 'amount', column_type: 'int' },
+      { name: 'when', column_type: 'timestamp' },
+    ],
+    data: [['Web', '1050', 7, '2026-11-19T08:15:00']],
+  });
+  const model = tableModel(answer, { sql: 'select ...' }, options);
+  assert.deepEqual(model.columns.map(c => [c.key, c.title, c.type, c.grain]), [
+    ['0', 'channel', 'string', undefined], ['1', 'amount', 'number', undefined],
+    ['2', 'amount', 'number', undefined], ['3', 'when', 'time', 'minute'],
+  ]);
+  assert.equal(formatNumber(model.rows[0].source['1'], model.columns[1].meta), '$1,050');
+  assert.equal(model.totals.length, 0);
+});
+
+test('an unselected measure filter blocks all totals, including nested filters', () => {
+  const model = tableModel(resultSet, query, options);
+  const extra = [{ ...meta[0], measures: [...meta[0].measures, { name: 'v.count' }] }];
+  const having = { member: 'v.count', operator: 'gt', values: ['10'] };
+  for (const filter of [having, { and: [{ or: [having] }] }]) {
+    assert.match(requests(model, { ...query, filters: [filter] }, {}, extra).error, /measure/);
+  }
 });

@@ -13,7 +13,7 @@ export default function SeriesSettings({ options, onChange, series }) {
   const prefix = useId();
   if (!Array.isArray(series) || !series.length) return null;
   const stored = Array.isArray(options?.series) ? options.series : [];
-  const order = options.seriesOrder?.length === series.length ? options.seriesOrder : [...series.keys()];
+  const order = options?.seriesOrder?.length === series.length ? options.seriesOrder : [...series.keys()];
   const renamed = new Map(stored.map((entry) => [JSON.stringify(entry.id), entry]));
 
   const rename = (originalIndex, value) => {
