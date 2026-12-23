@@ -6,7 +6,11 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 export default defineConfig({
   root,
   plugins: [react()],
-  build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
+  build: {
+    outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1500,
+    // Keep the shared runtime out of the page bundle so ECharts keeps its cache key across UI edits.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'react', test: /node_modules\/react\// }] } } },
+  },
   // `npm run dev` proxies API calls to the running stack.
   server: {
     port: 18453,
