@@ -18,7 +18,7 @@ proxy/           cubebi-proxy (Caddy): Dockerfile, Caddyfile and entry script; t
 scripts/         Set up: init-env, seed-demo, seed-users. Check a stack: verify, rehearse-rebuild (a throwaway copy).
                  Tests: test-api, test-ui, test-restore-runbook, test-migrations, test-keycloak, test-realm, test-proxy.
                  Guards: agent-fingerprint, check-secrets, check-clean-merge. Shared: slots (names and ports per slot).
-                 Other: run-kimi (starts the second builder), fetch-cube-docs
+                 Other: builder-pool.py (coordinates OpenCode builders and test workers), fetch-cube-docs
 tests/api/       API tests (Node's built-in test runner, no dependencies), run by scripts/test-api.sh
 tests/ui/        The interface checks, run by scripts/test-ui.sh on a copy: pages/ (one file of checks per area), the browser
                  driver, its runner and its image's Dockerfile (Chromium over the DevTools pipe, no dependencies; ADR 0037)
@@ -33,9 +33,9 @@ tests/web/       Tests of the client that need no browser (node --test, no depen
 docs/            This documentation site (VitePress), deployed to Cloudflare Pages:
                  guide, design, roadmap, decisions, history, runbooks, reference, research;
                  plans/ and history/reviews/ are kept in git but not published
-kimi/            The second builder's image, policy, agent file and protected paths (ADR 0026); not part of the stack
-CLAUDE.md        Rules for AI coding agents working in this repository
-AGENTS.md        The note for other coding agents
+AGENTS.md        Active Codex workflow and worktree rules
+.codex/          Codex configuration and agent definitions
+CLAUDE.md        Claude Code workflow and command reference
 .claude/agents/  Sub-agent definitions: opus-builder (builds) and fable-reviewer (reviews)
 README.md        What CubeBI is and how to start it
 CONTRIBUTING.md  How to propose a change and run local checks
