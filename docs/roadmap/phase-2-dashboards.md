@@ -87,7 +87,7 @@ and drill menus remain open. Layout files require existing reports. Full workboo
 |---|---|---|---|---|
 | 2.6.1 | New chart types: scatter, combo (bars plus line on one axis scale), funnel, heatmap, KPI with period comparison | M | | ✅ |
 | 2.6.2 | Chart options: series order and names, axis formats and ranges, stacking (normal, 100%), reference lines, data labels | M | | ☐ |
-| 2.6.3 | Formats from the model (`format`, currency) used everywhere in place of the hard-coded USD formatter | S | | ☐ |
+| 2.6.3 | Formats from the model (`format`, currency) used everywhere in place of the hard-coded USD formatter | S | | ✅ |
 | 2.6.4 | Tables: column order, width and freeze; pivot; totals and subtotals; pagination | L | | ☐ |
 | 2.6.5 | Tables: conditional formatting, in-cell bars, links and images from the model | M | 2.6.4 | ☐ |
 | 2.6.6 | A chart-type recommendation when a query changes | S | | ✅ |
@@ -95,6 +95,9 @@ and drill menus remain open. Layout files require existing reports. Full workboo
 
 The [chart registry](/reference/charts/) now includes scatter, combo, funnel and heatmap. In Explore, Style suggests a
 chart for the loaded result and lets the author choose which KPI periods to compare. These options travel with the report.
+
+[Numeric formats](/reference/charts/formats) use the currency supplied by the model. The sample model and Semantic SQL
+results omit currency codes, so they use USD. Time formats, SQL expressions, links and images are outside this change.
 
 ### 2.7 Explore upgrades
 
@@ -125,8 +128,8 @@ chart for the loaded result and lets the author choose which KPI periods to comp
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.10.1 | Auto-refresh interval per dashboard ("last updated" per tile: done in 2.0.3, as the tile's freshness) | S | 2.2.1 | ☐ |
-| 2.10.2 | Presentation (full-screen) mode | S | 2.2.1 | ☐ |
+| 2.10.1 | Auto-refresh interval per dashboard ("last updated" per tile: done in 2.0.3, as the tile's freshness) | S | 2.2.1 | ✅ |
+| 2.10.2 | Presentation (full-screen) mode | S | 2.2.1 | ✅ |
 
 ### 2.11 Documentation and close-out
 
