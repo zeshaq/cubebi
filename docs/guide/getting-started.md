@@ -167,6 +167,17 @@ app's session of a Developer or an Admin (the permission `cube.semantic-sql`,
 (and `cubesql/params`, `convert-query` and `sql-filters`), which the platform forwards with the person's own Cube token.
 SQL tools reach governed data through DataMesh (decision O17).
 
+## Stop waiting for a query
+
+In Explore, a report or a dashboard tile, choose **Stop waiting** to stop polling and ask CubeBI to remove your
+outstanding work from Cube’s queue. The button appears after 30 seconds for most results. Leaving the view or
+changing your query after that notice also requests cancellation. Delivery is best effort, especially when you close
+the browser. Use **Retry** or **Try again** for a fresh attempt.
+
+A database statement that already started can keep running. In a test with two viewers and one blocked query, Cube
+removed one entry while PostgreSQL still showed an active lock wait. The second viewer got their answer on retry.
+You can cancel only your own session’s requests.
+
 ## Query log
 
 Every query (REST, SQL over the REST API, and the web app) is recorded in the `query_log` table of the `bi_app` database: status,

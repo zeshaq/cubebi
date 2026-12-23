@@ -183,7 +183,7 @@ const strings = {
   emptyRange: 'No data for this date range',
   slow: 'Still working…',
   stopWaiting: 'Stop waiting',
-  stopped: 'Stopped waiting for this report. The query may still be running on the server.',
+  stopped: 'Stopped waiting for this report. The database may finish work it already started.',
   refreshed: 'Data refreshed',
   loaded: 'Loaded',
   loading: 'Loading',

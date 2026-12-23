@@ -650,15 +650,17 @@ Group names match without a path: a subgroup with the same name as a group grant
   need the permission `cube.semantic-sql`, a Developer's (D-1.5-f, [Roles and permissions](#roles-and-permissions)).
   `tests/api/cube-sql-routes.test.mjs` checks all four through the proxy (as test user 1, a Developer), and 401 without a
   session.
-- `DELETE running-query/:id` cancels a running query. The id must match `^[\w-]{1,200}$`, otherwise the proxy
-  answers 400 without calling Cube.
+- `DELETE running-query/:id` asks Cube to remove queued work using the caller's id in the same session.
+  A malformed id outside `^[\w-]{1,200}$` gives 400. The proxy remembers up to 100 request ids per caller id for ten
+  minutes, with 200 caller ids per session and 10,000 total. The oldest entries leave first. These limits are fixed.
+  Restarting the platform clears this process-local index. A missed cancellation leaves the database limits in effect.
 - The proxy gives every request its own id (a random UUID) in the `x-request-id` header it sends to Cube, so two
   requests never share a query-log row. If the caller sends an `x-request-id` that matches `^[\w-]{1,64}$`, it is
   appended as a suffix (`<uuid>-<caller id>`, and Cube may add `-span-1` for SQL requests), so the caller can find
   its request in the query log by that suffix; an invalid one is ignored. `tests/api/cube-proxy.test.mjs` checks it.
   The client uses it (plan 2.0 package 1): every query a page loads through `useCubeQuery.js` sends a new caller id of
-  32 hex characters, and when the query fails its error state shows that id as the **reference**, the end of at most
-  one `query_log.request_id` (none when the call never reached Cube, such as a network failure or the proxy's own 401,
+  32 hex characters, and when the query fails its error state shows that id as the **reference**, the suffix shared by
+  its polls’ `query_log.request_id` values (none when the call never reached Cube, such as a network failure or the proxy's own 401,
   403, 502 or 503, or when its log batch was dropped; [interface patterns](/design/ui-patterns#errors-and-their-reference)).
 - `verify.sh` does not use this proxy for its data checks (plan 1.3 package 3, D-1.3-d): it queries Cube inside the
   network, from `<prefix>-platform` to `http://cube:4000`, with a token signed in that container with its own

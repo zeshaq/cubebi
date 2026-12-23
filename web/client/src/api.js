@@ -192,6 +192,14 @@ async function fetchWithAuth(url, init = {}, options = {}, state = { automaticDo
   return res;
 }
 
+// Best effort, including when leaving the page. Never retry against a later session.
+export function cancelQuery(callerId) {
+  void fetch('/cubejs-api/v1/running-query/' + encodeURIComponent(callerId), {
+    method: 'DELETE', credentials: 'same-origin', redirect: 'error', keepalive: true,
+    headers: { 'X-CSRF-Token': csrfToken },
+  }).catch(() => {});
+}
+
 class SessionTransport {
   constructor(apiUrl) {
     this.apiUrl = apiUrl;
