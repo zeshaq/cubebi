@@ -113,7 +113,7 @@ may still change without a new format version.
 | Type or setting | State |
 |---|---|
 | `time-grain`, `field-switcher` | Not stored yet; may change |
-| Setting `refresh` | Only `null` or left out; may change |
+| Setting `refresh` | All intervals in the schema |
 | Setting `timeZone` | `null`, or a zone from the install's list, spelled as there |
 
 ## Limits of the whole document
@@ -191,3 +191,16 @@ selections. These values are visible to anyone who receives the link and may app
 Only share links with people who can see the selected values. Opening a link still requires access to the
 dashboard and its data. A disabled chart filter or a missing control can make an older selection inapplicable.
 For sign-in, CubeBI keeps the choices in the same tab for up to ten minutes.
+
+## Refresh and present
+
+In **Edit**, choose **Auto-refresh** to reload the dashboard every 1, 5, 15, 30 or 60 minutes.
+Choose **Off** to disable it. The setting is saved with the layout for all readers.
+Refresh pauses while editing, sharing, or viewing another browser tab. Returning to an overdue
+tab triggers one refresh. Each refresh checks access again before reloading tiles and preserves
+the current dashboard filters. A tile that is still loading or has been stopped is skipped.
+The data source and Cube cache determine how recent the results are.
+
+In view mode, choose **Present** to hide the navigation and open the dashboard full screen.
+If the browser blocks full screen, the dashboard fills the tab. Session and view-as notices stay
+visible. Choose **Exit presentation** or press Escape to return to the normal view.

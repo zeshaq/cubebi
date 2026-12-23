@@ -25,7 +25,7 @@ export default async function dashboard(t) {
     t.equal(await page.texts('.tile-title'), TILES.map(([name]) => name), 'the tiles');
     t.equal([await page.count('.tile .error-state'), await page.count('.tile .empty-state'), await page.count('.tile .no-access')], [0, 0, 0], 'tiles with an error, without data, without access');
     t.equal(await page.count('.canvas-handle'), 0, 'no handles in view mode');
-    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Date range', ...TILE_NAMES]);
+    await tabOrder(t, page, 'demo-viewer', ['Dashboards', 'Date range', 'Present', ...TILE_NAMES]);
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'view');
@@ -116,6 +116,18 @@ export default async function dashboard(t) {
     await page.settled();
     t.equal(await page.text('.view-changed .badge'), 'Changed for this view', 'the mark');
     t.ok(await page.eval(() => location.hash.endsWith('?range=last%2090%20days')), 'the range belongs to the address');
+    const before = await page.hash();
+    // Verify presentation also works in an embedded browser with fullscreen disabled.
+    await page.eval(() => {
+      Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
+    });
+    await page.click('.page-actions button', 'Present');
+    await page.waitFor(() => document.querySelector('.dashboard-presenting'), 'presentation in this tab');
+    t.ok(await page.eval(() => getComputedStyle(document.querySelector('.rail')).display === 'none'), 'navigation hidden');
+    await fits(t, page);
+    await page.press('Escape');
+    await page.waitFor(() => !document.querySelector('.dashboard-presenting'), 'Escape leaves presentation');
+    t.equal([await page.hash(), await page.active()], [before, 'Present'], 'the selected range and focus after presentation');
     await page.eval(() => history.back());
     await page.waitFor(() => !document.querySelector('.view-changed'), 'Back restores the saved range');
     await page.eval(() => history.forward());
@@ -124,6 +136,45 @@ export default async function dashboard(t) {
     await page.settled();
     t.equal(await page.count('.view-changed'), 0, 'the number of marks after the reset');
     t.equal(page.requests.filter((r) => r.method === 'PUT').length, 0, 'the number of requests that save');
+  });
+
+  await t.check('a timed refresh rechecks access before asking for any more tile data', async () => {
+    const page = await t.page('demo-viewer');
+    await page.goto('#/dashboards');
+    await page.eval(() => {
+      const fetch = window.fetch;
+      let reads = 0;
+      window.fetch = async (url, init) => {
+        if (!/^\/api\/dashboards\/\d+$/.test(url)) return fetch(url, init);
+        const headers = { 'Content-Type': 'application/json' };
+        if (++reads > 2) return new Response(JSON.stringify({ error: 'Not allowed for this content' }), { status: 403, headers });
+        const body = await (await fetch(url, init)).json();
+        body.layout.refresh = 900;
+        return new Response(JSON.stringify(body), { headers });
+      };
+      // Advance a scheduled read on demand, without waiting 15 minutes.
+      const schedule = window.setTimeout;
+      window.setTimeout = (fn, delay, ...args) => {
+        if (delay >= 899000 && delay <= 900000) {
+          window.runRefresh = fn;
+          return 0;
+        }
+        return schedule(fn, delay, ...args);
+      };
+    });
+    await page.click('.link-card', `${DEMO} Demo dashboard on the seeded retail data. 7 tiles`);
+    await page.waitFor(() => window.runRefresh && document.querySelector('.tile-fresh'), 'initial tile data');
+    await page.settled();
+    const loads = () => page.requests.filter(r => r.path.startsWith('/cubejs-api/')).length;
+    const initial = loads();
+    await page.eval(() => window.runRefresh());
+    await page.settled();
+    const before = loads();
+    t.ok(before > initial, 'a refresh after an access check reloads the tiles');
+    await page.eval(() => window.runRefresh());
+    await page.waitFor(() => document.querySelector('[data-content-refused]'), 'dashboard access was revoked');
+    await page.settled();
+    t.equal([await page.count('.tile'), loads()], [0, before], 'tiles removed without any further Cube loads');
   });
 
   await t.check('the table behind a chart, and the active element after Escape', async () => {
@@ -168,7 +219,7 @@ export default async function dashboard(t) {
     await page.waitFor(() => !document.querySelector('.toast'), 'the toast to go');
     await tabOrder(t, page, 'demo-explorer', [
       'Dashboards', 'Dashboard name', 'Date range', 'Done', 'Share', 'More actions', 'Description', 'Add saved report', 'New report',
-      'Add text', 'Add layout', 'Add filter', 'Cross-filter charts', 'Export layout', 'Import layout',
+      'Add text', 'Add layout', 'Add filter', 'Cross-filter charts', 'Auto-refresh', 'Export layout', 'Import layout',
       ...(t.narrow ? [] : ['Move: Top products']),
       'Top products', 'Settings: Top products',
       ...(t.narrow ? [] : ['Resize: Top products', 'Move: Revenue by channel']),
@@ -239,6 +290,8 @@ export default async function dashboard(t) {
     await page.waitFor(() => document.querySelector('.canvas-filter input'), 'saved dimension control');
     await page.click('.toolbar input[type=checkbox]');
     await page.waitFor(() => document.querySelector('.toolbar input[type=checkbox]').checked, 'saved cross-filter setting');
+    await page.choose('select[aria-label="Auto-refresh"]', '1 minute');
+    await page.waitFor(() => document.querySelector('select[aria-label="Auto-refresh"]').value === '60', 'saved refresh interval');
     await page.click('.page-actions button', 'Done');
     await page.waitFor(() => document.querySelector('.canvas-text')?.innerText.includes('Weekly highlights'), 'the saved note');
     t.equal(await page.count('.canvas-handle'), 0, 'the handles disappear after Done');
@@ -266,6 +319,9 @@ export default async function dashboard(t) {
     await page.eval(() => history.forward());
     await page.waitFor(() => !document.querySelector('.dashboard-picks'), 'Forward removes the filter again');
     await page.click('.page-actions button', 'Edit');
+    t.equal(await page.eval(() => document.querySelector('select[aria-label="Auto-refresh"]').value), '60', 'refresh interval in edit mode');
+    await page.choose('select[aria-label="Auto-refresh"]', 'Off');
+    await page.waitFor(() => document.querySelector('select[aria-label="Auto-refresh"]').value === '', 'refresh turned off');
     await page.click('.more-menu > button', 'More actions');
     await page.waitFor(() => document.activeElement?.getAttribute('role') === 'menuitem', 'focus on the first menu item');
     t.equal(await page.active(), 'Delete dashboard', 'the active element in the open menu');

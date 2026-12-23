@@ -15,7 +15,11 @@ export function shownLayout(document: DashboardDocument) {
   for (const { widget } of allWidgets(copy)) {
     if (widget.type === 'chart') Reflect.deleteProperty(widget, 'report');
   }
-  return { widgets: copy.widgets, crossFilter: copy.settings.crossFilter };
+  return {
+    widgets: copy.widgets,
+    crossFilter: copy.settings.crossFilter,
+    ...(copy.settings.refresh === undefined ? {} : { refresh: copy.settings.refresh }),
+  };
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -23,7 +27,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function applyLayout(document: DashboardDocument, layout: unknown): DashboardDocument {
-  if (!record(layout) || Object.keys(layout).some((k) => k !== 'widgets' && k !== 'crossFilter'))
+  if (!record(layout) || Object.keys(layout).some((k) => k !== 'widgets' && k !== 'crossFilter' && k !== 'refresh'))
     throw new HttpError(400, 'Expected a dashboard layout');
   const tiles = new Map<string, string>();
   for (const { widget } of allWidgets(document)) {
@@ -55,7 +59,11 @@ export function applyLayout(document: DashboardDocument, layout: unknown): Dashb
   }
   const updated = acceptDashboard({
     ...document,
-    settings: { ...document.settings, crossFilter: layout.crossFilter },
+    settings: {
+      ...document.settings,
+      crossFilter: layout.crossFilter,
+      ...(Object.hasOwn(layout, 'refresh') ? { refresh: layout.refresh } : {}),
+    },
     widgets: restore(layout.widgets),
   });
   if (tiles.size) throw stale();
