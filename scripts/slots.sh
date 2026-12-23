@@ -3,16 +3,23 @@
 # Every slot-aware script sources this file (". <its folder>/slots.sh") and calls slot_bind on the tree it lies in
 # before it does anything else. Run directly:
 #
-#   ./scripts/slots.sh --table [N]   # the table of slot N (default: all four), one "what value" line each
+#   ./scripts/slots.sh --table [N]   # the table of slot N (default: all ten), one "what value" line each
 #   ./scripts/slots.sh --self-test   # the table, the binding and the slot-aware scripts' refusals, in a throwaway
 #                                    # repository with throwaway worktrees (TMPDIR), and the start-of-run cleanups of
 #                                    # the test scripts on planted dummies in test-prefix mode (cubebi-slottest…)
 #
-# A slot is 0, 1, 2 or 3 (CUBEBI_SLOT). Slot 0 is the main checkout and today's names: the copy cubebi-rb on
-# 127.0.0.1:18550-18556 and 10.246.11.0/24, the test families cubebi-kctest-…, cubebi-proxytest-…, … Slot N (1 to 3)
-# is the worktree <repo>-slotN beside the main checkout, its scratch folder <scratch>/slotN, the copy cubebi-rbN on
-# 18550+10N to 18556+10N and 10.246.(11+20N).0/24, the test families cubebi-kctestN-… on the third octet + 20N, and
-# Kimi's cubebi-kimi-runN, cubebi-kimi-netN (10.246.(16+20N).0/24), cubebi-kimi-homeN, cubebi-kimi-guardN.
+# A slot is one digit, 0 to 9 (CUBEBI_SLOT; plan 1.1 package 12, ADR 0042). Slot 0 is the main checkout and today's
+# names: the copy cubebi-rb on 127.0.0.1:18550-18556 and 10.246.11.0/24, the test families cubebi-kctest-…,
+# cubebi-proxytest-…, … Slot N (1 to 9) is the worktree <repo>-slotN beside the main checkout, its scratch folder
+# <scratch>/slotN, the copy cubebi-rbN on 18550+10N to 18556+10N and 10.246.(11+20N).0/24, and the test families
+# cubebi-kctestN-… on the third octet + 20N. Kimi's cubebi-kimi-runN, cubebi-kimi-netN (10.246.(16+20N).0/24),
+# cubebi-kimi-homeN and cubebi-kimi-guardN exist for the slots 1 to 3 only (D-1.1-p10). The family cubebi-selftestN-… is
+# for containers a builder starts by hand (cubebi-selftestN-<check>): no script makes or removes one, the builder does.
+#
+# This file is the only place that says how many slots there are (SLOT_ALL and the patterns below): the other scripts
+# read it from here, and tests/api/lib.mjs (which cannot source shell) is held to it. The self-test looks in scripts/*.sh
+# and tests/api/lib.mjs for the forms the old counts to three had, and for a subnet pattern without its closing dot (the
+# list is at _slot_counts), and fails on one. A count written in another way, such as a list of all ten, it does not find.
 #
 # The binding (slot_bind <tree>): the tree a script lies in decides its slot. The main checkout (a folder whose .git is
 # the repository's own folder) is slot 0; <main>-slotN, a linked worktree of the same repository, is slot N; a copy
@@ -29,32 +36,50 @@
 
 # ---- The table ------------------------------------------------------------------------------------------------------
 
+# The slots, and the slots real Kimi runs may use. The patterns match one digit of the list, each digit written out: in a
+# language locale bash also takes a superscript or a full-width digit for [0-9] (plan 1.1 package 12). They are bracket
+# expressions without anchors, for use inside a longer pattern (bash, grep -E and Python read them alike).
+SLOT_ALL="0 1 2 3 4 5 6 7 8 9"
+SLOT_KIMI="1 2 3"
+SLOT_RE='[0123456789]'
+SLOT_N_RE='[123456789]'
+SLOT_KIMI_RE='[123]'                             # not a slot count: the slots of real Kimi runs (D-1.1-p10)
+# Every port of every slot's copy, 18550 to 18649 (each slot has a block of ten).
+SLOT_COPY_PORT_RE='18(5[5-9]|6[0-4])[0-9]'
+
 # The fixed test families and their third subnet octet in slot 0 (- for a family without a network of its own).
 SLOT_FAMILIES="migtest:12 kctest:13 proxytest:14 kimitest:17 selftest:- rrtest:- apitest:- uitest:- hooktest:- docs-build:-"
 
-slot_sfx() { if [ "$1" = 0 ]; then printf ''; else printf '%s' "$1"; fi; }
+# _slot_known <N> [pattern]: N is one listed digit; otherwise prints "invalid-slot" and returns 2. An empty number would
+# count as 0 in shell arithmetic and give slot 0's names and ports. Every slot_... function below asks it first; the Kimi
+# ones know only slot 0's retired names and the slots of SLOT_KIMI.
+_slot_known() { [[ "${1-}" =~ ^${2:-$SLOT_RE}$ ]] || { printf 'invalid-slot'; return 2; }; }
+_slot_known_kimi() { _slot_known "${1-}" "(0|$SLOT_KIMI_RE)"; }
+
+# slot_sfx <N>: nothing for slot 0, N otherwise.
+slot_sfx() { _slot_known "${1-}" || return; [ "$1" = 0 ] || printf '%s' "$1"; }
 # slot_base: the start of every name (cubebi-, or the test prefix).
 slot_base() { printf '%s' "${SLOT_TEST_PREFIX:-cubebi-}"; }
 # slot_copy_project <N>: cubebi-rb or cubebi-rbN.
-slot_copy_project() { printf '%srb%s' "$(slot_base)" "$(slot_sfx "$1")"; }
+slot_copy_project() { _slot_known "${1-}" || return; printf '%srb%s' "$(slot_base)" "$(slot_sfx "$1")"; }
 # slot_port <N> <slot-0 port>: the port in slot N (18550 + 10N, ...).
-slot_port() { printf '%s' "$(($2 + 10 * $1))"; }
-# slot_port4 <N>: the first four digits of slot N's copy ports (1855, 1856, 1857, 1858).
-slot_port4() { printf '%s' "$((1855 + $1))"; }
+slot_port() { _slot_known "${1-}" || return; printf '%s' "$(($2 + 10 * $1))"; }
+# slot_port4 <N>: the first four digits of slot N's copy ports (1855, 1856, ... 1864).
+slot_port4() { _slot_known "${1-}" || return; printf '%s' "$((1855 + $1))"; }
 # slot_octet <N> <slot-0 octet>: the third octet in slot N (+ 20N).
-slot_octet() { printf '%s' "$(($2 + 20 * $1))"; }
-slot_copy_subnet() { printf '10.246.%s.0/24' "$(slot_octet "$1" 11)"; }
-slot_test_subnet() { printf '10.246.%s.0/24' "$(slot_octet "$1" "$2")"; }
+slot_octet() { _slot_known "${1-}" || return; printf '%s' "$(($2 + 20 * $1))"; }
+slot_copy_subnet() { _slot_known "${1-}" || return; printf '10.246.%s.0/24' "$(slot_octet "$1" 11)"; }
+slot_test_subnet() { _slot_known "${1-}" || return; printf '10.246.%s.0/24' "$(slot_octet "$1" "$2")"; }
 # slot_family <N> <family>: the name prefix of a test family in slot N (cubebi-kctest, cubebi-kctest2, ...).
-slot_family() { printf '%s%s%s' "$(slot_base)" "$2" "$(slot_sfx "$1")"; }
+slot_family() { _slot_known "${1-}" || return; printf '%s%s%s' "$(slot_base)" "$2" "$(slot_sfx "$1")"; }
 # Kimi (real runs in slots 1 to 3 only, D-1.1-p10; slot 0's names are those of package 7).
-slot_kimi_run() { printf 'cubebi-kimi-run%s' "$(slot_sfx "$1")"; }
-slot_kimi_helper() { printf 'cubebi-kimi-helper%s' "$(slot_sfx "$1")"; }
-slot_kimi_net() { printf 'cubebi-kimi-net%s' "$(slot_sfx "$1")"; }
-slot_kimi_subnet() { printf '10.246.%s.0/24' "$(slot_octet "$1" 16)"; }
-slot_kimi_home() { printf 'cubebi-kimi-home%s' "$(slot_sfx "$1")"; }
-slot_kimi_guard() { printf 'cubebi-kimi-guard%s' "$(slot_sfx "$1")"; }
-slot_kimi_image() { printf 'cubebi-kimi%s:local' "$(slot_sfx "$1")"; }
+slot_kimi_run() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-run%s' "$(slot_sfx "$1")"; }
+slot_kimi_helper() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-helper%s' "$(slot_sfx "$1")"; }
+slot_kimi_net() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-net%s' "$(slot_sfx "$1")"; }
+slot_kimi_subnet() { _slot_known_kimi "${1-}" || return; printf '10.246.%s.0/24' "$(slot_octet "$1" 16)"; }
+slot_kimi_home() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-home%s' "$(slot_sfx "$1")"; }
+slot_kimi_guard() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi-guard%s' "$(slot_sfx "$1")"; }
+slot_kimi_image() { _slot_known_kimi "${1-}" || return; printf 'cubebi-kimi%s:local' "$(slot_sfx "$1")"; }
 
 # slot_of_name <docker object name>: "<slot> <class>" by the closed table, or "- none" for a name in no row (today's
 # rules apply to it). Classes: copy (a throwaway copy), test (a throwaway test object, the self-tests' cubebi-slottest…
@@ -63,13 +88,13 @@ slot_kimi_image() { printf 'cubebi-kimi%s:local' "$(slot_sfx "$1")"; }
 slot_of_name() {
   local n="$1" s
   if [[ "$n" =~ ^cubebi-rb-  ]]; then echo "0 copy"; return; fi
-  if [[ "$n" =~ ^cubebi-rb([1-3])- ]]; then echo "${BASH_REMATCH[1]} copy"; return; fi
-  if [[ "$n" =~ ^cubebi-(migtest|kctest|proxytest|kimitest|selftest|rrtest|apitest)([1-3]?)- ]] ||
-     [[ "$n" =~ ^cubebi-(apitest|uitest|hooktest|docs-build)([1-3]?)$ ]] || [[ "$n" =~ ^cubebi-(slottest)([1-3]?)- ]]; then
+  if [[ "$n" =~ ^cubebi-rb($SLOT_N_RE)- ]]; then echo "${BASH_REMATCH[1]} copy"; return; fi
+  if [[ "$n" =~ ^cubebi-(migtest|kctest|proxytest|kimitest|selftest|rrtest|apitest)($SLOT_N_RE?)- ]] ||
+     [[ "$n" =~ ^cubebi-(apitest|uitest|hooktest|docs-build)($SLOT_N_RE?)$ ]] || [[ "$n" =~ ^cubebi-(slottest)($SLOT_N_RE?)- ]]; then
     s="${BASH_REMATCH[2]}"; echo "${s:-0} test"; return
   fi
-  if [[ "$n" =~ ^cubebi-kimi-(home|guard)([1-3]?)$ ]]; then s="${BASH_REMATCH[2]}"; echo "${s:-0} kimi-standing"; return; fi
-  if [[ "$n" =~ ^cubebi-kimi-(run|net)([1-3]?)$ ]] || [[ "$n" =~ ^cubebi-kimi-(helper)([1-3]?)- ]]; then
+  if [[ "$n" =~ ^cubebi-kimi-(home|guard)($SLOT_KIMI_RE?)$ ]]; then s="${BASH_REMATCH[2]}"; echo "${s:-0} kimi-standing"; return; fi
+  if [[ "$n" =~ ^cubebi-kimi-(run|net)($SLOT_KIMI_RE?)$ ]] || [[ "$n" =~ ^cubebi-kimi-(helper)($SLOT_KIMI_RE?)- ]]; then
     s="${BASH_REMATCH[2]}"; echo "${s:-0} kimi"; return
   fi
   echo "- none"
@@ -94,7 +119,7 @@ slot_tree_info() {
   if [[ "$base" =~ ^cubebi-rehearsal-[A-Za-z0-9]{6}$ ]]; then
     SLOT_KIND=copy; SLOT_TREE_SLOT=0; return 0
   fi
-  if [[ "$base" =~ ^cubebi-rehearsal([1-3])-[A-Za-z0-9]{6}$ ]]; then
+  if [[ "$base" =~ ^cubebi-rehearsal($SLOT_N_RE)-[A-Za-z0-9]{6}$ ]]; then
     n="${BASH_REMATCH[1]}"
     [ "$parent" = "slot$n" ] ||
       { _slot_refuse "$t is a copy folder of slot $n, but it does not lie in that slot's scratch folder (a folder named slot$n)"; return 2; }
@@ -111,7 +136,8 @@ slot_tree_info() {
   main="$(dirname -- "$common")"
   SLOT_MAIN="$main"
   list="$(_slot_git -C "$main" worktree list --porcelain 2>/dev/null)" || { _slot_refuse "git worktree list failed in $main"; return 2; }
-  for n in 1 2 3; do
+  for n in $SLOT_ALL; do
+    [ "$n" != 0 ] || continue
     while IFS= read -r p; do
       [ "$p" = "worktree $main-slot$n" ] && SLOT_WORKTREES="${SLOT_WORKTREES:+$SLOT_WORKTREES }$n"
     done <<<"$list"
@@ -120,13 +146,13 @@ slot_tree_info() {
     [ -d "$t/.git" ] && [ ! -L "$t/.git" ] || { _slot_refuse "$t/.git is not a folder"; return 2; }
     SLOT_KIND=main; SLOT_TREE_SLOT=0; return 0
   fi
-  if [[ "$t" =~ ^"$main"-slot([1-3])$ ]]; then
+  if [[ "$t" =~ ^"$main"-slot($SLOT_N_RE)$ ]]; then
     n="${BASH_REMATCH[1]}"
     [ -f "$t/.git" ] && [ ! -L "$t/.git" ] || { _slot_refuse "$t is not a linked worktree (its .git is not a file)"; return 2; }
     case " $SLOT_WORKTREES " in *" $n "*) ;; *) _slot_refuse "$t is not in git worktree list of $main"; return 2 ;; esac
     SLOT_KIND=worktree; SLOT_TREE_SLOT="$n"; return 0
   fi
-  _slot_refuse "$t is a checkout of $main but neither the main checkout nor a slot worktree ($main-slot1 to -slot3)"
+  _slot_refuse "$t is a checkout of $main but neither the main checkout nor a slot worktree ($main-slot1 to -slot9)"
   return 2
 }
 
@@ -136,12 +162,12 @@ slot_bind() {
   local want="${CUBEBI_SLOT-}" who="${2:-this script}"
   SLOT_TEST_PREFIX=""
   if [ -n "${CUBEBI_SLOT_TEST_PREFIX:-}" ]; then
-    [[ "$CUBEBI_SLOT_TEST_PREFIX" =~ ^cubebi-slottest[1-3]?-$ ]] ||
+    [[ "$CUBEBI_SLOT_TEST_PREFIX" =~ ^cubebi-slottest$SLOT_N_RE?-$ ]] ||
       { _slot_refuse "CUBEBI_SLOT_TEST_PREFIX must be cubebi-slottest- or cubebi-slottestN- (the self-tests' mode)"; return 2; }
     SLOT_TEST_PREFIX="$CUBEBI_SLOT_TEST_PREFIX"
   fi
-  if [ -n "$want" ] && ! [[ "$want" =~ ^[0-3]$ ]]; then
-    _slot_refuse "CUBEBI_SLOT=$want: a slot is 0, 1, 2 or 3"; return 2
+  if [ -n "$want" ] && ! [[ "$want" =~ ^$SLOT_RE$ ]]; then
+    _slot_refuse "CUBEBI_SLOT=$want: a slot is one digit, 0 to 9"; return 2
   fi
   slot_tree_info "$1" || return 2
   # Test-prefix mode only in a self-test's throwaway repository (<TMPDIR>/cubebi-slottest.XXXXXX/repo and its
@@ -175,12 +201,28 @@ slot_bind() {
 slot_main_env() { if [ -n "${SLOT_MAIN:-}" ]; then printf '%s/.env' "$SLOT_MAIN"; else printf '%s/.env' "$SLOT_TREE"; fi; }
 
 # slot_url_ok <url> <slot>: prints the container prefix the URL names for that slot (cubebi-rbN for the slot's copy
-# address 127.0.0.1:1855x+10N, cubebi for the live 18450), or nothing and returns 1. One optional trailing slash.
+# address 127.0.0.1:1855x+10N, cubebi for the live 18450), or nothing and returns 1. One optional trailing slash. A slot
+# that is none gives invalid-slot and 2, like every function of the table.
 slot_url_prefix() {
-  local url="${1%/}" s="$2"
+  local url="${1%/}" s="${2-}"
+  _slot_known "$s" || return
   if [[ "$url" =~ ^http://127\.0\.0\.1:$(slot_port4 "$s")[0-9]$ ]]; then slot_copy_project "$s"; return 0; fi
   if [[ "$url" =~ ^http://127\.0\.0\.1:18450$ ]]; then printf 'cubebi'; return 0; fi
   return 1
+}
+
+# slot_stub_is_docker <PATH> <record file> <stub>: for the self-tests that put a stand-in for docker first on PATH. On that
+# PATH docker is <stub>, and a call through it lands in its record file (which is removed again). If the stand-in could not
+# be run (a TMPDIR on a noexec mount, a failed chmod), bash would fall through to the real docker: a self-test asks this
+# first and stops when it returns 1. The real docker is never called here.
+slot_stub_is_docker() {
+  local got
+  got="$(env PATH="$1" bash --noprofile --norc -c 'command -v docker' 2>/dev/null)" || return 1
+  [ "$got" = "$3" ] || return 1
+  rm -f "$2"
+  env PATH="$1" bash --noprofile --norc -c 'docker stub-probe' >/dev/null 2>&1 || true
+  [ -s "$2" ] && grep -qx 'stub-probe' "$2" || return 1
+  rm -f "$2"
 }
 
 # ---- Run directly ---------------------------------------------------------------------------------------------------
@@ -196,6 +238,7 @@ _slot_table() {
     fam="${f%%:*}"; oct="${f##*:}"
     printf '  test family        %s%s\n' "$(slot_family "$n" "$fam")" "$([ "$oct" = - ] || echo " ($(slot_test_subnet "$n" "$oct"))")"
   done
+  if ! _slot_known_kimi "$n" >/dev/null; then echo "  kimi               none (real Kimi runs are in slots 1 to 3 only)"; return 0; fi
   echo "  kimi run           $(slot_kimi_run "$n"), helpers $(slot_kimi_helper "$n")-…"
   echo "  kimi network       $(slot_kimi_net "$n") ($(slot_kimi_subnet "$n"))"
   echo "  kimi volumes       $(slot_kimi_home "$n") $(slot_kimi_guard "$n")"
@@ -218,6 +261,30 @@ scripts/test-proxy.sh
 scripts/run-kimi.sh --check /nonexistent
 scripts/agent-fingerprint.sh capture /nonexistent/capture.txt --no-docker'
 
+# _slot_counts <root>: "<file>:<line>" for every line of scripts/*.sh and tests/api/lib.mjs that counts the slots itself: a
+# digit class or a list that ends at 3, a port range that ends at 1858x, or a subnet pattern without its closing dot (that
+# of slot 0, .11, is also the start of slot 5's .111 to .118). A line that means something else carries the mark
+# "not a slot count". "for i in 1 2 3" is the scripts' plain repeat and no count. Returns 2 when a file cannot be read.
+_slot_counts() {
+  python3 -I - "$1" <<'PY'
+import glob, os, re, sys
+DOT = r"\\{0,2}\."
+FORMS = [r"\[0-3\]", r"\[1-3\]", r"\[123\]", r"0 1 2 3(?! 4)", r"for [a-hj-z]\w* in 1 2 3\s*(?:;|$)", r'"0123"', r"185\[5-8\]",  # not a slot count
+         r"10" + DOT + "246" + DOT + r"(?:\d+(?!\d)|\$\w+(?!\w)|\$\{[^}]*\}|\$\((?:[^()]|\([^()]*\))*\))(?!" + DOT + ")"]
+rx, root = re.compile("|".join(FORMS)), sys.argv[1]
+files = sorted(glob.glob(os.path.join(root, "scripts", "*.sh"))) + [os.path.join(root, "tests", "api", "lib.mjs")]
+for f in files:
+    name = os.path.relpath(f, root)
+    try:
+        lines = open(f, encoding="utf-8").read().split("\n")
+    except (OSError, UnicodeDecodeError):
+        print("unreadable " + name); sys.exit(2)
+    for i, l in enumerate(lines, 1):
+        if rx.search(l) and "not a slot count" not in l:
+            print("%s:%d" % (name, i))
+PY
+}
+
 _slot_self_test() {
   unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
   local here passes=0 failures=0 out rc tmp
@@ -234,7 +301,7 @@ _slot_self_test() {
   _cleanup() {
     local x TP="${SLOTTEST_TP:-}"
     # Never with an empty or unexpected prefix: the filters below would then match other names.
-    [[ "$TP" =~ ^cubebi-slottest[1-3]?-$ ]] || { echo "slots: cleanup refused: no test prefix" >&2; return 0; }
+    [[ "$TP" =~ ^cubebi-slottest$SLOT_N_RE?-$ ]] || { echo "slots: cleanup refused: no test prefix" >&2; return 0; }
     for x in $(docker ps -a --filter "name=^$TP" --format '{{.Names}}' 2>/dev/null); do
       case "$x" in "$TP"*) docker rm -fv "$x" >/dev/null 2>&1 || true ;; esac
     done
@@ -247,8 +314,71 @@ _slot_self_test() {
   expect() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; passes=$((passes + 1))
              else printf '  FAIL  %s (wanted %s, got %s)\n' "$1" "${2:-(empty)}" "${3:-(empty)}"; failures=$((failures + 1)); fi; }
 
-  echo "The closed table (slots 0 to 3)"
+  echo "The closed table (slots 0 to 9)"
   local SLOT_TEST_PREFIX=""
+  # table_rows: every port block, live port and subnet the table gives, one "port N" or "subnet A.B.C.0/24" a line. A port
+  # block is ten ports. The octets are the copy's, the families' of SLOT_FAMILIES, kimitest's second and Kimi's (kept free
+  # in every slot, used in 1 to 3 only).
+  table_rows() {
+    local n f o k
+    for ((k = 18450; k < 18460; k++)); do echo "port $k"; done
+    echo "subnet 10.246.10.0/24"
+    for n in $SLOT_ALL; do
+      for ((k = 0; k < 10; k++)); do echo "port $(slot_port "$n" $((18550 + k)))"; done
+      echo "subnet $(slot_copy_subnet "$n")"
+      for f in $SLOT_FAMILIES kimitest-second:18 kimi:16; do
+        o="${f##*:}"; [ "$o" = - ] || echo "subnet $(slot_test_subnet "$n" "$o")"
+      done
+    done
+  }
+  # table_proof: "<ports> ports, <subnets> subnets, <doubles> met, <outside> outside": how many there are, how many occur
+  # twice, and how many subnets pass 255 or ports reach the kernel's own range (32768 up).
+  table_proof() {
+    local rows; rows="$(table_rows)"
+    printf '%s ports, %s subnets, %s met, %s outside' "$(grep -c '^port ' <<<"$rows")" "$(grep -c '^subnet ' <<<"$rows")" \
+      "$(LC_ALL=C sort <<<"$rows" | uniq -d | grep -c .)" \
+      "$(awk '$1 == "port" && $2 >= 32768 { n++ } $1 == "subnet" { split($2, a, "."); if (a[3] > 255) n++ } END { print n + 0 }' <<<"$rows")"
+  }
+  expect "every port and subnet of the ten slots, the live ports and the live subnet: none twice, all in range" \
+    "110 ports, 71 subnets, 0 met, 0 outside" "$(table_proof)"
+  expect "  ... the control: the family kctest moved to .31 meets other slots' subnets" "110 ports, 71 subnets, 9 met, 0 outside" \
+    "$(SLOT_FAMILIES="${SLOT_FAMILIES/kctest:13/kctest:31}"; table_proof)"
+  expect "  ... and an octet that ends past 255 is counted" "110 ports, 71 subnets, 0 met, 1 outside" \
+    "$(SLOT_FAMILIES="${SLOT_FAMILIES/kctest:13/kctest:80}"; table_proof)"
+  local tn tp ts tm tk tx t7 t8 tc
+  while read -r tn tp ts tm tk tx t7 t8; do
+    expect "slot $tn's row: ports, copy, migtest, kctest, proxytest, kimitest (two)" \
+      "18$tp 10.246.$ts.0/24 cubebi-rb$tn cubebi-migtest$tn 10.246.$tm.0/24 cubebi-kctest$tn 10.246.$tk.0/24 cubebi-proxytest$tn 10.246.$tx.0/24 cubebi-kimitest$tn 10.246.$t7.0/24 10.246.$t8.0/24" \
+      "$(slot_port "$tn" 18550)-$(slot_port "$tn" 18556) $(slot_copy_subnet "$tn") $(slot_copy_project "$tn") $(slot_family "$tn" migtest) $(slot_test_subnet "$tn" 12) $(slot_family "$tn" kctest) $(slot_test_subnet "$tn" 13) $(slot_family "$tn" proxytest) $(slot_test_subnet "$tn" 14) $(slot_family "$tn" kimitest) $(slot_test_subnet "$tn" 17) $(slot_test_subnet "$tn" 18)"
+    tc="$(_slot_table "$tn")"
+    expect "  ... --table prints them, and no Kimi object" "yes yes no" \
+      "$(case "$tc" in *"127.0.0.1:18$tp"*"10.246.$ts.0/24"*"10.246.$t7.0/24"*) echo yes ;; *) echo no ;; esac) $(case "$tc" in *"real Kimi runs are in slots 1 to 3 only"*) echo yes ;; *) echo no ;; esac) $(case "$tc" in *cubebi-kimi-*) echo yes ;; *) echo no ;; esac)"
+  done <<'EOF'
+4 590-18596 91 92 93 94 97 98
+5 600-18606 111 112 113 114 117 118
+6 610-18616 131 132 133 134 137 138
+7 620-18626 151 152 153 154 157 158
+8 630-18636 171 172 173 174 177 178
+9 640-18646 191 192 193 194 197 198
+EOF
+  # A number that is no slot, given to each function: an empty one counted as 0 in shell arithmetic before.
+  local fn bad got
+  for fn in slot_sfx slot_copy_project "slot_port - 18550" slot_port4 "slot_octet - 11" slot_copy_subnet "slot_test_subnet - 13" \
+    "slot_family - kctest" slot_kimi_run slot_kimi_helper slot_kimi_net slot_kimi_subnet slot_kimi_home slot_kimi_guard slot_kimi_image; do
+    got=""
+    for bad in "" 10 01 x " 4" ²; do
+      # shellcheck disable=SC2046 # the function's further argument is one fixed word
+      rc=0; out="$("${fn%% *}" "$bad" $(case "$fn" in *" - "*) echo "${fn##* }" ;; esac))" || rc=$?
+      got+="$out/$rc "
+    done
+    rc=0; out="$("${fn%% *}")" || rc=$?
+    expect "${fn%% *} with an empty number, 10, 01, x, ' 4', a superscript 2 and no argument: invalid-slot, status 2" \
+      "$(printf 'invalid-slot/2 %.0s' 1 2 3 4 5 6 7)" "$got$out/$rc "
+  done
+  rc=0; out="$(slot_url_prefix http://127.0.0.1:18550 "")" || rc=$?
+  expect "slot_url_prefix with an empty number: the same" "invalid-slot 2" "$out $rc"
+  expect "Kimi's functions in slot 4 and slot 9 (no number is given out there): invalid-slot" \
+    "invalid-slot invalid-slot invalid-slot invalid-slot" "$(slot_kimi_net 4) $(slot_kimi_subnet 9) $(slot_kimi_home 9) $(slot_kimi_image 4)"
   expect "slot 0 is today's names" "cubebi-rb 18550 18556 10.246.11.0/24 cubebi-kctest 10.246.13.0/24 cubebi-kimi-net 10.246.16.0/24 cubebi-kimi-home" \
     "$(slot_copy_project 0) $(slot_port 0 18550) $(slot_port 0 18556) $(slot_copy_subnet 0) $(slot_family 0 kctest) $(slot_test_subnet 0 13) $(slot_kimi_net 0) $(slot_kimi_subnet 0) $(slot_kimi_home 0)"
   expect "slot 1" "cubebi-rb1 18560 18566 10.246.31.0/24 cubebi-migtest1 10.246.32.0/24 cubebi-kimi-net1 10.246.36.0/24 cubebi-kimi-guard1 cubebi-kimi1:local" \
@@ -264,8 +394,12 @@ _slot_self_test() {
 cubebi-rb-db 0_copy
 cubebi-rb1-db 1_copy
 cubebi-rb3-pgdata 3_copy
-cubebi-rb4-db -_none
+cubebi-rb4-db 4_copy
+cubebi-rb5-db 5_copy
+cubebi-rb9-pgdata 9_copy
 cubebi-rb10-db -_none
+cubebi-rb01-db -_none
+cubebi-rb0-db -_none
 cubebi-rbx-db -_none
 cubebi-db -_none
 cubebi-pgdata -_none
@@ -282,7 +416,9 @@ cubebi-apitest2-sessions 2_test
 cubebi-uitest 0_test
 cubebi-uitest1 1_test
 cubebi-uitest3 3_test
-cubebi-uitest4 -_none
+cubebi-uitest4 4_test
+cubebi-uitest9 9_test
+cubebi-uitest10 -_none
 cubebi-uitest-x -_none
 cubebi-uitests -_none
 cubebi-hooktest3 3_test
@@ -297,12 +433,43 @@ cubebi-kimi-run1 1_kimi
 cubebi-kimi-net3 3_kimi
 cubebi-kimi-helper2-probe-1 2_kimi
 cubebi-kimi-home4 -_none
-cubebi-kctest4-db -_none
+cubebi-kimi-home9 -_none
+cubebi-kimi-run9 -_none
+cubebi-kimi-net4 -_none
+cubebi-kimi-helper4-probe-1 -_none
+cubebi-kimi-guard4 -_none
+cubebi-kctest4-db 4_test
+cubebi-kctest9-db 9_test
+cubebi-kctest10-db -_none
+cubebi-migtest4-run-e1 4_test
+cubebi-migtest9-run-e1 9_test
+cubebi-proxytest4-proxy 4_test
+cubebi-proxytest9-proxy 9_test
+cubebi-kimitest4-run1 4_test
+cubebi-kimitest9-run1 9_test
+cubebi-selftest4-x 4_test
+cubebi-selftest7-x 7_test
+cubebi-selftest9-x 9_test
+cubebi-selftest10-x -_none
+cubebi-rrtest4-x 4_test
+cubebi-rrtest9-x 9_test
+cubebi-apitest4 4_test
+cubebi-apitest9-sessions 9_test
+cubebi-hooktest4 4_test
+cubebi-hooktest9 9_test
+cubebi-docs-build4 4_test
+cubebi-docs-build9 9_test
+cubebi-docs-build10 -_none
+cubebi-slottest4-kctest7-dummy 4_test
+cubebi-slottest9-kctest7-dummy 9_test
+cubebi-slottest10-x -_none
+cubebi-unit1-x -_none
+cubebi-unit7-x -_none
 EOF
   # Slot 0's standing Kimi volumes keep today's rules by name too (they are retired after the merge, D-1.1-p10).
   expect "slot_of_name cubebi-kimi-guard (slot 0, kept as non-throwaway)" "0 kimi-standing" "$(slot_of_name cubebi-kimi-guard)"
 
-  echo "The binding: a throwaway repository, its main checkout and worktrees for slots 1 and 2"
+  echo "The binding: a throwaway repository, its main checkout and worktrees for slots 1, 2, 7 and 9 (and one named -slot10)"
   local M="$tmp/repo" g=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c user.name=self-test
     -c user.email=self-test@example.invalid -c core.hooksPath=/dev/null)
   mkdir -p "$M"
@@ -322,6 +489,9 @@ EOF
   expect "  ... CUBEBI_SLOT=1: refused" refused "$(bind "$M" 1)"
   "${g[@]}" -C "$M" worktree add -q --detach "$M-slot1" main
   "${g[@]}" -C "$M" worktree add -q --detach "$M-slot2" main
+  "${g[@]}" -C "$M" worktree add -q --detach "$M-slot7" main
+  "${g[@]}" -C "$M" worktree add -q --detach "$M-slot9" main
+  "${g[@]}" -C "$M" worktree add -q --detach "$M-slot10" main
   "${g[@]}" -C "$M" worktree add -q --detach "$tmp/elsewhere" main
   expect "the main checkout while slot worktrees exist, CUBEBI_SLOT unset: refused (no default)" refused "$(bind "$M")"
   expect "  ... CUBEBI_SLOT=0: slot 0" 0 "$(bind "$M" 0)"
@@ -331,7 +501,23 @@ EOF
   expect "slot 2's worktree, CUBEBI_SLOT=1: refused" refused "$(bind "$M-slot2" 1)"
   expect "slot 2's worktree, CUBEBI_SLOT=2: slot 2" 2 "$(bind "$M-slot2" 2)"
   expect "slot 2's worktree, CUBEBI_SLOT=0: refused" refused "$(bind "$M-slot2" 0)"
-  expect "CUBEBI_SLOT=4: refused" refused "$(bind "$M-slot2" 4)"
+  expect "slot 9's worktree, CUBEBI_SLOT=9: slot 9" 9 "$(bind "$M-slot9" 9)"
+  expect "slot 7's worktree, CUBEBI_SLOT=7: slot 7" 7 "$(bind "$M-slot7" 7)"
+  expect "CUBEBI_SLOT=1 in slot 9's worktree, and CUBEBI_SLOT=9 in slot 1's: refused" "refused refused" "$(bind "$M-slot9" 1) $(bind "$M-slot1" 9)"
+  expect "CUBEBI_SLOT=4 in slot 2's worktree (a slot, but not that one): refused" refused "$(bind "$M-slot2" 4)"
+  expect "a worktree named -slot10, with CUBEBI_SLOT 10, 1, 0 and unset: refused" "refused refused refused refused" \
+    "$(bind "$M-slot10" 10) $(bind "$M-slot10" 1) $(bind "$M-slot10" 0) $(bind "$M-slot10")"
+  # In a language locale bash takes a superscript two for [0-9]; the list of digits is written out for that.
+  local loc="" lc bad_slot
+  lc="$(locale -a 2>/dev/null | grep -iE '^[a-z]{2}_[A-Z]{2}\.utf-?8$' | head -n 1)"
+  [ -n "$lc" ] || echo "  (this host has no UTF-8 language locale: the next cases run in C.UTF-8 only)"
+  for loc in C.UTF-8 $lc; do
+    for bad_slot in 10 01 " 4" "4 " -1 ² ４; do
+      expect "CUBEBI_SLOT='$bad_slot' in $loc: refused by its own text, in the main checkout and in slot 2's worktree" "refused yes refused" \
+        "$(LC_ALL="$loc"; bind "$M" "$bad_slot") $(LC_ALL="$loc" CUBEBI_SLOT="$bad_slot"; export LC_ALL CUBEBI_SLOT
+           case "$(slot_bind "$M" 2>&1)" in *"a slot is one digit, 0 to 9"*) echo yes ;; *) echo no ;; esac) $(LC_ALL="$loc"; bind "$M-slot2" "$bad_slot")"
+    done
+  done
   expect "CUBEBI_SLOT=x: refused" refused "$(bind "$M" x)"
   expect "a worktree that is not a slot's: refused" refused "$(bind "$tmp/elsewhere" 0)"
   expect "a sub-folder of a checkout: refused" refused "$(bind "$M/scripts" 0)"
@@ -342,6 +528,10 @@ EOF
   expect "  ... CUBEBI_SLOT=2: refused" refused "$(bind "$tmp/slot1/cubebi-rehearsal1-Ab12Cd" 2)"
   expect "  ... CUBEBI_SLOT unset: refused" refused "$(bind "$tmp/slot1/cubebi-rehearsal1-Ab12Cd")"
   expect "a copy folder of slot 1 under slot2/: refused" refused "$(bind "$tmp/slot2/cubebi-rehearsal1-Ef34Gh" 1)"
+  mkdir -p "$tmp/slot10/cubebi-rehearsal1-Mn78Op" "$tmp/slot9/cubebi-rehearsal9-Qr90St" "$tmp/slot10/cubebi-rehearsal10-Uv12Wx"
+  expect "a copy folder of slot 1 under slot10/, and one named for slot 10: refused" "refused refused" \
+    "$(bind "$tmp/slot10/cubebi-rehearsal1-Mn78Op" 1) $(bind "$tmp/slot10/cubebi-rehearsal10-Uv12Wx" 1)"
+  expect "slot 9's copy folder under slot9/, CUBEBI_SLOT=9: slot 9" 9 "$(bind "$tmp/slot9/cubebi-rehearsal9-Qr90St" 9)"
   expect "slot 0's copy folder, CUBEBI_SLOT=0: slot 0" 0 "$(bind "$tmp/x/cubebi-rehearsal-Ij56Kl" 0)"
   expect "  ... CUBEBI_SLOT=1: refused" refused "$(bind "$tmp/x/cubebi-rehearsal-Ij56Kl" 1)"
   expect "the main checkout's .env is the env file of every slot" "$M/.env $M/.env" \
@@ -363,20 +553,9 @@ EOF
   echo "Every slot-aware script refuses before it does anything (a stub docker records any call)"
   mkdir -p "$tmp/bin"
   printf '#!/bin/sh\necho "$*" >>"%s/docker-calls"\nexit 1\n' "$tmp" >"$tmp/bin/docker"; chmod +x "$tmp/bin/docker"
-  # The stub must be the docker these cases run (G1 pass 2 of package 8, notes): if it could not be run (a TMPDIR on a
-  # noexec mount, a failed chmod), bash would fall through to the real docker. stub_is_docker <PATH> <record file>:
-  # docker resolves to the stub on that PATH, and a call through it lands in its record file. Otherwise the self-test
-  # stops here (exit 2), before any case.
-  stub_is_docker() {
-    local got
-    got="$(env PATH="$1" bash --noprofile --norc -c 'command -v docker' 2>/dev/null)" || return 1
-    case "$got" in "$tmp/bin/docker" | "$tmp/sbin/docker") ;; *) return 1 ;; esac
-    rm -f "$2"
-    env PATH="$1" bash --noprofile --norc -c 'docker stub-probe' >/dev/null 2>&1
-    [ -s "$2" ] && grep -qx 'stub-probe' "$2" || return 1
-    rm -f "$2"
-  }
-  stub_is_docker "$tmp/bin:$PATH" "$tmp/docker-calls" ||
+  # The stub must be the docker these cases run (G1 pass 2 of package 8, notes; slot_stub_is_docker says why). Otherwise
+  # the self-test stops here (exit 2), before any case.
+  slot_stub_is_docker "$tmp/bin:$PATH" "$tmp/docker-calls" "$tmp/bin/docker" ||
     { echo "slots: --self-test stopped: the stub $tmp/bin/docker is not the docker the cases would run (cannot be run, or another docker comes first); no case was run" >&2; return 2; }
   # The cases that get past every check to a docker call (seed-demo.sh, test-ui.sh) run with a PATH that holds only the stub and the
   # tools they need, so they cannot reach the real docker at all, stub or not.
@@ -388,13 +567,27 @@ EOF
   done
   ln -s "$tmp/bin/docker" "$tmp/sbin/docker"
   expect "the sealed PATH for the cases that reach a docker call holds no docker but the stub" "$tmp/sbin/docker yes" \
-    "$(env PATH="$tmp/sbin" bash --noprofile --norc -c 'command -v docker') $(stub_is_docker "$tmp/sbin" "$tmp/docker-calls" && echo yes || echo no)"
+    "$(env PATH="$tmp/sbin" bash --noprofile --norc -c 'command -v docker') $(slot_stub_is_docker "$tmp/sbin" "$tmp/docker-calls" "$tmp/sbin/docker" && echo yes || echo no)"
+  # The proof itself, which run-kimi.sh's and rehearse-rebuild.sh's self-tests use too: a stub that cannot be run, another
+  # docker before it, and one that records nothing are each no proof. The other docker is a stand-in as well.
+  mkdir "$tmp/pbin" "$tmp/pother"
+  printf '#!/bin/sh\necho "$*" >>"%s/other-calls"\n' "$tmp" >"$tmp/pother/docker"; chmod +x "$tmp/pother/docker"
+  proved() { slot_stub_is_docker "$1:$tmp/sbin" "$tmp/pcalls" "$tmp/pbin/docker" && echo yes || echo no; }
+  printf '#!/bin/sh\necho "$*" >>"%s/pcalls"\nexit 1\n' "$tmp" >"$tmp/pbin/docker"; chmod +x "$tmp/pbin/docker"
+  expect "the proof of a stand-in docker: one that runs and records is proved, whatever its exit status" yes "$(proved "$tmp/pbin")"
+  expect "  ... with another docker before it: not proved, and that one is not called" "no no" \
+    "$(proved "$tmp/pother:$tmp/pbin") $([ -e "$tmp/other-calls" ] && echo yes || echo no)"
+  chmod -x "$tmp/pbin/docker"
+  expect "  ... one that cannot be run: not proved, and the docker after it is not called" "no no" \
+    "$(proved "$tmp/pbin:$tmp/pother") $([ -e "$tmp/other-calls" ] && echo yes || echo no)"
+  printf '#!/bin/sh\nexit 0\n' >"$tmp/pbin/docker"; chmod +x "$tmp/pbin/docker"
+  expect "  ... one that records nothing: not proved" no "$(proved "$tmp/pbin")"
   local line script args tree s what
   while IFS= read -r line; do
     script="${line%% *}"; args="${line#"$script"}"
-    for what in "main|-" "main|1" "slot2|1" "slot2|4" "slot2|-" "slot1|2"; do
+    for what in "main|-" "main|1" "slot2|1" "slot2|4" "slot2|10" "slot2|-" "slot1|2" "slot9|1" "slot1|9"; do
       tree="${what%%|*}"; s="${what#*|}"
-      case "$tree" in main) tree="$M" ;; slot1) tree="$M-slot1" ;; slot2) tree="$M-slot2" ;; esac
+      case "$tree" in main) tree="$M" ;; slot1) tree="$M-slot1" ;; slot2) tree="$M-slot2" ;; slot9) tree="$M-slot9" ;; esac
       rm -f "$tmp/docker-calls"
       # shellcheck disable=SC2086 # the arguments are fixed words
       out="$(cd "$tree" && if [ "$s" = - ]; then unset CUBEBI_SLOT; else export CUBEBI_SLOT="$s"; fi
@@ -410,7 +603,8 @@ EOF
   local spec url pfx why
   for script in scripts/verify.sh scripts/test-api.sh scripts/seed-demo.sh; do
     for spec in "http://127.0.0.1:18570|" "http://127.0.0.1:18560|cubebi-rb2" "http://127.0.0.1:18550|" \
-      "http://127.0.0.1:18560|cubebi-rb" "http://127.0.0.1:18460|"; do
+      "http://127.0.0.1:18560|cubebi-rb" "http://127.0.0.1:18460|" "http://127.0.0.1:18590|" "http://127.0.0.1:18640|" \
+      "http://127.0.0.1:18560|cubebi-rb9" "http://127.0.0.1:18650|"; do
       url="${spec%%|*}"; pfx="${spec#*|}"
       case "$script|$pfx" in
         scripts/verify.sh\|) why="; got $url " ;;                    # the live prefix (the default) with a copy's address
@@ -445,6 +639,10 @@ http://127.0.0.1:18560|cubebi-rb2|CUBEBI_PREFIX=cubebi-rb2 does not match http:/
 http://127.0.0.1:18550||http://127.0.0.1:18550 is the copy of another slot; slot 1's is
 http://127.0.0.1:18560|cubebi-rb|CUBEBI_PREFIX=cubebi-rb does not match http://127.0.0.1:18560
 http://127.0.0.1:18460||CUBEBI_URL=http://127.0.0.1:18460 is not the address of slot 1's copy
+http://127.0.0.1:18590||http://127.0.0.1:18590 is the copy of another slot; slot 1's is
+http://127.0.0.1:18640||http://127.0.0.1:18640 is the copy of another slot; slot 1's is
+http://127.0.0.1:18540||CUBEBI_URL=http://127.0.0.1:18540 is not the address of slot 1's copy
+http://127.0.0.1:18650||CUBEBI_URL=http://127.0.0.1:18650 is not the address of slot 1's copy
 EOF
   rm -f "$tmp/docker-calls"
   out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 CUBEBI_URL=http://127.0.0.1:18560 CUBEBI_PREFIX=cubebi-rb1 TMPDIR="$tmp" \
@@ -591,6 +789,8 @@ EOF
   done
 
   echo "tests/api/lib.mjs: the slot's copy ports only (in the pinned Node image, no network)"
+  # lib.mjs cannot source this file, so it has a list of its own: the two are the same.
+  expect "its list of slots is this file's (SLOT_ALL)" "$SLOT_ALL" "$(sed -n "s/^const SLOTS = '\([^']*\)'\.split(' ');\$/\1/p" "$here/tests/api/lib.mjs")"
   local node_image
   node_image="$(sed -n 's/^NODE_IMAGE="\(node:[^"]*@sha256:[0-9a-f]\{64\}\)"$/\1/p' "$here/scripts/test-api.sh" | head -n 1)"
   [ -z "$node_image" ] || docker image inspect "$node_image" >/dev/null 2>&1 || docker pull -q "$node_image" >/dev/null 2>&1 || true
@@ -611,7 +811,10 @@ EOF
     expect "slot 1 with 18550 (slot 0's): refused" refused "$(lib_case 1 http://127.0.0.1:18550)"
     expect "slot 0 with 18550: accepted" ok "$(lib_case 0 http://127.0.0.1:18550)"
     expect "slot 0 with 18560: refused" refused "$(lib_case 0 http://127.0.0.1:18560)"
-    expect "slot 4: refused" refused "$(lib_case 4 http://127.0.0.1:18590)"
+    expect "slot 4 with 18590, slot 9 with 18646: accepted" "ok ok" "$(lib_case 4 http://127.0.0.1:18590) $(lib_case 9 http://127.0.0.1:18646)"
+    expect "slot 4 with 18640 (slot 9's), slot 9 with 18650 (nobody's): refused" "refused refused" \
+      "$(lib_case 4 http://127.0.0.1:18640) $(lib_case 9 http://127.0.0.1:18650)"
+    expect "slot 10 with 18650, and an empty slot: refused" "refused refused" "$(lib_case 10 http://127.0.0.1:18650) $(lib_case "" http://127.0.0.1:18550)"
     expect "CUBEBI_SLOT unset: refused" refused "$(lib_case - http://127.0.0.1:18550)"
     expect "slot 2 with the live 18450 and CUBEBI_TESTS_ALLOW_LIVE=1: accepted (as today)" ok "$(lib_case 2 http://127.0.0.1:18450 1)"
   fi
@@ -624,12 +827,14 @@ EOF
   else
     docker image inspect "$pg_image" >/dev/null 2>&1 || docker pull -q "$pg_image" >/dev/null
     for fam in kctest proxytest migtest; do
-      for k in 0 1 2 3; do
+      for k in $SLOT_ALL; do
         name="${TP}${fam}$(slot_sfx "$k")-dummy"
         docker create --name "$name" --network none "$pg_image" >/dev/null
         planted+=("$name")
       done
     done
+    # left <family>: the slots whose dummy of that family is still there, in order.
+    left() { local k; for k in $SLOT_ALL; do [ "$(present "${TP}$1$(slot_sfx "$k")-dummy")" = gone ] || printf '%s' "$k"; done; }
     present() { docker container inspect "$1" >/dev/null 2>&1 && echo present || echo gone; }
     for sc in "test-keycloak.sh kctest" "test-realm.sh kctest" "test-proxy.sh proxytest" "test-migrations.sh migtest"; do
       script="${sc% *}"; fam="${sc#* }"
@@ -641,12 +846,11 @@ EOF
       expect "$script --cleanup-only in slot 1: exit 0" 0 "$rc"
       expect "  ... it listed slot 1's dummy and no other slot's" "yes no no" \
         "$(case "$out" in *"${TP}${fam}1-dummy"*) echo yes ;; *) echo no ;; esac) $(case "$out" in *"${TP}${fam}2-dummy"*) echo yes ;; *) echo no ;; esac) $(case "$out" in *"${TP}${fam}-dummy"*) echo yes ;; *) echo no ;; esac)"
-      expect "  ... slot 1's dummy is removed; slot 2's, slot 3's and slot 0's are left" "gone present present present" \
-        "$(present "${TP}${fam}1-dummy") $(present "${TP}${fam}2-dummy") $(present "${TP}${fam}3-dummy") $(present "${TP}${fam}-dummy")"
+      expect "  ... it listed no dummy of any other slot" 1 "$(printf '%s\n' "$out" | grep -oE "${TP}[a-z]+$SLOT_N_RE?-dummy" | sort -u | grep -c .)"
+      expect "  ... slot 1's dummy is removed; the nine other slots' are left" "023456789" "$(left "$fam")"
       out="$(cd "$M" && env CUBEBI_SLOT=0 CUBEBI_SLOT_TEST_PREFIX="$TP" TMPDIR="$tmp" bash "$M/scripts/$script" --cleanup-only 2>&1)" &&
         rc=0 || rc=$?
-      expect "$script --cleanup-only in slot 0: exit 0; slot 0's dummy removed, slot 2's and slot 3's left" "0 gone present present" \
-        "$rc $(present "${TP}${fam}-dummy") $(present "${TP}${fam}2-dummy") $(present "${TP}${fam}3-dummy")"
+      expect "$script --cleanup-only in slot 0: exit 0; slot 0's dummy removed, those of slots 2 to 9 left" "0 23456789" "$rc $(left "$fam")"
     done
     out="$(cd "$M-slot1" && env CUBEBI_SLOT=1 TMPDIR="$tmp" bash "$M-slot1/scripts/test-proxy.sh" --cleanup-only 2>&1)" && rc=0 || rc=$?
     expect "--cleanup-only outside test-prefix mode: refused" 2 "$rc"
@@ -664,9 +868,9 @@ print("\n".join(lines[s + 1:e]))
 PY
 )"
   printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"%s/docs-docker"\n' "$tmp" >"$tmp/bin/docker"; chmod +x "$tmp/bin/docker"
-  stub_is_docker "$tmp/bin:$PATH" "$tmp/docs-docker" ||
+  slot_stub_is_docker "$tmp/bin:$PATH" "$tmp/docs-docker" "$tmp/bin/docker" ||
     { echo "slots: --self-test stopped: the docs stub $tmp/bin/docker is not the docker the docs cases would run" >&2; return 2; }
-  docs_case() { # docs_case <folder> <CUBEBI_SLOT or -> : "ran <container>" or "refused"
+  docs_case() { # docs_case <folder> <CUBEBI_SLOT or -> : "ran <container>" or "refused" (the block in $block)
     rm -f "$tmp/docs-docker"
     ( cd "$1" && if [ "$2" = - ]; then unset CUBEBI_SLOT; else export CUBEBI_SLOT="$2"; fi
       PATH="$tmp/bin:$PATH" bash -c "$block" >/dev/null 2>&1 )
@@ -685,6 +889,56 @@ PY
   expect "in a worktree that is not a slot's with CUBEBI_SLOT=x (the no-slot marker): refused" refused "$(docs_case "$tmp/elsewhere" x)"
   expect "in a folder outside any clone with CUBEBI_SLOT=x: refused" refused "$(docs_case "$tmp/plain" x)"
 
+  expect "in slot 7's worktree with CUBEBI_SLOT=7: runs as cubebi-docs-build7" "ran cubebi-docs-build7" "$(docs_case "$M-slot7" 7)"
+  expect "  ... with CUBEBI_SLOT=1 there: refused" refused "$(docs_case "$M-slot7" 1)"
+  expect "  ... in a worktree named -slot10 with CUBEBI_SLOT 10, 1 and unset: refused" "refused refused refused" \
+    "$(docs_case "$M-slot10" 10) $(docs_case "$M-slot10" 1) $(docs_case "$M-slot10" -)"
+  expect "  ... the control: with the old pattern put back in the block, slot 7's worktree is refused" "refused" \
+    "$(block="${block//\[1-9\]/[123]}"; docs_case "$M-slot7" 7)"   # not a slot count: the control
+
+  echo "A count of slots written anywhere but in this file's constants (plan 1.1 package 12)"
+  expect "no script and not tests/api/lib.mjs holds one" "" "$(_slot_counts "$here" | paste -sd' ' -)"
+  # Each form of the table in that plan, planted in a copy: every one is found, and one with the mark is not.
+  local pl="$tmp/planted" form
+  mkdir -p "$pl/scripts" "$pl/tests/api"; : >"$pl/tests/api/lib.mjs"
+  # The lines below carry the mark here, in this file, and lose it before they are planted.
+  while IFS= read -r form; do
+    form="${form%   \# not a slot count}"
+    printf '%s\n' "$form" >"$pl/scripts/planted.sh"
+    expect "planted: $form" "scripts/planted.sh:1" "$(_slot_counts "$pl")"
+    printf '%s   # not a slot count\n' "$form" >"$pl/scripts/planted.sh"
+    expect "  ... with the mark: not reported" "" "$(_slot_counts "$pl")"
+    printf '%s\n' "$form" >"$pl/tests/api/lib.mjs"; : >"$pl/scripts/planted.sh"
+    expect "  ... and in tests/api/lib.mjs it is" "tests/api/lib.mjs:1" "$(_slot_counts "$pl")"
+    : >"$pl/tests/api/lib.mjs"
+  done <<'EOF'
+[[ "$n" =~ ^[0-3]$ ]]   # not a slot count
+[[ "$n" =~ ^cubebi-rb([1-3])- ]]   # not a slot count
+case "$t" in "$M"-slot[123]) ;; esac   # not a slot count
+for n in 0 1 2 3; do   # not a slot count
+for n in 1 2 3; do   # not a slot count
+for s in "0123":   # not a slot count
+grep -E '127.0.0.1:185[5-8][0-9]'   # not a slot count
+grep -E '10\.246\.11'   # not a slot count
+grep -F "10.246.$OCTET"   # not a slot count
+grep -E "10\.246\.${OCTET}|x"   # not a slot count
+grep -F "10.246.$(slot_octet "$n" 11)"   # not a slot count
+EOF
+  while IFS= read -r form; do
+    printf '%s\n' "$form" >"$pl/scripts/planted.sh"
+    expect "no count, not reported: $form" "" "$(_slot_counts "$pl")"
+  done <<'EOF'
+grep -E '10\.246\.11\.'
+s/10\.246\.10\./10.246.$OCTET./g
+printf '10.246.%s.0/24' "$(slot_octet "$1" 11)"
+grep -oE '10\.246\.[0-9]+\.'
+echo "10.246.$(slot_octet "$n" 11).0/24"
+for i in 1 2 3; do sleep 1; done
+for n in $SLOT_ALL; do
+EOF
+  rm -f "$pl/tests/api/lib.mjs"; rc=0; out="$(_slot_counts "$pl")" || rc=$?
+  expect "a file that cannot be read is no clean answer" "2 unreadable" "$rc ${out%% *}"
+
   echo "Self-test: $passes assertion(s) passed, $failures failed."
   [ "$failures" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -694,8 +948,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   set -euo pipefail
   case "${1:-}" in
     --table)
-      if [ -n "${2:-}" ]; then [[ "$2" =~ ^[0-3]$ ]] || { echo "slots: a slot is 0, 1, 2 or 3" >&2; exit 2; }; _slot_table "$2"
-      else for n in 0 1 2 3; do _slot_table "$n"; done; fi ;;
+      if [ -n "${2:-}" ]; then [[ "$2" =~ ^$SLOT_RE$ ]] || { echo "slots: a slot is one digit, 0 to 9" >&2; exit 2; }; _slot_table "$2"
+      else for n in $SLOT_ALL; do _slot_table "$n"; done; fi ;;
     --self-test) set +e; _slot_self_test; exit $? ;;
     *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
   esac

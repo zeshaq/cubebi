@@ -271,6 +271,8 @@ providers. See the [backlog](backlog).
   work, live deploys still wait for a pause; (5) a standing acceptance of a failed fingerprint comparison when the orchestrator can prove that one of its own
   agents caused it and that nothing was harmed, each one reported. The rules pages change with the task, at the security
   tier; until then the changes rest on this entry. Planning of phases 2 to 4 starts at once; what is built of it waits as open pull requests for the tag of phase 1.
+- 2026-12-22: First half of task 1.1.13 built (plan 1.1 package 12, [ADR 0042](/decisions/0042-nine-slots-and-building-ahead)): nine slots in the
+  scripts and guards, the guard copies from `origin/main`, tickets and a free-disk line for rehearsals. The rules pages are package 13, which ticks the task.
 - 2026-12-22: Task 1.8.12 built (plan 1.8 package 6): the [developer guide](/guide/developer) and the [HTTP API](/reference/http-api)
   page. Their sidebar entries wait for the first later package that opens the site's configuration (follow-up F1 of plan 1.8).
 - 2026-12-22: Task 1.8.8 built (plan 1.8 package 5): the architecture guide follows a request from a person to their rows, and the
