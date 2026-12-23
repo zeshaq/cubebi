@@ -1,6 +1,6 @@
 # ADR 0026: Kimi as a second builder
 
-**Status:** Accepted, amended by [ADR 0027](/decisions/0027-parallel-builders) (2026-12-11: one Kimi run, image,
+**Status:** Retired on 2026-12-23. The launcher, image and permissions policy were removed. This page records the former workflow. Originally accepted, amended by [ADR 0027](/decisions/0027-parallel-builders) (2026-12-11: one Kimi run, image,
 network and volumes per slot, in slots 1 to 3 only) · **Date:** 2026-12-11 · **Applies from:** epic 1.1, package 7 (task 1.1.7) · **Amends:**
 [ADR 0017](/decisions/0017-orchestrator-builder-reviewer) (rule change 4: building is done by Opus)
 

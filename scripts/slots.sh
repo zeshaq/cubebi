@@ -238,7 +238,7 @@ scripts/agent-fingerprint.sh capture /nonexistent/capture.txt --no-docker'
 
 # _slot_counts <root>: "<file>:<line>" for every line of scripts/*.sh and tests/api/lib.mjs that counts the slots itself: a
 # digit class or a list that ends at 3, a port range that ends at 1858x, or a subnet pattern without its closing dot (that
-# of slot 0, .11, is also the start of slot 5's .111 to .118). A line that means something else carries the mark
+# of slot 0, .11, is also the start of slot 5's .111 to .114). A line that means something else carries the mark
 # "not a slot count". "for i in 1 2 3" is the scripts' plain repeat and no count. Returns 2 when a file cannot be read.
 _slot_counts() {
   python3 -I - "$1" <<'PY'
