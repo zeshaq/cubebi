@@ -15,7 +15,7 @@ cleanup() {
   rm -rf -- "$tmp" "$stage"
 }
 trap cleanup EXIT
-git archive "$sha" | tar -xf - -C "$tmp"
+git archive "$sha" | (umask 022; tar -xf - -C "$tmp")
 cd "$tmp"
 # No workstation .env, credentials, or generated Compose config enter the bundle.
 cp -a VERSION .env.example docker-compose{,.docs}.yml db cube keycloak platform proxy web scripts docs "$stage/"
