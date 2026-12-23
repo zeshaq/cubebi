@@ -158,7 +158,7 @@ export default async function reports(t) {
       t.equal(await page.texts('.result table.data-table th'), ['channel', 'revenue'], 'the columns');
       t.equal(await page.count('.result table.data-table tbody tr'), 4, 'the number of rows, one for each channel');
       t.ok((await page.texts('.result table.data-table tbody td:nth-child(2)')).every((v) => /^\$[\d,]+$/.test(v)), 'the revenue is not shown as an amount');
-      await tabOrder(t, page, 'demo-developer', ['Reports']);
+      await tabOrder(t, page, 'demo-developer', ['Reports', 'Share']);
       await showsTheme(t, page);
       await fits(t, page);
       await t.shot(page, 'sql');
