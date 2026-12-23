@@ -249,9 +249,14 @@ def main():
     test.add_argument("--wait", type=int, default=5400)
     batch = actions.add_parser("batch", help="begin a local measurement window")
     batch.add_argument("name", type=str)
+    actions.add_parser("end", help="stop the elapsed time for this batch")
+    advise = actions.add_parser("advise", help="review a scanned commit range with up to eight Muse reviewers")
+    advise.add_argument("base")
+    advise.add_argument("head")
     review = actions.add_parser("review", help="record reviewed slots for the current batch")
     review.add_argument("result", choices=["accepted", "reworked", "discarded"])
     review.add_argument("slots", type=int, nargs="+", choices=BUILDERS)
+    review.add_argument("--ref", help="queue web tests immediately for this reviewed commit")
     merged = actions.add_parser("merged", help="record completed roadmap IDs after merge")
     merged.add_argument("tasks", nargs="+")
     args = parser.parse_args()
@@ -262,9 +267,22 @@ def main():
         if not re.fullmatch(r"[a-zA-Z0-9 _.-]{1,48}", args.name):
             parser.error("expected a short batch label")
         record(root, "batch", name=args.name)
+    elif args.action == "end":
+        record(root, "end")
+    elif args.action == "advise":
+        from pool_review import advise
+        base, head = commit(root, args.base), commit(root, args.head)
+        subprocess.run(["git", "merge-base", "--is-ancestor", base, head], cwd=root, check=True)
+        subprocess.run(["scripts/check-secrets.sh", "--range", base + ".." + head], cwd=root, check=True)
+        advise(root, base, head, tracked, builder_model)
     elif args.action == "review":
+        if args.ref and args.result == "discarded":
+            parser.error("cannot test a discarded review")
+        sha = commit(root, args.ref) if args.ref else None
         for n in args.slots:
             record(root, "review", slot=n, result=args.result)
+        if sha:
+            test_commit(root, sha, False, 5400)
     elif args.action == "merged":
         if any(not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", t) for t in args.tasks):
             parser.error("expected roadmap IDs")

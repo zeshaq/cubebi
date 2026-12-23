@@ -17,9 +17,33 @@ OpenCode defaults to `comptech/comptech-ai`. A host with two approved Muse endpo
 `~/.config/cubebi/builder-models.json` to `["comptech/comptech-ai", "cubebi-gpu0/comptech-ai"]`.
 The pool assigns aliases in order by builder number, repeating the list. Odd slots use the first endpoint and even slots
 use the second. Check the assignments with `./scripts/builder-pool.py status`. The file contains aliases only.
-Use `scripts/builder-pool.py batch LABEL` before a trial. Record reviews with `scripts/builder-pool.py review accepted 1 2` (or `reworked` or `discarded`) and finished roadmap work with `scripts/builder-pool.py merged 2.3.1` after merge. These commands only record local events under `.git/cubebi-pool/`. Use a non-sensitive label.
 Keep provider URLs and keys in the local OpenCode configuration. Move the routing file aside to restore the default
 for new launches. Existing processes keep their chosen endpoint. A failed job stays on its worktree for review.
+
+Use `scripts/builder-pool.py batch LABEL` before a trial. Record reviews with `scripts/builder-pool.py review accepted 1 2` (or `reworked` or `discarded`) and finished roadmap work with `scripts/builder-pool.py merged 2.3.1` after merge. These commands only record local events under `.git/cubebi-pool/`. Use a non-sensitive label.
+
+For a reviewed handoff, commit the edits on an integration branch. Run the following from main.
+Replace the example ref and slot numbers with the actual assignments.
+
+```sh
+scripts/builder-pool.py advise main trial-qa
+scripts/builder-pool.py review accepted 1 2 --ref trial-qa
+scripts/builder-pool.py end
+```
+
+The advisor scans the range for secrets and divides changed files among up to eight Muse reviewers.
+Each receives only its diff in a temporary directory with tools denied. Check findings and cross-file
+behavior yourself. Use a smaller range if a group exceeds 48 KB. The advisory result never approves a merge.
+Adding `--ref` to an accepted or corrected review pins the commit and immediately queues web tests,
+waiting for a worker and returning its result. Use `test` to retry or request a full stack.
+End the batch after recording reviews and any merged roadmap IDs. Begin another batch before new work.
+
+Run `python3 -B scripts/pool-dashboard.py` on the development host and open
+[the local pool dashboard](http://127.0.0.1:18732/). Set `CUBEBI_GPU_HOSTS` to a comma-separated list
+of trusted SSH aliases in GPU number order to include host-wide inference samples. The dashboard
+uses local pool events, Linux counters and recent GitHub CI runs. The chart keeps 120 samples in memory.
+Batch totals survive restarts. Ready counts only check listed prerequisites. Review time includes
+waiting for the coordinator. Only explicitly recorded roadmap IDs contribute to delivery rate.
 
 From the main checkout, use Python 3, Git and OpenCode with the locally configured model alias `comptech/comptech-ai`. Keep credentials out of briefs. For example, after preparing two independent text briefs outside the checkout, run the following commands.
 

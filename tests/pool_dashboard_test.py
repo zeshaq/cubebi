@@ -1,0 +1,72 @@
+"""Offline dashboard, advisor and automatic handoff tests."""
+import json
+from pathlib import Path
+import runpy
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
+sys.path.insert(0, str(SCRIPTS))
+import pool_review
+dashboard = runpy.run_path(str(SCRIPTS / 'pool-dashboard.py'))
+
+
+class Dashboard(unittest.TestCase):
+    def test_batch(self):
+        rows = [dict(event='batch', time=0)]
+        for i, kind in enumerate(['builder', 'test', 'reviewer']):
+            for event, stamp in [('queue', 1), ('start', 3), ('finish', 9)]:
+                rows.append(dict(event=event, time=stamp, job=i, slot=1, kind=kind))
+        rows.extend([dict(event='review', slot=1, result='reworked', time=15),
+                     dict(event='merged', tasks=['1.2.3', '1.2.3'], time=16),
+                     dict(event='end', time=3600)])
+        stats, pending = dashboard['summarize'](rows, 5000)
+        self.assertFalse(pending)
+        self.assertEqual([stats[k] for k in ('hours', 'rework', 'queueMedian', 'reviewMedian',
+                                           'buildMedian', 'advised', 'tested', 'merged')],
+                         [1, 1, 2, 6, 6, 1, 1, 1])
+
+    def test_queue(self):
+        rows = [dict(event='queue', job=1, kind='test', time=1, pid=999999999),
+                dict(event='queue', job=2, kind='test', time=4)]
+        stats, _ = dashboard['summarize'](rows, 10)
+        self.assertEqual((stats['queued'], stats['queueAge'], stats['testFailed']), (1, 6, 1))
+
+    def test_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'events'
+            path.write_text('{"event":"batch"}\n{"event":"end"}\n{"event":"batch","name":"next"}\n{')
+            self.assertEqual(dashboard['events'](path), [dict(event='batch', name='next')])
+
+    def test_prerequisites(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'phase-1.md').write_text(
+                '| 1.1.1 | ✅ | | |\n| 1.1.2 | ☐ | 1.1.1 | |\n| 1.1.3 | ☐ | 1.1.2 | |\n')
+            self.assertEqual(dashboard['roadmap'](Path(tmp)), dict(open=2, ready=1))
+
+    def test_handoff(self):
+        main = dashboard['pool']['main']
+        root = main.__globals__['ROOT']
+        with patch.object(sys, 'argv', ['pool', 'review', 'accepted', '1', '--ref', 'branch']), \
+             patch.dict(main.__globals__, main_tree=lambda r: r, record=lambda *a, **kw: None,
+                        commit=lambda r, ref: 'pinned', test_commit=self.handoff):
+            self.root = root
+            main()
+        self.assertEqual(self.called, (root, 'pinned', False, 5400))
+
+    def handoff(self, *args):
+        self.called = args
+
+    def test_groups(self):
+        paths = [f'file{i}' for i in range(32)]
+        with patch.object(pool_review.subprocess, 'check_output',
+                          side_effect=[('\0'.join(paths)+'\0').encode()] + [b'diff']*8) as git:
+            self.assertEqual(len(list(pool_review.patches('.', 'base', 'head'))), 8)
+            names = [p for call in git.call_args_list[1:] for p in call.args[0][-4:]]
+            self.assertCountEqual(names, [':(literal)' + name for name in paths])
+
+
+if __name__ == '__main__':
+    unittest.main()

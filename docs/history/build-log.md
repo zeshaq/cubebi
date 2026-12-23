@@ -11125,3 +11125,11 @@ Historical decisions and review records still describe the former builder.
 
 Expanded the source pool to 32 independent worktrees. Test capacity stays at four workers.
 The coordinator records local timing events for queues, starts, results and manual reviews.
+
+## 2026-12-23 · Pool dashboard and parallel review
+
+Added the local dashboard, eight advisory Muse review slots and a web test handoff for reviewed commits.
+All 32 builders returned regression drafts in 146 seconds. The inference queue peaked at 28 requests
+and cleared around 61 seconds in. Corrected assumptions about date direction, time grouping and grid width.
+The combined suite passed 456 web tests. The eight reviewers finished in 48 seconds after corrections.
+These were test additions, so the trial did not measure roadmap throughput.

@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Builder pool · CubeBI</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg:#f4f6f9; --surface:#fff; --ink:#172337; --muted:#53647b; --line:#dce3ec; --grid:#e9eef4;
+  --idle:#f5f7fa; --idle-ink:#63728a; --running:#007967; --running-bg:#dff6ed;
+  --review:#935300; --review-bg:#fff2d6; --failed:#bc2d41; --failed-bg:#ffe6eb;
+  --accent:#295dd5; --accent-bg:#e8efff; --shadow:0 2px 3px #22355504;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --bg:#0e1622; --surface:#162131; --ink:#eaf0fb; --muted:#a5b5cc; --line:#2c3c52; --grid:#223145;
+  --idle:#1d2c40; --idle-ink:#a3b7d3; --running:#53deb8; --running-bg:#0f3c36;
+  --review:#ffc365; --review-bg:#483519; --failed:#ff8c9a; --failed-bg:#472632;
+  --accent:#90afff; --accent-bg:#203660; --shadow:none;
+}
+* {box-sizing:border-box}
+body {margin:0; color:var(--ink); background:var(--bg); font:14px/1.45 system-ui,sans-serif; font-variant-numeric:tabular-nums}
+h1,h2,h3,p {margin:0}
+h1 {font-size:24px; letter-spacing:-.7px; line-height:1.15}
+h2 {font-size:16px; letter-spacing:-.25px}
+h3 {font-size:14px}
+small,.small {color:var(--muted); font-size:12px}
+button {cursor:pointer; background:var(--surface); color:inherit; border:1px solid var(--line); border-radius:8px; display:grid; place-items:center; width:34px; height:34px}
+button:hover {border-color:var(--accent)}
+button:focus-visible {outline:3px solid var(--accent); outline-offset:2px}
+button svg {width:17px; height:17px; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.8}
+button:disabled {opacity:.6; cursor:wait}
+.wrap {width:min(1260px,94%); margin:auto}
+.row {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.split {justify-content:space-between}
+nav {border-bottom:1px solid var(--line); background:var(--surface)}
+nav .wrap {min-height:62px; padding:10px 0}
+.brand {letter-spacing:-.65px; font-weight:750; font-size:20px}
+.brand svg {width:30px; height:30px}
+.product {font-size:13px; border-left:1px solid var(--line); color:var(--muted); padding-left:16px; margin-left:6px; letter-spacing:0; font-weight:500}
+.status {font-size:12px; font-weight:650; color:var(--running); gap:7px}
+.dot {background:currentColor; height:7px; width:7px; border-radius:50%; display:inline-block; flex-shrink:0}
+#stamp {margin-right:6px}
+main {padding:24px 0}
+.page-title {margin-bottom:18px}
+.page-title > div {min-width:0}
+#batch {max-width:100%; overflow-wrap:anywhere; color:var(--muted); font-size:13px; margin-top:5px}
+#notice {padding:12px 16px; border-radius:8px; color:var(--review); background:var(--review-bg); margin-bottom:14px}
+[hidden] {display:none!important}
+.panel {background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:13px; min-width:0; padding:19px 21px}
+.summary {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:0}
+.metric {padding:16px 21px; position:relative; min-width:0}
+.metric + .metric {border-left:1px solid var(--grid)}
+.metric h3 {font-size:13px; font-weight:550; color:var(--muted)}
+.metric strong {display:block; margin:4px 0; letter-spacing:-1px; font-size:30px; font-weight:680; line-height:1.25}
+.metric strong small {font-size:16px; letter-spacing:0; font-weight:500}
+.metric svg {position:absolute; top:23px; right:15px; width:33%; height:43px; color:var(--accent)}
+.metric:first-child svg {color:var(--running)}
+.metric:nth-child(2) svg {color:var(--review)}
+.metric p {font-size:12px; color:var(--muted)}
+.sections {display:grid; grid-template-columns:minmax(0,1.19fr) minmax(0,1fr); gap:16px; margin-top:16px}
+.heading {margin-bottom:14px}
+.mono {font:600 12px/1.4 ui-monospace,monospace}
+.legend {gap:6px 16px; font-size:12px; margin:13px 0}
+.legend span {display:flex; align-items:center; gap:5px}
+#builders {display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px}
+.slot {display:flex; gap:7px; justify-content:center; align-items:center; height:36px; border:1px solid transparent; border-radius:6px; min-width:0; width:100%; font:600 13px ui-monospace,monospace}
+.idle,.unavailable {color:var(--idle-ink); background:var(--idle)}
+.unavailable {border:1px dashed var(--muted)}
+.running {color:var(--running); background:var(--running-bg)}
+.review {color:var(--review); background:var(--review-bg)}
+.failed {color:var(--failed); background:var(--failed-bg)}
+.slot .symbol {font-size:10px}
+.slot[aria-pressed=true] {border-color:currentColor; box-shadow:inset 0 0 0 1px currentColor}
+#detail {min-height:19px; margin:11px 0 14px; font-size:13px; color:var(--muted)}
+hr {border:none; border-top:1px solid var(--grid); margin:14px 0}
+#workers {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-top:10px}
+.worker {font-size:12px; padding:9px 10px; border-radius:7px}
+.worker b,.worker span {display:block; overflow-wrap:anywhere}
+.worker span {margin-top:2px}
+.gpu+.gpu {border-top:1px solid var(--grid); margin-top:22px; padding-top:20px}
+.gpu .rate {font-size:17px; letter-spacing:-.5px; font-weight:670}
+#gpu-note {margin-top:17px}
+.gpu h3 {font-family:ui-monospace,monospace}
+.gpu-summary {font-size:12px; color:var(--muted); column-gap:15px; margin:6px 0 12px}
+.card-grid {display:grid; align-items:center; grid-template-columns:auto 1fr minmax(116px,auto) auto; gap:10px 16px; font-size:12px}
+.card-grid .bar {display:grid; grid-template-columns:1fr 40px; align-items:center; gap:5px; text-align:right}
+.track {height:7px; border-radius:4px; background:var(--grid); overflow:hidden}
+.fill {background:var(--accent); height:100%; border-radius:4px}
+.gpu .fill {background:var(--running)}
+.card-grid .small,.right {text-align:right}
+table {border-collapse:collapse; width:100%; font-size:13px}
+th,td {text-align:right; padding:10px 3px; border-bottom:1px solid var(--grid)}
+th {color:var(--muted); font-size:12px; font-weight:500}
+td:first-child,th:first-child {text-align:left; padding-left:0}
+td:last-child,th:last-child {padding-right:0}
+tbody tr:last-child td {border-bottom:0}
+.empty {color:var(--muted); padding:18px 0; font-size:13px}
+#host {display:grid; gap:12px 20px; grid-template-columns:repeat(2,minmax(0,1fr)); font-size:13px}
+#host .track {margin-top:6px}
+#ci {gap:8px 16px; font-size:13px; color:var(--muted); margin-top:9px}
+#ci-info {margin-top:9px}
+#ci span {border-radius:5px; padding:4px 9px}
+.critical {color:var(--failed)}
+.waiting {color:var(--review)}
+#interval {margin-top:14px}
+@media(max-width:1000px) {
+  .metric svg {width:25%; height:34px; right:9px}
+  .panel:not(.summary),.metric {padding:16px}
+  .sections {grid-template-columns:1fr 1fr; gap:12px}
+  .card-grid {gap:10px 8px}
+  .slot {gap:4px}
+}
+@media(max-width:840px) {
+  .sections {grid-template-columns:1fr}
+  .summary {grid-template-columns:1fr 1fr}
+  .metric:nth-child(odd) {border-left:0}
+  .metric:nth-child(n+3) {border-top:1px solid var(--grid)}
+  .product {display:none}
+  main {padding-top:16px}
+}
+@media(max-width:540px) {
+  .brand {font-size:17px; gap:6px}
+  .brand svg {height:26px; width:26px}
+  .wrap {width:94%}
+  #stamp {display:none}
+  .metric strong {font-size:24px}
+  .metric strong small {font-size:13px}
+  .panel:not(.summary),.metric {padding:13px}
+  .metric svg {position:static; width:100%; height:24px; display:block; margin:2px 0 5px}
+  .slot .symbol {font-size:7px}
+  .slot {gap:2px}
+  .slot {height:32px; font-size:12px}
+  #builders,#workers {gap:4px}
+  .worker {padding:7px; font-size:11px}
+  .legend {column-gap:12px}
+  .card-grid {grid-template-columns:auto 1fr auto; gap:10px 8px}
+  .card-grid .watts {display:none}
+  .gpu-summary {gap:5px 11px}
+  th,td {font-size:11px}
+}
+</style>
+</head>
+<body>
+<nav aria-label="Monitor controls"><div class="wrap row split">
+  <div class="brand row">
+    <svg aria-hidden="true" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#203b70"/><path d="M6 11 16 5l10 6-10 6z" fill="#70efd6"/><path d="M6 13l9 5v10l-9-5z" fill="#80a7fc"/><path d="M26 13l-9 5v10l9-5z" fill="#e4f7ff"/></svg>
+    CubeBI <span class="product">Development</span>
+  </div>
+  <div class="row">
+    <span id="status" role="status" class="status row"><i class="dot"></i><span>Connecting</span></span>
+    <span class="small" id="stamp"></span>
+    <button id="refresh" title="Refresh now" aria-label="Refresh now"><svg viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1.5 6"/></svg></button>
+    <button id="theme" title="Toggle colour theme" aria-label="Toggle colour theme"><svg viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10A8 8 0 0 0 21 13Z"/></svg></button>
+  </div>
+</div></nav>
+<main class="wrap">
+  <div class="page-title row split">
+    <div><h1>Builder pool</h1><p id="batch">Waiting for the first sample</p></div>
+    <span id="elapsed" class="small"></span>
+  </div>
+  <p id="notice" role="alert" hidden></p>
+  <section class="panel summary" aria-label="Pool summary" id="summary"></section>
+  <div class="sections">
+    <section class="panel">
+      <div class="row split"><h2>Source builders</h2><small id="count"></small></div>
+      <div class="legend row" id="legend"></div>
+      <div id="builders"></div>
+      <p id="detail" aria-live="polite">Select a builder to inspect it.</p>
+      <hr>
+      <div class="row split"><h2>Test workers</h2><small id="test-count"></small></div>
+      <div id="workers"></div>
+    </section>
+    <section class="panel"><div class="row split heading"><h2>Inference</h2><small>GPU load &amp; memory</small></div><div id="gpus"></div><p class="small" id="gpu-note">Request metrics include all clients on each server.</p></section>
+    <section class="panel">
+      <div class="row split"><h2>Batch pipeline</h2><small id="ready"></small></div>
+      <table><thead><tr><th>Stage</th><th>Current</th><th>Finished</th><th>Median</th><th>Oldest wait</th></tr></thead><tbody id="pipeline"></tbody></table>
+      <hr><div class="small" id="failures"></div>
+    </section>
+    <section class="panel">
+      <div class="row split heading"><h2>Host resources</h2><small id="load"></small></div>
+      <div id="host"></div>
+      <hr>
+      <div class="row split"><h2>Recent CI</h2><small id="ci-age"></small></div>
+      <div id="ci" class="row"></div>
+      <p class="small" id="ci-info" hidden>CI runs from the last 20 GitHub workflows. Pending includes running checks.</p>
+    </section>
+  </div>
+  <p id="interval" class="small">Refreshes every 5 seconds. A dash indicates no measurement.</p>
+</main>
+<script nonce="__NONCE__">
+'use strict';
+const $ = id => document.getElementById(id);
+const number = (n, places=0) => Number.isFinite(n) ? n.toLocaleString('en-US', {maximumFractionDigits:places}) : '–';
+const percent = n => Number.isFinite(n) ? number(n,1)+'%' : '–';
+const duration = s => {
+  if (!Number.isFinite(s)) return '–';
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return s+'s';
+  if (s < 3600) return Math.floor(s/60)+'m '+s%60+'s';
+  return Math.floor(s/3600)+'h '+Math.floor(s/60)%60+'m';
+};
+function element(tag, cls='', text='') {
+  const node = document.createElement(tag);
+  node.className = cls;
+  node.textContent = text;
+  return node;
+}
+function chart(points, key, scale) {
+  const values = points.map(p=>p[key]);
+  const valid = values.filter(Number.isFinite);
+  if (valid.length < 2) return null;
+  const height = Math.max(1, scale || 0, ...valid);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox','0 0 100 40');
+  svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('aria-hidden','true');
+  const line = document.createElementNS(svg.namespaceURI, 'path');
+  const path = values.map((v,i) => Number.isFinite(v)
+    ? (Number.isFinite(values[i-1]) ? 'L' : 'M') + (i*100/(values.length-1)) + ',' + (37-34*v/height) : '').join(' ');
+  line.setAttribute('d',path);
+  line.setAttribute('stroke','currentColor');
+  line.setAttribute('stroke-width','2');
+  line.setAttribute('stroke-linejoin','round');
+  line.setAttribute('vector-effect','non-scaling-stroke');
+  line.setAttribute('fill','none');
+  svg.append(line);
+  return svg;
+}
+function metric(title, value, unit, description, trend) {
+  const root = element('div','metric');
+  const big = element('strong','',value);
+  big.append(element('small','',' '+unit));
+  root.append(element('h3','',title),big);
+  if (trend) root.append(trend);
+  root.append(element('p','',description));
+  return root;
+}
+const labels = {idle:'Idle',running:'Running',review:'Review',failed:'Failed',unavailable:'Unavailable'};
+const symbols = {idle:'○',running:'▶',review:'◆',failed:'!',unavailable:'×'};
+const state = b => Object.hasOwn(labels, b.state) ? b.state : 'unavailable';
+const counts = (list, key) => list.filter(b => state(b) === key).length;
+const id = n => String(n).padStart(2,'0');
+const slotInfo = b => ['Builder '+id(b.id),labels[state(b)],b.route,Number.isFinite(b.age) ? duration(b.age) : ''].filter(Boolean).join(' · ');
+let selected = null;
+function renderSlots(builders, workers) {
+  const legend = $('legend');
+  legend.replaceChildren();
+  for (const [key,label] of Object.entries(labels)) {
+    const count = counts(builders,key);
+    if (!count && key === 'unavailable') continue;
+    const item = element('span','',''+count+' '+label.toLowerCase());
+    const dot = element('i','dot');
+    dot.style.color = 'var(--'+(key==='idle'||key==='unavailable'?'idle-ink':key)+')';
+    item.prepend(dot);
+    legend.append(item);
+  }
+  $('count').textContent = builders.length + ' slots';
+  const slots = $('builders');
+  for (const [i,b] of builders.entries()) {
+    const key = state(b);
+    const slot = slots.children[i] || element('button');
+    slot.className = 'slot '+key;
+    slot.title = slotInfo(b);
+    slot.setAttribute('aria-label',slot.title);
+    slot.setAttribute('aria-pressed',String(selected === b.id));
+    slot.replaceChildren(element('span','symbol',symbols[key]),element('span','',id(b.id)));
+    slot.onclick = () => {
+      selected = selected === b.id ? null : b.id;
+      renderSlots(builders, workers);
+    };
+    if (!slot.isConnected) slots.append(slot);
+  }
+  while (slots.children.length > builders.length) slots.lastChild.remove();
+  const current = builders.find(b=>b.id===selected);
+  $('detail').textContent = current ? slotInfo(current) : 'Select a builder to see its route and elapsed time.';
+  $('test-count').textContent = counts(workers,'running')+' of '+workers.length+' running';
+  $('workers').replaceChildren(...workers.map(w => {
+    const box = element('div','worker '+state(w));
+    box.append(element('b','mono','Test '+id(w.id)),element('span','',labels[state(w)]+(Number.isFinite(w.age)?' · '+duration(w.age):'')));
+    return box;
+  }));
+}
+function meter(value) {
+  const track = element('div','track'), fill = element('div','fill');
+  fill.style.width = Math.min(100,Math.max(0,Number.isFinite(value) ? value : 0))+'%';
+  track.append(fill);
+  return track;
+}
+function gpuPanel(g, builders) {
+  const root = element('div','gpu');
+  const head = element('div','row split');
+  const rate = element('span','rate',number(g.tps,1));
+  rate.append(element('small','',' tok/s'));
+  const title = element('div','row');
+  const route = builders.filter(b=>b.route===g.name);
+  title.append(element('h3','',g.name),element('small','',counts(route,'running')+' / '+route.length+' builders'));
+  head.append(title,g.error ? element('small','critical','Telemetry unavailable') : rate);
+  root.append(head);
+  const summary = element('div','gpu-summary row');
+  summary.append(element('span','',number(g.running)+' requests running'),element('span',g.waiting>0?'waiting':'',number(g.waiting)+' waiting'),
+    element('span','','KV cache '+percent(g.cache)), element('span','',number(g.preemptions)+' preemptions'));
+  root.append(summary);
+  const grid = element('div','card-grid');
+  (g.cards||[]).forEach((c,i)=>{
+    const load = element('div','bar');
+    load.append(meter(c.util),element('span','',percent(c.util)));
+    const mem = Number.isFinite(c.used) && c.total > 0 ? number(c.used/1024,1)+' / '+number(c.total/1024,1)+' GiB' : '–';
+    grid.append(element('span','small','Card '+i),load,element('span','small',mem),element('span','small watts',number(c.watts)+' W'));
+  });
+  root.append(grid);
+  if (!grid.childElementCount) root.append(element('p','empty','Waiting for card metrics.'));
+  return root;
+}
+function render(data) {
+  const {builders,workers,gpus,host={},pipeline:p={},history=[]} = data;
+  const running = counts(builders,'running'), busy = counts(workers,'running');
+  const points = history.slice(-120);
+  const validRates = gpus.filter(g=>Number.isFinite(g.tps) && !g.error);
+  const rate = validRates.length ? validRates.reduce((t,g)=>t+g.tps,0) : null;
+  const merged = p.hours > 0 && Number.isFinite(p.merged) ? p.merged/p.hours : null;
+  const waiting = gpus.reduce((t,g)=>t+(g.waiting||0),0);
+  $('batch').textContent = data.batch ? (p.ended ? 'Completed · ' : 'Batch · ')+data.batch : 'No batch recorded';
+  $('elapsed').textContent = p.hours>0 ? 'Elapsed '+duration(p.hours*3600) : '';
+  $('summary').replaceChildren(
+    metric('Builders running',running,'/ '+builders.length,counts(builders,'review')+' awaiting review',chart(points,'running',builders.length)),
+    metric('Test queue',number(p.queued),'',busy+' of '+workers.length+' workers busy',chart(points,'queued')),
+    metric('Generation',number(rate),'tok/s',validRates.length===gpus.length && gpus.length ? waiting+' requests waiting' : 'Partial telemetry',chart(points,'tps')),
+    metric('Roadmap delivery',number(merged,2),'tasks/h',number(p.merged)+' merged · '+number(p.open)+' open')
+  );
+  renderSlots(builders,workers);
+  $('gpus').replaceChildren(...gpus.map(g=>gpuPanel(g,builders)));
+  $('gpu-note').hidden = !gpus.length;
+  if (!gpus.length) $('gpus').append(element('p','empty','No inference servers reporting.'));
+  $('load').textContent = 'Load '+number(host.load,2)+' · '+number(host.cores)+' cores';
+  $('host').replaceChildren(...[['CPU',host.cpu],['RAM',host.ram],['I/O wait',host.ioWait],['Swap',host.swap]].map(([name,v])=>{
+    const box = element('div'), label = element('div','row split');
+    label.append(element('span','',name),element('b','',percent(v)));
+    box.append(label,meter(v));
+    return box;
+  }));
+  $('ready').textContent = Number.isFinite(p.ready) ? p.ready+' with listed prerequisites met' : '';
+  $('pipeline').replaceChildren(...[
+    ['Build',running,p.built,p.buildMedian,null],
+    ['Muse review',p.reviewers,p.advised,p.adviceMedian,null],
+    ['Final review',p.review,p.reviewed,p.reviewMedian,p.review > 0 ? p.reviewAge : null],
+    ['Test queue',p.queued,null,p.queueMedian,p.queued > 0 ? p.queueAge : null],
+    ['Test',busy,p.tested,p.testMedian,null]
+  ].map(([name,current,done,median,age])=>{
+    const tr = element('tr');
+    for (const value of [name,number(current),number(done),duration(median),duration(age)]) tr.append(element('td','',value));
+    return tr;
+  }));
+  $('failures').textContent = number(p.failed)+' build failures · '+number(p.adviceFailed)+' reviewer errors · '+number(p.testFailed)+' test failures · '+number(p.rework)+' reworked or discarded';
+  $('ci-age').textContent = p.ci?.pending && Number.isFinite(p.ci.age) ? 'Oldest pending '+duration(p.ci.age) : '';
+  $('ci').replaceChildren();
+  $('ci-info').hidden = !p.ci;
+  if (p.ci) {
+    for (const [key,style] of [['passed','running'],['pending','review'],['failed','failed']]) {
+      $('ci').append(element('span',p.ci[key]>0?style:'idle',number(p.ci[key])+' '+key));
+    }
+  } else $('ci').textContent = 'CI unavailable';
+  const period = points.length>=2 ? ' Trends cover '+duration(points.at(-1).time-points[0].time)+'.' : '';
+  $('interval').textContent = 'Refreshes every 5 seconds.'+period+' A dash indicates no measurement.';
+}
+const theme = $('theme');
+function setTheme(name) {
+  document.documentElement.dataset.theme = name;
+  theme.setAttribute('aria-pressed', String(name==='dark'));
+}
+setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark':'light');
+theme.onclick = () => setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+let last = null;
+function connection(label,message) {
+  $('status').lastElementChild.textContent = label;
+  $('status').style.color = message ? 'var(--review)' : 'var(--running)';
+  $('notice').textContent = message;
+  $('notice').hidden = !message;
+}
+async function refresh() {
+  if ($('refresh').disabled) return;
+  $('refresh').disabled = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(()=>controller.abort(),8000);
+  try {
+    const response = await fetch('/api/status',{signal:controller.signal,cache:'no-store'});
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (!Number.isFinite(data.time) || ![data.builders,data.workers,data.gpus].every(Array.isArray)) throw Error();
+    render(data);
+    last = new Date(data.time*1000);
+    $('stamp').textContent = last.toLocaleTimeString();
+    if (Date.now()-last>30000) connection('Delayed','The latest sample is more than 30 seconds old.');
+    else connection('Live','');
+  } catch {
+    connection('Offline',last ? 'Showing the last sample from '+last.toLocaleTimeString()+'. Retrying automatically.' : 'Waiting for the local monitor. Retrying automatically.');
+  } finally {
+    clearTimeout(timeout);
+    $('refresh').disabled = false;
+  }
+}
+$('refresh').onclick = refresh;
+refresh();
+setInterval(refresh,5000);
+</script>
+</body>
+</html>
