@@ -12,7 +12,7 @@ const report = (name) => new RegExp(`^${name} (Table|Number|Line|Stacked|Bar|Don
 const INTRO = 'Folders only keep things in order. Everyone who uses CubeBI sees every folder and what is in it, and everyone who can save reports can rename, move and delete folders and move what is in them.';
 const TOO_DEEP = 'Folders can be at most 10 levels deep';
 const OWN_BRANCH = 'A folder cannot be moved into itself or a folder inside it';
-const NOT_EMPTY = 'Folder is not empty. Move or delete what is in it first.';
+const NOT_EMPTY = 'Folder is not empty (it may hold items you cannot see). Move or delete what is in it first.';
 
 /** A plain request of the page with the session's token: { status, body }. The page's own fetch, also where a check planted one. */
 const ask = (page, method, path, body) => page.eval(async (m, p, b) => {
@@ -107,6 +107,17 @@ const plant = (page, method, path, answers) => page.eval((m, p, list) => {
   };
 }, method, path, answers);
 
+/** Keeps the path and the body of each create that the page itself sends from now on, until the page is loaded again. */
+const watchCreates = (page) => page.eval(() => {
+  const real = window.fetch;
+  window.cubebiUiCreates = [];
+  window.fetch = (url, init) => {
+    if (init?.method === 'POST' && String(url).startsWith('/api/')) window.cubebiUiCreates.push([url, JSON.parse(init.body)]);
+    return real(url, init);
+  };
+});
+const creates = (page) => page.eval(() => window.cubebiUiCreates);
+
 export default async function home(t) {
   await t.check('an Explorer: Home lists what is in no folder; the Tab order, the theme and the width', async () => {
     const page = await t.page(USER);
@@ -125,6 +136,7 @@ export default async function home(t) {
   await t.check('an Explorer: folders in folders, made, opened by keyboard, renamed, moved and deleted, with the links above them', async () => {
     await withThings(t, async (page, made) => {
       const [a, b, b2] = [t.name('outer'), t.name('inner'), t.name('renamed')].map(made.named);
+      await watchCreates(page);
       await page.click('.page-actions button', 'New folder');
       await page.waitFor((s) => document.querySelector(s), 'the panel', { args: [PANEL] });
       t.equal([await page.text(`${PANEL} h2`), await page.active(), await page.text(`${PANEL} form p`)], ['New folder', 'Close panel', 'The folder is made in: Home'], 'the panel, the active element, and where the folder goes');
@@ -152,6 +164,9 @@ export default async function home(t) {
       await page.fill(`${PANEL} input`, b);
       await press(page, 'Create');
       await closed(page);
+      const sent = await creates(page);
+      t.equal(sent, [['/api/folders', { name: a, parent_id: null, everyone: 'full' }], ['/api/folders', { name: b, parent_id: sent[1]?.[1].parent_id }]], 'the bodies sent: open to everyone at the top, nothing about access inside a folder');
+      t.ok(Number.isInteger(sent[1][1].parent_id), 'the inner folder is made inside the outer one');
       await openMenu(page, `Actions for “${b}”`, 'Rename');
       await page.waitFor((s, n) => document.querySelector(`${s} input`)?.value === n, 'the name in its field', { args: [PANEL, b] });
       await page.fill(`${PANEL} input`, b2);
@@ -466,7 +481,7 @@ export default async function home(t) {
       t.equal((await ask(page, 'DELETE', `/api/folders/${gone.id}`)).status, 204, 'the folder is deleted');
       for (const address of [`#/home/${gone.id}`, '#/home/no-such-folder']) {
         await page.goto(address);
-        t.equal([await page.text('.home .empty-state'), await page.count('.error-state')], ['This folder does not exist. It may have been deleted. Go to Home', 0], 'what a folder that is not there says');
+        t.equal([await page.text('.home .empty-state'), await page.count('.error-state')], ['This folder does not exist any more, or it has not been shared with you. Go to Home', 0], 'what a folder that is not there says');
       }
       await tabOrder(t, page, USER, ['Home', 'Go to Home']);
       await fits(t, page);

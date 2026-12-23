@@ -23,6 +23,8 @@ When the server refuses the context, its sentence appears beside the button and 
   sentence. On a small screen it stands in the bar at the top, cut to one line. **Stop viewing as** is in the banner: scroll up.
 - The navigation, the pages, the refusals and the numbers are those of the context. As a Viewer you have no Explore, and its
   address answers "Your role does not allow this".
+- Reports, dashboards and folders open as they do for the context's role and groups. What is open only to you, because you made it or it was
+  given to you by name, does not open. As an Admin context you see everything.
 - It holds for this browser's sign-in: every tab of CubeBI in this browser follows. Your other browsers, and other people,
   see no difference.
 - A tab with unsaved changes (a report in Explore that is not saved, a dashboard change that is not stored yet) is not loaded

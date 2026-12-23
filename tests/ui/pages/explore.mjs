@@ -6,6 +6,17 @@ const USER = 'demo-explorer';
 const DIALOG = 'dialog.dialog[open]';
 const EMPTY = 'Choose measures and dimensions in the field list to start.';
 
+/** Keeps the path and the body of each create that the page itself sends from now on, until the page is loaded again. */
+const watchCreates = (page) => page.eval(() => {
+  const real = window.fetch;
+  window.cubebiUiCreates = [];
+  window.fetch = (url, init) => {
+    if (init?.method === 'POST' && String(url).startsWith('/api/')) window.cubebiUiCreates.push([url, JSON.parse(init.body)]);
+    return real(url, init);
+  };
+});
+const creates = (page) => page.eval(() => window.cubebiUiCreates);
+
 export default async function explore(t) {
   await t.check('a new report: the Tab order, the empty result and the width', async () => {
     const page = await t.page(USER);
@@ -30,6 +41,7 @@ export default async function explore(t) {
     const page = await t.page(USER);
     const name = t.name('report');
     await page.goto('#/explore');
+    await watchCreates(page);
     await page.choose('.explore-fields select', 'Sales');
     await page.click('.member', 'Units sold (number)');
     await page.click('.member', 'Channel (text)');
@@ -53,13 +65,26 @@ export default async function explore(t) {
     await page.settled();
     await t.shot(page, 'saved');
 
-    await page.goto('#/reports');
-    t.equal((await page.texts('.list-main strong'))[0], name, 'the newest report');
-    page.onDialog = 'accept';
-    await page.click('.list-row button', 'Delete');
-    await page.waitFor((n) => document.querySelector('.list-main strong')?.innerText !== n, 'the report to leave the list', { args: [name] });
+    // The same report again, as a copy: both creates ask for content that is open to everyone.
+    const copy = t.name('copy');
+    await page.click('.more-menu > button', 'More actions');
+    await page.click('.more-menu [role=menuitem]', 'Save as new');
+    await page.waitFor((s) => document.querySelector(s), 'the save dialog for the copy', { args: [DIALOG] });
+    await page.fill(`${DIALOG} input`, copy);
+    await page.press('Enter');
+    await page.waitFor((n) => document.querySelector('.title-input')?.value === n, 'the copy', { args: [copy] });
     await page.settled();
-    t.equal(page.dialogs, [`Delete “${name}”? It will also be removed from dashboards.`], 'the question');
+    t.equal((await creates(page)).map(([path, body]) => [path, body.name, body.everyone]), [['/api/reports', name, 'full'], ['/api/reports', copy, 'full']], 'the creates sent');
+
+    await page.goto('#/reports');
+    t.equal((await page.texts('.list-main strong')).slice(0, 2), [copy, name], 'the newest reports');
+    page.onDialog = 'accept';
+    for (const each of [copy, name]) {
+      await page.click('.list-row button', 'Delete');
+      await page.waitFor((n) => document.querySelector('.list-main strong')?.innerText !== n, 'the report to leave the list', { args: [each] });
+      await page.settled();
+    }
+    t.equal(page.dialogs, [copy, name].map((n) => `Delete “${n}”? It will also be removed from dashboards.`), 'the questions');
   });
 
   await t.check('a saved report: the mark of a change, the reset, and the chart types by arrow key', async () => {

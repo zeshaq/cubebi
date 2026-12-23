@@ -78,14 +78,15 @@
 #               and before `docker compose up` (the order of its lines, also checked by the self-test).
 #   pre-sessions  a dump from before migration 0002 (no table sessions, signed_out_everywhere or audit_log, no trigger
 #               function audit_log_append_only, the table charts, schema_migrations at 0001): the restore succeeds, the
-#               runner applies 0002 to 0008, and the tables are there, empty and owned by bi_app (plan 1.7 package 1:
+#               runner applies 0002 to 0009, and the tables are there, empty and owned by bi_app (plan 1.7 package 1:
 #               audit_log with its trigger; plan 1.4 package 4: sessions with its issuer; plan 1.4 package 8: with view_as).
 #   pre-reports (the group old, in a CI job of its own) a dump from just before migration 0007 (plan 1.6 package 1: the
 #               table charts, dashboard_items.chart_id, the audit checks of 0006, schema_migrations at 0006): the counts
 #               and drop-saved blocks, run against the scratch database in that shape, see its content; the restore
-#               accepts the dump, the runner applies 0007 and 0008 alone, and the content and the audit rows are the dump's
+#               accepts the dump, the runner applies 0007 to 0009 alone, and the content and the audit rows are the dump's
 #               (made-up audit rows of that time: the backup's own are left out of this fixture, since 0007 refuses the
-#               records of folders).
+#               records of folders). One report of the backup was made private before the fixture went back to 0006, where
+#               no grant can be held: after the restore everyone has full access to it (plan 1.6 package 3, ADR 0041).
 #   two         a dump taken while a set-aside schema existed (as backups before 2026-12-03 could be): after its
 #               restore there are two set-aside schemas; a backup now leaves both out; drop and put-back refuse;
 #               drop-older refuses the newest and an unset OLDER, drops the older one; put it back.
@@ -115,7 +116,7 @@
 #               test drops its database again.
 #   kc-newer    a dump whose migration_model records a newer Keycloak, and a bi_app dump given as the keycloak dump:
 #               both are refused before Keycloak is stopped (its start time is unchanged), nothing changed.
-# Each case checks the content hash (reports, dashboards, dashboard_items and folders; only the hash is printed) and the rows of
+# Each case checks the content hash (reports, dashboards, dashboard_items, folders and the grants of content_grants; only the hash is printed) and the rows of
 # schema_migrations afterwards; success, second, undo, sessions and pre-reports also that audit_log holds exactly the restored
 # dump's rows after the restore (and undo the rows from before it after the put-back), by their count and the hash of
 # the rows ordered by id (only the count and the hash are printed; G1 pass 1 of plan 1.7 package 1, note 5). So that
@@ -1004,14 +1005,20 @@ check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$
 yes_if() { if "$@"; then echo yes; else echo no; fi; }
 
 psql_q() { docker exec -i "$DB" psql -X -U bi_app -d bi_app -v ON_ERROR_STOP=1 -At "$@"; }
-# content_hash [database]: SHA-256 of the ordered rows of public.reports, dashboards, dashboard_items and folders (default
-# those of bi_app); "no-tables" if they cannot be read (an empty public).
+# grants_sql <schema>: the grants as object, principal and level in a fixed order (their ids and times are not content).
+grants_sql() {
+  printf '%s' "select coalesce(json_agg(g order by g.kind, g.id, g.principal_type, g.principal), '[]') from (select
+    case when folder_id is not null then 'folder' when report_id is not null then 'report' else 'dashboard' end as kind,
+    coalesce(folder_id, report_id, dashboard_id) as id, principal_type, principal, level from \"$1\".content_grants) g"
+}
+# content_hash [database]: SHA-256 of the ordered rows of public.reports, dashboards, dashboard_items and folders and of the
+# grants (default those of bi_app); "no-tables" if they cannot be read (an empty public).
 content_hash() {
   local out
   out="$(psql_q -d "${1:-bi_app}" -c "select coalesce(json_agg(t order by t.id), '[]') from public.reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from public.dashboards t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from public.dashboard_items t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from public.folders t" 2>/dev/null)" || { echo no-tables; return 0; }
+    -c "select coalesce(json_agg(t order by t.id), '[]') from public.folders t" -c "$(grants_sql public)" 2>/dev/null)" || { echo no-tables; return 0; }
   printf '%s' "$out" | sha256sum | cut -c1-64
 }
 # saved_hash <schema>: the same over a set-aside schema.
@@ -1020,7 +1027,7 @@ saved_hash() {
   out="$(psql_q -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".dashboards t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".dashboard_items t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".folders t" 2>/dev/null)" || { echo no-tables; return 0; }
+    -c "select coalesce(json_agg(t order by t.id), '[]') from \"$1\".folders t" -c "$(grants_sql "$1")" 2>/dev/null)" || { echo no-tables; return 0; }
   printf '%s' "$out" | sha256sum | cut -c1-64
 }
 # audit_state [schema] [database]: "<rows> <SHA-256>" of <schema>.audit_log (default public, of bi_app): its number of rows
@@ -1053,7 +1060,11 @@ counts_now() {
   psql_q -F ' ' -c "select (select count(*) from public.reports), (select count(*) from public.dashboards),
     (select count(*) from public.dashboard_items), (select count(*) from public.folders)"
 }
-add_test_report() { psql_q -c "insert into public.reports (name, query) values ('apitest-restore-$1', '{}')" >/dev/null; }
+# add_test_report <name>: a report at Home that is open to everyone, as the platform makes it (ADR 0041).
+add_test_report() {
+  psql_q -c "with r as (insert into public.reports (name, query) values ('apitest-restore-$1', '{}') returning id)
+    insert into public.content_grants (report_id, principal_type, principal, level) select id, 'everyone', '', 'full' from r" >/dev/null
+}
 leftovers() {
   psql_q -c "select (select count(*) from public.reports where name like 'apitest-%') + (select count(*) from public.dashboards where name like 'apitest-%')
     + (select count(*) from public.folders where name like 'apitest-%')" 2>/dev/null || echo unreadable
@@ -1409,6 +1420,10 @@ scratch_db() {
   fi
   docker exec "$DB" psql -X -q -v ON_ERROR_STOP=1 -U cubebi_admin -d "$SCRATCH_DB" -c "$2" >/dev/null
 }
+# The SQL that gives a scratch database the shape it had before migration 0009 (plan 1.6 package 3): no grants, dashboards without an
+# owner, and the audit log without the index of sign-ins. It goes before UNDO_0008. A restore of it compares equal only when 0009
+# gives everyone full access to all that is in no folder, as the seed and this test do.
+UNDO_0009="DROP TABLE public.content_grants; ALTER TABLE public.dashboards DROP COLUMN owner_sub; DROP INDEX public.audit_log_sign_in_name_idx;"
 # The SQL that gives a scratch database the shape it had before migration 0008 (plan 1.6 package 2): no folders, and nothing
 # in one. It goes before UNDO_0007. The audit checks are each case's own.
 UNDO_0008="ALTER TABLE public.reports DROP COLUMN folder_id; ALTER TABLE public.dashboards DROP COLUMN folder_id; DROP TABLE public.folders;"
@@ -1549,7 +1564,7 @@ if want older; then
   echo "Case older: a dump with no schema_migrations (taken before versioned migrations)"
   backup
   # As such a dump is: no schema_migrations, none of the tables later migrations made, and reports still named charts.
-  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0008 $UNDO_0007 DROP TABLE public.schema_migrations; DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only()"
+  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0009 $UNDO_0008 $UNDO_0007 DROP TABLE public.schema_migrations; DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only()"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/older.dump"
   drop_scratch
   check "older: the dump has no schema_migrations" \
@@ -1598,7 +1613,7 @@ fi
 if want pre-sessions; then
   echo "Case pre-sessions: a dump from before migration 0002 (neither later session table, no audit log)"
   backup
-  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0008 $UNDO_0007 DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only(); DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003', '0004', '0005', '0006', '0007', '0008')"
+  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0009 $UNDO_0008 $UNDO_0007 DROP TABLE public.sessions; DROP TABLE public.signed_out_everywhere; DROP TABLE public.audit_log; DROP FUNCTION public.audit_log_append_only(); DELETE FROM public.schema_migrations WHERE version IN ('0002', '0003', '0004', '0005', '0006', '0007', '0008', '0009')"
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/pre-sessions.dump"
   drop_scratch
   check "pre-sessions: the dump has no sessions, signed_out_everywhere or audit_log table, and no audit_log_append_only function" \
@@ -1607,8 +1622,8 @@ if want pre-sessions; then
   backup
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-sessions.dump"
-  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002 to 0008" \
-    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql, 0003_sign_out_everywhere\.sql, 0004_audit_log\.sql, 0005_session_issuer\.sql, 0006_view_as\.sql, 0007_reports\.sql, 0008_folders\.sql|applied 0002_sessions\.sql|applied 0003_sign_out_everywhere\.sql|applied 0004_audit_log\.sql|applied 0005_session_issuer\.sql|applied 0006_view_as\.sql|applied 0007_reports\.sql|applied 0008_folders\.sql' || true)" 8
+  check "pre-sessions: the runner found the dump at 0001, and applied and recorded 0002 to 0009" \
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0001; applying 0002_sessions\.sql, 0003_sign_out_everywhere\.sql, 0004_audit_log\.sql, 0005_session_issuer\.sql, 0006_view_as\.sql, 0007_reports\.sql, 0008_folders\.sql, 0009_content_permissions\.sql|applied 0002_sessions\.sql|applied 0003_sign_out_everywhere\.sql|applied 0004_audit_log\.sql|applied 0005_session_issuer\.sql|applied 0006_view_as\.sql|applied 0007_reports\.sql|applied 0008_folders\.sql|applied 0009_content_permissions\.sql' || true)" 9
   check "pre-sessions: the three later tables are there, empty and owned by bi_app" \
     "$(sessions_rows) $(psql_q -c "select string_agg(pg_get_userbyid(relowner), ',' order by relname) from pg_class where oid in (to_regclass('public.sessions'), to_regclass('public.signed_out_everywhere'), to_regclass('public.audit_log'))") $(psql_q -c "select count(*) from public.signed_out_everywhere") $(psql_q -c "select count(*) from public.audit_log")" "0 bi_app,bi_app,bi_app 0 0"
   check "pre-sessions: audit_log's trigger is there and enabled" \
@@ -1622,7 +1637,13 @@ if want pre-reports; then
   # The audit rows are left out and rows as 0006 knew them are written instead: an earlier test may have left records
   # (report.create, folder.create, …) that the checks of 0006 and 0007 refuse, and such rows can never be removed. The
   # backup itself stays whole; the records of today are the other cases' to prove.
-  scratch_db "$ROOT/$NEW_DUMP" "$UNDO_0008 $UNDO_0007
+  # The oldest report is made private first: its grant to everyone goes, and one person gets one.
+  private="$(psql_q -c "select min(id) from public.reports where folder_id is null")"
+  check "pre-reports: a report of the backup is open to everyone, and is made private in the fixture before it goes back to 0006" \
+    "$(psql_q -c "select string_agg(principal_type || ' ' || level, ',') from public.content_grants where report_id = ${private:-0}")" "everyone full"
+  scratch_db "$ROOT/$NEW_DUMP" "DELETE FROM public.content_grants WHERE report_id = ${private:-0};
+    INSERT INTO public.content_grants (report_id, principal_type, principal, level) VALUES (${private:-0}, 'user', 'apitest-restore-private', 'full');
+    $UNDO_0009 $UNDO_0008 $UNDO_0007
     ALTER TABLE public.audit_log DROP CONSTRAINT audit_log_action_check, DROP CONSTRAINT audit_log_object_type_check;
     ALTER TABLE public.audit_log ADD CONSTRAINT audit_log_action_check CHECK (action IN (
       'sign-in', 'sign-in-failed', 'sign-out', 'sign-out-everywhere', 'session-ended', 'chart.create', 'chart.update',
@@ -1633,12 +1654,12 @@ if want pre-reports; then
       ('apitest-restore-pre-reports-dump', 'apitest-restore-pre-reports-dump', 'sign-in', 'ok', NULL, NULL),
       ('apitest-restore-pre-reports-dump', 'apitest-restore-pre-reports-dump', 'chart.create', 'ok', 'chart', 'made-up'),
       ('apitest-restore-pre-reports-dump', 'apitest-restore-pre-reports-dump', 'view-as.start', 'ok', NULL, NULL);
-    DELETE FROM public.schema_migrations WHERE version IN ('0007', '0008')" no-audit-rows
+    DELETE FROM public.schema_migrations WHERE version IN ('0007', '0008', '0009')" no-audit-rows
   AD="$(audit_state public "$SCRATCH_DB")"
   check "pre-reports: the fixture holds the three made-up audit rows of before 0007 and no other" "${AD%% *}" 3
   docker exec "$DB" pg_dump -U cubebi_admin -Fc "$SCRATCH_DB" >"$WORK/pre-reports.dump"
-  check "pre-reports: the dump lists the table charts, no table reports and no table folders" \
-    "$(docker exec -i "$DB" pg_restore --list <"$WORK/pre-reports.dump" | grep -cE ' TABLE public charts ' || true) $(docker exec -i "$DB" pg_restore --list <"$WORK/pre-reports.dump" | grep -cE ' TABLE public (reports|folders) ' || true)" "1 0"
+  check "pre-reports: the dump lists the table charts, no table reports, no table folders and no table content_grants" \
+    "$(docker exec -i "$DB" pg_restore --list <"$WORK/pre-reports.dump" | grep -cE ' TABLE public charts ' || true) $(docker exec -i "$DB" pg_restore --list <"$WORK/pre-reports.dump" | grep -cE ' TABLE public (reports|folders|content_grants) ' || true)" "1 0"
   # What the look-ups say of such a public (as after a restore whose migrations were refused): the two blocks as written,
   # pointed at the scratch database, which gets an empty set-aside schema for drop-saved to drop.
   want_counts="$(psql_q -F ' ' -c "select (select count(*) from public.reports), (select count(*) from public.dashboards), (select count(*) from public.dashboard_items)")"
@@ -1655,10 +1676,12 @@ if want pre-reports; then
   add_test_audit pre-reports-before; backup; AB="$(audit_state)"
   since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
   run_block restore DUMP="$WORK/pre-reports.dump"
-  check "pre-reports: the runner found the dump at 0006, and applied and recorded 0007 and 0008 alone" \
-    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0006; applying 0007_reports\.sql, 0008_folders\.sql\.|applied 0007_reports\.sql|applied 0008_folders\.sql' || true) $(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'applied 000[1-6]_' || true)" "3 0"
+  check "pre-reports: the runner found the dump at 0006, and applied and recorded 0007, 0008 and 0009 alone" \
+    "$(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'bi_app is at version 0006; applying 0007_reports\.sql, 0008_folders\.sql, 0009_content_permissions\.sql\.|applied 0007_reports\.sql|applied 0008_folders\.sql|applied 0009_content_permissions\.sql' || true) $(docker logs --since "$since" "$prefix-migrate" 2>&1 | grep -cE 'applied 000[1-6]_' || true)" "4 0"
   check "pre-reports: the table is reports, and no table charts is left in public" \
     "$(psql_q -c "select to_regclass('public.reports') is not null, to_regclass('public.charts') is null")" "t|t"
+  check "pre-reports: everyone has full access to the report that was private when the dump was taken, and nobody else holds a grant" \
+    "$(psql_q -c "select string_agg(principal_type || ' ' || level, ',') from public.content_grants where report_id = ${private:-0}") $(psql_q -c "select count(*) from public.content_grants where principal_type <> 'everyone'")" "everyone full 0"
   restore_ok pre-reports "$HR" "$AD" "$AB"
 fi
 

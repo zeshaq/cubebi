@@ -2,6 +2,10 @@
 
 **Status:** Accepted · **Date:** 2026-12-21 · **Applies from:** epic 1.6, package 1 (task 1.6.1)
 
+**Later (2026-12-23):** since task 1.6.3 ([ADR 0041](/decisions/0041-content-permissions)) the owner has full access and others what they
+were granted; a report without an owner belongs to nobody. The text of a Semantic SQL report is null for a role without
+`cube.semantic-sql`, and saving over one needs that permission too.
+
 ## Context
 
 What a person saved was a chart: a name, a Cube query and a chart type. Folders, permissions, sharing (tasks 1.6.2 to

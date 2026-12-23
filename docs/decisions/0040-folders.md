@@ -5,6 +5,10 @@
 D-1.6-f to D-1.6-i below were taken by the orchestrator on 2026-12-22, under the owner's standing approval of recommended
 answers (2026-12-04, [operating model](/design/operating-model)), and reported to the owner that day.
 
+**Later (2026-12-23):** since task 1.6.3 ([ADR 0041](/decisions/0041-content-permissions)) a folder's permissions apply to what is in it, so filing
+something can now share it. A move has an audit record of its own, and the 409 says "Folder is not empty (it may hold items you
+cannot see)".
+
 ## Context
 
 Reports and dashboards stood in two flat lists. Task 1.6.2 lets people file them in folders and browse from Home. Task

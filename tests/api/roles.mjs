@@ -20,7 +20,7 @@
 // - The refusals change no content: the content hash is the same before and after them.
 // - Reads of one object use an apitest- report and dashboard (with one tile) made by the Explorer user and deleted again,
 //   also on failure; allowed writes make and delete objects of their own. The report is in an apitest- folder of the
-//   Explorer's (plan 1.6 package 2); folders carry no rights, so every other writer files into it and changes it too.
+//   Explorer's (plan 1.6 package 2); both are open to everyone, as all new content is (plan 1.6 package 3), so every other writer files into it and changes it too.
 // - Unmatched and encoded requests, as the Viewer and the Explorer, through the proxy and on the platform's own port,
 //   are never forwarded: each gets its exact answer (403 where the decoded path is listed above the role, 404 with
 //   today's body where nothing matches). The Developer's encoded cubesql%2Fparams is answered as the plain spelling.

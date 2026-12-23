@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, can } from '../api.js';
+import { createBody } from '../components/sharing/contentAccess.js';
 import Button from '../ui/Button.jsx';
 import EmptyState from '../ui/EmptyState.jsx';
 import ErrorState from '../ui/ErrorState.jsx';
@@ -22,7 +23,7 @@ export default function Dashboards({ navigate }) {
     if (!name.trim()) return;
     setError(null);
     try {
-      const d = await api.post('/api/dashboards', { name: name.trim() });
+      const d = await api.post('/api/dashboards', createBody({ name: name.trim() }));
       navigate(`#/dashboards/${d.id}`);
     } catch (err) {
       setError(err.message);

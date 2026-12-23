@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { errorAnswer, HttpError } from '../src/errors.js';
+import { ContentRefused, errorAnswer, HttpError } from '../src/errors.js';
 
 describe('errorAnswer', () => {
   it('keeps the status and message of an HttpError', () => {
     expect(errorAnswer(new HttpError(400, 'bad id'))).toEqual({ status: 400, body: { error: 'bad id' }, log: false });
     expect(errorAnswer(new HttpError(404, 'Not found')).status).toBe(404);
+  });
+
+  it('a content refusal is 403 and names nothing', () => {
+    const body = { error: 'Not allowed for this content' };
+    expect(errorAnswer(new ContentRefused())).toEqual({ status: 403, body, log: false });
   });
 
   it('turns a foreign-key violation into 404 without its text', () => {

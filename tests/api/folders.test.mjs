@@ -10,7 +10,7 @@ useSession();
 
 const TOO_DEEP = { error: 'Folders can be at most 10 levels deep' };
 const OWN_BRANCH = { error: 'A folder cannot be moved into itself or a folder inside it' };
-const NOT_EMPTY = { error: 'Folder is not empty' };
+const NOT_EMPTY = { error: 'Folder is not empty (it may hold items you cannot see)' };
 const NO_PARENT = { error: 'Referenced item not found' };
 
 const flat = (tree) => tree.flatMap((f) => [f, ...flat(f.children)]);
@@ -45,6 +45,7 @@ test('POST makes a folder at the root or inside another, and GET answers the tre
   assert.deepEqual([top.name, top.parent_id], [name, null], 'the name is trimmed, and the place is the root');
   assert.equal(top.owner_sub, (await api('GET', '/api/me')).body.sub, 'its creator is the person who made it');
   assert.ok(top.created_at && top.updated_at);
+  assert.deepEqual([top.access, top.everyone_access], ['full', 'full'], 'it is open to everyone (content.mjs has the rules)');
   const second = await o.folder({ name: `${name}-b`, parent_id: top.id });
   const first = await o.folder({ name: `${name}-a`, parent_id: top.id });
   const inner = await o.folder({ parent_id: first.id });

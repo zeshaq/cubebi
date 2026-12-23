@@ -11,6 +11,9 @@
 the route from the body and not by the gate, and the client now uses `cubesql` to run such a report
 ([ADR 0039](/decisions/0039-report-object)). This record's decision is not rewritten.
 
+**Later (2026-12-23):** since task 1.6.3 a second rule runs after the gate: content permissions decide which report, dashboard or folder the
+person may view, edit or manage, capped by the role ([ADR 0041](/decisions/0041-content-permissions)). The table below is unchanged.
+
 ## Context
 
 Realm `cubebi` has carried the realm roles `admin`, `developer`, `explorer` and `viewer` since its first script

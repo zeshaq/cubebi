@@ -32,9 +32,9 @@ async function search(page) {
   await page.settled();
 }
 
-/** Makes records until a search for the smallest page is cut: a report created and deleted writes two. */
+/** Makes records until a search for the smallest page is cut: a report created (with its grant to everyone) and deleted writes three. */
 async function enoughRecords(t, page) {
-  const names = Array.from({ length: Math.ceil((SMALLEST + 1) / 2) }, () => t.name('audit'));
+  const names = Array.from({ length: Math.ceil((SMALLEST + 1) / 3) }, () => t.name('audit'));
   const done = await page.eval(async (path, limit, all) => {
     // Every body is read to its end: Chromium counts a request whose answer was not read as still running.
     const ask = async (url, init) => {
@@ -118,6 +118,13 @@ export default async function auditLog(t) {
     await showsTheme(t, page);
     await fits(t, page);
     await t.shot(page, 'truncated');
+    // Those reports are open to everyone, which is a record of its own: what it says, and to whom access was given.
+    await page.choose(field('Action'), 'report.grant');
+    await search(page);
+    t.equal(await page.text('.audit-result tbody tr td:last-child'), '{"level":"full","principal":null,"previous_level":null,"principal_type":"everyone"}', 'the detail of a grant to everyone');
+    await fits(t, page);
+    await t.shot(page, 'grants');
+    await page.choose(field('Action'), 'Any');
     await page.fill(field('Name'), 'apitest-ui-nobody');
     await search(page);
     t.equal([await page.count('.audit-truncated'), await page.count('.audit-result .empty')], [0, 1], 'the notice and the empty state of a search that finds nothing');

@@ -72,7 +72,16 @@
 #           the same two moves without the lock statement, both checked before either is written, which makes the cycle.
 #           Then 0008 beside a request of the platform before it: a transaction that has locked a dashboard, as adding a tile
 #           does first, waits until the runner waits for it and then adds the tile. Both end; and a control, the same file
-#           without its LOCK TABLE statement, where Postgres ends one of the two with "deadlock detected".
+#           without its LOCK TABLE statement, where Postgres ends one of the two with "deadlock detected";
+#        P. 0009_content_permissions.sql (plan 1.6 package 3) on a bi_app at 0008 that holds folders in folders, filed and unfiled
+#           reports and dashboards, tiles and audit rows: only it runs; the saved content is the same, and the grants are exactly
+#           everyone full on each top-level folder and each unfiled report and dashboard; the audit rows are kept; the table's
+#           refusals, its cascades, the audit log's indexes and actions; a second run does nothing. Then the count and the repair
+#           of docs/runbooks/rebuild.md, as written there: three items without a grant are counted as 3, repaired, counted as
+#           0, and a second repair changes nothing; the repair is the migration's three inserts. Then 0009 beside a tile added by the
+#           platform before it (as in F). Then the lock order of a move and of a save that names a folder, with the statements
+#           of the built modules: both wait for the table behind a third session, and neither holds the report's row yet; and a
+#           control, where one of the two takes the row first, which Postgres ends with 40P01.
 #      In every case the runner's output must not contain the made-up password.
 #   4. Removes everything it created (containers with their volumes, the network, the image, its folder), also on
 #      failure.
@@ -174,21 +183,31 @@ snapshot() {
   } | sha256sum | cut -c1-64
 }
 # content_hash <database>: SHA-256 of the ordered rows of reports, dashboards, dashboard_items and folders, a database
-# before 0007 or 0008 read as they leave it (as the rehearsal takes it, scripts/rehearse-rebuild.sh); only the hash is printed.
+# before 0007, 0008 or 0009 read as they leave it, and the grants as object, principal and level (as the rehearsal takes it,
+# scripts/rehearse-rebuild.sh); only the hash is printed.
 content_hash() {
   local reports=reports items=dashboard_items dashboards=dashboards folders="select coalesce(json_agg(t order by t.id), '[]') from folders t"
+  local rows roots="select 'folder' as kind, id from folders where parent_id is null union all"
+  local kind="case when folder_id is not null then 'folder' when report_id is not null then 'report' else 'dashboard' end as kind, coalesce(folder_id, report_id, dashboard_id) as id"
+  rows="select $kind, principal_type, principal, level from content_grants"
   if [ "$(sql "$1" "select to_regclass('public.reports') is null")" = t ]; then
     reports="(select c.*, 'json'::text as query_kind, null::text as owner_sub, 1 as version from charts c)"
     items="(select id, dashboard_id, chart_id as report_id, position, width from dashboard_items)"
   fi
   if [ "$(sql "$1" "select to_regclass('public.folders') is null")" = t ]; then
     reports="(select r.*, null::int as folder_id from $reports r)"
-    dashboards="(select d.*, null::int as folder_id from dashboards d)"; folders="select '[]'"
+    dashboards="(select d.*, null::int as folder_id from dashboards d)"; folders="select '[]'"; roots=""
+  fi
+  if [ "$(sql "$1" "select to_regclass('public.content_grants') is null")" = t ]; then
+    dashboards="(select d.*, null::text as owner_sub from $dashboards d)"
+    rows="select o.*, 'everyone' as principal_type, '' as principal, 'full' as level from ($roots
+      select 'report' as kind, id from $reports r where folder_id is null union all select 'dashboard' as kind, id from $dashboards d where folder_id is null) o"
   fi
   docker exec "$DB" psql -X -U cubebi_admin -d "$1" -v ON_ERROR_STOP=1 -At \
     -c "select coalesce(json_agg(t order by t.id), '[]') from $reports t" \
     -c "select coalesce(json_agg(t order by t.id), '[]') from $dashboards t" \
-    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$folders" | sha256sum | cut -c1-64
+    -c "select coalesce(json_agg(t order by t.id), '[]') from $items t" -c "$folders" \
+    -c "select coalesce(json_agg(g order by g.kind, g.id, g.principal_type, g.principal), '[]') from ($rows) g" | sha256sum | cut -c1-64
 }
 # newdb <name>: a database as the first-start script makes bi_app (owner bi_app, PUBLIC revoked, CONNECT and TEMP
 # for bi_app), copied from the untouched bi_app that was saved as migtest_pristine.
@@ -1043,14 +1062,14 @@ check "the control, the same moves without the lock, both checked before either 
 echo "Case F: 0008_folders.sql while the platform before it adds a tile"
 mkdir -p "$WORK/unlocked"; grep -v '^LOCK TABLE ' "$ROOT/platform/migrations/0008_folders.sql" >"$WORK/unlocked/0008_folders.sql"
 M8UNLOCKED="$(migdir m8unlocked "$ROOT"/platform/migrations/000[1-7]_*.sql "$WORK/unlocked/0008_folders.sql")"
-# f_deploy <database> <migrations folder>: a bi_app at 0007 with one report and one dashboard; a session holds the dashboard's
+# f_deploy <database> <migrations folder> [<folder it starts at>]: a bi_app at 0007 (or that folder's version) with one report and one dashboard; a session holds the dashboard's
 # row as the foreign-key check of a new tile does, waits until another session (the runner) waits for a table, and adds the
 # tile, whose own checks need dashboards and reports. Sets RESULT to "<the session was ready> <the runner's exit code, 0 or 1>
 # <the session's outcome> <deadlocks reported> <tiles> <version>".
 f_deploy() {
   local ready=no pid out n
   newdb "$1"
-  runner "$1" "$M1234567" l1
+  runner "$1" "${3:-$M1234567}" l1
   app_sql "$1" "insert into public.reports (name, query) values ('migtest-r', '{}'); insert into public.dashboards (name) values ('migtest-d')" >/dev/null
   docker exec -i -e PGAPPNAME=migtest-old-platform "$DB" psql -X -q -v ON_ERROR_STOP=1 -U bi_app -d "$1" -At >"$WORK/$1.out" 2>&1 <<'SQL' & pid=$!
 BEGIN;
@@ -1081,6 +1100,163 @@ check "the runner waits for the request, the tile is added, and 0008 is applied"
 f_deploy migtest_m "$M8UNLOCKED"
 check "the control, 0008 without its LOCK TABLE statement: Postgres ends one of the two (deadlock detected)" \
   "$(case "$RESULT" in "yes 1 added 1 1 0007" | "yes 0 failed 1 0 0008") echo "one of the two" ;; *) echo "$RESULT" ;; esac)" "one of the two"
+
+echo "Case P: 0009_content_permissions.sql on a bi_app at 0008 that holds folders in folders, reports, dashboards, tiles and audit rows"
+M123456789="$(migdir m123456789 "$ROOT"/platform/migrations/000[1-9]_*.sql)"
+SUM9="$(sha256sum "$ROOT/platform/migrations/0009_content_permissions.sql" | cut -c1-64)"
+newdb migtest_p
+runner migtest_p "$M12345678" p1
+# Two top-level folders; one holds a folder, which holds another. One report and one dashboard at Home, one of each in the
+# top folder and in the deepest.
+app_sql migtest_p "do \$\$ declare a int; b int; c int; r int; d int; begin
+    insert into public.folders (name, owner_sub) values ('migtest-a', 'migtest-sub') returning id into a;
+    insert into public.folders (name, owner_sub) values ('migtest-other', 'migtest-sub');
+    insert into public.folders (name, parent_id, owner_sub) values ('migtest-b', a, 'migtest-sub') returning id into b;
+    insert into public.folders (name, parent_id, owner_sub) values ('migtest-c', b, 'migtest-other') returning id into c;
+    insert into public.reports (name, query, folder_id, owner_sub) values ('migtest-home', '{}', null, null), ('migtest-in-a', '{}', a, 'migtest-sub'), ('migtest-in-c', '{}', c, null);
+    insert into public.dashboards (name, folder_id) values ('migtest-home', null), ('migtest-in-a', a), ('migtest-in-c', c);
+    insert into public.dashboard_items (dashboard_id, report_id, position, width) select x.id, y.id, y.id, 1 from public.dashboards x, public.reports y;
+    insert into public.audit_log (actor_sub, actor_name, action, outcome, object_type, object_id) select 'migtest-sub', 'u', t || '.' || v, 'ok', t, '1'
+      from unnest(array['chart', 'report', 'folder', 'dashboard']) t, unnest(array['create', 'update', 'delete']) v;
+  end \$\$" >/dev/null
+CONTENT_0008="$(content_hash migtest_p)"
+g_audit_rows() { sql migtest_p "select count(*) || ' ' || md5(string_agg(t::text, '|' order by id)) from (select * from public.audit_log where actor_sub = 'migtest-sub') t"; }
+AUDIT_0008="$(g_audit_rows)"
+runner migtest_p "$M123456789" p2
+check "the runner applies 0009_content_permissions.sql (and only it) and exits 0" \
+  "$RC $(case "$OUT" in *"at version 0008; applying 0009_content_permissions.sql"*"applied 0009_content_permissions.sql"*) echo yes ;; *) echo no ;; esac)" "0 yes"
+check "schema_migrations holds 0009 with the checksum of the file's bytes" \
+  "$(sql migtest_p "select version || ' ' || name || ' ' || checksum from schema_migrations where version = '0009'")" "0009 content_permissions $SUM9"
+check "the saved content is the same, no dashboard has an owner, and the grants are exactly the open ones (the hash of 0008's content read so)" \
+  "$(content_hash migtest_p)" "$CONTENT_0008"
+G_GRANTS="select string_agg(coalesce('folder ' || f.name, 'report ' || r.name, 'dashboard ' || d.name) || ' ' || g.principal_type || ' [' || g.principal || '] ' || g.level || ' ' || coalesce(g.created_by, 'null'), ',' order by f.name, r.name, d.name) from public.content_grants g left join public.folders f on f.id = g.folder_id left join public.reports r on r.id = g.report_id left join public.dashboards d on d.id = g.dashboard_id"
+G_OPEN="folder migtest-a everyone [] full null,folder migtest-other everyone [] full null,report migtest-home everyone [] full null,dashboard migtest-home everyone [] full null"
+check "  ... by name: the two top-level folders, the unfiled report and the unfiled dashboard, and nothing inside a folder" "$(sql migtest_p "$G_GRANTS")" "$G_OPEN"
+check "the audit rows are kept as they were" "$(g_audit_rows)" "$AUDIT_0008"
+check "the new table and its sequence are owned by bi_app" \
+  "$(owners migtest_p | tr ',' '\n' | grep content_grants | paste -sd, -)" "sequence content_grants_id_seq bi_app,table content_grants bi_app"
+check "the audit log's indexes: those of 0004, and the newest sign-in under a name" \
+  "$(sql migtest_p "select string_agg(indexname || ' ' || regexp_replace(indexdef, '^.* USING ', ''), ',' order by indexname) from pg_indexes where schemaname = 'public' and tablename = 'audit_log'")" \
+  "audit_log_actor_sub_at_idx btree (actor_sub, at),audit_log_at_idx btree (at),audit_log_pkey btree (id),audit_log_sign_in_name_idx btree (actor_name) WHERE (action = 'sign-in'::text)"
+g_try() { # g_try <statement>: as f_try, on this case's database
+  docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U bi_app -d migtest_p -At -c "$1" 2>&1 |
+    sed -n 's/^ERROR:  \([0-9A-Z]*\):.*/\1/p; s/^CONSTRAINT NAME:  //p; /^\(INSERT\|UPDATE\|DELETE\) /p' | paste -sd' ' -
+}
+g_id() { sql migtest_p "select id from public.$1 where name = 'migtest-$2'"; }
+G_R="$(g_id reports in-a)"; G_D="$(g_id dashboards in-a)"; G_F="$(g_id folders b)"
+g_grant() { g_try "insert into public.content_grants (folder_id, report_id, dashboard_id, principal_type, principal, level) values ($1)"; }
+check "a grant names exactly one object, a known kind of principal and level, and a name for everybody but everyone" \
+  "$(g_grant "null, null, null, 'user', 's', 'view'") / $(g_grant "$G_F, $G_R, null, 'user', 's', 'view'") / $(g_grant "null, $G_R, null, 'role', 's', 'view'") / $(g_grant "null, $G_R, null, 'user', 's', 'none'") / $(g_grant "null, $G_R, null, 'user', '', 'view'") / $(g_grant "null, $G_R, null, 'everyone', 's', 'view'")" \
+  "23514 content_grants_one_object_check / 23514 content_grants_one_object_check / 23514 content_grants_principal_type_check / 23514 content_grants_level_check / 23514 content_grants_principal_check / 23514 content_grants_principal_check"
+check "one object and principal have one grant; the same name as a person and as a group are two" \
+  "$(g_grant "null, $G_R, null, 'user', 's', 'view'") / $(g_grant "null, $G_R, null, 'user', 's', 'full'") / $(g_grant "null, $G_R, null, 'group', 's', 'full'") / $(g_grant "null, $G_R, null, 'everyone', '', 'view'") / $(g_grant "null, $G_R, null, 'everyone', '', 'view'") / $(g_grant "null, null, $G_D, 'user', 's', 'view'")" \
+  "INSERT 0 1 / 23505 content_grants_object_principal_key / INSERT 0 1 / INSERT 0 1 / 23505 content_grants_object_principal_key / INSERT 0 1"
+check "a deleted report, dashboard or folder takes its own grants with it and no other" \
+  "$(g_grant "$(g_id folders c), null, null, 'user', 's', 'view'") / $(app_sql migtest_p "update public.reports set folder_id = null where name = 'migtest-in-c'; update public.dashboards set folder_id = null where name = 'migtest-in-c'" >/dev/null; g_try "delete from public.folders where name = 'migtest-c'") / $(g_try "delete from public.reports where id = $G_R") / $(g_try "delete from public.dashboards where id = $G_D") / $(sql migtest_p "$G_GRANTS")" \
+  "INSERT 0 1 / DELETE 1 / DELETE 1 / DELETE 1 / $G_OPEN"
+g_audit() { g_try "insert into public.audit_log (actor_sub, actor_name, action, outcome, object_type, object_id) values ('migtest-new', 'u', '$1', 'ok', '$2', '1')"; }
+check "the audit checks accept the moves and the grants of a report, a folder and a dashboard, and still chart.update and view-as.start" \
+  "$(for a in report folder dashboard; do g_audit "$a.move" "$a"; g_audit "$a.grant" "$a"; done | paste -sd/ -)/$(g_audit chart.update chart)/$(g_audit view-as.start route)" \
+  "INSERT 0 1/INSERT 0 1/INSERT 0 1/INSERT 0 1/INSERT 0 1/INSERT 0 1/INSERT 0 1/INSERT 0 1"
+check "  ... and refuse an unknown action and an unknown object type" \
+  "$(g_audit report.share report) / $(g_audit report.grant grant)" "23514 audit_log_action_check / 23514 audit_log_object_type_check"
+check "  ... the append-only trigger is still there and enabled" \
+  "$(sql migtest_p "select tgenabled from pg_trigger where tgrelid = 'public.audit_log'::regclass and tgname = 'audit_log_append_only'")" O
+before="$(snapshot migtest_p) $(content_hash migtest_p)"
+runner migtest_p "$M123456789" p3
+check "a second run finds nothing to apply and changes nothing" \
+  "$RC $(case "$OUT" in *"nothing to apply"*) echo yes ;; *) echo no ;; esac) $([ "$(snapshot migtest_p) $(content_hash migtest_p)" = "$before" ] && echo same)" "0 yes same"
+
+echo "Case P: the count and the repair of docs/runbooks/rebuild.md, as written there"
+# g_block <count|repair>: the statements of that block of the runbook, from its first comment to the end of its here-document.
+g_block() { sed -n "/^-- content without a grant: the $1\$/,/^SQL\$/{/^SQL\$/d;p}" "$ROOT/docs/runbooks/rebuild.md"; }
+g_count() { g_block count | docker exec -i "$DB" psql -X -v ON_ERROR_STOP=1 -U bi_app -d migtest_p -At 2>&1; }
+g_repair() { g_block repair | docker exec -i "$DB" psql -X -1 -v ON_ERROR_STOP=1 -U bi_app -d migtest_p -At 2>&1 | paste -sd' ' -; }
+g_words() { grep -v '^--' | tr -s ' \n' ' ' | sed 's/ $//'; }
+check "the repair is the three inserts of 0009_content_permissions.sql, word for word" \
+  "$(g_block repair | g_words)" "$(sed -n '/^INSERT INTO public.content_grants/,$p' "$ROOT/platform/migrations/0009_content_permissions.sql" | g_words)"
+check "  ... three of them" "$(g_block repair | grep -c '^INSERT INTO public.content_grants ')" 3
+check "after 0009 no top-level folder and no unfiled report or dashboard is without a grant, except the two this case took out of a folder" "$(g_count)" 2
+g_repair >/dev/null
+check "  ... and none once repaired" "$(g_count)" 0
+# As a platform before 0009 would write them, had it still served: no grant. What is in a folder needs none.
+app_sql migtest_p "insert into public.folders (name, owner_sub) values ('migtest-late', 's'); insert into public.reports (name, query) values ('migtest-late', '{}'); insert into public.dashboards (name) values ('migtest-late');
+  insert into public.reports (name, query, folder_id) select 'migtest-late-filed', '{}', id from public.folders where name = 'migtest-late'" >/dev/null
+check "a folder, a report and a dashboard without a grant are counted, a filed report is not" "$(g_count)" 3
+check "the repair gives each of the three its grant, and no other row" "$(g_repair)" "INSERT 0 1 INSERT 0 1 INSERT 0 1"
+check "  ... the count is 0" "$(g_count)" 0
+before="$(content_hash migtest_p)"
+check "  ... and a second repair adds nothing and changes nothing" "$(g_repair) $([ "$(content_hash migtest_p)" = "$before" ] && echo same)" "INSERT 0 0 INSERT 0 0 INSERT 0 0 same"
+app_sql migtest_p "update public.content_grants set level = 'view' where report_id = $(g_id reports late); delete from public.content_grants where dashboard_id = $(g_id dashboards late)" >/dev/null
+check "an item that has a grant of its own, whatever its level, is passed over" \
+  "$(g_repair) $(sql migtest_p "select level from public.content_grants where report_id = $(g_id reports late)")" "INSERT 0 0 INSERT 0 0 INSERT 0 1 view"
+
+echo "Case P: 0009_content_permissions.sql while the platform before it adds a tile"
+f_deploy migtest_h "$M123456789" "$M12345678"
+check "the runner waits for the request, the tile is added, and 0009 is applied" "$RESULT" "yes 0 added 0 1 0009"
+
+echo "Case P: the lock order of a move and of a save that names a folder (the statements of the built modules)"
+declare -A GSQL=()
+while IFS=$'\t' read -r name text; do [ -z "$name" ] || GSQL[$name]="$text"; done < <(docker run --rm \
+  --name "$PFX-sql-reports" --network none "$TAG" node -e \
+  "Promise.all([import('/app/dist/routes/folders.js'), import('/app/dist/routes/reports.js')]).then(([f, r]) => { for (const [k, v] of [['folders', f.FOLDER_SQL.lock], ['row', r.REPORT_SQL.lock], ['move', r.REPORT_SQL.place], ['save', r.REPORT_SQL.update]]) console.log(k + '\t' + v.replace(/\s+/g, ' ')); })")
+check "the built modules have the statements: the folders' lock, the report's row lock, its move and its save" \
+  "$([ -n "${GSQL[folders]:-}" ] && [ -n "${GSQL[row]:-}" ] && [ -n "${GSQL[move]:-}" ] && [ -n "${GSQL[save]:-}" ] && echo yes)" yes
+G_R="$(g_id reports home)"; G_F="$(g_id folders a)"
+# g_change <file> <move|save> <table|row> [<advisory lock>]: one change of the report as a psql script: the table's lock and then
+# the row's (as the handlers take them), or the row's first (the control), then the change. With an advisory lock the session
+# waits for it between the two, so that both hold their first lock before either asks for the second.
+g_change() {
+  local first="LOCK" second="ROW"
+  {
+    echo "BEGIN;"; echo "PREPARE rowlock AS ${GSQL[row]};"
+    if [ "$3" = row ]; then first=ROW; second=LOCK; fi
+    for step in $first pause $second; do
+      case "$step" in
+        LOCK) echo "${GSQL[folders]};" ;;
+        ROW) echo "EXECUTE rowlock($G_R) \\g /dev/null" ;;
+        pause) [ -z "${4:-}" ] || echo "SELECT pg_advisory_xact_lock_shared($4) \\g /dev/null" ;;
+      esac
+    done
+    if [ "$2" = move ]; then
+      echo "PREPARE change AS ${GSQL[move]};"; echo "EXECUTE change($G_R, $G_F) \\g /dev/null"
+    else
+      echo "PREPARE change AS ${GSQL[save]};"; echo "EXECUTE change($G_R, 'migtest-home', '', '{}', 'json', '{}', true, null) \\g /dev/null"
+    fi
+    echo "COMMIT;"; echo "\\echo done"
+  } >"$WORK/$1.sql"
+}
+# g_race <what the third session holds> <what both must wait for in pg_locks>: both changes at once behind the third session.
+# Prints "<held> <sessions seen waiting> <the row, asked for with NOWAIT while they wait> <outcomes, sorted>".
+g_race() {
+  local held=no waiting=0 p1 p2 row
+  docker exec -d -e PGAPPNAME=migtest-g-holder "$DB" psql -X -U bi_app -d migtest_p -c "BEGIN" -c "$1" -c "SELECT pg_sleep(120)"
+  for _ in $(seq 1 50); do
+    [ "$(sql migtest_p "select count(*) from pg_stat_activity where application_name = 'migtest-g-holder' and state = 'active' and query like '%pg_sleep%'")" = 1 ] && { held=yes; break; }
+    sleep 0.2
+  done
+  docker exec -i -e PGAPPNAME=migtest-change-1 "$DB" psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U bi_app -d migtest_p -At <"$WORK/change1.sql" >"$WORK/change1.out" 2>&1 & p1=$!
+  docker exec -i -e PGAPPNAME=migtest-change-2 "$DB" psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U bi_app -d migtest_p -At <"$WORK/change2.sql" >"$WORK/change2.out" 2>&1 & p2=$!
+  for _ in $(seq 1 100); do
+    waiting="$(sql migtest_p "select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted and a.application_name like 'migtest-change-%' and $2")"
+    [ "$waiting" = 2 ] && break
+    sleep 0.2
+  done
+  row="$(docker exec -i "$DB" psql -X -v VERBOSITY=verbose -U bi_app -d migtest_p -At -c "SELECT 'free' FROM public.reports WHERE id = $G_R FOR UPDATE NOWAIT" 2>&1 | sed -n 's/^free$/free/p; s/^ERROR:  \([0-9A-Z]*\):.*/\1/p')"
+  sql migtest_p "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'migtest-g-holder'" >/dev/null
+  wait "$p1" || true; wait "$p2" || true
+  echo "$held $waiting $row $(cat "$WORK/change1.out" "$WORK/change2.out" | sed -n 's/^done$/done/p; s/^ERROR:  \([0-9A-Z]*\):.*/\1/p' | LC_ALL=C sort | paste -sd, -)"
+}
+G_HOLD="LOCK TABLE public.folders IN SHARE ROW EXCLUSIVE MODE"; G_WAITS="l.locktype = 'relation' and l.relation = 'public.folders'::regclass"
+g_change change1 move table; g_change change2 save table
+check "as the handlers do it: both wait for the table, neither holds the report's row meanwhile, and both are made" \
+  "$(g_race "$G_HOLD" "$G_WAITS")" "yes 2 free done,done"
+g_change change1 move row; g_change change2 save row
+check "the probe sees a wrong order: with the row first, one holds it while it waits for the table (55P03, lock not available)" \
+  "$(g_race "$G_HOLD" "l.pid is not null" | cut -d' ' -f1-3)" "yes 2 55P03"
+g_change change1 move table 163; g_change change2 save row 163
+check "the control: one takes the table and then the row, the other the row and then the table; Postgres ends one of them (40P01)" \
+  "$(g_race "SELECT pg_advisory_xact_lock(163)" "l.locktype = 'advisory'")" "yes 2 55P03 40P01,done"
 
 echo
 echo "test-migrations: $pass check(s) passed, $fail failed."

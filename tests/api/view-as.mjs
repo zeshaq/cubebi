@@ -279,8 +279,8 @@ async function main() {
       deleted = folder.status === 201 ? await send(a, 'DELETE', `/api/folders/${folder.json?.id}`) : null;
       check("under it a folder is made, owned by the admin's own subject, and deleted again", [folder.status, folder.json?.owner_sub === own, deleted?.status], [201, true, 204]);
       const records = (await recordsOf(ADMIN, since)).filter((r) => r.action.startsWith('folder.'));
-      check('  ... with the admin as actor of both records', records.map((r) => [r.actor_name, r.action, r.object_id === String(folder.json?.id)]),
-        [[ADMIN.name, 'folder.create', true], [ADMIN.name, 'folder.delete', true]]);
+      check('  ... with the admin as actor of the three records, the grant to everyone among them', records.map((r) => [r.actor_name, r.action, r.object_id === String(folder.json?.id)]),
+        [[ADMIN.name, 'folder.create', true], [ADMIN.name, 'folder.grant', true], [ADMIN.name, 'folder.delete', true]]);
     } finally {
       if (folder?.status === 201 && deleted?.status !== 204) await send(a, 'DELETE', `/api/folders/${folder.json?.id}`).catch(() => {});
       if (Number.isInteger(made.json?.id)) check('  ... it is deleted again', (await send(a, 'DELETE', `/api/reports/${made.json.id}`)).status, 204);

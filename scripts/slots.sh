@@ -669,14 +669,14 @@ EOF
       "$rc $(case "$err" in *"$2"*) echo yes ;; *) echo no ;; esac) $([ -z "$out" ] && echo yes || echo no) $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
   }
   api_run "$M/scripts/test-api.sh" - --list-sets
-  expect "--list-sets prints exactly core, sessions, roles, audit and view-as, nothing else: exit 0, no docker call" "0 core sessions roles audit view-as (end) no" \
+  expect "--list-sets prints exactly core, sessions, roles, audit, view-as and content, nothing else: exit 0, no docker call" "0 core sessions roles audit view-as content (end) no" \
     "$rc $(printf '%s\n' "$out" | tr '\n' ' ')(end)${err:+ stderr} $([ -e "$tmp/docker-calls" ] && echo yes || echo no)"
   while IFS='|' read -r api_args want_text; do
     # shellcheck disable=SC2086 # the arguments are fixed words
     api_run "$M/scripts/test-api.sh" - $api_args
     api_refused "test-api.sh ${api_args:-(no argument)}" "$want_text"
   done <<EOF
---set nosuch|unknown set 'nosuch'; the sets are: core sessions roles audit view-as.
+--set nosuch|unknown set 'nosuch'; the sets are: core sessions roles audit view-as content.
 --set cor|unknown set 'cor'
 --set|--set needs the name of a set
 --set core roles|unexpected argument 'roles' after --set core
@@ -688,6 +688,7 @@ core|unexpected argument 'core'
 --set roles|$live_text
 --set audit|$live_text
 --set view-as|$live_text
+--set content|$live_text
 EOF
   api_run "$M/scripts/test-api.sh" - --set ""
   api_refused "test-api.sh --set with an empty name" "--set needs the name of a set"
@@ -702,7 +703,7 @@ EOF
   fresh_tests() { rm -rf -- "$tmp/api-tests"; cp -R -- "$M/tests/api" "$tmp/api-tests"; }
   fresh_tests
   api_run "$M/scripts/test-api.sh" "$api_dir" --list-sets
-  expect "a copy of the tests folder, unchanged: --list-sets prints the five sets (the baseline of the cases below)" "0 core sessions roles audit view-as " \
+  expect "a copy of the tests folder, unchanged: --list-sets prints the six sets (the baseline of the cases below)" "0 core sessions roles audit view-as content " \
     "$rc $(printf '%s\n' "$out" | tr '\n' ' ')"
   : >"$api_dir/apitest-new-program.mjs"
   api_both "a new program in no set and no library" "$M/scripts/test-api.sh" "$api_dir" "apitest-new-program.mjs in $api_dir is in no set of the table"
@@ -721,7 +722,7 @@ EOF
   # Planted copies of the script: each differs from the script, and the unplanted copy beside them is the baseline.
   cp -- "$M/scripts/test-api.sh" "$api_copy"
   api_run "$api_copy" - --list-sets
-  expect "an unplanted copy of the script: --list-sets prints the five sets (the baseline of the plants below)" "0 core sessions roles audit view-as " \
+  expect "an unplanted copy of the script: --list-sets prints the six sets (the baseline of the plants below)" "0 core sessions roles audit view-as content " \
     "$rc $(printf '%s\n' "$out" | tr '\n' ' ')"
   api_plant() { # api_plant <what> <sed program> <text>
     sed "$2" "$M/scripts/test-api.sh" >"$api_copy"

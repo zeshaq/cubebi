@@ -91,6 +91,16 @@ export function wholeNumber(v: unknown, key: string): number {
   return n;
 }
 
+/**
+ * Who a new object is open to besides its creator: only full, and leaving the key out means the same (ADR 0041). Any other value,
+ * null included, is 400.
+ */
+export function everyoneField(body: Body): 'full' | undefined {
+  const v = body.everyone;
+  if (v !== undefined && v !== 'full') throw new HttpError(400, 'everyone must be full');
+  return v;
+}
+
 /** Whether the body names a folder and nothing else: the form that only files a report or dashboard (ADR 0040). */
 export function isPlacementOnly(body: Body): boolean {
   const keys = Object.keys(body);
@@ -100,7 +110,7 @@ export function isPlacementOnly(body: Body): boolean {
 /** Refuses (400) a body with any key but these. */
 export function onlyKeys(body: Body, keys: readonly string[]): void {
   if (!Object.keys(body).every((k) => keys.includes(k))) {
-    throw new HttpError(400, `only ${keys.join(' and ')} can be given`);
+    throw new HttpError(400, `only ${keys.slice(0, -1).join(', ')} and ${keys.at(-1) ?? ''} can be given`);
   }
 }
 

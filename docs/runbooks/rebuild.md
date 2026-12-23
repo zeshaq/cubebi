@@ -220,6 +220,51 @@ row is changed otherwise) and the folder's actions to the audit log's checks, an
 recreated. **The way back** is, as for 1.6.1, an owner-decided restore of `bi_app` from that backup: the earlier `cubebi-migrate` refuses a
 database that holds 0008.
 
+**Upgrading an existing install to task 1.6.3, the first half** (content permissions, [ADR 0041](/decisions/0041-content-permissions)): no
+`.env` key is added. Take the usual backup first, then the usual `docker compose up -d --build --wait --remove-orphans`: `cubebi-migrate`
+applies `0009_content_permissions.sql`, which adds the table `content_grants` and the empty column `owner_sub` to `dashboards`, gives
+everyone full access to each top-level folder and to each report and dashboard that is in no folder (so nobody loses anything), and
+adds the moves and grants to the audit log's actions. `cubebi-platform` and `cubebi-proxy` are rebuilt and recreated. **The way
+back** is, as for 1.6.1, an owner-decided restore of `bi_app` from that backup: the earlier `cubebi-migrate` refuses a database that
+holds 0009.
+
+After that deploy, count the content that nobody was given access to:
+
+```sh
+docker exec -i cubebi-db psql -X -U cubebi_ops -d bi_app -At -v ON_ERROR_STOP=1 <<'SQL'
+-- content without a grant: the count
+SELECT (SELECT count(*) FROM public.folders o
+    WHERE o.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.folder_id = o.id))
+  + (SELECT count(*) FROM public.reports o
+    WHERE o.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.report_id = o.id))
+  + (SELECT count(*) FROM public.dashboards o
+    WHERE o.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.dashboard_id = o.id));
+SQL
+```
+
+**Expect 0.** The earlier platform writes no grant, so something it saved while the migration ran would have none, and only
+Admins would see it. If the count is not 0, run the repair, which is the migration's own three inserts, and count again. An
+item that has a grant is passed over, so running it twice changes nothing. It writes no audit record: note it in the build log.
+
+```sh
+docker exec -i cubebi-db psql -X -1 -U bi_app -d bi_app -v ON_ERROR_STOP=1 <<'SQL'
+-- content without a grant: the repair
+INSERT INTO public.content_grants (folder_id, principal_type, principal, level)
+  SELECT o.id, 'everyone', '', 'full' FROM public.folders o
+  WHERE o.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.folder_id = o.id);
+INSERT INTO public.content_grants (report_id, principal_type, principal, level)
+  SELECT o.id, 'everyone', '', 'full' FROM public.reports o
+  WHERE o.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.report_id = o.id);
+INSERT INTO public.content_grants (dashboard_id, principal_type, principal, level)
+  SELECT o.id, 'everyone', '', 'full' FROM public.dashboards o
+  WHERE o.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.content_grants g WHERE g.dashboard_id = o.id);
+SQL
+```
+
+**Only before package 4 is deployed** (the second half of task 1.6.3, which lets people give and take access). After that,
+content without a grant is private, and the repair would open it to everyone. `./scripts/test-migrations.sh` runs these two
+statements as they stand here.
+
 **Going back after a deploy that changed the token for Cube** (task 1.4.5 added the role to it,
 [ADR 0034](/decisions/0034-api-scopes-per-role)): roll the platform and Cube back together, from the same earlier
 commit (`docker compose up -d --build --wait` of that checkout rebuilds both), never one of them alone: an earlier
@@ -295,7 +340,7 @@ instead of reporting a half-built database as ready.
 
 ```sh
 ./scripts/seed-demo.sh      # creates the "Sales overview" dashboard (SQL in cubebi-db, no sign-in); skips if one exists
-./scripts/verify.sh         # 199 checks (203 on a copy, 201 in CI); exits non-zero on any failure
+./scripts/verify.sh         # 200 checks (204 on a copy, 202 in CI); exits non-zero on any failure
 ```
 
 On a brand-new install the verify script may say it is waiting for the refresh worker to finish building the
@@ -469,8 +514,8 @@ The modes:
   tracked files deleted in the working tree. So `.env`, `backups/`, `node_modules` and the docs snapshot never enter
   the copy. It refuses to run when `TMPDIR` is unset, so a builder's copy is written to its scratch folder.
 - **`--upgrade-from <ref>`** starts the copy from `<ref>` and seeds it, takes a hash of the saved content (the
-  ordered rows of `folders`, `reports`, `dashboards` and `dashboard_items`, every column, a stack from before migrations 0007 and
-  0008 read as they leave it; only the hash is printed), then brings the target
+  ordered rows of `folders`, `reports`, `dashboards` and `dashboard_items`, every column, and the grants of each; a stack from before migrations 0007,
+  0008 and 0009 is read as they leave it; only the hash is printed), then brings the target
   (a commit, `HEAD` by default, or the working tree with `--worktree`) up over the same containers and volumes with
   `--remove-orphans`. The target tree gets the first tree's `.env`, to which the target's own
   `scripts/init-env.sh --add-missing` adds the keys the target needs (as on the live `.env` before such a deploy). It fails if the hash changed or the content is

@@ -202,6 +202,9 @@ says "none (before migration 0008)" instead of a count.
 
 **4. Restore:**
 
+**A restore puts content permissions back to the dump's time.** Access revoked since then is back. After a dump from before migration 0009
+everyone has full access to everything in it. Check the grants before people sign in.
+
 ```sh
 # runbook-block: restore
 (
@@ -328,7 +331,7 @@ SQL
   the table `charts`; `cubebi-migrate` renames it to `reports`, with every row and id. In a dump from before migration
   0008 nothing is in a folder, so every report and dashboard is then at Home. A dump taken by
   a newer version of CubeBI than the one running is refused by the migrations (exit 1); `up` then fails and the platform stays stopped.
-- `./scripts/verify.sh` checks the running stack (199 checks, 203 on a copy), not the restored rows: use the counts (step 3) and the
+- `./scripts/verify.sh` checks the running stack (200 checks, 204 on a copy), not the restored rows: use the counts (step 3) and the
   app.
 
 **5. Look at the app** (`http://127.0.0.1:18450`) and at the counts (step 3).

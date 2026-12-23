@@ -12,8 +12,9 @@
 // - Content: creating, changing and deleting a report writes the three records with the report's id; a tile's records
 //   (add, update, remove) and a reorder carry the dashboard's id; deletes carry the number of tiles they removed; a
 //   delete of something already gone writes nothing.
-// - Folders (plan 1.6 package 2): creating, changing and deleting one writes a record with its id and no detail; filing a
-//   report or dashboard writes an ordinary change of it; a refusal (409) and a repeated delete write nothing.
+// - Folders (plan 1.6 packages 2 and 3): creating, changing and deleting one writes a record with its id and no detail; what is
+//   new at the top level is open to everyone, a grant record of its own; a move names both folders, and each grant it copies has a
+//   record; a refusal (409) and a repeated delete write nothing.
 // - Refusals: a Viewer's refused POST /api/reports writes one refused record with the entry's name and the role;
 //   repeating it at once writes no second one. A Viewer's refused GET /cubejs-api/v1/sql and GET
 //   /cubejs-api/v1/meta?extended each write one, named "cube sql" and "cube meta"; an unmatched Cube path (404) writes
@@ -123,6 +124,9 @@ async function signedIn(user) {
 const leftovers = { reports: new Set(), dashboards: new Set(), folders: new Set() };
 const adopt = (kind, a) => { if (a.status >= 200 && a.status < 300 && Number.isInteger(a.json?.id)) leftovers[kind].add(a.json.id); };
 
+// The detail of the grant every new object at the top level gets (ADR 0041), with the keys in the order Postgres keeps them.
+const OPEN = { level: 'full', principal: null, previous_level: null, principal_type: 'everyone' };
+
 // ---- The program -----------------------------------------------------------------------------------------------------------
 let explorer = null;
 let viewer = null;
@@ -199,7 +203,9 @@ async function main() {
         x[4].dashboard_id === undefined ? x[4] : { ...x[4], dashboard_id: x[4].dashboard_id === dashId ? 'dashboard' : 'other' }]),
       [
         ['report.create', 'ok', 'report', 'report', {}],
+        ['report.grant', 'ok', 'report', 'report', OPEN],
         ['dashboard.create', 'ok', 'dashboard', 'dashboard', {}],
+        ['dashboard.grant', 'ok', 'dashboard', 'dashboard', OPEN],
         ['report.update', 'ok', 'report', 'report', {}],
         ['dashboard.item.add', 'ok', 'dashboard_item', 'item', { dashboard_id: 'dashboard' }],
         ['dashboard.item.update', 'ok', 'dashboard_item', 'item', { dashboard_id: 'dashboard' }],
@@ -263,16 +269,21 @@ async function main() {
     leftovers.reports.delete(R);
     leftovers.dashboards.delete(D);
     const name = (type, id) => ({ [`folder ${O}`]: 'outer', [`folder ${I}`]: 'inner', [`report ${R}`]: 'report', [`dashboard ${D}`]: 'dashboard' })[`${type} ${id}`] ?? 'other';
-    check('the records, in order: each change with its object and nothing else, a move and a rename at once as one; no name or path',
+    check('the records, in order: each change with its object; a move with both folders, null for Home; a rename and a move at once as two, and the access of everyone the folder keeps; no name or path',
       (await recordsOf(EXPLORER, before)).map((r) => [r.action, r.outcome, r.object_type, name(r.object_type, r.object_id), r.detail]),
       [
         ['folder.create', 'ok', 'folder', 'outer', {}],
+        ['folder.grant', 'ok', 'folder', 'outer', OPEN],
         ['folder.create', 'ok', 'folder', 'inner', {}],
         ['report.create', 'ok', 'report', 'report', {}],
+        ['report.grant', 'ok', 'report', 'report', OPEN],
         ['dashboard.create', 'ok', 'dashboard', 'dashboard', {}],
-        ['report.update', 'ok', 'report', 'report', {}],
-        ['dashboard.update', 'ok', 'dashboard', 'dashboard', {}],
+        ['dashboard.grant', 'ok', 'dashboard', 'dashboard', OPEN],
+        ['report.move', 'ok', 'report', 'report', { to_folder_id: I, from_folder_id: null }],
+        ['dashboard.move', 'ok', 'dashboard', 'dashboard', { to_folder_id: I, from_folder_id: null }],
         ['folder.update', 'ok', 'folder', 'inner', {}],
+        ['folder.move', 'ok', 'folder', 'inner', { to_folder_id: null, from_folder_id: O }],
+        ['folder.grant', 'ok', 'folder', 'inner', OPEN],
         ['report.delete', 'ok', 'report', 'report', { cascaded_items: 0 }],
         ['dashboard.delete', 'ok', 'dashboard', 'dashboard', { cascaded_items: 0 }],
         ['folder.delete', 'ok', 'folder', 'inner', {}],
@@ -406,9 +417,9 @@ async function searchCases() {
   const gone = await send(admin, 'DELETE', `/api/reports/${report.json?.id}`);
   if (gone.status === 204) leftovers.reports.delete(report.json?.id);
   const stored = (await recordsOf(ADMIN, before)).reverse();
-  check('the Admin signed in, created a report and deleted it: three records',
-    stored.map((r) => r.action), ['report.delete', 'report.create', 'sign-in']);
-  const [deleted, created, signIn_] = stored.map((r) => r.id);
+  check('the Admin signed in, created a report, open to everyone, and deleted it: four records',
+    stored.map((r) => r.action), ['report.delete', 'report.grant', 'report.create', 'sign-in']);
+  const [deleted, granted, created, signIn_] = stored.map((r) => r.id);
   const quiet = await mark();
 
   const bySub = await find(admin, { actor_sub: admin.sub });
@@ -416,28 +427,28 @@ async function searchCases() {
   // out here, and every search below starts at the time of this sign-in.
   const fresh = (bySub.json?.rows ?? []).filter((r) => Number(r.id) > before);
   check('by subject: 200, these records first, newest first, and nobody else\'s',
-    [bySub.status, bySub.ids?.slice(0, 3), fresh.length, (bySub.json?.rows ?? []).every((r) => r.actor_sub === admin.sub)], [200, [deleted, created, signIn_], 3, true]);
-  if (fresh.length !== 3) throw new Error('the search did not give the three records the other cases need');
+    [bySub.status, bySub.ids?.slice(0, 4), fresh.length, (bySub.json?.rows ?? []).every((r) => r.actor_sub === admin.sub)], [200, [deleted, granted, created, signIn_], 4, true]);
+  if (fresh.length !== 4) throw new Error('the search did not give the four records the other cases need');
   const at = (i) => fresh[i].at;
-  const since = { from: at(2) };
+  const since = { from: at(3) };
   // Compared here, never printed on a match or a mismatch beyond the booleans.
   check('  ... each with the fields of the stored record, the subject and a time',
     fresh.map((r, i) => JSON.stringify([r.actor_name, r.action, r.outcome, r.object_type, r.object_id, r.detail])
       === JSON.stringify([stored[i].actor_name, stored[i].action, stored[i].outcome, stored[i].object_type, stored[i].object_id, stored[i].detail])
-      && r.actor_sub === admin.sub && !Number.isNaN(Date.parse(r.at)) && Object.keys(r).length === 9), [true, true, true]);
-  check('by a part of the name, in capitals', (await find(admin, { ...since, actor_name: ADMIN.name.slice(-8).toUpperCase() })).ids, [deleted, created, signIn_]);
+      && r.actor_sub === admin.sub && !Number.isNaN(Date.parse(r.at)) && Object.keys(r).length === 9), [true, true, true, true]);
+  check('by a part of the name, in capitals', (await find(admin, { ...since, actor_name: ADMIN.name.slice(-8).toUpperCase() })).ids, [deleted, granted, created, signIn_]);
   const wild = await find(admin, { actor_name: `${ADMIN.name.slice(0, -1)}_` });
   check('  ... a _ is no wildcard: nothing', [wild.status, wild.ids], [200, []]);
   check('by action and subject', (await find(admin, { ...since, actor_sub: admin.sub, action: 'report.create' })).ids, [created]);
-  check('by outcome and subject', [(await find(admin, { ...since, actor_sub: admin.sub, outcome: 'ok' })).ids, (await find(admin, { ...since, actor_sub: admin.sub, outcome: 'refused' })).ids], [[deleted, created, signIn_], []]);
+  check('by outcome and subject', [(await find(admin, { ...since, actor_sub: admin.sub, outcome: 'ok' })).ids, (await find(admin, { ...since, actor_sub: admin.sub, outcome: 'refused' })).ids], [[deleted, granted, created, signIn_], []]);
   check("by a window from the creation's time to the deletion's: the start is in it, the end is not",
-    (await find(admin, { actor_sub: admin.sub, from: at(1), to: at(0) })).ids, [created]);
+    (await find(admin, { actor_sub: admin.sub, from: at(2), to: at(0) })).ids, [granted, created]);
   const cut = await find(admin, { ...since, actor_sub: admin.sub, limit: '2' });
-  check('by limit 2: the two newest, and the answer says it is cut', [cut.ids, cut.truncated], [[deleted, created], true]);
-  const exact = await find(admin, { ...since, actor_sub: admin.sub, limit: '3' });
-  check('by limit 3, exactly as many as there are: not cut', [exact.ids, exact.truncated], [[deleted, created, signIn_], false]);
+  check('by limit 2: the two newest, and the answer says it is cut', [cut.ids, cut.truncated], [[deleted, granted], true]);
+  const exact = await find(admin, { ...since, actor_sub: admin.sub, limit: '4' });
+  check('by limit 4, exactly as many as there are: not cut', [exact.ids, exact.truncated], [[deleted, granted, created, signIn_], false]);
   const ends = await find(admin, { actor_sub: admin.sub, from: '0001-01-01T00:00+23:59', to: '9999-12-31T23:59-23:59' });
-  check('from the first to the last time that can be written: 200, all three among them', [ends.status, ends.ids?.slice(0, 3)], [200, [deleted, created, signIn_]]);
+  check('from the first to the last time that can be written: 200, all four among them', [ends.status, ends.ids?.slice(0, 4)], [200, [deleted, granted, created, signIn_]]);
 
   const bad = '{"error":"Bad request"}';
   for (const [label, query] of [
@@ -460,12 +471,12 @@ async function searchCases() {
   await send(admin, 'PUT', path, { name: uniqueName('audit-search') });
   if ((await send(admin, 'DELETE', path)).status === 204) leftovers.folders.delete(folder.json?.id);
   const found = [];
-  for (const action of ['folder.create', 'folder.update', 'folder.delete']) {
+  for (const action of ['folder.create', 'folder.grant', 'folder.update', 'folder.delete']) {
     const a = await find(admin, { ...since, actor_sub: admin.sub, action });
     found.push((a.json?.rows ?? []).filter((r) => Number(r.id) > sinceFolder).map((r) => [r.action, r.object_type, r.object_id === String(folder.json?.id)]));
   }
   check('by each action of a folder: its one record, with the type folder and the id', found,
-    ['folder.create', 'folder.update', 'folder.delete'].map((action) => [[action, 'folder', true]]));
+    ['folder.create', 'folder.grant', 'folder.update', 'folder.delete'].map((action) => [[action, 'folder', true]]));
 
   viewer ??= await signedIn(VIEWER);
   developer = await signedIn(DEVELOPER);

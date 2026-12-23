@@ -1,5 +1,5 @@
 // The whole app on a free port with signed-in people of any role and a stand-in database client (test/folders.test.ts,
-// test/dashboards.test.ts, test/reports.test.ts's placement cases). Every value is made up.
+// test/dashboards.test.ts, test/contentAccess.test.ts), and made-up content behind it. Every value is made up.
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type pg from 'pg';
@@ -7,11 +7,13 @@ import { createApp } from '../../src/app.js';
 import { AUDIT_SQL } from '../../src/audit.js';
 import { loadConfig } from '../../src/config.js';
 import { newToken, sessionIdHash } from '../../src/cookies.js';
+import { SNAPSHOT } from '../../src/db.js';
 import type { Oidc } from '../../src/oidc.js';
 import type { Role } from '../../src/roles.js';
 import { Sealer } from '../../src/seal.js';
 import type { ViewAsContext } from '../../src/viewAs.js';
 import { RecordingAudit } from './audit.js';
+import { World } from './content.js';
 import { FakeClock, MemoryStore } from './memory.js';
 
 const PUBLIC = 'http://127.0.0.1:18550';
@@ -32,8 +34,10 @@ export class TestApp {
   /** Every statement asked, in order, on the pool or a client. */
   seen: Asked[] = [];
   audit = new RecordingAudit();
+  /** The content the statements of the content routes are answered from. */
+  world = World.open();
   /** Answers every statement but the audit insert and BEGIN, COMMIT and ROLLBACK. */
-  answer: Answerer = () => ({ rows: [] });
+  answer: Answerer = (text, values) => this.world.answer(text, values) ?? { rows: [] };
   /** What the audit insert answers. */
   auditAnswer: ReturnType<Answerer> = { rowCount: 1 };
   private readonly clock = new FakeClock();
@@ -44,7 +48,7 @@ export class TestApp {
   async start(): Promise<void> {
     const query = (text: string, values?: unknown[]): Promise<unknown> => {
       this.seen.push({ text, values });
-      if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)) return Promise.resolve({ rows: [], rowCount: 0 });
+      if ([SNAPSHOT, 'BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)) return Promise.resolve({ rows: [], rowCount: 0 });
       const a = text === AUDIT_SQL.insert ? this.auditAnswer : this.answer(text, values);
       if (a instanceof Error) return Promise.reject(a);
       const rows = a.rows ?? [];
@@ -80,7 +84,8 @@ export class TestApp {
   reset(): void {
     this.seen = [];
     this.audit = new RecordingAudit();
-    this.answer = () => ({ rows: [] });
+    this.world = World.open();
+    this.answer = (text, values) => this.world.answer(text, values) ?? { rows: [] };
     this.auditAnswer = { rowCount: 1 };
   }
 
@@ -91,19 +96,29 @@ export class TestApp {
     return this.seen.find((q) => q.text === text)?.values;
   }
 
-  async session(role: Role, viewAs: ViewAsContext | null = null): Promise<Signed> {
+  /** The parameters of every audit insert after the actor's two, in order: action, outcome, type, id, detail. */
+  records(): unknown[][] {
+    return this.seen.filter((q) => q.text === AUDIT_SQL.insert).map((q) => (q.values ?? []).slice(2));
+  }
+
+  /** A session of a person of this role; their subject is made-up-sub-<role> unless another is given. */
+  async session(
+    role: Role,
+    viewAs: ViewAsContext | null = null,
+    { sub = `made-up-sub-${role}`, groups = [] }: { sub?: string; groups?: string[] } = {},
+  ): Promise<Signed> {
     const value = newToken();
     const csrf = newToken();
     const hash = sessionIdHash(value);
     await this.store.createExclusive(
       {
         idHash: hash,
-        userSub: `made-up-sub-${role}`,
+        userSub: sub,
         idpSid: 'made-up-idp-session',
         username: `made-up-${role}`,
         displayName: 'Made Up',
         email: 'made-up@example.invalid',
-        claims: { groups: [], roles: [role], country: null },
+        claims: { groups, roles: [role], country: null },
         csrfToken: csrf,
         refreshEnc: this.sealer.seal('refresh-token', Buffer.from('made-up-refresh-token'), hash),
         authTime: new Date(this.clock.now()),
@@ -117,7 +132,18 @@ export class TestApp {
   }
 
   /** One request; its JSON body, or undefined without one. */
-  send(s: Signed, method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+  async send(s: Signed, method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+    const { status, body: answered } = await this.raw(s, method, path, body);
+    return { status, body: answered };
+  }
+
+  /** The same with the answer's headers. */
+  raw(
+    s: Signed,
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: unknown; headers: http.IncomingHttpHeaders }> {
     const text = body === undefined ? '' : JSON.stringify(body);
     return new Promise((resolve, reject) => {
       const req = http.request(
@@ -139,7 +165,11 @@ export class TestApp {
           let data = '';
           res.on('data', (c: Buffer) => (data += c.toString()));
           res.on('end', () =>
-            resolve({ status: res.statusCode ?? 0, body: data === '' ? undefined : (JSON.parse(data) as unknown) }),
+            resolve({
+              status: res.statusCode ?? 0,
+              body: data === '' ? undefined : (JSON.parse(data) as unknown),
+              headers: res.headers,
+            }),
           );
         },
       );

@@ -9,6 +9,7 @@ import {
   unsavedChanges, updateFilter, withCurrent,
 } from '../components/exploreQuery.js';
 import { isSqlReport } from '../components/reportQuery.js';
+import { NOT_SHARED, createBody, isContentRefusal } from '../components/sharing/contentAccess.js';
 import useCubeQuery, { newRequestId, usedPreAggregations } from '../components/useCubeQuery.js';
 import { DATE_RANGES, GRANULARITIES } from '../format.js';
 import Badge from '../ui/Badge.jsx';
@@ -392,6 +393,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     }).catch((e) => {
       if (!alive.current) return;
       if (e.status === 404) setOpening({ status: 'missing' });
+      else if (isContentRefusal(e.message)) setOpening({ status: 'unshared' });
       else setOpening({ status: isRoleRefusal(e.message) ? 'refused' : 'error', message: e.message });
     });
   };
@@ -592,7 +594,7 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
     };
     let created;
     try {
-      created = await api.post('/api/reports', body, { signal: controller.signal, onWait });
+      created = await api.post('/api/reports', createBody(body), { signal: controller.signal, onWait });
     } catch (e) {
       dlgPhase.current = 'idle';
       if (!alive.current) return;
@@ -695,12 +697,15 @@ export default function Explore({ reportId, navigate, tellUnsaved }) {
       </div>
     );
   }
-  if (opening.status === 'missing' || opening.status === 'refused' || opening.status === 'error') {
+  if (['missing', 'unshared', 'refused', 'error'].includes(opening.status)) {
     return (
       <div className="page" data-opening={opening.status}>
         <PageHeader crumbs={CRUMBS} title={strings.report} />
         {opening.status === 'missing' && (
           <EmptyState message={strings.missing} action={<Button href="#/reports">{strings.openReports}</Button>} />
+        )}
+        {opening.status === 'unshared' && (
+          <EmptyState message={NOT_SHARED} action={<Button href="#/reports">{strings.openReports}</Button>} />
         )}
         {opening.status === 'refused' && <NoAccess />}
         {opening.status === 'error' && (

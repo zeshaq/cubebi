@@ -20,6 +20,7 @@ test('POST /api/reports creates a report with defaults', async (t) => {
   assert.equal(c.version, 1);
   assert.equal(c.owner_sub, (await api('GET', '/api/me')).body.sub, 'the owner is the person who saved it');
   assert.ok(c.created_at && c.updated_at);
+  assert.deepEqual([c.access, c.everyone_access], ['full', 'full'], 'it is open to everyone (content.mjs has the rules)');
 });
 
 test('GET /api/reports lists a new report and GET /api/reports/:id reads it', async (t) => {
@@ -210,7 +211,7 @@ test('a folder that is not there is 404 and one that is no id 400; neither chang
   assert.deepEqual((await api('PUT', `/api/reports/${missing}`, { folder_id: null })).body, { error: 'Not found' });
 });
 
-test('an Explorer files a Semantic SQL report, and is refused a save of it that also files it (403)', async (t) => {
+test('an Explorer files a Semantic SQL report without reading its text, and is refused a save of it that also files it (403)', async (t) => {
   const o = objects(t);
   const c = await o.report({ query_kind: 'sql', query: { sql: 'SELECT channel, MEASURE(revenue) AS revenue FROM sales GROUP BY 1' } });
   const [f, other] = [await o.folder(), await o.folder()];
@@ -219,10 +220,10 @@ test('an Explorer files a Semantic SQL report, and is refused a save of it that 
   t.after(() => logout(jar, csrf));
   const put = (body) => api('PUT', `/api/reports/${c.id}`, body, { cookie: jar.header('/api/reports'), 'x-csrf-token': csrf });
   const filed = await put({ folder_id: f.id });
-  assert.deepEqual([filed.status, filed.body.folder_id, filed.body.query_kind, filed.body.query, filed.body.owner_sub], [200, f.id, 'sql', c.query, c.owner_sub]);
+  assert.deepEqual([filed.status, filed.body.folder_id, filed.body.query_kind, filed.body.query, filed.body.owner_sub], [200, f.id, 'sql', null, c.owner_sub]);
   const refused = await put({ name: c.name, query_kind: 'sql', query: c.query, folder_id: other.id });
   assert.deepEqual([refused.status, refused.body], [403, { error: 'Not allowed for your role' }]);
-  assert.deepEqual((await api('GET', `/api/reports/${c.id}`)).body, filed.body, 'neither its place nor anything else changed');
+  assert.deepEqual((await api('GET', `/api/reports/${c.id}`)).body, { ...filed.body, query: c.query }, 'neither its place nor anything else changed, the text the Developer reads included');
 });
 
 test('the old /api/charts is gone, with no alias: 404 signed in, 401 without a session', async () => {

@@ -1,6 +1,8 @@
 // The rules of Home (pages/Home.jsx, plan 1.6 package 2, ADR 0040) that need no page: where a folder stands in the tree of
-// GET /api/folders, what may be chosen as a new place, and the bodies the page sends. No import, so that
-// tests/web/folders.test.mjs loads this file by itself. Nothing here decides what a role may do: the server does.
+// GET /api/folders, what may be chosen as a new place, and the bodies the page sends. Plain JavaScript, so that
+// tests/web/folders.test.mjs loads this file by itself. Nothing here decides what a role or a person may do: the server does.
+
+import { createBody } from './sharing/contentAccess.js';
 
 /** The choice in the picker that stands for Home: no folder. */
 export const HOME = 'home';
@@ -18,9 +20,15 @@ export function pathTo(tree, id) {
   return allFolders(tree).find(({ folder }) => String(folder.id) === String(id))?.path || null;
 }
 
-/** The rows of a list (reports, dashboards) that are in folder `id`; null for Home, which holds what is in no folder. */
-export function inFolder(rows, id) {
-  return rows.filter((row) => (row.folder_id ?? null) === id);
+/**
+ * The rows of a list (reports, dashboards) that are in folder `id`; null for Home, which holds what is in no folder and what is in
+ * a folder that is not in the `tree` (one the person may not view: the server sends its id and leaves the folder out). Without
+ * a tree (it is being read, or could not be) Home holds what is in no folder.
+ */
+export function inFolder(rows, id, tree = null) {
+  if (id !== null || !tree) return rows.filter((row) => (row.folder_id ?? null) === id);
+  const known = new Set(allFolders(tree).map(({ folder }) => folder.id));
+  return rows.filter((row) => !known.has(row.folder_id ?? null));
 }
 
 /** A folder's place in words: "Sales / Europe". */
@@ -54,7 +62,7 @@ const PATHS = { folder: '/api/folders', dashboard: '/api/dashboards', report: '/
  * and nothing else: the server then leaves the rest of the report or dashboard as it is stored now, whatever this page read.
  */
 export function requestFor({ act, kind, thing, folderId, name, place }) {
-  if (act === 'create') return { method: 'POST', path: PATHS.folder, body: { name: name.trim(), parent_id: folderId } };
+  if (act === 'create') return { method: 'POST', path: PATHS.folder, body: createBody({ name: name.trim(), parent_id: folderId }) };
   const path = `${PATHS[kind]}/${thing.id}`;
   if (act === 'rename') return name.trim() === thing.name ? null : { method: 'PUT', path, body: { name: name.trim() } };
   if (act === 'delete') return { method: 'DELETE', path };

@@ -16,8 +16,24 @@ export function createPool(connectionString: string): pg.Pool {
  * own marks it broken on a lost connection (as src/session.ts's store does); a client whose ROLLBACK failed is released
  * as broken too, so the pool drops it.
  */
-export async function inTransaction<T>(
+export function inTransaction<T>(pool: Pick<pg.Pool, 'connect'>, fn: (db: pg.PoolClient) => Promise<T>): Promise<T> {
+  return run(pool, 'BEGIN', fn);
+}
+
+/** What opens a read of several statements that must see one state of the database. */
+export const SNAPSHOT = 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY';
+
+/**
+ * Runs fn in one read-only transaction whose statements all see the same snapshot. The content reads use it, so that an
+ * object is never shown by a grant or a folder of another moment (ADR 0041).
+ */
+export function inSnapshot<T>(pool: Pick<pg.Pool, 'connect'>, fn: (db: pg.PoolClient) => Promise<T>): Promise<T> {
+  return run(pool, SNAPSHOT, fn);
+}
+
+async function run<T>(
   pool: Pick<pg.Pool, 'connect'>,
+  begin: string,
   fn: (db: pg.PoolClient) => Promise<T>,
 ): Promise<T> {
   const client = await pool.connect();
@@ -27,7 +43,7 @@ export async function inTransaction<T>(
   };
   client.on('error', onError);
   try {
-    await client.query('BEGIN');
+    await client.query(begin);
     const result = await fn(client);
     await client.query('COMMIT');
     return result;

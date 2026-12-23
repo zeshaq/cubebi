@@ -10,14 +10,18 @@ import { createApp } from '../src/app.js';
 import { AUDIT_SQL } from '../src/audit.js';
 import { loadConfig } from '../src/config.js';
 import { newToken, sessionIdHash } from '../src/cookies.js';
+import { ACCESS_SQL } from '../src/contentAccess.js';
+import { SNAPSHOT } from '../src/db.js';
 import { HttpError } from '../src/errors.js';
 import type { Oidc } from '../src/oidc.js';
 import { ROUTE_TABLE } from '../src/permissions.js';
 import type { Role } from '../src/roles.js';
+import { FOLDER_SQL } from '../src/routes/folders.js';
 import { MAX_SQL_LENGTH, REPORT_SQL, reportFields } from '../src/routes/reports.js';
 import { Sealer } from '../src/seal.js';
 import type { ViewAsContext } from '../src/viewAs.js';
 import { RecordingAudit } from './helpers/audit.js';
+import { World } from './helpers/content.js';
 import { FakeClock, MemoryStore } from './helpers/memory.js';
 
 const query = { measures: ['sales.revenue'] };
@@ -125,13 +129,14 @@ describe('through the app', () => {
   let audit: RecordingAudit;
   let seen: { text: string; values?: unknown[] }[] = [];
   let found = true;
+  let world: World;
 
   const db = {
     query: (text: string, values?: unknown[]) => {
       seen.push({ text, values });
       if (text === REPORT_SQL.deleteItems) return Promise.resolve({ rows: [], rowCount: 3 });
-      if (text === AUDIT_SQL.insert) return Promise.resolve({ rows: [], rowCount: 1 });
-      return Promise.resolve(found ? { rows: [{ id: 41 }], rowCount: 1 } : { rows: [], rowCount: 0 });
+      if (text === REPORT_SQL.lock && !found) return Promise.resolve({ rows: [], rowCount: 0 });
+      return Promise.resolve(world.answer(text, values) ?? { rows: [], rowCount: 0 });
     },
     on: () => {},
     off: () => {},
@@ -168,7 +173,12 @@ describe('through the app', () => {
     audit = new RecordingAudit();
     seen = [];
     found = true;
+    // The report is in folder 5; 6 is another. Both are open to everyone, and nothing else is.
+    world = new World().folder(5).folder(6).report(41, 5);
+    world.grant('folder', 5, 'everyone', 'full').grant('folder', 6, 'everyone', 'full');
   });
+  const LOAD = [ACCESS_SQL.folders, ACCESS_SQL.grants];
+  const records = () => seen.filter((q) => q.text === AUDIT_SQL.insert).map((q) => q.values?.slice(2));
 
   async function session(role: Role, viewAs: ViewAsContext | null = null) {
     const value = newToken();
@@ -241,6 +251,39 @@ describe('through the app', () => {
     expect(REPORT_SQL.insert).toMatch(/owner_sub, version\) VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,1\)/);
   });
 
+  it('a create opens the report to everyone, with a record of its own; everyone "full" says the same', async () => {
+    const s = await session('explorer');
+    for (const body of [json, { ...json, everyone: 'full' }]) {
+      seen = [];
+      const a = await send(s, 'POST', '/api/reports', body);
+      expect([a.status, JSON.parse(a.body)]).toMatchObject([201, { access: 'full', everyone_access: 'full' }]);
+      const grant = seen.find((q) => q.text === ACCESS_SQL.setGrant);
+      expect(grant?.values).toEqual([null, 41, null, 'everyone', '', 'full', 'made-up-sub-explorer']);
+      expect(records()).toEqual([
+        ['report.create', 'ok', 'report', '41', '{}'],
+        [
+          'report.grant',
+          'ok',
+          'report',
+          '41',
+          '{"principal_type":"everyone","principal":null,"level":"full","previous_level":null}',
+        ],
+      ]);
+    }
+    seen = [];
+    const refused = await send(s, 'POST', '/api/reports', { ...json, everyone: 'view' });
+    expect([refused.status, refused.body, seen]).toEqual([400, '{"error":"everyone must be full"}', []]);
+  });
+
+  it('a read is one snapshot: the report, the folders and the grants', async () => {
+    const s = await session('viewer');
+    expect((await send(s, 'GET', '/api/reports/41')).status).toBe(200);
+    expect(seen.map((q) => q.text)).toEqual([SNAPSHOT, REPORT_SQL.one, ...LOAD, 'COMMIT']);
+    seen = [];
+    expect((await send(s, 'GET', '/api/reports')).status).toBe(200);
+    expect(seen.map((q) => q.text)).toEqual([SNAPSHOT, REPORT_SQL.list, ...LOAD, 'COMMIT']);
+  });
+
   it('an update counts the version and moves updated_at in the one statement, and leaves the owner', async () => {
     expect((await send(await session('explorer'), 'PUT', '/api/reports/41', json)).status).toBe(200);
     const sent = seen.find((q) => q.text === REPORT_SQL.update);
@@ -263,13 +306,39 @@ describe('through the app', () => {
     // An Explorer may file any report, also an sql one: nothing of the query is read or written.
     const s = await session('explorer');
     expect((await send(s, 'PUT', '/api/reports/41', { folder_id: folder })).status).toBe(200);
-    expect(seen.map((q) => q.text)).toEqual(['BEGIN', REPORT_SQL.place, AUDIT_SQL.insert, 'COMMIT']);
-    expect(seen[1]?.values).toEqual([41, folder]);
+    // Home gives nobody anything, so everyone's inherited level becomes a grant of the report's own.
+    const kept = folder === null ? [ACCESS_SQL.setGrant, AUDIT_SQL.insert] : [];
+    const held = [FOLDER_SQL.lock, REPORT_SQL.lock, ...LOAD];
+    expect(seen.map((q) => q.text)).toEqual(['BEGIN', ...held, REPORT_SQL.place, AUDIT_SQL.insert, ...kept, 'COMMIT']);
+    expect(seen.find((q) => q.text === REPORT_SQL.place)?.values).toEqual([41, folder]);
+    const detail = `{"from_folder_id":5,"to_folder_id":${String(folder)}}`;
+    expect(records()[0]).toEqual(['report.move', 'ok', 'report', '41', detail]);
     expect(REPORT_SQL.place).toBe(
       'UPDATE reports SET folder_id=$2, version=version+1, updated_at=now() WHERE id=$1 RETURNING *',
     );
     found = false;
     expect((await send(s, 'PUT', '/api/reports/41', { folder_id: folder })).status).toBe(404);
+  });
+
+  it('the folder the report is in already is no move: an update record, and edit is enough', async () => {
+    world.grants = [];
+    world.grant('report', 41, 'everyone', 'edit');
+    const s = await session('explorer');
+    expect((await send(s, 'PUT', '/api/reports/41', { folder_id: 5 })).status).toBe(200);
+    expect(records()).toEqual([['report.update', 'ok', 'report', '41', '{}']]);
+    seen = [];
+    expect((await send(s, 'PUT', '/api/reports/41', { ...json, folder_id: 5 })).status).toBe(200);
+    expect(records()).toEqual([['report.update', 'ok', 'report', '41', '{}']]);
+  });
+
+  it('a full save that also moves writes both records; one without folder_id does not lock the folders', async () => {
+    const s = await session('explorer');
+    expect((await send(s, 'PUT', '/api/reports/41', { ...json, folder_id: 6 })).status).toBe(200);
+    expect(records().map((r) => r?.[0])).toEqual(['report.update', 'report.move']);
+    expect(seen.map((q) => q.text).slice(0, 3)).toEqual(['BEGIN', FOLDER_SQL.lock, REPORT_SQL.lock]);
+    seen = [];
+    expect((await send(s, 'PUT', '/api/reports/41', json)).status).toBe(200);
+    expect(seen.map((q) => q.text).slice(0, 2)).toEqual(['BEGIN', REPORT_SQL.lock]);
   });
 
   it('any key beside folder_id makes it a full save, with every check of one', async () => {
@@ -309,6 +378,7 @@ describe('through the app', () => {
     expect(seen.map((q) => q.text)).toEqual([
       'BEGIN',
       REPORT_SQL.lock,
+      ...LOAD,
       REPORT_SQL.deleteItems,
       REPORT_SQL.delete,
       AUDIT_SQL.insert,
@@ -363,4 +433,38 @@ describe('through the app', () => {
       expect((await send(s, 'POST', '/api/reports', json)).status).toBe(201);
     },
   );
+
+  it.each(['viewer', 'explorer'] as const)('a %s gets a null query for an sql report in every answer', async (role) => {
+    world.reports = [];
+    world.report(41, 5, null, 'sql');
+    world.dashboard(8, 5);
+    world.tiles = [{ id: 9, dashboard_id: 8, report_id: 41, position: 0, width: 1 }];
+    const s = await session(role);
+    const body = async (path: string): Promise<unknown> => JSON.parse((await send(s, 'GET', path)).body);
+    expect(await body('/api/reports/41')).toMatchObject({ query_kind: 'sql', query: null });
+    expect(await body('/api/reports')).toMatchObject([{ query_kind: 'sql', query: null }]);
+    expect(await body('/api/dashboards/8')).toMatchObject({ items: [{ report: { query_kind: 'sql', query: null } }] });
+    if (role === 'explorer') {
+      const filed = await send(s, 'PUT', '/api/reports/41', { folder_id: 6 });
+      expect([filed.status, JSON.parse(filed.body)]).toMatchObject([200, { folder_id: 6, query: null }]);
+    }
+    const developer = await send(await session('developer'), 'GET', '/api/reports/41');
+    expect(JSON.parse(developer.body)).toMatchObject({ query: { sql: 'SELECT made_up' } });
+  });
+
+  it('a full save over a stored sql report needs the permission too, whatever the new kind; deleting it does not', async () => {
+    world.reports = [];
+    world.report(41, 5, null, 'sql');
+    const s = await session('explorer');
+    const a = await send(s, 'PUT', '/api/reports/41', json);
+    expect([a.status, a.body, a.cache]).toEqual([403, '{"error":"Not allowed for your role"}', 'no-store']);
+    expect(seen.map((q) => q.text)).toEqual(['BEGIN', REPORT_SQL.lock, ...LOAD, 'ROLLBACK']);
+    expect(audit.short()).toEqual([
+      'refused made-up-sub-explorer made-up-explorer PUT /api/reports/:id {"role":"explorer"}',
+    ]);
+    expect((await send(await session('developer'), 'PUT', '/api/reports/41', json)).status).toBe(200);
+    world.reports = [];
+    world.report(41, 5, null, 'sql');
+    expect((await send(s, 'DELETE', '/api/reports/41')).status).toBe(204);
+  });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../src/errors.js';
 import {
+  everyoneField,
   isPlacementOnly,
   MAX_DB_ID,
   need,
@@ -150,6 +151,16 @@ describe('requireLabel', () => {
   ])('refuses %j with 400', (body, message) => {
     const e = refusal(() => requireLabel(body, 'name', 3));
     expect([e.status, e.message]).toEqual([400, message]);
+  });
+});
+
+describe('everyoneField', () => {
+  it('is full or absent, and refuses anything else with 400, null included', () => {
+    expect([everyoneField({ everyone: 'full' }), everyoneField({})]).toEqual(['full', undefined]);
+    for (const everyone of ['view', 'edit', 'Full', '', null, true, 1, ['full'], {}]) {
+      const e = refusal(() => everyoneField({ everyone }));
+      expect([e.status, e.message]).toEqual([400, 'everyone must be full']);
+    }
   });
 });
 

@@ -16,6 +16,9 @@ context still holds, since a request every so often would keep a session that is
 the person does (ah). So the sentences below that say there is no menu entry and no banner describe the time between the
 two packages.
 
+**Later (2026-12-23):** since task 1.6.3 ([ADR 0041](/decisions/0041-content-permissions)) a context also decides which content opens: by its role
+and groups, and never by the admin's own ownership or personal grants. What the admin creates under a context is still theirs.
+
 ## Context
 
 Task 1.4.6 asks for "view as user": an admin checks what a person would see, so that access policies and role limits

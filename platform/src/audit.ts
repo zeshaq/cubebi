@@ -9,7 +9,8 @@
 //      the object's id (a positive integer, or for a refusal the name of a permission table entry, never a raw path),
 //      and detail (only the keys the action names, each a code from a fixed list or a number; and, since plan 1.4 package 8
 //      (ADR 0036), the context of a view-as.start: a list of names and one name or null, each of the fixed form of
-//      src/viewAs.ts, the one detail taken from a request body). auditRecord() checks
+//      src/viewAs.ts, taken from a request body; and, since plan 1.6 package 3 (ADR 0041), the principal of a grant: a second
+//      person's subject, or a group's name). auditRecord() checks
 //      every field before anything is written and refuses anything else (AuditRecordRefused); writeAudit() inserts only
 //      records auditRecord() built, and fails unless the insert reports exactly one row (AuditNotStored). That is the
 //      count the insert reports, not the table's content: a rule that inserts elsewhere, or a BEFORE INSERT trigger
@@ -53,12 +54,18 @@ export const AUDIT_ACTIONS = [
   'report.create',
   'report.update',
   'report.delete',
+  'report.move',
+  'report.grant',
   'folder.create',
   'folder.update',
   'folder.delete',
+  'folder.move',
+  'folder.grant',
   'dashboard.create',
   'dashboard.update',
   'dashboard.delete',
+  'dashboard.move',
+  'dashboard.grant',
   'dashboard.item.add',
   'dashboard.item.update',
   'dashboard.item.remove',
@@ -94,15 +101,38 @@ export const VIEW_AS_STOP_REASONS = [
 ] as const;
 export type ViewAsStopReason = (typeof VIEW_AS_STOP_REASONS)[number];
 
+/** The levels of a grant, lowest first (the CHECK content_grants_level_check lists the same; src/contentAccess.ts). */
+export const GRANT_LEVELS = ['view', 'edit', 'full'] as const;
+export type GrantLevel = (typeof GRANT_LEVELS)[number];
+
+/** Whom a grant names (the CHECK content_grants_principal_type_check lists the same). */
+export const PRINCIPAL_TYPES = ['user', 'group', 'everyone'] as const;
+export type PrincipalType = (typeof PRINCIPAL_TYPES)[number];
+
+/** The longest subject a grant's record names, in characters. */
+export const SUBJECT_MAX = 255;
+
 /** The username is cut to this many characters (code points). */
 export const ACTOR_NAME_MAX = 255;
 
 /**
  * The kinds of a detail value: a code from one of the lists above, a number, or (view-as.start, plan 1.4 package 8) a
- * list of names or one name or null, each name of the fixed form of src/viewAs.ts.
+ * list of names or one name or null, each name of the fixed form of src/viewAs.ts; or (moves and grants, plan 1.6 package 3) an id
+ * or null, a level or null, and a principal, which is checked against the record's principal_type.
  */
 type DetailKind =
-  'sign-in-reason' | 'end-reason' | 'view-as-reason' | 'role' | 'id' | 'count' | 'names' | 'name-or-null';
+  | 'sign-in-reason'
+  | 'end-reason'
+  | 'view-as-reason'
+  | 'role'
+  | 'principal-type'
+  | 'id'
+  | 'id-or-null'
+  | 'count'
+  | 'names'
+  | 'name-or-null'
+  | 'level-or-null'
+  | 'principal';
 
 /** A detail value as stored. */
 export type DetailValue = string | number | null | readonly string[];
@@ -113,6 +143,16 @@ interface ActionSpec {
   /** The keys detail must hold, exactly, and the kind of each value. */
   detail: Readonly<Record<string, DetailKind>>;
 }
+
+/** The detail of a move: the folder it left and the one it came to, null for Home. */
+const MOVE: ActionSpec['detail'] = { from_folder_id: 'id-or-null', to_folder_id: 'id-or-null' };
+/** The detail of a grant: whom it names, and the level after and before the change, null for no grant. */
+const GRANT: ActionSpec['detail'] = {
+  principal_type: 'principal-type',
+  principal: 'principal',
+  level: 'level-or-null',
+  previous_level: 'level-or-null',
+};
 
 /** Per action: its fixed outcome and object type, and its detail keys (plan 1.7 package 1, step 2). */
 export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
@@ -127,12 +167,18 @@ export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
   'report.create': { outcome: 'ok', objectType: 'report', detail: {} },
   'report.update': { outcome: 'ok', objectType: 'report', detail: {} },
   'report.delete': { outcome: 'ok', objectType: 'report', detail: { cascaded_items: 'count' } },
+  'report.move': { outcome: 'ok', objectType: 'report', detail: MOVE },
+  'report.grant': { outcome: 'ok', objectType: 'report', detail: GRANT },
   'folder.create': { outcome: 'ok', objectType: 'folder', detail: {} },
   'folder.update': { outcome: 'ok', objectType: 'folder', detail: {} },
   'folder.delete': { outcome: 'ok', objectType: 'folder', detail: {} },
+  'folder.move': { outcome: 'ok', objectType: 'folder', detail: MOVE },
+  'folder.grant': { outcome: 'ok', objectType: 'folder', detail: GRANT },
   'dashboard.create': { outcome: 'ok', objectType: 'dashboard', detail: {} },
   'dashboard.update': { outcome: 'ok', objectType: 'dashboard', detail: {} },
   'dashboard.delete': { outcome: 'ok', objectType: 'dashboard', detail: { cascaded_items: 'count' } },
+  'dashboard.move': { outcome: 'ok', objectType: 'dashboard', detail: MOVE },
+  'dashboard.grant': { outcome: 'ok', objectType: 'dashboard', detail: GRANT },
   'dashboard.item.add': { outcome: 'ok', objectType: 'dashboard_item', detail: { dashboard_id: 'id' } },
   'dashboard.item.update': { outcome: 'ok', objectType: 'dashboard_item', detail: { dashboard_id: 'id' } },
   'dashboard.item.remove': { outcome: 'ok', objectType: 'dashboard_item', detail: { dashboard_id: 'id' } },
@@ -146,12 +192,15 @@ export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
   'view-as.stop': { outcome: 'ok', objectType: null, detail: { reason: 'view-as-reason' } },
 };
 
-const CODES: Readonly<Record<'sign-in-reason' | 'end-reason' | 'view-as-reason' | 'role', ReadonlySet<string>>> = {
+type CodeKind = 'sign-in-reason' | 'end-reason' | 'view-as-reason' | 'role' | 'principal-type';
+const CODES: Readonly<Record<CodeKind, ReadonlySet<string>>> = {
   'sign-in-reason': new Set(SIGN_IN_FAILURE_REASONS),
   'end-reason': new Set(SESSION_END_REASONS),
   'view-as-reason': new Set(VIEW_AS_STOP_REASONS),
   role: new Set(ROLE_ORDER),
+  'principal-type': new Set(PRINCIPAL_TYPES),
 };
+const LEVELS: ReadonlySet<unknown> = new Set(GRANT_LEVELS);
 
 let routeNames: ReadonlySet<string> | null = null;
 /**
@@ -215,6 +264,13 @@ function detailValue(kind: DetailKind, v: unknown): DetailValue | typeof REFUSED
   switch (kind) {
     case 'id':
       return (typeof v === 'number' ? positiveId(v) : null) ?? REFUSED;
+    case 'id-or-null':
+      return v === null ? null : ((typeof v === 'number' ? positiveId(v) : null) ?? REFUSED);
+    case 'level-or-null':
+      return v === null || LEVELS.has(v) ? (v as GrantLevel | null) : REFUSED;
+    case 'principal':
+      // Its form depends on the record's principal_type: auditRecord() checks the two together.
+      return v === null || typeof v === 'string' ? v : REFUSED;
     case 'count':
       return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : REFUSED;
     case 'names': {
@@ -231,6 +287,22 @@ function detailValue(kind: DetailKind, v: unknown): DetailValue | typeof REFUSED
   }
 }
 
+/**
+ * Whether a principal fits its type: null for everyone, a group's name in the form of src/viewAs.ts, a person's subject of 1 to
+ * SUBJECT_MAX characters without a control character.
+ */
+export function principalFits(type: unknown, principal: unknown): boolean {
+  if (type === 'everyone') return principal === null;
+  if (type === 'group') return isViewAsName(principal);
+  return (
+    type === 'user' &&
+    typeof principal === 'string' &&
+    principal !== '' &&
+    Array.from(principal).length <= SUBJECT_MAX &&
+    !/\p{Cc}/u.test(principal)
+  );
+}
+
 /** The username cut to ACTOR_NAME_MAX characters, whole code points. */
 function cutName(name: string): string {
   const chars = Array.from(name);
@@ -244,7 +316,8 @@ function cutName(name: string): string {
  * - the action: one of AUDIT_ACTIONS; its outcome and object type are fixed by the action;
  * - the object id: absent for actions without an object; a positive integer for chart, report, folder, dashboard and dashboard_item;
  *   for route the name of a permission table entry (routeEntryNames), never anything else;
- * - detail: a plain object with exactly the action's keys, each a code of its list or a number of its kind.
+ * - detail: a plain object with exactly the action's keys, each a code of its list or a value of its kind; a grant's principal
+ *   fits its principal_type (principalFits).
  */
 export function auditRecord(input: AuditInput): AuditRecord {
   const actor: unknown = input.actor;
@@ -282,6 +355,8 @@ export function auditRecord(input: AuditInput): AuditRecord {
     if (value === REFUSED) throw new AuditRecordRefused(`detail.${key}`);
     detail[key] = value;
   }
+  if (own(spec.detail, 'principal') && !principalFits(detail.principal_type, detail.principal))
+    throw new AuditRecordRefused('detail.principal');
 
   const record: AuditRecord = Object.freeze({
     actorSub: sub,

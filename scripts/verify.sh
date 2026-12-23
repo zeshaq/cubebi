@@ -158,7 +158,7 @@
 #
 # The audit log (plan 1.7 package 1, task 1.7.1, ADR 0032): four checks of bi_app's catalogue, never of the rows (they
 # hold on an empty table and print no record): audit_log is owned by bi_app with exactly the columns of migration 0004;
-# it carries exactly its three CHECK constraints, action and object_type as migration 0008 left them, no other; its trigger audit_log_append_only is enabled
+# it carries exactly its three CHECK constraints, action as migration 0009 and object_type as 0008 left them, no other; its trigger audit_log_append_only is enabled
 # ('O'), BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition
 # (tgqual null), calling public.audit_log_append_only(), it is the table's only non-internal trigger, and the table has
 # no rule in pg_rewrite (G1 pass 1 S1: a DO INSTEAD NOTHING rule, or a BEFORE INSERT row trigger that returns NULL, would
@@ -174,6 +174,12 @@
 # three CHECK constraints of migration 0008, and no unique constraint (a name may come twice); and reports and dashboards each have folder_id (int, nullable, no default),
 # the three references to folders (a parent, a report's and a dashboard's folder) are validated and ON DELETE RESTRICT, so
 # that no delete can take content with it, and each referencing column has its index, valid.
+#
+# Content permissions (plan 1.6 package 3, task 1.6.3, ADR 0041): one check of bi_app's catalogue, never of the rows (a grant names a
+# person or a group), read as cubebi_ops: the table content_grants is owned by bi_app with exactly the columns, defaults,
+# primary key, four CHECK constraints and indexes of migration 0009; one object and principal have at most one row, nulls
+# counted as equal; its three references (folder, report, dashboard) are validated and ON DELETE CASCADE; and dashboards
+# has owner_sub (text, nullable, no default).
 #
 # Per-person Cube tokens (plan 1.4 package 1, task 1.4.1, ADR 0028): the platform signs no shared Cube token. The built
 # platform in the running container (/app/dist, read with grep inside <prefix>-platform; only a count comes back) holds
@@ -593,10 +599,11 @@ AUDIT_ACTIONS_SQL="'sign-in'::text, 'sign-in-failed'::text, 'sign-out'::text, 's
 AUDIT_ACTIONS_SQL+=", 'session-ended'::text, 'chart.create'::text, 'chart.update'::text, 'chart.delete'::text"
 # Migration 0007_reports.sql (plan 1.6 package 1, ADR 0039) replaced both this constraint and the object type's by ones
 # that add the report's (after the chart's, which stay: their rows are kept forever), and 0008_folders.sql (plan 1.6
-# package 2, ADR 0040) those by ones that add the folder's.
-AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text"
-AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text"
-AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.delete'::text"
+# package 2, ADR 0040) those by ones that add the folder's. 0009_content_permissions.sql (plan 1.6 package 3, ADR 0041)
+# replaced the action's again, by one that adds the moves and the grants.
+AUDIT_ACTIONS_SQL+=", 'report.create'::text, 'report.update'::text, 'report.delete'::text, 'report.move'::text, 'report.grant'::text"
+AUDIT_ACTIONS_SQL+=", 'folder.create'::text, 'folder.update'::text, 'folder.delete'::text, 'folder.move'::text, 'folder.grant'::text"
+AUDIT_ACTIONS_SQL+=", 'dashboard.create'::text, 'dashboard.update'::text, 'dashboard.delete'::text, 'dashboard.move'::text, 'dashboard.grant'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.item.add'::text, 'dashboard.item.update'::text, 'dashboard.item.remove'::text"
 AUDIT_ACTIONS_SQL+=", 'dashboard.order'::text, 'refused'::text"
 # Migration 0006_view_as.sql (plan 1.4 package 8, ADR 0036) replaced the constraint by one that also lists these two.
@@ -660,7 +667,7 @@ audit_log_part() { printf '%s\n' "$1" | sed -n "s/^$2|//p" | head -n 1; }
 # audit_log_checks <readout>: the four checks of the audit log on a readout (the self-test passes canned ones). A readout
 # that is not exactly the six keys, once each, in order, fails all four (G1 pass 2 S1).
 AL_C1="bi_app has the table audit_log, owned by bi_app, with exactly the columns of migration 0004"
-AL_C2="audit_log carries exactly the CHECK constraints of migrations 0004 and 0008 (action and object_type as 0008 replaced them, outcome), no other"
+AL_C2="audit_log carries exactly the CHECK constraints of migrations 0004, 0008 and 0009 (action as 0009 and object_type as 0008 replaced them, outcome), no other"
 AL_C3="audit_log's trigger audit_log_append_only is enabled, BEFORE, per statement, for exactly UPDATE, DELETE and TRUNCATE, with no column list and no WHEN condition, calling public.audit_log_append_only(); it is the table's only trigger, and the table has no rule"
 AL_C4="public.audit_log_append_only() is the migration's: plpgsql, returns trigger, its source's SHA-256 pinned here"
 audit_log_checks() {
@@ -693,7 +700,8 @@ FOLDERS_PLACES+=";dashboards_folder_id_idx valid btree (folder_id) ; folders_par
 FO_C1="bi_app has the table folders, owned by bi_app, with exactly the columns, defaults, primary key and checks (own parent, blank name, 200 characters) of migration 0008, and no unique constraint"
 FO_C2="reports and dashboards have folder_id (nullable), and the three references to folders are validated, ON DELETE RESTRICT and indexed (migration 0008)"
 # folders_readout: two lines "<key>|<value>" (table, places) read from bi_app's catalogue, or nothing on failure. As
-# audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?".
+# audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?". The reference
+# of content_grants to folders is left out here: grants_check holds it.
 folders_readout() {
   docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "with t as (
       select to_regclass('public.folders')::oid as f, to_regclass('public.reports')::oid as r, to_regclass('public.dashboards')::oid as d),
@@ -712,7 +720,8 @@ folders_readout() {
           where col = 'folder_id' and (attrelid = (select r from t) or attrelid = (select d from t))), 'none'),
         coalesce((select string_agg(k.conname::text || ' on ' || c.relname::text || case when k.convalidated then ' validated ' else ' not validated ' end ||
             pg_get_constraintdef(k.oid), ' ; ' order by k.conname::text collate \"C\")
-          from pg_constraint k join pg_class c on c.oid = k.conrelid where k.contype = 'f' and k.confrelid = (select f from t)), 'none'),
+          from pg_constraint k join pg_class c on c.oid = k.conrelid where k.contype = 'f' and k.confrelid = (select f from t)
+            and k.conrelid is distinct from to_regclass('public.content_grants')::oid), 'none'),
         coalesce((select string_agg(ic.relname::text || case when i.indisvalid then ' valid ' else ' not valid ' end ||
             regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING ', ''), ' ; ' order by ic.relname::text collate \"C\")
           from pg_index i join pg_class ic on ic.oid = i.indexrelid join cols on cols.attrelid = i.indrelid and cols.attnum = i.indkey[0]::integer
@@ -729,6 +738,53 @@ folders_checks() {
   fi
   check "$FO_C1" "$(audit_log_part "$1" table)" "$FOLDERS_TABLE"
   check "$FO_C2" "$(audit_log_part "$1" places)" "$FOLDERS_PLACES"
+}
+
+# Content permissions (migration 0009_content_permissions.sql, plan 1.6 package 3, ADR 0041). Written here, not read from the migration.
+GRANTS_TABLE="bi_app;id integer not null default nextval('public.content_grants_id_seq'::regclass),folder_id integer null,report_id integer null"
+GRANTS_TABLE+=",dashboard_id integer null,principal_type text not null,principal text not null,level text not null,created_by text null"
+GRANTS_TABLE+=",created_at timestamp with time zone not null default now(),updated_at timestamp with time zone not null default now()"
+GRANTS_TABLE+=";content_grants_dashboard_id_fkey validated FOREIGN KEY (dashboard_id) REFERENCES public.dashboards(id) ON DELETE CASCADE"
+GRANTS_TABLE+=" ; content_grants_folder_id_fkey validated FOREIGN KEY (folder_id) REFERENCES public.folders(id) ON DELETE CASCADE"
+GRANTS_TABLE+=" ; content_grants_level_check validated CHECK ((level = ANY (ARRAY['view'::text, 'edit'::text, 'full'::text])))"
+GRANTS_TABLE+=" ; content_grants_object_principal_key validated UNIQUE NULLS NOT DISTINCT (folder_id, report_id, dashboard_id, principal_type, principal)"
+GRANTS_TABLE+=" ; content_grants_one_object_check validated CHECK ((num_nonnulls(folder_id, report_id, dashboard_id) = 1))"
+GRANTS_TABLE+=" ; content_grants_pkey validated PRIMARY KEY (id)"
+GRANTS_TABLE+=" ; content_grants_principal_check validated CHECK (((principal = ''::text) = (principal_type = 'everyone'::text)))"
+GRANTS_TABLE+=" ; content_grants_principal_type_check validated CHECK ((principal_type = ANY (ARRAY['user'::text, 'group'::text, 'everyone'::text])))"
+GRANTS_TABLE+=" ; content_grants_report_id_fkey validated FOREIGN KEY (report_id) REFERENCES public.reports(id) ON DELETE CASCADE"
+GRANTS_TABLE+=";content_grants_dashboard_id_idx valid btree (dashboard_id) ; content_grants_folder_id_idx valid btree (folder_id)"
+GRANTS_TABLE+=" ; content_grants_object_principal_key valid unique btree (folder_id, report_id, dashboard_id, principal_type, principal) NULLS NOT DISTINCT"
+GRANTS_TABLE+=" ; content_grants_pkey valid unique btree (id) ; content_grants_principal_idx valid btree (principal_type, principal)"
+GRANTS_TABLE+=" ; content_grants_report_id_idx valid btree (report_id)"
+GRANTS_TABLE+=";owner_sub text null"
+GR_C1="content_grants is the migration's: owned by bi_app, with exactly the columns, defaults, keys, checks and indexes of migration 0009, its three references validated and ON DELETE CASCADE; and dashboards has owner_sub (nullable)"
+# grants_readout: one line "grants|<owner;columns;constraints;indexes;dashboards.owner_sub>" from bi_app's catalogue, or nothing on
+# failure. As audit_log_readout: a search path of pg_catalog only, and every control character of a value becomes "?".
+grants_readout() {
+  docker exec -e PGOPTIONS='-c search_path=pg_catalog' "$P-db" psql -X -U cubebi_ops -d bi_app -At -c "with t as (
+      select to_regclass('public.content_grants')::oid as g, to_regclass('public.dashboards')::oid as d),
+    cols as (select a.attrelid, a.attnum::integer as attnum, a.attname::text as col, a.attname::text || ' ' ||
+        format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else ' null' end ||
+        coalesce(' default ' || pg_get_expr(ad.adbin, ad.adrelid), '') as def
+      from pg_attribute a left join pg_attrdef ad on ad.adrelid = a.attrelid and ad.adnum = a.attnum
+      where a.attnum > 0 and not a.attisdropped)
+    select 'grants|' || regexp_replace(concat_ws(';',
+        coalesce((select pg_get_userbyid(relowner)::text from pg_class where oid = (select g from t)), 'none'),
+        coalesce((select string_agg(def, ',' order by attnum) from cols where attrelid = (select g from t)), 'none'),
+        coalesce((select string_agg(conname::text || case when convalidated then ' validated ' else ' not validated ' end ||
+            pg_get_constraintdef(oid), ' ; ' order by conname::text collate \"C\") from pg_constraint where conrelid = (select g from t)), 'none'),
+        coalesce((select string_agg(ic.relname::text || case when i.indisvalid then ' valid ' else ' not valid ' end ||
+            case when i.indisunique then 'unique ' else '' end || regexp_replace(pg_get_indexdef(i.indexrelid), '^.* USING ', ''),
+            ' ; ' order by ic.relname::text collate \"C\")
+          from pg_index i join pg_class ic on ic.oid = i.indexrelid where i.indrelid = (select g from t)), 'none'),
+        coalesce((select def from cols where attrelid = (select d from t) and col = 'owner_sub'), 'none')), '[[:cntrl:]]', '?', 'g')
+    where pg_catalog.current_setting('search_path') operator(pg_catalog.=) 'pg_catalog'::pg_catalog.text" 2>/dev/null
+}
+# grants_check <readout>: the one check on a readout (the self-test passes canned ones).
+grants_check() {
+  if [ "$(audit_log_keys "$1")" != grants ]; then bad "$GR_C1" "the catalogue could not be read"; return 0; fi
+  check "$GR_C1" "$(audit_log_part "$1" grants)" "$GRANTS_TABLE"
 }
 
 # host_list <raw CUBEBI_ALLOWED_HOSTS>: the names, one per line, as the proxy and the platform read them (split at
@@ -3353,7 +3409,7 @@ Set-Cookie: $nm=made-up-sealed-value; HttpOnly; Secure; SameSite=Lax; Path=/api/
   al_good="owner|bi_app"$'\n'"columns|$AUDIT_COLUMNS"$'\n'"checks|$AUDIT_CHECKS"$'\n'"trigger|$AUDIT_TRIGGER"$'\n'"others|$AUDIT_OTHERS"
   al_good+=$'\n'"function|$AUDIT_FUNCTION"
   pass=0; fail=0; audit_log_checks "$al_good" >/dev/null
-  expect "the readout of migration 0004 (with 0008's action and object type checks) passes all four" "4/0" "$pass/$fail"
+  expect "the readout of migration 0004 (with 0009's action check and 0008's object type check) passes all four" "4/0" "$pass/$fail"
   # al_case <readout>: pass/fail of the four checks.
   al_case() { pass=0; fail=0; audit_log_checks "$1" >/dev/null; echo "$pass/$fail"; }
   al_n=0; al_fails=0
@@ -3604,6 +3660,42 @@ CASES
     "$(fo_case "") $(fo_case "table|$FOLDERS_TABLE") $(fo_case "$fo_good"$'\nx')"
   unset -f fo_case
 
+  # Case 22 (plan 1.6 package 3): the content permissions' catalogue check, on canned readouts.
+  echo "Case 22: the content permissions' catalogue check (canned readouts)"
+  local gr_n=0 gr_fails=0 gr_what gr_spec gr_out
+  gr_case() { pass=0; fail=0; grants_check "$1" >/dev/null; echo "$pass/$fail"; }
+  expect "the readout of migration 0009 passes" "1/0" "$(gr_case "grants|$GRANTS_TABLE")"
+  while IFS='~' read -r gr_what gr_spec; do
+    [ -n "$gr_what" ] || continue
+    gr_n=$((gr_n + 1))
+    gr_out="$(gr_case "$(printf 'grants|%s\n' "$GRANTS_TABLE" | sed -e "$gr_spec")")"
+    if [ "$gr_out" = "0/1" ]; then gr_fails=$((gr_fails + 1)); else echo "        (not caught: $gr_what, $gr_out)"; fi
+  done <<'CASES'
+another owner~s/^grants|bi_app;/grants|cubebi_admin;/
+no table~s/^grants|.*/grants|none;none;none;none;none/
+a missing column (created_by)~s/,created_by text null//
+a level that may be null~s/level text not null/level text null/
+an extra column~s/,created_by/,expires_at date null,created_by/
+a deny level~s/'full'::text\])))/'full'::text, 'deny'::text])))/
+another kind of principal~s/'user'::text, /'user'::text, 'role'::text, /
+more than one object in a row~s/dashboard_id) = 1/dashboard_id) >= 1/
+no check that everyone has no name~s/ ; content_grants_principal_check [^;]*;/ ;/
+two rows for one principal (no unique rule)~s/ ; content_grants_object_principal_key validated [^;]*;/ ;/
+a unique rule that counts nulls as different~s/UNIQUE NULLS NOT DISTINCT/UNIQUE/
+a report's grant that outlives it~s/\(content_grants_report_id_fkey .*public.reports(id)\) ON DELETE CASCADE/\1/
+a folder's reference that sets null~s/public.folders(id) ON DELETE CASCADE/public.folders(id) ON DELETE SET NULL/
+a dashboard's reference that is missing~s/;content_grants_dashboard_id_fkey [^;]* ; /;/
+a reference not validated~s/content_grants_folder_id_fkey validated/content_grants_folder_id_fkey not validated/
+a missing index~s/ ; content_grants_principal_idx valid [^;]*;/ ;/
+an invalid index~s/content_grants_report_id_idx valid/content_grants_report_id_idx not valid/
+no owner of a dashboard~s/;owner_sub text null$/;none/
+an owner of a dashboard that must be set~s/;owner_sub text null$/;owner_sub text not null/
+CASES
+  expect "each of $gr_n changes (another owner, a missing or changed column, a changed or missing check, key, reference or index, dashboards without owner_sub, and the others) fails the check" \
+    "$gr_n" "$gr_fails"
+  expect "an unreadable catalogue and a stray line each fail it" "0/1 0/1" "$(gr_case "") $(gr_case "grants|$GRANTS_TABLE"$'\nx')"
+  unset -f gr_case
+
   echo "Self-test: $st_pass assertion(s) passed, $st_fail failed."
   [ "$st_fail" -eq 0 ] && { echo "Self-test passed."; return 0; }
   echo "Self-test FAILED."; return 1
@@ -3691,6 +3783,8 @@ check "bi_app has signed_out_everywhere, owned by bi_app, with exactly user_sub 
 audit_log_checks "$(audit_log_readout)"
 # The folders (migration 0008_folders.sql, plan 1.6 package 2, ADR 0040): two checks of the catalogue.
 folders_checks "$(folders_readout)"
+# Content permissions (migration 0009_content_permissions.sql, plan 1.6 package 3, ADR 0041): one check of the catalogue.
+grants_check "$(grants_readout)"
 # Its read role and the sessions the scripts open on it (ADR 0038).
 bi_app_session_check .
 ops_role_check

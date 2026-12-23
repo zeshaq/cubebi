@@ -11,8 +11,8 @@
 # writers, checks that no dashboard exists (otherwise it writes nothing and says so), and inserts the same rows the
 # API used to make (reports with an empty description, the dashboard without a date range, the tiles at positions 0 to
 # 6), so an install seeded either way holds the same content apart from ids and times. Each report gets its own creation
-# time, rising in insertion order, so the Reports list shows them in the order the API seed gave. It never changes or
-# deletes a row.
+# time, rising in insertion order, so the Reports list shows them in the order the API seed gave. Everyone gets full access
+# to the seven reports and the dashboard, as to everything that the app creates (ADR 0041). It never changes or deletes a row.
 #
 # The container prefix comes from CUBEBI_URL as scripts/test-api.sh chooses it: http://127.0.0.1:1855x (one optional
 # trailing slash) is a copy (cubebi-rb), http://127.0.0.1:18450 is the stack itself (cubebi; the default), anything
@@ -97,6 +97,10 @@ BEGIN
   INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, p, 1, 4);
   INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, r, 1, 5);
   INSERT INTO public.dashboard_items (dashboard_id, report_id, width, position) VALUES (d, t, 2, 6);
+  -- Without a grant only Admins would see them.
+  INSERT INTO public.content_grants (report_id, principal_type, principal, level)
+    SELECT id, 'everyone', '', 'full' FROM unnest(ARRAY[k, l, c, p, s, r, t]) AS id;
+  INSERT INTO public.content_grants (dashboard_id, principal_type, principal, level) VALUES (d, 'everyone', '', 'full');
   PERFORM set_config('cubebi.seed_demo', d::text, true);
 END
 $seed$;

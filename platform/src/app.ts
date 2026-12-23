@@ -6,7 +6,7 @@
 // unmatched before any route), before the sign-in routes and body parser (plan 1.3 package 4), the query-cancel route
 // before the general Cube route, then the 404s and error handler. The audit log (plan 1.7 package 1, src/audit.ts) is
 // wired here: the store writes a sign-in's record in its transaction, the session checker, the sign-in routes and the
-// refusal hook of the gate and the Cube proxy write theirs after the fact, and the content routes in their transactions.
+// refusal hook of the gate, the Cube proxy and the content routes write theirs after the fact, and the content routes in their transactions.
 // The view-as routes (plan 1.4 package 8, src/routes/viewAs.ts) write theirs in their transactions too, and the ends of a
 // context the platform makes or sees are recorded by the store, the session checker and the sign-out routes.
 import express, { type Express } from 'express';
@@ -63,7 +63,7 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   const sealer = overrides.sealer ?? new Sealer(config.sessionKey);
   const clock = overrides.clock ?? realClock;
   const checker = new SessionChecker({ store, sealer, oidc, clock, log, audit: after });
-  // One refusal hook for the gate, the Cube proxy and the reports route, so that the bound of rule 4 (once per session and entry within 60
+  // One refusal hook for the gate, the Cube proxy and the content routes, so that the bound of rule 4 (once per session and entry within 60
   // seconds, at most 10,000 pairs) is one in this process.
   const onRefused = refusalRecorder(after);
 
@@ -94,10 +94,11 @@ export function createApp(config: Config, pool: pg.Pool, overrides: AuthOverride
   // Every forwarded Cube request carries a token for the person of the session, signed for that request (plan 1.4
   // package 1, ADR 0028).
   registerCubeProxy(app, { cubeUrl: config.cubeUrl, cubeApiSecret: config.cubeApiSecret, onRefused });
-  // The reports route decides one permission from the body (saving Semantic SQL), so it is given the same refusal hook.
+  // The content routes check the person's access to the object (src/contentAccess.ts, ADR 0041), and the reports route also a
+  // permission that depends on the kind of query, so they are given the same refusal hook.
   registerReports(app, pool, onRefused);
-  registerFolders(app, pool);
-  registerDashboards(app, pool);
+  registerFolders(app, pool, onRefused);
+  registerDashboards(app, pool, onRefused);
   // Start and stop a view-as context (plan 1.4 package 8), on this issuer's sessions only.
   registerViewAs(app, pool, config.provider.issuer);
 

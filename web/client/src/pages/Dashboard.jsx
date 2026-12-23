@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, can } from '../api.js';
 import Chart, { DataTable } from '../components/Chart.jsx';
 import { isSqlReport, mayRun, reportHref } from '../components/reportQuery.js';
+import {
+  NOT_SHARED, REPORT_NOT_SHARED, hasReport, isContentRefusal,
+} from '../components/sharing/contentAccess.js';
 import useCubeQuery, { lastRefreshTime } from '../components/useCubeQuery.js';
 import {
   addLanded, addWidth, clearDone, clearReloads, deleteCancel, emptyMessage, errorHome, errorKey, errorPlace, errorWhat,
@@ -60,6 +63,7 @@ import Toast from '../ui/Toast.jsx';
 
 const strings = {
   crumbs: 'Dashboards',
+  dashboard: 'Dashboard',
   edit: 'Edit',
   done: 'Done',
   name: 'Dashboard name',
@@ -116,6 +120,7 @@ const strings = {
   },
   settings: 'Settings',
   settingsFor: (name) => `Settings: ${name}`,
+  unnamed: 'a report not shared with you', // stands for the name of a tile's report that the person may not view
   width: 'Width',
   half: 'Half',
   full: 'Full',
@@ -145,6 +150,37 @@ const CRUMBS = [{ label: strings.crumbs, href: '#/dashboards' }];
 const SLOW_AFTER = 30_000;
 const WIDTHS = [{ id: 1, label: strings.half }, { id: 2, label: strings.full }];
 const META = ['name', 'description', 'date_range'];
+
+/** The name of a tile's report; the server sends none for a report that the person may not view. */
+const nameOf = (item) => (hasReport(item) ? item.report.name : strings.unnamed);
+
+function SettingsButton({ item, onSettings, settingsOpen }) {
+  return (
+    <Button
+      className="tile-settings"
+      data-settings-for={item.id}
+      aria-label={strings.settingsFor(nameOf(item))}
+      aria-expanded={settingsOpen}
+      onClick={() => onSettings(item.id)}
+    >
+      {strings.settings}
+    </Button>
+  );
+}
+
+/** The place of a report that the person may not view (ADR 0041): it says so, names nothing and asks nothing of Cube. */
+function UnsharedTile({ item, editing, onSettings, settingsOpen }) {
+  return (
+    <section className={`card tile${item.width === 2 ? ' wide' : ''}`} data-tile={item.id} data-unshared>
+      {editing && (
+        <div className="tile-head end">
+          <SettingsButton item={item} onSettings={onSettings} settingsOpen={settingsOpen} />
+        </div>
+      )}
+      <EmptyState message={REPORT_NOT_SHARED} />
+    </section>
+  );
+}
 
 function Tile({ item, dateRange, editing, writes, onSettings, settingsOpen }) {
   const [showTable, setShowTable] = useState(false);
@@ -190,17 +226,7 @@ function Tile({ item, dateRange, editing, writes, onSettings, settingsOpen }) {
         <a href={reportHref(item.report, writes)} className="tile-title" title={writes && !sql ? strings.openExplore : strings.openReport}>
           {item.report.name}
         </a>
-        {editing && (
-          <Button
-            className="tile-settings"
-            data-settings-for={item.id}
-            aria-label={strings.settingsFor(item.report.name)}
-            aria-expanded={settingsOpen}
-            onClick={() => onSettings(item.id)}
-          >
-            {strings.settings}
-          </Button>
-        )}
+        {editing && <SettingsButton item={item} onSettings={onSettings} settingsOpen={settingsOpen} />}
       </div>
       {/* The action row (pattern 4): shown on hover and on focus within the tile, always where there is no hover. It is
           hidden by opacity only, so it keeps its place and its controls stay in the Tab order. */}
@@ -367,6 +393,14 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
     document.querySelector(`[data-tile="${panelId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [panelId]);
 
+  if (isContentRefusal(loadError) && !d) {
+    return (
+      <div className="page">
+        <PageHeader crumbs={CRUMBS} title={strings.dashboard} />
+        <EmptyState message={NOT_SHARED} />
+      </div>
+    );
+  }
   if (loadError && !d) {
     return (
       <div className="page">
@@ -396,7 +430,8 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const labelOf = (change) => {
     if (change.kind === 'meta') return '';
     if (change.kind === 'add') return reports.find((c) => c.id === change.reportId)?.name || '';
-    return current.current?.items.find((i) => i.id === change.itemId)?.report?.name || '';
+    const item = current.current?.items.find((i) => i.id === change.itemId);
+    return item ? nameOf(item) : '';
   };
   // A failure is stored under its thing's key (replacing an older failure of the same thing) and brought into view.
   const failed = (error) => {
@@ -755,22 +790,17 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
         <EmptyState message={writes ? (isEditing ? strings.emptyEditing : strings.emptyWrites) : strings.emptyRead} />
       )}
       <div className="dash-grid">
-        {d.items.map((item) => (
-          <Tile
-            key={item.id}
-            item={item}
-            dateRange={shownRange}
-            editing={isEditing}
-            writes={writes}
-            settingsOpen={Boolean(panelItem) && panelItem.id === item.id}
-            onSettings={openSettings}
-          />
-        ))}
+        {d.items.map((item) => {
+          const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
+          return hasReport(item)
+            ? <Tile key={item.id} {...shared} dateRange={shownRange} writes={writes} />
+            : <UnsharedTile key={item.id} {...shared} />;
+        })}
       </div>
       <SidePanel
         open={Boolean(panelItem)}
         focusKey={panelItem ? panelItem.id : null}
-        title={panelItem ? strings.settingsFor(panelItem.report.name) : ''}
+        title={panelItem ? strings.settingsFor(nameOf(panelItem)) : ''}
         onClose={() => setPanelId(null)}
       >
         {panelItem && (
