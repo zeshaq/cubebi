@@ -7,7 +7,7 @@ export default {
   id: 'area',
   label: strings.label,
   order: 40,
-  uses: [],
+  uses: ['series', 'category', 'value', 'referenceLines', 'labels', 'stack'],
   problem: needsCategory,
-  build: ({ resultSet, shape, pal }) => sameForAll({ resultSet, shape, pal, kind: strings.kind, as: 'line', area: true }),
+  build: (input) => sameForAll({ ...input, type: 'area', kind: strings.kind, as: 'line', area: true }),
 };

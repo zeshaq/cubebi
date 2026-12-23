@@ -228,6 +228,11 @@ adds the moves and grants to the audit log's actions. `cubebi-platform` and `cub
 back** is, as for 1.6.1, an owner-decided restore of `bi_app` from that backup: the earlier `cubebi-migrate` refuses a database that
 holds 0009.
 
+**Upgrading to dashboard presets (2.3.6).** Back up the application database before the normal rebuild.
+Migration `0011_dashboard_presets.sql` adds the initially empty preset table and extends the audit log
+checks for shared preset saves and deletions. Existing dashboard permissions are unchanged. To revert to
+an older version, restore the pre-upgrade backup with the owner's approval.
+
 After that deploy, count the content that nobody was given access to:
 
 ```sh

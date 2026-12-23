@@ -184,6 +184,22 @@ describe('the table against the routes', () => {
     expect(PATHS.auditLog).toBe('/api/audit-log');
   });
 
+  it('dashboard presets are read with content.read and written with content.write, as dashboard items', () => {
+    expect(PATHS.dashboardPresets).toBe('/api/dashboards/:id/presets');
+    expect(PATHS.dashboardPreset).toBe('/api/dashboards/:id/presets/:presetId');
+    expect(
+      ROUTE_TABLE.filter((e) => e.path === PATHS.dashboardPresets || e.path === PATHS.dashboardPreset).map(
+        (e) => `${e.method} ${e.path} ${e.permission}`,
+      ),
+    ).toEqual([
+      `GET ${PATHS.dashboardPresets} content.read`,
+      `HEAD ${PATHS.dashboardPresets} content.read`,
+      `POST ${PATHS.dashboardPresets} content.write`,
+      `PUT ${PATHS.dashboardPreset} content.write`,
+      `DELETE ${PATHS.dashboardPreset} content.write`,
+    ]);
+  });
+
   it('the keys of the Cube permission map equal CUBE_PATHS exactly', () => {
     expect([...CUBE_PERMISSIONS.keys()].sort()).toEqual([...CUBE_PATHS].sort());
   });
@@ -721,6 +737,23 @@ describe('the gate, for each role', () => {
       reaches: 'db',
     },
     { method: 'DELETE', path: '/api/dashboards/1/items/1', permission: 'content.write', reaches: 'db' },
+    { method: 'GET', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
+    { method: 'HEAD', path: '/api/dashboards/1/presets', permission: 'content.read', reaches: 'db' },
+    {
+      method: 'POST',
+      path: '/api/dashboards/1/presets',
+      body: { name: 'apitest-unit-preset', view: '', shared: false },
+      permission: 'content.write',
+      reaches: 'db',
+    },
+    {
+      method: 'PUT',
+      path: '/api/dashboards/1/presets/1',
+      body: { name: 'apitest-unit-preset', view: '' },
+      permission: 'content.write',
+      reaches: 'db',
+    },
+    { method: 'DELETE', path: '/api/dashboards/1/presets/1', permission: 'content.write', reaches: 'db' },
     {
       method: 'PUT',
       path: '/api/dashboards/1/order',
@@ -914,6 +947,7 @@ describe('the gate, for each role', () => {
       ['GET', '/api/folders/'],
       ['GET', '/Api/Folders'],
       ['GET', '/api/dashboards/1/items'],
+      ['GET', '/api/dashboards/1/presets/1'],
       ['GET', '/api/dashboards/1/order'],
       ['HEAD', '/api/auth/logout'],
       ['GET', '/api/auth/logout'],

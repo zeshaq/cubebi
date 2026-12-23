@@ -45,9 +45,9 @@ import { FakeClock, MemoryStore, settle } from './helpers/memory.js';
 
 const ACTOR = { sub: 'made-up-sub', name: 'made-up-user' };
 const MIGRATION = new URL('../migrations/0004_audit_log.sql', import.meta.url);
-/** The migration whose action check is the table's today (plan 1.6 package 3 replaced 0008's). */
+/** The action check before presets. */
 const ACTIONS_MIGRATION = new URL('../migrations/0009_content_permissions.sql', import.meta.url);
-/** The one whose object type check is. */
+/** The object type check before presets. */
 const TYPES_MIGRATION = new URL('../migrations/0008_folders.sql', import.meta.url);
 /** A valid detail of a move, and of a grant. */
 const MOVED = { from_folder_id: null, to_folder_id: 4 };
@@ -91,6 +91,18 @@ const VALID: Record<(typeof AUDIT_ACTIONS)[number], AuditInput> = {
     objectId: 9,
     detail: { dashboard_id: 3 },
   },
+  'dashboard.preset.save': {
+    actor: ACTOR,
+    action: 'dashboard.preset.save',
+    objectId: 11,
+    detail: { dashboard_id: 3 },
+  },
+  'dashboard.preset.delete': {
+    actor: ACTOR,
+    action: 'dashboard.preset.delete',
+    objectId: 11,
+    detail: { dashboard_id: 3 },
+  },
   'dashboard.order': { actor: ACTOR, action: 'dashboard.order', objectId: 3, detail: { dashboard_id: 3 } },
   refused: { actor: ACTOR, action: 'refused', objectId: 'POST /api/reports', detail: { role: 'viewer' } },
   'view-as.start': {
@@ -112,17 +124,27 @@ const refusedFor = (input: AuditInput): string => {
 };
 
 describe('the lists', () => {
-  it("the actions are exactly the CHECK of migration 0009 (which replaced 0008's), in the same order", async () => {
+  it('the actions and object types match 0011 and retain those of earlier migrations', async () => {
     const { readFile } = await import('node:fs/promises');
     const sql = await readFile(MIGRATION, 'utf8');
     const now = await readFile(ACTIONS_MIGRATION, 'utf8');
     const check = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(now)?.[1] ?? '';
-    expect([...check.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_ACTIONS]);
+    const latest = await readFile(new URL('../migrations/0011_dashboard_presets.sql', import.meta.url), 'utf8');
+    const actions = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(latest)?.[1] ?? '';
+    const objects =
+      /CONSTRAINT audit_log_object_type_check CHECK \(object_type IN \(([^)]*)\)\)/s.exec(latest)?.[1] ?? '';
+    expect([...actions.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_ACTIONS]);
+    expect([...objects.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_OBJECT_TYPES]);
+    const presets = AUDIT_ACTIONS.filter((a) => a.startsWith('dashboard.preset.'));
+    expect(presets).toEqual(['dashboard.preset.save', 'dashboard.preset.delete']);
+    expect([...check.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(
+      [...AUDIT_ACTIONS].filter((a) => !a.startsWith('dashboard.preset.')),
+    );
     // 0008's list is the same without the moves and grants, 0007's also without the folder actions, and 0004's also
     // without the report actions (0007) and the two view-as actions (0006): nothing went.
     const types8 = await readFile(TYPES_MIGRATION, 'utf8');
     const eighth = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(types8)?.[1] ?? '';
-    const old = AUDIT_ACTIONS.filter((a) => !/\.(move|grant)$/.test(a));
+    const old = AUDIT_ACTIONS.filter((a) => !/\.(move|grant)$/.test(a) && !a.startsWith('dashboard.preset.'));
     expect([...eighth.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(old);
     const before = await readFile(new URL('../migrations/0007_reports.sql', import.meta.url), 'utf8');
     const seventh = /CONSTRAINT audit_log_action_check CHECK \(action IN \(([^)]*)\)\)/s.exec(before)?.[1] ?? '';
@@ -136,7 +158,10 @@ describe('the lists', () => {
     const types =
       /CONSTRAINT audit_log_object_type_check CHECK \(object_type IN \(([^)]*)\)\)/s.exec(types8)?.[1] ?? '';
     expect(now).not.toContain('CONSTRAINT audit_log_object_type_check');
-    expect([...types.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...AUDIT_OBJECT_TYPES]);
+    expect([...AUDIT_OBJECT_TYPES].filter((t) => t !== 'dashboard_preset')).toEqual(
+      [...types.matchAll(/'([^']+)'/g)].map((m) => m[1]),
+    );
+    expect([...AUDIT_OBJECT_TYPES]).toContain('dashboard_preset');
   });
 
   it('the one statement inserts, and nothing in the module updates, deletes or truncates', () => {
@@ -202,6 +227,8 @@ describe('auditRecord: every action and its detail keys', () => {
       'dashboard.item.add': 'ok dashboard_item dashboard_id',
       'dashboard.item.update': 'ok dashboard_item dashboard_id',
       'dashboard.item.remove': 'ok dashboard_item dashboard_id',
+      'dashboard.preset.save': 'ok dashboard_preset dashboard_id',
+      'dashboard.preset.delete': 'ok dashboard_preset dashboard_id',
       'dashboard.order': 'ok dashboard dashboard_id',
       refused: 'refused route role',
       'view-as.start': 'ok - role,groups,country',
@@ -363,6 +390,20 @@ describe('auditRecord: every field against hostile input', () => {
       expect(refusedFor({ ...VALID['dashboard.item.add'], detail: { dashboard_id } })).toBe(
         'audit record refused: detail.dashboard_id',
       );
+      for (const action of ['dashboard.preset.save', 'dashboard.preset.delete'] as const) {
+        expect(refusedFor({ ...VALID[action], detail: { dashboard_id } })).toBe(
+          'audit record refused: detail.dashboard_id',
+        );
+      }
+    }
+    for (const action of ['dashboard.preset.save', 'dashboard.preset.delete'] as const) {
+      const r = auditRecord(VALID[action]);
+      expect(r.objectType).toBe('dashboard_preset');
+      expect(r.objectId).toBe('11');
+      for (const extra of [{ view: 'made-up-view' }, { name: 'made-up-name' }, { view: null, name: null }])
+        expect(refusedFor({ ...VALID[action], detail: { dashboard_id: 3, ...extra } })).toMatch(
+          /^audit record refused: detail/,
+        );
     }
     for (const cascaded_items of ['2', -1, 0.5, null]) {
       expect(refusedFor({ ...VALID['report.delete'], detail: { cascaded_items } })).toBe(

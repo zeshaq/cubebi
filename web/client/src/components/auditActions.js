@@ -29,6 +29,8 @@ export const AUDIT_ACTIONS = [
   'dashboard.item.add',
   'dashboard.item.update',
   'dashboard.item.remove',
+  'dashboard.preset.save',
+  'dashboard.preset.delete',
   'dashboard.order',
   'refused',
   'view-as.start',

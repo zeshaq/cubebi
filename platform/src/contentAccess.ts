@@ -477,6 +477,11 @@ export const CONTENT_CLASSES: ReadonlyMap<string, ContentClass> = new Map<string
   [`PUT ${PATHS.dashboardItem}`, { needs: 'edit', on: 'dashboard' }],
   [`DELETE ${PATHS.dashboardItem}`, { needs: 'edit', on: 'dashboard' }],
   [`PUT ${PATHS.dashboardOrder}`, { needs: 'edit', on: 'dashboard' }],
+  // A personal preset needs only view on this dashboard. Shared writes also check edit in the handler.
+  ...both(PATHS.dashboardPresets, { needs: 'view', on: 'dashboard' }),
+  [`POST ${PATHS.dashboardPresets}`, { needs: 'view', on: 'dashboard' }],
+  [`PUT ${PATHS.dashboardPreset}`, { needs: 'view', on: 'dashboard' }],
+  [`DELETE ${PATHS.dashboardPreset}`, { needs: 'view', on: 'dashboard' }],
   ...both(PATHS.people, { exempt: 'exact sign-in name lookup by role, no content' }),
   ...both(PATHS.reportGrants, { needs: 'full', on: 'report' }),
   [`PUT ${PATHS.reportGrants}`, { needs: 'full', on: 'report' }],

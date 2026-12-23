@@ -69,6 +69,8 @@ export const AUDIT_ACTIONS = [
   'dashboard.item.add',
   'dashboard.item.update',
   'dashboard.item.remove',
+  'dashboard.preset.save',
+  'dashboard.preset.delete',
   'dashboard.order',
   'refused',
   'view-as.start',
@@ -79,7 +81,15 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 export const AUDIT_OUTCOMES = ['ok', 'refused', 'failed'] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
 
-export const AUDIT_OBJECT_TYPES = ['chart', 'report', 'folder', 'dashboard', 'dashboard_item', 'route'] as const;
+export const AUDIT_OBJECT_TYPES = [
+  'chart',
+  'report',
+  'folder',
+  'dashboard',
+  'dashboard_item',
+  'dashboard_preset',
+  'route',
+] as const;
 export type AuditObjectType = (typeof AUDIT_OBJECT_TYPES)[number];
 
 /** The post-redeem failures of a callback, the only failed sign-ins with a person Keycloak vouched for (rule 4). */
@@ -182,6 +192,8 @@ export const ACTION_SPEC: Readonly<Record<AuditAction, ActionSpec>> = {
   'dashboard.item.add': { outcome: 'ok', objectType: 'dashboard_item', detail: { dashboard_id: 'id' } },
   'dashboard.item.update': { outcome: 'ok', objectType: 'dashboard_item', detail: { dashboard_id: 'id' } },
   'dashboard.item.remove': { outcome: 'ok', objectType: 'dashboard_item', detail: { dashboard_id: 'id' } },
+  'dashboard.preset.save': { outcome: 'ok', objectType: 'dashboard_preset', detail: { dashboard_id: 'id' } },
+  'dashboard.preset.delete': { outcome: 'ok', objectType: 'dashboard_preset', detail: { dashboard_id: 'id' } },
   'dashboard.order': { outcome: 'ok', objectType: 'dashboard', detail: { dashboard_id: 'id' } },
   refused: { outcome: 'refused', objectType: 'route', detail: { role: 'role' } },
   'view-as.start': {
@@ -314,7 +326,7 @@ function cutName(name: string): string {
  * - the subject: a non-empty string (as public.sessions accepts it);
  * - the username: a string (empty when the token had none), cut to 255 characters;
  * - the action: one of AUDIT_ACTIONS; its outcome and object type are fixed by the action;
- * - the object id: absent for actions without an object; a positive integer for chart, report, folder, dashboard and dashboard_item;
+ * - the object id: absent for actions without an object; a positive integer for chart, report, folder, dashboard, dashboard_item and dashboard_preset;
  *   for route the name of a permission table entry (routeEntryNames), never anything else;
  * - detail: a plain object with exactly the action's keys, each a code of its list or a value of its kind; a grant's principal
  *   fits its principal_type (principalFits).

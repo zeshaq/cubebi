@@ -1,0 +1,43 @@
+.result-table { min-width: 0; max-width: 100%; }
+.result-table .data-table { border-collapse: separate; border-spacing: 0; }
+.result-table .data-table.sized { table-layout: fixed; width: 0; }
+.result-table .sized :is(th, td), .result-table .table-action button {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.result-table thead th { z-index: 2; }
+.result-table .pinned { position: sticky; z-index: 1; background: var(--surface); }
+.result-table tbody th { position: static; top: auto; }
+.result-table tbody th.pinned { position: sticky; }
+.result-table .pin-edge { box-shadow: inset -1px 0 var(--control-border); }
+.result-table :is(thead, tfoot) .pinned { z-index: 3; }
+.result-table tfoot :is(td, th) {
+  position: sticky; top: auto; bottom: 0; z-index: 2; border-top: 1px solid var(--control-border);
+  background: var(--surface); font-weight: 600;
+}
+.result-table .subtotal > * { font-weight: 600; background: var(--code); }
+.result-table .table-action button {
+  color: var(--accent); background: transparent; border: 0; min-height: 0;
+  display: block; width: 100%; font: inherit; padding: 0; text-align: inherit;
+}
+.result-table .table-action button:focus-visible { outline-offset: -2px; }
+.result-table .table-action button:hover { text-decoration: underline; }
+.result-table nav { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: center; margin: 8px 0; font-size: 12px; }
+.result-table nav button { min-height: 28px; padding: 3px 8px; font-size: inherit; }
+.result-table nav [aria-disabled=true] { opacity: .55; cursor: default; }
+.result-table nav span { margin-inline: 8px; font-variant-numeric: tabular-nums; }
+.paper .result-table :is(th, td) { position: static; }
+
+.table-settings { margin-block: 12px; font-size: 13px; }
+.table-settings summary { cursor: pointer; font-weight: 600; padding-block: 6px; }
+.table-settings fieldset {
+  margin: 8px 0; padding: 12px; min-inline-size: 0; border: 1px solid var(--border); border-radius: var(--radius-m);
+  display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center;
+}
+.table-settings legend { font-weight: 600; }
+.table-settings ol { margin: 0; padding: 0; width: 100%; list-style: none; }
+.table-settings li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-block: 4px; }
+.table-settings li span { flex: 1 1 100px; overflow-wrap: anywhere; }
+.table-settings li input { width: 78px; }
+.table-settings li button { padding: 4px 8px; }
+.table-settings > .field { display: inline-flex; margin-right: 12px; }
+.table-settings input[type=checkbox] { margin-right: 5px; }
