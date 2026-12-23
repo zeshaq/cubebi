@@ -86,7 +86,7 @@ describe('resume', () => {
     await expect(controlSchedule(db, 7, 'resume')).resolves.toBe(true);
     expect(calls).toEqual([
       { text: SELECT, values: [7] },
-      { text: 'SELECT now() AS now', values: undefined },
+      { text: 'SELECT clock_timestamp() AS now', values: undefined },
       { text: RESUME_UPDATE, values: [7, NEXT] },
     ]);
     expect(readSchedule).toHaveBeenCalledWith(FORM);
@@ -113,6 +113,6 @@ describe('resume', () => {
     });
     const { db, calls } = fakeDb([{ rows: [row('paused')] }, { rows: [{ now: DB_NOW }] }]);
     await expect(controlSchedule(db, 7, 'resume')).rejects.toThrow('bad form');
-    expect(calls.map((call) => call.text)).toEqual([SELECT, 'SELECT now() AS now']);
+    expect(calls.map((call) => call.text)).toEqual([SELECT, 'SELECT clock_timestamp() AS now']);
   });
 });

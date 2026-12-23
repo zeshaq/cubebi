@@ -35,7 +35,7 @@ export async function controlSchedule(
     return true;
   }
   if (row.state !== 'paused') return false;
-  const { rows: nowRows } = await db.query<{ now: Date }>('SELECT now() AS now');
+  const { rows: nowRows } = await db.query<{ now: Date }>('SELECT clock_timestamp() AS now');
   const now = nowRows[0]?.now;
   if (!now) throw new Error('database returned no now()');
   const next = nextRun(readSchedule(row.form), now);

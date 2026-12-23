@@ -15,12 +15,21 @@ async function run() {
   }
   const connectionString = process.env.APP_DB_URL;
   if (!connectionString) throw Error();
-  const pool = new pg.Pool({ connectionString, max: 6, connectionTimeoutMillis: 10000 });
+  const pool = new pg.Pool({
+    connectionString,
+    max: 6,
+    keepAlive: true,
+    query_timeout: 15000,
+    connectionTimeoutMillis: 10000,
+  });
   pool.on('error', () => console.error('Idle worker connection failed'));
   const leader = await pool.connect();
   // Loss of this connection releases the single-worker lock. Stop immediately
   // so the replacement can recover unfinished, repeatable work.
-  leader.on('error', () => process.exit(1));
+  leader.on('error', () => {
+    console.error('Worker lost database lock connection');
+    process.exit(1);
+  });
   let stopping = false;
   const stop = () => {
     stopping = true;
@@ -29,11 +38,21 @@ async function run() {
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
   const boss = makeQueue(connectionString);
-  await leader.query('SELECT pg_advisory_lock(417,1)');
+  while (!(await leader.query<{ active: boolean }>('SELECT pg_try_advisory_lock(417,1) AS active')).rows[0]?.active) {
+    await writeFile(heartbeat, 'standby');
+    await sleep(2000);
+    if (stopping) {
+      leader.release(true);
+      await pool.end();
+      return;
+    }
+  }
   await boss.start();
   await recover(pool, boss, handlers);
   let running: Promise<void> | undefined;
   while (!stopping) {
+    // Probe the session holding the lock, independently of the pool.
+    await leader.query('SELECT 1');
     await tick(pool, boss, handlers);
     await writeFile(heartbeat, 'ok');
     if (!running && handlers.size) {
@@ -41,7 +60,10 @@ async function run() {
         () => {
           running = undefined;
         },
-        () => process.exit(1),
+        () => {
+          console.error('Worker dispatch failed; restart required for recovery');
+          process.exit(1);
+        },
       );
     }
     for (let i = 0; i < 20 && !stopping; i++) await sleep(1000);

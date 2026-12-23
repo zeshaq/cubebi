@@ -81,6 +81,18 @@ try {
   await query("UPDATE public.schedules SET form='{}',next_run_at=now()");
   await tick(pool,boss,handlers);
   assert.equal((await query("SELECT id FROM public.schedules WHERE reason='bad_schedule'")).length,2);
+  // Simulate a final write that cannot commit. A non-repeatable job must
+  // be marked interrupted on restart and must never execute twice.
+  await query(`INSERT INTO public.job_runs(schedule_id,person_sub,kind,target_id,planned_for,trigger)
+    VALUES(2,'owner2','report.run',2,now(),'now')`);
+  const once=new Map([['report.run',{repeatable:false,run:async()=>{runs.push(99);}}]]);
+  await recover(pool,boss,once);
+  await query("ALTER TABLE public.job_runs ADD CHECK (status<>'ok') NOT VALID");
+  await assert.rejects(dispatch(pool,boss,once),/Dispatch failed/);
+  await recover(pool,boss,once);
+  await dispatch(pool,boss,once);
+  assert.equal(runs.filter(n=>n===99).length,1);
+  assert.equal((await query("SELECT reason FROM public.job_runs ORDER BY id DESC LIMIT 1"))[0].reason,'interrupted');
   console.log('Worker smoke test passed.');
 }finally{
   await boss.stop();

@@ -23,7 +23,7 @@ docker compose -f docker-compose.yml -f docker-compose.worker.yml up -d --wait w
 docker compose -f docker-compose.yml -f docker-compose.worker.yml ps worker
 ```
 
-A healthy worker has completed a database tick within the last minute. Only one worker owns the database lock. It checks every 20 seconds. Two jobs can run at once, with a limit of one per person. After downtime, only the latest due time within six hours runs. A missed count is capped at 1,000. Repeatable failures retry after one and five minutes, with at most three attempts. The deadline per attempt is five minutes. Five consecutive failures stop a schedule.
+A healthy worker has ticked or checked its standby lock within the last minute. Only one worker owns the database lock. It checks every 20 seconds. Two jobs can run at once, with a limit of one per person. After downtime, only the latest due time within six hours runs. A missed count is capped at 1,000. Repeatable failures retry after one and five minutes, with at most three attempts. The deadline per attempt is five minutes. Five consecutive failures stop a schedule.
 
 For an existing schedule, an operator with local container access can pause or resume future runs. Replace 42 with its numeric ID. Pause leaves work already dispatched alone. Resume calculates the next time from the current database clock. A stopped schedule cannot be resumed this way.
 
