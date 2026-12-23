@@ -75,7 +75,8 @@ export function dashboardFile(title, description, layout, items) {
     formatVersion: 1,
     title,
     description: description ?? '',
-    settings: { dateRange: null, timeZone: null, crossFilter: Boolean(layout.crossFilter) },
+    settings: { dateRange: null, timeZone: null, crossFilter: Boolean(layout.crossFilter),
+      ...(layout.refresh === undefined ? {} : { refresh: layout.refresh }) },
     widgets: layout.widgets.map(mapWidget),
   };
 }
@@ -142,5 +143,6 @@ export function readDashboardFile(text, items) {
   for (const [uid, queue] of queues) {
     if (queue.length > 0) throw new Error(`Dashboard file does not use every available report: ${uid}`);
   }
-  return { widgets, crossFilter: document.settings.crossFilter };
+  const { refresh, crossFilter } = document.settings;
+  return { widgets, crossFilter, ...(refresh === undefined ? {} : { refresh }) };
 }

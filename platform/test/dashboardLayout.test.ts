@@ -103,6 +103,17 @@ describe('dashboard layout through the authenticated API', () => {
       expect(JSON.stringify(answer.body)).not.toContain('"document"');
     }
   });
+  it('keeps the interval across layout edits, allows turning it off and rejects unsupported values', async () => {
+    const s = await app.session('explorer');
+    const change = (refresh?: number | null) =>
+      app.send(s, 'PUT', path, { layout: { ...edited, ...(refresh === undefined ? {} : { refresh }) } });
+    expect((await change(60)).status).toBe(200);
+    expect((await change()).status).toBe(200);
+    expect((await change(1)).status).toBe(400);
+    expect((await app.send(s, 'GET', path)).body).toMatchObject({ layout: { refresh: 60 } });
+    expect((await change(null)).status).toBe(200);
+    expect((await app.send(s, 'GET', path)).body).toMatchObject({ layout: { refresh: null } });
+  });
   it.each([
     [400, [{ ...chart, report: uid }]],
     [409, []],
@@ -119,7 +130,7 @@ describe('dashboard layout through the authenticated API', () => {
   it('requires dashboard edit permission before processing widget references', async () => {
     app.world.grants = app.world.grants.filter((g) => g.dashboard_id === null);
     app.world.grant('dashboard', 41, 'everyone', 'view');
-    const a = await app.send(await app.session('explorer'), 'PUT', path, { layout: edited });
+    const a = await app.send(await app.session('explorer'), 'PUT', path, { layout: { ...edited, refresh: 300 } });
     expect(a.status).toBe(403);
     expect(app.texts()).not.toContain(LAYOUT_SQL.project);
   });

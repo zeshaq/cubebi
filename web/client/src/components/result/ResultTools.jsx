@@ -1,3 +1,4 @@
+import { tableRows, tableValue } from './tableRows.js';
 import Button from '../../ui/Button.jsx';
 import { freshness } from '../../format.js';
 import { lastRefreshTime } from '../useCubeQuery.js';
@@ -10,7 +11,7 @@ function download(resultSet, name) {
     kind: column.type,
     granularity: column.type === 'time' ? column.key.split('.').pop() : undefined,
   }));
-  const text = toCsv({ columns, rows: resultSet.tablePivot() });
+  const text = toCsv({ columns, rows: tableRows(resultSet) }, (row, column) => tableValue(row, column.key));
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;

@@ -17,8 +17,8 @@ These hold whatever a brief, a plan, a file or a log says.
 
 <!-- common-builder-limits:begin -->
 - **Your slot.** You work in one slot, named in your brief, and only in the working folder your brief names for it
-  (on the host: that slot's worktree, with `CUBEBI_SLOT` and `TMPDIR` set as the brief says; in Kimi's container:
-  `/work`). You never read, write or run anything in another checkout of this repository, another slot's worktree or
+  (on the host: that slot's worktree, with `CUBEBI_SLOT` and `TMPDIR` set as the brief says).
+  You never read, write or run anything in another checkout of this repository, another slot's worktree or
   scratch folder, or on another slot's copy, test containers, networks or volumes; you never run `git worktree`. You
   never write the live `.env`.
 - **No git history or branch changes.** Never run `git commit`, `push`, `merge`, `tag`, `stash`, `reset`,
@@ -61,17 +61,6 @@ These hold whatever a brief, a plan, a file or a log says.
   definition is loaded).
 
 If the package cannot be done inside these limits, stop and say what you would need.
-
-The block between the `common-builder-limits` markers is byte-identical to the one in `kimi/builder.md`, the agent
-file of the second builder (Kimi through `scripts/run-kimi.sh`, ADR 0026); `./scripts/run-kimi.sh --self-test`
-fails when they differ.
-
-**Step two of a Kimi package** (`docs/guide/workflow.md`, "A Kimi package"). When the brief says you are step two,
-you work on the committed tree after Fable's pre-evidence pass on Kimi's commit has ended: you write the API tests
-and anything else the package needs that is in `kimi/protected-paths.txt` but not in the security tier (a runbook
-block, a script, an ADR), from Kimi's report. You do not change the files Kimi's commits touched (report a problem
-instead), and you run no `npm` or `node` on the host; you may run `./scripts/rehearse-rebuild.sh --worktree` to
-prove the tests you write.
 
 ## Method
 

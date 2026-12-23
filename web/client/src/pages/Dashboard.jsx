@@ -6,6 +6,8 @@ import LayoutFile from '../components/dashboard/LayoutFile.jsx';
 import { filterQuery } from '../components/dashboardQuery.js';
 import DashboardCanvas from '../components/dashboard/DashboardCanvas.jsx';
 import WidgetSettings, { WidgetTools } from '../components/dashboard/WidgetSettings.jsx';
+import { refreshOptions, scheduleRefresh } from '../components/dashboard/refresh.js';
+import usePresentation from '../components/dashboard/usePresentation.js';
 import useDashboardView from '../components/dashboard/useDashboardView.js';
 import ViewChips from '../components/dashboard/ViewChips.jsx';
 import { walk } from '../components/dashboard/layoutChanges.js';
@@ -84,6 +86,11 @@ const strings = {
   viewChanged: 'Changed for this view',
   viewChangedTitle: 'This view uses another date range than the saved one. Nothing is saved.',
   resetView: 'Reset to saved',
+  refresh: 'Auto-refresh',
+  refreshOff: 'Off',
+  refreshFailed: 'Could not refresh this dashboard. Showing the last result until the next attempt.',
+  present: 'Present',
+  exitPresentation: 'Exit presentation',
   description: 'Description',
   addReport: 'Add saved report…',
   addReportLabel: 'Add saved report',
@@ -197,7 +204,7 @@ function UnsharedTile({ item, editing, onSettings, settingsOpen }) {
   );
 }
 
-function Tile({ item, view, widget, onPick, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
+function Tile({ item, cycle, view, widget, onPick, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
   const [showTable, setShowTable] = useState(false);
   const sql = isSqlReport(item.report);
   const allowed = mayRun(item.report, can);
@@ -211,6 +218,13 @@ function Tile({ item, view, widget, onPick, height = 280, title, dateRange, edit
   const {
     loading, slow, stopped, error, reference, retry, stop, resultSet, query: loaded, loadedAt,
   } = useCubeQuery(allowed ? query : null, { slowAfter: SLOW_AFTER, kind: sql ? 'sql' : 'json' });
+  // A newly mounted tile already loads its query. Never interrupt a slow query or restart a stopped one.
+  const lastCycle = useRef(cycle);
+  useEffect(() => {
+    const changed = lastCycle.current !== cycle;
+    lastCycle.current = cycle;
+    if (changed && allowed && !loading && !stopped && !isRoleRefusal(error)) retry();
+  }, [cycle, allowed, loading, stopped, error, retry]);
   const type = sql ? 'table' : item.report.viz?.type || 'table';
   // The freshness belongs to the result shown: none once the tile has stopped waiting or failed.
   const fresh = resultSet && !stopped && !error ? freshness(lastRefreshTime(resultSet), loadedAt, strings) : null;
@@ -423,6 +437,36 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
     if (panelId === null || window.matchMedia('(min-width: 1200px)').matches) return;
     document.querySelector(`[data-tile="${panelId}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [panelId]);
+
+  const presentation = usePresentation(Boolean(d));
+  const { presenting } = presentation;
+  const [cycle, setCycle] = useState(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const refresh = d?.layout?.refresh;
+  const pause = isEditing || unsaved || shareOpen || accessLost;
+  useEffect(() => {
+    if (pause || !refresh) return;
+    return scheduleRefresh(refresh, async (signal) => {
+      // Re-check sharing before refreshing. Only tiles still present and readable get a new query.
+      try {
+        const next = await api.get(path, { signal });
+        if (signal.aborted) return;
+        current.current = next;
+        setD(next);
+        setCycle(n => n + 1);
+        setRefreshFailed(false);
+      } catch (e) {
+        if (signal.aborted) return;
+        if ([401, 403, 404].includes(e.status) || isContentRefusal(e.message) || isRoleRefusal(e.message)) {
+          current.current = null;
+          setD(null);
+          setLoadError(e.message);
+        } else {
+          setRefreshFailed(true);
+        }
+      }
+    });
+  }, [path, refresh, pause]);
 
   if (isContentRefusal(loadError) && !d) {
     return (
@@ -712,7 +756,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   const renderChart = (widget, item, height) => {
     const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
     return hasReport(item)
-      ? <Tile view={view} widget={widget}
+      ? <Tile cycle={cycle} view={view} widget={widget}
           onPick={!isEditing && layout?.crossFilter && widget?.crossFilter !== false
             ? pick => change({ cross: new Map(view.cross).set(widget.id, [pick]) }) : undefined}
           key={item.id} {...shared} dateRange={shownRange} writes={roleWrites} title={widget?.title} height={height} />
@@ -775,9 +819,9 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
   };
 
   return (
-    <div className={`page wide dashboard-page${panelOpen || shareOpen ? ' with-panel' : ''}`}>
+    <div className={`page wide dashboard-page${presenting ? ' dashboard-presenting' : ''}${panelOpen || shareOpen ? ' with-panel' : ''}`}>
       <PageHeader
-        crumbs={CRUMBS}
+        crumbs={presenting ? [] : CRUMBS}
         title={d.name}
         heading={isEditing && (
           <MetaInput
@@ -795,6 +839,11 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
                 {DATE_RANGES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
               </select>
             </Field>
+            {!isEditing && !shareOpen && (
+              <Button ref={presentation.button} onClick={presentation.toggle} aria-pressed={presenting}>
+                {presenting ? strings.exitPresentation : strings.present}
+              </Button>
+            )}
             {marked && (
               <span className="view-changed">
                 <Badge title={strings.viewChangedTitle}>{strings.viewChanged}</Badge>
@@ -803,8 +852,8 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
             )}
           </>
         )}
-        primary={writes && <Button onClick={toggleEditing}>{editing ? strings.done : strings.edit}</Button>}
-        share={mayShare(d, roleWrites) && <Button onClick={() => { closeSettings(); setShareOpen(true); }}>Share</Button>}
+        primary={!presenting && writes && <Button onClick={toggleEditing}>{editing ? strings.done : strings.edit}</Button>}
+        share={!presenting && mayShare(d, roleWrites) && <Button onClick={() => { closeSettings(); setShareOpen(true); }}>Share</Button>}
         more={isEditing && mayManage(d) ? [{
           id: 'delete',
           label: strings.deleteDashboard,
@@ -812,6 +861,7 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
           onSelect: () => setDel({ ...closedDelete, open: true }),
         }] : []}
       />
+      {refresh && !pause && refreshFailed && <p role="status">{strings.refreshFailed}</p>}
       {accessLost && <ContentRefused title="dashboard" />}
       {headerErrors.length > 0 && <div className="save-errors">{errorBlocks(headerErrors)}</div>}
       {isEditing && (
@@ -845,6 +895,13 @@ export default function Dashboard({ id, navigate, tellUnsaved }) {
             <label><input type="checkbox" checked={layout.crossFilter}
               onChange={e => { save({ kind: 'layout', op: 'crossFilter', value: e.target.checked }); }} />
               Cross-filter charts</label>
+            <Field label={strings.refresh} inline>
+              <select aria-label={strings.refresh} value={refresh ?? ''}
+                onChange={e => save({ kind: 'layout', op: 'refresh', value: Number(e.target.value) || null })}>
+                <option value="">{strings.refreshOff}</option>
+                {refreshOptions.map(([seconds, label]) => <option key={seconds} value={seconds}>{label}</option>)}
+              </select>
+            </Field>
             <LayoutFile dashboard={d} disabled={unsaved} onImport={next => {
               save({ kind: 'layout', op: 'replace', layout: next });
             }} />

@@ -11110,3 +11110,13 @@ model descriptions. Scheduled execution and live AI evaluation remain open.
 
 The isolated stack passed 204 checks. Platform tests, browser checks for dashboard links and model
 descriptions, and chart rendering checks cover this batch.
+
+## 2026-12-23 · Dashboard presentation, refresh, numeric formats and builder cleanup
+
+Dashboard authors can save an automatic refresh interval. Viewers can present the dashboard full-screen.
+Refresh pauses while the tab is hidden and checks access before querying tiles again.
+Numeric cells follow model currency and precision. Missing measures stay blank in CSV and show a dash in tables.
+
+Retired the Kimi launcher, container definition, managed policy, slot resources and CI step at the owner's request.
+The project uses Codex and OpenCode with Muse. Claude agent models, permissions and fallback instructions remain.
+Historical decisions and review records still describe the former builder.

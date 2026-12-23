@@ -1,5 +1,7 @@
 # ADR 0027: Parallel builders
 
+> The Kimi provisions in this record were retired on 2026-12-23. See the [active workflow](/guide/workflow) for current builder and test slots.
+
 **Status:** Accepted · **Date:** 2026-12-11 · **Applies from:** epic 1.1, package 8 (task 1.1.8) · **Amends:**
 [ADR 0017](/decisions/0017-orchestrator-builder-reviewer) (its consequence "only one builder runs at a time") and
 [ADR 0026](/decisions/0026-kimi-second-builder) (one Kimi run, network and sign-in volume per slot) · **Amended by:**

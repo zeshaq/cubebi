@@ -75,7 +75,7 @@
 #             how many are that slot's.
 #   both      a change to the meta records (the captures were taken of another repository or slot, with other options,
 #             or by another copy of this script or of slots.sh) is a failure; so is a change to slot S's .git entry.
-#   both      a volume that is not throwaway (a live one, or Kimi's cubebi-kimi-home… and cubebi-kimi-guard…) removed or
+#   both      a volume that is not throwaway removed or
 #             recreated is a failure whatever the slot; a throwaway copy or test volume of another slot that was not
 #             quiet is a CHECK item (L9).
 #   reviewer  everything of slot S, of the live stack and of every quiet slot must be identical.
@@ -737,10 +737,6 @@ PY
         *) text="cubebi ${section/-/ } of slot $rslot ($cls) $text" ;;
       esac
       other_level "$rslot"
-      # A volume that is never throwaway (Kimi's sign-in and guard volumes) removed or recreated fails in any slot.
-      if [ "$section" = volume ] && [ "$kind" != added ] && [ "${cls#* }" = kimi-standing ]; then
-        level=FAIL; text="$text (a volume that is not throwaway was removed or recreated)"
-      fi
       # A foreign container joined to a cubebi network fails in any slot.
       if [ "$section" = network-member ] && [ "$kind" = added ] && [[ "${key#* }" != cubebi-* ]]; then
         level=FAIL; text="a container of another project joined the cubebi network ${key%% *}: ${key#* }"
@@ -1468,14 +1464,6 @@ self_test() {
   cmp w2.txt w3.txt builder
   expect "slot 2's copy recreated while slot 2 was not quiet: CHECK (L9)" 0 "$rc"
   expect "  ... its throwaway volume listed with old and new value" 0 "$(has "CHECK cubebi volume of slot 2 (2 copy) changed: cubebi-rb2-pgdata (was slot 2 copy; created 2026-12-11T09:00:00Z")"
-  local kh2a kh2b
-  kh2a=$'volume\tcubebi-kimi-home2\tslot 2 kimi-standing; created 2026-12-01T09:00:00Z'
-  kh2b=$'volume\tcubebi-kimi-home2\tslot 2 kimi-standing; created 2026-12-11T10:00:00Z'
-  mk w0.txt w4.txt "$cubebi"$'\n'"$kh2a"; mk w1.txt w5.txt "$cubebi"$'\n'"$kh2b"
-  cmp w4.txt w5.txt builder
-  expect "cubebi-kimi-home2 recreated fails even while slot 2 was not quiet" 1 "$rc"
-  cmp w4.txt w5.txt reviewer
-  expect "  ... for a reviewer too" 1 "$rc"
   rm -f "$M8-slot2/new-file.txt"; ev 2 agent-end "builder pkg2 done"
 
   echo "Case 34: a builder in slot 2 ended mid-run, and the orchestrator committed there (events logged): CHECK"

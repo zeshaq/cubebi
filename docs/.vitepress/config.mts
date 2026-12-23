@@ -47,7 +47,7 @@ const adrs = [
   ['0023-realm-as-versioned-scripts', '0023 The realm as versioned scripts'],
   ['0024-cube-configuration-in-an-image', '0024 Cube configuration in an image'],
   ['0025-sign-in-and-sessions', '0025 Sign-in and sessions'],
-  ['0026-kimi-second-builder', '0026 Kimi as a second builder'],
+  ['0026-kimi-second-builder', '0026 Retired second builder'],
   ['0027-parallel-builders', '0027 Parallel builders'],
   ['0028-per-user-cube-tokens', '0028 A Cube token per person'],
   ['0029-sql-protocol-closed', '0029 SQL protocol closed'],
