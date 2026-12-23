@@ -2,7 +2,8 @@
 // viz (or an empty viz) is refused with 400 (it used to answer 500); a name that is not a string is refused with 400
 // (the old server stored its text form and answered 201, or 200 for a PUT); reordering the tiles of a dashboard
 // that does not exist answers 404 (it used to answer 204); deleting a report or dashboard that does not exist still
-// answers 204.
+// answers 204. An id above what a serial column holds is refused with 400 wherever a dashboard's route takes one (it used
+// to answer 500; task 1.1.14; a report's own path is in reports.test.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, objects, uniqueName, deletedReportId, deletedDashboardId, QUERY, useSession } from './lib.mjs';
@@ -54,6 +55,34 @@ test('a dashboard with a null or non-string name is refused with 400', async (t)
     assert.equal(res.status, 400, `PUT ${JSON.stringify(body)}`);
   }
   assert.equal((await api('GET', `/api/dashboards/${d.id}`)).body.name, d.name, 'a refused PUT changes nothing');
+});
+
+test('an id above 2147483647 is refused with 400 as a dashboard, a tile, a report_id and in itemIds, and changes nothing', async (t) => {
+  const o = objects(t);
+  const d = await o.dashboard();
+  const c = await o.report();
+  const tile = await o.tile(d.id, c.id);
+  const before = (await api('GET', `/api/dashboards/${d.id}`)).body;
+  const above = 2147483648;
+  for (const [method, path, body] of [
+    ['GET', `/api/dashboards/${above}`],
+    ['PUT', `/api/dashboards/${above}`, { name: uniqueName('badid') }],
+    ['PUT', `/api/dashboards/${above}`, { folder_id: null }],
+    ['DELETE', `/api/dashboards/${above}`],
+    ['POST', `/api/dashboards/${above}/items`, { report_id: c.id }],
+    ['POST', `/api/dashboards/${d.id}/items`, { report_id: above }],
+    ['POST', `/api/dashboards/${d.id}/items`, { report_id: String(above) }],
+    ['PUT', `/api/dashboards/${above}/items/${tile.id}`, { width: 2 }],
+    ['PUT', `/api/dashboards/${d.id}/items/${above}`, { width: 2 }],
+    ['DELETE', `/api/dashboards/${above}/items/${tile.id}`],
+    ['DELETE', `/api/dashboards/${d.id}/items/${above}`],
+    ['PUT', `/api/dashboards/${above}/order`, { itemIds: [tile.id] }],
+    ['PUT', `/api/dashboards/${d.id}/order`, { itemIds: [tile.id, above] }],
+  ]) {
+    const res = await api(method, path, body);
+    assert.deepEqual([res.status, res.body], [400, { error: 'bad id' }], `${method} ${path} ${JSON.stringify(body)}`);
+  }
+  assert.deepEqual((await api('GET', `/api/dashboards/${d.id}`)).body, before);
 });
 
 test('reordering the tiles of a dashboard the test deleted answers 404', async (t) => {

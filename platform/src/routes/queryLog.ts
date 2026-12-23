@@ -8,7 +8,7 @@ import type { Express } from 'express';
 import type pg from 'pg';
 import { wrap } from '../errors.js';
 import { PATHS } from '../permissions.js';
-import type { Body } from '../validate.js';
+import { wholeNumber, type Body } from '../validate.js';
 
 /**
  * Whether the X-Cubebi-Internal header carries the internal token. Constant-time for tokens of the right length; a
@@ -147,9 +147,9 @@ export async function storeRecords(query: QueryFn, rows: unknown[][]): Promise<S
   return { stored, skipped: rows.length - stored, codes: [...codes].sort() };
 }
 
-/** GET /api/query-log?limit: 100 when absent or not a number, else clamped to 1..1000. */
+/** GET /api/query-log?limit: 100 when absent, 0 or not a number, 400 for a fraction, else clamped to 1..1000. */
 export function queryLogLimit(raw: unknown): number {
-  return Math.min(Math.max(Number(raw) || 100, 1), 1000);
+  return Math.min(Math.max(wholeNumber(raw, 'limit') || 100, 1), 1000);
 }
 
 export function registerQueryLog(app: Express, pool: pg.Pool, internalToken: string): void {
