@@ -2,9 +2,32 @@ import { useEffect, useState } from 'react';
 import SidePanel from '../../ui/SidePanel.jsx';
 import Button from '../../ui/Button.jsx';
 import { pickOf } from './filters.js';
+import { loadMeta } from '../../api.js';
+import ModelLink from './ModelLink.jsx';
+import { externalLinksOf, linksOf } from './linkQuery.js';
 import { safeLink } from './safeLink.js';
 
 const displayValue = (value) => (value === null || value === undefined ? '∅' : value === '' ? '(empty)' : String(value));
+
+function ModelLinks({ mark, onClose }) {
+  const [meta, setMeta] = useState(null);
+  useEffect(() => {
+    let live = true;
+    loadMeta().then(data => { if (live) setMeta(data); }, () => {});
+    return () => { live = false; };
+  }, []);
+  if (!meta) return null;
+  return mark.parts.flatMap(part => {
+    if (part.grain || part.value == null) return [];
+    const view = meta.find(cube => cube.name === part.member.split('.')[0]);
+    const dimension = view?.dimensions?.find(d => d.name === part.member);
+    if (!dimension) return [];
+    const outside = externalLinksOf(dimension, view).map(link => ({ ...link, member: part.member }));
+    return [...linksOf(dimension, view), ...outside].map(link => (
+      <ModelLink key={JSON.stringify([link.hidden, part.value])} mark={mark} link={link} meta={meta} onClose={onClose} />
+    ));
+  });
+}
 
 export default function ValueMenu({ source, onClose, onDrill, onFilter }) {
   const [copied, setCopied] = useState(false);
@@ -83,6 +106,7 @@ export default function ValueMenu({ source, onClose, onDrill, onFilter }) {
           <Button onClick={() => onDrill()}>Drill</Button>
         </div>
       )}
+      {!!parts.length && !mark.copyOnly && <ModelLinks mark={mark} onClose={onClose} />}
       {linkHref && (
         <p>
           <a href={linkHref} target="_blank" rel="noopener noreferrer">Open link</a>

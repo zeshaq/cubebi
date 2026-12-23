@@ -14,6 +14,34 @@ A valid HTTPS address offers **Open link**. Use **Filter** or **Exclude** on a s
 report temporarily or filter other participating tiles on a dashboard. **Reset filters** clears the selection.
 SQL results and totals have no drill target.
 
+## Open a linked dashboard
+
+When a dimension defines a dashboard link, right-click a mark or select its table cell and choose **Open in**
+followed by the dashboard name. Use Tab and Enter to follow the link from the keyboard. Only destinations
+you can open appear. CubeBI asks Cube for the address of that specific value. A missing or ambiguous
+address leaves the action out.
+
+The link carries only the parameters declared in the model. The destination applies each selection to a matching
+equality control, or shows a removable chip if there is no unique matching control. The chip filters tiles using
+the same Cube view. Back restores the previous view. Like other dashboard selections, values in these links are
+visible in browser history and to anyone you send the link to.
+
+Dashboard editors can choose **Link name** in edit mode. Enter a unique name of up to 64 lowercase letters,
+digits and single hyphens. Save to make it active. Clearing or changing the name breaks links using the old name.
+
+For example, the demo product category dimension defines this link. The destination dashboard uses
+`category-detail` as its link name. The value of `sales.category` comes from the selected row.
+
+```yaml
+links:
+  - name: detail
+    label: Category details
+    dashboard: category-detail
+    params:
+      - key: sales.category
+        value: "{CUBE}.category"
+```
+
 ## Detail rows
 
 Detail rows show the rows behind the selected cell, using the drill fields defined for that measure. The drill stays within the selected cell's values and period and the report's date range. On a dashboard, it also uses the filters currently applied to that tile.

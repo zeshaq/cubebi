@@ -21,7 +21,7 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
   const [error, setError] = useState(null);
   const country = currentMe()?.country;
   const model = useMemo(() => viewModel(dashboard, meta, country), [dashboard, meta, country]);
-  const needsMeta = model.controls.length > 0 || model.sources.size > 0;
+  const needsMeta = Boolean(dashboard);
   const loading = needsMeta && !meta;
   useEffect(() => {
     if (!loading || error) return undefined;
@@ -76,9 +76,9 @@ export default function useDashboardView(id, dashboard, editing, paper = false) 
   }
   function applyPreset(encoded) {
     const parsed = parseView(encoded, model);
-    change({ values: parsed.values, cross: parsed.cross, range: parsed.range });
+    change({ passed: parsed.passed, values: parsed.values, cross: parsed.cross, range: parsed.range });
     if (parsed.reasons.length) setNotice('Some preset settings no longer apply. ' + parsed.reasons.join(' '));
   }
-  const view = useMemo(() => ({ ...model, ...(editing ? defaults() : state) }), [model, state, editing]);
+  const view = useMemo(() => ({ ...model, cubes: meta || [], ...(editing ? defaults() : state) }), [model, meta, state, editing]);
   return { view, change, applyPreset, encoded: formatView(state, model), notice, dismiss: () => setNotice(''), loading, error, retry: () => setError(null) };
 }
