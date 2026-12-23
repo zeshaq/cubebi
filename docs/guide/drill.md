@@ -4,8 +4,15 @@ Drill looks closer at one figure in the Table view of a saved report or dashboar
 
 ## Start a drill
 
-1. Select a measure cell in the table. Use **Show table** for a chart. On supported charts, selecting a point also opens the panel unless the dashboard uses the point to filter other tiles.
+1. Select a measure cell and choose **Drill**. Arrow keys move between cells. Right-click a chart mark for the same menu or use **Show table**. A regular chart click can filter other tiles when cross-filtering is enabled.
 2. Choose **Detail rows** or a finer period, when offered.
+
+## Value actions
+
+Select a table cell or press Shift+F10 on a focused cell. **Copy value** uses the clipboard when available.
+A valid HTTPS address offers **Open link**. Use **Filter** or **Exclude** on a supported category to change a
+report temporarily or filter other participating tiles on a dashboard. **Reset filters** clears the selection.
+SQL results and totals have no drill target.
 
 ## Detail rows
 

@@ -21,8 +21,12 @@ Changes save immediately. Use **Add layout** for a stack, grid or two tabs, then
 in a group. Move the contents out before removing a group. Text accepts headings, bullets, emphasis, inline code and HTTP(S)
 links. HTML displays as text.
 
-**Add filter** offers dimensions in visible JSON reports. Set an optional default and label. In view mode, enter one or more
-comma-separated values and choose **Apply**. Clear removes that filter and **Reset filters** restores the saved values.
+**Add filter** lists dimensions from the models used by visible JSON reports. Choose an operator for the field type,
+a label and an optional default. For string equality, **From my country** resolves separately for each reader.
+A missing country leaves that control unset. In view mode, search text values in pages of 25, select values or type
+a comma-separated list. For date ranges, choose a relative period (UTC) or inclusive start and end dates.
+Choose **Apply** to update the dashboard. **Clear** removes a condition, including its default. **Reset** restores
+that control's default. **Reset filters** restores all controls.
 A filter reaches reports using the same cube. SQL retains its own query. Enable **Cross-filter charts** to let viewers
 [select a mark](/reference/charts/#dashboard-filters) and filter other matching charts. Use a chart's settings to opt out.
 Selections last until reset or navigation. Filter labels, defaults and notes are visible to everyone who can view the dashboard.
@@ -191,6 +195,21 @@ selections. These values are visible to anyone who receives the link and may app
 Only share links with people who can see the selected values. Opening a link still requires access to the
 dashboard and its data. A disabled chart filter or a missing control can make an older selection inapplicable.
 For sign-in, CubeBI keeps the choices in the same tab for up to ten minutes.
+
+### Saved views
+
+Open **Saved views** to apply a named view or copy a link. People with content write permission can name
+private views. Dashboard editors can share a view with everyone who can open the dashboard.
+Explicit selections are visible to those readers. Profile defaults resolve for each reader. Use **Rename** or
+**Delete** to manage an existing view. Saving a view leaves the underlying report and layout unchanged.
+
+### Highlight matches
+
+Enable **Highlight matches** and select a category in another tile. A second query loads the totals before
+the selection, keeping the other dashboard filters. A solid section shows the selected share of a bar or
+donut slice. Switch to the table to compare selected rows with all rows. Highlighting needs complete,
+nonnegative sum or count results. Percentage stacks, comparisons, unsupported charts and incomplete results
+keep the filtered view. A slow or failed total query leaves the selected results available.
 
 ## Refresh and present
 
