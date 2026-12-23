@@ -179,6 +179,7 @@ describe('the Cube token', () => {
     beforeAll(async () => {
       cube = await stubCube();
       const app = express();
+      app.use(express.json());
       app.use((_req, res, next) => {
         if (session) (res.locals as { session?: unknown }).session = session;
         next();
@@ -201,6 +202,24 @@ describe('the Cube token', () => {
       cube.seen.length = 0;
       refusals.length = 0;
       session = { userSub: 'made-up-sub-a', claims: { groups: ['finance'], country: 'France' } };
+    });
+
+    it('refuses SQL expressions and malformed parameter bindings before forwarding', async () => {
+      session = { userSub: 'developer', claims: { roles: ['developer'] } };
+      const call = async (type: string) =>
+        fetch(`http://127.0.0.1:${port}/cubejs-api/v1/cubesql`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: 'SELECT :x', params: [{ name: 'x', type, value: 'literal' }] }),
+        });
+      expect((await call('expr')).status).toBe(400);
+      expect((await call('number')).status).toBe(400);
+      expect(cube.seen).toHaveLength(0);
+      expect((await call('string')).status).toBe(200);
+      expect(cube.seen).toHaveLength(1);
+      session = { userSub: 'viewer', claims: { roles: ['viewer'] } };
+      expect((await call('expr')).status).toBe(403);
+      expect(cube.seen).toHaveLength(1);
     });
 
     it('a new token per request: each one signed at its own time, never one reused', async () => {

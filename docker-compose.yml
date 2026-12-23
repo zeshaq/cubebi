@@ -40,7 +40,7 @@ x-cube-env: &cube-env
   CUBEJS_DB_USER: cube_reader
   CUBEJS_DB_PASS: ${CUBE_READER_PASSWORD}
   CUBEJS_CUBESTORE_HOST: cubestore
-  CUBEJS_SCHEDULED_REFRESH_TIMEZONES: UTC
+  CUBEJS_SCHEDULED_REFRESH_TIMEZONES: ${CUBEBI_TIME_ZONES:-UTC}
   CUBEJS_TELEMETRY: "false"
   CUBEJS_LOG_LEVEL: warn
   # API scopes (task 1.4.5, ADR 0034): cube/cube.js's contextToApiScopes gives each request its scopes from the role in
@@ -181,6 +181,7 @@ services:
     environment:
       PORT: "8080"
       CUBE_URL: http://cube:4000
+      CUBEBI_TIME_ZONES: ${CUBEBI_TIME_ZONES:-UTC}
       CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
       APP_DB_URL: postgres://bi_app:${APP_DB_PASSWORD}@db:5432/bi_app
       CUBEBI_INTERNAL_TOKEN: ${CUBEBI_INTERNAL_TOKEN:?set in .env}

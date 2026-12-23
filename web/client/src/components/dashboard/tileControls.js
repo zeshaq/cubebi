@@ -30,7 +30,7 @@ export function tileControls(view, widgetId, query, sql) {
     if (!mapped.member) warnings.push({ label, reason: mapped.reason });
     else controls.push({ ...control, member: mapped.member, also: [] });
   }
-  const filters = sql ? sqlConditions(controls, view.values, widgetId) : [];
+  const filters = sql ? sqlConditions(controls, view.values, widgetId, view.timeZone) : [];
   if (sql) for (const [member, value] of view.passed || []) {
     filters.push({ member, operator: 'equals', values: [value] });
   }

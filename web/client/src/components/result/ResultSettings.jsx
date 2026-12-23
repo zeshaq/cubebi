@@ -35,7 +35,7 @@ export default function ResultSettings({ query, value, onChange, members }) {
   const comparePossible = status.compare.ok;
   const topNReason = !defaultTopN ? 'Top N needs a dimension and a measure.' : status.topN.reason;
   const shownCompareReason = status.compare.reason;
-  const emit = onChange;
+  const emit = next => onChange(value.calculated ? { ...next, calculated: value.calculated } : next);
   const setTopN = patch => onChange({ ...value, topN: { ...topN, ...patch } });
 
   return (

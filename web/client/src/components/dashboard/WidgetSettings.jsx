@@ -1,10 +1,11 @@
+import { compatible } from './sqlBindings.js';
 import SwitcherForm from './SwitcherForm.jsx';
 import FilterAliases from './FilterAliases.jsx';
 import FilterEditor from './FilterEditor.jsx';
 import FilterTargets from './FilterTargets.jsx';
 import { duplicateWidget } from './duplicateWidget.js';
 import Button from '../../ui/Button.jsx';
-import { autoHeight, destinations, limitsFor } from './layoutChanges.js';
+import { autoHeight, destinations, limitsFor, walk } from './layoutChanges.js';
 
 const uid = () => crypto.randomUUID();
 
@@ -62,12 +63,37 @@ export default function WidgetSettings({ entry, widgets, save, items, cubes }) {
   const { widget, parent } = entry;
   const change = (op, options) => save({ kind: 'layout', widgetId: widget.id, op, ...options });
   const update = patch => change('update', { patch });
+  const report = widget.type === 'chart' && items?.find(item => 'tile-' + item.id === widget.id)?.report;
+  const params = report?.query_kind === 'sql' && report.query?.params;
+  const filters = params && [...walk(widgets)].map(entry => entry.widget).filter(w => w.type === 'filter');
+  const fields = new Map((cubes || []).flatMap(c => (c.dimensions || [])
+    .filter(f => !f.synthetic && f.public !== false && f.isVisible !== false).map(f => [f.name, f.type])));
   const targets = destinations(widgets, widget);
   const at = widget.position;
   const limits = limitsFor(widget);
   const occupied = widget.widgets?.length || widget.tabs?.some((tab) => tab.widgets.length);
   return (
     <>
+      {params?.length > 0 && <fieldset>
+        <legend>SQL parameter controls</legend>
+        {params.map(param => {
+          const choices = filters.filter(c => compatible(param, c, fields.get(c.member), widget.id));
+          const selected = Object.hasOwn(widget.parameters || {}, param.name) ? widget.parameters[param.name] : '';
+          return <label key={param.name} className="field">
+          <span>{param.label || param.name} ({param.type})</span>
+          <select value={selected} onChange={event => {
+            const parameters = { ...widget.parameters };
+            if (event.target.value) parameters[param.name] = event.target.value;
+            else delete parameters[param.name];
+            update({ parameters });
+          }}>
+            <option value="">Report default</option>
+            {selected && !choices.some(c => c.id === selected) && <option disabled value={selected}>Unavailable filter</option>}
+            {choices.map(filter => <option key={filter.id} value={filter.id}>{filter.label || filter.member}</option>)}
+          </select>
+        </label>;
+        })}
+      </fieldset>}
       {['time-grain', 'field-switcher'].includes(widget.type) && <div className="control-settings">
         <SwitcherForm widget={widget} type={widget.type} cubes={cubes} onSave={update} />
         <FilterTargets widget={widget} widgets={widgets} items={items} cubes={cubes} onChange={update} />

@@ -8,7 +8,7 @@ import { sqlReady, sqlResultSet } from './reportQuery.js';
 // tile, which shows an empty state, not a Skeleton, for a report with no fields), and the call of the Cube client.
 const KINDS = {
   json: { ready: queryReady, load: (query, options) => cubeApi.load(query, options) },
-  sql: { ready: sqlReady, load: (query, options) => cubeApi.cubeSql(query.sql, options).then(sqlResultSet) },
+  sql: { ready: sqlReady, load: (query, options) => cubeApi.cubeSql(query.sql, { ...options, params: query.params, timezone: query.timezone }).then(sqlResultSet) },
 };
 
 /**

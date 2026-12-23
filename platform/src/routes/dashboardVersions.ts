@@ -15,7 +15,7 @@ import {
   type ReportRow,
 } from '../contentAccess.js';
 import { acceptDashboard, allWidgets, type DashboardDocument } from '../dashboardFormat.js';
-import { shownLayout, tileProjection } from '../dashboardLayout.js';
+import { withStoredZone, shownLayout, tileProjection } from '../dashboardLayout.js';
 import { draftChange } from '../dashboardDraft.js';
 import { inSnapshot, inTransaction } from '../db.js';
 import { HttpError } from '../errors.js';
@@ -85,10 +85,10 @@ function bodyOf(value: unknown): Body {
   return value as Body;
 }
 
-async function edit(db: pg.PoolClient, row: Row, who: ContentIdentity, value: unknown) {
+async function edit(db: pg.PoolClient, row: Row, who: ContentIdentity, value: unknown, timeZones: readonly string[]) {
   const doc = row.draft ?? row.document;
   const change = bodyOf(value);
-  if (change.method !== 'POST') return draftChange(row.id, doc, change);
+  if (change.method !== 'POST') return draftChange(row.id, doc, change, timeZones);
   onlyKeys(change, ['path', 'method', 'body']);
   if (change.path !== '/api/dashboards/' + row.id + '/items') throw new HttpError(400, 'Unknown draft change');
   const body = bodyOf(change.body);
@@ -105,7 +105,7 @@ async function edit(db: pg.PoolClient, row: Row, who: ContentIdentity, value: un
     nextval('public.dashboard_items_id_seq')::int,$2::uuid,$3) AS widgets`,
     [JSON.stringify(doc.widgets), report.uid, tileWidth(body.width)],
   );
-  return acceptDashboard({ ...doc, widgets: result.rows[0]!.widgets });
+  return acceptDashboard({ ...doc, widgets: result.rows[0]!.widgets }, withStoredZone(doc));
 }
 
 async function publish(db: pg.PoolClient, row: Row, document: DashboardDocument, who: ContentIdentity, name: string) {
@@ -145,7 +145,13 @@ async function publish(db: pg.PoolClient, row: Row, document: DashboardDocument,
   return saved;
 }
 
-export function registerVersions(app: Express, pool: pg.Pool, onRefused: RefusalHook, validate?: LayoutCheck) {
+export function registerVersions(
+  app: Express,
+  pool: pg.Pool,
+  onRefused: RefusalHook,
+  validate?: LayoutCheck,
+  timeZones: readonly string[] = ['UTC'],
+) {
   for (const path of [PATHS.dashboardDraft, PATHS.dashboardVersions]) {
     app.get(
       path,
@@ -197,7 +203,8 @@ export function registerVersions(app: Express, pool: pg.Pool, onRefused: Refusal
         if (path === PATHS.dashboardPublish) {
           onlyKeys(body, ['revision']);
           if (!row.draft && row.published_version > 0) return draftDetail(db, row, who);
-          const doc = acceptDashboard(row.draft ?? row.document);
+          const saved = row.draft ?? row.document;
+          const doc = acceptDashboard(saved, withStoredZone(saved));
           await validate?.(doc, res);
           changed = await publish(db, row, doc, who, String(actor.name));
           await writeRecord(db, { actor, action: 'dashboard.publish', objectId: did });
@@ -213,10 +220,11 @@ export function registerVersions(app: Express, pool: pg.Pool, onRefused: Refusal
               )
             ).rows[0];
             if (!past) throw new HttpError(404, 'Version not found');
-            doc = acceptDashboard(past.document);
+            // Discard must always allow returning to the published document.
+            doc = acceptDashboard(past.document, withStoredZone(row.document, timeZones));
           } else {
             onlyKeys(body, ['revision', 'change']);
-            doc = await edit(db, row, who, body.change);
+            doc = await edit(db, row, who, body.change, timeZones);
           }
           await validate?.(doc, res);
           changed = (

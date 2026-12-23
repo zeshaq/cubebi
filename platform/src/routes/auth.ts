@@ -70,6 +70,7 @@ export type SigninError = 'state' | 'expired' | 'denied' | 'failed';
 
 export interface AuthDeps {
   linkHosts?: string[];
+  timeZones?: string[];
   publicUrl: string;
   /** The names of the three cookies, from CUBEBI_COOKIE_PREFIX (src/cookies.ts; plan 1.4 package 4, D-1.4-s). */
   cookies: CookieNames;
@@ -368,6 +369,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       viewAs: identity.viewAs,
       country: identity.country,
       linkHosts: d.linkHosts ?? [],
+      timeZones: d.timeZones ?? ['UTC'],
       csrfToken: s.csrfToken,
     });
   });

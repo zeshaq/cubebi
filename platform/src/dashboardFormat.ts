@@ -32,6 +32,7 @@ export interface ChartWidget {
   /** The report's uid. */
   report: string;
   title?: string;
+  parameters?: Record<string, string>;
   crossFilter?: false;
 }
 
@@ -255,6 +256,16 @@ function checkPlaces(document: DashboardDocument): void {
 const viewOf = (member: string): string => member.slice(0, member.indexOf('.'));
 
 function checkControls(document: DashboardDocument): void {
+  const controls = new Set(
+    [...allWidgets(document)].filter(({ widget }) => widget.type === 'filter').map(({ widget }) => widget.id),
+  );
+  for (const { path, widget } of allWidgets(document)) {
+    if (widget.type === 'chart' && widget.parameters) {
+      for (const [name, id] of Object.entries(widget.parameters)) {
+        if (!controls.has(id)) throw invalid(path + '/parameters/' + name, 'must name a filter control');
+      }
+    }
+  }
   for (const { path, widget } of allWidgets(document)) {
     if (widget.type === 'filter') {
       const views = new Set([viewOf(widget.member)]);

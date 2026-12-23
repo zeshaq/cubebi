@@ -11180,3 +11180,19 @@ Missing dates can show zero for additive chart series when the result is complet
 The isolated checks covered a populated upgrade, competing edits, refusal paths and restoration, plus Chromium
 checks with synthetic Cube data. Comparing legacy multi-range queries and drilling into combined results remain
 outside this batch. Deployment requires migration 0013.
+
+## 2026-12-24 · Explore, dashboard time zones and offline use
+
+Built on `9c562ce`. Tasks 2.2.4, 2.7.3–5 and 2.11.1 add dashboard time zones, English text extraction, the
+dashboard guide, Semantic SQL editing and conversion, typed parameters and calculated fields. Parameterized
+tiles need explicit mappings or defaults. Converting to fields requires a compatible plain statement.
+The default dashboard time zone list contains UTC. Plan refresh capacity before enabling more zones.
+
+Tasks 6.3.5, 6.5.3 and 6.6.2 cover offline asset checks, lazy loading, compression, windowed tables and offline
+documentation. In the isolated Chromium run, initial uncompressed dashboard-list assets fell from 724 KB to
+367 KB. The table mounted 22 rows initially and printed all 350. The guides and changelog cover tasks
+1.1.13, 1.8.10 and 6.2.4. No new release tag was cut.
+
+Tests used disposable PostgreSQL and Cube data, synthetic browser sessions and mocked application endpoints.
+A parameterized query returned 1,977 Web orders. A revenue-minus-cost calculation matched gross profit for
+the finance group including Other and totals, and remained blank without access. Full-stack checks run in CI.

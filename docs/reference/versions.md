@@ -46,6 +46,7 @@ branch (158.0.8127.107 on 2026-12-20), each run of `test-ui.sh` prints it, and n
 after `./scripts/test-ui.sh --clean` takes a newer one.
 
 ### Upgrading an image
+See the [image upgrade policy](/guide/image-upgrades) for coordinated pins, verification, rollback and release notes. The offline docs image uses the Node and Caddy pins from the proxy.
 
 1. Pull the new tag and read its digest:
 

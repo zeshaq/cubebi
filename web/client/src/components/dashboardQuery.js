@@ -1,7 +1,7 @@
 // A chart's query with the dashboard's controls and cross-filters applied (plan 2.3, C4 and plan 2.4, C8). Plain JavaScript
 // with no imports but its neighbour, so that Node's test runner loads it as it is.
 //
-// `filterQuery(query, widgetId, controls, values, cross, passed)`:
+// `filterQuery(query, widgetId, controls, values, cross, passed, timeZone)`:
 //   controls  the dashboard's filter widgets: { id, member, operator, values, also?, exclude? }
 //   values    a Map of control id to the reader's chosen values; an entry replaces the widget's own `values`, and an empty
 //             entry disables the control
@@ -38,7 +38,7 @@ function fits(filter, cubes) {
  * The query with the applicable control filters and the other charts' cross-filters appended. The original query is
  * returned, unchanged, when nothing applies.
  */
-export function filterQuery(query, widgetId, controls, values, cross, passed) {
+export function filterQuery(query, widgetId, controls, values, cross, passed, timeZone) {
   if (!query || typeof query !== 'object' || typeof query.sql === 'string') return query;
   const cubes = cubesOf(query);
   const added = [];
@@ -47,7 +47,7 @@ export function filterQuery(query, widgetId, controls, values, cross, passed) {
     const { operator } = control;
     const chosen = values?.get(control.id) ?? control.values;
     const relative = (operator === 'inDateRange' || operator === 'notInDateRange') && chosen.length === 1
-      ? relativeDates(chosen[0]) : null;
+      ? relativeDates(chosen[0], undefined, timeZone || query.timezone) : null;
     const unary = ['set', 'notSet', 'measureFilter'].includes(operator);
     if (!chosen.length && (!unary || values?.has(control.id))) continue;
     for (const member of [control.member, ...(control.also || [])]) {

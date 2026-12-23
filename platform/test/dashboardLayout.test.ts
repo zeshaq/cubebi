@@ -145,3 +145,17 @@ describe('dashboard layout through the authenticated API', () => {
     },
   );
 });
+
+it('restricts new time zones but preserves an existing one when the list shrinks', () => {
+  const custom = { ...edited, timeZone: 'Asia/Dhaka' };
+  expect(() => applyLayout(document, custom)).toThrow();
+  expect(() => applyLayout(document, { ...edited, timeZone: 'UTC+02' })).toThrow();
+  const regional = applyLayout(document, custom, ['UTC', 'Asia/Dhaka']);
+  expect(shownLayout(regional)).toEqual(custom);
+  expect(applyLayout(regional, edited)).toEqual(regional);
+  expect(applyLayout(regional, custom)).toEqual(regional);
+  const cleared = applyLayout(regional, { ...edited, timeZone: null });
+  expect(cleared.settings.timeZone).toBeNull();
+  expect(() => applyLayout(cleared, custom)).toThrow();
+  expect(shownLayout(applyLayout(cleared, { ...edited, timeZone: 'UTC' })).timeZone).toBe('UTC');
+});

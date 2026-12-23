@@ -93,3 +93,26 @@ test('relative change rejects undefined baselines and handles percentages in poi
   assert.equal(changeOf(25, 20, { format: 'percent' }), 5);
   assert.equal(changeOf(0.5, 0.25, { format: { value: '.1%' } }), 25);
 });
+
+test('formulas use current, Other and earlier measures without sending expressions', async () => {
+  const calculated = [{ id: 'ratio', title: 'Per order', formula: 'sales.value / sales.count', format: 'number' }];
+  const input = { ...query, measures: [measure, 'sales.value'] };
+  const data = [[{ [by]: 'A', [measure]: 5 }], [{ [by]: 'A', [measure]: 5, 'sales.value': 15 }],
+    [{ [measure]: 4, 'sales.value': 8 }], [{ [by]: 'A', [measure]: 3, 'sales.value': 6 }],
+    [{ [measure]: 2, 'sales.value': 0 }]];
+  const rs = await analyze(input, { ...viz, result: { ...result, calculated } }, async q => {
+    assert.ok(!JSON.stringify(q).includes('~calc'));
+    return answer(q, data.shift());
+  }, loadMeta);
+  assert.deepEqual(rs.rawData().map(row => [row['~calc_ratio'], row['~calc_ratio~previous'], row['~calc_ratio~change']]),
+    [[3, 2, 50], [2, 0, null]]);
+  assert.equal(rs.annotation().measures['~calc_ratio'].adds, false);
+});
+
+test('a calculation cannot read an unrequested measure or expose a masked input', async () => {
+  const field = { id: 'value', title: 'Value', formula: 'sales.count + 1', format: 'number' };
+  const run = f => analyze(query, { result: { calculated: [f] } }, async q =>
+    answer({ ...q, maskedMembers: [{ member: measure }] }, [{ [measure]: 56 }]), loadMeta);
+  assert.equal((await run(field)).rawData()[0]['~calc_value'], null);
+  await assert.rejects(run({ ...field, formula: 'sales.unrequested + 1' }));
+});

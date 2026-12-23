@@ -8,6 +8,7 @@
 // from a discovery document (D-1.4-o).
 import { readFileSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
+import { timeZoneList } from './timeZoneList.js';
 import { ROLE_ORDER, type Role } from './roles.js';
 
 export interface Config {
@@ -24,6 +25,7 @@ export interface Config {
   /** Extra host names the service answers to (lower case, no ports), from CUBEBI_ALLOWED_HOSTS. */
   extraAllowedHosts: string[];
   linkHosts: string[];
+  timeZones: string[];
   /**
    * CUBEBI_PUBLIC_URL is the app's loopback address and the only origin the CSRF check accepts.
    */
@@ -279,6 +281,7 @@ export function loadConfig(env: Env): Config {
     internalToken: env.CUBEBI_INTERNAL_TOKEN ?? '',
     extraAllowedHosts: parseHostList(env.CUBEBI_ALLOWED_HOSTS ?? ''),
     linkHosts: parseLinkHosts(env),
+    timeZones: configuredTimeZones(env.CUBEBI_TIME_ZONES),
     publicUrl,
     sessionKey,
     keycloakPublicUrl,
@@ -660,4 +663,12 @@ function parseLinkHosts(env: Env): string[] {
     }
   }
   return [...new Set(hosts)];
+}
+
+function configuredTimeZones(raw: string | undefined): string[] {
+  try {
+    return timeZoneList(raw);
+  } catch {
+    throw new ConfigError('CUBEBI_TIME_ZONES requires UTC and at most 16 distinct time zone names');
+  }
 }

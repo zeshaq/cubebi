@@ -1,0 +1,16 @@
+# Optional offline documentation. Can also be started on its own.
+services:
+  docs:
+    build:
+      context: ./docs
+      provenance: disabled=true
+    image: cubebi-docs:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "127.0.0.1:18455:8080"
+    networks: [docs-net]
+networks:
+  docs-net: {}

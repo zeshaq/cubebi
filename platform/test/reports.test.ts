@@ -81,7 +81,7 @@ describe('report fields', () => {
     expect(() => reportFields({ name: 'r', query: { sql: SQL } }, update)).toThrow('query_kind is required');
   });
 
-  const shape = 'query of an sql report must be an object with the one key sql';
+  const shape = 'query of an sql report must be an object with sql and optional params';
   const text = 'query.sql must be a non-empty string';
   it.each([
     [SQL, shape],

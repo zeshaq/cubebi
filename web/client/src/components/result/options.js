@@ -1,5 +1,5 @@
 const TOPN_KEYS = new Set(['n', 'by', 'measure', 'other']);
-const RESULT_KEYS = new Set(['topN', 'compare']);
+const RESULT_KEYS = new Set(['topN', 'compare', 'calculated']);
 
 function isRecord(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -25,7 +25,7 @@ export function resultOptions(viz) {
     const topN = validTopN(result.topN);
     const compare = result.compare === 'previous' || result.compare === 'year' ? result.compare : null;
     if ((result.topN !== undefined && !topN) || (result.compare !== undefined && !compare)) return {};
-    return { ...(topN ? {topN} : {}), ...(compare ? {compare} : {}) };
+    return { ...(result.calculated !== undefined ? { calculated: result.calculated } : {}), ...(topN ? {topN} : {}), ...(compare ? {compare} : {}) };
   } catch {
     return {};
   }

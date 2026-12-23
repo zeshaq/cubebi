@@ -380,6 +380,7 @@ describe('GET /api/auth/callback (step 6)', () => {
       viewAs: null,
       country: ALICE.country,
       linkHosts: [],
+      timeZones: ['UTC'],
       csrfToken: row?.row.csrfToken,
     });
     expect(String(body.csrfToken)).toMatch(/^[A-Za-z0-9_-]{43}$/);

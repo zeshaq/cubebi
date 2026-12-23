@@ -12,6 +12,7 @@ import { cellLooks, appearance } from './table/look.js';
 import { cellKind } from './table/cellLinks.js';
 import { cellHref, useCellExtras } from './table/useCellExtras.js';
 import CellValue from './table/CellValue.jsx';
+import useWindowedRows from './table/useWindowedRows.js';
 import './table/table.css';
 
 function display(field, value) {
@@ -50,12 +51,19 @@ export default function DataTable({ resultSet, query, onMark, options, detail, p
     const box = frame.current;
     box.scrollTop = 0;
   }, [page, model]);
+  const media = rowFields.some(field => cellKind(field, !!query.sql) === 'image');
+  const windowed = useWindowedRows(frame, lines.length, !paper && !media);
+  const spacer = height => height > 0 && (
+    <tr aria-hidden="true">
+      <td colSpan={columns.length} style={{ height, border: 0, padding: 0 }} />
+    </tr>
+  );
   useLayoutEffect(() => {
     const box = frame.current;
     const buttons = box.querySelectorAll('.table-action :is(button,a)');
     const active = [...buttons].includes(document.activeElement) ? document.activeElement : buttons[0];
     for (const button of buttons) button.tabIndex = button === active ? 0 : -1;
-  }, [page, model, Boolean(onMark), extras]);
+  }, [page, model, Boolean(onMark), extras, windowed.start, windowed.end]);
 
   const attributes = (field, i) => ({
     className: [field.type === 'number' && 'num', offsets[i] !== undefined && 'pinned',
@@ -115,7 +123,7 @@ export default function DataTable({ resultSet, query, onMark, options, detail, p
     );
   }
 
-  const fixed = !paper && columns.some(c => c.width);
+  const fixed = !paper && (windowed.active || columns.some(c => c.width));
   return (
     <div className="result-table">
       {model.error && <p role="status">{model.error} Showing the original rows.</p>}
@@ -123,24 +131,26 @@ export default function DataTable({ resultSet, query, onMark, options, detail, p
       {error && <p role="status">{error} {retry && <Button onClick={retry}>Try again</Button>}</p>}
       {answers && <p className="muted small">Totals cover all matching rows, including rows outside the report limit.</p>}
       <div className="table-wrap" ref={frame}>
-        <table className={'data-table' + (fixed ? ' sized' : '')}>
+        <table aria-rowcount={1 + lines.length + Number(!!totalRow)} className={'data-table' + (fixed ? ' sized' : '')}>
           {fixed && <colgroup>{columns.map((field, i) => <col key={i} style={{ width: field.width ?? 160 }} />)}</colgroup>}
           <thead>
-            <tr>{columns.map((field, i) => {
+            <tr aria-rowindex={1}>{columns.map((field, i) => {
               const title = headingText(field, pivot);
               return <th key={i} scope="col" {...attributes(field, i)} title={title}>{title}</th>;
             })}</tr>
           </thead>
-          <tbody onKeyDown={moveCell} onFocus={rememberCell}>
-            {lines.map((line, j) => (
-              <tr key={j} className={line.level ? 'subtotal' : undefined}>
+          <tbody {...windowed.focusEvents} onKeyDown={moveCell} onFocus={rememberCell}>
+            {spacer(windowed.before)}
+            {lines.slice(windowed.start, windowed.end).map((line, j) => (
+              <tr data-line="" key={windowed.start + j} aria-rowindex={windowed.start + j + 2} className={line.level ? 'subtotal' : undefined}>
                 {columns.map((field, i) => bodyCell(line, field, i))}
               </tr>
             ))}
+            {spacer(windowed.after)}
           </tbody>
           {totalRow && (
             <tfoot>
-              <tr>{columns.map((field, i) => bodyCell({ level: 0 }, field, i))}</tr>
+              <tr aria-rowindex={lines.length + 2}>{columns.map((field, i) => bodyCell({ level: 0 }, field, i))}</tr>
             </tfoot>
           )}
         </table>

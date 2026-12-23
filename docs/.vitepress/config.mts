@@ -65,6 +65,7 @@ const adrs = [
   ['0041-content-permissions', '0041 Content permissions'],
   ['0042-nine-slots-and-building-ahead', '0042 Nine slots and building ahead'],
   ['0043-admin-directory', '0043 Read-only directory'],
+  ['0051-english-client', '0051 English client text'],
 ]
 
 export default defineConfig({
@@ -72,7 +73,7 @@ export default defineConfig({
   description: 'Self-hosted BI platform on Cube Core',
   lang: 'en-US',
   cleanUrls: true,
-  lastUpdated: true,
+  lastUpdated: process.env.CUBEBI_OFFLINE_DOCS !== '1',
   // Local copy of Cube's docs: reference only, never published. Plans and filed review reports stay in git but
   // are not published: they can describe weaknesses before they are fixed (docs/design/operating-model.md).
   srcExclude: ['cloud-vs-core/source/**', 'README.md', 'plans/**', 'history/reviews/**'],
@@ -120,6 +121,7 @@ export default defineConfig({
         text: 'Guide',
         items: [
           { text: 'Getting started', link: '/guide/getting-started' },
+          { text: 'Build a dashboard', link: '/guide/dashboards' },
           { text: 'Architecture', link: '/guide/architecture' },
           { text: 'Security', link: '/guide/security' },
           { text: 'Semantic model', link: '/guide/semantic-model' },
@@ -127,6 +129,9 @@ export default defineConfig({
           { text: 'View as', link: '/guide/view-as' },
           { text: 'Audit log', link: '/guide/audit-log' },
           { text: 'Developer guide', link: '/guide/developer' },
+          { text: 'Parallel development', link: '/guide/parallel-development' },
+          { text: 'Image upgrades', link: '/guide/image-upgrades' },
+          { text: 'Releases and upgrades', link: '/guide/releases' },
           { text: 'Repository layout', link: '/guide/repository' },
           { text: 'How we work', link: '/guide/workflow' },
         ],

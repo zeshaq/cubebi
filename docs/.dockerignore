@@ -1,0 +1,16 @@
+*
+!.vitepress/config.mts
+!package.json
+!package-lock.json
+!index.md
+!**/*.md
+!**/*.vue
+!**/*.mts
+!offline.Caddyfile
+node_modules
+.vitepress/dist
+.vitepress/cache
+.vitepress/.temp
+cloud-vs-core/source
+plans
+history/reviews
