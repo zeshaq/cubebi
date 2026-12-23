@@ -1,0 +1,57 @@
+# Changelog
+
+Release notes follow the repository tags. For upgrade steps see [Releases](docs/guide/releases.md).
+
+## Unreleased
+
+### Added
+
+- Explore now supports calculated fields, Semantic SQL and typed parameters. Dashboards can specify a time zone.
+- Optional offline documentation service, browser asset checks and lazy page loading.
+
+- Keycloak identity: realm `cubebi` as numbered, idempotent scripts; sign-in through `cubebi-proxy` at `/auth` on 18450, admin console only on `127.0.0.1:18456`; demo users, groups and attributes (1.2.1–1.2.4).
+- Sign-in and sessions: OIDC authorization-code flow with PKCE, server-side Postgres sessions, HTTP-only cookies, CSRF, idle expiry and "sign out everywhere" (1.3.1–1.3.4).
+- Per-user data security: a short-lived Cube JWT per user carrying groups and attributes; access policies and masking on the sample model; API scopes per role; admin "view as" (own data only); identity provider as settings (1.4.1, 1.4.2, 1.4.5, 1.4.6, 1.4.8).
+- Built-in roles Admin, Developer, Explorer and Viewer with a permission matrix; read-only admin directory linking to Keycloak (1.5.1, 1.5.2).
+- Content model: reports as the central object, folders, content permissions (view/edit/full, inherited from folders), share dialog, "shared with me" (1.6.1–1.6.4).
+- Audit trail: append-only `audit_log`, admin search page, user names in the query log, Keycloak admin events on (1.7.1–1.7.3).
+- Engineering baseline: separate `platform/` TypeScript service, Caddy proxy as single entry, versioned migrations run by a one-shot container, unit/API/UI test harnesses and CI (1.1.1–1.1.5, 1.1.10).
+- Dashboard work (Phase 2): UI foundations, v1 dashboard format with draft/published versions and restore, grid builder, filter/time/field controls, presets, URL state, cross-filtering and highlighting, drill-down/drill-through and value menu, new chart types and pivot/conditional tables, Top N and period comparisons, auto-refresh and presentation mode (2.0–2.7.2, 2.10).
+- Documentation: architecture and semantic-model guides, security page, developer guide and HTTP API reference, roadmap tree/progress pages, Apache-2.0 licence (1.8.4–1.8.8, 1.8.12, 1.8.13).
+
+### Changed
+
+- Saved charts became reports: `charts` renamed to `reports`, `dashboard_items.chart_id` to `report_id` (1.6.1).
+- Cube configuration and model are built into the `cubebi-cube` image at deploy time, not mounted from the working tree (1.2.5).
+- The `platform/` service replaced the web server; `cubebi-proxy` now serves the UI, API and Keycloak sign-in on one origin (1.1.4, 1.1.5).
+
+### Removed
+
+- The shared Cube SQL login and published SQL API port 18454 (reserved, unused); `cubesql` remains available per user through the REST API (1.4.10). Personal access tokens were retired (1.4.3, 1.4.4).
+
+### Upgrading
+
+- Back up the application database, Keycloak, configuration and warehouse before upgrading. Review new environment settings and reserve port 18456 for the Keycloak admin console.
+- Migrations 0002–0013 add sessions, audit history, report and dashboard changes, folders and permissions. Check grants on existing content after migration 0009. Migration 0013 records the initial publication of existing dashboards.
+- Keep the old commit and a matching backup together. An earlier build may refuse a newer database.
+
+## [phase-0] — 2026-12-02
+
+Initial release notes for the `phase-0` tag: a working single-user BI tool on Cube Core (Phase 0, M0 Foundations, complete 2026-12-02).
+
+### Added
+
+- Compose stack: Postgres (warehouse + `bi_app`), Cube, Cube Store and web app, isolated under the `cubebi-` prefix on `10.246.10.0/24` (0.1.1–0.1.4).
+- Sample retail warehouse seeded reproducibly from an anchor date (0.1.3, 0.7.6).
+- Semantic layer: cubes `line_items`, `orders`, `customers`, `products`, public views `sales` and `orders_overview`, and the `revenue_by_day` pre-aggregation (0.2.1–0.2.3).
+- Web app v0: server-side Cube proxy with signed tokens, Explore query builder, eight chart types, saved charts, dashboards, data-model page and demo seed (0.3.1–0.3.5).
+- Separate refresh worker, Cube SQL API on `127.0.0.1:18454`, query log into `bi_app.query_log`, and proxied Core endpoints (0.6.1–0.6.5).
+- Repository, VitePress docs site and Cloudflare Pages deploy, Cube Cloud vs Core research (337 pages), platform design and ADRs, build log, runbooks, pinned images, `scripts/verify.sh` and rebuild rehearsal (0.4.1–0.5.2, 0.7.1–0.7.12).
+
+### Security
+
+- Removed a custom `checkAuth` that disabled JWT signature checks; the Cube API rejects missing, malformed and wrongly signed tokens (0.6.6).
+
+### Compatibility
+
+- Single-user only: no login. The SQL API used one shared user (removed in Unreleased, 1.4.10). Cube Core v1.8.35, PostgreSQL 16.

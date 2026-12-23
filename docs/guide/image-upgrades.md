@@ -8,8 +8,7 @@ pull request, so a failure has one cause and one rollback.
 
 Never test a bump on the live stack, and never delete live data to test one: no `docker compose down -v`, no
 removal of the `cubebi-pgdata` or `cubebi-cubestore` volumes, no restore against the live databases. Prove the
-bump on an isolated copy first (below), take a backup before deploying it, and roll back by reverting the pin
-commit (below), not by editing a running container.
+bump on an isolated copy first. If storage or schemas changed, plan to restore the matching backup before restarting old images.
 
 ## Getting the digest
 
@@ -22,8 +21,9 @@ Record the digest of the multi-platform index, exactly as the current pins do. T
 of the old image was changed:
 
 ```sh
-grep -rnE '^FROM |image: .*@sha256' cube/Dockerfile platform/Dockerfile docs/Dockerfile proxy/Dockerfile \
-  keycloak/Dockerfile db/setup/Dockerfile docker-compose.yml tests/ui/Dockerfile scripts/test-api.sh
+git grep -nF -e '<old-tag>' -e '<old-digest>'
+git grep -n 'node-version' -- .github/workflows
+
 ```
 
 ## Which files move

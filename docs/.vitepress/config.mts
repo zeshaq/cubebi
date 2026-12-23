@@ -129,6 +129,7 @@ export default defineConfig({
           { text: 'Developer guide', link: '/guide/developer' },
           { text: 'Parallel development', link: '/guide/parallel-development' },
           { text: 'Image upgrades', link: '/guide/image-upgrades' },
+          { text: 'Releases and upgrades', link: '/guide/releases' },
           { text: 'Repository layout', link: '/guide/repository' },
           { text: 'How we work', link: '/guide/workflow' },
         ],
