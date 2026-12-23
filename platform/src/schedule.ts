@@ -7,8 +7,10 @@ export type Schedule = { timeZone: string } & (
 );
 const forms = ['hour', 'day', 'week', 'month'] as const;
 export class StoredScheduleError extends Error {
-  constructor(readonly field: string) {
+  readonly field: string;
+  constructor(field: string) {
     super('Invalid schedule field: ' + field);
+    this.field = field;
   }
 }
 const zones = new Map<string, Intl.DateTimeFormat>();

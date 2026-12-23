@@ -102,7 +102,7 @@ results omit currency codes, so they use USD. Time formats, SQL expressions, lin
 | 2.7.3 | Semantic SQL tab: write `MEASURE()` SQL, run it through `cubesql`, convert to the builder with `/v1/convert-query` | M | | ✅ |
 | 2.7.4 | SQL parameters (`:name`) on reports, driven by dashboard controls | M | 2.7.3, 2.3.2 | ✅ |
 | 2.7.5 | Calculated fields in a report (ad-hoc expressions over existing members) | M | 2.7.3 | ✅ |
-| 2.7.6 | Cancel a running query on the server. Explore and report views now show freshness, allow CSV downloads and let users stop waiting in the browser. | S | | ☐ |
+| 2.7.6 | Cancel a running query on the server. Explore and report views now show freshness, allow CSV downloads and let users stop waiting in the browser. | S | | ✅ |
 
 ### 2.8 Workbooks
 
