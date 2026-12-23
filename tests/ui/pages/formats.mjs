@@ -1,4 +1,4 @@
-// Viewer-visible numbers only. Masked margins and costs are outside this check.
+// A Viewer sees formatted totals and a masked gross margin in both the KPI and the table.
 export default async function formats(t) {
   await t.check('the sample annotations drive amounts, counts and rates in the dashboard', async () => {
     const page = await t.page('demo-viewer');
@@ -27,8 +27,9 @@ export default async function formats(t) {
       const columns = [...table.querySelectorAll('th')].map(th => th.textContent);
       const cell = name => table.tBodies[0].rows[0].cells[columns.findIndex(c => c.startsWith(name))]?.textContent;
       const rates = [...tile('Return rate by country').querySelectorAll('svg text')].some(e => /^\d+\.\d%$/.test(e.textContent));
-      return { format: window.revenueFormat, amount: kpi('Revenue'), units: kpi('Units'), revenue: cell('Revenue'), count: cell('Units'), rates };
+      return { margin: kpi('Gross margin'), tableMargin: cell('Gross margin'), format: window.revenueFormat, amount: kpi('Revenue'), units: kpi('Units'), revenue: cell('Revenue'), count: cell('Units'), rates };
     });
+    t.equal([shown.margin, shown.tableMargin], ['–', '–'], 'masked margins are missing in both views');
     t.equal(shown.format, 'currency', 'the annotation on sales.revenue');
     t.ok(/^\$[\d,.]+[KMB]?$/.test(shown.amount), 'the KPI amount');
     t.ok(/^[\d,.]+[KMB]?$/.test(shown.units), 'the KPI count');
