@@ -221,3 +221,11 @@ test('the command line: 0 when every rule holds, 1 on a failure, 2 when it canno
     assert.match(code === 2 ? done.stderr : done.stdout, says);
   }
 });
+
+test('contrast and distance do not depend on the order of the two colours', () => {
+  near(contrast('#000000', '#ffffff'), 21, 0.0001, 'black on white');
+  near(contrast('#ffffff', '#767676'), contrast('#767676', '#ffffff'), 0.0001, 'grey contrast, either way');
+  near(distance('#000000', '#ffffff', 'protanopia'), 100, 0.01, 'black and white, protanopia');
+  near(distance('#f47230', '#008a17'), distance('#008a17', '#f47230'), 0.0001, 'distance, either way');
+  near(distance('#257de0', '#257de0'), 0, 0.0001, 'a colour from itself');
+});
