@@ -1,0 +1,53 @@
+# Download a dashboard, tile or report
+
+With downloads enabled, choose **PNG** for an image or **PDF** for A4 landscape pages.
+The buttons appear in the published dashboard header, on a data tile when you hover or focus it,
+and on a saved report. The file uses the light print layout. It runs the queries again and uses the
+dashboard filters in the address. Unsaved edits, temporary report selections and custom report
+SQL parameter values are outside this workflow. Return to the saved report to download it.
+
+The first 100 rows per table appear in an image and the first 500 in a PDF. A note marks shortened tables.
+The renderer handles one request at a time. Retry after a busy response. If a chart fails, the layout
+is too large, you lose access, or someone edits the object during rendering, refresh before trying again.
+A file can be at most 10 MiB. Once saved, a copy can outlive your access. Store it accordingly.
+
+## Enable on one Linux Docker host
+
+Start with an initialized development checkout, its private environment file and the usual backup.
+The default stack leaves the service off. From the checkout root, run
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.renderer.yml config -q
+docker compose -f docker-compose.yml -f docker-compose.renderer.yml up -d --build --wait
+docker inspect --format '{{.HostConfig.NetworkMode}}' cubebi-renderer
+```
+
+The last command should say `none`. The build needs the pinned Playwright and Node base images
+and npm packages. The renderer runs offline after the build. Allow 1.5 GiB for its container.
+Use both Compose files for subsequent starts and upgrades. The overlay sets
+`CUBEBI_RENDERER=1` on the platform and provisions two temporary socket volumes. Setting
+the flag alone is insufficient. Migration 0014 adds the two audit actions to the base stack.
+
+Sign in as an Explorer or higher, open a published dashboard you can view, and check that the
+PDF shows your data. A Viewer should have no download buttons. To disable the service,
+recreate the platform with the base Compose file and stop the renderer.
+
+```sh
+docker compose -f docker-compose.yml up -d --no-deps --force-recreate platform
+docker compose -f docker-compose.yml -f docker-compose.renderer.yml stop renderer
+```
+
+## Access and isolation
+
+The effective role must hold `content.download`, and the user must have view access.
+A tile also requires access to its report. The normal print view enforces content visibility,
+Semantic SQL restrictions, row policies, masking and the active view-as context.
+The platform rechecks the session and visible content before handing over the file and records
+`report.download` or `dashboard.download` in the audit log. It does not keep the file.
+
+A fresh browser loads the bundled client from a fixed synthetic origin. It has no network
+interface beyond loopback. The platform and renderer communicate through Unix sockets.
+A temporary in-memory ticket lets the renderer request the signed-in identity, one content
+object and the Cube reads used by the page. The platform keeps the session cookie, checks
+the effective identity on each request and revokes the ticket on completion or disconnect.
+These tickets are for interactive downloads only. Scheduled delivery needs a separate identity flow.

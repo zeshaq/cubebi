@@ -1,3 +1,4 @@
+import DownloadButtons from '../components/DownloadButtons.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, can, currentMe } from '../api.js';
 import DraftBar from '../components/dashboard/DraftBar.jsx';
@@ -223,7 +224,7 @@ function UnsharedTile({ item, editing, onSettings, settingsOpen }) {
   );
 }
 
-function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
+function Tile({ dashboardId, item, cycle, view, widget, onPick, onDrill, highlight, paper, height = 280, title, dateRange, editing, writes, onSettings, settingsOpen }) {
   const [showTable, setShowTable] = useState(false);
   const sql = isSqlReport(item.report);
   const allowed = mayRun(item.report, can);
@@ -313,6 +314,8 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
       {/* The action row (pattern 4): shown on hover and on focus within the tile, always where there is no hover. It is
           hidden by opacity only, so it keeps its place and its controls stay in the Tab order. */}
       <div className="tile-row">
+        {!paper && !editing && allowed && dashboardId && resultSet &&
+          <DownloadButtons kind="dashboard" id={dashboardId} tile={item.id} />}
         {fresh && (
           <span className="tile-fresh muted small">
             <time dateTime={fresh.iso} title={new Date(fresh.iso).toLocaleString()}>{fresh.text}</time>
@@ -450,7 +453,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   useEffect(() => {
     alive.current = true;
     load();
-    if (roleWrites) api.get('/api/reports').then(setReports).catch(() => {});
+    if (!paper && roleWrites) api.get('/api/reports').then(setReports).catch(() => {});
     // A delete not yet sent (queued, or waiting for the sign-in service) when the page goes is dropped: nothing would
     // show it any more. One being sent runs to its end, and moves nobody (alive).
     return () => {
@@ -835,7 +838,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   const renderChart = (widget, item, height) => {
     const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
     return hasReport(item)
-      ? <Tile paper={paper} highlight={highlight && !isEditing} onDrill={!paper && !isEditing && !shareOpen
+      ? <Tile dashboardId={d.published_version === 0 ? null : id} paper={paper} highlight={highlight && !isEditing} onDrill={!paper && !isEditing && !shareOpen
           ? source => setDrill({ ...source, tile: widget?.id }) : undefined} cycle={cycle} view={view} widget={widget}
           onPick={!paper && !isEditing && layout?.crossFilter && widget?.crossFilter !== false
             ? pick => change({ cross: new Map(view.cross).set(widget.id, [pick]) }) : undefined}
@@ -974,6 +977,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
         )}
         controls={paper ? <span>{shownRange || strings.asSaved}</span> : (
           <>
+            {!isEditing && !presenting && d.published_version !== 0 && <DownloadButtons kind="dashboard" id={id} />}
             {!isEditing && !presenting && <Button href={location.hash.replace('#/dashboards/', '#/print/dashboards/')}>Print view</Button>}
             <Field label={strings.dateRange} inline>
               <select value={shownRange || ''} onChange={(e) => chooseRange(e.target.value)}>

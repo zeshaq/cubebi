@@ -37,7 +37,7 @@ export function currentMe() {
 }
 
 export function setSession(user) {
-  currentUser = user ? { sub: user.sub, groups: user.groups, viewAs: user.viewAs, country: user.country, linkHosts: user.linkHosts ?? [], timeZones: user.timeZones ?? ['UTC'] } : null;
+  currentUser = user ? { downloads: user.downloads === true, sub: user.sub, groups: user.groups, viewAs: user.viewAs, country: user.country, linkHosts: user.linkHosts ?? [], timeZones: user.timeZones ?? ['UTC'] } : null;
   csrfToken = user?.csrfToken || '';
   permissions = new Set(Array.isArray(user?.permissions) ? user.permissions : []);
   memoryLoop = null;
@@ -239,6 +239,7 @@ async function req(method, url, body, options = {}) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   }, { redirect401: options.redirect401, signal: options.signal, onWait: options.onWait });
   if (res.status === 204) return null;
+  if (options.binary && res.ok) return res.blob();
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const error = new Error(shown(data.error) || `${res.status} ${res.statusText}`);
@@ -249,6 +250,7 @@ async function req(method, url, body, options = {}) {
 }
 
 export const api = {
+  download: (u, b, signal) => req('POST', u, b, { binary: true, signal }),
   get: (u, options) => req('GET', u, undefined, options),
   post: (u, b, options) => req('POST', u, b, options),
   put: (u, b, options) => req('PUT', u, b, options),

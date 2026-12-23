@@ -370,6 +370,7 @@ export function registerAuth(app: Express, d: AuthDeps): void {
       country: identity.country,
       linkHosts: d.linkHosts ?? [],
       timeZones: d.timeZones ?? ['UTC'],
+      ...(process.env.CUBEBI_RENDERER === '1' ? { downloads: true } : {}),
       csrfToken: s.csrfToken,
     });
   });
