@@ -55,7 +55,7 @@ Added on the owner's word on 2026-12-16, after a hands-on study of how a commerc
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| 2.2.1 | Grid canvas with drag and resize; responsive layout for narrow screens (separate view and edit modes: done in 2.0.3). Carried from epic 2.0: the three dashboard-page items listed under the 2.0 table | L | 2.1.2 | ☐ |
+| 2.2.1 | Grid canvas with drag and resize; responsive layout for narrow screens (separate view and edit modes: done in 2.0.3). Carried from epic 2.0: the three dashboard-page items listed under the 2.0 table. Built ahead on 2026-12-23: the grid's rules as pure functions, which no page uses yet (plan 2.1 package 2) | L | 2.1.2 | ☐ |
 | 2.2.2 | Widget types: chart (a report), text (Markdown), and layout groups (stack, grid) | M | 2.2.1 | ☐ |
 | 2.2.3 | Tabs as a layout widget | M | 2.2.2 | ☐ |
 | 2.2.4 | Decide O7. Keep all UI strings extractable; dashboard-level time zone | S | | ☐ |

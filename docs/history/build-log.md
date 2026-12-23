@@ -10487,3 +10487,42 @@ Fix round 1 after G1 pass 1 (approve, 0 blockers, 1 should fix, 8 notes), built 
 - The docs build. In this slot's container the Alpine package server resolved to an address that did not answer, so the block of `CLAUDE.md` ran
   with one more option, `--add-host`, which gave a working address of the same server.
 - **Not verified:** CI, and a host whose containerd keeps its data elsewhere.
+
+## 2026-12-23 · Plan 2.1 package 2 (part of task 2.2.1): the grid's rules
+
+Built in slot 7 (standard tier) from `47c41e6` by `opus-builder`, Claude Opus 5.6, ahead of the tag `phase-1`; its pull request waits for the tag. No page uses the
+code yet, so nothing changes for anyone. Task 2.2.1 stays open: package 5 of the plan, the canvas, ticks it.
+
+### What was done
+
+- **`web/client/src/components/gridLayout.js`,** one module without imports: the constants of the grid, `settle` (the one rule for moving: the widget goes where it was put,
+  what it covers moves down just far enough, empty rows close), the four changes (`moveItem`, `resizeItem`, `addItem`, `removeItem`), the nearest allowed cell and size, the way
+  between cells and pixels, and `keyStep` for the arrow keys. No function changes its input, and a change that changes nothing returns the layout it was given.
+- **Every move starts from the layout at its beginning,** with a pointer and with keys alike; the module's header says why. A widget moved down over a full-width one of 4 rows
+  stays for seven presses, and the eighth swaps them.
+- **`tests/web/fixtures/converted-layouts.json`:** all 127 sequences of up to six half and wide tiles, the empty one included, with the layout today's page gives them. The table was
+  written by a separate script, not by the test, which computes the layouts itself and compares. Package 4 will run its SQL against the same cases.
+
+### Where the plan left room
+
+- **A widget's own cell and size are always allowed.** A widget put back where it was changes nothing, even in a stored layout with an empty row or under a smallest size set
+  later. Any other change closes the empty rows.
+- **The edge of the canvas counts for more than the smallest width,** when the two disagree.
+- **`addItem`** puts the item at column 0, whatever place it brings, and throws for an id already in the layout and for a size that is narrower than 1, wider than 12 or lower than 1.
+  It sets no greatest height, because a group may be higher than 100 rows.
+
+### Problems and fixes
+
+- The generated test failed at first, twice by its own fault: it expected a widget under the smallest size to grow when asked for the size it had, and it hardly ever
+  removed a widget (61 of 12,000 steps). It now also fails when one kind of change comes up too seldom.
+
+### Verified
+
+- `node --test 'tests/web/*.test.mjs'`: 124 tests passed in 10 files, one file more than at the branch point. The new file holds 20 of them.
+- **Generated changes:** 12,000 steps from the seed 20261223 (4,672 moves, 3,029 sizes, 2,763 additions, 1,536 removals; 754 changed nothing). After each, the layout is compared with a second,
+  slow writing of the rule that marks every cell. 1,000 generated walks of arrow keys, and back. The whole test file takes 1.3 seconds of the 5 allowed.
+- **The two controls of the plan failed as they must,** in scratch copies. With `overlaps` answering "no", the generated test fails, and 11 others. With `keyStep` given the widget's place
+  in the last result, the example of the full-width neighbour fails, and three other tests.
+- 21 more faults, planted one at a time, were each noticed. One of them, items that only touch counted as overlapping, makes `settle` run without end instead of failing a comparison.
+- `npm run build` gives the same four files, byte for byte, as at the branch point `47c41e6`.
+- **Not run:** a rehearsal, which the plan does not ask for, since no built file changes; CI itself. `static` last took 1:10 of its 10 minutes, by the plan.
