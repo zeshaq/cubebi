@@ -134,3 +134,9 @@ test('the time is over and the answer is the drawn one again: no load', () => {
   assert.deepEqual(pageStep({ drawn: admin, latest: under(VIEWER_DE), now, last: now - 4_000, unsaved: false }), { step: 'hold', wait: 6_000 });
   assert.deepEqual(pageStep({ drawn: admin, latest: structuredClone(admin), now: now + 6_000, last: now - 4_000, unsaved: false }), { step: 'none', wait: 0 });
 });
+
+test('the step when leaving a context: load, held like entering', () => {
+  const now = 1_000_000;
+  assert.deepEqual(pageStep({ drawn: under(VIEWER_DE), latest: own('admin'), now, last: null, unsaved: false }), { step: 'load', wait: 0 });
+  assert.deepEqual(pageStep({ drawn: under(VIEWER_DE), latest: own('admin'), now, last: now - 4_000, unsaved: false }), { step: 'hold', wait: 6_000 });
+});

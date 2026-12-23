@@ -310,3 +310,10 @@ test('at most 2,000 points, the first of the result', () => {
   assert.deepEqual(points[0].xy, [0, 0]);
   assert.deepEqual(points[1999].xy, [1999, 3998]);
 });
+
+test('swapped measures swap the axes: first across, second up', () => {
+  const drawn = ok(basic, makeQuery({ measures: ['sales.units', 'sales.revenue'] }));
+  assert.deepEqual(pointsOf(drawn.option).map((p) => p.xy), [[42, 1200], [18, 3400.5], [0, 860]]);
+  assert.match(drawn.option.xAxis.name, /Units sold/);
+  assert.match(drawn.option.yAxis.name, /Revenue/);
+});

@@ -56,3 +56,10 @@ test('a time column is shown by day, or by minute when a value holds a time of d
 test('an answer without rows, or without anything, is an empty table', () => {
   for (const answer of [{ schema: [{ name: 'n', column_type: 'Int64' }], data: [] }, {}, null]) assert.deepEqual(sqlResultSet(answer).rawData(), []);
 });
+
+test('a time written with a space still groups by day at midnight, by minute otherwise', () => {
+  const grouping = (...values) => sqlResultSet({ schema: [{ name: 't', column_type: 'Timestamp' }], data: values.map((v) => [v]) })
+    .tableColumns()[0].key.split('.').pop();
+  assert.equal(grouping('2026-07-01 00:00:00'), 'day');
+  assert.equal(grouping('2026-07-01 09:30:00'), 'minute');
+});
