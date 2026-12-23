@@ -1,19 +1,4 @@
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-const usdCents = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
-const usdCompact = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 });
-const num = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
-const numCompact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-
-/** Format a measure/number value. meta: { format, type } from Cube annotation. */
-export function formatNumber(value, meta = {}, { compact = false } = {}) {
-  if (value === null || value === undefined || value === '') return '–';
-  const n = Number(value);
-  if (!Number.isFinite(n)) return String(value);
-  const big = Math.abs(n) >= 10000;
-  if (meta.format === 'percent') return `${n.toFixed(1)}%`;
-  if (meta.format === 'currency') return compact && big ? usdCompact.format(n) : Math.abs(n) < 100 ? usdCents.format(n) : usd.format(n);
-  return compact && big ? numCompact.format(n) : num.format(n);
-}
+export { formatNumber } from './numberFormats.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** Cube returns local timestamps like 2026-07-01T00:00:00.000 */
