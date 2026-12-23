@@ -1058,10 +1058,10 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           </>}
         </div>
       )}
-      {isEditing && <DraftBar key={d.revision} dashboard={d} busy={unsaved || accessLost}
+      {isEditing && <DraftBar key={"draft-" + d.revision} dashboard={d} busy={unsaved || accessLost}
         onPublish={() => changeVersion('publish')} onDiscard={() => changeVersion('restore', d.published_version)}
         onHistory={openHistory} />}
-      {isEditing && history && <HistoryPanel key={d.revision} versions={history.versions} current={d.published_version}
+      {isEditing && history && <HistoryPanel key={"history-" + d.revision} versions={history.versions} current={d.published_version}
         error={history.error} retry={openHistory} busy={unsaved || accessLost} onClose={closeHistory}
         onRestore={number => changeVersion('restore', number)} />}
       {isEditing && writes && <SlugEditor id={id} slug={d.slug} onSaved={slug => show({ ...current.current, slug })} />}
