@@ -302,7 +302,10 @@ export default async function dashboard(t) {
     await page.waitFor(() => document.querySelector('.dashboard-picks button')?.innerText.includes('sales.channel = Web'), 'a pick from the link');
     await page.click('.dashboard-picks button');
     await page.waitFor(() => !location.hash.includes('?') && !document.querySelector('.dashboard-picks'), 'removing the pick clears the address');
+    // The single-column canvas can move the filter as the preceding charts reload.
+    await page.settled();
     await page.fill('.canvas-filter input', 'Web,Store');
+    t.equal(await page.eval(() => document.querySelector('.canvas-filter input').value), 'Web,Store', 'draft before Apply');
     await page.click('.canvas-filter button', 'Apply');
     await page.waitFor(() => document.querySelector('.dashboard-picks'), 'an active filter');
     const link = await page.eval(() => location.hash);
