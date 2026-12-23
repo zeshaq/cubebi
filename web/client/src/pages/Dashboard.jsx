@@ -264,8 +264,8 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
     if (!paired && resultSet.rawData().length === 0) body = <EmptyState message={emptyMessage(loaded, strings)} />;
     else if (showTable) body = <>
       {paired && <strong>Selected</strong>}
-      <DataTable options={item.report.viz?.options} paper={paper} onMark={onMark} resultSet={resultSet} query={loaded} maxRows={100} />
-      {paired && <><strong>All</strong><DataTable options={item.report.viz?.options} resultSet={full.resultSet} query={base} maxRows={100} /></>}
+      <DataTable options={item.report.viz?.options} paper={paper} onMark={onMark} resultSet={resultSet} query={loaded} />
+      {paired && <><strong>All</strong><DataTable options={item.report.viz?.options} resultSet={full.resultSet} query={full.query} /></>}
     </>;
     else body = <Chart paper={paper} baseline={paired ? full.resultSet : null} onMark={onMark} onPick={onPick} options={item.report.viz?.options} resultSet={resultSet} query={loaded} type={type} height={height} />;
   } else {

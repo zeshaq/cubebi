@@ -30,6 +30,7 @@ export default function DashboardControl({ widget, values, onChange, type, onRes
   useEffect(() => {
     if (previous.current === signature) return;
     previous.current = signature;
+    setManual('');
     setDraft(applied);
   }, [signature, applied]);
 
