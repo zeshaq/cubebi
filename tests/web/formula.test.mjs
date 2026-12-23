@@ -68,7 +68,9 @@ test('round, abs and coalesce', () => {
   assert.equal(run('round(2.4)'), 2);
   assert.equal(run('round(2.5)'), 3);
   assert.equal(run('round(1.5)'), 2);
-  assert.equal(run('round(-2.5)'), -2);
+  assert.equal(run('round(-2.5)'), -3);
+  assert.equal(run('round(1.005, 2)'), 1.01);
+  assert.equal(run('round(-1.005, 2)'), -1.01);
   assert.equal(run('round(1.234, 2)'), 1.23);
   assert.equal(run('round(123.456, 1)'), 123.5);
   assert.equal(run('round(123.456)'), 123);
@@ -173,6 +175,6 @@ test('invalid text or measures arguments throw', () => {
 
 test('the implementation uses no eval or Function constructor', () => {
   const source = readFileSync(new URL('../../web/client/src/components/result/formula.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /\beval\s*\(/);
-  assert.doesNotMatch(source, /\bnew\s+Function\b/);
+  assert.doesNotMatch(source, /\beval\b/);
+  assert.doesNotMatch(source, /\bFunction\b/);
 });

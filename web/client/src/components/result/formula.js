@@ -186,9 +186,14 @@ function evaluate(node, row) {
       }
       const digits = node.args.length === 2 ? values[1].value : 0;
       if (!Number.isInteger(digits)) return NULL_OK;
-      const factor = 10 ** digits;
-      if (!Number.isFinite(factor)) return NULL_OK;
-      const value = Math.round(values[0].value * factor) / factor;
+      // Shift decimal digits before rounding to avoid binary scaling errors such as 1.005 * 100.
+      const original = values[0].value;
+      if (original === 0 || digits > 324) return values[0];
+      if (digits < -308) return { ok: true, value: 0, tainted: false };
+      const [body, exponent = '0'] = Math.abs(original).toString().split('e');
+      const scaled = Number(body + 'e' + (Number(exponent) + digits));
+      if (scaled >= Number.MAX_SAFE_INTEGER) return values[0];
+      const value = Math.sign(original) * Number(Math.round(scaled) + 'e' + (-digits));
       return Number.isFinite(value) ? { ok: true, value, tainted: false } : NULL_OK;
     }
     default: return NULL_OK;

@@ -67,6 +67,9 @@ export async function analyze(query, viz, load, loadMeta, now = new Date()) {
   const options = resultOptions(viz);
   const { topN, compare } = options;
   const fields = calculations(options.calculated ?? [], query.measures || []);
+  if (fields.length && query.timeDimensions?.some(td => td.compareDateRange)) {
+    throw new Error('Use a single date range with calculated fields. Choose Compare to add an earlier period.');
+  }
   const expanded = fields.length ? { ...query, measures: [...(query.measures || []), ...fields.map(f => f.key)] } : query;
   const calculated = calculatedMetadata(fields, compare);
   const time = grouped(query);

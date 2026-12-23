@@ -4,9 +4,9 @@ import { compileFormula } from './formula.js';
 
 function Editor({ field, measures, apply, cancel }) {
   const id = useId();
-  const [title, setTitle] = useState(field.title);
+  const [title, setTitle] = useState(typeof field.title === 'string' ? field.title : '');
   const [formula, setFormula] = useState(field.formula);
-  const [format, setFormat] = useState(field.format);
+  const [format, setFormat] = useState(field.format === 'percent' ? 'percent' : 'number');
   const [error, setError] = useState('');
   function save() {
     if (!title.trim()) return setError('Enter a field title.');
@@ -36,6 +36,11 @@ function Editor({ field, measures, apply, cancel }) {
 export default function CalculatedFields({ fields, measures, members, onChange }) {
   const [editing, setEditing] = useState(null);
   const cancel = () => setEditing(null);
+  const newId = () => {
+    let n = 1;
+    while (fields.some(f => f?.id === 'field-' + n)) n++;
+    return 'field-' + n;
+  };
   return <details className="result-settings">
     <summary>Calculated fields ({fields.length})</summary>
     {editing && <ul aria-label="Available measures" className="small">
@@ -54,7 +59,7 @@ export default function CalculatedFields({ fields, measures, members, onChange }
         onChange(updated);
         cancel();
       }} /> : <Button disabled={!measures.length || fields.length >= 10}
-        onClick={() => setEditing({ index: fields.length, id: crypto.randomUUID(), title: '', formula: '', format: 'number' })}>
+        onClick={() => setEditing({ index: fields.length, id: newId(), title: '', formula: '', format: 'number' })}>
         Add calculated field
       </Button>}
   </details>;
