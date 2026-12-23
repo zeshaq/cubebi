@@ -1,7 +1,7 @@
 views:
   - name: orders_overview
     title: Orders
-    description: Order counts, return rate and buying customers at order grain.
+    description: Number of orders, return rate and buying customers at order grain, by date, channel, order status and customer attributes.
     cubes:
       - join_path: orders
         prefix: false
@@ -47,3 +47,9 @@ views:
                   operator: set
                 - member: country
                   operator: notSet
+    meta:
+      ai_context: >-
+        One row per order. Use this view for how many orders there are, for completed and returned orders, the
+        return rate and the number of buyers. It holds no revenue and no products. For those use the view sales.
+        Do not mix members of the two views in one query, but query each view on its own. Rows are already
+        limited to what the person may see, so a total may cover only part of the business.

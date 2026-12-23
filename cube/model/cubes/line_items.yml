@@ -20,39 +20,81 @@ cubes:
         primary_key: true
       - name: ordered_at
         title: Order date
+        description: Date and time the order was created.
+        meta:
+          ai_context: >-
+            The only date of an order in the data. It is not the date of a payment, a delivery or a return.
         sql: ordered_at
         type: time
       - name: discount_rate
         title: Discount rate
+        description: Discount on the order line, in percent of its price before the discount.
+        meta:
+          ai_context: >-
+            A percentage on the scale of 0 to 100, not a fraction. It is an attribute of each order line, to
+            group or filter by, and not the average discount of a group.
         sql: "100.0 * {CUBE}.discount"
         type: number
         format: percent
     measures:
       - name: line_count
         title: Line items
+        description: Number of order lines; one order can have several.
+        meta:
+          ai_context: >-
+            Counts order lines, not orders. For how many orders there are, use count in the view
+            orders_overview. Lines of orders of every status count, cancelled and returned included.
         type: count
       - name: units
         title: Units sold
+        description: Quantity sold, added up over the order lines.
+        meta:
+          ai_context: >-
+            Lines of orders of every status count, cancelled and returned included.
         sql: quantity
         type: sum
       - name: revenue
         title: Revenue
-        description: Net of line discounts
+        description: Quantity times unit price, net of line discounts, for orders of every status.
+        meta:
+          ai_context: >-
+            Lines of orders of every status count, cancelled and returned included. Nothing is taken off for
+            returns. To leave a status out, filter by status and say so in the answer.
         sql: "{CUBE}.quantity * {CUBE}.unit_price * (1 - {CUBE}.discount)"
         type: sum
         format: currency
       - name: cost
         title: Cost of goods
+        description: Quantity times the unit cost of the product; empty for people who may not see it.
+        meta:
+          ai_context: >-
+            An empty value (null) where there is revenue means that the person may not see this measure. Then
+            say so, and never estimate it or work it out from other numbers. The unit cost is one value per
+            product, not the cost at the time of the order. Lines of orders of every status count, cancelled and
+            returned included.
         sql: "{CUBE}.quantity * {CUBE}.unit_cost"
         type: sum
         format: currency
       - name: gross_profit
         title: Gross profit
+        description: Revenue minus cost of goods; empty for people who may not see it.
+        meta:
+          ai_context: >-
+            An empty value (null) where there is revenue means that the person may not see this measure. Then
+            say so, and never estimate it or work it out from other numbers. Lines of orders of every status
+            count, cancelled and returned included.
         sql: "{revenue} - {cost}"
         type: number
         format: currency
       - name: gross_margin
         title: Gross margin
+        description: Gross profit in percent of revenue; empty for people who may not see it.
+        meta:
+          ai_context: >-
+            An empty value (null) where there is revenue means that the person may not see this measure. Then
+            say so, and never estimate it or work it out from other numbers. It is also empty where revenue is
+            zero. A percentage on the scale of 0 to 100, not a fraction. It is negative where cost is higher
+            than revenue. It cannot be added or averaged over rows, so query it at the level that was asked for.
         sql: "CASE WHEN {revenue} = 0 THEN NULL ELSE 100.0 * ({revenue} - {cost}) / {revenue} END"
         type: number
         format: percent

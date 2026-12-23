@@ -1,7 +1,7 @@
 views:
   - name: sales
     title: Sales
-    description: Revenue, units and margin at order-line grain, with product, channel and customer attributes.
+    description: Revenue, units, cost and margin at order-line grain, by date, product, channel, order status and customer attributes.
     cubes:
       - join_path: line_items
         includes: [ordered_at, revenue, units, cost, gross_profit, gross_margin, line_count, discount_rate]
@@ -82,3 +82,10 @@ views:
                   operator: set
                 - member: country
                   operator: notSet
+    meta:
+      ai_context: >-
+        One row per order line. Use this view for revenue, units, discounts, cost and margin, and for every
+        question about products, brands or categories. It cannot count orders or buyers. For those and for the
+        return rate use the view orders_overview. Do not mix members of the two views in one query, but query
+        each view on its own. Measures cover orders of every status. Rows are already limited to what the person
+        may see, so a total may cover only part of the business.
