@@ -170,7 +170,7 @@ function* widgetLists(widgets: readonly MaybePlaced[], path = '/widgets'): Gener
   }
 }
 
-function* allWidgets(document: DashboardDocument): Generator<{ path: string; widget: MaybePlaced }> {
+export function* allWidgets(document: DashboardDocument): Generator<{ path: string; widget: MaybePlaced }> {
   for (const list of widgetLists(document.widgets)) {
     for (const [i, widget] of list.widgets.entries()) yield { path: `${list.path}/${i}`, widget };
   }

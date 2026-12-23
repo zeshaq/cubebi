@@ -310,6 +310,7 @@ export interface ReportRow {
   query: unknown;
 }
 export interface DashboardRow {
+  document?: import('./dashboardFormat.js').DashboardDocument;
   id: number;
   folder_id: number | null;
   owner_sub: string | null;
@@ -324,7 +325,8 @@ export function shownReport<T extends ReportRow>(state: ContentState, who: Conte
   return { ...row, query, ...state.fields(who, reportObject(row)) };
 }
 export function shownDashboard<T extends DashboardRow>(state: ContentState, who: ContentIdentity, row: T) {
-  return { ...row, ...state.fields(who, dashboardObject(row)) };
+  const { document: _private, ...fields } = row;
+  return { ...fields, ...state.fields(who, dashboardObject(row)) };
 }
 export function shownFolder<T extends FolderPlaceRow>(state: ContentState, who: ContentIdentity, row: T) {
   return { ...row, ...state.fields(who, folderObject(row)) };

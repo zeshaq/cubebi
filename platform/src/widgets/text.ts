@@ -3,4 +3,4 @@ import type { WidgetType } from '../dashboardFormat.js';
 
 export const types: readonly WidgetType[] = ['text'];
 /** Whether this release stores these types. */
-export const on: boolean = false;
+export const on: boolean = true;
