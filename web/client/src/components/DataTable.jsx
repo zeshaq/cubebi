@@ -1,10 +1,11 @@
+import { tableRows, tableValue } from './result/tableRows.js';
 import { formatNumber, formatTime } from '../format.js';
 import { describe } from './charts/shape.js';
 
 export default function DataTable({ resultSet, query, maxRows = 1000 }) {
   const d = describe(resultSet, query);
   const cols = resultSet.tableColumns();
-  const rows = resultSet.tablePivot();
+  const rows = tableRows(resultSet);
   const cell = (c, v) => {
     if (c.type === 'time') return formatTime(v, c.key.split('.').pop());
     if (c.type === 'number') return formatNumber(v, d.ann.measures[c.key] || d.ann.dimensions[c.key] || {});
@@ -18,7 +19,7 @@ export default function DataTable({ resultSet, query, maxRows = 1000 }) {
         </thead>
         <tbody>
           {rows.slice(0, maxRows).map((r, i) => (
-            <tr key={i}>{cols.map((c) => <td key={c.key} className={c.type === 'number' ? 'num' : ''}>{cell(c, r[c.dataIndex])}</td>)}</tr>
+            <tr key={i}>{cols.map((c) => <td key={c.key} className={c.type === 'number' ? 'num' : ''}>{cell(c, tableValue(r, c.dataIndex))}</td>)}</tr>
           ))}
         </tbody>
       </table>

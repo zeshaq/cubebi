@@ -5,6 +5,8 @@ How CubeBI decides what a chart shows, where its limits are, and how to add a ch
 
 ## The types
 
+See [Number formats](./formats) to configure currencies, percentages and precision.
+
 See [Choosing a chart in Explore](./recommendation) for suggestions, Number comparisons and CSV export.
 
 | Type in `viz.type` | Name in the picker | What it needs | How it is drawn |

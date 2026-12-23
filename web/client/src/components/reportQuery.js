@@ -44,6 +44,7 @@ function columnType(name) {
  * few methods of the client's ResultSet that the table view and a tile read, so that both show it like any other result.
  * Columns are told apart by their place, since two may have one name. A time column's key ends in the grouping its values
  * are shown with, as the ResultSet's keys do: the day, or the minute when a value holds a time of day. The annotation holds
+ * no currency code for Semantic SQL, so amounts use the default currency. It carries
  * each column's format (currency, percent), which Cube names when the column is a measure as the model defines it.
  */
 export function sqlResultSet(answer) {
