@@ -54,6 +54,31 @@ export default async function dashboards(t) {
     await page.settled();
     const sent = await creates(page);
     const address = await page.hash();
+    await page.click('.page-actions button', 'Edit');
+    await page.click('.draft-bar button', 'Publish');
+    await page.click('.draft-bar button', 'Confirm publish');
+    await page.waitFor(() => document.querySelector('.draft-state')?.textContent.includes('Published version 1'), 'first publication');
+    const stale = await page.tab();
+    await stale.goto(address);
+    await stale.click('.page-actions button', 'Edit');
+    await stale.waitFor(() => document.querySelector('.draft-bar'), 'second editor');
+    await page.fill('.toolbar input', 'Second edition');
+    await page.press('Tab');
+    await page.waitFor(() => document.querySelector('.draft-state')?.textContent.includes('Unpublished changes'), 'saved draft');
+    stale.allowStatus('/api/dashboards/' + address.split('/')[2] + '/draft', 409);
+    await stale.fill('.toolbar input', 'Outdated');
+    await stale.press('Tab');
+    await stale.waitFor(() => document.querySelector('.save-errors') && document.querySelector('.toolbar input')?.value === 'Second edition', 'stale edit refused and latest draft shown');
+    await page.click('.draft-bar button', 'Publish');
+    await page.click('.draft-bar button', 'Confirm publish');
+    await page.waitFor(() => document.querySelector('.draft-state')?.textContent.includes('Published version 2'), 'second publication');
+    await page.click('.draft-bar button', 'History');
+    await page.click('.history-list button', 'Choose version 1');
+    await page.click('.history-confirm button', 'Restore version 1');
+    await page.waitFor(() => document.querySelector('.toolbar input')?.value === '', 'first version restored as draft');
+    await page.click('.draft-bar button', 'Discard changes');
+    await page.click('.draft-bar button', 'Confirm discard');
+    await page.waitFor(() => document.querySelector('.toolbar input')?.value === 'Second edition', 'current publication restored');
     for (const user of ['demo-developer', 'demo-viewer']) {
       const reader = await t.page(user);
       await reader.goto(address);
@@ -64,7 +89,7 @@ export default async function dashboards(t) {
       const me = JSON.parse(await (await fetch('/api/me')).text());
       return (await fetch(`/api/dashboards/${window.location.hash.split('/')[2]}`, { method: 'DELETE', headers: { 'X-CSRF-Token': me.csrfToken } })).status;
     });
-    t.equal([sent, gone], [[['/api/dashboards', { name, everyone: 'view' }]], 204], 'the create sent, and the answer to the removal');
+    t.equal([sent, gone], [[['/api/dashboards', { name, draft: true, everyone: 'view' }]], 204], 'the create sent, and the answer to the removal');
   });
 
   await t.check('a Viewer: the list without the form', async () => {

@@ -523,6 +523,7 @@ export default async function viewAs(t) {
     await tab.waitFor((n) => document.querySelector('h1')?.innerText === n, 'the new dashboard', { args: [name] });
     await tab.settled();
     await tab.click('.page-actions button', 'Edit');
+    await tab.waitFor(() => document.querySelector(".draft-bar"), "dashboard edit mode");
     // The save of the description is answered in the page, in place of the server, so nothing of it is stored.
     await tab.eval(() => {
       const real = window.fetch;

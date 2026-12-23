@@ -67,7 +67,7 @@ export default function SharePanel(props) {
   return props.open ? <Settings key={props.kind + props.id} {...props} /> : null;
 }
 
-function Settings({ kind, id, onClose, onChanged }) {
+function Settings({ kind, id, onClose, onChanged, unpublished }) {
   const me = currentMe();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -203,6 +203,7 @@ function Settings({ kind, id, onClose, onChanged }) {
 
   return (
     <SidePanel open title={strings.title} onClose={() => { if (!busy || waiting || busy === 'load') onClose(); }}>
+      {unpublished && <p role="note">People with view access can open this dashboard after the first publication.</p>}
       <p className="muted small">{strings.dataNote}</p>
       {kind === 'folder' && <p className="muted small">{strings.folderNote}</p>}
       {!data && !error && <Skeleton lines={3} />}

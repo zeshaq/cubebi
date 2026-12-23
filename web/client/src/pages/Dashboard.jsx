@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, can, currentMe } from '../api.js';
+import DraftBar from '../components/dashboard/DraftBar.jsx';
+import HistoryPanel from '../components/dashboard/HistoryPanel.jsx';
+import { draftRequest, publishRequest, restoreRequest } from '../components/dashboard/draftRequests.js';
+import '../components/dashboard/history.css';
 import DashboardControl from '../components/DashboardControl.jsx';
 import AddDashboardFilter from '../components/AddDashboardFilter.jsx';
 import LayoutFile from '../components/dashboard/LayoutFile.jsx';
@@ -50,7 +54,7 @@ import Toast from '../ui/Toast.jsx';
 // The dashboard page (plan 2.0 package 3, task 2.0.3): a view mode and an edit mode (pattern 3), the same chrome on every
 // tile (pattern 4), the four states on every tile (pattern 5), and a Viewer's changed date range marked (pattern 7).
 //
-// Saving is as before: one request per change, through the same routes, sent at once. What changed:
+// Each edit goes through the versioned draft route. A successful write returns the new draft and revision.
 // - A change that changes nothing sends nothing (a name or description left as it was).
 // - Changes never cross and none is dropped: each goes into one queue and is sent after the one before it, built from the
 //   dashboard as it then is (components/dashboardChanges.js, requestFor). Nothing is disabled while a save runs: a name or
@@ -229,13 +233,13 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
     return { ...q, timeDimensions: q.timeDimensions.map((t) => ({ ...t, dateRange })) };
   };
   const query = makeQuery(view.cross);
-  const base = highlight && item.report.viz?.options?.stack !== 'percent' && widget && allowed && !sql && view.cross.size && canHighlight(type, query, view.aggregates)
+  const base = highlight && !item.report.viz?.result && item.report.viz?.options?.stack !== 'percent' && widget && allowed && !sql && view.cross.size && canHighlight(type, query, view.aggregates)
     ? makeQuery(null) : null;
   const compare = base && JSON.stringify(base) !== JSON.stringify(query);
   const full = useCubeQuery(compare ? base : null, { slowAfter: SLOW_AFTER });
   const {
     loading, slow, stopped, error, reference, retry, stop, resultSet, query: loaded, loadedAt,
-  } = useCubeQuery(allowed ? query : null, { slowAfter: SLOW_AFTER, kind: sql ? 'sql' : 'json' });
+  } = useCubeQuery(allowed ? query : null, { slowAfter: SLOW_AFTER, kind: sql ? 'sql' : 'json', viz: item.report.viz });
   // A newly mounted tile already loads its query. Never interrupt a slow query or restart a stopped one.
   const lastCycle = useRef(cycle);
   useEffect(() => {
@@ -316,6 +320,7 @@ function Tile({ item, cycle, view, widget, onPick, onDrill, highlight, paper, he
       {compare && full.slow && <div role="status">Loading totals… <Button onClick={full.stop}>{strings.stopWaiting}</Button></div>}
       {compare && (full.error || full.stopped) && <div role="status">Showing filtered results only. <Button onClick={full.retry}>Retry totals</Button></div>}
       <FilterReach warnings={mapping.warnings} />
+      {resultSet?.analysis?.label && <p className="muted small">{resultSet.analysis.label}</p>}
       {body}
     </section>
   );
@@ -360,6 +365,13 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   const [reports, setReports] = useState([]);
   const [loadError, setLoadError] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [transition, setTransition] = useState(false);
+  const transitioning = useRef(false);
+  const generation = useRef(0);
+  const [draftError, setDraftError] = useState('');
+  const [history, setHistory] = useState(null);
+  const historyRead = useRef(0);
+  const closeHistory = () => { historyRead.current++; setHistory(null); };
   const [addingFilter, setAddingFilter] = useState(false);
   const isEditing = writes && editing;
   const address = useDashboardView(id, d, isEditing, paper);
@@ -402,7 +414,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   // clears (clearReloads), whichever change's read it was.
   const readAgain = async (options) => {
     try {
-      const next = await api.get(path, options);
+      const next = await api.get(editing ? path + '/draft' : path, options);
       setAccessLost(false);
       show(next);
       updateErrors(clearReloads);
@@ -428,7 +440,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
 
   // For the app around the page: a change in the queue, or one that failed and was not settled, is not loaded away (a change
   // that was saved and only not read again is). Left with changes still in the queue, it says so until they have ended.
-  const unsaved = queued > 0 || Object.values(errors).some((e) => !e.reloadOnly);
+  const unsaved = transition || queued > 0 || Object.values(errors).some((e) => !e.reloadOnly);
   useEffect(() => { tellUnsaved(queue, unsaved); }, [unsaved, tellUnsaved]);
   useEffect(() => () => {
     const settle = () => {
@@ -483,7 +495,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   const [cycle, setCycle] = useState(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const refresh = d?.layout?.refresh;
-  const pause = paper || isEditing || unsaved || shareOpen || accessLost;
+  const pause = paper || transition || isEditing || unsaved || shareOpen || accessLost;
   useEffect(() => {
     if (pause || !refresh) return;
     return scheduleRefresh(refresh, async (signal) => {
@@ -568,6 +580,8 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
 
   /** Queue one change: sent after the changes before it, built from the dashboard as it is when its turn comes. */
   const save = (change, { rereadFirst = false, retryOf = null, label = labelOf(change) } = {}) => {
+    if (transitioning.current || !isEditing) return;
+    const atGeneration = generation.current;
     const key = pendingKey(change);
     // What the control shows until the change is settled (saved, failed or found unneeded). A later change of the same
     // control replaces it, and only the latest one's end clears it. A retry shows its value only once it goes ahead, so a
@@ -589,6 +603,11 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
     return enqueue(async () => {
       try {
         if (!wanted()) return;
+        if (atGeneration !== generation.current) {
+          done();
+          fail({ reread: true, message: 'The draft changed in another session. Review this edit before trying again.' });
+          return;
+        }
         if (rereadFirst) {
           try {
             await readAgain();
@@ -611,8 +630,9 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
         }
         let answer;
         try {
-          answer = await send(request);
+          answer = await send(draftRequest(Number(id), before.revision, request));
         } catch (e) {
+          if (e.status === 409) generation.current++;
           // Read the dashboard again before "Try again" is offered, so the page shows the saved state.
           let again = null;
           try {
@@ -629,11 +649,8 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
         done();
         updateErrors((all) => clearDone(all, change));
         say(change.kind === 'meta' ? strings.saved[change.field] : strings.saved[change.kind]);
-        if (change.kind === 'meta') {
-          show({ ...current.current, ...answer, items: current.current.items });
-          return;
-        }
-        await reload(change, label);
+        show(answer);
+        setDraftError('');
       } finally {
         // A retry that ended without clearing or replacing its error (an unexpected exception) can be started again.
         if (retryOf) updateErrors((all) => retryEnded(all, errorKey(change), retryOf));
@@ -791,8 +808,8 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   const entry = isEditing && selectedId && layout ? [...walk(layout.widgets)].find(({ widget }) => widget.id === selectedId) : null;
   const panelOpen = Boolean(panelItem || entry);
   const closeSettings = () => { setPanelId(null); setWidgetId(null); };
-  const openSettings = (itemId) => { setShareOpen(false); setWidgetId(null); setPanelId(itemId); };
-  const openWidget = (id) => { setShareOpen(false); setPanelId(null); setWidgetId(id); };
+  const openSettings = (itemId) => { closeHistory(); setShareOpen(false); setWidgetId(null); setPanelId(itemId); };
+  const openWidget = (id) => { closeHistory(); setShareOpen(false); setPanelId(null); setWidgetId(id); };
   const renderChart = (widget, item, height) => {
     const shared = { item, editing: isEditing, settingsOpen: Boolean(panelItem) && panelItem.id === item.id, onSettings: openSettings };
     return hasReport(item)
@@ -803,10 +820,69 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           key={item.id} {...shared} dateRange={shownRange} writes={roleWrites} title={widget?.title} height={height} />
       : <UnsharedTile key={item.id} {...shared} />;
   };
-  const toggleEditing = () => {
-    if (editing) closeSettings();
-    setEditing((x) => !x);
+  const openHistory = async () => {
+    const ticket = ++historyRead.current;
+    closeSettings();
+    setShareOpen(false);
+    setHistory({ versions: null });
+    try {
+      const versions = await api.get(path + '/versions');
+      if (ticket === historyRead.current) setHistory({ versions });
+    } catch (e) {
+      if (ticket === historyRead.current) setHistory({ versions: null, error: e.message });
+    }
   };
+
+  // Save-on-blur may have queued an update in this same event. Wait for its
+  // revision before switching views. Never publish after a failed save.
+  const changeVersion = (action, number) => {
+    if (transitioning.current) return;
+    transitioning.current = true;
+    setTransition(true);
+    setDraftError('');
+    const revision = current.current.revision;
+    return enqueue(async () => {
+      try {
+        if (!alive.current) return;
+        if (Object.keys(errorsNow.current).length) {
+          setDraftError('Resolve or dismiss the failed changes before continuing.');
+          return;
+        }
+        const switching = action === 'edit' || action === 'view';
+        if (!switching && revision !== current.current.revision) {
+          setDraftError('The draft changed. Review it and confirm again.');
+          return;
+        }
+        const next = switching
+          ? await api.get(action === 'edit' ? path + '/draft' : path)
+          : await send(action === 'publish' ? publishRequest(Number(id), revision) : restoreRequest(Number(id), revision, number));
+        if (!alive.current) return;
+        closeHistory();
+        closeSettings();
+        setAddingFilter(false);
+        setShareOpen(false);
+        setAccessLost(false);
+        show(next);
+        if (switching) setEditing(action === 'edit');
+        else say(action === 'publish' ? 'Published version ' + next.published_version + '.'
+          : number === next.published_version ? 'Draft reset to the published version.' : 'Version ' + number + ' restored to draft.');
+      } catch (e) {
+        if (e.status === 409) {
+          closeHistory();
+          try { await readAgain(); setDraftError('Another editor changed the draft. Review the latest revision before continuing.'); }
+          catch { setDraftError('The draft changed. Reload this page before continuing.'); }
+        } else {
+          const message = e.message || 'Could not load the dashboard version.';
+          setDraftError(message);
+          setHistory(previous => previous ? { ...previous, error: message } : null);
+        }
+      } finally {
+        transitioning.current = false;
+        setTransition(false);
+      }
+    });
+  };
+  const toggleEditing = () => changeVersion(editing ? 'view' : 'edit');
   // Where each error is shown now (errorPlace): its own place while that is on screen, otherwise under the header.
   const where = { editing: isEditing, panelItemId: panelItem ? panelItem.id : null };
   const placed = (place) => Object.entries(errors).filter(([, e]) => errorPlace(e, where) === place);
@@ -860,7 +936,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
   };
 
   return (
-    <div className={`page wide dashboard-page${presenting ? ' dashboard-presenting' : ''}${panelOpen || shareOpen || drill ? ' with-panel' : ''}`}>
+    <div aria-busy={transition} inert={transition} className={`page wide dashboard-page${presenting ? ' dashboard-presenting' : ''}${panelOpen || shareOpen || history || drill ? ' with-panel' : ''}`}>
       <PageHeader
         crumbs={paper || presenting ? [] : CRUMBS}
         title={d.name}
@@ -894,8 +970,8 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
             )}
           </>
         )}
-        primary={!presenting && writes && <Button onClick={toggleEditing}>{editing ? strings.done : strings.edit}</Button>}
-        share={!paper && !drill && !presenting && mayShare(d, roleWrites) && <Button onClick={() => { closeSettings(); setShareOpen(true); }}>Share</Button>}
+        primary={!presenting && writes && <Button disabled={transition} onClick={toggleEditing}>{editing ? strings.done : strings.edit}</Button>}
+        share={!paper && !drill && !presenting && mayShare(d, roleWrites) && <Button onClick={() => { closeHistory(); closeSettings(); setShareOpen(true); }}>Share</Button>}
         more={isEditing && mayManage(d) ? [{
           id: 'delete',
           label: strings.deleteDashboard,
@@ -903,6 +979,12 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           onSelect: () => setDel({ ...closedDelete, open: true }),
         }] : []}
       />
+      {draftError && <p role="alert" className="draft-notice">{draftError}</p>}
+      {!isEditing && writes && (d.unpublished || d.published_version === 0) && (
+        <p className="draft-notice">{d.published_version
+          ? 'You are viewing the published dashboard. Choose Edit to continue the saved draft.'
+          : 'Draft preview. Readers can open this dashboard after you publish it.'}</p>
+      )}
       {refresh && !pause && refreshFailed && <p role="status">{strings.refreshFailed}</p>}
       {accessLost && <ContentRefused title="dashboard" />}
       {headerErrors.length > 0 && <div className="save-errors">{errorBlocks(headerErrors)}</div>}
@@ -950,7 +1032,13 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
           </>}
         </div>
       )}
-      {isEditing && writes && <SlugEditor id={id} slug={d.slug} onSaved={slug => setD(prev => ({ ...prev, slug }))} />}
+      {isEditing && <DraftBar key={d.revision} dashboard={d} busy={unsaved || accessLost}
+        onPublish={() => changeVersion('publish')} onDiscard={() => changeVersion('restore', d.published_version)}
+        onHistory={openHistory} />}
+      {isEditing && history && <HistoryPanel key={d.revision} versions={history.versions} current={d.published_version}
+        error={history.error} retry={openHistory} busy={unsaved || accessLost} onClose={closeHistory}
+        onRestore={number => changeVersion('restore', number)} />}
+      {isEditing && writes && <SlugEditor id={id} slug={d.slug} onSaved={slug => show({ ...current.current, slug })} />}
       {isEditing && addingFilter && <AddDashboardFilter items={d.items} onCancel={() => setAddingFilter(false)}
         onAdd={filter => {
           save({ kind: 'layout', op: 'insert', widget: {
@@ -1070,7 +1158,7 @@ export default function Dashboard({ id, navigate, tellUnsaved, paper = false }) 
         tone="success"
         onDismiss={() => setToast((t) => ({ ...t, message: '' }))}
       />
-      <SharePanel kind="dashboard" id={id} open={shareOpen} onClose={() => setShareOpen(false)} />
+      <SharePanel unpublished={d.published_version === 0} kind="dashboard" id={id} open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   );
 }
